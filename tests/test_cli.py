@@ -1,0 +1,126 @@
+import io
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+from antidetect import __version__
+from antidetect.browser import ChromeSetup
+from antidetect.cli import Cli
+
+
+def run_cli(monkeypatch: pytest.MonkeyPatch, data_path: Path, *argv: str, stdin: str = '') -> str:
+    """Запускает команду CLI с отдельной папкой данных и возвращает её вывод."""
+    output = io.StringIO()
+    monkeypatch.setattr('sys.stdin', io.StringIO(stdin))
+    monkeypatch.setattr('sys.stdout', output)
+    Cli().run(['--data', str(data_path), *argv])
+
+    return output.getvalue()
+
+
+def test_cli_adds_proxies_and_creates_profiles(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """proxies add читает список из stdin, create привязывает прокси, list показывает его без пароля."""
+    added = run_cli(monkeypatch, tmp_path, 'proxies', 'add', '-', stdin='socks5://u:secret@1.2.3.4:1080\nbroken\n')
+    assert 'Saved 1 proxies, skipped 1 lines' in added
+    run_cli(monkeypatch, tmp_path, 'create', 'Shop', '--proxy', 'socks5://u:secret@1.2.3.4:1080', '--tag', 'shop')
+    listed = run_cli(monkeypatch, tmp_path, 'list')
+    assert 'Shop' in listed
+    assert 'socks5://u:***@1.2.3.4:1080' in listed
+    assert 'secret' not in listed
+    proxies = run_cli(monkeypatch, tmp_path, 'proxies')
+    assert proxies.count('1.2.3.4:1080') == 1
+
+
+def test_proxies_add_reads_file_not_stdin(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """proxies add с файлом берёт прокси из файла и не читает stdin."""
+    proxies_path = tmp_path / 'proxies.txt'
+    proxies_path.write_text('socks5://u:p@1.2.3.4:1080\n', encoding='utf-8')
+    run_cli(monkeypatch, tmp_path / 'data', 'proxies', 'add', str(proxies_path), stdin='http://5.6.7.8:8080\n')
+    listed = run_cli(monkeypatch, tmp_path / 'data', 'proxies')
+    assert '1.2.3.4:1080' in listed
+    assert '5.6.7.8' not in listed
+
+
+@pytest.mark.parametrize(
+    ('argv', 'error'),
+    [
+        (('start', 'missing'), 'error: No profile missing\n'),
+        (('create', 'Shop', '--proxy', 'socks4://1.2.3.4:1080'), 'error: Unsupported proxy type socks4'),
+    ],
+)
+def test_cli_error_exits_1_without_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    argv: tuple[str, ...],
+    error: str,
+):
+    """Ошибка команды — строка error: в stderr и код 1, без трейсбэка."""
+    stderr = io.StringIO()
+    monkeypatch.setattr('sys.stderr', stderr)
+    with pytest.raises(SystemExit) as stop:
+        run_cli(monkeypatch, tmp_path, *argv)
+    assert stop.value.code == 1
+    assert error in stderr.getvalue()
+    assert 'Traceback' not in stderr.getvalue()
+
+
+def test_create_taken_name_adds_no_proxy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Профиль с занятым именем не создаётся, и его прокси не остаётся в пуле."""
+    run_cli(monkeypatch, tmp_path, 'create', 'Shop')
+    monkeypatch.setattr('sys.stderr', io.StringIO())
+    with pytest.raises(SystemExit):
+        run_cli(monkeypatch, tmp_path, 'create', 'Shop', '--proxy', 'socks5://1.2.3.4:1080')
+    assert '1.2.3.4' not in run_cli(monkeypatch, tmp_path, 'proxies')
+
+
+def test_version_prints_package_version(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """--version печатает версию пакета: по ней сборка проверяет, что собрана нужная версия."""
+    with pytest.raises(SystemExit) as stop:
+        run_cli(monkeypatch, tmp_path, '--version')
+    assert stop.value.code == 0
+    assert sys.stdout.getvalue() == f'AntidetectBrowserSolution {__version__}\n'
+
+
+@pytest.mark.parametrize(
+    ('is_frozen', 'platform', 'is_native'),
+    [
+        (True, 'win32', True),
+        (True, 'darwin', True),
+        (True, 'linux', False),
+        (False, 'darwin', False),
+    ],
+)
+def test_native_window_only_in_built_app(monkeypatch, is_frozen: bool, platform: str, is_native: bool):
+    """Своё окно без команды открывает только собранное приложение на Windows и macOS: на Linux у сборки нет pywebview."""
+    if is_frozen:
+        monkeypatch.setattr(sys, 'frozen', True, raising=False)
+    monkeypatch.setattr(sys, 'platform', platform)
+    assert Cli.is_native_default() is is_native
+
+
+@pytest.mark.parametrize('custom_path', [None, '/srv/browsers'])
+def test_built_app_browsers_in_user_cache(monkeypatch: pytest.MonkeyPatch, custom_path: str | None):
+    """Собранное приложение ищет браузеры в кэше пользователя, куда их качает Download, а свой путь не трогает."""
+    if custom_path is None:
+        monkeypatch.delenv('PLAYWRIGHT_BROWSERS_PATH', raising=False)
+    else:
+        monkeypatch.setenv('PLAYWRIGHT_BROWSERS_PATH', custom_path)
+    expected_path: str = custom_path or str(ChromeSetup.determine_browsers_path())
+    monkeypatch.setenv('LD_LIBRARY_PATH', '/opt/app/_internal')
+    Cli.prepare_frozen_env()
+    assert os.environ['PLAYWRIGHT_BROWSERS_PATH'] == expected_path
+
+
+@pytest.mark.parametrize('original_path', [None, '/usr/local/lib'])
+def test_built_app_restores_library_path(monkeypatch: pytest.MonkeyPatch, original_path: str | None):
+    """Chrome, запущенный собранным приложением на Linux, получает LD_LIBRARY_PATH, который был до загрузчика."""
+    monkeypatch.setenv('PLAYWRIGHT_BROWSERS_PATH', '/srv/browsers')
+    monkeypatch.setenv('LD_LIBRARY_PATH', '/opt/app/_internal')
+    if original_path is None:
+        monkeypatch.delenv('LD_LIBRARY_PATH_ORIG', raising=False)
+    else:
+        monkeypatch.setenv('LD_LIBRARY_PATH_ORIG', original_path)
+    Cli.prepare_frozen_env()
+    assert os.environ.get('LD_LIBRARY_PATH') == original_path

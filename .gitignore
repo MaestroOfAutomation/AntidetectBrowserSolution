@@ -3,3 +3,14 @@ venv/
 .DS_Store
 .idea/
 *.pyc
+bench/out/
+__pycache__/
+.venv/
+.pytest_cache/
+docker-data/
+.ruff_cache/
+/build/
+/dist/
+*.egg-info/
+.vscode/
+.env

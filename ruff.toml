@@ -1,0 +1,154 @@
+# Ruff rules for the Python code: ruff check antidetect bench tests
+line-length = 100
+
+extend-exclude = ["bench"]
+
+target-version = "py311"
+
+[lint]
+preview = true
+explicit-preview-rules = true
+
+# https://docs.astral.sh/ruff/rules/
+select = [
+    "A001",
+    "A003",
+    "A004",
+    "ASYNC210",
+    "B010",
+    "B012",
+    "B013",
+    "B020",
+    "B023",
+    "B024",
+    "B026",
+    "B027",
+    "B033",
+    "C",
+    "COM",
+    "D101",
+    "D102",
+    "D103",
+    "D208",
+    "D209",
+    "D213",
+    "D300",
+    "E",
+    "E114",
+    "E116",
+    "E117",
+    "E203",
+    "E222",
+    "E225",
+    "E226",
+    "E227",
+    "E231",
+    "E241",
+    "E261",
+    "E272",
+    "E302",
+    "E303",
+    "E305",
+    "E502",
+    "F",
+    "FBT003",
+    "FURB110",
+    "FURB148",
+    "FURB162",
+    "FURB171",
+    "FURB188",
+    "G101",
+    "G201",
+    "G202",
+    "I",
+    "ISC001",
+    "LOG015",
+    "PERF102",
+    "PIE790",
+    "PIE796",
+    "PIE800",
+    "PIE804",
+    "PIE808",
+    "PIE810",
+    "PLC0206",
+    "PLC0207",
+    "PLC0208",
+    "PLC0414",
+    "PLC2401",
+    "PLC2403",
+    "PLE0704",
+    "PLE1205",
+    "PLR0402",
+    "PLR1704",
+    "PLR1711",
+    "PLR1714",
+    "PLR1733",
+    "PLR2044",
+    "PLR5501",
+    "PLW0120",
+    "PLW0211",
+    "PLW1514",
+    "PT",
+    "PYI016",
+    "PYI024",
+    "PYI044",
+    "Q",
+    "RET501",
+    "RET502",
+    "RET505",
+    "RET506",
+    "RET507",
+    "RET508",
+    "RSE102",
+    "RUF013",
+    "RUF021",
+    "RUF036",
+    "RUF037",
+    "RUF039",
+    "S113",
+    "SIM113",
+    "SIM115",
+    "SIM201",
+    "SIM202",
+    "SIM210",
+    "SIM211",
+    "SIM300",
+    "SIM401",
+    "T100",
+    "TC005",
+    "TD005",
+    "TD007",
+    "TID252",
+    "TRY201",
+    "TRY203",
+    "UP",
+    "W",
+    "W391",
+]
+ignore = [
+    "C420",
+    "C901",
+    "E711",
+    "E712",
+    "F841",
+    "PT011",
+    "UP042",
+    "UP046",
+    "UP047",
+    "W605",
+]
+
+[lint.flake8-quotes]
+docstring-quotes = "double"
+inline-quotes = "single"
+multiline-quotes = "double"
+
+[lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[lint.isort]
+force-wrap-aliases = true
+combine-as-imports = true
+
+[lint.per-file-ignores]
+"tests/*.py" = ["D", "E501"]
