@@ -1,0 +1,12 @@
+.git
+.venv
+venv
+user_data
+docker-data
+bench/out
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.idea
+build
+dist

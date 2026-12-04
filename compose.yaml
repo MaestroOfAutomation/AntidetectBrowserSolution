@@ -1,0 +1,13 @@
+services:
+  antidetect:
+    build: .
+    image: antidetect-browser-solution
+    ports:
+      - "127.0.0.1:8188:8188"
+    volumes:
+      - ./docker-data:/data
+    shm_size: 2gb
+    environment:
+      # Required for /api/* and /cdp/* once the port is reachable from other machines.
+      ANTIDETECT_TOKEN: ${ANTIDETECT_TOKEN:-}
+    restart: unless-stopped

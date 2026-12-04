@@ -1,0 +1,87 @@
+import pytest
+from fastapi import FastAPI, WebSocket
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from antidetect.gui.guard import AccessGuard
+
+
+def make_client(token: str | None, base_url: str = 'http://127.0.0.1:8188') -> TestClient:
+    """Приложение с охраной доступа и двумя ручками: API и страница."""
+    app = FastAPI()
+    app.add_middleware(AccessGuard, token=token)
+
+    @app.get('/api/ping')
+    def ping() -> dict:
+        return {'ok': True}
+
+    @app.get('/')
+    def index() -> dict:
+        return {'page': True}
+
+    @app.websocket('/cdp/{name}')
+    async def cdp(websocket: WebSocket, name: str):
+        await websocket.accept()
+        await websocket.send_text(name)
+        await websocket.close()
+
+    return TestClient(app, base_url=base_url)
+
+
+@pytest.mark.parametrize(
+    ('header', 'host'),
+    [
+        ('127.0.0.1:8188', '127.0.0.1'),
+        ('localhost', 'localhost'),
+        ('[::1]:8188', '::1'),
+        ('evil.example:8188', 'evil.example'),
+    ],
+)
+def test_parse_host_strips_port(header: str, host: str):
+    """Из заголовка Host берётся имя без порта, IPv6 без скобок."""
+    assert AccessGuard.parse_host(header) == host
+
+
+def test_guard_without_token_serves_only_localhost():
+    """Без токена отвечает только localhost: чужой домен на 127.0.0.1 (DNS rebinding) получает 403."""
+    assert make_client(None).get('/api/ping').status_code == 200
+    assert make_client(None, base_url='http://evil.example:8188').get('/api/ping').status_code == 403
+
+
+def test_guard_with_token_checks_header_query_cookie():
+    """С токеном доступ даёт заголовок X-Token, ?token= один раз и потом кука."""
+    client = make_client('s3cret', base_url='http://192.168.1.10:8188')
+    assert client.get('/api/ping').status_code == 401
+    assert client.get('/api/ping', headers={'X-Token': 'wrong'}).status_code == 401
+    assert client.get('/api/ping', headers={'X-Token': 's3cret'}).status_code == 200
+    page = client.get('/?token=s3cret')
+    assert page.status_code == 200
+    assert 'antidetect_token=s3cret' in page.headers['set-cookie']
+    assert client.get('/').status_code == 200
+
+
+@pytest.mark.parametrize(
+    ('origin', 'status_code'),
+    [
+        ('http://localhost:8188', 200),
+        ('http://[::1]:8188', 200),
+        ('https://evil.example', 403),
+        ('null', 403),
+    ],
+)
+def test_guard_without_token_checks_origin(origin: str, status_code: int):
+    """Без токена запрос со страницы чужого сайта (заголовок Origin) получает 403."""
+    response = make_client(None).get('/api/ping', headers={'Origin': origin})
+    assert response.status_code == status_code
+
+
+def test_guard_closes_foreign_page_websocket():
+    """Вебсокет CDP без CORS: скрипт без Origin подключается, страница чужого сайта — нет."""
+    client = make_client(None)
+    # TestClient берёт для вебсокета хост testserver, если адрес не полный.
+    url = 'ws://127.0.0.1:8188/cdp/shop'
+    with client.websocket_connect(url) as websocket:
+        assert websocket.receive_text() == 'shop'
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(url, headers={'Origin': 'https://evil.example'}):
+            pass

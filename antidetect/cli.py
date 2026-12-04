@@ -1,0 +1,367 @@
+import argparse
+import asyncio
+import os
+import sys
+from pathlib import Path
+
+from loguru import logger
+
+from antidetect import __version__
+from antidetect.browser import ChromeSetup
+from antidetect.constants import (
+    APP_TITLE,
+    BROWSERS_PATH_ENV,
+    GUI_LOG_FILE,
+    LIBRARY_PATH_ENV,
+    LOGS_DIR,
+    NATIVE_WINDOW_PLATFORMS,
+    ORIGINAL_LIBRARY_PATH_ENV,
+    TOKEN_ENV,
+)
+from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
+from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
+from antidetect.proxy import ProxyFormatError
+from antidetect.store import DuplicateNameError, ProfileNotFoundError, Store
+from antidetect.structures import (
+    BrowserKind,
+    GeoInfo,
+    Profile,
+    Proxy,
+    ProxyEntry,
+)
+
+
+class Cli:
+    """
+    Command line of the app.
+    """
+
+    def __init__(self):
+        self.manager: ProfileManager | None = None
+
+    @staticmethod
+    def write(text: str):
+        """
+        Write a line to stdout.
+        """
+        sys.stdout.write(f'{text}\n')
+
+    @staticmethod
+    def write_error(text: str):
+        """
+        Write a line to stderr.
+        """
+        sys.stderr.write(f'error: {text}\n')
+
+    @staticmethod
+    def is_native_default() -> bool:
+        """
+        Check if a start without a command opens a window of its own.
+        """
+        return getattr(sys, 'frozen', False) and sys.platform in NATIVE_WINDOW_PLATFORMS
+
+    @staticmethod
+    def prepare_frozen_env():
+        """
+        Point the built app at the browsers in the user cache and at the system libraries.
+        """
+        # patchright puts PLAYWRIGHT_BROWSERS_PATH=0 into a built app: browsers in the app folder.
+        cache_path: Path = ChromeSetup.determine_browsers_path()
+        os.environ.setdefault(BROWSERS_PATH_ENV, str(cache_path))
+        # LD_LIBRARY_PATH of the bootloader makes Chrome load the libraries bundled with Python.
+        original_path: str | None = os.environ.get(ORIGINAL_LIBRARY_PATH_ENV)
+        if original_path is None:
+            os.environ.pop(LIBRARY_PATH_ENV, None)
+        else:
+            os.environ[LIBRARY_PATH_ENV] = original_path
+
+    def _generate_parser(self) -> argparse.ArgumentParser:
+        """
+        Generate the argument parser with every command.
+        """
+        parser = argparse.ArgumentParser(
+            prog='antidetect',
+            description='Chrome profiles with their own proxy, location and storage.',
+        )
+        parser.add_argument('--version', action='version', version=f'{APP_TITLE} {__version__}')
+        parser.add_argument(
+            '--data',
+            type=Path,
+            help=(
+                'data folder, default $ANTIDETECT_HOME, ./user_data '
+                'or ~/.antidetect-browser-solution'
+            ),
+        )
+        parser.set_defaults(
+            host='127.0.0.1',
+            port=None,
+            native=self.is_native_default(),
+            no_show=False,
+            token=os.environ.get(TOKEN_ENV),
+        )
+        commands = parser.add_subparsers(dest='command')
+        gui = commands.add_parser('gui', help='open the GUI, the default command')
+        gui.add_argument(
+            '--host',
+            default='127.0.0.1',
+            help='0.0.0.0 serves other machines, set --token then',
+        )
+        gui.add_argument('--port', type=int)
+        gui.add_argument(
+            '--native',
+            action='store_true',
+            help='own window instead of a browser tab',
+        )
+        gui.add_argument('--no-show', action='store_true', help='do not open a browser tab')
+        gui.add_argument(
+            '--token',
+            default=os.environ.get(TOKEN_ENV),
+            help=f'access token, env {TOKEN_ENV}',
+        )
+        commands.add_parser('list', help='list profiles')
+        create = commands.add_parser('create', help='create a profile')
+        create.add_argument('name')
+        create.add_argument(
+            '--proxy',
+            help='any format: socks5://user:pass@host:port, host:port:user:pass',
+        )
+        create.add_argument(
+            '--browser',
+            choices=[kind.value for kind in BrowserKind],
+            help='default: the browser of new profiles in Settings',
+        )
+        create.add_argument('--tag', action='append', default=[])
+        start = commands.add_parser(
+            'start',
+            help='start a profile and wait until its browser closes',
+        )
+        start.add_argument('name')
+        start.add_argument('--headless', action='store_true')
+        start.add_argument('--cdp', action='store_true', help='print a CDP address for automation')
+        delete = commands.add_parser('delete', help='delete a profile with its browser data')
+        delete.add_argument('name')
+        proxies = commands.add_parser('proxies', help='list, add or check saved proxies')
+        proxies.add_argument('action', choices=['list', 'add', 'check'], nargs='?', default='list')
+        proxies.add_argument(
+            'source',
+            nargs='?',
+            help='add: a file with one proxy per line, - for stdin',
+        )
+        proxies.add_argument('--tag', action='append', default=[])
+        browsers = commands.add_parser('browsers', help='show which browsers are installed')
+        browsers.add_argument(
+            '--install',
+            action='store_true',
+            help='download Chromium of patchright first',
+        )
+
+        return parser
+
+    def _list_profiles(self):
+        """
+        Write the profiles table.
+        """
+        store: Store = self.manager.store
+        profiles: list[Profile] = store.list_profiles()
+        if not profiles:
+            self.write(
+                'No profiles. Create one: antidetect create <name> --proxy user:pass@host:port',
+            )
+            return
+
+        for profile in profiles:
+            proxy_text: str = 'no proxy'
+            if profile.proxy_id:
+                entry: ProxyEntry = store.get_proxy(profile.proxy_id)
+                proxy_text = store.parse_proxy(entry).masked
+            tags: str = ', '.join(profile.tags)
+            name: str = f'{profile.name:<24}'
+            browser: str = f'{profile.browser:<9}'
+            self.write(
+                f'{profile.profile_id}  {name} {browser} {proxy_text}  {tags}',
+            )
+
+    def _create_profile(self, arguments: argparse.Namespace):
+        """
+        Create a profile with an optional proxy.
+        """
+        store: Store = self.manager.store
+        proxy: Proxy | None = store.parser.parse_optional(arguments.proxy)
+        browser: BrowserKind = store.settings.default_browser
+        if arguments.browser:
+            browser = BrowserKind(arguments.browser)
+        profile: Profile = store.save_profile(
+            Profile(
+                name=arguments.name,
+                browser=browser,
+                tags=arguments.tag,
+            ),
+        )
+        if proxy:
+            entries: list[ProxyEntry] = store.add_proxies(
+                proxies=[proxy],
+                tags=[],
+            )
+            profile = store.update_profile(
+                profile_id=profile.profile_id,
+                changes={'proxy_id': entries[0].proxy_id},
+            )
+        self.write(f'Created {profile.name} ({profile.profile_id})')
+
+    async def _start_profile(self, arguments: argparse.Namespace):
+        """
+        Start a profile and wait until its browser closes or Ctrl+C.
+        """
+        profile: Profile = self.manager.store.get_profile(arguments.name)
+        session: BrowserSession = await self.manager.start(
+            profile_id=profile.profile_id,
+            headless=arguments.headless,
+            cdp=arguments.cdp,
+        )
+        geo: GeoInfo | None = None
+        if session.proxy_check:
+            geo = session.proxy_check.geo
+        timezone: str = session.plan.timezone or 'system'
+        exit_ip: str = geo.ip if geo else 'own'
+        self.write(
+            f'Started {profile.name}: timezone {timezone}, exit IP {exit_ip}',
+        )
+        if session.cdp_url:
+            self.write(f'CDP: {session.cdp_url}')
+        try:
+            await session.closed.wait()
+        finally:
+            await self.manager.stop(profile.profile_id)
+
+    def _delete_profile(self, arguments: argparse.Namespace):
+        """
+        Delete a profile.
+        """
+        profile: Profile = self.manager.store.get_profile(arguments.name)
+        self.manager.store.delete_profile(profile.profile_id)
+        self.write(f'Deleted {profile.name}')
+
+    def _write_proxy(self, entry: ProxyEntry):
+        """
+        Write one line about a saved proxy.
+        """
+        state: str = 'unchecked'
+        if entry.check and entry.check.is_ok and entry.check.geo:
+            geo: GeoInfo = entry.check.geo
+            place: str = f'{geo.ip} {geo.country_code} {geo.timezone}'
+            state = f'ok {entry.check.latency_ms} ms  {place}'
+        elif entry.check:
+            state = f'failed: {entry.check.error}'
+        address: str = f'{self.manager.store.parse_proxy(entry).masked:<44}'
+        self.write(f'{entry.proxy_id}  {address} {state}')
+
+    async def _run_proxies(self, arguments: argparse.Namespace):
+        """
+        List, add or check saved proxies.
+        """
+        store: Store = self.manager.store
+        if arguments.action == 'add':
+            if arguments.source in (None, '-'):
+                source_text: str = sys.stdin.read()
+            else:
+                source_text = Path(arguments.source).read_text(encoding='utf-8')
+            proxies, bad_lines = store.parser.parse_lines(source_text)
+            entries: list[ProxyEntry] = store.add_proxies(
+                proxies=proxies,
+                tags=arguments.tag,
+            )
+            self.write(
+                f'Saved {len(entries)} proxies, skipped {len(bad_lines)} lines',
+            )
+            for bad_line in bad_lines:
+                self.write(f'  ? {bad_line}')
+            return
+
+        entries = store.list_proxies()
+        if arguments.action == 'check':
+            entries = await self.manager.check_proxies(
+                [entry.proxy_id for entry in entries],
+            )
+        for entry in entries:
+            self._write_proxy(entry)
+
+    def _list_browsers(self):
+        """
+        Write which browsers can start.
+        """
+        setup: ChromeSetup = ChromeSetup(self.manager.store.settings)
+        for kind in BrowserKind:
+            missing: str | None = setup.check_browser(kind)
+            self.write(f'{kind.value:<9} {missing or "ready"}')
+
+    def _run_gui(self, arguments: argparse.Namespace):
+        """
+        Open the GUI.
+        """
+        # Workaround: NiceGUI imports for about a second, other commands skip it.
+        from antidetect.gui.app import GuiServer
+
+        logger.add(
+            self.manager.store.data_path / LOGS_DIR / GUI_LOG_FILE,
+            level='INFO',
+            format='{time:YYYY-MM-DD HH:mm:ss} {level:<7} {message} {extra}',
+            rotation='5 MB',
+            retention=3,
+        )
+        GuiServer(self.manager).run(
+            host=arguments.host,
+            port=arguments.port,
+            native=arguments.native,
+            show=not arguments.no_show,
+            token=arguments.token,
+        )
+
+    def _run_command(self, arguments: argparse.Namespace):
+        """
+        Run the command of the parsed arguments.
+        """
+        if arguments.command in (None, 'gui'):
+            self._run_gui(arguments)
+        elif arguments.command == 'list':
+            self._list_profiles()
+        elif arguments.command == 'create':
+            self._create_profile(arguments)
+        elif arguments.command == 'start':
+            asyncio.run(self._start_profile(arguments))
+        elif arguments.command == 'delete':
+            self._delete_profile(arguments)
+        elif arguments.command == 'proxies':
+            asyncio.run(self._run_proxies(arguments))
+        elif arguments.command == 'browsers':
+            if arguments.install:
+                asyncio.run(self.manager.install_chromium())
+            self._list_browsers()
+
+    def run(self, argv: list[str] | None = None):
+        """
+        Parse the arguments and run the command.
+        """
+        if getattr(sys, 'frozen', False):
+            self.prepare_frozen_env()
+        logger.remove()
+        logger.add(sys.stderr, level='INFO', format='{time:HH:mm:ss} {level:<7} {message} {extra}')
+        logger.enable('antidetect')
+        arguments: argparse.Namespace = self._generate_parser().parse_args(argv)
+        self.manager = ProfileManager(arguments.data)
+        for profile in self.manager.converted_profiles:
+            self.write(f'Converted 1.x profile {profile.name}')
+        try:
+            self._run_command(arguments)
+
+        except (
+            ProfileNotFoundError,
+            ProfileAlreadyRunningError,
+            DuplicateNameError,
+            ProxyFormatError,
+            *LAUNCH_ERRORS,
+        ) as error:
+            self.write_error(str(error))
+            raise SystemExit(1) from error
+
+        except KeyboardInterrupt:
+            raise SystemExit(130) from None

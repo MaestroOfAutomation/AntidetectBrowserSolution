@@ -1,0 +1,104 @@
+import asyncio
+import base64
+import gc
+import struct
+import warnings
+
+from antidetect.relay import SocksRelay
+from antidetect.structures import Proxy
+from tests.conftest import start_echo_server, start_fake_http_proxy, start_fake_socks5, start_server
+
+
+async def connect_through_relay(
+    relay_url: str,
+    host: str,
+    port: int,
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter, int]:
+    """Подключается к ретранслятору как Chrome: SOCKS5 без пароля, адрес доменом."""
+    relay_port = int(relay_url.rsplit(':', 1)[1])
+    reader, writer = await asyncio.open_connection('127.0.0.1', relay_port)
+    writer.write(b'\x05\x01\x00')
+    assert await reader.readexactly(2) == b'\x05\x00'
+    encoded = host.encode()
+    writer.write(b'\x05\x01\x00\x03' + bytes([len(encoded)]) + encoded + struct.pack('!H', port))
+    reply = await reader.readexactly(10)
+
+    return reader, writer, reply[1]
+
+
+async def test_relay_logs_in_to_socks5_upstream():
+    """Ретранслятор входит в SOCKS5 прокси по логину и паролю, Chrome пароль не нужен."""
+    echo, echo_port = await start_echo_server()
+    seen: list = []
+    upstream, upstream_port = await start_fake_socks5('alice', 's3cret', seen)
+    relay = SocksRelay(Proxy(scheme='socks5', host='127.0.0.1', port=upstream_port, username='alice', password='s3cret'))
+    url = await relay.start()
+    reader, writer, status = await connect_through_relay(url, 'localhost', echo_port)
+    assert status == 0
+    writer.write(b'ping')
+    assert await reader.readexactly(9) == b'echo:ping'
+    assert seen == [('localhost', echo_port)]
+    writer.close()
+    await relay.stop()
+    upstream.close()
+    echo.close()
+
+
+async def test_relay_reports_wrong_socks5_password():
+    """Неверный пароль прокси приходит в Chrome отказом SOCKS, а не зависанием."""
+    echo, echo_port = await start_echo_server()
+    upstream, upstream_port = await start_fake_socks5('alice', 's3cret', [])
+    relay = SocksRelay(Proxy(scheme='socks5', host='127.0.0.1', port=upstream_port, username='alice', password='wrong'))
+    url = await relay.start()
+    _, writer, status = await connect_through_relay(url, 'localhost', echo_port)
+    assert status != 0
+    writer.close()
+    await relay.stop()
+    upstream.close()
+    echo.close()
+
+
+async def test_relay_logs_in_to_http_upstream():
+    """HTTP прокси с паролем получает CONNECT с Basic-авторизацией."""
+    echo, echo_port = await start_echo_server()
+    seen: list = []
+    token = base64.b64encode(b'bob:pw').decode()
+    upstream, upstream_port = await start_fake_http_proxy(token, seen)
+    relay = SocksRelay(Proxy(scheme='http', host='127.0.0.1', port=upstream_port, username='bob', password='pw'))
+    url = await relay.start()
+    reader, writer, status = await connect_through_relay(url, 'localhost', echo_port)
+    assert status == 0
+    writer.write(b'hi')
+    assert await reader.readexactly(7) == b'echo:hi'
+    assert seen[0].startswith(f'CONNECT localhost:{echo_port} HTTP/1.1')
+    writer.close()
+    await relay.stop()
+    upstream.close()
+    echo.close()
+
+
+async def test_relay_closes_upstream_after_refusal():
+    """Прокси отказал в туннеле: ретранслятор сам закрывает соединение с ним, не оставляя его сборщику мусора."""
+    closed = asyncio.Event()
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        await reader.readuntil(b'\r\n\r\n')
+        writer.write(b'HTTP/1.1 502 Bad Gateway\r\n\r\n')
+        await writer.drain()
+        await reader.read()
+        writer.close()
+        closed.set()
+
+    upstream, upstream_port = await start_server(handle)
+    relay = SocksRelay(Proxy(scheme='http', host='127.0.0.1', port=upstream_port, username='bob', password='pw'))
+    url = await relay.start()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', ResourceWarning)
+        _, writer, status = await connect_through_relay(url, 'localhost', 9)
+        await asyncio.wait_for(closed.wait(), 2)
+        gc.collect()
+    assert status != 0
+    assert [str(warning.message) for warning in caught if warning.category is ResourceWarning] == []
+    writer.close()
+    await relay.stop()
+    upstream.close()

@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "AntidetectBrowserSolution"
+dynamic = ["version"]
+description = "Antidetect Chrome profiles with their own proxy, location and storage: a GUI app and a Python library"
+readme = "readme.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+    "patchright==1.64.4",
+    "nicegui==4.1.0",
+    "pydantic>=2.14,<3",
+    "aiohttp>=3.14,<4",
+    "aiohttp-socks>=0.12,<1",
+    "loguru>=0.8,<0.9",
+    # fastapi 0.165.1 passes arguments to opentelemetry._logs.get_logger that 1.46.0 refuses.
+    "opentelemetry-api<1.46",
+]
+
+[project.optional-dependencies]
+native = ["pywebview>=6.2"]
+dev = ["pytest>=9", "pytest-asyncio>=1.5", "ruff>=0.14"]
+
+[project.scripts]
+antidetect = "antidetect.__main__:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "antidetect.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["antidetect*"]
+
+[tool.setuptools.package-data]
+antidetect = ["gui/*.svg", "legacy/*.md"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
