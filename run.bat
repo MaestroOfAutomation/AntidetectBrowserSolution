@@ -31,7 +31,7 @@ if not exist venv set "NEED_VENV=1"
 if defined VENV_PROBLEM set "NEED_VENV=1"
 set "PYTHON_COMMAND="
 if defined NEED_VENV (
-    for %%P in ("python" "py -3" "py -3.14" "py -3.13" "py -3.12" "py -3.11") do (
+    for %%P in ("python" "py -3" "py -3.15" "py -3.14" "py -3.13" "py -3.12" "py -3.11") do (
         if not defined PYTHON_COMMAND (
             %%~P -c "%IS_NEW_ENOUGH%" >nul 2>&1 && set "PYTHON_COMMAND=%%~P"
         )

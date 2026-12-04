@@ -25,7 +25,7 @@ fi
 
 if [ ! -d venv ] || [ -n "$venv_problem" ]; then
     python_command=''
-    for candidate in "${PYTHON:-}" python3 python3.14 python3.13 python3.12 python3.11; do
+    for candidate in "${PYTHON:-}" python3 python3.15 python3.14 python3.13 python3.12 python3.11; do
         if [ -n "$candidate" ] && command -v "$candidate" >/dev/null \
             && "$candidate" -c "$IS_NEW_ENOUGH" 2>/dev/null; then
             python_command="$candidate"

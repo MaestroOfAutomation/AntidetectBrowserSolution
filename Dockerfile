@@ -1,6 +1,6 @@
 # AntidetectBrowserSolution in a container: GUI and local API on :8188, browsers headful on a virtual display.
 # docker compose up --build   →   http://127.0.0.1:8188
-FROM python:3.13-slim-trixie
+FROM python:3.15-slim-trixie
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
