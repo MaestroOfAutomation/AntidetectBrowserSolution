@@ -1,0 +1,712 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "AntidetectBrowserSolution local API",
+    "description": "Profiles of AntidetectBrowserSolution over HTTP and their browsers over CDP.\n\nThe API listens on the GUI port, by default http://127.0.0.1:8188. Without a token it serves only requests addressed to localhost and refuses web pages of other sites. With `--token` or `ANTIDETECT_TOKEN` every request needs the token.\n\nA running profile has a CDP relay: the websocket `/cdp/{reference}` with the same access check. OpenAPI does not describe websockets. The handshake fails with HTTP 403 when access is refused, the profile does not exist or it does not run with CDP.\n\nAn error answer is `{\"detail\": \"<text>\"}`. A 422 answer has a list of field errors in `detail`.",
+    "contact": {
+      "name": "GitHub issues",
+      "url": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/issues"
+    },
+    "version": "2.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8188",
+      "description": "Default address of the app"
+    }
+  ],
+  "paths": {
+    "/api/profiles": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "List profiles",
+        "description": "Return all profiles.",
+        "operationId": "listProfiles",
+        "responses": {
+          "200": {
+            "description": "All profiles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProfileSummary"
+                  },
+                  "type": "array",
+                  "title": "Response Listprofiles"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The app runs with a token and the request has no valid token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The app runs without a token and the request is not addressed to localhost or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Create a profile",
+        "description": "Create a profile, adding its proxy to the pool.",
+        "operationId": "createProfile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The app runs with a token and the request has no valid token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The app runs without a token and the request is not addressed to localhost or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The proxy has an unknown form or the name is taken.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/profiles/{reference}/start": {
+      "post": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Start a profile",
+        "description": "Start the browser of a profile with CDP on and answer when it runs. A running profile is returned as it is. Connect to its cdp_path over a websocket.",
+        "operationId": "startProfile",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          },
+          {
+            "name": "headless",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Headless"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The running profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The app runs with a token and the request has no valid token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The app runs without a token and the request is not addressed to localhost or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No profile with this id or name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Chrome did not start: no browser binary, a proxy that does not work and has no known location, or a failed launch.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/profiles/{reference}/stop": {
+      "post": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Stop a profile",
+        "description": "Close the browser of a profile.",
+        "operationId": "stopProfile",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stopped profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The app runs with a token and the request has no valid token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The app runs without a token and the request is not addressed to localhost or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No profile with this id or name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/profiles/{reference}": {
+      "delete": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Delete a profile",
+        "description": "Close and delete a profile.",
+        "operationId": "deleteProfile",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Id of the deleted profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The app runs with a token and the request has no valid token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The app runs without a token and the request is not addressed to localhost or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No profile with this id or name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "BrowserKind": {
+        "type": "string",
+        "enum": [
+          "chrome",
+          "chromium"
+        ],
+        "title": "BrowserKind",
+        "description": "Browser a profile runs in."
+      },
+      "CreateProfileRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Unique name of the profile.",
+            "examples": [
+              "shop-1"
+            ]
+          },
+          "proxy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxy",
+            "description": "Proxy in one of the forms socks5://user:pass@host:port, http://host:port, host:port:user:pass, user:pass@host:port, user:pass:host:port. It is added to the proxy pool.",
+            "examples": [
+              "socks5://user:pass@203.0.113.10:1080"
+            ]
+          },
+          "browser": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrowserKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Browser of the profile. Empty: the default browser of the settings."
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags",
+            "examples": [
+              [
+                "shop"
+              ]
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "CreateProfileRequest",
+        "description": "Body of POST /api/profiles."
+      },
+      "DeletedProfile": {
+        "properties": {
+          "deleted": {
+            "type": "string",
+            "title": "Deleted",
+            "description": "Id of the deleted profile.",
+            "examples": [
+              "3f9a1c2e"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "deleted"
+        ],
+        "title": "DeletedProfile",
+        "description": "Answer of DELETE /api/profiles/{reference}."
+      },
+      "ErrorBody": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "examples": [
+              "No profile shop-9"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorBody",
+        "description": "Error answer of the API."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "ProfileStatus": {
+        "type": "string",
+        "enum": [
+          "stopped",
+          "starting",
+          "running",
+          "failed"
+        ],
+        "title": "ProfileStatus",
+        "description": "State of a profile in the manager."
+      },
+      "ProfileSummary": {
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id",
+            "description": "Id of the profile, 8 hex digits.",
+            "examples": [
+              "3f9a1c2e"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "shop-1"
+            ]
+          },
+          "browser": {
+            "$ref": "#/components/schemas/BrowserKind"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags",
+            "examples": [
+              [
+                "shop"
+              ]
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProfileStatus",
+            "description": "failed: the last start failed, the reason is in the GUI log."
+          },
+          "cdp_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cdp Url",
+            "description": "DevTools address of Chrome on the API host, without a token check. Clients on other machines use cdp_path.",
+            "examples": [
+              "ws://127.0.0.1:53110/devtools/browser/6f1d2c3b-0a4e-4b8f-9c2d-1e5a7b9c0d3f"
+            ]
+          },
+          "cdp_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cdp Path",
+            "description": "Path of the CDP relay on the API port, with the access check of the API.",
+            "examples": [
+              "/cdp/3f9a1c2e"
+            ]
+          },
+          "exit_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Ip",
+            "description": "Exit IP of the proxy at start, or its last known IP when the check failed. Null without a proxy.",
+            "examples": [
+              "203.0.113.7"
+            ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone",
+            "description": "IANA timezone of the browser. Null: the timezone of the computer.",
+            "examples": [
+              "Europe/Berlin"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile_id",
+          "name",
+          "browser",
+          "tags",
+          "status",
+          "cdp_url",
+          "cdp_path",
+          "exit_ip",
+          "timezone"
+        ],
+        "title": "ProfileSummary",
+        "description": "Profile with its running state as the API returns it."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "token_header": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Token",
+        "description": "Token of --token or ANTIDETECT_TOKEN."
+      },
+      "token_query": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "token",
+        "description": "The same token in the address. The answer sets the token cookie."
+      },
+      "token_cookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "antidetect_token",
+        "description": "Cookie that the answer to a request with ?token= sets."
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "profiles",
+      "description": "Create, start, stop and delete profiles."
+    }
+  ],
+  "externalDocs": {
+    "description": "Guide",
+    "url": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/api.md"
+  },
+  "security": [
+    {},
+    {
+      "token_header": []
+    },
+    {
+      "token_query": []
+    },
+    {
+      "token_cookie": []
+    }
+  ]
+}
