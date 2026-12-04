@@ -4,7 +4,9 @@ import sys
 from pathlib import Path
 
 from nicegui import ui
+from nicegui.events import ValueChangeEventArguments
 
+from antidetect import __version__
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.gui.constants import (
     API_GUIDE_URL,
@@ -13,6 +15,7 @@ from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     FOLDER_OPENER_BY_PLATFORM,
     LOG_LINES_LIMIT,
+    RELEASES_URL,
 )
 from antidetect.gui.state import GuiState
 from antidetect.store import Store
@@ -205,6 +208,29 @@ class SettingsPage:
                 'the 1.x files stay untouched.',
             ).classes('text-caption text-grey-7')
 
+    def _save_check_updates(self, event: ValueChangeEventArguments):
+        """
+        Save the switch of the daily update check.
+        """
+        settings: Settings = self.store.settings.model_copy(update={'check_updates': event.value})
+        self.store.save_settings(settings)
+        ui.notify('Settings saved', type='positive')
+
+    def _add_updates_card(self):
+        """
+        Add the version, the command that updates the app and the switch of the update check.
+        """
+        with ui.card().classes('w-full q-pa-lg'):
+            ui.label('Updates').classes('section-title')
+            ui.label(f'Version {__version__}. Update it with:').classes('text-body2')
+            ui.code(self.state.installation.update_command, language='bash').classes('w-full')
+            ui.switch(
+                'Ask PyPI once a day if a new version is out',
+                value=self.store.settings.check_updates,
+                on_change=self._save_check_updates,
+            )
+            ui.link('All versions and their changes', RELEASES_URL, new_tab=True)
+
     def render(self):
         """
         Add the page to the current container.
@@ -214,6 +240,7 @@ class SettingsPage:
             self._add_browsers_card()
             self._add_api_card()
             self._add_data_card()
+            self._add_updates_card()
 
 
 class LogsPage:

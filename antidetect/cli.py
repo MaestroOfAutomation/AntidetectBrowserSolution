@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import importlib.util
 import os
 import sys
 from pathlib import Path
@@ -18,6 +19,7 @@ from antidetect.constants import (
     ORIGINAL_LIBRARY_PATH_ENV,
     TOKEN_ENV,
 )
+from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
 from antidetect.proxy import ProxyFormatError
@@ -59,6 +61,16 @@ class Cli:
         Check if a start without a command opens a window of its own.
         """
         return getattr(sys, 'frozen', False) and sys.platform in NATIVE_WINDOW_PLATFORMS
+
+    @staticmethod
+    def is_native_available() -> bool:
+        """
+        Check if pywebview can open a window of the app on this system.
+        """
+        return (
+            sys.platform in NATIVE_WINDOW_PLATFORMS
+            and importlib.util.find_spec('webview') is not None
+        )
 
     @staticmethod
     def prepare_frozen_env():
@@ -154,6 +166,11 @@ class Cli:
             action='store_true',
             help='download Chromium of patchright first',
         )
+        shortcut = commands.add_parser(
+            'shortcut',
+            help='add the app to the Start menu, Applications or the app menu',
+        )
+        shortcut.add_argument('--remove', action='store_true', help='delete the shortcuts')
 
         return parser
 
@@ -294,6 +311,18 @@ class Cli:
             missing: str | None = setup.check_browser(kind)
             self.write(f'{kind.value:<9} {missing or "ready"}')
 
+    def _make_shortcuts(self, arguments: argparse.Namespace):
+        """
+        Create or delete the shortcuts of the app and write their paths.
+        """
+        installation: Installation = Installation()
+        if arguments.remove:
+            paths: list[Path] = installation.remove_shortcuts()
+        else:
+            paths = installation.create_shortcuts()
+        for path in paths:
+            self.write(str(path))
+
     def _run_gui(self, arguments: argparse.Namespace):
         """
         Open the GUI.
@@ -336,11 +365,19 @@ class Cli:
             if arguments.install:
                 asyncio.run(self.manager.install_chromium())
             self._list_browsers()
+        elif arguments.command == 'shortcut':
+            self._make_shortcuts(arguments)
 
     def run(self, argv: list[str] | None = None):
         """
         Parse the arguments and run the command.
         """
+        # A start without a console (a shortcut on Windows) has 'sys.stdout = None', and uvicorn
+        # calls 'sys.stdout.isatty()'.
+        if sys.stdout is None:
+            sys.stdout = open(os.devnull, 'w', encoding='utf-8')  # noqa: SIM115
+        if sys.stderr is None:
+            sys.stderr = open(os.devnull, 'w', encoding='utf-8')  # noqa: SIM115
         if getattr(sys, 'frozen', False):
             self.prepare_frozen_env()
         logger.remove()
@@ -358,6 +395,7 @@ class Cli:
             ProfileAlreadyRunningError,
             DuplicateNameError,
             ProxyFormatError,
+            ShortcutError,
             *LAUNCH_ERRORS,
         ) as error:
             self.write_error(str(error))

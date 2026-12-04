@@ -3,12 +3,30 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "AntidetectBrowserSolution"
+name = "antidetect"
 dynamic = ["version"]
 description = "Antidetect Chrome profiles with their own proxy, location and storage: a GUI app and a Python library"
 readme = "readme.md"
 requires-python = ">=3.11"
 license = "MIT"
+authors = [{ name = "MaestroOfAutomation" }]
+keywords = ["antidetect", "browser", "fingerprint", "chrome", "playwright", "proxy", "profiles"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Internet :: WWW/HTTP :: Browsers",
+]
 dependencies = [
     "patchright==1.64.4",
     "nicegui==4.1.0",
@@ -24,8 +42,16 @@ dependencies = [
 native = ["pywebview>=6.2"]
 dev = ["pytest>=9", "pytest-asyncio>=1.5", "ruff>=0.14"]
 
+[project.urls]
+Homepage = "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution"
+Changelog = "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/CHANGELOG.md"
+Issues = "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/issues"
+
 [project.scripts]
 antidetect = "antidetect.__main__:main"
+
+[project.gui-scripts]
+antidetect-gui = "antidetect.__main__:main_gui"
 
 [tool.setuptools.dynamic]
 version = {attr = "antidetect.__version__"}
@@ -34,7 +60,7 @@ version = {attr = "antidetect.__version__"}
 include = ["antidetect*"]
 
 [tool.setuptools.package-data]
-antidetect = ["gui/*.svg", "legacy/*.md"]
+antidetect = ["gui/*.svg", "icons/*", "legacy/*.md"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
