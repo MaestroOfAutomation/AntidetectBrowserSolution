@@ -21,6 +21,11 @@ SITE_TITLES: dict[str, str] = {
     'iphey': 'iphey.com',
     'incolumitas': 'bot.incolumitas.com',
     'brotector': 'Brotector',
+    'fingerprint-scan': 'fingerprint-scan.com',
+    'browserscan-fingerprint': 'BrowserScan fingerprint',
+    'pixelscan-bot': 'Pixelscan bot check',
+    'selenium-detector': 'Selenium Detector',
+    'fv-pro': 'fv.pro',
     'browserleaks-webgl': 'BrowserLeaks WebGL',
 }
 
@@ -48,6 +53,14 @@ def grade_incolumitas(result: dict) -> str:
     return WARN if fails == ['old.fpscanner.WEBDRIVER'] else FAIL
 
 
+def grade_fingerprint_scan(result: dict) -> str:
+    levels: list[str] = list(result.get('details', {}).get('levels', {}).values())
+    if result['score'] is None or any(level.startswith('HIGH') for level in levels):
+        return FAIL
+
+    return WARN if any(level.startswith('MEDIUM') for level in levels) else PASS
+
+
 GRADERS = {
     'probe': lambda result: PASS if result['score'] == 0 else FAIL,
     'sannysoft': lambda result: PASS if result['score'] == 0 else FAIL,
@@ -60,11 +73,19 @@ GRADERS = {
     'iphey': lambda result: PASS if result['verdict'].startswith('Trustworthy') else FAIL,
     'incolumitas': grade_incolumitas,
     'brotector': lambda result: PASS if result['score'] == 0 else FAIL,
+    'fingerprint-scan': grade_fingerprint_scan,
+    'browserscan-fingerprint': lambda result: PASS if result['score'] == 0 and 'NoDetection' in result['verdict'] else FAIL,
+    'pixelscan-bot': lambda result: PASS if 'Human' in result['verdict'] and result['score'] == 0 else FAIL,
+    'selenium-detector': lambda result: PASS if result['score'] == 0 else FAIL,
+    'fv-pro': lambda result: INFO,
     'browserleaks-webgl': lambda result: INFO,
 }
 
 
 def grade(result: dict) -> str:
+    if result.get('ok') and 'did not finish' in result['verdict']:
+        return WARN
+
     if not result.get('ok'):
         # Brotector crashes the tab of a webdriver it catches.
         if result['id'] == 'brotector' and result.get('crashed'):
@@ -90,6 +111,16 @@ def load_run(name: str) -> tuple[dict, dict[str, dict]]:
         rechecked: list[dict] = [check._asdict() for check in evaluate_probe(report=probe['report'], requests=probe['requests'])]
         failed: list[str] = [check['id'] for check in rechecked if not check['passed']]
         probe.update(checks=rechecked, score=len(failed), verdict=f'{len(failed)} failed / {len(rechecked)} checks')
+    sannysoft: dict | None = result_by_site.get('sannysoft')
+    if sannysoft and sannysoft.get('ok') and 'Firefox/' in ((probe or {}).get('report') or {}).get('main', {}).get('ua', ''):
+        # The «Chrome (New)» row looks for window.chrome, which no Firefox has.
+        details: dict = sannysoft['details']
+        details['failed'] = [row for row in details['failed'] if row['name'] != 'Chrome (New)']
+        names: str = ', '.join(row['name'] for row in details['failed'])
+        sannysoft.update(
+            score=len(details['failed']),
+            verdict=f"{len(details['failed'])} failed ({names}), {len(details['warn'])} warn / {len(details['rows'])}",
+        )
     return meta, result_by_site
 
 

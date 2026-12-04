@@ -1,4 +1,4 @@
-"""Run the detection bench: python -m bench --target legacy|current --out bench/out/<name>."""
+"""Run the detection bench: python -m bench --target current|playwright|seleniumbase|camoufox --out bench/out/<name>."""
 
 import argparse
 import asyncio
@@ -8,12 +8,18 @@ import time
 from pathlib import Path
 
 from bench.runner import SiteRunner, fetch_public_ips
-from bench.targets import launch_current, launch_legacy
+from bench.targets import launch_camoufox, launch_current, launch_legacy, launch_playwright, launch_seleniumbase
+
+LAUNCHER_BY_TARGET = {
+    'playwright': launch_playwright,
+    'seleniumbase': launch_seleniumbase,
+    'camoufox': launch_camoufox,
+}
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog='python -m bench')
-    parser.add_argument('--target', choices=('legacy', 'current'), required=True)
+    parser.add_argument('--target', choices=('current', 'legacy', *LAUNCHER_BY_TARGET), required=True)
     parser.add_argument('--legacy-src', type=Path, help='checkout of the original repository')
     parser.add_argument('--browser', choices=('chrome', 'chromium'), help='browser of the current package')
     parser.add_argument('--proxy', help='proxy of the profile in any format the GUI accepts')
@@ -31,6 +37,8 @@ async def main():
     ips: list[str] = fetch_public_ips()
     if args.target == 'legacy':
         target = await launch_legacy(legacy_src=args.legacy_src.resolve(), profile_name=args.profile)
+    elif args.target in LAUNCHER_BY_TARGET:
+        target = await LAUNCHER_BY_TARGET[args.target]()
     else:
         target = await launch_current(
             profile_name=args.profile,

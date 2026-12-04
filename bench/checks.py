@@ -25,6 +25,17 @@ FEATURE_MIN_MAJOR: dict[str, int] = {
     'regexpEscape': 136,
 }
 
+# Firefox has no navigator.userAgentData, window.chrome or Sec-CH-UA headers.
+CHROMIUM_ONLY_CHECK_IDS: frozenset[str] = frozenset({
+    'ua_major_eq_brands',
+    'ua_major_eq_full_version_list',
+    'ua_platform_eq_ua_data',
+    'window_chrome_present',
+    'worker_ua_data_platform_eq_main',
+    'header_sec_ch_ua_eq_brands',
+    'header_platform_eq_ua_data',
+})
+
 WORKER_FIELDS: tuple[str, ...] = (
     'ua',
     'platform',
@@ -173,4 +184,7 @@ def evaluate_probe(report: dict, requests: list[dict]) -> list[Check]:
     check_window(window=report['window'], checks=checks)
     check_worker(main=main, worker=report['worker'], checks=checks)
     check_headers(main=main, requests=requests, checks=checks)
+    if 'Firefox/' in main['ua']:
+        return [check for check in checks if check.id not in CHROMIUM_ONLY_CHECK_IDS]
+
     return checks

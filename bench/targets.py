@@ -1,8 +1,9 @@
-"""Ways to start the browser under test: the original 2025 code path or the current package."""
+"""Ways to start the browser under test: the original 2025 code path, the current package or another tool."""
 
 import asyncio
 import sys
 from collections.abc import Awaitable, Callable
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -111,3 +112,63 @@ async def launch_current(
         'headless': headless,
     }
     return LaunchedTarget(context=session.context, info=info, stop=stop, is_chromium=True)
+
+
+async def launch_playwright() -> LaunchedTarget:
+    """Start Google Chrome through plain Playwright, as a script without any protection does."""
+    from playwright.async_api import async_playwright
+
+    playwright = await async_playwright().start()
+    browser = await playwright.chromium.launch(channel='chrome', headless=False)
+    context = await browser.new_context()
+
+    async def stop():
+        await browser.close()
+        await playwright.stop()
+
+    info: dict = {
+        'target': 'playwright',
+        'package': f'playwright {version("playwright")}',
+        'browser': f'chrome {browser.version}',
+    }
+    return LaunchedTarget(context=context, info=info, stop=stop, is_chromium=True)
+
+
+async def launch_seleniumbase() -> LaunchedTarget:
+    """Start Chrome in the CDP mode of SeleniumBase and attach Playwright, as its Stealthy Playwright Mode does."""
+    from playwright.async_api import async_playwright
+    from seleniumbase import cdp_driver
+
+    driver = await cdp_driver.start_async()
+    playwright = await async_playwright().start()
+    browser = await playwright.chromium.connect_over_cdp(driver.get_endpoint_url())
+
+    async def stop():
+        await playwright.stop()
+        driver.stop()
+
+    info: dict = {
+        'target': 'seleniumbase',
+        'package': f'seleniumbase {version("seleniumbase")}',
+        'browser': f'chrome {browser.version}',
+    }
+    return LaunchedTarget(context=browser.contexts[0], info=info, stop=stop, is_chromium=True)
+
+
+async def launch_camoufox() -> LaunchedTarget:
+    """Start Camoufox with the fingerprint it generates by default."""
+    from camoufox.async_api import AsyncCamoufox
+
+    manager = AsyncCamoufox(headless=False)
+    browser = await manager.__aenter__()
+    context = await browser.new_context()
+
+    async def stop():
+        await manager.__aexit__(None, None, None)
+
+    info: dict = {
+        'target': 'camoufox',
+        'package': f'camoufox {version("camoufox")}',
+        'browser': f'camoufox {browser.version}',
+    }
+    return LaunchedTarget(context=context, info=info, stop=stop, is_chromium=False)

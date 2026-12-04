@@ -282,4 +282,103 @@ SITES: list[SiteSpec] = [
       return { verdict: ok ? "WebGL ok | " + d.unmaskedRenderer + " | report hash " + d.reportHash : "WebGL " + (d.webgl || "?"), details: d };
     ''',
     ),
+    SiteSpec(
+        id='fingerprint-scan',
+        url='https://fingerprint-scan.com/',
+        settle_ms=5000,
+        ready=r'''/Fingerprint collected successfully/.test(document.body ? document.body.innerText : "")''',
+        ready_timeout_ms=45000,
+        extract=r'''
+      // "Bot score 39/100" then a line per category: "Hardware / OS: MEDIUM", "+21"
+      const ls = lines();
+      const score = rx(/Bot score\s*(\d+)\s*\/\s*100/i);
+      const levels = {};
+      for (const label of ["Hardware / OS", "Browser", "Network / proxy"]) {
+        const i = ls.findIndex(l => l.startsWith(label + ":"));
+        if (i >= 0) levels[label] = ls[i].slice(label.length + 1).trim() + (/^\+\d+$/.test(ls[i + 1] || "") ? " " + ls[i + 1] : "");
+      }
+      const done = /Fingerprint collected successfully/.test(T());
+      const parts = Object.entries(levels).map(([k, v]) => k + " " + v);
+      return { verdict: (done ? "bot score " + score + "/100" : "scan did not finish") + (parts.length ? " | " + parts.join(", ") : ""), score: done && score !== null ? Number(score) : null, details: { levels } };
+    ''',
+    ),
+    SiteSpec(
+        id='browserscan-fingerprint',
+        url='https://www.browserscan.net/',
+        settle_ms=8000,
+        ready=r'''/Browser fingerprint authenticity:\s*\d+%/.test(document.body ? document.body.innerText : "")''',
+        ready_timeout_ms=45000,
+        extract=r'''
+      const authenticity = rx(/Browser fingerprint authenticity:\s*(\d+)%/i);
+      const bot = (after("Bot Detection:") || [])[1] || "?";
+      return { verdict: "authenticity " + (authenticity ?? "?") + "% | bot detection: " + bot, score: authenticity === null ? null : 100 - Number(authenticity), details: { authenticity, bot } };
+    ''',
+    ),
+    SiteSpec(
+        id='pixelscan-bot',
+        url='https://pixelscan.net/bot-check',
+        settle_ms=8000,
+        ready=r'''/Navigator\s*\n\s*(Clear|Detected|Suspicious)/i.test(document.body ? document.body.innerText : "")''',
+        ready_timeout_ms=45000,
+        extract=r'''
+      // Every state of the banner sits in the page: "Running bot detection...", "You're Definitely a Human", "Bot Behavior Detected"
+      const shown = (el) => {
+        for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
+          const s = getComputedStyle(e);
+          if (s.display === "none" || s.visibility === "hidden" || Number(s.opacity) === 0) return false;
+        }
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      const states = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const text = node.nodeValue.trim();
+        if (/^(You.re Definitely a Human|Bot Behavior Detected|Running bot detection)/.test(text)) states.push({ text, shown: shown(node.parentElement) });
+      }
+      const banner = (states.find(s => s.shown) || { text: "?" }).text;
+      // Then pairs of lines: "Webdriver", "Clear"
+      const ls = lines();
+      const begin = ls.indexOf("Navigator");
+      const end = ls.indexOf("Check Out Other Tools");
+      const flagged = [];
+      let checked = 0;
+      for (let i = begin; i >= 0 && i < (end > 0 ? end : ls.length) - 1; i++) {
+        if (/^\d+ parameters$/.test(ls[i]) || /^\d+ parameters$/.test(ls[i + 1])) continue;
+        if (ls[i + 1] === "Clear") { checked++; i++; continue; }
+        if (/^(Detected|Suspicious|Failed|Bot)/i.test(ls[i + 1])) { flagged.push(ls[i] + ": " + ls[i + 1]); checked++; i++; }
+      }
+      return { verdict: banner + " | " + flagged.length + " flagged" + (flagged.length ? " (" + flagged.join(", ") + ")" : "") + " / " + checked, score: flagged.length, details: { states, flagged } };
+    ''',
+    ),
+    SiteSpec(
+        id='selenium-detector',
+        url='https://hmaker.github.io/selenium-detector/',
+        settle_ms=3000,
+        ready=r'''!/Waiting/.test((document.querySelector("#chromedriver-test-container .test-status") || {}).textContent || "Waiting")''',
+        extract=r'''
+      // Only the passive tests: the interaction test wants window.token typed in by Selenium
+      const status = ((document.querySelector("#chromedriver-test-container .test-status") || {}).textContent || "?").trim();
+      const names = [...document.querySelectorAll("#chromedriver-test-container .modal-content .detection strong")].map(e => e.textContent.trim());
+      return { verdict: status + " " + names.length + " detections" + (names.length ? " (" + names.join(", ") + ")" : ""), score: names.length, details: { status, names } };
+    ''',
+    ),
+    SiteSpec(
+        id='fv-pro',
+        url='https://fv.pro/',
+        settle_ms=15000,
+        ready=r'''/Fraud Score/.test(document.body ? document.body.innerText : "")''',
+        ready_timeout_ms=45000,
+        extract=r'''
+      // "Browser", "5%", "Chrome 158 is not the latest version (latest 150.0)", then "2%", "Fraud Score"
+      const ls = lines();
+      const bi = ls.indexOf("Browser");
+      const browser = bi >= 0 ? ls[bi + 1] : null;
+      const reason = bi >= 0 && !/:$/.test(ls[bi + 2] || ":") ? ls[bi + 2] : "";
+      const fi = ls.indexOf("Fraud Score");
+      const fraud = fi > 0 ? ls[fi - 1] : null;
+      return { verdict: "browser " + browser + (reason ? " (" + reason + ")" : "") + " | fraud score " + fraud, score: browser ? Number(browser.replace("%", "")) : null, details: { browser, reason, fraud } };
+    ''',
+    ),
 ]
