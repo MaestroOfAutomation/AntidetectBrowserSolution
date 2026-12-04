@@ -26,7 +26,7 @@ An antidetect browser with a GUI and a Python library, built on your real Google
 
 <table>
 <tr>
-<td align="center" width="33%"><h3>9 of 10</h3>public bot detectors pass</td>
+<td align="center" width="33%"><h3>12 of 14</h3>public bot detectors pass</td>
 <td align="center" width="33%"><h3>0 of 37</h3>consistency checks fail</td>
 <td align="center" width="33%"><h3>0.6 s</h3>to start a profile</td>
 </tr>
@@ -41,7 +41,7 @@ Playwright's `__pwInitScripts`. AntidetectBrowserSolution starts your real Googl
 a real person behind that proxy would have different: IP, timezone, language, geolocation and
 WebRTC.
 
-Results on public detectors ([bench](bench/)):
+On a desktop with Google Chrome ([bench](bench/)):
 
 | Detector | Result |
 |---|---|
@@ -52,13 +52,46 @@ Results on public detectors ([bench](bench/)):
 | [BrowserScan](https://www.browserscan.net/bot-detection) | ✅ Normal |
 | [Pixelscan](https://pixelscan.net/fingerprint-check) | ✅ consistent |
 | [deviceandbrowserinfo.com](https://deviceandbrowserinfo.com/are_you_a_bot) | ✅ you are human |
-| [Fingerprint Pro playground](https://demo.fingerprint.com/playground) | ✅ not detected, suspect score 0 |
+| [Fingerprint Pro playground](https://demo.fingerprint.com/playground) | ✅ no bot, no tampering |
 | [iphey.com](https://iphey.com/) | ✅ trustworthy |
 | [bot.incolumitas.com](https://bot.incolumitas.com/) | ⚠️ 1 fail\* |
 | [Brotector](https://ttlns.github.io/brotector/) | ✅ 0 detections, a Playwright click too |
+| [fingerprint-scan.com](https://fingerprint-scan.com/) | ⚠️ bot score 15 of 100 |
+| [BrowserScan fingerprint](https://www.browserscan.net/) | ✅ authenticity 100 % |
+| [Pixelscan bot check](https://pixelscan.net/bot-check) | ✅ definitely a human |
+| [Selenium Detector](https://hmaker.github.io/selenium-detector/) | ✅ 0 detections |
 
 <sub>\* Only the old fpscanner `WEBDRIVER` test fails. The start time is a headless profile
 without a proxy, from the call to the local API until Chrome is ready.</sub>
+
+### Next to other tools
+
+The same bench for each tool in one Linux container on the same day: the same IP, timezone,
+screen and fonts, no proxy. The container has no GPU, so Chrome turns WebGL off there.
+
+| Detector | AntidetectBrowserSolution | Camoufox | SeleniumBase | Playwright |
+|---|---|---|---|---|
+| Own probe | ✅ 0 of 37 fail | ✅ 0 of 26 fail\* | ✅ 0 of 37 fail | ❌ 3 of 37 fail |
+| bot.sannysoft.com | ❌ no WebGL | ✅ | ❌ no WebGL | ❌ webdriver, SwiftShader |
+| CreepJS | ✅ | ⚠️ canvas | ✅ | ❌ 33 % headless |
+| rebrowser bot-detector | ✅ | ✅ | ❌ Runtime.enable | ❌ 4 red |
+| BrowserScan | ✅ | ✅ | ✅ | ❌ robot |
+| Pixelscan | ❌ masking | ❌ masking | ❌ masking | ❌ masking, automation |
+| deviceandbrowserinfo.com | ✅ | ✅ | ❌ bot | ❌ bot |
+| Fingerprint Pro playground | ✅ | ✅ | ✅ | ❌ bad bot |
+| iphey.com | ⚠️ no verdict | ✅ | ⚠️ no verdict | ❌ unreliable |
+| bot.incolumitas.com | ⚠️ 1 fail† | ❌ 1 fail | ⚠️ 1 fail† | ❌ 3 fail |
+| Brotector | ✅ | ✅ | ❌ runtime.enabled | ❌ tab crashed |
+| fingerprint-scan.com | ⚠️ bot score 39 | ⚠️ bot score 6 | ❌ bot score 99 | ❌ bot score 100 |
+| BrowserScan fingerprint | ✅ 100 % | ✅ 100 % | ✅ 100 % | ❌ 95 %, bot |
+| Pixelscan bot check | ✅ human | ✅ human | ❌ CDP | ❌ webdriver, CDP |
+| Selenium Detector | ✅ | ✅ | ✅ | ✅ |
+| **Passed** | **10 of 15** | **11 of 15** | **6 of 15** | **1 of 15** |
+
+<sub>\* Firefox has no Client Hints and no `window.chrome`: 11 checks do not apply. † The old
+fpscanner `WEBDRIVER` test. Camoufox 0.5.9 with its default fingerprint, which reports a GPU it
+does not have; SeleniumBase 4.59.2 in its Stealthy Playwright Mode; Playwright 1.65.3 with Google
+Chrome 158. December 2026, repeat it with [bench/compare.Dockerfile](bench/compare.Dockerfile).</sub>
 
 ## What you get
 
@@ -233,7 +266,8 @@ python -m bench.report chrome    # markdown table of one or more runs
 [bench/sites.py](bench/sites.py),
 reads their verdicts from an isolated world the page cannot see, saves screenshots and runs its
 own probe: 37 checks that the User-Agent, Client Hints, headers, workers, WebGL and `navigator`
-agree.
+agree. [bench/compare.Dockerfile](bench/compare.Dockerfile) runs the same bench for other tools,
+all in one Linux image.
 
 </details>
 
