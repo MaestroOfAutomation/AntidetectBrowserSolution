@@ -173,7 +173,12 @@ class GeoLocator:
                     message=answer.reason or '',
                 )
 
-            return await answer.json(content_type=None)
+            payload: object = await answer.json(content_type=None)
+            # aiohttp: an empty body b'' -> json() returns None.
+            if not isinstance(payload, dict):
+                raise ValueError(f'{url} answered without a JSON object')
+
+            return payload
 
     async def get_geo(self, proxy: Proxy) -> GeoInfo:
         """

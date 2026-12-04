@@ -3,9 +3,10 @@ import socket
 
 import pytest
 
+from antidetect.constants import GEO_SOURCE_URL_BY_NAME
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.structures import Proxy
-from tests.conftest import start_fake_http_proxy, start_fake_socks5
+from tests.conftest import start_empty_http_server, start_fake_http_proxy, start_fake_socks5
 
 
 def find_free_port() -> int:
@@ -54,6 +55,22 @@ async def test_socks5_gets_password_and_host_name():
         await GeoLocator().get_geo(proxy)
     assert ('ipwho.is', 443) in seen
     upstream.close()
+
+
+async def test_empty_answers_fail_every_source(monkeypatch: pytest.MonkeyPatch):
+    """Источники отвечают пустым телом: каждый считается сбоем, проверка падает с понятной причиной."""
+    site, site_port = await start_empty_http_server()
+    upstream, port = await start_fake_socks5('bob', 'secret', [])
+    monkeypatch.setattr(
+        'antidetect.geo.GEO_SOURCE_URL_BY_NAME',
+        dict.fromkeys(GEO_SOURCE_URL_BY_NAME, f'http://geo.example:{site_port}/'),
+    )
+    proxy = Proxy(scheme='socks5', host='127.0.0.1', port=port, username='bob', password='secret')
+    with pytest.raises(GeoLookupError) as failure:
+        await GeoLocator().get_geo(proxy)
+    assert str(failure.value) == 'unexpected answer'
+    upstream.close()
+    site.close()
 
 
 async def test_http_proxy_gets_password_as_is():

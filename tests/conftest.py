@@ -43,6 +43,18 @@ async def start_echo_server() -> tuple[asyncio.Server, int]:
     return await start_server(handle)
 
 
+async def start_empty_http_server() -> tuple[asyncio.Server, int]:
+    """HTTP-сервер, который отвечает 200 с пустым телом."""
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        await reader.readuntil(b'\r\n\r\n')
+        writer.write(b'HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n')
+        await writer.drain()
+        writer.close()
+
+    return await start_server(handle)
+
+
 async def start_fake_socks5(username: str, password: str, seen: list) -> tuple[asyncio.Server, int]:
     """SOCKS5 прокси, который требует логин и пароль и соединяет с целью."""
 
