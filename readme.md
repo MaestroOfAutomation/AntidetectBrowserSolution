@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/antidetect/gui/favicon.svg" width="84" height="84" alt="">
+<img src="antidetect/gui/favicon.svg" width="84" height="84" alt="">
 
 # AntidetectBrowserSolution
 
@@ -10,7 +10,7 @@ An antidetect browser with a GUI and a Python library, built on your real Google
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![Windows | macOS | Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-5b5bd6)](#quick-start)
 [![Tests](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/actions/workflows/ci.yml/badge.svg)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
 [![Telegram](https://img.shields.io/badge/Telegram-join-26A5E4?logo=telegram&logoColor=white)](https://t.me/maestroofautomation)
 
 [Quick start](#quick-start) · [Python library](#python-library) · [API and CDP](#local-api-and-cdp) · [Docker](#docker) · [Telegram](https://t.me/maestroofautomation)
@@ -18,8 +18,8 @@ An antidetect browser with a GUI and a Python library, built on your real Google
 <br>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-profiles-dark.png">
-  <img alt="Profiles in the GUI" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-profiles-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/gui-profiles-dark.png">
+  <img alt="Profiles in the GUI" src="docs/screenshots/gui-profiles-light.png">
 </picture>
 
 </div>
@@ -41,26 +41,24 @@ Playwright's `__pwInitScripts`. AntidetectBrowserSolution starts your real Googl
 a real person behind that proxy would have different: IP, timezone, language, geolocation and
 WebRTC.
 
-The same computer on the same day, version 1.x against 2.0
-([bench](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/tree/main/bench)):
+Results on public detectors ([bench](bench/)):
 
-| Detector | 1.x, injected fingerprint | 2.0, real Chrome |
-|---|---|---|
-| Own probe: User-Agent, Client Hints, headers, workers, WebGL | ❌ 11 of 37 checks fail | ✅ 0 fail |
-| [bot.sannysoft.com](https://bot.sannysoft.com/) | ✅ | ✅ |
-| [CreepJS](https://abrahamjuliot.github.io/creepjs/) | ❌ stealth 20 %, 4 red sections | ✅ headless 0 %, stealth 0 % |
-| [rebrowser bot-detector](https://bot-detector.rebrowser.net/) | ❌ 3 red | ✅ 0 red |
-| [BrowserScan](https://www.browserscan.net/bot-detection) | ✅ Normal | ✅ Normal |
-| [Pixelscan](https://pixelscan.net/fingerprint-check) | ❌ masking detected | ✅ consistent |
-| [deviceandbrowserinfo.com](https://deviceandbrowserinfo.com/are_you_a_bot) | ❌ you are a bot | ✅ you are human |
-| [Fingerprint Pro playground](https://demo.fingerprint.com/playground) | ❌ bad bot, tampering | ✅ not detected, suspect score 0 |
-| [iphey.com](https://iphey.com/) | ❌ unreliable | ✅ trustworthy |
-| [bot.incolumitas.com](https://bot.incolumitas.com/) | ❌ 4 fail | ⚠️ 1 fail\* |
-| [Brotector](https://ttlns.github.io/brotector/) | ❌ crashes the tab | ✅ 0 detections, a Playwright click too |
-| **Total** | **2 of 11** | **10 of 11** |
+| Detector | Result |
+|---|---|
+| Own probe: User-Agent, Client Hints, headers, workers, WebGL | ✅ 0 of 37 checks fail |
+| [bot.sannysoft.com](https://bot.sannysoft.com/) | ✅ |
+| [CreepJS](https://abrahamjuliot.github.io/creepjs/) | ✅ headless 0 %, stealth 0 % |
+| [rebrowser bot-detector](https://bot-detector.rebrowser.net/) | ✅ 0 red |
+| [BrowserScan](https://www.browserscan.net/bot-detection) | ✅ Normal |
+| [Pixelscan](https://pixelscan.net/fingerprint-check) | ✅ consistent |
+| [deviceandbrowserinfo.com](https://deviceandbrowserinfo.com/are_you_a_bot) | ✅ you are human |
+| [Fingerprint Pro playground](https://demo.fingerprint.com/playground) | ✅ not detected, suspect score 0 |
+| [iphey.com](https://iphey.com/) | ✅ trustworthy |
+| [bot.incolumitas.com](https://bot.incolumitas.com/) | ⚠️ 1 fail\* |
+| [Brotector](https://ttlns.github.io/brotector/) | ✅ 0 detections, a Playwright click too |
 
-<sub>\* The old fpscanner `WEBDRIVER` test, which 1.x fails too. The start time is a headless
-profile without a proxy, from the call to the local API until Chrome is ready.</sub>
+<sub>\* Only the old fpscanner `WEBDRIVER` test fails. The start time is a headless profile
+without a proxy, from the call to the local API until Chrome is ready.</sub>
 
 ## What you get
 
@@ -82,7 +80,7 @@ profile without a proxy, from the call to the local API until Chrome is ready.</
 
 | Editor | Proxy pool | Paste a list |
 |---|---|---|
-| ![Editor](https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-editor-light.png) | ![Proxies](https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-proxies-light.png) | ![Add proxies](https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-proxies-add-light.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/gui-editor-dark.png"><img alt="Editor" src="docs/screenshots/gui-editor-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/gui-proxies-dark.png"><img alt="Proxies" src="docs/screenshots/gui-proxies-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/gui-proxies-add-dark.png"><img alt="Add proxies" src="docs/screenshots/gui-proxies-add-light.png"></picture> |
 
 ## Quick start
 
@@ -97,10 +95,6 @@ run.bat       # Windows
 
 The GUI opens at http://127.0.0.1:8188. Each start pulls updates with `git pull` and installs
 what changed in `venv`. Profiles live in `user_data/`, and `ANTIDETECT_HOME` moves them.
-
-Coming from 1.x? Run your old `run.sh` or `run.bat` as always. Profiles, proxies, tabs, cookies
-and logins convert on the first start, and the 1.x files stay untouched
-([details](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/antidetect/legacy/README.md)).
 
 ## Python library
 
@@ -178,8 +172,8 @@ themselves away through it. Without `--token` the API answers only `localhost` a
 requests from web pages of other sites. With `--token` or `ANTIDETECT_TOKEN`, every request needs
 the `X-Token` header.
 
-Guide: [docs/api.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/api.md).
-Contract: [docs/openapi.json](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/openapi.json),
+Guide: [docs/api.md](docs/api.md).
+Contract: [docs/openapi.json](docs/openapi.json),
 also served at `GET /api/openapi.json`.
 
 ## Docker
@@ -236,7 +230,7 @@ python -m bench.report chrome    # markdown table of one or more runs
 ```
 
 `bench` opens a profile, visits the detector sites of
-[bench/sites.py](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/bench/sites.py),
+[bench/sites.py](bench/sites.py),
 reads their verdicts from an isolated world the page cannot see, saves screenshots and runs its
 own probe: 37 checks that the User-Agent, Client Hints, headers, workers, WebGL and `navigator`
 agree.
@@ -246,6 +240,8 @@ agree.
 <details>
 <summary><b>Good to know</b></summary>
 
+- Profiles of earlier versions convert on the first start, and their files stay untouched
+  ([details](antidetect/legacy/README.md)).
 - Profiles on one computer share its GPU, screen and fonts: they differ by storage, IP,
   timezone and language.
 - Google Chrome ignores `--load-extension` since version 137. The app loads the `extensions`
@@ -268,8 +264,8 @@ pytest -q && ruff check .
 ```
 
 Every pull request runs the tests on Windows, macOS and Linux. Changes:
-[CHANGELOG.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/CHANGELOG.md).
+[CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-[MIT](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/LICENSE)
+[MIT](LICENSE)
