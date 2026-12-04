@@ -1,3 +1,7 @@
-aioconsole==0.8.1
-browserforge==1.2.1
-playwright==1.50.0
+patchright==1.64.4
+nicegui==4.1.0
+pydantic>=2.14,<3
+aiohttp>=3.14,<4
+aiohttp-socks>=0.12,<1
+loguru>=0.8,<0.9
+# Optional: pywebview>=6.2 for "python main.py gui --native", an own window instead of a browser tab
