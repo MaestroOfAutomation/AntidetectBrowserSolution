@@ -1,6 +1,7 @@
 from loguru import logger
 
 from antidetect.gui.constants import LOG_LINES_LIMIT
+from antidetect.install import Installation
 from antidetect.manager import ProfileEvent, ProfileManager
 from antidetect.structures import ProfileStatus
 
@@ -16,6 +17,8 @@ class GuiState:
         self.log_lines: list[str] = []
         self.log_count: int = 0
         self.checking_proxy_ids: set[str] = set()
+        self.installation: Installation = Installation()
+        self.latest_version: str | None = None
         manager.subscribe(self.on_profile_event)
         logger.add(
             self.write_log,

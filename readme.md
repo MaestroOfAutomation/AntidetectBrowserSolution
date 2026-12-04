@@ -1,16 +1,17 @@
 <div align="center">
 
-<img src="antidetect/gui/favicon.svg" width="84" height="84" alt="">
+<img src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/antidetect/gui/favicon.svg" width="84" height="84" alt="">
 
 # AntidetectBrowserSolution
 
 **Browser profiles that look like separate, ordinary people.**<br>
 An antidetect browser with a GUI and a Python library, built on your real Google Chrome.
 
+[![PyPI](https://img.shields.io/pypi/v/antidetect?color=5b5bd6&label=pypi)](https://pypi.org/project/antidetect/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![Windows | macOS | Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-5b5bd6)](#quick-start)
 [![Tests](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/actions/workflows/ci.yml/badge.svg)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/LICENSE)
 [![Telegram](https://img.shields.io/badge/Telegram-join-26A5E4?logo=telegram&logoColor=white)](https://t.me/maestroofautomation)
 
 [Quick start](#quick-start) · [Python library](#python-library) · [API and CDP](#local-api-and-cdp) · [Docker](#docker) · [Telegram](https://t.me/maestroofautomation)
@@ -18,8 +19,8 @@ An antidetect browser with a GUI and a Python library, built on your real Google
 <br>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/gui-profiles-dark.png">
-  <img alt="Profiles in the GUI" src="docs/screenshots/gui-profiles-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-profiles-dark.png">
+  <img alt="Profiles in the GUI" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-profiles-light.png">
 </picture>
 
 </div>
@@ -41,7 +42,7 @@ Playwright's `__pwInitScripts`. AntidetectBrowserSolution starts your real Googl
 a real person behind that proxy would have different: IP, timezone, language, geolocation and
 WebRTC.
 
-On a desktop with Google Chrome ([bench](bench/)):
+On a desktop with Google Chrome ([bench](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/tree/main/bench/)):
 
 | Detector | Result |
 |---|---|
@@ -91,7 +92,7 @@ screen and fonts, no proxy. The container has no GPU, so Chrome turns WebGL off 
 <sub>\* Firefox has no Client Hints and no `window.chrome`: 11 checks do not apply. † The old
 fpscanner `WEBDRIVER` test. Camoufox 0.5.9 with its default fingerprint, which reports a GPU it
 does not have; SeleniumBase 4.59.2 in its Stealthy Playwright Mode; Playwright 1.65.3 with Google
-Chrome 158. December 2026, repeat it with [bench/compare.Dockerfile](bench/compare.Dockerfile).</sub>
+Chrome 158. December 2026, repeat it with [bench/compare.Dockerfile](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/bench/compare.Dockerfile).</sub>
 
 ## What you get
 
@@ -113,11 +114,43 @@ Chrome 158. December 2026, repeat it with [bench/compare.Dockerfile](bench/compa
 
 | Editor | Proxy pool | Paste a list |
 |---|---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/gui-editor-dark.png"><img alt="Editor" src="docs/screenshots/gui-editor-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/gui-proxies-dark.png"><img alt="Proxies" src="docs/screenshots/gui-proxies-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/gui-proxies-add-dark.png"><img alt="Add proxies" src="docs/screenshots/gui-proxies-add-light.png"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-editor-dark.png"><img alt="Editor" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-editor-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-proxies-dark.png"><img alt="Proxies" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-proxies-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-proxies-add-dark.png"><img alt="Add proxies" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-proxies-add-light.png"></picture> |
 
 ## Quick start
 
-You need Python 3.11+ and Google Chrome. Without Chrome the script installs Chromium.
+Windows, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases/latest/download/install.ps1 | iex"
+```
+
+macOS and Linux:
+
+```bash
+curl -LsSf https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases/latest/download/install.sh | sh
+```
+
+The script installs [uv](https://docs.astral.sh/uv/) with a Python 3.13 of its own, then the app,
+and adds it to the Start menu and the desktop, Applications or the app menu. Without Google Chrome
+it downloads Chromium. Start the app from there or with `antidetect`: the GUI opens in its own
+window on Windows and macOS, and at http://127.0.0.1:8188 on Linux. Profiles live in
+`~/.antidetect-browser-solution`, and `ANTIDETECT_HOME` moves them.
+
+<details>
+<summary><b>Other ways to install</b></summary>
+
+The package is [antidetect on PyPI](https://pypi.org/project/antidetect/):
+
+```bash
+uv tool install "antidetect[native]"   # or: pipx install "antidetect[native]"
+antidetect shortcut                    # Start menu, Applications or app menu
+uvx antidetect                         # run without installing
+```
+
+`[native]` adds pywebview for the window of its own on Windows and macOS. Without Google Chrome
+run `antidetect browsers --install` once.
+
+From the source, with `git pull` on every start:
 
 ```bash
 git clone https://github.com/MaestroOfAutomation/AntidetectBrowserSolution.git
@@ -126,14 +159,29 @@ cd AntidetectBrowserSolution
 run.bat       # Windows
 ```
 
-The GUI opens at http://127.0.0.1:8188. Each start pulls updates with `git pull` and installs
-what changed in `venv`. Profiles live in `user_data/`, and `ANTIDETECT_HOME` moves them.
+A checkout keeps profiles in `user_data/` and extensions in `extensions/`. To switch to the
+installed app, move them to `~/.antidetect-browser-solution/` and
+`~/.antidetect-browser-solution/extensions/`.
+
+</details>
+
+### Updates
+
+Once a day the app asks PyPI for the latest version and then shows **Update to** in its header.
+Quit the app and run the install script again, or the command of your install:
+
+```bash
+uv tool upgrade antidetect    # pipx upgrade antidetect, pip install -U antidetect
+```
+
+A checkout updates itself on start. The check is one request to `pypi.org/pypi/antidetect/json`
+without your profiles or settings. Settings → Updates turns it off.
 
 ## Python library
 
 ```bash
-pip install git+https://github.com/MaestroOfAutomation/AntidetectBrowserSolution.git
-patchright install --no-shell chromium   # only without Google Chrome
+pip install antidetect
+antidetect browsers --install   # only without Google Chrome
 ```
 
 ```python
@@ -205,15 +253,20 @@ themselves away through it. Without `--token` the API answers only `localhost` a
 requests from web pages of other sites. With `--token` or `ANTIDETECT_TOKEN`, every request needs
 the `X-Token` header.
 
-Guide: [docs/api.md](docs/api.md).
-Contract: [docs/openapi.json](docs/openapi.json),
+Guide: [docs/api.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/api.md).
+Contract: [docs/openapi.json](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/openapi.json),
 also served at `GET /api/openapi.json`.
 
 ## Docker
 
 ```bash
-docker compose up --build    # GUI and API at http://127.0.0.1:8188, profiles in ./docker-data
+docker run -d --name antidetect -p 127.0.0.1:8188:8188 --shm-size 2g \
+  -v antidetect-data:/data ghcr.io/maestroofautomation/antidetect-browser-solution
 ```
+
+The GUI and the API are at http://127.0.0.1:8188, profiles stay in the volume `antidetect-data`.
+To update, pull the image, remove the container and run it again. In a checkout
+`docker compose up --build` builds the image and keeps profiles in `./docker-data`.
 
 Browsers run with a window on a virtual display. Google builds no Chrome for Linux arm64, so
 there new profiles use Chromium, which detectors that look for the Google Chrome brand flag: run
@@ -224,18 +277,19 @@ container is UTC: set `TZ` to the zone of the server, or give profiles a proxy.
 <summary><b>Command line</b></summary>
 
 ```bash
-python main.py                                   # GUI, same as: python main.py gui
-python main.py gui --port 8188 --native          # own window, needs: pip install pywebview
-python main.py browsers                          # which browsers are ready
-python main.py proxies add proxies.txt --tag mobile
-python main.py proxies check                     # exit IP, country, timezone of every proxy
-python main.py create shop-1 --proxy socks5://user:pass@1.2.3.4:1080 --tag shop
-python main.py start shop-1 --cdp                # print a CDP address for automation
-python main.py list
-python main.py delete shop-1
+antidetect                                   # GUI, same as: antidetect gui
+antidetect gui --port 8188 --native          # own window, needs: antidetect[native]
+antidetect browsers                          # which browsers are ready
+antidetect proxies add proxies.txt --tag mobile
+antidetect proxies check                     # exit IP, country, timezone of every proxy
+antidetect create shop-1 --proxy socks5://user:pass@1.2.3.4:1080 --tag shop
+antidetect start shop-1 --cdp                # print a CDP address for automation
+antidetect list
+antidetect delete shop-1
+antidetect shortcut --remove                 # delete the shortcuts
 ```
 
-After `pip install` the same commands run as `antidetect ...`.
+In a checkout the same commands run as `python main.py ...`.
 
 </details>
 
@@ -263,10 +317,10 @@ python -m bench.report chrome    # markdown table of one or more runs
 ```
 
 `bench` opens a profile, visits the detector sites of
-[bench/sites.py](bench/sites.py),
+[bench/sites.py](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/bench/sites.py),
 reads their verdicts from an isolated world the page cannot see, saves screenshots and runs its
 own probe: 37 checks that the User-Agent, Client Hints, headers, workers, WebGL and `navigator`
-agree. [bench/compare.Dockerfile](bench/compare.Dockerfile) runs the same bench for other tools,
+agree. [bench/compare.Dockerfile](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/bench/compare.Dockerfile) runs the same bench for other tools,
 all in one Linux image.
 
 </details>
@@ -275,7 +329,7 @@ all in one Linux image.
 <summary><b>Good to know</b></summary>
 
 - Profiles of earlier versions convert on the first start, and their files stay untouched
-  ([details](antidetect/legacy/README.md)).
+  ([details](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/antidetect/legacy/README.md)).
 - Profiles on one computer share its GPU, screen and fonts: they differ by storage, IP,
   timezone and language.
 - Google Chrome ignores `--load-extension` since version 137. The app loads the `extensions`
@@ -298,8 +352,8 @@ pytest -q && ruff check .
 ```
 
 Every pull request runs the tests on Windows, macOS and Linux. Changes:
-[CHANGELOG.md](CHANGELOG.md).
+[CHANGELOG.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/CHANGELOG.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/LICENSE)

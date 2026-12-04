@@ -6,6 +6,7 @@ PRIMARY_COLOR = '#5b5bd6'
 HEADER_STYLE = 'background: #15151f; border-bottom: 1px solid rgba(255, 255, 255, 0.06)'
 REPOSITORY_URL = 'https://github.com/MaestroOfAutomation/AntidetectBrowserSolution'
 API_GUIDE_URL = f'{REPOSITORY_URL}/blob/main/docs/api.md'
+RELEASES_URL = f'{REPOSITORY_URL}/releases'
 COMMUNITY_URL = 'https://t.me/maestroofautomation'
 REFRESH_INTERVAL_S = 0.5
 BULK_START_CONCURRENCY = 3

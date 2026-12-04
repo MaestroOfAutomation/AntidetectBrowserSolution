@@ -1,6 +1,7 @@
 # AntidetectBrowserSolution in a container: GUI and local API on :8188, browsers headful on a virtual display.
 # docker compose up --build   →   http://127.0.0.1:8188
 FROM python:3.15-slim-trixie
+LABEL org.opencontainers.image.source="https://github.com/MaestroOfAutomation/AntidetectBrowserSolution"
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -20,7 +21,7 @@ WORKDIR /app
 COPY pyproject.toml ./
 RUN mkdir antidetect && echo "__version__ = '0'" > antidetect/__init__.py && touch readme.md \
     && pip install ".[dev]" \
-    && pip uninstall -y AntidetectBrowserSolution && rm -rf antidetect readme.md build ./*.egg-info
+    && pip uninstall -y antidetect && rm -rf antidetect readme.md build ./*.egg-info
 
 # Google Chrome has no Linux arm64 build: there profiles with the chrome browser fail and need chromium.
 RUN if [ "$(dpkg --print-architecture)" = "amd64" ]; then patchright install --with-deps --no-shell chrome chromium; \

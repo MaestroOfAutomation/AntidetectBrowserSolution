@@ -3,7 +3,30 @@ from pathlib import Path
 import aiohttp
 from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 
+from antidetect.structures import InstallKind
+
 APP_TITLE = 'AntidetectBrowserSolution'
+APP_DESCRIPTION = 'Antidetect Chrome profiles with their own proxy, location and storage'
+APP_BUNDLE_ID = 'com.maestroofautomation.antidetect'
+PACKAGE_NAME = 'antidetect'
+GUI_SCRIPT = 'antidetect-gui'
+PYPI_JSON_URL = f'https://pypi.org/pypi/{PACKAGE_NAME}/json'
+UPDATE_COMMAND_BY_INSTALL_KIND: dict[InstallKind, str] = {
+    InstallKind.CHECKOUT: 'git pull',
+    InstallKind.DOCKER: 'docker pull ghcr.io/maestroofautomation/antidetect-browser-solution',
+    InstallKind.UV_TOOL: f'uv tool upgrade {PACKAGE_NAME}',
+    InstallKind.UVX: f'uvx {PACKAGE_NAME}@latest',
+    InstallKind.PIPX: f'pipx upgrade {PACKAGE_NAME}',
+    InstallKind.PIP: f'pip install -U {PACKAGE_NAME}',
+}
+# uv and pipx leave a file in the environment of a tool: '.../uv/tools/antidetect/uv-receipt.toml'.
+INSTALL_KIND_BY_MARKER_FILE: dict[str, InstallKind] = {
+    'uv-receipt.toml': InstallKind.UV_TOOL,
+    'pipx_metadata.json': InstallKind.PIPX,
+}
+DOCKER_MARKER_PATH: Path = Path('/.dockerenv')
+ICONS_PATH: Path = Path(__file__).resolve().parent / 'icons'
+DESKTOP_ENTRY_FILE = 'antidetect-browser-solution.desktop'
 
 ROOT_PATH: Path = Path(__file__).resolve().parent.parent
 CHECKOUT_DATA_PATH: Path = ROOT_PATH / 'user_data'

@@ -16,6 +16,18 @@ class BrowserKind(StrEnum):
     CHROMIUM = 'chromium'
 
 
+class InstallKind(StrEnum):
+    """
+    Way the running app was installed.
+    """
+    CHECKOUT = 'checkout'
+    DOCKER = 'docker'
+    UV_TOOL = 'uv_tool'
+    UVX = 'uvx'
+    PIPX = 'pipx'
+    PIP = 'pip'
+
+
 class WebRtcPolicy(StrEnum):
     """
     Addresses that WebRTC may reveal.
@@ -147,6 +159,7 @@ class Settings(BaseModel):
     chrome_path: str | None = None
     gui_port: int = 8188
     restore_tabs: bool = True
+    check_updates: bool = True
     legacy_converted: int = 0
 
 

@@ -1,7 +1,9 @@
+import asyncio
 import socket
 import webbrowser
 from pathlib import Path
 
+import aiohttp
 from loguru import logger
 from nicegui import app, ui
 
@@ -14,6 +16,7 @@ from antidetect.gui.constants import (
     HEADER_STYLE,
     NATIVE_WINDOW_SIZE,
     PRIMARY_COLOR,
+    RELEASES_URL,
     REPOSITORY_URL,
     SHORTCUTS_SCRIPT,
 )
@@ -59,6 +62,27 @@ class GuiShell:
                 ).props('unelevated no-caps color=negative')
         dialog.open()
 
+    @staticmethod
+    def _generate_update_title(version: str | None) -> str:
+        """
+        Generate the text of the header button about a new version: '2.2.0' -> 'Update to 2.2.0'.
+        """
+        return f'Update to {version}'
+
+    def _show_update(self):
+        """
+        Show the new version with its changes and the command that installs it.
+        """
+        version: str = self.state.latest_version
+        with ui.dialog() as dialog, ui.card().classes('q-pa-lg').style('min-width: 420px'):
+            ui.label(f'Version {version} is out').classes('text-h6')
+            ui.label(f'You have {__version__}. Quit the app, then run:').classes('text-body2')
+            ui.code(self.state.installation.update_command, language='bash').classes('w-full')
+            with ui.row().classes('w-full items-center justify-between'):
+                ui.link("What's new", f'{RELEASES_URL}/tag/v{version}', new_tab=True)
+                ui.button('Close', on_click=dialog.close).props('flat no-caps')
+        dialog.open()
+
     def _add_header(self):
         """
         Add the top bar with the name, the version and the theme switch.
@@ -69,6 +93,14 @@ class GuiShell:
             ui.label(APP_TITLE).classes('text-subtitle1 text-weight-bold text-white')
             ui.badge(f'v{__version__}', color='grey-8').props('rounded')
             ui.space()
+            update_button: ui.button = ui.button(icon='upgrade', on_click=self._show_update)
+            update_button.props('flat no-caps color=white').tooltip('A new version is out')
+            update_button.bind_text_from(
+                self.state,
+                'latest_version',
+                backward=self._generate_update_title,
+            )
+            update_button.bind_visibility_from(self.state, 'latest_version', backward=bool)
             ui.button(
                 icon='contrast',
                 on_click=lambda: dark.set_value(not dark.value),
@@ -150,6 +182,7 @@ class GuiServer:
         self.api_port: int = manager.store.settings.gui_port
         self.api_token: str | None = None
         self.can_quit: bool = False
+        self.update_interval_s: float = 60 * 60 * 24  # 1 day
 
     def _render_index(self):
         """
@@ -161,6 +194,28 @@ class GuiServer:
             api_token=self.api_token,
             can_quit=self.can_quit,
         ).render()
+
+    async def _check_version(self):
+        """
+        Remember the version on PyPI when it is newer than the running one.
+        """
+        version: str = await self.state.installation.fetch_latest_version()
+        if self.state.installation.is_newer(version):
+            self.state.latest_version = version
+
+    async def update_worker(self):
+        """
+        Ask PyPI once a day if a new version is out.
+        """
+        while True:
+            if self.manager.store.settings.check_updates:
+                try:
+                    await self._check_version()
+
+                except (aiohttp.ClientError, TimeoutError) as error:
+                    logger.warning('Failed to check for a new version', error=str(error))
+
+            await asyncio.sleep(self.update_interval_s)
 
     def is_port_busy(self) -> bool:
         """
@@ -197,6 +252,7 @@ class GuiServer:
 
         LocalApi(self.manager).register(app=app, token=token)
         app.on_shutdown(self.manager.stop_all)
+        app.on_startup(self.update_worker)
         ui.add_css(GLOBAL_CSS, shared=True)
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)
         ui.page('/')(self._render_index)

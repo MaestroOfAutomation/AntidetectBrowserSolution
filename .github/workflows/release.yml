@@ -1,0 +1,141 @@
+# A merge to main that raises __version__ publishes it: PyPI, the Docker image on ghcr, then the GitHub release
+# with the installers. Other merges stop after the version check.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      is_new: ${{ steps.version.outputs.is_new }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare __version__ with the releases
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n "s/^__version__ = '\(.*\)'$/\1/p" antidetect/__init__.py)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "v$version is released already"
+            echo "is_new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "v$version is new"
+            echo "is_new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  ci:
+    name: CI
+    needs: version
+    if: needs.version.outputs.is_new == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  pypi:
+    name: PyPI
+    needs: [version, ci]
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/antidetect/${{ needs.version.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          # A rerun after a failed later job finds the files on PyPI already.
+          skip-existing: true
+
+  docker:
+    name: Docker image
+    needs: [version, ci]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Google builds no Chrome for Linux arm64: the image is amd64 only.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/maestroofautomation/antidetect-browser-solution:${{ needs.version.outputs.version }}
+            ghcr.io/maestroofautomation/antidetect-browser-solution:latest
+
+  github:
+    name: GitHub release
+    needs: [version, pypi, docker]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          download="https://github.com/$GITHUB_REPOSITORY/releases/latest/download"
+          {
+            echo '## Install or update'
+            echo
+            echo 'Windows, in PowerShell:'
+            echo '```powershell'
+            echo "powershell -ExecutionPolicy ByPass -c \"irm $download/install.ps1 | iex\""
+            echo '```'
+            echo 'macOS and Linux:'
+            echo '```bash'
+            echo "curl -LsSf $download/install.sh | sh"
+            echo '```'
+            echo "Or \`uv tool install antidetect\`, \`pipx install antidetect\`, \`pip install antidetect\`."
+            echo
+            awk -v heading="## [$VERSION]" '
+              index($0, heading) == 1 { found = 1; next }
+              found && /^## \[/ { exit }
+              found { print }
+            ' CHANGELOG.md
+          } > notes.md
+          grep -q '^### ' notes.md
+          gh release create "v$VERSION" dist/* install.sh install.ps1 \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "AntidetectBrowserSolution $VERSION" \
+            --notes-file notes.md

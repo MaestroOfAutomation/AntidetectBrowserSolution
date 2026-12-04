@@ -1,16 +1,19 @@
-# Checks of every pull request and of every merge to main: lint, tests on three systems, the Docker image.
+# Checks of every pull request and of every merge to main: lint, tests on three systems, the package with
+# its installers, the Docker image. release.yml calls it before it publishes a version.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
 
+# github.workflow is the caller in a call from release.yml: the release does not queue behind CI of the same push.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -50,6 +53,72 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Tests
         run: python -m pytest -q -p no:cacheprovider
+
+  package:
+    name: Package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+      - name: Install build and twine
+        run: python -m pip install build==1.6.1 twine==7.0.0
+      - name: Build the sdist and the wheel
+        run: python -m build
+      - name: Check the metadata
+        run: twine check --strict dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  installer:
+    name: Installer on ${{ matrix.os }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    env:
+      # The installer takes the wheel of this commit from dist and its dependencies from PyPI.
+      UV_FIND_LINKS: ${{ github.workspace }}/dist
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Run install.sh
+        if: runner.os != 'Windows'
+        run: sh install.sh
+      # Actions starts PowerShell with 'Stop', which turns the progress uv writes to stderr into errors.
+      - name: Run install.ps1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Get-Content -Raw install.ps1 | Invoke-Expression
+      - name: Check the installed app
+        shell: bash
+        run: |
+          PATH="$HOME/.local/bin:$PATH"
+          version="$(sed -n "s/^__version__ = '\(.*\)'$/\1/p" antidetect/__init__.py)"
+          test "$(antidetect --version)" = "AntidetectBrowserSolution $version"
+          antidetect browsers
+          antidetect gui --no-show --port 8199 &
+          gui_pid=$!
+          curl --silent --fail --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8199/ > /dev/null
+          kill "$gui_pid"
+          removed="$(antidetect shortcut --remove)"
+          echo "$removed"
+          test "$(echo "$removed" | wc -l)" -eq "$([ "$RUNNER_OS" = Windows ] && echo 2 || echo 1)"
 
   docker:
     name: Docker image

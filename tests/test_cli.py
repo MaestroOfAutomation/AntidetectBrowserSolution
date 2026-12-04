@@ -1,11 +1,14 @@
+import importlib.util
 import io
 import os
 import sys
 from pathlib import Path
 
 import pytest
+from loguru import logger
 
 from antidetect import __version__
+from antidetect.__main__ import main_gui
 from antidetect.browser import ChromeSetup
 from antidetect.cli import Cli
 
@@ -124,3 +127,61 @@ def test_built_app_restores_library_path(monkeypatch: pytest.MonkeyPatch, origin
         monkeypatch.setenv('LD_LIBRARY_PATH_ORIG', original_path)
     Cli.prepare_frozen_env()
     assert os.environ.get('LD_LIBRARY_PATH') == original_path
+
+
+def test_shortcut_command_writes_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """shortcut пишет путь ярлыка, shortcut --remove удаляет его и пишет тот же путь."""
+    bin_path = tmp_path / 'tool' / 'bin'
+    bin_path.mkdir(parents=True)
+    (bin_path / 'antidetect-gui').touch()
+    monkeypatch.setattr(sys, 'executable', str(bin_path / 'python'))
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path / 'share'))
+    entry_path = tmp_path / 'share' / 'applications' / 'antidetect-browser-solution.desktop'
+    assert run_cli(monkeypatch, tmp_path / 'data', 'shortcut') == f'{entry_path}\n'
+    assert entry_path.exists()
+    assert run_cli(monkeypatch, tmp_path / 'data', 'shortcut', '--remove') == f'{entry_path}\n'
+    assert not entry_path.exists()
+
+
+def test_run_without_console_writes_to_devnull(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Ярлык Windows запускает приложение без консоли, sys.stdout = None: CLI пишет в devnull и не падает."""
+    monkeypatch.setattr('sys.stdout', None)
+    monkeypatch.setattr('sys.stderr', None)
+    with pytest.raises(SystemExit) as stop:
+        Cli().run(['--data', str(tmp_path), '--version'])
+    assert stop.value.code == 0
+    assert sys.stdout.name == os.devnull
+    assert sys.stderr.name == os.devnull
+    logger.remove()
+    sys.stdout.close()
+    sys.stderr.close()
+
+
+@pytest.mark.parametrize(
+    ('platform', 'has_pywebview', 'argv'),
+    [
+        ('darwin', True, ['gui', '--native']),
+        ('win32', True, ['gui', '--native']),
+        ('darwin', False, ['gui']),
+        ('linux', True, ['gui']),
+    ],
+)
+def test_gui_script_native_with_pywebview(
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    has_pywebview: bool,
+    argv: list[str],
+):
+    """Ярлык открывает своё окно, когда pywebview стоит на Windows или macOS, иначе вкладку браузера."""
+    find_spec = importlib.util.find_spec
+    runs = []
+    monkeypatch.setattr(sys, 'platform', platform)
+    monkeypatch.setattr(
+        importlib.util,
+        'find_spec',
+        lambda name: (object() if has_pywebview else None) if name == 'webview' else find_spec(name),
+    )
+    monkeypatch.setattr(Cli, 'run', lambda cli, arguments: runs.append(arguments))
+    main_gui()
+    assert runs == [argv]
