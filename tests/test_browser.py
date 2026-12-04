@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -127,6 +128,8 @@ def test_timezone_through_env_except_windows(tmp_path: Path, monkeypatch: pytest
     plan = make_plan(tmp_path, Profile(name='Shop'))
     monkeypatch.delenv('TZ', raising=False)
     monkeypatch.setattr(sys, 'platform', 'linux')
+    # На Windows нет os.geteuid.
+    monkeypatch.setattr(os, 'geteuid', lambda: 1000, raising=False)
     assert setup.generate_env(plan)['TZ'] == 'Europe/Berlin'
     assert 'timezone_id' not in setup.generate_options(plan)
     monkeypatch.setattr(sys, 'platform', 'win32')
