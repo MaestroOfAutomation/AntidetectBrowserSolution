@@ -289,17 +289,26 @@ SITES: list[SiteSpec] = [
         ready=r'''/Fingerprint collected successfully/.test(document.body ? document.body.innerText : "")''',
         ready_timeout_ms=45000,
         extract=r'''
-      // "Bot score 39/100" then a line per category: "Hardware / OS: MEDIUM", "+21"
+      // "Bot score", "15", "/100", "Looks like a person", then per category "Browser", "+15", "Medium";
+      // until December 2026 "Bot score 39/100", "Hardware / OS: MEDIUM", "+21"
       const ls = lines();
       const score = rx(/Bot score\s*(\d+)\s*\/\s*100/i);
       const levels = {};
       for (const label of ["Hardware / OS", "Browser", "Network / proxy"]) {
-        const i = ls.findIndex(l => l.startsWith(label + ":"));
-        if (i >= 0) levels[label] = ls[i].slice(label.length + 1).trim() + (/^\+\d+$/.test(ls[i + 1] || "") ? " " + ls[i + 1] : "");
+        const i = ls.findIndex(l => l === label || l.startsWith(label + ":"));
+        if (i < 0) continue;
+        let level = ls[i].startsWith(label + ":") ? ls[i].slice(label.length + 1).trim().toUpperCase() : "", points = "";
+        for (const l of ls.slice(i + 1, i + 3)) {
+          if (/^\+\d+$/.test(l)) { points = l; continue; }
+          if (!level && /^(low|medium|high)$/i.test(l)) level = l.toUpperCase();
+          break;
+        }
+        if (level) levels[label] = level + (points ? " " + points : "");
       }
+      const label = (ls.find(l => /^Looks like an? (person|bot)$/i.test(l)) || "").toLowerCase();
       const done = /Fingerprint collected successfully/.test(T());
       const parts = Object.entries(levels).map(([k, v]) => k + " " + v);
-      return { verdict: (done ? "bot score " + score + "/100" : "scan did not finish") + (parts.length ? " | " + parts.join(", ") : ""), score: done && score !== null ? Number(score) : null, details: { levels } };
+      return { verdict: (done ? "bot score " + score + "/100" : "scan did not finish") + (label ? " | " + label : "") + (parts.length ? " | " + parts.join(", ") : ""), score: done && score !== null ? Number(score) : null, details: { levels, label } };
     ''',
     ),
     SiteSpec(

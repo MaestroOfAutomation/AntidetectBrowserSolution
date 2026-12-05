@@ -76,12 +76,14 @@ async def launch_current(
     profile_name: str,
     browser: str | None,
     proxy: str | None,
+    fingerprint_platform: str | None,
+    device: str | None,
     headless: bool,
     data_path: Path | None,
 ) -> LaunchedTarget:
     """Start a profile through the current antidetect package."""
     from antidetect.manager import ProfileManager
-    from antidetect.structures import BrowserKind, Profile
+    from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
 
     manager = ProfileManager(data_path)
     store = manager.store
@@ -89,6 +91,10 @@ async def launch_current(
     changes: dict = {}
     if browser:
         changes['browser'] = BrowserKind(browser)
+    if fingerprint_platform:
+        changes['fingerprint_platform'] = FingerprintPlatform(fingerprint_platform)
+    if device:
+        changes['device'] = device
     if proxy:
         entries = store.add_proxies(proxies=[store.parser.parse(proxy)], tags=['bench'])
         changes['proxy_id'] = entries[0].proxy_id
@@ -103,6 +109,8 @@ async def launch_current(
     info: dict = {
         'target': 'current',
         'browser': profile.browser.value,
+        'fingerprint_platform': profile.fingerprint_platform,
+        'device': profile.device,
         'proxy': session.plan.proxy.masked if session.plan.proxy else None,
         'exit_country': geo.country_code if geo else None,
         'timezone': session.plan.timezone,
