@@ -1,3 +1,5 @@
+import importlib.util
+import json
 import os
 import plistlib
 import shlex
@@ -22,8 +24,12 @@ from antidetect.constants import (
     PYPI_JSON_URL,
     ROOT_PATH,
     UPDATE_COMMAND_BY_INSTALL_KIND,
+    UPDATED_TO_ENV,
+    UPDATER_PATH,
+    UV_INSTALL_PATH,
 )
-from antidetect.structures import InstallKind
+from antidetect.structures import InstallKind, UpdatePlan
+from antidetect.updater import CREATION_FLAGS
 
 
 class ShortcutError(Exception):
@@ -40,6 +46,7 @@ class Installation:
     def __init__(self):
         self.kind: InstallKind = self.determine_kind()
         self.timeout_s: float = 10.0
+        self.update_process: subprocess.Popen | None = None
 
     @property
     def update_command(self) -> str:
@@ -121,6 +128,77 @@ class Installation:
             payload: dict = await response.json()
 
         return payload['info']['version']
+
+    @staticmethod
+    def _find_program(name: str) -> str | None:
+        """
+        Return the path of a program on PATH or in the folder of the uv installer.
+        """
+        found: str | None = shutil.which(name)
+        if found:
+            return found
+
+        file_name: str = f'{name}.exe' if sys.platform == 'win32' else name
+        program_path: Path = UV_INSTALL_PATH / file_name
+
+        return str(program_path) if program_path.exists() else None
+
+    def determine_update_argv(self) -> list[str] | None:
+        """
+        Return the command that updates this installation, None when only the user can run it.
+        """
+        if self.kind is InstallKind.UV_TOOL:
+            uv_path: str | None = self._find_program('uv')
+
+            return [uv_path, 'tool', 'upgrade', PACKAGE_NAME] if uv_path else None
+
+        if self.kind is InstallKind.PIPX:
+            pipx_path: str | None = self._find_program('pipx')
+
+            return [pipx_path, 'upgrade', PACKAGE_NAME] if pipx_path else None
+
+        if self.kind is InstallKind.PIP and importlib.util.find_spec('pip'):
+            return [sys.executable, '-m', 'pip', 'install', '-U', PACKAGE_NAME]
+
+        return None
+
+    def determine_start_argv(self, version: str) -> list[str]:
+        """
+        Return the command that starts the GUI again the way it runs now.
+        """
+        # macOS gives an app it starts its bundle id: '__CFBundleIdentifier=com.apple.Terminal'.
+        is_bundle: bool = os.environ.get('__CFBundleIdentifier') == APP_BUNDLE_ID
+        if sys.platform == 'darwin' and is_bundle and self.app_bundle_path.exists():
+            return [
+                'open',
+                '-n',
+                '--env',
+                f'{UPDATED_TO_ENV}={version}',
+                str(self.app_bundle_path),
+            ]
+
+        return [sys.executable, *sys.orig_argv[1:]]
+
+    def start_update(self, update_argv: list[str], version: str, log_path: Path):
+        """
+        Start the updater that waits for the app to quit, updates it and starts it again.
+        """
+        plan: UpdatePlan = UpdatePlan(
+            update=update_argv,
+            start=self.determine_start_argv(version),
+            cwd=os.getcwd(),
+            log_path=str(log_path),
+            env={UPDATED_TO_ENV: version},
+        )
+        # The updater reads its standard input to the end: the pipe closes when this process quits.
+        self.update_process = subprocess.Popen(
+            [sys.executable, '-I', str(UPDATER_PATH), json.dumps(plan)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            creationflags=CREATION_FLAGS,
+        )
 
     def determine_gui_script(self) -> Path:
         """

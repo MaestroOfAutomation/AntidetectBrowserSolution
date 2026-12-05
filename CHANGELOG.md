@@ -3,7 +3,29 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.2.0] - 2026-12-05
+
+### Added
+
+- abs, the own Chromium of the project, as a third browser, for macOS on Apple silicon so far. abs
+  has the version of its Chromium: abs 158.0.8127.108 is Chromium 158.0.8127.108, the version of
+  Google Chrome 158.0.8127.108. Settings → abs downloads it from GitHub Releases, and once a day the
+  app downloads a new build by itself; `antidetect abs install` does the same from the command line
+  or from a downloaded archive. Widevine and the on-device AI library come from your Google Chrome.
+- A missing browser downloads where it is picked: under the browser of a profile and of new
+  profiles there is **Download abs** or **Download Chromium**, and a profile whose browser is
+  missing offers the download when it starts, then starts.
+- The editor of an abs profile picks its device: the operating system, then a model from the list
+  or Auto from the seed, with its graphics card, CPU cores, memory and screen.
+- Library arguments `fingerprint_platform`, `device` and `fingerprint_config` for abs profiles.
+- **Update and restart** in the window about a new version: the app quits, runs `uv tool upgrade`,
+  `pipx upgrade` or `pip install -U` and opens again, then says whether the update installed. The
+  output of the update is in `logs/update.log` of the data folder.
+
+### Changed
+
+- The paths of Google Chrome and abs in Settings show what the app found. Change a path to use
+  another binary; a path left as found keeps being found on each start.
 
 ## [2.1.0] - 2026-12-04
 

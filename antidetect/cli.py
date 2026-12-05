@@ -8,8 +8,10 @@ from pathlib import Path
 from loguru import logger
 
 from antidetect import __version__
+from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
 from antidetect.constants import (
+    ABS_APP_DIR,
     APP_TITLE,
     BROWSERS_PATH_ENV,
     GUI_LOG_FILE,
@@ -25,8 +27,12 @@ from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
 from antidetect.proxy import ProxyFormatError
 from antidetect.store import DuplicateNameError, ProfileNotFoundError, Store
 from antidetect.structures import (
+    AbsBuild,
+    AbsProgress,
+    AbsRelease,
     BrowserKind,
     GeoInfo,
+    GoogleParts,
     Profile,
     Proxy,
     ProxyEntry,
@@ -165,6 +171,22 @@ class Cli:
             '--install',
             action='store_true',
             help='download Chromium of patchright first',
+        )
+        abs_command = commands.add_parser(
+            'abs',
+            help='download or update abs, the own Chromium, or show its build',
+        )
+        abs_command.add_argument(
+            'action',
+            choices=['status', 'install'],
+            nargs='?',
+            default='status',
+        )
+        abs_command.add_argument(
+            'archive',
+            nargs='?',
+            type=Path,
+            help='install: a downloaded abs-<version>-<platform>.tar.xz, not the newest release',
         )
         shortcut = commands.add_parser(
             'shortcut',
@@ -311,6 +333,139 @@ class Cli:
             missing: str | None = setup.check_browser(kind)
             self.write(f'{kind.value:<9} {missing or "ready"}')
 
+    async def _write_abs_progress(self, installation: AbsInstallation):
+        """
+        Write each stage of a running install of abs and every tenth of its download.
+        """
+        written: str = ''
+        while True:
+            progress: AbsProgress = installation.progress
+            line: str = progress.stage
+            if progress.total_bytes:
+                percent: int = progress.done_bytes * 10 // progress.total_bytes * 10
+                line = f'{progress.stage} {percent}%'
+            if line and line != written:
+                self.write(line)
+                written = line
+            await asyncio.sleep(0.5)
+
+    def _write_abs_build(self, installation: AbsInstallation, build: AbsBuild):
+        """
+        Write a build of abs with the parts of Google Chrome it has.
+        """
+        self.write(f'{"abs":<10} {build.version}  {build.binary_path}')
+        if sys.platform != 'darwin':
+            return
+
+        parts: GoogleParts = installation.determine_google_parts(build.path / ABS_APP_DIR)
+        widevine: str = parts.widevine_version or 'missing: install Google Chrome, run abs install'
+        self.write(f'{"widevine":<10} {widevine}')
+        model_library: str = 'from Google Chrome' if parts.has_model_library else 'missing'
+        self.write(f'{"ai library":<10} {model_library}')
+
+    async def _add_abs_google_parts(
+        self,
+        installation: AbsInstallation,
+        build: AbsBuild,
+        chrome_path: str | None,
+    ):
+        """
+        Copy the parts of Google Chrome that a build misses.
+        """
+        app_path: Path = build.path / ABS_APP_DIR
+        if sys.platform != 'darwin' or not chrome_path:
+            return
+
+        parts: GoogleParts = installation.determine_google_parts(app_path)
+        if parts.widevine_version and parts.has_model_library:
+            return
+
+        await asyncio.to_thread(
+            installation.add_google_parts,
+            app_path=app_path,
+            chrome_path=chrome_path,
+        )
+
+    async def _run_abs_install(
+        self,
+        installation: AbsInstallation,
+        archive_path: Path | None,
+        chrome_path: str | None,
+    ) -> AbsBuild:
+        """
+        Install abs from an archive or the newest release, or complete the newest build.
+        """
+        if archive_path:
+            version: str = installation.determine_archive_version(archive_path)
+
+            return await asyncio.to_thread(
+                installation.install_archive,
+                archive_path=archive_path,
+                version=version,
+                chrome_path=chrome_path,
+            )
+
+        release: AbsRelease | None = await installation.fetch_latest_release()
+        if not release:
+            raise AbsInstallError('GitHub has no build of abs for this computer yet')
+
+        build: AbsBuild | None = installation.find_newest_build()
+        if not build or installation.is_newer(release):
+            return await installation.install_release(release=release, chrome_path=chrome_path)
+
+        await self._add_abs_google_parts(
+            installation=installation,
+            build=build,
+            chrome_path=chrome_path,
+        )
+
+        return build
+
+    async def _install_abs(self, archive_path: Path | None):
+        """
+        Install abs with its progress and write the build.
+        """
+        installation: AbsInstallation = AbsInstallation()
+        chrome_path: str | None = ChromeSetup(self.manager.store.settings).find_chrome_path()
+        progress_task: asyncio.Task = asyncio.create_task(self._write_abs_progress(installation))
+        try:
+            build: AbsBuild = await self._run_abs_install(
+                installation=installation,
+                archive_path=archive_path,
+                chrome_path=chrome_path,
+            )
+
+        finally:
+            progress_task.cancel()
+
+        self._write_abs_build(installation=installation, build=build)
+
+    async def _show_abs(self):
+        """
+        Write which abs runs, the downloaded build and the newest release.
+        """
+        installation: AbsInstallation = AbsInstallation()
+        abs_path: str | None = ChromeSetup(self.manager.store.settings).find_abs_path()
+        self.write(f'{"in use":<10} {abs_path or "none: run antidetect abs install"}')
+        build: AbsBuild | None = installation.find_newest_build()
+        if build:
+            self._write_abs_build(installation=installation, build=build)
+        try:
+            release: AbsRelease | None = await installation.fetch_latest_release()
+
+        except AbsInstallError as error:
+            self.write(f'{"newest":<10} unknown: {error}')
+            return
+
+        if not release:
+            self.write(f'{"newest":<10} GitHub has no build of abs for this computer yet')
+            return
+
+        state: str = 'downloaded'
+        if installation.is_newer(release):
+            state = 'run antidetect abs install'
+        self.write(f'{"newest":<10} {release.version}, {state}')
+
     def _make_shortcuts(self, arguments: argparse.Namespace):
         """
         Create or delete the shortcuts of the app and write their paths.
@@ -365,6 +520,10 @@ class Cli:
             if arguments.install:
                 asyncio.run(self.manager.install_chromium())
             self._list_browsers()
+        elif arguments.command == 'abs' and arguments.action == 'install':
+            asyncio.run(self._install_abs(arguments.archive))
+        elif arguments.command == 'abs':
+            asyncio.run(self._show_abs())
         elif arguments.command == 'shortcut':
             self._make_shortcuts(arguments)
 
@@ -396,6 +555,7 @@ class Cli:
             DuplicateNameError,
             ProxyFormatError,
             ShortcutError,
+            AbsInstallError,
             *LAUNCH_ERRORS,
         ) as error:
             self.write_error(str(error))

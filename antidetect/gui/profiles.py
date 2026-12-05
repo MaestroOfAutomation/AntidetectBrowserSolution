@@ -5,6 +5,8 @@ from functools import partial
 from nicegui import ui
 from nicegui.events import GenericEventArguments, ValueChangeEventArguments
 
+from antidetect.browser import BrowserUnavailableError
+from antidetect.gui.browser_picker import BrowserDownload
 from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     BULK_BAR_CLASSES,
@@ -231,6 +233,32 @@ class ProfilesPage:
         self.seen_version = self.state.version
         self.refresh()
 
+    async def _start_downloaded(self, dialog: ui.dialog, profile_id: str):
+        """
+        Close the download dialog and start the profile.
+        """
+        dialog.close()
+        await self.start_profile(profile_id)
+
+    def _offer_download(self, profile: Profile, profile_id: str):
+        """
+        Offer to download the missing browser of a profile and start the profile after it.
+        """
+        title: str = BROWSER_TITLE_BY_KIND[profile.browser]
+        with ui.dialog() as dialog, ui.card().classes('q-pa-lg gap-3').style('min-width: 440px'):
+            download: BrowserDownload = BrowserDownload(
+                state=self.state,
+                browser=profile.browser,
+                on_done=lambda: self._start_downloaded(dialog=dialog, profile_id=profile_id),
+            )
+            ui.label(f'{title} is not downloaded yet').classes('text-h6')
+            ui.label(f'{profile.name} runs on {title}. Download it and start the profile?')
+            download.add_progress()
+            with ui.row().classes('w-full justify-end'):
+                ui.button('Cancel', on_click=dialog.close).props('flat no-caps')
+                download.add_button()
+        dialog.open()
+
     async def start_profile(self, profile_id: str):
         """
         Start a profile and report the outcome.
@@ -243,6 +271,11 @@ class ProfilesPage:
             return
 
         except LAUNCH_ERRORS as error:
+            is_missing: bool = isinstance(error, BrowserUnavailableError)
+            if is_missing and self.state.can_download(profile.browser):
+                self._offer_download(profile=profile, profile_id=profile_id)
+                return
+
             ui.notify(f'{profile.name}: {error}', type='negative', multi_line=True, timeout=15000)
             return
 

@@ -1,0 +1,101 @@
+import sys
+
+import pytest
+
+from antidetect.device import DeviceCatalog
+from antidetect.gui.device import DeviceFields
+from antidetect.gui.structures import ProfileForm
+from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
+
+
+@pytest.fixture(autouse=True)
+def mac_host(monkeypatch: pytest.MonkeyPatch):
+    """Тесты идут как на Маке: Windows и Linux — чужие ОС, macOS — своя."""
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+
+
+class FakeSelect:
+    """Выпадающий список без страницы: тесту хватает того, что ему передали варианты."""
+
+    def set_options(self, options: dict | list):
+        self.options = options
+
+
+def make_fields(profile: Profile) -> tuple[DeviceFields, dict]:
+    form = ProfileForm(seed=profile.seed, fingerprint_platform=profile.fingerprint_platform or '')
+    fields = DeviceFields(form)
+    return fields, fields.load(profile)
+
+
+def test_device_fields_show_preset_and_own_change():
+    """Редактор показывает выбранное устройство и свою правку профиля, а в JSON остаются только прочие ключи."""
+    profile = Profile(
+        name='Shop',
+        browser=BrowserKind.ABS,
+        fingerprint_platform=FingerprintPlatform.WINDOWS,
+        device='windows-rtx-3060',
+        fingerprint_config={'device_memory': 32, 'fonts': 'all'},
+    )
+    fields, other_keys = make_fields(profile)
+    assert 'RTX 3060' in fields.form.gpu_renderer
+    assert (fields.form.hardware_concurrency, fields.form.device_memory, fields.form.screen) == (12, 32, '1920 × 1080')
+    assert other_keys == {'fonts': 'all'}
+
+
+def test_device_fields_keep_only_changes():
+    """Сохраняется только то, что отличается от устройства: нетронутые поля в профиль не пишутся."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=FingerprintPlatform.WINDOWS, device='windows-uhd-620')
+    fields, other_keys = make_fields(profile)
+    assert fields.generate_config(other_keys) == {}
+    fields.form.device_memory = 16
+    fields.form.screen = '1920x1080'
+    assert fields.generate_config({'fonts': 'all'}) == {'fonts': 'all', 'device_memory': 16, 'screen_width': 1920, 'screen_height': 1080}
+    assert fields.generate_device_name() == 'windows-uhd-620'
+
+
+def test_device_fields_auto_follows_seed():
+    """Auto — устройство по зерну: в профиле не хранится, поля показывают то, что вытянет зерно."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=4242, fingerprint_platform=FingerprintPlatform.LINUX)
+    fields, _ = make_fields(profile)
+    auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.LINUX, seed=4242)
+    assert fields.form.gpu_renderer == auto.gpu_renderer
+    assert fields.generate_device_name() is None
+
+
+def test_device_fields_host_os_keeps_keys_in_json():
+    """На ОС компьютера полей устройства нет: ключи профиля остаются в JSON как есть."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=FingerprintPlatform.MACOS, fingerprint_config={'gpu_renderer': 'X'})
+    fields, other_keys = make_fields(profile)
+    assert other_keys == {'gpu_renderer': 'X'}
+    assert fields.generate_config(other_keys) == {'gpu_renderer': 'X'}
+    assert fields.generate_device_name() is None
+
+
+@pytest.mark.parametrize(
+    ('renderer', 'label'),
+    [
+        ('ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)', 'NVIDIA GeForce RTX 3060'),
+        ('ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)', 'Apple M2'),
+        ('ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)', 'Mesa Intel(R) UHD Graphics 620 (KBL GT2)'),
+        ('ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1660 SUPER/PCIe/SSE2, OpenGL 4.5.0)', 'NVIDIA GeForce GTX 1660 SUPER'),
+        ('Custom GPU', 'Custom GPU'),
+    ],
+)
+def test_gpu_label_short(renderer: str, label: str):
+    """В списке видеокарт — короткое имя из строки WebGL-рендерера."""
+    assert DeviceCatalog.generate_gpu_label(renderer) == label
+
+
+def test_device_fields_seed_keeps_chosen_edits():
+    """Новое зерно перерисовывает только Auto: правки выбранного устройства остаются, у Auto поля меняются."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=11, fingerprint_platform=FingerprintPlatform.WINDOWS, device='windows-uhd-620')
+    fields, _ = make_fields(profile)
+    fields.device_select = fields.gpu_select = fields.screen_select = FakeSelect()
+    fields.form.device_memory = 16
+    fields.form.seed = 4242
+    fields.refresh()
+    assert fields.form.device_memory == 16
+    fields.form.device = ''
+    fields.refresh()
+    auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.WINDOWS, seed=4242)
+    assert fields.form.gpu_renderer == auto.gpu_renderer

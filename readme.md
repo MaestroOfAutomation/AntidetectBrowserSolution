@@ -107,6 +107,9 @@ Chrome 158. December 2026, repeat it with [bench/compare.Dockerfile](https://git
   makes a profile per proxy.
 - **Automation.** A Playwright context from Python, a local REST API and a CDP address for every
   profile.
+- **abs, our own Chromium.** A profile gets the graphics card, CPU, memory and screen of a
+  Windows, macOS or Linux computer, set inside the browser with no scripts on the pages. See
+  [abs](#abs-our-own-chromium).
 - **Clean window.** No warning bar about command-line flags. Close the window and the profile
   shows as stopped.
 - **Light and dark theme**, keys `/` to search, `N` for a new item and `Ctrl+S` to save, its own
@@ -168,14 +171,53 @@ installed app, move them to `~/.antidetect-browser-solution/` and
 ### Updates
 
 Once a day the app asks PyPI for the latest version and then shows **Update to** in its header.
-Quit the app and run the install script again, or the command of your install:
+**Update and restart** there quits the app, updates it and opens it again; the output is in
+`logs/update.log` of the data folder. Or quit the app and run the install script again, or the
+command of your install:
 
 ```bash
 uv tool upgrade antidetect    # pipx upgrade antidetect, pip install -U antidetect
 ```
 
 A checkout updates itself on start. The check is one request to `pypi.org/pypi/antidetect/json`
-without your profiles or settings. Settings → Updates turns it off.
+and one to the releases of this repository on GitHub, without your profiles or settings.
+Settings → Updates turns it off.
+
+## abs, our own Chromium
+
+abs is Chromium 158 built by this project. Each profile gets a device of its own: graphics card,
+CPU cores, memory and screen, plus the time zone, languages, position and WebRTC address of its
+proxy. Windows, frames, workers and HTTP headers report the same values, and no JavaScript is
+injected. Builds exist for macOS on Apple silicon so far. abs has the version of its Chromium:
+abs 158.0.8127.108 is Chromium 158.0.8127.108, the version of Google Chrome 158.0.8127.108.
+
+Pick abs as the browser of a profile and press **Download abs** under it; a profile on abs that
+starts without it offers the download too. Settings → abs and the command line do the same:
+
+```bash
+antidetect abs install    # the newest build from GitHub Releases, about 110 MB
+antidetect abs            # which abs runs and whether a newer build is out
+```
+
+Builds go to `~/.antidetect-browser-solution/abs/`. Once a day the app asks GitHub for a new
+build and downloads it by itself. Profiles start on the new build, and the ones that still run
+keep the previous build.
+
+**Widevine.** Google does not let others share its Widevine module and on-device AI library, so
+abs copies them from your Google Chrome. Without them protected video does not play and sites see
+a browser unlike Chrome: install Google Chrome, then press **Add from Google Chrome** in the abs
+card.
+
+**Device.** Pick abs in the editor of a profile, then the operating system and the device. Auto
+draws one from the seed of the profile: **New device** draws another. Or pick a model from the
+list and change its graphics card, cores, memory or screen. On the OS of your computer abs keeps
+its real hardware: your GPU draws the pixels, so its name has to match them. Another OS than yours
+shows to some sites in the TCP/IP of the connection.
+
+**Own build.** Settings → Browsers → Own build of abs takes a binary, abs.app or its folder.
+Install a downloaded archive with `antidetect abs install ~/Downloads/abs-<version>-macos-arm64.tar.xz`:
+unpacked by a double click, abs keeps the download mark of macOS, and macOS refuses to start it
+until you allow it in System Settings → Privacy & Security.
 
 ## Python library
 
@@ -218,9 +260,12 @@ with the GUI: create one there, drive it from a script, open it again by hand.
 | `profile` | Name of a saved profile, created on first use. The arguments below update it. Without `profile` the profile is thrown away on exit |
 | `proxy` | Any [proxy format](#proxy-formats) or the dict of Playwright and Camoufox: `{'server': ..., 'username': ..., 'password': ...}`. The exit IP sets the timezone, languages and geolocation |
 | `headless` | `True`: headless Chrome, which says `HeadlessChrome` in its User-Agent and has an 800×600 screen. `'virtual'`: a normal window on an Xvfb screen (Linux, `apt install xvfb`), the way to run on a server |
-| `browser` | `chrome` or `chromium`. Default: Chrome when it is installed, else Chromium |
+| `browser` | `chrome`, `chromium` or `abs`. Default: Chrome when it is installed, else Chromium |
 | `timezone`, `language` | Instead of the values of the exit IP: `'Europe/Paris'`, `'fr-FR'` |
 | `webrtc` | `proxy_only` (default): no UDP past the proxy, a page sees no ICE candidates. `real`: as is. `disabled`: no candidates even without a proxy |
+| `fingerprint_platform` | abs: `windows`, `macos` or `linux`, the OS of its device. Default: the OS of this computer |
+| `device` | abs on another OS: a model of the editor list, such as `windows-rtx-3060` or `macbook-air-136-m2-16` (all in `antidetect.constants.DEVICE_PRESETS_BY_PLATFORM`). Default: Auto, drawn from the seed |
+| `fingerprint_config` | abs: keys of its identity file over the device and the proxy, `{'device_memory': 32}`. `None` drops a key |
 | `start_urls` | Pages to open when the profile has no saved tabs |
 | `window` | Window size, `(1440, 900)`. Default: a common size, picked once per profile |
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async) |

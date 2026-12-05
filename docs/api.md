@@ -117,7 +117,8 @@ Every key is always present. `cdp_url`, `cdp_path`, `exit_ip` and `timezone` are
 profile does not run. `exit_ip` is `null` without a proxy. `timezone` is `null` when the browser
 uses the timezone of the computer.
 
-`browser` is `chrome` (the installed Google Chrome) or `chromium` (Chromium of patchright).
+`browser` is `chrome` (the installed Google Chrome), `chromium` (Chromium of patchright) or
+`abs` (the own Chromium build, found by itself or set in Settings).
 
 ## Endpoints
 
@@ -145,7 +146,7 @@ Every path can also answer `401` or `403` from the access check.
 |---|---|---|---|
 | `name` | string | yes | Unique. |
 | `proxy` | string | no | `socks5://user:pass@host:port`, `http://host:port`, `host:port:user:pass`, `user:pass@host:port` or `user:pass:host:port`. The proxy goes to the proxy pool. |
-| `browser` | `chrome` or `chromium` | no | Default: the default browser of the settings. |
+| `browser` | `chrome`, `chromium` or `abs` | no | Default: the default browser of the settings. |
 | `tags` | array of strings | no | |
 
 Answers: `200` with the new profile; `400` when the name is taken or the proxy has an unknown

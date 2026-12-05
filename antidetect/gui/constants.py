@@ -1,6 +1,6 @@
 from antidetect.constants import TOKEN_COOKIE, TOKEN_ENV
 from antidetect.gui.structures import ErrorBody
-from antidetect.structures import BrowserKind, WebRtcPolicy
+from antidetect.structures import BrowserKind, FingerprintPlatform, WebRtcPolicy
 
 PRIMARY_COLOR = '#5b5bd6'
 HEADER_STYLE = 'background: #15151f; border-bottom: 1px solid rgba(255, 255, 255, 0.06)'
@@ -8,6 +8,7 @@ REPOSITORY_URL = 'https://github.com/MaestroOfAutomation/AntidetectBrowserSoluti
 API_GUIDE_URL = f'{REPOSITORY_URL}/blob/main/docs/api.md'
 RELEASES_URL = f'{REPOSITORY_URL}/releases'
 COMMUNITY_URL = 'https://t.me/maestroofautomation'
+CHROME_DOWNLOAD_URL = 'https://www.google.com/chrome/'
 REFRESH_INTERVAL_S = 0.5
 BULK_START_CONCURRENCY = 3
 LOG_LINES_LIMIT = 500
@@ -19,15 +20,57 @@ FOLDER_OPENER_BY_PLATFORM: dict[str, str] = {
 BROWSER_TITLE_BY_KIND: dict[BrowserKind, str] = {
     BrowserKind.CHROME: 'Google Chrome',
     BrowserKind.CHROMIUM: 'Chromium',
+    BrowserKind.ABS: 'abs',
 }
 BROWSER_HINT_BY_KIND: dict[BrowserKind, str] = {
     BrowserKind.CHROME: 'Your installed Chrome with its real fingerprint. Best for most work.',
     BrowserKind.CHROMIUM: 'Chromium of patchright: for servers, Docker and unpacked extensions.',
+    BrowserKind.ABS: (
+        'Own Chromium: its device comes from the seed, location and WebRTC from the proxy, all '
+        'set inside the browser.'
+    ),
+}
+INSTALLING_FLAG_BY_BROWSER: dict[BrowserKind, str] = {
+    BrowserKind.CHROMIUM: 'is_chromium_installing',
+    BrowserKind.ABS: 'is_abs_installing',
 }
 BROWSER_MISSING_HINT_BY_KIND: dict[BrowserKind, str] = {
     BrowserKind.CHROME: 'Not found: install Google Chrome or set its binary below.',
     BrowserKind.CHROMIUM: 'Not downloaded yet: press Download.',
+    BrowserKind.ABS: 'Not downloaded yet: get it in the abs card below.',
 }
+ABS_PATH_HINT = 'Found automatically: the downloaded build. Or a binary, abs.app or its folder'
+ABS_MISSING_PATH_HINT = 'Not downloaded yet. Or a binary, abs.app or its folder'
+CHROME_PATH_HINT = 'Found automatically: change it to use another Google Chrome'
+CHROME_MISSING_PATH_HINT = 'Not found: the path of the Google Chrome binary'
+ABS_PITCH = (
+    'Own Chromium of the app: the device, location and WebRTC of each profile are set inside the '
+    'browser, with no scripts on the pages.'
+)
+ABS_UNSUPPORTED_HINT = (
+    'abs has builds for macOS on Apple silicon so far. On this computer set the path of your own '
+    'build in Browsers.'
+)
+ABS_GOOGLE_PARTS_HINT = (
+    'Google does not let others share them, so abs takes them from your Google Chrome. Without '
+    'Widevine protected video does not play and sites see a browser unlike Chrome.'
+)
+FINGERPRINT_PLATFORM_TITLE_BY_NAME: dict[str, str] = {
+    '': 'Same as this computer',
+    FingerprintPlatform.WINDOWS: 'Windows',
+    FingerprintPlatform.MACOS: 'macOS',
+    FingerprintPlatform.LINUX: 'Linux',
+}
+FINGERPRINT_CONFIG_PLACEHOLDER = '{"fonts": "all", "battery": "0.82,charging"}'
+FINGERPRINT_CONFIG_HINT = (
+    'Other keys of the abs identity file, for example voices, fonts, battery, webgl_parameters. '
+    'They win over the proxy and the seed, null drops a key.'
+)
+HOST_DEVICE_HINT = (
+    'Real graphics card, CPU, memory and screen of this computer: its GPU draws the pixels, so '
+    'they stay true.'
+)
+SEED_HINT = 'Draws the Auto device and the noise of canvas, audio and WebGL'
 WEBRTC_TITLE_BY_POLICY: dict[WebRtcPolicy, str] = {
     WebRtcPolicy.PROXY_ONLY: 'Through the proxy only',
     WebRtcPolicy.REAL: 'As is',

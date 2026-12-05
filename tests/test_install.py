@@ -1,14 +1,19 @@
+import ast
+import json
 import plistlib
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from antidetect import install
+from antidetect.constants import UPDATED_TO_ENV, UPDATER_PATH
 from antidetect.install import Installation, ShortcutError
 from antidetect.structures import InstallKind
+from antidetect.updater import Updater
 from tests.conftest import start_server
 
 
@@ -139,3 +144,183 @@ def test_uvx_gets_no_shortcut(monkeypatch: pytest.MonkeyPatch, gui_script: Path)
     monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: InstallKind.UVX))
     with pytest.raises(ShortcutError, match='uv tool install antidetect'):
         Installation().create_shortcuts()
+
+
+def wait_for_file(path: Path) -> str:
+    """Ждёт файл, который пишет отвязанный процесс, и возвращает его текст."""
+    deadline = time.monotonic() + 15.0
+    while not path.exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+
+    return path.read_text(encoding='utf-8')
+
+
+def make_marker_argv(marker_path: Path) -> list[str]:
+    """Команда вместо запуска GUI: пишет в файл версию из окружения."""
+    script = f'import os, pathlib; pathlib.Path({str(marker_path)!r}).write_text(os.environ[{UPDATED_TO_ENV!r}])'
+
+    return [sys.executable, '-c', script]
+
+
+@pytest.mark.parametrize(
+    ('kind', 'program_paths', 'has_pip', 'argv'),
+    [
+        (InstallKind.UV_TOOL, {'uv': '/opt/bin/uv'}, False, ['/opt/bin/uv', 'tool', 'upgrade', 'antidetect']),
+        (InstallKind.UV_TOOL, {}, False, None),
+        (InstallKind.PIPX, {'pipx': '/opt/bin/pipx'}, False, ['/opt/bin/pipx', 'upgrade', 'antidetect']),
+        (InstallKind.PIPX, {}, True, None),
+        (InstallKind.PIP, {}, True, [sys.executable, '-m', 'pip', 'install', '-U', 'antidetect']),
+        (InstallKind.PIP, {}, False, None),
+        (InstallKind.UVX, {'uv': '/opt/bin/uv'}, True, None),
+        (InstallKind.CHECKOUT, {}, True, None),
+        (InstallKind.DOCKER, {}, True, None),
+    ],
+)
+def test_update_argv_by_kind(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    kind: InstallKind,
+    program_paths: dict[str, str],
+    has_pip: bool,
+    argv: list[str] | None,
+):
+    """Само обновляется то, что ставили uv tool, pipx и pip, если их программа нашлась; uvx, git и Docker — нет."""
+    monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: kind))
+    monkeypatch.setattr(install.shutil, 'which', program_paths.get)
+    monkeypatch.setattr(install, 'UV_INSTALL_PATH', tmp_path)
+    monkeypatch.setattr(install.importlib.util, 'find_spec', lambda name: object() if has_pip else None)
+    assert Installation().determine_update_argv() == argv
+
+
+def test_update_argv_finds_uv_of_installer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Ярлык запускает приложение без ~/.local/bin в PATH: uv ищется и в папке установщика uv."""
+    uv_name = 'uv.exe' if sys.platform == 'win32' else 'uv'
+    (tmp_path / uv_name).touch()
+    monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: InstallKind.UV_TOOL))
+    monkeypatch.setattr(install.shutil, 'which', lambda name: None)
+    monkeypatch.setattr(install, 'UV_INSTALL_PATH', tmp_path)
+    assert Installation().determine_update_argv() == [str(tmp_path / uv_name), 'tool', 'upgrade', 'antidetect']
+
+
+@pytest.mark.parametrize(
+    ('platform', 'bundle_id', 'has_bundle', 'opens_bundle'),
+    [
+        ('darwin', 'com.maestroofautomation.antidetect', True, True),
+        ('darwin', 'com.apple.Terminal', True, False),
+        ('darwin', 'com.maestroofautomation.antidetect', False, False),
+        ('linux', 'com.maestroofautomation.antidetect', True, False),
+    ],
+)
+def test_start_argv_reopens_bundle(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    platform: str,
+    bundle_id: str,
+    has_bundle: bool,
+    opens_bundle: bool,
+):
+    """Запущенное из Applications открывается снова через open, остальное — той же командой, что и сейчас."""
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    monkeypatch.setattr(sys, 'platform', platform)
+    monkeypatch.setattr(sys, 'orig_argv', ['python3', '/tools/antidetect/bin/antidetect-gui'])
+    monkeypatch.setenv('__CFBundleIdentifier', bundle_id)
+    bundle_path = tmp_path / 'Applications' / 'AntidetectBrowserSolution.app'
+    if has_bundle:
+        bundle_path.mkdir(parents=True)
+    argv = Installation().determine_start_argv('2.2.0')
+    if opens_bundle:
+        assert argv == ['open', '-n', '--env', f'{UPDATED_TO_ENV}=2.2.0', str(bundle_path)]
+    else:
+        assert argv == [sys.executable, '/tools/antidetect/bin/antidetect-gui']
+
+
+def test_updater_logs_update_then_starts_gui(tmp_path: Path):
+    """Помощник пишет команду, её вывод и код выхода в лог, потом запускает GUI с версией в окружении."""
+    log_path = tmp_path / 'logs' / 'update.log'
+    updater = Updater({
+        'update': [sys.executable, '-c', 'print("upgraded")'],
+        'start': make_marker_argv(tmp_path / 'started'),
+        'cwd': str(tmp_path),
+        'log_path': str(log_path),
+        'env': {UPDATED_TO_ENV: '2.2.0'},
+    })
+    updater.run_update()
+    updater.start_gui()
+    assert wait_for_file(tmp_path / 'started') == '2.2.0'
+    lines = log_path.read_text(encoding='utf-8').splitlines()
+    assert lines[0].startswith('$ ')
+    assert lines[1:] == ['upgraded', 'Exit code: 0']
+
+
+def test_updater_starts_gui_after_failed_update(tmp_path: Path):
+    """Обновление не запустилось — приложение всё равно открывается, а причина остаётся в логе."""
+    log_path = tmp_path / 'update.log'
+    updater = Updater({
+        'update': [str(tmp_path / 'missing-uv'), 'tool', 'upgrade', 'antidetect'],
+        'start': make_marker_argv(tmp_path / 'started'),
+        'cwd': str(tmp_path),
+        'log_path': str(log_path),
+        'env': {UPDATED_TO_ENV: '2.2.0'},
+    })
+    updater.run_update()
+    updater.start_gui()
+    assert wait_for_file(tmp_path / 'started') == '2.2.0'
+    # Windows не пишет имя программы в ошибке запуска, оно есть только в строке команды.
+    command_line, error_line = log_path.read_text(encoding='utf-8').splitlines()
+    assert 'missing-uv' in command_line
+    assert not error_line.startswith('Exit code')
+
+
+def test_update_waits_for_app_to_quit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Помощник ждёт, пока приложение закроется: до закрытия его трубы ни обновления, ни запуска."""
+    marker_path = tmp_path / 'started'
+    log_path = tmp_path / 'update.log'
+    monkeypatch.setattr(Installation, 'determine_start_argv', lambda self, version: make_marker_argv(marker_path))
+    installation = Installation()
+    installation.start_update(
+        update_argv=[sys.executable, '-c', 'print("upgraded")'],
+        version='2.2.0',
+        log_path=log_path,
+    )
+    time.sleep(1.0)
+    assert not log_path.exists()
+    installation.update_process.stdin.close()
+    assert wait_for_file(marker_path) == '2.2.0'
+    assert installation.update_process.wait(timeout=15.0) == 0
+    assert 'upgraded' in log_path.read_text(encoding='utf-8')
+
+
+def test_updater_imports_only_stdlib():
+    """На Windows нельзя заменить загруженный модуль: помощник не импортирует ничего, кроме стандартной библиотеки."""
+    tree = ast.parse(UPDATER_PATH.read_text(encoding='utf-8'))
+    imported = {
+        alias.name.split('.')[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    } | {
+        node.module.split('.')[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+    }
+    assert imported <= sys.stdlib_module_names
+
+
+def test_update_plan_is_json(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """План помощника уходит одной строкой JSON в аргументах: путь, окружение и обе команды доходят целиком."""
+    commands = []
+
+    class FakePopen:
+        def __init__(self, command: list[str], **options):
+            commands.append(command)
+
+    monkeypatch.setattr(install.subprocess, 'Popen', FakePopen)
+    monkeypatch.setattr(Installation, 'determine_start_argv', lambda self, version: ['start', version])
+    Installation().start_update(update_argv=['uv', 'tool', 'upgrade', 'antidetect'], version='2.2.0', log_path=tmp_path / 'update.log')
+    command = commands[0]
+    assert command[:3] == [sys.executable, '-I', str(UPDATER_PATH)]
+    plan = json.loads(command[3])
+    assert plan['update'] == ['uv', 'tool', 'upgrade', 'antidetect']
+    assert plan['start'] == ['start', '2.2.0']
+    assert plan['env'] == {UPDATED_TO_ENV: '2.2.0'}
+    assert plan['log_path'] == str(tmp_path / 'update.log')

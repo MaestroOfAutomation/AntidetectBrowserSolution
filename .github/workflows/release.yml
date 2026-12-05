@@ -138,4 +138,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "AntidetectBrowserSolution $VERSION" \
-            --notes-file notes.md
+            --notes-file notes.md \
+            --latest

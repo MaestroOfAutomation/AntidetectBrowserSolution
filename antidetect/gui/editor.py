@@ -1,17 +1,23 @@
+import json
 import zoneinfo
 from collections.abc import Awaitable, Callable
 
 from nicegui import ui
+from pydantic import JsonValue
 
-from antidetect.browser import ChromeSetup
+from antidetect.browser import ChromeSetup, FingerprintConfigError
 from antidetect.constants import LANGUAGE_BY_COUNTRY
 from antidetect.geo import GeoLocator
+from antidetect.gui.browser_picker import BrowserPicker
 from antidetect.gui.constants import (
-    BROWSER_HINT_BY_KIND,
-    BROWSER_TITLE_BY_KIND,
+    FINGERPRINT_CONFIG_HINT,
+    FINGERPRINT_CONFIG_PLACEHOLDER,
+    FINGERPRINT_PLATFORM_TITLE_BY_NAME,
     PROXY_FORMATS_HINT,
+    SEED_HINT,
     WEBRTC_TITLE_BY_POLICY,
 )
+from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ProfileForm
@@ -22,6 +28,7 @@ from antidetect.structures import (
     GeoInfo,
     Profile,
     ProxyEntry,
+    generate_seed,
 )
 
 
@@ -42,6 +49,7 @@ class ProfileEditor:
         self.on_start: Callable[[str], Awaitable[None]] = on_start
         self.formatter: Formatter = Formatter()
         self.form: ProfileForm = ProfileForm()
+        self.device_fields: DeviceFields = DeviceFields(self.form)
         self.profile: Profile | None = None
         self.dialog: ui.dialog | None = None
         self.proxy_select: ui.select | None = None
@@ -63,6 +71,8 @@ class ProfileEditor:
             language=profile.language,
             geolocation=profile.geolocation,
             webrtc=profile.webrtc,
+            seed=profile.seed,
+            fingerprint_platform=profile.fingerprint_platform or '',
             custom_window=bool(profile.window_width and profile.window_height),
             window_width=profile.window_width or 1440,
             window_height=profile.window_height or 900,
@@ -70,7 +80,36 @@ class ProfileEditor:
             cdp=profile.cdp,
         )
 
-    def _generate_changes(self) -> dict:
+    @staticmethod
+    def _generate_config_text(fingerprint_config: dict[str, JsonValue]) -> str:
+        """
+        Generate the JSON of identity keys, empty without any.
+        """
+        if not fingerprint_config:
+            return ''
+
+        return json.dumps(fingerprint_config, indent=2)
+
+    def _parse_fingerprint_config(self) -> dict[str, JsonValue] | None:
+        """
+        Parse the fingerprint config of the form, None after a warning when it is wrong.
+        """
+        text: str = self.form.fingerprint_config.strip()
+        if not text:
+            return {}
+
+        try:
+            config: JsonValue = json.loads(text)
+            if not isinstance(config, dict):
+                raise FingerprintConfigError('it is not a JSON object')
+
+            return ChromeSetup.parse_fingerprint_config(config)
+
+        except ValueError as error:
+            ui.notify(f'Fingerprint config: {error}', type='warning')
+            return None
+
+    def _generate_changes(self, fingerprint_config: dict[str, JsonValue]) -> dict:
         """
         Generate profile fields from the form.
         """
@@ -92,6 +131,10 @@ class ProfileEditor:
             'language': form.language or None,
             'geolocation': form.geolocation,
             'webrtc': form.webrtc,
+            'seed': int(form.seed) if form.seed else generate_seed(),
+            'fingerprint_platform': form.fingerprint_platform or None,
+            'device': self.device_fields.generate_device_name(),
+            'fingerprint_config': self.device_fields.generate_config(fingerprint_config),
             'window_width': int(form.window_width) if form.custom_window else None,
             'window_height': int(form.window_height) if form.custom_window else None,
             'extensions': form.extensions,
@@ -108,18 +151,6 @@ class ProfileEditor:
                 entry=entry,
                 proxy=self.store.parse_proxy(entry),
             )
-
-        return options
-
-    def _generate_browser_options(self) -> dict[BrowserKind, str]:
-        """
-        Generate the browser picker with the browsers that are missing marked.
-        """
-        setup: ChromeSetup = ChromeSetup(self.store.settings)
-        options: dict[BrowserKind, str] = {}
-        for kind, title in BROWSER_TITLE_BY_KIND.items():
-            missing: str | None = setup.check_browser(kind)
-            options[kind] = title if not missing else f'{title} (not installed)'
 
         return options
 
@@ -224,7 +255,11 @@ class ProfileEditor:
             ui.notify('Set the width and the height of the window', type='warning')
             return None
 
-        changes: dict = self._generate_changes()
+        fingerprint_config: dict[str, JsonValue] | None = self._parse_fingerprint_config()
+        if fingerprint_config is None:
+            return None
+
+        changes: dict = self._generate_changes(fingerprint_config)
         if not changes['name']:
             ui.notify('Give the profile a name', type='warning')
             return None
@@ -335,19 +370,58 @@ class ProfileEditor:
         webrtc_toggle.bind_value(self.form, 'webrtc').props('no-caps unelevated')
         self._show_check()
 
+    def _change_seed(self):
+        """
+        Draw a new device for abs.
+        """
+        self.form.seed = generate_seed()
+
+    def _add_fingerprint_fields(self):
+        """
+        Add the OS and the device of abs, its seed and its other identity keys.
+        """
+        platform_select: ui.select = ui.select(
+            FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+            label='Operating system of the device',
+        )
+        platform_select.bind_value(self.form, 'fingerprint_platform')
+        platform_select.on_value_change(self.device_fields.refresh)
+        platform_select.props(
+            'outlined hint="Another OS than this computer is seen by some sites in the TCP/IP '
+            'of the connection"',
+        )
+        platform_select.classes('w-full')
+        self.device_fields.add()
+        with ui.row().classes('w-full items-center no-wrap'):
+            seed_input: ui.number = ui.number('Device seed', format='%d')
+            seed_input.bind_value(self.form, 'seed')
+            seed_input.on_value_change(self.device_fields.refresh)
+            seed_input.props(f'outlined hint="{SEED_HINT}"').classes('col')
+            seed_button: ui.button = ui.button(
+                'New device',
+                icon='casino',
+                on_click=self._change_seed,
+            )
+            seed_button.props('outline no-caps')
+        with ui.expansion('More identity keys', icon='tune').classes('w-full'):
+            config_input: ui.textarea = ui.textarea(
+                'Identity keys, JSON',
+                placeholder=FINGERPRINT_CONFIG_PLACEHOLDER,
+            )
+            config_input.bind_value(self.form, 'fingerprint_config')
+            config_input.props(f'outlined autogrow hint="{FINGERPRINT_CONFIG_HINT}"')
+            config_input.classes('w-full text-mono')
+
     def _add_browser_section(self):
         """
-        Add the browser picker and the window size.
+        Add the browser picker, the identity of abs and the window size.
         """
         self._add_section_title('Browser')
-        browser_select: ui.select = ui.select(
-            self._generate_browser_options(),
-            label='Browser',
-        )
-        browser_select.bind_value(self.form, 'browser')
-        browser_select.props('outlined').classes('w-full')
-        hint = ui.label().classes('text-caption text-grey-7')
-        hint.bind_text_from(self.form, 'browser', backward=lambda kind: BROWSER_HINT_BY_KIND[kind])
+        browser_picker: BrowserPicker = BrowserPicker(state=self.state, label='Browser')
+        browser_picker.render(model=self.form, attribute='browser')
+        with ui.column().classes('w-full gap-3') as fingerprint_box:
+            self._add_fingerprint_fields()
+        fingerprint_box.bind_visibility_from(self.form, 'browser', value=BrowserKind.ABS)
         ui.switch('Fixed window size').bind_value(self.form, 'custom_window')
         with ui.row().classes('w-full no-wrap') as window_row:
             width_input: ui.number = ui.number('Width', format='%d')
@@ -395,10 +469,15 @@ class ProfileEditor:
         self.form = ProfileForm(
             name=self.store.generate_name('Profile'),
             browser=self.store.settings.default_browser,
+            seed=generate_seed(),
         )
+        self.device_fields = DeviceFields(self.form)
         if profile_id:
             self.profile = self.store.get_profile(profile_id)
             self.form = self._fill_form(self.profile)
+            self.device_fields = DeviceFields(self.form)
+            other_keys: dict[str, JsonValue] = self.device_fields.load(self.profile)
+            self.form.fingerprint_config = self._generate_config_text(other_keys)
         title: str = f'Edit {self.profile.name}' if self.profile else 'New profile'
         card_classes: str = 'w-[600px] max-w-[100vw] h-full q-pa-none column no-wrap'
         self.dialog = ui.dialog().props('position=right full-height')

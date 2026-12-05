@@ -7,7 +7,7 @@
       "name": "GitHub issues",
       "url": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/issues"
     },
-    "version": "2.1.0"
+    "version": "2.2.0"
   },
   "servers": [
     {
@@ -393,7 +393,8 @@
         "type": "string",
         "enum": [
           "chrome",
-          "chromium"
+          "chromium",
+          "abs"
         ],
         "title": "BrowserKind",
         "description": "Browser a profile runs in."
