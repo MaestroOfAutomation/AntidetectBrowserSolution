@@ -3,6 +3,13 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.2.1] - 2026-12-05
+
+### Fixed
+
+- The editor of an abs profile with a device of another OS opened with empty Device, Graphics card
+  and Screen, and Save without changes reset the device to Auto.
+
 ## [2.2.0] - 2026-12-05
 
 ### Added
