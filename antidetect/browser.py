@@ -10,25 +10,39 @@ from pathlib import Path
 import patchright
 from loguru import logger
 from patchright._impl._driver import compute_driver_executable
+from pydantic import JsonValue
 
+from antidetect.abs_install import AbsInstallation
 from antidetect.constants import (
+    ABS_MISSING_HINT,
+    ABS_PATHS_BY_PLATFORM,
+    ABS_REMOVED_DEFAULT_ARGS,
     BROWSERS_DIR,
     BROWSERS_PATH_ENV,
     CHROME_PATHS_BY_PLATFORM,
     CHROMIUM_MISSING_HINT,
+    FINGERPRINT_FILE,
+    FINGERPRINT_KEYS,
+    FINGERPRINT_PLATFORM_BY_SYSTEM,
     INSTALLATION_MARKER_FILE,
     MISSING_EXECUTABLE_TEXT,
     NO_SANDBOX_ENV,
     PATCHRIGHT_FEATURES_END,
     PATCHRIGHT_FEATURES_START,
     REMOVED_DEFAULT_ARGS,
+    SEED_OFF_VALUES,
+    TASKBAR_HEIGHT_BY_PLATFORM,
     WEBRTC_PROXY_ONLY_POLICY,
     WINDOW_SIZES,
 )
+from antidetect.device import DeviceCatalog
 from antidetect.geo import GeoLocator
 from antidetect.store import Store
 from antidetect.structures import (
+    AbsBuild,
     BrowserKind,
+    DevicePreset,
+    FingerprintPlatform,
     GeoInfo,
     LaunchOptions,
     LaunchPlan,
@@ -42,6 +56,12 @@ from antidetect.structures import (
 class BrowserUnavailableError(RuntimeError):
     """
     Browser of the profile is not installed.
+    """
+
+
+class FingerprintConfigError(ValueError):
+    """
+    Fingerprint config of a profile has a key that abs does not know.
     """
 
 
@@ -98,6 +118,29 @@ class ChromeSetup:
             plan.browser_proxy,
         )
 
+    @staticmethod
+    def is_identity_enabled(profile: Profile) -> bool:
+        """
+        Check if abs takes the identity of a profile: without a seed it ignores every key.
+        """
+        if profile.browser is not BrowserKind.ABS:
+            return False
+
+        seed: JsonValue = profile.fingerprint_config.get('seed', profile.seed)
+        if seed is None:
+            return False
+
+        return str(seed).lower() not in SEED_OFF_VALUES
+
+    def is_test_type_needed(self, plan: LaunchPlan) -> bool:
+        """
+        Check if a window needs --test-type to hide the bar about unsupported switches.
+        """
+        if plan.headless:
+            return False
+
+        return not self.is_identity_enabled(plan.profile) or not self.is_sandbox_allowed()
+
     def find_chrome_path(self) -> str | None:
         """
         Return the path of the installed Google Chrome.
@@ -111,6 +154,28 @@ class ChromeSetup:
                 return chrome_path
 
         return shutil.which('google-chrome') or shutil.which('google-chrome-stable')
+
+    def find_abs_path(self) -> str | None:
+        """
+        Return the path of abs: the one of the settings, the downloaded build or an installed app.
+        """
+        installation: AbsInstallation = AbsInstallation()
+        if self.settings.abs_path:
+            settings_path: Path = Path(self.settings.abs_path).expanduser()
+            binary_path: Path | None = installation.find_binary(settings_path)
+
+            return str(binary_path or settings_path)
+
+        build: AbsBuild | None = installation.find_newest_build()
+        if build:
+            return str(build.binary_path)
+
+        for candidate in ABS_PATHS_BY_PLATFORM.get(sys.platform, ()):
+            abs_path: Path = Path(candidate).expanduser()
+            if abs_path.exists():
+                return str(abs_path)
+
+        return None
 
     def determine_default_browser(self) -> BrowserKind:
         """
@@ -190,7 +255,17 @@ class ChromeSetup:
         if browser is BrowserKind.CHROMIUM and not self.is_chromium_ready():
             return CHROMIUM_MISSING_HINT
 
-        return None
+        if browser is not BrowserKind.ABS:
+            return None
+
+        abs_path: str | None = self.find_abs_path()
+        if abs_path and Path(abs_path).is_file():
+            return None
+
+        if self.settings.abs_path:
+            return f'No abs at {self.settings.abs_path}: fix its path in Settings'
+
+        return ABS_MISSING_HINT
 
     @staticmethod
     def is_browser_missing(error: Exception) -> bool:
@@ -199,17 +274,91 @@ class ChromeSetup:
         """
         return MISSING_EXECUTABLE_TEXT in str(error)
 
+    @staticmethod
+    def parse_fingerprint_config(config: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        """
+        Return the keys as abs takes them: {'Fingerprint-Device-Memory': 8} -> {'device_memory': 8}.
+        """
+        parsed_config: dict[str, JsonValue] = {}
+        for key, value in config.items():
+            name: str = key.lower().replace('-', '_').removeprefix('fingerprint_')
+            if name not in FINGERPRINT_KEYS:
+                raise FingerprintConfigError(f'abs has no fingerprint key "{key}"')
+
+            parsed_config[name] = value
+
+        return parsed_config
+
+    @staticmethod
+    def determine_platform(profile: Profile) -> FingerprintPlatform:
+        """
+        Return the OS of the identity: the profile's own, else the one of this computer.
+        """
+        if profile.fingerprint_platform:
+            return profile.fingerprint_platform
+
+        return FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform, FingerprintPlatform.WINDOWS)
+
+    @staticmethod
+    def determine_foreign_platform(profile: Profile) -> FingerprintPlatform | None:
+        """
+        Return the OS of the identity of abs when it is not the one of this computer.
+        """
+        if profile.browser is not BrowserKind.ABS:
+            return None
+        platform: FingerprintPlatform | None = profile.fingerprint_platform
+        if platform is FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform):
+            return None
+
+        return platform
+
+    def determine_screen(self, profile: Profile) -> tuple[int, int] | None:
+        """
+        Return the screen that abs claims instead of the real one, None when it shows the real one.
+        """
+        if profile.browser is not BrowserKind.ABS:
+            return None
+        width: JsonValue = profile.fingerprint_config.get('screen_width')
+        height: JsonValue = profile.fingerprint_config.get('screen_height')
+        if isinstance(width, int) and isinstance(height, int):
+            return width, height
+        platform: FingerprintPlatform | None = self.determine_foreign_platform(profile)
+        if not platform:
+            return None
+        device: DevicePreset = DeviceCatalog().determine_device(profile=profile, platform=platform)
+
+        return device.screen_width, device.screen_height
+
     def determine_window(
         self,
         profile: Profile,
         user_data_dir: Path,
         headless: bool,
+        screen: tuple[int, int] | None,
     ) -> tuple[int, int] | None:
         """
-        Return the window size: the profile's own, a seeded one on the first start, else none.
+        Return the window size: the profile's own, one inside a claimed screen, a seeded one on
+        the first start, else none.
         """
         if profile.window_width and profile.window_height:
             return profile.window_width, profile.window_height
+
+        # A page compares the window with the screen: outerWidth > screen.width gives a fake away.
+        if screen:
+            taskbar_height: int = TASKBAR_HEIGHT_BY_PLATFORM[self.determine_platform(profile)]
+            configured_height: JsonValue = profile.fingerprint_config.get('taskbar_height')
+            if isinstance(configured_height, int):
+                taskbar_height = configured_height
+            available_height: int = screen[1] - taskbar_height
+            fitting_sizes: list[tuple[int, int]] = [
+                size
+                for size in WINDOW_SIZES
+                if size[0] <= screen[0] and size[1] <= available_height
+            ]
+            if not fitting_sizes:
+                return screen[0], available_height
+
+            return random.Random(profile.seed).choice(fitting_sizes)
 
         is_first_start: bool = not (user_data_dir / 'Local State').exists()
         if not is_first_start and not headless:
@@ -247,11 +396,16 @@ class ChromeSetup:
         if is_located:
             geolocation = (geo.latitude, geo.longitude)
 
+        screen: tuple[int, int] | None = self.determine_screen(profile)
         window: tuple[int, int] | None = self.determine_window(
             profile=profile,
             user_data_dir=user_data_dir,
             headless=headless,
+            screen=screen,
         )
+        webrtc_ip: str | None = None
+        if profile.webrtc is WebRtcPolicy.PROXY_ONLY and browser_proxy and geo:
+            webrtc_ip = geo.ip
 
         return LaunchPlan(
             profile=profile,
@@ -262,6 +416,8 @@ class ChromeSetup:
             timezone=profile.timezone or (geo.timezone if geo else None),
             languages=languages,
             geolocation=geolocation,
+            webrtc_ip=webrtc_ip,
+            screen=screen,
             window=window,
             headless=headless,
             cdp=cdp or profile.cdp,
@@ -282,7 +438,7 @@ class ChromeSetup:
             args.append('--remote-debugging-port=0')
         # Chrome hides its bar about unsupported switches with --test-type: patchright passes
         # --disable-blink-features=AutomationControlled and --no-sandbox, both raise it.
-        if not plan.headless:
+        if self.is_test_type_needed(plan):
             args.append('--test-type')
         if plan.extension_paths:
             joined_paths: str = ','.join(plan.extension_paths)
@@ -294,8 +450,45 @@ class ChromeSetup:
         # once this feature is off.
         if plan.extension_paths and plan.profile.browser is BrowserKind.CHROME:
             args.append('--disable-features=DisableDisableExtensionsExceptCommandLineSwitch')
+        if plan.profile.browser is BrowserKind.ABS:
+            fingerprint_path: Path = plan.user_data_dir / FINGERPRINT_FILE
+            args.append(f'--fingerprint-config={fingerprint_path}')
+        # Chromium 158 turns Manifest V2 off, abs takes them back with this switch.
+        if plan.extension_paths and plan.profile.browser is BrowserKind.ABS:
+            args.append('--allow-legacy-extension-manifests')
 
         return args
+
+    def generate_fingerprint(self, plan: LaunchPlan) -> dict[str, JsonValue]:
+        """
+        Generate the identity of abs: seed, OS and device of the profile, location of the exit IP,
+        then the own keys of the profile.
+        """
+        fingerprint: dict[str, JsonValue] = {'seed': plan.profile.seed}
+        if plan.profile.fingerprint_platform:
+            fingerprint['platform'] = plan.profile.fingerprint_platform.value
+        platform: FingerprintPlatform | None = self.determine_foreign_platform(plan.profile)
+        if platform:
+            device_keys: dict[str, JsonValue] = DeviceCatalog().generate_device_keys(
+                profile=plan.profile,
+                platform=platform,
+            )
+            fingerprint.update(device_keys)
+        if plan.screen:
+            fingerprint['screen_width'] = plan.screen[0]
+            fingerprint['screen_height'] = plan.screen[1]
+        if plan.timezone:
+            fingerprint['timezone'] = plan.timezone
+        if plan.languages:
+            fingerprint['locale'] = ','.join(plan.languages)
+        if plan.geolocation:
+            fingerprint['geolocation'] = f'{plan.geolocation[0]},{plan.geolocation[1]}'
+        if plan.webrtc_ip:
+            fingerprint['webrtc_ip'] = plan.webrtc_ip
+        # abs skips a null key: {"webrtc_ip": null} leaves WebRTC without candidates again.
+        fingerprint.update(plan.profile.fingerprint_config)
+
+        return fingerprint
 
     @staticmethod
     def generate_env(plan: LaunchPlan) -> dict[str, str]:
@@ -341,10 +534,25 @@ class ChromeSetup:
         profile_preferences['exited_cleanly'] = True
         Store.write_atomic(path=preferences_path, text=json.dumps(preferences))
 
+    def write_fingerprint(self, plan: LaunchPlan):
+        """
+        Write the identity file that abs reads at its start.
+        """
+        if plan.profile.browser is not BrowserKind.ABS:
+            return
+
+        Store.write_atomic(
+            path=plan.user_data_dir / FINGERPRINT_FILE,
+            text=json.dumps(self.generate_fingerprint(plan), indent=2),
+        )
+
     def determine_executable(self, browser: BrowserKind) -> str | None:
         """
         Return the binary to start, None for the channel or the bundled Chromium of patchright.
         """
+        if browser is BrowserKind.ABS:
+            return self.find_abs_path()
+
         if browser is BrowserKind.CHROME:
             return self.settings.chrome_path
 
@@ -358,6 +566,8 @@ class ChromeSetup:
         disable_features: str | None = self.determine_default_disable_features()
         if disable_features:
             removed_args.append(disable_features)
+        if self.is_identity_enabled(plan.profile):
+            removed_args += ABS_REMOVED_DEFAULT_ARGS
         options: LaunchOptions = LaunchOptions(
             user_data_dir=str(plan.user_data_dir),
             headless=plan.headless,
@@ -377,10 +587,12 @@ class ChromeSetup:
             options['channel'] = 'chromium'
         if plan.browser_proxy:
             options['proxy'] = {'server': plan.browser_proxy}
-        # Windows Chrome ignores TZ: the timezone goes through CDP emulation there.
-        if plan.timezone and sys.platform == 'win32':
+        # Windows Chrome ignores TZ: the timezone goes through CDP emulation there. abs takes the
+        # timezone and the position from its identity file.
+        is_abs: bool = plan.profile.browser is BrowserKind.ABS
+        if plan.timezone and sys.platform == 'win32' and not is_abs:
             options['timezone_id'] = plan.timezone
-        if plan.geolocation:
+        if plan.geolocation and not is_abs:
             options['geolocation'] = {
                 'latitude': plan.geolocation[0],
                 'longitude': plan.geolocation[1],

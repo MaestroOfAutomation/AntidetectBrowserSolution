@@ -21,7 +21,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog='python -m bench')
     parser.add_argument('--target', choices=('current', 'legacy', *LAUNCHER_BY_TARGET), required=True)
     parser.add_argument('--legacy-src', type=Path, help='checkout of the original repository')
-    parser.add_argument('--browser', choices=('chrome', 'chromium'), help='browser of the current package')
+    parser.add_argument('--browser', choices=('chrome', 'chromium', 'abs'), help='browser of the current package')
     parser.add_argument('--proxy', help='proxy of the profile in any format the GUI accepts')
     parser.add_argument('--data', type=Path, help='data folder of the current package, default: its usual one')
     parser.add_argument('--profile', default='bench')

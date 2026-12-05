@@ -1,4 +1,5 @@
 import asyncio
+import os
 import socket
 import webbrowser
 from pathlib import Path
@@ -8,7 +9,8 @@ from loguru import logger
 from nicegui import app, ui
 
 from antidetect import __version__
-from antidetect.constants import APP_TITLE, LOCAL_HOSTS
+from antidetect.abs_install import AbsInstallError
+from antidetect.constants import APP_TITLE, LOCAL_HOSTS, UPDATED_TO_ENV
 from antidetect.gui.api import LocalApi
 from antidetect.gui.constants import (
     COMMUNITY_URL,
@@ -25,6 +27,7 @@ from antidetect.gui.proxies import ProxiesPage
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
+from antidetect.structures import AbsBuild, AbsRelease
 
 
 class GuiShell:
@@ -69,19 +72,82 @@ class GuiShell:
         """
         return f'Update to {version}'
 
+    @staticmethod
+    def _generate_abs_update_title(is_installing: bool) -> str:
+        """
+        Generate the text of the header button about a new build of abs.
+        """
+        return 'Downloading abs' if is_installing else 'Update abs'
+
+    def _update_and_restart(self, update_argv: list[str]):
+        """
+        Quit the app so that the updater installs the new version and starts the app again.
+        """
+        try:
+            self.state.installation.start_update(
+                update_argv=update_argv,
+                version=self.state.latest_version,
+                log_path=self.state.update_log_path,
+            )
+
+        except OSError as error:
+            ui.notify(f'The update did not start: {error}', type='negative')
+            return
+
+        ui.notify('Updating: the app opens again by itself', type='ongoing')
+        ui.timer(1.0, app.shutdown, once=True)
+
     def _show_update(self):
         """
         Show the new version with its changes and the command that installs it.
         """
         version: str = self.state.latest_version
+        update_argv: list[str] | None = self.state.installation.determine_update_argv()
+        can_update: bool = self.can_quit and update_argv is not None
+        has_running: bool = any(
+            self.state.manager.is_running(profile.profile_id)
+            for profile in self.state.manager.store.list_profiles()
+        )
         with ui.dialog() as dialog, ui.card().classes('q-pa-lg').style('min-width: 420px'):
             ui.label(f'Version {version} is out').classes('text-h6')
-            ui.label(f'You have {__version__}. Quit the app, then run:').classes('text-body2')
+            if can_update:
+                ui.label(
+                    f'You have {__version__}. The app quits, runs this command and opens again:',
+                ).classes('text-body2')
+            else:
+                ui.label(f'You have {__version__}. Quit the app, then run:').classes('text-body2')
             ui.code(self.state.installation.update_command, language='bash').classes('w-full')
-            with ui.row().classes('w-full items-center justify-between'):
+            if can_update and has_running:
+                ui.label('Running profiles close.').classes('text-body2 text-warning')
+            with ui.row().classes('w-full items-center'):
                 ui.link("What's new", f'{RELEASES_URL}/tag/v{version}', new_tab=True)
+                ui.space()
                 ui.button('Close', on_click=dialog.close).props('flat no-caps')
+                if can_update:
+                    ui.button(
+                        'Update and restart',
+                        icon='restart_alt',
+                        on_click=lambda: self._update_and_restart(update_argv),
+                    ).props('unelevated no-caps')
         dialog.open()
+
+    def _show_update_result(self):
+        """
+        Say once whether the update that restarted the app installed.
+        """
+        version: str = self.state.updated_to
+        self.state.updated_to = None
+        if self.state.installation.is_newer(version):
+            ui.notify(
+                f'Version {version} did not install, see {self.state.update_log_path}',
+                type='negative',
+                multi_line=True,
+                close_button=True,
+                timeout=0,
+            )
+            return
+
+        ui.notify(f'Updated to {__version__}', type='positive')
 
     def _add_header(self):
         """
@@ -101,6 +167,18 @@ class GuiShell:
                 backward=self._generate_update_title,
             )
             update_button.bind_visibility_from(self.state, 'latest_version', backward=bool)
+            abs_button: ui.button = ui.button(
+                'Update abs',
+                icon='system_update_alt',
+                on_click=lambda: self.tabs.set_value('settings'),
+            )
+            abs_button.props('flat no-caps color=white').tooltip('A new build of abs is out')
+            abs_button.bind_text_from(
+                self.state,
+                'is_abs_installing',
+                backward=self._generate_abs_update_title,
+            )
+            abs_button.bind_visibility_from(self.state, 'abs_update_version', backward=bool)
             ui.button(
                 icon='contrast',
                 on_click=lambda: dark.set_value(not dark.value),
@@ -169,6 +247,8 @@ class GuiShell:
         self._add_header()
         self._add_navigation()
         self._add_pages()
+        if self.state.updated_to:
+            self._show_update_result()
 
 
 class GuiServer:
@@ -203,9 +283,21 @@ class GuiServer:
         if self.state.installation.is_newer(version):
             self.state.latest_version = version
 
+    async def _update_abs(self):
+        """
+        Remember the newest release of abs and download it when it replaces a downloaded build.
+        """
+        release: AbsRelease | None = await self.state.abs_installation.fetch_latest_release()
+        self.state.remember_abs_release(release)
+        if not self.state.abs_update_version or self.state.is_abs_installing:
+            return
+
+        build: AbsBuild = await self.state.install_abs_release(release)
+        logger.info('New build of abs installed', version=build.version)
+
     async def update_worker(self):
         """
-        Ask PyPI once a day if a new version is out.
+        Ask PyPI and GitHub once a day for a new version of the app and download a new build of abs.
         """
         while True:
             if self.manager.store.settings.check_updates:
@@ -214,6 +306,12 @@ class GuiServer:
 
                 except (aiohttp.ClientError, TimeoutError) as error:
                     logger.warning('Failed to check for a new version', error=str(error))
+
+                try:
+                    await self._update_abs()
+
+                except (AbsInstallError, OSError) as error:
+                    logger.warning('Failed to update abs', error=str(error))
 
             await asyncio.sleep(self.update_interval_s)
 
@@ -240,6 +338,9 @@ class GuiServer:
         self.api_token = token
         self.api_port = port or self.api_port
         self.can_quit = host in LOCAL_HOSTS
+        # The tab that started the update reloads by itself once the app is back.
+        self.state.updated_to = os.environ.pop(UPDATED_TO_ENV, None)
+        show = show and not self.state.updated_to
         address: str = f'http://{host}:{self.api_port}'
         if self.is_port_busy():
             logger.error(

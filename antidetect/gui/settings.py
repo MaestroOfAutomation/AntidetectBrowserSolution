@@ -8,11 +8,17 @@ from nicegui.events import ValueChangeEventArguments
 
 from antidetect import __version__
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
+from antidetect.gui.abs_card import AbsCard
+from antidetect.gui.browser_picker import BrowserPicker
 from antidetect.gui.constants import (
+    ABS_MISSING_PATH_HINT,
+    ABS_PATH_HINT,
     API_GUIDE_URL,
     BROWSER_HINT_BY_KIND,
     BROWSER_MISSING_HINT_BY_KIND,
     BROWSER_TITLE_BY_KIND,
+    CHROME_MISSING_PATH_HINT,
+    CHROME_PATH_HINT,
     FOLDER_OPENER_BY_PLATFORM,
     LOG_LINES_LIMIT,
     RELEASES_URL,
@@ -40,8 +46,13 @@ class SettingsPage:
         self.api_token: str | None = api_token
         self.is_local: bool = is_local
         self.settings: Settings = self.store.settings.model_copy()
+        self.auto_chrome_path: str | None = None
+        self.auto_abs_path: str | None = None
+        self.chrome_input: ui.input | None = None
+        self.abs_input: ui.input | None = None
         self.browsers_box: ui.column | None = None
         self.download_button: ui.button | None = None
+        self.browser_picker: BrowserPicker | None = None
 
     def _show_browsers(self):
         """
@@ -63,6 +74,39 @@ class SettingsPage:
                         if missing:
                             hint = BROWSER_MISSING_HINT_BY_KIND[kind]
                         ui.label(hint).classes('text-caption text-grey-7')
+        self.download_button.set_visibility(not setup.is_chromium_ready())
+
+    def _fill_auto_paths(self):
+        """
+        Put the browsers found on this computer into the path fields that the user did not change.
+        """
+        setup: ChromeSetup = ChromeSetup(Settings())
+        chrome_path: str | None = setup.find_chrome_path()
+        abs_path: str | None = setup.find_abs_path()
+        if self.settings.chrome_path in (None, '', self.auto_chrome_path):
+            self.settings.chrome_path = chrome_path
+        if self.settings.abs_path in (None, '', self.auto_abs_path):
+            self.settings.abs_path = abs_path
+        self.auto_chrome_path = chrome_path
+        self.auto_abs_path = abs_path
+
+    def _show_path_hints(self):
+        """
+        Say under each path field whether its browser was found on this computer.
+        """
+        chrome_hint: str = CHROME_PATH_HINT if self.auto_chrome_path else CHROME_MISSING_PATH_HINT
+        abs_hint: str = ABS_PATH_HINT if self.auto_abs_path else ABS_MISSING_PATH_HINT
+        self.chrome_input.props(f'hint="{chrome_hint}"')
+        self.abs_input.props(f'hint="{abs_hint}"')
+
+    def _show_downloaded(self):
+        """
+        Show the browser states, the paths and the browser of new profiles again after a download.
+        """
+        self._fill_auto_paths()
+        self._show_path_hints()
+        self._show_browsers()
+        self.browser_picker.refresh()
 
     async def _download_chromium(self):
         """
@@ -71,7 +115,7 @@ class SettingsPage:
         self.download_button.disable()
         self.download_button.props('loading')
         try:
-            await self.state.manager.install_chromium()
+            await self.state.install_chromium()
 
         except (BrowserUnavailableError, OSError) as error:
             ui.notify(str(error), type='negative', multi_line=True)
@@ -80,20 +124,24 @@ class SettingsPage:
             ui.notify('Chromium downloaded', type='positive')
         self.download_button.props(remove='loading')
         self.download_button.enable()
-        setup: ChromeSetup = ChromeSetup(self.store.settings)
-        self.download_button.set_visibility(not setup.is_chromium_ready())
-        self._show_browsers()
+        self._show_downloaded()
 
     def _save(self):
         """
         Save the fields of this page over the current settings and redraw the browser states.
         """
+        chrome_path: str | None = (self.settings.chrome_path or '').strip() or None
+        abs_path: str | None = (self.settings.abs_path or '').strip() or None
+        # A path that is the found one stays unset: Chrome and abs are found again on each start.
         changes: dict = {
-            'chrome_path': (self.settings.chrome_path or '').strip() or None,
+            'chrome_path': None if chrome_path == self.auto_chrome_path else chrome_path,
+            'abs_path': None if abs_path == self.auto_abs_path else abs_path,
             'default_browser': self.settings.default_browser,
             'restore_tabs': self.settings.restore_tabs,
         }
         self.store.save_settings(self.store.settings.model_copy(update=changes))
+        self._fill_auto_paths()
+        self._show_path_hints()
         self._show_browsers()
         ui.notify('Settings saved', type='positive')
 
@@ -101,30 +149,29 @@ class SettingsPage:
         """
         Add the browser paths and their states.
         """
-        setup: ChromeSetup = ChromeSetup(Settings())
+        self._fill_auto_paths()
         with ui.card().classes('w-full q-pa-lg'):
             ui.label('Browsers').classes('section-title')
             self.browsers_box = ui.column().classes('gap-2')
-            self._show_browsers()
             self.download_button = ui.button(
                 'Download Chromium',
                 icon='download',
                 on_click=self._download_chromium,
             ).props('outline no-caps')
-            self.download_button.set_visibility(not setup.is_chromium_ready())
-            chrome_input: ui.input = ui.input(
-                'Google Chrome binary',
-                placeholder=setup.find_chrome_path() or 'not found',
-            )
-            chrome_input.bind_value(self.settings, 'chrome_path')
-            chrome_input.props('outlined clearable hint="Empty: found automatically"')
-            chrome_input.classes('w-full')
-            browser_select: ui.select = ui.select(
-                BROWSER_TITLE_BY_KIND,
+            self._show_browsers()
+            self.chrome_input = ui.input('Google Chrome binary')
+            self.chrome_input.bind_value(self.settings, 'chrome_path')
+            self.chrome_input.props('outlined clearable').classes('w-full')
+            self.abs_input = ui.input('Own build of abs')
+            self.abs_input.bind_value(self.settings, 'abs_path')
+            self.abs_input.props('outlined clearable').classes('w-full')
+            self._show_path_hints()
+            self.browser_picker = BrowserPicker(
+                state=self.state,
                 label='Browser of new profiles',
+                on_downloaded=self._show_browsers,
             )
-            browser_select.bind_value(self.settings, 'default_browser')
-            browser_select.props('outlined').classes('w-full')
+            self.browser_picker.render(model=self.settings, attribute='default_browser')
             tabs_switch: ui.switch = ui.switch('Reopen the tabs a profile had when it closed')
             tabs_switch.bind_value(self.settings, 'restore_tabs')
             with ui.row().classes('w-full justify-end'):
@@ -225,7 +272,7 @@ class SettingsPage:
             ui.label(f'Version {__version__}. Update it with:').classes('text-body2')
             ui.code(self.state.installation.update_command, language='bash').classes('w-full')
             ui.switch(
-                'Ask PyPI once a day if a new version is out',
+                'Check for updates once a day and download new builds of abs',
                 value=self.store.settings.check_updates,
                 on_change=self._save_check_updates,
             )
@@ -238,6 +285,11 @@ class SettingsPage:
         ui.label('Settings').classes('page-title q-mb-sm')
         with ui.column().classes('w-full gap-4').style('max-width: 860px'):
             self._add_browsers_card()
+            AbsCard(
+                state=self.state,
+                open_folder=self._open_folder if self.is_local else None,
+                on_changed=self._show_downloaded,
+            ).render()
             self._add_api_card()
             self._add_data_card()
             self._add_updates_card()

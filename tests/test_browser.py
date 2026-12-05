@@ -5,10 +5,19 @@ from pathlib import Path
 
 import pytest
 
-from antidetect.browser import ChromeSetup
-from antidetect.constants import NO_SANDBOX_ENV
+from antidetect.browser import ChromeSetup, FingerprintConfigError
+from antidetect.constants import ABS_MISSING_HINT, DEVICE_PRESETS_BY_PLATFORM, NO_SANDBOX_ENV
+from antidetect.device import DeviceCatalog
 from antidetect.display import VirtualDisplay
-from antidetect.structures import BrowserKind, GeoInfo, LaunchPlan, Profile, Settings, WebRtcPolicy
+from antidetect.structures import (
+    BrowserKind,
+    FingerprintPlatform,
+    GeoInfo,
+    LaunchPlan,
+    Profile,
+    Settings,
+    WebRtcPolicy,
+)
 
 BERLIN = GeoInfo(ip='203.0.113.10', country_code='DE', timezone='Europe/Berlin', latitude=52.52, longitude=13.4)
 EXTENSIONS_FEATURE_SWITCH = '--disable-features=DisableDisableExtensionsExceptCommandLineSwitch'
@@ -78,6 +87,7 @@ def test_webrtc_preference_by_policy(
     [
         (BrowserKind.CHROME, True),
         (BrowserKind.CHROMIUM, False),
+        (BrowserKind.ABS, False),
     ],
 )
 def test_extension_switches_by_browser(tmp_path: Path, browser: BrowserKind, has_feature_switch: bool):
@@ -184,10 +194,189 @@ def test_window_size_seeded_once(tmp_path: Path):
     """Размер окна выбирается по зерну при первом запуске, потом Chrome помнит его сам."""
     setup = ChromeSetup(Settings())
     profile = Profile(name='Shop', seed=7)
-    first = setup.determine_window(profile=profile, user_data_dir=tmp_path, headless=False)
-    assert first == setup.determine_window(profile=profile, user_data_dir=tmp_path, headless=False)
+    first = setup.determine_window(profile=profile, user_data_dir=tmp_path, headless=False, screen=None)
+    assert first == setup.determine_window(profile=profile, user_data_dir=tmp_path, headless=False, screen=None)
     (tmp_path / 'Local State').write_text('{}', encoding='utf-8')
-    assert setup.determine_window(profile=profile, user_data_dir=tmp_path, headless=False) is None
+    assert setup.determine_window(profile=profile, user_data_dir=tmp_path, headless=False, screen=None) is None
+
+
+def test_abs_starts_with_identity_file(tmp_path: Path):
+    """abs запускается своим бинарником с файлом идентичности, пояс и геопозиция не идут через CDP."""
+    abs_path = tmp_path / 'abs'
+    abs_path.touch()
+    settings = Settings(abs_path=str(abs_path))
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS), settings=settings, extension_paths=['/ext/a'])
+    setup = ChromeSetup(settings)
+    options = setup.generate_options(plan)
+    assert setup.check_browser(BrowserKind.ABS) is None
+    assert options['executable_path'] == str(abs_path)
+    assert 'channel' not in options
+    assert 'geolocation' not in options
+    assert f'--fingerprint-config={tmp_path / "fingerprint.json"}' in options['args']
+    assert '--allow-legacy-extension-manifests' in options['args']
+
+
+@pytest.mark.parametrize(
+    ('fingerprint_config', 'has_test_type'),
+    [
+        ({}, False),
+        ({'seed': None}, True),
+        ({'seed': 'Off'}, True),
+        ({'seed': 0}, True),
+    ],
+)
+def test_abs_seed_drops_test_type(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fingerprint_config: dict,
+    has_test_type: bool,
+):
+    """abs с зерном сам держит navigator.webdriver ложным: без --test-type у него остаются голоса Google, без зерна — как Chrome."""
+    monkeypatch.delenv(NO_SANDBOX_ENV, raising=False)
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_config=fingerprint_config)
+    options = ChromeSetup(Settings()).generate_options(make_plan(tmp_path, profile))
+    assert ('--test-type' in options['args']) is has_test_type
+    assert ('--disable-blink-features=AutomationControlled' in options['ignore_default_args']) is not has_test_type
+
+
+def test_abs_without_sandbox_keeps_test_type(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Без песочницы patchright передаёт --no-sandbox, плашку о нём прячет только --test-type."""
+    monkeypatch.setenv(NO_SANDBOX_ENV, '1')
+    profile = Profile(name='Shop', browser=BrowserKind.ABS)
+    assert '--test-type' in ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile))
+
+
+def test_abs_missing_binary_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Неверный путь к abs в настройках и нескачанный abs — разные понятные подсказки, а не падение patchright."""
+    missing_path = tmp_path / 'missing'
+    setup = ChromeSetup(Settings(abs_path=str(missing_path)))
+    assert setup.check_browser(BrowserKind.ABS) == f'No abs at {missing_path}: fix its path in Settings'
+    monkeypatch.setattr('antidetect.abs_install.ABS_INSTALL_PATH', tmp_path / 'abs')
+    monkeypatch.setattr('antidetect.browser.ABS_PATHS_BY_PLATFORM', {})
+    assert ChromeSetup(Settings()).check_browser(BrowserKind.ABS) == ABS_MISSING_HINT
+
+
+def test_abs_identity_follows_exit_ip(tmp_path: Path):
+    """Идентичность abs: зерно профиля, пояс, языки, геопозиция и IP WebRTC от выхода прокси, свои ключи важнее."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=42)
+    setup = ChromeSetup(Settings())
+    setup.write_fingerprint(make_plan(tmp_path, profile))
+    assert json.loads((tmp_path / 'fingerprint.json').read_text(encoding='utf-8')) == {
+        'seed': 42,
+        'timezone': 'Europe/Berlin',
+        'locale': 'de-DE,de,en-US,en',
+        'geolocation': '52.52,13.4',
+        'webrtc_ip': '203.0.113.10',
+    }
+    own_profile = profile.model_copy(update={'fingerprint_config': {'webrtc_ip': None, 'hardware_concurrency': 8}})
+    fingerprint = setup.generate_fingerprint(make_plan(tmp_path, own_profile))
+    assert fingerprint['webrtc_ip'] is None
+    assert fingerprint['hardware_concurrency'] == 8
+
+
+@pytest.mark.parametrize(
+    ('policy', 'browser_proxy', 'webrtc_ip'),
+    [
+        (WebRtcPolicy.PROXY_ONLY, 'socks5://127.0.0.1:1080', '203.0.113.10'),
+        (WebRtcPolicy.PROXY_ONLY, None, None),
+        (WebRtcPolicy.REAL, 'socks5://127.0.0.1:1080', None),
+        (WebRtcPolicy.DISABLED, 'socks5://127.0.0.1:1080', None),
+    ],
+)
+def test_webrtc_ip_only_through_proxy(tmp_path: Path, policy: WebRtcPolicy, browser_proxy: str | None, webrtc_ip: str | None):
+    """IP выхода уходит в кандидата WebRTC, только когда WebRTC ходит через прокси."""
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS, webrtc=policy), browser_proxy=browser_proxy)
+    assert plan.webrtc_ip == webrtc_ip
+
+
+def test_writes_identity_file_only_for_abs(tmp_path: Path):
+    """Файл идентичности пишется только для abs: Google Chrome и Chromium его не читают."""
+    ChromeSetup(Settings()).write_fingerprint(make_plan(tmp_path, Profile(name='Shop')))
+    assert not (tmp_path / 'fingerprint.json').exists()
+
+
+@pytest.mark.parametrize('seed', [1, 2, 3, 4, 5, 6, 7, 8])
+def test_abs_other_os_window_inside_screen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seed: int):
+    """Личность Windows на Маке получает экран из таблицы abs, а окно помещается в него над панелью задач."""
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, fingerprint_platform=FingerprintPlatform.WINDOWS)
+    plan = make_plan(tmp_path, profile)
+    screens = {(preset.screen_width, preset.screen_height) for preset in DEVICE_PRESETS_BY_PLATFORM[FingerprintPlatform.WINDOWS]}
+    assert plan.screen in screens
+    assert plan.window[0] <= plan.screen[0]
+    assert plan.window[1] <= plan.screen[1] - 48
+    fingerprint = ChromeSetup(Settings()).generate_fingerprint(plan)
+    assert (fingerprint['platform'], fingerprint['screen_width'], fingerprint['screen_height']) == ('windows', *plan.screen)
+
+
+@pytest.mark.parametrize(
+    ('seed', 'cores', 'gpu', 'screen'),
+    [
+        (11, 16, 'UHD Graphics 620', (1920, 1080)),
+        (4242, 4, 'Radeon', (1920, 1080)),
+        (266540198, 8, 'UHD Graphics 620', (1536, 864)),
+    ],
+)
+def test_device_mix_same_as_abs(seed: int, cores: int, gpu: str, screen: tuple[int, int]):
+    """Mix совпадает с abs: эти ядра, видеокарту и экран abs сам выбрал для личности Windows с таким зерном."""
+    mix = DeviceCatalog._mix
+    windows_gpus = ['RTX 3060', 'GTX 1650', 'UHD Graphics 620', 'Radeon']
+    windows_screens = [(1920, 1080), (1920, 1080), (2560, 1440), (1536, 864), (1366, 768)]
+    assert [4, 6, 8, 8, 12, 16][mix(seed, 1) % 6] == cores
+    assert windows_gpus[mix(seed, 4) % 4] == gpu
+    assert windows_screens[mix(seed, 5) % 5] == screen
+
+
+def test_abs_other_os_gets_device_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Личность Windows без выбранного устройства получает устройство по зерну, выбранное — по имени, а свои ключи профиля сильнее."""
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    setup = ChromeSetup(Settings())
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=4242, fingerprint_platform=FingerprintPlatform.WINDOWS)
+    auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.WINDOWS, seed=4242)
+    fingerprint = setup.generate_fingerprint(make_plan(tmp_path, profile))
+    assert (fingerprint['gpu_renderer'], fingerprint['hardware_concurrency']) == (auto.gpu_renderer, auto.hardware_concurrency)
+    chosen = profile.model_copy(update={'device': 'windows-rtx-3060', 'fingerprint_config': {'device_memory': 32}})
+    fingerprint = setup.generate_fingerprint(make_plan(tmp_path, chosen))
+    assert 'RTX 3060' in fingerprint['gpu_renderer']
+    assert (fingerprint['device_memory'], fingerprint['screen_width'], fingerprint['screen_height']) == (32, 1920, 1080)
+
+
+def test_abs_host_os_gets_no_device_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """ОС компьютера — настоящее железо: ни видеокарты, ни ядер, ни экрана в личности нет."""
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=FingerprintPlatform.MACOS, device='imac-24-m1-8')
+    fingerprint = ChromeSetup(Settings()).generate_fingerprint(make_plan(tmp_path, profile))
+    assert not {'gpu_renderer', 'hardware_concurrency', 'screen_width'} & fingerprint.keys()
+
+
+def test_abs_small_screen_takes_fitting_window(tmp_path: Path):
+    """Свой экран 1366×768 оставляет из размеров окон только 1280×720, и так на каждом запуске."""
+    profile = Profile(
+        name='Shop',
+        browser=BrowserKind.ABS,
+        fingerprint_platform=FingerprintPlatform.WINDOWS,
+        fingerprint_config={'screen_width': 1366, 'screen_height': 768},
+    )
+    (tmp_path / 'Local State').write_text('{}', encoding='utf-8')
+    assert make_plan(tmp_path, profile).window == (1280, 720)
+
+
+def test_abs_host_os_keeps_real_screen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """ОС компьютера — не подмена: экран остаётся настоящим, окно выбирает сам Chrome."""
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=FingerprintPlatform.MACOS)
+    (tmp_path / 'Local State').write_text('{}', encoding='utf-8')
+    plan = make_plan(tmp_path, profile)
+    assert plan.screen is None
+    assert plan.window is None
+
+
+def test_fingerprint_config_keys_normalized():
+    """Ключи конфига принимаются в любом виде ключа abs, неизвестный ключ — ошибка."""
+    config = ChromeSetup.parse_fingerprint_config({'Fingerprint-Device-Memory': 8, 'webgl-extensions': ['-A']})
+    assert config == {'device_memory': 8, 'webgl_extensions': ['-A']}
+    with pytest.raises(FingerprintConfigError):
+        ChromeSetup.parse_fingerprint_config({'user_agent': 'Mozilla/5.0'})
 
 
 def test_default_disable_features_read_from_patchright():

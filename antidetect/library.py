@@ -17,6 +17,7 @@ from patchright.sync_api import (
     ProxySettings,
     sync_playwright,
 )
+from pydantic import JsonValue
 
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import CHROMIUM_MISSING_HINT
@@ -28,6 +29,7 @@ from antidetect.relay import SocksRelay
 from antidetect.store import Store
 from antidetect.structures import (
     BrowserKind,
+    FingerprintPlatform,
     GeoInfo,
     HeadlessMode,
     LaunchOptions,
@@ -66,6 +68,9 @@ class LibraryLaunch:
         timezone: str | None = None,
         language: str | None = None,
         webrtc: WebRtcPolicy | str | None = None,
+        fingerprint_platform: FingerprintPlatform | str | None = None,
+        device: str | None = None,
+        fingerprint_config: dict[str, JsonValue] | None = None,
         start_urls: list[str] | None = None,
         window: tuple[int, int] | None = None,
         cdp: bool = False,
@@ -87,6 +92,13 @@ class LibraryLaunch:
         self.webrtc: WebRtcPolicy | None = None
         if webrtc:
             self.webrtc = WebRtcPolicy(webrtc)
+        self.fingerprint_platform: FingerprintPlatform | None = None
+        if fingerprint_platform:
+            self.fingerprint_platform = FingerprintPlatform(fingerprint_platform)
+        self.device: str | None = device
+        self.fingerprint_config: dict[str, JsonValue] | None = None
+        if fingerprint_config is not None:
+            self.fingerprint_config = ChromeSetup.parse_fingerprint_config(fingerprint_config)
         self.start_urls: list[str] | None = start_urls
         self.window: tuple[int, int] | None = window
         self.cdp: bool = cdp
@@ -130,6 +142,9 @@ class LibraryLaunch:
             'timezone': self.timezone,
             'language': self.language,
             'webrtc': self.webrtc,
+            'fingerprint_platform': self.fingerprint_platform,
+            'device': self.device,
+            'fingerprint_config': self.fingerprint_config,
             'start_urls': self.start_urls,
             'window_width': window_width,
             'window_height': window_height,
@@ -453,6 +468,7 @@ class Antidetect(LibraryLaunch):
         try:
             plan: LaunchPlan = self._prepare_plan(setup=setup, target=target)
             setup.write_preferences(plan)
+            setup.write_fingerprint(plan)
             options: LaunchOptions = setup.generate_options(plan)
             if self.display:
                 options['env']['DISPLAY'] = self.display.name

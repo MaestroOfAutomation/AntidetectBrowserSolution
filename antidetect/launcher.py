@@ -270,6 +270,7 @@ class Launcher:
                 extension_paths=extension_paths,
             )
             self.setup.write_preferences(plan)
+            self.setup.write_fingerprint(plan)
             # Chrome rewrites the file only when its DevTools server is up: the old port is stale.
             (user_data_dir / DEVTOOLS_PORT_FILE).unlink(missing_ok=True)
             options: LaunchOptions = self.setup.generate_options(plan)

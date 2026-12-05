@@ -1,11 +1,12 @@
 import secrets
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Literal, NamedTuple, TypedDict
 from urllib.parse import quote
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 
 
 class BrowserKind(StrEnum):
@@ -14,6 +15,68 @@ class BrowserKind(StrEnum):
     """
     CHROME = 'chrome'
     CHROMIUM = 'chromium'
+    ABS = 'abs'
+
+
+class FingerprintPlatform(StrEnum):
+    """
+    Operating system that the identity of abs claims.
+    """
+    WINDOWS = 'windows'
+    MACOS = 'macos'
+    LINUX = 'linux'
+
+
+class DevicePreset(NamedTuple):
+    """
+    Device that the identity of abs claims for an OS other than the one of this computer.
+    """
+    name: str
+    label: str
+    gpu_renderer: str
+    hardware_concurrency: int
+    device_memory: int
+    screen_width: int
+    screen_height: int
+
+
+class AbsRelease(NamedTuple):
+    """
+    Build of abs for this computer on GitHub Releases.
+    """
+    version: str
+    asset_name: str
+    asset_url: str
+    size_bytes: int
+    sha256: str | None
+    page_url: str
+
+
+class AbsBuild(NamedTuple):
+    """
+    Build of abs unpacked in the abs folder of the app.
+    """
+    version: str
+    path: Path
+    binary_path: Path
+
+
+class GoogleParts(NamedTuple):
+    """
+    Parts of Google Chrome that an abs build took from the Google Chrome of this computer.
+    """
+    widevine_version: str | None
+    has_model_library: bool
+
+
+@dataclass(slots=True)
+class AbsProgress:
+    """
+    Stage of the running download or install of abs.
+    """
+    stage: str = ''
+    done_bytes: int = 0
+    total_bytes: int = 0
 
 
 class InstallKind(StrEnum):
@@ -137,6 +200,9 @@ class Profile(BaseModel):
     start_urls: list[str] = Field(default_factory=list)
     tabs: list[str] = Field(default_factory=list)
     seed: int = Field(default_factory=generate_seed)
+    fingerprint_platform: FingerprintPlatform | None = None
+    device: str | None = None
+    fingerprint_config: dict[str, JsonValue] = Field(default_factory=dict)
     window_width: int | None = None
     window_height: int | None = None
     language: str | None = None
@@ -157,6 +223,7 @@ class Settings(BaseModel):
     """
     default_browser: BrowserKind = BrowserKind.CHROME
     chrome_path: str | None = None
+    abs_path: str | None = None
     gui_port: int = 8188
     restore_tabs: bool = True
     check_updates: bool = True
@@ -229,10 +296,23 @@ class LaunchPlan(NamedTuple):
     timezone: str | None
     languages: list[str]
     geolocation: tuple[float, float] | None
+    webrtc_ip: str | None
+    screen: tuple[int, int] | None
     window: tuple[int, int] | None
     headless: bool
     cdp: bool
     extension_paths: list[str]
+
+
+class UpdatePlan(TypedDict):
+    """
+    What the updater runs after the GUI quits: the update, then the start of the GUI.
+    """
+    update: list[str]
+    start: list[str]
+    cwd: str
+    log_path: str
+    env: dict[str, str]
 
 
 class LaunchOptions(TypedDict, total=False):

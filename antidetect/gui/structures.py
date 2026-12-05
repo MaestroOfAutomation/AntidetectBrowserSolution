@@ -28,6 +28,14 @@ class ProfileForm:
     language: str | None = None
     geolocation: bool = True
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
+    seed: int = 1
+    fingerprint_platform: str = ''
+    device: str = ''
+    gpu_renderer: str | None = None
+    hardware_concurrency: int | None = None
+    device_memory: int | None = None
+    screen: str | None = None
+    fingerprint_config: str = ''
     custom_window: bool = False
     window_width: int = 1440
     window_height: int = 900

@@ -3,7 +3,7 @@ from pathlib import Path
 import aiohttp
 from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 
-from antidetect.structures import InstallKind
+from antidetect.structures import DevicePreset, FingerprintPlatform, InstallKind
 
 APP_TITLE = 'AntidetectBrowserSolution'
 APP_DESCRIPTION = 'Antidetect Chrome profiles with their own proxy, location and storage'
@@ -25,6 +25,11 @@ INSTALL_KIND_BY_MARKER_FILE: dict[str, InstallKind] = {
     'pipx_metadata.json': InstallKind.PIPX,
 }
 DOCKER_MARKER_PATH: Path = Path('/.dockerenv')
+# The folder of the uv installer, out of PATH of an app started from a shortcut.
+UV_INSTALL_PATH: Path = Path.home() / '.local' / 'bin'
+UPDATER_PATH: Path = Path(__file__).resolve().parent / 'updater.py'
+UPDATED_TO_ENV = 'ANTIDETECT_UPDATED_TO'
+UPDATE_LOG_FILE = 'update.log'
 ICONS_PATH: Path = Path(__file__).resolve().parent / 'icons'
 DESKTOP_ENTRY_FILE = 'antidetect-browser-solution.desktop'
 
@@ -178,6 +183,395 @@ CHROME_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     ),
 }
 
+ABS_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
+    'darwin': (
+        '/Applications/abs.app/Contents/MacOS/abs',
+        '~/Applications/abs.app/Contents/MacOS/abs',
+    ),
+}
+ABS_MISSING_HINT = 'abs is not downloaded: get it in Settings or run antidetect abs install'
+ABS_INSTALL_PATH: Path = Path.home() / HOME_DATA_DIR / 'abs'
+ABS_DOWNLOADS_DIR = '.downloads'
+ABS_PARTIAL_PREFIX = '.partial-'
+ABS_RELEASES_URL = (
+    'https://api.github.com/repos/MaestroOfAutomation/AntidetectBrowserSolution/releases'
+    '?per_page=100'
+)
+ABS_TAG_PREFIX = 'abs-'
+ABS_ARCHIVE_SUFFIX = '.tar.xz'
+ABS_TARGET_BY_SYSTEM: dict[tuple[str, str], str] = {
+    ('darwin', 'arm64'): 'macos-arm64',
+}
+ABS_BINARY_BY_PLATFORM: dict[str, str] = {
+    'darwin': 'abs.app/Contents/MacOS/abs',
+}
+ABS_APP_DIR = 'abs.app'
+ABS_APP_BINARY = 'Contents/MacOS/abs'
+ABS_FRAMEWORK_PATH = 'Contents/Frameworks/abs Framework.framework'
+CHROME_FRAMEWORK_PATH = 'Contents/Frameworks/Google Chrome Framework.framework'
+WIDEVINE_DIR = 'WidevineCdm'
+MODEL_LIBRARY_FILE = 'liboptimization_guide_internal.dylib'
+GITHUB_API_HEADERS: dict[str, str] = {
+    'Accept': 'application/vnd.github+json',
+    'User-Agent': PACKAGE_NAME,
+    'X-GitHub-Api-Version': '2022-11-28',
+}
+# With a seed abs keeps navigator.webdriver false by itself. Without this switch Chrome raises no
+# bar about unsupported switches, and --test-type, which hides the bar, takes the 19 Google voices
+# out of speechSynthesis.getVoices(): fingerprint.com flags noise of abs as anti_detect_browser.
+ABS_REMOVED_DEFAULT_ARGS: tuple[str, ...] = ('--disable-blink-features=AutomationControlled',)
+# Seeds that abs reads as none, and then it ignores the whole identity file.
+SEED_OFF_VALUES: frozenset[str] = frozenset({'off', 'false', '0', 'disable', 'disabled'})
+FINGERPRINT_FILE = 'fingerprint.json'
+FINGERPRINT_PLATFORM_BY_SYSTEM: dict[str, FingerprintPlatform] = {
+    'darwin': FingerprintPlatform.MACOS,
+    'linux': FingerprintPlatform.LINUX,
+    'win32': FingerprintPlatform.WINDOWS,
+}
+# Strings as Chrome reports them through WEBGL_debug_renderer_info: kWindowsGpus, kLinuxGpus
+# of abs.
+WINDOWS_RTX_3060 = (
+    'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)'
+)
+WINDOWS_GTX_1650 = (
+    'ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 (0x00001F82) Direct3D11 vs_5_0 ps_5_0, D3D11)'
+)
+WINDOWS_UHD_620 = (
+    'ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00005917) Direct3D11 vs_5_0 ps_5_0, D3D11)'
+)
+WINDOWS_RADEON = (
+    'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)'
+)
+LINUX_UHD_620 = 'ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)'
+LINUX_GTX_1660_SUPER = (
+    'ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1660 SUPER/PCIe/SSE2, OpenGL 4.5.0)'
+)
+# Devices of the identity of another OS. The macOS ones are kMacs of abs in its order: abs takes
+# the menu bar height of the Mac it draws itself, so Auto has to draw the same one.
+DEVICE_PRESETS_BY_PLATFORM: dict[FingerprintPlatform, tuple[DevicePreset, ...]] = {
+    FingerprintPlatform.WINDOWS: (
+        DevicePreset(
+            name='windows-rtx-3060',
+            label='Desktop · NVIDIA GeForce RTX 3060',
+            gpu_renderer=WINDOWS_RTX_3060,
+            hardware_concurrency=12,
+            device_memory=16,
+            screen_width=1920,
+            screen_height=1080,
+        ),
+        DevicePreset(
+            name='windows-rtx-3060-qhd',
+            label='Desktop · NVIDIA GeForce RTX 3060 · 2560 × 1440',
+            gpu_renderer=WINDOWS_RTX_3060,
+            hardware_concurrency=16,
+            device_memory=32,
+            screen_width=2560,
+            screen_height=1440,
+        ),
+        DevicePreset(
+            name='windows-gtx-1650',
+            label='Desktop · NVIDIA GeForce GTX 1650',
+            gpu_renderer=WINDOWS_GTX_1650,
+            hardware_concurrency=8,
+            device_memory=16,
+            screen_width=1920,
+            screen_height=1080,
+        ),
+        DevicePreset(
+            name='windows-uhd-620',
+            label='Laptop · Intel UHD Graphics 620',
+            gpu_renderer=WINDOWS_UHD_620,
+            hardware_concurrency=8,
+            device_memory=8,
+            screen_width=1536,
+            screen_height=864,
+        ),
+        DevicePreset(
+            name='windows-uhd-620-hd',
+            label='Laptop · Intel UHD Graphics 620 · 1366 × 768',
+            gpu_renderer=WINDOWS_UHD_620,
+            hardware_concurrency=4,
+            device_memory=8,
+            screen_width=1366,
+            screen_height=768,
+        ),
+        DevicePreset(
+            name='windows-radeon',
+            label='Laptop · AMD Radeon Graphics',
+            gpu_renderer=WINDOWS_RADEON,
+            hardware_concurrency=12,
+            device_memory=16,
+            screen_width=1920,
+            screen_height=1080,
+        ),
+    ),
+    FingerprintPlatform.MACOS: (
+        DevicePreset(
+            name='macbook-air-13-m1-8',
+            label='MacBook Air 13″ · M1 · 8 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)',
+            hardware_concurrency=8,
+            device_memory=8,
+            screen_width=1440,
+            screen_height=900,
+        ),
+        DevicePreset(
+            name='macbook-air-13-m1-16',
+            label='MacBook Air 13″ · M1 · 16 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)',
+            hardware_concurrency=8,
+            device_memory=16,
+            screen_width=1440,
+            screen_height=900,
+        ),
+        DevicePreset(
+            name='macbook-air-136-m2-8',
+            label='MacBook Air 13.6″ · M2 · 8 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)',
+            hardware_concurrency=8,
+            device_memory=8,
+            screen_width=1470,
+            screen_height=956,
+        ),
+        DevicePreset(
+            name='macbook-air-136-m2-16',
+            label='MacBook Air 13.6″ · M2 · 16 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)',
+            hardware_concurrency=8,
+            device_memory=16,
+            screen_width=1470,
+            screen_height=956,
+        ),
+        DevicePreset(
+            name='macbook-air-136-m3-16',
+            label='MacBook Air 13.6″ · M3 · 16 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)',
+            hardware_concurrency=8,
+            device_memory=16,
+            screen_width=1470,
+            screen_height=956,
+        ),
+        DevicePreset(
+            name='macbook-air-136-m4-16',
+            label='MacBook Air 13.6″ · M4 · 16 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)',
+            hardware_concurrency=10,
+            device_memory=16,
+            screen_width=1470,
+            screen_height=956,
+        ),
+        DevicePreset(
+            name='macbook-pro-14-m1-pro-16',
+            label='MacBook Pro 14″ · M1 Pro · 16 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)',
+            hardware_concurrency=10,
+            device_memory=16,
+            screen_width=1512,
+            screen_height=982,
+        ),
+        DevicePreset(
+            name='macbook-pro-14-m2-pro-16',
+            label='MacBook Pro 14″ · M2 Pro · 16 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Pro, Unspecified Version)',
+            hardware_concurrency=10,
+            device_memory=16,
+            screen_width=1512,
+            screen_height=982,
+        ),
+        DevicePreset(
+            name='macbook-pro-14-m3-8',
+            label='MacBook Pro 14″ · M3 · 8 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)',
+            hardware_concurrency=8,
+            device_memory=8,
+            screen_width=1512,
+            screen_height=982,
+        ),
+        DevicePreset(
+            name='macbook-pro-14-m3-pro-16',
+            label='MacBook Pro 14″ · M3 Pro · 16 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)',
+            hardware_concurrency=11,
+            device_memory=16,
+            screen_width=1512,
+            screen_height=982,
+        ),
+        DevicePreset(
+            name='macbook-pro-14-m4-16',
+            label='MacBook Pro 14″ · M4 · 16 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)',
+            hardware_concurrency=10,
+            device_memory=16,
+            screen_width=1512,
+            screen_height=982,
+        ),
+        DevicePreset(
+            name='macbook-pro-14-m4-pro-16',
+            label='MacBook Pro 14″ · M4 Pro · 16 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)',
+            hardware_concurrency=12,
+            device_memory=16,
+            screen_width=1512,
+            screen_height=982,
+        ),
+        DevicePreset(
+            name='macbook-pro-16-m1-max-32',
+            label='MacBook Pro 16″ · M1 Max · 32 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)',
+            hardware_concurrency=10,
+            device_memory=32,
+            screen_width=1728,
+            screen_height=1117,
+        ),
+        DevicePreset(
+            name='macbook-pro-16-m3-max-32',
+            label='MacBook Pro 16″ · M3 Max · 32 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Max, Unspecified Version)',
+            hardware_concurrency=14,
+            device_memory=32,
+            screen_width=1728,
+            screen_height=1117,
+        ),
+        DevicePreset(
+            name='macbook-pro-16-m4-pro-32',
+            label='MacBook Pro 16″ · M4 Pro · 32 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)',
+            hardware_concurrency=14,
+            device_memory=32,
+            screen_width=1728,
+            screen_height=1117,
+        ),
+        DevicePreset(
+            name='imac-24-m1-8',
+            label='iMac 24″ · M1 · 8 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)',
+            hardware_concurrency=8,
+            device_memory=8,
+            screen_width=2240,
+            screen_height=1260,
+        ),
+        DevicePreset(
+            name='imac-24-m3-16',
+            label='iMac 24″ · M3 · 16 GB',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)',
+            hardware_concurrency=8,
+            device_memory=16,
+            screen_width=2240,
+            screen_height=1260,
+        ),
+        DevicePreset(
+            name='mac-mini-m2-8',
+            label='Mac mini · M2 · 8 GB · 1920 × 1080 display',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)',
+            hardware_concurrency=8,
+            device_memory=8,
+            screen_width=1920,
+            screen_height=1080,
+        ),
+        DevicePreset(
+            name='mac-mini-m4-16',
+            label='Mac mini · M4 · 16 GB · 2560 × 1440 display',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)',
+            hardware_concurrency=10,
+            device_memory=16,
+            screen_width=2560,
+            screen_height=1440,
+        ),
+        DevicePreset(
+            name='mac-studio-m2-max-32',
+            label='Mac Studio · M2 Max · 32 GB · 2560 × 1440 display',
+            gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Max, Unspecified Version)',
+            hardware_concurrency=12,
+            device_memory=32,
+            screen_width=2560,
+            screen_height=1440,
+        ),
+    ),
+    FingerprintPlatform.LINUX: (
+        DevicePreset(
+            name='linux-uhd-620',
+            label='Laptop · Intel UHD Graphics 620',
+            gpu_renderer=LINUX_UHD_620,
+            hardware_concurrency=8,
+            device_memory=16,
+            screen_width=1920,
+            screen_height=1080,
+        ),
+        DevicePreset(
+            name='linux-gtx-1660-super',
+            label='Desktop · NVIDIA GeForce GTX 1660 SUPER',
+            gpu_renderer=LINUX_GTX_1660_SUPER,
+            hardware_concurrency=16,
+            device_memory=16,
+            screen_width=2560,
+            screen_height=1440,
+        ),
+    ),
+}
+# kSaltDevice of abs: the salt of its own draw of a Mac.
+DEVICE_SALT = 6
+# Keys of the identity file that a device sets.
+DEVICE_KEYS: tuple[str, ...] = (
+    'gpu_renderer',
+    'hardware_concurrency',
+    'device_memory',
+    'screen_width',
+    'screen_height',
+)
+HARDWARE_CONCURRENCY_CHOICES: tuple[int, ...] = (2, 4, 6, 8, 10, 11, 12, 14, 16, 20, 24, 32)
+# Chrome 158 reports 2..32 GB on desktop (approximated_device_memory.cc).
+DEVICE_MEMORY_CHOICES: tuple[int, ...] = (2, 4, 8, 16, 32)
+# Height that abs takes from its screen for the taskbar: Windows 11 at 100 %, the macOS menu bar
+# and dock.
+TASKBAR_HEIGHT_BY_PLATFORM: dict[FingerprintPlatform, int] = {
+    FingerprintPlatform.WINDOWS: 48,
+    FingerprintPlatform.MACOS: 95,
+    FingerprintPlatform.LINUX: 0,
+}
+# Keys of the identity file of abs: its --fingerprint-* switches without the prefix.
+FINGERPRINT_KEYS: frozenset[str] = frozenset({
+    'accept_lang',
+    'audio_base_latency',
+    'audio_sample_rate',
+    'battery',
+    'brand',
+    'brand_version',
+    'color_depth',
+    'color_gamut',
+    'device_memory',
+    'disable_spoofing',
+    'font_aliases',
+    'fonts',
+    'force_device_scale_factor',
+    'geolocation',
+    'gpu_renderer',
+    'gpu_vendor',
+    'hardware_concurrency',
+    'hdr',
+    'keyboard_layout',
+    'lang',
+    'locale',
+    'media_devices',
+    'noise',
+    'noise_scope',
+    'platform',
+    'platform_version',
+    'screen_height',
+    'screen_width',
+    'scrollbars',
+    'seed',
+    'taskbar_height',
+    'timezone',
+    'voices',
+    'webauthn_platform',
+    'webgl_extensions',
+    'webgl_parameters',
+    'webgpu',
+    'webgpu_architecture',
+    'webgpu_vendor',
+    'webrtc_ip',
+})
+
 # patchright without its Chromium: "Executable doesn't exist at …/chromium-1248/…" and a boxed hint.
 MISSING_EXECUTABLE_TEXT = "Executable doesn't exist"
 CHROMIUM_MISSING_HINT = (
@@ -270,6 +664,7 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'browser',
     'cdp',
     'extensions',
+    'fingerprint_platform',
     'geolocation',
     'language',
     'notes',

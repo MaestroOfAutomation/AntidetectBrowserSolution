@@ -1,0 +1,412 @@
+import io
+import json
+import os
+import subprocess
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from antidetect import abs_install
+from antidetect.abs_install import AbsInstallation, AbsInstallError
+from antidetect.browser import ChromeSetup
+from antidetect.gui import settings as settings_page
+from antidetect.gui.app import GuiServer
+from antidetect.gui.settings import SettingsPage
+from antidetect.gui.state import GuiState
+from antidetect.manager import ProfileManager
+from antidetect.structures import AbsBuild, AbsRelease, BrowserKind, Settings
+
+VERSION = '158.0.8127.108'
+FRAMEWORK = 'abs.app/Contents/Frameworks/abs Framework.framework'
+
+
+@pytest.fixture
+def installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AbsInstallation:
+    """Установка abs во временную папку, как на Маке с Apple silicon."""
+    monkeypatch.setattr(abs_install.sys, 'platform', 'darwin')
+    monkeypatch.setattr(abs_install.platform, 'machine', lambda: 'arm64')
+    monkeypatch.setattr(abs_install, 'ABS_INSTALL_PATH', tmp_path / 'abs')
+    return AbsInstallation()
+
+
+@pytest.fixture
+def signed_apps(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Подпись codesign подменена: тест только видит, какие приложения подписаны."""
+    signed: list[Path] = []
+    monkeypatch.setattr(AbsInstallation, '_sign', staticmethod(signed.append))
+    return signed
+
+
+def add_file(archive: tarfile.TarFile, name: str, content: bytes = b'', mode: int = 0o644):
+    info = tarfile.TarInfo(name)
+    info.size = len(content)
+    info.mode = mode
+    archive.addfile(info, io.BytesIO(content))
+
+
+def add_link(archive: tarfile.TarFile, name: str, target: str):
+    info = tarfile.TarInfo(name)
+    info.type = tarfile.SYMTYPE
+    info.linkname = target
+    archive.addfile(info)
+
+
+def make_archive(path: Path, version: str = VERSION) -> Path:
+    """Архив как у релиза: верхняя папка abs-<версия>-macos-arm64 и abs.app на симлинках."""
+    archive_path = path / f'abs-{version}-macos-arm64.tar.xz'
+    top = f'abs-{version}-macos-arm64'
+    with tarfile.open(archive_path, mode='w:xz') as archive:
+        add_file(archive, f'{top}/abs.app/Contents/MacOS/abs', b'#!abs', mode=0o755)
+        add_file(archive, f'{top}/{FRAMEWORK}/Versions/{version}/abs Framework', b'framework')
+        add_file(archive, f'{top}/{FRAMEWORK}/Versions/{version}/Libraries/libEGL.dylib')
+        add_link(archive, f'{top}/{FRAMEWORK}/Versions/Current', version)
+        add_link(archive, f'{top}/{FRAMEWORK}/abs Framework', 'Versions/Current/abs Framework')
+        add_file(archive, f'{top}/BUILD_INFO', b'version=158')
+    return archive_path
+
+
+def make_chrome(path: Path, version: str) -> str:
+    """Google Chrome с Widevine и библиотекой модели внутри фреймворка."""
+    app = path / 'Google Chrome.app'
+    binary = app / 'Contents/MacOS/Google Chrome'
+    binary.parent.mkdir(parents=True)
+    binary.write_bytes(b'chrome')
+    framework = app / 'Contents/Frameworks/Google Chrome Framework.framework'
+    libraries = framework / 'Versions' / version / 'Libraries'
+    (libraries / 'WidevineCdm').mkdir(parents=True)
+    (libraries / 'WidevineCdm/manifest.json').write_text(json.dumps({'version': '4.10.2934.0'}))
+    (libraries / 'liboptimization_guide_internal.dylib').write_bytes(b'model')
+    (framework / 'Versions/Current').symlink_to(version)
+    return str(binary)
+
+
+def make_build(path: Path, version: str) -> AbsBuild:
+    """Скачанная сборка abs: папка версии с бинарником внутри abs.app."""
+    binary = path / version / 'abs.app/Contents/MacOS/abs'
+    binary.parent.mkdir(parents=True)
+    binary.write_bytes(b'abs')
+    return AbsBuild(version=version, path=path / version, binary_path=binary)
+
+
+def make_abs_release(version: str) -> AbsRelease:
+    """Релиз abs для этого компьютера, как его разбирает установка."""
+    return AbsRelease(
+        version=version,
+        asset_name=f'abs-{version}-macos-arm64.tar.xz',
+        asset_url='https://github.com/o/r/releases/download/abs/x.tar.xz',
+        size_bytes=7,
+        sha256='ab12',
+        page_url='https://github.com/o/r/releases/tag/abs',
+    )
+
+
+def make_state(path: Path) -> GuiState:
+    """Состояние GUI над пустой папкой данных."""
+    data_path = path / 'data'
+    data_path.mkdir()
+    return GuiState(ProfileManager(data_path))
+
+
+def make_release(version: str, assets: list[str], draft: bool = False, prerelease: bool = False):
+    return {
+        'tag_name': version,
+        'draft': draft,
+        'prerelease': prerelease,
+        'html_url': f'https://github.com/o/r/releases/tag/{version}',
+        'assets': [
+            {
+                'name': name,
+                'size': 150_000_000,
+                'browser_download_url': f'https://github.com/o/r/releases/download/{version}/{name}',
+                'digest': 'sha256:ab12',
+            }
+            for name in assets
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ('version', 'parsed'),
+    [
+        ('158.0.8127.108', (158, 0, 8127, 108, 0)),
+        ('158.0.8127.108-2', (158, 0, 8127, 108, 2)),
+        ('158.0.8127', None),
+        ('158.0.8127.108-beta', None),
+        ('.downloads', None),
+    ],
+)
+def test_abs_version_parse(version: str, parsed: tuple[int, ...] | None):
+    """Версия abs — четыре числа Chromium и номер пересборки после дефиса."""
+    assert AbsInstallation.parse_version(version) == parsed
+
+
+def test_latest_release_skips_foreign(installation: AbsInstallation):
+    """Берётся самый новый релиз abs со сборкой для этого компьютера: черновики, пре-релизы, релизы приложения и чужие платформы мимо."""
+    raw_releases = [
+        make_release('v2.1.0', ['antidetect-2.1.0.tar.gz']),
+        make_release('abs-160.0.1.1', ['abs-160.0.1.1-macos-arm64.tar.xz'], draft=True),
+        make_release('abs-159.0.1.1', ['abs-159.0.1.1-macos-arm64.tar.xz'], prerelease=True),
+        make_release('abs-158.0.9000.1', ['abs-158.0.9000.1-windows-x64.tar.xz']),
+        make_release('abs-158.0.8127.108-2', ['abs-158.0.8127.108-2-macos-arm64.tar.xz', 'SHA256SUMS']),
+        make_release('abs-158.0.8127.108', ['abs-158.0.8127.108-macos-arm64.tar.xz']),
+    ]
+    release = installation._determine_latest_release(raw_releases=raw_releases, target='macos-arm64')
+    assert release.version == '158.0.8127.108-2'
+    assert release.asset_name == 'abs-158.0.8127.108-2-macos-arm64.tar.xz'
+    assert release.sha256 == 'ab12'
+
+
+def test_archive_install_keeps_symlinks(installation: AbsInstallation, tmp_path: Path, signed_apps: list[Path]):
+    """Архив распаковывается в папку версии: симлинки фреймворка и права на запуск целы, временных папок не остаётся."""
+    build = installation.install_archive(
+        archive_path=make_archive(tmp_path),
+        version=VERSION,
+        chrome_path=None,
+    )
+    assert build.path == tmp_path / 'abs' / VERSION
+    assert os.access(build.binary_path, os.X_OK)
+    framework = build.path / FRAMEWORK
+    assert os.readlink(framework / 'Versions/Current') == VERSION
+    assert (framework / 'abs Framework').read_bytes() == b'framework'
+    assert sorted(path.name for path in installation.path.iterdir()) == [VERSION]
+    assert installation.find_newest_build() == build
+    assert signed_apps == []
+
+
+def test_archive_install_adds_google_parts(installation: AbsInstallation, tmp_path: Path, signed_apps: list[Path]):
+    """Widevine и библиотека модели той же major-версии Chrome копируются в abs, после чего abs подписывается заново."""
+    build = installation.install_archive(
+        archive_path=make_archive(tmp_path),
+        version=VERSION,
+        chrome_path=make_chrome(tmp_path, version='158.0.8127.120'),
+    )
+    parts = installation.determine_google_parts(build.path / 'abs.app')
+    assert parts.widevine_version == '4.10.2934.0'
+    assert parts.has_model_library
+    assert [path.name for path in signed_apps] == ['abs.app']
+
+
+def test_google_parts_other_major_skip_model(installation: AbsInstallation, tmp_path: Path, signed_apps: list[Path]):
+    """Библиотеку модели другой major-версии Chrome abs не берёт: у неё свой API, Widevine берёт всё равно."""
+    build = installation.install_archive(
+        archive_path=make_archive(tmp_path),
+        version=VERSION,
+        chrome_path=make_chrome(tmp_path, version='159.0.7000.1'),
+    )
+    parts = installation.determine_google_parts(build.path / 'abs.app')
+    assert parts.widevine_version == '4.10.2934.0'
+    assert not parts.has_model_library
+
+
+def test_old_builds_keep_previous(installation: AbsInstallation):
+    """После установки остаются новая сборка и прошлая, которая ещё может работать в открытом профиле."""
+    for version in ('158.0.8127.100', '158.0.8127.108', '158.0.8127.120'):
+        binary = installation.path / version / 'abs.app/Contents/MacOS/abs'
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(b'abs')
+    installation.remove_old_builds('158.0.8127.120')
+    assert [build.version for build in installation.find_builds()] == ['158.0.8127.120', '158.0.8127.108']
+
+
+def test_damaged_archive_fails_clean(installation: AbsInstallation, tmp_path: Path):
+    """Битый архив — понятная ошибка, и в папке abs не остаётся недоделанной сборки."""
+    archive_path = tmp_path / f'abs-{VERSION}-macos-arm64.tar.xz'
+    archive_path.write_bytes(b'not xz')
+    with pytest.raises(AbsInstallError):
+        installation.install_archive(archive_path=archive_path, version=VERSION, chrome_path=None)
+    assert list(installation.path.iterdir()) == []
+    assert installation.progress.stage == ''
+
+
+@pytest.mark.parametrize(
+    ('name', 'version'),
+    [
+        ('abs-158.0.8127.108-macos-arm64.tar.xz', '158.0.8127.108'),
+        ('abs-158.0.8127.108-2-macos-arm64.tar.xz', '158.0.8127.108-2'),
+        ('abs-158.0.8127.108-windows-x64.tar.xz', None),
+        ('abs-latest-macos-arm64.tar.xz', None),
+    ],
+)
+def test_archive_version_from_name(installation: AbsInstallation, name: str, version: str | None):
+    """Версия локального архива берётся из имени, архив другой платформы не ставится."""
+    if version:
+        assert installation.determine_archive_version(Path(name)) == version
+        return
+    with pytest.raises(AbsInstallError):
+        installation.determine_archive_version(Path(name))
+
+
+async def test_download_wrong_sha_fails(installation: AbsInstallation, monkeypatch: pytest.MonkeyPatch):
+    """Скачанный архив с другим SHA-256, чем в релизе, удаляется, и установка падает."""
+    async def fake_fetch(release: AbsRelease, part_path: Path) -> str:
+        part_path.write_bytes(b'archive')
+        return 'ff00'
+
+    monkeypatch.setattr(installation, '_fetch_archive', fake_fetch)
+    release = AbsRelease(
+        version=VERSION,
+        asset_name=f'abs-{VERSION}-macos-arm64.tar.xz',
+        asset_url='https://github.com/o/r/releases/download/abs/x.tar.xz',
+        size_bytes=7,
+        sha256='ab12',
+        page_url='https://github.com/o/r/releases/tag/abs',
+    )
+    with pytest.raises(AbsInstallError):
+        await installation.download(release)
+    assert list((installation.path / '.downloads').iterdir()) == []
+
+
+def test_abs_path_order(installation: AbsInstallation, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """abs ищется так: путь из настроек (бинарник, abs.app или папка с ним), потом скачанная сборка."""
+    monkeypatch.setattr('antidetect.browser.ABS_PATHS_BY_PLATFORM', {})
+    assert ChromeSetup(Settings()).find_abs_path() is None
+    build = installation.install_archive(
+        archive_path=make_archive(tmp_path),
+        version=VERSION,
+        chrome_path=None,
+    )
+    assert ChromeSetup(Settings()).find_abs_path() == str(build.binary_path)
+    own_build = tmp_path / 'own'
+    own_binary = own_build / 'abs.app/Contents/MacOS/abs'
+    own_binary.parent.mkdir(parents=True)
+    own_binary.write_bytes(b'abs')
+    for settings_path in (own_build, own_build / 'abs.app', own_binary):
+        assert ChromeSetup(Settings(abs_path=str(settings_path))).find_abs_path() == str(own_binary)
+
+
+def test_target_apple_silicon_under_rosetta(monkeypatch: pytest.MonkeyPatch):
+    """Python для Intel на Маке с Apple silicon видит x86_64, но abs нужен arm64: это говорит sysctl."""
+    monkeypatch.setattr(abs_install.sys, 'platform', 'darwin')
+    monkeypatch.setattr(abs_install.platform, 'machine', lambda: 'x86_64')
+    monkeypatch.setattr(
+        abs_install.subprocess,
+        'run',
+        lambda *args, **kwargs: subprocess.CompletedProcess(args=args, returncode=0, stdout='1\n'),
+    )
+    assert AbsInstallation().determine_target() == 'macos-arm64'
+
+
+@pytest.mark.parametrize(
+    ('build_versions', 'installed_versions'),
+    [
+        (['158.0.8127.108'], ['158.0.8127.120']),
+        (['158.0.8127.120'], []),
+        ([], []),
+    ],
+)
+async def test_abs_update_replaces_only_build(
+    installation: AbsInstallation,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    build_versions: list[str],
+    installed_versions: list[str],
+):
+    """Проверка обновлений сама ставит новую сборку abs, только если abs уже скачан и релиз новее."""
+    for version in build_versions:
+        make_build(installation.path, version)
+    release = make_abs_release('158.0.8127.120')
+    data_path = tmp_path / 'data'
+    data_path.mkdir()
+    server = GuiServer(ProfileManager(data_path))
+    installed: list[str] = []
+
+    async def fake_fetch() -> AbsRelease:
+        return release
+
+    async def fake_install(release: AbsRelease, chrome_path: str | None) -> AbsBuild:
+        installed.append(release.version)
+        return make_build(installation.path, release.version)
+
+    monkeypatch.setattr(server.state.abs_installation, 'fetch_latest_release', fake_fetch)
+    monkeypatch.setattr(server.state.abs_installation, 'install_release', fake_install)
+    monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda setup: None)
+    await server._update_abs()
+    assert installed == installed_versions
+    assert server.state.abs_update_version is None
+    assert not server.state.is_abs_installing
+
+
+@pytest.mark.parametrize(
+    ('browser', 'system', 'abs_path', 'can_download'),
+    [
+        (BrowserKind.CHROMIUM, ('linux', 'x86_64'), None, True),
+        (BrowserKind.ABS, ('darwin', 'arm64'), None, True),
+        (BrowserKind.ABS, ('linux', 'x86_64'), None, False),
+        (BrowserKind.ABS, ('darwin', 'arm64'), '/Applications/abs.app', False),
+        (BrowserKind.CHROME, ('darwin', 'arm64'), None, False),
+    ],
+)
+def test_browser_download_only_where_possible(
+    installation: AbsInstallation,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser: BrowserKind,
+    system: tuple[str, str],
+    abs_path: str | None,
+    can_download: bool,
+):
+    """Скачать можно Chromium и abs, если у abs есть сборка для компьютера и свой abs не указан; Google Chrome ставит сам человек."""
+    state = make_state(tmp_path)
+    state.manager.store.save_settings(Settings(abs_path=abs_path))
+    monkeypatch.setattr(abs_install.sys, 'platform', system[0])
+    monkeypatch.setattr(abs_install.platform, 'machine', lambda: system[1])
+    assert state.can_download(browser) is can_download
+
+
+@pytest.mark.parametrize('has_release', [True, False])
+async def test_abs_download_asks_github_first(
+    installation: AbsInstallation,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    has_release: bool,
+):
+    """Скачать abs можно и до первой проверки обновлений: приложение само спросит GitHub, а без сборки скажет, что её нет."""
+    state = make_state(tmp_path)
+    release = make_abs_release('158.0.8127.120') if has_release else None
+    installed: list[str] = []
+
+    async def fake_fetch() -> AbsRelease | None:
+        return release
+
+    async def fake_install(release: AbsRelease, chrome_path: str | None) -> AbsBuild:
+        installed.append(release.version)
+        return make_build(installation.path, release.version)
+
+    monkeypatch.setattr(state.abs_installation, 'fetch_latest_release', fake_fetch)
+    monkeypatch.setattr(state.abs_installation, 'install_release', fake_install)
+    monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda setup: None)
+    if not has_release:
+        with pytest.raises(AbsInstallError):
+            await state.install_latest_abs()
+        assert installed == []
+        return
+
+    build = await state.install_latest_abs()
+    assert build.version == '158.0.8127.120'
+    assert installed == ['158.0.8127.120']
+    assert not state.is_abs_installing
+
+
+def test_browser_paths_filled_and_kept_auto(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Поля путей заполнены найденными браузерами; найденный путь не сохраняется, свой — сохраняется."""
+    found = {'chrome': '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 'abs': '/abs/108/abs'}
+    monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda self: found['chrome'])
+    monkeypatch.setattr(ChromeSetup, 'find_abs_path', lambda self: found['abs'])
+    monkeypatch.setattr(settings_page.ui, 'notify', lambda *args, **kwargs: None)
+    monkeypatch.setattr(SettingsPage, '_show_browsers', lambda self: None)
+    monkeypatch.setattr(SettingsPage, '_show_path_hints', lambda self: None)
+    state = make_state(tmp_path)
+    page = SettingsPage(state=state, api_port=3000, api_token=None, is_local=True)
+    page._fill_auto_paths()
+    assert (page.settings.chrome_path, page.settings.abs_path) == (found['chrome'], found['abs'])
+    page._save()
+    assert (state.manager.store.settings.chrome_path, state.manager.store.settings.abs_path) == (None, None)
+    found['abs'] = '/abs/120/abs'
+    page._fill_auto_paths()
+    assert page.settings.abs_path == '/abs/120/abs'
+    page.settings.chrome_path = '/opt/chrome/chrome'
+    page.settings.abs_path = ''
+    page._save()
+    assert (state.manager.store.settings.chrome_path, state.manager.store.settings.abs_path) == ('/opt/chrome/chrome', None)
+    assert (page.settings.chrome_path, page.settings.abs_path) == ('/opt/chrome/chrome', '/abs/120/abs')
