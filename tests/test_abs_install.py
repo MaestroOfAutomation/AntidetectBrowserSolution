@@ -2,6 +2,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 
@@ -157,6 +158,8 @@ def test_latest_release_skips_foreign(installation: AbsInstallation):
     assert release.sha256 == 'ab12'
 
 
+# tarfile Python 3.11 на Windows делает ссылку на папку Versions/Current ссылкой на файл, а сборки abs есть только для macOS.
+@pytest.mark.skipif(sys.platform == 'win32', reason='abs builds exist for macOS only')
 def test_archive_install_keeps_symlinks(installation: AbsInstallation, tmp_path: Path, signed_apps: list[Path]):
     """Архив распаковывается в папку версии: симлинки фреймворка и права на запуск целы, временных папок не остаётся."""
     build = installation.install_archive(

@@ -265,7 +265,10 @@ def test_updater_starts_gui_after_failed_update(tmp_path: Path):
     updater.run_update()
     updater.start_gui()
     assert wait_for_file(tmp_path / 'started') == '2.2.0'
-    assert 'missing-uv' in log_path.read_text(encoding='utf-8').splitlines()[-1]
+    # Windows не пишет имя программы в ошибке запуска, оно есть только в строке команды.
+    command_line, error_line = log_path.read_text(encoding='utf-8').splitlines()
+    assert 'missing-uv' in command_line
+    assert not error_line.startswith('Exit code')
 
 
 def test_update_waits_for_app_to_quit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
