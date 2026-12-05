@@ -47,15 +47,24 @@ def grade_creepjs(result: dict) -> str:
 
 def grade_incolumitas(result: dict) -> str:
     fails: list[str] = result.get('details', {}).get('fails', [])
-    if not fails:
+    # For a Chrome User-Agent the old fpscanner fails WEBDRIVER on 'webdriver' in navigator, which
+    # every Chrome has, also without automation.
+    if not fails or fails == ['old.fpscanner.WEBDRIVER']:
         return PASS
 
-    return WARN if fails == ['old.fpscanner.WEBDRIVER'] else FAIL
+    return FAIL
 
 
 def grade_fingerprint_scan(result: dict) -> str:
-    levels: list[str] = list(result.get('details', {}).get('levels', {}).values())
-    if result['score'] is None or any(level.startswith('HIGH') for level in levels):
+    details: dict = result.get('details', {})
+    levels: list[str] = list(details.get('levels', {}).values())
+    if result['score'] is None or details.get('label') == 'looks like a bot':
+        return FAIL
+
+    if details.get('label') == 'looks like a person':
+        return PASS
+
+    if any(level.startswith('HIGH') for level in levels):
         return FAIL
 
     return WARN if any(level.startswith('MEDIUM') for level in levels) else PASS

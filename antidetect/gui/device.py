@@ -145,11 +145,22 @@ class DeviceFields:
 
     def _update_options(self, platform: FingerprintPlatform):
         """
-        Put the devices, GPUs and screens of an OS into the pickers.
+        Put the devices, GPUs and screens of an OS into the pickers with the values of the form.
         """
-        self.device_select.set_options(self._generate_device_options(platform))
-        self.gpu_select.set_options(self._generate_gpu_options(platform))
-        self.screen_select.set_options(self._generate_screen_options(platform))
+        # ui.select turns a value missing from its options into None and writes it to the form,
+        # and the form reaches the pickers only on the next binding refresh.
+        self.device_select.set_options(
+            self._generate_device_options(platform),
+            value=self.form.device,
+        )
+        self.gpu_select.set_options(
+            self._generate_gpu_options(platform),
+            value=self.form.gpu_renderer,
+        )
+        self.screen_select.set_options(
+            self._generate_screen_options(platform),
+            value=self.form.screen,
+        )
 
     def _fill_from_preset(self, platform: FingerprintPlatform):
         """
@@ -254,12 +265,24 @@ class DeviceFields:
         """
         Add the device picker and the GPU, cores, memory and screen of the device.
         """
+        platform: FingerprintPlatform | None = self.determine_platform()
+        device_options: dict[str, str] = {'': 'Auto'}
+        gpu_options: dict[str, str] = {}
+        screen_options: list[str] = []
+        if platform:
+            device_options = self._generate_device_options(platform)
+            gpu_options = self._generate_gpu_options(platform)
+            screen_options = self._generate_screen_options(platform)
         with ui.column().classes('w-full gap-3') as device_box:
-            self.device_select = ui.select({'': 'Auto'}, label='Device')
+            self.device_select = ui.select(device_options, label='Device')
             self.device_select.bind_value(self.form, 'device')
             self.device_select.on_value_change(self.refresh)
             self.device_select.props('outlined').classes('w-full')
-            self.gpu_select = ui.select({}, label='Graphics card', new_value_mode='add-unique')
+            self.gpu_select = ui.select(
+                gpu_options,
+                label='Graphics card',
+                new_value_mode='add-unique',
+            )
             self.gpu_select.bind_value(self.form, 'gpu_renderer')
             self.gpu_select.props('outlined hint="Pick one or paste a WebGL renderer"')
             self.gpu_select.classes('w-full')
@@ -284,7 +307,11 @@ class DeviceFields:
                 memory_select: ui.select = ui.select(memory_options, label='Memory')
                 memory_select.bind_value(self.form, 'device_memory')
                 memory_select.props('outlined').classes('col')
-                self.screen_select = ui.select([], label='Screen', new_value_mode='add-unique')
+                self.screen_select = ui.select(
+                    screen_options,
+                    label='Screen',
+                    new_value_mode='add-unique',
+                )
                 self.screen_select.bind_value(self.form, 'screen')
                 self.screen_select.props('outlined').classes('col')
         device_box.bind_visibility_from(
@@ -298,6 +325,3 @@ class DeviceFields:
             'fingerprint_platform',
             backward=lambda name: not self.is_other_platform(name),
         )
-        platform: FingerprintPlatform | None = self.determine_platform()
-        if platform:
-            self._update_options(platform)

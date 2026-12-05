@@ -23,6 +23,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--legacy-src', type=Path, help='checkout of the original repository')
     parser.add_argument('--browser', choices=('chrome', 'chromium', 'abs'), help='browser of the current package')
     parser.add_argument('--proxy', help='proxy of the profile in any format the GUI accepts')
+    parser.add_argument('--fingerprint-platform', choices=('windows', 'macos', 'linux'), help='OS of the abs device')
+    parser.add_argument('--device', help='abs device of the editor list, such as windows-rtx-3060')
     parser.add_argument('--data', type=Path, help='data folder of the current package, default: its usual one')
     parser.add_argument('--profile', default='bench')
     parser.add_argument('--headless', action='store_true')
@@ -44,6 +46,8 @@ async def main():
             profile_name=args.profile,
             browser=args.browser,
             proxy=args.proxy,
+            fingerprint_platform=args.fingerprint_platform,
+            device=args.device,
             headless=args.headless,
             data_path=args.data,
         )

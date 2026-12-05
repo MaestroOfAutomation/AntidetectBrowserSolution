@@ -1,6 +1,7 @@
 import sys
 
 import pytest
+from nicegui.testing.user_simulation import user_simulation
 
 from antidetect.device import DeviceCatalog
 from antidetect.gui.device import DeviceFields
@@ -17,8 +18,9 @@ def mac_host(monkeypatch: pytest.MonkeyPatch):
 class FakeSelect:
     """Выпадающий список без страницы: тесту хватает того, что ему передали варианты."""
 
-    def set_options(self, options: dict | list):
+    def set_options(self, options: dict | list, value: str | None = None):
         self.options = options
+        self.value = value
 
 
 def make_fields(profile: Profile) -> tuple[DeviceFields, dict]:
@@ -99,3 +101,20 @@ def test_device_fields_seed_keeps_chosen_edits():
     fields.refresh()
     auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.WINDOWS, seed=4242)
     assert fields.form.gpu_renderer == auto.gpu_renderer
+
+
+# NiceGUI на старте заводит пул процессов, и multiprocessing под подменённой darwin ищет _posixsubprocess, которого на Windows нет.
+@pytest.mark.skipif(sys.platform == 'win32', reason='the faked macOS host breaks the process pool of NiceGUI on Windows')
+async def test_device_fields_page_keeps_chosen_device():
+    """На странице поля показывают выбранное устройство чужой ОС, а смена ОС заполняет их устройством новой."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=7, fingerprint_platform=FingerprintPlatform.WINDOWS, device='windows-rtx-3060')
+    fields, _ = make_fields(profile)
+    async with user_simulation(fields.add) as user:
+        await user.open('/')
+        assert (fields.device_select.value, fields.form.device) == ('windows-rtx-3060', 'windows-rtx-3060')
+        assert 'RTX 3060' in fields.gpu_select.value
+        assert fields.screen_select.value == '1920 × 1080'
+        fields.form.fingerprint_platform = 'linux'
+        fields.refresh()
+        auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.LINUX, seed=7)
+        assert (fields.form.device, fields.gpu_select.value, fields.form.gpu_renderer) == ('', auto.gpu_renderer, auto.gpu_renderer)
