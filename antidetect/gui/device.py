@@ -97,19 +97,26 @@ class DeviceFields:
             if preset:
                 return preset
 
-        return self.catalog.determine_auto_device(platform=platform, seed=int(self.form.seed or 0))
+        return self.catalog.determine_auto_device(
+            platform=platform,
+            seed=int(self.form.seed or 0),
+            table=self.form.device_table,
+        )
 
     def _generate_device_options(self, platform: FingerprintPlatform) -> dict[str, str]:
         """
-        Generate the device picker: Auto with the device the seed draws, then every device.
+        Generate the device picker with Auto, the devices that Auto still draws and the one of the
+        form.
         """
         auto: DevicePreset = self.catalog.determine_auto_device(
             platform=platform,
             seed=int(self.form.seed or 0),
+            table=self.form.device_table,
         )
         options: dict[str, str] = {'': f'Auto: {auto.label}'}
         for preset in DEVICE_PRESETS_BY_PLATFORM[platform]:
-            options[preset.name] = preset.label
+            if preset.weight or preset.name == self.form.device:
+                options[preset.name] = preset.label
 
         return options
 
@@ -120,6 +127,7 @@ class DeviceFields:
         renderers: list[str] = [
             preset.gpu_renderer
             for preset in DEVICE_PRESETS_BY_PLATFORM[platform]
+            if preset.weight
         ]
         if self.form.gpu_renderer:
             renderers.append(self.form.gpu_renderer)
@@ -136,6 +144,7 @@ class DeviceFields:
         sizes: set[tuple[int, int]] = {
             (preset.screen_width, preset.screen_height)
             for preset in DEVICE_PRESETS_BY_PLATFORM[platform]
+            if preset.weight
         }
         texts: list[str] = [self._generate_screen_text(*size) for size in sorted(sizes)]
         if self.form.screen and self.form.screen not in texts:

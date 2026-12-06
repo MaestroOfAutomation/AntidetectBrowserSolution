@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 from loguru import logger
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from antidetect.constants import (
     BROWSER_DIR,
@@ -122,11 +122,12 @@ class Store:
         )
         for profile_path in profile_paths:
             try:
-                profile: Profile = Profile.model_validate_json(
-                    profile_path.read_text(encoding='utf-8'),
-                )
+                raw_profile: JsonValue = json.loads(profile_path.read_text(encoding='utf-8'))
+                if isinstance(raw_profile, dict):
+                    raw_profile.setdefault('device_table', 1)
+                profile: Profile = Profile.model_validate(raw_profile)
 
-            except ValidationError:
+            except (ValueError, ValidationError):
                 logger.exception('Skipping a broken profile file', path=str(profile_path))
                 continue
 

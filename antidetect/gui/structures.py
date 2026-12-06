@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import Path
 from pydantic import BaseModel, Field
 
+from antidetect.constants import DEVICE_TABLE
 from antidetect.structures import BrowserKind, ProfileStatus, WebRtcPolicy
 
 ProfileReference = Annotated[
@@ -29,6 +30,7 @@ class ProfileForm:
     geolocation: bool = True
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
     seed: int = 1
+    device_table: int = DEVICE_TABLE
     fingerprint_platform: str = ''
     device: str = ''
     gpu_renderer: str | None = None

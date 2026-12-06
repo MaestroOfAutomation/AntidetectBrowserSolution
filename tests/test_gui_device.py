@@ -3,6 +3,7 @@ import sys
 import pytest
 from nicegui.testing.user_simulation import user_simulation
 
+from antidetect.constants import DEVICE_TABLE
 from antidetect.device import DeviceCatalog
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.structures import ProfileForm
@@ -24,7 +25,7 @@ class FakeSelect:
 
 
 def make_fields(profile: Profile) -> tuple[DeviceFields, dict]:
-    form = ProfileForm(seed=profile.seed, fingerprint_platform=profile.fingerprint_platform or '')
+    form = ProfileForm(seed=profile.seed, device_table=profile.device_table, fingerprint_platform=profile.fingerprint_platform or '')
     fields = DeviceFields(form)
     return fields, fields.load(profile)
 
@@ -59,7 +60,7 @@ def test_device_fields_auto_follows_seed():
     """Auto — устройство по зерну: в профиле не хранится, поля показывают то, что вытянет зерно."""
     profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=4242, fingerprint_platform=FingerprintPlatform.LINUX)
     fields, _ = make_fields(profile)
-    auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.LINUX, seed=4242)
+    auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.LINUX, seed=4242, table=DEVICE_TABLE)
     assert fields.form.gpu_renderer == auto.gpu_renderer
     assert fields.generate_device_name() is None
 
@@ -99,7 +100,7 @@ def test_device_fields_seed_keeps_chosen_edits():
     assert fields.form.device_memory == 16
     fields.form.device = ''
     fields.refresh()
-    auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.WINDOWS, seed=4242)
+    auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.WINDOWS, seed=4242, table=DEVICE_TABLE)
     assert fields.form.gpu_renderer == auto.gpu_renderer
 
 
@@ -116,5 +117,16 @@ async def test_device_fields_page_keeps_chosen_device():
         assert fields.screen_select.value == '1920 × 1080'
         fields.form.fingerprint_platform = 'linux'
         fields.refresh()
-        auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.LINUX, seed=7)
+        auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.LINUX, seed=7, table=DEVICE_TABLE)
         assert (fields.form.device, fields.gpu_select.value, fields.form.gpu_renderer) == ('', auto.gpu_renderer, auto.gpu_renderer)
+
+
+def test_device_picker_hides_retired_devices():
+    """Устройства старше семи лет из старой таблицы в списке не предлагаются, но у профиля, где такое выбрано, оно остаётся."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=FingerprintPlatform.WINDOWS)
+    fields, _ = make_fields(profile)
+    options = fields._generate_device_options(FingerprintPlatform.WINDOWS)
+    assert 'windows-uhd-620' not in options
+    assert 'windows-rtx-3060' in options
+    fields.form.device = 'windows-uhd-620'
+    assert 'windows-uhd-620' in fields._generate_device_options(FingerprintPlatform.WINDOWS)
