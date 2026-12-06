@@ -40,6 +40,8 @@ dependencies = [
 
 [project.optional-dependencies]
 native = ["pywebview>=6.2"]
+humanize = ["myuri>=5.1,<6"]
+http = ["curl_cffi>=0.17"]
 dev = ["pytest>=9", "pytest-asyncio>=1.5", "ruff>=0.14"]
 
 [project.urls]

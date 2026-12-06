@@ -102,3 +102,33 @@ async def test_relay_closes_upstream_after_refusal():
     writer.close()
     await relay.stop()
     upstream.close()
+
+
+async def start_udp_answering_socks5(reply: int) -> tuple[asyncio.Server, int]:
+    """SOCKS5 прокси с паролем, который отвечает на UDP ASSOCIATE кодом reply."""
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        _, count = await reader.readexactly(2)
+        await reader.readexactly(count)
+        writer.write(b'\x05\x02')
+        await reader.readexactly(1)
+        await reader.readexactly((await reader.readexactly(1))[0])
+        await reader.readexactly((await reader.readexactly(1))[0])
+        writer.write(b'\x01\x00')
+        assert (await reader.readexactly(10))[:2] == b'\x05\x03'
+        writer.write(bytes([5, reply, 0, 1]) + bytes(6))
+        await writer.drain()
+        await reader.read()
+
+    return await start_server(handle)
+
+
+async def test_udp_check_follows_proxy_answer():
+    """Проверка UDP узнаёт, открывает ли SOCKS5 прокси ретранслятор UDP для WebRTC abs."""
+    for reply, expected in ((0, True), (7, False)):
+        server, port = await start_udp_answering_socks5(reply)
+        proxy = Proxy(scheme='socks5', host='127.0.0.1', port=port, username='alice', password='s3cret')
+        assert await SocksRelay(proxy).check_udp() is expected
+        server.close()
+    http = Proxy(scheme='http', host='127.0.0.1', port=1, username='alice', password='s3cret')
+    assert await SocksRelay(http).check_udp() is False

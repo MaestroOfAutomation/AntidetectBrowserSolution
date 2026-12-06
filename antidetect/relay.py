@@ -10,6 +10,7 @@ from antidetect.constants import (
     SOCKS_ADDRESS_IPV4,
     SOCKS_ADDRESS_IPV6,
     SOCKS_COMMAND_CONNECT,
+    SOCKS_COMMAND_UDP_ASSOCIATE,
     SOCKS_METHOD_NO_AUTH,
     SOCKS_METHOD_PASSWORD,
     SOCKS_METHOD_REFUSED,
@@ -41,6 +42,7 @@ class SocksRelay:
         self.upstream: Proxy = upstream
         self.server: asyncio.Server | None = None
         self.connect_timeout_s: float = 30.0
+        self.udp_check_timeout_s: float = 10.0
 
     @property
     def server_url(self) -> str:
@@ -162,6 +164,43 @@ class SocksRelay:
             raise RelayError(
                 f'Upstream SOCKS5 proxy answered {reply} for {host}:{port}',
             )
+
+    async def check_udp(self) -> bool:
+        """
+        Check if the upstream SOCKS5 proxy opens a UDP relay (UDP ASSOCIATE), which abs needs
+        to send WebRTC through it. Many proxies answer only CONNECT.
+        """
+        if self.upstream.scheme != 'socks5':
+            return False
+
+        writer: asyncio.StreamWriter | None = None
+        try:
+            async with asyncio.timeout(self.udp_check_timeout_s):
+                reader, writer = await asyncio.open_connection(
+                    self.upstream.host,
+                    self.upstream.port,
+                )
+                await self._log_in_socks5(reader=reader, writer=writer)
+                writer.write(
+                    bytes([SOCKS_VERSION, SOCKS_COMMAND_UDP_ASSOCIATE, 0])
+                    + self._generate_address('0.0.0.0')
+                    + struct.pack('!H', 0),
+                )
+                _, reply = await reader.readexactly(2)
+
+        except (OSError, EOFError, TimeoutError, RelayError) as error:
+            logger.info(
+                'SOCKS5 proxy opens no UDP relay',
+                proxy=self.upstream.masked,
+                error=str(error),
+            )
+            return False
+
+        finally:
+            if writer:
+                writer.close()
+
+        return reply == SOCKS_REPLY_SUCCEEDED
 
     async def _request_http_tunnel(
         self,

@@ -5,16 +5,19 @@ from pathlib import Path
 
 import pytest
 
+from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup, FingerprintConfigError
 from antidetect.constants import ABS_MISSING_HINT, DEVICE_PRESETS_BY_PLATFORM, NO_SANDBOX_ENV
 from antidetect.device import DeviceCatalog
 from antidetect.display import VirtualDisplay
 from antidetect.structures import (
+    AbsBuild,
     BrowserKind,
     FingerprintPlatform,
     GeoInfo,
     LaunchPlan,
     Profile,
+    Proxy,
     Settings,
     WebRtcPolicy,
 )
@@ -113,6 +116,20 @@ def test_test_type_only_with_window(tmp_path: Path, headless: bool, has_test_typ
     """Окну нужен --test-type: без него Chrome показывает плашку о флаге AutomationControlled, у headless окна нет."""
     plan = make_plan(tmp_path, Profile(name='Shop'), headless=headless)
     assert ('--test-type' in ChromeSetup(Settings()).generate_args(plan)) is has_test_type
+
+
+def test_lean_profile_shares_processes(tmp_path: Path):
+    """Экономный профиль: общий процесс вкладок сайта, а без платёжного приложения Google — только на первом запуске."""
+    lean = Profile(name='Shop', lean=True)
+    first_args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, lean))
+    assert '--process-per-site' in first_args
+    assert '--disable-default-apps' in first_args
+    (tmp_path / 'Local State').write_text('{}')
+    later_args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, lean))
+    assert '--process-per-site' in later_args
+    assert '--disable-default-apps' not in later_args
+    plain_args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, Profile(name='Shop')))
+    assert '--process-per-site' not in plain_args
 
 
 def test_broken_preferences_replaced(tmp_path: Path):
@@ -287,6 +304,51 @@ def test_webrtc_ip_only_through_proxy(tmp_path: Path, policy: WebRtcPolicy, brow
     """IP выхода уходит в кандидата WebRTC, только когда WebRTC ходит через прокси."""
     plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS, webrtc=policy), browser_proxy=browser_proxy)
     assert plan.webrtc_ip == webrtc_ip
+
+
+def test_abs_logs_in_to_socks5_by_itself(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """abs с патчем прокси получает логин SOCKS5 и IP выхода в окружении, а не через ретранслятор."""
+    setup = ChromeSetup(Settings())
+    monkeypatch.setattr(setup, 'has_proxied_webrtc', lambda browser: browser is BrowserKind.ABS)
+    proxy = Proxy(scheme='socks5', host='proxy.example', port=1080, username='a@b', password='p:s')
+    plan = setup.generate_plan(
+        profile=Profile(name='Shop', browser=BrowserKind.ABS),
+        user_data_dir=tmp_path,
+        proxy=proxy,
+        browser_proxy=proxy.server,
+        geo=BERLIN,
+        headless=False,
+        cdp=False,
+        extension_paths=[],
+        proxied_udp=True,
+    )
+    env = setup.generate_env(plan)
+    assert env['ABS_SOCKS5_PROXY'] == 'socks5://a%40b:p%3As@proxy.example:1080'
+    assert env['ABS_WEBRTC_IP'] == '203.0.113.10'
+    assert not setup.is_webrtc_restricted(plan)
+    assert setup.is_proxy_native(BrowserKind.ABS, proxy)
+    assert not setup.is_proxy_native(BrowserKind.CHROME, proxy)
+    assert not setup.is_proxy_native(BrowserKind.ABS, proxy._replace(scheme='http'))
+    relayed = plan._replace(browser_proxy='socks5://127.0.0.1:5000', proxied_udp=False)
+    assert 'ABS_SOCKS5_PROXY' not in setup.generate_env(relayed)
+    assert setup.is_webrtc_restricted(relayed)
+
+
+@pytest.mark.parametrize(
+    ('version', 'expected'),
+    [
+        ('159.0.8154.59-2', False),
+        ('159.0.8154.59-3', True),
+        ('160.0.8200.1', True),
+    ],
+)
+def test_proxied_webrtc_needs_new_abs(monkeypatch: pytest.MonkeyPatch, version: str, expected: bool):
+    """SOCKS5 без ретранслятора и WebRTC через прокси только у сборки abs, где они есть."""
+    build = AbsBuild(version=version, path=Path('/abs'), binary_path=Path('/abs/abs'))
+    monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda self: build)
+    assert ChromeSetup(Settings()).has_proxied_webrtc(BrowserKind.ABS) is expected
+    assert not ChromeSetup(Settings(abs_path='/own/abs')).has_proxied_webrtc(BrowserKind.ABS)
+    assert not ChromeSetup(Settings()).has_proxied_webrtc(BrowserKind.CHROME)
 
 
 def test_writes_identity_file_only_for_abs(tmp_path: Path):

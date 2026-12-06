@@ -22,6 +22,7 @@ from antidetect.display import VirtualDisplay, VirtualDisplayError
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.relay import RelayError, SocksRelay
 from antidetect.structures import (
+    BrowserKind,
     GeoInfo,
     HeadlessMode,
     LaunchOptions,
@@ -30,6 +31,7 @@ from antidetect.structures import (
     Proxy,
     ProxyCheck,
     Settings,
+    WebRtcPolicy,
     utc_now,
 )
 
@@ -111,12 +113,27 @@ class Launcher:
             if url and not url.startswith(IGNORED_TAB_PREFIXES)
         ]
 
-    @staticmethod
-    def need_relay(proxy: Proxy | None) -> bool:
+    def need_relay(self, proxy: Proxy | None, browser: BrowserKind) -> bool:
         """
-        Check if Chrome needs the local relay: it cannot log in to a proxy by itself.
+        Check if the browser needs the local relay: only abs logs in to a SOCKS5 proxy by itself.
         """
-        return bool(proxy and proxy.has_auth)
+        if not proxy or not proxy.has_auth:
+            return False
+
+        return not self.setup.is_proxy_native(browser, proxy)
+
+    async def check_proxied_udp(self, profile: Profile, proxy: Proxy | None) -> bool:
+        """
+        Check if abs sends WebRTC through the proxy: its SOCKS5 proxy opens a UDP relay.
+        Otherwise WebRTC behind a proxy gathers no candidates and abs shows the exit IP.
+        """
+        if profile.webrtc is not WebRtcPolicy.PROXY_ONLY:
+            return False
+
+        if not self.setup.is_proxy_native(profile.browser, proxy):
+            return False
+
+        return await SocksRelay(proxy).check_udp()
 
     async def check_location(
         self,
@@ -248,8 +265,9 @@ class Launcher:
             proxy=proxy,
             last_geo=last_geo,
         )
+        proxied_udp: bool = await self.check_proxied_udp(profile=profile, proxy=proxy)
         relay: SocksRelay | None = None
-        if self.need_relay(proxy):
+        if self.need_relay(proxy, profile.browser):
             relay = SocksRelay(proxy)
         browser_proxy: str | None = proxy.server if proxy else None
         if relay:
@@ -268,6 +286,7 @@ class Launcher:
                 headless=headless is True,
                 cdp=cdp,
                 extension_paths=extension_paths,
+                proxied_udp=proxied_udp,
             )
             self.setup.write_preferences(plan)
             self.setup.write_fingerprint(plan)

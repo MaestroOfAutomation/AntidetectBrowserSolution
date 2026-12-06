@@ -1,5 +1,6 @@
 from loguru import logger
 
+from antidetect.http_identity import HttpIdentity
 from antidetect.library import Antidetect, AsyncAntidetect
 from antidetect.manager import ProfileManager
 from antidetect.store import Store
@@ -11,7 +12,7 @@ from antidetect.structures import (
     WebRtcPolicy,
 )
 
-__version__ = '2.3.0'
+__version__ = '2.4.0'
 
 # A library stays quiet until the app enables it: logger.enable('antidetect').
 logger.disable('antidetect')
@@ -20,6 +21,7 @@ __all__ = [
     'Antidetect',
     'AsyncAntidetect',
     'BrowserKind',
+    'HttpIdentity',
     'Profile',
     'ProfileManager',
     'ProxyEntry',

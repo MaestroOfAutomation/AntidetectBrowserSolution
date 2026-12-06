@@ -71,6 +71,10 @@ HOST_DEVICE_HINT = (
     'they stay true.'
 )
 SEED_HINT = 'Draws the Auto device and the noise of canvas, audio and WebGL'
+LEAN_HINT = (
+    'Tabs of one site share a process, and a new profile starts without the payment app of '
+    'Google: about a fifth less memory with several tabs of a site, pages see no difference.'
+)
 WEBRTC_TITLE_BY_POLICY: dict[WebRtcPolicy, str] = {
     WebRtcPolicy.PROXY_ONLY: 'Through the proxy only',
     WebRtcPolicy.REAL: 'As is',

@@ -3,6 +3,32 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-06
+
+### Added
+
+- Library argument `humanize`: myuri plans every move, click, wheel turn and key of Playwright
+  with the mouse paths of cursory, for the OS of the device and from the seed of the profile.
+  A click scrolls with the wheel, moves along a path, checks that nothing covers the point and
+  presses with a hold; `fill` clicks into the field and types. Optional dependency
+  `antidetect[humanize]`.
+- Library method `http_identity()`: the User-Agent, Client Hints, Accept-Language, cookies and
+  proxy of the running browser, and a curl_cffi session with them and the TLS of Chrome. Optional
+  dependency `antidetect[http]`.
+- abs from 159.0.8154.59-3 logs in to a SOCKS5 proxy with a password by itself, without the local
+  relay; the password reaches abs through its environment, not its command line. When the proxy
+  opens a UDP relay (UDP ASSOCIATE, checked before each start), WebRTC goes through it: a STUN
+  server sees the exit IP, the page sees one network adapter with the exit IP, and no UDP leaves
+  the computer around the proxy. A proxy without UDP keeps the policy of before. Google Chrome,
+  Chromium and HTTP proxies keep the relay.
+- abs from 159.0.8154.59-3 shapes the input of Playwright like a device: mouse moves merge into
+  one event per frame, a click has the pressure 0.5 of a mouse, and a wheel turn counts the
+  notches of the OS of the device.
+- «Save memory» of a profile, `lean=True` in the library: tabs of one site share one process
+  (`--process-per-site`), and a new profile starts without the In-App Payments app of Google
+  (`--disable-default-apps` on the first start only). About 18 % less memory with two tabs per
+  site; pages see neither.
+
 ## [2.3.0] - 2026-12-06
 
 ### Added

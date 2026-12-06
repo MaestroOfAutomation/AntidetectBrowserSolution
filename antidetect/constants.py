@@ -220,6 +220,12 @@ GITHUB_API_HEADERS: dict[str, str] = {
 # bar about unsupported switches, and --test-type, which hides the bar, takes the 19 Google voices
 # out of speechSynthesis.getVoices(): fingerprint.com flags noise of abs as anti_detect_browser.
 ABS_REMOVED_DEFAULT_ARGS: tuple[str, ...] = ('--disable-blink-features=AutomationControlled',)
+# From this build abs logs in to a SOCKS5 proxy by itself, with the login of ABS_SOCKS5_PROXY, and
+# sends the UDP of WebRTC through the proxy, showing the exit IP of ABS_WEBRTC_IP as its network.
+# The version of an own build of the settings is unknown: it keeps the relay.
+ABS_PROXY_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 3)
+ABS_SOCKS5_PROXY_ENV = 'ABS_SOCKS5_PROXY'
+ABS_WEBRTC_IP_ENV = 'ABS_WEBRTC_IP'
 # Seeds that abs reads as none, and then it ignores the whole identity file.
 SEED_OFF_VALUES: frozenset[str] = frozenset({'off', 'false', '0', 'disable', 'disabled'})
 FINGERPRINT_FILE = 'fingerprint.json'
@@ -585,6 +591,35 @@ BROWSERS_DIR = 'ms-playwright'
 # The driver writes this file into chromium-<revision>/ when a download completes.
 INSTALLATION_MARKER_FILE = 'INSTALLATION_COMPLETE'
 
+# Humanize of the library: channels myuri drives, and the page functions of its host.
+HUMANIZE_CHANNELS: tuple[str, ...] = ('mouse', 'keyboard', 'scroll')
+HUMANIZE_MISSING_HINT = 'humanize needs myuri: pip install "antidetect[humanize]"'
+HUMANIZE_VIEWPORT_JS = '() => [innerWidth, innerHeight]'
+# The client origin of an element in its frame, null in the top window, whose viewport is the page.
+HUMANIZE_FRAME_ORIGIN_JS = (
+    'e => { if (window === window.top) return null; '
+    'const r = e.getBoundingClientRect(); return [r.x, r.y]; }'
+)
+# Moves sent before waiting for their answers: a path keeps the rate of a mouse, not of frames.
+HUMANIZE_MAX_PENDING_MOVES = 64
+
+# Identity for an HTTP client: curl_cffi target and the navigator values of the headers.
+HTTP_IDENTITY_IMPERSONATE = 'chrome'
+# A secure context for the Client Hints, fulfilled in the browser without a request.
+HTTP_IDENTITY_PAGE_URL = 'https://identity.invalid/'
+HTTP_IDENTITY_MISSING_HINT = 'The HTTP session needs curl_cffi: pip install "antidetect[http]"'
+HTTP_IDENTITY_JS = (
+    '() => { const data = navigator.userAgentData; return { userAgent: navigator.userAgent, '
+    'brands: data ? data.brands : [], mobile: data ? data.mobile : false, '
+    'platform: data ? data.platform : "", languages: [...navigator.languages] }; }'
+)
+
+# Lean profiles: tabs of one site share one renderer (-18 % memory with two tabs per site), and
+# a new profile skips the In-App Payments app (-112 MB idle), which sites cannot reach. Pages see
+# neither. --disable-default-apps goes only to the first start, as it decides what gets installed.
+LEAN_ARGS: tuple[str, ...] = ('--process-per-site',)
+LEAN_FIRST_START_ARGS: tuple[str, ...] = ('--disable-default-apps',)
+
 # Switches patchright adds for test runs: a user's Chrome has none of them, and without field
 # trials and background networking Chrome sends no X-Client-Data and keeps stale components.
 REMOVED_DEFAULT_ARGS: tuple[str, ...] = (
@@ -634,6 +669,7 @@ SOCKS_REPLY_SUCCEEDED = 0
 SOCKS_REPLY_FAILURE = 1
 SOCKS_REPLY_COMMAND_NOT_SUPPORTED = 7
 SOCKS_COMMAND_CONNECT = 1
+SOCKS_COMMAND_UDP_ASSOCIATE = 3
 SOCKS_METHOD_NO_AUTH = 0
 SOCKS_METHOD_PASSWORD = 2
 SOCKS_METHOD_REFUSED = 0xFF

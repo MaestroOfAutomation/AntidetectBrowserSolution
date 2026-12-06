@@ -1,4 +1,5 @@
 import asyncio
+import importlib.util
 import random
 import shutil
 import tempfile
@@ -8,7 +9,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from loguru import logger
-from patchright.async_api import BrowserContext
+from patchright.async_api import BrowserContext, Page
 from patchright.sync_api import (
     BrowserContext as SyncBrowserContext,
     BrowserType as SyncBrowserType,
@@ -21,9 +22,15 @@ from patchright.sync_api import (
 from pydantic import JsonValue
 
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
-from antidetect.constants import CHROMIUM_MISSING_HINT
+from antidetect.constants import CHROMIUM_MISSING_HINT, HUMANIZE_MISSING_HINT
 from antidetect.device import DeviceCatalog
 from antidetect.display import VirtualDisplay
+from antidetect.http_identity import (
+    HttpIdentity,
+    read_identity_values,
+    read_identity_values_async,
+)
+from antidetect.humanize import HumanizeOptions, HumanizeSetting, attach_humanize
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.legacy import LegacyConverter
 from antidetect.proxy import ProxyParser
@@ -86,6 +93,8 @@ class LibraryLaunch:
         data_path: str | Path | None = None,
         os: str | list[str] | None = None,
         seed: int | None = None,
+        lean: bool | None = None,
+        humanize: HumanizeSetting = None,
     ):
         self.profile_reference: str | None = profile
         self.proxy: Proxy | None = None
@@ -121,6 +130,12 @@ class LibraryLaunch:
         if self.device:
             self.fingerprint_platform = self._determine_device_platform()
         self.seed: int | None = seed
+        self.lean: bool | None = lean
+        self.humanize: HumanizeSetting = humanize
+        if HumanizeOptions.is_enabled(humanize):
+            HumanizeOptions(humanize, seed=0)
+            if importlib.util.find_spec('myuri') is None:
+                raise ImportError(HUMANIZE_MISSING_HINT)
         self.fingerprint_config: dict[str, JsonValue] | None = None
         if fingerprint_config is not None:
             self.fingerprint_config = ChromeSetup.parse_fingerprint_config(fingerprint_config)
@@ -218,6 +233,7 @@ class LibraryLaunch:
             'fingerprint_platform': self.fingerprint_platform,
             'device': self.device,
             'seed': self.seed,
+            'lean': self.lean,
             'fingerprint_config': self.fingerprint_config,
             'start_urls': self.start_urls,
             'window_width': window_width,
@@ -341,6 +357,21 @@ class LibraryLaunch:
 
         self.store.update_profile(profile_id=self.target.profile.profile_id, changes={'tabs': tabs})
 
+    def attach_humanize(self, context: object):
+        """
+        Let myuri drive the input of the context with the OS of the identity and the profile seed.
+        """
+        if not HumanizeOptions.is_enabled(self.humanize):
+            return
+
+        platform: FingerprintPlatform = ChromeSetup.determine_platform(self.plan.profile)
+        attach_humanize(
+            context=context,
+            setting=self.humanize,
+            os=platform.value,
+            seed=self.plan.profile.seed,
+        )
+
     def cleanup(self):
         """
         Delete the temporary folder of a throwaway profile.
@@ -383,6 +414,7 @@ class AsyncAntidetect(LibraryLaunch):
 
         self.plan = self.session.plan
         try:
+            self.attach_humanize(self.session.context)
             self.save_start(self.session.proxy_check)
             await launcher.open_pages(
                 context=self.session.context,
@@ -395,6 +427,19 @@ class AsyncAntidetect(LibraryLaunch):
             raise
 
         return self.session.context
+
+    async def http_identity(self) -> HttpIdentity:
+        """
+        Return the headers, cookies and proxy of the browser for an HTTP client.
+        """
+        context: BrowserContext = self.session.context
+        page: Page = context.pages[0] if context.pages else await context.new_page()
+
+        return HttpIdentity.from_browser(
+            values=await read_identity_values_async(page),
+            cookies=await context.cookies(),
+            proxy=self.plan.proxy,
+        )
 
     async def __aexit__(self, *exc_info: object):
         try:
@@ -486,10 +531,13 @@ class Antidetect(LibraryLaunch):
                 last_geo=target.last_geo,
             ),
         )
+        proxied_udp: bool = self.loop_thread.run(
+            launcher.check_proxied_udp(profile=target.profile, proxy=target.proxy),
+        )
         browser_proxy: str | None = None
         if target.proxy:
             browser_proxy = target.proxy.server
-        if launcher.need_relay(target.proxy):
+        if launcher.need_relay(target.proxy, target.profile.browser):
             self.relay = SocksRelay(target.proxy)
             browser_proxy = self.loop_thread.run(self.relay.start())
         if self.headless == 'virtual':
@@ -505,6 +553,7 @@ class Antidetect(LibraryLaunch):
             headless=self.headless is True,
             cdp=self.cdp,
             extension_paths=target.extension_paths,
+            proxied_udp=proxied_udp,
         )
 
     def _close_context(self):
@@ -563,6 +612,7 @@ class Antidetect(LibraryLaunch):
             raise
 
         try:
+            self.attach_humanize(self.context)
             self.save_start(self.proxy_check)
             self._open_pages(self.determine_urls())
 
@@ -572,6 +622,18 @@ class Antidetect(LibraryLaunch):
             raise
 
         return self.context
+
+    def http_identity(self) -> HttpIdentity:
+        """
+        Return the headers, cookies and proxy of the browser for an HTTP client.
+        """
+        page: SyncPage = self.context.pages[0] if self.context.pages else self.context.new_page()
+
+        return HttpIdentity.from_browser(
+            values=read_identity_values(page),
+            cookies=self.context.cookies(),
+            proxy=self.plan.proxy,
+        )
 
     def __exit__(self, *exc_info: object):
         try:
