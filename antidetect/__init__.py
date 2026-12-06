@@ -1,5 +1,6 @@
 from loguru import logger
 
+from antidetect.content import ContentMessage, add_content_script
 from antidetect.http_identity import HttpIdentity
 from antidetect.library import Antidetect, AsyncAntidetect
 from antidetect.manager import ProfileManager
@@ -21,6 +22,7 @@ __all__ = [
     'Antidetect',
     'AsyncAntidetect',
     'BrowserKind',
+    'ContentMessage',
     'HttpIdentity',
     'Profile',
     'ProfileManager',
@@ -28,4 +30,5 @@ __all__ = [
     'Settings',
     'Store',
     'WebRtcPolicy',
+    'add_content_script',
 ]

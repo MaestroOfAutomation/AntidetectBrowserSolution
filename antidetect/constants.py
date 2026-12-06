@@ -732,3 +732,27 @@ LEGACY_TAG = '1.x'
 WEBRTC_PROXY_ONLY_POLICY = 'disable_non_proxied_udp'
 PATCHRIGHT_FEATURES_START = 'disabledFeatures = ['
 PATCHRIGHT_FEATURES_END = '].filter((feature) => feature && feature !== "MediaRouter")'
+
+# A content script in its world: send() queues until Python gives the world its binding and calls
+# the flush, see antidetect/content.py. Placeholders: binding, flush (JSON strings), script.
+CONTENT_SOURCE_TEMPLATE = """(() => {{
+  const queue = [];
+  const deliver = data => {{
+    const binding = globalThis[{binding}];
+    if (typeof binding !== 'function') return false;
+    try {{ binding(data); }} catch {{}}
+    return true;
+  }};
+  const send = value => {{
+    // JSON.stringify gives undefined for a function or a symbol: that goes as null.
+    const data = JSON.stringify(value) ?? 'null';
+    if (queue.length || !deliver(data)) queue.push(data);
+  }};
+  Object.defineProperty(globalThis, {flush}, {{
+    value: () => {{ while (queue.length && deliver(queue[0])) queue.shift(); }},
+    configurable: true,
+  }});
+  (send => {{
+{script}
+  }})(send);
+}})();"""
