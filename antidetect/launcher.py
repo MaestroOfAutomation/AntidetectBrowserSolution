@@ -19,6 +19,7 @@ from antidetect.constants import (
     IGNORED_TAB_PREFIXES,
 )
 from antidetect.display import VirtualDisplay, VirtualDisplayError
+from antidetect.driver import DriverPatcher
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.relay import RelayError, SocksRelay
 from antidetect.structures import (
@@ -208,6 +209,7 @@ class Launcher:
         """
         Start patchright and Chrome, stopping patchright when Chrome fails.
         """
+        await asyncio.to_thread(DriverPatcher().install)
         playwright: Playwright = await async_playwright().start()
         try:
             context: BrowserContext = (

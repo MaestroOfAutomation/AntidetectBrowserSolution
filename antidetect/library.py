@@ -25,6 +25,7 @@ from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import CHROMIUM_MISSING_HINT, HUMANIZE_MISSING_HINT
 from antidetect.device import DeviceCatalog
 from antidetect.display import VirtualDisplay
+from antidetect.driver import DriverPatcher
 from antidetect.http_identity import (
     HttpIdentity,
     read_identity_values,
@@ -596,6 +597,7 @@ class Antidetect(LibraryLaunch):
             options: LaunchOptions = setup.generate_options(self.plan)
             if self.display:
                 options['env']['DISPLAY'] = self.display.name
+            DriverPatcher().install()
             self.playwright = sync_playwright().start()
             browser_type: SyncBrowserType = self.playwright.chromium
             self.context = browser_type.launch_persistent_context(**options)
