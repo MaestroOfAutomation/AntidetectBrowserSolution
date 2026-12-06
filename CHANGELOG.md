@@ -3,6 +3,36 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.6.0] - 2026-12-06
+
+### Added
+
+- `add_content_script(context, script, on_message)`: JavaScript that runs in every document of
+  every page from its start, in a world of its own, and passes values to Python with `send()`. The
+  page sees neither the script nor `send()`, unlike `add_init_script` and `expose_function`.
+- `wait_for_function(page, js)`: waits for a condition in the isolated world, without the helper
+  script of Playwright in the page world. It judges the condition as JavaScript does and returns
+  its value.
+- With an identity of abs the first call of `wait_for_function`, `eval_on_selector`,
+  `add_script_tag`, `expose_function` and the other calls that run in the page world warns with
+  `PageWorldWarning` and names the replacement.
+
+### Changed
+
+- Without a window tabs of the library have real focus by default: `real_focus` is on with
+  `headless=True` and off with a window or `cdp=True`, as before. Profiles started from the app and
+  the local API keep focus emulation, since clients of their CDP port drive the tabs.
+- With real focus the tabs of one browser take turns, so tabs driven at once all get done: before,
+  an action in a tab that another one had hidden hung. The actions of one tab still run together,
+  so a handler of `add_locator_handler` works, and `wait_for_function` polls by time instead of by
+  animation frame, so it waits in a background tab without holding a turn.
+
+### Fixed
+
+- abs from 159.0.8154.59-5: a document of your own `route.fulfill` keeps its `nextHopProtocol` and
+  may reach local addresses. It gets the protocol of the response it replaces, or http/1.1 (h2 for
+  https) and the address of the URL.
+
 ## [2.5.0] - 2026-12-06
 
 ### Added

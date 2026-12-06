@@ -35,6 +35,7 @@ from antidetect.http_identity import (
 from antidetect.humanize import HumanizeOptions, HumanizeSetting, attach_humanize
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.legacy import LegacyConverter
+from antidetect.page_world import PageWorldGuard
 from antidetect.proxy import ProxyParser
 from antidetect.relay import SocksRelay
 from antidetect.store import Store
@@ -97,7 +98,7 @@ class LibraryLaunch:
         seed: int | None = None,
         lean: bool | None = None,
         humanize: HumanizeSetting = None,
-        real_focus: bool = False,
+        real_focus: bool | None = None,
     ):
         self.profile_reference: str | None = profile
         self.proxy: Proxy | None = None
@@ -135,7 +136,7 @@ class LibraryLaunch:
         self.seed: int | None = seed
         self.lean: bool | None = lean
         self.humanize: HumanizeSetting = humanize
-        self.real_focus: bool = real_focus
+        self.real_focus: bool | None = real_focus
         if HumanizeOptions.is_enabled(humanize):
             HumanizeOptions(humanize, seed=0)
             if importlib.util.find_spec('myuri') is None:
@@ -603,11 +604,13 @@ class Antidetect(LibraryLaunch):
             if self.display:
                 options['env']['DISPLAY'] = self.display.name
             DriverPatcher().install()
-            if options.get('focus_control'):
-                FocusGuard.install()
             self.playwright = sync_playwright().start()
             browser_type: SyncBrowserType = self.playwright.chromium
             self.context = browser_type.launch_persistent_context(**options)
+            if options.get('focus_control'):
+                FocusGuard.attach(self.context)
+            if setup.is_identity_enabled(self.plan.profile):
+                PageWorldGuard.attach(self.context)
 
         except SyncPlaywrightError as error:
             self._stop_helpers()

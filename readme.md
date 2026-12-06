@@ -296,16 +296,53 @@ The library runs patchright without the traces of Playwright that pages see, in 
 
 - `evaluate` and the other scripts of Playwright give the page no user activation.
 - `wait_for_selector`, `locator.wait_for`, `locator.evaluate`, `element_handle`, `bounding_box` and
-  actions inside iframes keep the helper script of Playwright in a world the page cannot see. `wait_for_function`,
-  `eval_on_selector` and `evaluate(..., isolated_context=False)` run in the page world by design
-  and start it there.
+  actions inside iframes keep the helper script of Playwright in a world the page cannot see.
 - `add_init_script` and `expose_function` leave the documents alone: the page keeps its
-  `nextHopProtocol`, its iframes and WebSockets to local addresses work.
+  `nextHopProtocol`, its iframes and WebSockets to local addresses work. abs from 159.0.8154.59-5
+  keeps them for a document of your own `route.fulfill` too.
+- Tabs have real focus without a window, see below.
 
-`real_focus=True` turns off the focus emulation of Playwright: a tab in the background is hidden and
-one tab has focus, with `blur` and `visibilitychange` as for a person. An action on a background tab
-brings it to the front first, as a person switches tabs. So the tabs of a window act one at a time,
-and a covered or minimized browser window hides all its tabs: actions there wait.
+A few calls run in the page world by design, because they must see the objects of the page. With
+an identity of abs their first call warns with `PageWorldWarning` and names the replacement:
+
+| Instead of | Use |
+|---|---|
+| `page.wait_for_function(js)` | `antidetect.wait_for_function(page, js)`: polls in the isolated world, sees the DOM and not the JavaScript objects of the page |
+| `page.eval_on_selector(selector, js)` | `page.locator(selector).first.evaluate(js)` |
+| `add_init_script`, `expose_function`, `add_script_tag` | `antidetect.add_content_script`, below |
+
+`evaluate(..., isolated_context=False)` runs in the page world too, for when the page's own
+objects are needed.
+
+A content script reads the page from the inside without the page seeing it:
+
+```python
+from antidetect import AsyncAntidetect, add_content_script
+
+async with AsyncAntidetect(profile='shop') as context:
+    await add_content_script(context, """
+        new MutationObserver(() => send(document.querySelectorAll('.price').length))
+            .observe(document, {childList: true, subtree: true});
+    """, lambda message: print(message.url, message.data))
+    page = await context.new_page()
+    await page.goto('https://example.com')
+```
+
+The script runs in every document of every page from its start, in a world of its own, as the
+script of a browser extension does: it shares the DOM with the page and no JavaScript objects, so
+the page sees neither the script nor `send()`. `send(value)` passes the value through JSON to the
+callback as `message.data`, with `message.page` and the `message.url` of the document. Given a page
+instead of the context, it runs in that page alone. Frames of other sites run in a process of their
+own and do not get it. In the sync API the callback runs while the script calls the browser, for
+example during `page.wait_for_timeout`.
+
+Without a window tabs have real focus: a tab in the background is hidden and one tab has focus, with
+`blur` and `visibilitychange` as for a person. An action on a background tab brings it to the front
+first, as a person switches tabs, and keeps it there until it ends. The tabs of one browser take
+turns, so tabs driven at once all get done; an action that waits for its element keeps its turn
+meanwhile. `wait_for_function` polls by time and waits in the background. A covered or minimized
+window hides all its tabs, so with a window or a CDP port Playwright keeps every tab focused and
+visible unless `real_focus=True`.
 
 <details>
 <summary><b>All arguments</b></summary>
@@ -326,7 +363,7 @@ and a covered or minimized browser window hides all its tabs: actions there wait
 | `window` | Window size, `(1440, 900)`. Default: a common size, picked once per profile |
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async) |
 | `humanize` | `True`: human mouse paths, clicks, scrolling and typing, needs `antidetect[humanize]`. A dict turns channels off, pins the stream or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
-| `real_focus` | `True`: tabs have real focus and visibility, see above. One tab of a window acts at a time, and the window must stay uncovered |
+| `real_focus` | Real focus and visibility of tabs, see above. Default: on without a window and CDP port, else off. With a window it must stay uncovered |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
 | `.identity` | After the start: the identity that abs got, `{'seed': 1234, 'platform': 'windows', ...}` |
 | `user_data_dir` | Keep the browser data of a throwaway profile in this folder |

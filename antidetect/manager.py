@@ -270,6 +270,9 @@ class ProfileManager:
             headless=headless,
             cdp=cdp,
             extension_paths=self.store.list_extension_paths(),
+            # Clients of the CDP port drive these tabs, and only the actions of patchright take
+            # turns: the tabs stay focused and visible for them.
+            real_focus=False,
         )
         tabs: list[str] = []
         if self.store.settings.restore_tabs:

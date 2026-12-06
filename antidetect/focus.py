@@ -1,5 +1,5 @@
 """
-Real focus and visibility of tabs, with real_focus=True.
+Real focus and visibility of tabs, with real_focus (on by default without a window).
 
 By default Playwright turns on the focus emulation of Chrome: every tab stays visible and focused,
 two tabs at once say document.hasFocus(), and a tab in the background never gets blur or
@@ -8,12 +8,18 @@ background tab and focuses one tab, as for a person.
 
 A hidden tab paints no animation frames, and the actionability checks of Playwright wait for them:
 a click in a background tab would hang. Before an action on a hidden tab the tab comes to the front,
-the way a person switches to it before clicking. So one tab of a window acts at a time, and a
-covered or minimized window hides all its tabs: real_focus is off by default.
+the way a person switches to it before clicking, and it stays there until the action ends, also
+while the action waits for its element. The actions of one tab run together, as without real
+focus, and the tabs of one context take turns, so tabs driven at once all get done. An action that
+waits for what another tab must do first waits out its timeout. wait_for_function polls by time
+instead of by animation frame, so it needs no front and holds none.
+
+A covered or minimized window hides all its tabs, so with a window real_focus is off by default.
 """
 import asyncio
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections import deque
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from functools import wraps
 from typing import Any
@@ -23,14 +29,19 @@ from patchright._impl._element_handle import ElementHandle as ElementHandleImpl
 from patchright._impl._errors import Error as PlaywrightError
 from patchright._impl._frame import Frame as FrameImpl
 from patchright._impl._input import Keyboard, Mouse, Touchscreen
+from patchright._impl._locator import Locator as LocatorImpl
 from patchright._impl._page import Page as PageImpl
 
-from antidetect.constants import FOCUS_CHECK_TIMEOUT_S, FOCUS_HIDDEN_STATE, FOCUS_VISIBILITY_SCRIPT
+from antidetect.constants import (
+    FOCUS_CHECK_TIMEOUT_S,
+    FOCUS_HIDDEN_STATE,
+    FOCUS_POLLING_MS,
+    FOCUS_VISIBILITY_SCRIPT,
+)
 
 FRAME_ACTIONS: tuple[str, ...] = (
     '_click', 'dblclick', 'tap', '_fill', 'focus', 'hover', 'drag_and_drop', '_drop',
     'select_option', 'set_input_files', 'type', 'press', 'check', 'uncheck', 'set_checked',
-    'wait_for_function',
 )
 ELEMENT_ACTIONS: tuple[str, ...] = (
     'scroll_into_view_if_needed', 'hover', 'click', 'dblclick', 'select_option', 'tap', 'fill',
@@ -43,14 +54,18 @@ INPUT_ACTIONS: dict[type, tuple[str, ...]] = {
     Keyboard: ('down', 'up', 'insert_text', 'type', 'press'),
     Touchscreen: ('tap',),
 }
+# Waits on animation frames of its element, with no polling to choose.
+LOCATOR_ACTIONS: tuple[str, ...] = ('wait_for_function',)
 MARKER = '__antidetect_front__'
+# The FrontLock of a browser context with real focus: one of its tabs is in front at a time.
+LOCK_ATTRIBUTE = '_antidetect_front_lock'
 # Set while a flow that has already brought its tab to the front sends its events.
 IN_FRONT: ContextVar[bool] = ContextVar('antidetect_in_front', default=False)
 
 
 def find_page(owner: Any) -> PageImpl | None:
     """
-    Return the page of a frame, an element handle, the mouse, the keyboard or the page itself.
+    Return the page of a frame, a locator, an element handle, the mouse, the keyboard or a page.
     """
     channel: Any = getattr(owner, '_channel', None)
     if isinstance(owner, (Mouse, Keyboard, Touchscreen)):
@@ -62,6 +77,10 @@ def find_page(owner: Any) -> PageImpl | None:
 
         if isinstance(owner, FrameImpl):
             return owner._page
+
+        if isinstance(owner, LocatorImpl):
+            owner = owner._frame
+            continue
 
         owner = getattr(owner, '_parent', None)
 
@@ -88,6 +107,99 @@ async def bring_to_front(owner: Any):
         logger.debug('Could not check the visibility of a tab', error=str(error))
 
 
+class FrontLock:
+    """
+    The tab of a context that is in front. Any number of actions of that tab hold it together; the
+    actions of the other tabs queue, and the last holder hands the front to the first of them, with
+    the queued actions of its tab, so a tab acting in a loop cannot keep the others out.
+    """
+
+    def __init__(self):
+        self.page: PageImpl | None = None
+        self.holders: int = 0
+        self.waiters: deque[tuple[PageImpl, asyncio.Future]] = deque()
+
+    async def acquire(self, page: PageImpl) -> bool:
+        """
+        Hold the front for page; True for the first holder, which brings the tab forward.
+        """
+        if self.page is None:
+            self.page = page
+            self.holders = 1
+            return True
+
+        if self.page is page:
+            self.holders += 1
+            return False
+
+        waiter: asyncio.Future = asyncio.get_running_loop().create_future()
+        self.waiters.append((page, waiter))
+        try:
+            return await waiter
+
+        except asyncio.CancelledError:
+            if waiter.done() and not waiter.cancelled():
+                # Handed the front just before the cancel: give it on.
+                self.release()
+            raise
+
+    def release(self):
+        """
+        Let go of the front; the last holder hands it to the first queued tab.
+        """
+        self.holders -= 1
+        if self.holders:
+            return
+
+        self.page = None
+        queued: list[tuple[PageImpl, asyncio.Future]] = [
+            (page, waiter) for page, waiter in self.waiters if not waiter.done()
+        ]
+        self.waiters.clear()
+        if not queued:
+            return
+
+        self.page = queued[0][0]
+        for page, waiter in queued:
+            if page is self.page:
+                self.holders += 1
+                waiter.set_result(self.holders == 1)
+            else:
+                self.waiters.append((page, waiter))
+
+
+def find_lock(owner: Any) -> FrontLock | None:
+    """
+    Return the lock of the context of owner, None when the context has no real focus.
+    """
+    page: PageImpl | None = find_page(owner)
+    context: Any = getattr(page, '_browser_context', None)
+
+    return getattr(context, LOCK_ATTRIBUTE, None)
+
+
+@asynccontextmanager
+async def front(owner: Any) -> AsyncIterator[None]:
+    """
+    Keep the tab of owner in front while the actions inside run: the other tabs of its context wait.
+    """
+    lock: FrontLock | None = None if IN_FRONT.get() else find_lock(owner)
+    page: PageImpl | None = find_page(owner)
+    if lock is None or page is None:
+        yield
+        return
+
+    is_first: bool = await lock.acquire(page)
+    try:
+        if is_first:
+            await bring_to_front(page)
+        with in_front():
+            yield
+
+    finally:
+        lock.release()
+
+
 @contextmanager
 def in_front() -> Iterator[None]:
     """
@@ -103,15 +215,21 @@ def in_front() -> Iterator[None]:
 
 class FocusGuard:
     """
-    Wraps the actions of patchright so a hidden tab comes to the front first.
+    Wraps the actions of patchright so a hidden tab comes to the front first and stays there.
     """
 
-    installed: bool = False
+    @classmethod
+    def attach(cls, context: Any):
+        """
+        Give real focus to the tabs of a context of patchright, the sync or the async one.
+        """
+        cls.install()
+        setattr(context._impl_obj, LOCK_ATTRIBUTE, FrontLock())
 
     @staticmethod
     def wrap(owner: type, name: str):
         """
-        Replace the method name of the class owner with one that brings its tab to the front first.
+        Replace the method name of the class owner with one that runs with its tab in front.
         """
         original: Callable = getattr(owner, name)
         if getattr(original, MARKER, False):
@@ -119,23 +237,49 @@ class FocusGuard:
 
         @wraps(original)
         async def action(self: Any, *args: Any, **kwargs: Any) -> Any:
-            if not IN_FRONT.get():
-                await bring_to_front(self)
-            return await original(self, *args, **kwargs)
+            async with front(self):
+                return await original(self, *args, **kwargs)
 
         setattr(action, MARKER, True)
         setattr(owner, name, action)
+
+    @staticmethod
+    def wrap_wait_for_function():
+        """
+        Let wait_for_function poll by time with real focus: a hidden tab paints no animation frames,
+        and a wait that held the front could keep another tab from doing what it waits for.
+        """
+        original: Callable = FrameImpl.wait_for_function
+        if getattr(original, MARKER, False):
+            return
+
+        @wraps(original)
+        async def wait_for_function(
+            self: FrameImpl,
+            expression: str,
+            arg: Any = None,
+            timeout: float | None = None,
+            polling: float | str | None = None,
+        ) -> Any:
+            if polling in (None, 'raf') and find_lock(self) is not None:
+                polling = FOCUS_POLLING_MS
+            return await original(self, expression, arg, timeout=timeout, polling=polling)
+
+        setattr(wait_for_function, MARKER, True)
+        FrameImpl.wait_for_function = wait_for_function
 
     @classmethod
     def install(cls):
         """
         Wrap every action once per process.
         """
-        cls.installed = True
+        cls.wrap_wait_for_function()
         for name in FRAME_ACTIONS:
             cls.wrap(FrameImpl, name)
         for name in ELEMENT_ACTIONS:
             cls.wrap(ElementHandleImpl, name)
+        for name in LOCATOR_ACTIONS:
+            cls.wrap(LocatorImpl, name)
         for input_class, names in INPUT_ACTIONS.items():
             for name in names:
                 cls.wrap(input_class, name)

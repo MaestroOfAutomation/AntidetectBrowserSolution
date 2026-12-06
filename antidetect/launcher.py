@@ -22,6 +22,7 @@ from antidetect.display import VirtualDisplay, VirtualDisplayError
 from antidetect.driver import DriverPatcher
 from antidetect.focus import FocusGuard
 from antidetect.geo import GeoLocator, GeoLookupError
+from antidetect.page_world import PageWorldGuard
 from antidetect.relay import RelayError, SocksRelay
 from antidetect.structures import (
     BrowserKind,
@@ -211,8 +212,6 @@ class Launcher:
         Start patchright and Chrome, stopping patchright when Chrome fails.
         """
         await asyncio.to_thread(DriverPatcher().install)
-        if options.get('focus_control'):
-            FocusGuard.install()
         playwright: Playwright = await async_playwright().start()
         try:
             context: BrowserContext = (
@@ -225,6 +224,9 @@ class Launcher:
                 raise BrowserUnavailableError(CHROMIUM_MISSING_HINT) from error
 
             raise
+
+        if options.get('focus_control'):
+            FocusGuard.attach(context)
 
         return playwright, context
 
@@ -258,7 +260,7 @@ class Launcher:
         headless: HeadlessMode,
         cdp: bool,
         extension_paths: list[str],
-        real_focus: bool = False,
+        real_focus: bool | None = None,
     ) -> BrowserSession:
         """
         Start Chrome for a profile and return its session.
@@ -303,6 +305,8 @@ class Launcher:
             if display:
                 options['env']['DISPLAY'] = display.name
             playwright, context = await self._launch_context(options)
+            if self.setup.is_identity_enabled(plan.profile):
+                PageWorldGuard.attach(context)
 
         except BaseException:
             if relay:

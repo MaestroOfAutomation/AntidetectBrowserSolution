@@ -199,6 +199,8 @@ DRIVER_LOCAL_BROWSERS = '.local-browsers'
 FOCUS_VISIBILITY_SCRIPT = 'document.visibilityState'
 FOCUS_HIDDEN_STATE = 'hidden'
 FOCUS_CHECK_TIMEOUT_S = 5
+# wait_for_function with real focus polls this often instead of on every animation frame.
+FOCUS_POLLING_MS = 100
 ABS_DOWNLOADS_DIR = '.downloads'
 ABS_PARTIAL_PREFIX = '.partial-'
 ABS_RELEASES_URL = (
@@ -730,3 +732,46 @@ LEGACY_TAG = '1.x'
 WEBRTC_PROXY_ONLY_POLICY = 'disable_non_proxied_udp'
 PATCHRIGHT_FEATURES_START = 'disabledFeatures = ['
 PATCHRIGHT_FEATURES_END = '].filter((feature) => feature && feature !== "MediaRouter")'
+
+# A content script in its world: send() queues until Python gives the world its binding and calls
+# the flush, see antidetect/content.py. Placeholders: binding, flush (JSON strings), script.
+CONTENT_SOURCE_TEMPLATE = """(() => {{
+  const queue = [];
+  const deliver = data => {{
+    const binding = globalThis[{binding}];
+    if (typeof binding !== 'function') return false;
+    try {{ binding(data); }} catch {{}}
+    return true;
+  }};
+  const send = value => {{
+    // JSON.stringify gives undefined for a function or a symbol: that goes as null.
+    const data = JSON.stringify(value) ?? 'null';
+    if (queue.length || !deliver(data)) queue.push(data);
+  }};
+  Object.defineProperty(globalThis, {flush}, {{
+    value: () => {{ while (queue.length && deliver(queue[0])) queue.shift(); }},
+    configurable: true,
+  }});
+  (send => {{
+{script}
+  }})(send);
+}})();"""
+
+# antidetect.wait_for_function: the defaults of Playwright for the timeout, a poll every 100 ms,
+# every 16 ms for polling='raf', as often as a screen of 60 Hz paints.
+PAGE_WORLD_TIMEOUT_MS = 30_000
+PAGE_WORLD_POLLING_MS = 100
+PAGE_WORLD_FRAME_MS = 16
+# The condition of antidetect.wait_for_function in the isolated world, with the truth of JavaScript:
+# an expression gives its value, a function is called with arg, as page.wait_for_function does.
+PAGE_WORLD_WAIT_SCRIPT = r"""async ([source, arg]) => {
+  const text = /^(async)?\s*function(\s|\()/.test(source.trim()) ? `(${source})` : source;
+  let value = await (0, eval)(text);
+  if (typeof value === 'function') value = await value(arg);
+  return value ? [true, value] : [false, null];
+}"""
+# Errors of evaluate during a navigation: the condition is polled again in the new document.
+PAGE_WORLD_RETRIED_ERRORS = (
+    'Execution context was destroyed',
+    'Cannot find context with specified id',
+)

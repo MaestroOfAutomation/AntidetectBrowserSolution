@@ -409,12 +409,12 @@ class ChromeSetup:
         cdp: bool,
         extension_paths: list[str],
         proxied_udp: bool = False,
-        real_focus: bool = False,
+        real_focus: bool | None = None,
     ) -> LaunchPlan:
         """
         Generate the plan of one launch from the profile and the location of its exit IP.
         proxied_udp: abs sends the UDP of WebRTC through the SOCKS5 proxy, which carries it.
-        real_focus: no focus emulation, see antidetect/focus.py.
+        real_focus: no focus emulation, see antidetect/focus.py. None: without a window or CDP.
         """
         languages: list[str] = []
         if profile.language or geo:
@@ -455,7 +455,9 @@ class ChromeSetup:
             webrtc_ip=webrtc_ip,
             exit_ip=geo.ip if geo and browser_proxy else None,
             proxied_udp=proxied_udp,
-            real_focus=real_focus,
+            # Clients of a CDP port drive tabs without the turns of patchright: they keep focus
+            # emulation unless asked.
+            real_focus=headless and not (cdp or profile.cdp) if real_focus is None else real_focus,
             screen=screen,
             window=window,
             headless=headless,
