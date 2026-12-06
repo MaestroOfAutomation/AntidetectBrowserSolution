@@ -35,6 +35,7 @@ from antidetect.http_identity import (
 from antidetect.humanize import HumanizeOptions, HumanizeSetting, attach_humanize
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.legacy import LegacyConverter
+from antidetect.page_world import PageWorldGuard
 from antidetect.proxy import ProxyParser
 from antidetect.relay import SocksRelay
 from antidetect.store import Store
@@ -608,6 +609,8 @@ class Antidetect(LibraryLaunch):
             self.context = browser_type.launch_persistent_context(**options)
             if options.get('focus_control'):
                 FocusGuard.attach(self.context)
+            if setup.is_identity_enabled(self.plan.profile):
+                PageWorldGuard.attach(self.context)
 
         except SyncPlaywrightError as error:
             self._stop_helpers()

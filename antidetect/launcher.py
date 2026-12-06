@@ -22,6 +22,7 @@ from antidetect.display import VirtualDisplay, VirtualDisplayError
 from antidetect.driver import DriverPatcher
 from antidetect.focus import FocusGuard
 from antidetect.geo import GeoLocator, GeoLookupError
+from antidetect.page_world import PageWorldGuard
 from antidetect.relay import RelayError, SocksRelay
 from antidetect.structures import (
     BrowserKind,
@@ -304,6 +305,8 @@ class Launcher:
             if display:
                 options['env']['DISPLAY'] = display.name
             playwright, context = await self._launch_context(options)
+            if self.setup.is_identity_enabled(plan.profile):
+                PageWorldGuard.attach(context)
 
         except BaseException:
             if relay:

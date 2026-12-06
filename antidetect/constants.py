@@ -756,3 +756,22 @@ CONTENT_SOURCE_TEMPLATE = """(() => {{
 {script}
   }})(send);
 }})();"""
+
+# antidetect.wait_for_function: the defaults of Playwright for the timeout, a poll every 100 ms,
+# every 16 ms for polling='raf', as often as a screen of 60 Hz paints.
+PAGE_WORLD_TIMEOUT_MS = 30_000
+PAGE_WORLD_POLLING_MS = 100
+PAGE_WORLD_FRAME_MS = 16
+# The condition of antidetect.wait_for_function in the isolated world, with the truth of JavaScript:
+# an expression gives its value, a function is called with arg, as page.wait_for_function does.
+PAGE_WORLD_WAIT_SCRIPT = r"""async ([source, arg]) => {
+  const text = /^(async)?\s*function(\s|\()/.test(source.trim()) ? `(${source})` : source;
+  let value = await (0, eval)(text);
+  if (typeof value === 'function') value = await value(arg);
+  return value ? [true, value] : [false, null];
+}"""
+# Errors of evaluate during a navigation: the condition is polled again in the new document.
+PAGE_WORLD_RETRIED_ERRORS = (
+    'Execution context was destroyed',
+    'Cannot find context with specified id',
+)
