@@ -176,6 +176,14 @@ def test_options_keep_sandbox_switch(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert setup.generate_options(plan)['chromium_sandbox'] is False
 
 
+def test_real_focus_turns_focus_emulation_off(tmp_path: Path):
+    """real_focus=True выключает эмуляцию фокуса, по умолчанию она остаётся."""
+    plan = make_plan(tmp_path, Profile(name='Shop'))
+    assert ChromeSetup(Settings()).generate_options(plan)['focus_control'] is False
+    plan = plan._replace(real_focus=True)
+    assert ChromeSetup(Settings()).generate_options(plan)['focus_control'] is True
+
+
 @pytest.mark.parametrize(
     ('message', 'is_missing'),
     [

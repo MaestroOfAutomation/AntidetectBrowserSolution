@@ -1,0 +1,287 @@
+"""
+A copy of the driver of patchright without the traces of automation that pages can see:
+
+- evaluate runs with userGesture: false, so a script of the client gives the page no user
+  activation (navigator.userActivation) without real input;
+- the driver finds the main world with the expression "this", not "globalThis", which a page can
+  trap with a getter;
+- wait_for_selector, element_handle, bounding_box and the other calls that return an element keep
+  it in the isolated world, and so does the element of an iframe that an action inside the iframe
+  checks: the InjectedScript of Playwright no longer starts in the main world of the page, where
+  its listeners and observers show up in the stacks of page hooks.
+
+Each change replaces an exact text a known number of times. When the driver of an installed
+patchright has other text, the original driver runs and the log says so.
+
+add_init_script, expose_function, expose_binding, the clock and tracing also make patchright route
+every request of the context, to put the init scripts into the HTML of each document. The driver
+never fills the list of those scripts, so the HTML stays the same, but the document is fetched by
+the driver and served again: the page sees an empty nextHopProtocol, and Chrome takes the served
+document for a public one and blocks its requests to local addresses. Chrome runs the init scripts
+in every frame on its own, so the route is dropped while the driver keeps the list empty.
+"""
+import hashlib
+import os
+import shutil
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import NamedTuple
+
+import patchright._impl._transport as transport
+from loguru import logger
+from patchright._impl._browser_context import BrowserContext as ContextImpl
+from patchright._impl._driver import compute_driver_executable
+from patchright._impl._page import Page as PageImpl
+from patchright._repo_version import version as patchright_version
+
+from antidetect.constants import (
+    BROWSERS_PATH_ENV,
+    DRIVER_DIR,
+    DRIVER_LOCAL_BROWSERS,
+    DRIVER_PATCHED_MARKER,
+)
+
+BUNDLE = Path('lib') / 'coreBundle.js'
+# The list of init scripts the inject route puts into documents: created empty, filtered, read.
+INJECTION_LIST = '_evaluateOnNewDocumentScripts'
+INJECTION_LIST_USES = (
+    'this._evaluateOnNewDocumentScripts = [];',
+    'this._evaluateOnNewDocumentScripts = this._evaluateOnNewDocumentScripts.filter(',
+    '[...pageDelegate._mainFrameSession._evaluateOnNewDocumentScripts]',
+)
+
+
+class DriverPatch(NamedTuple):
+    """
+    One replacement in the bundle of the driver.
+    """
+    old: str
+    new: str
+    count: int
+
+
+PATCHES: tuple[DriverPatch, ...] = (
+    DriverPatch(
+        old='awaitPromise: true,\n          userGesture: true\n        }).catch(rewriteError);',
+        new='awaitPromise: true,\n          userGesture: false\n        }).catch(rewriteError);',
+        count=1,
+    ),
+    DriverPatch(old='expression: "globalThis",', new='expression: "this",', count=3),
+    DriverPatch(
+        old='const mainContext = await progress3.race(handle._frame.mainContext());',
+        new='const mainContext = await progress3.race(handle._frame.utilityContext());',
+        count=1,
+    ),
+    DriverPatch(
+        old='const mainContext = await progress3.race(resolved.frame.mainContext());',
+        new='const mainContext = await progress3.race(resolved.frame.utilityContext());',
+        count=1,
+    ),
+    DriverPatch(
+        old='_adoptBackendNodeId(backendNodeId, await parent.mainContext());',
+        new='_adoptBackendNodeId(backendNodeId, await parent.utilityContext());',
+        count=1,
+    ),
+)
+
+
+class DriverPatcher:
+    """
+    Keeps the patched copy of the driver under the data folder and points patchright at it.
+    """
+
+    # The bundle of this patchright did not take the patches: it is not read again.
+    is_refused: bool = False
+
+    def __init__(self, root: Path = DRIVER_DIR):
+        self.root: Path = root
+
+    @staticmethod
+    def determine_key() -> str:
+        """
+        Name the copy after the version of patchright and the patches, so a change of either makes
+        a new copy.
+        """
+        digest: str = hashlib.sha256(repr(PATCHES).encode()).hexdigest()[:12]
+
+        return f'patchright-{patchright_version}-{digest}'
+
+    @staticmethod
+    def is_complete(package: Path, key: str) -> bool:
+        """
+        Tell whether a copy holds its marker with the key, the cli and the bundle.
+        """
+        try:
+            marker: str = (package / DRIVER_PATCHED_MARKER).read_text(encoding='utf-8')
+
+        except OSError:
+            return False
+
+        return marker == key and (package / 'cli.js').is_file() and (package / BUNDLE).is_file()
+
+    @staticmethod
+    def patch_bundle(text: str) -> str | None:
+        """
+        Apply every patch to the text of the bundle, None if one of them does not fit.
+        """
+        for patch in PATCHES:
+            found: int = text.count(patch.old)
+            if found != patch.count:
+                logger.warning(
+                    'The driver of patchright differs from the expected one: it runs unpatched',
+                    version=patchright_version,
+                    expected=patch.count,
+                    found=found,
+                    text=patch.old[:60],
+                )
+                return None
+
+            text = text.replace(patch.old, patch.new)
+
+        return text
+
+    @staticmethod
+    def is_inject_route_inert(text: str) -> bool:
+        """
+        Tell whether the driver never fills the list of injected scripts.
+        """
+        expected: int = sum(use.count(INJECTION_LIST) for use in INJECTION_LIST_USES)
+        return text.count(INJECTION_LIST) == expected and all(
+            text.count(use) == 1 for use in INJECTION_LIST_USES
+        )
+
+    def prepare(self) -> tuple[str, str] | None:
+        """
+        Return the node and cli.js of the patched copy, made on first use; None to run the original.
+        """
+        node, cli = compute_driver_executable()
+        source: Path = Path(cli).parent
+        key: str = self.determine_key()
+        target: Path = self.root / key / 'package'
+        if self.is_complete(target, key):
+            return node, str(target / 'cli.js')
+
+        if DriverPatcher.is_refused:
+            return None
+
+        try:
+            patched: str | None = self.patch_bundle((source / BUNDLE).read_text(encoding='utf-8'))
+            if patched is None:
+                DriverPatcher.is_refused = True
+                return None
+
+            target.parent.mkdir(parents=True, exist_ok=True)
+            staging: Path = Path(tempfile.mkdtemp(dir=target.parent)) / 'package'
+            try:
+                # The driver looks for browsers next to itself only with PLAYWRIGHT_BROWSERS_PATH=0,
+                # and then the copy does not run: no need to copy them.
+                ignored: Callable = shutil.ignore_patterns(DRIVER_LOCAL_BROWSERS)
+                shutil.copytree(source, staging, ignore=ignored)
+                (staging / BUNDLE).write_text(patched, encoding='utf-8')
+                (staging / DRIVER_PATCHED_MARKER).write_text(key, encoding='utf-8')
+                self.publish(staging, target, key)
+
+            finally:
+                shutil.rmtree(staging.parent, ignore_errors=True)
+
+        except OSError as error:
+            logger.warning('Could not copy the driver of patchright', error=error)
+            return None
+
+        return node, str(target / 'cli.js')
+
+    @classmethod
+    def publish(cls, staging: Path, target: Path, key: str):
+        """
+        Move a finished copy into place in one rename; a complete copy of another process stays.
+        """
+        try:
+            staging.rename(target)
+            return
+
+        except OSError:
+            if cls.is_complete(target, key):
+                return
+
+        # A broken copy, left by a crash or a cleaner: replace it.
+        shutil.rmtree(target, ignore_errors=True)
+        try:
+            staging.rename(target)
+
+        except OSError:
+            if not cls.is_complete(target, key):
+                raise
+
+    @staticmethod
+    def drop_inject_route(bundle: Path):
+        """
+        Turn the inject route of contexts and pages into a no-op while the driver leaves it inert.
+        """
+        if not BrowserContextRoute.is_original():
+            return
+
+        try:
+            inert: bool = DriverPatcher.is_inject_route_inert(bundle.read_text(encoding='utf-8'))
+
+        except OSError as error:
+            logger.warning('Could not read the driver of patchright', error=error)
+            return
+
+        if not inert:
+            logger.warning(
+                'The driver of patchright injects scripts into documents: the inject route stays',
+                version=patchright_version,
+            )
+            return
+
+        BrowserContextRoute.drop()
+
+    def install(self):
+        """
+        Let every later start of patchright in this process run the patched driver.
+        """
+        if getattr(transport.compute_driver_executable, 'antidetect', False):
+            return
+
+        if os.environ.get(BROWSERS_PATH_ENV) == '0':
+            logger.info('PLAYWRIGHT_BROWSERS_PATH=0: the driver of patchright runs unpatched')
+            return
+
+        self.drop_inject_route(Path(compute_driver_executable()[1]).parent / BUNDLE)
+        executable: tuple[str, str] | None = self.prepare()
+        if not executable:
+            return
+
+        def compute_patched_driver() -> tuple[str, str]:
+            return executable
+
+        compute_patched_driver.antidetect = True
+        transport.compute_driver_executable = compute_patched_driver
+
+
+class BrowserContextRoute:
+    """
+    The inject route of patchright on BrowserContext and Page.
+    """
+
+    @staticmethod
+    async def skip(_impl: ContextImpl | PageImpl):
+        """
+        Install nothing: Chrome runs the init scripts in every frame itself.
+        """
+
+    @classmethod
+    def is_original(cls) -> bool:
+        """
+        Tell whether the route of patchright is still in place.
+        """
+        return ContextImpl.install_inject_route is not cls.skip
+
+    @classmethod
+    def drop(cls):
+        """
+        Replace the route of contexts and pages with the no-op.
+        """
+        ContextImpl.install_inject_route = cls.skip
+        PageImpl.install_inject_route = cls.skip

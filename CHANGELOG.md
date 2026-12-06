@@ -3,6 +3,31 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] - 2026-12-06
+
+### Added
+
+- Library argument `real_focus`: no focus emulation, so a background tab is hidden and only one tab
+  says `document.hasFocus()`, with `blur` and `visibilitychange` as for a person. An action on a
+  background tab brings it to the front first, since Playwright waits for animation frames that a
+  hidden tab does not paint. The tabs of a window then act one at a time, and the window must stay
+  uncovered: off by default.
+
+### Fixed
+
+- `evaluate` and the other scripts of Playwright no longer give the page user activation
+  (`navigator.userActivation`) without real input. abs from 159.0.8154.59-4 also refuses it to any
+  CDP client that evaluates with `userGesture`. A popup or fullscreen from `evaluate` now needs a
+  real click before it, as in the browser of a person.
+- `wait_for_selector`, `locator.wait_for`, `locator.evaluate`, `element_handle`, `bounding_box`, the
+  actions on their elements and actions inside iframes no longer start the InjectedScript of
+  Playwright in the page world, where its listeners showed in the stacks of page hooks.
+- `add_init_script`, `expose_function`, `expose_binding`, the clock and tracing no longer route
+  documents through the driver. The page saw an empty `nextHopProtocol`, and Chrome took such a
+  document for a public one and blocked its requests to local addresses. Chrome still runs the
+  init scripts in every frame.
+- Playwright finds the page world without reading `globalThis`, which a page could trap.
+
 ## [2.4.1] - 2026-12-06
 
 ### Fixed

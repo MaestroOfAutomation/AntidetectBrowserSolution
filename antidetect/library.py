@@ -25,6 +25,8 @@ from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import CHROMIUM_MISSING_HINT, HUMANIZE_MISSING_HINT
 from antidetect.device import DeviceCatalog
 from antidetect.display import VirtualDisplay
+from antidetect.driver import DriverPatcher
+from antidetect.focus import FocusGuard
 from antidetect.http_identity import (
     HttpIdentity,
     read_identity_values,
@@ -95,6 +97,7 @@ class LibraryLaunch:
         seed: int | None = None,
         lean: bool | None = None,
         humanize: HumanizeSetting = None,
+        real_focus: bool = False,
     ):
         self.profile_reference: str | None = profile
         self.proxy: Proxy | None = None
@@ -132,6 +135,7 @@ class LibraryLaunch:
         self.seed: int | None = seed
         self.lean: bool | None = lean
         self.humanize: HumanizeSetting = humanize
+        self.real_focus: bool = real_focus
         if HumanizeOptions.is_enabled(humanize):
             HumanizeOptions(humanize, seed=0)
             if importlib.util.find_spec('myuri') is None:
@@ -406,6 +410,7 @@ class AsyncAntidetect(LibraryLaunch):
                 headless=self.headless,
                 cdp=self.cdp,
                 extension_paths=target.extension_paths,
+                real_focus=self.real_focus,
             )
 
         except BaseException:
@@ -554,6 +559,7 @@ class Antidetect(LibraryLaunch):
             cdp=self.cdp,
             extension_paths=target.extension_paths,
             proxied_udp=proxied_udp,
+            real_focus=self.real_focus,
         )
 
     def _close_context(self):
@@ -596,6 +602,9 @@ class Antidetect(LibraryLaunch):
             options: LaunchOptions = setup.generate_options(self.plan)
             if self.display:
                 options['env']['DISPLAY'] = self.display.name
+            DriverPatcher().install()
+            if options.get('focus_control'):
+                FocusGuard.install()
             self.playwright = sync_playwright().start()
             browser_type: SyncBrowserType = self.playwright.chromium
             self.context = browser_type.launch_persistent_context(**options)

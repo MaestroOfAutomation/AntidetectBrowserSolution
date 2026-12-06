@@ -46,7 +46,8 @@ Google builds Chrome, with ThinLTO and profile-guided optimization.
   it, so a STUN server sees the exit IP and the page sees a network at the exit, not yours.
 - **No scripts on pages.** Nothing is injected, so there are no seams for detectors to find: no
   changed `Function.prototype.toString`, no `__pwInitScripts`. `navigator.webdriver` is false, and
-  the automation flags of Chrome are off.
+  the automation flags of Chrome are off. A script run over CDP is no click: `navigator.userActivation`
+  changes only on real input.
 - **Headless that looks like a window.** A page in headless mode sees the screen of the device and
   a window inside it, not the 800×600 screen of headless Chrome. The device of your Mac shows its
   real displays, and a machine without a display gets the screen of a similar Mac.
@@ -257,8 +258,9 @@ with Antidetect(profile='shop', humanize=True) as context:
 
 [myuri](https://github.com/JWriter20/Myuri) plans every move, click, wheel turn and key with the
 mouse paths that [cursory](https://github.com/Vinyzu/cursory) took from people, for the OS of the
-device and from the seed of the profile. abs gives each event the shape of a real device: a press
-has the pressure of a mouse, a wheel turn counts notches.
+device and from the seed of the profile. abs gives each event the shape of a real device: moves
+faster than the screen merge into one per frame, a press has the pressure of a mouse, a wheel turn
+counts notches.
 
 <p align="center">
   <img width="720" alt="humanize on abs: a test page draws the path of the mouse, a dot per event, the clicks with their hold, the wheel and the keys" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/humanize-demo.gif">
@@ -290,6 +292,21 @@ with Antidetect(browser='chrome', proxy='socks5://user:pass@1.2.3.4:1080', headl
 
 Profiles are shared with the GUI: create one there, drive it from a script, open it again by hand.
 
+The library runs patchright without the traces of Playwright that pages see, in every browser:
+
+- `evaluate` and the other scripts of Playwright give the page no user activation.
+- `wait_for_selector`, `locator.wait_for`, `locator.evaluate`, `element_handle`, `bounding_box` and
+  actions inside iframes keep the helper script of Playwright in a world the page cannot see. `wait_for_function`,
+  `eval_on_selector` and `evaluate(..., isolated_context=False)` run in the page world by design
+  and start it there.
+- `add_init_script` and `expose_function` leave the documents alone: the page keeps its
+  `nextHopProtocol`, its iframes and WebSockets to local addresses work.
+
+`real_focus=True` turns off the focus emulation of Playwright: a tab in the background is hidden and
+one tab has focus, with `blur` and `visibilitychange` as for a person. An action on a background tab
+brings it to the front first, as a person switches tabs. So the tabs of a window act one at a time,
+and a covered or minimized browser window hides all its tabs: actions there wait.
+
 <details>
 <summary><b>All arguments</b></summary>
 
@@ -309,6 +326,7 @@ Profiles are shared with the GUI: create one there, drive it from a script, open
 | `window` | Window size, `(1440, 900)`. Default: a common size, picked once per profile |
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async) |
 | `humanize` | `True`: human mouse paths, clicks, scrolling and typing, needs `antidetect[humanize]`. A dict turns channels off, pins the stream or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
+| `real_focus` | `True`: tabs have real focus and visibility, see above. One tab of a window acts at a time, and the window must stay uncovered |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
 | `.identity` | After the start: the identity that abs got, `{'seed': 1234, 'platform': 'windows', ...}` |
 | `user_data_dir` | Keep the browser data of a throwaway profile in this folder |

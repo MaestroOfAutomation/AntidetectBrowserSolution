@@ -191,6 +191,14 @@ ABS_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
 }
 ABS_MISSING_HINT = 'abs is not downloaded: get it in Settings or run antidetect abs install'
 ABS_INSTALL_PATH: Path = Path.home() / HOME_DATA_DIR / 'abs'
+# The copy of the driver of patchright without the traces of automation, see antidetect/driver.py.
+DRIVER_DIR: Path = Path.home() / HOME_DATA_DIR / 'driver'
+DRIVER_PATCHED_MARKER = 'ANTIDETECT_PATCHED'
+DRIVER_LOCAL_BROWSERS = '.local-browsers'
+# antidetect/focus.py: the state of a tab Chrome hides in the background.
+FOCUS_VISIBILITY_SCRIPT = 'document.visibilityState'
+FOCUS_HIDDEN_STATE = 'hidden'
+FOCUS_CHECK_TIMEOUT_S = 5
 ABS_DOWNLOADS_DIR = '.downloads'
 ABS_PARTIAL_PREFIX = '.partial-'
 ABS_RELEASES_URL = (
