@@ -503,3 +503,18 @@ def test_install_command_skips_headless_shell():
     command = ChromeSetup.generate_install_command()
     assert command[-3:] == ['install', '--no-shell', 'chromium']
     assert Path(command[0]).name in ('node', 'node.exe')
+
+
+@pytest.mark.parametrize(('browser_proxy', 'removed'), [
+    ('socks5://127.0.0.1:1080', '--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"'),
+    ('socks5://Proxy.Example.com:9000', '--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE proxy.example.com"'),
+    ('socks5://[::1]:1080', '--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE [::1]"'),
+    ('http://127.0.0.1:3128', None),
+    (None, None),
+])
+def test_socks_proxy_raises_no_switch_bar(tmp_path: Path, browser_proxy: str | None, removed: str | None):
+    """Ключ резолвера, который Playwright добавляет для SOCKS5, убран: Chrome не показывает плашку над страницей."""
+    plan = make_plan(tmp_path, Profile(name='Shop'), browser_proxy=browser_proxy)
+    ignored = ChromeSetup(Settings()).generate_options(plan)['ignore_default_args']
+    rules = [arg for arg in ignored if arg.startswith('--host-resolver-rules')]
+    assert rules == ([removed] if removed else [])

@@ -220,6 +220,11 @@ GITHUB_API_HEADERS: dict[str, str] = {
 # bar about unsupported switches, and --test-type, which hides the bar, takes the 19 Google voices
 # out of speechSynthesis.getVoices(): fingerprint.com flags noise of abs as anti_detect_browser.
 ABS_REMOVED_DEFAULT_ARGS: tuple[str, ...] = ('--disable-blink-features=AutomationControlled',)
+# Playwright adds this switch for a SOCKS5 proxy, word for word. Chrome shows a bar about an
+# unsupported switch over the page, which takes the height of the window from the page. A SOCKS5
+# proxy resolves the names of the pages itself: without the switch Chrome looks up names only in
+# its cache and the hosts file.
+SOCKS_RESOLVER_RULES_ARG = '--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE {host}"'
 # From this build abs logs in to a SOCKS5 proxy by itself, with the login of ABS_SOCKS5_PROXY, and
 # sends the UDP of WebRTC through the proxy, showing the exit IP of ABS_WEBRTC_IP as its network.
 # The version of an own build of the settings is unknown: it keeps the relay.

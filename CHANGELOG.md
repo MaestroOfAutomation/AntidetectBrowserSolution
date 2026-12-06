@@ -3,6 +3,14 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.4.1] - 2026-12-06
+
+### Fixed
+
+- With a SOCKS5 proxy Google Chrome, Chromium and abs no longer show the bar "You are using an
+  unsupported command-line flag: --host-resolver-rules" over the page, which took height from the
+  page. Playwright added the switch; the proxy resolves the names of the pages without it.
+
 ## [2.4.0] - 2026-12-06
 
 ### Added
