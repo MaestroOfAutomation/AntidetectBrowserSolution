@@ -6,6 +6,7 @@ import shutil
 import sys
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import patchright
 from loguru import logger
@@ -36,6 +37,7 @@ from antidetect.constants import (
     PATCHRIGHT_FEATURES_START,
     REMOVED_DEFAULT_ARGS,
     SEED_OFF_VALUES,
+    SOCKS_RESOLVER_RULES_ARG,
     TASKBAR_HEIGHT_BY_PLATFORM,
     WEBRTC_PROXY_ONLY_POLICY,
     WINDOW_SIZES,
@@ -616,6 +618,11 @@ class ChromeSetup:
             removed_args.append(disable_features)
         if self.is_identity_enabled(plan.profile):
             removed_args += ABS_REMOVED_DEFAULT_ARGS
+        if plan.browser_proxy and urlsplit(plan.browser_proxy).scheme == 'socks5':
+            host: str = urlsplit(plan.browser_proxy).hostname or ''
+            if ':' in host:
+                host = f'[{host}]'
+            removed_args.append(SOCKS_RESOLVER_RULES_ARG.format(host=host))
         options: LaunchOptions = LaunchOptions(
             user_data_dir=str(plan.user_data_dir),
             headless=plan.headless,
