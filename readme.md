@@ -42,7 +42,8 @@ Google builds Chrome, with ThinLTO and profile-guided optimization.
   of your computer abs keeps the real hardware and changes the noise. Or it claims a Windows,
   macOS or Linux PC. Pages, frames, workers and HTTP headers all report the same device.
 - **The place of the proxy.** The time zone, languages, geolocation and WebRTC address follow
-  the exit IP of the profile.
+  the exit IP of the profile. abs logs in to a SOCKS5 proxy by itself and sends WebRTC through
+  it, so a STUN server sees the exit IP and the page sees a network at the exit, not yours.
 - **No scripts on pages.** Nothing is injected, so there are no seams for detectors to find: no
   changed `Function.prototype.toString`, no `__pwInitScripts`. `navigator.webdriver` is false, and
   the automation flags of Chrome are off.
@@ -244,6 +245,37 @@ with Antidetect(os=['windows', 'linux']) as context: ...
 with Antidetect(device='windows-rtx-3060', seed=1234) as context: ...
 ```
 
+Human input, after `pip install "antidetect[humanize]"`:
+
+```python
+with Antidetect(profile='shop', humanize=True) as context:
+    page = context.new_page()
+    page.goto('https://example.com')
+    page.click('#buy')         # the wheel scrolls it into view, a path, a pause, a press with a hold
+    page.fill('#q', 'Hello!')  # a click into the field, then keys with Shift and pauses
+```
+
+[myuri](https://github.com/JWriter20/Myuri) plans every move, click, wheel turn and key with the
+mouse paths that [cursory](https://github.com/Vinyzu/cursory) took from people, for the OS of the
+device and from the seed of the profile. abs gives each event the shape of a real device: moves
+merge into one per frame, a press has the pressure of a mouse, a wheel turn counts notches.
+
+The same person outside the browser, after `pip install "antidetect[http]"`: a
+[curl_cffi](https://github.com/lexiforest/curl_cffi) session with the TLS of Chrome, the
+User-Agent, Client Hints and languages of the browser, its cookies and its proxy:
+
+```python
+launch = Antidetect(profile='shop', proxy='socks5://user:pass@1.2.3.4:1080')
+with launch as context:
+    page = context.new_page()
+    page.goto('https://example.com/login')  # log in, pass the check
+    session = launch.http_identity().session()
+    session.get('https://example.com/api/items')
+```
+
+`http_identity()` also gives the plain `headers`, `cookies` and `proxy` for another client, and
+`async_session()` for asyncio; in `AsyncAntidetect` it is a coroutine.
+
 Google Chrome, here on a Linux server with a virtual screen:
 
 ```python
@@ -267,11 +299,13 @@ Profiles are shared with the GUI: create one there, drive it from a script, open
 | `device` | abs: a model, such as `windows-rtx-3060` or `macbook-air-136-m2-16`, or a list. It sets `os` too. Default: drawn from the seed |
 | `seed` | abs: the number that draws the device and its noise. Default: a new one per throwaway profile, kept by a saved profile |
 | `timezone`, `language` | Instead of the values of the exit IP: `'Europe/Paris'`, `'fr-FR'` |
-| `webrtc` | `proxy_only` (default): no UDP past the proxy, a page sees no ICE candidates. `real`: as is. `disabled`: no candidates even without a proxy |
+| `webrtc` | `proxy_only` (default): no UDP past the proxy. abs sends WebRTC through a SOCKS5 proxy that carries UDP, else it shows candidates with the exit IP; Chrome shows none. `real`: as is. `disabled`: no candidates even without a proxy |
 | `fingerprint_config` | abs: keys of its identity file over the device and the proxy, `{'device_memory': 32}`. `None` drops a key |
 | `start_urls` | Pages to open when the profile has no saved tabs |
 | `window` | Window size, `(1440, 900)`. Default: a common size, picked once per profile |
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async) |
+| `humanize` | `True`: human mouse paths, clicks, scrolling and typing, needs `antidetect[humanize]`. A dict turns channels off, pins the stream or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
+| `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
 | `.identity` | After the start: the identity that abs got, `{'seed': 1234, 'platform': 'windows', ...}` |
 | `user_data_dir` | Keep the browser data of a throwaway profile in this folder |
 | `data_path` | Data folder of the profiles, by default the same as the app |
@@ -295,7 +329,11 @@ The library logs nothing until you ask: `from loguru import logger; logger.enabl
 - **Proxy pool.** Paste a list in any format. Each proxy is checked through itself: exit IP,
   country, city, timezone, latency. Mobile proxies take a rotation link. A dead proxy stops the
   start with a plain error instead of leaking your real IP.
-- **SOCKS5 with a password.** Chrome cannot log in to one, so a small local relay does it.
+- **SOCKS5 with a password.** abs logs in by itself and sends WebRTC through the proxy when it
+  carries UDP. Google Chrome cannot log in to one, so a small local relay does it.
+- **Save memory.** A switch per profile: tabs of one site share a process and a new profile
+  skips the payment app of Google, about a fifth less memory with several tabs of a site. Pages
+  see no difference, unlike low-end or battery-saver modes.
 - **Bulk work.** Select many profiles to start, stop, tag, give a proxy or delete. One click
   makes a profile per proxy.
 - **Automation.** A Playwright context from Python, a local REST API and a CDP address for every
