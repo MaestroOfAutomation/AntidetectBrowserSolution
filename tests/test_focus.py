@@ -146,10 +146,13 @@ async def test_tabs_of_context_take_turns(monkeypatch: pytest.MonkeyPatch, front
 async def test_tab_in_loop_lets_other_tab_in(monkeypatch: pytest.MonkeyPatch, fronts: list):
     """Вкладка, которая кликает в цикле, после своего действия отдаёт очередь ждущей вкладке."""
     calls = []
+    started, go = asyncio.Event(), asyncio.Event()
 
     async def click(self, selector: str, **_):
         calls.append(selector)
-        await asyncio.sleep(0.01)
+        if selector == 'a0':
+            started.set()
+            await go.wait()
 
     async def loop(frame):
         for index in range(3):
@@ -160,8 +163,11 @@ async def test_tab_in_loop_lets_other_tab_in(monkeypatch: pytest.MonkeyPatch, fr
     context = make_context()
     first, second = make_frame(make_page(context=context)), make_frame(make_page(context=context))
     looping = asyncio.ensure_future(loop(first))
-    await asyncio.sleep(0.001)
-    await asyncio.gather(looping, FrameImpl._click(second, 'b'))
+    await started.wait()
+    clicking = asyncio.ensure_future(FrameImpl._click(second, 'b'))
+    await asyncio.sleep(0)
+    go.set()
+    await asyncio.gather(looping, clicking)
     assert calls == ['a0', 'b', 'a1', 'a2']
     assert fronts == [first._page, second._page, first._page, first._page]
 
