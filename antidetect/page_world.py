@@ -164,18 +164,21 @@ def wait_for_function(
     target: Any,
     expression: str,
     arg: Any = None,
-    timeout: float = PAGE_WORLD_TIMEOUT_MS,
-    polling: float | str = PAGE_WORLD_POLLING_MS,
+    timeout: float | None = None,
+    polling: float | str | None = None,
 ) -> Any:
     """
     Wait until expression is truthy in the isolated world of a page or a frame and return its value.
     The condition sees the DOM and not the JavaScript objects of the page. A function is called
-    with arg. timeout and polling are in milliseconds, timeout=0 waits without end, polling='raf'
-    polls as often as a screen paints. In the async API it returns an awaitable.
+    with arg. timeout and polling are in milliseconds, 30 000 and 100 by default; timeout=0 waits
+    without end, polling='raf' polls as often as a screen paints. In the async API it returns an
+    awaitable.
     """
     if not hasattr(target, 'wait_for_timeout'):
         raise TypeError('wait_for_function takes a page or a frame of patchright')
 
+    timeout = PAGE_WORLD_TIMEOUT_MS if timeout is None else timeout
+    polling = PAGE_WORLD_POLLING_MS if polling is None else polling
     interval: float = PAGE_WORLD_FRAME_MS if polling == 'raf' else float(polling)
     deadline: float | None = time.monotonic() + timeout / 1000 if timeout else None
     if inspect.iscoroutinefunction(type(target).evaluate):

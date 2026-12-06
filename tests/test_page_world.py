@@ -181,10 +181,25 @@ async def test_async_wait_without_timeout(monkeypatch: pytest.MonkeyPatch):
         sleeps.append(seconds)
 
     monkeypatch.setattr(page_world.asyncio, 'sleep', sleep)
-    monkeypatch.setattr(page_world.time, 'monotonic', iter(range(0, 10_000, 1000)).__next__)
+    monkeypatch.setattr(page_world, 'time', SimpleNamespace(monotonic=iter(range(0, 10_000, 1000)).__next__))
     target = AsyncTarget(FALSE, FALSE, FALSE, [True, 1])
     assert await wait_for_function(target, 'x', timeout=0, polling='raf') == 1
     assert sleeps == [0.016] * 3
+
+
+async def test_async_wait_defaults_of_playwright(monkeypatch: pytest.MonkeyPatch):
+    """timeout=None и polling=None берут значения Playwright: 30 секунд и опрос раз в 100 мс."""
+    sleeps = []
+
+    async def sleep(seconds):
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(page_world.asyncio, 'sleep', sleep)
+    monkeypatch.setattr(page_world, 'time', SimpleNamespace(monotonic=iter([0, 10, 31]).__next__))
+    target = AsyncTarget(FALSE, FALSE)
+    with pytest.raises(PlaywrightTimeoutError, match='Timeout 30000ms'):
+        await wait_for_function(target, 'x', timeout=None, polling=None)
+    assert sleeps == [0.1]
 
 
 def test_locator_refused():
