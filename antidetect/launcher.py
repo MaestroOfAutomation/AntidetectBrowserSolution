@@ -20,6 +20,7 @@ from antidetect.constants import (
 )
 from antidetect.display import VirtualDisplay, VirtualDisplayError
 from antidetect.driver import DriverPatcher
+from antidetect.focus import FocusGuard
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.relay import RelayError, SocksRelay
 from antidetect.structures import (
@@ -210,6 +211,8 @@ class Launcher:
         Start patchright and Chrome, stopping patchright when Chrome fails.
         """
         await asyncio.to_thread(DriverPatcher().install)
+        if options.get('focus_control'):
+            FocusGuard.install()
         playwright: Playwright = await async_playwright().start()
         try:
             context: BrowserContext = (
@@ -255,6 +258,7 @@ class Launcher:
         headless: HeadlessMode,
         cdp: bool,
         extension_paths: list[str],
+        real_focus: bool = False,
     ) -> BrowserSession:
         """
         Start Chrome for a profile and return its session.
@@ -289,6 +293,7 @@ class Launcher:
                 cdp=cdp,
                 extension_paths=extension_paths,
                 proxied_udp=proxied_udp,
+                real_focus=real_focus,
             )
             self.setup.write_preferences(plan)
             self.setup.write_fingerprint(plan)

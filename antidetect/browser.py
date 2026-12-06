@@ -409,10 +409,12 @@ class ChromeSetup:
         cdp: bool,
         extension_paths: list[str],
         proxied_udp: bool = False,
+        real_focus: bool = False,
     ) -> LaunchPlan:
         """
         Generate the plan of one launch from the profile and the location of its exit IP.
         proxied_udp: abs sends the UDP of WebRTC through the SOCKS5 proxy, which carries it.
+        real_focus: no focus emulation, see antidetect/focus.py.
         """
         languages: list[str] = []
         if profile.language or geo:
@@ -453,6 +455,7 @@ class ChromeSetup:
             webrtc_ip=webrtc_ip,
             exit_ip=geo.ip if geo and browser_proxy else None,
             proxied_udp=proxied_udp,
+            real_focus=real_focus,
             screen=screen,
             window=window,
             headless=headless,
@@ -631,6 +634,8 @@ class ChromeSetup:
             env=self.generate_env(plan),
             ignore_default_args=removed_args,
             chromium_sandbox=self.is_sandbox_allowed(),
+            # Real focus: a background tab is hidden and one tab has focus, see antidetect/focus.py.
+            focus_control=plan.real_focus,
         )
         executable: str | None = self.determine_executable(plan.profile.browser)
         if executable:

@@ -305,6 +305,7 @@ class LaunchPlan(NamedTuple):
     extension_paths: list[str]
     exit_ip: str | None = None
     proxied_udp: bool = False
+    real_focus: bool = False
 
 
 class UpdatePlan(TypedDict):
@@ -329,6 +330,7 @@ class LaunchOptions(TypedDict, total=False):
     env: dict[str, str]
     ignore_default_args: list[str]
     chromium_sandbox: bool
+    focus_control: bool
     channel: str
     executable_path: str
     proxy: dict[str, str]
