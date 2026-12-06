@@ -1,4 +1,5 @@
 import asyncio
+import importlib.util
 import random
 import shutil
 import tempfile
@@ -21,9 +22,10 @@ from patchright.sync_api import (
 from pydantic import JsonValue
 
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
-from antidetect.constants import CHROMIUM_MISSING_HINT
+from antidetect.constants import CHROMIUM_MISSING_HINT, HUMANIZE_MISSING_HINT
 from antidetect.device import DeviceCatalog
 from antidetect.display import VirtualDisplay
+from antidetect.humanize import HumanizeOptions, HumanizeSetting, attach_humanize
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.legacy import LegacyConverter
 from antidetect.proxy import ProxyParser
@@ -87,6 +89,7 @@ class LibraryLaunch:
         os: str | list[str] | None = None,
         seed: int | None = None,
         lean: bool | None = None,
+        humanize: HumanizeSetting = None,
     ):
         self.profile_reference: str | None = profile
         self.proxy: Proxy | None = None
@@ -123,6 +126,11 @@ class LibraryLaunch:
             self.fingerprint_platform = self._determine_device_platform()
         self.seed: int | None = seed
         self.lean: bool | None = lean
+        self.humanize: HumanizeSetting = humanize
+        if HumanizeOptions.is_enabled(humanize):
+            HumanizeOptions(humanize, seed=0)
+            if importlib.util.find_spec('myuri') is None:
+                raise ImportError(HUMANIZE_MISSING_HINT)
         self.fingerprint_config: dict[str, JsonValue] | None = None
         if fingerprint_config is not None:
             self.fingerprint_config = ChromeSetup.parse_fingerprint_config(fingerprint_config)
@@ -344,6 +352,21 @@ class LibraryLaunch:
 
         self.store.update_profile(profile_id=self.target.profile.profile_id, changes={'tabs': tabs})
 
+    def attach_humanize(self, context: object):
+        """
+        Let myuri drive the input of the context with the OS of the identity and the profile seed.
+        """
+        if not HumanizeOptions.is_enabled(self.humanize):
+            return
+
+        platform: FingerprintPlatform = ChromeSetup.determine_platform(self.plan.profile)
+        attach_humanize(
+            context=context,
+            setting=self.humanize,
+            os=platform.value,
+            seed=self.plan.profile.seed,
+        )
+
     def cleanup(self):
         """
         Delete the temporary folder of a throwaway profile.
@@ -386,6 +409,7 @@ class AsyncAntidetect(LibraryLaunch):
 
         self.plan = self.session.plan
         try:
+            self.attach_humanize(self.session.context)
             self.save_start(self.session.proxy_check)
             await launcher.open_pages(
                 context=self.session.context,
@@ -570,6 +594,7 @@ class Antidetect(LibraryLaunch):
             raise
 
         try:
+            self.attach_humanize(self.context)
             self.save_start(self.proxy_check)
             self._open_pages(self.determine_urls())
 

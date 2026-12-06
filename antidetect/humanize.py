@@ -1,0 +1,607 @@
+"""
+Human input for Playwright pages: myuri plans every move, press, wheel turn and key, with the mouse
+paths of cursory, and patchright sends them as ordinary input events.
+
+The wrapped methods of a page that humanize is on:
+
+    mouse     Mouse.move / click / dblclick; click, dblclick, hover, check and uncheck of Page,
+              Frame and Locator, and the click that focuses a field before fill
+    keyboard  Keyboard.type / press; fill, type, press and press_sequentially
+    scroll    Mouse.wheel; Locator.scroll_into_view_if_needed and the scroll into view before
+              an action
+
+A click scrolls the element into view with the wheel, picks a point in its visible part, moves
+there along a path, checks in the isolated world that nothing covers the point and presses with a
+hold. ElementHandle methods, tap and drag_and_drop stay Playwright's own.
+
+The sync API runs the same flows on the event loop of patchright. Moves are sent without waiting
+for the answer to the previous one, so a path keeps the rate of a mouse instead of one move per
+frame.
+"""
+import asyncio
+import inspect
+import time
+from collections.abc import Callable, Coroutine, Generator
+from functools import wraps
+from typing import Any
+
+from patchright._impl._api_structures import FloatRect
+from patchright._impl._errors import TimeoutError as PlaywrightTimeoutError
+
+from antidetect.constants import (
+    HUMANIZE_CHANNELS,
+    HUMANIZE_FRAME_ORIGIN_JS,
+    HUMANIZE_MAX_PENDING_MOVES,
+    HUMANIZE_MISSING_HINT,
+    HUMANIZE_VIEWPORT_JS,
+)
+
+Flow = Generator[Any, Any, Any]
+HumanizeSetting = bool | dict[str, Any] | None
+
+PAGE_ATTRIBUTE = '_antidetect_humanize'
+LOCATOR_METHODS: tuple[str, ...] = (
+    'click',
+    'dblclick',
+    'hover',
+    'check',
+    'uncheck',
+    'fill',
+    'type',
+    'press',
+    'press_sequentially',
+    'scroll_into_view_if_needed',
+)
+# Selector methods of Page and Frame that act like the Locator method of the same name.
+SELECTOR_METHODS: tuple[str, ...] = (
+    'click',
+    'dblclick',
+    'hover',
+    'check',
+    'uncheck',
+    'fill',
+    'type',
+    'press',
+)
+
+
+class HumanizeOptions:
+    """
+    The humanize setting of a launch: True, or a dict of channels, seed and myuri settings.
+    """
+
+    def __init__(self, setting: HumanizeSetting, seed: int):
+        values: dict[str, Any] = {}
+        if isinstance(setting, dict):
+            values = dict(setting)
+        elif setting is not True:
+            raise ValueError(f'humanize takes True or a dict, not {setting!r}')
+
+        unknown: set[str] = set(values) - {*HUMANIZE_CHANNELS, 'seed', 'settings'}
+        if unknown:
+            raise ValueError(
+                f'Unknown humanize keys: {", ".join(sorted(unknown))}. '
+                f'Known: {", ".join((*HUMANIZE_CHANNELS, "seed", "settings"))}',
+            )
+
+        self.channels: dict[str, bool] = {
+            channel: bool(values.get(channel, True)) for channel in HUMANIZE_CHANNELS
+        }
+        self.seed: int = int(values.get('seed', seed)) % 2**32
+        self.settings: dict[str, Any] | None = values.get('settings')
+
+    @staticmethod
+    def is_enabled(setting: HumanizeSetting) -> bool:
+        """
+        Check if a setting turns humanize on.
+        """
+        return setting is True or isinstance(setting, dict)
+
+
+class PageHost:
+    """
+    The host myuri drives on one page: every event goes through the patchright page.
+    """
+
+    def __init__(self, page: Any):
+        self.page: Any = page._impl_obj
+        self.mouse: Any = self.page.mouse
+        self.keyboard: Any = self.page.keyboard
+        self.timeout: float | None = None
+        self.pending: list[asyncio.Future] = []
+
+    async def drain(self):
+        """
+        Wait for the moves sent ahead: the next event comes after them.
+        """
+        pending: list[asyncio.Future] = self.pending
+        self.pending = []
+        if pending:
+            await asyncio.gather(*pending)
+
+    async def move(self, x: float, y: float):
+        """
+        Send a move without waiting for its answer.
+        """
+        self.pending.append(asyncio.ensure_future(self.mouse.move(x, y)))
+        if len(self.pending) >= HUMANIZE_MAX_PENDING_MOVES:
+            await self.drain()
+
+    async def click(self, button: str, click_count: int, hold_ms: float):
+        """
+        Press and release, holding the button hold_ms.
+        """
+        await self.drain()
+        await self.mouse.down(button=button, clickCount=click_count)
+        await asyncio.sleep(hold_ms / 1000)
+        await self.mouse.up(button=button, clickCount=click_count)
+
+    async def down(self, button: str):
+        """
+        Press a mouse button where the cursor is.
+        """
+        await self.drain()
+        await self.mouse.down(button=button)
+
+    async def up(self, button: str):
+        """
+        Release a mouse button.
+        """
+        await self.drain()
+        await self.mouse.up(button=button)
+
+    async def wheel(self, dx: float, dy: float):
+        """
+        Turn the wheel by dx and dy pixels.
+        """
+        await self.drain()
+        await self.mouse.wheel(deltaX=dx, deltaY=dy)
+
+    async def key_down(self, key: str):
+        """
+        Press a key.
+        """
+        await self.keyboard.down(key)
+
+    async def key_up(self, key: str):
+        """
+        Release a key.
+        """
+        await self.keyboard.up(key)
+
+    async def insert_text(self, text: str):
+        """
+        Insert text that no key types.
+        """
+        await self.keyboard.insert_text(text)
+
+    async def evaluate(self, target: Any, fn: str, arg: Any) -> Any:
+        """
+        Run the page function (el, arg) => ... on the element, in the isolated world.
+        """
+        await self.drain()
+        return await target.evaluate(fn, arg, timeout=self.timeout)
+
+    async def offset(self, target: Any) -> tuple[float, float] | None:
+        """
+        Return the offset of the frame of an element from the page, None without the element.
+        """
+        await self.drain()
+        origin: list[float] | None = await target.evaluate(
+            HUMANIZE_FRAME_ORIGIN_JS,
+            timeout=self.timeout,
+        )
+        if origin is None:
+            return 0.0, 0.0
+
+        box: FloatRect | None = await target.bounding_box(timeout=self.timeout)
+        if box is None:
+            return None
+
+        return box['x'] - origin[0], box['y'] - origin[1]
+
+    async def viewport(self) -> list[float]:
+        """
+        Return [width, height] of the page.
+        """
+        return await self.page.evaluate(HUMANIZE_VIEWPORT_JS)
+
+    @staticmethod
+    def now() -> float:
+        """
+        Milliseconds on a monotonic clock.
+        """
+        return time.monotonic() * 1000
+
+    @staticmethod
+    async def sleep(ms: float):
+        """
+        Wait ms milliseconds.
+        """
+        await asyncio.sleep(ms / 1000)
+
+
+class PageHumanizer:
+    """
+    The myuri actions of one page and the flows of the wrapped methods.
+    """
+
+    def __init__(self, page: Any, options: HumanizeOptions, os: str, rng: Any, is_async: bool):
+        from myuri import Actions
+
+        self.options: HumanizeOptions = options
+        self.is_async: bool = is_async
+        self.host: PageHost = PageHost(page)
+        parts: dict[str, Callable] = {}
+        if not options.channels['mouse']:
+            parts['move'] = self._jump
+        if not options.channels['scroll']:
+            parts['into_view'] = self._scroll_into_view
+        self.actions: Any = Actions(
+            self.host,
+            rng,
+            os=os,
+            settings=options.settings,
+            asynchronous=True,
+            parts=parts,
+        )
+
+    def drives(self, channel: str) -> bool:
+        """
+        Check if myuri drives a channel: mouse, keyboard or scroll.
+        """
+        return self.options.channels[channel]
+
+    @staticmethod
+    def _jump(host: PageHost, x: float, y: float, *, play: Callable, **_: Any) -> Any:
+        """
+        A move of Playwright: one event straight to the point.
+        """
+        return play([('move', x, y, 0)])
+
+    @staticmethod
+    def _scroll_into_view(host: PageHost, target: Any, **_: Any) -> Any:
+        return target.scroll_into_view_if_needed(timeout=host.timeout)
+
+    def run(self, owner: Any, flow: Flow) -> Any:
+        """
+        Run a flow: an awaitable in the async API, its result in the sync API.
+        """
+        coroutine: Coroutine = self._run(flow)
+        if self.is_async:
+            return coroutine
+
+        return owner._sync(coroutine)
+
+    async def _run(self, flow: Flow) -> Any:
+        from myuri import run_async
+
+        try:
+            return await run_async(flow)
+
+        finally:
+            await self.host.drain()
+
+    def _timed(self, timeout: float | None, flow: Flow) -> Flow:
+        previous: float | None = self.host.timeout
+        self.host.timeout = timeout
+        try:
+            return (yield from flow)
+
+        finally:
+            self.host.timeout = previous
+
+    def _reach(self, target: Any, name: str, params: dict[str, Any], timeout: float) -> Flow:
+        """
+        Click, double-click or, for hover, move onto an element; a miss raises Playwright's timeout.
+        """
+        from myuri import Missed
+
+        try:
+            yield from self.actions.click(
+                target,
+                button=params.get('button') or 'left',
+                click_count=params.get('click_count') or (2 if name == 'dblclick' else 1),
+                modifiers=params.get('modifiers') or (),
+                position=params.get('position'),
+                force=bool(params.get('force')),
+                press=name != 'hover',
+                timeout=timeout,
+            )
+
+        except Missed as missed:
+            raise PlaywrightTimeoutError(
+                f'Timeout {timeout:g}ms exceeded: {name}: {missed}',
+            ) from None
+
+    def pointer_flow(
+        self,
+        target: Any,
+        name: str,
+        params: dict[str, Any],
+        timeout: float,
+        original: Callable[[], Any],
+    ) -> Flow:
+        """
+        click, dblclick, hover, check and uncheck of a locator.
+        """
+        if not self.drives('mouse'):
+            yield from self.actions.into_view(target)
+            return (yield original())
+
+        is_checkbox: bool = name in ('check', 'uncheck')
+        wanted: bool = name == 'check'
+        if is_checkbox and (yield target.is_checked(timeout=timeout)) == wanted:
+            return None
+
+        yield from self._reach(target, name, params, timeout)
+        if is_checkbox and (yield target.is_checked(timeout=timeout)) != wanted:
+            raise RuntimeError(f'Clicking the checkbox did not change its state ({name})')
+
+        return None
+
+    def keys_flow(
+        self,
+        target: Any,
+        kind: str,
+        text: str,
+        params: dict[str, Any],
+        timeout: float,
+        original: Callable[[], Any],
+    ) -> Flow:
+        """
+        fill, type, press_sequentially and press of a locator.
+        """
+        from myuri import primary_modifier
+
+        if self.drives('scroll') and kind != 'press':
+            yield from self.actions.into_view(target)
+        if kind == 'fill' and self.drives('mouse'):
+            is_focused: bool = yield target.evaluate(
+                'e => e.ownerDocument.activeElement === e',
+                timeout=timeout,
+            )
+            if not is_focused:
+                yield from self._reach(target, 'click', {'force': params.get('force')}, timeout)
+        if not self.drives('keyboard') or text == '':
+            return (yield original())
+
+        yield target.focus(timeout=timeout)
+        if kind == 'press':
+            return (yield from self.actions.key(text))
+
+        if kind == 'fill':
+            # Typing replaces what the field held, as fill() does.
+            yield from self.actions.key(f'{primary_modifier(self.actions.os)}+a')
+
+        return (yield from self.actions.type(text))
+
+
+class Humanizer:
+    """
+    Humanize on every page of a browser context, the pages opened later too.
+    """
+
+    def __init__(self, options: HumanizeOptions, os: str):
+        try:
+            from myuri import make_rng
+
+        except ImportError as error:
+            raise ImportError(HUMANIZE_MISSING_HINT) from error
+
+        self.options: HumanizeOptions = options
+        self.os: str = os
+        # One stream for every page, so two pages never replay the same draws.
+        self.rng: Any = make_rng(options.seed)
+
+    def attach(self, context: Any):
+        """
+        Wrap the input methods of the pages of a context, the new ones as they open.
+        """
+        is_async: bool = inspect.iscoroutinefunction(type(context).new_page)
+        context.on('page', lambda page: self.attach_page(page, is_async))
+        for page in context.pages:
+            self.attach_page(page, is_async)
+
+    def attach_page(self, page: Any, is_async: bool):
+        """
+        Wrap the input methods of one page.
+        """
+        if getattr(page, PAGE_ATTRIBUTE, None):
+            return
+
+        humanizer: PageHumanizer = PageHumanizer(
+            page=page,
+            options=self.options,
+            os=self.os,
+            rng=self.rng,
+            is_async=is_async,
+        )
+        setattr(page, PAGE_ATTRIBUTE, humanizer)
+        self._wrap_locator_class(type(page.locator('html')))
+        self._wrap_frame_class(type(page.main_frame))
+        self._wrap_input(page, humanizer)
+        for name in SELECTOR_METHODS:
+            setattr(page, name, self._route_selector(page, name))
+
+    @staticmethod
+    def _wrap_input(page: Any, humanizer: PageHumanizer):
+        """
+        Wrap Mouse and Keyboard of a page.
+        """
+        mouse: Any = page.mouse
+        keyboard: Any = page.keyboard
+        actions: Any = humanizer.actions
+        raw_move, raw_click, raw_dblclick = mouse.move, mouse.click, mouse.dblclick
+        raw_wheel, raw_type, raw_press = mouse.wheel, keyboard.type, keyboard.press
+
+        def driven(channel: str, original: Callable, flow: Callable[..., Flow]) -> Callable:
+            @wraps(original)
+            def method(*args: Any, **kwargs: Any) -> Any:
+                if not humanizer.drives(channel):
+                    return original(*args, **kwargs)
+
+                return humanizer.run(page, flow(*args, **kwargs))
+
+            return method
+
+        def move(x: float, y: float, steps: int | None = None) -> Flow:
+            return actions.move(x, y)
+
+        def click(x: float, y: float, **kwargs: Any) -> Flow:
+            button: str = kwargs.get('button') or 'left'
+
+            return actions.click_at(x, y, button, kwargs.get('click_count') or 1)
+
+        def dblclick(x: float, y: float, **kwargs: Any) -> Flow:
+            return actions.click_at(x, y, kwargs.get('button') or 'left', 2)
+
+        mouse.move = driven('mouse', raw_move, move)
+        mouse.click = driven('mouse', raw_click, click)
+        mouse.dblclick = driven('mouse', raw_dblclick, dblclick)
+        mouse.wheel = driven(
+            'scroll',
+            raw_wheel,
+            lambda delta_x, delta_y: actions.wheel(delta_x, delta_y),
+        )
+        keyboard.type = driven('keyboard', raw_type, lambda text, delay=None: actions.type(text))
+        keyboard.press = driven('keyboard', raw_press, lambda key, delay=None: actions.key(key))
+
+    @staticmethod
+    def _route_selector(owner: Any, name: str) -> Callable:
+        """
+        page.click(selector) and the others: the flow of the locator, on the first match.
+        """
+        original: Callable = getattr(owner, name)
+
+        @wraps(original)
+        def method(selector: str, *args: Any, **kwargs: Any) -> Any:
+            params: dict[str, Any] = dict(
+                inspect.signature(original).bind(selector, *args, **kwargs).arguments,
+            )
+            params.pop('selector')
+            strict: bool | None = params.pop('strict', None)
+            locator: Any = owner.locator(selector)
+
+            return getattr(locator if strict else locator.first, name)(**params)
+
+        return method
+
+    @classmethod
+    def _wrap_frame_class(cls, frame_class: type):
+        if getattr(frame_class, PAGE_ATTRIBUTE, False):
+            return
+
+        setattr(frame_class, PAGE_ATTRIBUTE, True)
+        for name in SELECTOR_METHODS:
+            original: Callable = getattr(frame_class, name)
+
+            def make(original: Callable, name: str) -> Callable:
+                @wraps(original)
+                def method(self: Any, *args: Any, **kwargs: Any) -> Any:
+                    if not getattr(self.page, PAGE_ATTRIBUTE, None):
+                        return original(self, *args, **kwargs)
+
+                    return cls._route_selector(self, name)(*args, **kwargs)
+
+                return method
+
+            setattr(frame_class, name, make(original, name))
+
+    @staticmethod
+    def _wrap_locator_class(locator_class: type):
+        if getattr(locator_class, PAGE_ATTRIBUTE, False):
+            return
+
+        setattr(locator_class, PAGE_ATTRIBUTE, True)
+        for name in LOCATOR_METHODS:
+            original: Callable = getattr(locator_class, name)
+
+            def make(original: Callable, name: str) -> Callable:
+                @wraps(original)
+                def method(self: Any, *args: Any, **kwargs: Any) -> Any:
+                    humanizer: PageHumanizer | None = getattr(self.page, PAGE_ATTRIBUTE, None)
+                    params: dict[str, Any] = dict(
+                        inspect.signature(original).bind(self, *args, **kwargs).arguments,
+                    )
+                    params.pop('self', None)
+                    if not humanizer or params.get('trial'):
+                        return original(self, **params)
+
+                    flow: Flow | None = Humanizer._locator_flow(
+                        humanizer,
+                        self,
+                        name,
+                        params,
+                    )
+                    if flow is None:
+                        return original(self, **params)
+
+                    return humanizer.run(self, flow)
+
+                return method
+
+            setattr(locator_class, name, make(original, name))
+
+    @staticmethod
+    def _locator_flow(
+        humanizer: PageHumanizer,
+        locator: Any,
+        name: str,
+        params: dict[str, Any],
+    ) -> Flow | None:
+        """
+        The flow of a wrapped Locator method, None when humanize drives none of its channels.
+        """
+        target: Any = locator._impl_obj
+        timeout: float = params.get('timeout')
+        if timeout is None:
+            timeout = target._frame._page._timeout_settings.timeout()
+
+        def call_original() -> Any:
+            return getattr(target, name)(**_to_impl_params(params))
+
+        if name in ('click', 'dblclick', 'hover', 'check', 'uncheck'):
+            if not (humanizer.drives('mouse') or humanizer.drives('scroll')):
+                return None
+
+            flow: Flow = humanizer.pointer_flow(target, name, params, timeout, call_original)
+        elif name == 'scroll_into_view_if_needed':
+            if not humanizer.drives('scroll'):
+                return None
+
+            flow = humanizer.actions.into_view(target)
+        else:
+            kind: str = 'type' if name == 'press_sequentially' else name
+            text: str = params.get('value', params.get('text', params.get('key', '')))
+            if not any(humanizer.drives(channel) for channel in HUMANIZE_CHANNELS):
+                return None
+
+            flow = humanizer.keys_flow(target, kind, text, params, timeout, call_original)
+
+        return humanizer._timed(timeout, flow)
+
+
+def _to_impl_params(params: dict[str, Any]) -> dict[str, Any]:
+    """
+    Keyword arguments of a public method for its impl method: click_count -> clickCount.
+    """
+    impl_params: dict[str, Any] = {}
+    for key, value in params.items():
+        if value is None:
+            continue
+
+        head, *rest = key.split('_')
+        impl_params[head + ''.join(word.title() for word in rest)] = value
+
+    return impl_params
+
+
+def attach_humanize(context: Any, setting: HumanizeSetting, os: str, seed: int):
+    """
+    Turn humanize on for a browser context of patchright: myuri drives its input.
+    """
+    if not HumanizeOptions.is_enabled(setting):
+        return
+
+    Humanizer(HumanizeOptions(setting, seed), os).attach(context)

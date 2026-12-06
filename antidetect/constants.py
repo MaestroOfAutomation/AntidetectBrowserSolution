@@ -591,6 +591,18 @@ BROWSERS_DIR = 'ms-playwright'
 # The driver writes this file into chromium-<revision>/ when a download completes.
 INSTALLATION_MARKER_FILE = 'INSTALLATION_COMPLETE'
 
+# Humanize of the library: channels myuri drives, and the page functions of its host.
+HUMANIZE_CHANNELS: tuple[str, ...] = ('mouse', 'keyboard', 'scroll')
+HUMANIZE_MISSING_HINT = 'humanize needs myuri: pip install "antidetect[humanize]"'
+HUMANIZE_VIEWPORT_JS = '() => [innerWidth, innerHeight]'
+# The client origin of an element in its frame, null in the top window, whose viewport is the page.
+HUMANIZE_FRAME_ORIGIN_JS = (
+    'e => { if (window === window.top) return null; '
+    'const r = e.getBoundingClientRect(); return [r.x, r.y]; }'
+)
+# Moves sent before waiting for their answers: a path keeps the rate of a mouse, not of frames.
+HUMANIZE_MAX_PENDING_MOVES = 64
+
 # Lean profiles: tabs of one site share one renderer (-18 % memory with two tabs per site), and
 # a new profile skips the In-App Payments app (-112 MB idle), which sites cannot reach. Pages see
 # neither. --disable-default-apps goes only to the first start, as it decides what gets installed.
