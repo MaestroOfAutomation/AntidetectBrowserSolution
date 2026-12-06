@@ -117,6 +117,13 @@ def test_seed_argument_pins_identity():
         launch.cleanup()
 
 
+def test_lean_argument_saved():
+    """lean= включает экономию памяти в профиле."""
+    launch = LibraryLaunch(lean=True)
+    assert launch.resolve_target().profile.lean
+    launch.cleanup()
+
+
 @pytest.mark.parametrize(
     'arguments',
     [

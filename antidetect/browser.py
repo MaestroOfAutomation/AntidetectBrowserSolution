@@ -28,6 +28,8 @@ from antidetect.constants import (
     FINGERPRINT_KEYS,
     FINGERPRINT_PLATFORM_BY_SYSTEM,
     INSTALLATION_MARKER_FILE,
+    LEAN_ARGS,
+    LEAN_FIRST_START_ARGS,
     MISSING_EXECUTABLE_TEXT,
     NO_SANDBOX_ENV,
     PATCHRIGHT_FEATURES_END,
@@ -488,6 +490,10 @@ class ChromeSetup:
         # Chromium 158 turns Manifest V2 off, abs takes them back with this switch.
         if plan.extension_paths and plan.profile.browser is BrowserKind.ABS:
             args.append('--allow-legacy-extension-manifests')
+        if plan.profile.lean:
+            args += LEAN_ARGS
+        if plan.profile.lean and not (plan.user_data_dir / 'Local State').exists():
+            args += LEAN_FIRST_START_ARGS
 
         return args
 

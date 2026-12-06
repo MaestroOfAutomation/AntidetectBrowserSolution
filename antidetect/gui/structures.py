@@ -40,6 +40,7 @@ class ProfileForm:
     window_width: int = 1440
     window_height: int = 900
     extensions: bool = True
+    lean: bool = False
     cdp: bool = False
 
 

@@ -118,6 +118,20 @@ def test_test_type_only_with_window(tmp_path: Path, headless: bool, has_test_typ
     assert ('--test-type' in ChromeSetup(Settings()).generate_args(plan)) is has_test_type
 
 
+def test_lean_profile_shares_processes(tmp_path: Path):
+    """Экономный профиль: общий процесс вкладок сайта, а без платёжного приложения Google — только на первом запуске."""
+    lean = Profile(name='Shop', lean=True)
+    first_args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, lean))
+    assert '--process-per-site' in first_args
+    assert '--disable-default-apps' in first_args
+    (tmp_path / 'Local State').write_text('{}')
+    later_args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, lean))
+    assert '--process-per-site' in later_args
+    assert '--disable-default-apps' not in later_args
+    plain_args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, Profile(name='Shop')))
+    assert '--process-per-site' not in plain_args
+
+
 def test_broken_preferences_replaced(tmp_path: Path):
     """Битый Preferences заменяется нашими настройками, как это делает и сам Chrome."""
     preferences_path = tmp_path / 'Default' / 'Preferences'

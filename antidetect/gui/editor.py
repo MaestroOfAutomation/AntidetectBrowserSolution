@@ -13,6 +13,7 @@ from antidetect.gui.constants import (
     FINGERPRINT_CONFIG_HINT,
     FINGERPRINT_CONFIG_PLACEHOLDER,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+    LEAN_HINT,
     PROXY_FORMATS_HINT,
     SEED_HINT,
     WEBRTC_TITLE_BY_POLICY,
@@ -78,6 +79,7 @@ class ProfileEditor:
             window_height=profile.window_height or 900,
             extensions=profile.extensions,
             cdp=profile.cdp,
+            lean=profile.lean,
         )
 
     @staticmethod
@@ -139,6 +141,7 @@ class ProfileEditor:
             'window_height': int(form.window_height) if form.custom_window else None,
             'extensions': form.extensions,
             'cdp': form.cdp,
+            'lean': form.lean,
         }
 
     def _generate_proxy_options(self) -> dict[str, str]:
@@ -448,6 +451,8 @@ class ProfileEditor:
         ui.switch('Load unpacked extensions').bind_value(self.form, 'extensions')
         ui.label(f'From {self.store.extensions_path}').classes('text-caption text-grey-7')
         ui.switch('CDP address for Playwright, Puppeteer or Selenium').bind_value(self.form, 'cdp')
+        ui.switch('Save memory').bind_value(self.form, 'lean')
+        ui.label(LEAN_HINT).classes('text-caption text-grey-7')
         if not self.profile:
             return
 

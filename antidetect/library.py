@@ -86,6 +86,7 @@ class LibraryLaunch:
         data_path: str | Path | None = None,
         os: str | list[str] | None = None,
         seed: int | None = None,
+        lean: bool | None = None,
     ):
         self.profile_reference: str | None = profile
         self.proxy: Proxy | None = None
@@ -121,6 +122,7 @@ class LibraryLaunch:
         if self.device:
             self.fingerprint_platform = self._determine_device_platform()
         self.seed: int | None = seed
+        self.lean: bool | None = lean
         self.fingerprint_config: dict[str, JsonValue] | None = None
         if fingerprint_config is not None:
             self.fingerprint_config = ChromeSetup.parse_fingerprint_config(fingerprint_config)
@@ -218,6 +220,7 @@ class LibraryLaunch:
             'fingerprint_platform': self.fingerprint_platform,
             'device': self.device,
             'seed': self.seed,
+            'lean': self.lean,
             'fingerprint_config': self.fingerprint_config,
             'start_urls': self.start_urls,
             'window_width': window_width,

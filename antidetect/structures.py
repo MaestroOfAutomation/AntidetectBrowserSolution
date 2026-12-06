@@ -211,6 +211,7 @@ class Profile(BaseModel):
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
     extensions: bool = True
     cdp: bool = False
+    lean: bool = False
     data_dir: str | None = None
     legacy: LegacyInfo | None = None
     created_at: datetime = Field(default_factory=utc_now)
