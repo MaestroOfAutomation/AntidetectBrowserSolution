@@ -6,7 +6,7 @@ from nicegui import ui
 from pydantic import JsonValue
 
 from antidetect.browser import ChromeSetup, FingerprintConfigError
-from antidetect.constants import LANGUAGE_BY_COUNTRY
+from antidetect.constants import DEVICE_TABLE, LANGUAGE_BY_COUNTRY
 from antidetect.geo import GeoLocator
 from antidetect.gui.browser_picker import BrowserPicker
 from antidetect.gui.constants import (
@@ -73,6 +73,7 @@ class ProfileEditor:
             geolocation=profile.geolocation,
             webrtc=profile.webrtc,
             seed=profile.seed,
+            device_table=profile.device_table,
             fingerprint_platform=profile.fingerprint_platform or '',
             custom_window=bool(profile.window_width and profile.window_height),
             window_width=profile.window_width or 1440,
@@ -134,6 +135,7 @@ class ProfileEditor:
             'geolocation': form.geolocation,
             'webrtc': form.webrtc,
             'seed': int(form.seed) if form.seed else generate_seed(),
+            'device_table': form.device_table,
             'fingerprint_platform': form.fingerprint_platform or None,
             'device': self.device_fields.generate_device_name(),
             'fingerprint_config': self.device_fields.generate_config(fingerprint_config),
@@ -377,6 +379,7 @@ class ProfileEditor:
         """
         Draw a new device for abs.
         """
+        self.form.device_table = DEVICE_TABLE
         self.form.seed = generate_seed()
 
     def _add_fingerprint_fields(self):

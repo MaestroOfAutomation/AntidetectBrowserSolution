@@ -7,7 +7,12 @@ import pytest
 
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup, FingerprintConfigError
-from antidetect.constants import ABS_MISSING_HINT, DEVICE_PRESETS_BY_PLATFORM, NO_SANDBOX_ENV
+from antidetect.constants import (
+    ABS_MISSING_HINT,
+    DEVICE_PRESETS_BY_PLATFORM,
+    DEVICE_TABLE,
+    NO_SANDBOX_ENV,
+)
 from antidetect.device import DeviceCatalog
 from antidetect.display import VirtualDisplay
 from antidetect.structures import (
@@ -419,7 +424,7 @@ def test_abs_other_os_gets_device_keys(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(sys, 'platform', 'darwin')
     setup = ChromeSetup(Settings())
     profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=4242, fingerprint_platform=FingerprintPlatform.WINDOWS)
-    auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.WINDOWS, seed=4242)
+    auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.WINDOWS, seed=4242, table=DEVICE_TABLE)
     fingerprint = setup.generate_fingerprint(make_plan(tmp_path, profile))
     assert (fingerprint['gpu_renderer'], fingerprint['hardware_concurrency']) == (auto.gpu_renderer, auto.hardware_concurrency)
     chosen = profile.model_copy(update={'device': 'windows-rtx-3060', 'fingerprint_config': {'device_memory': 32}})

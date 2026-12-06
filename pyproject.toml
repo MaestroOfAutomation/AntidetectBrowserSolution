@@ -62,7 +62,7 @@ version = {attr = "antidetect.__version__"}
 include = ["antidetect*"]
 
 [tool.setuptools.package-data]
-antidetect = ["gui/*.svg", "icons/*", "legacy/*.md"]
+antidetect = ["devices.json", "gui/*.svg", "icons/*", "legacy/*.md"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

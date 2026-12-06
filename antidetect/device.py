@@ -1,3 +1,6 @@
+from bisect import bisect_right
+from itertools import accumulate
+
 from pydantic import JsonValue
 
 from antidetect.constants import DEVICE_KEYS, DEVICE_PRESETS_BY_PLATFORM, DEVICE_SALT
@@ -22,12 +25,29 @@ class DeviceCatalog:
 
         return mixed ^ (mixed >> 31)
 
-    def determine_auto_device(self, platform: FingerprintPlatform, seed: int) -> DevicePreset:
+    def determine_auto_device(
+        self,
+        platform: FingerprintPlatform,
+        seed: int,
+        table: int,
+    ) -> DevicePreset:
         """
-        Return the device that a seed draws for an OS: for macOS the same Mac that abs draws.
+        Return the device that a seed draws for an OS from the devices of a table and older ones.
         """
-        presets: tuple[DevicePreset, ...] = DEVICE_PRESETS_BY_PLATFORM[platform]
-        index: int = self._mix(seed=seed, salt=DEVICE_SALT) % len(presets)
+        presets: list[DevicePreset] = [
+            preset
+            for preset in DEVICE_PRESETS_BY_PLATFORM[platform]
+            if preset.table <= table
+        ]
+        mixed: int = self._mix(seed=seed, salt=DEVICE_SALT)
+        if all(preset.table == 1 for preset in presets):
+            return presets[mixed % len(presets)]
+
+        bounds: list[int] = list(
+            accumulate(preset.weight for preset in presets),
+        )
+        point: int = mixed % bounds[-1]
+        index: int = bisect_right(bounds, point)
 
         return presets[index]
 
@@ -77,7 +97,11 @@ class DeviceCatalog:
             if preset:
                 return preset
 
-        return self.determine_auto_device(platform=platform, seed=profile.seed)
+        return self.determine_auto_device(
+            platform=platform,
+            seed=profile.seed,
+            table=profile.device_table,
+        )
 
     def generate_device_keys(
         self,
