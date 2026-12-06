@@ -257,8 +257,12 @@ with Antidetect(profile='shop', humanize=True) as context:
 
 [myuri](https://github.com/JWriter20/Myuri) plans every move, click, wheel turn and key with the
 mouse paths that [cursory](https://github.com/Vinyzu/cursory) took from people, for the OS of the
-device and from the seed of the profile. abs gives each event the shape of a real device: moves
-merge into one per frame, a press has the pressure of a mouse, a wheel turn counts notches.
+device and from the seed of the profile. abs gives each event the shape of a real device: a press
+has the pressure of a mouse, a wheel turn counts notches.
+
+<p align="center">
+  <img width="720" alt="humanize on abs: a test page draws the path of the mouse, a dot per event, the clicks with their hold, the wheel and the keys" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/humanize-demo.gif">
+</p>
 
 The same person outside the browser, after `pip install "antidetect[http]"`: a
 [curl_cffi](https://github.com/lexiforest/curl_cffi) session with the TLS of Chrome, the
