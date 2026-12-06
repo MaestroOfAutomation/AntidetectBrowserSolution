@@ -1055,6 +1055,94 @@
       "screen_height": 1440,
       "weight": 24,
       "table": 2
+    },
+    {
+      "name": "windows-radeon-890m-ryzen-ai-9-hx-370",
+      "label": "Laptop · AMD Radeon 890M Graphics · Ryzen AI 9 HX 370",
+      "gpu_renderer": "ANGLE (AMD, AMD Radeon(TM) 890M Graphics (0x0000150E) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "hardware_concurrency": 24,
+      "device_memory": 32,
+      "screen_width": 1707,
+      "screen_height": 1067,
+      "weight": 100,
+      "table": 3
+    },
+    {
+      "name": "windows-radeon-890m-ryzen-ai-9-hx-375",
+      "label": "Laptop · AMD Radeon 890M Graphics · Ryzen AI 9 HX 375",
+      "gpu_renderer": "ANGLE (AMD, AMD Radeon(TM) 890M Graphics (0x0000150E) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "hardware_concurrency": 24,
+      "device_memory": 32,
+      "screen_width": 1536,
+      "screen_height": 960,
+      "weight": 100,
+      "table": 3
+    },
+    {
+      "name": "windows-radeon-880m-ryzen-ai-9-365",
+      "label": "Laptop · AMD Radeon 880M Graphics · Ryzen AI 9 365",
+      "gpu_renderer": "ANGLE (AMD, AMD Radeon(TM) 880M Graphics (0x0000150E) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "hardware_concurrency": 20,
+      "device_memory": 32,
+      "screen_width": 1536,
+      "screen_height": 960,
+      "weight": 83,
+      "table": 3
+    },
+    {
+      "name": "windows-radeon-860m-ryzen-ai-7-350",
+      "label": "Laptop · AMD Radeon 860M Graphics · Ryzen AI 7 350",
+      "gpu_renderer": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "hardware_concurrency": 16,
+      "device_memory": 16,
+      "screen_width": 1536,
+      "screen_height": 960,
+      "weight": 100,
+      "table": 3
+    },
+    {
+      "name": "windows-radeon-860m-ryzen-ai-7-350-32",
+      "label": "Laptop · AMD Radeon 860M Graphics · Ryzen AI 7 350",
+      "gpu_renderer": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "hardware_concurrency": 16,
+      "device_memory": 32,
+      "screen_width": 1280,
+      "screen_height": 800,
+      "weight": 100,
+      "table": 3
+    },
+    {
+      "name": "windows-radeon-840m-ryzen-ai-5-340",
+      "label": "Laptop · AMD Radeon 840M Graphics · Ryzen AI 5 340",
+      "gpu_renderer": "ANGLE (AMD, AMD Radeon(TM) 840M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "hardware_concurrency": 12,
+      "device_memory": 16,
+      "screen_width": 1536,
+      "screen_height": 864,
+      "weight": 106,
+      "table": 3
+    },
+    {
+      "name": "windows-radeon-8060s-ryzen-ai-max-395-mini-pc",
+      "label": "Desktop · AMD Radeon 8060S Graphics · Ryzen AI Max+ 395 mini PC",
+      "gpu_renderer": "ANGLE (AMD, AMD Radeon(TM) 8060S Graphics (0x00001586) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "hardware_concurrency": 32,
+      "device_memory": 32,
+      "screen_width": 2560,
+      "screen_height": 1440,
+      "weight": 59,
+      "table": 3
+    },
+    {
+      "name": "windows-radeon-ryzen-5-9600x",
+      "label": "Desktop · AMD Radeon Graphics · Ryzen 5 9600X",
+      "gpu_renderer": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x000013C0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "hardware_concurrency": 12,
+      "device_memory": 32,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 59,
+      "table": 3
     }
   ],
   "macos": [
@@ -1433,6 +1521,303 @@
       "screen_height": 1440,
       "weight": 152,
       "table": 2
+    },
+    {
+      "name": "linux-iris-xe-i5-1135g7",
+      "label": "Laptop · Intel Iris Xe Graphics (TGL GT2) · Core i5-1135G7",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL ES 3.2)",
+      "hardware_concurrency": 8,
+      "device_memory": 8,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 761,
+      "table": 3
+    },
+    {
+      "name": "linux-iris-xe-i7-1165g7",
+      "label": "Laptop · Intel Iris Xe Graphics (TGL GT2) · Core i7-1165G7",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL ES 3.2)",
+      "hardware_concurrency": 8,
+      "device_memory": 16,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 761,
+      "table": 3
+    },
+    {
+      "name": "linux-uhd-i5-11400h",
+      "label": "Laptop · Intel UHD Graphics (TGL GT1) · Core i5-11400H",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (TGL GT1), OpenGL ES 3.2)",
+      "hardware_concurrency": 12,
+      "device_memory": 16,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 1370,
+      "table": 3
+    },
+    {
+      "name": "linux-uhd-i3-1115g4",
+      "label": "Laptop · Intel UHD Graphics (TGL GT2) · Core i3-1115G4",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (TGL GT2), OpenGL ES 3.2)",
+      "hardware_concurrency": 4,
+      "device_memory": 8,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 761,
+      "table": 3
+    },
+    {
+      "name": "linux-iris-xe-i5-1235u",
+      "label": "Laptop · Intel Iris Xe Graphics (ADL GT2) · Core i5-1235U",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL ES 3.2)",
+      "hardware_concurrency": 12,
+      "device_memory": 8,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 532,
+      "table": 3
+    },
+    {
+      "name": "linux-iris-xe-i7-1260p",
+      "label": "Laptop · Intel Iris Xe Graphics (ADL GT2) · Core i7-1260P",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL ES 3.2)",
+      "hardware_concurrency": 16,
+      "device_memory": 16,
+      "screen_width": 1920,
+      "screen_height": 1200,
+      "weight": 532,
+      "table": 3
+    },
+    {
+      "name": "linux-intel-i5-12450h",
+      "label": "Laptop · Intel Graphics (ADL GT2) · Core i5-12450H",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) Graphics (ADL GT2), OpenGL ES 3.2)",
+      "hardware_concurrency": 12,
+      "device_memory": 16,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 609,
+      "table": 3
+    },
+    {
+      "name": "linux-iris-xe-i5-1340p",
+      "label": "Laptop · Intel Iris Xe Graphics (RPL-P) · Core i5-1340P",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (RPL-P), OpenGL ES 3.2)",
+      "hardware_concurrency": 16,
+      "device_memory": 16,
+      "screen_width": 1920,
+      "screen_height": 1200,
+      "weight": 609,
+      "table": 3
+    },
+    {
+      "name": "linux-iris-xe-i7-13700h",
+      "label": "Laptop · Intel Iris Xe Graphics (RPL-P) · Core i7-13700H",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (RPL-P), OpenGL ES 3.2)",
+      "hardware_concurrency": 20,
+      "device_memory": 32,
+      "screen_width": 1920,
+      "screen_height": 1200,
+      "weight": 609,
+      "table": 3
+    },
+    {
+      "name": "linux-intel-i5-13420h",
+      "label": "Laptop · Intel Graphics (RPL-P) · Core i5-13420H",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) Graphics (RPL-P), OpenGL ES 3.2)",
+      "hardware_concurrency": 12,
+      "device_memory": 16,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 1370,
+      "table": 3
+    },
+    {
+      "name": "linux-iris-xe-i5-1335u",
+      "label": "Laptop · Intel Iris Xe Graphics (RPL-U) · Core i5-1335U",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (RPL-U), OpenGL ES 3.2)",
+      "hardware_concurrency": 12,
+      "device_memory": 16,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 152,
+      "table": 3
+    },
+    {
+      "name": "linux-intel-i3-1315u",
+      "label": "Laptop · Intel Graphics (RPL-U) · Core i3-1315U",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) Graphics (RPL-U), OpenGL ES 3.2)",
+      "hardware_concurrency": 8,
+      "device_memory": 8,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 457,
+      "table": 3
+    },
+    {
+      "name": "linux-uhd-770-i5-12500",
+      "label": "Desktop · Intel UHD Graphics 770 (ADL-S GT1) · Core i5-12500",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 770 (ADL-S GT1), OpenGL ES 3.2)",
+      "hardware_concurrency": 12,
+      "device_memory": 16,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 228,
+      "table": 3
+    },
+    {
+      "name": "linux-uhd-770-i7-12700",
+      "label": "Desktop · Intel UHD Graphics 770 (ADL-S GT1) · Core i7-12700",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) UHD Graphics 770 (ADL-S GT1), OpenGL ES 3.2)",
+      "hardware_concurrency": 20,
+      "device_memory": 32,
+      "screen_width": 2560,
+      "screen_height": 1440,
+      "weight": 228,
+      "table": 3
+    },
+    {
+      "name": "linux-arc-ultra-7-155h",
+      "label": "Laptop · Intel Arc Graphics (MTL) · Core Ultra 7 155H",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) Arc(tm) Graphics (MTL), OpenGL ES 3.2)",
+      "hardware_concurrency": 22,
+      "device_memory": 32,
+      "screen_width": 1920,
+      "screen_height": 1200,
+      "weight": 152,
+      "table": 3
+    },
+    {
+      "name": "linux-intel-ultra-7-255h",
+      "label": "Laptop · Intel Graphics (ARL) · Core Ultra 7 255H",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) Graphics (ARL), OpenGL ES 3.2)",
+      "hardware_concurrency": 16,
+      "device_memory": 32,
+      "screen_width": 1920,
+      "screen_height": 1200,
+      "weight": 380,
+      "table": 3
+    },
+    {
+      "name": "linux-intel-ultra-5-225u",
+      "label": "Laptop · Intel Graphics (ARL) · Core Ultra 5 225U",
+      "gpu_renderer": "ANGLE (Intel, Mesa Intel(R) Graphics (ARL), OpenGL ES 3.2)",
+      "hardware_concurrency": 14,
+      "device_memory": 16,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 380,
+      "table": 3
+    },
+    {
+      "name": "linux-rtx-3060-ryzen-5-5600",
+      "label": "Desktop · NVIDIA GeForce RTX 3060 · Ryzen 5 5600",
+      "gpu_renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060/PCIe/SSE2, OpenGL ES 3.2)",
+      "hardware_concurrency": 12,
+      "device_memory": 16,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 456,
+      "table": 3
+    },
+    {
+      "name": "linux-rtx-3060-i5-12400f",
+      "label": "Desktop · NVIDIA GeForce RTX 3060 · Core i5-12400F",
+      "gpu_renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060/PCIe/SSE2, OpenGL ES 3.2)",
+      "hardware_concurrency": 12,
+      "device_memory": 32,
+      "screen_width": 2560,
+      "screen_height": 1440,
+      "weight": 456,
+      "table": 3
+    },
+    {
+      "name": "linux-rtx-3060-ti-ryzen-7-5800x",
+      "label": "Desktop · NVIDIA GeForce RTX 3060 Ti · Ryzen 7 5800X",
+      "gpu_renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060 Ti/PCIe/SSE2, OpenGL ES 3.2)",
+      "hardware_concurrency": 16,
+      "device_memory": 32,
+      "screen_width": 2560,
+      "screen_height": 1440,
+      "weight": 152,
+      "table": 3
+    },
+    {
+      "name": "linux-rtx-3080-ryzen-9-5900x",
+      "label": "Desktop · NVIDIA GeForce RTX 3080 · Ryzen 9 5900X",
+      "gpu_renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3080/PCIe/SSE2, OpenGL ES 3.2)",
+      "hardware_concurrency": 24,
+      "device_memory": 32,
+      "screen_width": 2560,
+      "screen_height": 1440,
+      "weight": 457,
+      "table": 3
+    },
+    {
+      "name": "linux-rtx-4060-i5-12400f",
+      "label": "Desktop · NVIDIA GeForce RTX 4060 · Core i5-12400F",
+      "gpu_renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4060/PCIe/SSE2, OpenGL ES 3.2)",
+      "hardware_concurrency": 12,
+      "device_memory": 16,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 152,
+      "table": 3
+    },
+    {
+      "name": "linux-rtx-4070-ryzen-7-7800x3d",
+      "label": "Desktop · NVIDIA GeForce RTX 4070 · Ryzen 7 7800X3D",
+      "gpu_renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4070/PCIe/SSE2, OpenGL ES 3.2)",
+      "hardware_concurrency": 16,
+      "device_memory": 32,
+      "screen_width": 2560,
+      "screen_height": 1440,
+      "weight": 152,
+      "table": 3
+    },
+    {
+      "name": "linux-rtx-4070-ti-i7-13700k",
+      "label": "Desktop · NVIDIA GeForce RTX 4070 Ti · Core i7-13700K",
+      "gpu_renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4070 Ti/PCIe/SSE2, OpenGL ES 3.2)",
+      "hardware_concurrency": 24,
+      "device_memory": 32,
+      "screen_width": 2560,
+      "screen_height": 1440,
+      "weight": 304,
+      "table": 3
+    },
+    {
+      "name": "linux-rtx-5060-ti-ryzen-7-7700",
+      "label": "Desktop · NVIDIA GeForce RTX 5060 Ti · Ryzen 7 7700",
+      "gpu_renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 5060 Ti/PCIe/SSE2, OpenGL ES 3.2)",
+      "hardware_concurrency": 16,
+      "device_memory": 32,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 304,
+      "table": 3
+    },
+    {
+      "name": "linux-rtx-5070-ti-ryzen-7-9800x3d",
+      "label": "Desktop · NVIDIA GeForce RTX 5070 Ti · Ryzen 7 9800X3D",
+      "gpu_renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2, OpenGL ES 3.2)",
+      "hardware_concurrency": 16,
+      "device_memory": 32,
+      "screen_width": 2560,
+      "screen_height": 1440,
+      "weight": 457,
+      "table": 3
+    },
+    {
+      "name": "linux-rtx-3060-laptop-i7-11800h",
+      "label": "Laptop · NVIDIA GeForce RTX 3060 Laptop GPU · Core i7-11800H",
+      "gpu_renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/SSE2, OpenGL ES 3.2)",
+      "hardware_concurrency": 16,
+      "device_memory": 16,
+      "screen_width": 1920,
+      "screen_height": 1080,
+      "weight": 304,
+      "table": 3
     }
   ]
 }

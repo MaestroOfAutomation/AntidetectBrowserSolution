@@ -41,8 +41,25 @@ def test_new_profile_draws_from_latest_table():
     assert profile.device_table == DEVICE_TABLE == max(preset.table for presets in DEVICE_PRESETS_BY_PLATFORM.values() for preset in presets)
     catalog = DeviceCatalog()
     first = catalog.determine_device(profile=profile, platform=FingerprintPlatform.WINDOWS)
-    assert first.table == 2
+    assert first.table > 1
     assert catalog.determine_device(profile=profile, platform=FingerprintPlatform.WINDOWS) == first
+
+
+@pytest.mark.parametrize(
+    ('platform', 'seed', 'name'),
+    [
+        (FingerprintPlatform.WINDOWS, 4242, 'windows-iris-xe-i7-1355u'),
+        (FingerprintPlatform.WINDOWS, 11, 'windows-rtx-5070-ti-ryzen-7-9800x3d'),
+        (FingerprintPlatform.LINUX, 7, 'linux-radeon-rx-6650-xt-ryzen-7-5700x'),
+    ],
+)
+def test_profile_of_table_two_keeps_auto_device(platform: FingerprintPlatform, seed: int, name: str):
+    """Профиль версии 2.7 (таблица 2) тянет то же устройство, что и в 2.7: устройства таблицы 3 ему не выпадают."""
+    catalog = DeviceCatalog()
+    profile = Profile(name='Old', seed=seed, device_table=2)
+    assert catalog.determine_device(profile=profile, platform=platform).name == name
+    tables = {catalog.determine_auto_device(platform=platform, seed=seed, table=2).table for seed in range(1, 1000)}
+    assert 3 not in tables
 
 
 @pytest.mark.parametrize('platform', list(FingerprintPlatform))
@@ -101,10 +118,21 @@ def test_linux_device_like_chrome(preset):
 
 @pytest.mark.parametrize(
     'preset',
-    [preset for preset in DEVICE_PRESETS_BY_PLATFORM[FingerprintPlatform.LINUX] if preset.table > 1],
+    [preset for preset in DEVICE_PRESETS_BY_PLATFORM[FingerprintPlatform.LINUX] if preset.table == 2],
     ids=lambda preset: preset.name,
 )
-def test_linux_device_without_webgpu(preset):
-    """Новое устройство Linux — видеокарта, которой Chrome 159 не даёт WebGPU (AMD, Intel до Gen12): у личности Linux в abs WebGPU нет."""
-    assert 'NVIDIA' not in preset.gpu_renderer
-    assert 'radeonsi' in preset.gpu_renderer or re.search(r'\((SKL|KBL|CFL|WHL|CML|ICL) GT\d\)', preset.gpu_renderer)
+def test_linux_device_of_table_two_without_webgpu(preset):
+    """Устройство Linux таблицы 2 — видеокарта AMD, которой Chrome 159 на Linux не даёт WebGPU: в 2.7 abs не давал Linux адаптер."""
+    assert 'radeonsi' in preset.gpu_renderer
+
+
+@pytest.mark.parametrize(
+    'preset',
+    [preset for preset in DEVICE_PRESETS_BY_PLATFORM[FingerprintPlatform.LINUX] if preset.table == 3],
+    ids=lambda preset: preset.name,
+)
+def test_linux_device_of_table_three_with_webgpu(preset):
+    """Устройство Linux таблицы 3 — Intel Gen12 и новее на Mesa или NVIDIA RTX: им Chrome 159 даёт WebGPU, и abs 159.0.8154.59-6 тоже."""
+    intel = re.fullmatch(r'ANGLE \(Intel, Mesa Intel\(R\) .+ \((TGL|ADL|RPL|MTL|ARL)\b[^)]*\), OpenGL ES 3\.2\)', preset.gpu_renderer)
+    nvidia = re.fullmatch(r'ANGLE \(NVIDIA Corporation, NVIDIA GeForce RTX [345]0\d0.*/PCIe/SSE2, OpenGL ES 3\.2\)', preset.gpu_renderer)
+    assert intel or nvidia

@@ -3,6 +3,24 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.8.0] - 2026-12-06
+
+### Added
+
+- 35 more devices, 160 in all: 101 Windows PCs, 20 Macs and 39 Linux PCs. Windows laptops with
+  AMD Ryzen AI 300 (Radeon 890M, 880M, 860M, 840M), a mini PC with Ryzen AI Max+ 395 and a Ryzen 5
+  9600X desktop; Linux laptops and desktops with Intel Iris Xe, UHD, Arc and the graphics of Core
+  Ultra on Mesa, and Linux desktops with the RTX 3060 to the RTX 5070 Ti. Chrome on Linux gives
+  these cards WebGPU, and abs 159.0.8154.59-6 shows it as Chrome does, so the Linux list is no
+  longer AMD only.
+
+### Changed
+
+- Auto of a new profile draws from the new list (`device_table` 3). A profile of 2.7 keeps its
+  device, and a profile of the library without a name may get another one for the same seed.
+- The new devices need abs 159.0.8154.59-6: its WebGPU shows the features, limits and subgroup
+  sizes of the graphics card under D3D12 or Vulkan. The app downloads it by itself.
+
 ## [2.7.0] - 2026-12-06
 
 ### Added

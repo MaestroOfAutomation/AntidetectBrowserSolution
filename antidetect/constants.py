@@ -254,7 +254,10 @@ FINGERPRINT_PLATFORM_BY_SYSTEM: dict[str, FingerprintPlatform] = {
 # WEBGL_debug_renderer_info, the weights their share in the Chrome traffic of December 2026. Table
 # 1 holds the devices of app 2.6 and earlier, the macOS ones in the order of kMacs of abs: abs takes
 # the menu bar height of the Mac it draws itself, so Auto has to draw the same one. Weight 0 is a
-# device of table 1 released before December 2019, kept only for the profiles that have it.
+# device of table 1 released before December 2019, kept only for the profiles that have it. Table 2
+# holds the devices of app 2.7, table 3 the GPUs whose WebGPU abs shows from 159.0.8154.59-6: AMD
+# Strix Point, Krackan, Strix Halo and the Ryzen 9000 iGPU on Windows, Intel Gen12 and later on
+# Mesa and NVIDIA on Linux.
 DEVICES_PATH: Path = Path(__file__).resolve().parent / 'devices.json'
 DEVICE_PRESETS_BY_PLATFORM: dict[FingerprintPlatform, tuple[DevicePreset, ...]] = {
     FingerprintPlatform(platform): tuple(
@@ -263,7 +266,7 @@ DEVICE_PRESETS_BY_PLATFORM: dict[FingerprintPlatform, tuple[DevicePreset, ...]] 
     )
     for platform, records in json.loads(DEVICES_PATH.read_text(encoding='utf-8')).items()
 }
-DEVICE_TABLE: int = 2
+DEVICE_TABLE: int = 3
 # kSaltDevice of abs: the salt of its own draw of a Mac.
 DEVICE_SALT = 6
 # Keys of the identity file that a device sets.

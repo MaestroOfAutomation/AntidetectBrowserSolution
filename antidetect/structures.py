@@ -204,7 +204,7 @@ class Profile(BaseModel):
     seed: int = Field(default_factory=generate_seed)
     fingerprint_platform: FingerprintPlatform | None = None
     device: str | None = None
-    device_table: int = 2
+    device_table: int = 3
     fingerprint_config: dict[str, JsonValue] = Field(default_factory=dict)
     window_width: int | None = None
     window_height: int | None = None
