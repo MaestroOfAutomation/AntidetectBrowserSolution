@@ -603,6 +603,17 @@ HUMANIZE_FRAME_ORIGIN_JS = (
 # Moves sent before waiting for their answers: a path keeps the rate of a mouse, not of frames.
 HUMANIZE_MAX_PENDING_MOVES = 64
 
+# Identity for an HTTP client: curl_cffi target and the navigator values of the headers.
+HTTP_IDENTITY_IMPERSONATE = 'chrome'
+# A secure context for the Client Hints, fulfilled in the browser without a request.
+HTTP_IDENTITY_PAGE_URL = 'https://identity.invalid/'
+HTTP_IDENTITY_MISSING_HINT = 'The HTTP session needs curl_cffi: pip install "antidetect[http]"'
+HTTP_IDENTITY_JS = (
+    '() => { const data = navigator.userAgentData; return { userAgent: navigator.userAgent, '
+    'brands: data ? data.brands : [], mobile: data ? data.mobile : false, '
+    'platform: data ? data.platform : "", languages: [...navigator.languages] }; }'
+)
+
 # Lean profiles: tabs of one site share one renderer (-18 % memory with two tabs per site), and
 # a new profile skips the In-App Payments app (-112 MB idle), which sites cannot reach. Pages see
 # neither. --disable-default-apps goes only to the first start, as it decides what gets installed.

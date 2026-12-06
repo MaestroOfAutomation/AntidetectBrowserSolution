@@ -1,5 +1,6 @@
 from loguru import logger
 
+from antidetect.http_identity import HttpIdentity
 from antidetect.library import Antidetect, AsyncAntidetect
 from antidetect.manager import ProfileManager
 from antidetect.store import Store
@@ -20,6 +21,7 @@ __all__ = [
     'Antidetect',
     'AsyncAntidetect',
     'BrowserKind',
+    'HttpIdentity',
     'Profile',
     'ProfileManager',
     'ProxyEntry',

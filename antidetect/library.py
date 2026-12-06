@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from loguru import logger
-from patchright.async_api import BrowserContext
+from patchright.async_api import BrowserContext, Page
 from patchright.sync_api import (
     BrowserContext as SyncBrowserContext,
     BrowserType as SyncBrowserType,
@@ -25,6 +25,11 @@ from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import CHROMIUM_MISSING_HINT, HUMANIZE_MISSING_HINT
 from antidetect.device import DeviceCatalog
 from antidetect.display import VirtualDisplay
+from antidetect.http_identity import (
+    HttpIdentity,
+    read_identity_values,
+    read_identity_values_async,
+)
 from antidetect.humanize import HumanizeOptions, HumanizeSetting, attach_humanize
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.legacy import LegacyConverter
@@ -423,6 +428,19 @@ class AsyncAntidetect(LibraryLaunch):
 
         return self.session.context
 
+    async def http_identity(self) -> HttpIdentity:
+        """
+        Return the headers, cookies and proxy of the browser for an HTTP client.
+        """
+        context: BrowserContext = self.session.context
+        page: Page = context.pages[0] if context.pages else await context.new_page()
+
+        return HttpIdentity.from_browser(
+            values=await read_identity_values_async(page),
+            cookies=await context.cookies(),
+            proxy=self.plan.proxy,
+        )
+
     async def __aexit__(self, *exc_info: object):
         try:
             if not self.session.closed.is_set():
@@ -604,6 +622,18 @@ class Antidetect(LibraryLaunch):
             raise
 
         return self.context
+
+    def http_identity(self) -> HttpIdentity:
+        """
+        Return the headers, cookies and proxy of the browser for an HTTP client.
+        """
+        page: SyncPage = self.context.pages[0] if self.context.pages else self.context.new_page()
+
+        return HttpIdentity.from_browser(
+            values=read_identity_values(page),
+            cookies=self.context.cookies(),
+            proxy=self.plan.proxy,
+        )
 
     def __exit__(self, *exc_info: object):
         try:
