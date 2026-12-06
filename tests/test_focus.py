@@ -143,6 +143,30 @@ async def test_tabs_of_context_take_turns(monkeypatch: pytest.MonkeyPatch, front
 
 
 @pytest.mark.usefixtures('original_actions')
+async def test_tab_in_loop_lets_other_tab_in(monkeypatch: pytest.MonkeyPatch, fronts: list):
+    """Вкладка, которая кликает в цикле, после своего действия отдаёт очередь ждущей вкладке."""
+    calls = []
+
+    async def click(self, selector: str, **_):
+        calls.append(selector)
+        await asyncio.sleep(0.01)
+
+    async def loop(frame):
+        for index in range(3):
+            await FrameImpl._click(frame, f'a{index}')
+
+    monkeypatch.setattr(FrameImpl, '_click', click)
+    FocusGuard.install()
+    context = make_context()
+    first, second = make_frame(make_page(context=context)), make_frame(make_page(context=context))
+    looping = asyncio.ensure_future(loop(first))
+    await asyncio.sleep(0.001)
+    await asyncio.gather(looping, FrameImpl._click(second, 'b'))
+    assert calls == ['a0', 'b', 'a1', 'a2']
+    assert fronts == [first._page, second._page, first._page, first._page]
+
+
+@pytest.mark.usefixtures('original_actions')
 async def test_actions_of_one_tab_run_together(monkeypatch: pytest.MonkeyPatch, fronts: list):
     """Действия одной вкладки идут вместе, как без настоящего фокуса: вперёд она выходит один раз."""
     calls = []
@@ -192,7 +216,22 @@ async def test_cancelled_action_lets_other_tab_in(monkeypatch: pytest.MonkeyPatc
     await asyncio.sleep(0)
     slow.cancel()
     await asyncio.wait_for(waiting, 1)
-    assert getattr(context, LOCK_ATTRIBUTE).holders == 0
+    lock = getattr(context, LOCK_ATTRIBUTE)
+    assert (lock.holders, lock.page, list(lock.waiters)) == (0, None, [])
+
+
+async def test_front_handed_before_cancel_passed_on():
+    """Ожидание, которому отдали вкладку прямо перед отменой, отдаёт её дальше и не держит вечно."""
+    lock = FrontLock()
+    first, second, third = make_page(), make_page(), make_page()
+    assert await lock.acquire(first)
+    handed = asyncio.ensure_future(lock.acquire(second))
+    after = asyncio.ensure_future(lock.acquire(third))
+    await asyncio.sleep(0)
+    lock.release()
+    handed.cancel()
+    assert await asyncio.wait_for(after, 1) is True
+    assert (lock.page, lock.holders) == (third, 1)
 
 
 @pytest.mark.usefixtures('original_actions')

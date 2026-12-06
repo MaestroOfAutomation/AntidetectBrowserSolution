@@ -109,47 +109,63 @@ async def bring_to_front(owner: Any):
 
 class FrontLock:
     """
-    The tab of a context that is in front: any number of actions of that tab hold it, the actions
-    of the other tabs wait until the last of them ends.
+    The tab of a context that is in front. Any number of actions of that tab hold it together; the
+    actions of the other tabs queue, and the last holder hands the front to the first of them, with
+    the queued actions of its tab, so a tab acting in a loop cannot keep the others out.
     """
 
     def __init__(self):
         self.page: PageImpl | None = None
         self.holders: int = 0
-        self.waiters: deque[asyncio.Future] = deque()
+        self.waiters: deque[tuple[PageImpl, asyncio.Future]] = deque()
 
     async def acquire(self, page: PageImpl) -> bool:
         """
-        Hold the front for page; True when it is the first holder, which brings the tab forward.
+        Hold the front for page; True for the first holder, which brings the tab forward.
         """
-        while self.page not in (None, page):
-            waiter: asyncio.Future = asyncio.get_running_loop().create_future()
-            self.waiters.append(waiter)
-            try:
-                await waiter
+        if self.page is None:
+            self.page = page
+            self.holders = 1
+            return True
 
-            finally:
-                if waiter in self.waiters:
-                    self.waiters.remove(waiter)
+        if self.page is page:
+            self.holders += 1
+            return False
 
-        self.page = page
-        self.holders += 1
+        waiter: asyncio.Future = asyncio.get_running_loop().create_future()
+        self.waiters.append((page, waiter))
+        try:
+            return await waiter
 
-        return self.holders == 1
+        except asyncio.CancelledError:
+            if waiter.done() and not waiter.cancelled():
+                # Handed the front just before the cancel: give it on.
+                self.release()
+            raise
 
     def release(self):
         """
-        Let go of the front; the last holder lets the waiting tabs try again.
+        Let go of the front; the last holder hands it to the first queued tab.
         """
         self.holders -= 1
         if self.holders:
             return
 
         self.page = None
-        while self.waiters:
-            waiter: asyncio.Future = self.waiters.popleft()
-            if not waiter.done():
-                waiter.set_result(None)
+        queued: list[tuple[PageImpl, asyncio.Future]] = [
+            (page, waiter) for page, waiter in self.waiters if not waiter.done()
+        ]
+        self.waiters.clear()
+        if not queued:
+            return
+
+        self.page = queued[0][0]
+        for page, waiter in queued:
+            if page is self.page:
+                self.holders += 1
+                waiter.set_result(self.holders == 1)
+            else:
+                self.waiters.append((page, waiter))
 
 
 def find_lock(owner: Any) -> FrontLock | None:
