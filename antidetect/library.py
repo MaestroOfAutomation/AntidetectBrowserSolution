@@ -1,4 +1,5 @@
 import asyncio
+import random
 import shutil
 import tempfile
 import threading
@@ -21,6 +22,7 @@ from pydantic import JsonValue
 
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import CHROMIUM_MISSING_HINT
+from antidetect.device import DeviceCatalog
 from antidetect.display import VirtualDisplay
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.legacy import LegacyConverter
@@ -41,6 +43,12 @@ from antidetect.structures import (
     Settings,
     WebRtcPolicy,
 )
+
+
+class IdentityArgumentError(ValueError):
+    """
+    Arguments of the identity of abs that contradict each other.
+    """
 
 
 class LaunchTarget(NamedTuple):
@@ -69,13 +77,15 @@ class LibraryLaunch:
         language: str | None = None,
         webrtc: WebRtcPolicy | str | None = None,
         fingerprint_platform: FingerprintPlatform | str | None = None,
-        device: str | None = None,
+        device: str | list[str] | None = None,
         fingerprint_config: dict[str, JsonValue] | None = None,
         start_urls: list[str] | None = None,
         window: tuple[int, int] | None = None,
         cdp: bool = False,
         user_data_dir: str | Path | None = None,
         data_path: str | Path | None = None,
+        os: str | list[str] | None = None,
+        seed: int | None = None,
     ):
         self.profile_reference: str | None = profile
         self.proxy: Proxy | None = None
@@ -92,13 +102,44 @@ class LibraryLaunch:
         self.webrtc: WebRtcPolicy | None = None
         if webrtc:
             self.webrtc = WebRtcPolicy(webrtc)
-        self.fingerprint_platform: FingerprintPlatform | None = None
-        if fingerprint_platform:
-            self.fingerprint_platform = FingerprintPlatform(fingerprint_platform)
+        if os and fingerprint_platform:
+            raise IdentityArgumentError(
+                'os and fingerprint_platform name one OS: pass one of them',
+            )
+
         self.device: str | None = device
+        if isinstance(device, list):
+            self.device = random.choice(device)
+        platform: FingerprintPlatform | str | None = fingerprint_platform
+        if isinstance(os, list):
+            platform = random.choice(os)
+        elif os:
+            platform = os
+        self.fingerprint_platform: FingerprintPlatform | None = None
+        if platform:
+            self.fingerprint_platform = FingerprintPlatform(platform)
+        if self.device:
+            self.fingerprint_platform = self._determine_device_platform()
+        self.seed: int | None = seed
         self.fingerprint_config: dict[str, JsonValue] | None = None
         if fingerprint_config is not None:
             self.fingerprint_config = ChromeSetup.parse_fingerprint_config(fingerprint_config)
+        identity_values: tuple = (
+            self.fingerprint_platform,
+            self.device,
+            self.seed,
+            self.fingerprint_config,
+        )
+        is_identity_given: bool = any(
+            value is not None
+            for value in identity_values
+        )
+        if not self.browser and is_identity_given:
+            self.browser = BrowserKind.ABS
+        if self.browser not in (None, BrowserKind.ABS) and is_identity_given:
+            raise IdentityArgumentError(
+                f'only abs takes an identity, not {self.browser.value}',
+            )
         self.start_urls: list[str] | None = start_urls
         self.window: tuple[int, int] | None = window
         self.cdp: bool = cdp
@@ -109,6 +150,25 @@ class LibraryLaunch:
         self.store: Store | None = None
         self.temp_path: Path | None = None
         self.target: LaunchTarget | None = None
+        self.plan: LaunchPlan | None = None
+
+    def _determine_device_platform(self) -> FingerprintPlatform:
+        """
+        Return the OS of the given device, which an OS of another device contradicts.
+        """
+        platform: FingerprintPlatform | None = DeviceCatalog.find_platform(
+            self.device,
+        )
+        if not platform:
+            raise IdentityArgumentError(f'abs has no device "{self.device}"')
+
+        if self.fingerprint_platform not in (None, platform):
+            raise IdentityArgumentError(
+                f'{self.device} is a {platform.value} device, '
+                f'not {self.fingerprint_platform.value}',
+            )
+
+        return platform
 
     @property
     def settings(self) -> Settings:
@@ -119,6 +179,19 @@ class LibraryLaunch:
             return self.store.settings
 
         return Settings()
+
+    @property
+    def identity(self) -> dict[str, JsonValue]:
+        """
+        Return the identity that abs got on start: {'seed': 1234, 'platform': 'windows', ...}.
+        """
+        if not self.plan:
+            return {}
+
+        if not ChromeSetup.is_identity_enabled(self.plan.profile):
+            return {}
+
+        return ChromeSetup(self.settings).generate_fingerprint(self.plan)
 
     def _determine_browser(self) -> BrowserKind:
         """
@@ -144,6 +217,7 @@ class LibraryLaunch:
             'webrtc': self.webrtc,
             'fingerprint_platform': self.fingerprint_platform,
             'device': self.device,
+            'seed': self.seed,
             'fingerprint_config': self.fingerprint_config,
             'start_urls': self.start_urls,
             'window_width': window_width,
@@ -307,6 +381,7 @@ class AsyncAntidetect(LibraryLaunch):
             self.cleanup()
             raise
 
+        self.plan = self.session.plan
         try:
             self.save_start(self.session.proxy_check)
             await launcher.open_pages(
@@ -466,10 +541,10 @@ class Antidetect(LibraryLaunch):
         self.loop_thread = LoopThread()
         self.loop_thread.start()
         try:
-            plan: LaunchPlan = self._prepare_plan(setup=setup, target=target)
-            setup.write_preferences(plan)
-            setup.write_fingerprint(plan)
-            options: LaunchOptions = setup.generate_options(plan)
+            self.plan = self._prepare_plan(setup=setup, target=target)
+            setup.write_preferences(self.plan)
+            setup.write_fingerprint(self.plan)
+            options: LaunchOptions = setup.generate_options(self.plan)
             if self.display:
                 options['env']['DISPLAY'] = self.display.name
             self.playwright = sync_playwright().start()

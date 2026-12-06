@@ -57,6 +57,17 @@ class DeviceCatalog:
 
         return None
 
+    @staticmethod
+    def find_platform(name: str) -> FingerprintPlatform | None:
+        """
+        Find the OS of a device by its name: 'windows-rtx-3060' -> windows.
+        """
+        for platform, presets in DEVICE_PRESETS_BY_PLATFORM.items():
+            if any(preset.name == name for preset in presets):
+                return platform
+
+        return None
+
     def determine_device(self, profile: Profile, platform: FingerprintPlatform) -> DevicePreset:
         """
         Return the device of a profile: the chosen one, else the one its seed draws.
