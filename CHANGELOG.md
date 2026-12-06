@@ -3,6 +3,29 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.7.0] - 2026-12-06
+
+### Added
+
+- abs has 125 devices instead of 28: 93 Windows PCs, 20 Macs and 12 Linux PCs, none released
+  before December 2019. Each one is the graphics card string of Chrome on that PC with the CPU
+  threads, memory and screen of a computer that has the card: Intel, AMD and NVIDIA laptops at the
+  default scale of Windows (1536 × 864 at 125 %, 1280 × 720 at 150 %), mini PCs on Intel N100,
+  desktops from the RTX 3050 to the RTX 5080, Linux PCs with AMD graphics, which get no WebGPU from
+  Chrome on Linux. The list is `antidetect/devices.json`.
+- Auto draws common devices more often, by the share of their graphics card in the Chrome traffic
+  of fingerprint-suite: a laptop with Iris Xe comes far more often than a desktop with an RTX 4090.
+
+### Changed
+
+- Profiles keep their device: a profile of an earlier version draws Auto from the old list of 28
+  (`device_table` 1), a new profile and **New device** from the new one.
+- The old devices released before December 2019, the UHD 620 laptops and the GTX 1650 PC of
+  Windows and both Linux PCs, are no longer drawn by Auto nor offered in the list. A profile that
+  has one keeps it, and `device` still takes their names.
+- A profile of the library without a name, as `Antidetect(seed=..., os='windows')`, draws from
+  the new list, so the same seed may give another device than before. Pass `device` to keep one.
+
 ## [2.6.0] - 2026-12-06
 
 ### Added

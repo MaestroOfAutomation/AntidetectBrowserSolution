@@ -4,9 +4,10 @@
 
 # AntidetectBrowserSolution
 
-**abs: an antidetect browser on Chromium that sites see as Google Chrome.**<br>
-It changes the device, location and automation traces of a profile in the C++ code of the browser,<br>
-not with scripts on the page. Start it from Python in one line, or keep profiles in the GUI.
+**A free antidetect browser that sites take for Google Chrome on a real computer.**<br>
+Its engine abs is Chromium built from a Google Chrome release, with the fingerprint changed in C++:<br>
+125 real PCs and Macs, the location of your proxy and no scripts on the page.<br>
+Start it from Python in one line, as with Playwright, or keep profiles in the GUI. Open source, no account.
 
 [![abs](https://img.shields.io/github/v/release/MaestroOfAutomation/AntidetectBrowserSolution?filter=abs*&display_name=release&label=abs&color=5b5bd6)](#get-abs)
 [![PyPI](https://img.shields.io/pypi/v/antidetect?color=5b5bd6&label=pypi)](https://pypi.org/project/antidetect/)
@@ -22,7 +23,7 @@ not with scripts on the page. Start it from Python in one line, or keep profiles
 <table align="center">
 <tr>
 <td align="center" width="25%"><h3>14 of 14</h3>bot detectors pass<br>on abs</td>
-<td align="center" width="25%"><h3>28 devices</h3>of Windows, macOS<br>and Linux</td>
+<td align="center" width="25%"><h3>125 devices</h3>of Windows, macOS<br>and Linux</td>
 <td align="center" width="25%"><h3>0 of 37</h3>consistency checks<br>fail</td>
 <td align="center" width="25%"><h3>0.5 s</h3>to start<br>a profile</td>
 </tr>
@@ -39,8 +40,9 @@ Google builds Chrome, with ThinLTO and profile-guided optimization.
   video plays and the AI APIs answer as in Chrome.
 - **A device of its own.** The graphics card with its WebGL and WebGPU values, CPU cores, memory,
   screen, fonts, voices, audio, cameras, battery and noise on canvas, WebGL and audio. On the OS
-  of your computer abs keeps the real hardware and changes the noise. Or it claims a Windows,
-  macOS or Linux PC. Pages, frames, workers and HTTP headers all report the same device.
+  of your computer abs keeps the real hardware and changes the noise. Or it claims one of 125 real
+  Windows PCs, Macs and Linux PCs, none older than seven years, with common ones coming as often
+  as in the traffic of Chrome. Pages, frames, workers and HTTP headers all report the same device.
 - **The place of the proxy.** The time zone, languages, geolocation and WebRTC address follow
   the exit IP of the profile. abs logs in to a SOCKS5 proxy by itself and sends WebRTC through
   it, so a STUN server sees the exit IP and the page sees a network at the exit, not yours.
@@ -157,10 +159,16 @@ still run keep the previous build.
 
 ### Pick a device
 
-`os` picks the operating system and `device` one of its models: 6 Windows PCs, 20 Macs and 2 Linux
-PCs (all in `antidetect.constants.DEVICE_PRESETS_BY_PLATFORM`). Without `device` the seed draws
-one. In the GUI the editor of a profile has the same lists, **Auto** and **New device**, and
-changes the graphics card, cores, memory or screen of any device.
+`os` picks the operating system and `device` one of its models: 93 Windows PCs, 20 Macs and 12
+Linux PCs, all in
+[antidetect/devices.json](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/antidetect/devices.json).
+Each one is a PC that exists and is at most seven years old: the graphics card as Chrome names it,
+with the CPU threads, memory and screen of a computer that has this card, such as
+`windows-iris-xe-i5-1135g7` or `windows-rtx-4060-i5-12400f`. Without `device` the seed draws one,
+and common devices come more often, by the share of their graphics card in the Chrome traffic that
+[fingerprint-suite](https://github.com/apify/fingerprint-suite) collects. A profile keeps its
+device when the list changes. In the GUI the editor of a profile has the same lists, **Auto** and
+**New device**, and changes the graphics card, cores, memory or screen of any device.
 
 <p align="center">
 <picture>
