@@ -3,6 +3,21 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2026-12-06
+
+### Added
+
+- Library argument `os`: the OS of the abs device, or a list to draw one from on every start.
+  `seed` pins the identity, and `device` takes a list too and sets `os` by itself. Any of them
+  picks abs when `browser` is not given, and arguments that contradict each other raise
+  `IdentityArgumentError`. `.identity` returns the identity that abs got.
+
+### Changed
+
+- The README starts with abs: what it is, why, and a start in a few lines. It describes headless
+  mode of abs, which from abs 159.0.8154.59-2 shows the screen of the device instead of the
+  800×600 screen of headless Chrome.
+
 ## [2.2.1] - 2026-12-05
 
 ### Fixed

@@ -1,8 +1,10 @@
 from pathlib import Path
 
-from antidetect.library import LibraryLaunch
+import pytest
+
+from antidetect.library import IdentityArgumentError, LibraryLaunch
 from antidetect.store import Store
-from antidetect.structures import BrowserKind, WebRtcPolicy
+from antidetect.structures import BrowserKind, FingerprintPlatform, WebRtcPolicy
 
 
 def test_saved_profile_created_and_updated_from_arguments(tmp_path: Path):
@@ -82,3 +84,49 @@ def test_window_argument_saved_to_profile(tmp_path: Path):
     first_launch.resolve_target()
     target = LibraryLaunch(profile='work', data_path=tmp_path).resolve_target()
     assert (target.profile.window_width, target.profile.window_height) == (1366, 768)
+
+
+@pytest.mark.parametrize(
+    ('arguments', 'platform', 'device'),
+    [
+        ({'os': 'windows'}, FingerprintPlatform.WINDOWS, None),
+        ({'os': ['linux']}, FingerprintPlatform.LINUX, None),
+        ({'device': 'windows-rtx-3060'}, FingerprintPlatform.WINDOWS, 'windows-rtx-3060'),
+        ({'device': ['macbook-air-13-m1-8']}, FingerprintPlatform.MACOS, 'macbook-air-13-m1-8'),
+        ({'seed': 42}, None, None),
+    ],
+)
+def test_identity_arguments_choose_abs(arguments: dict, platform: FingerprintPlatform | None, device: str | None):
+    """os, device и seed выбирают abs, список даёт один элемент, а устройство само задаёт свою ОС."""
+    launch = LibraryLaunch(**arguments)
+    target = launch.resolve_target()
+    assert target.profile.browser is BrowserKind.ABS
+    assert target.profile.fingerprint_platform is platform
+    assert target.profile.device == device
+    launch.cleanup()
+
+
+def test_seed_argument_pins_identity():
+    """seed= задаёт сид профиля, без него каждый одноразовый запуск получает новый."""
+    pinned = LibraryLaunch(seed=1234)
+    first = LibraryLaunch(os='windows')
+    second = LibraryLaunch(os='windows')
+    assert pinned.resolve_target().profile.seed == 1234
+    assert first.resolve_target().profile.seed != second.resolve_target().profile.seed
+    for launch in (pinned, first, second):
+        launch.cleanup()
+
+
+@pytest.mark.parametrize(
+    'arguments',
+    [
+        {'os': 'windows', 'fingerprint_platform': 'linux'},
+        {'os': 'linux', 'device': 'windows-rtx-3060'},
+        {'device': 'no-such-device'},
+        {'browser': 'chrome', 'os': 'windows'},
+    ],
+)
+def test_contradicting_identity_arguments_refused(arguments: dict):
+    """Противоречивые аргументы личности дают понятную ошибку до запуска."""
+    with pytest.raises(IdentityArgumentError):
+        LibraryLaunch(**arguments)
