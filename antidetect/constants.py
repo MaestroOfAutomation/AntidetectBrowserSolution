@@ -199,6 +199,8 @@ DRIVER_LOCAL_BROWSERS = '.local-browsers'
 FOCUS_VISIBILITY_SCRIPT = 'document.visibilityState'
 FOCUS_HIDDEN_STATE = 'hidden'
 FOCUS_CHECK_TIMEOUT_S = 5
+# wait_for_function with real focus polls this often instead of on every animation frame.
+FOCUS_POLLING_MS = 100
 ABS_DOWNLOADS_DIR = '.downloads'
 ABS_PARTIAL_PREFIX = '.partial-'
 ABS_RELEASES_URL = (

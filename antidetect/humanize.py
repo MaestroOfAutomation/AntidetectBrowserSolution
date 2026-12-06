@@ -35,7 +35,7 @@ from antidetect.constants import (
     HUMANIZE_MISSING_HINT,
     HUMANIZE_VIEWPORT_JS,
 )
-from antidetect.focus import FocusGuard, bring_to_front, in_front
+from antidetect.focus import front
 
 Flow = Generator[Any, Any, Any]
 HumanizeSetting = bool | dict[str, Any] | None
@@ -277,9 +277,7 @@ class PageHumanizer:
     async def _run(self, flow: Flow) -> Any:
         from myuri import run_async
 
-        if FocusGuard.installed:
-            await bring_to_front(self.host.page)
-        with in_front():
+        async with front(self.host.page):
             try:
                 return await run_async(flow)
 

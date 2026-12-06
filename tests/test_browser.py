@@ -176,12 +176,29 @@ def test_options_keep_sandbox_switch(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert setup.generate_options(plan)['chromium_sandbox'] is False
 
 
-def test_real_focus_turns_focus_emulation_off(tmp_path: Path):
-    """real_focus=True выключает эмуляцию фокуса, по умолчанию она остаётся."""
-    plan = make_plan(tmp_path, Profile(name='Shop'))
-    assert ChromeSetup(Settings()).generate_options(plan)['focus_control'] is False
-    plan = plan._replace(real_focus=True)
-    assert ChromeSetup(Settings()).generate_options(plan)['focus_control'] is True
+@pytest.mark.parametrize(('headless', 'cdp', 'real_focus', 'expected'), [
+    (True, False, None, True),
+    (False, False, None, False),
+    (True, True, None, False),
+    (True, False, False, False),
+    (False, True, True, True),
+])
+def test_real_focus_turns_focus_emulation_off(
+    tmp_path: Path, headless: bool, cdp: bool, real_focus: bool | None, expected: bool,
+):
+    """Без окна и порта CDP фокус настоящий по умолчанию, иначе остаётся эмуляция; real_focus задаёт его явно."""
+    plan = ChromeSetup(Settings()).generate_plan(
+        profile=Profile(name='Shop'),
+        user_data_dir=tmp_path,
+        proxy=None,
+        browser_proxy=None,
+        geo=BERLIN,
+        headless=headless,
+        cdp=cdp,
+        extension_paths=[],
+        real_focus=real_focus,
+    )
+    assert ChromeSetup(Settings()).generate_options(plan)['focus_control'] is expected
 
 
 @pytest.mark.parametrize(

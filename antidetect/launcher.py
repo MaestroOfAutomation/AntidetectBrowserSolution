@@ -211,8 +211,6 @@ class Launcher:
         Start patchright and Chrome, stopping patchright when Chrome fails.
         """
         await asyncio.to_thread(DriverPatcher().install)
-        if options.get('focus_control'):
-            FocusGuard.install()
         playwright: Playwright = await async_playwright().start()
         try:
             context: BrowserContext = (
@@ -225,6 +223,9 @@ class Launcher:
                 raise BrowserUnavailableError(CHROMIUM_MISSING_HINT) from error
 
             raise
+
+        if options.get('focus_control'):
+            FocusGuard.attach(context)
 
         return playwright, context
 
@@ -258,7 +259,7 @@ class Launcher:
         headless: HeadlessMode,
         cdp: bool,
         extension_paths: list[str],
-        real_focus: bool = False,
+        real_focus: bool | None = None,
     ) -> BrowserSession:
         """
         Start Chrome for a profile and return its session.
