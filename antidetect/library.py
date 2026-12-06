@@ -486,10 +486,13 @@ class Antidetect(LibraryLaunch):
                 last_geo=target.last_geo,
             ),
         )
+        proxied_udp: bool = self.loop_thread.run(
+            launcher.check_proxied_udp(profile=target.profile, proxy=target.proxy),
+        )
         browser_proxy: str | None = None
         if target.proxy:
             browser_proxy = target.proxy.server
-        if launcher.need_relay(target.proxy):
+        if launcher.need_relay(target.proxy, target.profile.browser):
             self.relay = SocksRelay(target.proxy)
             browser_proxy = self.loop_thread.run(self.relay.start())
         if self.headless == 'virtual':
@@ -505,6 +508,7 @@ class Antidetect(LibraryLaunch):
             headless=self.headless is True,
             cdp=self.cdp,
             extension_paths=target.extension_paths,
+            proxied_udp=proxied_udp,
         )
 
     def _close_context(self):

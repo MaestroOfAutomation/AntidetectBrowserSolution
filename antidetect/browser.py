@@ -16,7 +16,10 @@ from antidetect.abs_install import AbsInstallation
 from antidetect.constants import (
     ABS_MISSING_HINT,
     ABS_PATHS_BY_PLATFORM,
+    ABS_PROXY_VERSION,
     ABS_REMOVED_DEFAULT_ARGS,
+    ABS_SOCKS5_PROXY_ENV,
+    ABS_WEBRTC_IP_ENV,
     BROWSERS_DIR,
     BROWSERS_PATH_ENV,
     CHROME_PATHS_BY_PLATFORM,
@@ -109,14 +112,39 @@ class ChromeSetup:
     @staticmethod
     def is_webrtc_restricted(plan: LaunchPlan) -> bool:
         """
-        Check if WebRTC must use the proxy only.
+        Check if WebRTC must gather no candidates: abs sends its UDP through a SOCKS5 proxy that
+        carries it, other browsers would send it past the proxy.
         """
         if plan.profile.webrtc is WebRtcPolicy.DISABLED:
             return True
 
-        return plan.profile.webrtc is WebRtcPolicy.PROXY_ONLY and bool(
-            plan.browser_proxy,
+        return (
+            plan.profile.webrtc is WebRtcPolicy.PROXY_ONLY
+            and bool(plan.browser_proxy)
+            and not plan.proxied_udp
         )
+
+    def has_proxied_webrtc(self, browser: BrowserKind) -> bool:
+        """
+        Check if the abs of a launch logs in to a SOCKS5 proxy and sends WebRTC through it.
+        """
+        if browser is not BrowserKind.ABS or self.settings.abs_path:
+            return False
+
+        installation: AbsInstallation = AbsInstallation()
+        build: AbsBuild | None = installation.find_newest_build()
+        if not build:
+            return False
+
+        version: tuple[int, ...] | None = installation.parse_version(build.version)
+
+        return bool(version and version >= ABS_PROXY_VERSION)
+
+    def is_proxy_native(self, browser: BrowserKind, proxy: Proxy | None) -> bool:
+        """
+        Check if the browser takes the proxy as it is, its login too: abs with a SOCKS5 proxy.
+        """
+        return bool(proxy and proxy.scheme == 'socks5' and self.has_proxied_webrtc(browser))
 
     @staticmethod
     def is_identity_enabled(profile: Profile) -> bool:
@@ -376,9 +404,11 @@ class ChromeSetup:
         headless: bool,
         cdp: bool,
         extension_paths: list[str],
+        proxied_udp: bool = False,
     ) -> LaunchPlan:
         """
         Generate the plan of one launch from the profile and the location of its exit IP.
+        proxied_udp: abs sends the UDP of WebRTC through the SOCKS5 proxy, which carries it.
         """
         languages: list[str] = []
         if profile.language or geo:
@@ -417,6 +447,8 @@ class ChromeSetup:
             languages=languages,
             geolocation=geolocation,
             webrtc_ip=webrtc_ip,
+            exit_ip=geo.ip if geo and browser_proxy else None,
+            proxied_udp=proxied_udp,
             screen=screen,
             window=window,
             headless=headless,
@@ -490,14 +522,24 @@ class ChromeSetup:
 
         return fingerprint
 
-    @staticmethod
-    def generate_env(plan: LaunchPlan) -> dict[str, str]:
+    def generate_env(self, plan: LaunchPlan) -> dict[str, str]:
         """
         Generate the environment: TZ sets the timezone of every Chrome process except on Windows.
+        abs gets the login of its SOCKS5 proxy and the exit IP for WebRTC, off the command line.
         """
         env: dict[str, str] = dict(os.environ)
+        env.pop(ABS_SOCKS5_PROXY_ENV, None)
+        env.pop(ABS_WEBRTC_IP_ENV, None)
         if plan.timezone and sys.platform != 'win32':
             env['TZ'] = plan.timezone
+        if plan.profile.browser is not BrowserKind.ABS or not plan.proxy:
+            return env
+
+        is_relayed: bool = plan.browser_proxy != plan.proxy.server
+        if plan.proxy.has_auth and not is_relayed:
+            env[ABS_SOCKS5_PROXY_ENV] = plan.proxy.url
+        if plan.exit_ip:
+            env[ABS_WEBRTC_IP_ENV] = plan.exit_ip
 
         return env
 

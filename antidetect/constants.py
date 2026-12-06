@@ -220,6 +220,12 @@ GITHUB_API_HEADERS: dict[str, str] = {
 # bar about unsupported switches, and --test-type, which hides the bar, takes the 19 Google voices
 # out of speechSynthesis.getVoices(): fingerprint.com flags noise of abs as anti_detect_browser.
 ABS_REMOVED_DEFAULT_ARGS: tuple[str, ...] = ('--disable-blink-features=AutomationControlled',)
+# From this build abs logs in to a SOCKS5 proxy by itself, with the login of ABS_SOCKS5_PROXY, and
+# sends the UDP of WebRTC through the proxy, showing the exit IP of ABS_WEBRTC_IP as its network.
+# The version of an own build of the settings is unknown: it keeps the relay.
+ABS_PROXY_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 3)
+ABS_SOCKS5_PROXY_ENV = 'ABS_SOCKS5_PROXY'
+ABS_WEBRTC_IP_ENV = 'ABS_WEBRTC_IP'
 # Seeds that abs reads as none, and then it ignores the whole identity file.
 SEED_OFF_VALUES: frozenset[str] = frozenset({'off', 'false', '0', 'disable', 'disabled'})
 FINGERPRINT_FILE = 'fingerprint.json'
@@ -634,6 +640,7 @@ SOCKS_REPLY_SUCCEEDED = 0
 SOCKS_REPLY_FAILURE = 1
 SOCKS_REPLY_COMMAND_NOT_SUPPORTED = 7
 SOCKS_COMMAND_CONNECT = 1
+SOCKS_COMMAND_UDP_ASSOCIATE = 3
 SOCKS_METHOD_NO_AUTH = 0
 SOCKS_METHOD_PASSWORD = 2
 SOCKS_METHOD_REFUSED = 0xFF

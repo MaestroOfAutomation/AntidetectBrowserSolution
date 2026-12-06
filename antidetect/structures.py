@@ -302,6 +302,8 @@ class LaunchPlan(NamedTuple):
     headless: bool
     cdp: bool
     extension_paths: list[str]
+    exit_ip: str | None = None
+    proxied_udp: bool = False
 
 
 class UpdatePlan(TypedDict):
