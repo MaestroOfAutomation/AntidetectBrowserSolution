@@ -402,9 +402,10 @@ SITES: list[SiteSpec] = [
         ready=r'''/You bypassed the Cloudflare challenge/.test(document.body ? document.body.innerText : "")''',
         ready_timeout_ms=30000,
         extract=r'''
-      // A challenge keeps the title "Just a moment..." and the iframe of challenges.cloudflare.com
-      const challenge = document.title.startsWith("Just a moment") || !!document.querySelector('iframe[src*="challenges.cloudflare.com"], script[src*="/cdn-cgi/challenge-platform/"]');
-      return wafVerdict(challenge ? "challenge" : null, /You bypassed the Cloudflare challenge/.test(T()));
+      // A challenge keeps the title "Just a moment..." and the iframe of challenges.cloudflare.com; the text of the passed page wins over traces of the challenge
+      const passed = /You bypassed the Cloudflare challenge/.test(T());
+      const challenge = !passed && (document.title.startsWith("Just a moment") || !!document.querySelector('iframe[src*="challenges.cloudflare.com"], script[src*="/cdn-cgi/challenge-platform/"]'));
+      return wafVerdict(challenge ? "challenge" : null, passed);
     ''',
     ),
     SiteSpec(
@@ -423,9 +424,12 @@ SITES: list[SiteSpec] = [
         id='datadome',
         url='https://datadome.co/',
         settle_ms=6000,
+        ready=r'''!!document.querySelector('iframe[src*="captcha-delivery.com"]') || /DataDome/.test(document.title)''',
+        ready_timeout_ms=20000,
         extract=r'''
+      // The block page has the captcha iframe and the host name "datadome.co" as its title; the title of the site names DataDome
       const captcha = !!document.querySelector('iframe[src*="captcha-delivery.com"]');
-      return wafVerdict(captcha ? "captcha" : httpStatus() === 403 ? "403" : null, /DataDome/i.test(document.title), { cookie: hasCookie("datadome") });
+      return wafVerdict(captcha ? "captcha" : httpStatus() === 403 ? "403" : null, /DataDome/.test(document.title), { cookie: hasCookie("datadome") });
     ''',
     ),
     SiteSpec(
