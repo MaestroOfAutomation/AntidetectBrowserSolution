@@ -43,8 +43,9 @@ Google builds Chrome, with ThinLTO and profile-guided optimization.
   of your computer abs keeps the real hardware and changes the noise. Or it claims one of 160 real
   Windows PCs, Macs and Linux PCs, none older than seven years, with common ones coming as often
   as in the traffic of Chrome. WebGPU shows the features, limits and subgroup sizes that Chrome has
-  on that graphics card under D3D12 or Vulkan. Pages, frames, workers and HTTP headers all report
-  the same device.
+  on that graphics card under D3D12 or Vulkan. Text measures as on that OS: abs carries fonts with
+  the widths and line heights of Calibri, Cambria, Consolas and Segoe UI. Pages, frames, workers
+  and HTTP headers all report the same device.
 - **The place of the proxy.** The time zone, languages, geolocation and WebRTC address follow
   the exit IP of the profile. abs logs in to a SOCKS5 proxy by itself and sends WebRTC through
   it, so a STUN server sees the exit IP and the page sees a network at the exit, not yours.
@@ -126,6 +127,23 @@ abs and Google Chrome pass the same 14: each detector looks at one browser at a 
 gives, a device of its own per profile, shows when a site compares profiles: see
 [abs or Google Chrome](#abs-or-google-chrome).
 
+### Bot protections of sites
+
+The same Mac and connection, a new profile per run. These services judge the IP address as well as
+the browser. abs passes them with the device of the Mac and with a Windows or a Linux device.
+
+| Protection | abs | Google Chrome | Camoufox | SeleniumBase | Playwright |
+|---|:-:|:-:|:-:|:-:|:-:|
+| [Cloudflare challenge](https://www.scrapingcourse.com/cloudflare-challenge) | ✅ | ✅ | ✅ | ✅ | ❌ challenge |
+| [Cloudflare Turnstile](https://peet.ws/turnstile-test/non-interactive.html) | ✅ token | ✅ token | ✅ token | ✅ token | ✅ token |
+| [Akamai Bot Manager](https://www.fedex.com/en-us/home.html) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [HUMAN](https://www.zillow.com/) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [AWS WAF](https://www.imdb.com/) | ✅ | ✅ | ✅ | ✅ | ❌ 405 |
+
+<sub>[DataDome](https://datadome.co/) let Google Chrome and Playwright through on the first visits
+of the day and then showed its captcha to every browser on the address, Google Chrome included,
+so the bench reports it but the table leaves it out.</sub>
+
 ### Run it yourself
 
 In a checkout:
@@ -140,8 +158,8 @@ python -m bench.report abs chrome    # markdown table of the runs
 [bench/sites.py](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/bench/sites.py),
 reads their verdicts from an isolated world the page cannot see, saves screenshots and runs its
 own probe: 37 checks that the User-Agent, Client Hints, headers, workers, WebGL and `navigator`
-agree. `--target camoufox`, `seleniumbase` or `playwright` runs that tool with its defaults from a
-Python that has it installed, and
+agree. The bot protections above are sites of the bench too. `--target camoufox`, `seleniumbase`
+or `playwright` runs that tool with its defaults from a Python that has it installed, and
 [bench/compare.Dockerfile](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/bench/compare.Dockerfile)
 runs them all in one Linux image.
 

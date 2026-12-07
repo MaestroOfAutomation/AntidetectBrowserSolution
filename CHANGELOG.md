@@ -3,6 +3,27 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.9.0] - 2026-12-07
+
+### Added
+
+- The bench visits six commercial bot protections: the Cloudflare challenge, Cloudflare Turnstile,
+  DataDome, Akamai Bot Manager, HUMAN and AWS WAF. They judge the IP address as well, so the table
+  compares browsers on the same connection.
+
+### Changed
+
+- abs 159.0.8154.59-7 measures text on a Windows device as Windows does: Calibri, Cambria, Consolas
+  and Segoe UI have the widths and line heights of the Windows fonts, so font preferences, canvas
+  text and lists of fonts by width no longer show a Mac. Pixelscan reports the fonts of a Windows
+  and a Linux device as consistent instead of stopping at «Collecting Data…».
+- A Linux device shows the WebGL limits, extensions and shader precision of the driver of its
+  graphics card, NVIDIA or Mesa for AMD and Intel, instead of those of the Mac.
+- A window of a Windows device that is not maximized counts the frame of Windows in
+  `window.outerWidth`, `outerHeight` and `screenX`, and `moveTo()` and `resizeTo()` take it into
+  account.
+- The app downloads abs 159.0.8154.59-7 by itself.
+
 ## [2.8.0] - 2026-12-06
 
 ### Added
