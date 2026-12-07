@@ -20,6 +20,9 @@ HELPERS = r'''
   const lines = () => T().split("\n").map(s => s.trim()).filter(Boolean);
   const after = (label, n = 1) => { const ls = lines(); const i = ls.findIndex(l => l.toLowerCase() === label.toLowerCase() || l.toLowerCase().startsWith(label.toLowerCase())); return i >= 0 ? ls.slice(i, i + 1 + n) : null; };
   const rx = (re) => { const m = T().match(re); return m ? (m[1] !== undefined ? m[1] : m[0]) : null; };
+  const httpStatus = () => { const entry = performance.getEntriesByType("navigation")[0]; return entry ? entry.responseStatus : null; };
+  const hasCookie = (name) => document.cookie.split("; ").some(c => c.startsWith(name + "="));
+  const wafVerdict = (blocked, passed, extra = {}) => ({ verdict: (blocked ? "blocked: " + blocked : passed ? "passed" : "no verdict") + " | HTTP " + httpStatus(), score: blocked || !passed ? 1 : 0, details: { blocked, passed, status: httpStatus(), ...extra } });
 '''
 
 SITES: list[SiteSpec] = [
@@ -388,6 +391,71 @@ SITES: list[SiteSpec] = [
       const fi = ls.indexOf("Fraud Score");
       const fraud = fi > 0 ? ls[fi - 1] : null;
       return { verdict: "browser " + browser + (reason ? " (" + reason + ")" : "") + " | fraud score " + fraud, score: browser ? Number(browser.replace("%", "")) : null, details: { browser, reason, fraud } };
+    ''',
+    ),
+    # Commercial bot protections. Their verdict depends on the IP as well: a fresh profile through
+    # the same address as Google Chrome.
+    SiteSpec(
+        id='cloudflare-challenge',
+        url='https://www.scrapingcourse.com/cloudflare-challenge',
+        settle_ms=3000,
+        ready=r'''/You bypassed the Cloudflare challenge/.test(document.body ? document.body.innerText : "")''',
+        ready_timeout_ms=30000,
+        extract=r'''
+      // A challenge keeps the title "Just a moment..." and the iframe of challenges.cloudflare.com
+      const challenge = document.title.startsWith("Just a moment") || !!document.querySelector('iframe[src*="challenges.cloudflare.com"], script[src*="/cdn-cgi/challenge-platform/"]');
+      return wafVerdict(challenge ? "challenge" : null, /You bypassed the Cloudflare challenge/.test(T()));
+    ''',
+    ),
+    SiteSpec(
+        id='turnstile',
+        url='https://peet.ws/turnstile-test/non-interactive.html',
+        settle_ms=3000,
+        ready=r'''((document.querySelector('input[name="cf-turnstile-response"]') || {}).value || "").length > 0''',
+        ready_timeout_ms=30000,
+        extract=r'''
+      // A non-interactive widget gives a token only to a browser that passes its checks
+      const token = (document.querySelector('input[name="cf-turnstile-response"]') || {}).value || "";
+      return { verdict: token ? "token issued" : "no token", score: token ? 0 : 1, details: { tokenLength: token.length } };
+    ''',
+    ),
+    SiteSpec(
+        id='datadome',
+        url='https://datadome.co/',
+        settle_ms=6000,
+        extract=r'''
+      const captcha = !!document.querySelector('iframe[src*="captcha-delivery.com"]');
+      return wafVerdict(captcha ? "captcha" : httpStatus() === 403 ? "403" : null, /DataDome/i.test(document.title), { cookie: hasCookie("datadome") });
+    ''',
+    ),
+    SiteSpec(
+        id='akamai',
+        url='https://www.fedex.com/en-us/home.html',
+        settle_ms=6000,
+        extract=r'''
+      const denied = /Access Denied/i.test(document.title + " " + T()) || /Reference #\d+\./.test(T()) || !!document.querySelector('a[href*="errors.edgesuite.net"]');
+      return wafVerdict(denied ? "access denied" : httpStatus() === 403 ? "403" : null, /FedEx/i.test(document.title), { abck: hasCookie("_abck"), bmsz: hasCookie("bm_sz") });
+    ''',
+    ),
+    SiteSpec(
+        id='human',
+        url='https://www.zillow.com/',
+        settle_ms=8000,
+        extract=r'''
+      const captcha = !!document.querySelector('#px-captcha, iframe[src*="captcha.px-cdn.net"]') || /Press & Hold/i.test(T());
+      return wafVerdict(captcha ? "press and hold" : httpStatus() === 403 ? "403" : null, hasCookie("_px3") || /Zillow/i.test(document.title), { px3: hasCookie("_px3") });
+    ''',
+    ),
+    SiteSpec(
+        id='aws-waf',
+        url='https://www.imdb.com/',
+        settle_ms=5000,
+        ready=r'''!document.querySelector("#challenge-container") && /IMDb/.test(document.title)''',
+        ready_timeout_ms=20000,
+        extract=r'''
+      // The challenge answers 202 and reloads the page with the aws-waf-token cookie once solved
+      const challenge = !!document.querySelector("#challenge-container");
+      return wafVerdict(challenge ? "challenge" : [202, 403, 405].includes(httpStatus()) ? String(httpStatus()) : null, /IMDb/.test(document.title), { token: hasCookie("aws-waf-token") });
     ''',
     ),
 ]

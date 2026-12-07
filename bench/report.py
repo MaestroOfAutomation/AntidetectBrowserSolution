@@ -27,6 +27,12 @@ SITE_TITLES: dict[str, str] = {
     'selenium-detector': 'Selenium Detector',
     'fv-pro': 'fv.pro',
     'browserleaks-webgl': 'BrowserLeaks WebGL',
+    'cloudflare-challenge': 'Cloudflare challenge',
+    'turnstile': 'Cloudflare Turnstile',
+    'datadome': 'DataDome',
+    'akamai': 'Akamai Bot Manager',
+    'human': 'HUMAN (PerimeterX)',
+    'aws-waf': 'AWS WAF',
 }
 
 PASS, WARN, FAIL, INFO = '✅', '⚠️', '❌', 'ℹ️'
@@ -88,6 +94,12 @@ GRADERS = {
     'selenium-detector': lambda result: PASS if result['score'] == 0 else FAIL,
     'fv-pro': lambda result: INFO,
     'browserleaks-webgl': lambda result: INFO,
+    'cloudflare-challenge': lambda result: PASS if result['score'] == 0 else FAIL,
+    'turnstile': lambda result: PASS if result['score'] == 0 else FAIL,
+    'datadome': lambda result: PASS if result['score'] == 0 else FAIL,
+    'akamai': lambda result: PASS if result['score'] == 0 else FAIL,
+    'human': lambda result: PASS if result['score'] == 0 else FAIL,
+    'aws-waf': lambda result: PASS if result['score'] == 0 else FAIL,
 }
 
 
