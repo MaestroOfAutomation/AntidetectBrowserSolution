@@ -1,10 +1,109 @@
+import ctypes
+import functools
+import os
+import subprocess
+import sys
 from bisect import bisect_right
 from itertools import accumulate
+from platform import machine
 
 from pydantic import JsonValue
 
-from antidetect.constants import DEVICE_KEYS, DEVICE_PRESETS_BY_PLATFORM, DEVICE_SALT
+from antidetect.constants import (
+    DEVICE_KEYS,
+    DEVICE_MEMORY_CHOICES,
+    DEVICE_PRESETS_BY_PLATFORM,
+    DEVICE_SALT,
+)
 from antidetect.structures import DevicePreset, FingerprintPlatform, Profile
+
+
+class MemoryStatus(ctypes.Structure):
+    """
+    MEMORYSTATUSEX of GlobalMemoryStatusEx on Windows.
+    """
+    _fields_ = [
+        ('dwLength', ctypes.c_ulong),
+        ('dwMemoryLoad', ctypes.c_ulong),
+        ('ullTotalPhys', ctypes.c_ulonglong),
+        ('ullAvailPhys', ctypes.c_ulonglong),
+        ('ullTotalPageFile', ctypes.c_ulonglong),
+        ('ullAvailPageFile', ctypes.c_ulonglong),
+        ('ullTotalVirtual', ctypes.c_ulonglong),
+        ('ullAvailVirtual', ctypes.c_ulonglong),
+        ('ullAvailExtendedVirtual', ctypes.c_ulonglong),
+    ]
+
+
+class HostDevice:
+    """
+    Hardware of this computer the way Chrome shows it to pages.
+    """
+
+    @staticmethod
+    @functools.cache
+    def determine_cores() -> int:
+        """
+        Return navigator.hardwareConcurrency: Chrome on Linux counts only the CPUs of the process.
+        """
+        if sys.platform == 'linux':
+            return len(os.sched_getaffinity(0))
+
+        if sys.platform == 'darwin':
+            return os.sysconf('SC_NPROCESSORS_CONF')
+
+        return os.cpu_count() or 1
+
+    @staticmethod
+    @functools.cache
+    def determine_memory_mb() -> int:
+        """
+        Return the physical memory in MiB, as base::SysInfo::AmountOfTotalPhysicalMemory of Chrome.
+        """
+        if sys.platform == 'win32':
+            status: MemoryStatus = MemoryStatus()
+            status.dwLength = ctypes.sizeof(MemoryStatus)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+
+            return status.ullTotalPhys // 2 ** 20
+
+        return os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE') // 2 ** 20
+
+    @staticmethod
+    def round_device_memory(memory_mb: int) -> int:
+        """
+        Return navigator.deviceMemory in GB: 24576 -> 16, 49152 -> 32.
+        """
+        # Chrome rounds to the nearest power of two, the lower one on a tie, then clamps to 2..32 GB
+        # on desktop (approximated_device_memory.cc).
+        lower_mb: int = 1 << (memory_mb.bit_length() - 1)
+        upper_mb: int = lower_mb * 2
+        nearest_mb: int = upper_mb
+        if memory_mb - lower_mb <= upper_mb - memory_mb:
+            nearest_mb = lower_mb
+        lowest_gb: int = DEVICE_MEMORY_CHOICES[0]
+        highest_gb: int = DEVICE_MEMORY_CHOICES[-1]
+
+        return min(max(nearest_mb // 1024, lowest_gb), highest_gb)
+
+    @staticmethod
+    @functools.cache
+    def find_apple_chip() -> str | None:
+        """
+        Return the chip of a Mac on Apple silicon, the GPU name WebGL shows: 'Apple M2 Pro'.
+        """
+        if sys.platform != 'darwin' or machine() != 'arm64':
+            return None
+
+        completed: subprocess.CompletedProcess[str] = subprocess.run(
+            ['sysctl', '-n', 'machdep.cpu.brand_string'],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        chip: str = completed.stdout.strip()
+
+        return chip if chip.startswith('Apple ') else None
 
 
 class DeviceCatalog:

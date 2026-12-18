@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Annotated
+from typing import Annotated, NamedTuple
 
 from fastapi import Path
 from pydantic import BaseModel, Field
@@ -58,6 +58,37 @@ class ProxyForm:
     check_after_add: bool = True
     name_prefix: str = 'Profile'
     only_free_profiles: bool = True
+
+
+class SummaryLine(NamedTuple):
+    """
+    Line of the card of what sites see: 'CPU', '12 cores', 'real'.
+    """
+    title: str
+    value: str
+    source: str = ''
+    tone: str = ''
+
+
+class SummaryNote(NamedTuple):
+    """
+    Warning or footnote of the card of what sites see.
+    """
+    text: str
+    tone: str = 'info'
+
+
+class FingerprintSummary(NamedTuple):
+    """
+    Device and place of a profile as sites see them.
+    """
+    device_title: str
+    system_title: str
+    device_lines: list[SummaryLine]
+    device_notes: list[SummaryNote]
+    location_lines: list[SummaryLine]
+    location_notes: list[SummaryNote]
+    is_renewable: bool
 
 
 class CreateProfileRequest(BaseModel):

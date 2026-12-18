@@ -69,6 +69,13 @@ class Formatter:
         return geo.country_code
 
     @staticmethod
+    def host_port(proxy: Proxy) -> str:
+        """
+        Return the host and port of a proxy: 'socks5://user:pass@1.2.3.4:1080' -> '1.2.3.4:1080'.
+        """
+        return proxy.server.split('://', 1)[1]
+
+    @staticmethod
     def address(proxy: Proxy) -> str:
         """
         Return the proxy address with the login and no password: 'socks5://user@1.2.3.4:1080'.

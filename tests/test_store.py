@@ -2,9 +2,21 @@ import json
 
 import pytest
 
+from antidetect.constants import DEVICE_BOUND_KEYS, DEVICE_TABLE
 from antidetect.manager import ProfileManager
-from antidetect.store import DuplicateNameError, ProfileNotFoundError, Store
-from antidetect.structures import BrowserKind, GeoInfo, Profile, ProxyCheck
+from antidetect.store import (
+    DuplicateNameError,
+    DuplicateProxyError,
+    ProfileNotFoundError,
+    Store,
+)
+from antidetect.structures import (
+    BrowserKind,
+    FingerprintPlatform,
+    GeoInfo,
+    Profile,
+    ProxyCheck,
+)
 
 
 def add_proxy(store: Store, url: str, tags: list[str] | None = None) -> str:
@@ -88,12 +100,33 @@ def test_failed_check_keeps_last_location(store: Store):
     assert check.geo.timezone == 'Europe/Berlin'
 
 
+def test_new_proxy_address_drops_check(store: Store):
+    """Новый адрес прокси без проверки старого: иначе при сбое старта профиль взял бы чужое место."""
+    proxy_id = add_proxy(store, 'socks5://u:p@1.2.3.4:1080')
+    geo = GeoInfo(ip='1.2.3.4', country_code='DE', timezone='Europe/Berlin')
+    store.save_proxy_check(proxy_id=proxy_id, check=ProxyCheck(is_ok=True, geo=geo, latency_ms=80))
+    store.update_proxy(proxy_id=proxy_id, changes={'label': 'DE'})
+    assert store.get_proxy(proxy_id).check.geo == geo
+    store.update_proxy(proxy_id=proxy_id, changes={'url': 'socks5://u:p@5.6.7.8:1080'})
+    assert store.get_proxy(proxy_id).check is None
+
+
+def test_proxy_edit_rejects_duplicate(store: Store):
+    """Правка в адрес другой сохранённой прокси не делает двух записей одного прокси."""
+    first_id = add_proxy(store, 'socks5://u:p@1.2.3.4:1080')
+    second_id = add_proxy(store, 'socks5://u:p@5.6.7.8:1080')
+    with pytest.raises(DuplicateProxyError, match=r'u:\*\*\*@1\.2\.3\.4'):
+        store.update_proxy(proxy_id=second_id, changes={'url': 'socks5://u:p@1.2.3.4:1080'})
+    assert store.get_proxy(first_id).url != store.get_proxy(second_id).url
+
+
 def test_clone_profile_copies_settings_not_identity(store: Store):
     """Копия берёт настройки и прокси, но получает своё имя, id и отпечаток."""
     proxy_id = add_proxy(store, 'socks5://1.2.3.4:1080')
-    source = store.save_profile(Profile(name='Shop', proxy_id=proxy_id, tags=['shop'], tabs=['https://a.example']))
+    source = store.save_profile(Profile(name='Shop', proxy_id=proxy_id, tags=['shop'], tabs=['https://a.example'], lean=True))
     clone = store.clone_profile(source.profile_id)
     assert clone.name == 'Shop 2'
+    assert clone.lean
     assert clone.proxy_id == proxy_id
     assert clone.tags == ['shop']
     assert clone.tabs == []
@@ -122,3 +155,66 @@ def test_first_start_without_chrome_picks_chromium(tmp_path, monkeypatch):
     monkeypatch.setattr('antidetect.browser.ChromeSetup.find_chrome_path', lambda self: None)
     manager = ProfileManager(tmp_path)
     assert manager.store.settings.default_browser is BrowserKind.CHROMIUM
+
+
+def test_same_proxy_address_keeps_check(store: Store):
+    """Тот же адрес в другом виде — та же прокси: проверка остаётся."""
+    proxy_id = add_proxy(store, 'http://u:p@1.2.3.4:8080')
+    store.save_proxy_check(proxy_id=proxy_id, check=ProxyCheck(is_ok=False, error='timeout'))
+    store.update_proxy(proxy_id=proxy_id, changes={'url': '1.2.3.4:8080:u:p', 'tags': ['de']})
+    assert store.get_proxy(proxy_id).check.error == 'timeout'
+
+
+def test_new_fingerprint_resets_device_keeps_os(store: Store):
+    """Новый отпечаток: новое зерно и Auto-устройство новой таблицы, ОС, окно и прокси остаются."""
+    proxy_id = add_proxy(store, 'socks5://1.2.3.4:1080')
+    profile = store.save_profile(Profile(
+        name='Shop',
+        browser=BrowserKind.ABS,
+        proxy_id=proxy_id,
+        fingerprint_platform=FingerprintPlatform.WINDOWS,
+        device='windows-rtx-3060',
+        device_table=1,
+        window_width=1280,
+        window_height=800,
+    ))
+    renewed = store.renew_fingerprint(profile_id=profile.profile_id, seed=42)
+    assert (renewed.seed, renewed.device, renewed.device_table) == (42, None, DEVICE_TABLE)
+    assert renewed.fingerprint_platform is FingerprintPlatform.WINDOWS
+    assert (renewed.proxy_id, renewed.window_width, renewed.window_height) == (proxy_id, 1280, 800)
+
+
+@pytest.mark.parametrize('key', sorted(DEVICE_BOUND_KEYS))
+def test_new_fingerprint_drops_device_bound_keys(store: Store, key: str):
+    """Ключи старого устройства, его видеокарты и своё зерно уходят, прочие ключи остаются."""
+    profile = store.save_profile(Profile(
+        name='Shop',
+        browser=BrowserKind.ABS,
+        fingerprint_config={key: 'x', 'fonts': 'all'},
+    ))
+    renewed = store.renew_fingerprint(profile_id=profile.profile_id, seed=42)
+    assert renewed.fingerprint_config == {'fonts': 'all'}
+
+
+def test_browser_data_detach_moves_own_folder(store: Store, tmp_path):
+    """Своя папка браузера отходит в сторону целиком, вкладки профиля забываются."""
+    profile = store.save_profile(Profile(name='Shop', tabs=['https://a.example']))
+    browser_path = store.determine_browser_path(profile)
+    (browser_path / 'Default').mkdir(parents=True)
+    old_path = store.detach_browser_data(profile.profile_id)
+    assert not browser_path.exists()
+    assert (old_path / 'Default').is_dir()
+    assert old_path.parent == browser_path.parent
+    assert store.get_profile(profile.profile_id).tabs == []
+
+
+def test_browser_data_detach_keeps_legacy_folder(store: Store, tmp_path):
+    """Папка 1.x остаётся на диске как была: профиль только отвязывается от неё."""
+    legacy_path = tmp_path / 'Old profile'
+    (legacy_path / 'Default').mkdir(parents=True)
+    profile = store.save_profile(Profile(name='Old', data_dir=str(legacy_path)))
+    assert store.detach_browser_data(profile.profile_id) is None
+    assert (legacy_path / 'Default').is_dir()
+    detached = store.get_profile(profile.profile_id)
+    assert detached.data_dir is None
+    assert store.determine_browser_path(detached) != legacy_path

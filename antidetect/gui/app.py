@@ -7,6 +7,7 @@ from pathlib import Path
 import aiohttp
 from loguru import logger
 from nicegui import app, ui
+from nicegui.events import GenericEventArguments
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallError
@@ -14,6 +15,7 @@ from antidetect.constants import APP_TITLE, LOCAL_HOSTS, UPDATED_TO_ENV
 from antidetect.gui.api import LocalApi
 from antidetect.gui.constants import (
     COMMUNITY_URL,
+    COPY_SCRIPT,
     GLOBAL_CSS,
     HEADER_STYLE,
     NATIVE_WINDOW_SIZE,
@@ -238,12 +240,24 @@ class GuiShell:
             with ui.tab_panel('logs').classes('q-pa-lg'):
                 LogsPage(self.state).render()
 
+    @staticmethod
+    def _report_copy(event: GenericEventArguments):
+        """
+        Show whether the copy script of the page put the text on the clipboard.
+        """
+        if not event.args['ok']:
+            ui.notify('Copy failed: select the text and press Ctrl+C', type='warning')
+            return
+
+        ui.notify(event.args['note'], type='info')
+
     def render(self):
         """
         Add the whole layout to the page.
         """
         ui.colors(primary=PRIMARY_COLOR)
         ui.page_title(APP_TITLE)
+        ui.on('clipboard', self._report_copy)
         self._add_header()
         self._add_navigation()
         self._add_pages()
@@ -356,6 +370,7 @@ class GuiServer:
         app.on_startup(self.update_worker)
         ui.add_css(GLOBAL_CSS, shared=True)
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)
+        ui.add_body_html(COPY_SCRIPT, shared=True)
         ui.page('/')(self._render_index)
         logger.info(
             'GUI started',
