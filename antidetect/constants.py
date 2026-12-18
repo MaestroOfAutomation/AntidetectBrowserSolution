@@ -53,6 +53,9 @@ PROFILE_FILE = 'profile.json'
 PROXIES_FILE = 'proxies.json'
 SETTINGS_FILE = 'settings.json'
 BROWSER_DIR = 'browser'
+OLD_BROWSER_DIR_PREFIX = 'browser.old-'
+# Chrome on macOS and Linux links it to 'host-pid' while it runs in the folder.
+CHROME_LOCK_FILE = 'SingletonLock'
 DEVTOOLS_PORT_FILE = 'DevToolsActivePort'
 EXTENSIONS_DIR = 'extensions'
 LEGACY_PICKLE_FILE = 'profiles.pkl'
@@ -277,6 +280,17 @@ DEVICE_KEYS: tuple[str, ...] = (
     'screen_width',
     'screen_height',
 )
+# Keys bound to the old device: sites catch the WebGL of an old graphics card under the name of a
+# new one, and a seed key wins over Profile.seed in the identity file.
+DEVICE_BOUND_KEYS: frozenset[str] = frozenset({
+    *DEVICE_KEYS,
+    'gpu_vendor',
+    'seed',
+    'webgl_extensions',
+    'webgl_parameters',
+    'webgpu_architecture',
+    'webgpu_vendor',
+})
 HARDWARE_CONCURRENCY_CHOICES: tuple[int, ...] = (
     2, 4, 6, 8, 10, 11, 12, 14, 16, 18, 20, 22, 24, 32,
 )
@@ -458,6 +472,7 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'fingerprint_platform',
     'geolocation',
     'language',
+    'lean',
     'notes',
     'proxy_id',
     'start_urls',

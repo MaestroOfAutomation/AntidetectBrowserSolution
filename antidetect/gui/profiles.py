@@ -18,17 +18,19 @@ from antidetect.gui.constants import (
     PROFILE_NAME_SLOT,
     PROFILE_PROXY_SLOT,
     REFRESH_INTERVAL_S,
-    STATUS_SLOT,
     TABLE_PAGE_SIZE,
     TABLE_PROPS,
 )
 from antidetect.gui.editor import ProfileEditor
+from antidetect.gui.fingerprint import FreshStartDialog
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.proxies import ProxyActions
 from antidetect.gui.state import GuiState
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.manager import ProfileAlreadyRunningError, RuntimeState
 from antidetect.store import Store
 from antidetect.structures import (
+    BrowserKind,
     GeoInfo,
     Profile,
     ProfileStatus,
@@ -53,6 +55,7 @@ class ProfilesPage:
         self.state: GuiState = state
         self.store: Store = state.manager.store
         self.formatter: Formatter = Formatter()
+        self.proxy_actions: ProxyActions = ProxyActions(state)
         self.editor: ProfileEditor = ProfileEditor(
             state=state,
             on_saved=self.refresh,
@@ -76,20 +79,23 @@ class ProfilesPage:
             return {'proxy_title': '', 'proxy_sort': ''}
 
         entry: ProxyEntry = self.store.get_proxy(profile.proxy_id)
-        address: str = self.formatter.address(self.store.parse_proxy(entry))
+        proxy: Proxy = self.store.parse_proxy(entry)
+        address: str = self.formatter.address(proxy)
+        host: str = self.formatter.host_port(proxy)
+        cells: dict[str, str] = {
+            'proxy_caption': host,
+            'proxy_address': address,
+            'proxy_url': proxy.url,
+            'copy_note': f'Copied {proxy.masked}',
+            'proxy_sort': address,
+        }
         if not entry.check:
-            return {
-                'proxy_title': 'Not checked yet',
-                'proxy_caption': address,
-                'proxy_sort': address,
-                'flag': '🌐',
-            }
+            return {**cells, 'proxy_title': 'Not checked yet', 'flag': '🌐'}
 
         if not entry.check.geo:
             return {
+                **cells,
                 'proxy_title': 'Proxy check failed',
-                'proxy_caption': address,
-                'proxy_sort': address,
                 'flag': '⚠️',
                 'proxy_error': entry.check.error,
             }
@@ -97,8 +103,9 @@ class ProfilesPage:
         geo: GeoInfo = entry.check.geo
 
         return {
+            **cells,
             'proxy_title': f'{self.formatter.place(geo)} · {geo.ip}',
-            'proxy_caption': f'{geo.timezone} · {address}',
+            'proxy_caption': f'{geo.timezone} · {host}',
             'proxy_sort': f'{geo.country_code} {geo.city}',
             'flag': self.formatter.flag(geo.country_code),
             'proxy_stale': not entry.check.is_ok,
@@ -124,9 +131,23 @@ class ProfilesPage:
         running_for: str = ''
         if session:
             running_for = self.formatter.uptime(session.started_at)
+        has_data: bool = self.store.has_browser_data(profile)
+        is_starting: bool = runtime.status is ProfileStatus.STARTING
+        renew_hint: str = ''
+        if profile.browser is not BrowserKind.ABS:
+            renew_hint = f'Real device of {BROWSER_TITLE_BY_KIND[profile.browser]}'
+        reset_hint: str = '' if has_data else 'No browser data yet'
+        if is_starting:
+            renew_hint = 'Starting…'
+            reset_hint = 'Starting…'
         row: dict = {
             'profile_id': profile.profile_id,
             'name': profile.name,
+            'browser': profile.browser.value,
+            'can_renew': not renew_hint,
+            'renew_hint': renew_hint,
+            'can_reset': not reset_hint,
+            'reset_hint': reset_hint,
             'notes': profile.notes,
             'tags': profile.tags,
             'status': runtime.status.value,
@@ -288,16 +309,6 @@ class ProfilesPage:
         """
         await self.state.manager.stop(profile_id)
 
-    async def copy_cdp(self, profile_id: str):
-        """
-        Copy the CDP address of a running profile through the GUI port.
-        """
-        address: str = await ui.run_javascript(
-            f'location.origin.replace(/^http/, "ws") + "/cdp/{profile_id}"',
-        )
-        ui.clipboard.write(address)
-        ui.notify(f'Copied {address}', type='info')
-
     def clone_profile(self, profile_id: str):
         """
         Clone a profile without its browser data.
@@ -394,6 +405,15 @@ class ProfilesPage:
         for profile_id in self._list_selected_ids():
             await self.state.manager.stop(profile_id)
 
+    def show_fresh_start(self, is_reset: bool):
+        """
+        Ask before giving the selected profiles a new fingerprint or deleting their data.
+        """
+        FreshStartDialog(self.state).show(
+            profile_ids=self._list_selected_ids(),
+            is_reset=is_reset,
+        )
+
     def delete_selected(self):
         """
         Ask before deleting the selected profiles.
@@ -414,28 +434,37 @@ class ProfilesPage:
         dialog.close()
         self.state.mark_changed()
 
+    def _refresh_proxy_options(self, proxy_select: ui.select):
+        """
+        Show the proxies in a picker again after an edit of one.
+        """
+        proxy_select.set_options(
+            self.proxy_actions.generate_options(),
+            value=proxy_select.value,
+        )
+        self.refresh()
+
     def open_assign_proxy(self, profile_ids: list[str]):
         """
         Ask which proxy the profiles get, starting from the proxy of the first one.
         """
-        options: dict[str, str] = {'': 'Direct connection, no proxy'}
-        for entry in self.store.list_proxies():
-            options[entry.proxy_id] = self.formatter.describe_proxy(
-                entry=entry,
-                proxy=self.store.parse_proxy(entry),
-            )
         first_profile: Profile = self.store.get_profile(profile_ids[0])
         title: str = f'Proxy for {len(profile_ids)} profiles'
         if len(profile_ids) == 1:
             title = f'Proxy for {first_profile.name}'
         with ui.dialog() as dialog, ui.card().classes('w-[560px] max-w-[95vw]'):
             ui.label(title).classes('text-h6')
-            proxy_select: ui.select = ui.select(
-                options,
-                value=first_profile.proxy_id or '',
-                label='Proxy',
-                with_input=True,
-            ).props('outlined options-dense').classes('w-full')
+            with ui.row().classes('w-full items-center no-wrap'):
+                proxy_select: ui.select = ui.select(
+                    self.proxy_actions.generate_options(),
+                    value=first_profile.proxy_id or '',
+                    label='Proxy',
+                    with_input=True,
+                ).props('outlined options-dense').classes('col')
+                self.proxy_actions.add_picker_buttons(
+                    proxy_select=proxy_select,
+                    on_saved=partial(self._refresh_proxy_options, proxy_select),
+                )
             ui.label('New proxies go in on the Proxies page.').classes('text-caption text-grey-7')
             with ui.row().classes('w-full justify-end'):
                 ui.button('Cancel', on_click=dialog.close).props('flat no-caps')
@@ -500,6 +529,11 @@ class ProfilesPage:
             self.open_assign_proxy([profile_id])
         elif event_name == 'clone':
             self.clone_profile(profile_id)
+        elif event_name in ('fingerprint', 'reset'):
+            FreshStartDialog(self.state).show(
+                profile_ids=[profile_id],
+                is_reset=event_name == 'reset',
+            )
         elif event_name == 'delete':
             self.confirm_delete([profile_id])
 
@@ -545,6 +579,16 @@ class ProfilesPage:
             ).props('unelevated no-caps').classes('page-main-action')
             new_button.tooltip('Shortcut: N')
 
+    @staticmethod
+    def _has_abs_rows(selected_rows: list[dict]) -> bool:
+        """
+        Check that the selection has a profile on abs, the only browser with a fingerprint.
+        """
+        return any(
+            row['browser'] == BrowserKind.ABS.value
+            for row in selected_rows
+        )
+
     def _add_bulk_bar(self):
         """
         Add the bar of actions on selected rows.
@@ -560,9 +604,12 @@ class ProfilesPage:
                 ('Start', 'play_arrow', self.start_selected),
                 ('Stop', 'stop', self.stop_selected),
                 ('Proxy', 'public', lambda: self.open_assign_proxy(self._list_selected_ids())),
+                ('New fingerprint', 'casino', partial(self.show_fresh_start, is_reset=False)),
+                ('Reset data', 'restart_alt', partial(self.show_fresh_start, is_reset=True)),
                 ('Tag', 'sell', self.open_add_tag),
                 ('Delete', 'delete_outline', self.delete_selected),
             ]
+            button_by_title: dict[str, ui.button] = {}
             for title, icon, handler in bulk_actions:
                 bulk_button: ui.button = ui.button(
                     title,
@@ -570,6 +617,14 @@ class ProfilesPage:
                     on_click=handler,
                 )
                 bulk_button.props('flat no-caps color=white')
+                button_by_title[title] = bulk_button
+        renew_button: ui.button = button_by_title['New fingerprint']
+        renew_button.bind_enabled_from(
+            self.table,
+            'selected',
+            backward=self._has_abs_rows,
+        )
+        renew_button.tooltip('Only profiles on abs have a fingerprint to change')
         self.bulk_bar = bar
 
     def _add_table(self):
@@ -584,7 +639,6 @@ class ProfilesPage:
             pagination={'rowsPerPage': TABLE_PAGE_SIZE, 'sortBy': 'name'},
             on_select=lambda _: self._show_bulk_bar(),
         ).props(TABLE_PROPS).classes('w-full sticky-table')
-        self.table.add_slot('body-cell-status', STATUS_SLOT)
         self.table.add_slot('body-cell-name', PROFILE_NAME_SLOT)
         self.table.add_slot('body-cell-proxy', PROFILE_PROXY_SLOT)
         self.table.add_slot('body-cell-last_started', LAST_STARTED_SLOT)
@@ -592,8 +646,15 @@ class ProfilesPage:
         self.table.add_slot('no-data', NO_MATCHES_SLOT)
         self.table.on('start', lambda event: self.start_profile(event.args['profile_id']))
         self.table.on('stop', lambda event: self.stop_profile(event.args['profile_id']))
-        self.table.on('cdp', lambda event: self.copy_cdp(event.args['profile_id']))
-        for event_name in ('edit', 'proxy', 'clone', 'delete'):
+        row_events: tuple[str, ...] = (
+            'edit',
+            'proxy',
+            'fingerprint',
+            'reset',
+            'clone',
+            'delete',
+        )
+        for event_name in row_events:
             self.table.on(
                 event_name,
                 partial(self._handle_row_event, event_name),

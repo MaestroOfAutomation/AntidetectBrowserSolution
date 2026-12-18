@@ -3,6 +3,44 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [2.10.0] - 2026-12-18
+
+### Added
+
+- The editor of a profile shows what sites see: the device with its graphics card, CPU cores,
+  memory, screen and window, the noise of canvas, audio and WebGL, and the IP, timezone, languages,
+  geolocation and WebRTC from the last check of the proxy. On the OS of the computer it shows the
+  real hardware, with the memory rounded as Chrome rounds `navigator.deviceMemory`.
+- **New fingerprint** and **Reset browser data** in the menu of a profile and for selected
+  profiles. A new fingerprint draws a new seed and the Auto device of the newest list and drops the
+  keys of the old graphics card; a reset closes the browser and deletes cookies, logins, history,
+  cache and saved tabs. A 1.x folder stays on disk, the profile gets a new empty one. Both at once
+  is a fresh start. Google Chrome and Chromium show the real device and get no new fingerprint.
+- Copy and edit a proxy from the Proxies page, the menu of a profile, the proxy picker and the
+  editor. Copy puts the address with the password on the clipboard, also when the app is open by
+  a plain `http://` address of a server, and the notice shows it masked.
+
+### Changed
+
+- The editor keeps only the main choices in sight: name, proxy, browser and OS. The device, the
+  location and WebRTC, and the advanced options fold away.
+- The Proxies and Profiles tables fit a window 1280 px wide: long addresses and IPv6 exit IPs are
+  cut with the full value in a tooltip, and the actions stay pinned on the right. The scroll bars
+  are dark in the dark theme.
+- A new address of a proxy drops its old check, so a start does not take the location of the old
+  address. A check that runs while the address changes is dropped too. Another saved proxy with
+  the same address is refused.
+- **Hand out** of the Proxies page is now **Assign to profiles**.
+
+### Fixed
+
+- The editor kept a language or timezone of a profile that is not in its lists: it saved them
+  empty.
+- The search of the Proxies page no longer finds a proxy by its password.
+- A clone keeps **Save memory**.
+
 ## [2.9.0] - 2026-12-07
 
 ### Added

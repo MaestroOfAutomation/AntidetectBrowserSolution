@@ -10,14 +10,12 @@ from antidetect.gui.constants import (
     NO_PROXIES_SLOT,
     PROXY_ACTIONS_SLOT,
     PROXY_ADDRESS_SLOT,
-    PROXY_CHECKED_SLOT,
     PROXY_COLUMNS,
     PROXY_FORMATS_HINT,
-    PROXY_LATENCY_SLOT,
+    PROXY_LAST_CHECK_SLOT,
     PROXY_LOCATION_SLOT,
     PROXY_USED_BY_SLOT,
     REFRESH_INTERVAL_S,
-    STATUS_SLOT,
     TABLE_PAGE_SIZE,
     TABLE_PROPS,
 )
@@ -25,8 +23,248 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ProxyForm
 from antidetect.proxy import ProxyFormatError
-from antidetect.store import Store
+from antidetect.store import DuplicateProxyError, Store
 from antidetect.structures import GeoInfo, Profile, Proxy, ProxyEntry
+
+
+class ProxyActions:
+    """
+    Copy, check and the edit dialog of one saved proxy for every page and the profile editor.
+    """
+
+    def __init__(self, state: GuiState):
+        self.state: GuiState = state
+        self.store: Store = state.manager.store
+        self.formatter: Formatter = Formatter()
+
+    async def check(self, proxy_id: str) -> ProxyEntry:
+        """
+        Check a proxy while its row shows the spinner.
+        """
+        self.state.checking_proxy_ids.add(proxy_id)
+        self.state.mark_changed()
+        try:
+            return await self.state.manager.check_proxy(proxy_id)
+
+        finally:
+            self.state.checking_proxy_ids.discard(proxy_id)
+            self.state.mark_changed()
+
+    def _describe_users(self, proxy_id: str) -> str:
+        """
+        Return the hint under the address: 'Used by Shop DE, Ads US: running ones take …'.
+        """
+        profiles_by_proxy: dict[str, list[Profile]] = (
+            self.store.group_profiles_by_proxy()
+        )
+        profiles: list[Profile] = profiles_by_proxy.get(proxy_id, [])
+        if not profiles:
+            return 'Any format. A new address is checked after saving.'
+
+        names: str = ', '.join(profile.name for profile in profiles[:3])
+        if len(profiles) > 3:
+            names += f' and {len(profiles) - 3} more'
+
+        return f'Used by {names}: running ones take a change on the next start.'
+
+    async def _save(
+        self,
+        proxy_id: str,
+        form: ProxyForm,
+        dialog: ui.dialog,
+        on_saved: Callable[[], None],
+    ):
+        """
+        Save the edited address, label, tags and rotation link of a proxy, check a new address.
+        """
+        try:
+            proxy: Proxy = self.store.parser.parse(form.text)
+
+        except ProxyFormatError as error:
+            ui.notify(str(error), type='warning')
+            return
+
+        rotate_url: str = form.rotate_url.strip()
+        if rotate_url and not rotate_url.startswith(('http://', 'https://')):
+            ui.notify('The rotation link starts with http:// or https://', type='warning')
+            return
+
+        old_entry: ProxyEntry = self.store.get_proxy(proxy_id)
+        old_proxy: Proxy = self.store.parse_proxy(old_entry)
+        try:
+            self.store.update_proxy(
+                proxy_id=proxy_id,
+                changes={
+                    'url': proxy.url,
+                    'label': form.label.strip(),
+                    'tags': form.tags,
+                    'rotate_url': rotate_url or None,
+                },
+            )
+
+        except DuplicateProxyError as error:
+            ui.notify(str(error), type='warning')
+            return
+
+        dialog.close()
+        self.state.mark_changed()
+        on_saved()
+        if proxy == old_proxy:
+            return
+
+        ui.notify('Saved. Checking the new address…', type='info')
+        await self.check(proxy_id)
+        on_saved()
+
+    def open_edit_dialog(self, proxy_id: str, on_saved: Callable[[], None]):
+        """
+        Open the dialog that edits one proxy.
+        """
+        entry: ProxyEntry = self.store.get_proxy(proxy_id)
+        form: ProxyForm = ProxyForm(
+            text=entry.url,
+            label=entry.label,
+            tags=list(entry.tags),
+            rotate_url=entry.rotate_url or '',
+        )
+        with ui.dialog() as dialog, ui.card().classes('w-[560px] max-w-[95vw]'):
+            ui.label('Edit proxy').classes('text-h6')
+            address_input: ui.input = ui.input('Address').bind_value(form, 'text')
+            address_input.props('outlined')
+            address_input.props['hint'] = self._describe_users(proxy_id)
+            address_input.classes('w-full text-mono')
+            with address_input.add_slot('append'):
+                saved_proxy: Proxy = self.store.parse_proxy(entry)
+                copy_button: ui.button = ui.button(icon='content_copy').props('flat round dense')
+                copy_button.props['data-copy'] = saved_proxy.url
+                copy_button.props['data-copy-note'] = f'Copied {saved_proxy.masked}'
+                copy_button.tooltip('Copy the saved address with the password')
+            label_input: ui.input = ui.input('Label', placeholder='Mobile DE #3')
+            label_input.bind_value(form, 'label').props('outlined').classes('w-full')
+            tags_input: ui.input_chips = ui.input_chips('Tags', new_value_mode='add-unique')
+            tags_input.bind_value(form, 'tags').props('outlined dense').classes('w-full')
+            rotate_input: ui.input = ui.input(
+                'Rotation link',
+                placeholder='https://provider.example/rotate?key=…',
+            ).bind_value(form, 'rotate_url').classes('w-full')
+            rotate_input.props(
+                'outlined hint="Mobile proxies: a link that changes the exit IP"',
+            )
+            with ui.row().classes('w-full justify-end'):
+                ui.button('Cancel', on_click=dialog.close).props('flat no-caps')
+                ui.button(
+                    'Save',
+                    on_click=partial(
+                        self._save,
+                        proxy_id=proxy_id,
+                        form=form,
+                        dialog=dialog,
+                        on_saved=on_saved,
+                    ),
+                ).props('unelevated no-caps')
+        dialog.open()
+
+    def generate_options(self) -> dict[str, str]:
+        """
+        Generate the proxy picker with the direct connection first.
+        """
+        options: dict[str, str] = {'': 'Direct connection, no proxy'}
+        for entry in self.store.list_proxies():
+            options[entry.proxy_id] = self.formatter.describe_proxy(
+                entry=entry,
+                proxy=self.store.parse_proxy(entry),
+            )
+
+        return options
+
+    def _show_copy_target(
+        self,
+        copy_button: ui.button,
+        proxy_id: str | None,
+    ):
+        """
+        Point the copy button at the picked proxy, hide it without one.
+        """
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(
+            proxy_id or '',
+        )
+        copy_button.set_visibility(bool(entry))
+        if not entry:
+            return
+
+        proxy: Proxy = self.store.parse_proxy(entry)
+        copy_button.props['data-copy'] = proxy.url
+        copy_button.props['data-copy-note'] = f'Copied {proxy.masked}'
+        copy_button.update()
+
+    def _refresh_picked(
+        self,
+        proxy_select: ui.select,
+        copy_button: ui.button,
+        on_saved: Callable[[], None],
+    ):
+        """
+        Refresh the picker and its copy button after an edit of the picked proxy.
+        """
+        on_saved()
+        self._show_copy_target(
+            copy_button=copy_button,
+            proxy_id=proxy_select.value,
+        )
+
+    def _edit_picked(
+        self,
+        proxy_select: ui.select,
+        copy_button: ui.button,
+        on_saved: Callable[[], None],
+    ):
+        """
+        Open the edit dialog of the proxy picked in a select.
+        """
+        if not proxy_select.value:
+            return
+
+        self.open_edit_dialog(
+            proxy_id=proxy_select.value,
+            on_saved=partial(
+                self._refresh_picked,
+                proxy_select=proxy_select,
+                copy_button=copy_button,
+                on_saved=on_saved,
+            ),
+        )
+
+    def add_picker_buttons(
+        self,
+        proxy_select: ui.select,
+        on_saved: Callable[[], None],
+    ):
+        """
+        Add the copy and edit buttons of the proxy picked in a select.
+        """
+        copy_button: ui.button = ui.button(icon='content_copy')
+        copy_button.props('flat round dense').tooltip('Copy with the password')
+        edit_button: ui.button = ui.button(
+            icon='edit',
+            on_click=partial(
+                self._edit_picked,
+                proxy_select=proxy_select,
+                copy_button=copy_button,
+                on_saved=on_saved,
+            ),
+        )
+        edit_button.props('flat round dense').tooltip('Edit the proxy')
+        edit_button.bind_visibility_from(proxy_select, 'value', backward=bool)
+        proxy_select.on_value_change(
+            lambda event: self._show_copy_target(
+                copy_button=copy_button,
+                proxy_id=event.value,
+            ),
+        )
+        self._show_copy_target(
+            copy_button=copy_button,
+            proxy_id=proxy_select.value,
+        )
 
 
 class ProxiesPage:
@@ -38,6 +276,7 @@ class ProxiesPage:
         self.state: GuiState = state
         self.store: Store = state.manager.store
         self.formatter: Formatter = Formatter()
+        self.proxy_actions: ProxyActions = ProxyActions(state)
         self.search: str = ''
         self.seen_version: int = -1
         self.table: ui.table | None = None
@@ -46,35 +285,35 @@ class ProxiesPage:
 
     def _generate_check_cells(self, entry: ProxyEntry) -> dict:
         """
-        Generate the status, location and latency cells of a row.
+        Generate the location and last check cells of a row.
         """
         if entry.proxy_id in self.state.checking_proxy_ids:
             return {
-                'status': 'starting',
                 'location_hint': 'Checking…',
-                'latency': '',
-                'latency_sort': 0,
+                'last_check_sort': 0,
             }
 
         if not entry.check:
             return {
                 'status_icon': 'radio_button_unchecked',
                 'status_color': 'grey-6',
-                'status_text': 'Not checked',
+                'check_title': 'Not checked',
                 'location_hint': 'Not checked yet',
-                'latency': '',
-                'latency_sort': 0,
+                'last_check_sort': 10 ** 7,
             }
 
+        latency_ms: int = entry.check.latency_ms or 0
+        check_title: str = 'Failed'
+        if entry.check.is_ok:
+            check_title = f'{latency_ms}\u00a0ms' if latency_ms else 'Working'
         cells: dict = {
             'status_icon': 'circle' if entry.check.is_ok else 'error',
             'status_color': 'positive' if entry.check.is_ok else 'negative',
-            'status_text': 'Working' if entry.check.is_ok else entry.check.error,
+            'check_title': check_title,
             'location_hint': 'Check failed',
             'error': entry.check.error or '',
-            'latency': f'{entry.check.latency_ms}\u00a0ms' if entry.check.latency_ms else '',
-            'latency_sort': entry.check.latency_ms or 0,
-            'latency_class': 'text-negative' if (entry.check.latency_ms or 0) > 3000 else '',
+            'last_check_sort': latency_ms if entry.check.is_ok else 10 ** 6,
+            'latency_class': 'text-negative' if latency_ms > 3000 else '',
         }
         if entry.check.geo:
             geo: GeoInfo = entry.check.geo
@@ -93,17 +332,21 @@ class ProxiesPage:
         Generate a table row of a saved proxy.
         """
         proxy: Proxy = self.store.parse_proxy(entry)
+        details: list[str] = [proxy.username or '', proxy.scheme, entry.label]
         row: dict = {
             'proxy_id': entry.proxy_id,
-            'status': 'checked',
+            'host': self.formatter.host_port(proxy),
+            'details': ' · '.join(part for part in details if part),
             'address': self.formatter.address(proxy),
-            'label': entry.label,
+            'proxy_url': proxy.url,
+            'copy_note': f'Copied {proxy.masked}',
+            'has_password': bool(proxy.password),
+            'copy_hint': 'Copy with the password' if proxy.password else 'Copy the address',
             'tags': entry.tags,
             'rotate_url': entry.rotate_url or '',
             'used_by': [profile.name for profile in profiles],
             'used_by_count': len(profiles),
             'checked': self.formatter.ago(entry.check.checked_at) if entry.check else '',
-            'checked_sort': entry.check.checked_at.isoformat() if entry.check else '',
             'checking': entry.proxy_id in self.state.checking_proxy_ids,
             'location_sort': '',
         }
@@ -120,7 +363,8 @@ class ProxiesPage:
             return True
 
         geo: GeoInfo | None = entry.check.geo if entry.check else None
-        parts: list[str] = [entry.url, entry.label, *entry.tags]
+        address: str = self.formatter.address(self.store.parse_proxy(entry))
+        parts: list[str] = [address, entry.label, *entry.tags]
         if geo:
             parts += [geo.ip, geo.country_code, geo.city or '', geo.timezone]
 
@@ -340,72 +584,6 @@ class ProxiesPage:
                 ).props('unelevated no-caps')
         dialog.open()
 
-    def _save_proxy(self, proxy_id: str, form: ProxyForm, dialog: ui.dialog):
-        """
-        Save the edited address, label, tags and rotation link of a proxy.
-        """
-        try:
-            proxy: Proxy = self.store.parser.parse(form.text)
-
-        except ProxyFormatError as error:
-            ui.notify(str(error), type='warning')
-            return
-
-        rotate_url: str = form.rotate_url.strip()
-        if rotate_url and not rotate_url.startswith(('http://', 'https://')):
-            ui.notify('The rotation link starts with http:// or https://', type='warning')
-            return
-
-        self.store.update_proxy(
-            proxy_id=proxy_id,
-            changes={
-                'url': proxy.url,
-                'label': form.label.strip(),
-                'tags': form.tags,
-                'rotate_url': rotate_url or None,
-            },
-        )
-        dialog.close()
-        self.state.mark_changed()
-
-    def open_edit_dialog(self, proxy_id: str):
-        """
-        Open the dialog that edits one proxy.
-        """
-        entry: ProxyEntry = self.store.get_proxy(proxy_id)
-        form: ProxyForm = ProxyForm(
-            text=entry.url,
-            label=entry.label,
-            tags=list(entry.tags),
-            rotate_url=entry.rotate_url or '',
-        )
-        with ui.dialog() as dialog, ui.card().classes('w-[560px] max-w-[95vw]'):
-            ui.label('Edit proxy').classes('text-h6')
-            address_input: ui.input = ui.input('Address').bind_value(form, 'text')
-            address_input.props('outlined').classes('w-full text-mono')
-            label_input: ui.input = ui.input('Label', placeholder='Mobile DE #3')
-            label_input.bind_value(form, 'label').props('outlined').classes('w-full')
-            self._add_tags_input(form)
-            rotate_input: ui.input = ui.input(
-                'Rotation link',
-                placeholder='https://provider.example/rotate?key=…',
-            ).bind_value(form, 'rotate_url').classes('w-full')
-            rotate_input.props(
-                'outlined hint="Mobile proxies: a link that changes the exit IP"',
-            )
-            with ui.row().classes('w-full justify-end'):
-                ui.button('Cancel', on_click=dialog.close).props('flat no-caps')
-                ui.button(
-                    'Save',
-                    on_click=partial(
-                        self._save_proxy,
-                        proxy_id=proxy_id,
-                        form=form,
-                        dialog=dialog,
-                    ),
-                ).props('unelevated no-caps')
-        dialog.open()
-
     def _create_profiles(self, form: ProxyForm, dialog: ui.dialog):
         """
         Create one profile per selected proxy.
@@ -471,14 +649,14 @@ class ProxiesPage:
         """
         form: ProxyForm = ProxyForm()
         with ui.dialog() as dialog, ui.card().classes('w-[480px]'):
-            ui.label(f'Hand out {len(self.table.selected)} proxies').classes('text-h6')
+            ui.label(f'Assign {len(self.table.selected)} proxies to profiles').classes('text-h6')
             hint: str = 'Profiles get the proxies in turn: first, second, …, first again.'
             ui.label(hint).classes('text-grey-7')
             ui.switch('Only profiles without a proxy').bind_value(form, 'only_free_profiles')
             with ui.row().classes('w-full justify-end'):
                 ui.button('Cancel', on_click=dialog.close).props('flat no-caps')
                 ui.button(
-                    'Hand out',
+                    'Assign',
                     on_click=partial(
                         self._assign_to_profiles,
                         form=form,
@@ -556,10 +734,10 @@ class ProxiesPage:
         """
         proxy_id: str = event.args['proxy_id']
         if event_name == 'edit':
-            self.open_edit_dialog(proxy_id)
-        elif event_name == 'copy':
-            ui.clipboard.write(self.store.get_proxy(proxy_id).url)
-            ui.notify('Copied with the password', type='info')
+            self.proxy_actions.open_edit_dialog(
+                proxy_id=proxy_id,
+                on_saved=self.refresh,
+            )
         elif event_name == 'delete':
             self.confirm_delete([proxy_id])
 
@@ -606,7 +784,7 @@ class ProxiesPage:
             bulk_actions: list[tuple[str, str, Callable[[], object]]] = [
                 ('Check', 'travel_explore', self.check_selected),
                 ('Create profiles', 'person_add', self.open_create_profiles),
-                ('Hand out', 'call_split', self.open_assign_dialog),
+                ('Assign to profiles', 'call_split', self.open_assign_dialog),
                 ('Delete', 'delete_outline', self.delete_selected),
             ]
             for title, icon, handler in bulk_actions:
@@ -630,17 +808,15 @@ class ProxiesPage:
             pagination={'rowsPerPage': TABLE_PAGE_SIZE},
             on_select=self._show_bulk_bar,
         ).props(TABLE_PROPS).classes('w-full sticky-table')
-        self.table.add_slot('body-cell-status', STATUS_SLOT)
         self.table.add_slot('body-cell-location', PROXY_LOCATION_SLOT)
         self.table.add_slot('body-cell-address', PROXY_ADDRESS_SLOT)
-        self.table.add_slot('body-cell-latency', PROXY_LATENCY_SLOT)
+        self.table.add_slot('body-cell-last_check', PROXY_LAST_CHECK_SLOT)
         self.table.add_slot('body-cell-used_by', PROXY_USED_BY_SLOT)
-        self.table.add_slot('body-cell-checked', PROXY_CHECKED_SLOT)
         self.table.add_slot('body-cell-actions', PROXY_ACTIONS_SLOT)
         self.table.add_slot('no-data', NO_PROXIES_SLOT)
         self.table.on('check', lambda event: self.check_proxies([event.args['proxy_id']]))
         self.table.on('rotate', lambda event: self.rotate_proxy(event.args['proxy_id']))
-        for event_name in ('edit', 'copy', 'delete'):
+        for event_name in ('edit', 'delete'):
             self.table.on(
                 event_name,
                 partial(self._handle_row_event, event_name),

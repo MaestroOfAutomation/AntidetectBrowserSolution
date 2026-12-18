@@ -1,16 +1,18 @@
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from antidetect import device as device_module
 from antidetect.constants import (
     DEVICE_MEMORY_CHOICES,
     DEVICE_PRESETS_BY_PLATFORM,
     DEVICE_TABLE,
     HARDWARE_CONCURRENCY_CHOICES,
 )
-from antidetect.device import DeviceCatalog
+from antidetect.device import DeviceCatalog, HostDevice
 from antidetect.store import Store
 from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
 
@@ -136,3 +138,48 @@ def test_linux_device_of_table_three_with_webgpu(preset):
     intel = re.fullmatch(r'ANGLE \(Intel, Mesa Intel\(R\) .+ \((TGL|ADL|RPL|MTL|ARL)\b[^)]*\), OpenGL ES 3\.2\)', preset.gpu_renderer)
     nvidia = re.fullmatch(r'ANGLE \(NVIDIA Corporation, NVIDIA GeForce RTX [345]0\d0.*/PCIe/SSE2, OpenGL ES 3\.2\)', preset.gpu_renderer)
     assert intel or nvidia
+
+
+@pytest.mark.parametrize(
+    ('memory_mb', 'memory_gb'),
+    [
+        (1024, 2),
+        (3072, 2),
+        (8192, 8),
+        (16179, 16),
+        (24576, 16),
+        (49152, 32),
+        (131072, 32),
+    ],
+)
+def test_device_memory_rounded_like_chrome(memory_mb: int, memory_gb: int):
+    """Память компьютера — как navigator.deviceMemory у Chrome: ближайшая степень двойки в 2..32 ГБ."""
+    assert HostDevice.round_device_memory(memory_mb) == memory_gb
+
+
+@pytest.mark.parametrize(
+    ('system', 'arch', 'brand', 'chip'),
+    [
+        ('darwin', 'arm64', 'Apple M2 Pro\n', 'Apple M2 Pro'),
+        ('darwin', 'x86_64', 'Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz\n', None),
+        ('linux', 'arm64', 'Apple M2 Pro\n', None),
+    ],
+)
+def test_apple_chip_only_on_apple_silicon(
+    monkeypatch: pytest.MonkeyPatch,
+    system: str,
+    arch: str,
+    brand: str,
+    chip: str | None,
+):
+    """Имя чипа есть только у Mac на Apple silicon: у Intel Mac это процессор, не видеокарта."""
+    HostDevice.find_apple_chip.cache_clear()
+    monkeypatch.setattr(device_module.sys, 'platform', system)
+    monkeypatch.setattr(device_module, 'machine', lambda: arch)
+    monkeypatch.setattr(
+        device_module.subprocess,
+        'run',
+        lambda *_, **__: subprocess.CompletedProcess(args=[], returncode=0, stdout=brand),
+    )
+    assert HostDevice.find_apple_chip() == chip
+    HostDevice.find_apple_chip.cache_clear()

@@ -187,8 +187,12 @@ with the CPU threads, memory and screen of a computer that has this card, such a
 `windows-iris-xe-i5-1135g7` or `windows-rtx-4060-i5-12400f`. Without `device` the seed draws one,
 and common devices come more often, by the share of their graphics card in the Chrome traffic that
 [fingerprint-suite](https://github.com/apify/fingerprint-suite) collects. A profile keeps its
-device when the list changes. In the GUI the editor of a profile has the same lists, **Auto** and
-**New device**, and changes the graphics card, cores, memory or screen of any device.
+device when the list changes. In the GUI the editor of a profile shows what sites see: the device,
+its graphics card, CPU cores, memory, screen and window, and the IP, timezone, languages and WebRTC
+from the proxy. **New fingerprint** draws another device, **Customize device** has the same lists
+and changes the graphics card, cores, memory or screen of any device. The menu of a profile row
+gives it a new fingerprint or resets its browser data: cookies, logins, history, cache and saved
+tabs.
 
 <p align="center">
 <picture>

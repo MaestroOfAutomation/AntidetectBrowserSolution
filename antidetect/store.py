@@ -13,8 +13,11 @@ from antidetect.constants import (
     CHECKOUT_EXTENSIONS_PATH,
     CLONED_PROFILE_FIELDS,
     DATA_PATH_ENV,
+    DEVICE_BOUND_KEYS,
+    DEVICE_TABLE,
     EXTENSIONS_DIR,
     HOME_DATA_DIR,
+    OLD_BROWSER_DIR_PREFIX,
     PROFILE_FILE,
     PROFILES_DIR,
     PROXIES_FILE,
@@ -28,6 +31,7 @@ from antidetect.structures import (
     ProxyCheck,
     ProxyEntry,
     Settings,
+    generate_short_id,
     utc_now,
 )
 
@@ -47,6 +51,12 @@ class ProxyNotFoundError(LookupError):
 class DuplicateNameError(ValueError):
     """
     Another profile has this name.
+    """
+
+
+class DuplicateProxyError(ValueError):
+    """
+    Another saved proxy has this address.
     """
 
 
@@ -226,6 +236,12 @@ class Store:
 
         return self.determine_profile_path(profile) / BROWSER_DIR
 
+    def has_browser_data(self, profile: Profile) -> bool:
+        """
+        Check if the browser of a profile started once: Chrome writes 'Local State' first.
+        """
+        return (self.determine_browser_path(profile) / 'Local State').exists()
+
     def save_profile(self, profile: Profile) -> Profile:
         """
         Save a new or changed profile.
@@ -271,6 +287,56 @@ class Store:
         )
 
         return self.save_profile(clone)
+
+    @staticmethod
+    def generate_fingerprint_changes(
+        fingerprint_config: dict[str, JsonValue],
+        seed: int,
+    ) -> dict[str, JsonValue]:
+        """
+        Generate the fields of a new fingerprint with the Auto device of the newest table.
+        """
+        kept_config: dict[str, JsonValue] = {
+            key: value
+            for key, value in fingerprint_config.items()
+            if key not in DEVICE_BOUND_KEYS
+        }
+
+        return {
+            'seed': seed,
+            'device': None,
+            'device_table': DEVICE_TABLE,
+            'fingerprint_config': kept_config,
+        }
+
+    def renew_fingerprint(self, profile_id: str, seed: int) -> Profile:
+        """
+        Give a profile a new seed and the Auto device of the newest table.
+        """
+        profile: Profile = self.get_profile(profile_id)
+        changes: dict[str, JsonValue] = self.generate_fingerprint_changes(
+            fingerprint_config=profile.fingerprint_config,
+            seed=seed,
+        )
+
+        return self.update_profile(profile_id=profile_id, changes=changes)
+
+    def detach_browser_data(self, profile_id: str) -> Path | None:
+        """
+        Move the own browser folder of a profile aside, forget its saved tabs and its 1.x folder.
+        """
+        profile: Profile = self.get_profile(profile_id)
+        browser_path: Path = self.determine_profile_path(profile) / BROWSER_DIR
+        old_path: Path | None = None
+        if browser_path.exists():
+            old_path = browser_path.with_name(f'{OLD_BROWSER_DIR_PREFIX}{generate_short_id()}')
+            browser_path.rename(old_path)
+        self.update_profile(
+            profile_id=profile_id,
+            changes={'data_dir': None, 'tabs': []},
+        )
+
+        return old_path
 
     def delete_profile(self, profile_id: str):
         """
@@ -344,12 +410,23 @@ class Store:
 
     def update_proxy(self, proxy_id: str, changes: dict) -> ProxyEntry:
         """
-        Apply field changes to a saved proxy.
+        Apply field changes to a saved proxy, without the check of its old address.
         """
         entry: ProxyEntry = self.get_proxy(proxy_id)
         changed: ProxyEntry = ProxyEntry.model_validate(
             entry.model_dump() | changes,
         )
+        proxy: Proxy = self.parse_proxy(changed)
+        if proxy != self.parse_proxy(entry):
+            other_proxies: list[Proxy] = [
+                self.parse_proxy(other)
+                for other in self.proxy_by_id.values()
+                if other.proxy_id != proxy_id
+            ]
+            if proxy in other_proxies:
+                raise DuplicateProxyError(f'Proxy {proxy.masked} is saved already')
+
+            changed = changed.model_copy(update={'check': None})
         self.proxy_by_id[proxy_id] = changed
         self._save_proxies()
 

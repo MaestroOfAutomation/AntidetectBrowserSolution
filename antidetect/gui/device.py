@@ -11,7 +11,6 @@ from antidetect.constants import (
     HARDWARE_CONCURRENCY_CHOICES,
 )
 from antidetect.device import DeviceCatalog
-from antidetect.gui.constants import HOST_DEVICE_HINT
 from antidetect.gui.structures import ProfileForm
 from antidetect.structures import DevicePreset, FingerprintPlatform, Profile
 
@@ -327,10 +326,4 @@ class DeviceFields:
             self.form,
             'fingerprint_platform',
             backward=self.is_other_platform,
-        )
-        host_hint: ui.label = ui.label(HOST_DEVICE_HINT).classes('text-caption text-grey-7')
-        host_hint.bind_visibility_from(
-            self.form,
-            'fingerprint_platform',
-            backward=lambda name: not self.is_other_platform(name),
         )

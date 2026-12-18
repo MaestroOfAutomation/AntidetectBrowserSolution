@@ -1,4 +1,9 @@
 import asyncio
+import os
+import shutil
+import socket
+import stat
+import sys
 from asyncio.subprocess import PIPE, STDOUT, Process
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -10,6 +15,7 @@ from loguru import logger
 from patchright._impl._driver import get_driver_env
 
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
+from antidetect.constants import BROWSER_DIR, CHROME_LOCK_FILE
 from antidetect.geo import GeoLocator
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.legacy import LegacyConverter
@@ -163,9 +169,12 @@ class ProfileManager:
         Check a saved proxy and save the result.
         """
         entry: ProxyEntry = self.store.get_proxy(proxy_id)
-        check: ProxyCheck = await self.locator.check_proxy(
-            self.store.parse_proxy(entry),
-        )
+        proxy: Proxy = self.store.parse_proxy(entry)
+        check: ProxyCheck = await self.locator.check_proxy(proxy)
+        current_entry: ProxyEntry = self.store.get_proxy(proxy_id)
+        # Workaround: an edit of the address during the check, the result is of the old proxy.
+        if self.store.parse_proxy(current_entry) != proxy:
+            return current_entry
 
         return self.store.save_proxy_check(proxy_id=proxy_id, check=check)
 
@@ -357,6 +366,8 @@ class ProfileManager:
         profile: Profile = self.store.get_profile(profile_id)
         state: RuntimeState = self.determine_state(profile.profile_id)
         async with state.lock:
+            # Workaround: a reset of the data changes the profile while this start waits here.
+            profile = self.store.get_profile(profile.profile_id)
             if state.session:
                 raise ProfileAlreadyRunningError(
                     f'Profile {profile.name} is running already',
@@ -412,6 +423,100 @@ class ProfileManager:
         session.closed.set()
         if state.tracker:
             await state.tracker
+
+    @staticmethod
+    def is_locked_by_chrome(browser_path: Path) -> bool:
+        """
+        Check if a live Chrome of this computer holds a folder: SingletonLock -> 'host-12345'.
+        """
+        try:
+            target: str = os.readlink(browser_path / CHROME_LOCK_FILE)
+
+        except OSError:
+            return False
+
+        host, _, raw_pid = target.rpartition('-')
+        if host != socket.gethostname() or not raw_pid.isdigit():
+            return False
+
+        try:
+            os.kill(int(raw_pid), 0)
+
+        except ProcessLookupError:
+            return False
+
+        except PermissionError:
+            return True
+
+        return True
+
+    @staticmethod
+    def _delete_again(
+        function: Callable[[str], None],
+        path: str,
+        _error: object,
+    ):
+        """
+        Delete a read-only file of Chrome again after making it writable, log a file that stays.
+        """
+        # Python 3.13 reports a folder it cannot read as onexc(os.open, 'Default/Cache', error).
+        if function not in (os.remove, os.unlink, os.rmdir):
+            logger.warning('Old browser data not deleted', path=path)
+            return
+
+        try:
+            os.chmod(path, stat.S_IRWXU)
+            function(path)
+
+        except OSError:
+            logger.exception('Old browser data not deleted', path=path)
+
+    def _delete_folder(self, path: Path):
+        """
+        Delete a folder with read-only files in it.
+        """
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=self._delete_again)
+            return
+
+        shutil.rmtree(path, onerror=self._delete_again)
+
+    async def reset_browser_data(
+        self,
+        profile_id: str,
+        seed: int | None = None,
+    ):
+        """
+        Close the browser of a profile, delete its data and tabs, renew its fingerprint by a seed.
+        """
+        profile: Profile = self.store.get_profile(profile_id)
+        state: RuntimeState = self.determine_state(profile.profile_id)
+        profile_path: Path = self.store.determine_profile_path(profile)
+        browser_path: Path = profile_path / BROWSER_DIR
+        async with state.lock:
+            was_running: bool = bool(state.session)
+            await self.stop(profile.profile_id)
+            # Chrome takes its lock away a moment after the window of a stopped profile closes.
+            for _ in range(30 if was_running else 1):
+                if not self.is_locked_by_chrome(browser_path):
+                    break
+
+                await asyncio.sleep(0.1)
+            else:
+                raise ProfileAlreadyRunningError(
+                    f'{profile.name} runs in another program: close it there first',
+                )
+
+            old_path: Path | None = self.store.detach_browser_data(
+                profile.profile_id,
+            )
+            if seed is not None:
+                self.store.renew_fingerprint(
+                    profile_id=profile.profile_id,
+                    seed=seed,
+                )
+        if old_path:
+            await asyncio.to_thread(self._delete_folder, old_path)
 
     async def stop_all(self):
         """
