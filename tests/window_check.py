@@ -2,6 +2,7 @@
 Настоящие окна против того же браузера, запущенного руками на этом компьютере: библиотека и /cdp.
 
 python tests/window_check.py window-report chrome chromium
+python tests/window_check.py window-report app: своё окно приложения, только Windows
 """
 import asyncio
 import json
@@ -21,7 +22,13 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from patchright.async_api import BrowserContext, Page, async_playwright
+from patchright.async_api import (
+    BrowserContext,
+    Error as PatchrightError,
+    Page,
+    Playwright,
+    async_playwright,
+)
 
 from antidetect import AsyncAntidetect
 from antidetect.browser import ChromeSetup
@@ -46,6 +53,14 @@ $graphics = [System.Drawing.Graphics]::FromImage($picture)
 $graphics.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
 $picture.Save('PATH')
 """
+
+
+def find_free_port() -> int:
+    """Находит свободный порт."""
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+
+        return probe.getsockname()[1]
 
 
 class Site(ThreadingHTTPServer):
@@ -136,6 +151,36 @@ class Desktop:
         completed = self.run(*command)
         if completed.returncode or not path.exists():
             print(f'  no screenshot {path.name}: {completed.stderr.strip()[:300]}')
+
+
+class App:
+    """Команда gui в своём процессе."""
+
+    def __init__(self, data_path: Path, log_path: Path, options: list[str], env: dict[str, str]):
+        self.port: int = find_free_port()
+        self.url: str = f'http://127.0.0.1:{self.port}'
+        with log_path.open('w', encoding='utf-8') as log:
+            self.process = subprocess.Popen(
+                [sys.executable, '-m', 'antidetect', 'gui', '--port', str(self.port), *options],
+                cwd=data_path,
+                env=os.environ | {'ANTIDETECT_HOME': str(data_path)} | env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if IS_WINDOWS else 0,
+            )
+
+    def stop(self) -> bool:
+        """Просит выйти, как Ctrl+C в терминале, и говорит, вышло ли приложение за 30 с."""
+        self.process.send_signal(signal.CTRL_BREAK_EVENT if IS_WINDOWS else signal.SIGTERM)
+        try:
+            self.process.wait(timeout=30.0)
+
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+
+            return False
+
+        return True
 
 
 class HandBrowser:
@@ -533,36 +578,24 @@ class WindowCheck:
     async def check_app(self):
         """Приложение без своего окна открывает профиль для клиента /cdp и закрывает после него."""
         who = f'{self.browser}-cdp'
-        with socket.socket() as probe:
-            probe.bind(('127.0.0.1', 0))
-            port = str(probe.getsockname()[1])
-        with (self.out_path / f'{self.browser}-app.log').open('w', encoding='utf-8') as log:
-            app = subprocess.Popen(
-                [sys.executable, '-m', 'antidetect', 'gui', '--no-show', '--port', port],
-                cwd=self.work_path,
-                env=os.environ | {'ANTIDETECT_HOME': str(self.data_path)},
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if IS_WINDOWS else 0,
-            )
-        address = f'ws://127.0.0.1:{port}/cdp/First?start=true&stop=true'
+        app = App(
+            data_path=self.data_path,
+            log_path=self.out_path / f'{self.browser}-app.log',
+            options=['--no-show'],
+            env={},
+        )
+        address = f'ws://127.0.0.1:{app.port}/cdp/First?start=true&stop=true'
         try:
-            await self.wait_stopped(f'http://127.0.0.1:{port}')
+            await self.wait_stopped(app.url)
             async with async_playwright() as playwright:
                 browser = await playwright.chromium.connect_over_cdp(address)
                 await self.visit(context=browser.contexts[0], who=who)
                 self.take_screenshot('app')
                 await browser.close()
-            await self.wait_stopped(f'http://127.0.0.1:{port}')
+            await self.wait_stopped(app.url)
 
         finally:
-            app.send_signal(signal.CTRL_BREAK_EVENT if IS_WINDOWS else signal.SIGTERM)
-            try:
-                app.wait(timeout=30.0)
-
-            except subprocess.TimeoutExpired:
-                app.kill()
-                self.journal.fail(who, 'the app quits', 'it runs 30 s after the signal')
+            self.journal.expect(who, 'the app quits', app.stop(), 'it runs 30 s after the signal')
         await self.expect_no_processes(who)
         visit = Visit(who=who, site=self.site, journal=self.journal)
         visit.check(['kept=First', 'session=First'])
@@ -585,6 +618,70 @@ class WindowCheck:
             self.journal.note(self.browser, 'no window by hand to compare the profiles with')
 
 
+class AppWindow:
+    """Своё окно приложения в Windows: pywebview показывает страницу в WebView2."""
+
+    def __init__(self, journal: Journal, out_path: Path, work_path: Path):
+        self.journal = journal
+        self.out_path = out_path
+        self.data_path = work_path / 'app'
+        self.data_path.mkdir()
+
+    @staticmethod
+    async def find_page(playwright: Playwright, debug_url: str, app_url: str) -> Page:
+        """Ждёт окно и возвращает его страницу."""
+        deadline = time.monotonic() + 90.0
+        while time.monotonic() < deadline:
+            await asyncio.sleep(0.5)
+            try:
+                browser = await playwright.chromium.connect_over_cdp(debug_url)
+
+            except PatchrightError:
+                continue
+
+            for page in browser.contexts[0].pages:
+                if page.url.startswith(app_url):
+                    return page
+
+            await browser.close()
+
+        raise AssertionError('no window for 90 s')
+
+    async def check(self):
+        """Текст в окне выделяется мышью: без text_select pywebview это запрещает."""
+        who = 'app-window'
+        debug_port = find_free_port()
+        debug_url = f'http://127.0.0.1:{debug_port}'
+        app = App(
+            data_path=self.data_path,
+            log_path=self.out_path / f'{who}.log',
+            options=['--native'],
+            env={'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': f'--remote-debugging-port={debug_port}'},
+        )
+        try:
+            async with async_playwright() as playwright:
+                page = await self.find_page(playwright, debug_url=debug_url, app_url=app.url)
+                # Запрет вставляет скрипт pywebview, он приходит после страницы.
+                mark = 'window.pywebview?.token'
+                async with asyncio.timeout(60.0):
+                    while not await page.evaluate(mark, isolated_context=False):
+                        await asyncio.sleep(0.2)
+                style = await page.evaluate('getComputedStyle(document.body).userSelect')
+                self.journal.expect(who, 'user-select of the page', style != 'none', style)
+                await page.dblclick('.page-title')
+                selected = await page.evaluate('getSelection().toString().trim()')
+                self.journal.expect(who, 'text can be selected', selected == 'Profiles', selected)
+                Desktop().take_screenshot(self.out_path / f'{who}.png')
+
+        except Exception as error:
+            log_text = (self.out_path / f'{who}.log').read_text(encoding='utf-8', errors='replace')
+            self.journal.fail(who, 'runs to its end', f'{error!r}; {log_text[-400:]}')
+            Desktop().take_screenshot(self.out_path / f'{who}-failed.png')
+
+        finally:
+            self.journal.expect(who, 'the app quits', app.stop(), 'it runs 30 s after the signal')
+
+
 async def main():
     """Проверяет браузеры по очереди, складывает отчёт и снимки экрана в папку."""
     # Python в Windows пишет в трубу не в UTF-8: на имени голоса «Google 日本語» он бы упал.
@@ -594,6 +691,10 @@ async def main():
     work_path = Path(tempfile.mkdtemp(prefix='antidetect-window-')).resolve()
     site, journal = Site(), Journal()
     for browser in sys.argv[2:]:
+        if browser == 'app':
+            await AppWindow(journal=journal, out_path=out_path, work_path=work_path).check()
+            continue
+
         await WindowCheck(
             browser=browser,
             site=site,
