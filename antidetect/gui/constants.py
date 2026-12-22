@@ -423,7 +423,8 @@ RENEW_MAC_TEXT = (
     'another model in the profile.'
 )
 RESET_TEXT = (
-    'Cookies, logins, visited pages and saved tabs are deleted. Settings, proxy and tags stay.'
+    'Cookies, logins, visited pages and saved tabs are deleted. '
+    'Settings, proxy, tags and history stay.'
 )
 DELETE_TEXT = 'Their cookies and logins are deleted from this computer. There is no undo.'
 DELETE_ONE_TEXT = 'Its cookies and logins are deleted from this computer. There is no undo.'
