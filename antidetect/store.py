@@ -629,6 +629,17 @@ class Store:
 
         return self.determine_profile_path(profile) / BROWSER_DIR
 
+    @staticmethod
+    def is_browser_started(user_data_dir: Path) -> bool:
+        """
+        Check if a browser has run in the folder of a profile.
+        """
+        # Imported cookies bring only 'Local State', a start that failed leaves only 'Preferences'.
+        return (
+            (user_data_dir / 'Local State').exists()
+            and (user_data_dir / 'Default' / 'Preferences').exists()
+        )
+
     def has_browser_data(self, profile: Profile) -> bool:
         """
         Check if the browser of a profile started once: Chrome writes 'Local State' first.
