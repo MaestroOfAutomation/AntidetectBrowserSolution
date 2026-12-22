@@ -416,5 +416,8 @@ the zone of the server, or give profiles a proxy.
   `ANTIDETECT_NO_SANDBOX=1`, the image of the app has it.
 - On macOS Chrome keeps the system UI language for `Intl`. `navigator.languages` and
   `Accept-Language` follow the proxy.
+- Keep the data folder on a disk of the computer. On a Mac Chrome saves no cookies and no site data on a
+  network drive (SMB). One computer at a time opens a profile: a second one says which computer has it
+  open, but not on every network drive.
 - On a Mac with Apple silicon, run the app on an arm64 Python, as the install script does. On a Python for Intel
   the app starts its browsers slower. **Update and restart** moves an app that uv installed to an arm64 Python.

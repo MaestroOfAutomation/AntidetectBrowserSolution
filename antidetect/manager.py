@@ -22,7 +22,7 @@ from antidetect.browser import (
     BrowserUnavailableError,
     ChromeProcess,
     ChromeSetup,
-    OpenInContainerError,
+    OpenOnComputerError,
 )
 from antidetect.constants import (
     BROWSER_DIR,
@@ -754,7 +754,7 @@ class ProfileManager:
                 known_geo=known_geo,
             )
 
-        except OpenInContainerError as error:
+        except OpenOnComputerError as error:
             raise ProfileOpenElsewhereError(str(error)) from error
 
         except PlaywrightError as error:

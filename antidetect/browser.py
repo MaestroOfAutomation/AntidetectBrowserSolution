@@ -11,6 +11,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 from time import monotonic, sleep, time, time_ns
+from typing import BinaryIO
 from urllib.parse import urlsplit
 
 import patchright
@@ -80,6 +81,7 @@ from antidetect.constants import (
     NEW_TAB_URL,
     NO_SANDBOX_ENV,
     OPEN_IN_CONTAINER_TEXT,
+    OPEN_ON_COMPUTER_TEXT,
     PAINT_HOLDING_FEATURE,
     PATCHRIGHT_FEATURES_END,
     PATCHRIGHT_FEATURES_START,
@@ -141,7 +143,13 @@ class FingerprintConfigError(ValueError):
     """
 
 
-class OpenInContainerError(RuntimeError):
+class OpenOnComputerError(RuntimeError):
+    """
+    Another computer has the browser of a profile open.
+    """
+
+
+class OpenInContainerError(OpenOnComputerError):
     """
     Another container has the browser of a profile open.
     """
@@ -182,42 +190,55 @@ class ChromeProcess:
 
         return int(raw_pid)
 
-    def _find_container(self) -> str | None:
+    def _find_other_host(self) -> str | None:
         """
-        Find the name of another container in the lock of the folder.
+        Find the name of another computer or container in the lock of the folder.
         """
-        if not any(path.exists() for path in CONTAINER_MARK_PATHS):
-            return None
-
+        # A Mac gets another name with another network too: 'MacBook-Pro.local' -> 'mac.fritz.box'.
         host, _ = self._read_lock()
-        if (
-                host == socket.gethostname()
-                or not re.fullmatch(CONTAINER_HOST_PATTERN, host)
-        ):
-            return None
 
-        return host
+        return host if host and host != socket.gethostname() else None
 
-    def _has_open_databases(self) -> bool:
+    @staticmethod
+    def _is_locked(lock_path: Path) -> bool:
         """
-        Check if a Chrome of any container on this computer has the databases of the folder open.
+        Check if a running Chrome holds a lock file of its databases.
         """
-        for lock_path in self.browser_path.glob(DATABASE_LOCKS_PATTERN):
-            with lock_path.open('r+b') as lock_file:
-                try:
-                    fcntl.lockf(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            lock_file: BinaryIO = lock_path.open('r+b')
 
-                except OSError:
-                    return True
+        except OSError:
+            return False
+
+        with lock_file:
+            try:
+                fcntl.lockf(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            except (BlockingIOError, PermissionError):
+                # Another Linux computer on an SMB drive: '[Errno 13] Permission denied'.
+                return True
+
+            except OSError:
+                # A Mac has no locks on an SMB drive: '[Errno 45] Operation not supported'.
+                return False
 
         return False
 
+    def _has_open_databases(self) -> bool:
+        """
+        Check if a Chrome has the databases of the folder open, one of another container too.
+        """
+        return any(
+            self._is_locked(lock_path)
+            for lock_path in self.browser_path.glob(DATABASE_LOCKS_PATTERN)
+        )
+
     def take_over_lock(self):
         """
-        Delete the lock of a container that is gone, refuse the folder of a running one.
+        Delete the lock of a container that is gone, refuse the folder of a running browser.
         """
-        container: str | None = self._find_container()
-        if not container:
+        host: str | None = self._find_other_host()
+        if not host or sys.platform == 'win32':
             return
 
         lock_path: Path = self.browser_path / CHROME_LOCK_FILE
@@ -228,13 +249,22 @@ class ChromeProcess:
                 self.database_timeout_s,
                 max(0.0, self.database_timeout_s - lock_age_s),
             ))
+        is_container: bool = bool(
+            re.fullmatch(CONTAINER_HOST_PATTERN, host),
+        )
         if self._has_open_databases():
-            raise OpenInContainerError(
-                OPEN_IN_CONTAINER_TEXT.format(container=container),
+            if is_container:
+                raise OpenInContainerError(
+                    OPEN_IN_CONTAINER_TEXT.format(container=host),
+                )
+
+            raise OpenOnComputerError(
+                OPEN_ON_COMPUTER_TEXT.format(computer=host),
             )
 
-        lock_path.unlink(missing_ok=True)
-        logger.info('Lock of a removed container deleted', container=container)
+        if is_container and any(path.exists() for path in CONTAINER_MARK_PATHS):
+            lock_path.unlink(missing_ok=True)
+            logger.info('Lock of a removed container deleted', container=host)
 
     def is_running(self) -> bool:
         """
@@ -245,7 +275,7 @@ class ChromeProcess:
 
         if self.pid is None:
             return (
-                self._find_container() is not None
+                self._find_other_host() is not None
                 and self._has_open_databases()
             )
 

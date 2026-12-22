@@ -412,6 +412,7 @@ OPEN_ELSEWHERE_TEXT = '{profile} runs in another program: close it there first'
 COOKIES_BUSY_TEXT = (
     'Another program works with the cookies of {profile}: try again in a moment'
 )
+OPEN_ON_COMPUTER_TEXT = 'The computer {computer} has this profile open: close it there first'
 OPEN_IN_CONTAINER_TEXT = (
     'The container {container} has this profile open: close it there or run '
     'docker stop {container}'

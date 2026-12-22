@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -11,6 +12,7 @@ import sys
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
 import patchright
 import pytest
@@ -21,6 +23,7 @@ from antidetect.browser import (
     ChromeSetup,
     FingerprintConfigError,
     OpenInContainerError,
+    OpenOnComputerError,
 )
 from antidetect.constants import (
     ABS_MISSING_HINT,
@@ -2000,6 +2003,46 @@ def test_lock_of_other_computer_stays(container_lock: Path, host: str):
     """Папка с другого компьютера может быть открыта там, а свой замок Chrome разбирает сам."""
     container_lock.unlink()
     os.symlink(f'{host}-42', container_lock)
+    os.utime(container_lock, (0, 0), follow_symlinks=False)
+    ChromeProcess(container_lock.parent).take_over_lock()
+    assert os.path.lexists(container_lock)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+def test_folder_open_under_other_name_refused(container_lock: Path, monkeypatch: pytest.MonkeyPatch):
+    """Браузер жив на другом компьютере или у этого Мака сменилось имя: Chrome на macOS молча забрал бы замок."""
+    monkeypatch.setattr('antidetect.browser.CONTAINER_MARK_PATHS', ())
+    container_lock.unlink()
+    os.symlink('MacBook-Pro.local-42', container_lock)
+    process = ChromeProcess(container_lock.parent)
+    with open_databases(container_lock.parent):
+        assert process.is_running()
+        with pytest.raises(OpenOnComputerError, match='The computer MacBook-Pro.local has this profile open'):
+            process.take_over_lock()
+    assert os.path.lexists(container_lock)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+@pytest.mark.parametrize('has_rights', [True, False])
+def test_unknown_locks_refuse_nothing(container_lock: Path, monkeypatch: pytest.MonkeyPatch, has_rights: bool):
+    """На сетевом диске Мака замков нет вовсе, а файлы чужого контейнера не открыть: профиль открывается, как и раньше."""
+    container_lock.unlink()
+    os.symlink('MacBook-Pro.local-42', container_lock)
+    os.utime(container_lock, (0, 0), follow_symlinks=False)
+    monkeypatch.setattr('fcntl.lockf', Mock(side_effect=OSError(errno.ENOTSUP, 'Operation not supported')))
+    if not has_rights:
+        monkeypatch.setattr(Path, 'open', Mock(side_effect=PermissionError(errno.EACCES, 'Permission denied')))
+    process = ChromeProcess(container_lock.parent)
+    assert not process.is_running()
+    process.take_over_lock()
+    assert os.path.lexists(container_lock)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+def test_lock_of_mac_ignored_on_windows(container_lock: Path, monkeypatch: pytest.MonkeyPatch):
+    """На Windows нет fcntl: замок, который Мак оставил на общем сетевом диске, запуску не мешает."""
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.delattr('antidetect.browser.fcntl')
     ChromeProcess(container_lock.parent).take_over_lock()
     assert os.path.lexists(container_lock)
 
