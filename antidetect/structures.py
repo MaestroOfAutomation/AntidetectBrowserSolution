@@ -1066,6 +1066,7 @@ class Settings(StoredModel):
     """
     default_browser: BrowserKind = BrowserKind.CHROME
     is_browser_chosen: bool = False
+    is_chromium_automatic: bool = False
     chrome_path: str | None = None
     abs_path: str | None = None
     gui_port: int = 8188

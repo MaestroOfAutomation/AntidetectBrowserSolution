@@ -128,6 +128,7 @@ class ProfileManager:
         self.store.load()
         if not self.store.settings_path.exists():
             self._choose_default_browser()
+        self._mark_automatic_browser()
         converter: LegacyConverter = LegacyConverter(self.store)
         self.converted_profiles: list[Profile] = converter.convert()
         self.locator: GeoLocator = GeoLocator()
@@ -170,6 +171,21 @@ class ProfileManager:
             update={'default_browser': browser},
         )
         self.store.save_settings(settings)
+
+    def _mark_automatic_browser(self):
+        """
+        Remember that the app has picked Chromium by itself, before Google Chrome comes.
+        """
+        settings: Settings = self.store.settings
+        if (
+                settings.default_browser is BrowserKind.CHROMIUM
+                and not settings.is_browser_chosen
+                and not settings.is_chromium_automatic
+                and not ChromeSetup(settings).find_chrome_path()
+        ):
+            self.store.save_settings(
+                settings.model_copy(update={'is_chromium_automatic': True}),
+            )
 
     def subscribe(self, listener: Callable[[ProfileEvent], None]):
         """

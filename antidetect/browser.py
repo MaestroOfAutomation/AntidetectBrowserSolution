@@ -594,7 +594,11 @@ class ChromeSetup:
         if browser is BrowserKind.ABS or self.settings.is_browser_chosen:
             return browser
 
-        if browser is BrowserKind.CHROMIUM and self.find_chrome_path():
+        if (
+                browser is BrowserKind.CHROMIUM
+                and not self.settings.is_chromium_automatic
+                and self.find_chrome_path()
+        ):
             # Trap: 2.10 saved no choice, it picked Chromium by itself without Google Chrome.
             return browser
 

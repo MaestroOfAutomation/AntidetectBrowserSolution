@@ -689,6 +689,36 @@ def test_chrome_installed_later_leaves_abs(tmp_path, monkeypatch: pytest.MonkeyP
         assert ChromeSetup(settings).determine_default_browser() is BrowserKind.ABS
 
 
+@pytest.mark.parametrize(('abs_target', 'browser'), [('macos-arm64', BrowserKind.ABS), (None, BrowserKind.CHROME)])
+@pytest.mark.parametrize('version', ['2.10', '3.0', None])
+def test_chrome_installed_later_leaves_chromium(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    abs_target: str | None,
+    browser: BrowserKind,
+    version: str | None,
+):
+    """Chromium записало само приложение, пока Google Chrome не было. После его установки это не выбор человека."""
+    monkeypatch.setattr(AbsInstallation, 'determine_target', lambda _: abs_target)
+    if version:
+        saved = {'default_browser': 'chromium', 'restore_tabs': True}
+        saved |= {'is_browser_chosen': False} if version == '3.0' else {}
+        (tmp_path / 'settings.json').write_text(json.dumps(saved), encoding='utf-8')
+    for chrome_path in (None, '/opt/chrome'):
+        monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda _, path=chrome_path: path)
+        setup = ChromeSetup(ProfileManager(tmp_path).store.settings)
+    assert setup.determine_default_browser(can_download=True) is browser
+
+
+def test_chromium_beside_chrome_is_picked(tmp_path, monkeypatch: pytest.MonkeyPatch, abs_state: Callable[[bool], None]):
+    """Chromium, записанный 2.10 рядом с Google Chrome, выбрал человек."""
+    abs_state(has_abs=True)
+    monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda _: '/opt/chrome')
+    (tmp_path / 'settings.json').write_text('{"default_browser": "chromium"}', encoding='utf-8')
+    setup = ChromeSetup(ProfileManager(tmp_path).store.settings)
+    assert setup.determine_default_browser() is BrowserKind.CHROMIUM
+
+
 def test_same_proxy_address_keeps_check(store: Store):
     """Тот же адрес в другом виде — та же прокси: проверка остаётся."""
     proxy_id = add_proxy(store, 'http://u:p@1.2.3.4:8080')
