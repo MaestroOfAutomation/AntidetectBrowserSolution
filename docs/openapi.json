@@ -2362,6 +2362,429 @@
         }
       }
     },
+    "/api/profiles/{reference}/cookies": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Read the cookies of a profile",
+        "description": "The cookies of an open or a closed profile, by default as storage_state of Playwright. The browser of a closed profile starts for 1 to 3 seconds in a copy of its cookies, without a window and a network: sites see nothing, the profile stays as it is. The answer is a login: whoever has it is in these accounts.",
+        "operationId": "getCookies",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          },
+          {
+            "name": "site",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the cookies that this site and its subdomains get. Without it: all.",
+              "examples": [
+                "shop.example"
+              ],
+              "title": "Site"
+            },
+            "description": "Only the cookies that this site and its subdomains get. Without it: all."
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CookieFormat",
+              "description": "playwright: storage_state. json: the list of Cookie-Editor and most other extensions. netscape: the text of cookies.txt, without partitioned cookies.",
+              "default": "playwright"
+            },
+            "description": "playwright: storage_state. json: the list of Cookie-Editor and most other extensions. netscape: the text of cookies.txt, without partitioned cookies."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cookies, format=json and format=netscape answer with a file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`profile_not_found`: No profile has this id or name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_not_found": {
+                    "summary": "No profile has this id or name.",
+                    "value": {
+                      "detail": "No profile shop-9: GET /api/profiles lists all, PUT /api/profiles/<name> makes one",
+                      "code": "profile_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`open_elsewhere`: The browser of the profile runs in another program.\n\n`cookies_unreadable`: The browser of the profile cannot read the cookies that it has, an import would delete them. Nothing was changed.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "open_elsewhere": {
+                    "summary": "The browser of the profile runs in another program.",
+                    "value": {
+                      "detail": "shop-1 runs in another program: close it there first",
+                      "code": "open_elsewhere"
+                    }
+                  },
+                  "cookies_unreadable": {
+                    "summary": "The browser of the profile cannot read the cookies that it has, an import would delete them. Nothing was changed.",
+                    "value": {
+                      "detail": "Cookies of shop-1 that abs cannot read: 3. Another computer or a newer browser saved them. A start of the profile deletes them for good. Start it once, then import again.",
+                      "code": "cookies_unreadable"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`browser_missing`: The browser of the profile is not installed.\n\n`launch_failed`: The browser did not start or does not answer.\n\n`disk_error`: The app could not write or delete its files.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "browser_missing": {
+                    "summary": "The browser of the profile is not installed.",
+                    "value": {
+                      "detail": "abs is not downloaded: get it in Settings or run antidetect abs install",
+                      "code": "browser_missing"
+                    }
+                  },
+                  "launch_failed": {
+                    "summary": "The browser did not start or does not answer.",
+                    "value": {
+                      "detail": "The browser of shop-1 does not answer: stop the profile and start it again",
+                      "code": "launch_failed"
+                    }
+                  },
+                  "disk_error": {
+                    "summary": "The app could not write or delete its files.",
+                    "value": {
+                      "detail": "[Errno 28] No space left on device",
+                      "code": "disk_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Add cookies to a profile",
+        "description": "Save the cookies of another browser in an open or a closed profile, also in one that has never run. The same cookies are replaced, the others stay. replace=true deletes the old cookies of the sites in the body first. The cookies that the browser does not take are in `skipped` with the reason, the others are saved. An open tab uses the new cookies after a reload.",
+        "operationId": "saveCookies",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCookiesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How many cookies the profile has got.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedCookies"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_cookies`: The text has no cookies in a known format.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "bad_cookies": {
+                    "summary": "The text has no cookies in a known format.",
+                    "value": {
+                      "detail": "This is a Cookie header: it does not say which site a cookie belongs to. Export JSON or cookies.txt.",
+                      "code": "bad_cookies"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`profile_not_found`: No profile has this id or name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_not_found": {
+                    "summary": "No profile has this id or name.",
+                    "value": {
+                      "detail": "No profile shop-9: GET /api/profiles lists all, PUT /api/profiles/<name> makes one",
+                      "code": "profile_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`open_elsewhere`: The browser of the profile runs in another program.\n\n`cookies_unreadable`: The browser of the profile cannot read the cookies that it has, an import would delete them. Nothing was changed.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "open_elsewhere": {
+                    "summary": "The browser of the profile runs in another program.",
+                    "value": {
+                      "detail": "shop-1 runs in another program: close it there first",
+                      "code": "open_elsewhere"
+                    }
+                  },
+                  "cookies_unreadable": {
+                    "summary": "The browser of the profile cannot read the cookies that it has, an import would delete them. Nothing was changed.",
+                    "value": {
+                      "detail": "Cookies of shop-1 that abs cannot read: 3. Another computer or a newer browser saved them. A start of the profile deletes them for good. Start it once, then import again.",
+                      "code": "cookies_unreadable"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`browser_missing`: The browser of the profile is not installed.\n\n`launch_failed`: The browser did not start or does not answer.\n\n`disk_error`: The app could not write or delete its files.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "browser_missing": {
+                    "summary": "The browser of the profile is not installed.",
+                    "value": {
+                      "detail": "abs is not downloaded: get it in Settings or run antidetect abs install",
+                      "code": "browser_missing"
+                    }
+                  },
+                  "launch_failed": {
+                    "summary": "The browser did not start or does not answer.",
+                    "value": {
+                      "detail": "The browser of shop-1 does not answer: stop the profile and start it again",
+                      "code": "launch_failed"
+                    }
+                  },
+                  "disk_error": {
+                    "summary": "The app could not write or delete its files.",
+                    "value": {
+                      "detail": "[Errno 28] No space left on device",
+                      "code": "disk_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/profiles/{reference}/sticky": {
       "get": {
         "tags": [
@@ -4359,6 +4782,16 @@
         "title": "CloneProfileRequest",
         "description": "Body of POST /api/profiles/{reference}/clone."
       },
+      "CookieFormat": {
+        "type": "string",
+        "enum": [
+          "json",
+          "playwright",
+          "netscape"
+        ],
+        "title": "CookieFormat",
+        "description": "Format of a file with cookies."
+      },
       "CreateProfileRequest": {
         "properties": {
           "proxy": {
@@ -4798,6 +5231,7 @@
           "bad_proxy",
           "bad_identity",
           "bad_template",
+          "bad_cookies",
           "name_taken",
           "proxy_taken",
           "no_other_exit",
@@ -4812,6 +5246,7 @@
           "needs_restart",
           "open_elsewhere",
           "start_cancelled",
+          "cookies_unreadable",
           "wait_timeout",
           "proxy_busy",
           "proxy_in_use",
@@ -6642,6 +7077,109 @@
           }
         ]
       },
+      "SaveCookiesRequest": {
+        "properties": {
+          "cookies": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/JsonValue"
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Cookies",
+            "description": "List of cookies as storage_state, Cookie-Editor, EditThisCookie, Puppeteer or Selenium has them, or the text of a file: such a JSON or cookies.txt."
+          },
+          "replace": {
+            "type": "boolean",
+            "title": "Replace",
+            "description": "Delete the old cookies of the same sites first.",
+            "default": false
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "array",
+            "title": "Origins",
+            "description": "Not used: the app does not write localStorage.",
+            "default": []
+          },
+          "bound_sites": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Bound Sites",
+            "description": "Not used.",
+            "default": []
+          },
+          "unreadable_count": {
+            "type": "integer",
+            "title": "Unreadable Count",
+            "description": "Not used.",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cookies"
+        ],
+        "title": "SaveCookiesRequest",
+        "description": "Body of PUT /api/profiles/{reference}/cookies, the answer of GET fits too.",
+        "examples": [
+          {
+            "cookies": [
+              {
+                "domain": "shop.example",
+                "expires": 1800532535,
+                "httpOnly": true,
+                "name": "sid",
+                "path": "/",
+                "sameSite": "Lax",
+                "secure": true,
+                "value": "Zm9vYmFy"
+              }
+            ],
+            "replace": false
+          }
+        ]
+      },
+      "SavedCookies": {
+        "properties": {
+          "saved": {
+            "type": "integer",
+            "title": "Saved",
+            "description": "How many cookies the browser took.",
+            "examples": [
+              41
+            ]
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedCookie"
+            },
+            "type": "array",
+            "title": "Skipped",
+            "description": "Given cookies that it did not take."
+          }
+        },
+        "type": "object",
+        "required": [
+          "saved",
+          "skipped"
+        ],
+        "title": "SavedCookies",
+        "description": "Result of an import of cookies."
+      },
       "SeenDevice": {
         "properties": {
           "gpu_renderer": {
@@ -6793,6 +7331,152 @@
         "title": "SeenDevice",
         "description": "Device and place that a page saw in a check of a profile."
       },
+      "SkippedCookie": {
+        "properties": {
+          "item": {
+            "type": "integer",
+            "title": "Item",
+            "description": "Number of the cookie in the list or of its line in the text, from 1.",
+            "examples": [
+              3
+            ]
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "sid"
+            ]
+          },
+          "domain": {
+            "type": "string",
+            "title": "Domain",
+            "examples": [
+              "shop.example"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "Why the browser does not keep it, for a person.",
+            "examples": [
+              "it has expired"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "item",
+          "name",
+          "domain",
+          "reason"
+        ],
+        "title": "SkippedCookie",
+        "description": "Given cookie that is not in the profile."
+      },
+      "StateCookie": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "sid"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "title": "Value",
+            "examples": [
+              "Zm9vYmFy"
+            ]
+          },
+          "domain": {
+            "type": "string",
+            "title": "Domain",
+            "description": "The subdomains get a cookie with a leading dot too.",
+            "examples": [
+              "shop.example"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "examples": [
+              "/"
+            ]
+          },
+          "expires": {
+            "type": "number",
+            "title": "Expires",
+            "description": "Unix time in seconds, -1 for a cookie that lives until the browser closes.",
+            "examples": [
+              1800532535
+            ]
+          },
+          "httpOnly": {
+            "type": "boolean",
+            "title": "Httponly"
+          },
+          "secure": {
+            "type": "boolean",
+            "title": "Secure"
+          },
+          "sameSite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Samesite",
+            "description": "Strict, Lax or None. Missing when the site did not set it.",
+            "examples": [
+              "Lax"
+            ]
+          },
+          "partitionKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partitionkey",
+            "description": "Site that a partitioned cookie works inside of.",
+            "examples": [
+              "https://shop.example"
+            ]
+          },
+          "_crHasCrossSiteAncestor": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crhascrosssiteancestor",
+            "description": "Whether a frame of another site set a partitioned cookie."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "value",
+          "domain",
+          "path",
+          "expires",
+          "httpOnly",
+          "secure"
+        ],
+        "title": "StateCookie",
+        "description": "Cookie as storage_state() of Playwright returns it and add_cookies() takes it."
+      },
       "StickyState": {
         "type": "string",
         "enum": [
@@ -6924,6 +7608,52 @@
         "type": "object",
         "title": "StickyUpdate",
         "description": "Body of PATCH /api/profiles/{reference}/sticky, a missing field stays as it is."
+      },
+      "StorageState": {
+        "properties": {
+          "cookies": {
+            "items": {
+              "$ref": "#/components/schemas/StateCookie"
+            },
+            "type": "array",
+            "title": "Cookies"
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "array",
+            "title": "Origins",
+            "description": "Always empty: the app does not read localStorage.",
+            "default": []
+          },
+          "bound_sites": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Bound Sites",
+            "description": "Sites that tie the login to this profile: it stops working in another browser within minutes.",
+            "default": [],
+            "examples": [
+              [
+                "bank.example"
+              ]
+            ]
+          },
+          "unreadable_count": {
+            "type": "integer",
+            "title": "Unreadable Count",
+            "description": "Cookies of the whole profile that its browser cannot read: another computer or a newer browser saved them.",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "cookies"
+        ],
+        "title": "StorageState",
+        "description": "Cookies of a profile, a script can give them to storage_state of Playwright."
       },
       "UpdateProfileRequest": {
         "properties": {

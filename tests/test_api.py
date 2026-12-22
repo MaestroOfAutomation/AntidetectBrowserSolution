@@ -35,7 +35,9 @@ from antidetect.structures import (
     ProxyCheck,
     SeenDevice,
     StickyStatus,
+    StorageState,
 )
+from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
 from tests.test_manager import make_session
 
 OPENAPI_PATH = Path(__file__).parents[1] / 'docs' / 'openapi.json'
@@ -46,6 +48,12 @@ GUIDE_PATH = OPENAPI_PATH.with_name('api.md')
 def manager(tmp_path) -> ProfileManager:
     """Менеджер профилей на пустой временной папке."""
     return ProfileManager(tmp_path)
+
+
+@pytest.fixture
+def browser(monkeypatch: pytest.MonkeyPatch) -> FakeBrowser:
+    """Подставной браузер, у которого есть cookies."""
+    return fake_launches(monkeypatch)
 
 
 @pytest.fixture
@@ -123,6 +131,7 @@ def test_create_without_name_answers_422(client):
         ('DELETE', '/api/profiles/missing'),
         ('PATCH', '/api/profiles/missing'),
         ('GET', '/api/profiles/missing'),
+        ('GET', '/api/profiles/missing/cookies'),
         ('POST', '/api/profiles/missing/clone'),
         ('POST', '/api/profiles/missing/fingerprint/renew'),
     ],
@@ -820,6 +829,7 @@ def test_guide_lists_whole_contract(client):
 @pytest.mark.parametrize(('heading', 'model'), [
     ('### Choose the device', AppInfo),
     ('### See what sites saw', HistoryEvent),
+    ('### Move cookies', StorageState),
     ('## The profile', ProfileSummary),
     ('## The proxy', ProxySummary),
     ('## Reset', ExitChange),
@@ -898,3 +908,81 @@ def test_trailing_slash_leads_to_path(client):
     assert client.post('/api/profiles', json={'name': 'shop-2'}).status_code == 200
     assert [item['name'] for item in client.get('/api/profiles/?tag=shop').json()] == ['shop-1']
     assert client.get('/api/nothing/').json()['code'] == 'path_not_found'
+
+
+def test_cookies_move_between_profiles(client, browser: FakeBrowser):
+    """Ответ GET одного профиля это готовое тело PUT другого, повторный запрос ничего не удваивает."""
+    client.put('/api/profiles/shop-1', json={})
+    client.put('/api/profiles/shop-2', json={})
+    cookies = [make_cookie('sid', sameSite='Lax'), make_cookie('chat', 'widget.example', partitionKey='https://shop.example', _crHasCrossSiteAncestor=True)]
+    assert client.put('/api/profiles/shop-1/cookies', json={'cookies': cookies}).json() == {'saved': 2, 'skipped': []}
+    state = client.get('/api/profiles/shop-1/cookies').json()
+    assert state == {'cookies': cookies, 'origins': [], 'bound_sites': [], 'unreadable_count': 0}
+    for _ in range(2):
+        assert client.put('/api/profiles/shop-2/cookies', json=state).json()['saved'] == 2
+        assert client.get('/api/profiles/shop-2/cookies').json() == state
+
+
+@pytest.mark.parametrize(('query', 'media_type', 'start'), [
+    ('', 'application/json', '{"cookies":[{'),
+    ('?format=json', 'application/json', '[\n  {\n    "domain"'),
+    ('?format=netscape', 'text/plain; charset=utf-8', '# Netscape HTTP Cookie File\n'),
+])
+def test_cookies_never_cached(client, browser: FakeBrowser, query: str, media_type: str, start: str):
+    """Каждый формат отдаётся как вход: ни браузер, ни прокси по дороге его не сохраняют."""
+    client.put('/api/profiles/shop-1', json={})
+    client.put('/api/profiles/shop-1/cookies', json={'cookies': [make_cookie('sid')]})
+    answer = client.get(f'/api/profiles/shop-1/cookies{query}')
+    assert answer.text.startswith(start)
+    assert (answer.headers['content-type'], answer.headers['cache-control']) == (media_type, 'no-store')
+
+
+def test_cookies_of_one_site(client, browser: FakeBrowser):
+    """?site= отдаёт cookies этого сайта и его поддоменов, адрес страницы тоже годится."""
+    client.put('/api/profiles/shop-1', json={})
+    cookies = [make_cookie('sid', '.shop.example'), make_cookie('cart', 'pay.shop.example'), make_cookie('other', 'mail.example')]
+    client.put('/api/profiles/shop-1/cookies', json={'cookies': cookies})
+    for site in ('shop.example', 'https://shop.example/login'):
+        answer = client.get('/api/profiles/shop-1/cookies', params={'site': site})
+        assert {cookie['name'] for cookie in answer.json()['cookies']} == {'sid', 'cart'}
+
+
+def test_bad_cookies_named_good_saved(client, browser: FakeBrowser):
+    """Просроченная cookie названа с номером, соседние сохранены, список без единой годной это ноль, а не ошибка."""
+    client.put('/api/profiles/shop-1', json={})
+    late = make_cookie('late', expires=1_600_000_000)
+    refusal = {'item': 2, 'name': 'late', 'domain': 'shop.example', 'reason': 'it has expired'}
+    answer = client.put('/api/profiles/shop-1/cookies', json={'cookies': [make_cookie('sid'), late]})
+    assert answer.json() == {'saved': 1, 'skipped': [refusal]}
+    answer = client.put('/api/profiles/shop-1/cookies', json={'cookies': [late]})
+    assert (answer.status_code, answer.json()) == (200, {'saved': 0, 'skipped': [{**refusal, 'item': 1}]})
+
+
+@pytest.mark.parametrize(('method', 'query', 'body', 'status', 'code', 'text'), [
+    ('PUT', '', {'cookies': f'sid={SECRET}; lang=en'}, 400, 'bad_cookies', 'This is a Cookie header'),
+    ('PUT', '', {'cookies': '[{"name": "sid",'}, 400, 'bad_cookies', 'This JSON is broken at line 1'),
+    ('PUT', '', {'cookies': ''}, 400, 'bad_cookies', 'no cookies in an empty text'),
+    ('PUT', '', {'cookies': [{'sid': SECRET}]}, 400, 'bad_cookies', 'Item 1 of this JSON is not a cookie'),
+    ('PUT', '', {'cookies': [SECRET]}, 422, 'invalid_request', 'valid dictionary'),
+    ('PUT', '', {'cookies': [], 'replase': True}, 422, 'invalid_request', 'Known: bound_sites, cookies'),
+    ('GET', '?site=my shop', None, 422, 'invalid_request', 'is not a site. Write one like shop.example.'),
+    ('GET', '?format=csv', None, 422, 'invalid_request', "'json', 'playwright' or 'netscape'"),
+])
+def test_wrong_cookies_explained(client, method: str, query: str, body: dict | None, status: int, code: str, text: str):
+    """Отказ говорит, что не так с файлом или параметром, и не повторяет значений."""
+    client.put('/api/profiles/shop-1', json={})
+    answer = client.request(method, f'/api/profiles/shop-1/cookies{query}', json=body)
+    assert (answer.status_code, answer.json()['code']) == (status, code)
+    assert text in answer.text
+    assert SECRET not in answer.text
+
+
+def test_unreadable_cookies_refuse_import(client, browser: FakeBrowser):
+    """Cookies другого компьютера: чтение отдаёт остальные и называет число, запись отказывает с кодом."""
+    client.put('/api/profiles/shop-1', json={})
+    client.put('/api/profiles/shop-1/cookies', json={'cookies': [make_cookie('sid'), make_cookie('other', 'mail.example')]})
+    browser.foreign_domains = {'mail.example'}
+    state = client.get('/api/profiles/shop-1/cookies').json()
+    assert ([cookie['name'] for cookie in state['cookies']], state['unreadable_count']) == (['sid'], 1)
+    answer = client.put('/api/profiles/shop-1/cookies', json={'cookies': [make_cookie('lang')]})
+    assert (answer.status_code, answer.json()['code']) == (409, 'cookies_unreadable')

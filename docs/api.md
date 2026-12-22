@@ -538,27 +538,62 @@ of sites, no logins of proxies and not the IP of the computer.
 
 ### Move cookies
 
-Playwright reads and writes the cookies of an open profile, the API has no call of its own for them:
+`GET` reads the cookies of an open or a closed profile, `PUT` adds them to another one:
 
 ```python
-from playwright.sync_api import sync_playwright
-
-ADDRESS = 'ws://{}/cdp/{}?start=true&headless=true&stop=true'
-
-with sync_playwright() as playwright:
-    browser = playwright.chromium.connect_over_cdp(
-        ADDRESS.format(HOST, 'shop-1'), headers=HEADERS, timeout=120_000,
-    )
-    # A file for later runs and the same as a dict: cookies, and localStorage of the open pages.
-    state = browser.contexts[0].storage_state(path='shop-1.json')
-    browser.close()
-
-    browser = playwright.chromium.connect_over_cdp(
-        ADDRESS.format(HOST, 'shop-2'), headers=HEADERS, timeout=120_000,
-    )
-    browser.contexts[0].add_cookies(state['cookies'])
-    browser.close()
+state = call('GET', '/profiles/shop-1/cookies')
+saved = call('PUT', '/profiles/shop-2/cookies', json=state)
+print(saved['saved'], saved['skipped'])  # 41 []
 ```
+
+`state` is a `storage_state` of Playwright without localStorage, `state['cookies']` fits `add_cookies`:
+
+```json
+{
+  "cookies": [
+    {
+      "name": "sid",
+      "value": "Zm9vYmFy",
+      "domain": "shop.example",
+      "path": "/",
+      "expires": 1800532535,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    }
+  ],
+  "origins": [],
+  "bound_sites": ["bank.example"],
+  "unreadable_count": 0
+}
+```
+
+A file of another browser goes in as text: JSON of Cookie-Editor, EditThisCookie, Puppeteer or
+Selenium, a `storage_state` or `cookies.txt`:
+
+```python
+with open('cookies.txt', encoding='utf-8') as file:
+    saved = call('PUT', '/profiles/shop-1/cookies', json={'cookies': file.read()})
+for cookie in saved['skipped']:
+    print(cookie['item'], cookie['name'], cookie['reason'])  # 3 promo it has expired
+```
+
+- `?site=shop.example` gives only the cookies that this site and its subdomains get. `?format=json` is
+  the list that Cookie-Editor and most other extensions import, `?format=netscape` the text of
+  `cookies.txt` for curl, wget and yt-dlp. That one has no place for partitioned cookies.
+- A closed profile stays closed, also one that has never run. Its browser starts for 1–3 seconds in a
+  copy of its cookies, without a window and a network.
+- The same cookies are replaced, the others stay. `"replace": true` deletes the old cookies of these
+  sites first: take it when a site still shows the old login.
+- One bad cookie does not stop the others: `skipped` has its number in the list, or of its line in the
+  text, and the reason. An open tab takes the new cookies after a reload.
+- Cookies are logins: whoever has them is in these accounts. A site sees the login from another device
+  and IP and can ask to confirm it, a proxy in the old country helps.
+- `bound_sites` tie the login to this profile. It stops working in another browser within minutes.
+- `unreadable_count` cookies of the profile come from another computer or a newer browser, its browser
+  cannot read them. An import into such a profile is refused with `cookies_unreadable`.
+- A site that keeps its login in localStorage asks for it again. Playwright reads localStorage of the
+  sites that are open: `browser.contexts[0].storage_state(path='shop-1.json')`.
 
 ### Read a page as text
 
@@ -659,6 +694,8 @@ address. More about it: [access](#access).
 | `GET /api/profiles/{reference}/identity` | Show what sites see. |
 | `GET /api/profiles/{reference}/history` | Show [what sites saw](#see-what-sites-saw) at each start. |
 | `POST /api/profiles/{reference}/check` | Open a page in a copy of the profile and tell what does not fit. |
+| `GET /api/profiles/{reference}/cookies` | Read its [cookies](#move-cookies). `?site=shop.example`, `?format=playwright`, `json` or `netscape`. |
+| `PUT /api/profiles/{reference}/cookies` | Add cookies: `{"cookies": […], "replace": false}`. |
 | `POST /api/profiles/{reference}/fingerprint/renew` | Draw another device, `abs` only. |
 | `POST /api/profiles/{reference}/reset` | Delete the browser data, take a new exit IP. `?new_fingerprint=true`, `?keep_exit=true`. |
 | `POST /api/profiles/{reference}/clone` | Copy the settings into a new profile. |
@@ -985,6 +1022,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `bad_proxy` | 400 | The text is not a proxy. The answer lists the forms. |
 | `bad_identity` | 400 | The device, OS, browser or identity keys do not fit together. |
 | `bad_template` | 400 | The session template needs `{session}` and knows no other names than `{user}` and `{password}`. |
+| `bad_cookies` | 400 | The text has no cookies in a known format. `detail` says what is wrong with it. |
 | `name_taken` | 400 | Another profile has this name. `PUT` takes it over. |
 | `proxy_taken` | 400 | Another saved proxy has this address already. |
 | `no_other_exit` | 400 | The proxy has no other IP for this profile: take another proxy, or switch the sticky session on. |
@@ -1000,6 +1038,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `needs_restart` | 409 | The browser is open with its old proxy: stop the profile, then connect again. |
 | `open_elsewhere` | 409 | Another program has this profile open, such as the library or a second app. Close it there. |
 | `start_cancelled` | 409 | Somebody stopped or deleted the profile while it started. |
+| `cookies_unreadable` | 409 | The browser cannot read the cookies that the profile has, an import would delete them. Start the profile once, then import again. |
 | `proxy_busy` | 409 | Other profiles are open through this mobile proxy. Stop those that `detail` names. |
 | `proxy_in_use` | 409 | Profiles have this proxy. Give them another one before you delete it. |
 | `websocket_only` | 426 | `/cdp` takes a websocket: give the address to Playwright or Puppeteer. |
@@ -1024,7 +1063,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 - Send the token as `X-Token: <token>` or as `?token=<token>`. The answer to `?token=` sets a cookie, so
   a browser tab needs it once.
 - The check is the same for the window, the API and the CDP relay.
-- CDP gives full control of a profile with its cookies. Keep the token secret, and use a trusted
+- CDP gives full control of a profile, `GET …/cookies` all its logins. Keep the token secret, and use a trusted
   network, an SSH tunnel or a TLS proxy: the token goes over plain HTTP.
 - `cdp_url` has no token check. Only programs of the computer of the app reach it.
 - A page of another site reads nothing from the app. It can still find out that some program listens on

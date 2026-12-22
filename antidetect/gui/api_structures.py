@@ -4,6 +4,7 @@ from typing import Annotated, NamedTuple
 
 from fastapi import Path
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -14,6 +15,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from antidetect.cookie_files import CookieFileParser
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
@@ -41,6 +43,7 @@ NewProfileName = Annotated[
     ProfileName,
     Path(description='Name of the profile, or the id of an existing one.', examples=['shop-1']),
 ]
+SiteName = Annotated[str, AfterValidator(CookieFileParser().parse_site)]
 
 
 class ErrorCode(StrEnum):
@@ -50,6 +53,7 @@ class ErrorCode(StrEnum):
     BAD_PROXY = 'bad_proxy'
     BAD_IDENTITY = 'bad_identity'
     BAD_TEMPLATE = 'bad_template'
+    BAD_COOKIES = 'bad_cookies'
     NAME_TAKEN = 'name_taken'
     PROXY_TAKEN = 'proxy_taken'
     NO_OTHER_EXIT = 'no_other_exit'
@@ -64,6 +68,7 @@ class ErrorCode(StrEnum):
     NEEDS_RESTART = 'needs_restart'
     OPEN_ELSEWHERE = 'open_elsewhere'
     START_CANCELLED = 'start_cancelled'
+    COOKIES_UNREADABLE = 'cookies_unreadable'
     WAIT_TIMEOUT = 'wait_timeout'
     PROXY_BUSY = 'proxy_busy'
     PROXY_IN_USE = 'proxy_in_use'
@@ -209,6 +214,51 @@ class CloneProfileRequest(BaseModel):
         description='Name of the copy. Without it the app numbers the old name: shop-1 2.',
         examples=['shop-2'],
     )
+
+
+class SaveCookiesRequest(BaseModel):
+    """
+    Body of PUT /api/profiles/{reference}/cookies, the answer of GET fits too.
+    """
+    model_config = ConfigDict(
+        extra='forbid',
+        json_schema_extra={
+            'examples': [
+                {
+                    'cookies': [
+                        {
+                            'name': 'sid',
+                            'value': 'Zm9vYmFy',
+                            'domain': 'shop.example',
+                            'path': '/',
+                            'expires': 1800532535,
+                            'httpOnly': True,
+                            'secure': True,
+                            'sameSite': 'Lax',
+                        },
+                    ],
+                    'replace': False,
+                },
+            ],
+        },
+    )
+
+    cookies: list[dict[str, JsonValue]] | str = Field(
+        description=(
+            'List of cookies as storage_state, Cookie-Editor, EditThisCookie, Puppeteer or '
+            'Selenium has them, or the text of a file: such a JSON or cookies.txt.'
+        ),
+    )
+    replace: bool = Field(
+        default=False,
+        description='Delete the old cookies of the same sites first.',
+    )
+    origins: list[JsonValue] = Field(
+        default=[],
+        description='Not used: the app does not write localStorage.',
+    )
+    bound_sites: list[str] = Field(default=[], description='Not used.')
+    unreadable_count: int = Field(default=0, description='Not used.')
 
 
 class RelayOptions(BaseModel):

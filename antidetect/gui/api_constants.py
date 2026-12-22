@@ -2,6 +2,8 @@ from patchright.async_api import Error as PlaywrightError
 
 from antidetect.browser import BrowserUnavailableError, FingerprintConfigError
 from antidetect.constants import TOKEN_COOKIE, TOKEN_ENV
+from antidetect.cookie_files import CookieFormatError
+from antidetect.cookie_jar import UnreadableCookiesError
 from antidetect.display import VirtualDisplayError
 from antidetect.geo import GeoLookupError
 from antidetect.gui.api_structures import ErrorCode, ErrorFact
@@ -21,7 +23,7 @@ from antidetect.store import (
     ProxyNotFoundError,
     ProxyPortsTakenError,
 )
-from antidetect.structures import ExitFailure
+from antidetect.structures import CookieFormat, ExitFailure
 
 TOKEN_REQUIRED_TEXT = (
     'Token required: send the X-Token header or open this address with ?token=<token> once.'
@@ -47,6 +49,8 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (IdentityConflictError, ErrorCode.BAD_IDENTITY),
     (FingerprintConfigError, ErrorCode.BAD_IDENTITY),
     (StickyTemplateError, ErrorCode.BAD_TEMPLATE),
+    (CookieFormatError, ErrorCode.BAD_COOKIES),
+    (UnreadableCookiesError, ErrorCode.COOKIES_UNREADABLE),
     (StickySessionError, ErrorCode.NO_OTHER_EXIT),
     (ProfileStartCancelledError, ErrorCode.START_CANCELLED),
     (ProfileAlreadyRunningError, ErrorCode.OPEN_ELSEWHERE),
@@ -86,6 +90,14 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         status_code=400,
         meaning='The template of the sticky session has no {session}.',
         example='The session template needs {session}',
+    ),
+    ErrorCode.BAD_COOKIES: ErrorFact(
+        status_code=400,
+        meaning='The text has no cookies in a known format.',
+        example=(
+            'This is a Cookie header: it does not say which site a cookie belongs to. Export '
+            'JSON or cookies.txt.'
+        ),
     ),
     ErrorCode.NAME_TAKEN: ErrorFact(
         status_code=400,
@@ -174,6 +186,17 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         meaning='Somebody stopped the profile while it started.',
         example='Profile shop-1 was stopped while it started',
     ),
+    ErrorCode.COOKIES_UNREADABLE: ErrorFact(
+        status_code=409,
+        meaning=(
+            'The browser of the profile cannot read the cookies that it has, an import would '
+            'delete them. Nothing was changed.'
+        ),
+        example=(
+            'Cookies of shop-1 that abs cannot read: 3. Another computer or a newer browser saved '
+            'them. A start of the profile deletes them for good. Start it once, then import again.'
+        ),
+    ),
     ErrorCode.PROXY_BUSY: ErrorFact(
         status_code=409,
         meaning=(
@@ -241,6 +264,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         example='[Errno 28] No space left on device',
     ),
 }
+NO_STORE_HEADERS: dict[str, str] = {'Cache-Control': 'no-store'}
+MEDIA_TYPE_BY_COOKIE_FORMAT: dict[CookieFormat, str] = {
+    CookieFormat.JSON: 'application/json',
+    CookieFormat.NETSCAPE: 'text/plain; charset=utf-8',
+}
 FONT_TABLE_KEYS: frozenset[str] = frozenset({'font_aliases', 'fonts'})
 API_METHODS: tuple[str, ...] = (
     'GET',
@@ -265,6 +293,14 @@ START_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.PROXY_FAILED,
     ErrorCode.PROXY_GONE,
     ErrorCode.PROXY_PORTS_TAKEN,
+    ErrorCode.BROWSER_MISSING,
+    ErrorCode.LAUNCH_FAILED,
+    ErrorCode.DISK_ERROR,
+)
+COOKIE_ERROR_CODES: tuple[ErrorCode, ...] = (
+    ErrorCode.PROFILE_NOT_FOUND,
+    ErrorCode.OPEN_ELSEWHERE,
+    ErrorCode.COOKIES_UNREADABLE,
     ErrorCode.BROWSER_MISSING,
     ErrorCode.LAUNCH_FAILED,
     ErrorCode.DISK_ERROR,
