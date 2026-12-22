@@ -212,6 +212,13 @@ def test_missing_extensions_reported(tmp_path: Path):
     ]
 
 
+def test_odd_folder_name_goes_into_json():
+    """Имя папки на Linux не в UTF-8: предупреждение остаётся текстом, иначе API на список профилей отвечает 500."""
+    error_text = 'CDPSession.send: Protocol error (Extensions.loadUnpacked): File path cannot be resolved.'
+    [warning] = ChromeSetup.generate_extension_warnings({'/ext/caf\udce9-wallet': error_text})
+    assert warning.startswith('The extension caf?-wallet did not load')
+
+
 @pytest.mark.parametrize(
     ('browser', 'headless', 'has_test_type'),
     [

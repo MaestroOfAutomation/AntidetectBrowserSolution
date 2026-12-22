@@ -517,7 +517,7 @@ class ChromeSetup:
             name: str = str(manifest.get('name', ''))
             # The name of a translated extension is a key: '__MSG_appName__'.
             if not name or name.startswith('__MSG_'):
-                name = manifest_path.parent.name
+                name = manifest_path.parent.name.encode(errors='replace').decode()
                 if manifest_path.is_relative_to(store_path):
                     name = manifest_path.parent.parent.name
             names.append(name)
@@ -1424,9 +1424,10 @@ class ChromeSetup:
         Generate the warnings about extensions that did not load.
         """
         # 'CDPSession.send: Protocol error (Extensions.loadUnpacked): Manifest is not valid JSON.'
+        # A folder of Linux can have a name that is not UTF-8, JSON does not take it: 'caf\udce9'.
         return [
             EXTENSION_FAILED_WARNING.format(
-                name=Path(path).name,
+                name=Path(path).name.encode(errors='replace').decode(),
                 reason=error_text.rpartition('(Extensions.loadUnpacked): ')[2],
             )
             for path, error_text in error_by_path.items()
