@@ -398,6 +398,9 @@ def test_chrome_version_found(
     monkeypatch.setattr(sys, 'platform', platform)
     setup = ChromeSetup(Settings(chrome_path=str(application_path / 'chrome')))
     assert FIND_CHROME_VERSION(setup) == version
+    monkeypatch.setattr(ChromeSetup, '_find_chrome_version', FIND_CHROME_VERSION)
+    version_text = '.'.join(map(str, version)) if version else None
+    assert setup.find_browser_version(BrowserKind.CHROME) == version_text
 
 
 def test_broken_preferences_replaced(tmp_path: Path):

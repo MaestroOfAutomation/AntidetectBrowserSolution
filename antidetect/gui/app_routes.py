@@ -1,3 +1,4 @@
+import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -34,7 +35,10 @@ class AppRoutes:
                 version=(
                     None
                     if problem
-                    else setup.find_browser_version(browser)
+                    else await asyncio.to_thread(
+                        setup.find_browser_version,
+                        browser,
+                    )
                 ),
                 problem=problem,
             ))

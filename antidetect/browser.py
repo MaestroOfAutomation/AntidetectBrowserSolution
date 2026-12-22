@@ -381,21 +381,23 @@ class ChromeSetup:
 
     def find_browser_version(self, browser: BrowserKind) -> str | None:
         """
-        Find the version of an installed browser, None for one that keeps it in no file.
+        Find the version of an installed browser, None for one that does not tell it.
         """
         if browser is BrowserKind.CHROMIUM:
             return self._parse_bundled_chromium()['browserVersion']
 
-        binary_path: str | None = self.find_chrome_path()
-        if browser is BrowserKind.ABS:
-            build: AbsBuild | None = AbsInstallation().find_newest_build()
-            if build and not self.settings.abs_path:
-                return build.version
+        if browser is BrowserKind.CHROME:
+            version: tuple[int, ...] | None = self._find_chrome_version()
 
-            binary_path = self.find_abs_path()
+            return '.'.join(map(str, version)) if version else None
+
+        build: AbsBuild | None = AbsInstallation().find_newest_build()
+        if build and not self.settings.abs_path:
+            return build.version
+
         try:
             return str(
-                self._read_app_info(Path(binary_path or ''))['CFBundleShortVersionString'],
+                self._read_app_info(Path(self.find_abs_path() or ''))['CFBundleShortVersionString'],
             )
 
         except (OSError, KeyError, ValueError):
