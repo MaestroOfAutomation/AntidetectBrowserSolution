@@ -627,6 +627,7 @@ OLD_COOKIES_TEXT = (
 DELETE_OLD_COOKIES_HINT = 'Turn it on when a site still shows the old login.'
 OLD_COOKIES_KEPT_TEXT = '{profile} keeps the cookies it had.'
 RELOAD_TABS_TEXT = 'Reload its open tabs to use them.'
+UNKNOWN_ERROR_TEXT = 'An error that the app does not know: {reason}. The page Logs has its details.'
 MOVED_LOGIN_TEXT = (
     'Sites see this login from another device and IP and can ask to confirm it. A proxy in the old '
     'country helps.'

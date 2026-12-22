@@ -338,6 +338,36 @@ async def test_failed_import_can_be_repeated(manager: ProfileManager, browser: F
     assert read_file(folder / OLD_FILE)['sid'] == 'new'
 
 
+@pytest.mark.parametrize(
+    ('error', 'reason'),
+    [
+        (Exception('Connection closed while reading from the driver'), 'Connection closed while reading from the driver'),
+        (RuntimeError(), 'RuntimeError'),
+    ],
+    ids=['text', 'no text'],
+)
+async def test_unknown_error_is_shown(manager: ProfileManager, browser: FakeBrowser, folder: Path, error: Exception, reason: str):
+    """Ошибка, которой никто не ждал: и чтение, и запись говорят о ней и дают повторить, а не крутят колесо вечно."""
+    text = f'An error that the app does not know: {reason}. The page Logs has its details.'
+    browser.failure = error
+    async with open_window(manager) as user:
+        await user.should_see('The cookies were not read')
+        await user.should_see(text)
+        browser.failure = None
+        user.find('Try again').click()
+        await user.should_see('Import')
+        user.find('Import').click()
+        user.find(ui.textarea).type(NEW_LOGIN)
+        browser.failure = error
+        user.find('Import 1 cookie').click()
+        await user.should_see('The cookies were not saved in Shop')
+        await user.should_see(text)
+        browser.failure = None
+        user.find('Try again').click()
+        await user.should_see('1 cookie saved in Shop')
+    assert read_file(folder / OLD_FILE)['sid'] == 'new'
+
+
 async def test_lost_cookies_are_named(manager: ProfileManager, browser: FakeBrowser):
     """Браузер молча не сохранил cookie: она названа с причиной, а не посчитана сохранённой."""
     browser.lost_names = {'big'}

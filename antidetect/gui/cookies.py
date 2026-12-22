@@ -4,6 +4,7 @@ from collections import Counter
 from collections.abc import Awaitable, Callable
 from functools import partial
 
+from loguru import logger
 from nicegui import Client, background_tasks, ui
 from nicegui.events import UploadEventArguments, ValueChangeEventArguments
 
@@ -43,6 +44,7 @@ from antidetect.gui.constants import (
     OLD_COOKIES_TEXT,
     OWN_IP_LOGIN_TEXT,
     RELOAD_TABS_TEXT,
+    UNKNOWN_ERROR_TEXT,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.launch import ProfileStarter
@@ -598,7 +600,12 @@ class CookiesDialog:
         """
         Generate the sentence of an error: 'Shop runs in another program: close it there first.'.
         """
-        reason: str = self.formatter.start_error(str(error)).rstrip('.')
+        reason: str = (
+            self.formatter.start_error(str(error)).rstrip('.')
+            or type(error).__name__
+        )
+        if not isinstance(error, COOKIE_ERRORS):
+            return UNKNOWN_ERROR_TEXT.format(reason=reason)
 
         return f'{reason}.'
 
@@ -699,7 +706,9 @@ class CookiesDialog:
             self._show_deleted()
             return
 
-        except COOKIE_ERRORS as error:
+        except Exception as error:
+            if not isinstance(error, COOKIE_ERRORS):
+                logger.exception('Cookies not saved', profile=name)
             title: str = f'The cookies were not saved in {name}'
             reason: str = self._generate_reason(error)
             if self.read_cookies.cookies and not was_open:
@@ -781,7 +790,12 @@ class CookiesDialog:
         error: BaseException | None = self.task.exception()
         if isinstance(error, ProfileNotFoundError):
             self._show_deleted()
-        elif isinstance(error, COOKIE_ERRORS):
+        elif error:
+            if not isinstance(error, COOKIE_ERRORS):
+                logger.opt(exception=error).error(
+                    'Cookies not read',
+                    profile=self.profile.name,
+                )
             self._show_error(
                 title='The cookies were not read',
                 reason=self._generate_reason(error),
