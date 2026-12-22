@@ -17,28 +17,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A merge that raises __version__ starts these checks twice, here and from release.yml.
-  version:
-    name: Version
-    runs-on: ubuntu-24.04
-    outputs:
-      is_new: ${{ steps.version.outputs.is_new }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The condition is on the step: GitHub skips the jobs that need a skipped one.
-      - name: Compare __version__ with the releases
-        id: version
-        if: github.event_name == 'push' && github.workflow == 'CI'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="$(sed -n "s/^__version__ = '\(.*\)'$/\1/p" antidetect/__init__.py)"
-          gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 && is_new=false || is_new=true
-          echo "v$version: is_new=$is_new"
-          echo "is_new=$is_new" >> "$GITHUB_OUTPUT"
-
   lint:
     name: Lint
     runs-on: ubuntu-24.04
@@ -132,10 +110,11 @@ jobs:
         run: bash tests/installed_check.sh
 
   # One job for the tests and the installer: GitHub drops a macOS job that waits 15 minutes for a machine.
+  # A release does not wait for it: the pull request has run it.
   macos:
     name: Tests and installer on macos-15
-    needs: [version, package]
-    if: needs.version.outputs.is_new != 'true'
+    needs: package
+    if: github.workflow == 'CI'
     runs-on: macos-15
     env:
       UV_FIND_LINKS: ${{ github.workspace }}/dist
