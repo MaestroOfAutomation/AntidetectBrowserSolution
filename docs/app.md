@@ -339,6 +339,8 @@ antidetect create shop-1 --proxy socks5://user:pass@1.2.3.4:1080 --tag shop
 antidetect create shop-2 --browser abs --proxy user:pass@1.2.3.4:8080 --sticky
 antidetect sticky shop-2 new-ip              # another exit IP of a rotating proxy
 antidetect reset shop-1 shop-2               # delete cookies and logins, take new exit IPs
+antidetect cookies export shop-1 shop.txt --site shop.example   # .txt: cookies.txt, else JSON
+antidetect cookies import shop-2 shop.txt    # --replace deletes the old ones of these sites first
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list
 antidetect delete shop-1

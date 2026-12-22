@@ -4,6 +4,7 @@ import importlib.util
 import os
 import signal
 import sys
+from functools import partial
 from pathlib import Path
 
 from loguru import logger
@@ -25,6 +26,12 @@ from antidetect.constants import (
     ORIGINAL_LIBRARY_PATH_ENV,
     TOKEN_ENV,
 )
+from antidetect.cookie_files import (
+    CookieFileParser,
+    CookieFileWriter,
+    CookieFormatError,
+)
+from antidetect.cookie_jar import CookieJar, UnreadableCookiesError
 from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
@@ -36,12 +43,16 @@ from antidetect.structures import (
     AbsProgress,
     AbsRelease,
     BrowserKind,
+    CookieFormat,
     ExitChange,
     GeoInfo,
     GoogleParts,
+    ParsedCookies,
     Profile,
+    ProfileCookies,
     Proxy,
     ProxyEntry,
+    SavedCookies,
     StickyStatus,
 )
 
@@ -60,6 +71,13 @@ class Cli:
         Write a line to stdout.
         """
         sys.stdout.write(f'{text}\n')
+
+    @staticmethod
+    def write_note(text: str):
+        """
+        Write a line to stderr: 'cookies export shop-1 -' has nothing but JSON in stdout.
+        """
+        sys.stderr.write(f'{text}\n')
 
     @staticmethod
     def write_error(text: str):
@@ -106,6 +124,52 @@ class Cli:
             os.environ.pop(LIBRARY_PATH_ENV, None)
         else:
             os.environ[LIBRARY_PATH_ENV] = original_path
+
+    @staticmethod
+    def _add_cookie_commands(commands: argparse._SubParsersAction):
+        """
+        Add the commands that move cookies between browsers.
+        """
+        cookies: argparse.ArgumentParser = commands.add_parser(
+            'cookies',
+            help='export or import the cookies of a profile, they are its logins',
+        )
+        actions: argparse._SubParsersAction = cookies.add_subparsers(
+            dest='action',
+            required=True,
+        )
+        export: argparse.ArgumentParser = actions.add_parser(
+            'export',
+            help='save the cookies of a profile in a file',
+        )
+        export.add_argument('name')
+        export.add_argument('file', help='cookies.json or cookies.txt, - for stdout')
+        export.add_argument('--site', help='only the cookies that this site gets: shop.example')
+        export.add_argument(
+            '--format',
+            choices=[cookie_format.value for cookie_format in CookieFormat],
+            help=(
+                'json: Cookie-Editor and other extensions, playwright: storage_state, netscape: '
+                'cookies.txt. Default: netscape for a .txt file, else json'
+            ),
+        )
+        import_command: argparse.ArgumentParser = actions.add_parser(
+            'import',
+            help='add the cookies of a file to a profile',
+        )
+        import_command.add_argument('name')
+        import_command.add_argument(
+            'file',
+            help=(
+                'JSON of a browser extension, storage_state of Playwright or cookies.txt, - for '
+                'stdin'
+            ),
+        )
+        import_command.add_argument(
+            '--replace',
+            action='store_true',
+            help='delete the old cookies of the sites in the file first',
+        )
 
     def _generate_parser(self) -> argparse.ArgumentParser:
         """
@@ -183,6 +247,7 @@ class Cli:
         reset.add_argument('--keep-ip', action='store_true', help='keep the exit IP')
         delete = commands.add_parser('delete', help='delete a profile with its browser data')
         delete.add_argument('name')
+        self._add_cookie_commands(commands)
         proxies = commands.add_parser('proxies', help='list, add or check saved proxies')
         proxies.add_argument('action', choices=['list', 'add', 'check'], nargs='?', default='list')
         proxies.add_argument(
@@ -352,6 +417,104 @@ class Cli:
         profile: Profile = self.manager.store.get_profile(arguments.name)
         await self.manager.delete_profile(profile.profile_id)
         self.write(f'Deleted {profile.name}')
+
+    def _write_export_notes(
+        self,
+        profile: Profile,
+        read_cookies: ProfileCookies,
+        left_out_count: int,
+    ):
+        """
+        Write what an exported file does not have.
+        """
+        if left_out_count:
+            self.write_note(
+                f'Left out: {left_out_count}. cookies.txt has no place for partitioned cookies, '
+                'JSON has.',
+            )
+        if read_cookies.unreadable_count:
+            self.write_note(
+                CookieJar.describe_unreadable(
+                    profile=profile,
+                    count=read_cookies.unreadable_count,
+                ),
+            )
+        if read_cookies.bound_sites:
+            self.write_note(
+                f'Tied to this profile: the login of {", ".join(read_cookies.bound_sites)}. '
+                'It stops working in another browser within minutes.',
+            )
+
+    async def _export_cookies(self, arguments: argparse.Namespace):
+        """
+        Write the cookies of a profile into a file or to stdout.
+        """
+        profile: Profile = self.manager.store.get_profile(arguments.name)
+        cookie_format: CookieFormat = CookieFormat.JSON
+        if arguments.format:
+            cookie_format = CookieFormat(arguments.format)
+        elif arguments.file.endswith('.txt'):
+            cookie_format = CookieFormat.NETSCAPE
+        read_cookies: ProfileCookies = await self.manager.read_cookies(
+            profile_id=profile.profile_id,
+            site=arguments.site,
+        )
+        writer: CookieFileWriter = CookieFileWriter()
+        left_out_count: int = writer.count_left_out(
+            cookies=read_cookies.cookies,
+            cookie_format=cookie_format,
+        )
+        content: bytes = writer.write(
+            cookies=read_cookies.cookies,
+            cookie_format=cookie_format,
+        ).encode()
+        if arguments.file == '-':
+            sys.stdout.buffer.write(content)
+        else:
+            opener: partial = partial(os.open, mode=0o600)
+            with open(arguments.file, 'wb', opener=opener) as file:
+                file.write(content)
+            count: str = writer.describe_count(
+                len(read_cookies.cookies) - left_out_count,
+            )
+            self.write_note(
+                f'Saved {count} of {profile.name} in {arguments.file}. Keep the file like a '
+                'password: whoever has it is in these accounts.',
+            )
+        self._write_export_notes(
+            profile=profile,
+            read_cookies=read_cookies,
+            left_out_count=left_out_count,
+        )
+
+    async def _import_cookies(self, arguments: argparse.Namespace):
+        """
+        Add the cookies of a file or of stdin to a profile and write which ones it did not take.
+        """
+        profile: Profile = self.manager.store.get_profile(arguments.name)
+        if arguments.file == '-':
+            content: bytes = sys.stdin.buffer.read()
+        else:
+            content = Path(arguments.file).read_bytes()
+        parsed: ParsedCookies = CookieFileParser().parse_file(content)
+        saved: SavedCookies = await self.manager.save_cookies(
+            profile_id=profile.profile_id,
+            parsed=parsed,
+            replace=arguments.replace,
+        )
+        count: str = CookieFileWriter.describe_count(saved.saved)
+        self.write(f'Saved {count} in {profile.name}, skipped {len(saved.skipped)}')
+        for skipped in saved.skipped:
+            self.write(
+                f'  ? {skipped.item}: {skipped.name} of {skipped.domain}: {skipped.reason}',
+            )
+        if parsed.storage_count:
+            self.write(
+                'The file has localStorage too, it is not taken: a site that keeps its login '
+                'there asks for it again.',
+            )
+        if not saved.saved:
+            raise SystemExit(1)
 
     def _write_proxy(self, entry: ProxyEntry):
         """
@@ -626,6 +789,10 @@ class Cli:
             asyncio.run(self._reset_profiles(arguments))
         elif arguments.command == 'delete':
             asyncio.run(self._delete_profile(arguments))
+        elif arguments.command == 'cookies' and arguments.action == 'export':
+            asyncio.run(self._export_cookies(arguments))
+        elif arguments.command == 'cookies':
+            asyncio.run(self._import_cookies(arguments))
         elif arguments.command == 'proxies':
             asyncio.run(self._run_proxies(arguments))
         elif arguments.command == 'sticky':
@@ -664,7 +831,7 @@ class Cli:
         arguments: argparse.Namespace = self._generate_parser().parse_args(argv)
         self.manager = ProfileManager(arguments.data)
         for profile in self.manager.converted_profiles:
-            self.write(f'Converted 1.x profile {profile.name}')
+            self.write_note(f'Converted 1.x profile {profile.name}')
         try:
             self._run_command(arguments)
 
@@ -677,6 +844,8 @@ class Cli:
             StickySessionError,
             StickyTemplateError,
             AbsInstallError,
+            CookieFormatError,
+            UnreadableCookiesError,
             *LAUNCH_ERRORS,
         ) as error:
             self.write_error(str(error))
