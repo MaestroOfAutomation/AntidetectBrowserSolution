@@ -10,7 +10,7 @@ from collections.abc import Coroutine
 from datetime import datetime
 from itertools import count
 from pathlib import Path
-from time import sleep
+from time import monotonic, sleep
 from typing import ClassVar, NamedTuple
 
 from loguru import logger
@@ -826,9 +826,9 @@ class Antidetect(LibraryLaunch):
         )
 
     @staticmethod
-    def _forget_own_pages(devtools: SyncCDPSession):
+    def _forget_own_pages(devtools: SyncCDPSession, url: str):
         """
-        Leave only the New Tab page in the history of a tab.
+        Leave only this address in the history of a tab.
         """
         # The driver hears of a new page before the browser has it. Until then Chrome answers 'Not
         # attached to an active page' or drops the history of the page that it still has.
@@ -838,7 +838,7 @@ class Antidetect(LibraryLaunch):
                 history: dict[str, JsonValue] = devtools.send(
                     'Page.getNavigationHistory',
                 )
-                if ChromeSetup.is_new_tab_alone(history):
+                if ChromeSetup.is_alone_in_history(history=history, url=url):
                     return
 
             except SyncPlaywrightError as error:
@@ -848,23 +848,93 @@ class Antidetect(LibraryLaunch):
 
         logger.debug('A tab of the app stays in the History menu')
 
+    @staticmethod
+    def _open_silent_new_tab(page: SyncPage, devtools: SyncCDPSession) -> bool:
+        """
+        Open the New Tab page without its scripts and return whether Chrome allows it.
+        """
+        # The New Tab page of Chrome asks 'https://www.google.com/async/ddljson' with its scripts.
+        devtools.send('Emulation.setScriptExecutionDisabled', {'value': True})
+        try:
+            page.goto(NEW_TAB_URL, wait_until='commit')
+
+        except SyncPlaywrightError as error:
+            # Chrome under a company policy can answer 'net::ERR_BLOCKED_BY_ADMINISTRATOR'.
+            logger.debug('New Tab page not opened', error=error.message)
+            return False
+
+        return True
+
     def _close_own_tab(self, page: SyncPage):
         """
         Close a tab of the app and leave it out of the closed tabs of the History menu.
         """
         devtools: SyncCDPSession = page.context.new_cdp_session(page)
-        # The New Tab page of Chrome asks 'https://www.google.com/async/ddljson' with its scripts.
-        devtools.send('Emulation.setScriptExecutionDisabled', {'value': True})
-        try:
-            # Chrome records every closed tab but one that showed only the New Tab page.
-            page.goto(NEW_TAB_URL, wait_until='commit')
-            self._forget_own_pages(devtools)
-
-        except SyncPlaywrightError as error:
-            # Chrome under a company policy can answer 'net::ERR_BLOCKED_BY_ADMINISTRATOR'.
-            logger.debug('New Tab page not opened', error=error.message)
-
+        # Chrome records every closed tab but one that showed only the New Tab page.
+        if self._open_silent_new_tab(page=page, devtools=devtools):
+            self._forget_own_pages(devtools=devtools, url=NEW_TAB_URL)
         page.close()
+
+    @staticmethod
+    def _open_tab_behind(first_page: SyncPage) -> SyncPage:
+        """
+        Open a blank tab behind the first one.
+        """
+        context: SyncBrowserContext = first_page.context
+        browser_devtools: SyncCDPSession = (
+            context.browser.new_browser_cdp_session()
+        )
+        created: dict[str, str] = browser_devtools.send(
+            'Target.createTarget',
+            {'url': 'about:blank', 'background': True},
+        )
+        browser_devtools.detach()
+        # An extension can open 'chrome-extension://<id>/welcome.html' or 'about:blank' meanwhile.
+        others: set[SyncPage] = {first_page}
+        deadline: float = monotonic() + 30.0
+        while monotonic() < deadline:
+            for page in set(context.pages) - others:
+                try:
+                    devtools: SyncCDPSession = context.new_cdp_session(page)
+                    answer: dict = devtools.send('Target.getTargetInfo')
+                    devtools.detach()
+
+                except SyncPlaywrightError as error:
+                    # 'Target page, context or browser has been closed': an extension closes it.
+                    logger.debug('A tab closes at the start', error=error.message)
+                    continue
+
+                if answer['targetInfo']['targetId'] == created['targetId']:
+                    return page
+
+                others.add(page)
+
+            first_page.wait_for_timeout(10)
+
+        raise SyncPlaywrightError('Chrome does not open a tab')
+
+    def _replace_first_tab(self):
+        """
+        Open a blank tab in place of the first one, with the cursor in the address bar.
+        """
+        first_page: SyncPage = self.context.pages[0]
+        page: SyncPage = self._open_tab_behind(first_page)
+        devtools: SyncCDPSession = self.context.new_cdp_session(page)
+        # Chrome puts the cursor in the address bar of a tab that has the New Tab page when it
+        # comes to the front. With another page a typed address goes into that page and is lost.
+        if not self._open_silent_new_tab(page=page, devtools=devtools):
+            # Its 'chrome-error://chromewebdata/' has no about:blank before it to go back to.
+            page.close()
+            self.context.new_page()
+            self._close_own_tab(first_page)
+            return
+
+        self._close_own_tab(first_page)
+        # page.goto('about:blank') makes a page of the public network: Chrome answers its requests
+        # to localhost with 'InsecureLocalNetwork'. The first page of a tab has no such limit.
+        page.go_back(wait_until='commit')
+        self._forget_own_pages(devtools=devtools, url='about:blank')
+        devtools.detach()
 
     def _keep_session_cookies(self):
         """
@@ -943,9 +1013,7 @@ class Antidetect(LibraryLaunch):
             self.process = ChromeProcess(self.plan.user_data_dir)
             if setup.has_switch_bar(self.plan):
                 # Chrome shows the bar in this tab only, where it takes 56 px from the pages.
-                first_page: SyncPage = self.context.pages[0]
-                self.context.new_page()
-                self._close_own_tab(first_page)
+                self._replace_first_tab()
             DialogGuard(
                 context=self.context,
                 waits_for_person=False,

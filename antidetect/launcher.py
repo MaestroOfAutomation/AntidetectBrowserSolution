@@ -283,9 +283,9 @@ class Launcher:
         return None
 
     @staticmethod
-    async def _forget_own_pages(devtools: CDPSession):
+    async def _forget_own_pages(devtools: CDPSession, url: str):
         """
-        Leave only the New Tab page in the history of a tab.
+        Leave only this address in the history of a tab.
         """
         # The driver hears of a new page before the browser has it. Until then Chrome answers 'Not
         # attached to an active page' or drops the history of the page that it still has.
@@ -295,7 +295,7 @@ class Launcher:
                 history: dict[str, JsonValue] = await devtools.send(
                     'Page.getNavigationHistory',
                 )
-                if ChromeSetup.is_new_tab_alone(history):
+                if ChromeSetup.is_alone_in_history(history=history, url=url):
                     return
 
             except PlaywrightError as error:
@@ -305,23 +305,93 @@ class Launcher:
 
         logger.debug('A tab of the app stays in the History menu')
 
+    @staticmethod
+    async def _open_silent_new_tab(page: Page, devtools: CDPSession) -> bool:
+        """
+        Open the New Tab page without its scripts and return whether Chrome allows it.
+        """
+        # The New Tab page of Chrome asks 'https://www.google.com/async/ddljson' with its scripts.
+        await devtools.send('Emulation.setScriptExecutionDisabled', {'value': True})
+        try:
+            await page.goto(NEW_TAB_URL, wait_until='commit')
+
+        except PlaywrightError as error:
+            # Chrome under a company policy can answer 'net::ERR_BLOCKED_BY_ADMINISTRATOR'.
+            logger.debug('New Tab page not opened', error=error.message)
+            return False
+
+        return True
+
     async def _close_own_tab(self, page: Page):
         """
         Close a tab of the app and leave it out of the closed tabs of the History menu.
         """
         devtools: CDPSession = await page.context.new_cdp_session(page)
-        # The New Tab page of Chrome asks 'https://www.google.com/async/ddljson' with its scripts.
-        await devtools.send('Emulation.setScriptExecutionDisabled', {'value': True})
-        try:
-            # Chrome records every closed tab but one that showed only the New Tab page.
-            await page.goto(NEW_TAB_URL, wait_until='commit')
-            await self._forget_own_pages(devtools)
-
-        except PlaywrightError as error:
-            # Chrome under a company policy can answer 'net::ERR_BLOCKED_BY_ADMINISTRATOR'.
-            logger.debug('New Tab page not opened', error=error.message)
-
+        # Chrome records every closed tab but one that showed only the New Tab page.
+        if await self._open_silent_new_tab(page=page, devtools=devtools):
+            await self._forget_own_pages(devtools=devtools, url=NEW_TAB_URL)
         await page.close()
+
+    @staticmethod
+    async def _open_tab_behind(first_page: Page) -> Page:
+        """
+        Open a blank tab behind the first one.
+        """
+        context: BrowserContext = first_page.context
+        browser_devtools: CDPSession = (
+            await context.browser.new_browser_cdp_session()
+        )
+        created: dict[str, str] = await browser_devtools.send(
+            'Target.createTarget',
+            {'url': 'about:blank', 'background': True},
+        )
+        await browser_devtools.detach()
+        # An extension can open 'chrome-extension://<id>/welcome.html' or 'about:blank' meanwhile.
+        others: set[Page] = {first_page}
+        deadline: float = monotonic() + 30.0
+        while monotonic() < deadline:
+            for page in set(context.pages) - others:
+                try:
+                    devtools: CDPSession = await context.new_cdp_session(page)
+                    answer: dict = await devtools.send('Target.getTargetInfo')
+                    await devtools.detach()
+
+                except PlaywrightError as error:
+                    # 'Target page, context or browser has been closed': an extension closes it.
+                    logger.debug('A tab closes at the start', error=error.message)
+                    continue
+
+                if answer['targetInfo']['targetId'] == created['targetId']:
+                    return page
+
+                others.add(page)
+
+            await first_page.wait_for_timeout(10)
+
+        raise PlaywrightError('Chrome does not open a tab')
+
+    async def _replace_first_tab(self, context: BrowserContext):
+        """
+        Open a blank tab in place of the first one, with the cursor in the address bar.
+        """
+        first_page: Page = context.pages[0]
+        page: Page = await self._open_tab_behind(first_page)
+        devtools: CDPSession = await context.new_cdp_session(page)
+        # Chrome puts the cursor in the address bar of a tab that has the New Tab page when it
+        # comes to the front. With another page a typed address goes into that page and is lost.
+        if not await self._open_silent_new_tab(page=page, devtools=devtools):
+            # Its 'chrome-error://chromewebdata/' has no about:blank before it to go back to.
+            await page.close()
+            await context.new_page()
+            await self._close_own_tab(first_page)
+            return
+
+        await self._close_own_tab(first_page)
+        # page.goto('about:blank') makes a page of the public network: Chrome answers its requests
+        # to localhost with 'InsecureLocalNetwork'. The first page of a tab has no such limit.
+        await page.go_back(wait_until='commit')
+        await self._forget_own_pages(devtools=devtools, url='about:blank')
+        await devtools.detach()
 
     async def keep_session_cookies(self, session: BrowserSession):
         """
@@ -364,7 +434,7 @@ class Launcher:
         for page in self.list_blank_pages(session.context)[:1]:
             devtools: CDPSession = await session.context.new_cdp_session(page)
             await page.goto(NEW_TAB_URL, wait_until='commit', timeout=self.page_timeout_ms)
-            await self._forget_own_pages(devtools)
+            await self._forget_own_pages(devtools=devtools, url=NEW_TAB_URL)
             await devtools.detach()
 
     async def open_pages(self, session: BrowserSession, urls: list[str]):
@@ -473,9 +543,7 @@ class Launcher:
             )
             if self.setup.has_switch_bar(plan):
                 # Chrome shows the bar in this tab only, where it takes 56 px from the pages.
-                first_page: Page = context.pages[0]
-                await context.new_page()
-                await self._close_own_tab(first_page)
+                await self._replace_first_tab(context)
             has_real_focus: bool = options['focus_control']
             FocusGuard.attach(
                 context=context,

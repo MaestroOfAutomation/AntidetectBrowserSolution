@@ -325,11 +325,11 @@ async def test_lost_first_tab_stops_driver(tmp_path: Path, monkeypatch: pytest.M
 
 
 @pytest.mark.parametrize(
-    ('browser', 'headless', 'steps'),
+    ('browser', 'headless', 'replaced'),
     [
-        (BrowserKind.CHROME, False, ['new_page', 'pages.close']),
-        (BrowserKind.CHROME, True, []),
-        (BrowserKind.CHROMIUM, False, []),
+        (BrowserKind.CHROME, False, 1),
+        (BrowserKind.CHROME, True, 0),
+        (BrowserKind.CHROMIUM, False, 0),
     ],
 )
 async def test_tab_with_bar_replaced(
@@ -337,18 +337,19 @@ async def test_tab_with_bar_replaced(
     monkeypatch: pytest.MonkeyPatch,
     browser: BrowserKind,
     headless: bool,
-    steps: list[str],
+    replaced: int,
 ):
-    """Плашка о ключе забирает у страниц первой вкладки 56 точек высоты. Новая вкладка открывается раньше, чем закрывается первая: без вкладок Chrome закрылся бы сам."""
+    """Плашка о ключе забирает у страниц первой вкладки 56 точек высоты."""
     context = AsyncMock()
-    context.pages.__getitem__.return_value = context.pages
     playwright = FakePlaywright()
     playwright.launch_persistent_context = AsyncMock(return_value=context)
+    replace_first_tab = AsyncMock()
     monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: playwright)
+    monkeypatch.setattr(Launcher, '_replace_first_tab', replace_first_tab)
     plan = make_plan(tmp_path, browser=browser, headless=headless)
     options = {'focus_control': False}
     assert await Launcher(Settings())._launch_context(plan=plan, options=options) == (playwright, context)
-    assert [name for name, *_ in context.mock_calls if name in ('new_page', 'pages.close')] == steps
+    assert replace_first_tab.await_count == replaced
 
 
 class FakeTab:
@@ -392,6 +393,76 @@ async def test_own_tab_leaves_no_record(
     assert tab.commands.count('Page.resetNavigationHistory') == resets
     assert not tab.answers
     page.close.assert_called_once()
+
+
+class FakeWindow:
+    """Окно Chrome с первой вкладкой. Пока DevTools браузера открывает ещё одну, расширение открывает свою."""
+
+    def __init__(self, is_async: bool, error: Exception | None):
+        self.mock_class: type[MagicMock] = AsyncMock if is_async else MagicMock
+        self.error = error
+        self.context = self.mock_class()
+        self.context.pages = [self.open_tab('first')]
+        self.context.new_page.side_effect = lambda: self.context.pages.append(self.open_tab('plain'))
+        self.context.new_cdp_session.side_effect = lambda tab: tab.devtools
+        self.context.browser.new_browser_cdp_session.return_value.send.side_effect = self.create_target
+        self.shown_when_first_closed = ''
+
+    def close_tab(self, tab: MagicMock):
+        """Убирает вкладку: вперёд выходит последняя."""
+        self.context.pages.remove(tab)
+        self.shown_when_first_closed = self.context.pages[-1].url
+
+    def open_tab(self, target_id: str) -> MagicMock:
+        """Открывает about:blank, адрес которой меняют goto и go_back."""
+        tab = self.mock_class(url='about:blank', context=self.context, target_id=target_id)
+        tab.goto.side_effect = self.error or (lambda url, **_: setattr(tab, 'url', url))
+        tab.go_back.side_effect = lambda **_: setattr(tab, 'url', 'about:blank')
+        tab.close.side_effect = lambda: self.close_tab(tab)
+        tab.devtools = self.mock_class()
+        tab.devtools.send.side_effect = lambda *_: {
+            'targetInfo': {'targetId': target_id},
+            'entries': [{'userTypedURL': tab.url}],
+        }
+
+        return tab
+
+    def show_tabs(self, first_tab: MagicMock):
+        """Меняет вкладку, которую расширение тут же закрыло, на его страницу и вкладку браузера."""
+        self.context.pages[:] = [first_tab, self.open_tab('extension'), self.open_tab('own')]
+
+    def create_target(self, command: str, params: dict) -> dict[str, str]:
+        """Открывает вкладку позади остальных."""
+        assert (command, params) == ('Target.createTarget', {'url': 'about:blank', 'background': True})
+        closing_tab = self.open_tab('closing')
+        closing_tab.devtools.send.side_effect = PlaywrightError('Target page, context or browser has been closed')
+        first_tab = self.context.pages[0]
+        first_tab.wait_for_timeout.side_effect = lambda _: self.show_tabs(first_tab)
+        self.context.pages.append(closing_tab)
+
+        return {'targetId': 'own'}
+
+
+@pytest.mark.parametrize('is_async', [True, False])
+@pytest.mark.parametrize(('error', 'shown', 'goes_back', 'target_ids'), [
+    (None, 'chrome://newtab/', 1, ['extension', 'own']),
+    (PlaywrightError('Page.goto: net::ERR_BLOCKED_BY_ADMINISTRATOR'), 'about:blank', 0, ['extension', 'plain']),
+])
+async def test_replaced_tab_has_cursor_in_address_bar(
+    tmp_path: Path, is_async: bool, error: Exception | None, shown: str, goes_back: int, target_ids: list[str],
+):
+    """Chrome ставит курсор в адресную строку вкладки, которая вышла вперёд со страницей новой вкладки, иначе набранный адрес уходит в пустую страницу. Обратно вкладка идёт по своей истории: страница после goto('about:blank') не получает ничего с localhost. Если политика компании запретила страницу новой вкладки, профиль открывается без курсора."""
+    window = FakeWindow(is_async=is_async, error=error)
+    if is_async:
+        await Launcher(Settings())._replace_first_tab(window.context)
+    else:
+        library = Antidetect('shop', data_path=tmp_path)
+        library.context = window.context
+        library._replace_first_tab()
+    tab = window.context.pages[-1]
+    assert (window.shown_when_first_closed, tab.url) == (shown, 'about:blank')
+    assert [each.target_id for each in window.context.pages] == target_ids
+    assert (tab.go_back.call_count, tab.goto.call_count) == (goes_back, goes_back)
 
 
 async def test_new_tab_is_alone_in_history():

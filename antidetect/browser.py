@@ -79,7 +79,6 @@ from antidetect.constants import (
     MAC_WINDOW_OFFSET,
     MISSING_EXECUTABLE_TEXT,
     NETWORK_SANDBOX_FEATURE,
-    NEW_TAB_URL,
     NO_SANDBOX_ENV,
     OPEN_IN_CONTAINER_TEXT,
     OPEN_ON_COMPUTER_TEXT,
@@ -594,16 +593,16 @@ class ChromeSetup:
         return plan.profile.browser is BrowserKind.CHROME and not plan.headless
 
     @staticmethod
-    def is_new_tab_alone(history: dict[str, JsonValue]) -> bool:
+    def is_alone_in_history(history: dict[str, JsonValue], url: str) -> bool:
         """
-        Check if a tab has only the New Tab page in its history.
+        Check if a tab has only this address in its history.
         """
         urls: list[str] = [
             entry['userTypedURL']
             for entry in history['entries']
         ]
 
-        return urls == [NEW_TAB_URL]
+        return urls == [url]
 
     def find_chrome_path(self) -> str | None:
         """
