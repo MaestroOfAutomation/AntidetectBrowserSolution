@@ -450,6 +450,7 @@ async def test_cookie_of_isolated_frame_left_out(manager: ProfileManager, browse
 async def test_import_goes_into_history_not_into_log(manager: ProfileManager, folder: Path):
     """В истории профиля и в логе только число cookies, значений нет ни там, ни там."""
     lines: list[str] = []
+    logger.enable('antidetect')
     sink = logger.add(lines.append, format='{message} {extra}')
     try:
         await import_cookies(manager, make_cookie('lang'), make_cookie('late', expires=5))
@@ -457,8 +458,12 @@ async def test_import_goes_into_history_not_into_log(manager: ProfileManager, fo
 
     finally:
         logger.remove(sink)
+        logger.disable('antidetect')
     profile_id = manager.store.find_profile('Shop').profile_id
     event = manager.history.list_events(profile_id)[0]
     assert (event.event, event.cookie_count) == (HistoryEventKind.COOKIES_IMPORTED, 1)
-    assert SECRET not in ''.join(lines)
+    log = ''.join(lines)
+    assert "Cookies saved {'profile': 'Shop', 'count': 1, 'skipped': 1}" in log
+    assert 'Cookies read' in log
+    assert SECRET not in log
     assert SECRET not in (manager.store.profiles_path / profile_id / 'history.jsonl').read_text(encoding='utf-8')
