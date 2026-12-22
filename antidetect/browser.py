@@ -486,7 +486,10 @@ class ChromeSetup:
 
         setup: ChromeSetup = ChromeSetup(plan.settings)
         for permission, warning in EXTENSION_WARNING_BY_PERMISSION.items():
-            names: list[str] = setup.list_extensions_with(plan=plan, permission=permission)
+            names: list[str] = setup.list_extensions_with(
+                plan=plan,
+                permission=permission,
+            )
             if names:
                 warnings.append(warning.format(names=', '.join(names)))
 
