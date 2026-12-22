@@ -1,3 +1,4 @@
+from collections import Counter
 from collections.abc import Callable
 
 from nicegui import ui
@@ -10,6 +11,7 @@ from antidetect.gui.constants import (
     PORTS_SHORT_TEXT,
     PROVIDER_CHANGES_IPS_TEXT,
     REPLACED_PROXY_TEXT,
+    SAME_EXIT_TEXT,
     SHARED_IP_TEXT_BY_KIND,
 )
 from antidetect.gui.formatter import Formatter
@@ -59,6 +61,16 @@ class IpPreview:
             count=self.profile_count,
         )
 
+    def _is_session_free(self, entry: ProxyEntry) -> bool:
+        """
+        Check if the next profile keeps the session id of a login: 'user-session-abc123'.
+        """
+        return (
+            self.families.determine_kind(entry) is FamilyKind.SESSION
+            and not self.families.has_choice(entry)
+            and not self.families.list_profiles(entry.proxy_id)
+        )
+
     def _generate_text(self) -> str:
         """
         Generate which IPs the profiles get: 'All 3 profiles get the same IP.'.
@@ -85,13 +97,7 @@ class IpPreview:
         if count < 2:
             return ''
 
-        is_first_given: bool = (
-            is_single
-            and FamilyKind.SESSION in kinds
-            and not self.families.has_choice(entry)
-            and not self.families.list_profiles(entry.proxy_id)
-        )
-        if is_first_given:
+        if is_single and self._is_session_free(entry):
             return FIRST_IP_TEXT
 
         if kinds <= OWN_EXIT_KINDS:
@@ -105,16 +111,55 @@ class IpPreview:
 
         return f'{count} profiles share {len(self.entries)} proxies.'
 
+    def _is_checked_exit_used(self, entry: ProxyEntry) -> bool:
+        """
+        Check if a new profile of a proxy gets the exit IP that its last check found.
+        """
+        if not entry.check or not entry.check.geo or entry.check.ip_changes:
+            return False
+
+        if self.families.determine_kind(entry) not in OWN_EXIT_KINDS:
+            return True
+
+        return self._is_session_free(entry)
+
+    def _generate_same_exit_text(self) -> str:
+        """
+        Generate how many proxies lead to one exit IP, '' when each has its own.
+        """
+        count_by_ip: Counter[str] = Counter(
+            entry.check.geo.ip
+            for entry in self.entries
+            if self._is_checked_exit_used(entry)
+        )
+        shared_counts: list[int] = [
+            count
+            for count in count_by_ip.values()
+            if count > 1
+        ]
+        if not shared_counts or not self.profile_count:
+            return ''
+
+        exits_text: str = 'the same exit IP'
+        if len(shared_counts) > 1:
+            exits_text = f'only {len(shared_counts)} exit IPs'
+
+        return SAME_EXIT_TEXT.format(
+            count=sum(shared_counts),
+            exits=exits_text,
+        )
+
     def _refresh(self):
         """
         Show the text for the present choice.
         """
-        text: str = (
+        warning: str = (
             self._generate_ports_text()
             if self.left_count
-            else self._generate_text()
+            else self._generate_same_exit_text()
         )
-        is_warning: bool = bool(self.left_count) or (
+        text: str = warning or self._generate_text()
+        is_warning: bool = bool(warning) or (
             len(self.entries) == 1
             and self.texts.describe_address(self.entries[0]).is_warning
         )

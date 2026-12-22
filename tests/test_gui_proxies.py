@@ -17,7 +17,13 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ProxyForm
 from antidetect.gui.widgets import ConfirmDialog, TagsField, Toast
 from antidetect.manager import ProfileManager
-from antidetect.structures import Profile, ProfileStatus, ProxyEntry
+from antidetect.structures import (
+    GeoInfo,
+    Profile,
+    ProfileStatus,
+    ProxyCheck,
+    ProxyEntry,
+)
 from tests.provider_proxy import ProviderProxy
 
 TEMPLATE = '{user}-s-{session}'
@@ -402,3 +408,42 @@ async def test_create_from_parent(
     profiles = state.families.list_profiles(entry.proxy_id)
     assert len(profiles) == (count if button.enabled else 0)
     assert all(profile.sticky_session is is_sticky for profile in profiles)
+
+
+@pytest.mark.parametrize(('lines', 'exit_ips', 'ip_changes', 'warning'), [
+    (['203.0.113.{n}:8080'] * 5, ['198.51.100.9'] * 5, False, '5 of these proxies have the same exit IP'),
+    (
+        ['203.0.113.{n}:8080'] * 4,
+        ['198.51.100.9', '198.51.100.9', '198.51.100.8', '198.51.100.8'],
+        False,
+        '4 of these proxies have only 2 exit IPs',
+    ),
+    (['bob-session-mine123{n}:secret@proxy.example:8080'] * 2, ['198.51.100.9'] * 2, False, '2 of these proxies have'),
+    (['203.0.113.{n}:8080'] * 2, ['198.51.100.9', '198.51.100.8'], False, ''),
+    (['203.0.113.{n}:8080'] * 2, ['198.51.100.9'] * 2, True, ''),
+    # Каждый профиль известного провайдера получит свой id, а с ним и другой выход.
+    (['customer-bob{n}:secret@pr.oxylabs.io:7777'] * 2, ['198.51.100.9'] * 2, False, ''),
+])
+async def test_new_profiles_with_same_exit(
+    state: GuiState,
+    page: ProxiesPage,
+    lines: list[str],
+    exit_ips: list[str],
+    ip_changes: bool,
+    warning: str,
+):
+    """Об общем IP предупреждают, только когда новый профиль выйдет с тем адресом, который проверяли."""
+    entries = []
+    for index, (line, exit_ip) in enumerate(zip(lines, exit_ips, strict=True)):
+        entry = add_proxy(state, line.format(n=index + 1))
+        geo = GeoInfo(ip=exit_ip, country_code='DE', timezone='Europe/Berlin')
+        check = ProxyCheck(is_ok=True, geo=geo, ip_changes=ip_changes)
+        entries.append(state.manager.store.save_proxy_check(proxy_id=entry.proxy_id, check=check))
+    preview = IpPreview(state)
+    with page.table:
+        preview.render()
+    preview.show(entries=entries, profile_count=len(entries), left_count=0, owners=[])
+    assert ('warn' in preview.label.classes) is bool(warning)
+    assert preview.label.text.startswith(warning or 'Each profile gets')
+    preview.show(entries=entries, profile_count=0, left_count=0, owners=[])
+    assert preview.label.text == ''

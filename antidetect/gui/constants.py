@@ -476,6 +476,7 @@ SHARED_IP_TEXT_BY_KIND: dict[FamilyKind, str] = {
 }
 NO_PORT_TEXT = 'Every port of this proxy has another profile. Add ports or pick another proxy.'
 REPLACED_PROXY_TEXT = '{subject} another proxy now, it is replaced.'
+SAME_EXIT_TEXT = '{count} of these proxies have {exits}: sites can link their profiles.'
 PORTS_SHORT_TEXT = (
     'No free port for {left_count} of {count} profiles. Add ports or pick fewer profiles.'
 )

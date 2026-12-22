@@ -248,6 +248,7 @@ IP behind it stays, the provider decides.
   proxy, or all. It names the profiles, says whether each gets its own IP, and how many lose another proxy.
 - **Proxy…** on the Profiles page asks the same for the selected profiles.
 - **Create profiles…** makes one profile per selected proxy, or as many as you ask for from one proxy.
+  It warns when several of the proxies lead to one exit IP.
 
 ### New IP
 
