@@ -208,14 +208,19 @@ class UpgradeCheck:
         with urllib.request.urlopen(request, timeout=timeout_s) as response:
             return json.load(response)
 
-    def start_shop(self):
+    def start_shop(self, attempts: int = 1):
         """Открывает профиль, а не вышло, показывает журналы приложения."""
-        try:
-            # 3.0.1 из Applications открывает Google Chrome в macOS 15 через Rosetta, больше минуты.
-            self.fetch('/api/profiles/Shop/start', method='POST', timeout_s=240.0)
+        for attempt in range(1, attempts + 1):
+            try:
+                self.fetch('/api/profiles/Shop/start', method='POST', timeout_s=240.0)
+                return
 
-        except OSError as error:
-            raise AssertionError(f'Shop does not start: {error}\n{self.read_logs()}') from error
+            except OSError as error:
+                if attempt == attempts:
+                    logs = self.read_logs()
+                    raise AssertionError(f'Shop does not start: {error}\n{logs}') from error
+
+                print(f'Shop does not start: {error}, once more')
 
     def find_status_by_name(self) -> dict[str, str]:
         """Возвращает состояния профилей, пустые, пока приложение не отвечает."""
@@ -286,7 +291,10 @@ class UpgradeCheck:
         """Нажимает кнопку обновления при открытом профиле и возвращает страницу новой версии."""
         self.log_path.unlink(missing_ok=True)
         self.start_app(version)
-        self.start_shop()
+        # 3.0.1 из Applications ведёт Google Chrome в macOS 15 через Rosetta. Первый перевод бывает
+        # дольше 180 с, которые ждёт драйвер, второй старт берёт готовый.
+        is_on_rosetta = IS_MAC and version == self.new_version
+        self.start_shop(attempts=2 if is_on_rosetta else 1)
         page = self.open_page()
         page.get_by_text(f'Update to {version}').locator('visible=true').first.click()
         page.get_by_role('button', name='Update and restart').click()
