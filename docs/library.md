@@ -194,9 +194,10 @@ profiles.delete('shop-2')
   [docs/api.md](api.md#move-cookies).
 - `add_extension` changes nothing when the app has the same files, a script can call it at each start. It
   puts a new version in place of the old one: the id and the data in the profiles stay, but the profiles
-  that load it have to be closed. With `every_profile=True` each profile without `extension_names` loads
-  it. `list_extensions` shows the name, the id and the permissions of each one. More in
-  [docs/app.md](app.md#extensions).
+  that load it have to be closed. An extension without a `key` in its manifest is a version of the one
+  with the same name, an older one replaces it too. With `every_profile=True` each profile without
+  `extension_names` loads it. `list_extensions` shows the name, the id and the permissions of each
+  one. More in [docs/app.md](app.md#extensions).
 - `history` has the starts of the app and of scripts, 200 events of the last 90 days. Its fields are
   in [docs/api.md](api.md#see-what-sites-saw).
 - A profile that is open does not reset and is not deleted: close its browser first.

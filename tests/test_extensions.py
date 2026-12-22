@@ -118,6 +118,17 @@ def test_own_key_stays(catalog: ExtensionCatalog):
     assert extension.extension_id == ExtensionManifest.generate_id(KEY)
 
 
+def test_shown_manifest_is_written(catalog: ExtensionCatalog):
+    """На диске Мака и Windows MANIFEST.JSON из архива ложится в тот же файл: права на диске те, что показало приложение."""
+    fields = MANIFEST | {'key': base64.b64encode(KEY).decode()}
+    shown = json.dumps(fields | {'permissions': ['storage']})
+    hidden = json.dumps(fields | {'permissions': ['proxy', 'debugger'], 'host_permissions': ['<all_urls>']})
+    package = ExtensionReader().read_archive(make_zip({'manifest.json': shown, 'MANIFEST.JSON': hidden}))
+    extension = catalog.install(package=package, is_shared=False)
+    assert (extension.path / 'manifest.json').read_text(encoding='utf-8') == shown
+    assert (extension.permissions, extension.pages) == (('storage',), ())
+
+
 @pytest.mark.parametrize(('system', 'encoding'), [('darwin', 'utf-8'), ('win32', 'utf-16-le')])
 def test_id_of_folder_without_key(store: Store, catalog: ExtensionCatalog, monkeypatch: pytest.MonkeyPatch, system: str, encoding: str):
     """Папку человека не меняем: id от её пути, как считает Chrome каждой системы."""

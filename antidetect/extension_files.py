@@ -326,11 +326,17 @@ class ExtensionPackage:
         Write the files into a new folder and the key of the id into its manifest.
         """
         folder.mkdir(parents=True)
-        for name, open_file in self.open_by_name.items():
+        # Trap: 'MANIFEST.JSON' of an archive is the same file on a disk of macOS and Windows. The
+        # manifest that the app has read comes last and stays.
+        names: list[str] = sorted(
+            self.open_by_name,
+            key=lambda name: name == MANIFEST_FILE,
+        )
+        for name in names:
             path: Path = folder / name
             path.parent.mkdir(parents=True, exist_ok=True)
             try:
-                with open_file() as source, path.open('wb') as target:
+                with self.open_by_name[name]() as source, path.open('wb') as target:
                     shutil.copyfileobj(source, target)
 
             except ARCHIVE_ERRORS:
