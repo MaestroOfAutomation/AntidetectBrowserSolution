@@ -77,6 +77,7 @@ def start(
     headless: bool = False,
     headless_display: HeadlessDisplay | None = None,
     extension_paths: tuple[str, ...] = (),
+    started_at: datetime | None = None,
     **fields: object,
 ) -> datetime:
     """Запуск профиля без браузера за прокси с этим выходом, geo=None без прокси."""
@@ -92,7 +93,7 @@ def start(
         cdp=False,
         extension_paths=list(extension_paths),
     )._replace(headless_display=headless_display)
-    started_at = utc_now()
+    started_at = started_at or utc_now()
     history.add_start(
         plan=plan,
         proxy_check=ProxyCheck(is_ok=is_ok, geo=geo) if geo else None,
@@ -115,13 +116,13 @@ def list_codes(history: ProfileHistory) -> list[list[HistoryChangeCode]]:
 
 def test_start_and_stop_make_one_event(history: ProfileHistory):
     """Запуск и закрытие браузера это одна запись, закрытие находит свой запуск."""
-    first_at = start(history)
+    first_at = start(history, started_at=utc_now() - timedelta(minutes=5))
     second_at = start(history)
     history.add_stop(profile_id='shop', started_at=second_at)
     newest, oldest = history.list_events('shop')
     assert (oldest.at, oldest.stopped_at) == (first_at, None)
     assert newest.at == second_at
-    assert newest.stopped_at > second_at
+    assert newest.stopped_at >= second_at
 
 
 def test_time_on_coarse_clock(history: ProfileHistory, history_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -327,6 +328,14 @@ def test_limit_spares_changes(history: ProfileHistory):
     events = list_oldest_first(history)
     assert [event.cookie_count for event in events] == [None, 3, None, None, None]
     assert list_codes(history) == [['country'], [], [], [], []]
+
+
+def test_limit_after_clock_is_set_back(history: ProfileHistory):
+    """Часы компьютера перевели назад: сверх предела уходит начало файла, а не последние запуски."""
+    history.max_count = 3
+    now = utc_now()
+    times = [start(history, started_at=now - timedelta(minutes=minutes)) for minutes in (0, 10, 20, 30)]
+    assert [event.at for event in list_oldest_first(history)] == times[1:]
 
 
 def test_deleted_profile_stays_deleted(history: ProfileHistory, history_path: Path):

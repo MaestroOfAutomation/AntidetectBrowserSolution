@@ -290,34 +290,29 @@ class ProfileHistory:
         """
         Drop old events and those above the limit, but not what the next start is compared with.
         """
-        last_times: set[datetime] = {
-            event.at
-            for event in (
-                self._find_last_start(events),
-                self._find_last_exit(events),
-            )
-            if event
+        last_start: HistoryEvent | None = self._find_last_start(events)
+        last_exit: HistoryEvent | None = self._find_last_exit(events)
+        last_places: set[int] = {
+            place
+            for place, event in enumerate(events)
+            if event is last_start or event is last_exit
         }
         oldest_at: datetime = utc_now() - self.max_age
-        fresh_events: list[HistoryEvent] = [
-            event
-            for event in events
-            if event.at > oldest_at or event.at in last_times
+        fresh_places: list[int] = [
+            place
+            for place, event in enumerate(events)
+            if event.at > oldest_at or place in last_places
         ]
-        by_worth: list[HistoryEvent] = sorted(
-            fresh_events,
-            key=lambda event: (
-                event.at in last_times,
-                self._determine_worth(event),
-                event.at,
+        fresh_places.sort(
+            key=lambda place: (
+                place in last_places,
+                self._determine_worth(events[place]),
+                place,
             ),
         )
-        kept_times: set[datetime] = {
-            event.at
-            for event in by_worth[-self.max_count:]
-        }
+        kept_places: list[int] = fresh_places[-self.max_count:]
 
-        return [event for event in fresh_events if event.at in kept_times]
+        return [events[place] for place in sorted(kept_places)]
 
     def _change(
         self,
