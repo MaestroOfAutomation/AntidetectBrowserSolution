@@ -1086,6 +1086,7 @@ class LaunchPlan(NamedTuple):
     exit_country: str | None = None
     proxied_udp: bool = False
     real_focus: bool = False
+    is_first_start: bool = False
 
 
 class UpdatePlan(TypedDict):

@@ -908,7 +908,7 @@ class ChromeSetup:
     def determine_window(
         self,
         profile: Profile,
-        user_data_dir: Path,
+        is_first_start: bool,
         headless: bool,
         screen: tuple[int, int] | None,
     ) -> tuple[int, int] | None:
@@ -936,7 +936,6 @@ class ChromeSetup:
 
             return random.Random(profile.seed).choice(fitting_sizes)
 
-        is_first_start: bool = not (user_data_dir / 'Local State').exists()
         if not is_first_start and not headless:
             return None
 
@@ -992,9 +991,10 @@ class ChromeSetup:
             profile=profile,
             headless=headless,
         )
+        is_first_start: bool = not Store.is_browser_started(user_data_dir)
         window: tuple[int, int] | None = self.determine_window(
             profile=profile,
-            user_data_dir=user_data_dir,
+            is_first_start=is_first_start,
             headless=headless,
             screen=screen,
         )
@@ -1030,6 +1030,7 @@ class ChromeSetup:
             headless=headless,
             cdp=cdp or profile.cdp,
             extension_paths=extension_paths if profile.extensions else [],
+            is_first_start=is_first_start,
         )
 
     @staticmethod
@@ -1221,7 +1222,7 @@ class ChromeSetup:
             args.append('--allow-legacy-extension-manifests')
         if plan.profile.lean:
             args += LEAN_ARGS
-        if plan.profile.lean and not (plan.user_data_dir / 'Local State').exists():
+        if plan.profile.lean and plan.is_first_start:
             args += LEAN_FIRST_START_ARGS
 
         return args

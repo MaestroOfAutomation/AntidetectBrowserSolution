@@ -78,6 +78,14 @@ def make_plan(
     )
 
 
+def write_browser_files(tmp_path: Path, *file_names: str):
+    """Файлы, которые браузер оставляет в папке профиля."""
+    for file_name in file_names:
+        path = tmp_path / file_name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text('{}', encoding='utf-8')
+
+
 def test_plan_follows_exit_ip(tmp_path: Path):
     """Часовой пояс, языки и геопозиция берутся у выходного IP прокси."""
     plan = make_plan(tmp_path, Profile(name='Shop'))
@@ -157,7 +165,7 @@ def test_lean_profile_shares_processes(tmp_path: Path):
     first_args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, lean))
     assert '--process-per-site' in first_args
     assert '--disable-default-apps' in first_args
-    (tmp_path / 'Local State').write_text('{}')
+    write_browser_files(tmp_path, 'Local State', 'Default/Preferences')
     later_args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, lean))
     assert '--process-per-site' in later_args
     assert '--disable-default-apps' not in later_args
@@ -572,14 +580,23 @@ def test_window_of_another_size_needs_switch(tmp_path: Path, right: int, maximiz
     assert '--window-size=1200,800' in ChromeSetup(Settings()).generate_args(plan)
 
 
-def test_window_size_seeded_once(tmp_path: Path):
-    """Размер окна выбирается по зерну при первом запуске, потом Chrome помнит его сам."""
-    setup = ChromeSetup(Settings())
+@pytest.mark.parametrize(
+    ('file_names', 'is_first_start'),
+    [
+        ([], True),
+        (['Local State'], True),
+        (['Default/Preferences'], True),
+        (['Local State', 'Default/Preferences'], False),
+    ],
+)
+def test_window_size_seeded_once(tmp_path: Path, file_names: list[str], is_first_start: bool):
+    """Размер окна берётся по зерну при первом запуске, потом Chrome помнит его сам. Импорт cookies кладёт только Local State, сорвавшийся запуск — только Preferences: браузер там ещё не работал."""
+    write_browser_files(tmp_path, *file_names)
     profile = Profile(name='Shop', seed=7)
-    first = setup.determine_window(profile=profile, user_data_dir=tmp_path, headless=False, screen=None)
-    assert first == setup.determine_window(profile=profile, user_data_dir=tmp_path, headless=False, screen=None)
-    (tmp_path / 'Local State').write_text('{}', encoding='utf-8')
-    assert setup.determine_window(profile=profile, user_data_dir=tmp_path, headless=False, screen=None) is None
+    plan = make_plan(tmp_path, profile)
+    assert plan.is_first_start is is_first_start
+    assert bool(plan.window) is is_first_start
+    assert plan.window == make_plan(tmp_path, profile).window
 
 
 def test_abs_starts_with_identity_file(tmp_path: Path):
@@ -867,7 +884,7 @@ def test_abs_small_screen_takes_fitting_window(tmp_path: Path):
         fingerprint_platform=FingerprintPlatform.WINDOWS,
         fingerprint_config={'screen_width': 1366, 'screen_height': 768},
     )
-    (tmp_path / 'Local State').write_text('{}', encoding='utf-8')
+    write_browser_files(tmp_path, 'Local State', 'Default/Preferences')
     assert make_plan(tmp_path, profile).window == (1280, 720)
 
 
