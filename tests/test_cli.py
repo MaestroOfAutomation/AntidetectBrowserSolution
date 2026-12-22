@@ -100,12 +100,22 @@ def test_created_profile_takes_default_browser(monkeypatch: pytest.MonkeyPatch, 
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='os.kill ends the process at once on Windows')
-@pytest.mark.parametrize(('start_s', 'is_closed'), [(0.0, True), (30.0, False)])
-def test_start_closes_browser_on_sigterm(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start_s: float, is_closed: bool):
+@pytest.mark.parametrize(
+    ('shell', 'start_s', 'is_closed'),
+    [
+        ((), 0.0, True),
+        ((), 30.0, False),
+        # Программе после & sh велит не замечать SIGINT.
+        (('sh', '-c', '"$@" & wait $!', 'sh'), 0.0, True),
+    ],
+)
+def test_start_closes_browser_on_sigterm(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, shell: tuple[str, ...], start_s: float, is_closed: bool,
+):
     """docker stop шлёт SIGTERM: команда закрывает браузер, как по Ctrl+C, и запуск на полпути тоже обрывает."""
     run_cli(monkeypatch, tmp_path, 'create', 'Shop')
     process = subprocess.run(
-        [sys.executable, '-c', START_WITH_SIGTERM, str(tmp_path), str(start_s)],
+        [*shell, sys.executable, '-c', START_WITH_SIGTERM, str(tmp_path), str(start_s)],
         capture_output=True,
         text=True,
         timeout=20,

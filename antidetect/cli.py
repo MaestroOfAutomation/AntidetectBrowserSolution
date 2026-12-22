@@ -363,8 +363,13 @@ class Cli:
         Start a profile and wait until its browser closes or Ctrl+C.
         """
         profile: Profile = self.manager.store.get_profile(arguments.name)
-        # 'docker stop' sends SIGTERM and then kills Chrome, before it saves the last cookies.
-        signal.signal(signal.SIGTERM, signal.getsignal(signal.SIGINT))
+        if sys.platform != 'win32':
+            start_task: asyncio.Task = asyncio.current_task()
+            # 'docker stop' sends SIGTERM and then kills Chrome, before it saves the last cookies.
+            asyncio.get_running_loop().add_signal_handler(
+                signal.SIGTERM,
+                start_task.cancel,
+            )
         session: BrowserSession = await self.manager.start(
             profile_id=profile.profile_id,
             headless=arguments.headless,
@@ -851,5 +856,5 @@ class Cli:
             self.write_error(str(error))
             raise SystemExit(1) from error
 
-        except KeyboardInterrupt:
+        except (asyncio.CancelledError, KeyboardInterrupt):
             raise SystemExit(130) from None
