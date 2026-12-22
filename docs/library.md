@@ -70,8 +70,6 @@ with Antidetect(browser='chrome', proxy='socks5://user:pass@1.2.3.4:1080', headl
 
 ## Input like a person
 
-After `pip install "antidetect[humanize]"`:
-
 ```python
 with Antidetect(profile='shop', humanize=True) as context:
     page = context.new_page()
@@ -116,7 +114,7 @@ Without `humanize` type key by key too: `locator.press_sequentially(text, delay=
 | `restore_tabs` | `True`: open the tabs that a saved profile had at its last stop and keep them at the exit, as the GUI does. Default: `False` |
 | `window` | Window size, `(1440, 900)`. Default: a common size, picked once per profile |
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async). It has no filter: pages see a plain Playwright or Puppeteer there. The relay of the app has one, see [CDP relay](api.md#cdp-relay) |
-| `humanize` | `True`: human mouse paths, clicks, scrolling and typing, needs `antidetect[humanize]`. A dict turns channels off, pins the stream or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
+| `humanize` | `True`: human mouse paths, clicks, scrolling and typing. A dict turns channels off, pins the stream or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
 | `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window and CDP port, else off. With a window it must stay uncovered |
 | `extension_names` | Unpacked extensions that load: names from [`add_extension`](#profiles), such as `['sample-wallet']`. `[]`: none. Default: a saved profile keeps its choice or loads the `extensions` folder of the app, a throwaway one loads none |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |

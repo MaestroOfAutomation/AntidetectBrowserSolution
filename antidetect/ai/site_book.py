@@ -1,0 +1,69 @@
+import json
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from loguru import logger
+from pydantic import ValidationError
+
+from antidetect.ai.structures import SiteNotes
+from antidetect.store import Store
+
+
+class SiteBook:
+    """
+    Experience of all tasks: notes about each site that they have worked on.
+    """
+
+    def __init__(self, path: Path):
+        self.path: Path = path
+        self.notes_by_host: dict[str, SiteNotes] = {}
+        self._load()
+
+    @staticmethod
+    def determine_host(url: str) -> str:
+        """
+        Return the name of a site: 'https://www.shop.example/cart' -> 'shop.example'.
+        """
+        if not url.startswith(('http://', 'https://')):
+            return ''
+
+        return urlsplit(url).netloc.casefold().removeprefix('www.')
+
+    def _load(self):
+        """
+        Load the notes, a broken file is left out.
+        """
+        if not self.path.is_file():
+            return
+
+        try:
+            for raw_notes in json.loads(self.path.read_text(encoding='utf-8')):
+                notes: SiteNotes = SiteNotes.model_validate(raw_notes)
+                self.notes_by_host[notes.host] = notes
+
+        except (OSError, ValueError, ValidationError):
+            logger.exception('Notes about sites not loaded', path=str(self.path))
+
+    def save(self, host: str, text: str):
+        """
+        Save the notes about a site, an empty text deletes them.
+        """
+        self.notes_by_host.pop(host, None)
+        if text.strip():
+            self.notes_by_host[host] = SiteNotes(host=host, text=text.strip())
+        raw_notes: list[dict] = [
+            notes.model_dump(mode='json')
+            for notes in self.notes_by_host.values()
+        ]
+        Store.write_atomic(
+            path=self.path,
+            text=json.dumps(raw_notes, ensure_ascii=False, indent=2),
+        )
+
+    def find_text(self, host: str) -> str:
+        """
+        Return the notes about a site, an empty text for an unknown one.
+        """
+        notes: SiteNotes | None = self.notes_by_host.get(host)
+
+        return notes.text if notes else ''

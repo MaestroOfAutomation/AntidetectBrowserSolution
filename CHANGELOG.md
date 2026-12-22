@@ -5,6 +5,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-22
+
+### Added
+
+- **AI automation.** Write a task in plain words, and an AI does it in the browser with human input, in your profiles or
+  in new ones that it makes for the task. A repeat follows the last good run and asks the AI only where a page is new.
+  The guide is in [docs/app.md](docs/app.md#ai-automation).
+- **The AI of your choice**: OpenRouter, Venice, a model on this computer with Ollama or LM Studio, or any provider with
+  the chat API of OpenAI. Connect several and pick one for each task. A run stops and asks when it costs more than you
+  allow.
+- **Values of a task**: a word in {braces} is typed for each profile, taken from a list, made up by the AI or a new
+  password. The AI gets the names of passwords, never their texts, and a site that the task does not name gets them
+  only after you say yes. Payment cards are unsafe for now: a number can be typed wrong or reach the AI.
+- **Results** of all runs in one table with their outcome, what they found, the values they used and the cost, also as
+  CSV. Each run keeps its steps, screenshots and the talk with the AI.
+- **Codes by SMS** with a key of 5sim: a task in one profile rents a number, waits for the message and cancels a number
+  without one. In several profiles at once it asks you for each number.
+
+### Changed
+
+- The app is called ABS in its window and has a logo.
+- `myuri`, the human input of `humanize=True`, comes with the package. `antidetect[humanize]` still installs.
+
+### Fixed
+
+- `humanize=True` types a text without letters, such as a phone number or a code, without typos. A field that takes only
+  digits dropped the wrong letter, and the correction then deleted a right digit.
+
 ## [3.0.2] - 2026-12-22
 
 ### Added

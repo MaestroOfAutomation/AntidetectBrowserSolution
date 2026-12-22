@@ -1,0 +1,112 @@
+from functools import partial
+
+from nicegui import ui
+from nicegui.events import ValueChangeEventArguments
+
+from antidetect.ai.service import AiService
+from antidetect.ai.structures import SiteNotes
+from antidetect.gui.constants import EXPERIENCE_TEXT, RULES_HINT, RULES_PLACEHOLDER
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.widgets import Buttons, PropertySheet
+from antidetect.store import Store
+
+
+class ExperienceView:
+    """
+    What all tasks share: the rules of the person and the notes about sites.
+    """
+
+    def __init__(self, service: AiService, store: Store):
+        self.service: AiService = service
+        self.store: Store = store
+        self.formatter: Formatter = Formatter()
+        self.shown_texts: dict[str, str] | None = None
+        self.sites_box: ui.element | None = None
+
+    def _save_rules(self, event: ValueChangeEventArguments):
+        """
+        Save the rules for all tasks.
+        """
+        self.store.save_settings(
+            self.store.settings.model_copy(update={'ai_rules': event.value or ''}),
+        )
+
+    def _list_texts(self) -> dict[str, str]:
+        """
+        Return the notes of each site.
+        """
+        return {
+            host: notes.text
+            for host, notes in self.service.sites.notes_by_host.items()
+        }
+
+    def _save_notes(self, host: str, event: ValueChangeEventArguments):
+        """
+        Save the notes that the person has changed.
+        """
+        self.service.sites.save(host=host, text=event.value or '')
+        # The field that the person types in stays as it is.
+        self.shown_texts = self._list_texts()
+
+    def _delete(self, host: str):
+        """
+        Forget what the AI knows about a site.
+        """
+        self.service.sites.save(host=host, text='')
+        self.refresh()
+
+    def _add_site(self, notes: SiteNotes):
+        """
+        Add the notes about a site.
+        """
+        with ui.element('div').classes('site-notes'):
+            with ui.element('div').classes('sheet-line'):
+                ui.label(notes.host).classes('name cut')
+                ui.label(self.formatter.ago(notes.updated_at)).classes('hint')
+                ui.element('div').classes('space')
+                Buttons.icon(
+                    icon='delete',
+                    label=f'Forget {notes.host}',
+                    on_click=partial(self._delete, notes.host),
+                )
+            notes_input: ui.textarea = ui.textarea(
+                value=notes.text,
+                on_change=partial(self._save_notes, notes.host),
+            )
+            notes_input.props('outlined dense autogrow debounce=700').classes('w-full')
+            PropertySheet.name_control(notes_input, f'Notes about {notes.host}')
+
+    def refresh(self):
+        """
+        Show the sites again when a run has learned something.
+        """
+        texts: dict[str, str] = self._list_texts()
+        if texts == self.shown_texts:
+            return
+
+        self.shown_texts = texts
+        self.sites_box.clear()
+        with self.sites_box:
+            for host in sorted(texts):
+                self._add_site(self.service.sites.notes_by_host[host])
+            if not texts:
+                ui.label('Nothing yet: the AI writes here after its runs.').classes('muted')
+
+    def render(self):
+        """
+        Add the rules and the notes to the current container.
+        """
+        with ui.element('div').classes('task-form wide'):
+            PropertySheet.add_title('Rules for all tasks')
+            rules_input: ui.textarea = ui.textarea(
+                value=self.store.settings.ai_rules,
+                placeholder=RULES_PLACEHOLDER,
+                on_change=self._save_rules,
+            )
+            rules_input.props('outlined dense autogrow debounce=700').classes('w-full')
+            PropertySheet.name_control(rules_input, 'Rules for all tasks')
+            ui.label(RULES_HINT).classes('hint')
+            PropertySheet.add_title('What the AI knows about sites')
+            ui.label(EXPERIENCE_TEXT).classes('hint')
+            self.sites_box = ui.element('div').classes('site-list')
+        self.refresh()

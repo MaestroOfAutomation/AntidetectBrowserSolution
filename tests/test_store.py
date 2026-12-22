@@ -614,6 +614,23 @@ def test_first_start_of_release_copies_files(tmp_path, monkeypatch: pytest.Monke
     assert old_version_by_copy == {'before-3.0.0': '2.10.0', 'before-3.0.2': '3.0.0', 'before-3.1.0': '3.0.2'}
 
 
+def test_copy_has_tasks_without_their_runs(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """В копии перед обновлением есть задачи, списки и заметки о сайтах с прежними правами, а прогонов нет."""
+    make_old_folder(tmp_path)
+    kept_names = ['ai/lists/emails.txt', 'ai/sites.json', 'ai/t1/task.json']
+    for name in (*kept_names, 'ai/t1/r1/run.json', 'ai/t1/r1/step-1.webp'):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('kept', encoding='utf-8')
+        path.chmod(0o600)
+    monkeypatch.setattr('antidetect.__version__', '3.2.0')
+    open_store(tmp_path)
+    copy_path = tmp_path / 'backups' / 'before-3.2.0'
+    copies = [path for path in copy_path.glob('ai/**/*') if path.is_file()]
+    assert sorted(path.relative_to(copy_path).as_posix() for path in copies) == kept_names
+    assert {path.stat().st_mode for path in copies} == {(tmp_path / 'ai/sites.json').stat().st_mode}
+
+
 def test_update_is_new_until_user_knows(tmp_path, monkeypatch: pytest.MonkeyPatch):
     """Папку обновлённой версии первой открыла консоль: окно всё равно скажет о версии, и только один раз."""
     make_old_folder(tmp_path)

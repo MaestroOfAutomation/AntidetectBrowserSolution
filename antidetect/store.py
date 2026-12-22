@@ -17,6 +17,7 @@ from pydantic import JsonValue, ValidationError
 
 import antidetect
 from antidetect.constants import (
+    BACKUP_PATTERNS,
     BACKUP_README,
     BACKUP_README_FILE,
     BACKUPS_DIR,
@@ -593,8 +594,9 @@ class Store:
                 return
 
             records: list[Path] = [
-                *self.data_path.glob('*.json'),
-                *self.profiles_path.glob('*/*.json'),
+                path
+                for pattern in BACKUP_PATTERNS
+                for path in self.data_path.glob(pattern)
             ]
             if records:
                 self._back_up(records=records, old_version=saved_version)

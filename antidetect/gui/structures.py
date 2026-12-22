@@ -199,3 +199,16 @@ class FingerprintSummary(NamedTuple):
     """
     lines: list[SummaryLine]
     notes: list[SummaryNote]
+
+
+class NumberRow(NamedTuple):
+    """
+    Number in the settings, unit_s is how many seconds of the saved value one unit has.
+    """
+    title: str
+    field_name: str
+    unit_s: float
+    least: float
+    most: float
+    suffix: str
+    hint: str

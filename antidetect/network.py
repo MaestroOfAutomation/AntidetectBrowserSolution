@@ -1,6 +1,7 @@
 from functools import lru_cache
+from ipaddress import ip_address
 
-from antidetect.constants import DATA_CENTER_ASNS_PATH
+from antidetect.constants import DATA_CENTER_ASNS_PATH, LOCAL_HOST_ENDINGS
 from antidetect.structures import GeoInfo
 
 
@@ -28,6 +29,21 @@ class NetworkCatalog:
         Check if an exit IP belongs to a hosting company of the table.
         """
         return bool(geo and geo.asn in self._load_asns())
+
+    @staticmethod
+    def is_local_host(host: str) -> bool:
+        """
+        Check if a host is this computer or in its network: '192.168.1.10', 'nas.local', 'ollama'.
+        """
+        name: str = host.rstrip('.')
+        try:
+            return not ip_address(name).is_global
+
+        except ValueError:
+            # Chrome opens 127.0.0.1 for '127.1' and '0x7f.1', no public name ends in a number.
+            is_number: bool = name.rpartition('.')[2][:1].isdigit()
+
+            return is_number or bool(name and '.' not in name) or name.endswith(LOCAL_HOST_ENDINGS)
 
     @staticmethod
     def describe(geo: GeoInfo) -> str:

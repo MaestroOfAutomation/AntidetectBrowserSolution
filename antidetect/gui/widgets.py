@@ -474,12 +474,12 @@ class Segments:
     def __init__(
         self,
         titles: dict[str, str],
-        on_pick: Callable[[str], None],
+        on_pick: Callable[[str], object],
         label: str,
         is_plain: bool = False,
     ):
         self.titles: dict[str, str] = titles
-        self.on_pick: Callable[[str], None] = on_pick
+        self.on_pick: Callable[[str], object] = on_pick
         self.label: str = label
         self.is_plain: bool = is_plain
         self.value: str = ''
@@ -496,15 +496,16 @@ class Segments:
             button.classes(add='pressed') if is_pressed else button.classes(remove='pressed')
             button.props['aria-pressed'] = 'true' if is_pressed else 'false'
 
-    def _pick(self, value: str):
+    def _pick(self, value: str) -> object:
         """
         Press a button and report it.
         """
         if value == self.value:
-            return
+            return None
 
         self.press(value)
-        self.on_pick(value)
+
+        return self.on_pick(value)
 
     def show_counts(self, count_by_value: dict[str, int]):
         """

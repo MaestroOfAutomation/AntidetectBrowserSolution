@@ -122,6 +122,63 @@ PROXY_COLUMNS: list[dict] = [
     },
 ]
 
+RESULT_COLUMNS: list[dict] = [
+    {
+        'name': 'outcome',
+        'label': 'Outcome',
+        'field': 'outcome',
+        'align': 'left',
+        'sortable': True,
+        'headerStyle': 'width: 96px',
+    },
+    {
+        'name': 'task',
+        'label': 'Task',
+        'field': 'task',
+        'align': 'left',
+        'sortable': True,
+    },
+    {
+        'name': 'profile',
+        'label': 'Profile',
+        'field': 'profile',
+        'align': 'left',
+        'sortable': True,
+        'headerStyle': 'width: 130px',
+    },
+    {
+        'name': 'found',
+        'label': 'Found',
+        'field': 'found',
+        'align': 'left',
+        'sortable': True,
+    },
+    {
+        'name': 'cost',
+        'label': 'Cost',
+        'field': 'cost',
+        'align': 'right',
+        'sortable': True,
+        'headerStyle': 'width: 76px',
+    },
+    {
+        'name': 'duration',
+        'label': 'Time',
+        'field': 'duration',
+        'align': 'right',
+        'sortable': True,
+        'headerStyle': 'width: 72px',
+    },
+    {
+        'name': 'started',
+        'label': 'Started',
+        'field': 'started',
+        'align': 'left',
+        'sortable': True,
+        'headerStyle': 'width: 110px',
+    },
+]
+
 HISTORY_COLUMNS: list[dict] = [
     {
         'name': 'time',
@@ -492,6 +549,38 @@ PROXY_OPTION_SLOT = """
     </q-item-label>
   </q-item-section>
 </q-item>
+"""
+
+RESULT_BODY_SLOT = """
+<q-tr :props="props" class="result-row" tabindex="0" @click="() => $parent.$emit('open', props.row)"
+      @keydown.enter="() => $parent.$emit('open', props.row)">
+  <q-td key="outcome" :props="props">
+    <span :class="props.row.look" :title="props.row.reason">{{ props.row.outcome }}</span>
+  </q-td>
+  <q-td key="task" :props="props">
+    <div class="cut" :title="props.row.task">{{ props.row.task }}</div>
+    <div v-if="props.row.reason" class="hint cut" :title="props.row.reason">
+      {{ props.row.reason }}
+    </div>
+  </q-td>
+  <q-td key="profile" :props="props">
+    <div class="cut">{{ props.row.profile }}</div>
+    <div v-if="props.row.profile_hint" class="hint cut" :title="props.row.profile_hint">
+      {{ props.row.profile_hint }}
+    </div>
+  </q-td>
+  <q-td v-for="col in props.cols.filter(col => col.name.startsWith('value_'))" :key="col.name"
+        :props="props">
+    <div class="cut" :title="props.row[col.name]">{{ props.row[col.name] }}</div>
+  </q-td>
+  <q-td key="found" :props="props">
+    <div class="cut" :title="props.row.found">{{ props.row.found }}</div>
+    <div v-if="props.row.used" class="hint cut" :title="props.row.used">{{ props.row.used }}</div>
+  </q-td>
+  <q-td key="cost" :props="props">{{ props.row.cost_text }}</q-td>
+  <q-td key="duration" :props="props">{{ props.row.duration_text }}</q-td>
+  <q-td key="started" :props="props">{{ props.row.started_text }}</q-td>
+</q-tr>
 """
 
 HISTORY_ROW_SLOT = """

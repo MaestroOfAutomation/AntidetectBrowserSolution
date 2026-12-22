@@ -1113,6 +1113,17 @@ class FolderVersion(BaseModel):
     is_announced: bool = True
 
 
+class AiSource(StoredModel):
+    """
+    Provider of models that the person has connected, with its key and its usual model.
+    """
+    source_id: str = Field(default_factory=generate_short_id)
+    name: str
+    url: str
+    key: str = Field(default='', repr=False)
+    model: str = ''
+
+
 class Settings(StoredModel):
     """
     Settings shared by all profiles.
@@ -1131,6 +1142,14 @@ class Settings(StoredModel):
     renew_deletes_data: bool = False
     renew_takes_ip: bool = True
     legacy_converted: int = 0
+    ai_sources: list[AiSource] = Field(default_factory=list)
+    ai_rules: str = ''
+    ai_max_cost_usd: float = 0.5
+    five_sim_key: str = Field(default='', repr=False)
+    five_sim_max_price: float = 1.0
+    five_sim_wait_s: float = 180.0
+    five_sim_resend_s: float = 60.0
+    five_sim_max_numbers: int = 3
 
 
 class Proxy(NamedTuple):
