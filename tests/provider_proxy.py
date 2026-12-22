@@ -3,6 +3,7 @@ import base64
 import json
 import re
 import struct
+from collections import Counter
 from time import monotonic
 from typing import NamedTuple
 
@@ -58,9 +59,8 @@ class ProviderProxy:
         self.is_modem: bool = False
         self.stock: list[str] = []  # кончились адреса — раздаёт их по второму кругу
         self.refusal: tuple[int, dict[str, str]] | None = None  # (402, {'x-reason': 'traffic'})
-        self.session_limit: int | None = None
-        self.session_idle_s: float = 0.2
-        self.used_at_by_session: dict[str | None, float] = {}
+        self.busy_count: int = 0  # столько первых запросов каждой сессии получают 429
+        self.busy_count_by_session: Counter[str | None] = Counter()
         self.change_interval_s: float = 0.0
         self.changed_at: float = 0.0
         self.link_statuses: list[int] = []
@@ -103,19 +103,14 @@ class ProviderProxy:
 
         return found[1] if found else None
 
-    def is_over_limit(self, session: str | None) -> bool:
-        """Проверяет, что сессия лишняя: столько других уже работает."""
-        busy_sessions = {
-            other
-            for other, used_at in self.used_at_by_session.items()
-            if monotonic() - used_at < self.session_idle_s
-        }
-        if self.session_limit is not None and len(busy_sessions - {session}) >= self.session_limit:
-            return True
+    def is_busy(self, session: str | None) -> bool:
+        """Считает запросы сессии: первым нет места среди одновременных соединений."""
+        if self.busy_count_by_session[session] >= self.busy_count:
+            return False
 
-        self.used_at_by_session[session] = monotonic()
+        self.busy_count_by_session[session] += 1
 
-        return False
+        return True
 
     def change_modem(self) -> tuple[int, dict[str, str]]:
         """Меняет адрес модема, чаще срока — отказ с ожиданием, как у Coronium."""
@@ -220,7 +215,7 @@ class ProviderProxy:
             self.write_status(writer, *self.refusal)
             return
 
-        if self.is_over_limit(self.find_session(*login, port=writer.get_extra_info('sockname')[1])):
+        if self.is_busy(self.find_session(*login, port=writer.get_extra_info('sockname')[1])):
             self.write_status(writer, 429, {})
             return
 
