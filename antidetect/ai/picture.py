@@ -19,6 +19,7 @@ class PagePicture:
         self.image: Image.Image = image.resize(self.size)
         self.draw: ImageDraw.ImageDraw = ImageDraw.Draw(self.image)
         self.font: ImageFont.ImageFont = ImageFont.load_default(size=13)
+        self.number_height: float = 15.0
 
     def _scale_box(self, box: Box) -> Box:
         """
@@ -36,15 +37,40 @@ class PagePicture:
         if right > left and bottom > top:
             self.draw.rectangle((left, top, right, bottom), fill='#808080')
 
-    def add_number(self, element: PageElement):
+    def _find_place(self, box: Box, width: float, others: list[Box]) -> tuple[float, float]:
         """
-        Write the number of a control at its left top corner.
+        Return the place next to a control where a number covers the fewest others.
         """
-        left, top, _, _ = self._scale_box(element.box)
+        left, top, right, bottom = self._scale_box(box)
+        places: list[tuple[float, float]] = [
+            (x, y)
+            for x, y in (
+                (left - width, top),
+                (left, top - self.number_height),
+                (right, top),
+                (left, bottom),
+            )
+            if 0 <= x <= self.size[0] - width and 0 <= y <= self.size[1] - self.number_height
+        ]
+        counts: list[int] = [0] * len(places)
+        for other in others:
+            other_left, other_top, other_right, other_bottom = self._scale_box(other)
+            for index, (x, y) in enumerate(places):
+                is_beside: bool = other_left >= x + width or other_right <= x
+                is_above: bool = other_top >= y + self.number_height or other_bottom <= y
+                counts[index] += not is_beside and not is_above
+
+        return places[counts.index(min(counts))] if places else (left, top)
+
+    def add_number(self, element: PageElement, others: list[Box]):
+        """
+        Write the number of a control beside it: a tick under the number cannot be seen.
+        """
         text: str = str(element.number)
-        width: float = self.draw.textlength(text, font=self.font)
-        self.draw.rectangle((left, top, left + width + 4, top + 15), fill='#d40078')
-        self.draw.text((left + 2, top), text, fill='white', font=self.font)
+        width: float = self.draw.textlength(text, font=self.font) + 4
+        x, y = self._find_place(box=element.box, width=width, others=others)
+        self.draw.rectangle((x, y, x + width, y + self.number_height), fill='#d40078')
+        self.draw.text((x + 2, y), text, fill='white', font=self.font)
 
     def generate_page(self) -> bytes:
         """

@@ -282,9 +282,14 @@ class PageReader:
         """
         for box in secret_boxes:
             picture.cover(box)
-        for element in elements:
-            if element.number is not None and element.role == 'icon':
-                picture.add_number(element)
+        icons: list[PageElement] = [
+            element
+            for element in elements
+            if element.number is not None and element.role == 'icon'
+        ]
+        for icon in icons:
+            others: list[Box] = [other.box for other in icons if other is not icon]
+            picture.add_number(element=icon, others=others)
 
     async def read(self) -> tuple[PageView, PagePicture | None]:
         """
