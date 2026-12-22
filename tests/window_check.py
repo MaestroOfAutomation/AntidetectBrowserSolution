@@ -53,6 +53,15 @@ $graphics = [System.Drawing.Graphics]::FromImage($picture)
 $graphics.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
 $picture.Save('PATH')
 """
+# Порт отладки окна задаёт только настройка pywebview, не переменная среды WebView2.
+OPEN_WINDOW_FOR_DEBUGGER = """
+from nicegui import app
+
+from antidetect.__main__ import main
+
+app.native.settings['REMOTE_DEBUGGING_PORT'] = PORT
+main()
+"""
 
 
 def find_free_port() -> int:
@@ -154,16 +163,16 @@ class Desktop:
 
 
 class App:
-    """Команда gui в своём процессе."""
+    """Приложение в своём процессе: Python с командой, которая его открывает."""
 
-    def __init__(self, data_path: Path, log_path: Path, options: list[str], env: dict[str, str]):
+    def __init__(self, data_path: Path, log_path: Path, command: list[str]):
         self.port: int = find_free_port()
         self.url: str = f'http://127.0.0.1:{self.port}'
         with log_path.open('w', encoding='utf-8') as log:
             self.process = subprocess.Popen(
-                [sys.executable, '-m', 'antidetect', 'gui', '--port', str(self.port), *options],
+                [sys.executable, *command, '--port', str(self.port)],
                 cwd=data_path,
-                env=os.environ | {'ANTIDETECT_HOME': str(data_path)} | env,
+                env=os.environ | {'ANTIDETECT_HOME': str(data_path)},
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if IS_WINDOWS else 0,
@@ -581,8 +590,7 @@ class WindowCheck:
         app = App(
             data_path=self.data_path,
             log_path=self.out_path / f'{self.browser}-app.log',
-            options=['--no-show'],
-            env={},
+            command=['-m', 'antidetect', 'gui', '--no-show'],
         )
         address = f'ws://127.0.0.1:{app.port}/cdp/First?start=true&stop=true'
         try:
@@ -652,11 +660,11 @@ class AppWindow:
         who = 'app-window'
         debug_port = find_free_port()
         debug_url = f'http://127.0.0.1:{debug_port}'
+        script = OPEN_WINDOW_FOR_DEBUGGER.replace('PORT\n', f'{debug_port}\n')
         app = App(
             data_path=self.data_path,
             log_path=self.out_path / f'{who}.log',
-            options=['--native'],
-            env={'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': f'--remote-debugging-port={debug_port}'},
+            command=['-c', script, 'gui', '--native'],
         )
         try:
             async with async_playwright() as playwright:
