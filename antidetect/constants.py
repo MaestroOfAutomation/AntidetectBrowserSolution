@@ -393,6 +393,9 @@ NO_OTHER_PORT_TEXT = (
 )
 SAME_IP_TEXT = '{name} has the same IP: take a new one.'
 OPEN_ELSEWHERE_TEXT = '{profile} runs in another program: close it there first'
+COOKIES_BUSY_TEXT = (
+    'Another program works with the cookies of {profile}: try again in a moment'
+)
 OPEN_IN_CONTAINER_TEXT = (
     'The container {container} has this profile open: close it there or run '
     'docker stop {container}'

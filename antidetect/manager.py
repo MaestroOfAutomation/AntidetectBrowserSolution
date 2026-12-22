@@ -1151,9 +1151,7 @@ class ProfileManager:
                     yield None
 
                 except CookiesLockedError as error:
-                    raise ProfileOpenElsewhereError(
-                        OPEN_ELSEWHERE_TEXT.format(profile=profile.name),
-                    ) from error
+                    raise ProfileOpenElsewhereError(str(error)) from error
 
     async def read_cookies(
         self,

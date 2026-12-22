@@ -370,6 +370,37 @@ async def test_profile_opened_meanwhile(manager: ProfileManager, browser: FakeBr
     assert snapshot(folder) == before
 
 
+@pytest.mark.parametrize('file_name', [OLD_FILE, f'{OLD_FILE}-journal'])
+async def test_login_made_meanwhile_stays(manager: ProfileManager, browser: FakeBrowser, folder: Path, file_name: str):
+    """
+    Скрипт открыл профиль, вошёл на сайт и закрылся, пока импорт работал с копией: отказ, вход на месте. Размер и
+    время файла не изменились, как бывает на диске с грубыми часами.
+    """
+    path = folder / file_name
+    path.touch()
+    size = path.stat().st_size
+    times = (path.stat().st_atime_ns, path.stat().st_mtime_ns)
+    login = b'login of a script'.ljust(size, b'.')
+
+    def log_in():
+        path.write_bytes(login)
+        os.utime(path, ns=times)
+
+    browser.on_close = log_in
+    with pytest.raises(ProfileOpenElsewhereError, match='Another program works with the cookies of Shop: try again'):
+        await import_cookies(manager, make_cookie('lang'))
+    assert path.read_bytes() == login
+
+
+async def test_first_login_made_meanwhile_stays(manager: ProfileManager, browser: FakeBrowser):
+    """То же, когда до импорта в профиле не было ни одной cookie."""
+    path = manager.store.determine_browser_path(manager.store.find_profile('Shop')) / OLD_FILE
+    browser.on_close = lambda: write_cookies(path, [make_cookie('sid')])
+    with pytest.raises(ProfileOpenElsewhereError):
+        await import_cookies(manager, make_cookie('lang'))
+    assert read_file(path) == {'sid': SECRET}
+
+
 async def test_locked_file_refuses(manager: ProfileManager, browser: FakeBrowser, folder: Path):
     """Файл держит другая программа, а замка профиля нет: отказ через секунду, а не вечное ожидание."""
     holder = sqlite3.connect(folder / OLD_FILE, isolation_level=None)

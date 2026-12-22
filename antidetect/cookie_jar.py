@@ -4,6 +4,7 @@ import shutil
 import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, closing
+from functools import partial
 from pathlib import Path
 from time import time
 
@@ -24,10 +25,12 @@ from antidetect.constants import (
     COOKIE_COUNT_QUERY,
     COOKIE_DOMAINS_QUERY,
     COOKIE_FILES,
+    COOKIES_BUSY_TEXT,
     COOKIES_COPY_DIR,
     COOKIES_REFUSED_ERROR,
     DAMAGED_COOKIES_TEXT,
     LOST_COOKIE_REASON,
+    OPEN_ELSEWHERE_TEXT,
     REFUSED_COOKIE_REASON,
     UNREADABLE_COOKIES_TEXT,
 )
@@ -420,7 +423,7 @@ class CookieJar:
 
             except FileExistsError as error:
                 raise CookiesLockedError(
-                    f'Another program reads the cookies of {profile.name}',
+                    COOKIES_BUSY_TEXT.format(profile=profile.name),
                 ) from error
 
             try:
@@ -498,21 +501,52 @@ class CookieJar:
         Store.write_atomic(path=path, text=json.dumps({**state, 'os_crypt': keys}))
 
     @staticmethod
-    def _raise_if_locked(status: int, _remaining: int, _total: int):
+    def _read_files(browser_path: Path) -> dict[str, bytes]:
+        """
+        Read the files with the cookies of a browser folder, 'Default/Cookies-journal' too.
+        """
+        return {
+            path.relative_to(browser_path).as_posix(): path.read_bytes()
+            for name in COOKIE_FILES
+            for path in browser_path.glob(f'{name}*')
+        }
+
+    @staticmethod
+    def _raise_if_locked(
+        profile: Profile,
+        status: int,
+        _remaining: int,
+        _total: int,
+    ):
         """
         Raise when another program holds the file that backup() writes to.
         """
         # Workaround: backup() waits for a locked file without an end.
         if status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-            raise CookiesLockedError('Another program has the cookies open')
+            raise CookiesLockedError(
+                OPEN_ELSEWHERE_TEXT.format(profile=profile.name),
+            )
 
-    def _put_back(self, profile: Profile, copy_path: Path):
+    def _put_back(
+        self,
+        profile: Profile,
+        copy_path: Path,
+        copied_files: dict[str, bytes],
+    ):
         """
         Write the cookies of a copy into the folder of a closed profile.
         """
         browser_path: Path = self.store.determine_browser_path(profile)
         if ChromeProcess(browser_path).is_running():
-            raise CookiesLockedError(f'{profile.name} was opened meanwhile')
+            raise CookiesLockedError(
+                OPEN_ELSEWHERE_TEXT.format(profile=profile.name),
+            )
+
+        if self._read_files(browser_path) != copied_files:
+            # A script has opened the profile, logged in to a site and closed it meanwhile.
+            raise CookiesLockedError(
+                COOKIES_BUSY_TEXT.format(profile=profile.name),
+            )
 
         self._put_key(browser_path=browser_path, copy_path=copy_path)
         copied_path: Path = self._find_file(copy_path)
@@ -529,13 +563,16 @@ class CookieJar:
                     sqlite3.connect(path, timeout=self.lock_wait_s),
                 ) as target,
             ):
-                source.backup(target, progress=self._raise_if_locked)
+                source.backup(
+                    target,
+                    progress=partial(self._raise_if_locked, profile),
+                )
 
         except sqlite3.OperationalError as error:
             # Chrome on Windows opens the file so that nobody else can.
             if error.sqlite_errorcode == sqlite3.SQLITE_CANTOPEN:
                 raise CookiesLockedError(
-                    'Another program has the cookies open',
+                    OPEN_ELSEWHERE_TEXT.format(profile=profile.name),
                 ) from error
 
             raise OSError(
@@ -615,6 +652,10 @@ class CookieJar:
         Save cookies in a copy of the files of a closed profile and put them back.
         """
         async with self._open_copy(profile) as copy_path:
+            copied_files: dict[str, bytes] = await asyncio.to_thread(
+                self._read_files,
+                copy_path,
+            )
             domains: list[str] = await asyncio.to_thread(
                 self._list_domains,
                 profile=profile,
@@ -665,6 +706,7 @@ class CookieJar:
                         self._put_back,
                         profile=profile,
                         copy_path=copy_path,
+                        copied_files=copied_files,
                     ),
                 )
 
