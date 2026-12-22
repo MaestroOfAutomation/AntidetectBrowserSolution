@@ -19,6 +19,7 @@ from antidetect.gui.constants import (
     SEARCHED_CELLS,
     WINDOW_NEEDED_TEXT,
 )
+from antidetect.gui.cookies import CookiesDialog
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.fingerprint import FingerprintActions
 from antidetect.gui.formatter import Formatter
@@ -623,6 +624,12 @@ class ProfilesPage(TablePage):
             self._open_proxy_dialog([profile_id])
         elif event_name == 'connect':
             self.connect_script(profile_id)
+        elif event_name == 'cookies':
+            await CookiesDialog(
+                state=self.state,
+                starter=self.starter,
+                profile=self.store.get_profile(profile_id),
+            ).show()
         elif event_name == 'renew_ip':
             await self.sticky_actions.renew_many(
                 [self.store.get_profile(profile_id)],
@@ -775,6 +782,7 @@ class ProfilesPage(TablePage):
             'history',
             'proxy',
             'connect',
+            'cookies',
             'renew_ip',
             'fingerprint',
             'reset',

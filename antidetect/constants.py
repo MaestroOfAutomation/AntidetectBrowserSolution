@@ -221,11 +221,25 @@ COOKIE_COUNT_QUERY = 'SELECT count(*) FROM cookies WHERE last_update_utc >= ?'
 COOKIES_REFUSED_ERROR = 'Invalid cookie fields'
 REFUSED_COOKIE_REASON = 'the browser refuses it'
 LOST_COOKIE_REASON = (
-    'the browser did not keep it: it keeps about 180 cookies of one site and 3300 in all'
+    'the browser did not keep it, its limit is about 180 cookies of one site and 3300 in all'
 )
 UNREADABLE_COOKIES_TEXT = (
     'Cookies of {profile} that {browser} cannot read: {count}. Another computer or a newer browser '
     'saved them.'
+)
+UNREADABLE_IMPORT_TEXT = (
+    'A start of the profile deletes them for good. Start it once, then import again.'
+)
+LEFT_OUT_COOKIES_TEXT = (
+    'Left out: {count}. cookies.txt has no place for partitioned cookies, JSON has.'
+)
+BOUND_LOGINS_TEXT = (
+    'Tied to this profile: the login of {sites}. It stops working in another browser within '
+    'minutes.'
+)
+STORAGE_LEFT_OUT_TEXT = (
+    'The file has localStorage too, it is not taken: a site that keeps its login there asks for '
+    'it again.'
 )
 DAMAGED_COOKIES_TEXT = (
     'The file with the cookies of {profile} is damaged. Start the profile once: its browser '

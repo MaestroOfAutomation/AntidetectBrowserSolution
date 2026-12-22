@@ -194,6 +194,8 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .event-exit > * { flex: none; }
 .event-exit > .cut { flex: 0 1 auto; }
 .dialog-line { display: flex; align-items: center; gap: 8px; }
+.dialog-warning { display: grid; grid-template-columns: 26px minmax(0, 1fr); overflow-wrap: anywhere; }
+.dialog-warning .q-icon { padding-top: 1px; }
 .findings { width: 100%; border-bottom: 1px solid var(--line); }
 .finding { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start;
            padding: 8px 0; border-top: 1px solid var(--line); }

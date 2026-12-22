@@ -2,6 +2,7 @@ from antidetect.constants import PLATFORM_TITLE_BY_NAME
 from antidetect.gui.structures import ScriptExample, StartRisk
 from antidetect.structures import (
     BrowserKind,
+    CookieFormat,
     FamilyKind,
     FindingCode,
     FindingFix,
@@ -590,3 +591,59 @@ HISTORY_CELL_BY_CODE: dict[HistoryChangeCode, str] = {
     HistoryChangeCode.WINDOW: 'browser_changes',
     HistoryChangeCode.EXTENSIONS: 'extension_changes',
 }
+COOKIES_READ_TEXT = (
+    'The browser starts for a moment without a window. It opens no site and sends nothing to the '
+    'network.'
+)
+COOKIES_SECRET_TEXT = (
+    'Cookies are logins: whoever has them is in your accounts. Keep the file like a password and '
+    'delete it after use.'
+)
+COOKIE_FORMAT_TITLE_BY_NAME: dict[CookieFormat, str] = {
+    CookieFormat.JSON: 'JSON',
+    CookieFormat.PLAYWRIGHT: 'Playwright',
+    CookieFormat.NETSCAPE: 'cookies.txt',
+}
+COOKIE_FORMAT_HINT_BY_NAME: dict[CookieFormat, str] = {
+    CookieFormat.JSON: (
+        'For Cookie-Editor, EditThisCookie and most other browsers. Keeps everything.'
+    ),
+    CookieFormat.PLAYWRIGHT: 'For storage_state of a script. It has no localStorage.',
+    CookieFormat.NETSCAPE: (
+        'For curl, wget and yt-dlp. It has no SameSite: take JSON to move a login.'
+    ),
+}
+COOKIE_SITE_ERROR = 'The profile has no cookies of this site.'
+COOKIE_FILE_SIZE_LIMIT = 50_000_000
+COOKIE_FILE_SIZE_ERROR = 'The file is over 50 MB.'
+COOKIES_PLACEHOLDER = 'Paste cookies here or drop a file'
+COOKIES_HINT = (
+    'JSON of Cookie-Editor or EditThisCookie, a Playwright storage state, or cookies.txt.'
+)
+OLD_COOKIES_TEXT = (
+    '{profile} has cookies of {sites} already. The same ones are replaced, so its login there '
+    'changes.'
+)
+DELETE_OLD_COOKIES_HINT = 'Turn it on when a site still shows the old login.'
+OLD_COOKIES_KEPT_TEXT = '{profile} keeps the cookies it had.'
+RELOAD_TABS_TEXT = 'Reload its open tabs to use them.'
+MOVED_LOGIN_TEXT = (
+    'Sites see this login from another device and IP and can ask to confirm it. A proxy in the old '
+    'country helps.'
+)
+OWN_IP_LOGIN_TEXT = (
+    '{profile} has no proxy: sites will see this login from the IP of this computer.'
+)
+# Workaround: NiceGUI drops a text over 1 MB from a field without an error, a file has no limit.
+COOKIE_PASTE_HANDLER = """(event) => {
+  const text = event.clipboardData.getData('text');
+  if (text.length < 200000) return;
+  event.preventDefault();
+  getElement(UPLOAD_ID).$refs.qRef.addFiles([new File([text], 'cookies.txt')]);
+}"""
+COOKIE_DROP_HANDLER = """(event) => {
+  if (!event.dataTransfer.files.length) return;
+  event.preventDefault();
+  getElement(UPLOAD_ID).$refs.qRef.addFiles(event.dataTransfer.files);
+}"""
+COOKIE_PICK_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.pickFiles()'

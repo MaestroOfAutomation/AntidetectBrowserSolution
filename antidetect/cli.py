@@ -15,15 +15,18 @@ from antidetect.browser import ChromeSetup
 from antidetect.constants import (
     ABS_APP_DIR,
     APP_TITLE,
+    BOUND_LOGINS_TEXT,
     BROWSERS_PATH_ENV,
     CONTAINER_MARK_PATHS,
     GUI_LOG_FILE,
+    LEFT_OUT_COOKIES_TEXT,
     LIBRARY_PATH_ENV,
     LOCAL_HOSTS,
     LOGS_DIR,
     NATIVE_WINDOW_PLATFORMS,
     OPEN_HOST_HINT,
     ORIGINAL_LIBRARY_PATH_ENV,
+    STORAGE_LEFT_OUT_TEXT,
     TOKEN_ENV,
 )
 from antidetect.cookie_files import (
@@ -433,10 +436,7 @@ class Cli:
         Write what an exported file does not have.
         """
         if left_out_count:
-            self.write_note(
-                f'Left out: {left_out_count}. cookies.txt has no place for partitioned cookies, '
-                'JSON has.',
-            )
+            self.write_note(LEFT_OUT_COOKIES_TEXT.format(count=left_out_count))
         if read_cookies.unreadable_count:
             self.write_note(
                 CookieJar.describe_unreadable(
@@ -446,8 +446,9 @@ class Cli:
             )
         if read_cookies.bound_sites:
             self.write_note(
-                f'Tied to this profile: the login of {", ".join(read_cookies.bound_sites)}. '
-                'It stops working in another browser within minutes.',
+                BOUND_LOGINS_TEXT.format(
+                    sites=', '.join(read_cookies.bound_sites),
+                ),
             )
 
     async def _export_cookies(self, arguments: argparse.Namespace):
@@ -514,10 +515,7 @@ class Cli:
                 f'  ? {skipped.item}: {skipped.name} of {skipped.domain}: {skipped.reason}',
             )
         if parsed.storage_count:
-            self.write(
-                'The file has localStorage too, it is not taken: a site that keeps its login '
-                'there asks for it again.',
-            )
+            self.write(STORAGE_LEFT_OUT_TEXT)
         if not saved.saved:
             raise SystemExit(1)
 

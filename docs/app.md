@@ -1,9 +1,9 @@
 # The app
 
 - [Install](#install), [other ways to install](#other-ways-to-install), [updates](#updates)
-- [Profiles](#profiles), [check](#check-a-profile), [same device](#profiles-with-the-same-device),
-  [without a window](#start-without-a-window), [questions before a start](#questions-before-a-start),
-  [connect a script](#connect-a-script)
+- [Profiles](#profiles), [check](#check-a-profile), [move cookies](#move-cookies),
+  [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
+  [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
 - [Proxies](#proxies), [proxy formats](#proxy-formats)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
 - [Start over with a profile](#start-over-with-a-profile)
@@ -146,6 +146,30 @@ The app keeps up to 200 events of the last 90 days in `history.jsonl` in the fol
 names of sites, the logins of proxies and your own IP. A reset leaves the history, a copy of the profile starts a
 new one. Another IP of an open browser gets into it after **New IP** and with **Keep one IP**, otherwise the next
 start shows it. Starts in 3.0 and older versions are missing.
+
+### Move cookies
+
+**Cookies…** in the menu of a profile takes logins out of it, or brings them in from another browser:
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-cookies-dark.png">
+  <img alt="Cookies of another browser before the import: how many of which sites, two left out, and a switch that deletes the old ones" src="screenshots/gui-cookies-light.png">
+</picture>
+</p>
+
+- **Export** copies or saves the cookies of all sites or of one: JSON for Cookie-Editor, EditThisCookie and
+  most other browsers, `storage_state` of Playwright, or `cookies.txt` for curl and yt-dlp. Cookies are logins:
+  whoever has the file is in your accounts. Delete it after use.
+- **Import** takes the same formats and sees by itself which one it is. Paste the text, or drop a file on the
+  window. Before anything changes it says how many cookies of which sites there are, which ones no browser takes,
+  and which sites the profile has cookies of already.
+- A closed profile stays closed. Its own browser reads and writes the cookies in a copy, without a window and
+  without a request to the network. An open one takes them at once: reload its tabs.
+
+Sites see a moved login from another device and IP and can ask to confirm it. A proxy in the old country helps.
+Some logins do not move with cookies: a site can keep them in localStorage, or tie them to the browser where you
+logged in. The export names the tied ones.
 
 ### Profiles with the same device
 

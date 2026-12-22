@@ -284,6 +284,9 @@ PROFILE_ACTIONS_SLOT = """
           <q-item clickable @click="() => $parent.$emit('connect', props.row)">
             <q-item-section>Connect a script…</q-item-section>
           </q-item>
+          <q-item clickable @click="() => $parent.$emit('cookies', props.row)">
+            <q-item-section>Cookies…</q-item-section>
+          </q-item>
           <q-item v-if="props.row.can_renew_ip" clickable
                   @click="() => $parent.$emit('renew_ip', props.row)">
             <q-item-section>New IP</q-item-section>

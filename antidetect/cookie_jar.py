@@ -34,6 +34,7 @@ from antidetect.constants import (
     OPEN_ELSEWHERE_TEXT,
     REFUSED_COOKIE_REASON,
     UNREADABLE_COOKIES_TEXT,
+    UNREADABLE_IMPORT_TEXT,
 )
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.leftovers import Leftovers, finish
@@ -71,11 +72,11 @@ class SiteFilter:
         self.parents: set[str] = {
             parent
             for site in sites
-            for parent in self._list_parents(site)
+            for parent in self.list_parents(site)
         }
 
     @staticmethod
-    def _list_parents(host: str) -> list[str]:
+    def list_parents(host: str) -> list[str]:
         """
         Return a host and the domains above it: 'www.shop.example' -> [..., 'shop.example', ...].
         """
@@ -90,7 +91,7 @@ class SiteFilter:
         """
         Check if a host is one of the sites or a subdomain of it.
         """
-        return not self.sites.isdisjoint(self._list_parents(host))
+        return not self.sites.isdisjoint(self.list_parents(host))
 
     def _is_chosen(self, cookie: SiteCookie) -> bool:
         """
@@ -731,8 +732,7 @@ class CookieJar:
                         count=unreadable_count,
                     )
                     raise UnreadableCookiesError(
-                        f'{problem} A start of the profile deletes them for good. Start it once, '
-                        'then import again.',
+                        f'{problem} {UNREADABLE_IMPORT_TEXT}',
                     )
 
                 saved: SavedCookies = await self._save_in_browser(

@@ -290,7 +290,7 @@ async def test_refused_and_lost_cookies_named(manager: ProfileManager, browser: 
     assert [(skipped.item, skipped.name, skipped.reason) for skipped in saved.skipped] == [
         (2, 'odd', 'the browser refuses it'),
         (3, 'late', 'it has expired'),
-        (4, 'many', 'the browser did not keep it: it keeps about 180 cookies of one site and 3300 in all'),
+        (4, 'many', 'the browser did not keep it, its limit is about 180 cookies of one site and 3300 in all'),
     ]
 
 
