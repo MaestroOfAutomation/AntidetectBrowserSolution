@@ -1,3 +1,4 @@
+import errno
 import json
 import os
 import re
@@ -834,6 +835,22 @@ class Store:
         except OSError as error:
             logger.debug('No file locks in the data folder', error=str(error))
 
+    @staticmethod
+    def _lock_windows(lock_file: BinaryIO):
+        """
+        Lock a file, however long another process has it.
+        """
+        while True:
+            try:
+                lock_file.seek(0)
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+                return
+
+            except OSError as error:
+                # Trap: LK_LOCK gives up after ten seconds: '[Errno 36] Resource deadlock avoided'.
+                if error.errno != errno.EDEADLK:
+                    raise
+
     @contextmanager
     def _lock(self, file_name: str) -> Iterator[None]:
         """
@@ -841,8 +858,7 @@ class Store:
         """
         with open(self.data_path / file_name, 'a+b') as lock_file:
             if os.name == 'nt':
-                lock_file.seek(0)
-                msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+                self._lock_windows(lock_file)
             else:
                 self._lock_posix(lock_file)
             try:

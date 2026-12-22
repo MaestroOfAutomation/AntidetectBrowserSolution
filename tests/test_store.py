@@ -5,6 +5,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -366,6 +367,18 @@ def test_folder_without_locks_works(store: Store, monkeypatch: pytest.MonkeyPatc
     profile = store.save_profile(Profile(name='Shop'))
     proxy_id = add_proxy(store, 'socks5://203.0.113.5:1080')
     assert store.update_profile(profile.profile_id, {'proxy_id': proxy_id}).proxy_id == proxy_id
+
+
+def test_windows_lock_waits_longer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """LK_LOCK сам сдаётся через 10 секунд: приложение ждёт дальше, а другую ошибку диска не прячет."""
+    busy = OSError(errno.EDEADLK, 'Resource deadlock avoided')
+    locking = Mock(side_effect=[busy, busy, None, PermissionError(errno.EACCES, 'Permission denied')])
+    monkeypatch.setattr('antidetect.store.msvcrt', SimpleNamespace(LK_LOCK=1, locking=locking), raising=False)
+    with open(tmp_path / 'profiles.lock', 'a+b') as lock_file:
+        Store._lock_windows(lock_file)
+        assert locking.call_count == 3
+        with pytest.raises(PermissionError):
+            Store._lock_windows(lock_file)
 
 
 @pytest.mark.parametrize(
