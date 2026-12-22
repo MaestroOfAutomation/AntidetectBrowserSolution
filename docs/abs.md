@@ -142,6 +142,9 @@ Without cookies a site can still find out that two profiles run on one computer:
   of the app does not show the one of your computer.
 - The events of a page count from the last boot too. Each profile has a boot time of its own, days away
   from yours.
+- macOS corrects the clock of your computer all the time, and a page can read the correction in seconds.
+  All macOS and Linux profiles that are open at the same moment show the same one, as two windows of
+  Chrome do. In a Windows profile a page needs more than a minute for it.
 - `PressureObserver` tells any page how busy the processor is. A profile reports its own browser, not
   your other profiles.
 - Wireless headphones add to the audio delay that every page can read. abs has code that leaves this part
