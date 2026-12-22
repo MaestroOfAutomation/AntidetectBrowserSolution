@@ -1467,6 +1467,8 @@ def set_windowless(monkeypatch: pytest.MonkeyPatch) -> Callable:
         monkeypatch.setattr(ClientHintsReader, 'find', lambda _: client_hints)
         monkeypatch.setattr(DisplayPicker, '_determine_taskbar_height', lambda _: 48)
         monkeypatch.setattr(HostDevice, 'determine_macos_version', lambda: (27, 3, 0))
+        # На Windows нет os.geteuid.
+        monkeypatch.setattr(os, 'geteuid', lambda: 1000, raising=False)
 
     return set_state
 

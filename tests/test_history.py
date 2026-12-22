@@ -166,8 +166,12 @@ def test_file_has_no_secrets(history: ProfileHistory, history_path: Path):
     ({'geo': WARSAW, 'seed': 8}, ['country', 'device']),
     ({'extension_paths': ('/data/extensions/sample-wallet',)}, ['extensions']),
 ])
+@pytest.mark.usefixtures('host_mac')
 def test_change_since_last_start(history: ProfileHistory, second: dict[str, object], codes: list[str]):
-    """Запись называет то, что сайты увидели другим, чем в прошлый раз, и молчит об остальном."""
+    """
+    Запись называет то, что сайты увидели другим, чем в прошлый раз, и молчит об остальном. На
+    компьютере с Windows профиль под Windows показал бы сам этот компьютер.
+    """
     start(history)
     start(history, **second)
     assert list_codes(history) == [[], codes]
