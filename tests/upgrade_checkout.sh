@@ -13,6 +13,8 @@ remote_path="$work_path/remote.git"
 git clone --quiet . "$work_path/next"
 cd "$work_path/next"
 sed -i.old "s/^__version__ = .*/__version__ = '99.0.0'/" antidetect/__init__.py
+# После commit git сам убирает папку в фоне, и clone --bare падает на его maintenance.lock.
+git config maintenance.auto false
 git -c user.name=ci -c user.email=ci@example.com commit --quiet --message 'next version' antidetect/__init__.py
 new_commit="$(git rev-parse HEAD)"
 git clone --quiet --bare . "$remote_path"
