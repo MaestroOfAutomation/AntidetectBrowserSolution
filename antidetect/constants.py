@@ -1081,6 +1081,13 @@ EDITING_ARG_BY_PLATFORM: dict[FingerprintPlatform, str] = {
     FingerprintPlatform.WINDOWS: '--blink-settings=editingBehaviorType=1',
     FingerprintPlatform.LINUX: '--blink-settings=editingBehaviorType=2',
 }
+# LanguageModel.availability() of abs on a Mac with 8 GB is 'unavailable', for a profile with 32 GB
+# too: only Google Chrome has the library that measures the GPU, and Chromium without it asks for
+# 15000 MB of memory. 5 is the class "High", Chrome finds 5 or 6 on an Apple M4 Pro.
+AI_MODEL_CLASS_ARG = '--optimization-guide-performance-class=5'
+# With {expectedInputs: [{type: 'audio'}]} Chromium asks for 6144 MB of GPU memory. abs knows of
+# none, a Mac with 16 GB has more, and Chrome says 'downloadable' there.
+AI_MODEL_AUDIO_FEATURE = 'OnDeviceModelGpuAudioInput:on_device_model_audio_input_vram_min/0'
 # Web features that Chrome has on macOS and not on the OS of the identity.
 MAC_FEATURES_BY_PLATFORM: dict[FingerprintPlatform, tuple[str, ...]] = {
     FingerprintPlatform.WINDOWS: ('BarcodeDetector',),

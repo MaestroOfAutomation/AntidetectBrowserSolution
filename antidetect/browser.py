@@ -30,6 +30,8 @@ from antidetect.constants import (
     ABS_REMOVED_DEFAULT_ARGS,
     ABS_SOCKS5_PROXY_ENV,
     ABS_WEBRTC_IP_ENV,
+    AI_MODEL_AUDIO_FEATURE,
+    AI_MODEL_CLASS_ARG,
     AXES_TABLE,
     BROWSERS_DIR,
     BROWSERS_PATH_ENV,
@@ -878,6 +880,43 @@ class ChromeSetup:
 
         return profile.device_table
 
+    def determine_shown_memory(self, profile: Profile) -> int:
+        """
+        Return the navigator.deviceMemory of an identity in GB.
+        """
+        keys: dict[str, JsonValue] = profile.fingerprint_config
+        platform: FingerprintPlatform | None = self.determine_device_platform(
+            profile,
+        )
+        if platform:
+            keys = DeviceCatalog().generate_device_keys(
+                profile=profile,
+                platform=platform,
+            )
+        memory_gb: JsonValue = keys.get('device_memory')
+        # abs goes on without a wrong value: {"device_memory": "much"}.
+        if str(memory_gb).isdigit():
+            return int(memory_gb)
+
+        return HostDevice.round_device_memory(HostDevice.determine_memory_mb())
+
+    def is_model_class_needed(self, profile: Profile) -> bool:
+        """
+        Check if Chrome runs its language model on the claimed device and abs would refuse it.
+        """
+        if not self.is_identity_enabled(profile):
+            return False
+
+        if self.determine_platform(profile) is FingerprintPlatform.MACOS:
+            return True
+
+        # Chromium takes every computer from this memory on, without a look at the GPU.
+        lowest_memory_mb: int = 15000
+        if HostDevice.determine_memory_mb() >= lowest_memory_mb:
+            return False
+
+        return self.determine_shown_memory(profile) * 1024 >= lowest_memory_mb
+
     def determine_screen(
         self,
         profile: Profile,
@@ -1098,6 +1137,13 @@ class ChromeSetup:
         ]
         if plan.headless:
             features.append(PAINT_HOLDING_FEATURE)
+        platform: FingerprintPlatform = self.determine_platform(plan.profile)
+        if (
+                self.is_model_class_needed(plan.profile)
+                and platform is FingerprintPlatform.MACOS
+                and self.determine_shown_memory(plan.profile) >= 16
+        ):
+            features.append(AI_MODEL_AUDIO_FEATURE)
 
         return [DRIVER_FEATURE, *features] if features else []
 
@@ -1210,6 +1256,8 @@ class ChromeSetup:
         is_identity: bool = self.is_identity_enabled(plan.profile)
         if platform and is_identity and not is_native:
             args.append(EDITING_ARG_BY_PLATFORM[platform])
+        if self.is_model_class_needed(plan.profile):
+            args.append(AI_MODEL_CLASS_ARG)
         if plan.browser_proxy and plan.profile.browser is not BrowserKind.ABS:
             proxy_host: str = self.determine_proxy_host(plan.browser_proxy)
             args.append(RESOLVER_RULES_ARG.format(host=proxy_host))

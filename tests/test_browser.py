@@ -1129,8 +1129,8 @@ def test_native_identity_needs_no_switches(
 def test_no_empty_feature_switch(tmp_path: Path, host_mac: Callable):
     """Без прокси и исследований новому abs нечего включать и выключать, и пустых ключей нет."""
     host_mac(abs_version='162.0.8300.5-1')
-    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS), browser_proxy=None)
-    args = ChromeSetup(Settings()).generate_args(plan)
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=FingerprintPlatform.LINUX)
+    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile, browser_proxy=None))
     assert not any(arg.startswith(('--disable-features', '--enable-features')) for arg in args)
 
 
@@ -1479,6 +1479,44 @@ def test_editing_follows_platform(
     profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform)
     args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile))
     assert [arg for arg in args if arg.startswith('--blink-settings')] == behavior
+
+
+@pytest.mark.parametrize(
+    ('memory_gb', 'platform', 'device', 'own_keys', 'has_class', 'has_audio'),
+    [
+        (8, FingerprintPlatform.MACOS, 'host', {}, True, False),
+        (8, FingerprintPlatform.MACOS, 'host', {'device_memory': 16}, True, True),
+        (8, FingerprintPlatform.MACOS, 'host', {'seed': 'off'}, False, False),
+        (48, FingerprintPlatform.MACOS, 'host', {}, True, True),
+        (48, FingerprintPlatform.MACOS, 'macbook-air-13-m1-8', {}, True, False),
+        (8, FingerprintPlatform.WINDOWS, 'windows-rtx-3060', {}, True, False),
+        (8, FingerprintPlatform.WINDOWS, 'windows-rtx-3060', {'device_memory': 8}, False, False),
+        (8, FingerprintPlatform.LINUX, None, {'device_memory': 'much'}, False, False),
+        (48, FingerprintPlatform.WINDOWS, 'windows-rtx-3060', {}, False, False),
+    ],
+)
+def test_language_model_follows_device(
+    tmp_path: Path,
+    host_mac: Callable,
+    memory_gb: int,
+    platform: FingerprintPlatform,
+    device: str | None,
+    own_keys: dict,
+    has_class: bool,
+    has_audio: bool,
+):
+    """LanguageModel.availability() отвечает за показанный компьютер: на Маке с 8 ГБ abs отвечал 'unavailable' за любой."""
+    host_mac(chip='Apple M1', model='MacBook Air 13', cores=8, memory_mb=memory_gb * 1024)
+    profile = Profile(
+        name='Shop',
+        browser=BrowserKind.ABS,
+        fingerprint_platform=platform,
+        device=device,
+        fingerprint_config=own_keys,
+    )
+    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile))
+    assert ('--optimization-guide-performance-class=5' in args) is has_class
+    assert ('OnDeviceModelGpuAudioInput' in find_features(args, '--enable-features=')) is has_audio
 
 
 @pytest.mark.parametrize('browser', list(BrowserKind))
