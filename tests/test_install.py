@@ -198,7 +198,7 @@ def test_app_bundle_follows_update(
     ('machine', 'macos_version', 'has_rosetta', 'has_app', 'info', 'name'),
     [
         ('arm64', 15, False, True, {}, 'Antidetect Browser Solution.app'),
-        ('arm64', 15, False, False, {}, 'Antidetect Browser Solution.app'),
+        ('arm64', 26, False, False, {}, 'Antidetect Browser Solution.app'),
         ('arm64', 15, False, True, {'LSArchitecturePriority': ['arm64']}, 'AntidetectBrowserSolution.app'),
         ('arm64', 15, True, True, {}, 'AntidetectBrowserSolution.app'),
         ('arm64', 27, False, True, {}, 'AntidetectBrowserSolution.app'),
@@ -218,7 +218,7 @@ def test_app_without_rosetta_gets_other_name(
     name: str,
 ):
     """
-    macOS 15 без Rosetta не открывает приложение 3.0, а после этого и любое другое на его месте.
+    macOS 15 и 26 без Rosetta не открывают приложение 3.0.1, а потом и любое другое на его месте.
     Новое приложение получает другое имя, старое из Applications уходит, следующее обновление имя
     не меняет. macOS 27 открывает и приложение 3.0.1, другое имя убрало бы его значок из Dock.
     """

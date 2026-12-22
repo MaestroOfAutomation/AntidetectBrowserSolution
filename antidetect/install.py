@@ -406,7 +406,7 @@ class Installation:
         if (
             platform.machine() != 'arm64'
             or ROSETTA_PATH.exists()
-            or HostDevice.determine_macos_version()[0] > 15
+            or HostDevice.determine_macos_version()[0] > 26
         ):
             return False
 

@@ -29,8 +29,8 @@ from antidetect.structures import (
 APP_TITLE = 'AntidetectBrowserSolution'
 APP_DESCRIPTION = 'Antidetect Chrome profiles with their own proxy, location and storage'
 APP_BUNDLE_ID = 'com.maestroofautomation.antidetect'
-# Workaround: macOS 15 without Rosetta does not open the app of 3.0, 'error -10669', and after that
-# no other app at the same path. The same app opens under another name.
+# Workaround: macOS 15 and 26 without Rosetta do not open the app of 3.0.1, 'error -10669', and
+# after that no other app at the same path. The same app opens under another name.
 RENAMED_APP_TITLE = 'Antidetect Browser Solution'
 ROSETTA_PATH: Path = Path('/Library/Apple/usr/libexec/oah/libRosettaRuntime')
 PACKAGE_NAME = 'antidetect'
