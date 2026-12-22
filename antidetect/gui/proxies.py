@@ -36,7 +36,12 @@ from antidetect.gui.widgets import (
 )
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import StickySessions
-from antidetect.store import ProxyPortsTakenError
+from antidetect.store import (
+    DuplicateNameError,
+    ProfileNotFoundError,
+    ProxyNotFoundError,
+    ProxyPortsTakenError,
+)
 from antidetect.structures import (
     BrowserKind,
     FamilyKind,
@@ -493,6 +498,7 @@ class ProxiesPage(TablePage):
             for entry in preview.entries
         ] * int(asked_form.profile_count)
         proxy_by_profile: dict[str, str] = {}
+        problem: str = ''
         for index, proxy_id in enumerate(proxy_ids):
             if not dialog.value:
                 break
@@ -500,22 +506,31 @@ class ProxiesPage(TablePage):
             self.create_button.set_text(
                 f'Creating {index + 1} of {len(proxy_ids)}…',
             )
-            profile: Profile = await self._create_profile(
-                form=asked_form,
-                index=index,
-                proxy_id=proxy_id,
-                keep_one_ip=preview.is_kept,
-            )
+            try:
+                profile: Profile = await self._create_profile(
+                    form=asked_form,
+                    index=index,
+                    proxy_id=proxy_id,
+                    keep_one_ip=preview.is_kept,
+                )
+
+            except (DuplicateNameError, ProxyNotFoundError, OSError) as error:
+                problem = str(error)
+                break
+
             proxy_by_profile[profile.profile_id] = proxy_id
-        problem: str = ''
         try:
             self.state.families.assign(
                 proxy_by_profile=proxy_by_profile,
                 keep_one_ip=preview.is_kept,
             )
 
-        except ProxyPortsTakenError as error:
-            problem = str(error)
+        except (
+            ProfileNotFoundError,
+            ProxyNotFoundError,
+            ProxyPortsTakenError,
+        ) as error:
+            problem = problem or str(error)
         self.actions.try_sessions(
             profile_ids=list(proxy_by_profile),
             client=dialog.client,

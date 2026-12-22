@@ -376,6 +376,39 @@ async def test_double_click_creates_once(state: GuiState):
     assert len(state.families.list_profiles(entry.proxy_id)) == 1
 
 
+async def test_failed_creation_keeps_made_ones(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    toasts: list[str],
+):
+    """Диск кончился на третьем профиле: окно не остаётся с мёртвой кнопкой, говорит причину и сколько профилей есть."""
+    entry = add_proxy(state, '203.0.113.7:8080')
+    store = state.manager.store
+    save_profile = store.save_profile
+
+    def save_two(profile: Profile) -> Profile:
+        if len(store.list_profiles()) == 2:
+            raise OSError(28, 'No space left on device')
+
+        return save_profile(profile)
+
+    monkeypatch.setattr(store, 'save_profile', save_two)
+    page = ProxiesPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        page.table.selected = page.table.rows
+        with page.table:
+            page._open_create_dialog()
+        [field] = user.find(kind=ui.number).elements
+        field.set_value(5)
+        user.find('Create 5 profiles').click()
+        await wait_for(lambda: len(toasts) == 2)
+        [dialog] = [element for element in page.create_button.ancestors() if isinstance(element, ui.dialog)]
+        assert not dialog.value
+    assert toasts == ['[Errno 28] No space left on device', 'Created 2 profiles.']
+    assert len(state.families.list_profiles(entry.proxy_id)) == 2
+
+
 @pytest.mark.parametrize(
     ('count', 'title'),
     [
