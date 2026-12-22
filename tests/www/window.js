@@ -122,10 +122,12 @@ async function readSound() {
   return sound.getChannelData(0).slice(4500).reduce((sum, value) => sum + Math.abs(value), 0);
 }
 
+// Windows loads its voices after the first request for the list, the Google voices are in it before them.
 async function readVoices() {
-  if (!speechSynthesis.getVoices().length) {
-    await limit(new Promise((resolve) => { speechSynthesis.onvoiceschanged = resolve; }), 1500);
-  }
+  let changedMs = performance.now();
+  speechSynthesis.onvoiceschanged = () => { changedMs = performance.now(); };
+  speechSynthesis.getVoices();
+  while (performance.now() - changedMs < 2500) await new Promise((resolve) => { setTimeout(resolve, 100); });
   return speechSynthesis.getVoices().map((voice) => voice.name);
 }
 
@@ -138,6 +140,7 @@ async function readPermissions() {
 }
 
 async function readWindow() {
+  const voices = readVoices();
   const contexts = { page: await describeContext() };
   for (const [name, read] of Object.entries({ frame: readFrame, worker: readWorker, shared: readShared, service: readService })) {
     contexts[name] = await limit(read(), 8000);
@@ -161,7 +164,7 @@ async function readWindow() {
     adapter: await limit(readAdapter(), 4000),
     picture: await readPicture(),
     sound: await readSound(),
-    voices: await readVoices(),
+    voices: await voices,
     permissions: await readPermissions(),
     notification: Notification.permission,
     media: readAll(MEDIA, (name) => matchMedia(name).matches),
