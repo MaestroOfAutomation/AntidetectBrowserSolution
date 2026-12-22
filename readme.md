@@ -7,16 +7,30 @@
 </picture>
 </p>
 
-### An antidetect browser and Python library on our own build of Chromium
+### An antidetect browser with AI automation, on our own build of Chromium
 
-Every profile on it shows sites a computer other than yours: graphics card, screen, fonts, time zone. The
-changes are in the C++ code of that Chromium, called abs, so a page finds no injected script.
+Write a task in plain words, and an AI of your choice does it in the browser: in one profile or in many, each
+with its own proxy and cookies. It clicks and types with human input, asks when it needs you, and puts what it found
+into one table.
 
-[Install](#install) · [What a page reads](#what-a-page-reads) · [Results](#results) · [App](#the-app) · [Playwright and Puppeteer](#playwright-and-puppeteer) · [Limits](#limits) · [Telegram](https://t.me/maestroofautomation)
+[Install](#install) · [AI automation](#ai-automation) · [What a page reads](#what-a-page-reads) · [Results](#results) · [App](#the-app) · [Playwright and Puppeteer](#playwright-and-puppeteer) · [Limits](#limits) · [Telegram](https://t.me/maestroofautomation)
 
 [![abs](https://img.shields.io/github/v/release/MaestroOfAutomation/AntidetectBrowserSolution?filter=abs*&display_name=release&label=engine&style=flat-square&labelColor=566067&color=0f5c7a)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md)
 [![PyPI](https://img.shields.io/pypi/v/antidetect?label=pypi&style=flat-square&labelColor=566067&color=0f5c7a)](https://pypi.org/project/antidetect/)
 [![App and library: MIT license](https://img.shields.io/badge/app%20and%20library-MIT-0f5c7a?style=flat-square&labelColor=566067)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/LICENSE)
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/ai-demo-dark.gif">
+  <img alt="The task: open a furniture shop, find a green sofa, write down its price, the cost of delivery and the first day. The AI closes the cookie banner, opens the sofa, picks the colour, types the city and reads the answer. Then a table with the prices of four profiles in London, Berlin, Warsaw and New York" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/ai-demo-light.gif">
+</picture>
+</p>
+
+<sub>A small model on a shop that we made up, three times as fast. Four profiles, a tenth of a cent each.</sub>
+
+Every profile shows sites a computer other than yours: graphics card, screen, fonts, time zone. The
+changes are in the C++ code of that Chromium, called abs, so a page finds no injected script. Your own scripts work
+in the same profiles, from [Playwright and Puppeteer](#playwright-and-puppeteer) or [Python](#python).
 
 <p>
 <picture>
@@ -46,6 +60,52 @@ powershell -ExecutionPolicy ByPass -c "irm https://github.com/MaestroOfAutomatio
 abs runs on macOS with Apple silicon today; builds for Windows and Linux are planned. Until then the app and
 the library start Google Chrome or Chromium there, and sites see your real hardware.
 
+## AI automation
+
+```text
+Open nordhaus.example and find the Arno two-seat sofa in green. Write down its price, the cost of
+delivery to {city} and the first delivery day.
+```
+
+One task, four profiles with a proxy in their country, one table:
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-ai-results-dark.png">
+  <img width="760" alt="The results of the task: New York $899, Warsaw 2 989 zł, Berlin 749 €, London £679, with the cost of delivery and the first day of each" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-ai-results-light.png">
+</picture>
+</p>
+
+`{city}` is a value. Type it for each profile, take it from a list, or let the AI make it up, such as an ordinary
+address in London. More tasks to start from:
+
+- *Go through the checkout of our shop as a new customer in {city} and write down what is broken or not translated.
+  Stop before the payment.*
+- *Log in at {site} with {email} and {password}, open the last invoice and write down its number, date and total.*
+- *Find a table for two on Friday at 19:00 near {address} and ask me before you book it.*
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-ai-screenshots-dark.png">
+  <img align="right" width="420" alt="The screenshots of one run with what the AI saw on each page, and its verdict: success" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-ai-screenshots-light.png">
+</picture>
+
+**Your AI, not ours.** OpenRouter, Venice, a model on your own computer with Ollama or LM Studio, or any provider with
+the chat API of OpenAI. Connect several and pick one for each task.
+
+**It learns.** A repeat follows the last good run and asks the AI only where the page is new: 5 answers in place of 11
+on our test shop. What it learns about a site helps your other tasks there, and you can read and correct it.
+
+**You stay in charge.** It asks you at a captcha, before a payment that the task does not name, and when a run
+costs more than you allow. Answer, or tell it what to do next, and it goes on. Every step keeps its screenshot and
+its words, and a second look decides: success, failed or unclear.
+
+**Passwords stay with you.** The AI gets the name of `{password}`, and the browser types the value, only on the site
+that your task names. The rest of the page goes to the provider that you chose, and to nobody with a model on your
+computer. Paying by card is [not safe yet](#limits).
+
+New profiles for a task, lists of emails, codes by SMS and costs:
+[docs/app.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#ai-automation).
+
 ## Python
 
 ```bash
@@ -66,8 +126,7 @@ PC back, `profile='shop'` also keeps its cookies and logins. `os` needs abs. `co
 [patchright](https://github.com/Kaliiiiiiiiii-Vinyzu/patchright-python), so the Playwright API works as is.
 
 `headless=True` gives the page the screen of that PC, not 800×600, and a User-Agent without
-`HeadlessChrome`. `humanize=True` plans mouse paths, clicks, scrolling and typing
-(`pip install "antidetect[humanize]"`).
+`HeadlessChrome`. `humanize=True` plans mouse paths, clicks, scrolling and typing.
 All arguments: [docs/library.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md).
 
 ## What a page reads
@@ -175,6 +234,8 @@ text. `?raw=true` turns it off. All differences and recipes:
 
 ## Limits
 
+- AI automation is unsafe for payment cards: a number can be typed wrong or reach the AI. Leave cards out of tasks and
+  pay by hand.
 - Bot protections judge the IP address too. abs does not repair a bad proxy.
 - Without a proxy, a device of another OS shows in the TCP/IP of the connection. Behind one, sites see the TCP/IP of
   the proxy server.

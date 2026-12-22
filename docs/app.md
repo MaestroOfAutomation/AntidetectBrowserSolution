@@ -4,6 +4,9 @@
 - [Profiles](#profiles), [check](#check-a-profile), [move cookies](#move-cookies),
   [extensions](#extensions), [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
   [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
+- [AI automation](#ai-automation), [connect an AI](#connect-an-ai), [write a task](#write-a-task),
+  [watch and answer](#watch-and-answer), [results](#compare-the-results), [what it learns](#what-it-learns),
+  [codes by SMS](#codes-by-sms), [what the AI gets](#what-the-ai-gets)
 - [Proxies](#proxies), [proxy formats](#proxy-formats)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
 - [Start over with a profile](#start-over-with-a-profile)
@@ -59,11 +62,12 @@ uv tool upgrade antidetect    # pipx upgrade antidetect, pip install -U antidete
 An app installed with a fixed version, such as `antidetect==2.10.0`, stays on it:
 `uv tool install antidetect@latest` or the install script takes the newest one.
 
-Before the first start of a new release the app copies profiles, proxies and settings into
-`backups/before-<version>` of the data folder. `README.txt` there says how to take them back. The copy
-has the passwords of your proxies and no cookies: delete it when everything works. Versions before 3.0.2 do
-not know that profiles of one pasted login have session ids of their own: after a return to one of them they
-share one IP again. Update, and each profile gets its IP back.
+Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation
+with their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to
+take them back. The copy has the passwords of your proxies, the keys of your AIs and the values of your tasks, and no
+cookies: delete it when everything works. Versions before 3.0.2 do not know that profiles of one pasted login have
+session ids of their own: after a return to one of them they share one IP again. Update, and each profile gets its IP
+back.
 
 The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
 `logs/gui.log`: the app offers once to delete the old logs, and the **Logs** page does it later.
@@ -274,6 +278,124 @@ Puppeteer or curl. More in [the local API](api.md).
   <img alt="The CDP address of a profile, and the code for Playwright that starts it, opens a page and closes it" src="screenshots/gui-connect-light.png">
 </picture>
 </p>
+
+## AI automation
+
+**AI automation** in the menu on the left does a task that you write in plain words. An AI sees the page and its
+screenshot, says what to click and type, and the app does it in the browser of the profile with human input. No
+script to record or to repair: when a site changes, the AI looks again.
+
+### Connect an AI
+
+**Settings → AI → Connect an AI…** Connect as many as you like, each task picks its own AI and model.
+
+| Provider | What you need |
+| --- | --- |
+| **OpenRouter** | A key. The list shows only models that see pictures, with their prices, the recommended first |
+| **Venice** | A key. The list says which models are private |
+| **This computer** | Ollama or LM Studio with a model that sees pictures. The app finds them on their usual ports, or type the address. Nothing leaves the computer. In Docker the address is `http://host.docker.internal:11434/v1`, on Linux add `--add-host=host.docker.internal:host-gateway` to `docker run` |
+| **Other** | The address and the key of any provider with the chat API of OpenAI. A server in your own network, such as `http://192.168.1.10:11434/v1`, needs no key |
+
+The app asks the AI from the IP of this computer, not through the proxy of a profile: the provider sees one address for
+all your profiles.
+
+**Check** sends one small request: it says whether the model works, sees pictures, and how long it takes. We tested
+tasks with models of OpenRouter. The others get the same requests, but no task of ours has run on them yet: tell us
+when one does not work.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-connect-dark.png">
+  <img alt="Connect an AI: Venice, OpenRouter, this computer or another provider, the key and the model" src="screenshots/gui-ai-connect-light.png">
+</picture>
+</p>
+
+**Ask me after** is the money for one run, $0.5 at first. A run that costs more stops and asks whether to go on. The
+tasks of our tests cost $0.001 to $0.01 a run with small models.
+
+### Write a task
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-task-dark.png">
+  <img alt="A task for four profiles: its text, the city for each profile, the AI, the model and how many run at once" src="screenshots/gui-ai-task-light.png">
+</picture>
+</p>
+
+Say what to do and what to write down. A word in {braces} is a value, and you choose where it comes from:
+
+- **you type it**, for each profile or for all;
+- **a list**, one line for each run. A line that a run takes leaves the list, so no email is used twice. A list can
+  hold `email:password`, and each value takes its part of the line. **Put back into the list** in the run returns it;
+- **the AI makes it up** from your words, such as *a random home address in London*, another one for each run;
+- **a password** of the length you set, a new one for each run.
+
+**My profiles** runs the task once in each profile that you pick. **New profiles** makes them for the task: how many,
+the browser, the system that sites see and a proxy. A range of ports or a login with a session id gives each its own IP.
+
+**At once** is how many run together. A run that waits for you gives its place to the next one. **Work without a
+window** hides the browsers. Where sites can notice it, the form names the profiles: start them with a window. With a
+window you choose what stays open after the run, for example only the ones without success.
+
+### Watch and answer
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-run-dark.png">
+  <img alt="The steps of a run in Berlin: what the AI saw, what it clicked and typed, and what it found" src="screenshots/gui-ai-run-light.png">
+</picture>
+</p>
+
+**Steps** shows what the AI saw and did, **Screenshots** each page, **Details** the values, the exit IP, the model and
+the cost, and **AI talk** every question to the AI with its answer. The AI asks you for a code from a letter, a captcha,
+a choice that costs money, and before a payment, unless the task itself says to pay. Type the answer below. After the
+end the same field takes what to do next, in the same browser if it is still open.
+
+When the AI says that it is done, a second question checks the last page against the task: **Success**, **Failed** or
+**Unclear**, with the reason. It can be wrong: click another outcome and yours stays.
+
+### Compare the results
+
+**Results** holds all runs. Pick one task, and what its runs have found gets columns of its own to sort by.
+**Save as CSV** writes the runs that you see, with the values that they used.
+
+### What it learns
+
+After a success the app remembers the way. The next run of the task follows it without the AI as long as the
+pages are the same, which is faster and cheaper, and asks the AI where they are not. The AI also writes short notes
+about the task and about each site. **Experience** shows the notes of sites, and you can correct or delete them.
+**Rules for all tasks** there go into every task, such as *Never subscribe to newsletters*.
+
+### Codes by SMS
+
+With the key of a 5sim account in **Settings → Phone numbers** a task in one profile can rent a phone number and wait
+for the message. You set the highest price, how long to wait, when to ask the site for the message again, and how many
+numbers a run may rent. A number without a message is cancelled, and 5sim returns the money. A start in several
+profiles rents no numbers: there the AI asks you for each number and its code. We tested this against a copy of the 5sim
+API, not with a paid number.
+
+### What the AI gets
+
+- The text of the page, its screenshot, your task and the values, except the secret ones: a value with a name like
+  `{password}` or `{token}` goes to the AI as its name, and the screenshot has it painted over, also where the page
+  shows it in its text. Passwords that the app makes are secret under any name. Give such names to all else that is
+  secret.
+- **Payment cards are unsafe for now.** A card number can be typed wrong or reach the AI. Leave cards out of tasks, let
+  the task stop before the payment and pay by hand.
+- A password is typed only on a site that your task names. On another one, also in a frame of another site, the run
+  asks you first. It remembers a yes for the task and a no to the end of the run. Into an address a password goes only
+  when the task has that address.
+- A page on this computer or in its network, and a file that a site asks for, need your yes too when the task does not
+  name them.
+- The provider sees everything else on the page, such as your name or an order. For private accounts take a model on
+  this computer.
+- Runs stay in `ai/` of the data folder, for your user only. Their results, the CSV too, have the passwords in plain
+  text. **Delete this run** and **Delete the task…** delete them with the screenshots, deleting a profile does not.
+- The keys of the AI and of 5sim are in `settings.json` in the data folder, for your user only, and in its copies in
+  `backups/`. They are in no log, run or CSV.
+
+An AI makes mistakes, and a page can try to mislead it. Do not give a task more than it needs, and look at the first
+runs before you start many. Follow the rules of the sites that you use it on.
 
 ## Proxies
 
