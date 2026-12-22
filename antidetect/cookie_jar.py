@@ -491,23 +491,34 @@ class CookieJar:
             )
 
     @staticmethod
-    def _put_key(browser_path: Path, copy_path: Path):
+    def _read_state(browser_path: Path) -> dict[str, JsonValue]:
+        """
+        Read 'Local State' of a browser folder, a broken one is empty as for Chrome.
+        """
+        try:
+            state: JsonValue = json.loads(
+                (browser_path / 'Local State').read_text(encoding='utf-8'),
+            )
+
+        except (FileNotFoundError, ValueError):
+            return {}
+
+        return state if isinstance(state, dict) else {}
+
+    def _put_key(self, browser_path: Path, copy_path: Path):
         """
         Put the key that Chrome on Windows made for the cookies of a copy into a browser folder.
         """
-        path: Path = browser_path / 'Local State'
-        state: dict[str, JsonValue] = {}
-        if path.exists():
-            state = json.loads(path.read_text(encoding='utf-8'))
-        copied_state: dict[str, JsonValue] = json.loads(
-            (copy_path / 'Local State').read_text(encoding='utf-8'),
-        )
         # {"os_crypt": {"audit_enabled": true, "encrypted_key": "RFBBUEkBAAAA..."}, ...}
-        keys: dict[str, JsonValue] = copied_state.get('os_crypt', {})
-        if 'encrypted_key' not in keys or keys == state.get('os_crypt'):
+        keys: JsonValue = self._read_state(copy_path).get('os_crypt')
+        state: dict[str, JsonValue] = self._read_state(browser_path)
+        if not keys or 'encrypted_key' not in keys or keys == state.get('os_crypt'):
             return
 
-        Store.write_atomic(path=path, text=json.dumps({**state, 'os_crypt': keys}))
+        Store.write_atomic(
+            path=browser_path / 'Local State',
+            text=json.dumps({**state, 'os_crypt': keys}),
+        )
 
     @staticmethod
     def _read_files(browser_path: Path) -> dict[str, bytes]:

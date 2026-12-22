@@ -222,6 +222,18 @@ async def test_key_joins_state_of_profile(manager: ProfileManager, browser: Fake
     assert state == {'browser': {'enabled': True}, 'os_crypt': {'encrypted_key': 'invented'}}
 
 
+@pytest.mark.parametrize('state', ['{"os_crypt": {', '', 'null', '[]', '\ufeff{}'])
+@pytest.mark.parametrize('key', [None, {'encrypted_key': 'invented'}])
+async def test_broken_state_is_empty(manager: ProfileManager, browser: FakeBrowser, folder: Path, state: str, key: dict | None):
+    """Local State битый, пустой или не объект: Chrome начинает с пустого, и импорт тоже, а не падает в самом конце."""
+    (folder / 'Local State').write_text(state, encoding='utf-8')
+    browser.state = {'os_crypt': key} if key else {}
+    assert (await import_cookies(manager, make_cookie('lang'))).saved == 1
+    assert read_file(folder / OLD_FILE).keys() == {'sid', 'cart', 'lang'}
+    saved_state = (folder / 'Local State').read_text(encoding='utf-8')
+    assert saved_state == (json.dumps({'os_crypt': key}) if key else state)
+
+
 @pytest.mark.parametrize('failure', [OSError('no space left'), PlaywrightError('Target closed')])
 @pytest.mark.parametrize('action', [export_cookies, import_cookies])
 async def test_failure_spoils_nothing(manager: ProfileManager, browser: FakeBrowser, folder: Path, action: Callable, failure: Exception):
