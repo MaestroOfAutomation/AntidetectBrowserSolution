@@ -1,5 +1,6 @@
 import base64
 import json
+import os
 import re
 import shutil
 import stat
@@ -22,7 +23,6 @@ from antidetect.constants import (
     CRX_MAGIC,
     CRX_VERSION,
     DAMAGED_CRX_TEXT,
-    EXTENSION_PROXY_PERMISSION,
     JSON_PART_PATTERN,
     LEFT_OUT_FILE_NAMES,
     LINK_IN_ARCHIVE_TEXT,
@@ -144,12 +144,14 @@ class ExtensionManifest:
 
         text: str = str(path.resolve())
         if sys.platform != 'win32':
-            return self.generate_id(text.encode())
+            return self.generate_id(os.fsencode(text))
 
         # Chrome on Windows takes the bytes of 'C:\ext' in UTF-16.
         text = f'{text[0].upper()}{text[1:]}'
 
-        return self.generate_id(text.encode('utf-16-le'))
+        return self.generate_id(
+            text.encode('utf-16-le', errors='surrogatepass'),
+        )
 
     def _find_message(self, language: str, key: str) -> str:
         """
@@ -220,6 +222,14 @@ class ExtensionManifest:
             if isinstance(page, str)
         ]
 
+    @staticmethod
+    def generate_name(path: Path) -> str:
+        """
+        Generate the name of an extension from its folder.
+        """
+        # A folder of Linux can have a name that is not UTF-8, JSON does not take it: 'caf\udce9'.
+        return path.name.encode(errors='replace').decode()
+
     def generate_extension(self, path: Path, is_shared: bool) -> Extension:
         """
         Generate what the app shows about the extension in a folder.
@@ -231,9 +241,6 @@ class ExtensionManifest:
             *self._list_texts('host_permissions'),
             *self._list_script_pages(),
         ]
-        # Chrome gives a permission of "optional_permissions" once a person agrees to it.
-        if EXTENSION_PROXY_PERMISSION in self._list_texts('optional_permissions'):
-            permissions.append(EXTENSION_PROXY_PERMISSION)
         pages: list[str] = [
             permission
             for permission in permissions
@@ -241,8 +248,8 @@ class ExtensionManifest:
         ]
 
         return Extension(
-            name=path.name,
-            title=self.find_title() or path.name,
+            name=self.generate_name(path),
+            title=self.find_title() or self.generate_name(path),
             extension_id=self._determine_id(path),
             path=path,
             is_shared=is_shared,
@@ -347,6 +354,15 @@ class ExtensionReader:
     def __init__(self):
         self.size_limit: int = 300 * 1024 * 1024
         self.file_limit: int = 20_000
+
+    @staticmethod
+    def read_file(folder: Path, name: str) -> bytes | None:
+        """
+        Read a file of an unpacked extension, None without it.
+        """
+        path: Path = folder / name
+
+        return path.read_bytes() if path.is_file() else None
 
     def _check_size(self, sizes: list[int]):
         """

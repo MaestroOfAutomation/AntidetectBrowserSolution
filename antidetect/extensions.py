@@ -43,15 +43,6 @@ class ExtensionCatalog:
         self.store: Store = store
 
     @staticmethod
-    def _read_file(folder: Path, name: str) -> bytes | None:
-        """
-        Read a file of an extension in the app, None without it.
-        """
-        path: Path = folder / name
-
-        return path.read_bytes() if path.is_file() else None
-
-    @staticmethod
     def _rename_folder(path: Path, new_path: Path):
         """
         Rename a folder, on Windows wait until its files are free.
@@ -82,15 +73,16 @@ class ExtensionCatalog:
         Describe the extension in a folder, a broken one with what is wrong with it.
         """
         is_shared: bool = path.parent == self.store.extensions_path
+        name: str = ExtensionManifest.generate_name(path)
         try:
             manifest: ExtensionManifest = ExtensionManifest(
-                partial(self._read_file, path),
+                partial(ExtensionReader.read_file, path),
             )
 
         except (ExtensionFormatError, OSError) as error:
             return Extension(
-                name=path.name,
-                title=path.name,
+                name=name,
+                title=name,
                 extension_id='',
                 path=path,
                 is_shared=is_shared,
@@ -129,7 +121,7 @@ class ExtensionCatalog:
         Generate the fields of a profile that loads these extensions, refuse an unknown name.
         """
         known_names: list[str] = [
-            path.name
+            ExtensionManifest.generate_name(path)
             for path in self.store.list_extension_folders()
         ]
         for name in names or []:
@@ -168,7 +160,7 @@ class ExtensionCatalog:
 
     def check_closed(self, extension: Extension):
         """
-        Raise while a browser of this computer has a profile with an extension open.
+        Raise while a browser has a profile with an extension open.
         """
         open_names: list[str] = [
             profile.name
@@ -265,7 +257,7 @@ class ExtensionCatalog:
 
         self.check_closed(old)
         old_manifest: ExtensionManifest = ExtensionManifest(
-            partial(self._read_file, old.path),
+            partial(ExtensionReader.read_file, old.path),
         )
         new_path: Path = old.path.with_name(f'{NEW_EXTENSION_PREFIX}{secrets.token_hex(4)}')
         old_path: Path = new_path.with_name(f'{new_path.name}-old')

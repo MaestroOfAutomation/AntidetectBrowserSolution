@@ -1421,7 +1421,9 @@ def test_new_abs_ignores_proxy_of_extension(
 ):
     """Расширение не уводит новый abs и его WebRTC с прокси профиля, предупреждать не о чем."""
     host_mac(abs_version=abs_version)
-    (tmp_path / 'manifest.json').write_text('{"name": "Switcher", "permissions": ["proxy", "privacy"]}')
+    (tmp_path / 'manifest.json').write_text(
+        '{"name": "Switcher", "version": "1", "manifest_version": 3, "permissions": ["proxy", "privacy"]}',
+    )
     profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_config=own_keys)
     plan = make_plan(tmp_path, profile, extension_paths=[str(tmp_path)])
     assert ChromeSetup.list_extensions_with(plan=plan, permission='proxy') == names
@@ -1431,24 +1433,29 @@ def test_new_abs_ignores_proxy_of_extension(
 @pytest.mark.parametrize(
     ('permission', 'names'),
     [
-        ('proxy', ['Switcher', 'vpnid']),
+        ('proxy', ['Switcher', 'Any VPN', 'nameless']),
         ('privacy', ['Badger']),
     ],
 )
 def test_extensions_found_by_permission(tmp_path: Path, permission: str, names: list[str]):
-    """Расширения с опасным правом находятся в папке и среди установленных из магазина. Право privacy по желанию просят менеджеры паролей, оно не считается."""
+    """Расширения с опасным правом находятся в папке и среди установленных из магазина, и с комментарием в manifest.json тоже: Chrome их грузит. Право privacy по желанию просят менеджеры паролей, оно не считается."""
+    common = '"version": "1", "manifest_version": 3'
     folder_path = tmp_path / 'switcher'
     folder_path.mkdir()
-    (folder_path / 'manifest.json').write_text('{"name": "Switcher", "permissions": ["proxy", "storage"]}')
+    (folder_path / 'manifest.json').write_text(f'{{"name": "Switcher", {common}, "permissions": ["proxy", "storage"]}} // draft')
     store_path = tmp_path / 'Default' / 'Extensions'
     for extension_id, manifest in {
-        'vpnid': '{"name": "__MSG_appName__", "optional_permissions": ["proxy"]}',
-        'passwords': '{"name": "Passwords", "permissions": ["storage"], "optional_permissions": ["privacy"]}',
-        'badger': '{"name": "Badger", "permissions": ["privacy"]}',
+        'anyvpn': f'{{"name": "__MSG_appName__", {common}, "default_locale": "en", "permissions": ["proxy"]}}',
+        'nameless': f'{{"name": "__MSG_appName__", {common}, "permissions": ["proxy"]}}',
+        'passwords': f'{{"name": "Passwords", {common}, "permissions": ["storage"], "optional_permissions": ["privacy"]}}',
+        'badger': f'{{"name": "Badger", {common}, "permissions": ["privacy"]}}',
     }.items():
         version_path = store_path / extension_id / '1.0_0'
         version_path.mkdir(parents=True)
         (version_path / 'manifest.json').write_text(manifest)
+    locale_path = store_path / 'anyvpn' / '1.0_0' / '_locales' / 'en'
+    locale_path.mkdir(parents=True)
+    (locale_path / 'messages.json').write_text('{"appName": {"message": "Any VPN"}}')
     plan = make_plan(tmp_path, Profile(name='Shop'), extension_paths=[str(folder_path)])
     assert ChromeSetup.list_extensions_with(plan=plan, permission=permission) == names
 
@@ -1603,7 +1610,9 @@ def test_warnings_name_what_sites_notice(
     tmp_path: Path, browser: BrowserKind, headless: bool, browser_proxy: str | None, words: list[str],
 ):
     """Chrome и Chromium без окна говорят об этом сайтам, abs нет, а расширение опасно только за прокси."""
-    (tmp_path / 'manifest.json').write_text('{"name": "Switcher", "permissions": ["proxy", "privacy"]}')
+    (tmp_path / 'manifest.json').write_text(
+        '{"name": "Switcher", "version": "1", "manifest_version": 3, "permissions": ["proxy", "privacy"]}',
+    )
     plan = make_plan(
         tmp_path,
         Profile(name='Shop', browser=browser),

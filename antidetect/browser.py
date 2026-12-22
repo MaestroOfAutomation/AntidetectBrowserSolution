@@ -8,7 +8,7 @@ import shutil
 import socket
 import subprocess
 import sys
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from time import monotonic, sleep, time, time_ns
 from typing import BinaryIO
@@ -52,7 +52,6 @@ from antidetect.constants import (
     EDITING_ARG_BY_PLATFORM,
     EXTENSION_COMMANDS_VERSION,
     EXTENSION_FAILED_WARNING,
-    EXTENSION_PROXY_PERMISSION,
     EXTENSION_SWITCH_BY_BROWSER,
     EXTENSION_WARNING_BY_PERMISSION,
     EXTENSIONS_EXCEPT_FEATURE,
@@ -107,6 +106,11 @@ from antidetect.cookies import CookieConverter
 from antidetect.device import DeviceCatalog, HostDevice
 from antidetect.display import ClientHintsReader, DisplayPicker
 from antidetect.driver import DriverPatcher
+from antidetect.extension_files import (
+    ExtensionFormatError,
+    ExtensionManifest,
+    ExtensionReader,
+)
 from antidetect.geo import GeoLocator
 from antidetect.store import Store
 from antidetect.structures import (
@@ -114,6 +118,7 @@ from antidetect.structures import (
     BrowserKind,
     ClientHints,
     DevicePreset,
+    Extension,
     FieldTrial,
     FingerprintPlatform,
     GeoInfo,
@@ -494,35 +499,28 @@ class ChromeSetup:
 
         # Chrome keeps them in Default/Extensions/<id>/<version>/manifest.json.
         store_path: Path = plan.user_data_dir / 'Default' / 'Extensions'
-        manifest_paths: list[Path] = [
-            *(Path(path) / 'manifest.json' for path in plan.extension_paths),
-            *sorted(store_path.glob('*/*/manifest.json')),
+        folders: list[Path] = [
+            *(Path(path) for path in plan.extension_paths),
+            *sorted(store_path.glob('*/*')),
         ]
-        names: list[str] = []
-        for manifest_path in manifest_paths:
+        titles: list[str] = []
+        for folder in folders:
+            is_from_store: bool = folder.is_relative_to(store_path)
             try:
-                manifest: dict = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
+                extension: Extension = ExtensionManifest(
+                    partial(ExtensionReader.read_file, folder),
+                ).generate_extension(
+                    path=folder.parent if is_from_store else folder,
+                    is_shared=False,
+                )
 
-            except (OSError, ValueError):
+            except (OSError, ExtensionFormatError):
                 continue
 
-            permissions: list = manifest.get('permissions', [])
-            # Bitwarden: "optional_permissions": ["nativeMessaging", "privacy"], it only turns the
-            # passwords of Chrome off with it.
-            if permission == EXTENSION_PROXY_PERMISSION:
-                permissions = [*permissions, *manifest.get('optional_permissions', [])]
-            if permission not in permissions:
-                continue
+            if permission in extension.permissions:
+                titles.append(extension.title)
 
-            name: str = str(manifest.get('name', ''))
-            # The name of a translated extension is a key: '__MSG_appName__'.
-            if not name or name.startswith('__MSG_'):
-                name = manifest_path.parent.name.encode(errors='replace').decode()
-                if manifest_path.is_relative_to(store_path):
-                    name = manifest_path.parent.parent.name
-            names.append(name)
-
-        return list(dict.fromkeys(names))
+        return list(dict.fromkeys(titles))
 
     @staticmethod
     def is_headless_mode(plan: LaunchPlan) -> bool:

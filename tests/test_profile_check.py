@@ -222,7 +222,8 @@ async def test_proxy_extension_stays_out_of_copy(manager: ProfileManager, monkey
     """Расширение, которое снимет прокси с Chrome, копия не загружает, а человек о нём узнаёт."""
     folder = manager.store.extensions_path / 'vpn'
     folder.mkdir(parents=True)
-    (folder / 'manifest.json').write_text('{"name": "Free VPN", "permissions": ["proxy"]}', encoding='utf-8')
+    manifest = {'name': 'Free VPN', 'version': '1.0', 'manifest_version': 3, 'permissions': ['proxy']}
+    (folder / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
     check, plan = await run_check(manager, monkeypatch, changes={'browser': BrowserKind.CHROME})
     assert plan.extension_paths == []
     assert [finding.code for finding in check.findings] == [FindingCode.EXTENSION_PROXY]
@@ -249,7 +250,8 @@ async def test_webrtc_extension_is_named(
     """Расширение с правом privacy может пустить WebRTC мимо прокси. abs его не слушает, а без прокси говорить не о чем."""
     folder = manager.store.extensions_path / 'badger'
     folder.mkdir(parents=True)
-    (folder / 'manifest.json').write_text(json.dumps({'name': 'Badger', 'permissions': permissions}), encoding='utf-8')
+    manifest = {'name': 'Badger', 'version': '1.0', 'manifest_version': 3, 'permissions': permissions}
+    (folder / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
     check, _ = await run_check(manager, monkeypatch, changes=changes, hosts=[] if 'proxy_id' in changes else None)
     assert [finding.code for finding in check.findings] == codes
     if codes == [FindingCode.EXTENSION_WEBRTC]:

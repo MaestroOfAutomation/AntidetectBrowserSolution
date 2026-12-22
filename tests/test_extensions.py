@@ -167,7 +167,7 @@ def test_comments_of_chrome():
 
 
 def test_abilities_of_extension(catalog: ExtensionCatalog):
-    """Права и страницы отдельно, как бы их ни записали: в Manifest V2 страницы лежат среди прав. Право proxy считается и необязательным."""
+    """Права и страницы отдельно, как бы их ни записали: в Manifest V2 страницы лежат среди прав. Необязательные не считаются: proxy таким Chrome не даёт, privacy просят менеджеры паролей."""
     fields = {
         'manifest_version': 2,
         'permissions': ['storage', 'https://shop.example/*', {'usbDevices': []}],
@@ -175,7 +175,7 @@ def test_abilities_of_extension(catalog: ExtensionCatalog):
         'content_scripts': [{'matches': ['<all_urls>', 'https://shop.example/*']}, 'odd', {'matches': 'odd'}],
     }
     extension = catalog.add(package=open_wallet(**fields), is_shared=False)
-    assert extension.permissions == ('storage', 'proxy')
+    assert extension.permissions == ('storage',)
     assert extension.pages == ('https://shop.example/*', '<all_urls>')
     assert extension.manifest_version == 2
 
@@ -533,6 +533,13 @@ def test_linked_folder_stays(store: Store, catalog: ExtensionCatalog, tmp_path: 
     catalog.delete(own)
     assert not catalog.list_extensions()
     assert (source / 'manifest.json').exists()
+
+
+def test_odd_folder_name_goes_into_json():
+    """Имя папки на Linux не в UTF-8: у расширения есть имя и id, иначе список в окне и в API не открыть."""
+    manifest = ExtensionReader().read_archive(make_zip({'manifest.json': json.dumps(MANIFEST | {'name': '__MSG_gone__'})})).manifest
+    extension = manifest.generate_extension(path=Path('/ext/caf\udce9-wallet'), is_shared=True)
+    assert (extension.name, extension.title, len(extension.extension_id)) == ('caf?-wallet', 'caf?-wallet', 32)
 
 
 def test_picked_folder_wins(store: Store):
