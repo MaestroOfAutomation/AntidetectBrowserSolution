@@ -1,5 +1,5 @@
 # The way of a user from the last release, 2.10.0 and 1.x to this commit, and from one container to the next.
-# release.yml does not wait for it: the old versions come from PyPI and GitHub.
+# release.yml does not wait for it: the old versions come from PyPI, GitHub and ghcr.io.
 name: Upgrade
 
 on:
@@ -66,5 +66,9 @@ jobs:
           persist-credentials: false
       - name: Build the image
         run: docker build -t antidetect-browser-solution:ci .
-      - name: The next container opens the profile of the last one
-        run: bash tests/upgrade_container.sh antidetect-browser-solution:ci
+      - name: Containers of this commit open the profile of the last release
+        run: |
+          last_release="$(gh release view --json tagName --jq .tagName)"
+          bash tests/upgrade_container.sh \
+            "ghcr.io/maestroofautomation/antidetect-browser-solution:${last_release#v}" \
+            antidetect-browser-solution:ci
