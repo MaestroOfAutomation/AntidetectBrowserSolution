@@ -1386,6 +1386,27 @@ class ShownTraits(NamedTuple):
     look: DeviceTraits
 
 
+class HeadlessDisplay(NamedTuple):
+    """
+    Display that a browser without a window shows to pages, in CSS pixels.
+    """
+    width: int
+    height: int
+    scale: float
+    menu_bar_height: int
+    taskbar_height: int
+
+
+class ClientHints(BaseModel):
+    """
+    User-Agent and client hints of a browser with a window.
+    """
+    version: str
+    system: str
+    user_agent: str
+    metadata: dict[str, JsonValue]
+
+
 class LaunchPlan(NamedTuple):
     """
     Everything resolved for one launch of a profile.
@@ -1411,6 +1432,8 @@ class LaunchPlan(NamedTuple):
     is_first_start: bool = False
     # abs itself says '159.0.8154.113', without the number of its build.
     abs_build: str | None = None
+    headless_display: HeadlessDisplay | None = None
+    client_hints: ClientHints | None = None
 
 
 class UpdatePlan(TypedDict):
@@ -1434,6 +1457,7 @@ class LaunchOptions(TypedDict, total=False):
     args: list[str]
     env: dict[str, str]
     ignore_default_args: list[str]
+    user_agent: str
     chromium_sandbox: bool
     focus_control: bool
     handle_sigint: bool

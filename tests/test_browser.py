@@ -34,12 +34,15 @@ from antidetect.constants import (
 )
 from antidetect.cookies import CC_ENCRYPT, CookieConverter
 from antidetect.device import DeviceCatalog
-from antidetect.display import VirtualDisplay
+from antidetect.display import ClientHintsReader, DisplayPicker, VirtualDisplay
+from antidetect.driver import DriverPatcher
 from antidetect.structures import (
     AbsBuild,
     BrowserKind,
+    ClientHints,
     FingerprintPlatform,
     GeoInfo,
+    HeadlessDisplay,
     LaunchPlan,
     Profile,
     Proxy,
@@ -1424,6 +1427,129 @@ def test_extensions_found_by_permission(tmp_path: Path, permission: str, names: 
     assert ChromeSetup.list_extensions_with(plan=plan, permission=permission) == names
 
 
+HINTS = ClientHints(
+    version='159.0.8154.110',
+    system='Windows-11-10.0.26100-SP0',
+    user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+    metadata={'architecture': 'x86', 'platformVersion': '19.0.0'},
+)
+
+
+@pytest.fixture
+def set_windowless(monkeypatch: pytest.MonkeyPatch) -> Callable:
+    """Компьютер с браузером, который без окна может показать сайтам экран и подсказки обычного."""
+
+    def set_state(
+        system: str, version: str | None = '159.0.8154.110', is_patched: bool = True, client_hints: ClientHints | None = HINTS,
+    ):
+        monkeypatch.setattr(sys, 'platform', system)
+        monkeypatch.setattr(ChromeSetup, 'find_browser_version', lambda *_: version)
+        monkeypatch.setattr(DriverPatcher, 'is_installed', lambda: is_patched)
+        monkeypatch.setattr(ClientHintsReader, 'find', lambda _: client_hints)
+        monkeypatch.setattr(DisplayPicker, '_determine_taskbar_height', lambda _: 48)
+
+    return set_state
+
+
+@pytest.mark.parametrize('browser', [BrowserKind.CHROME, BrowserKind.CHROMIUM])
+@pytest.mark.parametrize('system', ['win32', 'darwin', 'linux'])
+def test_windowless_start_looks_usual(tmp_path: Path, set_windowless: Callable, browser: BrowserKind, system: str):
+    """
+    Ключ --headless пишет в User-Agent слово HeadlessChrome. На Linux Chrome обходится без него, на
+    Маке и в Windows User-Agent и подсказки обычного Chrome идут через драйвер.
+    """
+    set_windowless(system)
+    setup = ChromeSetup(Settings())
+    plan = setup.add_headless_display(make_plan(tmp_path, Profile(name='Shop', browser=browser), headless=True))
+    options = setup.generate_options(plan)
+    is_linux = system == 'linux'
+    assert options['headless'] is not is_linux
+    assert sum(arg.startswith('--screen-info={') for arg in options['args']) == 1
+    assert not any(arg.startswith('--window-size') for arg in options['args'])
+    assert ('--ozone-platform=headless' in options['args']) is is_linux
+    assert ('--no-startup-window' in options['args']) is is_linux
+    assert (f'--user-agent={HINTS.user_agent}' in options['args']) is not is_linux
+    assert options.get('user_agent') == (None if is_linux else HINTS.user_agent)
+    assert options['env'].get('ANTIDETECT_CLIENT_HINTS') == (None if is_linux else json.dumps(HINTS.metadata))
+
+
+@pytest.mark.parametrize(('system', 'state'), [
+    ('linux', {'version': None}),
+    ('linux', {'version': '135.0.7049.42'}),
+    ('linux', {'is_patched': False}),
+    ('darwin', {'client_hints': None}),
+])
+def test_windowless_start_of_old_browser(tmp_path: Path, set_windowless: Callable, system: str, state: dict):
+    """Chrome до 136 с ключом --screen-info не запускается, а без правок драйвера или подсказок сайты увидели бы пустые значения: старт остаётся прежним, с прежним предупреждением."""
+    set_windowless(system, **state)
+    setup = ChromeSetup(Settings())
+    plan = make_plan(tmp_path, Profile(name='Shop'), headless=True)
+    assert setup.add_headless_display(plan) == plan
+    assert setup.generate_options(plan)['headless']
+    assert 'tells sites that it has no window' in setup.list_warnings(plan)[0]
+
+
+def test_abs_keeps_own_headless(tmp_path: Path, set_windowless: Callable, host_mac: Callable):
+    """abs сам показывает сайтам экран и подсказки обычного Chrome."""
+    host_mac()
+    set_windowless('darwin')
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS, seed=5), headless=True)
+    assert ChromeSetup(Settings()).add_headless_display(plan) == plan
+
+
+def test_window_with_display_of_computer(tmp_path: Path, set_windowless: Callable):
+    """У окна есть настоящий экран."""
+    set_windowless('win32')
+    plan = make_plan(tmp_path, Profile(name='Shop'))
+    assert ChromeSetup(Settings()).add_headless_display(plan) == plan
+
+
+@pytest.mark.parametrize('system', ['win32', 'darwin', 'linux'])
+def test_windowless_window_inside_display(tmp_path: Path, set_windowless: Callable, system: str):
+    """Первый размер окна без своего размера в профиле всегда помещается на экран под панелями системы, потом размер помнит Chrome."""
+    set_windowless(system)
+    setup = ChromeSetup(Settings())
+    for seed in range(60):
+        plan = setup.add_headless_display(make_plan(tmp_path, Profile(name='Shop', seed=seed), headless=True))
+        display = plan.headless_display
+        assert plan.window[0] <= display.width
+        assert plan.window[1] <= display.height - display.menu_bar_height - display.taskbar_height
+    later = make_plan(tmp_path, Profile(name='Shop'), headless=True)._replace(is_first_start=False)
+    assert setup.add_headless_display(later).window is None
+    own = make_plan(tmp_path, Profile(name='Shop', window_width=1100, window_height=700), headless=True)
+    assert setup.add_headless_display(own).window == (1100, 700)
+
+
+@pytest.mark.parametrize(('system', 'origin'), [('win32', (10, 10)), ('linux', (10, 10)), ('darwin', (22, 52))])
+def test_windowless_window_place(tmp_path: Path, set_windowless: Callable, system: str, origin: tuple[int, int]):
+    """Размер и место лежат в настройках браузера, как у профиля с окном: с ключом --window-size и popup сайта открывался бы во весь размер."""
+    set_windowless(system)
+    profile = Profile(name='Shop', window_width=1200, window_height=800)
+    plan = ChromeSetup(Settings()).add_headless_display(make_plan(tmp_path, profile, headless=True))
+    placement = write_placement(plan._replace(headless_display=plan.headless_display._replace(menu_bar_height=30)))
+    assert (placement['left'], placement['top']) == origin
+    assert (placement['right'] - placement['left'], placement['bottom'] - placement['top']) == (1200, 800)
+
+
+def test_display_in_physical_pixels():
+    """--screen-info считает экран и панели в точках монитора, а не страницы."""
+    display = HeadlessDisplay(width=1680, height=1050, scale=2.0, menu_bar_height=30, taskbar_height=80)
+    assert ChromeSetup._generate_screen_info(display) == (
+        '--screen-info={3360x2100 devicePixelRatio=2 workAreaTop=60 workAreaBottom=160}'
+    )
+
+
+@pytest.mark.parametrize(('system', 'words'), [('linux', []), ('darwin', ['can still notice']), ('win32', ['can still notice'])])
+def test_warning_after_hints(tmp_path: Path, set_windowless: Callable, system: str, words: list[str]):
+    """На Маке и в Windows остаются редкие следы: запрос при уходе со страницы несёт пустые подсказки."""
+    set_windowless(system)
+    setup = ChromeSetup(Settings())
+    plan = make_plan(tmp_path, Profile(name='Shop'), browser_proxy=None, headless=True)
+    warnings = setup.list_warnings(setup.add_headless_display(plan))
+    assert len(warnings) == len(words)
+    assert all(word in warning for word, warning in zip(words, warnings, strict=True))
+
+
 @pytest.mark.parametrize(('browser', 'headless', 'browser_proxy', 'words'), [
     (BrowserKind.CHROME, True, None, ['no window']),
     (BrowserKind.CHROMIUM, True, 'http://127.0.0.1:1', ['no window', 'Switcher can change the proxy', 'Switcher can let WebRTC']),
@@ -1442,7 +1568,7 @@ def test_warnings_name_what_sites_notice(
         headless=headless,
         extension_paths=[str(tmp_path)],
     )
-    warnings = ChromeSetup.list_warnings(plan)
+    warnings = ChromeSetup(Settings()).list_warnings(plan)
     assert len(warnings) == len(words)
     assert all(word in warning for word, warning in zip(words, warnings, strict=True))
 

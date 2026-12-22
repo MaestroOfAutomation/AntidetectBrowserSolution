@@ -749,6 +749,8 @@ class Antidetect(LibraryLaunch):
             proxied_udp=proxied_udp,
             real_focus=self.real_focus,
         )
+        DriverPatcher().install()
+        plan = setup.add_headless_display(plan)
         self._warn_about_browser(setup.list_warnings(plan))
         self._warn_about_device(plan)
 
@@ -904,7 +906,6 @@ class Antidetect(LibraryLaunch):
             options: LaunchOptions = setup.generate_options(self.plan)
             if self.display:
                 options['env']['DISPLAY'] = self.display.name
-            DriverPatcher().install()
             self.playwright = sync_playwright().start()
             browser_type: SyncBrowserType = self.playwright.chromium
             self.context = browser_type.launch_persistent_context(**options)

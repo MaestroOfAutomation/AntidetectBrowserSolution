@@ -1064,6 +1064,15 @@ HEADLESS_ABS_WARNING = (
     'This browser tells sites that it has no window: run antidetect abs install once and give the '
     'profile the browser abs, or start it with a window'
 )
+# Chrome on macOS and Windows takes its client hints from the driver. A request of a page that the
+# user leaves has empty ones: navigator.sendBeacon() of 'pagehide' sends Sec-CH-UA-Arch: "".
+HEADLESS_TRACE_WARNING = (
+    'Sites can still notice that this browser has no window: start it with a window'
+)
+HEADLESS_TRACE_ABS_WARNING = (
+    'Sites can still notice that this browser has no window, abs does not show it: run antidetect '
+    'abs install once and give the profile the browser abs, or start it with a window'
+)
 # Extensions that Google Chrome brings itself: video calls, the Google voices, Gemini. A script
 # takes the worker of its own extension as context.service_workers[0].
 CHROME_EXTENSION_IDS: tuple[str, ...] = (
@@ -1678,6 +1687,56 @@ REMOVED_DEFAULT_ARGS: tuple[str, ...] = (
     '--mute-audio',
     '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
 )
+
+# From this version on Chrome without a window takes a display with a work area, an older one stops
+# at --screen-info={1920x1080 workAreaBottom=48}.
+SCREEN_INFO_VERSION: tuple[int, ...] = (136,)
+SCREEN_INFO_ARG = (
+    '--screen-info={{{width}x{height} devicePixelRatio={scale} workAreaTop={top} '
+    'workAreaBottom={bottom}}}'
+)
+# Chrome on Linux needs no --headless to run without a display, and without it says Chrome, not
+# HeadlessChrome. With --no-startup-window it goes on after its last tab, as with --headless, and
+# the driver opens the first tab. --headless adds --disable-gpu by itself. window.print() waits
+# until a person closes the preview. The driver drops its own
+# '--blink-settings=primaryHoverType=2,...' by the whole text, so the order here is another one.
+WINDOWLESS_LINUX_ARGS: tuple[str, ...] = (
+    '--ozone-platform=headless',
+    '--no-startup-window',
+    '--disable-gpu',
+    '--disable-print-preview',
+    '--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,'
+    'availableHoverTypes=2',
+)
+# Chrome with --user-agent has empty hints: {"architecture": "", "fullVersionList": []}. The driver
+# sends the hints of this variable, see antidetect/driver.py.
+CLIENT_HINTS_ENV = 'ANTIDETECT_CLIENT_HINTS'
+CLIENT_HINTS_PATH: Path = Path.home() / HOME_DATA_DIR / 'client-hints.json'
+# Chrome has navigator.userAgentData only in secure pages, 'about:blank' is not one.
+CLIENT_HINTS_URL = 'chrome://version/'
+CLIENT_HINTS_SCRIPT = """async () => ({
+    user_agent: navigator.userAgent,
+    hints: await navigator.userAgentData.getHighEntropyValues([
+        'architecture', 'bitness', 'formFactors', 'fullVersionList', 'model', 'platformVersion',
+        'uaFullVersion', 'wow64',
+    ]),
+})"""
+# The browser that is asked for its hints sends nothing: Chrome calls Google at its start.
+CLIENT_HINTS_ARGS: tuple[str, ...] = (
+    '--no-proxy-server',
+    '--host-resolver-rules=MAP * ~NOTFOUND',
+)
+PC_DISPLAYS_BY_SYSTEM: dict[str, tuple[DisplayShare, ...]] = {
+    system: tuple(
+        DisplayShare(*share)
+        for share in RAW_DEVICE_AXES[platform]['displays'][form]
+        if share[2] == 1.0
+    )
+    for system, platform, form in (
+        ('win32', 'windows', 'desktop_main'),
+        ('linux', 'linux', 'desktop'),
+    )
+}
 
 # How far from the corner of the work area Chrome opens its first window: screenX is 10 on Windows
 # and Linux, 22 on a Mac.

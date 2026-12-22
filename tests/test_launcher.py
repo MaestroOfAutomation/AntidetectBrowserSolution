@@ -1,4 +1,5 @@
 import asyncio
+import json
 import re
 import sys
 from pathlib import Path
@@ -19,7 +20,19 @@ from antidetect.display import VirtualDisplay
 from antidetect.driver import DriverPatcher
 from antidetect.launcher import LAUNCH_ERRORS, Launcher
 from antidetect.store import Store
-from antidetect.structures import BrowserKind, LaunchPlan, Profile, Settings
+from antidetect.structures import (
+    BrowserKind,
+    HeadlessDisplay,
+    LaunchPlan,
+    Profile,
+    Settings,
+)
+
+
+@pytest.fixture(autouse=True)
+def original_driver(monkeypatch: pytest.MonkeyPatch):
+    """Драйвер patchright остаётся как есть: его копия в домашней папке занимает десятки мегабайт."""
+    monkeypatch.setattr(DriverPatcher, 'install', lambda _: None)
 
 
 class FakePage:
@@ -150,7 +163,6 @@ async def test_refused_identity_explained(
     message: str,
 ):
     """abs без личности выходит с кодом 78 и строкой в stderr, пользователь видит причину, а не журнал patchright."""
-    monkeypatch.setattr(DriverPatcher, 'install', lambda _: None)
     abs_path = tmp_path / 'abs'
     abs_path.write_text(f"#!/bin/sh\necho '{output}' >&2\nexit 78\n", encoding='utf-8')
     abs_path.chmod(0o755)
@@ -217,6 +229,28 @@ async def test_virtual_screen_has_window(tmp_path: Path, monkeypatch: pytest.Mon
     assert '--allow-pre-commit-input' not in launched[0]['args']
 
 
+@pytest.mark.filterwarnings('ignore:Sites can still notice')
+@pytest.mark.parametrize('is_async', [True, False])
+async def test_display_known_before_preferences(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool):
+    """Место и размер окна лежат в настройках браузера, поэтому экран браузера без окна известен до их записи."""
+    display = HeadlessDisplay(width=1920, height=1080, scale=1.0, menu_bar_height=0, taskbar_height=48)
+
+    def add_display(_: ChromeSetup, plan: LaunchPlan) -> LaunchPlan:
+        return plan._replace(headless_display=display, window=(1100, 700))
+
+    monkeypatch.setattr(ChromeSetup, 'add_headless_display', add_display)
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
+    monkeypatch.setattr('antidetect.launcher.async_playwright', MagicMock(side_effect=PlaywrightError('No browser')))
+    monkeypatch.setattr('antidetect.library.sync_playwright', MagicMock(side_effect=PlaywrightError('No browser')))
+    library = AsyncAntidetect if is_async else Antidetect
+    session = library(browser='chromium', user_data_dir=tmp_path, headless=True)
+    with pytest.raises(PlaywrightError, match='No browser'):
+        await (session.__aenter__() if is_async else asyncio.to_thread(session.__enter__))
+    preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
+    placement = preferences['browser']['window_placement']
+    assert (placement['right'] - placement['left'], placement['bottom'] - placement['top']) == (1100, 700)
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='abs здесь — скрипт sh')
 async def test_folder_of_live_container_untouched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Профиль открыт в соседнем контейнере: его Chrome ещё пишет в папку, и мы не пишем туда ни файла."""
@@ -243,7 +277,6 @@ async def test_folder_of_live_container_untouched(tmp_path: Path, monkeypatch: p
 async def test_lost_first_tab_stops_driver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Браузер запустился, а первая вкладка умерла: драйвер с браузером не остаётся работать."""
     playwright = FakePlaywright()
-    monkeypatch.setattr(DriverPatcher, 'install', lambda _: None)
     monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: playwright)
     monkeypatch.setattr('antidetect.launcher.FocusGuard.attach', lambda context, has_real_focus: None)
     with pytest.raises(PlaywrightError):
@@ -271,7 +304,6 @@ async def test_tab_with_bar_replaced(
     context.pages.__getitem__.return_value = context.pages
     playwright = FakePlaywright()
     playwright.launch_persistent_context = AsyncMock(return_value=context)
-    monkeypatch.setattr(DriverPatcher, 'install', lambda _: None)
     monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: playwright)
     plan = make_plan(tmp_path, browser=browser, headless=headless)
     options = {'focus_control': False}
@@ -327,7 +359,6 @@ async def test_cancelled_start_stops_driver(tmp_path: Path, monkeypatch: pytest.
     """Stop нажали (или нажали дважды), пока поднимался драйвер: node не остаётся работать."""
     playwright = FakePlaywright()
     playwright.start_s = 0.1
-    monkeypatch.setattr(DriverPatcher, 'install', lambda _: None)
     monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: playwright)
     launch = asyncio.create_task(Launcher(Settings())._launch_context(plan=make_plan(tmp_path), options={}))
     for _ in range(cancels):

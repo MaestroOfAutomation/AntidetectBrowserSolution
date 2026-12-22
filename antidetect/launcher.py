@@ -100,7 +100,8 @@ class BrowserSession:
         self.display: VirtualDisplay | None = display
         self.proxy_check: ProxyCheck | None = proxy_check
         self.process: ChromeProcess = ChromeProcess(plan.user_data_dir)
-        self.warnings: list[str] = ChromeSetup.list_warnings(plan)
+        setup: ChromeSetup = ChromeSetup(plan.settings)
+        self.warnings: list[str] = setup.list_warnings(plan)
         self.cdp_url: str | None = None
         self.started_at: datetime = utc_now()
         self.browser_version: str = plan.abs_build or context.browser.version
@@ -408,7 +409,6 @@ class Launcher:
         """
         Start patchright and Chrome, stopping patchright when Chrome fails.
         """
-        await asyncio.to_thread(DriverPatcher().install)
         playwright: Playwright = await self._start_driver()
         try:
             context: BrowserContext = (
@@ -534,6 +534,11 @@ class Launcher:
                 extension_paths=extension_paths,
                 proxied_udp=proxied_udp,
                 real_focus=real_focus,
+            )
+            await asyncio.to_thread(DriverPatcher().install)
+            plan = await asyncio.to_thread(
+                self.setup.add_headless_display,
+                plan,
             )
             self.setup.write_preferences(plan)
             self.setup.write_fingerprint(plan)

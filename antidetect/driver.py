@@ -16,6 +16,11 @@ A copy of the driver of patchright without the traces of automation that pages c
   caret-color in the style of each input, and a MutationObserver of the page sees it;
 - grant_permissions leaves the other permissions as they are: the command of the driver denies them
   all, and a page reads 'denied' for clipboard-write, which Chrome grants to every site;
+- headless Chrome takes its client hints from ANTIDETECT_CLIENT_HINTS, in the shared and service
+  workers of sites and in the contexts of browser.new_context() too. A service worker reads them
+  when it starts, so the driver leaves it after 20 seconds, before Chrome would stop it;
+- the driver opens the first tab of a Chrome that starts with --no-startup-window: it waited for a
+  tab of Chrome until the timeout;
 - headless Chrome keeps its own fonts: the driver sets Courier for monospace, Chrome has Menlo;
 - go_back and go_forward end when Chrome takes the page from its back/forward cache: such a page
   has no load event, and the driver waited for it until the timeout.
@@ -52,6 +57,7 @@ from antidetect.constants import (
     BROWSERS_PATH_ENV,
     CDP_DESCRIPTOR_BY_PERMISSION,
     CHROME_EXTENSION_IDS,
+    CLIENT_HINTS_ENV,
     DRIVER_DIR,
     DRIVER_LOCAL_BROWSERS,
     DRIVER_PATCHED_MARKER,
@@ -96,6 +102,35 @@ EXTENSION_WORKER = (
     '.some((id) => targetInfo.url.includes(id));\n'
     '        if (targetInfo.type === "service_worker" && !isOfChrome && '
     'targetInfo.url.startsWith("chrome-extension://")) {\n          const serviceWorker'
+)
+SITE_WORKER = (
+    'const metadata = calculateUserAgentMetadata(context._options);\n'
+    '        const isSite = !targetInfo.url.startsWith("chrome-extension://");\n'
+    '        const isShared = ["shared_worker", "service_worker"].includes(targetInfo.type);\n'
+    '        if (metadata && isSite && isShared) {\n'
+    '          session._sendMayFail("Emulation.setUserAgentOverride", '
+    '{ userAgent: context._options.userAgent, userAgentMetadata: metadata });\n'
+    '          session._sendMayFail("Runtime.runIfWaitingForDebugger");\n'
+    '          if (targetInfo.type === "service_worker")\n'
+    '            setTimeout(() => session.detach().catch(() => {}), 20000);\n'
+    '          return;\n'
+    '        }\n'
+)
+HINTS_START = 'function calculateUserAgentMetadata(options) {\n'
+GIVEN_HINTS = (
+    f'  const given = options.env?.find((entry) => entry.name === "{CLIENT_HINTS_ENV}");\n'
+    '  if (given) return JSON.parse(given.value);\n'
+)
+NEW_CONTEXT_START = '          proxyBypassList\n        });\n'
+HINTS_OF_FIRST_CONTEXT = (
+    '        const first = this._defaultContext?._options;\n'
+    '        if (first && !options.userAgent)\n'
+    '          options = { ...options, userAgent: first.userAgent, env: first.env };\n'
+)
+FIRST_PAGE_START = 'if (!this.possiblyUninitializedPages().length) {\n'
+FIRST_PAGE = (
+    '          const { args } = this._browser.options.originalLaunchOptions || {};\n'
+    '          if (args?.includes("--no-startup-window")) this.doCreateNewPage().catch(() => {});\n'
 )
 
 
@@ -142,7 +177,22 @@ PATCHES: tuple[DriverPatch, ...] = (
     ),
     DriverPatch(
         old='if (targetInfo.type === "service_worker") {\n          const serviceWorker',
-        new=EXTENSION_WORKER,
+        new=f'{SITE_WORKER}        {EXTENSION_WORKER}',
+        count=1,
+    ),
+    DriverPatch(
+        old=f'{HINTS_START}  const ua',
+        new=f'{HINTS_START}{GIVEN_HINTS}  const ua',
+        count=1,
+    ),
+    DriverPatch(
+        old=f'{NEW_CONTEXT_START}        const context',
+        new=f'{NEW_CONTEXT_START}{HINTS_OF_FIRST_CONTEXT}        const context',
+        count=1,
+    ),
+    DriverPatch(
+        old=f'{FIRST_PAGE_START}          const waitForEvent',
+        new=f'{FIRST_PAGE_START}{FIRST_PAGE}          const waitForEvent',
         count=1,
     ),
     DriverPatch(old=GRANT, new=GRANT_ONE_BY_ONE, count=1),
@@ -364,11 +414,18 @@ class DriverPatcher:
 
         BrowserContextRoute.drop()
 
+    @staticmethod
+    def is_installed() -> bool:
+        """
+        Check if patchright of this process runs the patched driver.
+        """
+        return getattr(transport.compute_driver_executable, 'antidetect', False)
+
     def install(self):
         """
         Let every later start of patchright in this process run the patched driver.
         """
-        if getattr(transport.compute_driver_executable, 'antidetect', False):
+        if self.is_installed():
             return
 
         if os.environ.get(BROWSERS_PATH_ENV) == '0':

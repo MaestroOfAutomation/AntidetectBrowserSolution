@@ -42,22 +42,116 @@ def test_installed_driver_takes_every_patch(bundle_text: str):
         assert patched.count(patch.new) >= patch.count
 
 
-def grant_permissions(bundle_text: str, names: list[str]) -> list[list]:
-    """Команды, которые драйвер после правки шлёт Chrome на grant_permissions, или текст его ошибки."""
+def cut_driver(bundle_text: str, start: str, end: str) -> str:
+    """Кусок драйвера после правок, от первой строки функции до следующей за ней."""
     patched = DriverPatcher.patch_bundle(bundle_text)
-    start = patched.index('async doGrantPermissions(origin, permissions) {')
-    script = f"""
-        const commands = [];
-        const context = {{
-          _browser: {{ _session: {{ send: async (...command) => commands.push(command) }} }},
-          {patched[start:patched.index('async doClearPermissions()', start)]}
-        }};
-        context.doGrantPermissions('https://example.com', {json.dumps(names)})
-          .then(() => console.log(JSON.stringify(commands)), error => console.log(JSON.stringify(error.message)));
-    """
+    start_index = patched.index(start)
+
+    return patched[start_index:patched.index(end, start_index)]
+
+
+def run_node(script: str) -> dict | list | str:
+    """То, что скрипт напечатал в node драйвера."""
     node, _ = compute_driver_executable()
 
     return json.loads(subprocess.run([node, '--eval', script], capture_output=True, check=True, timeout=30).stdout)
+
+
+def grant_permissions(bundle_text: str, names: list[str]) -> list[list]:
+    """Команды, которые драйвер после правки шлёт Chrome на grant_permissions, или текст его ошибки."""
+    return run_node(f"""
+        const commands = [];
+        const context = {{
+          _browser: {{ _session: {{ send: async (...command) => commands.push(command) }} }},
+          {cut_driver(bundle_text, 'async doGrantPermissions(origin, permissions) {', 'async doClearPermissions()')}
+        }};
+        context.doGrantPermissions('https://example.com', {json.dumps(names)})
+          .then(() => console.log(JSON.stringify(commands)), error => console.log(JSON.stringify(error.message)));
+    """)
+
+
+HINTS_ENV = [{'name': 'ANTIDETECT_CLIENT_HINTS', 'value': '{"model": "", "architecture": "arm"}'}]
+
+
+@pytest.mark.parametrize(('options', 'expected'), [
+    ({'userAgent': 'Chrome', 'env': [{'name': 'PATH', 'value': '/bin'}, *HINTS_ENV]}, {'model': '', 'architecture': 'arm'}),
+    ({'env': [{'name': 'PATH', 'value': '/bin'}]}, None),
+    ({}, None),
+])
+def test_driver_sends_given_hints(bundle_text: str, options: dict, expected: dict | None):
+    """Chrome с чужим User-Agent получает подсказки настоящего, без него драйвер их, как и раньше, не трогает."""
+    script = cut_driver(bundle_text, 'function calculateUserAgentMetadata(options) {', '\n}\n')
+    metadata = run_node(f'{script}\n}}\nconsole.log(JSON.stringify(calculateUserAgentMetadata({json.dumps(options)}) ?? null));')
+    assert metadata == expected
+
+
+@pytest.mark.parametrize(('options', 'user_agent', 'has_hints'), [
+    ({}, 'Chrome', True),
+    ({'userAgent': 'Own'}, 'Own', False),
+])
+def test_new_context_gets_hints(bundle_text: str, options: dict, user_agent: str, has_hints: bool):
+    """context.browser.new_context() показывает тот же браузер, что и контекст профиля, свой user_agent скрипта важнее."""
+    created = run_node(f"""
+        class CRBrowserContext {{
+          constructor(browser, contextId, options) {{ this.options = options; }}
+          async initialize() {{}}
+        }}
+        const browser = {{
+          _defaultContext: {{ _options: {{ userAgent: 'Chrome', env: {json.dumps(HINTS_ENV)}, noViewport: true }} }},
+          _contexts: new Map(),
+          _session: {{ send: async () => ({{ browserContextId: '1' }}) }},
+          {cut_driver(bundle_text, 'async doCreateNewContext(options) {', 'contexts() {')}
+        }};
+        browser.doCreateNewContext({json.dumps(options)}).then(context => console.log(JSON.stringify(context.options)));
+    """)
+    assert created == {'userAgent': user_agent, **({'env': HINTS_ENV} if has_hints else {})}
+
+
+@pytest.mark.parametrize(('switches', 'opened'), [(['--no-startup-window'], 1), ([], 0)])
+def test_driver_opens_first_tab(bundle_text: str, switches: list[str], opened: int):
+    """Chrome с --no-startup-window запускается без вкладок: первую открывает драйвер, у остальных она своя."""
+    count = run_node(f"""
+        let opened = 0;
+        const helper = {{ waitForEvent: () => ({{ promise: Promise.resolve() }}) }};
+        const _BrowserContext = {{ Events: {{}} }};
+        const context = {{
+          _browser: {{ options: {{ originalLaunchOptions: {{ args: {json.dumps(switches)} }} }} }},
+          possiblyUninitializedPages: () => [],
+          doCreateNewPage: async () => {{ opened += 1; }},
+          {cut_driver(bundle_text, 'async loadDefaultContextAsIs(progress2) {', 'async loadDefaultContext(')}
+        }};
+        context.loadDefaultContextAsIs({{ race: promise => promise }}).then(() => console.log(opened));
+    """)
+    assert count == opened
+
+
+@pytest.mark.parametrize(('kind', 'url', 'has_hints', 'commands'), [
+    ('service_worker', 'https://example.com/worker.js', True, ['Emulation.setUserAgentOverride', 'Runtime.runIfWaitingForDebugger']),
+    ('shared_worker', 'https://example.com/worker.js', True, ['Emulation.setUserAgentOverride', 'Runtime.runIfWaitingForDebugger']),
+    ('service_worker', 'https://example.com/worker.js', False, ['detach']),
+    ('service_worker', 'chrome-extension://abcdefghijklmnopabcdefghijklmnop/worker.js', True, ['driver']),
+    ('service_worker', 'chrome-extension://nkeimhogjdpnpccoofpliimaahmaaome/worker.js', True, ['detach']),
+])
+def test_workers_of_sites_get_hints(bundle_text: str, kind: str, url: str, has_hints: bool, commands: list[str]):
+    """Воркеры сайтов живут вне страниц и получают подсказки отдельно. Воркер своего расширения драйвер ведёт сам, служебные расширения Chrome ему не нужны."""
+    found = run_node(f"""
+        const commands = [];
+        const session = {{ detach: async () => commands.push('detach'), _sendMayFail: name => commands.push(name) }};
+        const assert = () => {{}};
+        const calculateUserAgentMetadata = () => ({'{}' if has_hints else 'undefined'});
+        class CRServiceWorker {{ constructor() {{ commands.push('driver'); }} }}
+        class CRBrowserContext {{ static CREvents = {{}}; }}
+        const browser = {{
+          _session: {{ createChildSession: () => session }},
+          _contexts: new Map(), _crPages: new Map(), _serviceWorkers: new Map(),
+          _defaultContext: {{ _options: {{ userAgent: 'Chrome' }}, emit() {{}} }},
+          {cut_driver(bundle_text, '_onAttachedToTarget({ targetInfo', '_onDetachedFromTarget(payload) {')}
+        }};
+        browser._onAttachedToTarget({{ targetInfo: {{ type: {json.dumps(kind)}, url: {json.dumps(url)}, targetId: '1' }} }});
+        console.log(JSON.stringify(commands));
+        process.exit();
+    """)
+    assert found == commands
 
 
 def test_grant_leaves_other_permissions(bundle_text: str):

@@ -39,6 +39,7 @@ from antidetect.constants import (
     CHROME_LOCK_FILE,
     CHROME_PATHS_BY_PLATFORM,
     CHROMIUM_MISSING_HINT,
+    CLIENT_HINTS_ENV,
     CONTAINER_HOST_PATTERN,
     CONTAINER_MARK_PATHS,
     COUNTRY_ARG,
@@ -61,6 +62,8 @@ from antidetect.constants import (
     FINGERPRINT_PLATFORM_NAMES,
     FOLDER_KEY_MAJOR_VERSION,
     HEADLESS_ABS_WARNING,
+    HEADLESS_TRACE_ABS_WARNING,
+    HEADLESS_TRACE_WARNING,
     HEADLESS_WARNING,
     HOST_DEVICE,
     IDENTITY_PROBLEM_TEXT,
@@ -85,6 +88,8 @@ from antidetect.constants import (
     REMOVED_DEFAULT_ARGS,
     RESOLVER_RULES_ARG,
     RESTORE_ON_STARTUP_LAST,
+    SCREEN_INFO_ARG,
+    SCREEN_INFO_VERSION,
     SEED_OFF_VALUES,
     SOCKS_RESOLVER_RULES_ARG,
     TASKBAR_HEIGHT_BY_PLATFORM,
@@ -92,19 +97,24 @@ from antidetect.constants import (
     WEBRTC_PROXY_ONLY_POLICY,
     WINDOW_OFFSET,
     WINDOW_SIZES,
+    WINDOWLESS_LINUX_ARGS,
     WINDOWS_CHROME_LOCK_FILE,
 )
 from antidetect.cookies import CookieConverter
 from antidetect.device import DeviceCatalog, HostDevice
+from antidetect.display import ClientHintsReader, DisplayPicker
+from antidetect.driver import DriverPatcher
 from antidetect.geo import GeoLocator
 from antidetect.store import Store
 from antidetect.structures import (
     AbsBuild,
     BrowserKind,
+    ClientHints,
     DevicePreset,
     FieldTrial,
     FingerprintPlatform,
     GeoInfo,
+    HeadlessDisplay,
     LaunchOptions,
     LaunchPlan,
     Profile,
@@ -484,22 +494,48 @@ class ChromeSetup:
         return list(dict.fromkeys(names))
 
     @staticmethod
-    def list_warnings(plan: LaunchPlan) -> list[str]:
+    def is_headless_mode(plan: LaunchPlan) -> bool:
+        """
+        Check if a browser without a window gets --headless.
+        """
+        is_usual_mode: bool = (
+            sys.platform == 'linux'
+            and plan.headless_display is not None
+        )
+
+        return plan.headless and not is_usual_mode
+
+    def _find_headless_warning(self, plan: LaunchPlan) -> str | None:
+        """
+        Find what sites can notice about a browser without a window, None when it is nothing.
+        """
+        is_identity: bool = self.is_identity_enabled(plan.profile)
+        if is_identity or not self.is_headless_mode(plan):
+            return None
+
+        has_abs: bool = bool(AbsInstallation().determine_target())
+        if not plan.headless_display:
+            return HEADLESS_ABS_WARNING if has_abs else HEADLESS_WARNING
+
+        return (
+            HEADLESS_TRACE_ABS_WARNING
+            if has_abs
+            else HEADLESS_TRACE_WARNING
+        )
+
+    def list_warnings(self, plan: LaunchPlan) -> list[str]:
         """
         Return what sites can notice about a browser, each with what to do about it.
         """
         warnings: list[str] = []
-        if plan.headless and not ChromeSetup.is_identity_enabled(plan.profile):
-            has_abs: bool = bool(AbsInstallation().determine_target())
-            warnings.append(
-                HEADLESS_ABS_WARNING if has_abs else HEADLESS_WARNING,
-            )
+        headless_warning: str | None = self._find_headless_warning(plan)
+        if headless_warning:
+            warnings.append(headless_warning)
         if not plan.browser_proxy:
             return warnings
 
-        setup: ChromeSetup = ChromeSetup(plan.settings)
         for permission, warning in EXTENSION_WARNING_BY_PERMISSION.items():
-            names: list[str] = setup.list_extensions_with(
+            names: list[str] = self.list_extensions_with(
                 plan=plan,
                 permission=permission,
             )
@@ -1342,6 +1378,19 @@ class ChromeSetup:
             for path, error_text in error_by_path.items()
         ]
 
+    @staticmethod
+    def _generate_screen_info(display: HeadlessDisplay) -> str:
+        """
+        Generate the switch with the display of Chrome without a window, in its physical pixels.
+        """
+        return SCREEN_INFO_ARG.format(
+            width=round(display.width * display.scale),
+            height=round(display.height * display.scale),
+            scale=f'{display.scale:g}',
+            top=round(display.menu_bar_height * display.scale),
+            bottom=round(display.taskbar_height * display.scale),
+        )
+
     def generate_args(self, plan: LaunchPlan) -> list[str]:
         """
         Generate Chrome switches of a launch.
@@ -1351,8 +1400,14 @@ class ChromeSetup:
         args: list[str] = ['--restore-last-session']
         # Headless Chrome cuts a saved window to its 800x600 screen. With this switch its popups are
         # large too: window.open(url, '', 'width=500,height=400') of a page opens at 1536x930.
-        if plan.window and plan.headless:
+        if plan.window and plan.headless and not plan.headless_display:
             args.append(f'--window-size={plan.window[0]},{plan.window[1]}')
+        if plan.headless_display:
+            args.append(self._generate_screen_info(plan.headless_display))
+        if plan.headless and not self.is_headless_mode(plan):
+            args += WINDOWLESS_LINUX_ARGS
+        if plan.client_hints:
+            args.append(f'--user-agent={plan.client_hints.user_agent}')
         # Chrome on macOS takes the UI language from the system and ignores --lang.
         if plan.languages and sys.platform != 'darwin':
             args.append(f'--lang={plan.languages[0]}')
@@ -1527,6 +1582,8 @@ class ChromeSetup:
         # Chrome on Linux ignores --lang: Intl says en-US while navigator.languages says de-DE.
         if plan.languages and sys.platform == 'linux':
             env['LANGUAGE'] = plan.languages[0]
+        if plan.client_hints:
+            env[CLIENT_HINTS_ENV] = json.dumps(plan.client_hints.metadata)
         if plan.profile.browser is not BrowserKind.ABS or not plan.proxy:
             return env
 
@@ -1547,6 +1604,11 @@ class ChromeSetup:
         # it would put the window right at the menu bar, its own first window is lower.
         if sys.platform != 'darwin':
             return WINDOW_OFFSET, WINDOW_OFFSET
+
+        if plan.headless_display:
+            top: int = plan.headless_display.menu_bar_height + MAC_WINDOW_OFFSET
+
+            return MAC_WINDOW_OFFSET, top
 
         display: str = HostDevice.determine_main_display()
         menu_bar_height: int = HostDevice.determine_menu_bar_height(display)
@@ -1653,7 +1715,8 @@ class ChromeSetup:
             'window_placement',
             {},
         )
-        if not plan.headless and (plan.window or placement):
+        is_cut: bool = plan.headless and not plan.headless_display
+        if not is_cut and (plan.window or placement):
             browser_preferences['window_placement'] = self._generate_placement(
                 plan=plan,
                 saved=placement,
@@ -1753,6 +1816,91 @@ class ChromeSetup:
 
         return None
 
+    def determine_browser_target(self, browser: BrowserKind) -> dict[str, str]:
+        """
+        Return the binary or the channel of a launch.
+        """
+        executable: str | None = self.determine_executable(browser)
+        if executable:
+            return {'executable_path': executable}
+
+        # Headless Chromium without a channel is chrome-headless-shell, the old headless mode.
+        channel: str = 'chrome' if browser is BrowserKind.CHROME else 'chromium'
+
+        return {'channel': channel}
+
+    def _has_screen_info(self, browser: BrowserKind) -> bool:
+        """
+        Check if a browser without a window takes a display with a work area.
+        """
+        version: str | None = self.find_browser_version(browser)
+        if not version:
+            return False
+
+        return AbsInstallation.parse_version(version) >= SCREEN_INFO_VERSION
+
+    @staticmethod
+    def _determine_display_window(
+        plan: LaunchPlan,
+        display: HeadlessDisplay,
+    ) -> tuple[int, int] | None:
+        """
+        Return the window size on a display without a window: the profile's own, a seeded one that
+        fits on the first start, else none.
+        """
+        if plan.profile.window_width and plan.profile.window_height:
+            return plan.window
+
+        if not plan.is_first_start:
+            return None
+
+        bars_height: int = display.menu_bar_height + display.taskbar_height
+        fitting_sizes: list[tuple[int, int]] = [
+            size
+            for size in WINDOW_SIZES
+            if size[0] <= display.width
+            and size[1] <= display.height - bars_height
+        ]
+
+        return random.Random(plan.profile.seed).choice(fitting_sizes)
+
+    def add_headless_display(self, plan: LaunchPlan) -> LaunchPlan:
+        """
+        Add the display and the client hints that Chrome without a window lacks.
+        """
+        if not plan.headless or self.is_identity_enabled(plan.profile):
+            return plan
+
+        browser: BrowserKind = plan.profile.browser
+        is_supported: bool = (
+            DriverPatcher.is_installed()
+            and self._has_screen_info(browser)
+        )
+        if not is_supported:
+            return plan
+
+        profile: Profile = plan.profile
+        display: HeadlessDisplay = DisplayPicker(profile.seed).pick(
+            window=(profile.window_width or 0, profile.window_height or 0),
+        )
+        client_hints: ClientHints | None = None
+        if sys.platform != 'linux':
+            version: str = self.find_browser_version(browser)
+            client_hints = ClientHintsReader(
+                browser_target=self.determine_browser_target(browser),
+                # '159.0.8154.113-1' of abs -> '159.0.8154.113', which its pages see.
+                version=version.partition('-')[0],
+                screen_info=self._generate_screen_info(display),
+            ).find()
+            if not client_hints:
+                return plan
+
+        return plan._replace(
+            headless_display=display,
+            client_hints=client_hints,
+            window=self._determine_display_window(plan=plan, display=display),
+        )
+
     def generate_options(self, plan: LaunchPlan) -> LaunchOptions:
         """
         Generate keyword arguments of launch_persistent_context for a plan.
@@ -1768,7 +1916,7 @@ class ChromeSetup:
             removed_args.append(SOCKS_RESOLVER_RULES_ARG.format(host=host))
         options: LaunchOptions = LaunchOptions(
             user_data_dir=str(plan.user_data_dir),
-            headless=plan.headless,
+            headless=self.is_headless_mode(plan),
             no_viewport=True,
             args=self.generate_args(plan),
             env=self.generate_env(plan),
@@ -1786,15 +1934,10 @@ class ChromeSetup:
             reduced_motion='null',
             forced_colors='null',
             contrast='null',
+            **self.determine_browser_target(plan.profile.browser),
         )
-        executable: str | None = self.determine_executable(plan.profile.browser)
-        if executable:
-            options['executable_path'] = executable
-        elif plan.profile.browser is BrowserKind.CHROME:
-            options['channel'] = 'chrome'
-        elif plan.profile.browser is BrowserKind.CHROMIUM:
-            # Headless Chromium without a channel is chrome-headless-shell, the old headless mode.
-            options['channel'] = 'chromium'
+        if plan.client_hints:
+            options['user_agent'] = plan.client_hints.user_agent
         if plan.browser_proxy:
             options['proxy'] = {'server': plan.browser_proxy}
         # Windows Chrome ignores TZ: the timezone goes through CDP emulation there. abs takes the

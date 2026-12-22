@@ -15,6 +15,7 @@ API works as is.
 - [Tabs and focus](#tabs-and-focus)
 - [Dialogs](#dialogs)
 - [Permission prompts and file dialogs](#permission-prompts-and-file-dialogs)
+- [Google Chrome and Chromium without a window](#google-chrome-and-chromium-without-a-window)
 - [HTTP requests with the identity of the browser](#http-requests-with-the-identity-of-the-browser)
 
 ## First steps
@@ -103,7 +104,7 @@ Without `humanize` type key by key too: `locator.press_sequentially(text, delay=
 | `proxy` | Any [proxy format](app.md#proxy-formats) or the dict of Playwright and Camoufox: `{'server': ..., 'username': ..., 'password': ...}`. The exit IP sets the timezone, languages and geolocation |
 | `sticky_session` | Experimental. `True`: keep one exit IP of a rotating proxy, see [Sticky sessions](#sticky-sessions). A string: the login of a provider that the app does not know, `'{user}-session-{session}'`. `False` turns it off for a saved profile |
 | `new_ip` | `True`: another sticky session or port of the proxy at this start, so another exit IP. A warning says when the proxy has none |
-| `headless` | `True`: no window. abs shows the screen of its device, see [Headless](abs.md#headless). Google Chrome says `HeadlessChrome` in its User-Agent and has an 800×600 screen. `'virtual'`: a normal window on an Xvfb screen (Linux, `apt install xvfb`) |
+| `headless` | `True`: no window. abs shows the screen of its device, see [Headless](abs.md#headless), Google Chrome and Chromium look [almost as with a window](#google-chrome-and-chromium-without-a-window). `'virtual'`: a normal window on an Xvfb screen (Linux, `apt install xvfb`) |
 | `browser` | `abs`, `chrome` or `chromium`. Default: abs when `os`, `device`, `seed` or `fingerprint_config` is given. Else a new saved profile takes the browser picked in the Settings of the app. When none is picked, and for a start without `profile`, it is abs if it is installed, else Google Chrome, or Chromium without it. `browser='chrome'` takes Google Chrome in any case. A saved profile keeps its browser |
 | `os` | abs: `windows`, `macos` or `linux`, the OS of its device, or a list to draw one from on every start. Default: the OS of this computer |
 | `device` | abs: a model, such as `windows-rtx-3060` or `linux-rtx-3060-ryzen-5-5600`, or a list. It sets `os` too. `'host'`: the real hardware of this computer. Default: drawn from the seed |
@@ -344,10 +345,32 @@ A public page that loads something from `127.0.0.1` or a home network asks for `
 and its `load` event waits for the answer: `page.goto(url, wait_until='domcontentloaded')` goes on
 without one. To refuse it, name both `loopback-network` and `local-network`.
 
-Google Chrome without a window refuses every prompt at once, and a page can see that.
-
 A file dialog that no script answers closes by itself after 1.5–4 seconds, as if a person changed
 their mind. `page.expect_file_chooser()` and `locator.set_input_files(path)` choose a file.
+
+## Google Chrome and Chromium without a window
+
+With `headless=True` Google Chrome and Chromium from version 136 on show pages and servers the same
+User-Agent and client hints as with a window, `Chrome` and not `HeadlessChrome`, also in workers, in
+frames of other sites and in `context.browser.new_context()`. They have a monitor with a menu bar or a
+taskbar, drawn from the seed of the profile, and a window that fits on it. A profile that runs once with a
+window and once without shows two screens: use one way for one account.
+
+What a site can still notice without a window:
+
+- Everywhere Chrome refuses permission prompts at once.
+- On Linux there is no WebGL, also on a computer with a graphics card, the keyboard has one key more
+  (`IntlYen`), and full screen fails after a page has called `print()`, until the next start.
+- On macOS and Windows some requests carry empty `Sec-CH-UA-Arch` and `Sec-CH-UA-Platform-Version` when the
+  site asks for them: those that a page sends while it is left (`navigator.sendBeacon`, `fetch` with
+  `keepalive`), the first one of a tab that a link with `target=_blank` opens, and those of a service worker
+  that runs for more than 20 seconds. The library warns at the start there.
+- On macOS and Windows the first script of a new tab often sees a window of 0×0 after `new_page()` and
+  `goto()`. A tab that the page itself opens has its size.
+
+On macOS and Windows the first start after an update of the browser takes about a second longer: the library
+reads the hints of the new version and keeps them for all profiles. With a Chrome before 136 the User-Agent
+says `HeadlessChrome` and the screen is 800×600. abs has none of these traces.
 
 ## HTTP requests with the identity of the browser
 
