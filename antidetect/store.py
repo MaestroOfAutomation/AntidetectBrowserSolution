@@ -23,6 +23,7 @@ from antidetect.constants import (
     CHECKOUT_DATA_PATH,
     CHECKOUT_EXTENSIONS_PATH,
     CLONED_PROFILE_FIELDS,
+    COOKIE_FILES,
     DATA_PATH_ENV,
     DELETED_PROXY_URL,
     DEVICE_BOUND_KEYS,
@@ -686,6 +687,17 @@ class Store:
         Check if the browser of a profile has run.
         """
         return self.is_browser_started(self.determine_browser_path(profile))
+
+    def has_saved_data(self, profile: Profile) -> bool:
+        """
+        Check if a profile has data to delete, imported cookies without a start are data too.
+        """
+        browser_path: Path = self.determine_browser_path(profile)
+
+        return self.is_browser_started(browser_path) or any(
+            (browser_path / name).exists()
+            for name in COOKIE_FILES
+        )
 
     def is_fingerprint_seen(self, profile: Profile) -> bool:
         """

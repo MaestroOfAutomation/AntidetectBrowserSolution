@@ -336,9 +336,14 @@ class ProfileEditor:
         self.identity_bar.set_visibility(bool(old_identity))
         if old_identity:
             self._show_old_ip()
-        has_data: bool = self.store.has_browser_data(self.profile)
-        self.reset_button.set_enabled(has_data)
-        self.renew_button.set_text('New fingerprint…' if has_data else 'New fingerprint')
+        self.reset_button.set_enabled(
+            self.store.has_saved_data(self.profile),
+        )
+        self.renew_button.set_text(
+            'New fingerprint…'
+            if self.store.has_browser_data(self.profile)
+            else 'New fingerprint',
+        )
 
     def _can_choose_mac(self) -> bool:
         """

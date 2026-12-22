@@ -197,6 +197,26 @@ def test_imported_cookies_are_no_start(store: Store, file_names: list[str], has_
     assert store.has_browser_data(profile) is has_run
 
 
+@pytest.mark.parametrize(
+    ('file_names', 'has_data'),
+    [
+        ([], False),
+        (['Local State'], False),
+        (['Local State', 'Default/Cookies'], True),
+        (['Local State', 'Default/Network/Cookies'], True),
+        (['Local State', 'Default/Preferences'], True),
+    ],
+)
+def test_imported_cookies_can_be_deleted(store: Store, file_names: list[str], has_data: bool):
+    """Сброс данных доступен и до первого запуска, если в профиль уже вставили cookies: ошибочный импорт можно убрать."""
+    profile = store.save_profile(Profile(name='Shop'))
+    for file_name in file_names:
+        file_path = store.determine_browser_path(profile) / file_name
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.touch()
+    assert store.has_saved_data(profile) is has_data
+
+
 def test_old_fingerprint_comes_back(store: Store, monkeypatch: pytest.MonkeyPatch):
     """Профиль помнит отпечаток, который видели сайты: замена до запуска его не вытесняет, возврат даёт прежние поля."""
     profile = store.save_profile(Profile(

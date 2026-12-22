@@ -600,7 +600,7 @@ class FingerprintActions:
         profiles: list[Profile] = [
             profile
             for profile in map(self.store.get_profile, profile_ids)
-            if self.store.has_browser_data(profile)
+            if self.store.has_saved_data(profile)
         ]
         if not profiles:
             Toast.show('No browser data yet: these profiles never started.')

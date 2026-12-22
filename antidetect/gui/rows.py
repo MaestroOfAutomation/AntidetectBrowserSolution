@@ -383,7 +383,7 @@ class RowGenerator:
             'is_queued': profile_id in self.state.queued_profile_ids,
             'is_restart_needed': self.state.manager.is_restart_needed(profile),
             'can_renew_ip': bool(self._find_session(profile)),
-            'can_reset': self.store.has_browser_data(profile) and not is_busy,
+            'can_reset': self.store.has_saved_data(profile) and not is_busy,
             'last_started': self.formatter.ago(profile.last_started_at),
             'last_started_class': '' if profile.last_started_at else 'muted',
             'last_started_sort': '',
