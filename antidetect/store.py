@@ -1,39 +1,70 @@
 import json
 import os
+import re
 import shutil
+import sys
 import tempfile
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from itertools import chain
 from pathlib import Path
+from typing import BinaryIO
 
 from loguru import logger
 from pydantic import JsonValue, ValidationError
 
+import antidetect
 from antidetect.constants import (
+    BACKUP_README,
+    BACKUP_README_FILE,
+    BACKUPS_DIR,
     BROWSER_DIR,
     CHECKOUT_DATA_PATH,
     CHECKOUT_EXTENSIONS_PATH,
     CLONED_PROFILE_FIELDS,
     DATA_PATH_ENV,
+    DELETED_PROXY_URL,
     DEVICE_BOUND_KEYS,
     DEVICE_TABLE,
     EXTENSIONS_DIR,
+    EXTRA_FILE_SUFFIX,
+    FIELDS_LOST_IN_2_10,
+    FIELDS_OF_2_10_BY_FILE,
+    FOLDER_LOCK_FILE,
     HOME_DATA_DIR,
     OLD_BROWSER_DIR_PREFIX,
     PROFILE_FILE,
     PROFILES_DIR,
+    PROFILES_LOCK_FILE,
     PROXIES_FILE,
+    PROXIES_LOCK_FILE,
     ROOT_PATH,
+    SAVED_PORT_RANGE_PATTERN,
     SETTINGS_FILE,
+    VERSION_FILE,
 )
+from antidetect.device import DeviceCatalog
+from antidetect.metal_cache import MetalCache
 from antidetect.proxy import ProxyParser
 from antidetect.structures import (
+    FolderVersion,
+    OldFingerprint,
+    PastedProxy,
     Profile,
     Proxy,
     ProxyCheck,
     ProxyEntry,
     Settings,
+    StoredModel,
     generate_short_id,
     utc_now,
 )
+
+if os.name == 'nt':
+    import msvcrt
+else:
+    import fcntl
 
 
 class ProfileNotFoundError(LookupError):
@@ -45,6 +76,12 @@ class ProfileNotFoundError(LookupError):
 class ProxyNotFoundError(LookupError):
     """
     No saved proxy with this id.
+    """
+
+
+class ProxyPortsTakenError(LookupError):
+    """
+    Every port of a saved proxy has a profile.
     """
 
 
@@ -60,6 +97,56 @@ class DuplicateProxyError(ValueError):
     """
 
 
+class FreePorts:
+    """
+    Ports of a saved proxy that no profile has, valid while the proxies are locked.
+    """
+
+    def __init__(
+        self,
+        entry: ProxyEntry,
+        ports: range,
+        port_by_profile: dict[str, int],
+    ):
+        self.entry: ProxyEntry = entry
+        self.ports: range = ports
+        self.port_by_profile: dict[str, int] = port_by_profile
+
+    def is_free(self, port: int, profile_id: str) -> bool:
+        """
+        Check that no other profile has a port.
+        """
+        return all(
+            other_port != port or other_id == profile_id
+            for other_id, other_port in self.port_by_profile.items()
+        )
+
+    def find_next(self, spent_ports: set[int]) -> int | None:
+        """
+        Find a free port that is not spent, the ports after the one given last come first.
+        """
+        next_port: int = self.ports.start
+        if self.entry.given_port in self.ports:
+            next_port = self.entry.given_port + 1
+        used_ports: set[int] = spent_ports | set(self.port_by_profile.values())
+        ports: chain[int] = chain(
+            range(next_port, self.ports.stop),
+            range(self.ports.start, next_port),
+        )
+
+        return next((port for port in ports if port not in used_ports), None)
+
+    def draw(self, spent_ports: set[int]) -> int | None:
+        """
+        Take the next free port, the next draw starts after it.
+        """
+        port: int | None = self.find_next(spent_ports)
+        if port:
+            self.entry.given_port = port
+
+        return port
+
+
 class Store:
     """
     Profiles, proxies and settings saved as JSON files in the data folder.
@@ -70,10 +157,12 @@ class Store:
         self.profiles_path: Path = data_path / PROFILES_DIR
         self.proxies_path: Path = data_path / PROXIES_FILE
         self.settings_path: Path = data_path / SETTINGS_FILE
+        self.version_path: Path = data_path / VERSION_FILE
         self.profile_by_id: dict[str, Profile] = {}
         self.proxy_by_id: dict[str, ProxyEntry] = {}
         self.settings: Settings = Settings()
         self.parser: ProxyParser = ProxyParser()
+        self.catalog: DeviceCatalog = DeviceCatalog()
 
     @property
     def extensions_path(self) -> Path:
@@ -113,15 +202,118 @@ class Store:
         return Path.home() / HOME_DATA_DIR
 
     @staticmethod
+    def _replace_file(source_path: Path, target_path: Path):
+        """
+        Put a file in place of another one.
+        """
+        # Windows answers 'Access is denied' while another program has the old file open to read it.
+        for _ in range(20 if sys.platform == 'win32' else 0):
+            try:
+                os.replace(source_path, target_path)
+                return
+
+            except PermissionError:
+                time.sleep(0.05)
+
+        os.replace(source_path, target_path)
+
+    @staticmethod
     def write_atomic(path: Path, text: str):
         """
         Write a file through a temporary neighbour so a crash never leaves half of it.
         """
         path.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temp_name = tempfile.mkstemp(dir=path.parent, prefix='.tmp-')
-        with os.fdopen(descriptor, 'w', encoding='utf-8') as temp_file:
-            temp_file.write(text)
-        os.replace(temp_name, path)
+        try:
+            with os.fdopen(descriptor, 'w', encoding='utf-8') as temp_file:
+                temp_file.write(text)
+            Store._replace_file(
+                source_path=Path(temp_name),
+                target_path=path,
+            )
+
+        except OSError:
+            Path(temp_name).unlink(missing_ok=True)
+            raise
+
+    @staticmethod
+    def _determine_extra_path(path: Path) -> Path:
+        """
+        Return the file with the fields that 2.10 drops: proxies.json -> proxies-extra.json.
+        """
+        return path.with_name(f'{path.stem}{EXTRA_FILE_SUFFIX}')
+
+    def _read_extra(self, path: Path) -> dict[str, JsonValue]:
+        """
+        Read the fields of a file that version 2.10 drops, empty when it has none.
+        """
+        try:
+            return json.loads(
+                self._determine_extra_path(path).read_text(encoding='utf-8'),
+            )
+
+        except (OSError, ValueError):
+            return {}
+
+    def _save_extra(self, path: Path, extra: dict[str, JsonValue]):
+        """
+        Write the fields of a file that version 2.10 drops when they changed.
+        """
+        if extra == self._read_extra(path):
+            return
+
+        self.write_atomic(
+            path=self._determine_extra_path(path),
+            text=json.dumps(extra, indent=2),
+        )
+
+    @staticmethod
+    def _extract_extra(file_name: str, raw_record: dict) -> dict:
+        """
+        Extract the fields of a record that version 2.10 drops and 3.0 gives back.
+        """
+        left_out: frozenset[str] = (
+            FIELDS_OF_2_10_BY_FILE[file_name]
+            | FIELDS_LOST_IN_2_10
+        )
+
+        return {
+            field_name: value
+            for field_name, value in raw_record.items()
+            if field_name not in left_out
+        }
+
+    @staticmethod
+    def _restore_fields(file_name: str, raw_record: dict, extra: dict) -> dict:
+        """
+        Return a record that version 2.10 wrote last with the fields it dropped, others as they are.
+        """
+        if raw_record.keys() <= FIELDS_OF_2_10_BY_FILE[file_name]:
+            return extra | raw_record
+
+        return raw_record
+
+    def _read_raw_profile(self, profile_path: Path) -> JsonValue:
+        """
+        Read a profile.json.
+        """
+        raw_profile: JsonValue = json.loads(profile_path.read_text(encoding='utf-8'))
+        if not isinstance(raw_profile, dict):
+            return raw_profile
+
+        raw_profile.setdefault('device_table', 1)
+
+        return self._restore_fields(
+            file_name=PROFILE_FILE,
+            raw_record=raw_profile,
+            extra=self._read_extra(profile_path),
+        )
+
+    def _read_profile(self, profile_path: Path) -> Profile:
+        """
+        Read a profile.json into a profile.
+        """
+        return Profile.model_validate(self._read_raw_profile(profile_path))
 
     def _load_profiles(self):
         """
@@ -132,38 +324,234 @@ class Store:
         )
         for profile_path in profile_paths:
             try:
-                raw_profile: JsonValue = json.loads(profile_path.read_text(encoding='utf-8'))
-                if isinstance(raw_profile, dict):
-                    raw_profile.setdefault('device_table', 1)
-                profile: Profile = Profile.model_validate(raw_profile)
+                profile: Profile = self._read_profile(profile_path)
 
-            except (ValueError, ValidationError):
+            except (OSError, ValueError):
                 logger.exception('Skipping a broken profile file', path=str(profile_path))
                 continue
 
             self.profile_by_id[profile.profile_id] = profile
 
+    @staticmethod
+    def _set_aside(path: Path):
+        """
+        Rename a file that does not parse: proxies.json -> proxies.json.broken-1a2b3c4d.
+        """
+        broken_path: Path = path.with_name(f'{path.name}.broken-{generate_short_id()}')
+        path.rename(broken_path)
+        logger.error('Broken file set aside', path=str(broken_path))
+
+    @staticmethod
+    def _parse_record(
+        model: type[StoredModel],
+        raw_record: JsonValue,
+    ) -> StoredModel:
+        """
+        Parse a record, a field with a value that only a newer version knows gets its default.
+        """
+        try:
+            return model.model_validate(raw_record)
+
+        except ValidationError as error:
+            field_names: set[str | int] = {
+                item['loc'][0]
+                for item in error.errors()
+                if item['loc']
+            }
+            if not field_names:
+                raise
+
+            logger.warning('Unknown values left out', record=model.__name__, fields=field_names)
+
+        return model.model_validate({
+            field_name: value
+            for field_name, value in raw_record.items()
+            if field_name not in field_names
+        })
+
+    def _parse_entry(self, raw_entry: dict, extra: dict) -> ProxyEntry:
+        """
+        Parse a saved proxy with the last port of its range.
+        """
+        # In 2.10 the user may have given the proxy another address, the range was of the old one.
+        if extra.get('url') != raw_entry['url']:
+            extra = {}
+        raw_entry = self._restore_fields(
+            file_name=PROXIES_FILE,
+            raw_record=raw_entry,
+            extra=extra,
+        )
+        last_port: int | None = raw_entry.pop('last_port', None)
+        entry: ProxyEntry = self._parse_record(
+            model=ProxyEntry,
+            raw_record=raw_entry,
+        )
+        if last_port:
+            entry.url = f'{entry.url}-{last_port}'
+
+        return entry
+
+    @staticmethod
+    def _generate_raw_entry(entry: ProxyEntry) -> dict:
+        """
+        Generate the saved form of a proxy: 'http://1.2.3.4:10000-10099' -> its first port in the
+        address and 'last_port': 10099.
+        """
+        raw_entry: dict = entry.model_dump(mode='json')
+        # Workaround: version 2.10.0 opens no page of its GUI with a range of ports in an address.
+        port_range: re.Match[str] | None = re.fullmatch(
+            pattern=SAVED_PORT_RANGE_PATTERN,
+            string=entry.url,
+        )
+        if port_range:
+            raw_entry['url'] = port_range[1]
+            raw_entry['last_port'] = int(port_range[2])
+
+        return raw_entry
+
     def _load_proxies(self):
         """
-        Load proxies.json.
+        Load proxies.json, keeping the loaded proxies when the file is missing or broken.
         """
         if not self.proxies_path.exists():
             return
 
-        raw_entries: list[dict] = json.loads(self.proxies_path.read_text(encoding='utf-8'))
-        for raw_entry in raw_entries:
-            entry: ProxyEntry = ProxyEntry.model_validate(raw_entry)
-            self.proxy_by_id[entry.proxy_id] = entry
+        try:
+            raw_entries: list[dict] = json.loads(self.proxies_path.read_text(encoding='utf-8'))
+            extra_by_id: dict[str, dict] = self._read_extra(self.proxies_path)
+            entries: list[ProxyEntry] = [
+                self._parse_entry(
+                    raw_entry=raw_entry,
+                    extra=extra_by_id.get(raw_entry['proxy_id'], {}),
+                )
+                for raw_entry in raw_entries
+            ]
+
+        except (ValueError, TypeError, KeyError):
+            self._set_aside(self.proxies_path)
+            return
+
+        self.proxy_by_id = {
+            entry.proxy_id: entry
+            for entry in entries
+            if entry.url != DELETED_PROXY_URL
+        }
+
+    def _load_settings(self):
+        """
+        Load settings.json, keeping the defaults when the file is missing or broken.
+        """
+        if not self.settings_path.exists():
+            return
+
+        try:
+            raw_settings: dict = self._restore_fields(
+                file_name=SETTINGS_FILE,
+                raw_record=json.loads(self.settings_path.read_text(encoding='utf-8')),
+                extra=self._read_extra(self.settings_path),
+            )
+            self.settings = self._parse_record(
+                model=Settings,
+                raw_record=raw_settings,
+            )
+
+        except (ValueError, AttributeError):
+            self._set_aside(self.settings_path)
+
+    @staticmethod
+    def _parse_version(version: str) -> tuple[int, ...]:
+        """
+        Parse '3.1.0rc1' -> (3, 1, 0).
+        """
+        return tuple(int(number) for number in re.findall(r'\d+', version)[:3])
+
+    def _load_version(self) -> FolderVersion:
+        """
+        Load the newest version that has opened the folder, '0' before 3.0.
+        """
+        try:
+            return FolderVersion.model_validate_json(
+                self.version_path.read_text(encoding='utf-8'),
+            )
+
+        except (OSError, ValueError):
+            return FolderVersion()
+
+    def _save_version(self, is_announced: bool):
+        """
+        Mark the folder with the running version.
+        """
+        folder_version: FolderVersion = FolderVersion(
+            version=antidetect.__version__,
+            is_announced=is_announced,
+        )
+        self.write_atomic(
+            path=self.version_path,
+            text=folder_version.model_dump_json(),
+        )
+
+    def _back_up(self, records: list[Path]):
+        """
+        Copy the JSON files into backups/before-3.0.0 with a note how to return them.
+        """
+        backup_path: Path = self.data_path / BACKUPS_DIR / f'before-{antidetect.__version__}'
+        for path in records:
+            copy_path: Path = backup_path / path.relative_to(self.data_path)
+            copy_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, copy_path)
+        readme: str = BACKUP_README.format(
+            version=antidetect.__version__,
+            data_path=self.data_path,
+        )
+        (backup_path / BACKUP_README_FILE).write_text(readme, encoding='utf-8')
+        logger.info('Profiles copied before the update', path=str(backup_path))
+
+    def _start_version(self):
+        """
+        Mark the folder with a newer version, copy the JSON files first when 3.0 becomes 3.1.
+        """
+        current: tuple[int, ...] = self._parse_version(antidetect.__version__)
+        if current <= self._parse_version(self._load_version().version):
+            return
+
+        with self._lock(PROFILES_LOCK_FILE):
+            saved: tuple[int, ...] = self._parse_version(
+                self._load_version().version,
+            )
+            if current <= saved:
+                return
+
+            records: list[Path] = [
+                *self.data_path.glob('*.json'),
+                *self.profiles_path.glob('*/*.json'),
+            ]
+            if records and current[:2] > saved[:2]:
+                self._back_up(records)
+            self._save_version(is_announced=not records)
+
+    def is_updated(self) -> bool:
+        """
+        Check if the folder has got the running version and the user does not know it yet.
+        """
+        return not self._load_version().is_announced
+
+    def forget_update(self):
+        """
+        Remember that the user knows about the update.
+        """
+        self._save_version(is_announced=True)
 
     def load(self):
         """
         Load settings, profiles and proxies from the data folder.
         """
         self.profiles_path.mkdir(parents=True, exist_ok=True)
-        if self.settings_path.exists():
-            self.settings = Settings.model_validate_json(
-                self.settings_path.read_text(encoding='utf-8'),
-            )
+        try:
+            self._start_version()
+
+        except OSError as error:
+            logger.warning('Profiles not copied before the update', error=str(error))
+        self._load_settings()
         self._load_profiles()
         self._load_proxies()
 
@@ -172,6 +560,11 @@ class Store:
         Save the shared settings.
         """
         self.settings = settings
+        extra: dict = self._extract_extra(
+            file_name=SETTINGS_FILE,
+            raw_record=settings.model_dump(mode='json', exclude_defaults=True),
+        )
+        self._save_extra(path=self.settings_path, extra=extra)
         self.write_atomic(
             path=self.settings_path,
             text=settings.model_dump_json(indent=2),
@@ -211,11 +604,11 @@ class Store:
 
         return profile
 
-    def generate_name(self, base: str) -> str:
+    def generate_name(self, base: str, first_index: int | None = None) -> str:
         """
         Generate a free profile name: 'Profile' -> 'Profile 3'.
         """
-        index: int = len(self.profile_by_id) + 1
+        index: int = first_index or len(self.profile_by_id) + 1
         while self.find_profile(f'{base} {index}'):
             index += 1
 
@@ -242,15 +635,64 @@ class Store:
         """
         return (self.determine_browser_path(profile) / 'Local State').exists()
 
+    def draw_seed(self, profile: Profile) -> int:
+        """
+        Draw a seed that shows sites a device of its own among the saved profiles.
+        """
+        others: list[Profile] = [
+            other
+            for other in self.profile_by_id.values()
+            if other.profile_id != profile.profile_id
+        ]
+
+        return self.catalog.draw_seed(profile=profile, others=others)
+
+    def _extract_profile_extra(self, profile: Profile) -> dict:
+        """
+        Extract what version 2.10 drops from a profile, empty when the profile has only defaults.
+        """
+        extra: dict = self._extract_extra(
+            file_name=PROFILE_FILE,
+            raw_record=profile.model_dump(mode='json', exclude_defaults=True),
+        )
+
+        return (
+            extra
+            # Every profile has a 'sticky_key', it has no use before the first session.
+            if extra.keys() != {'sticky_key'}
+            else {}
+        )
+
+    def is_from_2_10(self, profile: Profile) -> bool:
+        """
+        Check if version 2.10 or older wrote a saved profile last.
+        """
+        profile_file: Path = self.determine_profile_path(profile) / PROFILE_FILE
+        raw_profile: dict = json.loads(profile_file.read_text(encoding='utf-8'))
+
+        return raw_profile.keys() <= FIELDS_OF_2_10_BY_FILE[PROFILE_FILE]
+
+    def check_name(self, name: str, profile_id: str):
+        """
+        Raise when another profile has a name.
+        """
+        namesake: Profile | None = self.find_profile(name)
+        if namesake and namesake.profile_id != profile_id:
+            raise DuplicateNameError(f'Profile {name} exists already')
+
     def save_profile(self, profile: Profile) -> Profile:
         """
-        Save a new or changed profile.
+        Save a new or changed profile, a new one without a seed gets a free device.
         """
-        namesake: Profile | None = self.find_profile(profile.name)
-        if namesake and namesake.profile_id != profile.profile_id:
-            raise DuplicateNameError(f'Profile {profile.name} exists already')
-
+        self.check_name(name=profile.name, profile_id=profile.profile_id)
+        is_new: bool = profile.profile_id not in self.profile_by_id
+        if is_new and 'seed' not in profile.model_fields_set:
+            profile = profile.model_copy(update={'seed': self.draw_seed(profile)})
         profile_file: Path = self.determine_profile_path(profile) / PROFILE_FILE
+        self._save_extra(
+            path=profile_file,
+            extra=self._extract_profile_extra(profile),
+        )
         self.write_atomic(
             path=profile_file,
             text=profile.model_dump_json(indent=2),
@@ -259,22 +701,105 @@ class Store:
 
         return profile
 
+    @staticmethod
+    def _lock_posix(lock_file: BinaryIO):
+        """
+        Lock a file, go on without a lock in a folder that has none.
+        """
+        # A network folder can have no locks: `flock()` fails with ENOTSUP there.
+        try:
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
+
+        except OSError as error:
+            logger.debug('No file locks in the data folder', error=str(error))
+
+    @contextmanager
+    def _lock(self, file_name: str) -> Iterator[None]:
+        """
+        Hold a lock file of the data folder that every process and Store of the folder takes.
+        """
+        with open(self.data_path / file_name, 'a+b') as lock_file:
+            if os.name == 'nt':
+                lock_file.seek(0)
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                self._lock_posix(lock_file)
+            try:
+                yield
+
+            finally:
+                if os.name == 'nt':
+                    lock_file.seek(0)
+                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+
+    @contextmanager
+    def lock_folder(self) -> Iterator[None]:
+        """
+        Hold the whole folder for this process and read what the one before has written.
+        """
+        with self._lock(FOLDER_LOCK_FILE):
+            self.load()
+            yield
+
     def update_profile(self, profile_id: str, changes: dict) -> Profile:
         """
-        Apply field changes to a profile and save it.
+        Change fields of a profile as it is on the disk, a new name keeps a throwaway one.
         """
         profile: Profile = self.get_profile(profile_id)
-        changed: Profile = Profile.model_validate(
-            profile.model_dump() | changes,
+        profile_file: Path = self.determine_profile_path(profile) / PROFILE_FILE
+        fields: dict[str, object] = profile.model_dump()
+        with self._lock(PROFILES_LOCK_FILE):
+            try:
+                saved_profile: Profile = self._read_profile(profile_file)
+                fields |= saved_profile.model_dump(exclude_unset=True)
+
+            except (OSError, ValueError) as error:
+                logger.warning(
+                    'Profile file not read, it is written again',
+                    path=str(profile_file),
+                    error=type(error).__name__,
+                )
+            if changes.get('proxy_id', fields['proxy_id']) != fields['proxy_id']:
+                changes = {'proxy_port': None} | changes
+            if changes.get('name', fields['name']) != fields['name']:
+                changes = {'throwaway': False} | changes
+            changed: Profile = Profile.model_validate(fields | changes)
+
+            return self.save_profile(changed)
+
+    def reload_profile(self, profile_id: str) -> Profile:
+        """
+        Return a profile as it is on the disk, with the proxy that another program gave it.
+        """
+        profile: Profile = self.update_profile(
+            profile_id=profile_id,
+            changes={},
         )
+        if profile.proxy_id and profile.proxy_id not in self.proxy_by_id:
+            self._load_proxies()
 
-        return self.save_profile(changed)
+        return profile
 
-    def mark_started(self, profile_id: str) -> Profile:
+    def mark_started(
+        self,
+        profile_id: str,
+        device_table: int,
+        headless: bool,
+        has_proxy: bool,
+    ) -> Profile:
         """
-        Save the time of the last start.
+        Save what sites saw at the last start and the device table that the start has settled.
         """
-        return self.update_profile(profile_id=profile_id, changes={'last_started_at': utc_now()})
+        changes: dict[str, object] = {
+            'last_started_at': utc_now(),
+            'last_started_headless': headless,
+        }
+        if device_table != self.get_profile(profile_id).device_table:
+            changes['device_table'] = device_table
+        if not has_proxy:
+            changes['sticky_exit'] = None
+
+        return self.update_profile(profile_id=profile_id, changes=changes)
 
     def clone_profile(self, profile_id: str) -> Profile:
         """
@@ -283,7 +808,7 @@ class Store:
         source: Profile = self.get_profile(profile_id)
         cloned_fields: dict = source.model_dump(include=CLONED_PROFILE_FIELDS)
         clone: Profile = Profile.model_validate(
-            cloned_fields | {'name': self.generate_name(source.name)},
+            cloned_fields | {'name': self.generate_name(base=source.name, first_index=2)},
         )
 
         return self.save_profile(clone)
@@ -309,51 +834,193 @@ class Store:
             'fingerprint_config': kept_config,
         }
 
+    def _is_fingerprint_seen(self, profile: Profile) -> bool:
+        """
+        Check if a profile started with its fingerprint, after the last new one too.
+        """
+        if not self.has_browser_data(profile):
+            return False
+
+        old: OldFingerprint | None = profile.old_fingerprint
+        if not old:
+            return True
+
+        return bool(
+            profile.last_started_at
+            and profile.last_started_at > old.replaced_at,
+        )
+
     def renew_fingerprint(self, profile_id: str, seed: int) -> Profile:
         """
-        Give a profile a new seed and the Auto device of the newest table.
+        Give a profile a new seed and the Auto device of the newest table, keep the old one.
         """
         profile: Profile = self.get_profile(profile_id)
-        changes: dict[str, JsonValue] = self.generate_fingerprint_changes(
+        changes: dict[str, object] = self.generate_fingerprint_changes(
             fingerprint_config=profile.fingerprint_config,
             seed=seed,
         )
+        if self._is_fingerprint_seen(profile):
+            changes['old_fingerprint'] = OldFingerprint(
+                seed=profile.seed,
+                device=profile.device,
+                device_table=profile.device_table,
+                fingerprint_config=profile.fingerprint_config,
+            )
 
         return self.update_profile(profile_id=profile_id, changes=changes)
 
-    def detach_browser_data(self, profile_id: str) -> Path | None:
+    def bring_fingerprint_back(self, profile_id: str) -> Profile:
         """
-        Move the own browser folder of a profile aside, forget its saved tabs and its 1.x folder.
+        Give a profile the fingerprint that sites saw before the new one.
+        """
+        old: OldFingerprint = self.get_profile(profile_id).old_fingerprint
+        changes: dict[str, object] = old.model_dump(exclude={'replaced_at'})
+
+        return self.update_profile(
+            profile_id=profile_id,
+            changes=changes | {'old_fingerprint': None},
+        )
+
+    def detach_browser_data(
+        self,
+        profile_id: str,
+        changes: dict,
+    ) -> Path | None:
+        """
+        Move the own browser folder of a profile aside, save changes and forget what it belonged to.
         """
         profile: Profile = self.get_profile(profile_id)
         browser_path: Path = self.determine_profile_path(profile) / BROWSER_DIR
         old_path: Path | None = None
         if browser_path.exists():
-            old_path = browser_path.with_name(f'{OLD_BROWSER_DIR_PREFIX}{generate_short_id()}')
+            old_path = browser_path.with_name(
+                f'{OLD_BROWSER_DIR_PREFIX}{generate_short_id()}',
+            )
             browser_path.rename(old_path)
-        self.update_profile(
-            profile_id=profile_id,
-            changes={'data_dir': None, 'tabs': []},
-        )
+        try:
+            self.update_profile(
+                profile_id=profile_id,
+                changes=changes | {
+                    'data_dir': None,
+                    'tabs': [],
+                    'old_fingerprint': None,
+                },
+            )
+
+        except OSError:
+            if old_path:
+                old_path.rename(browser_path)
+            raise
 
         return old_path
+
+    def forget_profile(self, profile_id: str):
+        """
+        Delete profile.json of a profile and leave its other files.
+        """
+        profile: Profile = self.get_profile(profile_id)
+        profile_file: Path = self.determine_profile_path(profile) / PROFILE_FILE
+        profile_file.unlink(missing_ok=True)
+        self._determine_extra_path(profile_file).unlink(missing_ok=True)
+        self.profile_by_id.pop(profile.profile_id)
 
     def delete_profile(self, profile_id: str):
         """
         Delete a profile with its folder and keep browser data outside it.
         """
         profile: Profile = self.get_profile(profile_id)
-        shutil.rmtree(self.determine_profile_path(profile), ignore_errors=True)
-        self.profile_by_id.pop(profile.profile_id)
+        profile_path: Path = self.determine_profile_path(profile)
+        MetalCache(profile_path / BROWSER_DIR).delete()
+        self.forget_profile(profile.profile_id)
+        shutil.rmtree(profile_path, ignore_errors=True)
+
+    @contextmanager
+    def _change_proxies(self) -> Iterator[None]:
+        """
+        Read proxies.json again before a change and write it after.
+        """
+        with self._lock(PROXIES_LOCK_FILE):
+            self._load_proxies()
+            yield
+            self._save_proxies()
+
+    def _read_raw_profiles(self) -> list[dict[str, JsonValue]]:
+        """
+        Read the profile files of the data folder, those of another process too.
+        """
+        raw_profiles: list[dict[str, JsonValue]] = []
+        for profile_path in self.profiles_path.glob(f'*/{PROFILE_FILE}'):
+            try:
+                raw_profile: JsonValue = self._read_raw_profile(profile_path)
+
+            except (OSError, ValueError):
+                continue
+
+            if isinstance(raw_profile, dict):
+                raw_profiles.append(raw_profile)
+
+        return raw_profiles
+
+    def _read_ports(self, proxy_id: str) -> dict[str, int]:
+        """
+        Read the ports that the profiles of a proxy have, those that another process gave too.
+        """
+        return {
+            raw_profile['profile_id']: raw_profile['proxy_port']
+            for raw_profile in self._read_raw_profiles()
+            if raw_profile.get('proxy_id') == proxy_id
+            and raw_profile.get('proxy_port')
+        }
+
+    @contextmanager
+    def lock_ports(self, proxy_id: str) -> Iterator[FreePorts]:
+        """
+        Hold the ports of a proxy for this process until the caller has saved its profile.
+        """
+        with self._change_proxies():
+            entry: ProxyEntry = self.get_proxy(proxy_id)
+            yield FreePorts(
+                entry=entry,
+                ports=self.parse_proxy(entry).ports,
+                port_by_profile=self._read_ports(proxy_id),
+            )
+
+    def _generate_deleted_entries(self) -> list[ProxyEntry]:
+        """
+        Generate the entries of deleted proxies that profiles still have.
+        """
+        deleted_ids: set[str] = {
+            profile.proxy_id
+            for profile in self.profile_by_id.values()
+            if profile.proxy_id and profile.proxy_id not in self.proxy_by_id
+        }
+
+        return [
+            ProxyEntry(proxy_id=proxy_id, url=DELETED_PROXY_URL, label='Deleted')
+            for proxy_id in sorted(deleted_ids)
+        ]
 
     def _save_proxies(self):
         """
         Write proxies.json.
         """
+        # Workaround: version 2.10.0 opens no page of its GUI with a profile whose proxy is gone.
         raw_entries: list[dict] = [
-            entry.model_dump(mode='json')
-            for entry in self.proxy_by_id.values()
+            self._generate_raw_entry(entry)
+            for entry in [
+                *self.proxy_by_id.values(),
+                *self._generate_deleted_entries(),
+            ]
         ]
+        extra_by_id: dict[str, dict] = {}
+        for raw_entry in raw_entries:
+            extra: dict = self._extract_extra(
+                file_name=PROXIES_FILE,
+                raw_record=raw_entry,
+            )
+            if any(extra.values()):
+                extra_by_id[raw_entry['proxy_id']] = extra | {'url': raw_entry['url']}
+        self._save_extra(path=self.proxies_path, extra=extra_by_id)
         self.write_atomic(
             path=self.proxies_path,
             text=json.dumps(raw_entries, indent=2),
@@ -374,7 +1041,9 @@ class Store:
         """
         entry: ProxyEntry | None = self.proxy_by_id.get(proxy_id)
         if not entry:
-            raise ProxyNotFoundError(f'No proxy {proxy_id}')
+            raise ProxyNotFoundError(
+                f'The saved proxy {proxy_id} is gone: pick another proxy for the profile',
+            )
 
         return entry
 
@@ -384,6 +1053,38 @@ class Store:
         """
         return self.parser.parse(entry.url)
 
+    def add_pasted(
+        self,
+        pasted: list[PastedProxy],
+        tags: list[str],
+        is_throwaway: bool = False,
+    ) -> list[ProxyEntry]:
+        """
+        Save pasted proxies with the links that change their IP, return the entries of all lines.
+        """
+        entries: list[ProxyEntry] = []
+        with self._change_proxies():
+            entry_by_proxy: dict[Proxy, ProxyEntry] = {
+                self.parse_proxy(entry): entry
+                for entry in self.proxy_by_id.values()
+            }
+            for proxy, rotate_url in pasted:
+                entry: ProxyEntry | None = entry_by_proxy.get(proxy)
+                if not entry:
+                    entry = ProxyEntry(
+                        url=proxy.url,
+                        tags=tags,
+                        throwaway=is_throwaway,
+                    )
+                    self.proxy_by_id[entry.proxy_id] = entry
+                    entry_by_proxy[proxy] = entry
+                entry.throwaway = entry.throwaway and is_throwaway
+                if rotate_url:
+                    entry.rotate_url = rotate_url
+                entries.append(entry)
+
+        return entries
+
     def add_proxies(
         self,
         proxies: list[Proxy],
@@ -392,43 +1093,32 @@ class Store:
         """
         Save new proxies and return the entries of all given ones, old ones included.
         """
-        entry_by_proxy: dict[Proxy, ProxyEntry] = {
-            self.parse_proxy(entry): entry
-            for entry in self.proxy_by_id.values()
-        }
-        entries: list[ProxyEntry] = []
-        for proxy in proxies:
-            entry: ProxyEntry | None = entry_by_proxy.get(proxy)
-            if not entry:
-                entry = ProxyEntry(url=proxy.url, tags=tags)
-                self.proxy_by_id[entry.proxy_id] = entry
-                entry_by_proxy[proxy] = entry
-            entries.append(entry)
-        self._save_proxies()
-
-        return entries
+        return self.add_pasted(
+            pasted=[PastedProxy(proxy) for proxy in proxies],
+            tags=tags,
+        )
 
     def update_proxy(self, proxy_id: str, changes: dict) -> ProxyEntry:
         """
         Apply field changes to a saved proxy, without the check of its old address.
         """
-        entry: ProxyEntry = self.get_proxy(proxy_id)
-        changed: ProxyEntry = ProxyEntry.model_validate(
-            entry.model_dump() | changes,
-        )
-        proxy: Proxy = self.parse_proxy(changed)
-        if proxy != self.parse_proxy(entry):
-            other_proxies: list[Proxy] = [
-                self.parse_proxy(other)
-                for other in self.proxy_by_id.values()
-                if other.proxy_id != proxy_id
-            ]
-            if proxy in other_proxies:
-                raise DuplicateProxyError(f'Proxy {proxy.masked} is saved already')
+        with self._change_proxies():
+            entry: ProxyEntry = self.get_proxy(proxy_id)
+            changed: ProxyEntry = ProxyEntry.model_validate(
+                entry.model_dump() | changes,
+            )
+            proxy: Proxy = self.parse_proxy(changed)
+            if proxy != self.parse_proxy(entry):
+                other_proxies: list[Proxy] = [
+                    self.parse_proxy(other)
+                    for other in self.proxy_by_id.values()
+                    if other.proxy_id != proxy_id
+                ]
+                if proxy in other_proxies:
+                    raise DuplicateProxyError(f'Proxy {proxy.masked} is saved already')
 
-            changed = changed.model_copy(update={'check': None})
-        self.proxy_by_id[proxy_id] = changed
-        self._save_proxies()
+                changed = changed.model_copy(update={'check': None, 'given_port': None})
+            self.proxy_by_id[proxy_id] = changed
 
         return changed
 
@@ -444,15 +1134,37 @@ class Store:
 
     def delete_proxies(self, proxy_ids: list[str]):
         """
-        Delete saved proxies and detach them from profiles.
+        Delete saved proxies, their profiles do not start without another one.
         """
-        deleted_ids: set[str] = set(proxy_ids)
-        for profile in self.list_profiles():
-            if profile.proxy_id in deleted_ids:
-                self.update_profile(profile_id=profile.profile_id, changes={'proxy_id': None})
-        for proxy_id in deleted_ids:
-            self.proxy_by_id.pop(proxy_id, None)
-        self._save_proxies()
+        with self._change_proxies():
+            for proxy_id in proxy_ids:
+                self.proxy_by_id.pop(proxy_id, None)
+
+    def delete_throwaway_proxies(self):
+        """
+        Delete the proxies of throwaway profiles that nobody has, keep one of a saved profile.
+        """
+        if not any(entry.throwaway for entry in self.proxy_by_id.values()):
+            return
+
+        with self._change_proxies():
+            raw_profiles: list[dict[str, JsonValue]] = self._read_raw_profiles()
+            used_ids: set[JsonValue] = {
+                raw_profile.get('proxy_id')
+                for raw_profile in raw_profiles
+            }
+            kept_ids: set[JsonValue] = {
+                raw_profile.get('proxy_id')
+                for raw_profile in raw_profiles
+                if not raw_profile.get('throwaway')
+            }
+            for entry in list(self.proxy_by_id.values()):
+                entry.throwaway = (
+                    entry.throwaway
+                    and entry.proxy_id not in kept_ids
+                )
+                if entry.throwaway and entry.proxy_id not in used_ids:
+                    del self.proxy_by_id[entry.proxy_id]
 
     def group_profiles_by_proxy(self) -> dict[str, list[Profile]]:
         """

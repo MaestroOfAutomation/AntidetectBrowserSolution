@@ -1155,7 +1155,8 @@
       "screen_width": 1440,
       "screen_height": 900,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-air-13-m1-16",
@@ -1166,7 +1167,8 @@
       "screen_width": 1440,
       "screen_height": 900,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-air-136-m2-8",
@@ -1177,7 +1179,8 @@
       "screen_width": 1470,
       "screen_height": 956,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-air-136-m2-16",
@@ -1188,7 +1191,8 @@
       "screen_width": 1470,
       "screen_height": 956,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-air-136-m3-16",
@@ -1199,7 +1203,8 @@
       "screen_width": 1470,
       "screen_height": 956,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-air-136-m4-16",
@@ -1210,7 +1215,8 @@
       "screen_width": 1470,
       "screen_height": 956,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-pro-14-m1-pro-16",
@@ -1221,7 +1227,8 @@
       "screen_width": 1512,
       "screen_height": 982,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-pro-14-m2-pro-16",
@@ -1232,7 +1239,8 @@
       "screen_width": 1512,
       "screen_height": 982,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-pro-14-m3-8",
@@ -1243,7 +1251,8 @@
       "screen_width": 1512,
       "screen_height": 982,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-pro-14-m3-pro-16",
@@ -1254,7 +1263,8 @@
       "screen_width": 1512,
       "screen_height": 982,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-pro-14-m4-16",
@@ -1265,7 +1275,8 @@
       "screen_width": 1512,
       "screen_height": 982,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-pro-14-m4-pro-16",
@@ -1276,7 +1287,8 @@
       "screen_width": 1512,
       "screen_height": 982,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-pro-16-m1-max-32",
@@ -1287,7 +1299,8 @@
       "screen_width": 1728,
       "screen_height": 1117,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-pro-16-m3-max-32",
@@ -1298,7 +1311,8 @@
       "screen_width": 1728,
       "screen_height": 1117,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "macbook-pro-16-m4-pro-32",
@@ -1309,7 +1323,8 @@
       "screen_width": 1728,
       "screen_height": 1117,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "imac-24-m1-8",
@@ -1320,7 +1335,8 @@
       "screen_width": 2240,
       "screen_height": 1260,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "imac-24-m3-16",
@@ -1331,7 +1347,8 @@
       "screen_width": 2240,
       "screen_height": 1260,
       "weight": 1,
-      "table": 1
+      "table": 1,
+      "has_panel": true
     },
     {
       "name": "mac-mini-m2-8",

@@ -1,10 +1,29 @@
 import json
 from pathlib import Path
+from string import digits
 
 import aiohttp
 from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 
-from antidetect.structures import DevicePreset, FingerprintPlatform, InstallKind
+from antidetect.structures import (
+    CpuShare,
+    DeviceBase,
+    DevicePreset,
+    DisplayShare,
+    ExitFailure,
+    ExitOutcome,
+    FamilyKind,
+    FieldTrial,
+    FindingCode,
+    FindingFix,
+    FingerprintPlatform,
+    InstallKind,
+    MacBase,
+    MediaNames,
+    Proxy,
+    StickyProvider,
+    StickyState,
+)
 
 APP_TITLE = 'AntidetectBrowserSolution'
 APP_DESCRIPTION = 'Antidetect Chrome profiles with their own proxy, location and storage'
@@ -30,6 +49,7 @@ DOCKER_MARKER_PATH: Path = Path('/.dockerenv')
 UV_INSTALL_PATH: Path = Path.home() / '.local' / 'bin'
 UPDATER_PATH: Path = Path(__file__).resolve().parent / 'updater.py'
 UPDATED_TO_ENV = 'ANTIDETECT_UPDATED_TO'
+REOPEN_ENV = 'ANTIDETECT_REOPEN'
 UPDATE_LOG_FILE = 'update.log'
 ICONS_PATH: Path = Path(__file__).resolve().parent / 'icons'
 DESKTOP_ENTRY_FILE = 'antidetect-browser-solution.desktop'
@@ -49,14 +69,114 @@ NATIVE_WINDOW_PLATFORMS: frozenset[str] = frozenset({
 })
 
 PROFILES_DIR = 'profiles'
+FOLDER_LOCK_FILE = 'folder.lock'
 PROFILE_FILE = 'profile.json'
+PROFILES_LOCK_FILE = 'profiles.lock'
 PROXIES_FILE = 'proxies.json'
+PROXIES_LOCK_FILE = 'proxies.lock'
 SETTINGS_FILE = 'settings.json'
+EXTRA_FILE_SUFFIX = '-extra.json'
+VERSION_FILE = 'version.json'
+BACKUPS_DIR = 'backups'
+BACKUP_README_FILE = 'README.txt'
+BACKUP_README = """\
+Profiles, proxies and settings as they were before the first start of version {version}.
+
+The version that you had opens the data folder as it is. Take this copy only when something is
+wrong with the profiles after the update:
+
+1. Quit the app.
+2. Copy everything from this folder into {data_path}, over the files there.
+3. Install the version that you had, such as: uv tool install antidetect==2.10.0
+
+Cookies and other data of the browsers are not in this copy. They stay in their folders.
+
+proxies.json has the passwords of your proxies. The app does not need this folder: delete it when
+everything works.
+"""
+# Version 2.10 writes 'profile.json' and the other files again with only these fields.
+FIELDS_OF_2_10_BY_FILE: dict[str, frozenset[str]] = {
+    PROFILE_FILE: frozenset({
+        'browser',
+        'cdp',
+        'created_at',
+        'data_dir',
+        'device',
+        'device_table',
+        'extensions',
+        'fingerprint_config',
+        'fingerprint_platform',
+        'geolocation',
+        'language',
+        'last_started_at',
+        'lean',
+        'legacy',
+        'name',
+        'notes',
+        'profile_id',
+        'proxy_id',
+        'seed',
+        'start_urls',
+        'tabs',
+        'tags',
+        'timezone',
+        'webrtc',
+        'window_height',
+        'window_width',
+    }),
+    PROXIES_FILE: frozenset({
+        'check',
+        'created_at',
+        'label',
+        'proxy_id',
+        'rotate_url',
+        'tags',
+        'url',
+    }),
+    SETTINGS_FILE: frozenset({
+        'abs_path',
+        'check_updates',
+        'chrome_path',
+        'default_browser',
+        'gui_port',
+        'legacy_converted',
+        'restore_tabs',
+    }),
+}
+# Version 2.10 shows a 'throwaway' profile as any other one: the user can have logged in there.
+FIELDS_LOST_IN_2_10: frozenset[str] = frozenset({'throwaway'})
 BROWSER_DIR = 'browser'
 OLD_BROWSER_DIR_PREFIX = 'browser.old-'
 # Chrome on macOS and Linux links it to 'host-pid' while it runs in the folder.
 CHROME_LOCK_FILE = 'SingletonLock'
+# Docker names a container by its id. Chrome takes the lock of another container,
+# 'fa5f29ff77cc-42', for another computer and quits with exit code 21, or for its own when it has
+# the process id 42 here: then two browsers write to one folder.
+CONTAINER_HOST_PATTERN = r'[0-9a-f]{12}'
+# A running Chrome holds fcntl locks on five of these files: other containers of the computer see
+# them, and they go away with the process.
+DATABASE_LOCKS_PATTERN = 'Default/*/LOCK'
+# Chrome on Windows holds it open while it runs, and it disappears with the process.
+WINDOWS_CHROME_LOCK_FILE = 'lockfile'
 DEVTOOLS_PORT_FILE = 'DevToolsActivePort'
+# Chrome on macOS encrypts cookies and passwords. The switch --use-mock-keychain of patchright makes
+# the password of the keychain a constant. Since Chrome 158 a folder other than its default one has
+# its own salt and the tag 'v11': a browser deletes the cookies with the tag of the other key.
+COOKIE_KEY_PASSWORD = b'mock_password'
+COOKIE_KEY_ITERATIONS = 1003
+COOKIE_KEY_SALT_BY_TAG: dict[str, bytes] = {'v10': b'saltysalt', 'v11': b'pepper'}
+FOLDER_KEY_MAJOR_VERSION = 158
+ENCRYPTED_COLUMNS: dict[str, tuple[str, str]] = {
+    'Cookies': ('cookies', 'encrypted_value'),
+    'Login Data': ('logins', 'password_value'),
+}
+# "On startup: Continue where you left off". Chrome on Windows signs this setting and resets one
+# written into its files, so its own settings page writes it.
+RESTORE_ON_STARTUP_LAST = 1
+STARTUP_SETTING_URL = 'chrome://settings/onStartup'
+STARTUP_SETTING_SCRIPT = (
+    f'chrome.settingsPrivate.setPref("session.restore_on_startup", {RESTORE_ON_STARTUP_LAST})'
+)
 EXTENSIONS_DIR = 'extensions'
 LEGACY_PICKLE_FILE = 'profiles.pkl'
 LEGACY_STATE_FILE = 'legacy.json'
@@ -72,12 +192,24 @@ PROXY_SCHEME_BY_ALIAS: dict[str, str] = {
     'https': 'http',
     'socks5h': 'socks5',
 }
+PORT_RANGE_PATTERN = r'\d+-\d+'
+SAVED_PORT_RANGE_PATTERN = r'(.+:\d+)-(\d+)'
+# No DNS has a name in '.invalid' (RFC 2606): a profile does not start through this proxy.
+DELETED_PROXY_URL = 'http://deleted.invalid:1'
+# '1.2.3.4:80:user:pass https://a.example/change', '1.2.3.4:80:user:pass[https://a.example/change]'.
+ROTATE_LINK_PATTERN = r'(\S+?)[\s|\[,;:]+(https?://[^\s\]]+)\]?'
+PLAIN_LOGIN_PATTERN = r'(?:\w+://)?[\w.-]*'
 
 GEO_SOURCE_URL_BY_NAME: dict[str, str] = {
     'ipwho.is': 'https://ipwho.is/',
     'ipinfo.io': 'https://ipinfo.io/json',
     'ip-api.com': 'http://ip-api.com/json/?fields=status,query,countryCode,timezone,lat,lon,city',
 }
+# They answer with the bare address: b'203.0.113.7'.
+EXIT_IP_URLS: tuple[str, ...] = (
+    'http://api.ipify.org/',
+    'http://ip-api.com/line/?fields=query',
+)
 # Through a proxy these come only when the proxy itself does not take the connection.
 PROXY_DOWN_ERRORS: tuple[type[Exception], ...] = (
     aiohttp.ClientProxyConnectionError,
@@ -89,6 +221,22 @@ PROXY_REFUSAL_ERRORS: tuple[type[Exception], ...] = (
     aiohttp.ClientHttpProxyError,
     ProxyError,
 )
+# The proxy of Webshare: 402 out of bandwidth, 429 too many connections. Geonode: 466 and 467 for
+# the traffic of the plan and of the session, 465 no exit in the country. Oxylabs: 525 no exit.
+# Decodo answers 407 to a wrong login and to used up traffic.
+EXIT_FAILURE_BY_STATUS: dict[int, ExitFailure] = {
+    402: ExitFailure.NO_TRAFFIC,
+    408: ExitFailure.DEAD,
+    429: ExitFailure.TOO_MANY,
+    465: ExitFailure.DEAD,
+    466: ExitFailure.NO_TRAFFIC,
+    467: ExitFailure.NO_TRAFFIC,
+}
+# An HTTP proxy answers a plain http:// request with a page of its own. A 429 may be of ip-api.com.
+PROXY_REFUSAL_STATUSES: frozenset[int] = frozenset({402, 407, 465, 466, 467})
+# Bright Data: '502' with 'x-brd-err-code: client_10100' means "Zone has reached usage limit".
+BRIGHT_DATA_CODE_HEADER = 'x-brd-err-code'
+BRIGHT_DATA_USED_UP_CODE = 'client_10100'
 GEO_FAILURE_BY_ERROR: dict[type[Exception], str] = {
     aiohttp.ConnectionTimeoutError: 'the proxy does not answer',
     ProxyTimeoutError: 'the proxy does not answer',
@@ -101,6 +249,346 @@ GEO_FAILURE_BY_ERROR: dict[type[Exception], str] = {
     ValueError: 'unexpected answer',
     KeyError: 'unexpected answer',
 }
+
+EXIT_CLAIM_FIELDS: frozenset[str] = frozenset({
+    'proxy_id',
+    'proxy_port',
+    'sticky_key',
+    'sticky_session',
+})
+OWN_EXIT_KINDS: frozenset[FamilyKind] = frozenset({
+    FamilyKind.PORTS,
+    FamilyKind.SESSION,
+})
+EXIT_PAUSED_FAILURES: frozenset[ExitFailure] = frozenset({
+    ExitFailure.DOWN,
+    ExitFailure.TOO_MANY,
+})
+EXIT_TEXT_BY_FAILURE: dict[ExitFailure, str] = {
+    ExitFailure.DOWN: (
+        'The server of {proxy} does not answer: {reason}. Check its address and port.'
+    ),
+    ExitFailure.BAD_LOGIN: (
+        '{proxy} does not take the login: {reason}. Check the user and the password. Some '
+        'providers answer the same when the traffic is used up.'
+    ),
+    ExitFailure.NO_TRAFFIC: (
+        'The traffic of {proxy} is used up: {reason}. Top it up at the provider.'
+    ),
+    ExitFailure.TOO_MANY: (
+        '{proxy} takes no more connections at once: {reason}. Run fewer profiles at the same time.'
+    ),
+    ExitFailure.DEAD: (
+        'The new exit of {proxy} does not answer: {reason}. Try again later or take another proxy.'
+    ),
+    ExitFailure.TAKEN: (
+        '{proxy} has no free IP: it gives only those that its other profiles have, {ip} was the '
+        'last. Add exits at the provider or take another proxy.'
+    ),
+    ExitFailure.NOT_CHANGED: 'The IP of {proxy} does not change, it is still {ip}.',
+    ExitFailure.BUSY: (
+        'A new IP of {proxy} would change it in open profiles too: {users}. Close them first.'
+    ),
+}
+EXIT_KEPT_TEXT = ' {profile} keeps {ip}.'
+SINGLE_EXIT_TEXT = (
+    '{proxy} has one IP for all its profiles: add the link that changes it, or take a proxy with '
+    'sessions or ports.'
+)
+SWITCH_OFF_TEXT = (
+    'The provider of {proxy} picks the exit IP. Turn on "Keep one IP" of {profile} first, then '
+    'it can have a new one.'
+)
+NO_OTHER_PORT_TEXT = (
+    'Every other port of {proxy} has a profile. Add ports in the settings of the proxy.'
+)
+SAME_IP_TEXT = '{name} has the same IP: take a new one.'
+OPEN_ELSEWHERE_TEXT = '{profile} runs in another program: close it there first'
+OPEN_IN_CONTAINER_TEXT = (
+    'The container {container} has this profile open: close it there or run '
+    'docker stop {container}'
+)
+EXIT_TEXT_BY_OUTCOME: dict[ExitOutcome, str] = {
+    ExitOutcome.SESSION: 'New exit IP at the next start: a new session of {proxy}.',
+    ExitOutcome.PORT: 'New exit IP at the next start: another port of {proxy}.',
+    ExitOutcome.NO_PORT: (
+        'No new exit IP: every other port of {proxy} has a profile. Add ports in the settings of '
+        'the proxy.'
+    ),
+    ExitOutcome.OWN: 'No new exit IP: the login of {proxy} has a session id of its own.',
+    ExitOutcome.SINGLE: 'No new exit IP: the app knows no sessions or ports of {proxy}.',
+    ExitOutcome.LINK: 'No new exit IP: only the rotation link of {proxy} changes it.',
+    ExitOutcome.OFF: (
+        'No new exit IP: "Keep one IP" is off, so the provider of {proxy} picks it.'
+    ),
+    ExitOutcome.KEPT: 'No new exit IP: it stays as you asked.',
+    ExitOutcome.NO_PROXY: 'No proxy: sites see the IP of this computer.',
+    ExitOutcome.PROXY_GONE: 'The saved proxy is gone: pick another one.',
+}
+
+# Webshare and NetNut take a number as the session id: '0042' and '42' may be one session.
+STICKY_DIGITS = digits.replace('0', '')
+STICKY_TEMPLATE_FIELDS: frozenset[str] = frozenset({
+    'password',
+    'session',
+    'user',
+})
+STICKY_TEMPLATE_ID_LENGTH = 12
+STICKY_TEXT_BY_STATE: dict[StickyState, str] = {
+    StickyState.OFF: 'The provider decides when the exit IP changes.',
+    StickyState.ACTIVE: '{provider} keeps one exit IP for this profile, {lifetime}.',
+    StickyState.OWN: (
+        'The proxy login has its own session id, the app leaves it as it is. All profiles of '
+        'this proxy share its IP.'
+    ),
+    StickyState.UNKNOWN: (
+        'The app does not know how {host} takes a session id, the login stays as it is. Set a '
+        'session template in the settings of the proxy.'
+    ),
+    StickyState.NO_LOGIN: 'This proxy has no login, so there is no place for a session id.',
+    StickyState.NO_PROXY: 'Pick a proxy first.',
+    StickyState.FULL: (
+        'Every port of {host} has another profile. Add ports in the settings of the proxy.'
+    ),
+}
+STICKY_PORT_TEXT = (
+    'Port {port} of {host} belongs to this profile alone, the provider decides how long it keeps '
+    'the IP.'
+)
+STICKY_BAD_LOGIN_TEXT = (
+    'This {provider} address does not have the form that takes a session id, it stays as it is. '
+    'The form: {docs_url}'
+)
+STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
+    StickyProvider(
+        name='Bright Data',
+        hosts=('brd.superproxy.io',),
+        docs_url='https://docs.brightdata.com/api-reference/proxy/rotate_ips',
+        login_pattern='^brd-customer-.+-zone-',
+        session_mark='-session-',
+        own_pattern=r'-(session-|g?ip-[\da-f.:]{4})',
+        later_marks=('-const',),
+        idle_limit_s=60,  # 1 min, 5 min in residential zones
+    ),
+    StickyProvider(
+        name='Oxylabs',
+        hosts=('pr.oxylabs.io', '*-pr.oxylabs.io'),
+        docs_url=(
+            'https://developers.oxylabs.io/products/proxies/residential-proxies/session-control'
+        ),
+        login_pattern='^customer-',
+        session_mark='-sessid-',
+        own_pattern='-sessid(_oneip)?-',
+        options=(('-sesstime-', '1440'),),
+        lifetime_s=60 * 60 * 24,  # 1 day
+    ),
+    StickyProvider(
+        name='Decodo',
+        hosts=('gate.decodo.com',),
+        docs_url='https://help.decodo.com/docs/residential-proxy-custom-sticky-sessions',
+        login_pattern='^user-',
+        session_mark='-session-',
+        own_pattern='-session(_iplock)?-',
+        options=(('-sessionduration-', '1440'),),
+        lifetime_s=60 * 60 * 24,  # 1 day
+        idle_limit_s=60,
+    ),
+    StickyProvider(
+        name='IPRoyal',
+        hosts=('geo.iproyal.com',),
+        docs_url='https://docs.iproyal.com/proxies/residential/proxy/rotation',
+        is_in_password=True,
+        session_mark='_session-',
+        own_pattern='_session-',
+        id_length=8,
+        options=(('_lifetime-', '7d'),),
+        lifetime_s=60 * 60 * 24 * 7,  # 7 days
+    ),
+    StickyProvider(
+        name='SOAX',
+        hosts=('proxy.soax.com',),
+        docs_url='https://helpcenter.soax.com/en/articles/6723733-sticky-sessions',
+        login_pattern='^package-',
+        session_mark='-sessionid-',
+        own_pattern='-sessionid-',
+        options=(('-sessionlength-', '3600'),),
+        lifetime_s=60 * 60,  # 1 hour
+    ),
+    StickyProvider(
+        name='SOAX',
+        hosts=('proxy.soax.com',),
+        docs_url='https://developers.soax.com/proxies/residential',
+        session_mark='-session-',
+        own_pattern='(^|-)session-',
+        idle_limit_s=60,
+    ),
+    StickyProvider(
+        name='NetNut',
+        hosts=('gw.netnut.net',),
+        docs_url=(
+            'https://help.netnut.io/netnut-documentation/netnut-proxies/residential-proxies/'
+            'curl-request-parameters'
+        ),
+        login_pattern='-[a-z]+-[a-z]{2,3}(-|$)',
+        session_mark='-sid-',
+        own_pattern='-(sid|nnid|dip)-',
+        id_length=8,
+        id_characters=STICKY_DIGITS,
+    ),
+    StickyProvider(
+        name='Webshare',
+        hosts=('p.webshare.io',),
+        docs_url='https://apidocs.webshare.io/proxy-connection',
+        session_mark='-',
+        own_pattern=r'-\d+$',
+        id_length=4,
+        id_characters=STICKY_DIGITS,
+        removed_pattern='-rotate$',
+    ),
+    StickyProvider(
+        name='Rayobyte',
+        hosts=('*.gw.rayobyte.com',),
+        docs_url='https://docs.rayobyte.com/proxies/reference/parameters/',
+        is_in_password=True,
+        session_mark='-session-',
+        own_pattern='-(hard)?session-',
+        options=(('-duration-', '120'),),
+        lifetime_s=60 * 60 * 2,  # 2 hours
+    ),
+    StickyProvider(
+        name='Rayobyte',
+        hosts=('*.residential.rayobyte.com',),
+        docs_url=(
+            'https://portal.rayobyte.com/en/support/solutions/articles/'
+            '64000307556-residential-proxy-configuration'
+        ),
+        is_in_password=True,
+        session_mark='-session-',
+        own_pattern='-(hard)?session-',
+        id_length=8,
+        options=(('-duration-', '60'),),
+        lifetime_s=60 * 60,  # 1 hour
+    ),
+    StickyProvider(
+        name='DataImpulse',
+        hosts=('gw.dataimpulse.com',),
+        docs_url='https://docs.dataimpulse.com/proxies/parameters/session-id',
+        session_mark='sessid.',
+        own_pattern=r'(__|;)(sessid|sid)\.',
+        first_separator='__',
+        separator=';',
+        lifetime_s=60 * 30,  # 30 minutes
+    ),
+    StickyProvider(
+        name='NodeMaven',
+        hosts=('gate.nodemaven.com',),
+        docs_url='https://docs.nodemaven.com/en/articles/9618865-session-control',
+        session_mark='-sid-',
+        own_pattern='-sid-',
+        id_length=13,
+        later_marks=('-ttl-', '-filter-', '-speed-', '-norotate-'),
+        lifetime_s=60 * 60 * 24,  # 1 day
+    ),
+    StickyProvider(
+        name='Proxy-Seller',
+        hosts=('res.proxy-seller.com', '*.res.proxy-seller.com'),
+        docs_url=(
+            'https://docs.proxy-seller.com/api-v1/residential-proxy/connect-and-target-via-login'
+        ),
+        session_mark='_s_',
+        own_pattern='_s_',
+        later_marks=('_ttl_',),
+        idle_limit_s=60 * 60,  # 1 hour
+    ),
+    StickyProvider(
+        name='Infatica',
+        hosts=('pool.infatica.io',),
+        docs_url='https://infatica.io/documentation/api-tool/',
+        session_mark='_s_',
+        own_pattern='_s_',
+        later_marks=('_ttl_', '_rotm_'),
+        idle_limit_s=60 * 60,  # 1 hour
+    ),
+    StickyProvider(
+        name='PacketStream',
+        hosts=('proxy.packetstream.io',),
+        docs_url='https://packetstream.io/docs/rotation-sticky-sessions/',
+        is_in_password=True,
+        session_mark='_session-',
+        own_pattern='_session-',
+        idle_limit_s=60 * 60,  # 1 hour
+    ),
+    # Evomi changes the IP of a 'session' after 'lifetime', the IP of a 'hardsession' only when its
+    # device goes. 'hardsession' does not work with 'lifetime'.
+    StickyProvider(
+        name='Evomi',
+        hosts=('rp.evomi.com', 'rp.evomi-proxy.com', 'mp.evomi.com'),
+        docs_url=(
+            'https://docs.evomi.com/proxy-instructions/residential-proxies/proxy-sessions/'
+        ),
+        is_in_password=True,
+        session_mark='_hardsession-',
+        own_pattern='_(hard|locked)?session-',
+        id_length=10,
+        removed_pattern=r'_lifetime-\d+',
+    ),
+    StickyProvider(
+        name='Geonode',
+        hosts=('proxy.geonode.io',),
+        docs_url=(
+            'https://docs.geonode.com/docs/proxies/api-reference/sticky-session/'
+            'get-sticky-session/get-proxy-session'
+        ),
+        ports=range(10000, 10901),
+        session_mark='-session-',
+        own_pattern='-session-',
+        options=(('-lifetime-', '1440'),),
+        lifetime_s=60 * 60 * 24,  # 1 day
+    ),
+    StickyProvider(
+        name='FloppyData',
+        hosts=('geo.g-w.info', 'eu.g-w.info', 'us.g-w.info', 'asia.g-w.info'),
+        docs_url='https://floppydata.com/docs/proxies/parameters.md',
+        login_pattern='-type-[a-z]+-country-',
+        session_mark='-session-',
+        own_pattern='-session-',
+        options=(('-rotation-', '0'),),
+        later_marks=('-udp-',),
+        removed_pattern='-rotation--1',
+    ),
+    # Massive ends a session after any error of a site unless the login has 'sessionmode-flex'.
+    StickyProvider(
+        name='Massive',
+        hosts=('network.joinmassive.com',),
+        docs_url='https://docs.joinmassive.com/residential/sticky-sessions',
+        session_mark='-session-',
+        own_pattern='-session-',
+        options=(('-sessionttl-', '1440'), ('-sessionmode-', 'flex')),
+        lifetime_s=60 * 60 * 24,  # 1 day
+    ),
+    StickyProvider(
+        name='Thordata',
+        hosts=('*.thordata.net',),
+        docs_url='https://doc.thordata.com/doc/proxies/residential-proxies/session-control',
+        login_pattern='^(td-customer|user)-',
+        session_mark='-sessid-',
+        own_pattern='-sessid-',
+        options=(('-sesstime-', '90'),),
+        lifetime_s=60 * 90,  # 90 minutes
+        idle_limit_s=60,
+    ),
+    StickyProvider(
+        name='Plain Proxies',
+        hosts=('res.plainproxies.com',),
+        docs_url='https://docs.plainproxies.com/concepts/sessions',
+        session_mark='-session-',
+        own_pattern='-session-',
+        id_length=6,
+        id_characters=STICKY_DIGITS,
+        options=(('-ttl-', '86400'),),
+        lifetime_s=60 * 60 * 24,  # 1 day
+    ),
+)
 
 LANGUAGE_BY_COUNTRY: dict[str, str] = {
     'AE': 'ar-AE',
@@ -193,7 +681,12 @@ ABS_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
         '~/Applications/abs.app/Contents/MacOS/abs',
     ),
 }
+ABS_BUNDLE_ID = 'io.github.maestroofautomation.abs'
 ABS_MISSING_HINT = 'abs is not downloaded: get it in Settings or run antidetect abs install'
+ABS_NO_BUILD_HINT = (
+    'abs has no build for this computer yet, and os, device and seed need it: give the profile '
+    'the browser chrome or chromium'
+)
 ABS_INSTALL_PATH: Path = Path.home() / HOME_DATA_DIR / 'abs'
 # The copy of the driver of patchright without the traces of automation, see antidetect/driver.py.
 DRIVER_DIR: Path = Path.home() / HOME_DATA_DIR / 'driver'
@@ -206,6 +699,7 @@ FOCUS_CHECK_TIMEOUT_S = 5
 # wait_for_function with real focus polls this often instead of on every animation frame.
 FOCUS_POLLING_MS = 100
 ABS_DOWNLOADS_DIR = '.downloads'
+ABS_LOCK_FILE = '.install.lock'
 ABS_PARTIAL_PREFIX = '.partial-'
 ABS_RELEASES_URL = (
     'https://api.github.com/repos/MaestroOfAutomation/AntidetectBrowserSolution/releases'
@@ -239,15 +733,128 @@ ABS_REMOVED_DEFAULT_ARGS: tuple[str, ...] = ('--disable-blink-features=Automatio
 # proxy resolves the names of the pages itself: without the switch Chrome looks up names only in
 # its cache and the hosts file.
 SOCKS_RESOLVER_RULES_ARG = '--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE {host}"'
+# WebRTC of Chrome looks up the host of 'turn:NAME?transport=tcp' and of an ICE candidate past the
+# proxy, so a site sees the DNS server of the user. abs does not.
+RESOLVER_RULES_ARG = '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE {host}'
+# With the DNS servers of Google or Cloudflare in the system Chrome connects to dns.google and
+# chrome.cloudflare-dns.com by itself, past the proxy. The resolver rule above stops it, but abs
+# starts without the rule.
+DNS_UPGRADE_FEATURE = 'DnsOverHttpsUpgrade'
+HEADLESS_WARNING = (
+    'This browser tells sites that it has no window: start it with a window, or with '
+    'headless=virtual on Linux'
+)
+HEADLESS_ABS_WARNING = (
+    'This browser tells sites that it has no window: run antidetect abs install once and give the '
+    'profile the browser abs, or start it with a window'
+)
+EXTENSION_PROXY_PERMISSION = 'proxy'
+EXTENSION_PROXY_WARNING = (
+    '{names} can change the proxy of the browser: sites may see the real IP. '
+    'Remove it or start without extensions'
+)
+EXTENSIONS_EXCEPT_FEATURE = 'DisableDisableExtensionsExceptCommandLineSwitch'
+# With this feature VideoFrame.timestamp of a camera or a WebRTC track is the uptime of the
+# computer, in microseconds: every profile gives a site the same time of the last boot.
+UPTIME_FEATURE = 'BreakoutBoxPreferCaptureTimestampInVideoFrames'
+# Google turns features of Google Chrome on and off with a variations seed. abs never asks for one,
+# Google Chrome uses it from the second start of a profile on. Without it a page sees 'fence' in
+# window and no navigator.globalPrivacyControl. These studies have 100 % of the stable channel on
+# Windows, macOS and Linux (seed of 18.12.2026).
+FIELD_TRIALS: tuple[FieldTrial, ...] = (
+    # 'UniversalOptOutSettings', 157.0.8102.0 to 161.0.8201.*.
+    FieldTrial(
+        features=('GlobalPrivacyControlApi',),
+        is_enabled=True,
+        first_version=(157, 0, 8102),
+        end_version=(161, 0, 8202),
+    ),
+    # 'FencedFramesDeprecation', 157.* to 160.0.8169.0.
+    FieldTrial(
+        features=('FencedFrames',),
+        is_enabled=False,
+        first_version=(157,),
+        end_version=(160, 0, 8169, 1),
+    ),
+    # OptimisticDnsForTcp, 152.0.7967.0 to 160.0.8165.0. Without a proxy Chrome leaves an IPv6
+    # address that does not answer after 1.1 round trips, 50 ms at least, and not after 300 ms.
+    FieldTrial(
+        features=(
+            'OptimisticDnsForTcp:use_stale_connectors/true',
+            'EnableIntermediateDnsResults',
+            'AdjustIPv6FallbackTime:fallback_time/100ms',
+            'IPv6FallbackBasedOnRTT:IPv6FallbackRTTMultiplier/1.1/IPv6FallbackMin/50ms'
+            '/IPv6FallbackMax/1500ms',
+        ),
+        is_enabled=True,
+        first_version=(152, 0, 7967),
+        end_version=(160, 0, 8165, 1),
+    ),
+)
+# 1601-01-01, the zero of the times that Chrome writes, to 1970-01-01.
+CHROME_EPOCH_OFFSET_US = 11_644_473_600_000_000
+# Chrome asks https://www.google.com/async/folae?client_country=de&client_locale=de-DE at every
+# start. Without a seed the country is the region in the settings of this computer, with a seed
+# the one of the exit IP that downloaded it first.
+COUNTRY_ARG = '--variations-override-country={country}'
+# patchright turns this feature on with an --enable-features of its own.
+DRIVER_FEATURE = 'CDPScreenshotNewSurface'
+# A Chrome window keeps the picture of the last page until the next one has text, and first-paint
+# equals first-contentful-paint. --headless turns that off: a page whose text comes after 300 ms has
+# a first-paint of 16 ms, in a window of 332.
+PAINT_HOLDING_FEATURE = 'PaintHolding'
+# macOS keeps one cache of compiled shaders for all profiles of a browser. A shader that another
+# profile compiled takes 13 ms in place of 368, so a site can mark a computer with a set of them.
+MAC_SHADER_CACHE_ARG = '--disable-metal-shader-cache'
+# abs from 159.0.8154.113 on gives every browser folder with an identity its own cache of shaders,
+# '/var/folders/…/C/abs.<32 hex digits>'. Its 'owner' file holds the path of the name file, and
+# '0/abs.<…>' and 'T/abs.<…>' next to 'C' are links to their parent.
+METAL_CACHE_NAME_FILE = 'MetalCacheName'
+METAL_CACHE_NAME_PATTERN = r'abs\.[0-9A-Fa-f]{1,60}'
+METAL_CACHE_OWNER_FILE = 'owner'
+# The numbers of <unistd.h> of macOS: os.confstr_names of Python 3.13 has no 'CS_DARWIN_USER_DIR'.
+DARWIN_USER_DIR = 65536
+DARWIN_USER_TEMP_DIR = 65537
+DARWIN_USER_CACHE_DIR = 65538
+# EditingBehaviorType of Blink. In Chrome on macOS a right click selects the word under it.
+EDITING_ARG_BY_PLATFORM: dict[FingerprintPlatform, str] = {
+    FingerprintPlatform.MACOS: '--blink-settings=editingBehaviorType=0',
+    FingerprintPlatform.WINDOWS: '--blink-settings=editingBehaviorType=1',
+    FingerprintPlatform.LINUX: '--blink-settings=editingBehaviorType=2',
+}
+# Web features that Chrome has on macOS and not on the OS of the identity.
+MAC_FEATURES_BY_PLATFORM: dict[FingerprintPlatform, tuple[str, ...]] = {
+    FingerprintPlatform.WINDOWS: ('BarcodeDetector',),
+    FingerprintPlatform.LINUX: (
+        'BarcodeDetector',
+        'PlatformAudioEncoder',
+        'WebBluetooth',
+        'WebShare',
+    ),
+}
 # From this build abs logs in to a SOCKS5 proxy by itself, with the login of ABS_SOCKS5_PROXY, and
 # sends the UDP of WebRTC through the proxy, showing the exit IP of ABS_WEBRTC_IP as its network.
-# The version of an own build of the settings is unknown: it keeps the relay.
 ABS_PROXY_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 3)
 ABS_SOCKS5_PROXY_ENV = 'ABS_SOCKS5_PROXY'
 ABS_WEBRTC_IP_ENV = 'ABS_WEBRTC_IP'
 # Seeds that abs reads as none, and then it ignores the whole identity file.
 SEED_OFF_VALUES: frozenset[str] = frozenset({'off', 'false', '0', 'disable', 'disabled'})
 FINGERPRINT_FILE = 'fingerprint.json'
+# Names of an OS that abs takes, "windws" stops it at its start.
+FINGERPRINT_PLATFORM_NAMES: frozenset[str] = frozenset({
+    'windows',
+    'win',
+    'macos',
+    'mac',
+    'linux',
+    'host',
+})
+# abs from 159.0.8154.113 on ends with code 78 and this line when it cannot take the identity file:
+# 'abs does not start without its identity: unknown platform "windws", use windows, macos or linux'.
+IDENTITY_REFUSED_PATTERN = r'abs does not start without its identity: ([^\n]+)'
+IDENTITY_PROBLEM_TEXT = (
+    'abs did not take the identity of this profile: {reason}. Fix the identity keys of the profile'
+)
 FINGERPRINT_PLATFORM_BY_SYSTEM: dict[str, FingerprintPlatform] = {
     'darwin': FingerprintPlatform.MACOS,
     'linux': FingerprintPlatform.LINUX,
@@ -269,9 +876,157 @@ DEVICE_PRESETS_BY_PLATFORM: dict[FingerprintPlatform, tuple[DevicePreset, ...]] 
     )
     for platform, records in json.loads(DEVICES_PATH.read_text(encoding='utf-8')).items()
 }
-DEVICE_TABLE: int = 3
-# kSaltDevice of abs: the salt of its own draw of a Mac.
+# From table 4 the seed draws the parts of a PC one by one: the graphics card, then a processor,
+# memory, a screen and a version of Windows that PCs with this card have. The weights come from the
+# Chrome traffic of December 2026, the Steam survey and StatCounter of November 2026.
+DEVICE_AXES_PATH: Path = Path(__file__).resolve().parent / 'device_axes.json'
+RAW_DEVICE_AXES: dict[str, dict] = json.loads(DEVICE_AXES_PATH.read_text(encoding='utf-8'))
+DEVICE_BASES_BY_PLATFORM: dict[FingerprintPlatform, tuple[DeviceBase, ...]] = {
+    FingerprintPlatform(platform): tuple(
+        DeviceBase(
+            gpu_renderer=record['gpu_renderer'],
+            form=record['form'],
+            weight=record['weight'],
+            cpus=tuple(CpuShare(*share) for share in record['cpus']),
+            memory_weights={
+                int(memory_gb): weight
+                for memory_gb, weight in record['memory_gb'].items()
+            },
+            displays=tuple(
+                DisplayShare(*share)
+                for share in axes['displays'][record['displays']]
+            ),
+            version_weights=record['versions'],
+        )
+        for record in axes['bases']
+    )
+    for platform, axes in RAW_DEVICE_AXES.items()
+}
+MEDIA_NAMES_BY_FORM: dict[FingerprintPlatform, dict[str, MediaNames]] = {
+    FingerprintPlatform(platform): {
+        form: MediaNames(
+            audio=[(microphone, speakers) for microphone, speakers in names['audio']],
+            cameras=names['cameras'],
+        )
+        for form, names in axes['media'].items()
+    }
+    for platform, axes in RAW_DEVICE_AXES.items()
+}
+# Macs of the Chrome traffic of December 2026. A key of menu_bars is the first macOS with these
+# heights: 1512x982 had 38 on macOS 15 and has 33 on macOS 26. The releases start at the last one
+# with new emoji, 26.4.0 on macOS 26: a page sees which emoji the fonts have.
+MAC_AXES_PATH: Path = Path(__file__).resolve().parent / 'mac_axes.json'
+RAW_MAC_AXES: dict = json.loads(MAC_AXES_PATH.read_text(encoding='utf-8'))
+MAC_BASES: tuple[MacBase, ...] = tuple(
+    MacBase(
+        gpu_renderer=record['gpu_renderer'],
+        model=record['model'],
+        weight=record['weight'],
+        core_weights={
+            int(cores): weight
+            for cores, weight in record['cores'].items()
+        },
+        memory_weights={
+            int(memory_gb): weight
+            for memory_gb, weight in record['memory_gb'].items()
+        },
+        panel_displays=tuple(
+            DisplayShare(*share)
+            for share in RAW_MAC_AXES['panels'].get(record['panel'], ())
+        ),
+    )
+    for record in RAW_MAC_AXES['bases']
+)
+# Fingerprint Pro took a Mac with a display of scale 1 for a 'virtual machine' in 2 visits of 4,
+# one of scale 2 in 1 of 6.
+MAC_EXTERNAL_DISPLAYS: tuple[DisplayShare, ...] = tuple(
+    DisplayShare(*share)
+    for share in RAW_MAC_AXES['external_displays']
+)
+MAC_MENU_BARS_BY_VERSION: dict[int, dict[str, int]] = {
+    int(version): heights
+    for version, heights in RAW_MAC_AXES['menu_bars'].items()
+}
+MAC_RELEASES_BY_VERSION: dict[int, list[tuple[int, ...]]] = {
+    int(version): [
+        tuple(int(number) for number in release.split('.'))
+        for release in releases
+    ]
+    for version, releases in RAW_MAC_AXES['releases'].items()
+}
+MAC_DOCK_WEIGHTS: dict[int, int] = {
+    int(height): weight
+    for height, weight in RAW_MAC_AXES['docks'].items()
+}
+# Weights of 0, 1, 2 and 3 releases behind the macOS of this Mac: '27.2.0' is 1 behind '27.3.0'.
+MAC_RELEASE_LAG_WEIGHTS: list[int] = [50, 25, 15, 10]
+# Chips whose GPUs Metal puts into one family: Apple7, Apple8, Apple9 and Apple10. Families do not
+# draw alike: Dawn has workarounds for the shaders of Apple9 alone, and a page hashes the pixels.
+MAC_GPU_FAMILIES: tuple[frozenset[str], ...] = (
+    frozenset({'M1'}),
+    frozenset({'M2'}),
+    frozenset({'M3', 'M4', 'A18'}),
+    frozenset({'M5'}),
+    frozenset({'M6'}),
+)
+MAC_PANEL_LABEL = 'Built-in Retina Display'
+HOST_DEVICE = 'host'
+DEVICE_TABLE: int = 4
+AXES_TABLE: int = 4
+# Chromium of abs draws a Mac with this salt and takes the salts 1 to 7.
 DEVICE_SALT = 6
+CPU_SALT = 101
+MEMORY_SALT = 102
+DISPLAY_SALT = 103
+VERSION_SALT = 104
+AUDIO_SALT = 105
+CAMERA_SALT = 106
+FONTS_SALT = 107
+DOCK_SALT = 108
+# Chromium of abs draws the version of Windows with this salt from this list.
+ABS_VERSION_SALT = 3
+ABS_WINDOWS_VERSIONS: tuple[str, ...] = ('10.0.0', '15.0.0', '19.0.0')
+# Families that Chrome finds on a Windows PC, each with the macOS face that abs draws it with. A
+# {"font_aliases": …} of the identity file replaces the whole table of abs, whose Marlett has the
+# face of Zapf Dingbats: a page finds no Marlett, and nearly every Windows PC has it.
+WINDOWS_IDENTITY_PATH: Path = Path(__file__).resolve().parent / 'windows_identity.json'
+CPU_TIER_PREFERENCE = 'cpu_performance_tier_override'
+ABS_FONTS_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 7)
+# From this build abs has the behaviour of the identity's OS by itself and shows another Mac on a
+# Mac. Without the number of the build, 159.0.8154.113-1: the Info.plist of an own abs has none.
+ABS_IDENTITY_VERSION: tuple[int, ...] = (159, 0, 8154, 113)
+OFFICE_FONTS_PERCENT = 75
+THAI_FONTS_PERCENT = 42
+# What Chrome on D3D11 reports on every Windows GPU. 0x82F9 and 0x82FA are the clip and cull
+# distances, 0x8E5C is MAX_FRAGMENT_INTERPOLATION_OFFSET_OES.
+WEBGL_PARAMETERS_OF_WINDOWS: str = ','.join((
+    'MAX_VIEWPORT_DIMS=32767:32767',
+    'ALIASED_POINT_SIZE_RANGE=1:1024',
+    'MAX_VERTEX_UNIFORM_VECTORS=4095',
+    'MAX_VERTEX_UNIFORM_COMPONENTS=16380',
+    'MAX_UNIFORM_BLOCK_SIZE=65536',
+    'MAX_UNIFORM_BUFFER_BINDINGS=24',
+    'MAX_COMBINED_VERTEX_UNIFORM_COMPONENTS=212988',
+    'MAX_COMBINED_FRAGMENT_UNIFORM_COMPONENTS=200704',
+    'MAX_SAMPLES=8',
+    'MAX_VERTEX_UNIFORM_BLOCKS=12',
+    'MAX_FRAGMENT_UNIFORM_BLOCKS=12',
+    'MAX_COMBINED_UNIFORM_BLOCKS=24',
+    'MAX_TEXTURE_LOD_BIAS=2',
+    'UNIFORM_BUFFER_OFFSET_ALIGNMENT=256',
+    'MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS=120',
+    '0x82F9=8',
+    '0x82FA=8',
+    '0x8E5C=0.4375',
+))
+HIDDEN_WEBGL_EXTENSIONS_OF_WINDOWS: tuple[str, ...] = (
+    'WEBGL_compressed_texture_astc',
+    'WEBGL_compressed_texture_etc',
+    'WEBGL_compressed_texture_etc1',
+    'WEBGL_compressed_texture_pvrtc',
+    'WEBKIT_WEBGL_compressed_texture_pvrtc',
+    'WEBGL_render_shared_exponent',
+)
 # Keys of the identity file that a device sets.
 DEVICE_KEYS: tuple[str, ...] = (
     'gpu_renderer',
@@ -284,7 +1039,13 @@ DEVICE_KEYS: tuple[str, ...] = (
 # new one, and a seed key wins over Profile.seed in the identity file.
 DEVICE_BOUND_KEYS: frozenset[str] = frozenset({
     *DEVICE_KEYS,
+    'dock_height',
+    'force_device_scale_factor',
     'gpu_vendor',
+    'menu_bar_height',
+    'platform_version',
+    'screen_label',
+    'screen_refresh_rate',
     'seed',
     'webgl_extensions',
     'webgl_parameters',
@@ -292,7 +1053,7 @@ DEVICE_BOUND_KEYS: frozenset[str] = frozenset({
     'webgpu_vendor',
 })
 HARDWARE_CONCURRENCY_CHOICES: tuple[int, ...] = (
-    2, 4, 6, 8, 10, 11, 12, 14, 16, 18, 20, 22, 24, 32,
+    2, 4, 6, 8, 10, 11, 12, 14, 15, 16, 18, 20, 22, 24, 28, 32,
 )
 # Chrome 158 reports 2..32 GB on desktop (approximated_device_memory.cc).
 DEVICE_MEMORY_CHOICES: tuple[int, ...] = (2, 4, 8, 16, 32)
@@ -309,12 +1070,14 @@ FINGERPRINT_KEYS: frozenset[str] = frozenset({
     'audio_base_latency',
     'audio_sample_rate',
     'battery',
+    'bound_keys',
     'brand',
     'brand_version',
     'color_depth',
     'color_gamut',
     'device_memory',
     'disable_spoofing',
+    'dock_height',
     'font_aliases',
     'fonts',
     'force_device_scale_factor',
@@ -327,11 +1090,14 @@ FINGERPRINT_KEYS: frozenset[str] = frozenset({
     'lang',
     'locale',
     'media_devices',
+    'menu_bar_height',
     'noise',
     'noise_scope',
     'platform',
     'platform_version',
     'screen_height',
+    'screen_label',
+    'screen_refresh_rate',
     'screen_width',
     'scrollbars',
     'seed',
@@ -362,6 +1128,16 @@ INSTALLATION_MARKER_FILE = 'INSTALLATION_COMPLETE'
 
 # Humanize of the library: channels myuri drives, and the page functions of its host.
 HUMANIZE_CHANNELS: tuple[str, ...] = ('mouse', 'keyboard', 'scroll')
+# Fields whose value a person picks in a popup of Chrome or drags: keys do not fill them.
+HUMANIZE_PICKER_TYPES: frozenset[str] = frozenset({
+    'color',
+    'date',
+    'datetime-local',
+    'month',
+    'range',
+    'time',
+    'week',
+})
 HUMANIZE_MISSING_HINT = 'humanize needs myuri: pip install "antidetect[humanize]"'
 HUMANIZE_VIEWPORT_JS = '() => [innerWidth, innerHeight]'
 # The client origin of an element in its frame, null in the top window, whose viewport is the page.
@@ -371,6 +1147,13 @@ HUMANIZE_FRAME_ORIGIN_JS = (
 )
 # Moves sent before waiting for their answers: a path keeps the rate of a mouse, not of frames.
 HUMANIZE_MAX_PENDING_MOVES = 64
+# Chrome reports no paint for a page without content: such a page counts as painted 3 s after its
+# first byte.
+HUMANIZE_PAINTED_JS = (
+    '() => performance.getEntriesByType("paint").length > 0 '
+    '|| Date.now() - performance.timing.responseStart > 3000'
+)
+HUMANIZE_PAINT_POLLING_MS = 50
 
 # Identity for an HTTP client: curl_cffi target and the navigator values of the headers.
 HTTP_IDENTITY_IMPERSONATE = 'chrome'
@@ -383,11 +1166,163 @@ HTTP_IDENTITY_JS = (
     'platform: data ? data.platform : "", languages: [...navigator.languages] }; }'
 )
 
+# Chrome of a check opens this page and never requests it: the answer comes through CDP.
+CHECK_PAGE_URL = 'https://check.invalid/'
+# No proxy answers on this port: the copy of a check and its extensions reach no network.
+CHECK_PROXY = Proxy(scheme='http', host='127.0.0.1', port=9)
+CHECK_PAGE_JS = """async (hasProxy) => {
+  const read = async () => {
+    const graphics = new OffscreenCanvas(1, 1).getContext('webgl');
+    const names = graphics?.getExtension('WEBGL_debug_renderer_info');
+    const hints = await navigator.userAgentData?.getHighEntropyValues(['platformVersion']);
+    return {
+      user_agent: navigator.userAgent ?? null,
+      platform_version: hints?.platformVersion ?? null,
+      gpu_renderer: names ? graphics.getParameter(names.UNMASKED_RENDERER_WEBGL) : null,
+      hardware_concurrency: navigator.hardwareConcurrency ?? null,
+      device_memory: navigator.deviceMemory ?? null,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      languages: [...(navigator.languages ?? [])],
+    };
+  };
+  const source = new Blob(
+    [`(${read})().then((values) => postMessage(values))`],
+    {type: 'text/javascript'},
+  );
+  const worker = new Worker(URL.createObjectURL(source));
+  const workerValues = await new Promise((resolve, reject) => {
+    worker.onmessage = (event) => resolve(event.data);
+    worker.onerror = (event) => reject(new Error(event.message));
+  });
+  const hosts = new Set();
+  if (hasProxy) {
+    const connection = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:9'}]});
+    await new Promise(async (resolve) => {
+      setTimeout(resolve, 2500);
+      connection.onicecandidate = (event) => {
+        if (event.candidate) {
+          hosts.add(event.candidate.address);
+        } else {
+          resolve();
+        }
+      };
+      connection.createDataChannel('check');
+      await connection.setLocalDescription();
+    });
+    connection.close();
+  }
+  return {
+    page: await read(),
+    worker: workerValues,
+    screen_width: screen.width,
+    screen_height: screen.height,
+    webrtc_hosts: [...hosts],
+  };
+}"""
+CHECKED_KEYS: tuple[str, ...] = (
+    'gpu_renderer',
+    'hardware_concurrency',
+    'device_memory',
+    'platform_version',
+)
+PAGE_VALUE_TITLE_BY_NAME: dict[str, str] = {
+    'user_agent': 'User-Agent',
+    'platform_version': 'version of the system',
+    'gpu_renderer': 'graphics',
+    'hardware_concurrency': 'cores',
+    'device_memory': 'memory',
+    'timezone': 'time zone',
+    'languages': 'languages',
+}
+FINDING_TITLE_BY_CODE: dict[FindingCode, str] = {
+    FindingCode.NO_PROXY: 'No proxy',
+    FindingCode.PROXY_FAILED: 'The proxy does not answer',
+    FindingCode.WEBRTC_LEAK: 'WebRTC does not follow the proxy',
+    FindingCode.EXTENSION_PROXY: 'An extension can switch the proxy off',
+    FindingCode.TIMEZONE_DIFFERS: 'The time zone is not the one of the proxy',
+    FindingCode.KEY_REFUSED: 'abs did not take a fingerprint key',
+    FindingCode.PAGE_DIFFERS: 'A page and its worker see different values',
+    FindingCode.COUNTRY_CHANGED: 'The exit IP moved to another country',
+    FindingCode.SAME_DEVICE: '{neighbours} the same device on the same IP',
+    FindingCode.REAL_DEVICE: 'Sites see your real {computer}',
+}
+FINDING_TEXT_BY_CODE: dict[FindingCode, str] = {
+    FindingCode.NO_PROXY: 'Sites see your own IP and location.',
+    FindingCode.PROXY_FAILED: '{error}.',
+    FindingCode.WEBRTC_LEAK: '{reason}',
+    FindingCode.EXTENSION_PROXY: 'Sites see your real IP then: {names}.',
+    FindingCode.TIMEZONE_DIFFERS: 'A page sees {page_timezone}, the exit IP is in {geo_timezone}.',
+    FindingCode.KEY_REFUSED: '{values}.',
+    FindingCode.PAGE_DIFFERS: 'Not the same: {values}.{cause}',
+    FindingCode.COUNTRY_CHANGED: (
+        '{new_place} now, {old_place} before. Sites can ask to log in again.'
+    ),
+    FindingCode.SAME_DEVICE: 'Sites can take them for one visitor.{cause}',
+    FindingCode.REAL_DEVICE: '{neighbours} it too, sites can link them.{cause}',
+}
+WEBRTC_REAL_TEXT = 'Sites can see your real IP.'
+WEBRTC_OTHER_IP_TEXT = 'A page sees {shown_ips}, the exit IP is {exit_ip}.'
+FINDING_ADVICE_BY_FIX: dict[FindingFix, str] = {
+    FindingFix.PROXY: 'Pick a proxy that fits this profile.',
+    FindingFix.WEBRTC: 'Let WebRTC go only through the proxy.',
+    FindingFix.EXTENSIONS: 'Turn the unpacked extensions of the profile off.',
+    FindingFix.TIMEZONE: 'Let the time zone follow the proxy.',
+    FindingFix.KEYS: 'Repair or delete the key in the fingerprint keys of the profile.',
+    FindingFix.FINGERPRINT: 'A new fingerprint gives it a device of its own.',
+    FindingFix.BROWSER: 'On abs it shows a device of its own.',
+}
+USED_PROFILE_TEXT_BY_CODE: dict[FindingCode, str] = {
+    FindingCode.SAME_DEVICE: (
+        'Change the one that matters less: a new device can bring a login check.'
+    ),
+    FindingCode.REAL_DEVICE: (
+        'If this account works, leave it: a new device can bring a login check.'
+    ),
+}
+NO_DEVICE_LEFT_TEXT = (
+    'This computer has no other device left to show: give each profile its own proxy.'
+)
+
 # Lean profiles: tabs of one site share one renderer (-18 % memory with two tabs per site), and
 # a new profile skips the In-App Payments app (-112 MB idle), which sites cannot reach. Pages see
 # neither. --disable-default-apps goes only to the first start, as it decides what gets installed.
 LEAN_ARGS: tuple[str, ...] = ('--process-per-site',)
 LEAN_FIRST_START_ARGS: tuple[str, ...] = ('--disable-default-apps',)
+
+# Save proxy traffic. Chrome has its own ad filter and runs it only on sites with abusive ads: here
+# it runs on every site, and a page sees its ads blocked, as with an ad blocker. The priority wins
+# over the dry run that Chrome sets for all sites (500).
+AD_FILTER_FEATURE = (
+    'SubresourceFilter:activation_state/enabled/activation_scope/all_sites/activation_priority/1500'
+)
+# The size of the cache is 320 MB on macOS and Linux and 80 MB on Windows by default, eight big
+# sites fill 45 MB.
+TRAFFIC_ARGS: tuple[str, ...] = (
+    '--disable-optimization-guide-model-downloads-for-benchmarking',
+    '--disk-cache-size=1073741824',  # 1 GB
+)
+# A page can start the download of the language model of Chrome, several GB, with
+# LanguageModel.create(). Without the feature availability() is 'unavailable', as on a weak PC.
+AI_MODEL_FEATURE = 'OptimizationGuideModelExecution'
+# Chrome downloads 20 MB of components for a new profile (lists of revoked certificates, ad rules,
+# voices), the same files for every user.
+SHARED_COMPONENTS_PATH: Path = Path.home() / HOME_DATA_DIR / 'components'
+TRAFFIC_EXTENSION_DIR = 'save-traffic'
+TRAFFIC_EXTENSION_NAME = 'Save proxy traffic'
+CUT_REQUEST_TYPES: tuple[str, ...] = (
+    'image',
+    'font',
+    'media',
+)
+# Parts of the addresses of bot checks: 'www.google.com/recaptcha/api2/payload',
+# 'newassets.hcaptcha.com', 'geo.captcha-delivery.com', 'client-api.arkoselabs.com'.
+CHECK_URL_PARTS: tuple[str, ...] = (
+    'arkoselabs',
+    'captcha',
+    'challenges.cloudflare.com',
+    'geetest.com',
+    'geevisit.com',
+)
 
 # Switches patchright adds for test runs: a user's Chrome has none of them, and without field
 # trials and background networking Chrome sends no X-Client-Data and keeps stale components.
@@ -407,6 +1342,10 @@ REMOVED_DEFAULT_ARGS: tuple[str, ...] = (
     '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
 )
 
+# How far from the corner of the work area Chrome opens its first window: screenX is 10 on Windows
+# and Linux, 22 on a Mac.
+WINDOW_OFFSET = 10
+MAC_WINDOW_OFFSET = 22
 WINDOW_SIZES: tuple[tuple[int, int], ...] = (
     (1280, 720),
     (1280, 800),
@@ -421,9 +1360,22 @@ WINDOW_SIZES: tuple[tuple[int, int], ...] = (
 IGNORED_TAB_PREFIXES: tuple[str, ...] = (
     'about:',
     'chrome:',
+    # The address of a tab whose page did not load is chrome-error://chromewebdata/.
+    'chrome-error:',
     'chrome-extension:',
     'devtools:',
     'edge:',
+)
+
+CONTAINER_MARK_PATHS: tuple[Path, ...] = (
+    Path('/.dockerenv'),
+    Path('/run/.containerenv'),
+)
+URL_PREFIXES_WITHOUT_HOST: tuple[str, ...] = (
+    'about:',
+    'data:',
+    'blob:',
+    'view-source:',
 )
 
 LOCAL_HOSTS: frozenset[str] = frozenset({
@@ -432,6 +1384,10 @@ LOCAL_HOSTS: frozenset[str] = frozenset({
     '::1',
 })
 TOKEN_COOKIE = 'antidetect_token'
+OPEN_HOST_HINT: str = (
+    '--host {host} opens the app to the whole network: add --token <token> '
+    'or set ANTIDETECT_TOKEN'
+)
 
 SOCKS_VERSION = 5
 SOCKS_REPLY_SUCCEEDED = 0
@@ -475,7 +1431,9 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'lean',
     'notes',
     'proxy_id',
+    'save_traffic',
     'start_urls',
+    'sticky_session',
     'tags',
     'timezone',
     'webrtc',
@@ -483,6 +1441,48 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'window_width',
 })
 LEGACY_TAG = '1.x'
+GIVEN_PROFILE_FIELDS: frozenset[str] = frozenset({
+    'extensions',
+    'geolocation',
+    'lean',
+    'notes',
+    'save_traffic',
+    'start_urls',
+    'sticky_session',
+    'tags',
+    'webrtc',
+})
+# A null of the API in these takes the value of the exit IP again.
+EMPTIED_PROFILE_FIELDS: frozenset[str] = frozenset({'timezone', 'language'})
+# Chrome reads these fields of a profile only at its start.
+RESTART_FIELDS: tuple[str, ...] = (
+    'browser',
+    'proxy_id',
+    'seed',
+    'fingerprint_platform',
+    'device',
+    'fingerprint_config',
+    'window_width',
+    'window_height',
+    'language',
+    'timezone',
+    'geolocation',
+    'webrtc',
+    'extensions',
+    'cdp',
+    'lean',
+    'save_traffic',
+)
+PROXY_FORMATS_TEXT = (
+    'This is not a proxy. Write socks5://user:pass@host:port, http://host:port, '
+    'host:port:user:pass, user:pass@host:port, or the proxy_id of a saved one.'
+)
+ONLY_ABS_FINGERPRINT_TEXT = (
+    'Only abs has a fingerprint of its own, {profile} runs on {browser}: change its browser to abs'
+)
+HIDDEN_PASSWORD_TEXT = (
+    'The password of this proxy is hidden behind ***: send its proxy_id or the whole address.'
+)
 
 WEBRTC_PROXY_ONLY_POLICY = 'disable_non_proxied_udp'
 PATCHRIGHT_FEATURES_START = 'disabledFeatures = ['
@@ -530,3 +1530,120 @@ PAGE_WORLD_RETRIED_ERRORS = (
     'Execution context was destroyed',
     'Cannot find context with specified id',
 )
+
+# antidetect/cdp_filter.py: the isolated world that a CDP client gets as the world of the page.
+# Chrome does not tell a page the names of isolated worlds.
+CDP_PAGE_WORLD = 'page'
+# Chrome makes isolated worlds only in targets with a DOM: a worker has one context.
+CDP_DOCUMENT_TARGET_TYPES: frozenset[str] = frozenset({
+    'background_page',
+    'iframe',
+    'other',
+    'page',
+    'webview',
+})
+# Answered with an empty result and not sent. Clients send most of them on their own: Playwright
+# reports the light colour scheme to a page on a dark system, Puppeteer sets a page of 800x600.
+CDP_ANSWERED_METHODS: frozenset[str] = frozenset({
+    'Emulation.clearDeviceMetricsOverride',
+    'Emulation.setAutomationOverride',
+    'Emulation.setDeviceMetricsOverride',
+    'Emulation.setEmulatedMedia',
+    'Emulation.setFocusEmulationEnabled',
+    'Emulation.setScrollbarsHidden',
+    'Emulation.setTouchEmulationEnabled',
+    'Page.setFontFamilies',
+    'Runtime.setAsyncCallStackDepth',
+    'Runtime.setCustomObjectFormatterEnabled',
+})
+# Debugger.enable stops at every `debugger` of a page, the scripts of addScriptToEvaluateOnLoad run
+# in the world of the page, the Target methods open a way past the filter.
+CDP_REFUSED_METHODS: frozenset[str] = frozenset({
+    'Debugger.enable',
+    'Page.addScriptToEvaluateOnLoad',
+    'Target.exposeDevToolsProtocol',
+    'Target.sendMessageToTarget',
+})
+# 'ReferenceError: dataLayer is not defined' of a script that wants a variable of the page.
+CDP_MISSING_NAME_PATTERN = (
+    r'^(ReferenceError: .+ is not defined|TypeError: .+ is not a function|'
+    r'TypeError: Cannot read properties of undefined .+)$'
+)
+CDP_MISSING_NAME_HINT = (
+    '(scripts of this connection do not see the JavaScript variables of the page: '
+    'add ?raw=true to the CDP address when they need them)'
+)
+# Chrome runs these commands in the world of the page when they name no context.
+CDP_CONTEXT_PARAMETER_BY_METHOD: dict[str, str] = {
+    'DOM.resolveNode': 'executionContextId',
+    'Runtime.callFunctionOn': 'executionContextId',
+    'Runtime.compileScript': 'executionContextId',
+    'Runtime.evaluate': 'contextId',
+    'Runtime.globalLexicalScopeNames': 'executionContextId',
+    'Runtime.runScript': 'executionContextId',
+}
+# Browser.grantPermissions denies all other permissions: a page then reads 'denied' for
+# clipboard-write and accelerometer, which Chrome grants to every site. Browser.setPermission
+# changes one permission and takes the names of the web.
+CDP_DESCRIPTOR_BY_PERMISSION: dict[str, dict[str, str | bool]] = {
+    'audioCapture': {'name': 'microphone'},
+    'backgroundSync': {'name': 'background-sync'},
+    'clipboardReadWrite': {'name': 'clipboard-read'},
+    'clipboardSanitizedWrite': {'name': 'clipboard-write'},
+    'durableStorage': {'name': 'persistent-storage'},
+    'geolocation': {'name': 'geolocation'},
+    'idleDetection': {'name': 'idle-detection'},
+    'keyboardLock': {'name': 'keyboard-lock'},
+    'localFonts': {'name': 'local-fonts'},
+    'localNetwork': {'name': 'local-network'},
+    'localNetworkAccess': {'name': 'local-network-access'},
+    'loopbackNetwork': {'name': 'loopback-network'},
+    'midi': {'name': 'midi'},
+    'midiSysex': {'name': 'midi', 'sysex': True},
+    'notifications': {'name': 'notifications'},
+    'paymentHandler': {'name': 'payment-handler'},
+    'pointerLock': {'name': 'pointer-lock'},
+    'sensors': {'name': 'accelerometer'},
+    'storageAccess': {'name': 'storage-access'},
+    'videoCapture': {'name': 'camera'},
+    'wakeLockScreen': {'name': 'screen-wake-lock'},
+    'windowManagement': {'name': 'window-management'},
+}
+# Playwright runs this part of its script before a screenshot: it sets caret-color in the style of
+# each input, and a MutationObserver of the page sees it.
+CDP_HIDE_CARET = 'if (hideCaret)'
+# Without Runtime.enable Chrome adds a binding to a new document some ms after the first scripts of
+# the client. This one keeps their calls until then: Playwright 1.52 and older look for the binding
+# only once, Puppeteer keeps its callbacks on it, Patchright puts its own function under its name.
+# V8 drops a call made inside the setter, so the calls go out in a microtask.
+CDP_EARLY_BINDING_SCRIPT = """name => {
+  const payloads = [];
+  let binding;
+  const early = payload => binding ? binding(payload) : payloads.push(payload);
+  let current = early;
+  Object.defineProperty(globalThis, name, {
+    configurable: true,
+    enumerable: true,
+    get: () => current,
+    set: value => {
+      if (!String(value).includes('[native code]')) {
+        current = value;
+        return;
+      }
+      binding = value;
+      queueMicrotask(() => payloads.splice(0).forEach(payload => binding(payload)));
+    },
+  });
+}"""
+CDP_SERVICE_WORKER_FILTER: dict[str, str | bool] = {'type': 'service_worker', 'exclude': True}
+# What Chrome attaches to without a filter.
+CDP_DEFAULT_TARGET_FILTER: tuple[dict[str, str | bool], ...] = (
+    {'type': 'browser', 'exclude': True},
+    {'type': 'tab', 'exclude': True},
+    {},
+)
+CDP_RESTORED_LIFECYCLE: tuple[str, ...] = ('DOMContentLoaded', 'load')
+
+# A person needs a second or more to read a dialog and answer it, a client of CDP 10 ms.
+DIALOG_ANSWER_MIN_S = 1.0
+DIALOG_ANSWER_MAX_S = 3.0
