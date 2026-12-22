@@ -116,6 +116,11 @@ def test_short_ip_keeps_both_ends(ip: str, short_ip: str):
     [
         ('', ''),
         ('Proxy http://u:***@203.0.113.7:1 does not work: Timed out', 'The proxy does not answer (timed out). Check it or pick another one.'),
+        (
+            'Proxy http://bob-s-1:***@gate.example:1 does not work: the proxy refused: 407 No. '
+            'gate.example refused the login with a session id: turn the sticky session off.',
+            'gate.example refused the login with a session id. Turn Keep one IP off.',
+        ),
         ('The saved proxy 12ab34cd does not exist', 'This proxy was deleted. Pick another one, the profile does not start without it.'),
         ('Google Chrome is not installed\nstack of the driver', 'Google Chrome is not installed'),
     ],

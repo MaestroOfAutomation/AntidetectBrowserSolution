@@ -472,6 +472,9 @@ SESSION_REFUSED_TEXT = (
     '{provider} refused the login with a session id. The profile uses the address as you pasted '
     'it.'
 )
+SESSION_LOGIN_REFUSED_TEXT = (
+    '{provider} refused the login with a session id. Turn Keep one IP off.'
+)
 SESSIONS_REFUSED_TEXT = (
     '{provider} refused the login with a session id. {count} use the address as it is saved.'
 )

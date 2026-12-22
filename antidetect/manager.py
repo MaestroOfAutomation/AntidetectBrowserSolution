@@ -29,12 +29,13 @@ from antidetect.constants import (
     EXIT_TEXT_BY_FAILURE,
     OPEN_ELSEWHERE_TEXT,
     RESTART_FIELDS,
+    SESSION_LOGIN_REFUSED,
     SINGLE_EXIT_TEXT,
 )
 from antidetect.cookie_files import CookieFileParser
 from antidetect.cookie_jar import CookieJar, CookiesLockedError, SiteFilter
 from antidetect.exit_renewal import ExitRenewal
-from antidetect.geo import GeoLocator
+from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.history import ProfileHistory
 from antidetect.launcher import BrowserSession, ExitMovedError, Launcher
 from antidetect.leftovers import Leftovers
@@ -67,6 +68,7 @@ from antidetect.structures import (
     ProxyEntry,
     SavedCookies,
     Settings,
+    StickyLogin,
     StickyState,
     StickyStatus,
     utc_now,
@@ -753,6 +755,21 @@ class ProfileManager:
                 waits_for_person=headless is False,
                 known_geo=known_geo,
             )
+
+        except GeoLookupError as error:
+            login: StickyLogin = self.sticky.determine_login(profile)
+            is_session: bool = (
+                login.state is StickyState.ACTIVE
+                and login.port is None
+            )
+            if not is_session or error.failure is not ExitFailure.BAD_LOGIN:
+                raise
+
+            provider: str = login.provider or proxy.host
+            raise GeoLookupError(
+                f'{error}. {provider}{SESSION_LOGIN_REFUSED}',
+                failure=error.failure,
+            ) from error
 
         except OpenOnComputerError as error:
             raise ProfileOpenElsewhereError(str(error)) from error

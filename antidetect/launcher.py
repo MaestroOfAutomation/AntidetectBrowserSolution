@@ -44,6 +44,7 @@ from antidetect.relay import RelayError, SocksRelay
 from antidetect.store import ProxyNotFoundError, ProxyPortsTakenError
 from antidetect.structures import (
     BrowserKind,
+    ExitFailure,
     GeoInfo,
     HeadlessMode,
     LaunchOptions,
@@ -216,6 +217,7 @@ class Launcher:
         if not last_geo:
             raise GeoLookupError(
                 f'Proxy {proxy.masked} does not work: {check.error}',
+                failure=check.failure or ExitFailure.DEAD,
             )
 
         logger.warning(

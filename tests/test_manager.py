@@ -13,6 +13,7 @@ import pytest
 from patchright.async_api import Error as PlaywrightError
 
 from antidetect.browser import ChromeSetup, OpenInContainerError
+from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError, Launcher
 from antidetect.manager import (
     ProfileAlreadyRunningError,
@@ -23,6 +24,7 @@ from antidetect.manager import (
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
+    ExitFailure,
     ExitState,
     GeoInfo,
     HistoryEventKind,
@@ -30,6 +32,7 @@ from antidetect.structures import (
     Profile,
     ProfileFields,
     ProfileStatus,
+    Proxy,
     ProxyCheck,
     ProxyEntry,
     Settings,
@@ -639,6 +642,35 @@ async def test_deleted_proxy_refuses_start(tmp_path: Path):
     with pytest.raises(LAUNCH_ERRORS, match='pick another proxy'):
         await manager.start(profile.profile_id)
     assert manager.determine_status(profile.profile_id) is ProfileStatus.FAILED
+
+
+@pytest.mark.parametrize(
+    ('is_sticky', 'failure', 'ending'),
+    [
+        (True, ExitFailure.BAD_LOGIN, 'refused: 407. gate.example refused the login with a session id: turn the sticky session off.'),
+        (True, ExitFailure.DOWN, 'refused: 407'),
+        (False, ExitFailure.BAD_LOGIN, 'refused: 407'),
+    ],
+)
+async def test_refused_session_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_sticky: bool, failure: ExitFailure, ending: str):
+    """Провайдер не принял логин с id сессии: ошибка старта говорит скрипту, что выключить."""
+    manager = ProfileManager(tmp_path)
+    proxy = manager.store.parser.parse('http://bob:secret@gate.example:8080')
+    proxy_id = manager.store.add_proxies(proxies=[proxy], tags=[])[0].proxy_id
+    manager.store.update_proxy(proxy_id=proxy_id, changes={'sticky_template': '{user}-s-{session}'})
+    profile = manager.store.save_profile(Profile(name='Shop', proxy_id=proxy_id, sticky_session=is_sticky))
+
+    async def launch(launcher: Launcher, proxy: Proxy, **_options):
+        """До браузера дело не доходит: запуск падает на проверке прокси."""
+        await launcher.check_location(proxy=proxy, last_geo=None)
+
+    answer = ProxyCheck(is_ok=False, error='the proxy refused: 407', failure=failure)
+    monkeypatch.setattr(GeoLocator, 'check_proxy', AsyncMock(return_value=answer))
+    monkeypatch.setattr(Launcher, 'launch', launch)
+    with pytest.raises(GeoLookupError) as error:
+        await manager.start(profile.profile_id)
+    assert str(error.value).endswith(ending)
+    assert 'secret' not in str(error.value)
 
 
 async def test_rotation_waits_for_new_ip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

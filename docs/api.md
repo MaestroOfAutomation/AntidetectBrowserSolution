@@ -991,6 +991,8 @@ curl -X PATCH 127.0.0.1:8188/api/profiles/shop-1/sticky -H 'content-type: applic
   -d '{"enabled": true, "template": "{user}-session-{session}"}'
 ```
 
+- `PATCH` does not ask the provider. When it refuses the login with the id, the start answers
+  `proxy_failed` and says so: send `{"enabled": false}`.
 - A session id in the password: `{user}:{password}_session-{session}`.
 - The template belongs to the saved proxy, so all its profiles get it. `null` takes it away.
 - `renew` finds a session or port with a working exit IP that no other profile of the proxy has. Until

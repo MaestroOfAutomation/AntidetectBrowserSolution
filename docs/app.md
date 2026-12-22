@@ -347,7 +347,8 @@ browser runs, the app checks the exit IP and says when the provider has changed 
 - **A provider that the app does not know:** switch on sticky sessions in the dashboard of the provider and
   paste the address it shows. Or write the form of its login into **Session template** in the settings of
   the proxy.
-- **A provider that refuses the id:** the app goes back to the login you pasted and says so.
+- **A provider that refuses the id:** the window goes back to the login you pasted and says so. A script
+  or a terminal gets the reason as the error of the start: turn the sticky session off there.
 
 ```bash
 antidetect sticky shop-1 on        # also: status, off, new-ip

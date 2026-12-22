@@ -431,6 +431,7 @@ NO_OTHER_PORT_TEXT = (
     'Every other port of {proxy} has a profile. Add ports in the settings of the proxy.'
 )
 SAME_IP_TEXT = '{name} has the same IP: take a new one.'
+SESSION_LOGIN_REFUSED = ' refused the login with a session id: turn the sticky session off.'
 OPEN_ELSEWHERE_TEXT = '{profile} runs in another program: close it there first'
 COOKIES_BUSY_TEXT = (
     'Another program works with the cookies of {profile}: try again in a moment'

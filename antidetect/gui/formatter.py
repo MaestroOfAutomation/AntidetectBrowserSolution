@@ -1,12 +1,14 @@
 import re
 from datetime import date, datetime, timedelta
 
+from antidetect.constants import SESSION_LOGIN_REFUSED
 from antidetect.gui.constants import (
     DATA_CENTER_TEXT,
     IDENTITY_REFUSED_PREFIX,
     IDENTITY_REFUSED_TEXT,
     PROXY_DELETED_TEXT,
     PROXY_FAILED_TEXT,
+    SESSION_LOGIN_REFUSED_TEXT,
 )
 from antidetect.network import NetworkCatalog
 from antidetect.structures import (
@@ -192,6 +194,12 @@ class Formatter:
         """
         if not error:
             return ''
+
+        if error.endswith(SESSION_LOGIN_REFUSED):
+            reason: str = error.removesuffix(SESSION_LOGIN_REFUSED)
+            return SESSION_LOGIN_REFUSED_TEXT.format(
+                provider=reason.rsplit('. ', 1)[-1],
+            )
 
         if error.startswith('Proxy ') and ' does not work: ' in error:
             return PROXY_FAILED_TEXT.format(reason=self.proxy_error(error))
