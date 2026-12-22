@@ -72,6 +72,7 @@ from antidetect.constants import (
     MAC_SHADER_CACHE_ARG,
     MAC_WINDOW_OFFSET,
     MISSING_EXECUTABLE_TEXT,
+    NETWORK_SANDBOX_FEATURE,
     NO_SANDBOX_ENV,
     OPEN_IN_CONTAINER_TEXT,
     PAINT_HOLDING_FEATURE,
@@ -1210,6 +1211,8 @@ class ChromeSetup:
         # Google Chrome loads the folders of --disable-extensions-except once this feature is off.
         if plan.extension_paths and plan.profile.browser is BrowserKind.CHROME:
             features.append(EXTENSIONS_EXCEPT_FEATURE)
+        if sys.platform == 'win32' and plan.profile.browser is BrowserKind.CHROMIUM:
+            features.append(NETWORK_SANDBOX_FEATURE)
         if plan.browser_proxy and plan.profile.browser is BrowserKind.ABS:
             features.append(DNS_UPGRADE_FEATURE)
         for trial in field_trials:

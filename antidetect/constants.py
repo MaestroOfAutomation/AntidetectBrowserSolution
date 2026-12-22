@@ -1001,6 +1001,11 @@ RESOLVER_RULES_ARG = '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE {host}'
 # chrome.cloudflare-dns.com by itself, past the proxy. The resolver rule above stops it, but abs
 # starts without the rule.
 DNS_UPGRADE_FEATURE = 'DnsOverHttpsUpgrade'
+# Chromium runs with its field trials for tests, Google Chrome does not. On Windows they put the
+# network service into a container, which cannot read the folder of Playwright: "Sandbox cannot
+# access executable ...\ms-playwright\chromium-1248\...\chrome.exe ... Access is denied. (0x5)".
+# The service starts again without the container, and the first page fails with net::ERR_ABORTED.
+NETWORK_SANDBOX_FEATURE = 'NetworkServiceSandbox'
 HEADLESS_WARNING = (
     'This browser tells sites that it has no window: start it with a window, or with '
     'headless=virtual on Linux'

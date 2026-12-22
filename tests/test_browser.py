@@ -286,6 +286,32 @@ def test_field_trials_by_version(
     assert ('FencedFrames' not in find_features(args, '--disable-features=')) is has_fenced_frames
 
 
+@pytest.mark.parametrize(
+    ('platform', 'browser', 'is_off'),
+    [
+        ('win32', BrowserKind.CHROMIUM, True),
+        ('win32', BrowserKind.CHROME, False),
+        ('darwin', BrowserKind.CHROMIUM, False),
+        ('linux', BrowserKind.CHROMIUM, False),
+    ],
+)
+@pytest.mark.parametrize('extension_paths', [[], ['/ext/own']])
+def test_network_sandbox_off_in_chromium(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    browser: BrowserKind,
+    is_off: bool,
+    extension_paths: list[str],
+):
+    """Песочница сетевой службы на Windows не читает папку Playwright, служба стартует второй раз, и первая страница Chromium падает с ERR_ABORTED. Ключ при этом один на все выключенные функции."""
+    monkeypatch.setattr(sys, 'platform', platform)
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), extension_paths=extension_paths)
+    disabled = find_features(ChromeSetup(Settings()).generate_args(plan), '--disable-features=')
+    assert ('NetworkServiceSandbox' in disabled) is is_off
+    assert UPTIME_FEATURE in disabled
+
+
 def has_field_trial_switches(folder: Path, browser: BrowserKind) -> bool:
     """Есть ли среди ключей запуска исследования Google: либо все, либо ни одного."""
     args = ChromeSetup(Settings()).generate_args(make_plan(folder, Profile(name='Shop', browser=browser)))
