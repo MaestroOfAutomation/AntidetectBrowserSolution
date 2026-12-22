@@ -61,7 +61,9 @@ An app installed with a fixed version, such as `antidetect==2.10.0`, stays on it
 
 Before the first start of a new release the app copies profiles, proxies and settings into
 `backups/before-<version>` of the data folder. `README.txt` there says how to take them back. The copy
-has the passwords of your proxies and no cookies: delete it when everything works.
+has the passwords of your proxies and no cookies: delete it when everything works. Version 3.0 does not know
+that profiles of one pasted login have session ids of their own: after a return to it they share one IP
+again. Update, and each profile gets its IP back.
 
 The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
 `logs/gui.log`: the app offers once to delete the old logs, and the **Logs** page does it later.
@@ -79,7 +81,7 @@ A switch in Settings → Behaviour turns it off.
 </picture>
 </p>
 
-- A profile has its own cookies, logins, history, tabs, proxy, time zone, language, geolocation and
+- A profile has its own cookies, logins, visited pages, tabs, proxy, time zone, language, geolocation and
   WebRTC policy, and on abs its own device. Time zone, language and geolocation follow the exit IP
   unless you set them.
 - Many sites keep a login in a cookie that Chrome deletes at its next start. Profiles keep it, with the
@@ -124,6 +126,26 @@ The copy opens no site and has no cookies, logins or extensions of the Chrome We
 running, and the check then leaves its proxy alone. The check says when the exit IP is from a data center: sites
 block such an IP or ask for a captcha more often. How else a site rates the IP and what you do there, it cannot
 tell.
+
+### History of a profile
+
+When a site suddenly asks to confirm a login, **History…** in the menu of the profile says what changed for it:
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-history-dark.png">
+  <img alt="The history of a profile: today it went out in Warsaw instead of New York, three days ago it got another device after a reset" src="screenshots/gui-history-light.png">
+</picture>
+</p>
+
+Every start is in it, also from a script, the terminal or the API, with its exit IP, device, browser and
+extensions. `before: PL Warsaw` under one of them is what sites saw at the start before. Resets, imported cookies
+and another IP of an open browser have lines of their own.
+
+The app keeps up to 200 events of the last 90 days in `history.jsonl` in the folder of the profile, without the
+names of sites, the logins of proxies and your own IP. A reset leaves the history, a copy of the profile starts a
+new one. Another IP of an open browser gets into it after **New IP** and with **Keep one IP**, otherwise the next
+start shows it. Starts in 3.0 and older versions are missing.
 
 ### Profiles with the same device
 
@@ -294,8 +316,8 @@ formats come from the documentation of the providers, not from tests with their 
 
 ### Start over with a profile
 
-- **Reset browser data…** deletes cookies, logins, history and saved tabs. The next start has a new exit IP
-  where the proxy has another one. Settings, proxy and tags stay. In a terminal it is `antidetect reset shop-1`, and `--keep-ip` keeps the IP.
+- **Reset browser data…** deletes cookies, logins, visited pages and saved tabs. The next start has a new exit IP
+  where the proxy has another one. Settings, proxy, tags and **History…** stay. In a terminal it is `antidetect reset shop-1`, and `--keep-ip` keeps the IP.
 - **New fingerprint…** draws the device of an abs profile anew. **Also delete cookies and logins** and **Also
   take a new IP** are switches in its dialog: with the old cookies or the old IP, sites can link the two devices.
   With the cookies kept, sites see a login from a new computer and can ask to confirm it. **Bring it back** in
