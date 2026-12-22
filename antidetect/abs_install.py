@@ -73,7 +73,7 @@ class AbsInstallation:
         return tuple(int(number) for number in numbers)
 
     @staticmethod
-    def _determine_machine() -> str:
+    def determine_machine() -> str:
         """
         Return the processor of this computer: 'arm64' on Apple silicon, also for Python on Rosetta.
         """
@@ -95,7 +95,9 @@ class AbsInstallation:
         """
         Return the platform of abs archives for this computer, None when abs has no build for it.
         """
-        return ABS_TARGET_BY_SYSTEM.get((sys.platform, self._determine_machine()))
+        return ABS_TARGET_BY_SYSTEM.get(
+            (sys.platform, self.determine_machine()),
+        )
 
     @staticmethod
     def find_binary(path: Path) -> Path | None:

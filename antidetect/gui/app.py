@@ -230,6 +230,11 @@ class GuiShell:
             else:
                 ui.label('Quit the app, then run this command.')
             CodeBlock.add(self.state.installation.update_command, language='bash')
+            if self.state.installation.arm_package:
+                ui.label(
+                    'The app runs on a Python for Intel and gets one for Apple silicon. '
+                    'Google Chrome then opens faster, and sites get another audio value from it.',
+                )
             if can_update and running_text:
                 ui.label(f'{running_text} Profiles with a window start again after the update.')
             ui.link('What is new', f'{RELEASES_URL}/tag/v{version}', new_tab=True)

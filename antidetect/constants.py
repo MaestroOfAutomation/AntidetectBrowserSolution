@@ -41,10 +41,19 @@ UPDATE_COMMAND_BY_INSTALL_KIND: dict[InstallKind, str] = {
     InstallKind.PIP: f'pip install -U {PACKAGE_NAME}',
 }
 # uv and pipx leave a file in the environment of a tool: '.../uv/tools/antidetect/uv-receipt.toml'.
+UV_RECEIPT_FILE = 'uv-receipt.toml'
 INSTALL_KIND_BY_MARKER_FILE: dict[str, InstallKind] = {
-    'uv-receipt.toml': InstallKind.UV_TOOL,
+    UV_RECEIPT_FILE: InstallKind.UV_TOOL,
     'pipx_metadata.json': InstallKind.PIPX,
 }
+ARM_PYTHON = 'cpython-3.13-macos-aarch64-none'
+# Trap: 'uv tool upgrade --python' deletes the old environment first, a network that breaks then
+# leaves no app. The new one is downloaded and started apart, the move itself needs no network.
+MOVE_TO_ARM_SCRIPT = (
+    '{ "$1" tool run --isolated --python "$2" --from "$3" antidetect --version'
+    ' && "$1" tool upgrade --offline --python "$2" antidetect; }'
+    ' || "$1" tool upgrade antidetect'
+)
 DOCKER_MARKER_PATH: Path = Path('/.dockerenv')
 # The folder of the uv installer, out of PATH of an app started from a shortcut.
 UV_INSTALL_PATH: Path = Path.home() / '.local' / 'bin'

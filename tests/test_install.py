@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from antidetect import __version__, install
+from antidetect.abs_install import AbsInstallation
 from antidetect.constants import REOPEN_ENV, UPDATED_TO_ENV, UPDATER_PATH
 from antidetect.install import Installation, ShortcutError
 from antidetect.structures import InstallKind
@@ -224,6 +225,77 @@ def test_update_argv_finds_uv_of_installer(monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setattr(install.shutil, 'which', lambda name: None)
     monkeypatch.setattr(install, 'UV_INSTALL_PATH', tmp_path)
     assert Installation().determine_update_argv() == [str(tmp_path / uv_name), 'tool', 'upgrade', 'antidetect']
+
+
+def make_intel_tool(monkeypatch: pytest.MonkeyPatch, prefix_path: Path, requirements: str) -> Installation:
+    """Приложение из uv tool install с Python для Intel на Маке с Apple silicon."""
+    (prefix_path / 'uv-receipt.toml').write_text(f'[tool]\nrequirements = [{requirements}]\n', encoding='utf-8')
+    monkeypatch.setattr(sys, 'prefix', str(prefix_path))
+    monkeypatch.setattr(install.platform, 'machine', lambda: 'x86_64')
+    monkeypatch.setattr(AbsInstallation, 'determine_machine', staticmethod(lambda: 'arm64'))
+    monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: InstallKind.UV_TOOL))
+
+    return Installation()
+
+
+@pytest.mark.parametrize(
+    ('requirements', 'package'),
+    [
+        ('{ name = "antidetect", extras = ["native"] }', 'antidetect[native]'),
+        ('{ name = "pandas" }, { name = "antidetect" }', 'antidetect[]'),
+        ('{ name = "antidetect", path = "/tmp/antidetect-3.1.0-py3-none-any.whl" }', None),
+        ('{ name = "antidetect", specifier = "==3.1.0" }', None),
+    ],
+)
+def test_update_moves_intel_python(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    requirements: str,
+    package: str | None,
+):
+    """Обновление меняет Python для Intel на родной с теми же дополнениями, а поставленное из файла обновляет как раньше."""
+    installation = make_intel_tool(monkeypatch, tmp_path, requirements)
+    monkeypatch.setattr(install.shutil, 'which', {'uv': '/opt/bin/uv'}.get)
+    argv = installation.determine_update_argv()
+    if package:
+        assert argv[-3:] == ['/opt/bin/uv', 'cpython-3.13-macos-aarch64-none', package]
+        assert installation.update_command == 'uv tool upgrade --python cpython-3.13-macos-aarch64-none antidetect'
+    else:
+        assert argv == ['/opt/bin/uv', 'tool', 'upgrade', 'antidetect']
+        assert installation.update_command == 'uv tool upgrade antidetect'
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='на Windows нет /bin/sh, а команда только для macOS')
+@pytest.mark.parametrize(
+    ('failed_option', 'calls', 'exit_code'),
+    [
+        ('no failure', ['run --isolated', 'upgrade --offline'], 0),
+        ('--isolated', ['run --isolated', 'upgrade antidetect'], 0),
+        ('--offline', ['run --isolated', 'upgrade --offline', 'upgrade antidetect'], 0),
+        ('tool', ['run --isolated', 'upgrade antidetect'], 1),
+    ],
+)
+def test_move_to_arm_falls_back(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    failed_option: str,
+    calls: list[str],
+    exit_code: int,
+):
+    """Новое окружение не скачалось, не запустилось или не встало: приложение обновляется на прежнем Python."""
+    uv_path = tmp_path / 'uv'
+    uv_path.write_text(
+        f'#!/bin/sh\necho "$2 $3" >> "{tmp_path}/calls"\ncase "$*" in *"{failed_option}"*) exit 1 ;; esac\n',
+        encoding='utf-8',
+    )
+    uv_path.chmod(0o755)
+    installation = make_intel_tool(monkeypatch, tmp_path, '{ name = "antidetect", extras = ["native"] }')
+    monkeypatch.setattr(install.shutil, 'which', {'uv': str(uv_path)}.get)
+    log_path = tmp_path / 'update.log'
+    plan = {'start': [], 'cwd': str(tmp_path), 'log_path': str(log_path), 'env': {}}
+    Updater({'update': installation.determine_update_argv(), **plan}).run_update()
+    assert (tmp_path / 'calls').read_text(encoding='utf-8').splitlines() == calls
+    assert log_path.read_text(encoding='utf-8').splitlines()[-1] == f'Exit code: {exit_code}'
 
 
 @pytest.mark.parametrize(

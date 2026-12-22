@@ -1,26 +1,31 @@
 import importlib.util
 import json
 import os
+import platform
 import plistlib
 import shlex
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import aiohttp
 from loguru import logger
 
 from antidetect import __version__
+from antidetect.abs_install import AbsInstallation
 from antidetect.constants import (
     APP_BUNDLE_ID,
     APP_DESCRIPTION,
     APP_TITLE,
+    ARM_PYTHON,
     DESKTOP_ENTRY_FILE,
     DOCKER_MARKER_PATH,
     GUI_SCRIPT,
     ICONS_PATH,
     INSTALL_KIND_BY_MARKER_FILE,
+    MOVE_TO_ARM_SCRIPT,
     PACKAGE_NAME,
     PYPI_JSON_URL,
     REOPEN_ENV,
@@ -29,6 +34,7 @@ from antidetect.constants import (
     UPDATED_TO_ENV,
     UPDATER_PATH,
     UV_INSTALL_PATH,
+    UV_RECEIPT_FILE,
 )
 from antidetect.structures import InstallKind, UpdatePlan
 from antidetect.updater import CREATION_FLAGS
@@ -47,6 +53,7 @@ class Installation:
 
     def __init__(self):
         self.kind: InstallKind = self.determine_kind()
+        self.arm_package: str | None = self._find_arm_package()
         self.timeout_s: float = 10.0
         self.update_process: subprocess.Popen | None = None
 
@@ -55,6 +62,9 @@ class Installation:
         """
         Return the command that updates this installation.
         """
+        if self.arm_package:
+            return f'uv tool upgrade --python {ARM_PYTHON} {PACKAGE_NAME}'
+
         return UPDATE_COMMAND_BY_INSTALL_KIND[self.kind]
 
     @property
@@ -94,6 +104,28 @@ class Installation:
             return InstallKind.UVX
 
         return InstallKind.PIP
+
+    def _find_arm_package(self) -> str | None:
+        """
+        Return the package that uv moves off a Python for Intel: 'antidetect[native]'.
+        """
+        if (
+                self.kind is not InstallKind.UV_TOOL
+                or platform.machine() == AbsInstallation.determine_machine()
+        ):
+            return None
+
+        receipt_path: Path = Path(sys.prefix) / UV_RECEIPT_FILE
+        receipt: dict = tomllib.loads(receipt_path.read_text(encoding='utf-8'))
+        for requirement in receipt['tool']['requirements']:
+            # uv adds 'path' for a wheel and 'specifier' for a version that the user has pinned.
+            is_from_pypi: bool = requirement.keys() <= {'name', 'extras'}
+            if requirement['name'] == PACKAGE_NAME and is_from_pypi:
+                extras: str = ','.join(requirement.get('extras', []))
+
+                return f'{PACKAGE_NAME}[{extras}]'
+
+        return None
 
     @staticmethod
     def _parse_version(version: str) -> tuple[int, ...] | None:
@@ -151,6 +183,16 @@ class Installation:
         """
         if self.kind is InstallKind.UV_TOOL:
             uv_path: str | None = self._find_program('uv')
+            if uv_path and self.arm_package:
+                return [
+                    '/bin/sh',
+                    '-c',
+                    MOVE_TO_ARM_SCRIPT,
+                    'sh',
+                    uv_path,
+                    ARM_PYTHON,
+                    self.arm_package,
+                ]
 
             return [uv_path, 'tool', 'upgrade', PACKAGE_NAME] if uv_path else None
 
