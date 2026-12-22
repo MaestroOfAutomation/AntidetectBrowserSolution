@@ -287,7 +287,7 @@ class ProxyFamilies:
                 newcomers = []
             has_choice: bool = self.has_choice(self.store.get_proxy(proxy_id))
             for profile in owners + newcomers:
-                # The first profile keeps the session id that came with the address.
+                # The first profile keeps the 'mine1234' of 'bob-session-mine1234'.
                 if has_choice or profile.proxy_id != self.store.get_profile(
                         profile.profile_id,
                 ).proxy_id:
@@ -316,7 +316,11 @@ class ProxyFamilies:
                 and not self.sticky.find_exit(profile=profile, login=login)
             )
             if is_new:
-                profiles_by_proxy.setdefault(profile.proxy_id, []).append(profile)
+                new_profiles: list[Profile] = profiles_by_proxy.setdefault(
+                    profile.proxy_id,
+                    [],
+                )
+                new_profiles.append(profile)
         trials: list[SessionTrial] = await asyncio.gather(*(
             self.sticky.try_session(profiles[0])
             for profiles in profiles_by_proxy.values()

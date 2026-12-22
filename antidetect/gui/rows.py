@@ -785,6 +785,7 @@ class RowGenerator:
         """
         counts: ChildCounts = self.count_children(children)
         proxy: Proxy = self.store.parse_proxy(entry)
+        kind: FamilyKind = self.families.determine_kind(entry)
         short_host: str = self.formatter.short_ip(proxy.host)
         reasons: list[dict[str, str]] = self._generate_reasons(
             exits=self.texts.describe_row(
@@ -802,9 +803,7 @@ class RowGenerator:
             else short_host,
             'port': f':{proxy.server.rsplit(":", 1)[1]}',
             'reasons': reasons,
-            'is_expandable': bool(
-                profiles or self.families.determine_kind(entry) is not FamilyKind.SINGLE,
-            ),
+            'is_expandable': bool(profiles or kind is not FamilyKind.SINGLE),
             'details': ' · '.join(
                 part
                 for part in (proxy.scheme, proxy.username)

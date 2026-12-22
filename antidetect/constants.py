@@ -639,7 +639,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         options=(('-sessTime-', '120'),),
         lifetime_s=60 * 60 * 2,  # 2 hours
     ),
-    # Static residential proxies of 711Proxy have the port 30000 and take no session.
+    # Workaround: port 30000 of 711Proxy is for static residential proxies, they take no session.
     StickyProvider(
         name='711Proxy',
         hosts=('*.711proxy.com',),
@@ -672,7 +672,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         options=(('-t-', '120'),),
         lifetime_s=60 * 60 * 2,  # 2 hours
     ),
-    # IPFoxy takes 1440 minutes too, but not with a state or a city in the login.
+    # Workaround: '-ttl-1440' of IPFoxy does not work with a state or a city in the login.
     StickyProvider(
         name='IPFoxy',
         hosts=('*.ipfoxy.io',),

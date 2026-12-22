@@ -28,6 +28,7 @@ from antidetect.gui.widgets import (
     Toast,
 )
 from antidetect.proxy_family import ProxyFamilies
+from antidetect.sticky import StickySessions
 from antidetect.store import ProxyPortsTakenError
 from antidetect.structures import (
     FamilyKind,
@@ -426,7 +427,8 @@ class ProxiesPage(TablePage):
                 browser=self.state.determine_default_browser(),
                 proxy_id=proxy_id,
             )
-            switches: dict[str, bool] = self.state.manager.sticky.determine_switches(
+            sticky: StickySessions = self.state.manager.sticky
+            switches: dict[str, bool] = sticky.determine_switches(
                 profile=draft,
                 keep_one_ip=preview.is_kept,
             )

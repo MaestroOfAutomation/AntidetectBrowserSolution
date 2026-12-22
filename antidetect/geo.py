@@ -344,19 +344,6 @@ class GeoLocator:
 
         return None
 
-    async def watch_proxy(self, proxy: Proxy) -> ProxyCheck:
-        """
-        Check a proxy and find if its exit IP changes by itself.
-        """
-        check: ProxyCheck = await self.check_proxy(proxy)
-        if check.is_ok:
-            check.ip_changes = await self._find_ip_change(
-                proxy=proxy,
-                exit_ip=check.geo.ip,
-            )
-
-        return check
-
     async def check_proxy(self, proxy: Proxy) -> ProxyCheck:
         """
         Fetch the location through the proxy and time it.
@@ -375,3 +362,16 @@ class GeoLocator:
         latency_ms: int = round((monotonic() - started_at) * 1000)
 
         return ProxyCheck(is_ok=True, geo=geo, latency_ms=latency_ms)
+
+    async def watch_proxy(self, proxy: Proxy) -> ProxyCheck:
+        """
+        Check a proxy and find if its exit IP changes by itself.
+        """
+        check: ProxyCheck = await self.check_proxy(proxy)
+        if check.is_ok:
+            check.ip_changes = await self._find_ip_change(
+                proxy=proxy,
+                exit_ip=check.geo.ip,
+            )
+
+        return check

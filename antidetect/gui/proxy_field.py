@@ -37,7 +37,11 @@ from antidetect.gui.widgets import (
 )
 from antidetect.proxy import ProxyFormatError
 from antidetect.proxy_family import ProxyFamilies
-from antidetect.sticky import StickySessionError, StickyTemplateError
+from antidetect.sticky import (
+    StickySessionError,
+    StickySessions,
+    StickyTemplateError,
+)
 from antidetect.store import ProxyNotFoundError, Store
 from antidetect.structures import Profile, Proxy, ProxyCheck, ProxyEntry
 
@@ -627,7 +631,8 @@ class ProxyField:
             name='',
             proxy_id=entry.proxy_id,
         )
-        switches: dict[str, bool] = self.state.manager.sticky.determine_switches(
+        sticky: StickySessions = self.state.manager.sticky
+        switches: dict[str, bool] = sticky.determine_switches(
             profile=profile,
             keep_one_ip=True,
         )

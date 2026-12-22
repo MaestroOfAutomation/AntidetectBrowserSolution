@@ -132,8 +132,8 @@ class IpPreview:
         """
         Show what so many profiles get from proxies, 'left_count' of them get no port.
         """
-        if [entry.url for entry in entries] != [entry.url for entry in self.entries]:
-            # Those that are on the proxy already keep the switch that the user turned off.
+        urls: list[str] = [entry.url for entry in entries]
+        if urls != [entry.url for entry in self.entries]:
             self.keep_one_ip = not owners or any(
                 owner.sticky_session
                 for owner in owners
