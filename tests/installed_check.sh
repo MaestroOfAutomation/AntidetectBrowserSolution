@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Приложение после install.sh или install.ps1: файлы этого коммита, браузеры, страница, ярлыки.
-# Только для CI: ярлыки удаляет.
+# Приложение после install.sh или install.ps1: файлы этого коммита, браузеры, cookies, страница и
+# ярлыки. Только для CI: ярлыки удаляет.
 set -euo pipefail
 
 PATH="$HOME/.local/bin:$PATH"
@@ -16,6 +16,7 @@ package_path="$("$python" -I -c 'import antidetect, pathlib; print(pathlib.Path(
 diff --recursive --brief --strip-trailing-cr --exclude __pycache__ antidetect "$package_path"
 
 antidetect browsers
+"$python" tests/cookies_check.py chrome
 antidetect gui --no-show --port 8199 &
 gui_pid=$!
 curl --silent --fail --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8199/ > /dev/null

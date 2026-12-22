@@ -73,6 +73,13 @@ jobs:
         env:
           ANTIDETECT_NO_SANDBOX: ${{ runner.os == 'Linux' && '1' || '0' }}
         run: python tests/window_check.py window-report/chromium chromium
+      # ci.yml does the same with Google Chrome.
+      - name: Cookies of a closed Chromium profile
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          ANTIDETECT_NO_SANDBOX: ${{ runner.os == 'Linux' && '1' || '0' }}
+        run: python tests/cookies_check.py chromium
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
