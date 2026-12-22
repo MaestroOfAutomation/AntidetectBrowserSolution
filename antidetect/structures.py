@@ -659,6 +659,122 @@ class FindingFix(StrEnum):
     BROWSER = 'browser'
 
 
+class HistoryEventKind(StrEnum):
+    """
+    Kind of an event in the history of a profile.
+    """
+    STARTED = 'started'
+    EXIT_CHANGED = 'exit_changed'
+    COOKIES_IMPORTED = 'cookies_imported'
+    RESET = 'reset'
+
+
+class HistoryChangeCode(StrEnum):
+    """
+    Change that sites saw since the start before.
+    """
+    COUNTRY = 'country'
+    OWN_IP = 'own_ip'
+    PROXY = 'proxy'
+    DEVICE = 'device'
+    FINGERPRINT = 'fingerprint'
+    BROWSER = 'browser'
+    WINDOW = 'window'
+    EXTENSIONS = 'extensions'
+
+
+class HistoryChange(BaseModel):
+    """
+    Change that sites saw, with what was there before.
+    """
+    code: HistoryChangeCode = Field(
+        description=(
+            'country: the exit IP is in another country. own_ip: the IP of the computer, before '
+            'that a proxy. proxy: the other way round. device: another device. fingerprint: the '
+            'same device with another `seed` or `fingerprint_config`. browser: another browser. '
+            'window: no window after a start with one, or the other way round, when sites see '
+            'it. extensions: another set of unpacked extensions.'
+        ),
+    )
+    before: str | None = Field(
+        default=None,
+        description='What was there before, in words. Null for fingerprint.',
+        examples=['DE Berlin'],
+    )
+
+
+class HistoryEvent(StoredModel):
+    """
+    Start of a profile with what sites saw, a new exit IP of a running one, an import of cookies or
+    a reset.
+    """
+    event: HistoryEventKind = Field(
+        description=(
+            'started: the browser opened. exit_changed: the exit IP changed while it was open. '
+            'cookies_imported: cookies came from a file. reset: cookies, logins and tabs were '
+            'deleted.'
+        ),
+    )
+    at: datetime = Field(default_factory=utc_now)
+    stopped_at: datetime | None = Field(
+        default=None,
+        description='Null: the browser runs, or the app or the script quit before it.',
+    )
+    browser: BrowserKind | None = None
+    browser_version: str | None = Field(default=None, examples=['159.0.8154.113-1'])
+    headless: bool | None = Field(default=None, description='The browser had no window.')
+    device: str | None = Field(
+        default=None,
+        description='Device that sites saw.',
+        examples=['Windows · Laptop · Core i7-1255U'],
+    )
+    fingerprint: str | None = Field(
+        default=None,
+        description=(
+            'Mark of the fingerprint: another one after a change of `seed`, `device` or '
+            '`fingerprint_config`. Null: Chrome and Chromium show the computer itself.'
+        ),
+        examples=['5f1c09ab'],
+    )
+    screen_width: int | None = Field(
+        default=None,
+        description='Null: sites saw the screen of the computer.',
+        examples=[1920],
+    )
+    screen_height: int | None = Field(default=None, examples=[1080])
+    has_proxy: bool | None = Field(
+        default=None,
+        description='False: sites saw the IP of the computer, which is not kept here.',
+    )
+    geo: GeoInfo | None = Field(
+        default=None,
+        description=(
+            'Exit IP that sites saw, with its place. Null with a proxy: it did not answer at '
+            'the start.'
+        ),
+    )
+    ip_changes: bool | None = Field(
+        default=None,
+        description=(
+            'True: the proxy gives another IP with each request, and sites saw more than this '
+            'one. Null: no check has told it.'
+        ),
+    )
+    extension_names: list[str] = Field(
+        default=[],
+        description='Folders of the unpacked extensions that the browser loaded.',
+        examples=[['sample-wallet']],
+    )
+    cookie_count: int | None = Field(default=None, description='Imported cookies.')
+    changes: list[HistoryChange] = Field(
+        default=[],
+        description=(
+            'What sites saw changed since the start before. They often ask to confirm a login '
+            'then.'
+        ),
+    )
+
+
 class ProfileFinding(BaseModel):
     """
     Problem of a profile with the way to repair it.

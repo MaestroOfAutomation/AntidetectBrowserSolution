@@ -72,6 +72,7 @@ NATIVE_WINDOW_PLATFORMS: frozenset[str] = frozenset({
 PROFILES_DIR = 'profiles'
 FOLDER_LOCK_FILE = 'folder.lock'
 PROFILE_FILE = 'profile.json'
+HISTORY_FILE = 'history.jsonl'
 PROFILES_LOCK_FILE = 'profiles.lock'
 PROXIES_FILE = 'proxies.json'
 PROXIES_LOCK_FILE = 'proxies.lock'
