@@ -399,8 +399,7 @@ container at a time, a second container on the same volume gets an error with th
 In a checkout `docker compose up --build` builds the image and keeps profiles in `./docker-data`.
 
 Browsers run with a window on a virtual display. The image has Google Chrome and Chromium; abs
-has no Linux build yet. The image for arm64 has Chromium only, which detectors that look for the
-Google Chrome brand flag: run the image on amd64.
+has no Linux build yet. The published image is for amd64: on arm64 build it in a checkout.
 Without a GPU Chrome has no WebGL. Without a proxy the clock of the container is UTC: set `TZ` to
 the zone of the server, or give profiles a proxy.
 
