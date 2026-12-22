@@ -1484,6 +1484,8 @@ class ChromeSetup:
             fingerprint['locale'] = ','.join(plan.languages)
         if plan.geolocation:
             fingerprint['geolocation'] = f'{plan.geolocation[0]},{plan.geolocation[1]}'
+        elif not plan.profile.geolocation:
+            fingerprint['geolocation'] = 'real'
         if plan.webrtc_ip:
             fingerprint['webrtc_ip'] = plan.webrtc_ip
         # abs skips a null key: {"webrtc_ip": null} leaves WebRTC without candidates again.

@@ -763,6 +763,23 @@ def test_abs_identity_follows_exit_ip(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
+    ('fields', 'geo', 'geolocation'),
+    [
+        ({}, BERLIN, '52.52,13.4'),
+        ({}, None, None),
+        ({'geolocation': False}, BERLIN, 'real'),
+        ({'geolocation': False}, None, 'real'),
+        ({'geolocation': False, 'fingerprint_config': {'geolocation': '48.85,2.35'}}, BERLIN, '48.85,2.35'),
+    ],
+)
+def test_abs_location_without_place(tmp_path: Path, fields: dict, geo: GeoInfo | None, geolocation: str | None):
+    """Без прокси ключа нет, и abs сама отвечает странице отказом, а с выключенным местом прокси спрашивает компьютер."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, **fields)
+    fingerprint = ChromeSetup(Settings()).generate_fingerprint(make_plan(tmp_path, profile, geo=geo))
+    assert fingerprint.get('geolocation') == geolocation
+
+
+@pytest.mark.parametrize(
     ('policy', 'browser_proxy', 'webrtc_ip'),
     [
         (WebRtcPolicy.PROXY_ONLY, 'socks5://127.0.0.1:1080', '203.0.113.10'),
