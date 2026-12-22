@@ -1,6 +1,7 @@
 import pytest
 from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 from starlette.websockets import WebSocketDisconnect
 
 from antidetect.gui.guard import AccessGuard
@@ -103,14 +104,24 @@ def test_foreign_link_opens_no_api(path: str):
     assert typed.status_code != 403
 
 
-@pytest.mark.parametrize('token', ['my secret; "1"', 'пароль'])
+@pytest.mark.parametrize('token', ['my secret; "1"', 'пароль', 'clé'])
 def test_token_takes_any_characters(token: str):
-    """Токен с пробелом, кавычкой или кириллицей работает в заголовке, в ссылке и потом в куке."""
+    """Токен с пробелом, кавычкой или не из ASCII работает в заголовке, в ссылке и потом в куке."""
     base_url = 'http://192.168.1.10:8188'
     assert make_client(token, base_url=base_url).get('/api/ping', headers={'X-Token': token.encode()}).status_code == 200
     client = make_client(token, base_url=base_url)
     assert client.get('/', params={'token': token}).status_code == 200
     assert client.get('/api/ping').status_code == 200
+
+
+@pytest.mark.parametrize(('header', 'status_code'), [(b'cl\xe9', 200), (b'cl\xc3\xa9', 200), (b'cl\xe8', 401)])
+async def test_token_header_in_both_encodings(header: bytes, status_code: int):
+    """Букву é токена requests шлёт в latin-1, а curl в UTF-8: подходят оба заголовка."""
+    # TestClient сам переводит заголовки в UTF-8, ASGITransport отдаёт байты как есть.
+    transport = ASGITransport(app=make_client('clé').app)
+    async with AsyncClient(transport=transport, base_url='http://127.0.0.1:8188') as client:
+        answer = await client.get('/api/ping', headers={'X-Token': header})
+    assert answer.status_code == status_code
 
 
 def test_guard_closes_foreign_page_websocket():

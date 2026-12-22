@@ -83,6 +83,18 @@ class AccessGuard:
 
         return unquote(cookie[TOKEN_COOKIE].value) if TOKEN_COOKIE in cookie else ''
 
+    def is_token(self, text: str) -> bool:
+        """
+        Check if a request has the token.
+        """
+        # The header of 'clé' comes as b'cl\xe9' from requests and as b'cl\xc3\xa9' from curl.
+        header_text: str = self.token.encode().decode('latin-1')
+
+        return any(
+            secrets.compare_digest(text.encode(), token.encode())
+            for token in (self.token, header_text)
+        )
+
     def find_denial(
         self,
         headers: dict[str, str],
@@ -93,8 +105,7 @@ class AccessGuard:
         Check the token, or the host and the page of a request when there is no token.
         """
         if self.token:
-            token: str = self.extract_token(headers=headers, query=query)
-            if secrets.compare_digest(token.encode(), self.token.encode()):
+            if self.is_token(self.extract_token(headers=headers, query=query)):
                 return None
 
             return ApiError(
@@ -162,7 +173,7 @@ class AccessGuard:
             return
 
         headers: dict[str, str] = {
-            name.decode('latin-1').lower(): value.decode('utf-8', errors='replace')
+            name.decode('latin-1').lower(): value.decode('latin-1')
             for name, value in scope['headers']
         }
         query: dict[str, list[str]] = parse_qs(scope.get('query_string', b'').decode('latin-1'))
