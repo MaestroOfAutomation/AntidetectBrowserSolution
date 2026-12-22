@@ -40,6 +40,8 @@ jobs:
         os: [ubuntu-24.04, windows-2025]
         python: ['3.11', '3.15']
     runs-on: ${{ matrix.os }}
+    # A test that hangs keeps the machine for 6 hours without a limit.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,6 +118,7 @@ jobs:
     needs: package
     if: github.workflow == 'CI'
     runs-on: macos-15
+    timeout-minutes: 20
     env:
       UV_FIND_LINKS: ${{ github.workspace }}/dist
     steps:
@@ -167,6 +170,7 @@ jobs:
         # The published image is for amd64: a release does not wait for arm64.
         os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-24.04", "ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
