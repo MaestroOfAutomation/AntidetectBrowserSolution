@@ -1,9 +1,11 @@
+from antidetect.ai.structures import AfterRun, RunStatus, TalkKind, ValueKind, Verdict
 from antidetect.constants import (
     EXTENSION_PROXY_PERMISSION,
     EXTENSION_WEBRTC_PERMISSION,
+    NEW_PROFILE_ID,
     PLATFORM_TITLE_BY_NAME,
 )
-from antidetect.gui.structures import ScriptExample, StartRisk
+from antidetect.gui.structures import NumberRow, ScriptExample, StartRisk
 from antidetect.structures import (
     BrowserKind,
     CookieFormat,
@@ -37,6 +39,172 @@ DARK_SURFACE_COLOR = '#1b1f21'
 DARK_PAGE_COLOR = '#141718'
 CHROME_DOWNLOAD_URL = 'https://www.google.com/chrome/'
 REFRESH_INTERVAL_S = 0.5
+AI_PROVIDER_TITLES: dict[str, str] = {
+    'venice': 'Venice',
+    'openrouter': 'OpenRouter',
+    'local': 'This computer',
+    'other': 'Other',
+}
+TASK_PLACEHOLDER = (
+    'What to do, in your words. For example: open nordhaus.example and find the Arno two-seat sofa '
+    'in green. Write down its price, the cost of delivery to {city} and the first delivery day.'
+)
+TASK_VALUES_HINT = (
+    'Words in {braces} are values: type them, take them from a list or let the AI make them up. '
+    'Passwords stay on this computer, the AI does not get them. '
+    'Paying by card is not safe yet: leave card numbers out.'
+)
+CARD_WARNING = (
+    'Not safe yet: the number can be typed wrong or reach the AI. Pay by hand.'
+)
+BRAND_NAME = 'ABS'
+BRAND_MARK = (
+    '<svg viewBox="0 0 64 64" aria-hidden="true"><path class="brand-plate" d="M14 0H50A14 14 0 0 1 '
+    '64 14V50A14 14 0 0 1 50 64H14A14 14 0 0 1 0 50V14A14 14 0 0 1 14 0Z"/><path '
+    'class="brand-letter" fill-rule="evenodd" d="M22 13.5H53V53.5H44V50.5C41.4 52.5 37.6 53.5 33 '
+    '53.5H22A12 12 0 0 1 10 41.5V25.5A12 12 0 0 1 22 13.5ZM22 22.0A3 3 0 0 0 19 25.0V42.0A3 3 0 0'
+    ' 0 22 45.0H44V22.0Z"/></svg>'
+)
+PLACE_TITLES: dict[str, str] = {NEW_PROFILE_ID: 'New profiles', 'own': 'My profiles'}
+NEW_PROFILES_HINT = 'The start creates them, each does the task once. They stay after it.'
+OWN_PROFILES_HINT = 'Each chosen profile does the task once, with its own cookies and proxy.'
+VALUE_KIND_TITLES: dict[str, str] = {
+    ValueKind.OWN.value: 'I type it',
+    ValueKind.LIST.value: 'From a list',
+    ValueKind.MADE.value: 'AI makes it',
+    ValueKind.PASSWORD.value: 'Random password',
+}
+LIST_PART_TITLES: dict[int, str] = {
+    0: 'Whole line',
+    1: 'Part 1',
+    2: 'Part 2',
+    3: 'Part 3',
+    4: 'Part 4',
+}
+AUTOMATION_TAB_TITLES: dict[str, str] = {
+    'tasks': 'Tasks',
+    'results': 'Results',
+    'lists': 'Lists',
+    'experience': 'Experience',
+}
+AFTER_RUN_TITLES: dict[str, str] = {
+    AfterRun.KEEP_UNSUCCESSFUL.value: 'Close it after a success',
+    AfterRun.CLOSE.value: 'Always close it',
+    AfterRun.KEEP.value: 'Leave it open',
+}
+RUN_VIEW_TITLES: dict[str, str] = {
+    'steps': 'Steps',
+    'pictures': 'Screenshots',
+    'details': 'Details',
+    'talk': 'AI talk',
+}
+TALK_TITLE_BY_KIND: dict[TalkKind, str] = {
+    TalkKind.VALUES: 'Make up the values',
+    TalkKind.STEP: 'What to do on the page',
+    TalkKind.VERDICT: 'Check the result',
+    TalkKind.NOTES: 'Write down the experience',
+}
+VERDICT_TITLES: dict[str, str] = {
+    Verdict.SUCCESS.value: 'Success',
+    Verdict.FAILED.value: 'Failed',
+    Verdict.UNCLEAR.value: 'Unclear',
+}
+VERDICT_LOOK_BY_VALUE: dict[str, str] = {
+    Verdict.SUCCESS.value: 'ok',
+    Verdict.FAILED.value: 'bad',
+    Verdict.UNCLEAR.value: 'warn',
+}
+LIST_TEXT = (
+    'A list is a text file with one value per line, for example emails. A run takes the top line '
+    'out, so no value is used twice.'
+)
+LIST_FILE_HINT = 'A .txt file in this folder is a list too, other programs can add lines to it.'
+LIST_PLACEHOLDER = (
+    'One per line. A line can have parts: ann@mail.example:password, then {email} takes part 1 '
+    'and {mail password} part 2.'
+)
+SHOWN_LINE_COUNT = 200
+RULES_PLACEHOLDER = 'For example: never accept newsletters. Choose the cheapest delivery.'
+RULES_HINT = 'The AI follows them in every task.'
+EXPERIENCE_TEXT = (
+    'After a run the AI writes down how a site works, and every next task there starts with it. '
+    'Correct it when it is wrong.'
+)
+AI_SOURCES_HINT = (
+    'Connect as many as you like, each task chooses its own. The AI gets the text and the '
+    'screenshots of the pages, from the IP of this computer and not through the proxy of a profile.'
+)
+RUN_TITLE_BY_STATUS: dict[RunStatus, str] = {
+    RunStatus.WAITING: 'Waiting',
+    RunStatus.RUNNING: 'Working',
+    RunStatus.ASKING: 'Needs you',
+    RunStatus.DONE: 'Done',
+    RunStatus.FAILED: 'Failed',
+    RunStatus.STOPPED: 'Stopped',
+}
+RUN_LOOK_BY_STATUS: dict[RunStatus, str] = {
+    RunStatus.WAITING: 'muted',
+    RunStatus.RUNNING: 'muted',
+    RunStatus.ASKING: 'warn',
+    RunStatus.DONE: 'ok',
+    RunStatus.FAILED: 'bad',
+    RunStatus.STOPPED: 'muted',
+}
+AI_KEY_HINT = 'It stays on this computer and goes only to this provider.'
+AI_LOCAL_TEXT = 'Ollama or LM Studio with a model that sees pictures. Pages stay on this computer.'
+AI_OTHER_TEXT = (
+    'Any provider with the chat API of OpenAI. A server in your own network needs no key.'
+)
+AI_KEY_DROPPED_TEXT = 'The key was for {host}. Add the key of the new address.'
+AI_LOCAL_MISSING_TEXT = 'No model server found. Start Ollama or LM Studio, then look again.'
+FIVE_SIM_KEY_URL = 'https://5sim.net/settings/security'
+WHOLE_AI_FIELDS: frozenset[str] = frozenset({'five_sim_max_numbers'})
+FIVE_SIM_NUMBER_ROWS: tuple[NumberRow, ...] = (
+    NumberRow(
+        title='Pay at most',
+        field_name='five_sim_max_price',
+        unit_s=1.0,
+        least=0.01,
+        most=1000.0,
+        suffix='',
+        hint='For one number, in the money of your account.',
+    ),
+    NumberRow(
+        title='Send again after',
+        field_name='five_sim_resend_s',
+        unit_s=60.0,
+        least=0.0,
+        most=30.0,
+        suffix='min',
+        hint='No code yet: the AI asks the site to send it again. 0 turns this off.',
+    ),
+    NumberRow(
+        title='Cancel after',
+        field_name='five_sim_wait_s',
+        unit_s=60.0,
+        least=0.5,
+        most=30.0,
+        suffix='min',
+        hint=(
+            'Still no code: the app cancels the number, 5sim returns the money. A number lives '
+            '5 to 30 minutes.'
+        ),
+    ),
+    NumberRow(
+        title='Try numbers',
+        field_name='five_sim_max_numbers',
+        unit_s=1.0,
+        least=1.0,
+        most=20.0,
+        suffix='',
+        hint='In one run, then the AI asks you. 5sim limits accounts that cancel very often.',
+    ),
+)
+FIVE_SIM_TASK_HINT = 'A task can say its own time: wait 10 minutes for the code.'
+FIVE_SIM_TEXT = (
+    'A task in one profile can rent a number at 5sim and read its messages. The money is yours. '
+    'In several profiles at once the AI asks you for each number.'
+)
 BULK_START_CONCURRENCY = 3
 LOG_LINES_LIMIT = 500
 NATIVE_WINDOW_SIZE: tuple[int, int] = (1280, 860)
@@ -96,6 +264,9 @@ RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
 OWN_IP_PLACE = 'Your own IP and location'
 WINDOW_NEEDED_TEXT = (
     '{count} not started: sites can notice that their browser has no window. Start them with one.'
+)
+WINDOWLESS_PROFILES_TEXT = (
+    '{names}: sites can notice that their browser has no window. Start them with one.'
 )
 THROWAWAY_NOTE = 'Made by a script, vanishes after it closes. Give it another name to keep it.'
 BROWSER_PATH_FIELDS: frozenset[str] = frozenset({'chrome_path', 'abs_path'})

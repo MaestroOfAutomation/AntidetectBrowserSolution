@@ -19,7 +19,6 @@ from nicegui.events import GenericEventArguments
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallError
 from antidetect.constants import (
-    APP_TITLE,
     ICONS_PATH,
     LOCAL_HOSTS,
     REOPEN_ENV,
@@ -28,6 +27,8 @@ from antidetect.constants import (
 from antidetect.gui.api import LocalApi
 from antidetect.gui.connect import ConnectDialog
 from antidetect.gui.constants import (
+    BRAND_MARK,
+    BRAND_NAME,
     COOKIE_IMPORT_STOPS_TEXT,
     COPY_SCRIPT,
     DARK_MODE_BY_THEME,
@@ -52,6 +53,7 @@ from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
+from antidetect.gui.tasks import TasksPage
 from antidetect.gui.widgets import Buttons, CodeBlock, ConfirmDialog, Toast
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager
@@ -100,6 +102,7 @@ class GuiShell:
         )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
+        self.tasks_page: TasksPage = TasksPage(state)
         self.settings_page: SettingsPage = SettingsPage(
             state=state,
             api_port=api_port,
@@ -108,6 +111,7 @@ class GuiShell:
         self.logs_page: LogsPage = LogsPage(state)
         self.item_by_page: dict[str, SideItem] = {}
         self.running_label: ui.label | None = None
+        self.asking_label: ui.label | None = None
         self.update_item: SideItem | None = None
         self.theme_item: SideItem | None = None
         self.dark: ui.dark_mode | None = None
@@ -147,6 +151,12 @@ class GuiShell:
         if browser_count:
             noun: str = 'browser' if browser_count == 1 else 'browsers'
             sentences.append(f'{browser_count} open {noun} will close.')
+        run_count: int = self.state.ai.count_busy()
+        if run_count:
+            runs: str = '1 run. Quitting stops it.'
+            if run_count > 1:
+                runs = f'{run_count} runs. Quitting stops them.'
+            sentences.append(f'AI automation works on {runs}')
         import_text: str = self._generate_import_text()
         if import_text:
             sentences.append(import_text)
@@ -181,6 +191,8 @@ class GuiShell:
         self.state.save_forms()
         self.state.cancel_starts(self.store.profile_by_id)
         try:
+            # Trap: a run whose browser closes ends as failed, and the next one of its queue starts.
+            await self.state.ai.stop_all()
             await self.state.manager.stop_all()
 
         finally:
@@ -339,6 +351,8 @@ class GuiShell:
         """
         running_count: int = self._count_running()
         self.running_label.set_text(f'{running_count} running' if running_count else '')
+        asking_count: int = self.state.ai.count_asking()
+        self.asking_label.set_text(f'{asking_count} ask' if asking_count else '')
         self.update_item.set_visibility(bool(self.state.latest_version))
         self.update_item.show_title(f'Update to {self.state.latest_version}')
 
@@ -349,6 +363,9 @@ class GuiShell:
         self.panels.set_value(page)
         if page == 'settings':
             self.settings_page.extension_list.show_rows()
+            self.settings_page.ai_settings.show_sources()
+        if page == 'tasks':
+            background_tasks.create(self.tasks_page.show_opened())
         for name, item in self.item_by_page.items():
             if name == page:
                 item.classes(add='active').props['aria-current'] = 'page'
@@ -382,13 +399,16 @@ class GuiShell:
         pages: list[tuple[str, str, str]] = [
             ('profiles', 'Profiles', 'group'),
             ('proxies', 'Proxies', 'dns'),
+            ('tasks', 'AI automation', 'smart_toy'),
             ('settings', 'Settings', 'settings'),
             ('logs', 'Logs', 'article'),
         ]
         with ui.element('nav').classes('side'):
             with ui.element('div').classes('side-title'):
-                ui.label('Antidetect').classes('side-name')
-                ui.label(__version__).classes('hint')
+                ui.html(BRAND_MARK, sanitize=False).classes('brand')
+                with ui.element('div').classes('side-word'):
+                    ui.label(BRAND_NAME).classes('side-name')
+                    ui.label(__version__).classes('hint')
             for name, title, icon in pages:
                 self.item_by_page[name] = SideItem(
                     title=title,
@@ -397,6 +417,9 @@ class GuiShell:
                 )
             with self.item_by_page['profiles']:
                 self.running_label = ui.label().classes('side-count')
+            with self.item_by_page['tasks']:
+                self.asking_label = ui.label().classes('side-count warn')
+                self.asking_label.props('title="Runs that wait for your answer"')
             ui.element('div').classes('space')
             self.update_item = SideItem(
                 title='Update',
@@ -441,6 +464,8 @@ class GuiShell:
                 ).render()
             with ui.tab_panel('proxies').props('tabindex=-1'):
                 self.proxies_page.render()
+            with ui.tab_panel('tasks').props('tabindex=-1'):
+                self.tasks_page.render()
             with ui.tab_panel('settings').props('tabindex=-1'):
                 self.settings_page.render()
             with ui.tab_panel('logs').props('tabindex=-1'):
@@ -469,7 +494,7 @@ class GuiShell:
             dark=DARK_SURFACE_COLOR,
             dark_page=DARK_PAGE_COLOR,
         )
-        ui.page_title(APP_TITLE)
+        ui.page_title(BRAND_NAME)
         ui.on('clipboard', self._report_copy)
         with ui.element('div').classes('shell'):
             self._add_sidebar()
@@ -644,10 +669,12 @@ class GuiServer:
         app.on_shutdown(
             lambda: self.state.cancel_starts(self.manager.store.profile_by_id),
         )
+        app.on_shutdown(self.state.ai.stop_all)
         app.on_shutdown(self.manager.stop_all)
         app.on_shutdown(self._close_window)
         app.on_startup(self.update_worker)
         app.on_startup(self.manager.throwaway_worker)
+        app.on_startup(self.state.ai.close_left_numbers)
         app.on_startup(
             partial(asyncio.to_thread, self.manager.leftovers.delete_all),
         )
@@ -675,7 +702,7 @@ class GuiServer:
         ui.run(
             host=host,
             port=self.api_port,
-            title=APP_TITLE,
+            title=BRAND_NAME,
             favicon=favicon_path,
             native=native,
             window_size=NATIVE_WINDOW_SIZE if native else None,

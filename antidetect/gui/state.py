@@ -6,6 +6,7 @@ from pathlib import Path
 from loguru import logger
 
 from antidetect.abs_install import AbsInstallation, AbsInstallError
+from antidetect.ai.service import AiService
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import LOGS_DIR, OLD_GUI_LOGS, UPDATE_LOG_FILE
 from antidetect.gui.autosave import Autosave
@@ -42,6 +43,7 @@ class GuiState:
     def __init__(self, manager: ProfileManager):
         self.manager: ProfileManager = manager
         self.families: ProxyFamilies = ProxyFamilies(manager)
+        self.ai: AiService = AiService(manager)
         self.version: int = 0
         self.is_local: bool = True
         self.log_lines: list[str] = []

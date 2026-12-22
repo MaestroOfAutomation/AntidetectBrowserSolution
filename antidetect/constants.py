@@ -97,8 +97,15 @@ EXTRA_FILE_SUFFIX = '-extra.json'
 VERSION_FILE = 'version.json'
 BACKUPS_DIR = 'backups'
 BACKUP_README_FILE = 'README.txt'
+BACKUP_PATTERNS: tuple[str, ...] = (
+    '*.json',
+    'profiles/*/*.json',
+    'ai/*.json',
+    'ai/*/task.json',
+    'ai/lists/*.txt',
+)
 BACKUP_README = """\
-Profiles, proxies and settings as they were before the first start of version {version}.
+Profiles, proxies, settings and tasks as they were before the first start of version {version}.
 
 The version that you had opens the data folder as it is. Take this copy only when something is
 wrong with the profiles after the update:
@@ -107,10 +114,11 @@ wrong with the profiles after the update:
 2. Copy everything from this folder into {data_path}, over the files there.
 3. Install the version that you had, such as: uv tool install antidetect=={old_version}
 
-Cookies and other data of the browsers are not in this copy. They stay in their folders.
+Cookies and other data of the browsers and the runs of tasks are not in this copy. They stay in
+their folders. The lists in ai/lists have the lines again that tasks took after the update.
 
-proxies.json has the passwords of your proxies. The app does not need this folder: delete it when
-everything works.
+This copy has the passwords of your proxies, the keys of your AIs and the values of your tasks.
+The app does not need this folder: delete it when everything works.
 """
 # Version 2.10 writes 'profile.json' and the other files again with only these fields.
 FIELDS_OF_2_10_BY_FILE: dict[str, frozenset[str]] = {
@@ -1857,6 +1865,9 @@ CONTAINER_MARK_PATHS: tuple[Path, ...] = (
     Path('/.dockerenv'),
     Path('/run/.containerenv'),
 )
+# '127.0.0.1' inside a container is the container. Docker Desktop has this name for the computer,
+# on Linux 'docker run --add-host=host.docker.internal:host-gateway' adds it.
+CONTAINER_COMPUTER_HOST = 'host.docker.internal'
 URL_PREFIXES_WITHOUT_HOST: tuple[str, ...] = (
     'about:',
     'data:',
@@ -1869,6 +1880,14 @@ LOCAL_HOSTS: frozenset[str] = frozenset({
     'localhost',
     '::1',
 })
+# No public site has these endings.
+LOCAL_HOST_ENDINGS: tuple[str, ...] = (
+    '.home.arpa',
+    '.internal',
+    '.lan',
+    '.local',
+    '.localhost',
+)
 TOKEN_COOKIE = 'antidetect_token'
 OPEN_HOST_HINT: str = (
     '--host {host} opens the app to the whole network: add --token <token> '
@@ -2148,3 +2167,5 @@ CDP_CONTENT_LIMIT_EVENTS: frozenset[str] = frozenset({'firstPaint', 'load'})
 # A person needs a second or more to read a dialog and answer it, a client of CDP 10 ms.
 DIALOG_ANSWER_MIN_S = 1.0
 DIALOG_ANSWER_MAX_S = 3.0
+# In place of a profile_id: the values typed for profiles that the start creates.
+NEW_PROFILE_ID = 'new'

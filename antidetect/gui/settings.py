@@ -10,6 +10,7 @@ from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
 from antidetect.constants import ABS_APP_DIR
+from antidetect.gui.ai_settings import AiSettings
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.browser_field import BrowserDownload
 from antidetect.gui.constants import (
@@ -64,6 +65,7 @@ class SettingsPage:
 
     def __init__(self, state: GuiState, api_port: int, api_token: str | None):
         self.state: GuiState = state
+        self.ai_settings: AiSettings = AiSettings(state)
         self.store: Store = state.manager.store
         self.installation: AbsInstallation = state.abs_installation
         self.api_port: int = api_port
@@ -495,7 +497,7 @@ class SettingsPage:
         token_header: str = ' -H "X-Token: $ANTIDETECT_TOKEN"' if self.api_token else ''
         address: str = f'localhost:{self.api_port}'
         with ui.element('div').classes('settings-section'):
-            PropertySheet.add_title('Automation')
+            PropertySheet.add_title('Scripts and API')
             ui.label(f'The local API runs on port {self.api_port}, {access}.')
             ui.label('For a ready script pick Connect a script… in the menu of a profile.')
             CodeBlock.add(
@@ -565,6 +567,7 @@ class SettingsPage:
                 self.browsers_box = ui.element('div').classes('w-full')
                 self._add_path_rows()
             self._add_behaviour_section()
+            self.ai_settings.render()
             self._add_api_section()
             self._add_folders_section()
             self._add_about_section()

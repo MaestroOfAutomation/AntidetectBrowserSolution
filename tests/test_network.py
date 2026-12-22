@@ -26,3 +26,25 @@ def test_owner_has_name_and_number():
     """Владелец назван с номером сети, неизвестный не назван никак."""
     assert NetworkCatalog.describe(make_geo(64500, 'Example Hosting GmbH')) == 'Example Hosting GmbH (AS64500)'
     assert NetworkCatalog.describe(make_geo(None)) == ''
+
+
+@pytest.mark.parametrize(('host', 'is_local'), [
+    ('127.0.0.1', True),
+    ('::1', True),
+    ('192.168.1.10', True),
+    ('100.100.1.1', True),
+    ('localhost.', True),
+    ('ollama', True),
+    ('nas.local', True),
+    ('host.docker.internal', True),
+    ('127.1', True),
+    ('0x7f.1', True),
+    ('2130706433', True),
+    ('8.8.8.8', False),
+    ('api.venice.ai', False),
+    ('local.example', False),
+    ('', False),
+])
+def test_local_hosts(host: str, is_local: bool):
+    """Свой компьютер и своя сеть узнаются и по имени, и по записи адреса числом, которую понимает Chrome."""
+    assert NetworkCatalog.is_local_host(host) is is_local
