@@ -299,9 +299,13 @@ class GuiShell:
             return
 
         if self.state.installation.is_newer(version):
-            reason: str = self.state.read_update_error()
-            log_path: str = str(self.state.update_log_path)
-            Toast.error(f'Version {version} did not install, see {log_path}. {reason}')
+            Toast.error(
+                f'Version {version} did not install, the app is still {__version__}. '
+                f'Wait a few minutes and press Update to {version} on the left again. '
+                'If that does not help, quit the app and run this in a terminal: '
+                f'{self.state.installation.update_command}. '
+                f'The output of the update is in {self.state.update_log_path}.',
+            )
             return
 
         self.store.forget_update()

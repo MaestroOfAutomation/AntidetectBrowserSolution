@@ -608,7 +608,7 @@ def test_first_start_of_release_copies_files(tmp_path, monkeypatch: pytest.Monke
     assert (backup_path / 'proxies.json').stat().st_mode == (tmp_path / 'proxies.json').stat().st_mode
     assert str(tmp_path) in (backup_path / 'README.txt').read_text(encoding='utf-8')
     old_version_by_copy = {
-        path.parent.name: re.search(r'antidetect==(\S+)', path.read_text(encoding='utf-8'))[1]
+        path.parent.name: re.search(r'"antidetect\[native]==(\S+)"', path.read_text(encoding='utf-8'))[1]
         for path in (tmp_path / 'backups').glob('*/README.txt')
     }
     assert old_version_by_copy == {'before-3.0.0': '2.10.0', 'before-3.0.2': '3.0.0', 'before-3.1.0': '3.0.2'}
