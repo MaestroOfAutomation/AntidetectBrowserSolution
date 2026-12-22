@@ -79,7 +79,7 @@ class FingerprintSummarizer:
 
         return CANVAS_HOST_TEXT
 
-    def _generate_device_lines(
+    def generate_device_lines(
         self,
         plan: LaunchPlan,
         fingerprint: dict[str, JsonValue],
@@ -146,7 +146,7 @@ class FingerprintSummarizer:
         return notes
 
     @staticmethod
-    def _generate_webrtc_line(
+    def generate_webrtc_line(
         plan: LaunchPlan,
         geo: GeoInfo | None,
     ) -> SummaryLine:
@@ -241,7 +241,7 @@ class FingerprintSummarizer:
         )
         lines: list[SummaryLine] = []
         if setup.is_identity_enabled(profile):
-            lines = self._generate_device_lines(
+            lines = self.generate_device_lines(
                 plan=plan,
                 fingerprint=setup.generate_fingerprint(plan),
             )
@@ -254,7 +254,7 @@ class FingerprintSummarizer:
             lines.append(SummaryLine(title='Place', value=OWN_PLACE_TEXT))
         else:
             lines += self._generate_place_lines(plan=plan, geo=geo)
-            lines.append(self._generate_webrtc_line(plan=plan, geo=geo))
+            lines.append(self.generate_webrtc_line(plan=plan, geo=geo))
         notes += self._generate_place_notes(plan=plan, geo=geo)
 
         return FingerprintSummary(lines=lines, notes=notes)

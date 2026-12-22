@@ -1067,6 +1067,13 @@ class ChromeSetup:
 
         return device.screen_width, device.screen_height
 
+    @staticmethod
+    def generate_computer_title() -> str:
+        """
+        Generate the name of this computer: 'This Mac', 'This computer'.
+        """
+        return 'This Mac' if sys.platform == 'darwin' else 'This computer'
+
     def generate_device_title(self, profile: Profile) -> str:
         """
         Generate the device that sites see: 'Windows · Laptop · Core i7-13650HX',
@@ -1076,7 +1083,7 @@ class ChromeSetup:
             profile,
         )
         if not platform:
-            return 'This Mac' if sys.platform == 'darwin' else 'This computer'
+            return self.generate_computer_title()
 
         catalog: DeviceCatalog = DeviceCatalog()
         device: DevicePreset = catalog.determine_device(

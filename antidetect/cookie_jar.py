@@ -2,6 +2,7 @@ import asyncio
 import json
 import shutil
 import sqlite3
+from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, closing
 from functools import partial
@@ -86,6 +87,22 @@ class SiteFilter:
             '.'.join(labels[index:])
             for index in range(len(labels))
         ]
+
+    @classmethod
+    def count_by_site(cls, cookies: list[SiteCookie]) -> Counter[str]:
+        """
+        Count cookies by the highest domain that has some: 'pay.shop.example' -> 'shop.example'.
+        """
+        hosts: set[str] = {cookie.host for cookie in cookies}
+
+        return Counter(
+            next(
+                parent
+                for parent in reversed(cls.list_parents(cookie.host))
+                if parent in hosts
+            )
+            for cookie in cookies
+        )
 
     def _is_inside(self, host: str) -> bool:
         """
@@ -243,6 +260,13 @@ class CookieJar:
             if 'partitionKeyOpaque' not in raw_cookie
         ]
 
+    async def list_open(self, session: BrowserSession) -> list[SiteCookie]:
+        """
+        Return the cookies of a running browser without a look into its pages.
+        """
+        async with self._open_devtools(session) as devtools:
+            return await self._request_cookies(devtools)
+
     async def _request_bound_sites(self, session: BrowserSession) -> list[str]:
         """
         Return the sites that tie a login to the browser: ['bank.example'].
@@ -292,8 +316,7 @@ class CookieJar:
         """
         Read the cookies of a running browser with the sites that tie a login to it.
         """
-        async with self._open_devtools(session) as devtools:
-            cookies: list[SiteCookie] = await self._request_cookies(devtools)
+        cookies: list[SiteCookie] = await self.list_open(session)
         bound_sites: list[str] = []
         if has_bound_logins:
             bound_sites = await self._request_bound_sites(session)

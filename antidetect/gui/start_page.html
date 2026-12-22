@@ -1,0 +1,73 @@
+<style>
+/* The colours of theme.css. */
+:root { color-scheme: light; --bg: #ffffff; --line: #dfe3e5; --line-strong: #87929a; --chip: #f2f5f5;
+        --text: #16191b; --text-2: #566067; --accent: #0f5c7a; --ok: #1a7f37; --bad: #b42318;
+        --warn: #8a5a00; --on-sign: #ffffff;
+        --font-text: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI",
+                     system-ui, "Noto Sans", sans-serif;
+        --font-mono: ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, monospace; }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #141718; --line: #2b3134; --line-strong: #6b767b;
+        --chip: #1f2426; --text: #e7ebec; --text-2: #a3adb2; --accent: #7cc0da; --ok: #4cc26b;
+        --bad: #ff8a7a; --warn: #e3b341; --on-sign: #141718; }
+*, ::before, ::after { box-sizing: border-box; }
+* { margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--text); font: 400 14px/20px var(--font-text);
+       overflow-wrap: anywhere; }
+main { max-width: 1120px; margin: 0 auto; padding: 56px 40px 48px; }
+ul, ol { list-style: none; }
+
+header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 40px; }
+h1 { font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -0.01em;
+     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tags li { padding: 1px 8px; border-radius: 4px; background: var(--chip); font-size: 13px;
+           max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clock { text-align: right; }
+.time { font-size: 32px; line-height: 40px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.muted { color: var(--text-2); }
+
+.route { display: grid; margin-top: 48px; }
+.route.long { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.8fr); }
+.route.short { grid-template-columns: minmax(0, 1fr) minmax(0, 3.2fr); }
+.stop { position: relative; padding: 28px 24px 0 0; }
+.stop::before { content: ''; position: absolute; left: 0; top: 0; width: 12px; height: 12px;
+                border-radius: 6px; border: 2px solid var(--line-strong); background: var(--bg); }
+.stop:not(:last-child)::after { content: ''; position: absolute; left: 16px; right: 4px; top: 5px;
+                                border-top: 2px solid var(--line-strong); }
+.stop:last-child::before { background: var(--accent); border-color: var(--accent); }
+.stop.bad:last-child::before { background: var(--bg); border-color: var(--line-strong); }
+.stop.bad:not(:last-child)::before { border-color: var(--bad); }
+.stop.bad::after { border-top: 2px dashed var(--bad); }
+.stop h2 { font-size: 13px; line-height: 16px; font-weight: 400; color: var(--text-2); }
+.stop .value { margin-top: 4px; font-size: 16px; line-height: 24px; font-weight: 500; }
+.stop:last-child .value { font-size: 24px; line-height: 32px; font-weight: 600; margin-top: 0; }
+.stop li { color: var(--text-2); }
+.stop:last-child li:first-child { color: var(--text); }
+.stop.bad:not(:last-child) li:last-child { color: var(--bad); }
+.address { font-family: var(--font-mono); font-size: 0.95em; }
+
+.notes { margin-top: 32px; padding: 16px 0; border-top: 1px solid var(--line);
+         border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+.notes li { display: grid; grid-template-columns: 28px minmax(0, 1fr); }
+.sign { width: 16px; height: 16px; margin-top: 2px; border-radius: 8px; font-size: 11px; line-height: 16px;
+        font-weight: 700; text-align: center; color: var(--on-sign); background: var(--line-strong); }
+.ok .sign { background: var(--ok); }
+.warn .sign { background: var(--warn); }
+.bad .sign { background: var(--bad); }
+
+.columns { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+           gap: 32px; margin-top: 28px; }
+.columns h2 { font-size: 13px; line-height: 16px; font-weight: 400; color: var(--text-2); }
+.columns .value { margin: 4px 0 8px; font-size: 16px; line-height: 24px; font-weight: 600; }
+.columns li { line-height: 24px; }
+@media (max-width: 859px) {
+  main { padding: 32px 24px; }
+  h1, .time { font-size: 26px; line-height: 32px; }
+  .route { margin-top: 32px; }
+  .columns { gap: 24px; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (max-width: 599px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+<main></main>

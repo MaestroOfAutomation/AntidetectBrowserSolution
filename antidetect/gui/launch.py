@@ -15,6 +15,7 @@ from antidetect.gui.constants import (
     RISK_TITLE_BY_NAME,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.start_page import StartPage
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
 from antidetect.gui.structures import StartChange, StartQuestion, StartRisk
 from antidetect.gui.widgets import ConfirmDialog, Toast
@@ -43,6 +44,7 @@ class ProfileStarter:
     def __init__(self, state: GuiState):
         self.state: GuiState = state
         self.store: Store = state.manager.store
+        self.start_page: StartPage = StartPage(state.manager)
         self.semaphore: asyncio.Semaphore = asyncio.Semaphore(
             BULK_START_CONCURRENCY,
         )
@@ -215,11 +217,14 @@ class ProfileStarter:
         if StartRisk.COUNTRY not in agreed_risks:
             known_geo = self._find_known_geo(profile)
         try:
-            return await self.state.manager.start(
+            session: BrowserSession = await self.state.manager.start(
                 profile_id=profile_id,
                 headless=headless,
                 known_geo=known_geo,
             )
+            await self.start_page.open_first_tab(session)
+
+            return session
 
         except (ProfileAlreadyRunningError, ProfileStartCancelledError):
             return self.state.manager.get_session(profile_id)

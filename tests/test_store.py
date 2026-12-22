@@ -34,6 +34,8 @@ from antidetect.structures import (
     Profile,
     ProfileFields,
     ProxyCheck,
+    Settings,
+    StartPageKind,
     StickyExit,
     utc_now,
 )
@@ -496,6 +498,21 @@ def test_new_address_in_2_10_forgets_range(store: Store, tmp_path):
     rewrite_as_2_10(tmp_path)
     add_to_file(tmp_path / 'proxies.json', {'url': 'http://203.0.113.8:8080'})
     assert open_store(tmp_path).get_proxy(proxy_id).url == 'http://203.0.113.8:8080'
+
+
+def test_start_page_setting_is_optional(tmp_path):
+    """settings.json из 3.0 без настройки нового окна читается: окно открывает страницу профиля."""
+    (tmp_path / 'settings.json').write_text('{"restore_tabs": false}', encoding='utf-8')
+    settings = open_store(tmp_path).settings
+    assert (settings.restore_tabs, settings.start_page, settings.start_urls) == (False, StartPageKind.PROFILE, [])
+
+
+def test_start_page_setting_survives_2_10(store: Store, tmp_path):
+    """2.10 стирает незнакомую настройку нового окна, после возврата она на месте."""
+    settings = Settings(start_page=StartPageKind.ADDRESSES, start_urls=['shop.example'])
+    store.save_settings(settings)
+    rewrite_as_2_10(tmp_path)
+    assert open_store(tmp_path).settings == settings
 
 
 def test_defaults_need_no_extra_files(store: Store, tmp_path):

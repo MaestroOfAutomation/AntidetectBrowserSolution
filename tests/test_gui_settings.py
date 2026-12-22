@@ -10,7 +10,7 @@ from antidetect.constants import GUI_LOG_FILE
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
-from antidetect.structures import BrowserKind, Settings
+from antidetect.structures import BrowserKind, Settings, StartPageKind
 
 
 @pytest.fixture
@@ -31,7 +31,9 @@ def page(state: GuiState) -> SettingsPage:
 def open_settings(state: GuiState) -> SettingsPage:
     """Форма настроек с тем, что сохранено."""
     page = SettingsPage(state=state, api_port=3000, api_token=None)
-    page._load({'default_browser', 'chrome_path', 'abs_path', 'restore_tabs', 'check_updates'})
+    page._load({
+        'default_browser', 'chrome_path', 'abs_path', 'start_page', 'start_urls', 'restore_tabs', 'check_updates',
+    })
     page.autosave.accept()
 
     return page
@@ -93,6 +95,17 @@ def test_vanished_path_blocks_no_edit(state: GuiState, tmp_path: Path):
     assert page.autosave.problem == ''
     saved = state.manager.store.settings
     assert (saved.chrome_path, saved.restore_tabs) == (missing_path, False)
+
+
+def test_own_pages_saved_line_by_line(state: GuiState, page: SettingsPage):
+    """Свои адреса нового окна: по одному в строке, пустые строки и пробелы не сохраняются."""
+    assert page.form.start_page is StartPageKind.PROFILE
+    page.form.start_page = StartPageKind.ADDRESSES
+    page.form.start_urls = ' a.example \n\nhttps://b.example/cart\n'
+    page.autosave.flush()
+    saved = state.manager.store.settings
+    assert (saved.start_page, saved.start_urls) == (StartPageKind.ADDRESSES, ['a.example', 'https://b.example/cart'])
+    assert open_settings(state).form.start_urls == 'a.example\nhttps://b.example/cart'
 
 
 def test_second_tab_keeps_other_settings(state: GuiState, page: SettingsPage):

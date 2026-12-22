@@ -394,6 +394,17 @@ async def test_own_tab_leaves_no_record(
     page.close.assert_called_once()
 
 
+async def test_new_tab_is_alone_in_history():
+    """Страница новой вкладки открывается в пустой первой вкладке, и about:blank перед ней в истории не остаётся."""
+    tab = FakeTab(['about:blank chrome://newtab/', 'chrome://newtab/'])
+    context = AsyncMock(pages=[AsyncMock(url='about:blank'), AsyncMock(url='about:blank')])
+    context.new_cdp_session.return_value.send.side_effect = tab.send
+    await Launcher(Settings()).open_new_tab(SimpleNamespace(context=context))
+    assert context.pages[0].goto.await_args.args == ('chrome://newtab/',)
+    assert (tab.commands.count('Page.resetNavigationHistory'), tab.answers) == (2, [])
+    context.pages[1].goto.assert_not_awaited()
+
+
 @pytest.mark.parametrize('cancels', [1, 2])
 async def test_cancelled_start_stops_driver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cancels: int):
     """Stop нажали (или нажали дважды), пока поднимался драйвер: node не остаётся работать."""

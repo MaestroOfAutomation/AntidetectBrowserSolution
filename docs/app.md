@@ -88,6 +88,12 @@ A switch in Settings → Behaviour turns it off.
   open tabs.
 - A new profile starts on abs where it has a build. Google Chrome and Chromium are one click away, for
   one profile or for all new ones in Settings.
+- A window without saved tabs opens with the page of its profile: the way through the proxy to the exit
+  IP and its place, the local time, the device that sites see, the number of cookies and what changed
+  since the last start. The app draws it in the blank first tab, writes nothing of it to the disk and
+  loads nothing from the network. Sites and usual extensions cannot read it. An extension with the
+  `debugger` permission can, as it reads any tab. **Settings → Behaviour → New window** opens the new
+  tab page or your own pages instead.
 - Every change saves itself. When a running browser has to start again for it, the editor offers
   **Restart**. A profile that runs on an older abs than the installed one offers **Restart to update**
   in its row.

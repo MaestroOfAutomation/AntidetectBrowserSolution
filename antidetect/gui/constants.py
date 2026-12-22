@@ -14,6 +14,7 @@ from antidetect.structures import (
     GuiTheme,
     HistoryChangeCode,
     HistoryEventKind,
+    StartPageKind,
     WebRtcPolicy,
 )
 
@@ -97,7 +98,8 @@ WINDOW_NEEDED_TEXT = (
     '{count} not started: sites can notice that their browser has no window. Start them with one.'
 )
 THROWAWAY_NOTE = 'Made by a script, vanishes after it closes. Give it another name to keep it.'
-TYPED_SETTINGS_FIELDS: frozenset[str] = frozenset({'chrome_path', 'abs_path'})
+BROWSER_PATH_FIELDS: frozenset[str] = frozenset({'chrome_path', 'abs_path'})
+TYPED_SETTINGS_FIELDS: frozenset[str] = BROWSER_PATH_FIELDS | {'start_urls'}
 TYPED_PROXY_FIELDS: frozenset[str] = frozenset({
     'url',
     'label',
@@ -583,6 +585,33 @@ HISTORY_CELL_BY_CODE: dict[HistoryChangeCode, str] = {
     HistoryChangeCode.WINDOW: 'browser_changes',
     HistoryChangeCode.EXTENSIONS: 'extension_changes',
 }
+START_PAGE_TITLE_BY_KIND: dict[StartPageKind, str] = {
+    StartPageKind.PROFILE: 'Profile page',
+    StartPageKind.NEW_TAB: 'New tab',
+    StartPageKind.ADDRESSES: 'My pages',
+}
+START_PAGE_HINT_BY_KIND: dict[StartPageKind, str] = {
+    StartPageKind.PROFILE: 'What sites see of the profile. No site can read this page.',
+    StartPageKind.NEW_TAB: 'The new tab page of the browser.',
+    StartPageKind.ADDRESSES: 'One address on each line. Without one the profile page opens.',
+}
+START_PAGE_ORDER_HINT = 'Saved tabs and the start pages of a profile come first.'
+START_CHANGE_TEXT_BY_CODE: dict[HistoryChangeCode, str] = {
+    HistoryChangeCode.COUNTRY: 'Another country than at the last start: {before} before.',
+    HistoryChangeCode.OWN_IP: 'Sites see your own IP now, {before} at the last start.',
+    HistoryChangeCode.PROXY: 'Sites see the IP of the proxy now, your own IP at the last start.',
+    HistoryChangeCode.DEVICE: 'Another device than at the last start: {before} before.',
+    HistoryChangeCode.FINGERPRINT: 'Another fingerprint than at the last start.',
+    HistoryChangeCode.BROWSER: 'Another browser than at the last start: {before} before.',
+    HistoryChangeCode.WINDOW: 'The screen of this computer, {before} at the last start.',
+    HistoryChangeCode.EXTENSIONS: 'Other extensions than at the last start: {before} before.',
+}
+START_NOTE_TONES: tuple[str, ...] = ('bad', 'warn', 'ok', 'hint')
+START_SAME_TEXT = 'Sites see the same as at the last start.'
+START_FIRST_TEXT = 'First start of this profile.'
+START_DATA_CENTER_TEXT = 'The IP is from a data center: some sites trust it less than a home one.'
+START_IP_CHANGES_TEXT = 'The proxy gives another IP with each request: sites end logins for that.'
+START_REAL_WEBRTC_TEXT = 'WebRTC can show your real IP to a site.'
 COOKIES_READ_TEXT = (
     'The browser starts for a moment without a window. It opens no site and sends nothing to the '
     'network.'

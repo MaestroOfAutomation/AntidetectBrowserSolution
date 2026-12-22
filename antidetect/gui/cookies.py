@@ -82,27 +82,11 @@ class CookieTexts:
     Words about the sites of cookies and about the cookies that a browser does not take.
     """
 
-    @staticmethod
-    def count_by_site(cookies: list[SiteCookie]) -> Counter[str]:
-        """
-        Count cookies by the highest domain that has some: 'pay.shop.example' -> 'shop.example'.
-        """
-        hosts: set[str] = {cookie.host for cookie in cookies}
-
-        return Counter(
-            next(
-                parent
-                for parent in reversed(SiteFilter.list_parents(cookie.host))
-                if parent in hosts
-            )
-            for cookie in cookies
-        )
-
     def describe(self, cookies: list[SiteCookie]) -> str:
         """
         Return how many cookies of which sites there are: '211 cookies of 12 sites'.
         """
-        sites: list[str] = list(self.count_by_site(cookies))
+        sites: list[str] = list(SiteFilter.count_by_site(cookies))
         place: str = sites[0] if len(sites) == 1 else f'{len(sites)} sites'
 
         return f'{CookieFileWriter.describe_count(len(cookies))} of {place}'
@@ -278,7 +262,7 @@ class CookieExport:
         Add the picker of a site.
         """
         sites: list[str] = sorted(
-            self.texts.count_by_site(self.read_cookies.cookies),
+            SiteFilter.count_by_site(self.read_cookies.cookies),
         )
         site_select: ui.select = ui.select(
             {'': 'All sites'} | {site: site for site in sites},
@@ -378,7 +362,7 @@ class CookieImport:
         if not old_cookies:
             return
 
-        sites: list[str] = sorted(self.texts.count_by_site(old_cookies))
+        sites: list[str] = sorted(SiteFilter.count_by_site(old_cookies))
         ui.label(OLD_COOKIES_TEXT.format(
             profile=self.profile.name,
             sites=Formatter.names(sites),
@@ -412,7 +396,7 @@ class CookieImport:
         with ui.element('div').classes('sheet-line'):
             ui.label(title).classes('path').props('role=status')
             Buttons.link('Change', on_click=self.on_reset)
-        count_by_site: Counter[str] = self.texts.count_by_site(parsed.cookies)
+        count_by_site: Counter[str] = SiteFilter.count_by_site(parsed.cookies)
         if len(count_by_site) > 1:
             parts: list[str] = [
                 f'{site} {count}'

@@ -391,6 +391,12 @@ class Cli:
         if session.cdp_url:
             self.write(f'CDP: {session.cdp_url}')
         try:
+            # A script takes the first tab of a browser with a CDP port.
+            if not arguments.cdp and not arguments.headless:
+                # Workaround: NiceGUI imports for about a second, other commands skip it.
+                from antidetect.gui.start_page import StartPage
+
+                await StartPage(self.manager).open_first_tab(session)
             await session.closed.wait()
         finally:
             await self.manager.stop(profile.profile_id)

@@ -346,16 +346,33 @@ class Launcher:
         if not is_saved:
             logger.warning('Chrome refused the startup setting', profile=session.profile.name)
 
+    @staticmethod
+    def list_blank_pages(context: BrowserContext) -> list[Page]:
+        """
+        Return the tabs without a page.
+        """
+        return [
+            page
+            for page in context.pages
+            if page.url in ('about:blank', '')
+        ]
+
+    async def open_new_tab(self, session: BrowserSession):
+        """
+        Open the New Tab page in the blank start tab as the only one in its history.
+        """
+        for page in self.list_blank_pages(session.context)[:1]:
+            devtools: CDPSession = await session.context.new_cdp_session(page)
+            await page.goto(NEW_TAB_URL, wait_until='commit', timeout=self.page_timeout_ms)
+            await self._forget_own_pages(devtools)
+            await devtools.detach()
+
     async def open_pages(self, session: BrowserSession, urls: list[str]):
         """
         Open the addresses in the blank start tab and new tabs.
         """
         context: BrowserContext = session.context
-        blank_pages: list[Page] = [
-            page
-            for page in context.pages
-            if page.url in ('about:blank', '')
-        ]
+        blank_pages: list[Page] = self.list_blank_pages(context)
         for index, url in enumerate(urls):
             if session.closed.is_set():
                 return

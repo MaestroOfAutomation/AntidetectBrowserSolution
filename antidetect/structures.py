@@ -194,6 +194,15 @@ class WebRtcPolicy(StrEnum):
     DISABLED = 'disabled'
 
 
+class StartPageKind(StrEnum):
+    """
+    First tab of a window whose profile has no saved tabs and no start pages.
+    """
+    PROFILE = 'profile'
+    NEW_TAB = 'new_tab'
+    ADDRESSES = 'addresses'
+
+
 class GuiTheme(StrEnum):
     """
     Colours of the GUI.
@@ -1115,6 +1124,8 @@ class Settings(StoredModel):
     abs_path: str | None = None
     gui_port: int = 8188
     restore_tabs: bool = True
+    start_page: StartPageKind = StartPageKind.PROFILE
+    start_urls: list[str] = Field(default_factory=list)
     check_updates: bool = True
     theme: GuiTheme = GuiTheme.SYSTEM
     legacy_converted: int = 0

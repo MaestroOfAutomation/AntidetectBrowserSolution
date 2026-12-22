@@ -27,7 +27,7 @@ from antidetect.manager import ProfileManager
 async def start(self, **_):
     asyncio.get_running_loop().call_later(0.1, os.kill, os.getpid(), signal.SIGTERM)
     await asyncio.sleep(float(sys.argv[2]))
-    plan = SimpleNamespace(timezone=None)
+    plan = SimpleNamespace(timezone=None, headless=True)
     return SimpleNamespace(closed=asyncio.Event(), proxy_check=None, cdp_url=None, plan=plan)
 
 

@@ -69,7 +69,7 @@ class FakeManager(ProfileManager):
         if self.start_error:
             raise self.start_error
 
-        return SimpleNamespace(warnings=self.warnings)
+        return SimpleNamespace(warnings=self.warnings, plan=SimpleNamespace(headless=True))
 
     async def stop(self, profile_id: str):
         self.calls.append('stop')
