@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from patchright.sync_api import Error as PlaywrightError
 
+from antidetect.device import HostDevice
 from antidetect.display import ClientHintsReader, DisplayPicker
 from antidetect.structures import ClientHints, HeadlessDisplay
 
@@ -38,6 +39,7 @@ def test_display_has_room_for_window(monkeypatch: pytest.MonkeyPatch, system: st
     """Seed всегда даёт один и тот же монитор, и своё окно профиля помещается на нём между панелями системы."""
     monkeypatch.setattr(sys, 'platform', system)
     monkeypatch.setattr(DisplayPicker, '_determine_taskbar_height', lambda _: 48)
+    monkeypatch.setattr(HostDevice, 'determine_macos_version', lambda: (27, 3, 0))
     displays: set[HeadlessDisplay] = set()
     for seed in range(200):
         display = DisplayPicker(seed).pick(window=(1600, 850))
@@ -53,6 +55,7 @@ def test_display_for_huge_window(monkeypatch: pytest.MonkeyPatch, system: str):
     """Окно больше любого монитора: берётся самый широкий, а размер окна уменьшит сам Chrome."""
     monkeypatch.setattr(sys, 'platform', system)
     monkeypatch.setattr(DisplayPicker, '_determine_taskbar_height', lambda _: 48)
+    monkeypatch.setattr(HostDevice, 'determine_macos_version', lambda: (27, 3, 0))
     widths = {DisplayPicker(seed).pick(window=(0, 0)).width for seed in range(500)}
     assert DisplayPicker(1).pick(window=(9000, 9000)).width >= max(widths)
 

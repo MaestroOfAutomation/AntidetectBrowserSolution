@@ -33,7 +33,7 @@ from antidetect.constants import (
     NO_SANDBOX_ENV,
 )
 from antidetect.cookies import CC_ENCRYPT, CookieConverter
-from antidetect.device import DeviceCatalog
+from antidetect.device import DeviceCatalog, HostDevice
 from antidetect.display import ClientHintsReader, DisplayPicker, VirtualDisplay
 from antidetect.driver import DriverPatcher
 from antidetect.structures import (
@@ -1463,6 +1463,7 @@ def set_windowless(monkeypatch: pytest.MonkeyPatch) -> Callable:
         monkeypatch.setattr(DriverPatcher, 'is_installed', lambda: is_patched)
         monkeypatch.setattr(ClientHintsReader, 'find', lambda _: client_hints)
         monkeypatch.setattr(DisplayPicker, '_determine_taskbar_height', lambda _: 48)
+        monkeypatch.setattr(HostDevice, 'determine_macos_version', lambda: (27, 3, 0))
 
     return set_state
 
