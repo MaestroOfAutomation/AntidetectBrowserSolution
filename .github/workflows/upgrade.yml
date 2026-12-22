@@ -24,6 +24,10 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
+    env:
+      # The Python that uv downloads, as on a computer without one. On macOS 15 the app of 3.0.1 does not open from
+      # Applications on a Python of python.org.
+      UV_PYTHON_PREFERENCE: only-managed
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

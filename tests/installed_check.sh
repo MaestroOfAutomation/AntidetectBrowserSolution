@@ -22,6 +22,14 @@ gui_pid=$!
 curl --silent --fail --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8199/ > /dev/null
 kill "$gui_pid"
 
+if [ "$(uname -s)" = Darwin ] && [ "${CI:-}" = true ]; then
+    # Приложение-скрипт macOS 15 открывает через Rosetta, Python с python.org там не загрузит пакеты для ARM.
+    # На своём Маке open взял бы настоящую папку данных.
+    open -n --env BROWSER=true "$HOME/Applications/AntidetectBrowserSolution.app"
+    curl --silent --fail --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8188/ > /dev/null
+    pkill -f antidetect-gui
+fi
+
 removed="$(antidetect shortcut --remove)"
 echo "$removed"
 test "$(echo "$removed" | wc -l)" -eq "$([ "${OS:-}" = Windows_NT ] && echo 2 || echo 1)"

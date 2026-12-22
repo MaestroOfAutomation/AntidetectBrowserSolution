@@ -311,11 +311,23 @@ class UpgradeCheck:
         if self.is_reopening:
             statuses = {'Shop': 'running', 'Proxied': 'stopped'}
             self.wait_until('Shop runs', lambda: self.find_status_by_name() == statuses)
+            if IS_MAC:
+                self.check_native()
         page.close()
         page = self.open_page()
         page.wait_for_timeout(3_000)
         assert not page.get_by_text('Updated to').count(), 'the news is there twice'
         page.close()
+
+    def check_native(self):
+        """Проверяет, что браузер профиля в macOS идёт без Rosetta."""
+        rows = self.run('ps', '-A', '-ww', '-o', 'flags=,args=').splitlines()
+        mark = f'--user-data-dir={self.data_path / "profiles"}'
+        rows = [row for row in rows if mark in row]
+        # P_TRANSLATED из sys/proc.h.
+        translated = [row for row in rows if int(row.split()[0], 16) & 0x20000]
+        assert rows, 'no browser of the profile'
+        assert not translated, translated
 
     def check_backup(self):
         """Проверяет копию данных: она делается, когда меняется вторая цифра версии."""
