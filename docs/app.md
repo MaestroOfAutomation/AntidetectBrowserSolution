@@ -216,7 +216,8 @@ Puppeteer or curl, with the address of the app and the id of the profile. More i
 ## Proxies
 
 **Add proxies** takes a list in any format. Each proxy is checked through itself: exit IP, country, city,
-time zone, latency. A rotation link of a mobile proxy can follow its address in the same line.
+time zone, latency, and whether the IP belongs to a known data center. A rotation link of a mobile proxy can
+follow its address in the same line.
 
 One row is one address. The arrow opens the profiles that use it, here three with a port and an exit IP of
 their own:
