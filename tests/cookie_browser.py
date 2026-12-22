@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 from patchright.async_api import Error as PlaywrightError
 
-from antidetect.constants import CHROME_EPOCH_OFFSET_US
+from antidetect.constants import CHROME_EPOCH_OFFSET_US, NETWORK_FOLDER_MARK
 from antidetect.launcher import Launcher
 
 SECRET = 'invented-login'
@@ -76,7 +76,7 @@ class FakeBrowser:
         self.refused_names: set[str] = set()
         self.lost_names: set[str] = set()
         self.bound_answer: list[dict] | None = None
-        self.new_file: str = OLD_FILE
+        self.is_windows: bool = False
         self.state: dict = {}
         self.failure: BaseException | None = None
         self.gate: asyncio.Event = asyncio.Event()
@@ -85,10 +85,15 @@ class FakeBrowser:
         self.on_close: Callable[[], None] = lambda: None
 
     def find_file(self, browser_path: Path) -> Path:
-        """Файл cookies папки, а в новой папке место, где его заведёт эта система."""
-        names = [name for name in (NEW_FILE, OLD_FILE) if (browser_path / name).exists()]
+        """Место файла, как у Chromium: Windows переносит его в Network и ставит отметку, а её слушает любая система."""
+        mark = browser_path / NETWORK_FOLDER_MARK
+        if self.is_windows and not mark.exists():
+            mark.parent.mkdir(parents=True, exist_ok=True)
+            if (browser_path / OLD_FILE).exists():
+                (browser_path / OLD_FILE).replace(browser_path / NEW_FILE)
+            mark.touch()
 
-        return browser_path / (names[0] if names else self.new_file)
+        return browser_path / (NEW_FILE if mark.exists() else OLD_FILE)
 
     @staticmethod
     def has_table(path: Path) -> bool:

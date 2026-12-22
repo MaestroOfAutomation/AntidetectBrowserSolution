@@ -30,6 +30,7 @@ from antidetect.constants import (
     COOKIES_REFUSED_ERROR,
     DAMAGED_COOKIES_TEXT,
     LOST_COOKIE_REASON,
+    NETWORK_FOLDER_MARK,
     OPEN_ELSEWHERE_TEXT,
     REFUSED_COOKIE_REASON,
     UNREADABLE_COOKIES_TEXT,
@@ -145,9 +146,12 @@ class CookieJar:
     @staticmethod
     def _find_file(browser_path: Path) -> Path | None:
         """
-        Find the file with the cookies in a browser folder.
+        Find the file with the cookies that Chrome takes in a browser folder.
         """
-        for name in COOKIE_FILES:
+        names: tuple[str, ...] = COOKIE_FILES
+        if not (browser_path / NETWORK_FOLDER_MARK).exists():
+            names = COOKIE_FILES[::-1]
+        for name in names:
             path: Path = browser_path / name
             if path.exists():
                 return path
@@ -403,7 +407,12 @@ class CookieJar:
         Copy the cookies, the bound logins and the key of a profile.
         """
         browser_path: Path = self.store.determine_browser_path(profile)
-        for name in ('Local State', *COOKIE_FILES, *BOUND_LOGIN_FILES):
+        for name in (
+            'Local State',
+            NETWORK_FOLDER_MARK,
+            *COOKIE_FILES,
+            *BOUND_LOGIN_FILES,
+        ):
             for path in browser_path.glob(f'{name}*'):
                 target_path: Path = copy_path / path.relative_to(browser_path)
                 target_path.parent.mkdir(parents=True, exist_ok=True)

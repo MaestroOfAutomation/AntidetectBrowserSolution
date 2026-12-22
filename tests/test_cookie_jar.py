@@ -14,7 +14,7 @@ from loguru import logger
 from patchright.async_api import Error as PlaywrightError
 
 from antidetect.browser import ChromeProcess
-from antidetect.constants import CHECK_PROXY
+from antidetect.constants import CHECK_PROXY, NETWORK_FOLDER_MARK
 from antidetect.cookie_files import CookieFileParser
 from antidetect.cookie_jar import SiteFilter, UnreadableCookiesError
 from antidetect.launcher import BrowserSession
@@ -160,7 +160,7 @@ async def test_save_changes_one_file(manager: ProfileManager, folder: Path):
 )
 async def test_fresh_profile_gets_file_and_key(manager: ProfileManager, browser: FakeBrowser, new_file: str, state: dict, expected_state: dict | None):
     """Профиль ещё не запускали: файл там, где его завёл браузер этой системы, а сам профиль всё ещё не запускался."""
-    browser.new_file = new_file
+    browser.is_windows = new_file == NEW_FILE
     browser.state = state
     assert (await import_cookies(manager, make_cookie('sid'))).saved == 1
     profile = manager.store.find_profile('Shop')
@@ -169,6 +169,36 @@ async def test_fresh_profile_gets_file_and_key(manager: ProfileManager, browser:
     state_path = browser_path / 'Local State'
     assert (json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() else None) == expected_state
     assert not manager.store.is_browser_started(browser_path)
+
+
+@pytest.mark.parametrize('names', [{'sid'}, set()])
+async def test_folder_from_windows(manager: ProfileManager, names: set[str]):
+    """Папка профиля побывала на Windows: по отметке браузер любой системы берёт cookies оттуда же, копия обязана тоже."""
+    browser_path = manager.store.determine_browser_path(manager.store.find_profile('Shop'))
+    mark = browser_path / NETWORK_FOLDER_MARK
+    mark.parent.mkdir(parents=True)
+    mark.touch()
+    if names:
+        write_cookies(browser_path / NEW_FILE, [make_cookie('sid')])
+    assert (await import_cookies(manager, make_cookie('lang'))).saved == 1
+    assert read_file(browser_path / NEW_FILE).keys() == names | {'lang'}
+    assert not (browser_path / OLD_FILE).exists()
+    assert {name for name, _ in await export_cookies(manager)} == names | {'lang'}
+
+
+async def test_folder_comes_to_windows(manager: ProfileManager, browser: FakeBrowser, folder: Path):
+    """Папку с Мака открыли на Windows: файл переносит первый запуск, до него импорт пишет туда, откуда тот возьмёт."""
+    browser.is_windows = True
+    assert (await import_cookies(manager, make_cookie('lang'))).saved == 1
+    assert read_file(browser.find_file(folder)).keys() == {'sid', 'cart', 'lang'}
+
+
+async def test_stale_file_without_mark_ignored(manager: ProfileManager, folder: Path):
+    """Перенос на Windows сорвался, отметки нет: браузер берёт прежний файл, а не недописанный новый."""
+    write_cookies(folder / NEW_FILE, [make_cookie('stale')])
+    assert {name for name, _ in await export_cookies(manager)} == {'sid', 'cart'}
+    await import_cookies(manager, make_cookie('lang'))
+    assert read_file(folder / OLD_FILE).keys() == {'sid', 'cart', 'lang'}
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no file modes')

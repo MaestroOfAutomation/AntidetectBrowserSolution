@@ -203,7 +203,9 @@ COOKIE_TEXT_PATTERN = r'^\s*([\[{]|$)|[\n\t;]'
 COOKIE_HEADER_PATTERN = r'(cookie:\s*)?[^\s=;<>]+=[^;]*(;|$)'
 COOKIE_SIZE_LIMIT = 4096
 COOKIE_PATH_SIZE_LIMIT = 1024
-# Chrome on Windows keeps the files of its network in 'Default/Network'.
+# Chrome on Windows moves the files of its network into 'Default/Network' and leaves an empty mark
+# there. With the mark Chrome of macOS and Linux takes this folder too, without it 'Default'.
+NETWORK_FOLDER_MARK = 'Default/Network/NetworkDataMigrated'
 COOKIE_FILES: tuple[str, ...] = ('Default/Network/Cookies', 'Default/Cookies')
 BOUND_LOGIN_FILES: tuple[str, ...] = (
     'Default/Network/Device Bound Sessions',
