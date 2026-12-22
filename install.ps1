@@ -23,6 +23,13 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
 # update-shell writes the tool folder into the user PATH only while it is not on PATH yet.
 Invoke-Checked uv @('tool', 'update-shell')
 $env:Path = (uv tool dir --bin) + ";$env:Path"
+
+# Windows does not replace the files of a running program: uv would stop halfway and leave a broken app.
+$toolPath = Join-Path (Join-Path (uv tool dir) 'antidetect') ''
+if (Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($toolPath, 'OrdinalIgnoreCase') }) {
+    throw 'AntidetectBrowserSolution is open: quit it, then run this script again.'
+}
+
 Write-Host 'Installing AntidetectBrowserSolution with Python 3.13...'
 Invoke-Checked uv @('tool', 'install', '--upgrade', '--python', '3.13', 'antidetect[native]')
 

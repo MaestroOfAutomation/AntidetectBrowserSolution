@@ -11,3 +11,5 @@ services:
       # Required for /api/* and /cdp/* once the port is reachable from other machines.
       ANTIDETECT_TOKEN: ${ANTIDETECT_TOKEN:-}
     restart: unless-stopped
+    # Docker kills the browsers after 10 s, and logins of the last minute are lost.
+    stop_grace_period: 1m
