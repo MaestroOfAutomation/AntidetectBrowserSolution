@@ -114,6 +114,7 @@ curl -X PUT 127.0.0.1:8188/api/profiles/shop-1 -H 'content-type: application/jso
 | Find profiles, the answer is a list | `GET /api/profiles?tag=shop&status=running` |
 | See one profile | `GET /api/profiles/shop-1` |
 | See what sites see | `GET /api/profiles/shop-1/identity` |
+| See why a site asks to log in again | `GET /api/profiles/shop-1/history`, `changes` of the first event |
 | Copy it with its tags, without cookies | `POST /api/profiles/shop-1/clone` with `{"name": "shop-2"}` |
 | New visitor: no cookies, other IP and device | `POST /api/profiles/shop-1/reset?new_fingerprint=true` |
 | Other device, same cookies | `POST /api/profiles/shop-1/fingerprint/renew` |

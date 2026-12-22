@@ -727,7 +727,7 @@ class HistoryEvent(StoredModel):
     device: str | None = Field(
         default=None,
         description='Device that sites saw.',
-        examples=['Windows · Laptop · Core i7-1255U'],
+        examples=['Windows · Laptop · Core i7-13650HX'],
     )
     fingerprint: str | None = Field(
         default=None,

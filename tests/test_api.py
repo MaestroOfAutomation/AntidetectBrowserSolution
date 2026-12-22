@@ -28,6 +28,7 @@ from antidetect.structures import (
     ExitFailure,
     FindingCode,
     GeoInfo,
+    HistoryEvent,
     ProfileCheck,
     ProfileFinding,
     ProfileStatus,
@@ -804,6 +805,7 @@ def test_guide_lists_whole_contract(client):
 
 @pytest.mark.parametrize(('heading', 'model'), [
     ('### Choose the device', AppInfo),
+    ('### See what sites saw', HistoryEvent),
     ('## The profile', ProfileSummary),
     ('## The proxy', ProxySummary),
     ('## Reset', ExitChange),
@@ -815,6 +817,19 @@ def test_guide_answer_matches_model(heading: str, model: type[BaseModel]):
     answer = json.loads(re.search(r'```json\n(.*?)```', section, flags=re.DOTALL)[1])
     model.model_validate(answer)
     assert set(answer) == set(model.model_fields)
+
+
+def test_history_starts_with_newest_event(client, manager):
+    """Ручка отдаёт все поля каждой записи, новые первыми, а чужое имя получает profile_not_found."""
+    profile_id = client.put('/api/profiles/shop-1', json={}).json()['profile_id']
+    assert client.get('/api/profiles/shop-1/history').json() == []
+    manager.history.add_cookies(profile_id=profile_id, cookie_count=211)
+    manager.history.add_reset(profile_id)
+    events = client.get('/api/profiles/shop-1/history').json()
+    assert [(event['event'], event['cookie_count']) for event in events] == [('reset', None), ('cookies_imported', 211)]
+    assert events[0].keys() == HistoryEvent.model_fields.keys()
+    refused = client.get('/api/profiles/shop-2/history')
+    assert (refused.status_code, refused.json()['code']) == (404, 'profile_not_found')
 
 
 @pytest.mark.parametrize(('method', 'path', 'body', 'is_kept'), [

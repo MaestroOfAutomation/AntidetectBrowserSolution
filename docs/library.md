@@ -150,6 +150,11 @@ for profile in profiles:
     if 'shop' in profile.tags:
         print(profile.name, profile.fingerprint_platform, profile.last_started_at)
 
+# What sites saw change from start to start, newest first: country, device, browser.
+for event in profiles.history('shop-1'):
+    for change in event.changes:
+        print(event.at, change.code, '- before:', change.before)
+
 # Copy the settings: another device, no cookies.
 profiles.clone('shop-1', 'shop-2')
 
@@ -168,6 +173,8 @@ profiles.delete('shop-2')
   described in [docs/api.md](api.md#profile-fields).
 - `reset` takes another session or port of the proxy, `keep_exit=True` keeps the IP. Its answer says in
   `text` whether the next start has another IP.
+- `history` has the starts of the app and of scripts, 200 events of the last 90 days. Its fields are
+  in [docs/api.md](api.md#see-what-sites-saw).
 - A profile that is open does not reset and is not deleted: close its browser first.
 - The app reads the list of profiles when it starts. While it runs, change them over its
   [local API](api.md), not here.

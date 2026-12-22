@@ -55,8 +55,9 @@ An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: th
 [let a person sign in](#let-a-person-sign-in) · [new IP](#take-a-new-ip) ·
 [new visitor](#become-a-new-visitor) · [many at once](#open-many-profiles) ·
 [proxies](#add-and-check-proxies) · [what sites see](#see-what-sites-see) ·
-[cookies](#move-cookies) · [read a page as text](#read-a-page-as-text) ·
-[try again](#try-again-after-an-error) · [token](#use-a-token-or-another-computer)
+[what sites saw](#see-what-sites-saw) · [cookies](#move-cookies) ·
+[read a page as text](#read-a-page-as-text) · [try again](#try-again-after-an-error) ·
+[token](#use-a-token-or-another-computer)
 
 **Reference:** [endpoints](#endpoints) · [fields](#profile-fields) · [profile](#the-profile) ·
 [CDP relay](#cdp-relay) · [proxy](#the-proxy) · [reset](#reset) ·
@@ -478,6 +479,61 @@ An empty list means that no problem was found. `code` of a finding is `no_proxy`
 `key_refused`, `extension_proxy` or `extension_webrtc`. The profile can be open, the check does not
 touch it.
 
+### See what sites saw
+
+A site asks to confirm a login again? The history of the profile says what changed since the start
+before:
+
+```python
+for event in call('GET', '/profiles/shop-1/history'):
+    for change in event['changes']:
+        print(event['at'], change['code'], '- before:', change['before'])
+```
+
+The newest event is the first one. Each has the same fields:
+
+```json
+{
+  "event": "started",
+  "at": "2026-12-22T14:02:11.471563Z",
+  "stopped_at": "2026-12-22T14:27:40.473603Z",
+  "browser": "abs",
+  "browser_version": "159.0.8154.113-1",
+  "headless": false,
+  "device": "Windows · Laptop · Intel UHD Graphics · Core i3-1315U",
+  "fingerprint": "5f1c09ab",
+  "screen_width": 1280,
+  "screen_height": 720,
+  "has_proxy": true,
+  "geo": {
+    "ip": "203.0.113.7",
+    "country_code": "DE",
+    "timezone": "Europe/Berlin",
+    "latitude": 52.52,
+    "longitude": 13.405,
+    "city": "Berlin",
+    "source": "ipwho.is",
+    "checked_at": "2026-12-22T14:02:09.318204Z"
+  },
+  "ip_changes": null,
+  "extension_names": [],
+  "cookie_count": null,
+  "changes": [{"code": "country", "before": "PL Warsaw"}]
+}
+```
+
+| `event` | What happened |
+|---|---|
+| `started` | The browser opened. `stopped_at` is `null` while it runs, or when the app or the script quit before it. |
+| `exit_changed` | The exit IP changed while the browser was open. |
+| `cookies_imported` | `cookie_count` cookies came from a file. |
+| `reset` | Cookies, logins and tabs were deleted. |
+
+`code` of a change is `country`, `own_ip`, `proxy`, `device`, `fingerprint`, `browser`, `window` or
+`extensions`. `has_proxy` without `geo` means that the proxy did not answer at the start. The history
+has the starts of the app and of the Python library, 200 events of the last 90 days. It has no names
+of sites, no logins of proxies and not the IP of the computer.
+
 ### Move cookies
 
 Playwright reads and writes the cookies of an open profile, the API has no call of its own for them:
@@ -599,6 +655,7 @@ address. More about it: [access](#access).
 | `POST /api/profiles/{reference}/stop` | Close its browser or cancel its start. A closed profile is no error. |
 | `GET /api/profiles/{reference}/wait` | Wait for a state. `?status=stopped&timeout_s=60`. |
 | `GET /api/profiles/{reference}/identity` | Show what sites see. |
+| `GET /api/profiles/{reference}/history` | Show [what sites saw](#see-what-sites-saw) at each start. |
 | `POST /api/profiles/{reference}/check` | Open a page in a copy of the profile and tell what does not fit. |
 | `POST /api/profiles/{reference}/fingerprint/renew` | Draw another device, `abs` only. |
 | `POST /api/profiles/{reference}/reset` | Delete the browser data, take a new exit IP. `?new_fingerprint=true`, `?keep_exit=true`. |

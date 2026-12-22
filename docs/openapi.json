@@ -1707,6 +1707,133 @@
         }
       }
     },
+    "/api/profiles/{reference}/history": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Show what sites saw",
+        "description": "The exit IP, the device and the browser of each start, newest first. `changes` names what was different at the start before: sites often ask to confirm a login then. The last 200 events of 90 days, without addresses of tabs and logins of proxies.",
+        "operationId": "getHistory",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The events, empty before the first start.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HistoryEvent"
+                  },
+                  "title": "Response Gethistory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`profile_not_found`: No profile has this id or name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_not_found": {
+                    "summary": "No profile has this id or name.",
+                    "value": {
+                      "detail": "No profile shop-9: GET /api/profiles lists all, PUT /api/profiles/<name> makes one",
+                      "code": "profile_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/profiles/{reference}/check": {
       "post": {
         "tags": [
@@ -5036,6 +5163,259 @@
         ],
         "title": "GeoInfo",
         "description": "Location of an exit IP."
+      },
+      "HistoryChange": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/HistoryChangeCode",
+            "description": "country: the exit IP is in another country. own_ip: the IP of the computer, before that a proxy. proxy: the other way round. device: another device. fingerprint: the same device with another `seed` or `fingerprint_config`. browser: another browser. window: no window after a start with one, or the other way round, when sites see it. extensions: another set of unpacked extensions."
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before",
+            "description": "What was there before, in words. Null for fingerprint.",
+            "examples": [
+              "DE Berlin"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "HistoryChange",
+        "description": "Change that sites saw, with what was there before."
+      },
+      "HistoryChangeCode": {
+        "type": "string",
+        "enum": [
+          "country",
+          "own_ip",
+          "proxy",
+          "device",
+          "fingerprint",
+          "browser",
+          "window",
+          "extensions"
+        ],
+        "title": "HistoryChangeCode",
+        "description": "Change that sites saw since the start before."
+      },
+      "HistoryEvent": {
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/HistoryEventKind",
+            "description": "started: the browser opened. exit_changed: the exit IP changed while it was open. cookies_imported: cookies came from a file. reset: cookies, logins and tabs were deleted."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "stopped_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped At",
+            "description": "Null: the browser runs, or the app or the script quit before it."
+          },
+          "browser": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrowserKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "browser_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Version",
+            "examples": [
+              "159.0.8154.113-1"
+            ]
+          },
+          "headless": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headless",
+            "description": "The browser had no window."
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device",
+            "description": "Device that sites saw.",
+            "examples": [
+              "Windows · Laptop · Core i7-13650HX"
+            ]
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint",
+            "description": "Mark of the fingerprint: another one after a change of `seed`, `device` or `fingerprint_config`. Null: Chrome and Chromium show the computer itself.",
+            "examples": [
+              "5f1c09ab"
+            ]
+          },
+          "screen_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screen Width",
+            "description": "Null: sites saw the screen of the computer.",
+            "examples": [
+              1920
+            ]
+          },
+          "screen_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screen Height",
+            "examples": [
+              1080
+            ]
+          },
+          "has_proxy": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Proxy",
+            "description": "False: sites saw the IP of the computer, which is not kept here."
+          },
+          "geo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GeoInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exit IP that sites saw, with its place. Null with a proxy: it did not answer at the start."
+          },
+          "ip_changes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Changes",
+            "description": "True: the proxy gives another IP with each request, and sites saw more than this one. Null: no check has told it."
+          },
+          "extension_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Extension Names",
+            "description": "Folders of the unpacked extensions that the browser loaded.",
+            "default": [],
+            "examples": [
+              [
+                "sample-wallet"
+              ]
+            ]
+          },
+          "cookie_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cookie Count",
+            "description": "Imported cookies."
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryChange"
+            },
+            "type": "array",
+            "title": "Changes",
+            "description": "What sites saw changed since the start before. They often ask to confirm a login then.",
+            "default": []
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "event"
+        ],
+        "title": "HistoryEvent",
+        "description": "Start of a profile with what sites saw, a new exit IP of a running one, an import of cookies or\na reset."
+      },
+      "HistoryEventKind": {
+        "type": "string",
+        "enum": [
+          "started",
+          "exit_changed",
+          "cookies_imported",
+          "reset"
+        ],
+        "title": "HistoryEventKind",
+        "description": "Kind of an event in the history of a profile."
       },
       "IdentityLine": {
         "properties": {

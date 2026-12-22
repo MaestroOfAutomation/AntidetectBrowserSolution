@@ -36,6 +36,7 @@ from antidetect.store import Store
 from antidetect.structures import (
     ExitChange,
     HeadlessMode,
+    HistoryEvent,
     LaunchPlan,
     Profile,
     ProfileCheck,
@@ -373,6 +374,17 @@ class ProfileRoutes:
             request=request,
         )
 
+    async def get_history(
+        self,
+        reference: ProfileReference,
+    ) -> list[HistoryEvent]:
+        """
+        Return the starts and resets of a profile with what sites saw, newest first.
+        """
+        profile: Profile = self.store.get_profile(reference)
+
+        return self.manager.history.list_events(profile.profile_id)
+
     async def get_identity(
         self,
         reference: ProfileReference,
@@ -645,6 +657,21 @@ class ProfileRoutes:
                 ErrorCode.PROXY_GONE,
                 ErrorCode.PROXY_PORTS_TAKEN,
             ),
+        )
+        router.add_api_route(
+            '/{reference}/history',
+            self.get_history,
+            methods=['GET'],
+            summary='Show what sites saw',
+            description=(
+                'The exit IP, the device and the browser of each start, newest first. `changes` '
+                'names what was different at the start before: sites often ask to confirm a login '
+                'then. The last 200 events of 90 days, without addresses of tabs and logins of '
+                'proxies.'
+            ),
+            response_description='The events, empty before the first start.',
+            operation_id='getHistory',
+            responses=responses(ErrorCode.PROFILE_NOT_FOUND),
         )
         router.add_api_route(
             '/{reference}/check',

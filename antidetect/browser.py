@@ -953,7 +953,7 @@ class ChromeSetup:
 
     def generate_device_title(self, profile: Profile) -> str:
         """
-        Generate the device that sites see: 'Windows · Laptop · Core i7-1255U',
+        Generate the device that sites see: 'Windows · Laptop · Core i7-13650HX',
         'MacBook Pro 16″ · M3 Pro', 'This Mac'.
         """
         platform: FingerprintPlatform | None = self.determine_device_platform(

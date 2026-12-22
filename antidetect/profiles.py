@@ -5,7 +5,12 @@ from antidetect.library import LoopThread
 from antidetect.manager import ProfileManager
 from antidetect.profile_writer import ProfileWriter
 from antidetect.store import ProfileNotFoundError, Store
-from antidetect.structures import ExitChange, Profile, ProfileFields
+from antidetect.structures import (
+    ExitChange,
+    HistoryEvent,
+    Profile,
+    ProfileFields,
+)
 
 
 class Profiles:
@@ -98,6 +103,14 @@ class Profiles:
                 keep_exit=keep_exit,
             ),
         )
+
+    def history(self, reference: str) -> list[HistoryEvent]:
+        """
+        Return the starts and resets of a profile with what sites saw, newest first.
+        """
+        profile: Profile = self.store.get_profile(reference)
+
+        return self.manager.history.list_events(profile.profile_id)
 
     def delete(self, reference: str):
         """

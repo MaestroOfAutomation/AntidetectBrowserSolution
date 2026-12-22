@@ -93,6 +93,16 @@ async def test_reset_inside_async_script(profiles, new_fingerprint: bool):
     assert (reset_profile.seed != profile.seed) is new_fingerprint
 
 
+def test_history_belongs_to_one_profile(profiles):
+    """Сброс из скрипта остаётся в истории профиля, а его копия начинает свою."""
+    profiles.save('shop-1')
+    profiles.reset('shop-1')
+    profiles.clone('shop-1', 'shop-2')
+
+    assert [event.event.value for event in profiles.history('shop-1')] == ['reset']
+    assert profiles.history('shop-2') == []
+
+
 def test_delete_removes_folder(profiles, tmp_path):
     """Удаление забирает папку профиля, второе удаление — ошибка."""
     profile = profiles.save('shop-1')
