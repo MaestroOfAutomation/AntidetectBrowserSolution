@@ -384,9 +384,9 @@ the zone of the server, or give profiles a proxy.
 
 - Profiles of earlier versions convert on the first start, and their files stay untouched
   ([details](../antidetect/legacy/README.md)).
-- Google Chrome ignores `--load-extension` since version 137. The app loads the `extensions`
-  folder with a feature flag that Google may remove. Then install extensions from the Chrome Web
-  Store inside a profile, or use Chromium.
+- Google Chrome ignores `--load-extension` since version 137, so the app loads the `extensions` folder in other
+  ways. In a profile that also has extensions from the Chrome Web Store, an unpacked one keeps its storage and
+  loses its dynamic `declarativeNetRequest` rules at each start. Chromium and abs keep both.
 - Ubuntu since 24.04 and Docker do not let Chromium make its sandbox, and the profile does not start. On Ubuntu
   take Google Chrome for it, its package has the permission. In a container of your own set
   `ANTIDETECT_NO_SANDBOX=1`, the image of the app has it.
