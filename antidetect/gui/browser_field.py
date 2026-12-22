@@ -5,11 +5,11 @@ from typing import Protocol
 from nicegui import ui
 
 from antidetect.browser import ChromeSetup
+from antidetect.constants import BROWSER_SHORT_TITLE_BY_KIND
 from antidetect.gui.constants import (
     ABS_UNSUPPORTED_ERROR,
     ABS_UNSUPPORTED_HINT,
     BROWSER_HINT_BY_KIND,
-    BROWSER_SHORT_TITLE_BY_KIND,
     BROWSER_TITLE_BY_KIND,
     CHROME_DOWNLOAD_URL,
     SYSTEM_TITLE_BY_PLATFORM,

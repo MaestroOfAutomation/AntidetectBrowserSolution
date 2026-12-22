@@ -6,6 +6,7 @@ import aiohttp
 from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 
 from antidetect.structures import (
+    BrowserKind,
     CpuShare,
     DeviceBase,
     DevicePreset,
@@ -1548,6 +1549,17 @@ USED_PROFILE_TEXT_BY_CODE: dict[FindingCode, str] = {
 NO_DEVICE_LEFT_TEXT = (
     'This computer has no other device left to show: give each profile its own proxy.'
 )
+
+BROWSER_SHORT_TITLE_BY_KIND: dict[BrowserKind, str] = {
+    BrowserKind.ABS: 'abs',
+    BrowserKind.CHROME: 'Chrome',
+    BrowserKind.CHROMIUM: 'Chromium',
+}
+PLATFORM_TITLE_BY_NAME: dict[FingerprintPlatform, str] = {
+    FingerprintPlatform.WINDOWS: 'Windows',
+    FingerprintPlatform.MACOS: 'macOS',
+    FingerprintPlatform.LINUX: 'Linux',
+}
 
 # Lean profiles: tabs of one site share one renderer (-18 % memory with two tabs per site), and
 # a new profile skips the In-App Payments app (-112 MB idle), which sites cannot reach. Pages see

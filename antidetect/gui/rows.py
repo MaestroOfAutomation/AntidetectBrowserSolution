@@ -1,6 +1,5 @@
-from antidetect.constants import OWN_EXIT_KINDS
+from antidetect.constants import BROWSER_SHORT_TITLE_BY_KIND, OWN_EXIT_KINDS
 from antidetect.gui.constants import (
-    BROWSER_SHORT_TITLE_BY_KIND,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
     RENEWING_IP_TEXT,
     RUNNING_HEADLESS_TEXT,

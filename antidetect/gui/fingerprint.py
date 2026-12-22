@@ -7,14 +7,15 @@ from nicegui import ui
 from pydantic import JsonValue
 
 from antidetect.browser import ChromeSetup
-from antidetect.constants import DEVICE_MEMORY_CHOICES
+from antidetect.constants import (
+    BROWSER_SHORT_TITLE_BY_KIND,
+    DEVICE_MEMORY_CHOICES,
+)
 from antidetect.device import DeviceCatalog, HostDevice
 from antidetect.gui.constants import (
-    BROWSER_SHORT_TITLE_BY_KIND,
     CANVAS_HOST_TEXT,
     CANVAS_MAC_TEXT,
     CANVAS_NOISE_TEXT,
-    FINGERPRINT_PLATFORM_TITLE_BY_NAME,
     LEGACY_FOLDER_TEXT,
     MEMORY_LIMIT_NOTE,
     NO_GPU_NOTE,
@@ -44,10 +45,8 @@ from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
-    DevicePreset,
     ExitChange,
     ExitForecast,
-    FingerprintPlatform,
     GeoInfo,
     LaunchPlan,
     Profile,
@@ -66,36 +65,6 @@ class FingerprintSummarizer:
         self.manager: ProfileManager = manager
         self.store: Store = manager.store
         self.catalog: DeviceCatalog = DeviceCatalog()
-
-    def _generate_device_title(self, profile: Profile) -> str:
-        """
-        Generate the device line: 'Windows · Laptop · Core i7-1255U', 'MacBook Pro 16 · M3 Pro',
-        'This Mac'.
-        """
-        setup: ChromeSetup = ChromeSetup(self.store.settings)
-        platform: FingerprintPlatform | None = setup.determine_device_platform(
-            profile,
-        )
-        if not platform:
-            return 'This Mac' if sys.platform == 'darwin' else 'This computer'
-
-        preset: DevicePreset = self.catalog.determine_device(
-            profile=profile,
-            platform=platform,
-        )
-        if setup.is_other_mac(profile):
-            # A site sees 18 GB as 16, and a window has the real display.
-            return ' · '.join(Formatter.mac_label(preset.label).split(' · ')[:2])
-
-        gpu_label: str = self.catalog.generate_gpu_label(preset.gpu_renderer)
-        # The graphics have an own line: 'Laptop · Intel UHD Graphics 620' -> 'Laptop'.
-        parts: list[str] = [
-            part
-            for part in preset.label.split(' · ')
-            if part != gpu_label
-        ]
-
-        return ' · '.join([FINGERPRINT_PLATFORM_TITLE_BY_NAME[platform], *parts])
 
     def _generate_canvas_text(self, profile: Profile) -> str:
         """
@@ -138,9 +107,13 @@ class FingerprintSummarizer:
         screen: str = 'The screen of this computer'
         if plan.screen:
             screen = f'{plan.screen[0]} × {plan.screen[1]}'
+        setup: ChromeSetup = ChromeSetup(self.store.settings)
 
         return [
-            SummaryLine(title='Device', value=self._generate_device_title(plan.profile)),
+            SummaryLine(
+                title='Device',
+                value=setup.generate_device_title(plan.profile),
+            ),
             SummaryLine(title='Graphics', value=graphics),
             SummaryLine(title='Processor', value=processor),
             SummaryLine(title='Screen', value=screen),

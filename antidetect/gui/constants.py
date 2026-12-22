@@ -1,10 +1,10 @@
+from antidetect.constants import PLATFORM_TITLE_BY_NAME
 from antidetect.gui.structures import ScriptExample, StartRisk
 from antidetect.structures import (
     BrowserKind,
     FamilyKind,
     FindingCode,
     FindingFix,
-    FingerprintPlatform,
     GuiTheme,
     WebRtcPolicy,
 )
@@ -127,11 +127,6 @@ BROWSER_TITLE_BY_KIND: dict[BrowserKind, str] = {
     BrowserKind.CHROME: 'Google Chrome',
     BrowserKind.CHROMIUM: 'Chromium',
 }
-BROWSER_SHORT_TITLE_BY_KIND: dict[BrowserKind, str] = {
-    BrowserKind.ABS: 'abs',
-    BrowserKind.CHROME: 'Chrome',
-    BrowserKind.CHROMIUM: 'Chromium',
-}
 BROWSER_HINT_BY_KIND: dict[BrowserKind, str] = {
     BrowserKind.ABS: 'Our own Chromium. Each profile can show another device. Recommended.',
     BrowserKind.CHROME: (
@@ -149,9 +144,7 @@ ABS_UNSUPPORTED_ERROR = (
 )
 FINGERPRINT_PLATFORM_TITLE_BY_NAME: dict[str, str] = {
     '': 'This computer',
-    FingerprintPlatform.WINDOWS: 'Windows',
-    FingerprintPlatform.MACOS: 'macOS',
-    FingerprintPlatform.LINUX: 'Linux',
+    **PLATFORM_TITLE_BY_NAME,
 }
 SYSTEM_HINT = 'Some sites can tell the real system from the network connection.'
 FINGERPRINT_CONFIG_PLACEHOLDER = '{"fonts": "all", "battery": "0.82,charging"}'

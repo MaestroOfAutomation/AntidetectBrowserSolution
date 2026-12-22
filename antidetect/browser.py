@@ -73,6 +73,7 @@ from antidetect.constants import (
     PAINT_HOLDING_FEATURE,
     PATCHRIGHT_FEATURES_END,
     PATCHRIGHT_FEATURES_START,
+    PLATFORM_TITLE_BY_NAME,
     REMOVED_DEFAULT_ARGS,
     RESOLVER_RULES_ARG,
     RESTORE_ON_STARTUP_LAST,
@@ -942,6 +943,35 @@ class ChromeSetup:
         device: DevicePreset = DeviceCatalog().determine_device(profile=profile, platform=platform)
 
         return device.screen_width, device.screen_height
+
+    def generate_device_title(self, profile: Profile) -> str:
+        """
+        Generate the device that sites see: 'Windows · Laptop · Core i7-1255U',
+        'MacBook Pro 16″ · M3 Pro', 'This Mac'.
+        """
+        platform: FingerprintPlatform | None = self.determine_device_platform(
+            profile,
+        )
+        if not platform:
+            return 'This Mac' if sys.platform == 'darwin' else 'This computer'
+
+        catalog: DeviceCatalog = DeviceCatalog()
+        device: DevicePreset = catalog.determine_device(
+            profile=profile,
+            platform=platform,
+        )
+        parts: list[str] = device.label.split(' · ')
+        if self.is_other_mac(profile):
+            # A site sees 18 GB as 16, and a window has the real display.
+            model: str = re.sub(r' (\d+)$', r' \1″', parts[0])
+
+            return f'{model} · {parts[1]}'
+
+        gpu_label: str = catalog.generate_gpu_label(device.gpu_renderer)
+        # Some labels name the graphics: 'Laptop · Intel UHD Graphics 620' -> 'Laptop'.
+        titles: list[str] = [part for part in parts if part != gpu_label]
+
+        return ' · '.join([PLATFORM_TITLE_BY_NAME[platform], *titles])
 
     def determine_window(
         self,
