@@ -641,7 +641,7 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
 | `fingerprint_config` | Own [identity keys](abs.md) of `abs`, they win over the device | `{}` |
 | `timezone` | `Europe/Berlin` | The one of the exit IP |
 | `language` | `de-DE` | The one of the country of the exit IP |
-| `geolocation` | `true` gives sites the place of the exit IP, `false` that of the computer | `true` |
+| `geolocation` | `true` gives sites the place of the exit IP, without a proxy an error. `false` gives that of the computer, once macOS has asked you | `true` |
 | `webrtc` | `proxy_only` never goes past the proxy, `real` can show the real IP, `disabled` has no addresses | `proxy_only` |
 | `start_urls` | Pages that open with the profile. The app and `POST …/start` open its saved tabs instead when there are any | `[]` |
 | `window` | `{"width": 1440, "height": 900}` | A common size inside the screen |

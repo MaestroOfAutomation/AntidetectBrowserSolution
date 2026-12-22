@@ -153,7 +153,7 @@ Do:
   `context.grant_permissions(['geolocation'], origin='https://example.com')`. Without a window `abs`
   leaves a prompt open, as a window in which nobody clicks does, and the page waits on. After four
   prompts without an answer Chrome refuses the site for a week. The location comes with the proxy: in a
-  profile without one the page waits for it even after the grant.
+  profile without one the page gets the error `POSITION_UNAVAILABLE`.
 - A page that loads something from `127.0.0.1` or a home network waits for such a prompt too, and `goto`
   times out. Pass `wait_until='domcontentloaded'`, in Node `waitUntil`.
 - Open few profiles at a time, three for a start: each one is a whole browser.

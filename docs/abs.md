@@ -97,9 +97,9 @@ On the OS of your computer:
   pixels, and the name of the GPU has to match them. Its canvas and WebGL have no noise: real Macs with one chip draw the same
   pictures, and a hash that nobody else has would mark the profile. This
   needs abs 159.0.8154.113-1 or later, and profiles from before keep your real Mac.
-- A new profile takes a Mac that your other profiles do not show yet, as long as there is one, see
-  [Limits](#limits). On an M4 Pro there are seven to thirteen by chip, cores and memory. After them a model
-  comes again with another version of macOS or another Dock.
+- A new profile takes a Mac that your other profiles do not show yet, and among the profiles on one IP
+  another number of cores first. After the last free one a Mac comes again with another version of macOS or
+  another Dock. How many there are depends on your Mac, see [Links between profiles](#links-between-profiles).
 - `device='host'` shows your real Mac with noise of its own per profile on canvas and WebGL. The M3 Ultra, the
   MacBook Neo and Intel Macs have no such double, abs shows them as they are.
 - On Windows and Linux a profile with the OS of your computer shows the real hardware, and profiles
@@ -132,7 +132,52 @@ the NVIDIA driver does and has no Web Bluetooth.
 
 ## Links between profiles
 
-Without cookies a site can still find out that two profiles run on one computer:
+Profiles share no cookies, files or cache. A site can still take two of them for one visitor by their IP and
+device.
+
+### On one IP
+
+Fingerprint Pro compares a visitor with those that it has seen on the same IP. Some sixty visits to its public
+[playground](https://demo.fingerprint.com/playground) from one address, each with a new profile, December 2026:
+
+| Two profiles differ in | The playground sees |
+|---|---|
+| **CPU cores**: 12, 14 and 16 on a Mac, 8 and 12 on a PC | Two visitors |
+| **Language**: English, German, French | Two visitors |
+| **Colors of the display**: 30-bit P3 and 24-bit sRGB | Two visitors |
+| **Several parts of a PC at once**: screen, canvas, memory or graphics card | Two visitors, in nine cases of eleven |
+| **One of these parts of a PC**, or only the noise of the canvas | One visitor |
+| **All else of a Mac at once**: chip, memory, macOS, Dock, scroll bars, keyboard, camera, theme, battery, sound | One visitor |
+
+The playground runs an older model with fewer signals than the paid service, which can see more.
+
+So on one IP macOS profiles with the same number of cores are usually one visitor. New profiles take another
+number first, and your Mac decides how many there are:
+
+| Your Mac | Other Macs to show | Numbers of cores, 11 and 12 as one |
+|---|---|---|
+| MacBook Pro 14 or Mac mini, M4 Pro | 11 to 13 | 3 or 4 |
+| MacBook Pro 16, M4 Pro | 7 | 3 |
+| MacBook Pro 14 or Mac mini, M4 | 9 | 3 |
+| MacBook Air, M3 or M4 | 3 | 2 |
+| MacBook Air, M1, M2 or M5 | 1 | 1 |
+
+- For more profiles on one IP take Windows and Linux devices. They have 4 to 32 threads, and their other parts
+  differ too.
+- Better, give each profile an exit IP of its own, see
+  [One proxy for many profiles](app.md#one-proxy-for-many-profiles).
+- Profiles on Google Chrome and Chromium all show this computer.
+
+### By a hash of the device
+
+Scripts such as the open FingerprintJS make one hash of what a page reads, and compare it on any IP. One other
+value gives another hash: the chip, cores, memory, version of macOS, Dock, colors or screen, and on a Windows
+device the canvas, which every profile draws in its own way. New profiles differ in at least one of them: over a
+hundred macOS profiles on a MacBook Pro 16 with M4 Pro, about 25 on a MacBook Air with M1.
+
+### On one computer
+
+Without cookies and with another IP a site can still find out that two profiles run on one computer:
 
 - macOS keeps one cache of compiled shaders for all profiles of a browser. A shader that another profile
   has compiled is ready in 13 ms, a new one in 368 ms, so a page can mark a computer with a set of them.
@@ -181,12 +226,15 @@ Leave it off when you copy the cookies to other programs.
 ## Proxy and location
 
 - The time zone, languages, geolocation and WebRTC address follow the exit IP of the profile.
+- Without a proxy a site that you allow to see your location gets the error `POSITION_UNAVAILABLE`, as from a
+  computer that cannot find its place. An abs before 159.0.8154.113-2 gives no answer at all there. With
+  **Follows the proxy** off at **Geolocation** the site gets the place of your computer, once macOS has asked you.
 - abs logs in to a SOCKS5 proxy by itself and sends WebRTC through it: a STUN server sees the exit
   IP, and the page sees a network at the exit, not yours.
 - Behind a SOCKS5 proxy that carries UDP, a page with access to the microphone sees a home network
   behind the exit IP, such as `192.168.1.37`. Behind other proxies it sees an mDNS name.
-- Host names are looked up at the proxy, those of WebRTC servers too. A dead proxy stops the start
-  instead of showing your real IP.
+- Host names are looked up at the proxy, those of WebRTC servers too. A proxy that has never
+  answered stops the start instead of showing your real IP.
 - One proxy with ports or sessions gives [every profile an exit IP of its own](app.md#one-proxy-for-many-profiles).
 
 ## Automation
@@ -242,9 +290,9 @@ browser, Chromium of patchright, is there for servers and unpacked extensions.
 - Another OS than yours also shows to some sites in the TCP/IP of the connection. Behind a proxy, sites
   see the TCP/IP of the proxy server.
 - Bot protections judge the IP address as well as the browser: abs does not repair a bad proxy.
-- Fingerprint Pro takes two profiles with the same Mac on one IP for one visitor, with or without noise
-  on the canvas and with another screen size. A MacBook with M1, M2 or M5 has only one other Mac to show, so there every
-  macOS profile looks alike in a window: give the profiles other devices by hand.
+- On one IP Fingerprint Pro usually takes macOS profiles with the same number of cores for one visitor. A Mac has
+  one to four numbers to show: take Windows or Linux devices for more, or an exit IP for each profile, see
+  [Links between profiles](#links-between-profiles).
 - Pages run as fast as in Chrome: Speedometer 3.1 gives 55 in a Windows profile and 54 in Chrome. Only WebAssembly
   with relaxed SIMD dot products takes a third to a half longer in a Windows or Linux profile: abs computes them as
   an x86 processor does.

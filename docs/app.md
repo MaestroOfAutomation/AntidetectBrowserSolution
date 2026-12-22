@@ -122,9 +122,10 @@ cannot tell.
 
 ### Profiles with the same device
 
-On one IP Fingerprint Pro takes two profiles with the same Mac for one visitor. New profiles take a device that
-no other profile shows, older ones can share one: on a Mac, macOS profiles from before 3.0.0 all show your real
-Mac. The filter **Alike** lists such profiles while this computer has other devices to give.
+On one IP Fingerprint Pro usually takes macOS profiles with the same number of cores for one visitor, see
+[Links between profiles](abs.md#links-between-profiles). New profiles take a device that no other profile shows,
+older ones can share one: on a Mac, macOS profiles from before 3.0.0 all show your real Mac. The filter **Alike**
+lists the profiles with one device while this computer has other devices to give.
 
 <p>
 <picture>

@@ -303,8 +303,9 @@ clipboard, fonts, MIDI and screens. Answer before the click that asks:
 context.grant_permissions(['geolocation', 'notifications'], origin='https://example.com')
 ```
 
-The location is the one of the exit IP. In a profile without a proxy a page gets neither a location nor
-an error.
+The location is the one of the exit IP. In a profile without a proxy the page gets the error
+`POSITION_UNAVAILABLE`, as from a computer that cannot find its place. An abs before 159.0.8154.113-2 gives no
+answer there. `fingerprint_config={'geolocation': '52.52,13.40'}` gives a place by hand.
 
 To refuse one:
 
