@@ -25,6 +25,10 @@ FEATURE_MIN_MAJOR: dict[str, int] = {
     'regexpEscape': 136,
 }
 
+# The major from which every Google Chrome has the field trials UniversalOptOutSettings and
+# FencedFramesDeprecation: navigator.globalPrivacyControl appears, window.fence disappears.
+TRIALS_MAJOR = 157
+
 # Firefox has no navigator.userAgentData, window.chrome or Sec-CH-UA headers.
 CHROMIUM_ONLY_CHECK_IDS: frozenset[str] = frozenset({
     'ua_major_eq_brands',
@@ -44,6 +48,9 @@ WORKER_FIELDS: tuple[str, ...] = (
     'deviceMemory',
     'timezone',
 )
+
+# console.table of 200 rows takes 0.03 ms without a CDP client and 10 ms with Runtime.enable.
+CDP_TABLE_MAX_MS = 2.0
 
 
 class Check(NamedTuple):
@@ -113,9 +120,16 @@ def check_identity(main: dict, checks: list[Check]):
     checks.append(Check('language_eq_languages0', main['language'] == (main['languages'] or [None])[0], main['languages'], main['language']))
 
 
+def check_cdp_leaks(check_id: str, leaks: dict[str, float], checks: list[Check]):
+    """Add the check that no CDP client reads the objects a page logs."""
+    counts: list[float] = [count for name, count in leaks.items() if name != 'tableMs']
+    is_absent: bool = not any(counts) and leaks['tableMs'] < CDP_TABLE_MAX_MS
+    checks.append(Check(check_id, is_absent, leaks, f'0 and tableMs < {CDP_TABLE_MAX_MS}'))
+
+
 def check_window(window: dict, checks: list[Check]):
     screen: dict = window['screen']
-    checks.append(Check('cdp_runtime_leak_absent', window['cdpLeak'] is False, window['cdpLeak'], False))
+    check_cdp_leaks(check_id='cdp_runtime_leak_absent', leaks=window['cdpLeaks'], checks=checks)
     checks.append(Check('no_known_automation_globals', not window['knownLeaks'], window['knownLeaks'], []))
     checks.append(Check('no_extra_globals', not window['extraGlobals'], window['extraGlobals'], []))
     checks.append(Check('plugins_present', window['plugins'] > 0, window['plugins'], '> 0'))
@@ -129,12 +143,31 @@ def check_window(window: dict, checks: list[Check]):
     checks.append(Check('inner_le_outer', screen['innerWidth'] <= screen['outerWidth'] and screen['innerHeight'] <= screen['outerHeight'], screen))
 
 
+def check_surface(main: dict, surface: dict[str, bool], checks: list[Check]):
+    """Add the checks of the interfaces that Google Chrome has and an own build of Chromium has not."""
+    ua_data: dict = main.get('uaData') or {}
+    brands: list[str] = [brand['brand'] for brand in ua_data.get('brands') or []]
+    ua_major: int | None = parse_ua_major(main['ua'])
+    if 'Google Chrome' not in brands or ua_major is None:
+        return
+
+    has_trials: bool = ua_major >= TRIALS_MAJOR
+    expected_by_name: dict[str, bool] = {
+        'fence': not has_trials,
+        'globalPrivacyControl': has_trials,
+        'hrefTranslate': True,
+    }
+    for name, expected in expected_by_name.items():
+        checks.append(Check(f'{name}_as_in_google_chrome', surface[name] is expected, surface[name], expected))
+
+
 def check_worker(main: dict, worker: dict, checks: list[Check]):
     if 'error' in worker:
         checks.append(Check('worker_starts', False, worker['error']))
         return
 
     checks.append(Check('worker_starts', True, None))
+    check_cdp_leaks(check_id='worker_cdp_runtime_leak_absent', leaks=worker['cdpLeaks'], checks=checks)
     for field_name in WORKER_FIELDS:
         checks.append(Check(f'worker_{field_name}_eq_main', worker.get(field_name) == main.get(field_name), worker.get(field_name), main.get(field_name)))
     worker_platform: str | None = (worker.get('uaData') or {}).get('platform')
@@ -182,6 +215,7 @@ def evaluate_probe(report: dict, requests: list[dict]) -> list[Check]:
 
     check_identity(main=main, checks=checks)
     check_window(window=report['window'], checks=checks)
+    check_surface(main=main, surface=report['window']['surface'], checks=checks)
     check_worker(main=main, worker=report['worker'], checks=checks)
     check_headers(main=main, requests=requests, checks=checks)
     if 'Firefox/' in main['ua']:

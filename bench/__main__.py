@@ -1,4 +1,4 @@
-"""Run the detection bench: python -m bench --target current|playwright|seleniumbase|camoufox --out bench/out/<name>."""
+"""Run the detection bench: python -m bench --target current|playwright-relay|playwright|seleniumbase|camoufox --out bench/out/<name>."""
 
 import argparse
 import asyncio
@@ -8,7 +8,14 @@ import time
 from pathlib import Path
 
 from bench.runner import SiteRunner, fetch_public_ips
-from bench.targets import launch_camoufox, launch_current, launch_legacy, launch_playwright, launch_seleniumbase
+from bench.targets import (
+    launch_camoufox,
+    launch_current,
+    launch_legacy,
+    launch_playwright,
+    launch_relay,
+    launch_seleniumbase,
+)
 
 LAUNCHER_BY_TARGET = {
     'playwright': launch_playwright,
@@ -19,7 +26,7 @@ LAUNCHER_BY_TARGET = {
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog='python -m bench')
-    parser.add_argument('--target', choices=('current', 'legacy', *LAUNCHER_BY_TARGET), required=True)
+    parser.add_argument('--target', choices=('current', 'legacy', 'playwright-relay', *LAUNCHER_BY_TARGET), required=True)
     parser.add_argument('--legacy-src', type=Path, help='checkout of the original repository')
     parser.add_argument('--browser', choices=('chrome', 'chromium', 'abs'), help='browser of the current package')
     parser.add_argument('--proxy', help='proxy of the profile in any format the GUI accepts')
@@ -28,6 +35,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--data', type=Path, help='data folder of the current package, default: its usual one')
     parser.add_argument('--profile', default='bench')
     parser.add_argument('--headless', action='store_true')
+    parser.add_argument('--raw', action='store_true', help='relay without the filter of CDP')
     parser.add_argument('--only', help='comma separated site ids')
     parser.add_argument('--out', type=Path, required=True)
     return parser.parse_args()
@@ -39,6 +47,14 @@ async def main():
     ips: list[str] = fetch_public_ips()
     if args.target == 'legacy':
         target = await launch_legacy(legacy_src=args.legacy_src.resolve(), profile_name=args.profile)
+    elif args.target == 'playwright-relay':
+        target = await launch_relay(
+            profile_name=args.profile,
+            browser=args.browser,
+            headless=args.headless,
+            data_path=args.data,
+            is_raw=args.raw,
+        )
     elif args.target in LAUNCHER_BY_TARGET:
         target = await LAUNCHER_BY_TARGET[args.target]()
     else:
@@ -56,7 +72,7 @@ async def main():
         'host': f'{platform.system()} {platform.machine()} {platform.release()}',
         **target.info,
     }
-    (args.out / 'meta.json').write_text(json.dumps(meta, indent=1, ensure_ascii=False, default=str))
+    (args.out / 'meta.json').write_text(json.dumps(meta, indent=1, ensure_ascii=False, default=str), encoding='utf-8')
     print(json.dumps(meta, ensure_ascii=False, default=str), flush=True)
     only: list[str] | None = args.only.split(',') if args.only else None
     try:

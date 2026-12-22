@@ -1,2 +1,3 @@
 importScripts('collect.js');
-collectCommon().then((report) => self.postMessage(report), (e) => self.postMessage({ error: String(e) }));
+const cdpLeaks = countCdpLeaks();
+collectCommon().then((report) => self.postMessage({ ...report, cdpLeaks }), (e) => self.postMessage({ error: String(e) }));
