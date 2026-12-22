@@ -2,10 +2,11 @@ import base64
 import socket
 
 import pytest
+from loguru import logger
 
 from antidetect.constants import GEO_SOURCE_URL_BY_NAME
 from antidetect.geo import GeoLocator, GeoLookupError
-from antidetect.structures import Proxy
+from antidetect.structures import GeoInfo, Proxy
 from tests.conftest import start_empty_http_server, start_fake_http_proxy, start_fake_socks5
 
 
@@ -34,6 +35,23 @@ async def test_refusing_proxy_named_in_error():
         await GeoLocator().get_geo(proxy)
     assert str(failure.value) == 'the proxy refused: 407 Proxy Authentication Required'
     upstream.close()
+
+
+async def test_refusal_logs_no_password():
+    """Прокси отказал в CONNECT: в логе причина без пароля и без заголовка Basic."""
+    lines = []
+    logger.enable('antidetect')
+    sink_id = logger.add(lines.append, format='{message} {extra}')
+    upstream, port = await start_fake_http_proxy('expected-token', [])
+    proxy = Proxy(scheme='http', host='127.0.0.1', port=port, username='bob', password='Secret123')
+    check = await GeoLocator().check_proxy(proxy)
+    logger.remove(sink_id)
+    logger.disable('antidetect')
+    upstream.close()
+    assert not check.is_ok
+    assert 'the proxy refused: 407' in ''.join(lines)
+    assert 'Secret123' not in ''.join(lines)
+    assert base64.b64encode(b'bob:Secret123').decode() not in ''.join(lines)
 
 
 async def test_socks5_refusal_named_in_error():
@@ -71,6 +89,22 @@ async def test_empty_answers_fail_every_source(monkeypatch: pytest.MonkeyPatch):
     assert str(failure.value) == 'unexpected answer'
     upstream.close()
     site.close()
+
+
+@pytest.mark.parametrize(
+    ('ip', 'country_code', 'is_moved'),
+    [
+        ('198.51.100.2', 'PL', True),
+        ('198.51.100.2', 'DE', False),
+        # Два сервиса места спорят об одном адресе: выход тот же.
+        ('198.51.100.1', 'PL', False),
+    ],
+)
+def test_exit_moves_with_its_ip(ip: str, country_code: str, is_moved: bool):
+    """Другая страна это другой адрес в другой стране, а не другой ответ сервиса о том же адресе."""
+    berlin = GeoInfo(ip='198.51.100.1', country_code='DE', timezone='Europe/Berlin')
+    geo = GeoInfo(ip=ip, country_code=country_code, timezone='Europe/Warsaw')
+    assert geo.is_moved_from(berlin) is is_moved
 
 
 async def test_http_proxy_gets_password_as_is():

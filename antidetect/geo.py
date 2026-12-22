@@ -1,3 +1,4 @@
+from ipaddress import ip_address
 from time import monotonic
 
 import aiohttp
@@ -5,19 +6,28 @@ from aiohttp_socks import ProxyConnector, ProxyError
 from loguru import logger
 
 from antidetect.constants import (
+    BRIGHT_DATA_CODE_HEADER,
+    BRIGHT_DATA_USED_UP_CODE,
+    EXIT_FAILURE_BY_STATUS,
+    EXIT_IP_URLS,
     GEO_FAILURE_BY_ERROR,
     GEO_SOURCE_URL_BY_NAME,
     LANGUAGE_BY_COUNTRY,
     PROXY_DOWN_ERRORS,
     PROXY_REFUSAL_ERRORS,
+    PROXY_REFUSAL_STATUSES,
 )
-from antidetect.structures import GeoInfo, Proxy, ProxyCheck
+from antidetect.structures import ExitFailure, GeoInfo, Proxy, ProxyCheck
 
 
 class GeoLookupError(ConnectionError):
     """
     No geo source answered through the proxy.
     """
+
+    def __init__(self, message: str, failure: ExitFailure = ExitFailure.DEAD):
+        super().__init__(message)
+        self.failure: ExitFailure = failure
 
 
 class GeoLocator:
@@ -130,6 +140,35 @@ class GeoLocator:
 
         return reason
 
+    @staticmethod
+    def _determine_failure(error: Exception) -> ExitFailure:
+        """
+        Return what broke by the answer of a proxy: ClientHttpProxyError(402) -> no traffic.
+        """
+        if isinstance(error, PROXY_DOWN_ERRORS):
+            return ExitFailure.DOWN
+
+        if isinstance(error, ProxyError):
+            is_login: bool = 'authentication' in str(error)
+
+            return ExitFailure.BAD_LOGIN if is_login else ExitFailure.DEAD
+
+        if not isinstance(error, aiohttp.ClientHttpProxyError):
+            return ExitFailure.DEAD
+
+        code: str = (error.headers or {}).get(BRIGHT_DATA_CODE_HEADER, '')
+        if code == BRIGHT_DATA_USED_UP_CODE:
+            return ExitFailure.NO_TRAFFIC
+
+        if error.status in EXIT_FAILURE_BY_STATUS:
+            return EXIT_FAILURE_BY_STATUS[error.status]
+
+        return (
+            ExitFailure.DEAD
+            if error.status >= 500
+            else ExitFailure.BAD_LOGIN
+        )
+
     def _generate_session(self, proxy: Proxy) -> aiohttp.ClientSession:
         """
         Generate an HTTP session that goes through the proxy.
@@ -159,20 +198,31 @@ class GeoLocator:
         )
 
     @staticmethod
-    async def _fetch_payload(client: aiohttp.ClientSession, url: str) -> dict:
+    def _raise_refusal(answer: aiohttp.ClientResponse):
+        """
+        Raise when the proxy has answered a plain http:// request itself, with its own 407 page.
+        """
+        if answer.status not in PROXY_REFUSAL_STATUSES:
+            return
+
+        raise aiohttp.ClientHttpProxyError(
+            answer.request_info,
+            answer.history,
+            status=answer.status,
+            message=answer.reason or '',
+            headers=answer.headers,
+        )
+
+    async def _fetch_payload(
+        self,
+        client: aiohttp.ClientSession,
+        url: str,
+    ) -> dict:
         """
         Fetch the JSON answer of a geo source.
         """
         async with client.get(url) as answer:
-            # An HTTP proxy answers a plain http:// request with its own 407 page.
-            if answer.status == 407:
-                raise aiohttp.ClientHttpProxyError(
-                    answer.request_info,
-                    answer.history,
-                    status=answer.status,
-                    message=answer.reason or '',
-                )
-
+            self._raise_refusal(answer)
             payload: object = await answer.json(content_type=None)
             # aiohttp: an empty body b'' -> json() returns None.
             if not isinstance(payload, dict):
@@ -180,12 +230,40 @@ class GeoLocator:
 
             return payload
 
+    async def get_exit_ip(self, proxy: Proxy) -> str:
+        """
+        Fetch the exit IP alone through the proxy, without its location.
+        """
+        failures: list[str] = []
+        failure_kind: ExitFailure = ExitFailure.DEAD
+        async with self._generate_session(proxy) as client:
+            for url in EXIT_IP_URLS:
+                try:
+                    async with client.get(url) as answer:
+                        self._raise_refusal(answer)
+                        raw_ip: str = await answer.text()
+
+                    return str(ip_address(raw_ip.strip()))
+
+                except (
+                    aiohttp.ClientError,
+                    ProxyError,
+                    TimeoutError,
+                    ValueError,
+                ) as error:
+                    failures.append(self._describe_failure(error))
+                    failure_kind = self._determine_failure(error)
+                    continue
+
+        raise GeoLookupError('; '.join(dict.fromkeys(failures)), failure=failure_kind)
+
     async def get_geo(self, proxy: Proxy) -> GeoInfo:
         """
         Fetch the exit IP through the proxy from the first geo source that answers.
         """
         failures: list[str] = []
         refusals: list[str] = []
+        failure_kind: ExitFailure = ExitFailure.DEAD
         async with self._generate_session(proxy) as client:
             for source, url in GEO_SOURCE_URL_BY_NAME.items():
                 try:
@@ -200,7 +278,10 @@ class GeoLocator:
 
                 except PROXY_DOWN_ERRORS as error:
                     reason: str = self._describe_failure(error)
-                    raise GeoLookupError(reason) from error
+                    raise GeoLookupError(
+                        reason,
+                        failure=ExitFailure.DOWN,
+                    ) from error
 
                 except (
                     aiohttp.ClientError,
@@ -209,11 +290,13 @@ class GeoLocator:
                     ValueError,
                     KeyError,
                 ) as error:
-                    logger.warning('Geo source failed', source=source, error=repr(error))
+                    # repr() of an aiohttp error prints the proxy address with its password.
                     failure: str = self._describe_failure(error)
+                    logger.warning('Geo source failed', source=source, error=failure)
                     failures.append(failure)
-                    if isinstance(error, PROXY_REFUSAL_ERRORS):
+                    if isinstance(error, PROXY_REFUSAL_ERRORS) and not refusals:
                         refusals.append(failure)
+                        failure_kind = self._determine_failure(error)
                     continue
 
                 if geo:
@@ -224,7 +307,7 @@ class GeoLocator:
         # A refusal of the proxy explains the failures of the other sources too.
         message: str = refusals[0] if refusals else '; '.join(dict.fromkeys(failures))
 
-        raise GeoLookupError(message)
+        raise GeoLookupError(message, failure=failure_kind)
 
     async def check_proxy(self, proxy: Proxy) -> ProxyCheck:
         """
@@ -235,7 +318,11 @@ class GeoLocator:
             geo: GeoInfo = await self.get_geo(proxy)
 
         except GeoLookupError as error:
-            return ProxyCheck(is_ok=False, error=str(error))
+            return ProxyCheck(
+                is_ok=False,
+                error=str(error),
+                failure=error.failure,
+            )
 
         latency_ms: int = round((monotonic() - started_at) * 1000)
 

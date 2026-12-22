@@ -13,6 +13,8 @@ from antidetect.proxy import ProxyFormatError, ProxyParser
         ('HTTP://1.2.3.4:8080', 'http://1.2.3.4:8080'),
         ('socks5://[2001:db8::1]:1080', 'socks5://[2001:db8::1]:1080'),
         ('user:pass@[2001:db8::1]:8080', 'http://user:pass@[2001:db8::1]:8080'),
+        ('[2001:db8::1]:8080', 'http://[2001:db8::1]:8080'),
+        ('[2001:db8::1]:8080:user:pass', 'http://user:pass@[2001:db8::1]:8080'),
         ('1.2.3.4:3128', 'http://1.2.3.4:3128'),
         ('1.2.3.4:8080:user:pass', 'http://user:pass@1.2.3.4:8080'),
         ('user:pass:1.2.3.4:8080', 'http://user:pass@1.2.3.4:8080'),
@@ -28,7 +30,7 @@ def test_parse_known_forms(text: str, url: str):
 
 @pytest.mark.parametrize(
     'text',
-    ['not a proxy', 'ftp://1.2.3.4:21', '1.2.3.4', '1.2.3.4:99999', 'socks5://1.2.3.4'],
+    ['not a proxy', '[2001:db8::1]', 'ftp://1.2.3.4:21', '1.2.3.4', '1.2.3.4:99999', 'socks5://1.2.3.4'],
 )
 def test_parse_rejects_unknown_forms(text: str):
     """Строка без хоста, порта или с чужой схемой — ошибка формата."""
@@ -44,11 +46,25 @@ def test_socks4_rejected_with_reason():
 
 def test_parse_lines_skips_comments_and_reports_bad_lines():
     """Вставленный список: пустые строки и комментарии пропускаются, плохие строки возвращаются."""
-    proxies, bad_lines = ProxyParser().parse_lines(
+    pasted, bad_lines = ProxyParser().parse_lines(
         '# мои прокси\n\nsocks5://a:b@1.1.1.1:1080\nbroken\n2.2.2.2:8080\n',
     )
-    assert [proxy.url for proxy in proxies] == ['socks5://a:b@1.1.1.1:1080', 'http://2.2.2.2:8080']
+    assert [line.proxy.url for line in pasted] == ['socks5://a:b@1.1.1.1:1080', 'http://2.2.2.2:8080']
     assert bad_lines == ['broken']
+
+
+@pytest.mark.parametrize(('line', 'shown'), [
+    ('not a proxy', 'not***'),
+    ('broken', 'broken'),
+    ('http://bob:s3cret[x@203.0.113.9', 'http://bob***'),
+    ('http://bob\uff1as3cret@203.0.113.9:80', 'http://bob***'),
+    ('203.0.113.9:80a:bob:s3cret', '203.0.113.9***'),
+    ('203.0.113.9:80@bob:s3cret', '203.0.113.9***'),
+    ('bob;s3cret;203.0.113.9;80', 'bob***'),
+])
+def test_bad_line_masked(line: str, shown: str):
+    """Строку, которая не прокси, видно до места, где может начаться пароль."""
+    assert ProxyParser.mask_line(line) == shown
 
 
 def test_masked_hides_password():
@@ -72,3 +88,46 @@ def test_masked_hides_password():
 def test_parse_playwright_proxy_dict(settings: dict, url: str):
     """Словарь прокси Playwright и Camoufox даёт тот же прокси, логин с @ и : не ломает адрес."""
     assert ProxyParser().parse_settings(settings).url == url
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'proxy.example:10000-10099:bob:secret',
+        'bob:secret@proxy.example:10000-10099',
+        'http://bob:secret@proxy.example:10000-10099',
+        'http:proxy.example:10000-10099:bob:secret',
+    ],
+)
+def test_parse_port_range(text: str):
+    """Диапазон портов читается во всех формах, у каждого порта получается обычный прокси."""
+    proxy = ProxyParser().parse(text)
+    assert proxy.url == 'http://bob:secret@proxy.example:10000-10099'
+    assert ProxyParser().parse(proxy.url) == proxy
+    assert (proxy.ports.start, len(proxy.ports)) == (10000, 100)
+    assert proxy.take_port(10007).url == 'http://bob:secret@proxy.example:10007'
+    assert proxy.masked == 'http://bob:***@proxy.example:10000-10099'
+
+
+@pytest.mark.parametrize('ports', ['10099-10000', '10000-10000', '10000-70000', '10000-'])
+def test_parse_rejects_bad_range(ports: str):
+    """Диапазон задом наперёд, из одного порта или за пределами портов — ошибка формата."""
+    with pytest.raises(ProxyFormatError):
+        ProxyParser().parse(f'proxy.example:{ports}:bob:secret')
+
+
+def test_password_like_range_stays_password():
+    """Пароль «100-200» перед адресом — это пароль, а не порты."""
+    proxy = ProxyParser().parse('bob:100-200:proxy.example:8080')
+    assert (proxy.host, proxy.port, proxy.password, proxy.last_port) == ('proxy.example', 8080, '100-200', None)
+
+
+@pytest.mark.parametrize('separator', [' ', '|', ' | ', ';', '\t', '['])
+def test_parse_line_with_rotation_link(separator: str):
+    """Ссылка смены IP после прокси отделяется в любой записи продавцов."""
+    link = 'https://modem.example/change?key=a:b@c'
+    line = f'proxy.example:8080:bob:secret{separator}{link}' + (']' if separator == '[' else '')
+    pasted = ProxyParser().parse_line(line)
+    assert pasted.proxy.url == 'http://bob:secret@proxy.example:8080'
+    assert pasted.rotate_url == link
+    assert ProxyParser().parse_line('http://bob:secret@proxy.example:8080').rotate_url is None

@@ -1,9 +1,17 @@
+import re
+from functools import lru_cache
 from urllib.parse import unquote, urlsplit
 
 from patchright.sync_api import ProxySettings
 
-from antidetect.constants import PROXY_SCHEME_BY_ALIAS, PROXY_SCHEMES
-from antidetect.structures import Proxy
+from antidetect.constants import (
+    PLAIN_LOGIN_PATTERN,
+    PORT_RANGE_PATTERN,
+    PROXY_SCHEME_BY_ALIAS,
+    PROXY_SCHEMES,
+    ROTATE_LINK_PATTERN,
+)
+from antidetect.structures import PastedProxy, Proxy
 
 
 class ProxyFormatError(ValueError):
@@ -22,10 +30,35 @@ class ProxyParser:
         """
         Parse a TCP port: '1080' -> 1080.
         """
-        if not raw_port.isdigit() or not 0 < int(raw_port) < 65536:
+        # '²'.isdigit() is true, int('²') raises ValueError.
+        is_number: bool = raw_port.isascii() and raw_port.isdigit()
+        if not is_number or not 0 < int(raw_port) < 65536:
             raise ProxyFormatError(f'Bad proxy port: {raw_port}')
 
         return int(raw_port)
+
+    @staticmethod
+    def _is_port_range(text: str) -> bool:
+        """
+        Check if a part of a proxy string is a range of ports: '10000-10099'.
+        """
+        return bool(re.fullmatch(PORT_RANGE_PATTERN, text))
+
+    def _parse_ports(self, raw_ports: str) -> tuple[int, int | None]:
+        """
+        Parse a port or a range of ports: '1080' -> (1080, None), '1080-1089' -> (1080, 1089).
+        """
+        if not self._is_port_range(raw_ports):
+            return self._parse_port(raw_ports), None
+
+        first_port, last_port = [
+            self._parse_port(raw_port)
+            for raw_port in raw_ports.split('-')
+        ]
+        if first_port >= last_port:
+            raise ProxyFormatError(f'Bad proxy ports: {raw_ports}, the first one is not the lowest')
+
+        return first_port, last_port
 
     @staticmethod
     def _parse_scheme(raw_scheme: str) -> str:
@@ -40,57 +73,99 @@ class ProxyParser:
         """
         Parse scheme://user:pass@host:port.
         """
-        split = urlsplit(text)
+        try:
+            split = urlsplit(text)
+
+        except ValueError:
+            # A '[' or a full-width colon in the login. The error of urlsplit has the password.
+            raise ProxyFormatError(f'Unknown proxy format: {text}') from None
+
         if split.scheme.lower() not in PROXY_SCHEMES:
             raise ProxyFormatError(f'Unsupported proxy type {split.scheme}: use http or socks5')
 
         if not split.hostname:
             raise ProxyFormatError(f'Unknown proxy format: {text}')
 
-        try:
-            raw_port: str = str(split.port or '')
-
-        except ValueError as error:
-            raise ProxyFormatError(f'Bad proxy port: {text}') from error
+        # `urlsplit().port` raises ValueError on a range.
+        address: str = split.netloc.rpartition('@')[2]
+        port, last_port = self._parse_ports(address.rpartition(':')[2])
 
         return Proxy(
             scheme=self._parse_scheme(split.scheme),
             host=split.hostname,
-            port=self._parse_port(raw_port),
+            port=port,
             username=unquote(split.username) if split.username else None,
             password=unquote(split.password) if split.password else None,
+            last_port=last_port,
         )
+
+    def _is_host_first(self, parts: list[str]) -> bool:
+        """
+        Check if four parts are host:port:user:pass and not user:pass:host:port.
+        """
+        if parts[1].isdigit():
+            return True
+
+        if not self._is_port_range(parts[1]):
+            return False
+
+        # The password of 'bob:100-200:proxy.example:8080' looks like a range too.
+        is_host_last: bool = '.' in parts[2] and '.' not in parts[0]
+
+        return not (is_host_last and parts[3].isdigit())
 
     def _parse_colon_form(self, scheme: str, parts: list[str]) -> Proxy:
         """
         Parse host:port, host:port:user:pass and user:pass:host:port.
         """
         if len(parts) == 2:
+            port, last_port = self._parse_ports(parts[1])
+
             return Proxy(
                 scheme=scheme,
                 host=parts[0],
-                port=self._parse_port(parts[1]),
+                port=port,
+                last_port=last_port,
             )
 
-        if len(parts) == 4 and parts[1].isdigit():
+        if len(parts) == 4 and self._is_host_first(parts):
+            port, last_port = self._parse_ports(parts[1])
+
             return Proxy(
                 scheme=scheme,
                 host=parts[0],
-                port=self._parse_port(parts[1]),
+                port=port,
                 username=parts[2],
                 password=parts[3],
+                last_port=last_port,
             )
 
-        if len(parts) == 4 and parts[3].isdigit():
+        if (
+                len(parts) == 4
+                and (parts[3].isdigit() or self._is_port_range(parts[3]))
+        ):
+            port, last_port = self._parse_ports(parts[3])
+
             return Proxy(
                 scheme=scheme,
                 host=parts[2],
-                port=self._parse_port(parts[3]),
+                port=port,
                 username=parts[0],
                 password=parts[1],
+                last_port=last_port,
             )
 
         raise ProxyFormatError(f'Unknown proxy format: {":".join(parts)}')
+
+    def _parse_bracket_form(self, text: str) -> Proxy:
+        """
+        Parse [IPv6]:port and [IPv6]:port:user:pass.
+        """
+        host, separator, rest = text[1:].partition(']:')
+        if not separator:
+            raise ProxyFormatError(f'Unknown proxy format: {text}')
+
+        return self._parse_colon_form(scheme='http', parts=[host, *rest.split(':')])
 
     def _parse_at_form(self, text: str) -> Proxy:
         """
@@ -102,14 +177,18 @@ class ProxyParser:
         if not host:
             raise ProxyFormatError(f'Unknown proxy format: {text}')
 
+        port, last_port = self._parse_ports(raw_port)
+
         return Proxy(
             scheme='http',
             host=host.strip('[]'),
-            port=self._parse_port(raw_port),
+            port=port,
             username=username,
             password=password,
+            last_port=last_port,
         )
 
+    @lru_cache(maxsize=4096)
     def parse(self, text: str) -> Proxy:
         """
         Parse one proxy: '1.2.3.4:8080:user:pass' -> Proxy('http', '1.2.3.4', 8080, 'user', 'pass').
@@ -117,6 +196,9 @@ class ProxyParser:
         stripped: str = text.strip()
         if '://' in stripped:
             return self._parse_url(stripped)
+
+        if stripped.startswith('['):
+            return self._parse_bracket_form(stripped)
 
         parts: list[str] = stripped.split(':')
         if parts[0].lower() in PROXY_SCHEMES:
@@ -150,11 +232,33 @@ class ProxyParser:
 
         return self.parse(text)
 
-    def parse_lines(self, text: str) -> tuple[list[Proxy], list[str]]:
+    def parse_line(self, line: str) -> PastedProxy:
+        """
+        Parse a proxy with the link that changes its IP: '1.2.3.4:80:user:pass https://a.example/x'.
+        """
+        found: re.Match[str] | None = re.fullmatch(
+            ROTATE_LINK_PATTERN,
+            line.strip(),
+        )
+        if not found:
+            return PastedProxy(proxy=self.parse(line))
+
+        return PastedProxy(proxy=self.parse(found[1]), rotate_url=found[2])
+
+    @staticmethod
+    def mask_line(line: str) -> str:
+        """
+        Cut a line that is no proxy where its password can start: 'http://bob:s3[@a' -> 'http://bob***'.
+        """
+        shown: str = re.match(PLAIN_LOGIN_PATTERN, line)[0]
+
+        return line if shown == line else f'{shown}***'
+
+    def parse_lines(self, text: str) -> tuple[list[PastedProxy], list[str]]:
         """
         Parse a pasted list, skipping blank lines and # comments, and return proxies and bad lines.
         """
-        proxies: list[Proxy] = []
+        pasted: list[PastedProxy] = []
         bad_lines: list[str] = []
         for line in text.splitlines():
             stripped: str = line.strip()
@@ -162,10 +266,10 @@ class ProxyParser:
                 continue
 
             try:
-                proxies.append(self.parse(stripped))
+                pasted.append(self.parse_line(stripped))
 
             except ProxyFormatError:
                 bad_lines.append(stripped)
                 continue
 
-        return proxies, bad_lines
+        return pasted, bad_lines
