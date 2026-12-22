@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The condition is on the step: GitHub skips every job behind a skipped one, those of release.yml too.
+      # The condition is on the step: GitHub skips the jobs that need a skipped one.
       - name: Compare __version__ with the releases
         id: version
         if: github.event_name == 'push' && github.workflow == 'CI'
