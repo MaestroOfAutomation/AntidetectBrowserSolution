@@ -1,12 +1,17 @@
 import asyncio
 import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
+from nicegui import ui
+from nicegui.testing import User
+from nicegui.testing.user_interaction import UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 
 from antidetect.abs_install import AbsInstallation
+from antidetect.constants import COOKIE_FILES
 from antidetect.device import HostDevice
 from antidetect.gui.constants import (
     CANVAS_HOST_TEXT,
@@ -14,9 +19,11 @@ from antidetect.gui.constants import (
     CANVAS_NOISE_TEXT,
     NO_GPU_NOTE,
     REAL_HARDWARE_NOTE,
+    RENEW_DELETED_TEXT,
     RENEW_MAC_TEXT,
     RENEW_NOISE_TEXT,
     RENEW_NOTHING_TEXT,
+    RENEW_RUNNING_TEXT,
     RENEW_TEXT,
     RENEW_USED_TEXT,
     SEED_OFF_NOTE,
@@ -257,7 +264,7 @@ async def test_new_fingerprint_asks_about_ip(
     is_reset: bool,
     is_ip_renewed: bool,
 ):
-    """Новый отпечаток берёт новый адрес один раз: вместе с данными без вопросов к прокси, без них — проверенный."""
+    """Новый отпечаток берёт новый адрес один раз: вместе с данными без вопросов к прокси, без них — проверенный. Текст окна от переключателей не зависит."""
     host_mac()
     profile = add_profile(manager, name='Shop', proxy_url=SESSION_URL)
     plain = add_profile(manager, name='Plain', proxy_url=PROXY_URL)
@@ -271,11 +278,12 @@ async def test_new_fingerprint_asks_about_ip(
     async with user_simulation(lambda: actions.show_renew([profile.profile_id, plain.profile_id])) as user:
         await user.open('/')
         await user.should_see('1 of 2 profiles get a new exit IP at their next start. No change for Plain.')
+        if is_reset:
+            user.find('Also delete cookies and logins of 2 profiles').click()
+        if not is_ip_renewed:
+            user.find('Also take a new IP').click()
         await user.should_see(RENEW_USED_TEXT)
-        assert actions.is_ip_renewed
-        actions.is_reset = is_reset
-        await (user.should_not_see if is_reset else user.should_see)(RENEW_USED_TEXT)
-        actions.is_ip_renewed = is_ip_renewed
+        await user.should_see(RENEW_DELETED_TEXT)
         user.find('Change fingerprint').click()
         await asyncio.sleep(0.2)
     saved = manager.store.get_profile(profile.profile_id)
@@ -311,7 +319,85 @@ async def test_new_fingerprint_without_new_ip(manager: ProfileManager):
         await user.open('/')
         await user.should_see('No new exit IP: the app cannot change the IP of')
         await user.should_not_see('Also take a new IP')
-    assert not actions.is_ip_renewed
+
+
+class RenewDialog:
+    """Окно, открытое последним: закрытые остаются на странице вместе со своими кнопками."""
+
+    def __init__(self, user: User):
+        self.user: User = user
+        dialog = max(user.find(ui.dialog).elements, key=lambda element: element.id)
+        self.elements: list[ui.element] = list(dialog.descendants())
+
+    @property
+    def switches(self) -> dict[str, bool]:
+        """Переключатели окна с их положением."""
+        return {element.text: element.value for element in self.elements if isinstance(element, ui.switch)}
+
+    async def press(self, *texts: str):
+        """Нажимает переключатели и кнопки окна по очереди."""
+        for text in texts:
+            [target] = [
+                element
+                for element in self.elements
+                if isinstance(element, (ui.button, ui.switch)) and element.text == text
+            ]
+            UserInteraction(self.user, {target}, None).click()
+        await asyncio.sleep(0.2)
+
+
+@needs_posix
+async def test_new_fingerprint_remembers_choice(manager: ProfileManager):
+    """Выбор запоминает кнопка, а не Cancel, и окно, где переключателей нет, его не стирает."""
+    used = add_profile(manager, name='Shop', proxy_url=SESSION_URL)
+    fresh = manager.store.save_profile(Profile(name='Fresh', browser=BrowserKind.ABS))
+    actions = FingerprintActions(GuiState(manager))
+
+    async def open_dialog(profile: Profile) -> RenewDialog:
+        user.find(f'Open {profile.name}').click()
+        await asyncio.sleep(0.2)
+
+        return RenewDialog(user)
+
+    def show_page():
+        for profile in (used, fresh):
+            ui.button(f'Open {profile.name}', on_click=partial(actions.show_renew, [profile.profile_id]))
+
+    async with user_simulation(show_page) as user:
+        await user.open('/')
+        for button in ('Cancel', 'Change fingerprint'):
+            dialog = await open_dialog(used)
+            assert dialog.switches == {'Also delete cookies and logins': False, 'Also take a new IP': True}
+            await dialog.press('Also delete cookies and logins', 'Also take a new IP', button)
+        dialog = await open_dialog(fresh)
+        assert dialog.switches == {}
+        await dialog.press('Change fingerprint')
+    add_browser_data(store=manager.store, profile=used)
+    actions = FingerprintActions(GuiState(ProfileManager(manager.store.data_path)))
+    async with user_simulation(show_page) as user:
+        await user.open('/')
+        dialog = await open_dialog(used)
+        assert dialog.switches == {'Also delete cookies and logins': True, 'Also take a new IP': False}
+
+
+@needs_posix
+async def test_new_fingerprint_names_what_is_deleted(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
+    """Удаление касается не каждого выбранного профиля и закрывает открытый браузер: окно говорит это до нажатия. Загруженные до первого запуска куки тоже удаляются."""
+    used = add_profile(manager, name='Shop', proxy_url=None)
+    fresh, imported = (
+        manager.store.save_profile(Profile(name=name, browser=BrowserKind.ABS))
+        for name in ('Fresh', 'Imported')
+    )
+    cookies_path = manager.store.determine_browser_path(imported) / COOKIE_FILES[0]
+    cookies_path.parent.mkdir(parents=True)
+    cookies_path.touch()
+    monkeypatch.setattr(ProfileManager, 'is_running', lambda self, profile_id: profile_id == used.profile_id)
+    actions = FingerprintActions(GuiState(manager))
+    chosen_ids = [profile.profile_id for profile in (used, fresh, imported)]
+    async with user_simulation(lambda: actions.show_renew(chosen_ids)) as user:
+        await user.open('/')
+        await user.should_see('Also delete cookies and logins of 2 profiles')
+        await user.should_see(RENEW_RUNNING_TEXT)
 
 
 def test_summary_seed_off_says_real_device(manager: ProfileManager):

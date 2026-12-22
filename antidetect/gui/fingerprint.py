@@ -22,9 +22,11 @@ from antidetect.gui.constants import (
     OLD_FINGERPRINT_TEXT,
     OWN_PLACE_TEXT,
     REAL_HARDWARE_NOTE,
+    RENEW_DELETED_TEXT,
     RENEW_MAC_TEXT,
     RENEW_NOISE_TEXT,
     RENEW_NOTHING_TEXT,
+    RENEW_RUNNING_TEXT,
     RENEW_TEXT,
     RENEW_USED_TEXT,
     RESET_TEXT,
@@ -51,6 +53,7 @@ from antidetect.structures import (
     LaunchPlan,
     Profile,
     Proxy,
+    Settings,
     WebRtcPolicy,
     generate_seed,
 )
@@ -269,8 +272,6 @@ class FingerprintActions:
         self.state: GuiState = state
         self.store: Store = state.manager.store
         self.sticky_actions: StickyActions = StickyActions(state)
-        self.is_reset: bool = False
-        self.is_ip_renewed: bool = False
 
     @staticmethod
     def _generate_subject(profiles: list[Profile]) -> str:
@@ -449,23 +450,30 @@ class FingerprintActions:
         self,
         profiles: list[Profile],
         dialog: ui.dialog,
+        switch_by_field: dict[str, ui.switch],
         on_done: Callable[[], None] | None,
     ):
         """
         Renew the fingerprints of the dialog, together with the browser data when it is asked.
         """
         dialog.close()
-        if self.is_reset:
+        choice: dict[str, bool] = {
+            field_name: switch.value
+            for field_name, switch in switch_by_field.items()
+        }
+        self.store.save_settings(self.store.settings.model_copy(update=choice))
+        is_ip_renewed: bool = choice.get('renew_takes_ip', False)
+        if choice.get('renew_deletes_data'):
             await self._reset_many(
                 profiles=profiles,
                 is_renewed=True,
-                keep_exit=not self.is_ip_renewed,
+                keep_exit=not is_ip_renewed,
                 on_done=on_done,
             )
             return
 
         moved_profiles: list[Profile] = []
-        if self.is_ip_renewed:
+        if is_ip_renewed:
             changes: list[ExitChange] = self._forecast_exits(profiles).changes
             moved_profiles = [
                 profile
@@ -527,13 +535,19 @@ class FingerprintActions:
             Toast.show('Chrome and Chromium show the real device. Only abs has a fingerprint.')
             return
 
-        has_data: bool = any(
-            self.store.has_browser_data(profile)
+        is_used: bool = any(map(self.store.has_browser_data, profiles))
+        saved_profiles: list[Profile] = [
+            profile
             for profile in profiles
+            if self.store.has_saved_data(profile)
+        ]
+        is_running: bool = any(
+            self.state.manager.is_running(profile.profile_id)
+            for profile in saved_profiles
         )
         forecast: ExitForecast = self._forecast_exits(profiles)
-        self.is_reset = False
-        self.is_ip_renewed = bool(forecast.new_count)
+        settings: Settings = self.store.settings
+        switch_by_field: dict[str, ui.switch] = {}
         text: str = self._generate_renew_text(
             profiles=profiles,
             other_count=len(chosen) - len(profiles),
@@ -541,9 +555,8 @@ class FingerprintActions:
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
             subject: str = self._generate_subject(profiles)
             ui.label(f'New fingerprint for {subject}?').classes('dialog-title')
-            if has_data and text.startswith((RENEW_TEXT, RENEW_MAC_TEXT)):
-                used_label: ui.label = ui.label(RENEW_USED_TEXT)
-                used_label.bind_visibility_from(self, 'is_reset', value=False)
+            if is_used and text.startswith((RENEW_TEXT, RENEW_MAC_TEXT)):
+                ui.label(RENEW_USED_TEXT)
             ui.label(text)
             if len(profiles) == 1 and profiles[0].old_fingerprint:
                 with ui.element('div').classes('sheet-line hint'):
@@ -552,12 +565,24 @@ class FingerprintActions:
                         'Bring it back',
                         on_click=partial(self._bring_back, profiles[0], dialog),
                     )
-            if has_data:
-                reset_switch: ui.switch = ui.switch('Also delete cookies and logins')
-                reset_switch.bind_value(self, 'is_reset').props('dense')
+            if saved_profiles:
+                title: str = 'Also delete cookies and logins'
+                if len(profiles) > 1:
+                    title += f' of {self._generate_subject(saved_profiles)}'
+                switch_by_field['renew_deletes_data'] = ui.switch(
+                    title,
+                    value=settings.renew_deletes_data,
+                ).props('dense')
             if forecast.new_count:
-                ip_switch: ui.switch = ui.switch('Also take a new IP').props('dense')
-                ip_switch.bind_value(self, 'is_ip_renewed')
+                switch_by_field['renew_takes_ip'] = ui.switch(
+                    'Also take a new IP',
+                    value=settings.renew_takes_ip,
+                ).props('dense')
+            if saved_profiles:
+                deleted_text: str = RENEW_DELETED_TEXT
+                if is_running:
+                    deleted_text += f' {RENEW_RUNNING_TEXT}'
+                ui.label(deleted_text).classes('hint')
             if forecast.new_count < len(profiles):
                 ui.label(forecast.text).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
@@ -567,6 +592,7 @@ class FingerprintActions:
                     on_click=lambda: self._apply_renew(
                         profiles=profiles,
                         dialog=dialog,
+                        switch_by_field=switch_by_field,
                         on_done=on_done,
                     ),
                 )

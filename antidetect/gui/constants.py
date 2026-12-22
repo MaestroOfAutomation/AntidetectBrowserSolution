@@ -395,9 +395,12 @@ IDENTITY_CHANGED_IP_TEXT = (
 )
 RENEW_TEXT = 'Sites see a newly picked device from the next start.'
 RENEW_USED_TEXT = (
-    'Sites see a login from a new computer and can ask to confirm it. For an account that works, '
-    'better leave the device as it is. You can bring the old one back here later.'
+    'Sites see a login from a new computer and can ask to confirm it. They can link the old and '
+    'the new one by the cookies or the IP. For an account that works, better leave the device as '
+    'it is. You can bring the old one back here later, unless you delete the cookies.'
 )
+RENEW_DELETED_TEXT = 'Deleted cookies and logins do not come back.'
+RENEW_RUNNING_TEXT = 'Deleting them closes a running browser.'
 OLD_FINGERPRINT_TEXT = 'Sites saw another fingerprint of this profile before.'
 RENEW_NOTHING_TEXT = 'Sites see no change: the fingerprint keys of the profile turn it off.'
 RENEW_NOISE_TEXT = (

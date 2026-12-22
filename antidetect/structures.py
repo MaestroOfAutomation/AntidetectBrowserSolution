@@ -1128,6 +1128,8 @@ class Settings(StoredModel):
     start_urls: list[str] = Field(default_factory=list)
     check_updates: bool = True
     theme: GuiTheme = GuiTheme.SYSTEM
+    renew_deletes_data: bool = False
+    renew_takes_ip: bool = True
     legacy_converted: int = 0
 
 
