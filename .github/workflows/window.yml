@@ -1,0 +1,81 @@
+# Windows of Google Chrome and Chromium on a desktop: a profile against the same browser started by hand on the
+# same machine. release.yml does not wait for it: a new Google Chrome of the machine can turn it red.
+name: Window
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: window-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  window:
+    name: Window on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the app and Chromium
+        shell: bash
+        run: |
+          python -m pip install .
+          antidetect browsers --install
+      - name: Screen of 1920x1080 with a window manager
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends xvfb openbox imagemagick
+          Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp > /dev/null 2>&1 &
+          until [ -S /tmp/.X11-unix/X99 ]; do sleep 0.1; done
+          DISPLAY=:99 openbox > /dev/null 2>&1 &
+          echo DISPLAY=:99 >> "$GITHUB_ENV"
+      - name: Google Chrome on the screen of the machine
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python tests/window_check.py window-report/chrome-small-screen chrome
+      - name: Screen of 1920x1080
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: powershell
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Google Chrome
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python tests/window_check.py window-report/chrome chrome
+      # Ubuntu 24.04 gives a sandbox only to browsers that came as a package.
+      - name: Chromium with its sandbox gets a refusal that names the sandbox
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        env:
+          ANTIDETECT_HOME: ${{ runner.temp }}/sandbox
+        run: |
+          antidetect create Sandbox --browser chromium
+          timeout 60 antidetect start Sandbox > refusal.txt 2>&1 && exit_code=0 || exit_code=$?
+          cat refusal.txt
+          test "$exit_code" = 1
+          grep --ignore-case --quiet sandbox refusal.txt
+      - name: Chromium
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          ANTIDETECT_NO_SANDBOX: ${{ runner.os == 'Linux' && '1' || '0' }}
+        run: python tests/window_check.py window-report/chromium chromium
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: window-${{ matrix.os }}
+          path: window-report/
+          retention-days: 7

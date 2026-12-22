@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>popup</title>
+<script src="context.js"></script>
+<script>
+  const readSize = () => ({ outerWidth, outerHeight, innerWidth, innerHeight });
+  const first = { ...readSize(), webdriver: navigator.webdriver, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  setTimeout(async () => {
+    const report = { first, settled: { ...readSize(), screenX, screenY, opener: !!opener }, context: await describeContext() };
+    await fetch(`/report${location.search}&part=popup`, { method: 'POST', body: JSON.stringify(report) });
+  }, 700);
+</script>
