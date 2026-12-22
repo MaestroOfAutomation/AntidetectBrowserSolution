@@ -16,6 +16,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - **Keep one IP** turns on by itself in the app when a profile gets a proxy that takes a session id, and
   when you save a session template for a proxy. It stayed off before: a rotating proxy gave another IP
   with each request, and the form of the first profile did not show the switch at all.
+- A login of SOAX with `stateful-` or `-s-` and one of Oxylabs with `-sessid_similar_ip-` stay as they are:
+  the app added a second session id to them.
+- A check of a proxy that refuses the login asks it once. It sent the wrong login three times, and a
+  provider can lock an account for that.
 
 ## [3.0.0] - 2026-12-22
 

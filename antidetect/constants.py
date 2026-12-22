@@ -378,7 +378,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         ),
         login_pattern='^customer-',
         session_mark='-sessid-',
-        own_pattern='-sessid(_oneip)?-',
+        own_pattern='-sessid(_oneip|_similar_ip)?-',
         options=(('-sesstime-', '1440'),),
         lifetime_s=60 * 60 * 24,  # 1 day
     ),
@@ -419,7 +419,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         hosts=('proxy.soax.com',),
         docs_url='https://developers.soax.com/proxies/residential',
         session_mark='-session-',
-        own_pattern='(^|-)session-',
+        own_pattern='^stateful-|(^|-)(session|s)-',
         idle_limit_s=60,
     ),
     StickyProvider(

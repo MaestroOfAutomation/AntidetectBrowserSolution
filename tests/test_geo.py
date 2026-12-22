@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import socket
 
@@ -62,6 +63,28 @@ async def test_socks5_refusal_named_in_error():
         await GeoLocator().get_geo(proxy)
     assert str(failure.value) == 'the proxy refused: Username and password authentication failure'
     upstream.close()
+
+
+@pytest.mark.parametrize('method_name', ['get_geo', 'get_exit_ip'])
+@pytest.mark.parametrize(('status', 'is_asked_once'), [('407 Proxy Authentication Required', True), ('403 Forbidden', False)])
+async def test_refused_login_is_sent_once(method_name: str, status: str, is_asked_once: bool):
+    """Неверный логин уходит провайдеру один раз, а 403 может касаться одного сайта: спрашиваем следующий."""
+    requests = []
+
+    async def refuse(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        """Прокси, который отвечает отказом на любой запрос."""
+        requests.append(await reader.readuntil(b'\r\n\r\n'))
+        writer.write(f'HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'.encode())
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(refuse, '127.0.0.1', 0)
+    port = server.sockets[0].getsockname()[1]
+    proxy = Proxy(scheme='http', host='127.0.0.1', port=port, username='bob', password='wrong')
+    with pytest.raises(GeoLookupError):
+        await getattr(GeoLocator(), method_name)(proxy)
+    server.close()
+    assert (len(requests) == 1) is is_asked_once
 
 
 async def test_socks5_gets_password_and_host_name():
