@@ -24,8 +24,10 @@ A copy of the driver of patchright without the traces of automation that pages c
 - headless Chrome keeps its own fonts: the driver sets Courier for monospace, Chrome has Menlo;
 - go_back and go_forward end when Chrome takes the page from its back/forward cache: such a page
   has no load event, and the driver waited for it until the timeout;
-- a driver for Intel starts the Chrome of Apple silicon on Apple silicon: macOS gives a child of a
-  process on Rosetta its Intel half, where each new script of a page waits for the translation.
+- the driver starts the Chrome of Apple silicon on Apple silicon: macOS gives the children of a
+  process on Rosetta their Intel half, where each new script of a page waits for the translation. A
+  native Python and a native driver in between change nothing, and macOS 15 opens an app whose
+  program is a script on Rosetta.
 
 Each change replaces an exact text a known number of times. When the driver of an installed
 patchright has other text, the original driver runs and the log says so.
@@ -136,9 +138,10 @@ FIRST_PAGE = (
 )
 # '-arm64 -x86_64' is the order in which arch tries the halves: an old Chrome has the second only.
 SPAWN = 'const spawnedProcess = childProcess.spawn(options.command, options.args || [], '
+# sysctl is universal, as Google Chrome: on Rosetta it answers '1', an Intel Mac has no such name.
 SPAWN_NATIVE = (
-    'const isOnRosetta = process.platform === "darwin" && process.arch === "x64" && '
-    'childProcess.spawnSync("/usr/sbin/sysctl", ["-n", "hw.optional.arm64"], '
+    'const isOnRosetta = process.platform === "darwin" && '
+    'childProcess.spawnSync("/usr/sbin/sysctl", ["-n", "sysctl.proc_translated"], '
     '{ encoding: "utf8" }).stdout === "1\\n";\n'
     '  const [command, ...args] = [...isOnRosetta ? ["/usr/bin/arch", "-arm64", "-x86_64"] : [], '
     'options.command, ...options.args || []];\n'

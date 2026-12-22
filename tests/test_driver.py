@@ -125,21 +125,20 @@ def test_driver_opens_first_tab(bundle_text: str, switches: list[str], opened: i
     assert count == opened
 
 
-@pytest.mark.parametrize(('system', 'machine', 'answer', 'started'), [
-    ('darwin', 'x64', '1\n', ['/usr/bin/arch', '-arm64', '-x86_64', '/Chrome', '--no-first-run']),
-    ('darwin', 'x64', '', ['/Chrome', '--no-first-run']),
-    ('darwin', 'arm64', '1\n', ['/Chrome', '--no-first-run']),
-    ('linux', 'x64', None, ['/Chrome', '--no-first-run']),
+@pytest.mark.parametrize(('system', 'answer', 'started'), [
+    ('darwin', '1\n', ['/usr/bin/arch', '-arm64', '-x86_64', '/Chrome', '--no-first-run']),
+    ('darwin', '0\n', ['/Chrome', '--no-first-run']),
+    ('darwin', '', ['/Chrome', '--no-first-run']),
+    ('linux', None, ['/Chrome', '--no-first-run']),
 ])
-def test_chrome_native_on_rosetta(bundle_text: str, system: str, machine: str, answer: str | None, started: list[str]):
-    """Драйвер для Intel на Apple Silicon запускает Chrome для ARM. Intel-Мак про hw.optional.arm64 не знает и печатает пустоту."""
+def test_chrome_native_on_rosetta(bundle_text: str, system: str, answer: str | None, started: list[str]):
+    """Дети драйвера идут через Rosetta: Chrome запускается для ARM. Intel-Мак про sysctl.proc_translated не знает и печатает пустоту."""
     command = run_node(f"""
         const childProcess = {{
-          spawnSync: () => ({{ stdout: {json.dumps(answer)} }}),
+          spawnSync: (command, args) => ({{ stdout: args[1] === 'sysctl.proc_translated' ? {json.dumps(answer)} : '1' }}),
           spawn: (command, args) => {{ console.log(JSON.stringify([command, ...args])); }}
         }};
         Object.defineProperty(process, 'platform', {{ value: {json.dumps(system)} }});
-        Object.defineProperty(process, 'arch', {{ value: {json.dumps(machine)} }});
         {cut_driver(bundle_text, 'async function launchProcess(options) {', 'const cleanup = async () => {')}
         }}
         launchProcess({{ log() {{}}, command: '/Chrome', args: ['--no-first-run'] }});
