@@ -23,7 +23,7 @@ from antidetect.structures import AbsBuild, AbsRelease, BrowserKind, Settings
 
 VERSION = '158.0.8127.108'
 FRAMEWORK = 'abs.app/Contents/Frameworks/abs Framework.framework'
-# В образе Docker нет ps.
+# В python:3.13-slim и других тонких образах нет ps.
 IS_PS_MISSING = sys.platform == 'win32' or not shutil.which('ps')
 
 
