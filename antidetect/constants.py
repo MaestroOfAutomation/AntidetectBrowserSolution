@@ -972,10 +972,19 @@ HEADLESS_ABS_WARNING = (
     'profile the browser abs, or start it with a window'
 )
 EXTENSION_PROXY_PERMISSION = 'proxy'
-EXTENSION_PROXY_WARNING = (
-    '{names} can change the proxy of the browser: sites may see the real IP. '
-    'Remove it or start without extensions'
-)
+# chrome.privacy.network.webRTCIPHandlingPolicy of an extension wins over the one of Preferences:
+# WebRTC of Chrome and Chromium sends UDP past the proxy then.
+EXTENSION_WEBRTC_PERMISSION = 'privacy'
+EXTENSION_WARNING_BY_PERMISSION: dict[str, str] = {
+    EXTENSION_PROXY_PERMISSION: (
+        '{names} can change the proxy of the browser: sites may see the real IP. '
+        'Remove it or start without extensions'
+    ),
+    EXTENSION_WEBRTC_PERMISSION: (
+        '{names} can let WebRTC past the proxy: sites may see the real IP. '
+        'Remove it or start without extensions'
+    ),
+}
 EXTENSIONS_EXCEPT_FEATURE = 'DisableDisableExtensionsExceptCommandLineSwitch'
 # With this feature VideoFrame.timestamp of a camera or a WebRTC track is the uptime of the
 # computer, in microseconds: every profile gives a site the same time of the last boot.

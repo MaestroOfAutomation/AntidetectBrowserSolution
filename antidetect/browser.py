@@ -46,7 +46,7 @@ from antidetect.constants import (
     DRIVER_FEATURE,
     EDITING_ARG_BY_PLATFORM,
     EXTENSION_PROXY_PERMISSION,
-    EXTENSION_PROXY_WARNING,
+    EXTENSION_WARNING_BY_PERMISSION,
     EXTENSIONS_EXCEPT_FEATURE,
     FIELD_TRIALS,
     FINGERPRINT_FILE,
@@ -429,12 +429,12 @@ class ChromeSetup:
         return self._is_abs_since(ABS_IDENTITY_VERSION)
 
     @staticmethod
-    def list_proxy_extensions(plan: LaunchPlan) -> list[str]:
+    def list_extensions_with(plan: LaunchPlan, permission: str) -> list[str]:
         """
-        Return the extensions of a profile that may change its proxy.
+        Return the extensions of a profile that may show sites the real IP with a permission.
         """
         # abs from 159.0.8154.113 on ignores chrome.proxy.settings.set() of an extension while a
-        # profile with an identity has a proxy.
+        # profile with an identity has a proxy, and its WebRTC sends no UDP past the proxy.
         if ChromeSetup(plan.settings).is_identity_native(plan.profile):
             return []
 
@@ -452,11 +452,12 @@ class ChromeSetup:
             except (OSError, ValueError):
                 continue
 
-            permissions: list = [
-                *manifest.get('permissions', []),
-                *manifest.get('optional_permissions', []),
-            ]
-            if EXTENSION_PROXY_PERMISSION not in permissions:
+            permissions: list = manifest.get('permissions', [])
+            # Bitwarden: "optional_permissions": ["nativeMessaging", "privacy"], it only turns the
+            # passwords of Chrome off with it.
+            if permission == EXTENSION_PROXY_PERMISSION:
+                permissions = [*permissions, *manifest.get('optional_permissions', [])]
+            if permission not in permissions:
                 continue
 
             name: str = str(manifest.get('name', ''))
@@ -480,9 +481,14 @@ class ChromeSetup:
             warnings.append(
                 HEADLESS_ABS_WARNING if has_abs else HEADLESS_WARNING,
             )
-        names: list[str] = ChromeSetup.list_proxy_extensions(plan)
-        if plan.browser_proxy and names:
-            warnings.append(EXTENSION_PROXY_WARNING.format(names=', '.join(names)))
+        if not plan.browser_proxy:
+            return warnings
+
+        setup: ChromeSetup = ChromeSetup(plan.settings)
+        for permission, warning in EXTENSION_WARNING_BY_PERMISSION.items():
+            names: list[str] = setup.list_extensions_with(plan=plan, permission=permission)
+            if names:
+                warnings.append(warning.format(names=', '.join(names)))
 
         return warnings
 

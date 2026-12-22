@@ -16,6 +16,7 @@ from antidetect.constants import (
     CHECK_PAGE_URL,
     CHECK_PROXY,
     CHECKED_KEYS,
+    EXTENSION_PROXY_PERMISSION,
     FINDING_ADVICE_BY_FIX,
     FINDING_TEXT_BY_CODE,
     FINDING_TITLE_BY_CODE,
@@ -508,7 +509,10 @@ class ProfileChecker:
             extension_paths=self.store.list_extension_paths(),
         )
         # An extension with the "proxy" permission takes Chrome off the proxy of the copy.
-        extension_names: list[str] = setup.list_proxy_extensions(window_plan)
+        extension_names: list[str] = setup.list_extensions_with(
+            plan=window_plan,
+            permission=EXTENSION_PROXY_PERMISSION,
+        )
         plan, report = await self._open_copy(
             profile=profile,
             geo=geo,

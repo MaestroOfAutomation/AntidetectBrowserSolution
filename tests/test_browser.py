@@ -1212,34 +1212,43 @@ def test_new_abs_ignores_proxy_of_extension(
     own_keys: dict,
     names: list[str],
 ):
-    """Расширение не уводит новый abs с прокси профиля, предупреждать не о чем."""
+    """Расширение не уводит новый abs и его WebRTC с прокси профиля, предупреждать не о чем."""
     host_mac(abs_version=abs_version)
-    (tmp_path / 'manifest.json').write_text('{"name": "Switcher", "permissions": ["proxy"]}')
+    (tmp_path / 'manifest.json').write_text('{"name": "Switcher", "permissions": ["proxy", "privacy"]}')
     profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_config=own_keys)
     plan = make_plan(tmp_path, profile, extension_paths=[str(tmp_path)])
-    assert ChromeSetup.list_proxy_extensions(plan) == names
+    assert ChromeSetup.list_extensions_with(plan=plan, permission='proxy') == names
+    assert ChromeSetup.list_extensions_with(plan=plan, permission='privacy') == names
 
 
-def test_proxy_extensions_found(tmp_path: Path):
-    """Расширения с правом proxy находятся в папке и среди установленных из магазина."""
+@pytest.mark.parametrize(
+    ('permission', 'names'),
+    [
+        ('proxy', ['Switcher', 'vpnid']),
+        ('privacy', ['Badger']),
+    ],
+)
+def test_extensions_found_by_permission(tmp_path: Path, permission: str, names: list[str]):
+    """Расширения с опасным правом находятся в папке и среди установленных из магазина. Право privacy по желанию просят менеджеры паролей, оно не считается."""
     folder_path = tmp_path / 'switcher'
     folder_path.mkdir()
     (folder_path / 'manifest.json').write_text('{"name": "Switcher", "permissions": ["proxy", "storage"]}')
     store_path = tmp_path / 'Default' / 'Extensions'
     for extension_id, manifest in {
         'vpnid': '{"name": "__MSG_appName__", "optional_permissions": ["proxy"]}',
-        'notes': '{"name": "Notes", "permissions": ["storage"]}',
+        'passwords': '{"name": "Passwords", "permissions": ["storage"], "optional_permissions": ["privacy"]}',
+        'badger': '{"name": "Badger", "permissions": ["privacy"]}',
     }.items():
         version_path = store_path / extension_id / '1.0_0'
         version_path.mkdir(parents=True)
         (version_path / 'manifest.json').write_text(manifest)
     plan = make_plan(tmp_path, Profile(name='Shop'), extension_paths=[str(folder_path)])
-    assert ChromeSetup.list_proxy_extensions(plan) == ['Switcher', 'vpnid']
+    assert ChromeSetup.list_extensions_with(plan=plan, permission=permission) == names
 
 
 @pytest.mark.parametrize(('browser', 'headless', 'browser_proxy', 'words'), [
     (BrowserKind.CHROME, True, None, ['no window']),
-    (BrowserKind.CHROMIUM, True, 'http://127.0.0.1:1', ['no window', 'Switcher can change the proxy']),
+    (BrowserKind.CHROMIUM, True, 'http://127.0.0.1:1', ['no window', 'Switcher can change the proxy', 'Switcher can let WebRTC']),
     (BrowserKind.CHROME, False, None, []),
     (BrowserKind.ABS, True, None, []),
 ])
@@ -1247,7 +1256,7 @@ def test_warnings_name_what_sites_notice(
     tmp_path: Path, browser: BrowserKind, headless: bool, browser_proxy: str | None, words: list[str],
 ):
     """Chrome и Chromium без окна говорят об этом сайтам, abs нет, а расширение опасно только за прокси."""
-    (tmp_path / 'manifest.json').write_text('{"name": "Switcher", "permissions": ["proxy"]}')
+    (tmp_path / 'manifest.json').write_text('{"name": "Switcher", "permissions": ["proxy", "privacy"]}')
     plan = make_plan(
         tmp_path,
         Profile(name='Shop', browser=browser),
