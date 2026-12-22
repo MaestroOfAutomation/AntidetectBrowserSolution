@@ -320,7 +320,7 @@ class ProfileStarter:
             js_handler=(
                 '() => { if (document.activeElement === document.body)'
                 f' document.querySelector(\'[data-profile="{question.profile_ids[0]}"]\')'
-                '?.closest("tr").querySelector(".btn-start").focus(); }'
+                '?.closest("tr").querySelector(\'[aria-label^="Start "]\')?.focus(); }'
             ),
         )
 
