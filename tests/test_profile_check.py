@@ -121,6 +121,35 @@ async def run_check(
     return await manager.check_profile(profile.profile_id), plans[0]
 
 
+@pytest.mark.parametrize(('asn', 'is_ok', 'codes'), [
+    (24940, True, [FindingCode.DATA_CENTER_IP]),
+    # Мёртвый прокси всё равно менять, второй совет о нём лишний.
+    (24940, False, [FindingCode.PROXY_FAILED]),
+    (3320, True, []),
+    (None, True, []),
+])
+async def test_data_center_exit_is_named(
+    manager: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    asn: int | None,
+    is_ok: bool,
+    codes: list[FindingCode],
+):
+    """Выход из сети хостинга это находка с владельцем сети, про остальные сети проверка молчит."""
+    geo = BERLIN.model_copy(update={'asn': asn, 'network': 'Example GmbH'})
+    manager.store.proxy_by_id['proxy'].check = ProxyCheck(is_ok=True, geo=geo)
+
+    async def check_proxy(_) -> ProxyCheck:
+        return ProxyCheck(is_ok=is_ok, geo=geo if is_ok else None, error='' if is_ok else 'timeout')
+
+    monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    check, _ = await run_check(manager, monkeypatch, changes={})
+    assert [finding.code for finding in check.findings] == codes
+    if codes == [FindingCode.DATA_CENTER_IP]:
+        assert check.findings[0].fix is FindingFix.PROXY
+        assert check.findings[0].text.startswith('It belongs to Example GmbH (AS24940). ')
+
+
 async def test_healthy_profile_has_no_findings(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
     """Страница видит обещанное: находок нет, устройство и место в ответе."""
     check, plan = await run_check(manager, monkeypatch, changes={})

@@ -30,6 +30,7 @@ from antidetect.gui.widgets import (
     Toast,
 )
 from antidetect.launcher import LAUNCH_ERRORS
+from antidetect.network import NetworkCatalog
 from antidetect.store import Store
 from antidetect.structures import (
     FindingFix,
@@ -56,6 +57,7 @@ class CheckDialog:
         self.actions: FingerprintActions = FingerprintActions(state)
         self.formatter: Formatter = Formatter()
         self.catalog: DeviceCatalog = DeviceCatalog()
+        self.networks: NetworkCatalog = NetworkCatalog()
         self.profile_id: str = ''
         self.profile_name: str = ''
         self.dialog: ui.dialog | None = None
@@ -186,6 +188,9 @@ class CheckDialog:
         if check.geo:
             place: str = self.formatter.place(check.geo)
             lines.append(SummaryLine(title='Exit IP', value=f'{check.geo.ip}, {place}'))
+            network: str = self.networks.describe(check.geo)
+            if network:
+                lines.append(SummaryLine(title='Network', value=network))
         if seen.timezone:
             lines.append(SummaryLine(title='Time zone', value=seen.timezone))
         if seen.languages:

@@ -1548,6 +1548,7 @@ FINDING_TITLE_BY_CODE: dict[FindingCode, str] = {
     FindingCode.COUNTRY_CHANGED: 'The exit IP moved to another country',
     FindingCode.SAME_DEVICE: '{neighbours} the same device on the same IP',
     FindingCode.REAL_DEVICE: 'Sites see your real {computer}',
+    FindingCode.DATA_CENTER_IP: 'The exit IP is from a data center',
 }
 FINDING_TEXT_BY_CODE: dict[FindingCode, str] = {
     FindingCode.NO_PROXY: 'Sites see your own IP and location.',
@@ -1563,6 +1564,10 @@ FINDING_TEXT_BY_CODE: dict[FindingCode, str] = {
     ),
     FindingCode.SAME_DEVICE: 'Sites can take them for one visitor.{cause}',
     FindingCode.REAL_DEVICE: '{neighbours} it too, sites can link them.{cause}',
+    FindingCode.DATA_CENTER_IP: (
+        'It belongs to {network}. Sites block such an IP or ask for a captcha more often than '
+        'with a residential or mobile proxy.'
+    ),
 }
 WEBRTC_REAL_TEXT = 'Sites can see your real IP.'
 WEBRTC_OTHER_IP_TEXT = 'A page sees {shown_ips}, the exit IP is {exit_ip}.'

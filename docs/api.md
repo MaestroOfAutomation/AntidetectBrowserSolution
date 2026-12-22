@@ -476,8 +476,8 @@ for finding in check['findings']:
 
 An empty list means that no problem was found. `code` of a finding is `no_proxy`, `proxy_failed`,
 `webrtc_leak`, `timezone_differs`, `country_changed`, `same_device`, `real_device`, `page_differs`,
-`key_refused`, `extension_proxy` or `extension_webrtc`. The profile can be open, the check does not
-touch it.
+`key_refused`, `extension_proxy`, `extension_webrtc` or `data_center_ip`. The last one is a trait of
+the proxy, not a mistake in the profile. The profile can be open, the check does not touch it.
 
 ### See what sites saw
 

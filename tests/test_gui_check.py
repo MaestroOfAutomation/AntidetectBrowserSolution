@@ -32,7 +32,14 @@ from antidetect.structures import (
 )
 from tests.conftest import needs_posix
 
-BERLIN = GeoInfo(ip='198.51.100.7', country_code='DE', city='Berlin', timezone='Europe/Berlin')
+BERLIN = GeoInfo(
+    ip='198.51.100.7',
+    country_code='DE',
+    city='Berlin',
+    timezone='Europe/Berlin',
+    asn=64500,
+    network='Example Hosting GmbH',
+)
 SEEN = SeenDevice(
     gpu_renderer='ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)',
     hardware_concurrency=10,
@@ -102,6 +109,7 @@ async def test_good_profile_has_one_line(manager: ProfileManager, monkeypatch: p
         await user.should_not_see(CHECK_USED_PROXY_TEXT)
         user.find('What the page saw').click()
         await user.should_see('Apple M4')
+        await user.should_see('Example Hosting GmbH (AS64500)')
         await user.should_see('The screen of this computer')
         await user.should_see('Shows no IP')
 

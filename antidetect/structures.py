@@ -648,6 +648,7 @@ class FindingCode(StrEnum):
     COUNTRY_CHANGED = 'country_changed'
     SAME_DEVICE = 'same_device'
     REAL_DEVICE = 'real_device'
+    DATA_CENTER_IP = 'data_center_ip'
 
 
 class FindingFix(StrEnum):

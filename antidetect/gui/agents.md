@@ -228,8 +228,9 @@ print(page.evaluate('[navigator.webdriver, Intl.DateTimeFormat().resolvedOptions
 
 The last line prints `false` and the timezone of the exit IP. `POST /api/profiles/shop-1/check` opens
 a test page in a copy of the profile: its `findings` say what a site would notice, an empty list is
-good. Run the script twice: the second run finds the same profile with its cookies. Some seconds after
-it `GET /api/profiles?status=running` is empty.
+good. `data_center_ip` is a trait of the proxy, not a mistake of the script. Run the script twice: the
+second run finds the same profile with its cookies. Some seconds after it
+`GET /api/profiles?status=running` is empty.
 
 ## Python library
 

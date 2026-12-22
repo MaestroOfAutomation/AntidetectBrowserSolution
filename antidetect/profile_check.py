@@ -30,6 +30,7 @@ from antidetect.constants import (
 from antidetect.geo import GeoLocator
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.leftovers import Leftovers, finish
+from antidetect.network import NetworkCatalog
 from antidetect.sticky import StickySessions
 from antidetect.store import Store
 from antidetect.structures import (
@@ -79,6 +80,7 @@ class ProfileChecker:
         self.store: Store = store
         self.sticky: StickySessions = sticky
         self.alike: AlikeFinder = AlikeFinder(store=store, sticky=sticky)
+        self.networks: NetworkCatalog = NetworkCatalog()
         self.exit_timeout_s: float = 20.0
         self.read_timeout_s: float = 15.0
 
@@ -551,6 +553,13 @@ class ProfileChecker:
             *self._find_value_problems(plan=plan, report=report),
             *self._find_alike_problems(profile),
         ]
+        is_proxy_alive: bool = bool(exit_check and exit_check.is_ok)
+        if is_proxy_alive and self.networks.is_data_center(geo):
+            findings.append(self._generate_finding(
+                code=FindingCode.DATA_CENTER_IP,
+                fix=FindingFix.PROXY,
+                values={'network': self.networks.describe(geo)},
+            ))
 
         return ProfileCheck(
             profile_id=profile.profile_id,

@@ -120,8 +120,9 @@ proxy or a second profile with the same device.
 </p>
 
 The copy opens no site and has no cookies, logins or extensions of the Chrome Web Store. An open profile keeps
-running, and the check then leaves its proxy alone. How a site rates the IP and what you do there, the check
-cannot tell.
+running, and the check then leaves its proxy alone. The check says when the exit IP is from a data center: sites
+block such an IP or ask for a captcha more often. How else a site rates the IP and what you do there, it cannot
+tell.
 
 ### Profiles with the same device
 

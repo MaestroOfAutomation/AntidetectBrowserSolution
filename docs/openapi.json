@@ -5067,7 +5067,8 @@
           "page_differs",
           "country_changed",
           "same_device",
-          "real_device"
+          "real_device",
+          "data_center_ip"
         ],
         "title": "FindingCode",
         "description": "Problem that a check of a profile finds."
