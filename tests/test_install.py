@@ -243,6 +243,7 @@ def test_update_argv_by_kind(
 ):
     """Само обновляется то, что ставили uv tool, pipx и pip, если их программа нашлась; uvx, git и Docker — нет."""
     monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: kind))
+    monkeypatch.setattr(AbsInstallation, 'determine_machine', staticmethod(install.platform.machine))
     monkeypatch.setattr(install.shutil, 'which', program_paths.get)
     monkeypatch.setattr(install, 'UV_INSTALL_PATH', tmp_path)
     monkeypatch.setattr(install.importlib.util, 'find_spec', lambda name: object() if has_pip else None)
@@ -254,6 +255,7 @@ def test_update_argv_finds_uv_of_installer(monkeypatch: pytest.MonkeyPatch, tmp_
     uv_name = 'uv.exe' if sys.platform == 'win32' else 'uv'
     (tmp_path / uv_name).touch()
     monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: InstallKind.UV_TOOL))
+    monkeypatch.setattr(AbsInstallation, 'determine_machine', staticmethod(install.platform.machine))
     monkeypatch.setattr(install.shutil, 'which', lambda name: None)
     monkeypatch.setattr(install, 'UV_INSTALL_PATH', tmp_path)
     assert Installation().determine_update_argv() == [str(tmp_path / uv_name), 'tool', 'upgrade', 'antidetect']
