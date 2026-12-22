@@ -304,9 +304,22 @@ class Installation:
             'CFBundleName': APP_TITLE,
             'CFBundlePackageType': 'APPL',
             'CFBundleShortVersionString': __version__,
+            # Trap: without this list macOS 15 opens an app with a '#!/bin/sh' program on Rosetta.
+            'LSArchitecturePriority': ['arm64', 'x86_64'],
             'LSMinimumSystemVersion': '13.5',
             'NSHighResolutionCapable': True,
         })
+
+    @staticmethod
+    def _generate_app_launcher(script_path: Path) -> str:
+        """
+        Generate the program of the macOS app bundle.
+        """
+        # A process on Rosetta starts universal programs, such as Python of python.org and Google
+        # Chrome, on Rosetta too, also through a native one. 'arch -arm64' ends that.
+        native_start: str = '/usr/bin/arch -arm64 ' if platform.machine() == 'arm64' else ''
+
+        return f'#!/bin/sh\nexec {native_start}{shlex.quote(str(script_path))} "$@"\n'
 
     @staticmethod
     def _generate_windows_script(script_path: Path | None) -> str:
@@ -384,7 +397,7 @@ class Installation:
         resources_path.mkdir(parents=True, exist_ok=True)
         (contents_path / 'Info.plist').write_bytes(self._generate_info_plist())
         launcher_path.write_text(
-            f'#!/bin/sh\nexec {shlex.quote(str(script_path))} "$@"\n',
+            self._generate_app_launcher(script_path),
             encoding='utf-8',
         )
         launcher_path.chmod(0o755)

@@ -1,5 +1,6 @@
 import ast
 import json
+import platform
 import plistlib
 import shlex
 import subprocess
@@ -117,10 +118,38 @@ def test_macos_shortcut_is_app_bundle(monkeypatch: pytest.MonkeyPatch, tmp_path:
     info = plistlib.loads((bundle_path / 'Contents' / 'Info.plist').read_bytes())
     launcher = (bundle_path / 'Contents' / 'MacOS' / info['CFBundleExecutable']).read_text(encoding='utf-8')
     assert launcher.startswith('#!/bin/sh\n')
-    assert shlex.split(launcher.splitlines()[1]) == ['exec', str(gui_script), '$@']
+    assert shlex.split(launcher.splitlines()[1])[-2:] == [str(gui_script), '$@']
     assert (bundle_path / 'Contents' / 'Resources' / info['CFBundleIconFile']).exists()
     assert installation.remove_shortcuts() == [bundle_path]
     assert installation.remove_shortcuts() == []
+
+
+@pytest.mark.parametrize(('machine', 'start'), [('arm64', ['/usr/bin/arch', '-arm64']), ('x86_64', [])])
+def test_app_bundle_starts_native(monkeypatch: pytest.MonkeyPatch, gui_script: Path, machine: str, start: list[str]):
+    """
+    macOS 15 открывает скрипт через Rosetta, и Python для ARM от этого уходит сам. На Маке с Intel
+    и с Python для Intel arch -arm64 не нашёл бы, что запускать.
+    """
+    monkeypatch.setattr(platform, 'machine', lambda: machine)
+    launcher = Installation._generate_app_launcher(gui_script)
+    assert shlex.split(launcher.splitlines()[1]) == ['exec', *start, str(gui_script), '$@']
+
+
+@pytest.mark.skipif(not Path('/Library/Apple/usr/share/rosetta').exists(), reason='нет Rosetta')
+def test_app_bundle_leaves_rosetta(tmp_path: Path):
+    """Приложение открыто через Rosetta, как в macOS 15: программы из antidetect-gui всё равно родные."""
+    script_path = tmp_path / 'antidetect-gui'
+    script_path.write_text('#!/bin/sh\nuname -m\n', encoding='utf-8')
+    script_path.chmod(0o755)
+    launcher_path = tmp_path / 'launcher'
+    launcher_path.write_text(Installation._generate_app_launcher(script_path), encoding='utf-8')
+    completed = subprocess.run(
+        ['/usr/bin/arch', '-x86_64', '/bin/sh', str(launcher_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert completed.stdout.strip() == platform.machine()
 
 
 @pytest.mark.parametrize('is_own', [True, False])
