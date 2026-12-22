@@ -3,6 +3,7 @@ import errno
 import hashlib
 import json
 import os
+import platform
 import plistlib
 import re
 import socket
@@ -1476,6 +1477,7 @@ def set_windowless(monkeypatch: pytest.MonkeyPatch) -> Callable:
         system: str, version: str | None = '159.0.8154.110', is_patched: bool = True, client_hints: ClientHints | None = HINTS,
     ):
         monkeypatch.setattr(sys, 'platform', system)
+        monkeypatch.setattr(platform, 'machine', lambda: 'arm64')
         monkeypatch.setattr(ChromeSetup, 'find_browser_version', lambda *_: version)
         monkeypatch.setattr(DriverPatcher, 'is_installed', lambda: is_patched)
         monkeypatch.setattr(ClientHintsReader, 'find', lambda _: client_hints)

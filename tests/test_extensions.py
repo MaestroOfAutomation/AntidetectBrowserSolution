@@ -251,7 +251,8 @@ def make_damaged_zip() -> bytes:
         (b'Cr24', 'This .crx is damaged'),
         (make_crx(b'cut off'), 'This is not a .zip or .crx file.'),
     ],
-    ids=str,
+    # Windows не берёт переменную длиннее 32767 знаков, а pytest пишет туда имя теста.
+    ids=lambda value: str(value)[:40],
 )
 def test_bad_archive_refused(catalog: ExtensionCatalog, store: Store, content: bytes, reason: str):
     """Негодный или опасный файл: одна понятная фраза, на диске ничего."""
