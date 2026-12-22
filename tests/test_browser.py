@@ -44,7 +44,6 @@ from antidetect.structures import (
     Profile,
     Proxy,
     Settings,
-    TrafficSaving,
     WebRtcPolicy,
 )
 from antidetect.windows import WindowsIdentity
@@ -164,27 +163,6 @@ def test_lean_profile_shares_processes(tmp_path: Path):
     assert '--disable-default-apps' not in later_args
     plain_args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, Profile(name='Shop')))
     assert '--process-per-site' not in plain_args
-
-
-@pytest.mark.parametrize(
-    ('level', 'is_saving'),
-    [
-        (TrafficSaving.OFF, False),
-        (TrafficSaving.CAREFUL, True),
-        (TrafficSaving.MAXIMUM, True),
-    ],
-)
-def test_traffic_switches_by_level(tmp_path: Path, level: TrafficSaving, is_saving: bool):
-    """Экономия трафика: фильтр рекламы самого Chrome на всех сайтах, большой кэш, без загрузки моделей."""
-    plan = make_plan(tmp_path, Profile(name='Shop', save_traffic=level))
-    args = ChromeSetup(Settings()).generate_args(plan)
-    enabled_switches = [arg for arg in args if arg.startswith('--enable-features=')]
-    assert len(enabled_switches) == int(is_saving)
-    assert any('SubresourceFilter:activation_state/enabled' in arg for arg in args) is is_saving
-    assert ('--disable-optimization-guide-model-downloads-for-benchmarking' in args) is is_saving
-    assert ('--disk-cache-size=1073741824' in args) is is_saving
-    disabled_switch = next(arg for arg in args if arg.startswith('--disable-features='))
-    assert ('OptimizationGuideModelExecution' in disabled_switch) is is_saving
 
 
 def test_driver_feature_known():
@@ -359,14 +337,6 @@ def test_no_field_trials_in_chromium(tmp_path: Path, host_mac: Callable, browser
     assert 'FencedFrames' not in find_features(args, '--disable-features=')
 
 
-def test_field_trials_next_to_traffic_saving(tmp_path: Path, host_mac: Callable):
-    """Исследования и экономия трафика делят по одному ключу: второй такой же отменил бы первый."""
-    profile = Profile(name='Shop', browser=BrowserKind.ABS, save_traffic=TrafficSaving.CAREFUL)
-    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile))
-    assert {DRIVER_FEATURE, 'GlobalPrivacyControlApi', 'SubresourceFilter'} <= set(find_features(args, '--enable-features='))
-    assert {'OptimizationGuideModelExecution', 'FencedFrames'} <= set(find_features(args, '--disable-features='))
-
-
 @pytest.mark.parametrize('browser', list(BrowserKind))
 @pytest.mark.parametrize('headless', [True, False])
 def test_paint_holding_without_window(tmp_path: Path, host_mac: Callable, browser: BrowserKind, headless: bool):
@@ -420,25 +390,6 @@ def test_chrome_version_found(
     monkeypatch.setattr(sys, 'platform', platform)
     setup = ChromeSetup(Settings(chrome_path=str(application_path / 'chrome')))
     assert FIND_CHROME_VERSION(setup) == version
-
-
-@pytest.mark.parametrize(
-    ('level', 'is_added'),
-    [
-        (TrafficSaving.CAREFUL, False),
-        (TrafficSaving.MAXIMUM, True),
-    ],
-)
-def test_traffic_extension_next_to_own(tmp_path: Path, level: TrafficSaving, is_added: bool):
-    """--disable-extensions-except выключает всё, чего в нём нет: наше расширение идёт рядом с расширениями юзера."""
-    plan = make_plan(
-        tmp_path,
-        Profile(name='Shop', save_traffic=level),
-        extension_paths=['/ext/a'],
-    )
-    args = ChromeSetup(Settings()).generate_args(plan)
-    paths = ['/ext/a', str(tmp_path / 'save-traffic')] if is_added else ['/ext/a']
-    assert f'--disable-extensions-except={",".join(paths)}' in args
 
 
 def test_broken_preferences_replaced(tmp_path: Path):

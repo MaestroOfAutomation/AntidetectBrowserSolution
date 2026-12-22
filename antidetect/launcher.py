@@ -1,14 +1,12 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from functools import partial
 from pathlib import Path
 from time import monotonic
 
 from loguru import logger
 from patchright.async_api import (
     BrowserContext,
-    CDPSession,
     Error as PlaywrightError,
     Page,
     Playwright,
@@ -52,7 +50,6 @@ from antidetect.structures import (
     WebRtcPolicy,
     utc_now,
 )
-from antidetect.traffic import TrafficSaver
 
 LAUNCH_ERRORS: tuple[type[Exception], ...] = (
     BrowserUnavailableError,
@@ -292,26 +289,6 @@ class Launcher:
             session.failed_url_by_page.pop(page)
 
     @staticmethod
-    async def _cut_requests(context: BrowserContext, saver: TrafficSaver):
-        """
-        Load the extension of the maximum traffic saving until the browser closes.
-        """
-        # Google Chrome ignores --load-extension, and --disable-extensions-except turns off the
-        # extensions of the Chrome Web Store: the command of the driver pipe does neither.
-        try:
-            devtools: CDPSession = (
-                await context.browser.new_browser_cdp_session()
-            )
-            await devtools.send(
-                'Extensions.loadUnpacked',
-                {'path': str(saver.extension_path)},
-            )
-            await devtools.detach()
-
-        except PlaywrightError as error:
-            logger.warning('Pictures, web fonts and video are not cut', error=str(error))
-
-    @staticmethod
     async def _stop_late_driver(start: asyncio.Task[Playwright]):
         """
         Stop patchright that comes up after its start was cancelled.
@@ -387,10 +364,6 @@ class Launcher:
             session.context.close,
             # The driver kills a Chrome that quits by itself and still writes its cookies.
             session.process.wait_exit,
-            partial(
-                asyncio.to_thread,
-                TrafficSaver(session.plan).save_components,
-            ),
             session.playwright.stop,
         ]
         if session.relay:
@@ -472,8 +445,6 @@ class Launcher:
             self.setup.write_fingerprint(plan)
             self.setup.forget_windows(plan)
             self.setup.take_over_cookies(plan)
-            saver: TrafficSaver = TrafficSaver(plan)
-            await asyncio.to_thread(saver.prepare)
             # Chrome rewrites the file only when its DevTools server is up: the old port is stale.
             (user_data_dir / DEVTOOLS_PORT_FILE).unlink(missing_ok=True)
             options: LaunchOptions = self.setup.generate_options(plan)
@@ -504,8 +475,6 @@ class Launcher:
             proxy_check=proxy_check,
         )
         try:
-            if saver.is_load_needed:
-                await self._cut_requests(context=context, saver=saver)
             if plan.cdp:
                 session.cdp_url = await self.read_cdp_url(user_data_dir)
 

@@ -6,7 +6,7 @@
   [connect a script](#connect-a-script)
 - [Proxies](#proxies), [proxy formats](#proxy-formats)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
-- [Start over with a profile](#start-over-with-a-profile), [less proxy traffic](#less-proxy-traffic)
+- [Start over with a profile](#start-over-with-a-profile)
 - [Command line](#command-line)
 - [Docker](#docker)
 - [Good to know](#good-to-know)
@@ -293,22 +293,6 @@ formats come from the documentation of the providers, not from tests with their 
 
 Both dialogs say when a profile gets no new IP: its proxy has one IP or a rotation link, the login has a session id
 of your own, every port is taken, or **Keep one IP** is off.
-
-### Less proxy traffic
-
-For proxies that bill by the gigabyte. Off by default. In the editor it is **Proxy traffic** under
-**More settings**, in Python `save_traffic='careful'` or `'maximum'`:
-
-| | What it does | Traffic |
-|---|---|---|
-| **Careful** | Blocks ads with the ad filter of Chrome, keeps a bigger cache, downloads no AI models. A new profile takes the browser files that other profiles have downloaded, 20–60 MB less at its first start | About a fifth less |
-| **Maximum** | Also cuts pictures, web fonts, video and audio, except those of captchas | About half less |
-
-> **Sites can look worse or stop working. With Maximum pictures do not load, and a site can see that:**
-> bot.sannysoft.com fails one more check.
-
-The savings are from one run per browser on eight big sites without a window. The
-[benchmarks](benchmarks.md) ran with this mode off.
 
 ## Command line
 

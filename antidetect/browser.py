@@ -30,8 +30,6 @@ from antidetect.constants import (
     ABS_REMOVED_DEFAULT_ARGS,
     ABS_SOCKS5_PROXY_ENV,
     ABS_WEBRTC_IP_ENV,
-    AD_FILTER_FEATURE,
-    AI_MODEL_FEATURE,
     AXES_TABLE,
     BROWSERS_DIR,
     BROWSERS_PATH_ENV,
@@ -79,8 +77,6 @@ from antidetect.constants import (
     SEED_OFF_VALUES,
     SOCKS_RESOLVER_RULES_ARG,
     TASKBAR_HEIGHT_BY_PLATFORM,
-    TRAFFIC_ARGS,
-    TRAFFIC_EXTENSION_DIR,
     UPTIME_FEATURE,
     WEBRTC_PROXY_ONLY_POLICY,
     WINDOW_OFFSET,
@@ -103,7 +99,6 @@ from antidetect.structures import (
     Profile,
     Proxy,
     Settings,
-    TrafficSaving,
     WebRtcPolicy,
 )
 from antidetect.windows import WindowsIdentity
@@ -1103,8 +1098,6 @@ class ChromeSetup:
         ]
         if plan.headless:
             features.append(PAINT_HOLDING_FEATURE)
-        if plan.profile.save_traffic is not TrafficSaving.OFF:
-            features.append(AD_FILTER_FEATURE)
 
         return [DRIVER_FEATURE, *features] if features else []
 
@@ -1129,8 +1122,6 @@ class ChromeSetup:
             features.append(EXTENSIONS_EXCEPT_FEATURE)
         if plan.browser_proxy and plan.profile.browser is BrowserKind.ABS:
             features.append(DNS_UPGRADE_FEATURE)
-        if plan.profile.save_traffic is not TrafficSaving.OFF:
-            features.append(AI_MODEL_FEATURE)
         for trial in field_trials:
             if not trial.is_enabled:
                 features += trial.features
@@ -1190,13 +1181,7 @@ class ChromeSetup:
         if self.is_test_type_needed(plan):
             args.append('--test-type')
         if plan.extension_paths:
-            extension_paths: list[str] = list(plan.extension_paths)
-            # Chrome with --disable-extensions-except turns off an extension of the driver.
-            if plan.profile.save_traffic is TrafficSaving.MAXIMUM:
-                extension_paths.append(
-                    str(plan.user_data_dir / TRAFFIC_EXTENSION_DIR),
-                )
-            joined_paths: str = ','.join(extension_paths)
+            joined_paths: str = ','.join(plan.extension_paths)
             args += [
                 f'--disable-extensions-except={joined_paths}',
                 f'--load-extension={joined_paths}',
@@ -1238,8 +1223,6 @@ class ChromeSetup:
             args += LEAN_ARGS
         if plan.profile.lean and not (plan.user_data_dir / 'Local State').exists():
             args += LEAN_FIRST_START_ARGS
-        if plan.profile.save_traffic is not TrafficSaving.OFF:
-            args += TRAFFIC_ARGS
 
         return args
 

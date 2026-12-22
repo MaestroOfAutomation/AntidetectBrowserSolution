@@ -47,7 +47,6 @@ from antidetect.structures import (
     SeenDevice,
     StickyLogin,
     StickyState,
-    TrafficSaving,
     WebRtcPolicy,
     utc_now,
 )
@@ -422,9 +421,7 @@ class ProfileChecker:
         """
         launcher: Launcher = Launcher(self.store.settings)
         launcher.locator = KnownLocation(geo)
-        copy: Profile = profile.model_copy(
-            update={'cdp': False, 'save_traffic': TrafficSaving.OFF},
-        )
+        copy: Profile = profile.model_copy(update={'cdp': False})
         copy_path: Path = Path(tempfile.mkdtemp(prefix='antidetect-check-'))
         try:
             session: BrowserSession = await launcher.launch(

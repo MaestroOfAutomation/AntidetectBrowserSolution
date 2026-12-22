@@ -117,7 +117,6 @@ In a window Chrome drops keys, clicks and wheel turns that come before the first
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async). It has no filter: pages see a plain Playwright or Puppeteer there. The relay of the app has one, see [CDP relay](api.md#cdp-relay) |
 | `humanize` | `True`: human mouse paths, clicks, scrolling and typing, needs `antidetect[humanize]`. A dict turns channels off, pins the stream or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
 | `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window and CDP port, else off. With a window it must stay uncovered |
-| `save_traffic` | Save proxy traffic: `'careful'` blocks ads and reuses browser files, about a fifth less; `'maximum'` also cuts pictures, web fonts, video and audio, about half less. Sites can look worse or stop working, and a site can see that pictures do not load: [Less proxy traffic](app.md#less-proxy-traffic). `'off'` turns it off for a saved profile |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
 | `.identity` | After the start: the identity that abs got, `{'seed': 1234, 'platform': 'windows', ...}` |
 | `user_data_dir` | Keep the browser data of a throwaway profile in this folder |
@@ -164,9 +163,9 @@ profiles.delete('shop-2')
 ```
 
 - `save` takes the fields of the local API: `proxy`, `sticky_session`, `browser`, `os`, `device`, `seed`,
-  `fingerprint_config`, `timezone`, `language`, `geolocation`, `webrtc`, `start_urls`, `save_traffic`,
-  `window`, `lean`, `extensions`, `tags` and `notes`. A name that it does not know is an error. Every
-  field is described in [docs/api.md](api.md#profile-fields).
+  `fingerprint_config`, `timezone`, `language`, `geolocation`, `webrtc`, `start_urls`, `window`,
+  `lean`, `extensions`, `tags` and `notes`. A name that it does not know is an error. Every field is
+  described in [docs/api.md](api.md#profile-fields).
 - `reset` takes another session or port of the proxy, `keep_exit=True` keeps the IP. Its answer says in
   `text` whether the next start has another IP.
 - A profile that is open does not reset and is not deleted: close its browser first.

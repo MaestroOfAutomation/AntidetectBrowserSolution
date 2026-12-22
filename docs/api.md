@@ -644,7 +644,6 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
 | `geolocation` | `true` gives sites the place of the exit IP, `false` that of the computer | `true` |
 | `webrtc` | `proxy_only` never goes past the proxy, `real` can show the real IP, `disabled` has no addresses | `proxy_only` |
 | `start_urls` | Pages that open with the profile. The app and `POST …/start` open its saved tabs instead when there are any | `[]` |
-| `save_traffic` | `careful`: no ads, about a fifth less traffic of the proxy. `maximum`: also no pictures, web fonts and video, about half less, and a site can see that | `off` |
 | `window` | `{"width": 1440, "height": 900}` | A common size inside the screen |
 | `lean` | `true` takes less memory | `false` |
 | `extensions` | `false` leaves out the extensions of the app | `true` |
@@ -682,7 +681,6 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
     "webrtc": "proxy_only",
     "sticky_session": false,
     "start_urls": [],
-    "save_traffic": "off",
     "window": null,
     "lean": false,
     "extensions": true,

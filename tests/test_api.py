@@ -347,7 +347,6 @@ FULL_BODY = {
     'geolocation': False,
     'webrtc': 'disabled',
     'start_urls': ['https://example.com'],
-    'save_traffic': 'careful',
     'window': {'width': 1440, 'height': 900},
     'lean': True,
     'extensions': False,

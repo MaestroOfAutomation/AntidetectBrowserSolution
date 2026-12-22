@@ -6,7 +6,6 @@ from antidetect.structures import (
     FindingFix,
     FingerprintPlatform,
     GuiTheme,
-    TrafficSaving,
     WebRtcPolicy,
 )
 
@@ -407,22 +406,6 @@ DELETE_TEXT = 'Their cookies and logins are deleted from this computer. There is
 DELETE_ONE_TEXT = 'Its cookies and logins are deleted from this computer. There is no undo.'
 LEGACY_FOLDER_TEXT = 'The 1.x folder stays on disk, the profile gets a new empty one.'
 LEAN_HINT = 'About a fifth less with many tabs of one site.'
-TRAFFIC_TITLE_BY_LEVEL: dict[TrafficSaving, str] = {
-    TrafficSaving.OFF: 'Off',
-    TrafficSaving.CAREFUL: 'Careful: no ads',
-    TrafficSaving.MAXIMUM: 'Maximum: no ads, pictures, web fonts or video',
-}
-TRAFFIC_HINT_BY_LEVEL: dict[TrafficSaving, str] = {
-    TrafficSaving.OFF: 'Careful takes about a fifth less, Maximum about half.',
-    TrafficSaving.CAREFUL: (
-        'About a fifth less. Sites can look worse or stop working, and some bot checks trust the '
-        'browser less.'
-    ),
-    TrafficSaving.MAXIMUM: (
-        'About half less. Sites can look worse or stop working, and they see that pictures do not '
-        'load. Some bot checks trust the browser less.'
-    ),
-}
 WEBRTC_TITLE_BY_POLICY: dict[WebRtcPolicy, str] = {
     WebRtcPolicy.PROXY_ONLY: 'Only through the proxy',
     WebRtcPolicy.REAL: 'As is, can show your real IP',

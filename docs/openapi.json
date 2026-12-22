@@ -4423,20 +4423,6 @@
               ]
             ]
           },
-          "save_traffic": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TrafficSaving"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "careful: no ads, about a fifth less proxy traffic. maximum: also no pictures, web fonts and video, about half less. Sites can look worse, and a site can see that pictures do not load.",
-            "examples": [
-              "careful"
-            ]
-          },
           "window": {
             "anyOf": [
               {
@@ -5364,9 +5350,6 @@
             "type": "array",
             "title": "Start Urls"
           },
-          "save_traffic": {
-            "$ref": "#/components/schemas/TrafficSaving"
-          },
           "window": {
             "anyOf": [
               {
@@ -5405,7 +5388,6 @@
           "webrtc",
           "sticky_session",
           "start_urls",
-          "save_traffic",
           "window",
           "lean",
           "extensions",
@@ -6129,20 +6111,6 @@
               ]
             ]
           },
-          "save_traffic": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TrafficSaving"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "careful: no ads, about a fifth less proxy traffic. maximum: also no pictures, web fonts and video, about half less. Sites can look worse, and a site can see that pictures do not load.",
-            "examples": [
-              "careful"
-            ]
-          },
           "window": {
             "anyOf": [
               {
@@ -6515,16 +6483,6 @@
         "title": "StickyUpdate",
         "description": "Body of PATCH /api/profiles/{reference}/sticky, a missing field stays as it is."
       },
-      "TrafficSaving": {
-        "type": "string",
-        "enum": [
-          "off",
-          "careful",
-          "maximum"
-        ],
-        "title": "TrafficSaving",
-        "description": "Part of the web that a profile gives up for less proxy traffic."
-      },
       "UpdateProfileRequest": {
         "properties": {
           "proxy": {
@@ -6714,20 +6672,6 @@
               [
                 "https://example.com"
               ]
-            ]
-          },
-          "save_traffic": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TrafficSaving"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "careful: no ads, about a fifth less proxy traffic. maximum: also no pictures, web fonts and video, about half less. Sites can look worse, and a site can see that pictures do not load.",
-            "examples": [
-              "careful"
             ]
           },
           "window": {

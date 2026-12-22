@@ -82,7 +82,6 @@ class ProfileFormMapper:
             extensions=profile.extensions,
             cdp=profile.cdp,
             lean=profile.lean,
-            save_traffic=profile.save_traffic,
         )
         other_keys: dict[str, JsonValue] = DeviceFields(form).load(profile)
         form.fingerprint_config = self.generate_config_text(other_keys)
@@ -213,7 +212,6 @@ class ProfileFormMapper:
             'extensions': form.extensions,
             'cdp': form.cdp,
             'lean': form.lean,
-            'save_traffic': form.save_traffic,
             **self._generate_identity(config_problem),
         }
         if name_problem:

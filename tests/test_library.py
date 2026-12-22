@@ -14,7 +14,6 @@ from antidetect.structures import (
     HeadlessMode,
     Profile,
     Settings,
-    TrafficSaving,
     WebRtcPolicy,
 )
 from tests.conftest import rewrite_as_2_10
@@ -203,17 +202,6 @@ def test_closed_tabs_named_after_2_10(tmp_path: Path):
     with warnings.catch_warnings():
         warnings.simplefilter('error')
         LibraryLaunch(profile='work', data_path=tmp_path).resolve_target()
-
-
-@pytest.mark.parametrize('level', ['careful', TrafficSaving.CAREFUL])
-def test_save_traffic_argument_saved(level: TrafficSaving | str):
-    """save_traffic= принимает уровень строкой или значением TrafficSaving, без аргумента режим выключен."""
-    launch = LibraryLaunch(save_traffic=level)
-    assert launch.resolve_target().profile.save_traffic is TrafficSaving.CAREFUL
-    launch.cleanup()
-    plain_launch = LibraryLaunch()
-    assert plain_launch.resolve_target().profile.save_traffic is TrafficSaving.OFF
-    plain_launch.cleanup()
 
 
 def test_lean_argument_saved():

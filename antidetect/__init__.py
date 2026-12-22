@@ -11,7 +11,6 @@ from antidetect.structures import (
     Profile,
     ProxyEntry,
     Settings,
-    TrafficSaving,
     WebRtcPolicy,
 )
 
@@ -32,7 +31,6 @@ __all__ = [
     'ProxyEntry',
     'Settings',
     'Store',
-    'TrafficSaving',
     'WebRtcPolicy',
     'add_content_script',
     'wait_for_function',

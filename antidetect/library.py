@@ -16,7 +16,6 @@ from patchright.async_api import BrowserContext, Page
 from patchright.sync_api import (
     BrowserContext as SyncBrowserContext,
     BrowserType as SyncBrowserType,
-    CDPSession as SyncCDPSession,
     Error as SyncPlaywrightError,
     Page as SyncPage,
     Playwright as SyncPlaywright,
@@ -73,10 +72,8 @@ from antidetect.structures import (
     Settings,
     StickyLogin,
     StickyState,
-    TrafficSaving,
     WebRtcPolicy,
 )
-from antidetect.traffic import TrafficSaver
 
 
 class IdentityArgumentError(ValueError):
@@ -127,7 +124,6 @@ class LibraryLaunch:
         restore_tabs: bool = False,
         sticky_session: bool | str | None = None,
         new_ip: bool = False,
-        save_traffic: TrafficSaving | str | None = None,
     ):
         self.profile_reference: str | None = profile
         self.proxy: Proxy | None = None
@@ -164,9 +160,6 @@ class LibraryLaunch:
             self.fingerprint_platform = self._determine_device_platform()
         self.seed: int | None = seed
         self.lean: bool | None = lean
-        self.save_traffic: TrafficSaving | None = None
-        if save_traffic:
-            self.save_traffic = TrafficSaving(save_traffic)
         self.humanize: HumanizeSetting = humanize
         self.real_focus: bool | None = real_focus
         self.restore_tabs: bool = restore_tabs
@@ -325,7 +318,6 @@ class LibraryLaunch:
             'device': self.device,
             'seed': self.seed,
             'lean': self.lean,
-            'save_traffic': self.save_traffic,
             'fingerprint_config': self.fingerprint_config,
             'start_urls': self.start_urls,
             'window_width': window_width,
@@ -728,20 +720,6 @@ class Antidetect(LibraryLaunch):
 
         return plan
 
-    def _cut_requests(self, saver: TrafficSaver):
-        """
-        Load the extension of the maximum traffic saving until the browser closes.
-        """
-        try:
-            devtools: SyncCDPSession = (
-                self.context.browser.new_browser_cdp_session()
-            )
-            devtools.send('Extensions.loadUnpacked', {'path': str(saver.extension_path)})
-            devtools.detach()
-
-        except SyncPlaywrightError as error:
-            logger.warning('Pictures, web fonts and video are not cut', error=str(error))
-
     def _keep_session_cookies(self):
         """
         Turn on 'Continue where you left off' in Chrome, once for a profile.
@@ -768,7 +746,6 @@ class Antidetect(LibraryLaunch):
 
         # The driver kills a Chrome that quits by itself and still writes its cookies.
         self.loop_thread.run(self.process.wait_exit())
-        TrafficSaver(self.plan).save_components()
 
     def _stop_helpers(self):
         """
@@ -811,8 +788,6 @@ class Antidetect(LibraryLaunch):
             setup.write_fingerprint(self.plan)
             setup.forget_windows(self.plan)
             setup.take_over_cookies(self.plan)
-            saver: TrafficSaver = TrafficSaver(self.plan)
-            saver.prepare()
             options: LaunchOptions = setup.generate_options(self.plan)
             if self.display:
                 options['env']['DISPLAY'] = self.display.name
@@ -833,8 +808,6 @@ class Antidetect(LibraryLaunch):
                     page.bring_to_front()
             if setup.is_identity_enabled(self.plan.profile):
                 PageWorldGuard.attach(self.context)
-            if saver.is_load_needed:
-                self._cut_requests(saver)
 
         except SyncPlaywrightError as error:
             self._stop_helpers()

@@ -6,7 +6,6 @@ from typing import NamedTuple
 from antidetect.constants import DEVICE_TABLE
 from antidetect.structures import (
     BrowserKind,
-    TrafficSaving,
     WebRtcPolicy,
 )
 
@@ -59,7 +58,6 @@ class ProfileForm:
     window_height: int = 900
     extensions: bool = True
     lean: bool = False
-    save_traffic: TrafficSaving = TrafficSaving.OFF
     cdp: bool = False
     problem_by_field: dict[str, str] = field(default_factory=dict)
 

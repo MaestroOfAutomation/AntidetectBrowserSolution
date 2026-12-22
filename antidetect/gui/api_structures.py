@@ -21,7 +21,6 @@ from antidetect.structures import (
     HeadlessMode,
     ProfileFields,
     ProfileStatus,
-    TrafficSaving,
     WebRtcPolicy,
     WindowSize,
 )
@@ -240,7 +239,6 @@ class ProfileSettings(BaseModel):
     webrtc: WebRtcPolicy
     sticky_session: bool
     start_urls: list[str]
-    save_traffic: TrafficSaving
     window: WindowSize | None
     lean: bool
     extensions: bool

@@ -1510,41 +1510,6 @@ NO_DEVICE_LEFT_TEXT = (
 LEAN_ARGS: tuple[str, ...] = ('--process-per-site',)
 LEAN_FIRST_START_ARGS: tuple[str, ...] = ('--disable-default-apps',)
 
-# Save proxy traffic. Chrome has its own ad filter and runs it only on sites with abusive ads: here
-# it runs on every site, and a page sees its ads blocked, as with an ad blocker. The priority wins
-# over the dry run that Chrome sets for all sites (500).
-AD_FILTER_FEATURE = (
-    'SubresourceFilter:activation_state/enabled/activation_scope/all_sites/activation_priority/1500'
-)
-# The size of the cache is 320 MB on macOS and Linux and 80 MB on Windows by default, eight big
-# sites fill 45 MB.
-TRAFFIC_ARGS: tuple[str, ...] = (
-    '--disable-optimization-guide-model-downloads-for-benchmarking',
-    '--disk-cache-size=1073741824',  # 1 GB
-)
-# A page can start the download of the language model of Chrome, several GB, with
-# LanguageModel.create(). Without the feature availability() is 'unavailable', as on a weak PC.
-AI_MODEL_FEATURE = 'OptimizationGuideModelExecution'
-# Chrome downloads 20 MB of components for a new profile (lists of revoked certificates, ad rules,
-# voices), the same files for every user.
-SHARED_COMPONENTS_PATH: Path = Path.home() / HOME_DATA_DIR / 'components'
-TRAFFIC_EXTENSION_DIR = 'save-traffic'
-TRAFFIC_EXTENSION_NAME = 'Save proxy traffic'
-CUT_REQUEST_TYPES: tuple[str, ...] = (
-    'image',
-    'font',
-    'media',
-)
-# Parts of the addresses of bot checks: 'www.google.com/recaptcha/api2/payload',
-# 'newassets.hcaptcha.com', 'geo.captcha-delivery.com', 'client-api.arkoselabs.com'.
-CHECK_URL_PARTS: tuple[str, ...] = (
-    'arkoselabs',
-    'captcha',
-    'challenges.cloudflare.com',
-    'geetest.com',
-    'geevisit.com',
-)
-
 # Switches patchright adds for test runs: a user's Chrome has none of them, and without field
 # trials and background networking Chrome sends no X-Client-Data and keeps stale components.
 REMOVED_DEFAULT_ARGS: tuple[str, ...] = (
@@ -1653,7 +1618,6 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'notes',
     'proxy_id',
     'replaces_session',
-    'save_traffic',
     'start_urls',
     'sticky_session',
     'tags',
@@ -1668,7 +1632,6 @@ GIVEN_PROFILE_FIELDS: frozenset[str] = frozenset({
     'geolocation',
     'lean',
     'notes',
-    'save_traffic',
     'start_urls',
     'sticky_session',
     'tags',
@@ -1693,7 +1656,6 @@ RESTART_FIELDS: tuple[str, ...] = (
     'extensions',
     'cdp',
     'lean',
-    'save_traffic',
 )
 PROXY_FORMATS_TEXT = (
     'This is not a proxy. Write socks5://user:pass@host:port, http://host:port, '

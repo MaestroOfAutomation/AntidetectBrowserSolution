@@ -186,15 +186,6 @@ class WebRtcPolicy(StrEnum):
     DISABLED = 'disabled'
 
 
-class TrafficSaving(StrEnum):
-    """
-    Part of the web that a profile gives up for less proxy traffic.
-    """
-    OFF = 'off'
-    CAREFUL = 'careful'
-    MAXIMUM = 'maximum'
-
-
 class GuiTheme(StrEnum):
     """
     Colours of the GUI.
@@ -623,7 +614,6 @@ class Profile(StoredModel):
     extensions: bool = True
     cdp: bool = False
     lean: bool = False
-    save_traffic: TrafficSaving = TrafficSaving.OFF
     data_dir: str | None = None
     legacy: LegacyInfo | None = None
     throwaway: bool = False
@@ -873,15 +863,6 @@ class ProfileFields(BaseModel):
             'instead when the profile has them.'
         ),
         examples=[['https://example.com']],
-    )
-    save_traffic: TrafficSaving | None = Field(
-        default=None,
-        description=(
-            'careful: no ads, about a fifth less proxy traffic. maximum: also no pictures, web '
-            'fonts and video, about half less. Sites can look worse, and a site can see that '
-            'pictures do not load.'
-        ),
-        examples=['careful'],
     )
     window: WindowSize | None = Field(
         default=None,

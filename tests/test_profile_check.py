@@ -26,7 +26,6 @@ from antidetect.structures import (
     ProxyCheck,
     ProxyEntry,
     StickyExit,
-    TrafficSaving,
     WebRtcPolicy,
     utc_now,
 )
@@ -293,7 +292,6 @@ async def test_copy_is_deleted(manager: ProfileManager, monkeypatch: pytest.Monk
         browser=BrowserKind.ABS,
         proxy_id='proxy',
         cdp=True,
-        save_traffic=TrafficSaving.MAXIMUM,
     ))
     with pytest.raises((OSError, asyncio.CancelledError)):
         await manager.check_profile(profile.profile_id)
@@ -302,7 +300,6 @@ async def test_copy_is_deleted(manager: ProfileManager, monkeypatch: pytest.Monk
     assert shader_paths == [options['user_data_dir'].resolve()]
     assert options['proxy'] == CHECK_PROXY
     assert (options['headless'], options['cdp'], options['profile'].cdp) == (True, False, False)
-    assert options['profile'].save_traffic is TrafficSaving.OFF
     assert bool(closed) is (failure is None)
 
 

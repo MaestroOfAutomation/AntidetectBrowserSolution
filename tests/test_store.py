@@ -32,7 +32,6 @@ from antidetect.structures import (
     ProfileFields,
     ProxyCheck,
     StickyExit,
-    TrafficSaving,
     utc_now,
 )
 from tests.conftest import rewrite_as_2_10
@@ -309,7 +308,6 @@ def test_start_of_2_10_keeps_new_fields(store: Store, tmp_path):
             proxy_port=10005,
             sticky_session=True,
             sticky_exit=last_exit,
-            save_traffic=TrafficSaving.CAREFUL,
         ),
     )
     store.save_settings(store.settings.model_copy(update={'is_browser_chosen': True, 'theme': GuiTheme.DARK}))
@@ -366,9 +364,9 @@ def test_defaults_need_no_extra_files(store: Store, tmp_path):
     profile = store.save_profile(Profile(name='Shop', proxy_id=proxy_id))
     store.save_settings(store.settings)
     assert not list(tmp_path.rglob('*-extra.json'))
-    store.update_profile(profile_id=profile.profile_id, changes={'save_traffic': TrafficSaving.MAXIMUM})
+    store.update_profile(profile_id=profile.profile_id, changes={'sticky_session': True})
     assert len(list(tmp_path.rglob('*-extra.json'))) == 1
-    store.update_profile(profile_id=profile.profile_id, changes={'save_traffic': TrafficSaving.OFF})
+    store.update_profile(profile_id=profile.profile_id, changes={'sticky_session': False})
     assert [path.read_text(encoding='utf-8') for path in tmp_path.rglob('*-extra.json')] == ['{}']
 
 
@@ -544,13 +542,11 @@ def test_clone_profile_copies_settings_not_identity(store: Store):
             tags=['shop'],
             tabs=['https://a.example'],
             lean=True,
-            save_traffic=TrafficSaving.CAREFUL,
         ),
     )
     clone = store.clone_profile(source.profile_id)
     assert clone.name == 'Shop 2'
     assert clone.lean
-    assert clone.save_traffic is TrafficSaving.CAREFUL
     assert clone.proxy_id == proxy_id
     assert clone.tags == ['shop']
     assert clone.tabs == []

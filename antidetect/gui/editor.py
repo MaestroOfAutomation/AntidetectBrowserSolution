@@ -33,8 +33,6 @@ from antidetect.gui.constants import (
     SEED_HINT,
     SYSTEM_HINT,
     TIMEZONE_FORMAT_ERROR,
-    TRAFFIC_HINT_BY_LEVEL,
-    TRAFFIC_TITLE_BY_LEVEL,
     TYPED_PROFILE_FIELDS,
     WEBRTC_TITLE_BY_POLICY,
 )
@@ -69,7 +67,6 @@ from antidetect.structures import (
     FingerprintPlatform,
     Profile,
     StickyState,
-    TrafficSaving,
     parse_language,
 )
 
@@ -388,11 +385,6 @@ class ProfileEditor:
         )
         self.seed_label.set_text(SEED_HINT if has_noise else SEED_DEVICE_HINT)
         self.config_row.set_visibility(is_abs)
-        self.traffic_label.set_text(
-            TRAFFIC_HINT_BY_LEVEL[self.form.save_traffic],
-        )
-        is_risky: bool = self.form.save_traffic is not TrafficSaving.OFF
-        self.traffic_label.classes(replace='hint warn' if is_risky else 'hint')
         self.proxy_field.refresh()
         self.sticky_field.refresh()
         self.browser_field.refresh()
@@ -850,11 +842,6 @@ class ProfileEditor:
             with PropertySheet.add_row('Memory'):
                 ui.switch('Save memory').bind_value(self.form, 'lean').props('dense')
                 ui.label(LEAN_HINT).classes('hint')
-            with PropertySheet.add_row('Proxy traffic'):
-                traffic_select: ui.select = ui.select(TRAFFIC_TITLE_BY_LEVEL)
-                traffic_select.bind_value(self.form, 'save_traffic')
-                PropertySheet.name_control(control=traffic_select, title='Proxy traffic')
-                self.traffic_label = ui.label().classes('hint')
             self._add_fingerprint_rows()
             if not self.is_draft:
                 self._add_profile_facts()

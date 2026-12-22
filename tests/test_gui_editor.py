@@ -16,7 +16,6 @@ from antidetect.gui.constants import (
     SCREEN_FORMAT_ERROR,
     SEVERAL_MATCH_ERROR,
     TIMEZONE_FORMAT_ERROR,
-    TRAFFIC_HINT_BY_LEVEL,
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.editor import ProfileEditor
@@ -27,7 +26,7 @@ from antidetect.gui.structures import ProfileForm
 from antidetect.gui.widgets import Toast, TypedPicker
 from antidetect.manager import ProfileManager
 from antidetect.store import Store
-from antidetect.structures import BrowserKind, FingerprintPlatform, Profile, TrafficSaving
+from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
 from tests.conftest import needs_posix
 
 
@@ -69,7 +68,7 @@ def make_mapper(store: Store, profile: Profile) -> ProfileFormMapper:
         {'language': 'fr-CA', 'timezone': 'Etc/GMT-3'},
         {'fingerprint_platform': 'windows', 'device': 'windows-rtx-3060', 'fingerprint_config': {'device_memory': 32, 'fonts': 'all'}},
         {'window_width': 1300, 'window_height': 800, 'sticky_session': True, 'start_urls': ['https://example.com']},
-        {'lean': True, 'save_traffic': 'maximum'},
+        {'lean': True},
     ],
 )
 def test_form_returns_what_it_got(manager: ProfileManager, fields: dict):
@@ -302,17 +301,6 @@ async def test_refused_keys_open_their_section(manager: ProfileManager, editor: 
     async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
         await user.open('/')
         assert editor.more_expansion.value
-
-
-@needs_posix
-@pytest.mark.parametrize('level', list(TrafficSaving))
-async def test_traffic_hint_follows_choice(manager: ProfileManager, editor: ProfileEditor, level: TrafficSaving):
-    """Под экономией трафика написано, чем обернётся выбранный уровень, и включённый уровень выделен как предупреждение."""
-    profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, save_traffic=level))
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
-        await user.open('/')
-        assert editor.traffic_label.text == TRAFFIC_HINT_BY_LEVEL[level]
-        assert ('warn' in editor.traffic_label.classes) is (level is not TrafficSaving.OFF)
 
 
 @needs_posix

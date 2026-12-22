@@ -132,9 +132,7 @@ shows what sites see of a profile: **New fingerprint** draws the computer anew, 
 Select many profiles to start, stop, tag or reset them, or to give each a proxy.
 
 Paste the address of a proxy provider once, and every profile gets its own exit IP and keeps it.
-This needs [a range of ports or a login with sessions](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#one-proxy-for-many-profiles), sessions are experimental. For proxies billed by the gigabyte there are
-[two ways to cut traffic](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#less-proxy-traffic), by about a fifth, or by about
-half without pictures, web fonts and video.
+This needs [a range of ports or a login with sessions](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#one-proxy-for-many-profiles), sessions are experimental.
 
 ## Playwright and Puppeteer
 
