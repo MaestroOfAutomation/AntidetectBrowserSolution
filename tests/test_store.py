@@ -35,7 +35,7 @@ from antidetect.structures import (
     StickyExit,
     utc_now,
 )
-from tests.conftest import rewrite_as_2_10
+from tests.conftest import add_browser_data, rewrite_as_2_10
 
 
 def add_proxy(store: Store, url: str, tags: list[str] | None = None) -> str:
@@ -164,6 +164,24 @@ def test_update_keeps_changes_of_another_store(store: Store, tmp_path):
     assert saved.last_started_at
 
 
+@pytest.mark.parametrize(
+    ('file_names', 'has_run'),
+    [
+        (['Local State'], False),
+        (['Default/Preferences'], False),
+        (['Local State', 'Default/Preferences'], True),
+    ],
+)
+def test_imported_cookies_are_no_start(store: Store, file_names: list[str], has_run: bool):
+    """Cookies, вставленные до первого запуска, приносят один Local State: сайты такой профиль ещё не видели."""
+    profile = store.save_profile(Profile(name='Shop'))
+    for file_name in file_names:
+        file_path = store.determine_browser_path(profile) / file_name
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.touch()
+    assert store.has_browser_data(profile) is has_run
+
+
 def test_old_fingerprint_comes_back(store: Store, monkeypatch: pytest.MonkeyPatch):
     """Профиль помнит отпечаток, который видели сайты: замена до запуска его не вытесняет, возврат даёт прежние поля."""
     profile = store.save_profile(Profile(
@@ -173,9 +191,7 @@ def test_old_fingerprint_comes_back(store: Store, monkeypatch: pytest.MonkeyPatc
         device_table=1,
         fingerprint_config={'gpu_vendor': 'Apple'},
     ))
-    browser_path = store.determine_browser_path(profile)
-    browser_path.mkdir(parents=True)
-    (browser_path / 'Local State').touch()
+    add_browser_data(store=store, profile=profile)
     for seed in (8, 9):
         store.renew_fingerprint(profile_id=profile.profile_id, seed=seed)
     assert store.bring_fingerprint_back(profile.profile_id) == profile

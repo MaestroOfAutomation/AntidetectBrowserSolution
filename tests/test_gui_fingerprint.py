@@ -29,7 +29,7 @@ from antidetect.gui.structures import FingerprintSummary
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
 from antidetect.structures import BrowserKind, FingerprintPlatform, GeoInfo, Profile, ProxyCheck
-from tests.conftest import needs_posix
+from tests.conftest import add_browser_data, needs_posix
 
 PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
 SESSION_URL = 'http://customer-bob:secret@pr.oxylabs.io:7777'
@@ -200,9 +200,7 @@ def add_profile(manager: ProfileManager, name: str, proxy_url: str | None, is_st
     if proxy_url:
         proxy_id = store.add_proxies(proxies=[store.parser.parse(proxy_url)], tags=[])[0].proxy_id
     profile = store.save_profile(Profile(name=name, proxy_id=proxy_id, sticky_session=is_sticky, browser=BrowserKind.ABS))
-    browser_path = store.determine_browser_path(profile)
-    browser_path.mkdir(parents=True)
-    (browser_path / 'Local State').write_text('{}')
+    add_browser_data(store=store, profile=profile)
 
     return profile
 

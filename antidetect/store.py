@@ -642,9 +642,9 @@ class Store:
 
     def has_browser_data(self, profile: Profile) -> bool:
         """
-        Check if the browser of a profile started once: Chrome writes 'Local State' first.
+        Check if the browser of a profile has run.
         """
-        return (self.determine_browser_path(profile) / 'Local State').exists()
+        return self.is_browser_started(self.determine_browser_path(profile))
 
     def draw_seed(self, profile: Profile) -> int:
         """

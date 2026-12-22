@@ -16,7 +16,7 @@ from antidetect.constants import CHROME_PATHS_BY_PLATFORM, FIELDS_OF_2_10_BY_FIL
 from antidetect.device import HostDevice
 from antidetect.relay import SocksRelay
 from antidetect.store import Store
-from antidetect.structures import AbsBuild
+from antidetect.structures import AbsBuild, Profile
 from tests.provider_proxy import ProviderProxy
 
 # NiceGUI на старте заводит пул процессов, и multiprocessing под подменённой darwin ищет _posixsubprocess, которого на Windows нет.
@@ -34,6 +34,17 @@ def rewrite_as_2_10(path: Path):
         records = saved if isinstance(saved, list) else [saved]
         kept = [{name: value for name, value in record.items() if name in known_fields} for record in records]
         file_path.write_text(json.dumps(kept if isinstance(saved, list) else kept[0]), encoding='utf-8')
+
+
+def add_browser_data(store: Store, profile: Profile) -> Path:
+    """Папка браузера, какой она остаётся у профиля после запуска."""
+    browser_path = store.determine_browser_path(profile)
+    for name in ('Local State', 'Default/Preferences'):
+        file_path = browser_path / name
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.write_text('{}', encoding='utf-8')
+
+    return browser_path
 
 
 class NetworkGuard:

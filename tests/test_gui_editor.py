@@ -27,7 +27,7 @@ from antidetect.gui.widgets import Toast, TypedPicker
 from antidetect.manager import ProfileManager
 from antidetect.store import Store
 from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
-from tests.conftest import needs_posix
+from tests.conftest import add_browser_data, needs_posix
 
 
 @pytest.fixture
@@ -164,9 +164,7 @@ async def test_new_fingerprint_and_its_undo(
         device='windows-rtx-3060',
         fingerprint_config={'gpu_vendor': 'NVIDIA', 'fonts': 'all'},
     ))
-    browser_path = manager.store.determine_browser_path(profile)
-    browser_path.mkdir(parents=True)
-    browser_path.joinpath('Local State').touch()
+    add_browser_data(store=manager.store, profile=profile)
     async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
         await user.open('/')
         user.find('New fingerprint…').click()
@@ -191,9 +189,7 @@ async def test_new_fingerprint_and_its_undo(
 async def test_other_seed_can_be_undone(manager: ProfileManager, editor: ProfileEditor):
     """Номер отпечатка поправили руками: полоса говорит, что увидят сайты, и её Undo возвращает прежний номер."""
     profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, seed=7))
-    browser_path = manager.store.determine_browser_path(profile)
-    browser_path.mkdir(parents=True)
-    browser_path.joinpath('Local State').touch()
+    add_browser_data(store=manager.store, profile=profile)
     async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
         await user.open('/')
         assert not editor.identity_bar.visible

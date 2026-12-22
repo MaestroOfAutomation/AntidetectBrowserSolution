@@ -7,6 +7,7 @@ from antidetect.profile_writer import IdentityConflictError
 from antidetect.profiles import Profiles
 from antidetect.store import ProfileNotFoundError
 from antidetect.structures import FingerprintPlatform, Profile
+from tests.conftest import add_browser_data
 
 PROXY = 'socks5://user:pass@203.0.113.10:1080'
 
@@ -19,8 +20,7 @@ def profiles(tmp_path: Path) -> Profiles:
 
 def add_cookies(profiles: Profiles, profile: Profile) -> Path:
     """Файл cookies в папке браузера, как после запуска."""
-    cookies_path = profiles.store.determine_browser_path(profile) / 'Default' / 'Cookies'
-    cookies_path.parent.mkdir(parents=True)
+    cookies_path = add_browser_data(store=profiles.store, profile=profile) / 'Default' / 'Cookies'
     cookies_path.write_text('login')
 
     return cookies_path

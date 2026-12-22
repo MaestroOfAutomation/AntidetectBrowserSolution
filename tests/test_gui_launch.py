@@ -36,7 +36,7 @@ from antidetect.structures import (
     StickyExit,
     utc_now,
 )
-from tests.conftest import needs_posix
+from tests.conftest import add_browser_data, needs_posix
 
 PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
 BERLIN = GeoInfo(ip='198.51.100.1', country_code='DE', city='Berlin', timezone='Europe/Berlin')
@@ -527,9 +527,7 @@ def add_seen_profile(state: GuiState, name: str, **fields) -> Profile:
     """Профиль, который сайты уже видели из Берлина."""
     seen_fields = {'proxy_id': 'proxy', 'sticky_exit': StickyExit(login_id='', geo=BERLIN)}
     profile = add_profile(state, name=name, **seen_fields | fields)
-    browser_path = state.manager.store.determine_browser_path(profile)
-    browser_path.mkdir(parents=True)
-    (browser_path / 'Local State').touch()
+    add_browser_data(store=state.manager.store, profile=profile)
 
     return profile
 
