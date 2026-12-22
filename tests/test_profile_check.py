@@ -303,6 +303,36 @@ async def test_copy_is_deleted(manager: ProfileManager, monkeypatch: pytest.Monk
     assert bool(closed) is (failure is None)
 
 
+async def test_cancel_waits_for_browser_of_copy(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Проверку отменяют, пока закрывается браузер копии: он закрыт до конца, папки нет, отмена не потерялась."""
+    closing = asyncio.Event()
+    closed: list[bool] = []
+    monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+
+    async def launch(_, **options) -> BrowserSession:
+        return BrowserSession.__new__(BrowserSession)
+
+    async def close(_, session: BrowserSession):
+        closing.set()
+        await asyncio.sleep(0.1)
+        closed.append(True)
+
+    async def read_page(session: BrowserSession, has_proxy: bool):
+        raise OSError('page')
+
+    monkeypatch.setattr(Launcher, 'launch', launch)
+    monkeypatch.setattr(Launcher, 'close', close)
+    monkeypatch.setattr(manager.checker, '_read_page', read_page)
+    profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS))
+    running_check = asyncio.create_task(manager.check_profile(profile.profile_id))
+    await closing.wait()
+    running_check.cancel()
+    await asyncio.wait([running_check])
+    assert running_check.cancelled()
+    assert closed == [True]
+    assert not list(tmp_path.glob('antidetect-check-*'))
+
+
 @pytest.mark.parametrize(
     ('neighbour', 'is_exit_shared', 'found'),
     [

@@ -4,7 +4,8 @@ import shutil
 import stat
 import sys
 from asyncio.subprocess import PIPE, STDOUT, Process
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -33,6 +34,7 @@ from antidetect.constants import (
 from antidetect.exit_renewal import ExitRenewal
 from antidetect.geo import GeoLocator
 from antidetect.launcher import BrowserSession, ExitMovedError, Launcher
+from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
 from antidetect.metal_cache import MetalCache
 from antidetect.profile_check import ProfileChecker
@@ -137,6 +139,8 @@ class ProfileManager:
             sticky=self.sticky,
         )
         self.writer: ProfileWriter = ProfileWriter(self.store)
+        self.leftovers: Leftovers = Leftovers(self.store)
+        self.jobs: set[asyncio.Task[object]] = set()
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
         self.tab_interval_s: float = 1.0
@@ -303,17 +307,31 @@ class ProfileManager:
 
         return bool(open_ids)
 
+    @contextmanager
+    def hold_job(self) -> Iterator[None]:
+        """
+        Let a quit of the app cancel the current task and wait for its cleanup.
+        """
+        job: asyncio.Task[object] = asyncio.current_task()
+        self.jobs.add(job)
+        try:
+            yield
+
+        finally:
+            self.jobs.discard(job)
+
     async def check_profile(self, profile_id: str) -> ProfileCheck:
         """
         Check what a page sees of a profile, on a copy of it without a window.
         """
         profile: Profile = self.store.get_profile(profile_id)
-
-        return await self.checker.check(
-            profile=profile,
-            # A mobile proxy or one with a single connection can change the exit of an open browser.
-            is_exit_used=self.is_exit_used(profile),
-        )
+        with self.hold_job():
+            return await self.checker.check(
+                profile=profile,
+                # A mobile proxy or one with a single connection can change the exit of an open
+                # browser.
+                is_exit_used=self.is_exit_used(profile),
+            )
 
     def is_proxy_changed(self, profile: Profile) -> bool:
         """
@@ -674,6 +692,7 @@ class ProfileManager:
         proxy, last_geo = self.determine_proxy(profile)
         launcher: Launcher = Launcher(self.store.settings)
         browser_path: Path = self.store.determine_browser_path(profile)
+        await asyncio.to_thread(self.leftovers.delete_cookies_copy, profile)
         try:
             session: BrowserSession = await launcher.launch(
                 profile=profile,
@@ -1043,6 +1062,7 @@ class ProfileManager:
                 was_open=was_open,
             )
             await asyncio.to_thread(MetalCache(browser_path).delete)
+            await asyncio.to_thread(self.leftovers.delete_cookies_copy, profile)
             profile = self.store.get_profile(profile.profile_id)
             changes: dict[str, object] = {}
             if seed is not None:
@@ -1149,8 +1169,11 @@ class ProfileManager:
 
     async def stop_all(self):
         """
-        Close every running browser.
+        Close every running browser and end the jobs that have a browser of their own.
         """
+        jobs: list[asyncio.Task[object]] = list(self.jobs)
+        for job in jobs:
+            job.cancel()
         running_ids: list[str] = [
             profile_id
             for profile_id, state in self.state_by_id.items()
@@ -1159,3 +1182,5 @@ class ProfileManager:
         await asyncio.gather(
             *(self.stop(profile_id) for profile_id in running_ids),
         )
+        if jobs:
+            await asyncio.wait(jobs)

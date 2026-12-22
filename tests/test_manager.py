@@ -479,6 +479,30 @@ async def test_start_waits_for_closing_browser(tmp_path: Path, monkeypatch: pyte
     await manager.stop(profile.profile_id)
 
 
+async def test_quit_waits_for_running_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Приложение закрывают посреди проверки профиля: она прервана, и уборка её копии кончилась раньше выхода."""
+    manager = ProfileManager(tmp_path)
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    events: list[str] = []
+
+    async def check(**_):
+        events.append('copy made')
+        try:
+            await asyncio.sleep(30)
+
+        finally:
+            await asyncio.sleep(0.05)
+            events.append('copy deleted')
+
+    monkeypatch.setattr(manager.checker, 'check', check)
+    running_check = asyncio.create_task(manager.check_profile(profile.profile_id))
+    await asyncio.sleep(0.01)
+    await manager.stop_all()
+    assert events == ['copy made', 'copy deleted']
+    assert running_check.cancelled()
+    assert not manager.jobs
+
+
 async def test_dead_driver_still_stops_relay(tmp_path: Path):
     """Драйвер умер от Ctrl+C: ошибка закрытия в логе, а релей прокси всё равно остановлен."""
     session = make_session(tmp_path, Profile(name='Shop'), pages=[], headless=True)

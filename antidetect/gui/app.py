@@ -554,6 +554,9 @@ class GuiServer:
         app.on_shutdown(self.manager.stop_all)
         app.on_startup(self.update_worker)
         app.on_startup(self.manager.throwaway_worker)
+        app.on_startup(
+            partial(asyncio.to_thread, self.manager.leftovers.delete_all),
+        )
         self._set_default_props()
         ui.add_css(Path(__file__).with_name('theme.css'), shared=True)
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)

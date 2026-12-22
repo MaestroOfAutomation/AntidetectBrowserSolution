@@ -147,6 +147,8 @@ FIELDS_OF_2_10_BY_FILE: dict[str, frozenset[str]] = {
 FIELDS_LOST_IN_2_10: frozenset[str] = frozenset({'throwaway'})
 BROWSER_DIR = 'browser'
 OLD_BROWSER_DIR_PREFIX = 'browser.old-'
+COOKIES_COPY_DIR = 'cookies-copy'
+CHECK_COPY_PREFIX = 'antidetect-check-'
 # Chrome on macOS and Linux links it to 'host-pid' while it runs in the folder.
 CHROME_LOCK_FILE = 'SingletonLock'
 # Docker names a container by its id. Chrome takes the lock of another container,

@@ -1,5 +1,4 @@
 import asyncio
-import shutil
 import sys
 import tempfile
 from datetime import datetime, timedelta
@@ -12,6 +11,7 @@ from pydantic import JsonValue
 from antidetect.alike import AlikeFinder
 from antidetect.browser import ChromeSetup
 from antidetect.constants import (
+    CHECK_COPY_PREFIX,
     CHECK_PAGE_JS,
     CHECK_PAGE_URL,
     CHECK_PROXY,
@@ -27,7 +27,7 @@ from antidetect.constants import (
 )
 from antidetect.geo import GeoLocator
 from antidetect.launcher import BrowserSession, Launcher
-from antidetect.metal_cache import MetalCache
+from antidetect.leftovers import Leftovers, finish
 from antidetect.sticky import StickySessions
 from antidetect.store import Store
 from antidetect.structures import (
@@ -403,12 +403,20 @@ class ProfileChecker:
         return PageReport.model_validate(report)
 
     @staticmethod
-    def _delete_copy(copy_path: Path):
+    async def _close_copy(
+        launcher: Launcher,
+        session: BrowserSession | None,
+        copy_path: Path,
+    ):
         """
-        Delete the folder of a copy with the shaders that abs keeps outside it.
+        Close the browser of a copy and delete its folder.
         """
-        MetalCache(copy_path).delete()
-        shutil.rmtree(copy_path, ignore_errors=True)
+        try:
+            if session:
+                await launcher.close(session)
+
+        finally:
+            await asyncio.to_thread(Leftovers.delete_copy, copy_path)
 
     async def _open_copy(
         self,
@@ -422,9 +430,10 @@ class ProfileChecker:
         launcher: Launcher = Launcher(self.store.settings)
         launcher.locator = KnownLocation(geo)
         copy: Profile = profile.model_copy(update={'cdp': False})
-        copy_path: Path = Path(tempfile.mkdtemp(prefix='antidetect-check-'))
+        copy_path: Path = Path(tempfile.mkdtemp(prefix=CHECK_COPY_PREFIX))
+        session: BrowserSession | None = None
         try:
-            session: BrowserSession = await launcher.launch(
+            session = await launcher.launch(
                 profile=copy,
                 user_data_dir=copy_path,
                 proxy=CHECK_PROXY,
@@ -433,19 +442,21 @@ class ProfileChecker:
                 cdp=False,
                 extension_paths=extension_paths,
             )
-            try:
-                report: PageReport = await self._read_page(
-                    session=session,
-                    has_proxy=bool(profile.proxy_id),
-                )
+            report: PageReport = await self._read_page(
+                session=session,
+                has_proxy=bool(profile.proxy_id),
+            )
 
-                return session.plan, report
-
-            finally:
-                await launcher.close(session)
+            return session.plan, report
 
         finally:
-            await asyncio.to_thread(self._delete_copy, copy_path)
+            await finish(
+                self._close_copy(
+                    launcher=launcher,
+                    session=session,
+                    copy_path=copy_path,
+                ),
+            )
 
     def _generate_seen(
         self,
