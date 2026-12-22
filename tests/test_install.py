@@ -1,5 +1,6 @@
 import ast
 import json
+import os
 import platform
 import plistlib
 import shlex
@@ -173,10 +174,13 @@ def test_app_bundle_follows_update(
     icon_path = contents_path / 'Resources' / 'antidetect.icns'
     icon_path.write_bytes(b'icon of 2.10')
     (contents_path / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleShortVersionString': '2.10.0'}))
+    os.utime(contents_path.parent, (1.0, 1.0))
     installation.refresh_app_bundle()
     info = plistlib.loads((contents_path / 'Info.plist').read_bytes())
     assert (info['CFBundleShortVersionString'] == __version__) is is_own
     assert (icon_path.read_bytes() != b'icon of 2.10') is is_own
+    # macOS 15 помнит прежний Info.plist, пока папка приложения не станет новее.
+    assert (contents_path.parent.stat().st_mtime > 1.0) is is_own
 
 
 def test_windows_shortcut_quotes_path(monkeypatch: pytest.MonkeyPatch, gui_script: Path):

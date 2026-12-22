@@ -408,6 +408,8 @@ class Installation:
         )
         launcher_path.chmod(0o755)
         shutil.copyfile(ICONS_PATH / 'antidetect.icns', resources_path / 'antidetect.icns')
+        # macOS 15 reads 'Info.plist' of an app that it knows again only when the folder is newer.
+        os.utime(self.app_bundle_path)
 
         return self.app_bundle_path
 
