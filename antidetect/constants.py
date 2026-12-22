@@ -331,6 +331,14 @@ EXIT_IP_URLS: tuple[str, ...] = (
     'http://api.ipify.org/',
     'http://ip-api.com/line/?fields=query',
 )
+# This name has only an IPv6 address: a proxy without IPv6 closes the connection.
+IPV6_EXIT_URL = 'http://api6.ipify.org/'
+# Asked by address: a name would need a DNS server itself. Both have a certificate for the address.
+DNS_URLS: tuple[str, ...] = (
+    'https://1.1.1.1/dns-query',
+    'https://8.8.8.8/resolve',
+)
+DNS_IPV4_RECORD = 1
 # Through a proxy these come only when the proxy itself does not take the connection.
 PROXY_DOWN_ERRORS: tuple[type[Exception], ...] = (
     aiohttp.ClientProxyConnectionError,

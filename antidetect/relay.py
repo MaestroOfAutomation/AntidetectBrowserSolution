@@ -19,6 +19,7 @@ from antidetect.constants import (
     SOCKS_REPLY_SUCCEEDED,
     SOCKS_VERSION,
 )
+from antidetect.resolver import IPv4Resolver
 from antidetect.structures import Proxy
 
 StreamPair = tuple[asyncio.StreamReader, asyncio.StreamWriter]
@@ -38,8 +39,9 @@ class SocksRelay:
     every request in the Fetch domain: the browser gets this relay without a password instead.
     """
 
-    def __init__(self, upstream: Proxy):
+    def __init__(self, upstream: Proxy, resolver: IPv4Resolver | None = None):
         self.upstream: Proxy = upstream
+        self.resolver: IPv4Resolver | None = resolver
         self.server: asyncio.Server | None = None
         self.tunnels: set[asyncio.Task] = set()
         self.connect_timeout_s: float = 30.0
@@ -228,6 +230,8 @@ class SocksRelay:
         """
         Open a tunnel through the upstream proxy of any scheme.
         """
+        if self.resolver:
+            host = await self.resolver.resolve(host)
         reader, writer = await asyncio.open_connection(
             self.upstream.host,
             self.upstream.port,
@@ -381,6 +385,8 @@ class SocksRelay:
             tunnel.cancel()
         if self.tunnels:
             await asyncio.wait(self.tunnels)
+        if self.resolver:
+            await self.resolver.stop()
         try:
             await asyncio.wait_for(self.server.wait_closed(), 2.0)
 

@@ -64,6 +64,7 @@ from antidetect.metal_cache import MetalCache
 from antidetect.page_world import PageWorldGuard
 from antidetect.proxy import ProxyParser
 from antidetect.relay import SocksRelay
+from antidetect.resolver import IPv4Resolver
 from antidetect.sticky import StickyLoginBuilder, StickySessions
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
@@ -100,6 +101,7 @@ class LaunchTarget(NamedTuple):
     proxy: Proxy | None
     last_geo: GeoInfo | None
     extension_paths: list[str]
+    keeps_ip: bool
 
 
 class LibraryLaunch:
@@ -426,6 +428,7 @@ class LibraryLaunch:
             proxy=proxy,
             last_geo=last_geo,
             extension_paths=self.store.list_extension_paths(profile),
+            keeps_ip=self.sticky.keeps_ip(profile),
         )
 
     def _resolve_throwaway(self) -> LaunchTarget:
@@ -449,8 +452,10 @@ class LibraryLaunch:
             )
             extension_paths = store.list_extension_paths(profile)
         proxy: Proxy | None = self.proxy
+        keeps_ip: bool = False
         if proxy and proxy.last_port:
             proxy = proxy.take_port(self._draw_port(proxy))
+            keeps_ip = True
         elif proxy and profile.sticky_session:
             login: StickyLogin = StickyLoginBuilder().build(
                 proxy=proxy,
@@ -459,6 +464,7 @@ class LibraryLaunch:
             )
             self._warn_about_sticky(login)
             proxy = login.proxy
+            keeps_ip = login.state in {StickyState.ACTIVE, StickyState.OWN}
 
         return LaunchTarget(
             profile=profile,
@@ -466,6 +472,7 @@ class LibraryLaunch:
             proxy=proxy,
             last_geo=None,
             extension_paths=extension_paths,
+            keeps_ip=keeps_ip,
         )
 
     def resolve_target(self) -> LaunchTarget:
@@ -599,6 +606,7 @@ class AsyncAntidetect(LibraryLaunch):
                 cdp=self.cdp,
                 extension_paths=target.extension_paths,
                 real_focus=self.real_focus,
+                keeps_ip=target.keeps_ip,
             )
 
         except BaseException:
@@ -737,14 +745,24 @@ class Antidetect(LibraryLaunch):
                 last_geo=target.last_geo,
             ),
         )
-        proxied_udp: bool = self.loop_thread.run(
+        resolver: IPv4Resolver | None = self.loop_thread.run(
+            launcher.find_resolver(
+                proxy=target.proxy,
+                keeps_ip=target.keeps_ip,
+            ),
+        )
+        proxied_udp: bool = not resolver and self.loop_thread.run(
             launcher.check_proxied_udp(profile=target.profile, proxy=target.proxy),
         )
         browser_proxy: str | None = None
         if target.proxy:
             browser_proxy = target.proxy.server
-        if launcher.need_relay(target.proxy, target.profile.browser):
-            self.relay = SocksRelay(target.proxy)
+        needs_relay: bool = launcher.need_relay(
+            target.proxy,
+            target.profile.browser,
+        )
+        if resolver or needs_relay:
+            self.relay = SocksRelay(target.proxy, resolver=resolver)
             browser_proxy = self.loop_thread.run(self.relay.start())
         if self.headless == 'virtual':
             self.display = VirtualDisplay()

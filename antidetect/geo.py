@@ -14,6 +14,7 @@ from antidetect.constants import (
     EXIT_IP_URLS,
     GEO_FAILURE_BY_ERROR,
     GEO_SOURCE_URL_BY_NAME,
+    IPV6_EXIT_URL,
     LANGUAGE_BY_COUNTRY,
     PROXY_DOWN_ERRORS,
     PROXY_REFUSAL_ERRORS,
@@ -40,6 +41,7 @@ class GeoLocator:
     def __init__(self):
         self.timeout_s: float = 15.0
         self.connect_timeout_s: float = 10.0
+        self.ipv6_timeout_s: float = 5.0
 
     @staticmethod
     def determine_languages(
@@ -289,10 +291,28 @@ class GeoLocator:
 
         raise GeoLookupError('; '.join(dict.fromkeys(failures)), failure=failure_kind)
 
+    async def has_ipv6(self, proxy: Proxy) -> bool:
+        """
+        Check if the exit of a proxy opens sites by IPv6.
+        """
+        try:
+            async with (
+                asyncio.timeout(self.ipv6_timeout_s),
+                self._generate_session(proxy) as client,
+                client.get(IPV6_EXIT_URL) as answer,
+            ):
+                exit_ip: str = await answer.text()
+
+            return ip_address(exit_ip.strip()).version == 6
+
+        except (aiohttp.ClientError, ProxyError, TimeoutError, ValueError):
+            return False
+
     async def get_geo(self, proxy: Proxy) -> GeoInfo:
         """
-        Fetch the exit IP through the proxy from the first geo source that answers.
+        Fetch the exit IP through the proxy from the first geo source that answers, IPv4 first.
         """
+        ipv6_geo: GeoInfo | None = None
         failures: list[str] = []
         refusals: list[str] = []
         failure_kind: ExitFailure = ExitFailure.DEAD
@@ -309,6 +329,9 @@ class GeoLocator:
                     )
 
                 except PROXY_DOWN_ERRORS as error:
+                    if ipv6_geo:
+                        break
+
                     reason: str = self._describe_failure(error)
                     raise GeoLookupError(
                         reason,
@@ -336,10 +359,18 @@ class GeoLocator:
 
                     continue
 
+                if geo and ip_address(geo.ip).version == 6:
+                    # ipwho.is has both addresses, the other sources only IPv4, as many sites.
+                    ipv6_geo = geo
+                    continue
+
                 if geo:
                     return geo
 
                 failures.append(f'{source} refused the lookup')
+
+        if ipv6_geo:
+            return ipv6_geo
 
         # A refusal of the proxy explains the failures of the other sources too.
         message: str = refusals[0] if refusals else '; '.join(dict.fromkeys(failures))

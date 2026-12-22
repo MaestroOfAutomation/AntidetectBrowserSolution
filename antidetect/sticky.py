@@ -884,6 +884,16 @@ class StickySessions:
 
         return login.state is StickyState.OWN
 
+    def keeps_ip(self, profile: Profile) -> bool:
+        """
+        Check if a profile goes out with a session id or a port that keeps its exit IP.
+        """
+        login: StickyLogin = self.determine_login(profile)
+        if login.state is StickyState.NO_PROXY:
+            return False
+
+        return login.state is StickyState.ACTIVE or self.is_login_given(profile)
+
     def is_login_taken(self, profile: Profile) -> bool:
         """
         Check if another profile goes out with the login of the proxy as it is saved.

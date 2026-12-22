@@ -755,6 +755,7 @@ class ProfileManager:
                 real_focus=False,
                 waits_for_person=headless is False,
                 known_geo=known_geo,
+                keeps_ip=self.sticky.keeps_ip(profile),
             )
 
         except GeoLookupError as error:

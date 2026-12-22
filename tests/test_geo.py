@@ -175,6 +175,28 @@ async def test_odd_answer_leads_to_next_source(monkeypatch: pytest.MonkeyPatch, 
     assert (geo.source, geo.ip) == ('ipinfo.io', '198.51.100.7')
 
 
+@pytest.mark.parametrize(('has_ipv4', 'source', 'ip'), [
+    (True, 'ipinfo.io', '198.51.100.7'),
+    (False, 'ipwho.is', '2001:db8::7'),
+])
+async def test_ipv4_exit_goes_first(monkeypatch: pytest.MonkeyPatch, has_ipv4: bool, source: str, ip: str):
+    """У выхода с обоими адресами приложение показывает IPv4, его видит большинство сайтов."""
+
+    async def answer(_: GeoLocator, client: object, url: str) -> dict:
+        name = next(name for name, source_url in GEO_SOURCE_URL_BY_NAME.items() if source_url == url)
+        if name == 'ipwho.is':
+            return generate_answer(name) | {'ip': '2001:db8::7'}
+
+        if not has_ipv4:
+            raise TimeoutError
+
+        return generate_answer(name)
+
+    monkeypatch.setattr(GeoLocator, '_fetch_payload', answer)
+    geo = await GeoLocator().get_geo(Proxy(scheme='http', host='127.0.0.1', port=1))
+    assert (geo.source, geo.ip) == (source, ip)
+
+
 async def test_http_proxy_gets_password_as_is():
     """Пароль с @ / # ? % уходит HTTP-прокси в Proxy-Authorization без искажений."""
     token = base64.b64encode(b'bob:p@ss/w#rd?%41').decode()

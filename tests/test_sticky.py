@@ -413,6 +413,16 @@ class FakeContext:
         self.positions.append(position)
 
 
+def test_only_session_keeps_ip(tmp_path: Path):
+    """Одного IPv4 требует только профиль с сессией, обычный прокси и профиль без прокси остаются как есть."""
+    store = Store(tmp_path)
+    store.load()
+    sticky = StickySessions(store=store, locator=GeoLocator())
+    profile = add_profile(store, 'One')
+    changes = [{}, {'sticky_session': False}, {'proxy_id': None}]
+    assert [sticky.keeps_ip(profile.model_copy(update=change)) for change in changes] == [True, False, False]
+
+
 def make_watcher(tmp_path: Path, previous: str = 'de', idle_limit_s: int | None = None, **fields) -> ExitWatcher:
     """Наблюдение за профилем, который стартовал с немецким адресом."""
     proxy = ProxyParser().parse('http://customer-bob:pw@pr.oxylabs.io:7777')

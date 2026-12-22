@@ -41,6 +41,7 @@ from antidetect.focus import FocusGuard
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.page_world import PageWorldGuard
 from antidetect.relay import RelayError, SocksRelay
+from antidetect.resolver import IPv4Resolver, ResolveError
 from antidetect.store import ProxyNotFoundError, ProxyPortsTakenError
 from antidetect.structures import (
     BrowserKind,
@@ -145,6 +146,7 @@ class Launcher:
         self.locator: GeoLocator = GeoLocator()
         self.cdp_wait_s: float = 10.0
         self.page_timeout_ms: float = 30000.0
+        self.resolver_check_host: str = 'api.ipify.org'
 
     @staticmethod
     def list_tabs(
@@ -198,6 +200,37 @@ class Launcher:
             return False
 
         return await SocksRelay(proxy).check_udp()
+
+    async def find_resolver(
+        self,
+        proxy: Proxy | None,
+        keeps_ip: bool,
+    ) -> IPv4Resolver | None:
+        """
+        Return the resolver that leaves a session one exit IP, None when it has no IPv6.
+        """
+        # ProxyEmpire: the session has one IPv4, its IPv6 is of other homes and differs by site.
+        if not keeps_ip or not await self.locator.has_ipv6(proxy):
+            return None
+
+        resolver: IPv4Resolver = IPv4Resolver(proxy)
+        try:
+            await resolver.resolve(self.resolver_check_host)
+
+        except ResolveError as error:
+            await resolver.stop()
+            logger.warning(
+                'Session keeps its IPv6, sites can see several exit IPs',
+                proxy=proxy.masked,
+                error=str(error),
+            )
+            return None
+
+        except BaseException:
+            await resolver.stop()
+            raise
+
+        return resolver
 
     async def check_location(
         self,
@@ -500,6 +533,7 @@ class Launcher:
         real_focus: bool | None = None,
         waits_for_person: bool = False,
         known_geo: GeoInfo | None = None,
+        keeps_ip: bool = False,
     ) -> BrowserSession:
         """
         Start Chrome for a profile and return its session.
@@ -521,10 +555,18 @@ class Launcher:
         ):
             raise ExitMovedError(known_geo=known_geo, geo=proxy_check.geo)
 
-        proxied_udp: bool = await self.check_proxied_udp(profile=profile, proxy=proxy)
+        resolver: IPv4Resolver | None = await self.find_resolver(
+            proxy=proxy,
+            keeps_ip=keeps_ip,
+        )
+        # A STUN server with an IPv6 address would see another exit.
+        proxied_udp: bool = not resolver and await self.check_proxied_udp(
+            profile=profile,
+            proxy=proxy,
+        )
         relay: SocksRelay | None = None
-        if self.need_relay(proxy, profile.browser):
-            relay = SocksRelay(proxy)
+        if resolver or self.need_relay(proxy, profile.browser):
+            relay = SocksRelay(proxy, resolver=resolver)
         browser_proxy: str | None = proxy.server if proxy else None
         if relay:
             browser_proxy = await relay.start()

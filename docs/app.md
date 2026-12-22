@@ -358,6 +358,9 @@ antidetect sticky shop-1 on --template '{user}-session-{session}'
 In Python `sticky_session=True` does the same and `new_ip=True` takes another IP. How long an IP
 stays depends on the provider and on the home connection behind it.
 
+Some providers, such as ProxyEmpire, give a session one IPv4 but take its IPv6 from other homes. Such a profile goes
+out by IPv4 only and asks for the addresses of sites through the proxy. A site that has only IPv6 does not open in it.
+
 Known providers: 2Captcha, 711Proxy, Bright Data, Byteful, Cliproxy, DataImpulse, Decodo, Evomi,
 FloppyData, Geonode, Infatica, IPFoxy, IPRoyal, Kookeey, MarsProxies, Massive, NaProxy, NetNut, Nimble,
 NodeMaven, Novada, Oxylabs, PacketStream, Plain Proxies, Proxidize, Proxy-Seller, ProxyEmpire, ProxyRack,

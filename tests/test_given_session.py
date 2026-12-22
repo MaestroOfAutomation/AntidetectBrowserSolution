@@ -139,6 +139,7 @@ def test_old_profiles_keep_given_login(tmp_path: Path, sticky_session: bool, cou
         login = manager.sticky.determine_login(claimed)
         assert login.proxy == ProxyParser().parse(GIVEN_LINE)
         assert login.state is (StickyState.OWN if sticky_session else StickyState.OFF)
+        assert manager.sticky.keeps_ip(claimed)
 
 
 def test_script_keeps_given_login(manager: ProfileManager):
