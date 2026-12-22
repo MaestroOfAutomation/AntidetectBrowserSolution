@@ -417,14 +417,7 @@ class ChromeSetup:
         """
         Check if abs takes the identity of a profile: without a seed it ignores every key.
         """
-        if profile.browser is not BrowserKind.ABS:
-            return False
-
-        seed: JsonValue = profile.fingerprint_config.get('seed', profile.seed)
-        if seed is None:
-            return False
-
-        return str(seed).lower() not in SEED_OFF_VALUES
+        return DeviceCatalog.is_identity_enabled(profile)
 
     def is_identity_native(self, profile: Profile) -> bool:
         """
@@ -780,10 +773,7 @@ class ChromeSetup:
         """
         Return the OS of the identity: the profile's own, else the one of this computer.
         """
-        if profile.fingerprint_platform:
-            return profile.fingerprint_platform
-
-        return FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform, FingerprintPlatform.WINDOWS)
+        return DeviceCatalog.determine_platform(profile)
 
     @staticmethod
     def determine_foreign_platform(profile: Profile) -> FingerprintPlatform | None:

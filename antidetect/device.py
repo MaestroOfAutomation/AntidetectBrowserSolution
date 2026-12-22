@@ -37,9 +37,11 @@ from antidetect.constants import (
     MAC_RELEASES_BY_VERSION,
     MEDIA_NAMES_BY_FORM,
     MEMORY_SALT,
+    SEED_OFF_VALUES,
     VERSION_SALT,
 )
 from antidetect.structures import (
+    BrowserKind,
     CpuShare,
     DeviceBase,
     DevicePreset,
@@ -562,6 +564,33 @@ class DeviceCatalog:
 
         return None
 
+    @staticmethod
+    def is_identity_enabled(profile: Profile) -> bool:
+        """
+        Check if abs takes the identity of a profile, for which it needs a seed.
+        """
+        if profile.browser is not BrowserKind.ABS:
+            return False
+
+        seed: JsonValue = profile.fingerprint_config.get('seed', profile.seed)
+        if seed is None:
+            return False
+
+        return str(seed).lower() not in SEED_OFF_VALUES
+
+    @staticmethod
+    def determine_platform(profile: Profile) -> FingerprintPlatform:
+        """
+        Return the OS of the identity: the profile's own, else the one of this computer.
+        """
+        if profile.fingerprint_platform:
+            return profile.fingerprint_platform
+
+        return FINGERPRINT_PLATFORM_BY_SYSTEM.get(
+            sys.platform,
+            FingerprintPlatform.WINDOWS,
+        )
+
     def determine_device(self, profile: Profile, platform: FingerprintPlatform) -> DevicePreset:
         """
         Return the device of a profile: the chosen one, else the one its seed draws.
@@ -628,12 +657,7 @@ class DeviceCatalog:
         """
         Return the claimed hardware of a profile from the cache, empty for this Mac.
         """
-        platform: FingerprintPlatform | None = profile.fingerprint_platform
-        if not platform:
-            platform = FINGERPRINT_PLATFORM_BY_SYSTEM.get(
-                sys.platform,
-                FingerprintPlatform.WINDOWS,
-            )
+        platform: FingerprintPlatform = self.determine_platform(profile)
         key: ShownDeviceKey = (
             platform,
             profile.device,
