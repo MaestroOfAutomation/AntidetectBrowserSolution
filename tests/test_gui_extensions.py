@@ -16,6 +16,7 @@ from nicegui.testing import User, UserInteraction, user_simulation
 from antidetect.browser import ChromeProcess
 from antidetect.extension_files import ExtensionReader
 from antidetect.extensions import ExtensionCatalog
+from antidetect.gui.app import GuiShell
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.extensions import ExtensionList
 from antidetect.gui.state import GuiState
@@ -327,6 +328,25 @@ async def test_folder_name_not_utf8(manager: ProfileManager):
         buttons = sorted(user.find(ui.button).elements, key=lambda button: button.id)
         UserInteraction(user=user, elements={buttons[1]}, target=None).click()
         await user.should_see(str(manager.store.extensions_path / 'caf?'))
+
+
+async def test_settings_follow_extensions(manager: ProfileManager, catalog: ExtensionCatalog):
+    """Настройки уже собраны: расширение из редактора и новый выбор профиля видны сразу, а папка, положенная руками, при открытии настроек."""
+    state = GuiState(manager)
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(root=shell.render) as user:
+        await user.open('/')
+        shell._open_page('settings')
+        await make_patient(user).should_see('Ads 1.2.0, loads in Shop.')
+        wallet = catalog.add(package=open_wallet(), is_shared=False)
+        manager.store.update_profile(profile_id='shop', changes=catalog.generate_changes([wallet.name]))
+        state.mark_changed()
+        await user.should_see('Sample Wallet 1.2.0, loads in Shop.')
+        await user.should_see('Ads 1.2.0, loads in no profile.')
+        shell._open_page('profiles')
+        make_folder(manager.store.extensions_path / 'notes', MANIFEST | {'name': 'Notes'})
+        shell._open_page('settings')
+        await user.should_see('Notes 1.2.0, loads in no profile.')
 
 
 async def test_deleted_in_settings(manager: ProfileManager, catalog: ExtensionCatalog, monkeypatch: pytest.MonkeyPatch):

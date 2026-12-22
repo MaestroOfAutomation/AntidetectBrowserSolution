@@ -70,6 +70,7 @@ class SettingsPage:
             typed_fields=TYPED_SETTINGS_FIELDS,
         )
         self.save_status: SaveStatus = SaveStatus(self.autosave)
+        self.extension_list: ExtensionList = ExtensionList(state)
         self.shown_key: tuple[object, ...] | None = None
         self.browsers_box: ui.element | None = None
         self.paths_expansion: ui.expansion | None = None
@@ -476,7 +477,7 @@ class SettingsPage:
                     if self.state.is_local:
                         Buttons.link('Open', on_click=partial(FolderOpener.open_folder, path))
             ui.label(EXTENSIONS_FOLDER_HINT).classes('hint')
-            ExtensionList(self.state).render()
+            self.extension_list.render()
 
     def _add_about_section(self):
         """

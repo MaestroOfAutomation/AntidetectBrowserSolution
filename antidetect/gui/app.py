@@ -91,14 +91,17 @@ class GuiShell:
     def __init__(self, state: GuiState, api_port: int, api_token: str | None):
         self.state: GuiState = state
         self.store: Store = state.manager.store
-        self.api_port: int = api_port
-        self.api_token: str | None = api_token
         self.connect_dialog: ConnectDialog = ConnectDialog(
             state=state,
             has_token=bool(api_token),
         )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
+        self.settings_page: SettingsPage = SettingsPage(
+            state=state,
+            api_port=api_port,
+            api_token=api_token,
+        )
         self.logs_page: LogsPage = LogsPage(state)
         self.item_by_page: dict[str, SideItem] = {}
         self.running_label: ui.label | None = None
@@ -341,6 +344,8 @@ class GuiShell:
         Show a page and mark it in the navigation.
         """
         self.panels.set_value(page)
+        if page == 'settings':
+            self.settings_page.extension_list.show_rows()
         for name, item in self.item_by_page.items():
             if name == page:
                 item.classes(add='active').props['aria-current'] = 'page'
@@ -434,11 +439,7 @@ class GuiShell:
             with ui.tab_panel('proxies').props('tabindex=-1'):
                 self.proxies_page.render()
             with ui.tab_panel('settings').props('tabindex=-1'):
-                SettingsPage(
-                    state=self.state,
-                    api_port=self.api_port,
-                    api_token=self.api_token,
-                ).render()
+                self.settings_page.render()
             with ui.tab_panel('logs').props('tabindex=-1'):
                 self.logs_page.render()
 

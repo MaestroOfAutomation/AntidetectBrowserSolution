@@ -530,6 +530,10 @@ class ExtensionList:
     def __init__(self, state: GuiState):
         self.state: GuiState = state
         self.catalog: ExtensionCatalog = ExtensionCatalog(state.manager.store)
+        self.client: Client | None = None
+        self.box: ui.element | None = None
+        self.shown_rows: list[tuple[Extension, str]] = []
+        self.seen_version: int = 0
 
     def _describe_users(self, extension: Extension) -> str:
         """
@@ -542,9 +546,9 @@ class ExtensionList:
 
         return f'loads in {Formatter.names(names)}' if names else 'loads in no profile'
 
-    def _delete(self, extension: Extension, row: ui.element):
+    def _delete(self, extension: Extension):
         """
-        Delete an extension and hide its row, not while an open profile uses it.
+        Delete an extension, not while an open profile uses it.
         """
         try:
             self.catalog.delete(extension)
@@ -554,36 +558,68 @@ class ExtensionList:
             return
 
         self.state.mark_changed()
-        row.set_visibility(False)
         Toast.show(f'{extension.title} deleted.')
 
-    def _ask_delete(self, extension: Extension, row: ui.element):
+    def _ask_delete(self, extension: Extension):
         """
         Ask before the folder of an extension is deleted.
         """
-        ConfirmDialog.show(
-            title=f'Delete {extension.title}?',
-            text=DELETE_EXTENSION_TEXT.format(
-                users=self._describe_users(extension),
-                path=extension.path.with_name(extension.name),
-            ),
-            button_title='Delete',
-            on_confirm=partial(self._delete, extension, row),
-        )
+        # Trap: NiceGUI deletes a dialog with the row that opened it: 'self.box.clear()'.
+        with self.client:
+            ConfirmDialog.show(
+                title=f'Delete {extension.title}?',
+                text=DELETE_EXTENSION_TEXT.format(
+                    users=self._describe_users(extension),
+                    path=extension.path.with_name(extension.name),
+                ),
+                button_title='Delete',
+                on_confirm=partial(self._delete, extension),
+            )
+
+    def _add_row(self, extension: Extension, users: str):
+        """
+        Add an extension with its button to the list.
+        """
+        title: str = f'{extension.title} {extension.version}'.strip()
+        with ui.element('div').classes('extension-row'):
+            with ui.element('div').classes('sheet-line'):
+                ui.label(f'{title}, {users}.').classes('path grow')
+                Buttons.link(
+                    'Delete…',
+                    on_click=partial(self._ask_delete, extension),
+                )
+            ui.label(extension.problem).classes('bad')
+
+    def show_rows(self):
+        """
+        Show the extensions that the app has now.
+        """
+        self.seen_version = self.state.version
+        rows: list[tuple[Extension, str]] = [
+            (extension, self._describe_users(extension))
+            for extension in self.catalog.list_extensions()
+        ]
+        if rows == self.shown_rows:
+            return
+
+        self.shown_rows = rows
+        self.box.clear()
+        with self.box:
+            for extension, users in rows:
+                self._add_row(extension=extension, users=users)
+
+    def refresh(self):
+        """
+        Show the list again after a change in any tab.
+        """
+        if self.state.version != self.seen_version:
+            self.show_rows()
 
     def render(self):
         """
-        Add a row for each extension to the current container.
+        Add the list to the current container.
         """
-        for extension in self.catalog.list_extensions():
-            title: str = f'{extension.title} {extension.version}'.strip()
-            with ui.element('div').classes('extension-row') as row:
-                with ui.element('div').classes('sheet-line'):
-                    ui.label(
-                        f'{title}, {self._describe_users(extension)}.',
-                    ).classes('path grow')
-                    Buttons.link(
-                        'Delete…',
-                        on_click=partial(self._ask_delete, extension, row),
-                    )
-                ui.label(extension.problem).classes('bad')
+        self.client = ui.context.client
+        self.box = ui.element('div').classes('contents')
+        self.show_rows()
+        ui.timer(0.25, self.refresh)
