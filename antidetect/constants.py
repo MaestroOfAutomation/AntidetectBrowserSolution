@@ -1218,6 +1218,10 @@ PAINT_HOLDING_FEATURE = 'PaintHolding'
 # macOS keeps one cache of compiled shaders for all profiles of a browser. A shader that another
 # profile compiled takes 13 ms in place of 368, so a site can mark a computer with a set of them.
 MAC_SHADER_CACHE_ARG = '--disable-metal-shader-cache'
+# Chrome that a Windows administrator starts goes on in a new process without these rights. The
+# first one ends with code 0, and the driver loses its pipes: 'Target page, context or browser has
+# been closed'.
+WINDOWS_ADMIN_ARG = '--do-not-de-elevate'
 # abs from 159.0.8154.113 on gives every browser folder with an identity its own cache of shaders,
 # '/var/folders/…/C/abs.<32 hex digits>'. Its 'owner' file holds the path of the name file, and
 # '0/abs.<…>' and 'T/abs.<…>' next to 'C' are links to their parent.
@@ -1790,6 +1794,7 @@ CLIENT_HINTS_SCRIPT = """async () => ({
 CLIENT_HINTS_ARGS: tuple[str, ...] = (
     '--no-proxy-server',
     '--host-resolver-rules=MAP * ~NOTFOUND',
+    WINDOWS_ADMIN_ARG,
 )
 PC_DISPLAYS_BY_SYSTEM: dict[str, tuple[DisplayShare, ...]] = {
     system: tuple(

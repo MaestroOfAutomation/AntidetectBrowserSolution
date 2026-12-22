@@ -1329,6 +1329,14 @@ def test_switches_stay_without_identity(tmp_path: Path, host_mac: Callable, brow
     assert '--disable-metal-shader-cache' in args
 
 
+@pytest.mark.parametrize(('platform', 'is_added'), [('win32', True), ('darwin', False)])
+def test_chrome_keeps_rights_of_admin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, is_added: bool):
+    """От администратора Chrome на Windows перезапускает сам себя, и профиль не открывается: «Target page, context or browser has been closed»."""
+    monkeypatch.setattr(sys, 'platform', platform)
+    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, Profile(name='Shop')))
+    assert ('--do-not-de-elevate' in args) is is_added
+
+
 @pytest.mark.parametrize('platform', [None, FingerprintPlatform.WINDOWS, FingerprintPlatform.LINUX])
 def test_native_identity_keeps_values_of_abs(tmp_path: Path, host_mac: Callable, platform: FingerprintPlatform | None):
     """Пределы WebGL по видеокарте, голоса и шум новый abs знает сам, ключи приложения их перебили бы."""

@@ -100,6 +100,7 @@ from antidetect.constants import (
     WINDOW_OFFSET,
     WINDOW_SIZES,
     WINDOWLESS_LINUX_ARGS,
+    WINDOWS_ADMIN_ARG,
     WINDOWS_CHROME_LOCK_FILE,
 )
 from antidetect.cookies import CookieConverter
@@ -1466,6 +1467,8 @@ class ChromeSetup:
             args.append(f'--lang={plan.languages[0]}')
         if plan.cdp:
             args.append('--remote-debugging-port=0')
+        if sys.platform == 'win32':
+            args.append(WINDOWS_ADMIN_ARG)
         # Chrome drops keys, clicks and wheel turns that come before the first paint of a page. In a
         # window they come from a person, and a page could see one that was not dropped.
         if plan.headless:
