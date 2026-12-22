@@ -334,9 +334,10 @@ def test_list_survives_missing_proxy(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     ('state', ['--format', 'playwright'], b'{\n  "cookies"'),
 ])
 def test_cookies_move_through_file(monkeypatch, tmp_path: Path, browser: FakeBrowser, file_name: str, options: list[str], start: bytes):
-    """Имя файла выбирает формат, файл виден только хозяину, другой профиль берёт из него всё."""
+    """Имя файла выбирает формат, файл виден только хозяину, даже если лежал открытым всем, другой профиль берёт из него всё."""
     run_cookies(monkeypatch, tmp_path, 'import', 'shop-1', '-', stdin=json.dumps([make_cookie('имя', value='знач=1')]).encode())
     path = tmp_path / file_name
+    path.touch(mode=0o644)
     assert run_cookies(monkeypatch, tmp_path, 'export', 'shop-1', str(path), *options) == b''
     assert path.read_bytes().startswith(start)
     assert b'\r' not in path.read_bytes()

@@ -1,8 +1,10 @@
 import argparse
 import asyncio
+import contextlib
 import importlib.util
 import os
 import signal
+import stat
 import sys
 from functools import partial
 from pathlib import Path
@@ -479,6 +481,13 @@ class Cli:
         else:
             opener: partial = partial(os.open, mode=0o600)
             with open(arguments.file, 'wb', opener=opener) as file:
+                # Trap: os.open() gives 'mode' only to a new file, an old one keeps 0o644.
+                if (
+                        sys.platform != 'win32'
+                        and stat.S_ISREG(os.fstat(file.fileno()).st_mode)
+                ):
+                    with contextlib.suppress(PermissionError):
+                        os.fchmod(file.fileno(), 0o600)
                 file.write(content)
             count: str = writer.describe_count(
                 len(read_cookies.cookies) - left_out_count,
