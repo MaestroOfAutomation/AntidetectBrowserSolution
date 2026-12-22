@@ -207,10 +207,12 @@ Antidetect(profile='shop', new_ip=True)   # a new session id, so another exit IP
   script take the ports in turn.
 - `new_ip` does not open the rotation link of a mobile proxy: its IP is one for all profiles.
 - How long an IP stays depends on the provider and on the home connection behind it.
-- Known login formats: Bright Data, Decodo, DataImpulse, Evomi, FloppyData, Geonode, Infatica,
-  IPRoyal, Massive, NetNut, NodeMaven, Oxylabs, PacketStream, Plain Proxies, ProxyEmpire, Proxy-Seller, Rayobyte,
-  SOAX, Thordata and Webshare. Most of them come from the documentation of the providers, not from tests
-  with their accounts.
+- Known login formats: 2Captcha, 711Proxy, Bright Data, Byteful, Cliproxy, DataImpulse, Decodo,
+  Evomi, FloppyData, Geonode, Infatica, IPFoxy, IPRoyal, Kookeey, MarsProxies, Massive, NaProxy,
+  NetNut, Nimble, NodeMaven, Novada, Oxylabs, PacketStream, Plain Proxies, Proxidize, Proxy-Seller,
+  ProxyEmpire, ProxyRack, ProxyScrape, ProxyWing, PYPROXY, Rayobyte, Shifter, SOAX, Thordata and
+  Webshare. Most of them come from the documentation of the providers, not from tests with their
+  accounts.
 - Another provider: `sticky_session='{user}-session-{session}'`, or
   `'{user}:{password}_session-{session}'` with the id in the password. A saved profile gives this
   template to its saved proxy, so every profile of the proxy gets it.

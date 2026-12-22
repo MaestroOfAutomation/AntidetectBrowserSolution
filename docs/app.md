@@ -231,9 +231,10 @@ Paste the address of a provider once. How its profiles get their IPs stands in i
 | Proxy | Exit IP of a profile |
 |---|---|
 | A range of ports | Its own. Every profile gets a free port |
-| A login with sessions, [Keep one IP](#keep-one-ip) on | Its own. Every profile gets a session id |
+| A login of a [known provider](#keep-one-ip), **Keep one IP** on | Its own. Every profile gets a session id |
+| An address with a session id in it | The first profile keeps that IP, every other gets its own id |
 | A mobile proxy with a rotation link | One for all its profiles, the link changes it |
-| Any other | One for all its profiles |
+| Any other | The one that the proxy gives. A check says when it changes with each request |
 
 A profile keeps its port or session id after a restart, and a copy of a profile gets another one. How long the
 IP behind it stays, the provider decides.
@@ -254,11 +255,18 @@ the open ones and asks first.
 
 ### Keep one IP
 
-Experimental. Residential and mobile providers change the exit IP with each request or after some
-minutes, unless the proxy login has a session id. The switch **Keep one IP** under the proxy of a
-profile adds one. In the app it turns on by itself when you pick a proxy that takes a session id, or
-save a **Session template** for a proxy. A profile from a script or a terminal needs it turned on. While
-the browser runs, the app checks the exit IP and says when the provider has changed it.
+Residential and mobile providers change the exit IP with each request or after some minutes, unless the
+proxy login has a session id. Paste the address as the provider shows it: the app knows the provider by the
+host and adds an id of its own for each profile. The switch **Keep one IP** under the proxy is on then, turn
+it off for a new IP with each request. A profile from a script or a terminal needs it turned on. While the
+browser runs, the app checks the exit IP and says when the provider has changed it.
+
+- **An address with a session id in it**, `user-session-abc123`, works with any provider. The first profile
+  keeps it, the next ones get their own id in the same place. **New IP** puts a new id there.
+- **A provider that the app does not know:** switch on sticky sessions in the dashboard of the provider and
+  paste the address it shows. Or write the form of its login into **Session template** in the settings of
+  the proxy.
+- **A provider that refuses the id:** the app goes back to the login you pasted and says so.
 
 ```bash
 antidetect sticky shop-1 on        # also: status, off, new-ip
@@ -268,10 +276,11 @@ antidetect sticky shop-1 on --template '{user}-session-{session}'
 In Python `sticky_session=True` does the same and `new_ip=True` takes another IP. How long an IP
 stays depends on the provider and on the home connection behind it.
 
-The app knows the login formats of Bright Data, Decodo, DataImpulse, Evomi, FloppyData, Geonode,
-Infatica, IPRoyal, Massive, NetNut, NodeMaven, Oxylabs, PacketStream, Plain Proxies, ProxyEmpire, Proxy-Seller,
-Rayobyte, SOAX, Thordata and Webshare. Most of them come from the documentation of the providers, not from
-tests with their accounts. Any other provider needs the **Session template** in the settings of the proxy.
+Known providers: 2Captcha, 711Proxy, Bright Data, Byteful, Cliproxy, DataImpulse, Decodo, Evomi,
+FloppyData, Geonode, Infatica, IPFoxy, IPRoyal, Kookeey, MarsProxies, Massive, NaProxy, NetNut, Nimble,
+NodeMaven, Novada, Oxylabs, PacketStream, Plain Proxies, Proxidize, Proxy-Seller, ProxyEmpire, ProxyRack,
+ProxyScrape, ProxyWing, PYPROXY, Rayobyte, Shifter, SOAX, Thordata and Webshare. Most of the login
+formats come from the documentation of the providers, not from tests with their accounts.
 
 ### Start over with a profile
 

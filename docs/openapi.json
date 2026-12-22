@@ -2468,7 +2468,7 @@
             }
           },
           "400": {
-            "description": "`bad_template`: The template of the sticky session has no {session}.\n\n`no_other_exit`: The proxy has one exit IP: nothing was asked or changed.",
+            "description": "`bad_template`: The template of the sticky session has no {session}.\n\n`no_other_exit`: The app has no other exit IP for this profile: nothing was asked or changed.",
             "content": {
               "application/json": {
                 "examples": {
@@ -2480,9 +2480,9 @@
                     }
                   },
                   "no_other_exit": {
-                    "summary": "The proxy has one exit IP: nothing was asked or changed.",
+                    "summary": "The app has no other exit IP for this profile: nothing was asked or changed.",
                     "value": {
-                      "detail": "http://203.0.113.10:8080 has one IP for all its profiles: add the link that changes it, or take a proxy with sessions or ports.",
+                      "detail": "The app cannot change the IP of http://203.0.113.10:8080: add the link that changes it, or paste an address with a session id or a range of ports.",
                       "code": "no_other_exit"
                     }
                   }
@@ -2617,14 +2617,14 @@
             }
           },
           "400": {
-            "description": "`no_other_exit`: The proxy has one exit IP: nothing was asked or changed.",
+            "description": "`no_other_exit`: The app has no other exit IP for this profile: nothing was asked or changed.",
             "content": {
               "application/json": {
                 "examples": {
                   "no_other_exit": {
-                    "summary": "The proxy has one exit IP: nothing was asked or changed.",
+                    "summary": "The app has no other exit IP for this profile: nothing was asked or changed.",
                     "value": {
-                      "detail": "http://203.0.113.10:8080 has one IP for all its profiles: add the link that changes it, or take a proxy with sessions or ports.",
+                      "detail": "The app cannot change the IP of http://203.0.113.10:8080: add the link that changes it, or paste an address with a session id or a range of ports.",
                       "code": "no_other_exit"
                     }
                   }
@@ -3713,14 +3713,14 @@
             }
           },
           "400": {
-            "description": "`no_other_exit`: The proxy has one exit IP: nothing was asked or changed.",
+            "description": "`no_other_exit`: The app has no other exit IP for this profile: nothing was asked or changed.",
             "content": {
               "application/json": {
                 "examples": {
                   "no_other_exit": {
-                    "summary": "The proxy has one exit IP: nothing was asked or changed.",
+                    "summary": "The app has no other exit IP for this profile: nothing was asked or changed.",
                     "value": {
-                      "detail": "http://203.0.113.10:8080 has one IP for all its profiles: add the link that changes it, or take a proxy with sessions or ports.",
+                      "detail": "The app cannot change the IP of http://203.0.113.10:8080: add the link that changes it, or paste an address with a session id or a range of ports.",
                       "code": "no_other_exit"
                     }
                   }

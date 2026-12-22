@@ -346,7 +346,7 @@ print(proxy['check']['ip'])  # 203.0.113.43
 Cookies stay. An open browser keeps its old IP, so stop it before. An IP of another country also
 changes the time zone and the language of the profile.
 
-The app knows the logins of [20 providers](#sticky-session-experimental). For another one tell it once
+The app knows the logins of [36 providers](#sticky-session-experimental). For another one tell it once
 where the session id goes: `json={'enabled': True, 'template': '{user}-session-{session}'}`. A proxy
 that has no other IP answers with the error `no_other_exit`.
 
@@ -814,7 +814,7 @@ profile gets another session id or port of its proxy, `keep_exit=true` keeps the
 | `port` | `true` | Another free port of a proxy with a range of ports. |
 | `no_port` | `false` | Every other port of the range has a profile. |
 | `own` | `false` | The saved login has a session id of its own. It stays as it is. |
-| `single` | `false` | The app knows no sessions or ports of this proxy. |
+| `single` | `false` | The app cannot change the IP of this proxy. |
 | `link` | `false` | A mobile proxy: only `rotate` changes its IP. |
 | `off` | `false` | The sticky session is off, so the provider picks the IP. |
 | `kept` | `false` | The request had `keep_exit=true`. |
@@ -862,7 +862,7 @@ The fields can still change.
 |---|---|
 | `off` | The switch is off. |
 | `active` | The app adds a session id to the login when the browser starts. |
-| `own` | The saved login has a session id already. It stays as it is. |
+| `own` | The saved login has a session id already. It stays as it is. In the window of the app the next profiles of such a proxy get their own id in its place, their `state` is `active`. |
 | `unknown` | The app does not know the form of the login. It stays as it is: set `template`. |
 | `no_login` | The proxy has no user name. |
 | `no_proxy` | The profile has no proxy. |
@@ -872,10 +872,12 @@ A proxy with a range of ports, `203.0.113.7:10000-10099:user:pass`, gives each p
 and with it an IP of its own. Its `state` is `active` with the switch off too, and `renew` takes another
 free port.
 
-Known logins: Bright Data, Decodo, DataImpulse, Evomi, FloppyData, Geonode, Infatica, IPRoyal, Massive,
-NetNut, NodeMaven, Oxylabs, PacketStream, Plain Proxies, ProxyEmpire, Proxy-Seller, Rayobyte, SOAX, Thordata and
-Webshare. Most of them come from the documentation of the providers, not from tests with their accounts. For
-another provider send its login with `{user}`, `{password}` and `{session}`:
+Known logins: 2Captcha, 711Proxy, Bright Data, Byteful, Cliproxy, DataImpulse, Decodo, Evomi, FloppyData,
+Geonode, Infatica, IPFoxy, IPRoyal, Kookeey, MarsProxies, Massive, NaProxy, NetNut, Nimble, NodeMaven,
+Novada, Oxylabs, PacketStream, Plain Proxies, Proxidize, Proxy-Seller, ProxyEmpire, ProxyRack,
+ProxyScrape, ProxyWing, PYPROXY, Rayobyte, Shifter, SOAX, Thordata and Webshare. Most of them come from
+the documentation of the providers, not from tests with their accounts. For another provider send its
+login with `{user}`, `{password}` and `{session}`:
 
 ```bash
 curl -X PATCH 127.0.0.1:8188/api/profiles/shop-1/sticky -H 'content-type: application/json' \
