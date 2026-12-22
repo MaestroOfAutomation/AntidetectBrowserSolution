@@ -73,6 +73,7 @@ from antidetect.constants import (
     MAC_WINDOW_OFFSET,
     MISSING_EXECUTABLE_TEXT,
     NETWORK_SANDBOX_FEATURE,
+    NEW_TAB_URL,
     NO_SANDBOX_ENV,
     OPEN_IN_CONTAINER_TEXT,
     PAINT_HOLDING_FEATURE,
@@ -510,10 +511,30 @@ class ChromeSetup:
         """
         Check if a window needs --test-type to hide the bar about unsupported switches.
         """
-        if plan.headless:
+        # With --test-type Google Chrome has none of the 19 Google voices of speechSynthesis.
+        if plan.headless or plan.profile.browser is BrowserKind.CHROME:
             return False
 
         return not self.is_identity_enabled(plan.profile) or not self.is_sandbox_allowed()
+
+    @staticmethod
+    def has_switch_bar(plan: LaunchPlan) -> bool:
+        """
+        Check if the first tab opens with the bar about an unsupported switch.
+        """
+        return plan.profile.browser is BrowserKind.CHROME and not plan.headless
+
+    @staticmethod
+    def is_new_tab_alone(history: dict[str, JsonValue]) -> bool:
+        """
+        Check if a tab has only the New Tab page in its history.
+        """
+        urls: list[str] = [
+            entry['userTypedURL']
+            for entry in history['entries']
+        ]
+
+        return urls == [NEW_TAB_URL]
 
     def find_chrome_path(self) -> str | None:
         """
@@ -1340,7 +1361,7 @@ class ChromeSetup:
         # window they come from a person, and a page could see one that was not dropped.
         if plan.headless:
             args.append('--allow-pre-commit-input')
-        # Chrome hides its bar about unsupported switches with --test-type: patchright passes
+        # Chromium hides its bar about unsupported switches with --test-type: patchright passes
         # --disable-blink-features=AutomationControlled and --no-sandbox, both raise it.
         if self.is_test_type_needed(plan):
             args.append('--test-type')

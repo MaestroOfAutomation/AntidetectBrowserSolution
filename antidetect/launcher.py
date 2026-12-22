@@ -15,6 +15,7 @@ from patchright.async_api import (
     async_playwright,
 )
 from patchright.sync_api import Page as SyncPage
+from pydantic import JsonValue
 
 from antidetect.browser import (
     BrowserUnavailableError,
@@ -27,6 +28,7 @@ from antidetect.constants import (
     DEVTOOLS_PORT_FILE,
     IGNORED_TAB_PREFIXES,
     LOCAL_HOSTS,
+    NEW_TAB_URL,
     STARTUP_SETTING_SCRIPT,
     STARTUP_SETTING_URL,
     URL_PREFIXES_WITHOUT_HOST,
@@ -239,6 +241,47 @@ class Launcher:
 
         return None
 
+    @staticmethod
+    async def _forget_own_pages(devtools: CDPSession):
+        """
+        Leave only the New Tab page in the history of a tab.
+        """
+        # The driver hears of a new page before the browser has it. Until then Chrome answers 'Not
+        # attached to an active page' or drops the history of the page that it still has.
+        for _ in range(100):
+            try:
+                await devtools.send('Page.resetNavigationHistory')
+                history: dict[str, JsonValue] = await devtools.send(
+                    'Page.getNavigationHistory',
+                )
+                if ChromeSetup.is_new_tab_alone(history):
+                    return
+
+            except PlaywrightError as error:
+                logger.debug('History of a tab not dropped', error=error.message)
+
+            await asyncio.sleep(0.01)
+
+        logger.debug('A tab of the app stays in the History menu')
+
+    async def _close_own_tab(self, page: Page):
+        """
+        Close a tab of the app and leave it out of the closed tabs of the History menu.
+        """
+        devtools: CDPSession = await page.context.new_cdp_session(page)
+        # The New Tab page of Chrome asks 'https://www.google.com/async/ddljson' with its scripts.
+        await devtools.send('Emulation.setScriptExecutionDisabled', {'value': True})
+        try:
+            # Chrome records every closed tab but one that showed only the New Tab page.
+            await page.goto(NEW_TAB_URL, wait_until='commit')
+            await self._forget_own_pages(devtools)
+
+        except PlaywrightError as error:
+            # Chrome under a company policy can answer 'net::ERR_BLOCKED_BY_ADMINISTRATOR'.
+            logger.debug('New Tab page not opened', error=error.message)
+
+        await page.close()
+
     async def keep_session_cookies(self, session: BrowserSession):
         """
         Turn on 'Continue where you left off' in Chrome, once for a profile.
@@ -253,7 +296,7 @@ class Launcher:
                 STARTUP_SETTING_SCRIPT,
                 isolated_context=False,
             )
-            await page.close()
+            await self._close_own_tab(page)
 
         except PlaywrightError as error:
             logger.warning('Startup setting of Chrome not changed', error=str(error))
@@ -359,6 +402,7 @@ class Launcher:
 
     async def _launch_context(
         self,
+        plan: LaunchPlan,
         options: LaunchOptions,
     ) -> tuple[Playwright, BrowserContext]:
         """
@@ -370,6 +414,11 @@ class Launcher:
             context: BrowserContext = (
                 await playwright.chromium.launch_persistent_context(**options)
             )
+            if self.setup.has_switch_bar(plan):
+                # Chrome shows the bar in this tab only, where it takes 56 px from the pages.
+                first_page: Page = context.pages[0]
+                await context.new_page()
+                await self._close_own_tab(first_page)
             has_real_focus: bool = options['focus_control']
             FocusGuard.attach(
                 context=context,
@@ -495,7 +544,10 @@ class Launcher:
             options: LaunchOptions = self.setup.generate_options(plan)
             if display:
                 options['env']['DISPLAY'] = display.name
-            playwright, context = await self._launch_context(options)
+            playwright, context = await self._launch_context(
+                plan=plan,
+                options=options,
+            )
             DialogGuard(
                 context=context,
                 waits_for_person=waits_for_person,

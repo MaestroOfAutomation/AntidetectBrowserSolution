@@ -207,15 +207,17 @@ def test_missing_extensions_reported(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    ('headless', 'has_test_type'),
+    ('browser', 'headless', 'has_test_type'),
     [
-        (False, True),
-        (True, False),
+        (BrowserKind.CHROMIUM, False, True),
+        (BrowserKind.CHROMIUM, True, False),
+        (BrowserKind.CHROME, False, False),
+        (BrowserKind.CHROME, True, False),
     ],
 )
-def test_test_type_only_with_window(tmp_path: Path, headless: bool, has_test_type: bool):
-    """Окну нужен --test-type: без него Chrome показывает плашку о флаге AutomationControlled, у headless окна нет."""
-    plan = make_plan(tmp_path, Profile(name='Shop'), headless=headless)
+def test_test_type_only_with_window(tmp_path: Path, browser: BrowserKind, headless: bool, has_test_type: bool):
+    """Окну Chromium нужен --test-type: без него там плашка о флаге AutomationControlled. У Google Chrome он отнимает 19 голосов Google, поэтому там плашка закрывается вместе с первой вкладкой."""
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), headless=headless)
     assert ('--test-type' in ChromeSetup(Settings()).generate_args(plan)) is has_test_type
 
 

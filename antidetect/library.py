@@ -10,6 +10,7 @@ from collections.abc import Coroutine
 from datetime import datetime
 from itertools import count
 from pathlib import Path
+from time import sleep
 from typing import ClassVar, NamedTuple
 
 from loguru import logger
@@ -37,6 +38,7 @@ from antidetect.constants import (
     CHROMIUM_MISSING_HINT,
     HOST_DEVICE,
     HUMANIZE_MISSING_HINT,
+    NEW_TAB_URL,
     STARTUP_SETTING_SCRIPT,
     STARTUP_SETTING_URL,
 )
@@ -783,6 +785,47 @@ class Antidetect(LibraryLaunch):
             failed_paths=list(error_by_path),
         )
 
+    @staticmethod
+    def _forget_own_pages(devtools: SyncCDPSession):
+        """
+        Leave only the New Tab page in the history of a tab.
+        """
+        # The driver hears of a new page before the browser has it. Until then Chrome answers 'Not
+        # attached to an active page' or drops the history of the page that it still has.
+        for _ in range(100):
+            try:
+                devtools.send('Page.resetNavigationHistory')
+                history: dict[str, JsonValue] = devtools.send(
+                    'Page.getNavigationHistory',
+                )
+                if ChromeSetup.is_new_tab_alone(history):
+                    return
+
+            except SyncPlaywrightError as error:
+                logger.debug('History of a tab not dropped', error=error.message)
+
+            sleep(0.01)
+
+        logger.debug('A tab of the app stays in the History menu')
+
+    def _close_own_tab(self, page: SyncPage):
+        """
+        Close a tab of the app and leave it out of the closed tabs of the History menu.
+        """
+        devtools: SyncCDPSession = page.context.new_cdp_session(page)
+        # The New Tab page of Chrome asks 'https://www.google.com/async/ddljson' with its scripts.
+        devtools.send('Emulation.setScriptExecutionDisabled', {'value': True})
+        try:
+            # Chrome records every closed tab but one that showed only the New Tab page.
+            page.goto(NEW_TAB_URL, wait_until='commit')
+            self._forget_own_pages(devtools)
+
+        except SyncPlaywrightError as error:
+            # Chrome under a company policy can answer 'net::ERR_BLOCKED_BY_ADMINISTRATOR'.
+            logger.debug('New Tab page not opened', error=error.message)
+
+        page.close()
+
     def _keep_session_cookies(self):
         """
         Turn on 'Continue where you left off' in Chrome, once for a profile.
@@ -791,7 +834,7 @@ class Antidetect(LibraryLaunch):
             page: SyncPage = self.context.new_page()
             page.goto(STARTUP_SETTING_URL)
             page.evaluate(STARTUP_SETTING_SCRIPT, isolated_context=False)
-            page.close()
+            self._close_own_tab(page)
 
         except SyncPlaywrightError as error:
             logger.warning('Startup setting of Chrome not changed', error=str(error))
@@ -859,6 +902,11 @@ class Antidetect(LibraryLaunch):
             browser_type: SyncBrowserType = self.playwright.chromium
             self.context = browser_type.launch_persistent_context(**options)
             self.process = ChromeProcess(self.plan.user_data_dir)
+            if setup.has_switch_bar(self.plan):
+                # Chrome shows the bar in this tab only, where it takes 56 px from the pages.
+                first_page: SyncPage = self.context.pages[0]
+                self.context.new_page()
+                self._close_own_tab(first_page)
             DialogGuard(
                 context=self.context,
                 waits_for_person=False,

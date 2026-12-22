@@ -10,7 +10,8 @@ A copy of the driver of patchright without the traces of automation that pages c
   checks: the InjectedScript of Playwright no longer starts in the main world of the page, where
   its listeners and observers show up in the stacks of page hooks;
 - the driver leaves the service workers of sites alone: one with DevTools attached never stops when
-  idle, a real one stops after 30 seconds. Service workers of extensions stay attached;
+  idle, a real one stops after 30 seconds. Service workers of extensions stay attached, but for
+  those of Chrome itself: a script takes the one of its extension as context.service_workers[0];
 - a screenshot leaves the inputs of the page alone without caret='hide': by default Playwright sets
   caret-color in the style of each input, and a MutationObserver of the page sees it;
 - grant_permissions leaves the other permissions as they are: the command of the driver denies them
@@ -50,6 +51,7 @@ from antidetect.abs_install import AbsInstallation
 from antidetect.constants import (
     BROWSERS_PATH_ENV,
     CDP_DESCRIPTOR_BY_PERMISSION,
+    CHROME_EXTENSION_IDS,
     DRIVER_DIR,
     DRIVER_LOCAL_BROWSERS,
     DRIVER_PATCHED_MARKER,
@@ -88,6 +90,12 @@ GRANT_ONE_BY_ONE = (
     '          if (!filtered.length)\n'
     '            await this._browser._session.send("Browser.grantPermissions", '
     '{ ...target, permissions: [] });'
+)
+EXTENSION_WORKER = (
+    f'const isOfChrome = {json.dumps(CHROME_EXTENSION_IDS)}'
+    '.some((id) => targetInfo.url.includes(id));\n'
+    '        if (targetInfo.type === "service_worker" && !isOfChrome && '
+    'targetInfo.url.startsWith("chrome-extension://")) {\n          const serviceWorker'
 )
 
 
@@ -134,10 +142,7 @@ PATCHES: tuple[DriverPatch, ...] = (
     ),
     DriverPatch(
         old='if (targetInfo.type === "service_worker") {\n          const serviceWorker',
-        new=(
-            'if (targetInfo.type === "service_worker" && '
-            'targetInfo.url.startsWith("chrome-extension://")) {\n          const serviceWorker'
-        ),
+        new=EXTENSION_WORKER,
         count=1,
     ),
     DriverPatch(old=GRANT, new=GRANT_ONE_BY_ONE, count=1),

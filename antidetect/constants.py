@@ -246,6 +246,7 @@ STARTUP_SETTING_URL = 'chrome://settings/onStartup'
 STARTUP_SETTING_SCRIPT = (
     f'chrome.settingsPrivate.setPref("session.restore_on_startup", {RESTORE_ON_STARTUP_LAST})'
 )
+NEW_TAB_URL = 'chrome://newtab/'
 EXTENSIONS_DIR = 'extensions'
 LEGACY_PICKLE_FILE = 'profiles.pkl'
 LEGACY_STATE_FILE = 'legacy.json'
@@ -1062,6 +1063,13 @@ HEADLESS_WARNING = (
 HEADLESS_ABS_WARNING = (
     'This browser tells sites that it has no window: run antidetect abs install once and give the '
     'profile the browser abs, or start it with a window'
+)
+# Extensions that Google Chrome brings itself: video calls, the Google voices, Gemini. A script
+# takes the worker of its own extension as context.service_workers[0].
+CHROME_EXTENSION_IDS: tuple[str, ...] = (
+    'nkeimhogjdpnpccoofpliimaahmaaome',
+    'fignfifoniblkonapihmkfakmlgkbkcf',
+    'admccjkmockfdflocgggjfgdacdodkdf',
 )
 EXTENSION_PROXY_PERMISSION = 'proxy'
 # chrome.privacy.network.webRTCIPHandlingPolicy of an extension wins over the one of Preferences:
