@@ -1501,6 +1501,9 @@ class ChromeSetup:
         env.pop(ABS_WEBRTC_IP_ENV, None)
         if plan.timezone and sys.platform != 'win32':
             env['TZ'] = plan.timezone
+        # Chrome on Linux ignores --lang: Intl says en-US while navigator.languages says de-DE.
+        if plan.languages and sys.platform == 'linux':
+            env['LANGUAGE'] = plan.languages[0]
         if plan.profile.browser is not BrowserKind.ABS or not plan.proxy:
             return env
 

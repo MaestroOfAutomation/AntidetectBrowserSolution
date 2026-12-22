@@ -495,6 +495,29 @@ def test_timezone_through_env_except_windows(tmp_path: Path, monkeypatch: pytest
     assert setup.generate_options(plan)['timezone_id'] == 'Europe/Berlin'
 
 
+@pytest.mark.parametrize(
+    ('system', 'geo', 'language'),
+    [
+        ('linux', BERLIN, 'de-DE'),
+        ('linux', None, 'fr_CH'),
+        ('darwin', BERLIN, 'fr_CH'),
+        ('win32', BERLIN, 'fr_CH'),
+    ],
+)
+def test_language_through_env_on_linux(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    system: str,
+    geo: GeoInfo | None,
+    language: str,
+):
+    """Chrome на Linux не слушает --lang, и Intl отвечал бы языком компьютера. Без языка профиля остаётся язык системы."""
+    monkeypatch.setenv('LANGUAGE', 'fr_CH')
+    plan = make_plan(tmp_path, Profile(name='Shop'), geo=geo)
+    monkeypatch.setattr(sys, 'platform', system)
+    assert ChromeSetup(Settings()).generate_env(plan)['LANGUAGE'] == language
+
+
 def test_options_keep_sandbox_switch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """--no-sandbox не вырезается из аргументов, а песочницу выключает только переменная окружения."""
     setup = ChromeSetup(Settings())
