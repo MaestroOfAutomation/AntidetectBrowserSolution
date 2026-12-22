@@ -5,6 +5,7 @@ from antidetect.constants import TOKEN_COOKIE, TOKEN_ENV
 from antidetect.cookie_files import CookieFormatError
 from antidetect.cookie_jar import UnreadableCookiesError
 from antidetect.display import VirtualDisplayError
+from antidetect.extensions import ExtensionNotFoundError
 from antidetect.geo import GeoLookupError
 from antidetect.gui.api_structures import ErrorCode, ErrorFact
 from antidetect.gui.constants import REPOSITORY_URL
@@ -51,6 +52,7 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (StickyTemplateError, ErrorCode.BAD_TEMPLATE),
     (CookieFormatError, ErrorCode.BAD_COOKIES),
     (UnreadableCookiesError, ErrorCode.COOKIES_UNREADABLE),
+    (ExtensionNotFoundError, ErrorCode.BAD_EXTENSION),
     (StickySessionError, ErrorCode.NO_OTHER_EXIT),
     (ProfileStartCancelledError, ErrorCode.START_CANCELLED),
     (ProfileAlreadyRunningError, ErrorCode.OPEN_ELSEWHERE),
@@ -98,6 +100,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
             'This is a Cookie header: it does not say which site a cookie belongs to. Export '
             'JSON or cookies.txt.'
         ),
+    ),
+    ErrorCode.BAD_EXTENSION: ErrorFact(
+        status_code=400,
+        meaning='The app has no extension with this name.',
+        example='The app has no extension "sample-walet". It has: sample-wallet',
     ),
     ErrorCode.NAME_TAKEN: ErrorFact(
         status_code=400,
@@ -280,7 +287,7 @@ API_METHODS: tuple[str, ...] = (
     'OPTIONS',
 )
 # A list in the address of a throwaway profile: '?tags=shop&tags=paid'.
-REPEATED_PARAMETERS: frozenset[str] = frozenset({'start_urls', 'tags'})
+REPEATED_PARAMETERS: frozenset[str] = frozenset({'extension_names', 'start_urls', 'tags'})
 COMMON_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.TOKEN_REQUIRED,
     ErrorCode.NOT_LOCAL,
@@ -308,6 +315,7 @@ COOKIE_ERROR_CODES: tuple[ErrorCode, ...] = (
 WRITE_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.BAD_PROXY,
     ErrorCode.BAD_IDENTITY,
+    ErrorCode.BAD_EXTENSION,
     ErrorCode.NAME_TAKEN,
 )
 

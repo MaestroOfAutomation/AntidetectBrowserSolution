@@ -360,6 +360,7 @@ FULL_BODY = {
     'window': {'width': 1440, 'height': 900},
     'lean': True,
     'extensions': False,
+    'extension_names': [],
     'tags': ['shop'],
     'notes': 'Paid until March',
 }
@@ -726,6 +727,30 @@ def test_new_profile_takes_default_browser(client, abs_state, has_abs: bool, bro
     assert client.post('/api/profiles', json={'name': 'shop-1'}).json()['browser'] == browser
     chosen = client.put('/api/profiles/shop-1', json={'browser': 'chromium'}).json()
     assert (chosen['browser'], client.put('/api/profiles/shop-1', json={}).json()['browser']) == ('chromium',) * 2
+
+
+def test_extension_of_one_profile(client, manager: ProfileManager):
+    """Расширение выбирается по имени из списка: в списке видно, кто его грузит, а null возвращает все общие."""
+    store = manager.store
+    for path in (store.extensions_path / 'ads', store.picked_extensions_path / 'sample-wallet'):
+        path.mkdir(parents=True)
+        manifest = {'manifest_version': 3, 'name': path.name, 'version': '1.2.0', 'permissions': ['storage'], 'host_permissions': ['https://*/*']}
+        (path / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+    (store.extensions_path / 'ads' / 'manifest.json').write_text('{', encoding='utf-8')
+    shop = client.post('/api/profiles', json={'name': 'shop', 'extension_names': ['sample-wallet']}).json()
+    other = client.post('/api/profiles', json={'name': 'other'}).json()
+    assert (shop['settings']['extension_names'], shop['settings']['extensions']) == (['sample-wallet'], True)
+    ads, wallet = client.get('/api/extensions').json()
+    assert (ads['name'], ads['every_profile'], ads['profile_ids'], ads['extension_id']) == ('ads', True, [other['profile_id']], None)
+    assert ads['problem'] == 'manifest.json is broken at line 1.'
+    assert (wallet['every_profile'], wallet['profile_ids'], wallet['problem']) == (False, [shop['profile_id']], None)
+    assert wallet['permissions'] == ['storage', 'https://*/*']
+    refused = client.patch('/api/profiles/shop', json={'extension_names': ['sample-walet'], 'notes': 'x'})
+    assert (refused.status_code, refused.json()['code']) == (400, 'bad_extension')
+    assert refused.json()['detail'] == 'The app has no extension "sample-walet". It has: ads, sample-wallet'
+    assert client.get('/api/profiles/shop').json()['settings']['notes'] == ''
+    changed = client.patch('/api/profiles/shop', json={'extension_names': None}).json()
+    assert (changed['settings']['extension_names'], changed['settings']['extensions']) == (None, True)
 
 
 def test_devices_fit_profiles(client):

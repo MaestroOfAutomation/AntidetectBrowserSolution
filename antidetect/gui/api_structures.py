@@ -54,6 +54,7 @@ class ErrorCode(StrEnum):
     BAD_IDENTITY = 'bad_identity'
     BAD_TEMPLATE = 'bad_template'
     BAD_COOKIES = 'bad_cookies'
+    BAD_EXTENSION = 'bad_extension'
     NAME_TAKEN = 'name_taken'
     PROXY_TAKEN = 'proxy_taken'
     NO_OTHER_EXIT = 'no_other_exit'
@@ -292,6 +293,10 @@ class ProfileSettings(BaseModel):
     window: WindowSize | None
     lean: bool
     extensions: bool
+    extension_names: list[str] | None = Field(
+        description='Null: every extension from the extensions folder of the app.',
+        examples=[['sample-wallet']],
+    )
     fingerprint_config: dict[str, JsonValue]
     notes: str
 
@@ -462,6 +467,41 @@ class DeviceSummary(BaseModel):
     device_memory: int = Field(examples=[16])
     screen_width: int = Field(examples=[1920])
     screen_height: int = Field(examples=[1080])
+
+
+class ExtensionSummary(BaseModel):
+    """
+    Unpacked extension that profiles can load.
+    """
+    name: str = Field(
+        description='Name for extension_names of a profile.',
+        examples=['sample-wallet'],
+    )
+    title: str = Field(examples=['Sample Wallet'])
+    version: str = Field(description='Empty for a broken one.', examples=['1.2.0'])
+    extension_id: str | None = Field(
+        description='Its pages have it: chrome-extension://<id>/popup.html. Null for a broken one.',
+        examples=['pmpfpnafgoajehacekmnpibboiphcaml'],
+    )
+    manifest_version: int = Field(
+        description='Google Chrome and Chromium do not load 2, abs does.',
+        examples=[3],
+    )
+    permissions: list[str] = Field(
+        description='What it may do and the pages that it reads and changes.',
+        examples=[['storage', 'https://*/*']],
+    )
+    every_profile: bool = Field(
+        description='It loads in each profile whose extension_names is null.',
+    )
+    profile_ids: list[str] = Field(
+        description='Profiles that load it.',
+        examples=[['3f9a1c2e']],
+    )
+    problem: str | None = Field(
+        description='Why no browser loads it.',
+        examples=['manifest.json is broken at line 3.'],
+    )
 
 
 class BrowserInfo(BaseModel):

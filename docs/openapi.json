@@ -234,7 +234,7 @@
             }
           },
           "400": {
-            "description": "`bad_proxy`: The proxy has an unknown form or a hidden password.\n\n`bad_identity`: Browser, OS, device and own keys contradict each other, or abs has no such one.\n\n`name_taken`: Another profile has the name.",
+            "description": "`bad_proxy`: The proxy has an unknown form or a hidden password.\n\n`bad_identity`: Browser, OS, device and own keys contradict each other, or abs has no such one.\n\n`bad_extension`: The app has no extension with this name.\n\n`name_taken`: Another profile has the name.",
             "content": {
               "application/json": {
                 "examples": {
@@ -250,6 +250,13 @@
                     "value": {
                       "detail": "windows-rtx-3060 is a windows device, not linux",
                       "code": "bad_identity"
+                    }
+                  },
+                  "bad_extension": {
+                    "summary": "The app has no extension with this name.",
+                    "value": {
+                      "detail": "The app has no extension \"sample-walet\". It has: sample-wallet",
+                      "code": "bad_extension"
                     }
                   },
                   "name_taken": {
@@ -502,7 +509,7 @@
             }
           },
           "400": {
-            "description": "`bad_proxy`: The proxy has an unknown form or a hidden password.\n\n`bad_identity`: Browser, OS, device and own keys contradict each other, or abs has no such one.\n\n`name_taken`: Another profile has the name.",
+            "description": "`bad_proxy`: The proxy has an unknown form or a hidden password.\n\n`bad_identity`: Browser, OS, device and own keys contradict each other, or abs has no such one.\n\n`bad_extension`: The app has no extension with this name.\n\n`name_taken`: Another profile has the name.",
             "content": {
               "application/json": {
                 "examples": {
@@ -518,6 +525,13 @@
                     "value": {
                       "detail": "windows-rtx-3060 is a windows device, not linux",
                       "code": "bad_identity"
+                    }
+                  },
+                  "bad_extension": {
+                    "summary": "The app has no extension with this name.",
+                    "value": {
+                      "detail": "The app has no extension \"sample-walet\". It has: sample-wallet",
+                      "code": "bad_extension"
                     }
                   },
                   "name_taken": {
@@ -4540,6 +4554,98 @@
           }
         }
       }
+    },
+    "/api/extensions": {
+      "get": {
+        "tags": [
+          "app"
+        ],
+        "summary": "List extensions",
+        "description": "The unpacked extensions of the app, name goes into extension_names of a profile. A person adds them in the window, a script with add_extension of the library.",
+        "operationId": "listExtensions",
+        "responses": {
+          "200": {
+            "description": "The extensions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExtensionSummary"
+                  },
+                  "type": "array",
+                  "title": "Response Listextensions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                },
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5252,6 +5358,7 @@
           "bad_identity",
           "bad_template",
           "bad_cookies",
+          "bad_extension",
           "name_taken",
           "proxy_taken",
           "no_other_exit",
@@ -5461,6 +5568,117 @@
         ],
         "title": "ExitState",
         "description": "Exit IP of a sticky profile compared with the one seen before."
+      },
+      "ExtensionSummary": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Name for extension_names of a profile.",
+            "examples": [
+              "sample-wallet"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "examples": [
+              "Sample Wallet"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "description": "Empty for a broken one.",
+            "examples": [
+              "1.2.0"
+            ]
+          },
+          "extension_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extension Id",
+            "description": "Its pages have it: chrome-extension://<id>/popup.html. Null for a broken one.",
+            "examples": [
+              "pmpfpnafgoajehacekmnpibboiphcaml"
+            ]
+          },
+          "manifest_version": {
+            "type": "integer",
+            "title": "Manifest Version",
+            "description": "Google Chrome and Chromium do not load 2, abs does.",
+            "examples": [
+              3
+            ]
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Permissions",
+            "description": "What it may do and the pages that it reads and changes.",
+            "examples": [
+              [
+                "storage",
+                "https://*/*"
+              ]
+            ]
+          },
+          "every_profile": {
+            "type": "boolean",
+            "title": "Every Profile",
+            "description": "It loads in each profile whose extension_names is null."
+          },
+          "profile_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Profile Ids",
+            "description": "Profiles that load it.",
+            "examples": [
+              [
+                "3f9a1c2e"
+              ]
+            ]
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why no browser loads it.",
+            "examples": [
+              "manifest.json is broken at line 3."
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "version",
+          "extension_id",
+          "manifest_version",
+          "permissions",
+          "every_profile",
+          "profile_ids",
+          "problem"
+        ],
+        "title": "ExtensionSummary",
+        "description": "Unpacked extension that profiles can load."
       },
       "FieldProblem": {
         "properties": {
@@ -6228,6 +6446,26 @@
             "type": "boolean",
             "title": "Extensions"
           },
+          "extension_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extension Names",
+            "description": "Null: every extension from the extensions folder of the app.",
+            "examples": [
+              [
+                "sample-wallet"
+              ]
+            ]
+          },
           "fingerprint_config": {
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
@@ -6251,6 +6489,7 @@
           "window",
           "lean",
           "extensions",
+          "extension_names",
           "fingerprint_config",
           "notes"
         ],

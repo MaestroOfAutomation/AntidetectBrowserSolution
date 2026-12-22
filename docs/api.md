@@ -712,6 +712,7 @@ address. More about it: [access](#access).
 | `POST /api/proxies/{proxy_id}/rotate` | Change the IP with its link. |
 | `GET /api/info` | Version of the app, browsers that are ready. |
 | `GET /api/devices` | Devices of `abs`. `?os=windows`. |
+| `GET /api/extensions` | Unpacked extensions of the app and the profiles that load them. |
 | `GET /api/openapi.json` | The contract: each field, answer and error with an example. |
 | `GET /llms.txt` | The guide for agents. |
 | `ws /cdp/{reference}` | The browser of a profile, see [CDP relay](#cdp-relay). |
@@ -744,6 +745,7 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
 | `window` | `{"width": 1440, "height": 900}` | A common size inside the screen |
 | `lean` | `true` takes less memory | `false` |
 | `extensions` | `false` leaves out the extensions of the app | `true` |
+| `extension_names` | Only these extensions: `["sample-wallet"]`, names from `GET /api/extensions`. `[]` is none | Each one of the `extensions` folder |
 | `tags` | `["shop"]` | `[]` |
 | `notes` | Any text | Empty |
 | `throwaway` | `true`: the profile vanishes with its browser, or after 10 minutes without one. `POST` only, a new name or a `PUT` keeps the profile | `false` |
@@ -781,6 +783,7 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
     "window": null,
     "lean": false,
     "extensions": true,
+    "extension_names": null,
     "fingerprint_config": {},
     "notes": ""
   },
@@ -1025,6 +1028,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `bad_identity` | 400 | The device, OS, browser or identity keys do not fit together. |
 | `bad_template` | 400 | The session template needs `{session}` and knows no other names than `{user}` and `{password}`. |
 | `bad_cookies` | 400 | The text has no cookies in a known format. `detail` says what is wrong with it. |
+| `bad_extension` | 400 | The app has no extension with this name. `detail` lists those that it has. |
 | `name_taken` | 400 | Another profile has this name. `PUT` takes it over. |
 | `proxy_taken` | 400 | Another saved proxy has this address already. |
 | `no_other_exit` | 400 | The proxy has no other IP for this profile: take another proxy, or switch the sticky session on. |
@@ -1076,6 +1080,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 - There is no limit of requests. Starts of different profiles run at the same time, two starts of one
   profile open one browser.
 - Use one script for one profile at a time: two clients move the same tabs.
-- Settings of the app, extensions and saved tabs are only in its window.
+- Settings of the app and saved tabs are only in its window. A person adds an extension there, a script
+  with `Profiles().add_extension()` of the [library](library.md).
 - The paths have no version, `info.version` of the contract is the version of the app. Paths, fields
   and codes stay as they are when new ones come.
