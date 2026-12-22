@@ -6167,6 +6167,41 @@
               "Europe/Berlin"
             ]
           },
+          "asn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asn",
+            "description": "Number of the network of the exit IP, null when the check did not learn it.",
+            "examples": [
+              64500
+            ]
+          },
+          "network": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network",
+            "description": "Owner of this network.",
+            "examples": [
+              "Example Hosting GmbH"
+            ]
+          },
+          "is_known_data_center": {
+            "type": "boolean",
+            "title": "Is Known Data Center",
+            "description": "True: the owner is a hosting company, sites block such an IP or ask for a captcha more often. False says only that the network is not in the list of the app."
+          },
           "latency_ms": {
             "anyOf": [
               {
@@ -6212,6 +6247,9 @@
           "country_code",
           "city",
           "timezone",
+          "asn",
+          "network",
+          "is_known_data_center",
           "latency_ms",
           "error",
           "checked_at"

@@ -512,6 +512,8 @@ The newest event is the first one. Each has the same fields:
     "latitude": 52.52,
     "longitude": 13.405,
     "city": "Berlin",
+    "asn": 64500,
+    "network": "Example Mobile GmbH",
     "source": "ipwho.is",
     "checked_at": "2026-12-22T14:02:09.318204Z"
   },
@@ -837,6 +839,9 @@ client that leaves while the browser starts cancels the start only with `stop=tr
     "country_code": "DE",
     "city": "Berlin",
     "timezone": "Europe/Berlin",
+    "asn": 64500,
+    "network": "Example Mobile GmbH",
+    "is_known_data_center": false,
     "latency_ms": 412,
     "error": null,
     "checked_at": "2026-12-22T09:14:12Z"
@@ -848,6 +853,10 @@ client that leaves while the browser starts cancels the start only with `stop=tr
 `check` is `null` before the first check. Give a link that changes the IP in square brackets after the
 address, `203.0.113.10:1080:user:pass[https://provider.example/rotate?key=1]`, or as `rotate_url` in
 `PATCH`. The app never returns it, `has_rotate_url` tells that there is one.
+
+`network` is the owner of the exit IP. With `is_known_data_center` it is in the app's list of hosting
+companies: sites block such an IP or ask for a captcha more often. `false` says only that the network
+is not in this list, or that `asn` is not known yet: check the proxy again.
 
 ## Reset
 

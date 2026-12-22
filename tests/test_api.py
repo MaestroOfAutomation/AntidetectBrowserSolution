@@ -673,6 +673,20 @@ def test_proxies_checked(client, manager, monkeypatch: pytest.MonkeyPatch, body:
     assert (missing.status_code, missing.json()['code']) == (404, 'proxy_not_found')
 
 
+@pytest.mark.parametrize(('asn', 'network', 'is_known'), [
+    (24940, 'Hetzner Online GmbH', True),
+    (3320, 'Deutsche Telekom AG', False),
+    (None, None, False),
+])
+def test_proxy_names_owner_of_network(client, manager, asn: int | None, network: str | None, is_known: bool):
+    """В проверке прокси владелец сети и дата-центр ли это по таблице, у старой проверки владельца нет."""
+    proxy_id = client.post('/api/proxies', json={'proxies': ['203.0.113.10:1']}).json()['proxies'][0]['proxy_id']
+    geo = GeoInfo(ip='203.0.113.9', country_code='DE', timezone='Europe/Berlin', asn=asn, network=network)
+    manager.store.save_proxy_check(proxy_id=proxy_id, check=ProxyCheck(is_ok=True, geo=geo))
+    check = client.get(f'/api/proxies/{proxy_id}').json()['check']
+    assert (check['asn'], check['network'], check['is_known_data_center']) == (asn, network, is_known)
+
+
 def test_rotate_without_link_refused(client):
     """У прокси нет ссылки смены IP: 400, ничего не спрашивали."""
     proxy_id = client.post('/api/proxies', json={'proxies': ['203.0.113.10:1']}).json()['proxies'][0]['proxy_id']

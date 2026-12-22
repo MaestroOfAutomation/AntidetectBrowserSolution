@@ -28,6 +28,17 @@ def test_day_by_local_midnight():
     assert Formatter.day(datetime(2024, 11, 18).astimezone()) == '18 November 2024'
 
 
+@pytest.mark.parametrize(('asn', 'latency_ms', 'text'), [
+    (3320, 401, 'Works · 401 ms · checked just now'),
+    (24940, 401, 'Works · 401 ms · checked just now · data\u00a0center\u00a0IP'),
+    (None, None, 'Works · checked just now'),
+])
+def test_check_names_data_center(asn: int | None, latency_ms: int | None, text: str):
+    """Строка проверки прокси называет дата-центр, а про обычную или неизвестную сеть молчит."""
+    geo = GeoInfo(ip='198.51.100.7', country_code='DE', timezone='Europe/Berlin', asn=asn)
+    assert Formatter().describe_check(ProxyCheck(is_ok=True, geo=geo, latency_ms=latency_ms)) == text
+
+
 @pytest.mark.parametrize(
     ('elapsed', 'age', 'ago'),
     [

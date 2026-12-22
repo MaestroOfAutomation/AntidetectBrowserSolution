@@ -2,11 +2,13 @@ import re
 from datetime import date, datetime, timedelta
 
 from antidetect.gui.constants import (
+    DATA_CENTER_TEXT,
     IDENTITY_REFUSED_PREFIX,
     IDENTITY_REFUSED_TEXT,
     PROXY_DELETED_TEXT,
     PROXY_FAILED_TEXT,
 )
+from antidetect.network import NetworkCatalog
 from antidetect.structures import (
     GeoInfo,
     Proxy,
@@ -216,10 +218,14 @@ class Formatter:
         if not check.is_ok:
             return f'Failed: {self.proxy_error(check.error)} · {checked}'
 
-        if not check.latency_ms:
-            return f'Works · checked {checked}'
+        parts: list[str] = ['Works']
+        if check.latency_ms:
+            parts.append(f'{check.latency_ms} ms')
+        parts.append(f'checked {checked}')
+        if NetworkCatalog().is_data_center(check.geo):
+            parts.append(DATA_CENTER_TEXT)
 
-        return f'Works · {check.latency_ms} ms · checked {checked}'
+        return ' · '.join(parts)
 
     def describe_proxy(
         self,

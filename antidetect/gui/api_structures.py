@@ -453,6 +453,20 @@ class ProxyCheckSummary(BaseModel):
     country_code: str | None = Field(examples=['DE'])
     city: str | None = Field(examples=['Berlin'])
     timezone: str | None = Field(examples=['Europe/Berlin'])
+    asn: int | None = Field(
+        description='Number of the network of the exit IP, null when the check did not learn it.',
+        examples=[64500],
+    )
+    network: str | None = Field(
+        description='Owner of this network.',
+        examples=['Example Hosting GmbH'],
+    )
+    is_known_data_center: bool = Field(
+        description=(
+            'True: the owner is a hosting company, sites block such an IP or ask for a captcha '
+            'more often. False says only that the network is not in the list of the app.'
+        ),
+    )
     latency_ms: int | None = Field(examples=[412])
     error: str | None = Field(
         description='Why the proxy does not work, null for one that does.',

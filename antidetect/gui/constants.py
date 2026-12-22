@@ -64,6 +64,7 @@ STICKY_TEMPLATE_HINT = (
     'For a provider that the app does not know. {session} becomes a different id for each profile.'
 )
 RENEWING_IP_TEXT = 'Taking a new IP…'
+DATA_CENTER_TEXT = 'data\u00a0center\u00a0IP'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
 RISK_TITLE_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: 'Start {subject} without a proxy?',
