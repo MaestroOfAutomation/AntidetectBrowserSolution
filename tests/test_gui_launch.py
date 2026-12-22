@@ -373,6 +373,19 @@ async def test_quit_counts_every_open_browser(state: GuiState):
     assert shell._generate_running_text() == '2 open browsers will close.'
 
 
+async def test_quit_names_running_import(state: GuiState):
+    """Выход обрывает импорт cookies: вопрос называет профиль, а когда их несколько, говорит сколько."""
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    profiles = [add_profile(state, name=f'Wallet {index}') for index in range(1, 3)]
+    state.manager.importing_ids = [profiles[0].profile_id]
+    assert shell._generate_running_text() == 'Cookies are being imported into Wallet 1. Quitting stops it.'
+    open_browser(state, profiles[1])
+    state.manager.importing_ids.append(profiles[1].profile_id)
+    assert shell._generate_running_text() == (
+        '1 open browser will close. Cookies are being imported into 2 profiles. Quitting stops it.'
+    )
+
+
 async def test_update_reopens_visible_browsers(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """После обновления снова открываются профили, у которых было окно, кроме удалённых за это время."""
     monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)

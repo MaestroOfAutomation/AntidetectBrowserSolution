@@ -152,6 +152,7 @@ class ProfileManager:
         self.writer: ProfileWriter = ProfileWriter(self.store)
         self.leftovers: Leftovers = Leftovers(self.store)
         self.jobs: set[asyncio.Task[object]] = set()
+        self.importing_ids: list[str] = []
         self.history: ProfileHistory = ProfileHistory(self.store)
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
@@ -1210,13 +1211,18 @@ class ProfileManager:
         if not parsed.cookies:
             return SavedCookies(saved=0, skipped=parsed.skipped)
 
-        async with self._hold_browser(profile.profile_id) as session:
-            saved: SavedCookies = await self.cookie_jar.save(
-                profile=self.store.get_profile(profile.profile_id),
-                session=session,
-                parsed=parsed,
-                replace=replace,
-            )
+        self.importing_ids.append(profile.profile_id)
+        try:
+            async with self._hold_browser(profile.profile_id) as session:
+                saved: SavedCookies = await self.cookie_jar.save(
+                    profile=self.store.get_profile(profile.profile_id),
+                    session=session,
+                    parsed=parsed,
+                    replace=replace,
+                )
+
+        finally:
+            self.importing_ids.remove(profile.profile_id)
         logger.info(
             'Cookies saved',
             profile=profile.name,

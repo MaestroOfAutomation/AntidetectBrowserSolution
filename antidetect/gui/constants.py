@@ -621,6 +621,9 @@ COOKIE_FORMAT_HINT_BY_NAME: dict[CookieFormat, str] = {
     ),
 }
 PROFILE_COUNT_ERROR = 'Write a number from 1 to 500.'
+COOKIE_IMPORT_STOPS_TEXT = (
+    'Cookies are being imported into {title}. Quitting stops it.'
+)
 COOKIE_SITE_ERROR = 'The profile has no cookies of this site.'
 COOKIE_FILE_SIZE_LIMIT = 50_000_000
 COOKIE_FILE_SIZE_ERROR = 'The file is over 50 MB.'

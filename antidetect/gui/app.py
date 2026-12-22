@@ -25,6 +25,7 @@ from antidetect.constants import (
 from antidetect.gui.api import LocalApi
 from antidetect.gui.connect import ConnectDialog
 from antidetect.gui.constants import (
+    COOKIE_IMPORT_STOPS_TEXT,
     COPY_SCRIPT,
     DARK_MODE_BY_THEME,
     DARK_PAGE_COLOR,
@@ -115,17 +116,36 @@ class GuiShell:
             for profile_id in self.store.profile_by_id
         )
 
+    def _generate_import_text(self) -> str:
+        """
+        Generate which imports of cookies a quit stops.
+        """
+        names: list[str] = [
+            profile.name
+            for profile_id, profile in self.store.profile_by_id.items()
+            if profile_id in self.state.manager.importing_ids
+        ]
+        if not names:
+            return ''
+
+        return COOKIE_IMPORT_STOPS_TEXT.format(
+            title=names[0] if len(names) == 1 else f'{len(names)} profiles',
+        )
+
     def _generate_running_text(self) -> str:
         """
         Generate what a quit closes: '3 open browsers will close.'.
         """
+        sentences: list[str] = []
         browser_count: int = self.state.count_open_browsers()
-        if not browser_count:
-            return ''
+        if browser_count:
+            noun: str = 'browser' if browser_count == 1 else 'browsers'
+            sentences.append(f'{browser_count} open {noun} will close.')
+        import_text: str = self._generate_import_text()
+        if import_text:
+            sentences.append(import_text)
 
-        noun: str = 'browser' if browser_count == 1 else 'browsers'
-
-        return f'{browser_count} open {noun} will close.'
+        return ' '.join(sentences)
 
     def _show_closing(self, label: ui.label):
         """

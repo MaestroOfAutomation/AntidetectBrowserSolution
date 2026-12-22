@@ -268,8 +268,10 @@ async def test_quit_leaves_no_copy(manager: ProfileManager, browser: FakeBrowser
     while not browser.launches:
         await asyncio.sleep(0.01)
     assert list_copies(manager)
+    assert len(manager.importing_ids) == (action is import_cookies)
     await manager.stop_all()
     assert job.cancelled()
+    assert not manager.importing_ids
     assert snapshot(folder) == before
     assert not list_copies(manager)
 
