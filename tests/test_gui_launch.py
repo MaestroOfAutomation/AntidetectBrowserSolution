@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import multiprocessing
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -414,6 +416,15 @@ async def test_update_outlives_closed_page(state: GuiState, monkeypatch: pytest.
         user.client.delete()
         await asyncio.sleep(0.4)
     assert open_counts == [0]
+
+
+def test_window_ends_with_server():
+    """SIGTERM обрывает приложение без уборки Python, поэтому процесс окна оно завершает само."""
+    window = multiprocessing.get_context('spawn').Process(target=time.sleep, args=(30.0,), daemon=True)
+    window.start()
+    GuiServer._close_window()
+    window.join(timeout=5.0)
+    assert window.exitcode
 
 
 async def test_double_click_updates_once(state: GuiState, monkeypatch: pytest.MonkeyPatch):

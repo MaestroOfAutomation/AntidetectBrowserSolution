@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import multiprocessing
 import os
 import re
 import socket
@@ -526,6 +527,15 @@ class GuiServer:
 
         return True
 
+    @staticmethod
+    def _close_window():
+        """
+        End the process of the window.
+        """
+        # Workaround: uvicorn repeats SIGTERM for itself, and Python ends without its children then.
+        for process in multiprocessing.active_children():
+            process.terminate()
+
     def run(
         self,
         host: str,
@@ -567,6 +577,7 @@ class GuiServer:
             lambda: self.state.cancel_starts(self.manager.store.profile_by_id),
         )
         app.on_shutdown(self.manager.stop_all)
+        app.on_shutdown(self._close_window)
         app.on_startup(self.update_worker)
         app.on_startup(self.manager.throwaway_worker)
         app.on_startup(
