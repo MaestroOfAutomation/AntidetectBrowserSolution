@@ -60,7 +60,7 @@ uv tool upgrade antidetect    # pipx upgrade antidetect, pip install -U antidete
 ```
 
 An app installed with a fixed version, such as `antidetect==2.10.0`, stays on it:
-`uv tool install antidetect@latest` or the install script takes the newest one.
+`uv tool install --upgrade "antidetect[native]"` or the install script takes the newest one.
 
 Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation
 with their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to
@@ -72,7 +72,7 @@ back.
 The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
 `logs/gui.log`: the app offers once to delete the old logs, and the **Logs** page does it later.
 
-A checkout updates itself on start. The check is one request to `pypi.org/pypi/antidetect/json`
+A checkout updates itself on start. The check is one request to `pypi.org/simple/antidetect/`
 and one to the releases of this repository on GitHub, without your profiles or settings.
 A switch in Settings → Behaviour turns it off.
 
@@ -331,8 +331,9 @@ Say what to do and what to write down. A word in {braces} is a value, and you ch
 - **a password**, a new one for each run. You set the shortest and the longest length and the symbols that it may have;
 - **a phone number from 5sim**, and **the code** that the site sends to it, see [codes by SMS](#codes-by-sms).
 
-The AI only names a value, the app types it and then looks at the field. When a letter or a digit is missing, it types
-once more and tells the AI. A value that the AI has copied by hand with a slip is not typed at all.
+The AI only names a value, the app types it and then looks at the field. A word or a phone number that has lost a letter
+or a digit is typed once more. When the field still holds something else, the AI hears of it and tries another form. A
+value that the AI has copied by hand with a slip is not typed at all.
 
 **My profiles** runs the task once in each profile that you pick. **New profiles** makes them for the task: how many,
 the browser, the system that sites see and a proxy. A range of ports or a login with a session id gives each its own IP.
