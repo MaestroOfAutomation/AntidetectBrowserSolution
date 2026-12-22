@@ -257,6 +257,9 @@ the start stops. Otherwise the browser opens with the last known place, and its 
 load until the proxy answers. Google Chrome cannot log in to a SOCKS5 proxy, so a small local relay does it;
 abs logs in by itself.
 
+A new profile of Google Chrome downloads about 41 MB through its proxy in its first minute, models and
+components of Google. Chrome without the app does the same, abs downloads none.
+
 ### One proxy for many profiles
 
 Paste the address of a provider once. How its profiles get their IPs stands in its row:
@@ -387,8 +390,6 @@ the zone of the server, or give profiles a proxy.
 - Ubuntu since 24.04 and Docker do not let Chromium make its sandbox, and the profile does not start. On Ubuntu
   take Google Chrome for it, its package has the permission. In a container of your own set
   `ANTIDETECT_NO_SANDBOX=1`, the image of the app has it.
-- A new profile of Google Chrome downloads about 41 MB in its first minute, through its proxy: the models and
-  components of Google, as in a Chrome without the app. abs downloads none.
 - On macOS Chrome keeps the system UI language for `Intl`. `navigator.languages` and
   `Accept-Language` follow the proxy.
 - On a Mac with Apple silicon, run the app on an arm64 Python, as the install script does. On a Python for Intel
