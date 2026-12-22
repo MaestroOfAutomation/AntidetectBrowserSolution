@@ -1604,7 +1604,7 @@ def test_warning_after_hints(tmp_path: Path, set_windowless: Callable, system: s
 
 @pytest.mark.parametrize(('browser', 'headless', 'browser_proxy', 'words'), [
     (BrowserKind.CHROME, True, None, ['no window']),
-    (BrowserKind.CHROMIUM, True, 'http://127.0.0.1:1', ['no window', 'Switcher can change the proxy', 'Switcher can let WebRTC']),
+    (BrowserKind.CHROMIUM, True, 'http://127.0.0.1:1', ['no window', 'Switcher can change the proxy', 'Switcher can let WebRTC past the proxy: sites may see the real IP. Take it out of the profile']),
     (BrowserKind.CHROME, False, None, []),
     (BrowserKind.ABS, True, None, []),
 ])

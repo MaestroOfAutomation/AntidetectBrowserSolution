@@ -1142,11 +1142,11 @@ EXTENSION_WEBRTC_PERMISSION = 'privacy'
 EXTENSION_WARNING_BY_PERMISSION: dict[str, str] = {
     EXTENSION_PROXY_PERMISSION: (
         '{names} can change the proxy of the browser: sites may see the real IP. '
-        'Remove it or start without extensions'
+        'Take it out of the profile or start without extensions'
     ),
     EXTENSION_WEBRTC_PERMISSION: (
         '{names} can let WebRTC past the proxy: sites may see the real IP. '
-        'Remove it or start without extensions'
+        'Take it out of the profile or start without extensions'
     ),
 }
 EXTENSION_FAILED_WARNING = (

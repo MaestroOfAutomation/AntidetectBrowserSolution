@@ -236,6 +236,7 @@ async def test_proxy_extension_stays_out_of_copy(manager: ProfileManager, monkey
     assert plan.extension_paths == []
     assert [finding.code for finding in check.findings] == [FindingCode.EXTENSION_PROXY]
     assert 'Free VPN' in check.findings[0].text
+    assert check.findings[0].advice.startswith('Uncheck it in More settings of the profile')
 
 
 @pytest.mark.parametrize(

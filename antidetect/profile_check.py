@@ -197,7 +197,10 @@ class ProfileChecker:
                 code=code,
                 fix=None,
                 values={'names': ', '.join(names)},
-                advice='Delete it or switch the profile to abs, which does not let it.',
+                advice=(
+                    'Uncheck it in More settings of the profile or switch the profile to abs, '
+                    'which does not let it.'
+                ),
             )
             for code, names in names_by_code.items()
             if names
