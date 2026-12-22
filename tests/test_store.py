@@ -709,6 +709,17 @@ def test_new_profile_takes_free_device(store: Store, monkeypatch: pytest.MonkeyP
     assert store.update_profile(profile_id=second.profile_id, changes={'notes': 'x'}).seed == 101
 
 
+@pytest.mark.parametrize('platform', [FingerprintPlatform.MACOS, FingerprintPlatform.LINUX])
+def test_new_fingerprint_shows_another_device(store: Store, host_mac: Callable, platform: FingerprintPlatform):
+    """New fingerprint даёт профилю другое устройство, а не то же ещё раз."""
+    profile = store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform))
+    device = store.catalog.determine_device(profile=profile, platform=platform)
+    for _ in range(20):
+        draft = profile.model_copy(update={'seed': store.draw_seed(profile)})
+        drawn = store.catalog.determine_device(profile=draft, platform=platform)
+        assert (drawn.gpu_renderer, drawn.hardware_concurrency) != (device.gpu_renderer, device.hardware_concurrency)
+
+
 def test_throwaway_proxy_of_saved_profile_stays(store: Store):
     """
     Прокси одноразового профиля взял обычный профиль, в том числе из другого процесса: уборка его не

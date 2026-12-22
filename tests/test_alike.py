@@ -23,6 +23,7 @@ WINDOWS = FingerprintPlatform.WINDOWS
 PC = {'browser': BrowserKind.ABS, 'fingerprint_platform': WINDOWS, 'device': 'windows-rtx-3060'}
 OTHER_PC = PC | {'device': 'windows-gtx-1650'}
 AIR = {'browser': BrowserKind.ABS, 'device': 'macbook-air-136-m4-16'}
+THIS_MAC = {'browser': BrowserKind.ABS, 'device': 'macbook-pro-16-m4-pro-32'}
 OLD_MAC = {'browser': BrowserKind.ABS, 'device_table': 1}
 
 
@@ -70,16 +71,17 @@ def test_same_device_names_oldest_neighbour(manager: ProfileManager):
 
 
 def test_real_device_is_one_group(manager: ProfileManager):
-    """Профили 2.x, Chrome и выключенный отпечаток показывают один и тот же компьютер."""
+    """Профили 2.x, Chrome, выключенный отпечаток и выбранная руками модель этого Мака показывают один компьютер."""
     alike = find_alike(manager, {
         'Old': OLD_MAC,
         'Chrome': {'browser': BrowserKind.CHROME, 'proxy_id': 'berlin'},
         'Off': PC | {'fingerprint_config': {'seed': 'off'}},
         'Own': AIR | {'device': 'host'},
+        'Same': THIS_MAC,
     })
     assert {name: (found.count, found.is_real) for name, found in alike.items()} == {
-        name: (3, True)
-        for name in ('Old', 'Chrome', 'Off', 'Own')
+        name: (4, True)
+        for name in ('Old', 'Chrome', 'Off', 'Own', 'Same')
     }
 
 
@@ -111,15 +113,16 @@ def test_real_device_without_abs_is_quiet(manager: ProfileManager, monkeypatch: 
     assert find_alike(manager, {'A': chrome, 'B': chrome}) == {}
 
 
-def test_screen_does_not_part_macs(manager: ProfileManager):
-    """Два Мака с одним чипом, ядрами и памятью похожи и на разных экранах, а у Windows экран входит в устройство."""
+def test_screen_does_not_part_devices(manager: ProfileManager):
+    """Мак или ПК с другим экраном остаётся тем же устройством: сайт разводит их по видеокарте, ядрам и памяти."""
     alike = find_alike(manager, {
         'A': AIR,
         'B': AIR | {'device': 'macbook-pro-14-m4-16'},
-        'C': PC,
-        'D': PC | {'device': 'windows-rtx-3060-qhd'},
+        'C': PC | {'device': 'windows-iris-xe-i5-1335u'},
+        'D': PC | {'device': 'windows-iris-xe-i7-1355u'},
+        'E': PC,
     })
-    assert set(alike) == {'A', 'B'}
+    assert {name: found.oldest.name for name, found in alike.items()} == {'A': 'B', 'B': 'A', 'C': 'D', 'D': 'C'}
 
 
 def test_free_seed_shows_new_device(manager: ProfileManager):

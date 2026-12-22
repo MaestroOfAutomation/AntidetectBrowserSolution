@@ -1344,11 +1344,17 @@ class SessionTrial(NamedTuple):
 
 # 'virtual' opens a window on an Xvfb screen: headless Chrome says HeadlessChrome in its User-Agent.
 HeadlessMode = bool | Literal['virtual']
-# ('ANGLE (Apple, ...)', 14, 16), then with a screen (..., 1728, 1117, 2.0) or an OS (..., '27.2').
-DeviceTraits = tuple[str | int | float, ...]
-ShownTraits = tuple[DeviceTraits, DeviceTraits, DeviceTraits]
-# ('macos', 'macbook-air-13-m1-8', 4, 1234567): OS, device, device table and seed.
-ShownDeviceKey = tuple[FingerprintPlatform, str | None, int, int]
+# ('ANGLE (Apple, ...)', '14', '16'): graphics card, cores and memory.
+DeviceTraits = tuple[str | int | float | None, ...]
+
+
+class ShownTraits(NamedTuple):
+    """
+    Signs that tell two profiles of this computer apart on a site, the strongest one first.
+    """
+    hardware: DeviceTraits
+    visitor: DeviceTraits
+    look: DeviceTraits
 
 
 class LaunchPlan(NamedTuple):

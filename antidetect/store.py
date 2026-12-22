@@ -650,13 +650,10 @@ class Store:
         """
         Draw a seed that shows sites a device of its own among the saved profiles.
         """
-        others: list[Profile] = [
-            other
-            for other in self.profile_by_id.values()
-            if other.profile_id != profile.profile_id
-        ]
-
-        return self.catalog.draw_seed(profile=profile, others=others)
+        return self.catalog.draw_seed(
+            profile=profile,
+            others=self.list_profiles(),
+        )
 
     def _extract_profile_extra(self, profile: Profile) -> dict:
         """

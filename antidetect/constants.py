@@ -1253,6 +1253,7 @@ MAC_GPU_FAMILIES: tuple[frozenset[str], ...] = (
     frozenset({'M5'}),
     frozenset({'M6'}),
 )
+MAC_GPU_RENDERER = 'ANGLE (Apple, ANGLE Metal Renderer: {chip}, Unspecified Version)'
 MAC_PANEL_LABEL = 'Built-in Retina Display'
 HOST_DEVICE = 'host'
 DEVICE_TABLE: int = 4
