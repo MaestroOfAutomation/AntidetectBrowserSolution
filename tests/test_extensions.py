@@ -528,6 +528,19 @@ def test_folder_that_goes_is_not_same(catalog: ExtensionCatalog, monkeypatch: py
     assert not catalog.is_same(package=open_wallet(), extension=wallet)
 
 
+def test_deletion_waits_for_new_version(store: Store, catalog: ExtensionCatalog):
+    """Сценарий ставит новую версию под замком: удаление ждёт его, а не вынимает папку у него из-под рук."""
+    wallet = catalog.install(package=open_wallet(), is_shared=False)
+    with ThreadPoolExecutor() as pool:
+        with store.lock_extensions():
+            deletion = pool.submit(catalog.delete, wallet)
+            with pytest.raises(TimeoutError):
+                deletion.result(timeout=0.2)
+            assert wallet.path.exists()
+        deletion.result(timeout=10)
+    assert not wallet.path.exists()
+
+
 def test_deleted_leaves_profiles(store: Store, catalog: ExtensionCatalog):
     """Удалённое расширение уходит из профилей, которые его выбрали: иначе каждый старт предупреждал бы о нём."""
     wallet = catalog.add(package=open_wallet(), is_shared=False)

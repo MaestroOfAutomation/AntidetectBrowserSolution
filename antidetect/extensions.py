@@ -318,16 +318,17 @@ class ExtensionCatalog:
         """
         Delete an extension and take it out of the profiles that chose it.
         """
-        self.check_closed(extension)
-        self._delete_folder(extension.path)
-        for profile in self.store.list_profiles():
-            names: list[str] = profile.extension_names or []
-            if extension.name in names:
-                self.store.update_profile(
-                    profile_id=profile.profile_id,
-                    changes=self.generate_changes([
-                        name
-                        for name in names
-                        if name != extension.name
-                    ]),
-                )
+        with self.store.lock_extensions():
+            self.check_closed(extension)
+            self._delete_folder(extension.path)
+            for profile in self.store.list_profiles():
+                names: list[str] = profile.extension_names or []
+                if extension.name in names:
+                    self.store.update_profile(
+                        profile_id=profile.profile_id,
+                        changes=self.generate_changes([
+                            name
+                            for name in names
+                            if name != extension.name
+                        ]),
+                    )

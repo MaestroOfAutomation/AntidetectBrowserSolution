@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,7 +23,7 @@ from antidetect.gui.extensions import ExtensionList
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
 from antidetect.proxy import ProxyParser
-from antidetect.structures import BrowserKind, Profile
+from antidetect.structures import BrowserKind, Extension, Profile
 from tests.conftest import needs_posix
 from tests.test_extensions import MANIFEST, make_folder, make_zip, open_wallet
 from tests.test_gui_cookies import find_button, make_patient, wait_for
@@ -347,6 +348,31 @@ async def test_settings_follow_extensions(manager: ProfileManager, catalog: Exte
         make_folder(manager.store.extensions_path / 'notes', MANIFEST | {'name': 'Notes'})
         shell._open_page('settings')
         await user.should_see('Notes 1.2.0, loads in no profile.')
+
+
+async def test_slow_deletion_leaves_window_free(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
+    """Удаление ждёт сценарий, который ставит расширение: окно отвечает, а второе «Delete» ничего не удаляет второй раз."""
+    is_free = threading.Event()
+    asked: list[str] = []
+
+    def delete_slowly(_catalog: ExtensionCatalog, extension: Extension):
+        asked.append(extension.name)
+        is_free.wait(5)
+
+    monkeypatch.setattr(ExtensionCatalog, 'delete', delete_slowly)
+    async with user_simulation(root=lambda: ExtensionList(GuiState(manager)).render()) as user:
+        await user.open('/')
+        await make_patient(user).should_see('Ads 1.2.0, loads in Shop.')
+        ads_button = min((button for button in user.find(ui.button).elements), key=lambda button: button.id)
+        for _ in range(2):
+            UserInteraction(user=user, elements={ads_button}, target=None).click()
+            await user.should_see('Delete Ads?')
+            UserInteraction(user=user, elements={max(user.find('Delete').elements, key=lambda button: button.id)}, target=None).click()
+            await wait_for(lambda: asked)
+        await asyncio.sleep(0.05)
+        is_free.set()
+        await user.should_see('Ads deleted.')
+    assert asked == ['ads']
 
 
 async def test_deleted_in_settings(manager: ProfileManager, catalog: ExtensionCatalog, monkeypatch: pytest.MonkeyPatch):

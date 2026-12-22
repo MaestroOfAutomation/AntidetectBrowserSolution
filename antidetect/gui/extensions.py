@@ -534,6 +534,7 @@ class ExtensionList:
         self.box: ui.element | None = None
         self.shown_rows: list[tuple[Extension, str]] = []
         self.seen_version: int = 0
+        self.leaving_paths: set[Path] = set()
 
     def _describe_users(self, extension: Extension) -> str:
         """
@@ -546,19 +547,29 @@ class ExtensionList:
 
         return f'loads in {Formatter.names(names)}' if names else 'loads in no profile'
 
-    def _delete(self, extension: Extension):
+    async def _delete(self, extension: Extension):
         """
-        Delete an extension, not while an open profile uses it.
+        Delete an extension once no script adds one, not while an open profile uses it.
         """
-        try:
-            self.catalog.delete(extension)
-
-        except (ExtensionInUseError, OSError) as error:
-            Toast.error(str(error))
+        if extension.path in self.leaving_paths:
             return
 
+        self.leaving_paths.add(extension.path)
+        problem: str = ''
+        try:
+            await asyncio.to_thread(self.catalog.delete, extension)
+
+        except (ExtensionInUseError, OSError) as error:
+            problem = str(error)
+        self.leaving_paths.discard(extension.path)
         self.state.mark_changed()
-        Toast.show(f'{extension.title} deleted.')
+        if self.client.is_deleted:
+            return
+
+        if problem:
+            Toast.error(problem)
+        else:
+            Toast.show(f'{extension.title} deleted.')
 
     def _ask_delete(self, extension: Extension):
         """
