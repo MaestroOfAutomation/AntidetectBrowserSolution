@@ -22,11 +22,13 @@ from antidetect.focus import (
     INPUT_ACTIONS,
     LOCATOR_ACTIONS,
     LOCK_ATTRIBUTE,
+    PAINTED_ATTRIBUTE,
     FocusGuard,
     FrontLock,
     bring_to_front,
     find_page,
     in_front,
+    wait_for_paint,
 )
 
 
@@ -344,6 +346,21 @@ async def test_silent_page_gets_input(monkeypatch: pytest.MonkeyPatch, painted_p
             await make_keyboard(painted_page).press('a')
         assert painted_page.evaluate.await_count == 1
         painted_page.main_frame._event_emitter.emit('navigated', {'url': '/b', 'newDocument': {}})
+
+
+@pytest.mark.usefixtures('original_actions')
+@pytest.mark.parametrize('wait', [bring_to_front, wait_for_paint])
+async def test_cancel_with_answer_is_kept(painted_page: PageImpl, wait):
+    """Действие отменили вместе с ответом страницы: отмена доходит, на Python 3.11 её терял asyncio.wait_for."""
+    painted_page.evaluate = AsyncMock(return_value=[True, True])
+    for turn_count in range(8):
+        setattr(painted_page, PAINTED_ATTRIBUTE, False)
+        action = asyncio.create_task(wait(painted_page))
+        for _ in range(turn_count):
+            await asyncio.sleep(0.0)
+        is_running = action.cancel()
+        await asyncio.wait({action})
+        assert action.cancelled() == is_running, f'the cancel is lost after {turn_count} turns of the loop'
 
 
 @pytest.mark.usefixtures('original_actions', 'painted_page')

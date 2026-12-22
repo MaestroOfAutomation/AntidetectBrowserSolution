@@ -110,10 +110,12 @@ async def bring_to_front(owner: Any):
         return
 
     try:
-        state: str = await asyncio.wait_for(
-            page.main_frame.evaluate(FOCUS_VISIBILITY_SCRIPT, isolatedContext=True),
-            FOCUS_CHECK_TIMEOUT_S,
-        )
+        # 'asyncio.wait_for' of Python 3.11 loses a cancel that comes with the answer of the page.
+        async with asyncio.timeout(FOCUS_CHECK_TIMEOUT_S):
+            state: str = await page.main_frame.evaluate(
+                FOCUS_VISIBILITY_SCRIPT,
+                isolatedContext=True,
+            )
         if state == FOCUS_HIDDEN_STATE:
             await page.bring_to_front()
 
@@ -144,17 +146,15 @@ async def wait_for_paint(owner: Any):
         page.main_frame._event_emitter.on('navigated', partial(forget_paint, page))
         setattr(page, PAINTED_ATTRIBUTE, False)
     try:
-        await asyncio.wait_for(
-            wait_for_function_async(
+        async with asyncio.timeout(FOCUS_CHECK_TIMEOUT_S):
+            await wait_for_function_async(
                 target=page,
                 expression=PAGE_PAINTED_JS,
                 arg=None,
                 timeout=0.0,
                 interval=PAGE_PAINTED_POLLING_MS,
                 deadline=None,
-            ),
-            FOCUS_CHECK_TIMEOUT_S,
-        )
+            )
 
     except (PlaywrightError, TimeoutError) as error:
         logger.debug('Could not check the paint of a page', error=str(error))
