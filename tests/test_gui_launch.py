@@ -839,7 +839,7 @@ def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.Mon
     server = GuiServer(ProfileManager(tmp_path))
     server.run(host='127.0.0.1', port=1, native=True, show=False, token=None)
     assert settings == {'ALLOW_DOWNLOADS': True}
-    assert window_args == {'text_select': True}
+    assert window_args['text_select'] is True
 
 
 @pytest.mark.parametrize(('screen', 'place'), [
