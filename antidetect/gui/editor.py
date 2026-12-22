@@ -213,6 +213,7 @@ class ProfileEditor:
         self.opened_form: tuple[object, ...] = dataclasses.astuple(self.form)
         self.shown_key: tuple[object, ...] | None = None
         self.seed_by_place: dict[tuple[object, ...], int] = {}
+        self.drawn_seed: int | None = profile.seed if self.is_draft else None
         if self.is_draft:
             self.seed_by_place[self._determine_place()] = profile.seed
 
@@ -381,7 +382,7 @@ class ProfileEditor:
         """
         place: tuple[object, ...] = self._determine_place()
         if (
-            self.form.seed not in self.seed_by_place.values()
+            self.form.seed != self.drawn_seed
             or self.form.seed == self.seed_by_place.get(place)
         ):
             return
@@ -392,7 +393,7 @@ class ProfileEditor:
 
         if place not in self.seed_by_place:
             self.seed_by_place[place] = self.store.draw_seed(profile)
-        self.form.seed = self.seed_by_place[place]
+        self.drawn_seed = self.form.seed = self.seed_by_place[place]
         self.mapper.device_fields.refresh()
 
     def _show_summary(self):
@@ -622,6 +623,7 @@ class ProfileEditor:
         self.mapper.device_fields.refresh()
         if self.is_draft:
             self.seed_by_place = {self._determine_place(): self.form.seed}
+            self.drawn_seed = self.form.seed
         self._save()
 
     async def _check(self):

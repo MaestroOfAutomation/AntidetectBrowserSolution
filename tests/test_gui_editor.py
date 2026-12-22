@@ -255,6 +255,24 @@ async def test_chosen_device_stays_on_new_exit(manager: ProfileManager, editor: 
 
 
 @needs_posix
+async def test_seed_shown_before_can_be_typed(manager: ProfileManager, editor: ProfileEditor):
+    """Человек вписал номер, который окно показывало до выбора прокси: номер его, приложение свой на это место не ставит."""
+    [entry] = manager.store.add_proxies([ProxyParser().parse('203.0.113.10:1080')], tags=[])
+    async with user_simulation(lambda: editor.show(None)) as user:
+        await user.open('/')
+        editor.form.browser = BrowserKind.ABS
+        editor.form.fingerprint_platform = 'windows'
+        editor._refresh()
+        seen_seed = editor.form.seed
+        editor.form.proxy_id = entry.proxy_id
+        editor._refresh()
+        assert editor.form.seed != seen_seed
+        editor.seed_input.set_value(seen_seed)
+        editor._refresh()
+        assert editor.form.seed == seen_seed
+
+
+@needs_posix
 async def test_new_fingerprint_of_draft_moves_on(manager: ProfileManager, editor: ProfileEditor):
     """«New fingerprint» в новом профиле не считается своим выбором: другая ОС по-прежнему берёт свободное устройство."""
     async with user_simulation(lambda: editor.show(None)) as user:
