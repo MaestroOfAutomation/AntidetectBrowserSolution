@@ -2,8 +2,10 @@ import asyncio
 import os
 import socket
 import sys
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -19,6 +21,7 @@ from antidetect.manager import (
 )
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import (
+    BrowserKind,
     GeoInfo,
     OldFingerprint,
     Profile,
@@ -41,6 +44,8 @@ class FakePage:
 
 class FakeContext:
     """Контекст patchright без браузера: вкладки задаёт тест."""
+
+    browser = SimpleNamespace(version='159.0.8154.113')
 
     def __init__(self, pages: list[FakePage]):
         self.pages = pages
@@ -103,6 +108,20 @@ async def start_fake(
     await manager.start(profile.profile_id, headless=headless)
 
     return profile, session
+
+
+@pytest.mark.parametrize(
+    ('browser', 'version'),
+    [
+        (BrowserKind.ABS, '159.0.8154.113-2'),
+        (BrowserKind.CHROME, '159.0.8154.113'),
+    ],
+)
+def test_session_knows_build_of_abs(tmp_path: Path, host_mac: Callable, browser: BrowserKind, version: str):
+    """Номер сборки abs есть только в имени её папки, сам браузер называет одну версию Chromium."""
+    host_mac(abs_version='159.0.8154.113-2')
+    session = make_session(tmp_path, Profile(name='Shop', browser=browser), pages=[], headless=False)
+    assert session.browser_version == version
 
 
 async def test_closed_window_stops_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

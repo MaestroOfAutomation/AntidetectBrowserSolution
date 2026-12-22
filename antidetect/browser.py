@@ -1075,6 +1075,9 @@ class ChromeSetup:
                 profile=profile,
                 geo=geo,
             )
+        abs_build: str | None = None
+        if profile.browser is BrowserKind.ABS:
+            abs_build = self.find_browser_version(BrowserKind.ABS)
 
         return LaunchPlan(
             profile=profile,
@@ -1099,6 +1102,7 @@ class ChromeSetup:
             cdp=cdp or profile.cdp,
             extension_paths=extension_paths if profile.extensions else [],
             is_first_start=is_first_start,
+            abs_build=abs_build,
         )
 
     @staticmethod

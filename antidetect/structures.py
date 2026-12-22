@@ -1258,6 +1258,8 @@ class LaunchPlan(NamedTuple):
     proxied_udp: bool = False
     real_focus: bool = False
     is_first_start: bool = False
+    # abs itself says '159.0.8154.113', without the number of its build.
+    abs_build: str | None = None
 
 
 class UpdatePlan(TypedDict):

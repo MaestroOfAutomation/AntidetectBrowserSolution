@@ -99,6 +99,7 @@ class BrowserSession:
         self.warnings: list[str] = ChromeSetup.list_warnings(plan)
         self.cdp_url: str | None = None
         self.started_at: datetime = utc_now()
+        self.browser_version: str = plan.abs_build or context.browser.version
         self.closed: asyncio.Event = asyncio.Event()
         self.failed_url_by_page: dict[Page, str] = {}
         context.on('close', lambda _: self.closed.set())
