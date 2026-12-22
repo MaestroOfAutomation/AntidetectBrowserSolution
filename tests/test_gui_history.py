@@ -20,6 +20,7 @@ from antidetect.structures import (
     Profile,
     utc_now,
 )
+from tests.test_gui_cookies import wait_for
 
 BERLIN = GeoInfo(ip='198.51.100.4', country_code='DE', timezone='Europe/Berlin', city='Berlin')
 BERLIN_CELLS = {'country_code': 'DE', 'city': 'Berlin', 'ip': '198.51.100.4', 'full_ip': '198.51.100.4'}
@@ -68,6 +69,26 @@ async def test_window_before_first_start(manager: ProfileManager):
         await user.open('/')
         await user.should_see(HISTORY_EMPTY_TEXT)
         await user.should_not_see(ui.table)
+
+
+async def test_open_window_follows_browser(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
+    """Окно открыто: первый запуск появляется в нём сам, а «Open now» уходит, когда браузер закрыли."""
+    monkeypatch.setattr(ChromeProcess, 'is_running', lambda _: True)
+    dialog = HistoryDialog(GuiState(manager))
+    dialog.refresh_interval_s = 0.02
+    path = manager.store.profiles_path / 'shop' / 'history.jsonl'
+    start = make_start(utc_now() - timedelta(minutes=50))
+    async with user_simulation(lambda: dialog.show('shop')) as user:
+        await user.open('/')
+        await user.should_see(HISTORY_EMPTY_TEXT)
+        path.write_text(f'{start.model_dump_json()}\n', encoding='utf-8')
+        await user.should_see(HISTORY_HINT)
+        await user.should_not_see(HISTORY_EMPTY_TEXT)
+        [table] = user.find(ui.table).elements
+        assert [row['length'] for row in table.rows] == ['Open now']
+        closed = start.model_copy(update={'stopped_at': start.at + timedelta(minutes=40)})
+        path.write_text(f'{closed.model_dump_json()}\n', encoding='utf-8')
+        await wait_for(lambda: [row['length'] for row in table.rows] == ['40 min'])
 
 
 @pytest.mark.parametrize(('fields', 'cells'), [

@@ -1,4 +1,5 @@
 from datetime import timedelta
+from functools import partial
 
 from nicegui import ui
 
@@ -30,6 +31,7 @@ class HistoryDialog:
         self.store: Store = state.manager.store
         self.history: ProfileHistory = state.manager.history
         self.formatter: Formatter = Formatter()
+        self.refresh_interval_s: float = 1.0
 
     def _is_open(self, profile: Profile) -> bool:
         """
@@ -160,36 +162,63 @@ class HistoryDialog:
         return rows
 
     @staticmethod
-    def _add_table(rows: list[dict]):
+    def _add_table() -> ui.table:
         """
         Add the table of the events.
         """
         table: ui.table = ui.table(
             columns=HISTORY_COLUMNS,
-            rows=rows,
+            rows=[],
             row_key='key',
             pagination={'rowsPerPage': 0},
         )
         table.props('flat hide-bottom').classes('events')
         table.add_slot('body', HISTORY_ROW_SLOT)
 
+        return table
+
+    def _show_rows(
+        self,
+        profile: Profile,
+        card: ui.card,
+        hint: ui.label,
+        table: ui.table,
+    ):
+        """
+        Show the events of a profile, a browser that starts or closes changes them.
+        """
+        rows: list[dict] = self._generate_rows(profile)
+        if not rows or rows == table.rows:
+            return
+
+        card.classes('history')
+        hint.set_text(HISTORY_HINT)
+        hint.classes('hint')
+        table.update_rows(rows)
+        table.set_visibility(True)
+
     def show(self, profile_id: str):
         """
         Show the history of a profile.
         """
         profile: Profile = self.store.get_profile(profile_id)
-        rows: list[dict] = self._generate_rows(profile)
         with ui.dialog() as dialog:
             card: ui.card = ui.card().props('flat').classes('dialog')
         with card:
             ui.label(f'History of {profile.name}').classes('dialog-title')
-            if rows:
-                card.classes('history')
-                ui.label(HISTORY_HINT).classes('hint')
-                self._add_table(rows)
-            else:
-                ui.label(HISTORY_EMPTY_TEXT)
+            hint: ui.label = ui.label(HISTORY_EMPTY_TEXT)
+            table: ui.table = self._add_table()
+            table.set_visibility(False)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.primary('Close', on_click=dialog.close)
+            show_rows: partial = partial(
+                self._show_rows,
+                profile=profile,
+                card=card,
+                hint=hint,
+                table=table,
+            )
+            show_rows()
+            ui.timer(self.refresh_interval_s, show_rows)
         dialog.on('hide', dialog.delete)
         dialog.open()
