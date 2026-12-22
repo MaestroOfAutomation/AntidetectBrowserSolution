@@ -29,6 +29,7 @@ from antidetect.constants import (
     IGNORED_TAB_PREFIXES,
     LOCAL_HOSTS,
     NEW_TAB_URL,
+    SANDBOX_HINT,
     STARTUP_SETTING_SCRIPT,
     STARTUP_SETTING_URL,
     URL_PREFIXES_WITHOUT_HOST,
@@ -433,6 +434,9 @@ class Launcher:
             await playwright.stop()
             if self.setup.is_browser_missing(error):
                 raise BrowserUnavailableError(CHROMIUM_MISSING_HINT) from error
+
+            if self.setup.is_sandbox_refused(error):
+                raise PlaywrightError(SANDBOX_HINT) from error
 
             identity_problem: str | None = (
                 self.setup.find_identity_problem(error)

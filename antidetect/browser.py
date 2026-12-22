@@ -88,6 +88,7 @@ from antidetect.constants import (
     REMOVED_DEFAULT_ARGS,
     RESOLVER_RULES_ARG,
     RESTORE_ON_STARTUP_LAST,
+    SANDBOX_REFUSED_PATTERN,
     SCREEN_INFO_ARG,
     SCREEN_INFO_VERSION,
     SEED_OFF_VALUES,
@@ -778,6 +779,16 @@ class ChromeSetup:
         Check if a launch error of patchright says its Chromium is not downloaded.
         """
         return MISSING_EXECUTABLE_TEXT in str(error)
+
+    @staticmethod
+    def is_sandbox_refused(error: Exception) -> bool:
+        """
+        Check if a launch error of patchright says that the system forbids the sandbox.
+        """
+        return bool(re.search(
+            pattern=SANDBOX_REFUSED_PATTERN,
+            string=str(error),
+        ))
 
     @staticmethod
     def find_identity_problem(error: Exception) -> str | None:

@@ -39,6 +39,7 @@ from antidetect.constants import (
     HOST_DEVICE,
     HUMANIZE_MISSING_HINT,
     NEW_TAB_URL,
+    SANDBOX_HINT,
     STARTUP_SETTING_SCRIPT,
     STARTUP_SETTING_URL,
 )
@@ -936,6 +937,9 @@ class Antidetect(LibraryLaunch):
             self._stop_helpers()
             if setup.is_browser_missing(error):
                 raise BrowserUnavailableError(CHROMIUM_MISSING_HINT) from error
+
+            if setup.is_sandbox_refused(error):
+                raise SyncPlaywrightError(SANDBOX_HINT) from error
 
             identity_problem: str | None = setup.find_identity_problem(error)
             if identity_problem:

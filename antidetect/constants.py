@@ -1499,6 +1499,16 @@ MISSING_EXECUTABLE_TEXT = "Executable doesn't exist"
 CHROMIUM_MISSING_HINT = (
     'Chromium is not downloaded: press Download in Settings or run antidetect browsers --install'
 )
+# Ubuntu since 24.04 lets only programs that it knows make user namespaces, such as the package of
+# Google Chrome. The Chromium of patchright ends with 'No usable sandbox!' there, patchright adds
+# 'Chromium sandboxing failed!'. In Docker Chrome ends with 'Failed to move to new namespace'.
+SANDBOX_REFUSED_PATTERN = (
+    'No usable sandbox|Chromium sandboxing failed|Failed to move to new namespace'
+)
+SANDBOX_HINT = (
+    'This system does not let the browser make its sandbox. Take Google Chrome instead of '
+    'Chromium, in a container set ANTIDETECT_NO_SANDBOX=1'
+)
 # PLAYWRIGHT_BROWSERS_PATH moves the browsers of patchright, "0" puts them inside the package.
 BROWSERS_PATH_ENV = 'PLAYWRIGHT_BROWSERS_PATH'
 LIBRARY_PATH_ENV = 'LD_LIBRARY_PATH'

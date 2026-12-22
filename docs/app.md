@@ -384,6 +384,11 @@ the zone of the server, or give profiles a proxy.
 - Google Chrome ignores `--load-extension` since version 137. The app loads the `extensions`
   folder with a feature flag that Google may remove. Then install extensions from the Chrome Web
   Store inside a profile, or use Chromium.
+- Ubuntu since 24.04 and Docker do not let Chromium make its sandbox, and the profile does not start. On Ubuntu
+  take Google Chrome for it, its package has the permission. In a container of your own set
+  `ANTIDETECT_NO_SANDBOX=1`, the image of the app has it.
+- A new profile of Google Chrome downloads about 41 MB in its first minute, through its proxy: the models and
+  components of Google, as in a Chrome without the app. abs downloads none.
 - On macOS Chrome keeps the system UI language for `Intl`. `navigator.languages` and
   `Accept-Language` follow the proxy.
 - On a Mac with Apple silicon, run the app on an arm64 Python, as the install script does. Google

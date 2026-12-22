@@ -229,6 +229,29 @@ async def test_virtual_screen_has_window(tmp_path: Path, monkeypatch: pytest.Mon
     assert '--allow-pre-commit-input' not in launched[0]['args']
 
 
+@pytest.mark.parametrize('is_async', [True, False])
+@pytest.mark.parametrize('output', [
+    "Chromium sandboxing failed!\nTo avoid the sandboxing issue, use 'chromiumSandbox: false' option",
+    '[7:7:1222/161607.1:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:130] No usable sandbox! If you are running',
+    'Failed to move to new namespace: PID namespaces supported, Network namespace supported, but failed: errno = Operation not permitted',
+])
+async def test_forbidden_sandbox_explained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool, output: str,
+):
+    """Ubuntu и Docker не дают Chromium песочницу. Совет драйвера, поменять опцию patchright, пользователю не выполнить."""
+    playwright = MagicMock(stop=AsyncMock() if is_async else MagicMock())
+    playwright.chromium.launch_persistent_context.side_effect = PlaywrightError(
+        f'BrowserType.launch_persistent_context: Failed to launch the browser process.\nBrowser logs:\n{output}',
+    )
+    monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: MagicMock(start=AsyncMock(return_value=playwright)))
+    monkeypatch.setattr('antidetect.library.sync_playwright', lambda: MagicMock(start=MagicMock(return_value=playwright)))
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
+    library = AsyncAntidetect if is_async else Antidetect
+    session = library(browser='chromium', user_data_dir=tmp_path)
+    with pytest.raises(PlaywrightError, match='^This system does not let the browser make its sandbox.*ANTIDETECT_NO_SANDBOX=1$'):
+        await (session.__aenter__() if is_async else asyncio.to_thread(session.__enter__))
+
+
 @pytest.mark.filterwarnings('ignore:Sites can still notice')
 @pytest.mark.parametrize('is_async', [True, False])
 async def test_display_known_before_preferences(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool):
