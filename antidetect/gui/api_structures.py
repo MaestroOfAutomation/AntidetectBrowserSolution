@@ -4,6 +4,7 @@ from typing import Annotated, NamedTuple
 
 from fastapi import Path
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -14,6 +15,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from antidetect.cookie_files import CookieFileParser
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
@@ -21,7 +23,6 @@ from antidetect.structures import (
     HeadlessMode,
     ProfileFields,
     ProfileStatus,
-    TrafficSaving,
     WebRtcPolicy,
     WindowSize,
 )
@@ -42,6 +43,7 @@ NewProfileName = Annotated[
     ProfileName,
     Path(description='Name of the profile, or the id of an existing one.', examples=['shop-1']),
 ]
+SiteName = Annotated[str, AfterValidator(CookieFileParser().parse_site)]
 
 
 class ErrorCode(StrEnum):
@@ -51,6 +53,8 @@ class ErrorCode(StrEnum):
     BAD_PROXY = 'bad_proxy'
     BAD_IDENTITY = 'bad_identity'
     BAD_TEMPLATE = 'bad_template'
+    BAD_COOKIES = 'bad_cookies'
+    BAD_EXTENSION = 'bad_extension'
     NAME_TAKEN = 'name_taken'
     PROXY_TAKEN = 'proxy_taken'
     NO_OTHER_EXIT = 'no_other_exit'
@@ -65,6 +69,7 @@ class ErrorCode(StrEnum):
     NEEDS_RESTART = 'needs_restart'
     OPEN_ELSEWHERE = 'open_elsewhere'
     START_CANCELLED = 'start_cancelled'
+    COOKIES_UNREADABLE = 'cookies_unreadable'
     WAIT_TIMEOUT = 'wait_timeout'
     PROXY_BUSY = 'proxy_busy'
     PROXY_IN_USE = 'proxy_in_use'
@@ -212,6 +217,51 @@ class CloneProfileRequest(BaseModel):
     )
 
 
+class SaveCookiesRequest(BaseModel):
+    """
+    Body of PUT /api/profiles/{reference}/cookies, the answer of GET fits too.
+    """
+    model_config = ConfigDict(
+        extra='forbid',
+        json_schema_extra={
+            'examples': [
+                {
+                    'cookies': [
+                        {
+                            'name': 'sid',
+                            'value': 'Zm9vYmFy',
+                            'domain': 'shop.example',
+                            'path': '/',
+                            'expires': 1800532535,
+                            'httpOnly': True,
+                            'secure': True,
+                            'sameSite': 'Lax',
+                        },
+                    ],
+                    'replace': False,
+                },
+            ],
+        },
+    )
+
+    cookies: list[dict[str, JsonValue]] | str = Field(
+        description=(
+            'List of cookies as storage_state, Cookie-Editor, EditThisCookie, Puppeteer or '
+            'Selenium has them, or the text of a file: such a JSON or cookies.txt.'
+        ),
+    )
+    replace: bool = Field(
+        default=False,
+        description='Delete the old cookies of the same sites first.',
+    )
+    origins: list[JsonValue] = Field(
+        default=[],
+        description='Not used: the app does not write localStorage.',
+    )
+    bound_sites: list[str] = Field(default=[], description='Not used.')
+    unreadable_count: int = Field(default=0, description='Not used.')
+
+
 class RelayOptions(BaseModel):
     """
     Parameters of a CDP relay in its address.
@@ -240,10 +290,13 @@ class ProfileSettings(BaseModel):
     webrtc: WebRtcPolicy
     sticky_session: bool
     start_urls: list[str]
-    save_traffic: TrafficSaving
     window: WindowSize | None
     lean: bool
     extensions: bool
+    extension_names: list[str] | None = Field(
+        description='Null: every extension from the extensions folder of the app.',
+        examples=[['sample-wallet']],
+    )
     fingerprint_config: dict[str, JsonValue]
     notes: str
 
@@ -416,6 +469,41 @@ class DeviceSummary(BaseModel):
     screen_height: int = Field(examples=[1080])
 
 
+class ExtensionSummary(BaseModel):
+    """
+    Unpacked extension that profiles can load.
+    """
+    name: str = Field(
+        description='Name for extension_names of a profile.',
+        examples=['sample-wallet'],
+    )
+    title: str = Field(examples=['Sample Wallet'])
+    version: str = Field(description='Empty for a broken one.', examples=['1.2.0'])
+    extension_id: str | None = Field(
+        description='Its pages have it: chrome-extension://<id>/popup.html. Null for a broken one.',
+        examples=['pmpfpnafgoajehacekmnpibboiphcaml'],
+    )
+    manifest_version: int = Field(
+        description='Google Chrome and Chromium do not load 2, abs does.',
+        examples=[3],
+    )
+    permissions: list[str] = Field(
+        description='What it may do and the pages that it reads and changes.',
+        examples=[['storage', 'https://*/*']],
+    )
+    every_profile: bool = Field(
+        description='It loads in each profile whose extension_names is null.',
+    )
+    profile_ids: list[str] = Field(
+        description='Profiles that load it.',
+        examples=[['3f9a1c2e']],
+    )
+    problem: str | None = Field(
+        description='Why no browser loads it.',
+        examples=['manifest.json is broken at line 3.'],
+    )
+
+
 class BrowserInfo(BaseModel):
     """
     Browser that profiles can run on.
@@ -455,6 +543,20 @@ class ProxyCheckSummary(BaseModel):
     country_code: str | None = Field(examples=['DE'])
     city: str | None = Field(examples=['Berlin'])
     timezone: str | None = Field(examples=['Europe/Berlin'])
+    asn: int | None = Field(
+        description='Number of the network of the exit IP, null when the check did not learn it.',
+        examples=[64500],
+    )
+    network: str | None = Field(
+        description='Owner of this network.',
+        examples=['Example Hosting GmbH'],
+    )
+    is_known_data_center: bool = Field(
+        description=(
+            'True: the owner is a hosting company, sites block such an IP or ask for a captcha '
+            'more often. False says only that the network is not in the list of the app.'
+        ),
+    )
     latency_ms: int | None = Field(examples=[412])
     error: str | None = Field(
         description='Why the proxy does not work, null for one that does.',

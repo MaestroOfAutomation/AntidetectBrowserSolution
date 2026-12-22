@@ -1,8 +1,8 @@
 import asyncio
-import shutil
 import sys
 import tempfile
 from datetime import datetime, timedelta
+from ipaddress import ip_address
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -12,10 +12,13 @@ from pydantic import JsonValue
 from antidetect.alike import AlikeFinder
 from antidetect.browser import ChromeSetup
 from antidetect.constants import (
+    CHECK_COPY_PREFIX,
     CHECK_PAGE_JS,
     CHECK_PAGE_URL,
     CHECK_PROXY,
     CHECKED_KEYS,
+    EXTENSION_PROXY_PERMISSION,
+    EXTENSION_WEBRTC_PERMISSION,
     FINDING_ADVICE_BY_FIX,
     FINDING_TEXT_BY_CODE,
     FINDING_TITLE_BY_CODE,
@@ -25,9 +28,11 @@ from antidetect.constants import (
     WEBRTC_OTHER_IP_TEXT,
     WEBRTC_REAL_TEXT,
 )
+from antidetect.extension_files import ExtensionManifest
 from antidetect.geo import GeoLocator
 from antidetect.launcher import BrowserSession, Launcher
-from antidetect.metal_cache import MetalCache
+from antidetect.leftovers import Leftovers, finish
+from antidetect.network import NetworkCatalog
 from antidetect.sticky import StickySessions
 from antidetect.store import Store
 from antidetect.structures import (
@@ -47,7 +52,6 @@ from antidetect.structures import (
     SeenDevice,
     StickyLogin,
     StickyState,
-    TrafficSaving,
     WebRtcPolicy,
     utc_now,
 )
@@ -78,6 +82,7 @@ class ProfileChecker:
         self.store: Store = store
         self.sticky: StickySessions = sticky
         self.alike: AlikeFinder = AlikeFinder(store=store, sticky=sticky)
+        self.networks: NetworkCatalog = NetworkCatalog()
         self.exit_timeout_s: float = 20.0
         self.read_timeout_s: float = 15.0
 
@@ -131,16 +136,21 @@ class ProfileChecker:
     @staticmethod
     def _extract_ips(report: PageReport) -> list[str]:
         """
-        Extract the IP addresses of WebRTC from '198.51.100.7', '4f0c1f6e-….local'.
+        Extract the IP addresses of WebRTC from '[2001:db8::7]', '4f0c1f6e-….local'.
         """
-        return [host for host in report.webrtc_hosts if not host.endswith('.local')]
+        return [
+            str(ip_address(host.strip('[]')))
+            for host in report.webrtc_hosts
+            if not host.endswith('.local')
+        ]
 
     def _find_network_problems(
         self,
         profile: Profile,
         exit_check: ProxyCheck | None,
         report: PageReport,
-        extension_names: list[str],
+        proxy_extensions: list[str],
+        webrtc_extensions: list[str],
     ) -> list[ProfileFinding]:
         """
         Find a missing or dead proxy and the ways past it.
@@ -159,32 +169,50 @@ class ProfileChecker:
                 fix=FindingFix.PROXY,
                 values={'error': exit_check.error[:1].upper() + exit_check.error[1:]},
             ))
-        shown_ips: list[str] = self._extract_ips(report)
+        shown_ips: set[str] = set(self._extract_ips(report))
+        exit_ips: set[str] = set()
+        if exit_check.geo:
+            exit_ips.add(str(ip_address(exit_check.geo.ip)))
         if profile.webrtc is WebRtcPolicy.REAL:
             findings.append(self._generate_finding(
                 code=FindingCode.WEBRTC_LEAK,
                 fix=FindingFix.WEBRTC,
                 values={'reason': WEBRTC_REAL_TEXT},
             ))
-        elif exit_check.geo and set(shown_ips) - {exit_check.geo.ip}:
+        elif exit_ips and shown_ips - exit_ips:
             findings.append(self._generate_finding(
                 code=FindingCode.WEBRTC_LEAK,
                 fix=FindingFix.KEYS if 'webrtc_ip' in profile.fingerprint_config else None,
                 values={
                     'reason': WEBRTC_OTHER_IP_TEXT.format(
-                        shown_ips=', '.join(shown_ips),
+                        shown_ips=', '.join(sorted(shown_ips)),
                         exit_ip=exit_check.geo.ip,
                     ),
                 },
                 advice='Update the browser in Settings.',
             ))
-        if extension_names:
-            findings.append(self._generate_finding(
-                code=FindingCode.EXTENSION_PROXY,
+        names_by_code: dict[FindingCode, list[str]] = {
+            FindingCode.EXTENSION_PROXY: proxy_extensions,
+        }
+        if profile.webrtc is not WebRtcPolicy.REAL:
+            names_by_code[FindingCode.EXTENSION_WEBRTC] = [
+                name
+                for name in webrtc_extensions
+                if name not in proxy_extensions
+            ]
+        findings += [
+            self._generate_finding(
+                code=code,
                 fix=None,
-                values={'names': ', '.join(extension_names)},
-                advice='Delete it or switch the profile to abs, which does not let it.',
-            ))
+                values={'names': ', '.join(names)},
+                advice=(
+                    'Uncheck it in More settings of the profile or switch the profile to abs, '
+                    'which does not let it.'
+                ),
+            )
+            for code, names in names_by_code.items()
+            if names
+        ]
 
         return findings
 
@@ -220,8 +248,8 @@ class ProfileChecker:
             else None
         )
         is_moved: bool = bool(
-            profile.last_started_at
-            and last_geo
+            last_geo
+            and self.store.has_browser_data(profile)
             and geo.is_moved_from(last_geo),
         )
         if is_moved:
@@ -253,7 +281,10 @@ class ProfileChecker:
             if worker_values[name] != value
         ]
         if different_names:
-            extension_names: str = ', '.join(Path(path).name for path in plan.extension_paths)
+            extension_names: str = ', '.join(
+                ExtensionManifest.generate_name(Path(path))
+                for path in plan.extension_paths
+            )
             cause: str = ''
             if extension_names:
                 cause = f' An unpacked extension can do that: {extension_names}.'
@@ -404,12 +435,20 @@ class ProfileChecker:
         return PageReport.model_validate(report)
 
     @staticmethod
-    def _delete_copy(copy_path: Path):
+    async def _close_copy(
+        launcher: Launcher,
+        session: BrowserSession | None,
+        copy_path: Path,
+    ):
         """
-        Delete the folder of a copy with the shaders that abs keeps outside it.
+        Close the browser of a copy and delete its folder.
         """
-        MetalCache(copy_path).delete()
-        shutil.rmtree(copy_path, ignore_errors=True)
+        try:
+            if session:
+                await launcher.close(session)
+
+        finally:
+            await asyncio.to_thread(Leftovers.delete_copy, copy_path)
 
     async def _open_copy(
         self,
@@ -422,12 +461,11 @@ class ProfileChecker:
         """
         launcher: Launcher = Launcher(self.store.settings)
         launcher.locator = KnownLocation(geo)
-        copy: Profile = profile.model_copy(
-            update={'cdp': False, 'save_traffic': TrafficSaving.OFF},
-        )
-        copy_path: Path = Path(tempfile.mkdtemp(prefix='antidetect-check-'))
+        copy: Profile = profile.model_copy(update={'cdp': False})
+        copy_path: Path = Path(tempfile.mkdtemp(prefix=CHECK_COPY_PREFIX))
+        session: BrowserSession | None = None
         try:
-            session: BrowserSession = await launcher.launch(
+            session = await launcher.launch(
                 profile=copy,
                 user_data_dir=copy_path,
                 proxy=CHECK_PROXY,
@@ -436,19 +474,21 @@ class ProfileChecker:
                 cdp=False,
                 extension_paths=extension_paths,
             )
-            try:
-                report: PageReport = await self._read_page(
-                    session=session,
-                    has_proxy=bool(profile.proxy_id),
-                )
+            report: PageReport = await self._read_page(
+                session=session,
+                has_proxy=bool(profile.proxy_id),
+            )
 
-                return session.plan, report
-
-            finally:
-                await launcher.close(session)
+            return session.plan, report
 
         finally:
-            await asyncio.to_thread(self._delete_copy, copy_path)
+            await finish(
+                self._close_copy(
+                    launcher=launcher,
+                    session=session,
+                    copy_path=copy_path,
+                ),
+            )
 
     def _generate_seen(
         self,
@@ -497,16 +537,19 @@ class ProfileChecker:
             geo=geo,
             headless=False,
             cdp=False,
-            extension_paths=self.store.list_extension_paths(),
+            extension_paths=self.store.list_extension_paths(profile),
         )
         # An extension with the "proxy" permission takes Chrome off the proxy of the copy.
-        extension_names: list[str] = setup.list_proxy_extensions(window_plan)
+        proxy_extensions: list[str] = setup.list_extensions_with(
+            plan=window_plan,
+            permission=EXTENSION_PROXY_PERMISSION,
+        )
         plan, report = await self._open_copy(
             profile=profile,
             geo=geo,
             extension_paths=(
                 []
-                if extension_names
+                if proxy_extensions
                 else window_plan.extension_paths
             ),
         )
@@ -515,12 +558,23 @@ class ProfileChecker:
                 profile=profile,
                 exit_check=exit_check,
                 report=report,
-                extension_names=extension_names,
+                proxy_extensions=proxy_extensions,
+                webrtc_extensions=setup.list_extensions_with(
+                    plan=window_plan,
+                    permission=EXTENSION_WEBRTC_PERMISSION,
+                ),
             ),
             *self._find_place_problems(profile=profile, geo=geo, report=report),
             *self._find_value_problems(plan=plan, report=report),
             *self._find_alike_problems(profile),
         ]
+        is_proxy_alive: bool = bool(exit_check and exit_check.is_ok)
+        if is_proxy_alive and self.networks.is_data_center(geo):
+            findings.append(self._generate_finding(
+                code=FindingCode.DATA_CENTER_IP,
+                fix=FindingFix.PROXY,
+                values={'network': self.networks.describe(geo)},
+            ))
 
         return ProfileCheck(
             profile_id=profile.profile_id,

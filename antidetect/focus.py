@@ -15,13 +15,16 @@ waits for what another tab must do first waits out its timeout. wait_for_functio
 instead of by animation frame, so it needs no front and holds none.
 
 A covered or minimized window hides all its tabs, so with a window real_focus is off by default.
+
+Keys, clicks and wheel turns also wait until a new document shows its first text or picture: Chrome
+drops them before that. Only in the contexts that this package opens.
 """
 import asyncio
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from functools import wraps
+from functools import partial, wraps
 from typing import Any
 
 from loguru import logger
@@ -37,7 +40,10 @@ from antidetect.constants import (
     FOCUS_HIDDEN_STATE,
     FOCUS_POLLING_MS,
     FOCUS_VISIBILITY_SCRIPT,
+    PAGE_PAINTED_JS,
+    PAGE_PAINTED_POLLING_MS,
 )
+from antidetect.page_world import wait_for_function_async
 
 FRAME_ACTIONS: tuple[str, ...] = (
     '_click', 'dblclick', 'tap', '_fill', 'focus', 'hover', 'drag_and_drop', '_drop',
@@ -56,9 +62,17 @@ INPUT_ACTIONS: dict[type, tuple[str, ...]] = {
 }
 # Waits on animation frames of its element, with no polling to choose.
 LOCATOR_ACTIONS: tuple[str, ...] = ('wait_for_function',)
+# Not hover and select_option: Chrome drops no moves, and an option is chosen by a script.
+PAINTED_ACTIONS: frozenset[str] = frozenset({
+    '_click', '_fill', 'check', 'click', 'dblclick', 'down', 'drag_and_drop', 'fill', 'insert_text',
+    'press', 'set_checked', 'tap', 'type', 'uncheck', 'wheel',
+})
 MARKER = '__antidetect_front__'
 # The FrontLock of a browser context with real focus: one of its tabs is in front at a time.
 LOCK_ATTRIBUTE = '_antidetect_front_lock'
+# Set on a context that this package opens: another patchright of the same script waits for nothing.
+PAINT_ATTRIBUTE = '_antidetect_waits_for_paint'
+PAINTED_ATTRIBUTE = '_antidetect_is_painted'
 # Set while a flow that has already brought its tab to the front sends its events.
 IN_FRONT: ContextVar[bool] = ContextVar('antidetect_in_front', default=False)
 
@@ -105,6 +119,47 @@ async def bring_to_front(owner: Any):
 
     except (PlaywrightError, TimeoutError) as error:
         logger.debug('Could not check the visibility of a tab', error=str(error))
+
+
+def forget_paint(page: PageImpl, event: dict[str, Any]):
+    """
+    Let the next input of a page wait for the paint of its new document.
+    """
+    # patchright sends the event for history.pushState() too, without 'newDocument'.
+    if 'newDocument' in event:
+        setattr(page, PAINTED_ATTRIBUTE, False)
+
+
+async def wait_for_paint(owner: Any):
+    """
+    Wait until the document of owner shows something, once for a document.
+    """
+    page: PageImpl | None = find_page(owner)
+    context: Any = getattr(page, '_browser_context', None)
+    is_painted: bool | None = getattr(page, PAINTED_ATTRIBUTE, None)
+    if is_painted or not getattr(context, PAINT_ATTRIBUTE, False):
+        return
+
+    if is_painted is None:
+        page.main_frame._event_emitter.on('navigated', partial(forget_paint, page))
+        setattr(page, PAINTED_ATTRIBUTE, False)
+    try:
+        await asyncio.wait_for(
+            wait_for_function_async(
+                target=page,
+                expression=PAGE_PAINTED_JS,
+                arg=None,
+                timeout=0.0,
+                interval=PAGE_PAINTED_POLLING_MS,
+                deadline=None,
+            ),
+            FOCUS_CHECK_TIMEOUT_S,
+        )
+
+    except (PlaywrightError, TimeoutError) as error:
+        logger.debug('Could not check the paint of a page', error=str(error))
+
+    setattr(page, PAINTED_ATTRIBUTE, True)
 
 
 class FrontLock:
@@ -215,16 +270,19 @@ def in_front() -> Iterator[None]:
 
 class FocusGuard:
     """
-    Wraps the actions of patchright so a hidden tab comes to the front first and stays there.
+    Wraps the actions of patchright so a hidden tab comes to the front first and stays there, and
+    input waits for the paint of the page.
     """
 
     @classmethod
-    def attach(cls, context: Any):
+    def attach(cls, context: Any, has_real_focus: bool):
         """
-        Give real focus to the tabs of a context of patchright, the sync or the async one.
+        Guard the input of a context of patchright, the sync or the async one, and its real focus.
         """
         cls.install()
-        setattr(context._impl_obj, LOCK_ATTRIBUTE, FrontLock())
+        setattr(context._impl_obj, PAINT_ATTRIBUTE, True)
+        if has_real_focus:
+            setattr(context._impl_obj, LOCK_ATTRIBUTE, FrontLock())
 
     @staticmethod
     def wrap(owner: type, name: str):
@@ -235,9 +293,13 @@ class FocusGuard:
         if getattr(original, MARKER, False):
             return
 
+        needs_paint: bool = name in PAINTED_ACTIONS
+
         @wraps(original)
         async def action(self: Any, *args: Any, **kwargs: Any) -> Any:
             async with front(self):
+                if needs_paint:
+                    await wait_for_paint(self)
                 return await original(self, *args, **kwargs)
 
         setattr(action, MARKER, True)

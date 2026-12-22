@@ -64,7 +64,7 @@ version = {attr = "antidetect.__version__"}
 include = ["antidetect*"]
 
 [tool.setuptools.package-data]
-antidetect = ["devices.json", "device_axes.json", "mac_axes.json", "windows_identity.json", "gui/*.svg", "gui/*.css", "gui/*.md", "icons/*", "legacy/*.md"]
+antidetect = ["devices.json", "device_axes.json", "mac_axes.json", "windows_identity.json", "data_center_asns.txt", "gui/*.svg", "gui/*.css", "gui/*.html", "gui/*.js", "gui/*.md", "icons/*", "legacy/*.md"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

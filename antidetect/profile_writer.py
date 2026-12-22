@@ -14,6 +14,7 @@ from antidetect.constants import (
     PROXY_FORMATS_TEXT,
 )
 from antidetect.device import DeviceCatalog
+from antidetect.extensions import ExtensionCatalog
 from antidetect.proxy import ProxyFormatError
 from antidetect.store import Store
 from antidetect.structures import (
@@ -39,6 +40,7 @@ class ProfileWriter:
 
     def __init__(self, store: Store):
         self.store: Store = store
+        self.extensions: ExtensionCatalog = ExtensionCatalog(store)
 
     @staticmethod
     def _determine_browser(fields: ProfileFields) -> BrowserKind | None:
@@ -155,6 +157,11 @@ class ProfileWriter:
             include=EMPTIED_PROFILE_FIELDS,
             exclude_unset=True,
         )
+        if 'extension_names' in fields.model_fields_set:
+            changes = self.extensions.choose(fields.extension_names) | changes
+        elif fields.extensions and profile.extension_names == []:
+            # A script for the API of 3.0.1 has only the switch: it loads the shared ones again.
+            changes['extension_names'] = None
         if 'window' in fields.model_fields_set:
             changes['window_width'] = fields.window.width if fields.window else None
             changes['window_height'] = fields.window.height if fields.window else None

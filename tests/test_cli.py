@@ -1,6 +1,8 @@
 import importlib.util
 import io
+import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -12,6 +14,31 @@ from antidetect.__main__ import main_gui
 from antidetect.browser import ChromeSetup
 from antidetect.cli import Cli
 from antidetect.manager import ProfileManager
+from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
+
+# Команда start, у которой браузер подменён, а через 0,1 с после запуска или во время него приходит SIGTERM.
+START_WITH_SIGTERM = """
+import asyncio, os, signal, sys
+from types import SimpleNamespace
+from antidetect.cli import Cli
+from antidetect.manager import ProfileManager
+
+
+async def start(self, **_):
+    asyncio.get_running_loop().call_later(0.1, os.kill, os.getpid(), signal.SIGTERM)
+    await asyncio.sleep(float(sys.argv[2]))
+    plan = SimpleNamespace(timezone=None, headless=True)
+    return SimpleNamespace(closed=asyncio.Event(), proxy_check=None, cdp_url=None, plan=plan)
+
+
+async def stop(self, profile_id):
+    await asyncio.sleep(0.05)
+    print('browser closed')
+
+
+ProfileManager.start, ProfileManager.stop = start, stop
+Cli().run(['--data', sys.argv[1], 'start', 'Shop'])
+"""
 
 
 def run_cli(monkeypatch: pytest.MonkeyPatch, data_path: Path, *argv: str, stdin: str = '') -> str:
@@ -22,6 +49,26 @@ def run_cli(monkeypatch: pytest.MonkeyPatch, data_path: Path, *argv: str, stdin:
     Cli().run(['--data', str(data_path), *argv])
 
     return output.getvalue()
+
+
+def run_cookies(monkeypatch: pytest.MonkeyPatch, data_path: Path, *argv: str, stdin: bytes = b'') -> bytes:
+    """Запускает команду cookies с настоящими байтами на входе и выходе."""
+    output = io.TextIOWrapper(io.BytesIO(), encoding='ascii')
+    monkeypatch.setattr('sys.stdin', io.TextIOWrapper(io.BytesIO(stdin), encoding='ascii'))
+    monkeypatch.setattr('sys.stdout', output)
+    Cli().run(['--data', str(data_path), 'cookies', *argv])
+    output.flush()
+
+    return output.buffer.getvalue()
+
+
+@pytest.fixture
+def browser(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeBrowser:
+    """Профили shop-1 и shop-2 и подставной браузер для них."""
+    for name in ('shop-1', 'shop-2'):
+        run_cli(monkeypatch, tmp_path, 'create', name)
+
+    return fake_launches(monkeypatch)
 
 
 def read_session_id(data_path: Path) -> str:
@@ -50,6 +97,31 @@ def test_created_profile_takes_default_browser(monkeypatch: pytest.MonkeyPatch, 
         abs_state(has_abs=has_abs)
         run_cli(monkeypatch, tmp_path / browser, 'create', 'Shop')
         assert f' {browser} ' in run_cli(monkeypatch, tmp_path / browser, 'list')
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='os.kill ends the process at once on Windows')
+@pytest.mark.parametrize(
+    ('shell', 'start_s', 'is_closed'),
+    [
+        ((), 0.0, True),
+        ((), 30.0, False),
+        # Программе после & sh велит не замечать SIGINT.
+        (('sh', '-c', '"$@" & wait $!', 'sh'), 0.0, True),
+    ],
+)
+def test_start_closes_browser_on_sigterm(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, shell: tuple[str, ...], start_s: float, is_closed: bool,
+):
+    """docker stop шлёт SIGTERM: команда закрывает браузер, как по Ctrl+C, и запуск на полпути тоже обрывает."""
+    run_cli(monkeypatch, tmp_path, 'create', 'Shop')
+    process = subprocess.run(
+        [*shell, sys.executable, '-c', START_WITH_SIGTERM, str(tmp_path), str(start_s)],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert ('browser closed' in process.stdout) is is_closed, process.stderr
+    assert (process.returncode, 'Traceback' in process.stderr) == (130, False)
 
 
 def test_proxies_add_reads_file_not_stdin(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
@@ -254,3 +326,107 @@ def test_list_survives_missing_proxy(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     run_cli(monkeypatch, tmp_path, 'create', 'Shop', '--proxy', 'socks5://203.0.113.5:1080')
     (tmp_path / 'proxies.json').write_text('[]', encoding='utf-8')
     assert 'proxy is gone' in run_cli(monkeypatch, tmp_path, 'list')
+
+
+@pytest.mark.parametrize(('file_name', 'options', 'start'), [
+    ('cookies.json', [], b'[\n  {'),
+    ('cookies.txt', [], b'# Netscape HTTP Cookie File\n'),
+    ('state', ['--format', 'playwright'], b'{\n  "cookies"'),
+])
+def test_cookies_move_through_file(monkeypatch, tmp_path: Path, browser: FakeBrowser, file_name: str, options: list[str], start: bytes):
+    """Имя файла выбирает формат, файл виден только хозяину, даже если лежал открытым всем, другой профиль берёт из него всё."""
+    run_cookies(monkeypatch, tmp_path, 'import', 'shop-1', '-', stdin=json.dumps([make_cookie('имя', value='знач=1')]).encode())
+    path = tmp_path / file_name
+    path.touch(mode=0o644)
+    assert run_cookies(monkeypatch, tmp_path, 'export', 'shop-1', str(path), *options) == b''
+    assert path.read_bytes().startswith(start)
+    assert b'\r' not in path.read_bytes()
+    if sys.platform != 'win32':
+        assert path.stat().st_mode & 0o777 == 0o600
+    answer = run_cli(monkeypatch, tmp_path, 'cookies', 'import', 'shop-2', str(path))
+    assert answer == 'Saved 1 cookie in shop-2, skipped 0\n'
+    left, right = (run_cookies(monkeypatch, tmp_path, 'export', name, '-') for name in ('shop-1', 'shop-2'))
+    assert left == right
+
+
+def test_exported_stdout_is_only_json(monkeypatch, tmp_path: Path, browser: FakeBrowser, capsys: pytest.CaptureFixture):
+    """В stdout только JSON в UTF-8 при любой кодировке консоли, заметки и логи в stderr и без значений."""
+    cookies = [make_cookie('sid', value='вход'), make_cookie('chat', 'widget.example', partitionKey='https://shop.example')]
+    run_cookies(monkeypatch, tmp_path, 'import', 'shop-1', '-', stdin=json.dumps(cookies).encode())
+    browser.bound_answer = [{'key': {'site': 'https://bank.example', 'id': 'a1'}}]
+    browser_path = next(tmp_path.glob('profiles/*/browser'))
+    (browser_path / 'Default' / 'Device Bound Sessions').write_bytes(b'sessions')
+    browser.foreign_domains = {'widget.example'}
+    exported = run_cookies(monkeypatch, tmp_path, 'export', 'shop-1', '-', '--format', 'playwright')
+    assert [cookie['value'] for cookie in json.loads(exported)['cookies']] == ['вход']
+    notes = capsys.readouterr().err
+    assert 'Cookies of shop-1 that Chrome cannot read: 1. Another computer' in notes
+    assert 'Tied to this profile: the login of bank.example.' in notes
+    assert 'вход' not in notes
+
+
+def test_export_of_unknown_site_exits_1(monkeypatch, tmp_path: Path, browser: FakeBrowser, capsys: pytest.CaptureFixture):
+    """Сайта в профиле нет: ошибка и код 1, пустой файл не появляется, а прежний остаётся как был."""
+    run_cookies(monkeypatch, tmp_path, 'import', 'shop-1', '-', stdin=json.dumps([make_cookie('sid')]).encode())
+    path = tmp_path / 'cookies.txt'
+    for old_text in (None, 'old export'):
+        if old_text:
+            path.write_text(old_text)
+        capsys.readouterr()
+        with pytest.raises(SystemExit) as stop:
+            Cli().run(['--data', str(tmp_path), 'cookies', 'export', 'shop-1', str(path), '--site', 'nothing.example'])
+        captured = capsys.readouterr()
+        assert (stop.value.code, captured.out) == (1, '')
+        assert 'error: shop-1 has no cookies of nothing.example.\n' in captured.err
+        assert (path.read_text() if path.exists() else None) == old_text
+
+
+def test_partitioned_cookies_left_out_of_txt(monkeypatch, tmp_path: Path, browser: FakeBrowser, capsys: pytest.CaptureFixture):
+    """В cookies.txt нет места для раздельных cookies: их число названо, а не потеряно молча."""
+    cookies = [make_cookie('sid'), make_cookie('chat', 'widget.example', partitionKey='https://shop.example')]
+    run_cookies(monkeypatch, tmp_path, 'import', 'shop-1', '-', stdin=json.dumps(cookies).encode())
+    capsys.readouterr()
+    run_cookies(monkeypatch, tmp_path, 'export', 'shop-1', str(tmp_path / 'cookies.txt'))
+    notes = capsys.readouterr().err
+    assert 'Saved 1 cookie of shop-1 in ' in notes
+    assert 'Left out: 1. cookies.txt has no place for partitioned cookies, JSON has.' in notes
+
+
+@pytest.mark.parametrize(('content', 'text'), [
+    (f'Cookie: sid={SECRET}', 'error: This is a Cookie header'),
+    ('', 'error: The file is empty. Export the cookies again.'),
+    (json.dumps([make_cookie('late', expires=5)]), 'Saved 0 cookies in shop-1, skipped 1\n  ? 1: late of shop.example: it has expired\n'),
+])
+def test_failed_import_exits_1(monkeypatch, tmp_path: Path, browser: FakeBrowser, capsys: pytest.CaptureFixture, content: str, text: str):
+    """Ничего не сохранено: причина и код 1, значения в тексте нет."""
+    path = tmp_path / 'cookies.txt'
+    path.write_text(content, encoding='utf-8')
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as stop:
+        Cli().run(['--data', str(tmp_path), 'cookies', 'import', 'shop-1', str(path)])
+    captured = capsys.readouterr()
+    assert stop.value.code == 1
+    assert text in captured.out + captured.err
+    assert SECRET not in captured.out + captured.err
+
+
+@pytest.mark.parametrize(('argv', 'text'), [
+    (['export', 'shop-9', '-'], 'error: No profile shop-9'),
+    (['export', 'shop-1', '-', '--site', 'my shop'], 'error: "my shop" is not a site. Write one like shop.example.'),
+    (['import', 'shop-1', 'no-such-file.json'], 'no-such-file.json'),
+])
+def test_wrong_cookie_command_explained(monkeypatch, tmp_path: Path, browser: FakeBrowser, capsys: pytest.CaptureFixture, argv: list[str], text: str):
+    """Нет профиля, сайта или файла: строка с причиной вместо следа ошибки."""
+    with pytest.raises(SystemExit) as stop:
+        Cli().run(['--data', str(tmp_path), 'cookies', *argv])
+    assert stop.value.code == 1
+    assert text in capsys.readouterr().err
+
+
+def test_replace_deletes_old_cookies_of_site(monkeypatch, tmp_path: Path, browser: FakeBrowser):
+    """--replace оставляет от сайта файла только то, что в файле, остальные сайты не трогает."""
+    old = [make_cookie('sid'), make_cookie('way'), make_cookie('other', 'mail.example')]
+    run_cookies(monkeypatch, tmp_path, 'import', 'shop-1', '-', stdin=json.dumps(old).encode())
+    run_cookies(monkeypatch, tmp_path, 'import', 'shop-1', '-', '--replace', stdin=json.dumps([make_cookie('sid')]).encode())
+    exported = json.loads(run_cookies(monkeypatch, tmp_path, 'export', 'shop-1', '-'))
+    assert {cookie['name'] for cookie in exported} == {'sid', 'other'}

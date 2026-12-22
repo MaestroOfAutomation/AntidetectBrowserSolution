@@ -9,6 +9,7 @@ from ipaddress import ip_address
 from pathlib import Path
 
 import pytest
+from nicegui.testing import User
 
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
@@ -16,7 +17,7 @@ from antidetect.constants import CHROME_PATHS_BY_PLATFORM, FIELDS_OF_2_10_BY_FIL
 from antidetect.device import HostDevice
 from antidetect.relay import SocksRelay
 from antidetect.store import Store
-from antidetect.structures import AbsBuild
+from antidetect.structures import AbsBuild, Profile
 from tests.provider_proxy import ProviderProxy
 
 # NiceGUI на старте заводит пул процессов, и multiprocessing под подменённой darwin ищет _posixsubprocess, которого на Windows нет.
@@ -34,6 +35,17 @@ def rewrite_as_2_10(path: Path):
         records = saved if isinstance(saved, list) else [saved]
         kept = [{name: value for name, value in record.items() if name in known_fields} for record in records]
         file_path.write_text(json.dumps(kept if isinstance(saved, list) else kept[0]), encoding='utf-8')
+
+
+def add_browser_data(store: Store, profile: Profile) -> Path:
+    """Папка браузера, какой она остаётся у профиля после запуска."""
+    browser_path = store.determine_browser_path(profile)
+    for name in ('Local State', 'Default/Preferences'):
+        file_path = browser_path / name
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.write_text('{}', encoding='utf-8')
+
+    return browser_path
 
 
 class NetworkGuard:
@@ -138,6 +150,13 @@ def no_chrome_version(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(ChromeSetup, '_find_chrome_version', lambda _: None)
 
 
+@pytest.fixture(autouse=True)
+def patient_user(monkeypatch: pytest.MonkeyPatch):
+    """NiceGUI ждёт надпись 0,3 с, а на занятой машине страница меняется позже."""
+    for check in (User.should_see, User.should_not_see):
+        monkeypatch.setitem(check.__kwdefaults__, 'retries', 50)
+
+
 @pytest.fixture
 def abs_state(monkeypatch: pytest.MonkeyPatch) -> Callable[[bool], None]:
     """Мак с Apple silicon и Google Chrome, на котором abs скачан или ещё нет."""
@@ -203,12 +222,33 @@ def host_mac(monkeypatch: pytest.MonkeyPatch) -> Callable:
     return set_host
 
 
+@pytest.fixture
+def host_linux(monkeypatch: pytest.MonkeyPatch) -> Callable[[tuple[int, ...]], None]:
+    """Компьютер с Linux и версия его Google Chrome."""
+
+    def set_host(version: tuple[int, ...] = (159, 0, 8154, 110)):
+        monkeypatch.setattr(sys, 'platform', 'linux')
+        monkeypatch.setattr(ChromeSetup, '_find_chrome_version', lambda _: version)
+
+    return set_host
+
+
 async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
     """Копирует байты из одного сокета в другой до конца потока."""
     while chunk := await reader.read(1024):
         writer.write(chunk)
         await writer.drain()
     writer.close()
+
+
+async def wait_until(condition: Callable[[], object], message: str):
+    """Ждёт условия до пяти секунд: на занятой машине ответ приходит позже."""
+    for _ in range(500):
+        if condition():
+            return
+
+        await asyncio.sleep(0.01)
+    raise AssertionError(message)
 
 
 async def start_server(handler) -> tuple[asyncio.Server, int]:

@@ -6,9 +6,11 @@ from nicegui.testing import user_simulation
 
 from antidetect.gui.constants import WINDOW_NEEDED_TEXT
 from antidetect.gui.profiles import ProfilesPage
+from antidetect.gui.proxy_field import ProxyActions
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
+from antidetect.proxy import ProxyParser
 from antidetect.structures import BrowserKind, HeadlessMode, Profile
 from tests.conftest import needs_posix
 
@@ -53,18 +55,26 @@ async def test_refused_delete_does_not_stop_others(
 
 @needs_posix
 @pytest.mark.parametrize(
-    ('abs_version', 'offered_names'),
-    [('159.0.8154.113-1', {'Mac', 'Windows'}), ('159.0.8154.110-1', set())],
+    ('system', 'offered_names'),
+    [
+        ('mac', {'Mac', 'Windows'}),
+        ('mac with old abs', set()),
+        ('linux', {'Own Chrome'}),
+        ('linux with old Chrome', set()),
+    ],
 )
-async def test_headless_start_is_for_abs(
+async def test_headless_start_is_for_hidden_browsers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     host_mac: Callable,
-    abs_version: str,
+    host_linux: Callable,
+    system: str,
     offered_names: set[str],
 ):
-    """Без окна запускается только abs, который это скрывает: остальные выбранные остаются закрытыми, и сказано почему."""
-    host_mac(abs_version=abs_version)
+    """Без окна запускается только браузер, который это скрывает: остальные выбранные остаются закрытыми, и сказано почему."""
+    host_mac(abs_version='159.0.8154.110-1' if system != 'mac' else '159.0.8154.113-1')
+    if 'linux' in system:
+        host_linux((135, 0, 7049, 42) if 'old' in system else (159, 0, 8154, 110))
     state = GuiState(ProfileManager(tmp_path))
     for name, fields in {
         'Mac': {'browser': BrowserKind.ABS},
@@ -91,4 +101,23 @@ async def test_headless_start_is_for_abs(
         if offered_names:
             await page._start_headless(page.list_selected_ids())
             assert starts == [(offered_names, True)]
-            assert toasts == [WINDOW_NEEDED_TEXT.format(count=2)]
+            assert toasts == [WINDOW_NEEDED_TEXT.format(count=4 - len(offered_names))]
+
+
+async def test_clone_tries_own_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Копия профиля на адресе с id получает в окне свой id, и его сразу пробуют."""
+    tried_ids: list[str] = []
+    monkeypatch.setattr(ProxyActions, 'try_sessions', lambda actions, profile_ids, client: tried_ids.extend(profile_ids))
+    manager = ProfileManager(tmp_path)
+    url = 'http://bob-session-mine1234:secret@proxy.example:8080'
+    entry = manager.store.add_proxies([ProxyParser().parse(url)], tags=[])[0]
+    source = manager.store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id))
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._clone_profile(source.profile_id)
+    clone = manager.store.find_profile('Shop 2')
+    assert tried_ids == [clone.profile_id]
+    logins = [manager.sticky.determine_login(profile).proxy for profile in (source, clone)]
+    assert logins[0].username == 'bob-session-mine1234' != logins[1].username

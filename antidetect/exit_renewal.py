@@ -79,21 +79,15 @@ class ExitRenewal:
             is_free: bool = self.sticky.has_other_port(profile)
             return ExitOutcome.PORT if is_free else ExitOutcome.NO_PORT
 
-        if kind is FamilyKind.SESSION:
-            is_on: bool = profile.sticky_session
-            return ExitOutcome.SESSION if is_on else ExitOutcome.OFF
-
         if kind is FamilyKind.ROTATION:
             return ExitOutcome.LINK
 
-        login: StickyLogin = self.sticky.builder.build(
-            proxy=self.store.parse_proxy(entry),
-            template=entry.sticky_template,
-            key=profile.sticky_key,
-        )
-
-        if login.state is StickyState.OWN:
+        if self.sticky.is_login_given(profile):
             return ExitOutcome.OWN
+
+        if kind is FamilyKind.SESSION:
+            is_on: bool = profile.sticky_session
+            return ExitOutcome.SESSION if is_on else ExitOutcome.OFF
 
         return ExitOutcome.SINGLE
 
@@ -201,7 +195,7 @@ class ExitRenewal:
 
         entry: ProxyEntry = self.store.get_proxy(profile.proxy_id)
         text: str = SINGLE_EXIT_TEXT
-        if self.sticky.determine_kind(entry) is FamilyKind.SESSION:
+        if self.sticky.takes_session(entry):
             text = SWITCH_OFF_TEXT
 
         return StickySessionError(
@@ -295,6 +289,7 @@ class ExitRenewal:
 
         changes: dict[str, object] = {
             'sticky_session': draft.sticky_session,
+            'replaces_session': draft.replaces_session,
             'sticky_key': draft.sticky_key,
             'proxy_port': draft.proxy_port,
             'sticky_exit': self.sticky.generate_exit(
@@ -331,9 +326,10 @@ class ExitRenewal:
         if first_login.state is not StickyState.ACTIVE:
             raise self._generate_refusal(profile)
 
+        saved_profile: Profile = self.store.get_profile(profile.profile_id)
         old_exit: StickyExit | None = self.sticky.find_exit(
-            profile=profile,
-            login=first_login,
+            profile=saved_profile,
+            login=self.sticky.determine_login(saved_profile),
         )
         old_ip: str | None = None
         if old_exit and old_exit.geo:

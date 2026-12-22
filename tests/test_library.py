@@ -6,15 +6,20 @@ import pytest
 
 from antidetect.browser import ChromeSetup
 from antidetect.device import DeviceCatalog
-from antidetect.library import IdentityArgumentError, LibraryLaunch
+from antidetect.history import ProfileHistory
+from antidetect.library import (
+    IdentityArgumentError,
+    LaunchTarget,
+    LibraryLaunch,
+)
 from antidetect.store import Store
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
     HeadlessMode,
+    LaunchPlan,
     Profile,
     Settings,
-    TrafficSaving,
     WebRtcPolicy,
 )
 from tests.conftest import rewrite_as_2_10
@@ -190,6 +195,20 @@ def test_saved_tabs_only_on_request(tmp_path: Path, restore_tabs: bool, opened: 
     assert store.get_profile('work').tabs == expected_tabs
 
 
+def test_script_of_deleted_profile_ends(tmp_path: Path):
+    """Профиль удалили, пока скрипт работал: конец скрипта не падает, и профиль не возвращается."""
+    store = Store(tmp_path)
+    store.load()
+    profile = store.save_profile(Profile(name='work'))
+    launch = LibraryLaunch(profile='work', restore_tabs=True, data_path=tmp_path)
+    launch.resolve_target()
+    store.delete_profile(profile.profile_id)
+    launch.save_tabs(['https://script.example'])
+    launch.cleanup()
+    store.load()
+    assert not list((tmp_path / 'profiles').iterdir())
+
+
 def test_closed_tabs_named_after_2_10(tmp_path: Path):
     """Первый скрипт после 2.10 узнаёт, что вкладки больше не открываются сами, второй раз об этом не говорят."""
     store = Store(tmp_path)
@@ -203,17 +222,6 @@ def test_closed_tabs_named_after_2_10(tmp_path: Path):
     with warnings.catch_warnings():
         warnings.simplefilter('error')
         LibraryLaunch(profile='work', data_path=tmp_path).resolve_target()
-
-
-@pytest.mark.parametrize('level', ['careful', TrafficSaving.CAREFUL])
-def test_save_traffic_argument_saved(level: TrafficSaving | str):
-    """save_traffic= принимает уровень строкой или значением TrafficSaving, без аргумента режим выключен."""
-    launch = LibraryLaunch(save_traffic=level)
-    assert launch.resolve_target().profile.save_traffic is TrafficSaving.CAREFUL
-    launch.cleanup()
-    plain_launch = LibraryLaunch()
-    assert plain_launch.resolve_target().profile.save_traffic is TrafficSaving.OFF
-    plain_launch.cleanup()
 
 
 def test_lean_argument_saved():
@@ -301,7 +309,7 @@ def test_new_ip_takes_another_port(tmp_path: Path):
 @pytest.mark.parametrize(
     ('proxy', 'text'),
     [
-        ('http://bob:pw@proxy.example:80', 'no sessions or ports'),
+        ('http://bob:pw@proxy.example:80', 'cannot change the IP'),
         ('http://customer-bob:pw@pr.oxylabs.io:7777', '"Keep one IP" is off'),
         (None, 'No proxy'),
     ],
@@ -352,13 +360,44 @@ def test_sticky_unknown_login_warns(tmp_path: Path, profile: str | None):
     launch.cleanup()
 
 
+def make_plan(target: LaunchTarget) -> LaunchPlan:
+    """План запуска без прокси и без окна."""
+    return ChromeSetup(Settings()).generate_plan(
+        profile=target.profile,
+        user_data_dir=target.user_data_dir,
+        proxy=None,
+        browser_proxy=None,
+        geo=None,
+        headless=True,
+        cdp=False,
+        extension_paths=[],
+    )
+
+
+def test_run_goes_into_history(tmp_path: Path):
+    """Скрипт пишет запуск сохранённого профиля в ту же историю, что и приложение, конец ставится один раз."""
+    launch = LibraryLaunch(profile='work', data_path=tmp_path)
+    launch.plan = make_plan(launch.resolve_target())
+    launch.save_start(proxy_check=None, headless=True, browser_version='159.0.8154.113')
+    history = ProfileHistory(launch.store)
+    profile_id = launch.target.profile.profile_id
+    assert history.list_events(profile_id)[0].stopped_at is None
+    launch.cleanup()
+    stopped = history.list_events(profile_id)
+    assert (len(stopped), stopped[0].browser_version) == (1, '159.0.8154.113')
+    assert stopped[0].stopped_at
+    launch.cleanup()
+    assert history.list_events(profile_id) == stopped
+
+
 @pytest.mark.parametrize(('abs_version', 'table'), [('159.0.8154.59-7', 3), ('159.0.8154.113-1', 4)])
 def test_start_settles_device_table(tmp_path: Path, host_mac: Callable, abs_version: str, table: int):
     """Первый запуск запоминает, показал ли abs настоящий Мак: после обновления abs профиль не меняет железо."""
     host_mac(abs_version=abs_version)
     launch = LibraryLaunch(profile='work', browser='abs', data_path=tmp_path)
     target = launch.resolve_target()
-    launch.save_start(proxy_check=None, headless=True)
+    launch.plan = make_plan(target)
+    launch.save_start(proxy_check=None, headless=True, browser_version=abs_version)
     store = Store(tmp_path)
     store.load()
     assert store.get_profile('work').device_table == table

@@ -8,7 +8,7 @@ The app serves it at `http://127.0.0.1:8188/llms.txt`.
 
 | Situation | Use |
 |---|---|
-| The app runs. Any language | Playwright, Patchright or Puppeteer over the app: [Connect](#connect) |
+| The app runs. Any language | Playwright or Puppeteer over the app: [Connect](#connect) |
 | Python, and the app does not run | The library `antidetect`: [Python library](#python-library) |
 
 `GET http://127.0.0.1:8188/api/info` answers when the app runs. It names the browsers that are ready
@@ -17,28 +17,37 @@ and the one that new profiles get. `antidetect gui --no-show` starts the app wit
 ## Connect
 
 One address starts the profile, connects to it and closes it after the script. The profile has to
-exist: make it with one [PUT call](#profiles). Its answer names the `browser`. Take `headless=true` out
-of the address when that is not `abs`: Google Chrome and Chromium tell sites that they have no window.
+exist: make it with one [PUT call](#profiles). Its answer names the `browser`. On macOS and Windows take
+`headless=true` out of the address when that is not `abs`: sites can notice Google Chrome and Chromium
+without a window there.
 
-Python, `pip install playwright`. For Patchright change `playwright.sync_api` to `patchright.sync_api`:
+Python, `pip install playwright`:
 
 ```python
+import asyncio
 import os
 
-from playwright.sync_api import sync_playwright
+from playwright.async_api import async_playwright
 
 ADDRESS = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true'
 HEADERS = {'X-Token': os.environ.get('ANTIDETECT_TOKEN', '')}
 
-with sync_playwright() as playwright:
-    browser = playwright.chromium.connect_over_cdp(ADDRESS, headers=HEADERS, timeout=120_000)
-    page = browser.contexts[0].new_page()  # this context has the cookies of the profile
-    page.goto('https://example.com')
-    print(page.title())
-    browser.close()
+
+async def main():
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.connect_over_cdp(
+            ADDRESS, headers=HEADERS, timeout=120_000,
+        )
+        page = await browser.contexts[0].new_page()  # this context has the cookies of the profile
+        await page.goto('https://example.com')
+        print(await page.title())
+        await browser.close()
+
+
+asyncio.run(main())
 ```
 
-Node, `npm install playwright`. For Patchright import `chromium` from `patchright`:
+Node, `npm install playwright`:
 
 ```js
 import { chromium } from 'playwright';
@@ -72,13 +81,13 @@ await browser.disconnect();
 | Parameter | Meaning |
 |---|---|
 | `start=true` | Start the profile when it is closed. An open one stays as it is |
-| `headless=true` | No window, for profiles on `abs`. `headless=virtual` is for the other ones on a Linux server |
+| `headless=true` | No window, for profiles on `abs`, on Linux for the other browsers too. `headless=virtual` opens a window on a Linux server that nobody sees |
 | `stop=true` | Close the browser when the script ends or crashes. With `start=true` it leaves alone a browser that was open before |
 | `raw=true` | No filter: `evaluate` sees the variables of the page, and the page can see the client |
 
 - The browser is in the app: `playwright install` is not needed.
 - End a script of Puppeteer with `disconnect()`. Its `close()` closes the browser of the profile, also a
-  window that was open before. `close()` of Playwright and Patchright only disconnects.
+  window that was open before. `close()` of Playwright only disconnects.
 - The check of a slow proxy takes up to 45 s, so the timeout is 120 s.
 - Encode a name that has spaces or other letters: `urllib.parse.quote(name, safe='')`,
   `encodeURIComponent(name)`.
@@ -114,7 +123,10 @@ curl -X PUT 127.0.0.1:8188/api/profiles/shop-1 -H 'content-type: application/jso
 | Find profiles, the answer is a list | `GET /api/profiles?tag=shop&status=running` |
 | See one profile | `GET /api/profiles/shop-1` |
 | See what sites see | `GET /api/profiles/shop-1/identity` |
+| See why a site asks to log in again | `GET /api/profiles/shop-1/history`, `changes` of the first event |
 | Copy it with its tags, without cookies | `POST /api/profiles/shop-1/clone` with `{"name": "shop-2"}` |
+| Give its logins to another profile | `GET /api/profiles/shop-1/cookies`, the answer is the body of `PUT /api/profiles/shop-2/cookies` |
+| Load an extension in it | `PATCH /api/profiles/shop-1` with `{"extension_names": ["sample-wallet"]}`, names from `GET /api/extensions` |
 | New visitor: no cookies, other IP and device | `POST /api/profiles/shop-1/reset?new_fingerprint=true` |
 | Other device, same cookies | `POST /api/profiles/shop-1/fingerprint/renew` |
 | Other IP, same cookies | `POST /api/profiles/shop-1/sticky/renew`. A rotating proxy needs `"sticky_session": true` first |
@@ -144,8 +156,7 @@ Do:
   `- button "Buy" [ref=e4]`. Act by it: `page.locator('aria-ref=e4').click()`. Take a new snapshot
   after each change of the page.
 - Click a field, then type key by key: `locator.click()`, `locator.press_sequentially(text, delay=80)`,
-  in Puppeteer `page.click(selector)`, `page.type(selector, text, { delay: 80 })`. Without the click a
-  window can lose the first keys: Chrome drops them until it has painted the page. `fill` sets the
+  in Puppeteer `page.click(selector)`, `page.type(selector, text, { delay: 80 })`. `fill` sets the
   whole text without keys.
 - Answer dialogs in a `dialog` listener. The page gets the answer 1–3 s later, as from a person. A
   dialog without a listener closes by itself.
@@ -153,7 +164,7 @@ Do:
   `context.grant_permissions(['geolocation'], origin='https://example.com')`. Without a window `abs`
   leaves a prompt open, as a window in which nobody clicks does, and the page waits on. After four
   prompts without an answer Chrome refuses the site for a week. The location comes with the proxy: in a
-  profile without one the page waits for it even after the grant.
+  profile without one the page gets the error `POSITION_UNAVAILABLE`.
 - A page that loads something from `127.0.0.1` or a home network waits for such a prompt too, and `goto`
   times out. Pass `wait_until='domcontentloaded'`, in Node `waitUntil`.
 - Open few profiles at a time, three for a start: each one is a whole browser.
@@ -202,16 +213,23 @@ whole message.
 | `start_cancelled`, `wait_timeout` | Call again |
 
 ```python
-for pause_s in (0, 5, 20):
-    time.sleep(pause_s)
-    try:
-        browser = playwright.chromium.connect_over_cdp(ADDRESS, headers=HEADERS, timeout=120_000)
-        break
+import asyncio
 
-    except Error as error:  # from playwright.sync_api import Error
-        if 'proxy_failed' not in str(error):
-            raise
-else:
+from playwright.async_api import Error
+
+
+async def connect(playwright):
+    for pause_s in (0, 5, 20):
+        await asyncio.sleep(pause_s)
+        try:
+            return await playwright.chromium.connect_over_cdp(
+                ADDRESS, headers=HEADERS, timeout=120_000,
+            )
+
+        except Error as error:
+            if 'proxy_failed' not in str(error):
+                raise
+
     raise SystemExit('The proxy does not work')
 ```
 
@@ -220,15 +238,16 @@ Give the client of the API time: 120 s for `start` and `check`, 360 s for `stick
 ## Check your script
 
 ```python
-page.goto('https://api.ipify.org')
-print(page.inner_text('body'))  # exit_ip of the profile, not the IP of the computer
-print(page.evaluate('[navigator.webdriver, Intl.DateTimeFormat().resolvedOptions().timeZone]'))
+await page.goto('https://api.ipify.org')
+print(await page.inner_text('body'))  # exit_ip of the profile, not the IP of the computer
+print(await page.evaluate('[navigator.webdriver, Intl.DateTimeFormat().resolvedOptions().timeZone]'))
 ```
 
 The last line prints `false` and the timezone of the exit IP. `POST /api/profiles/shop-1/check` opens
 a test page in a copy of the profile: its `findings` say what a site would notice, an empty list is
-good. Run the script twice: the second run finds the same profile with its cookies. Some seconds after
-it `GET /api/profiles?status=running` is empty.
+good. `data_center_ip` is a trait of the proxy, not a mistake of the script. Run the script twice: the
+second run finds the same profile with its cookies. Some seconds after it
+`GET /api/profiles?status=running` is empty.
 
 ## Python library
 
@@ -246,8 +265,8 @@ with Antidetect(profile='shop-1', proxy='socks5://user:pass@203.0.113.10:1080') 
 
 In asyncio: `async with AsyncAntidetect(profile='shop-1') as context`. A profile that does not exist is
 made, and without `profile` everything is gone at the end. `new_ip=True` takes another exit IP.
-`os='windows'` and `device='...'` are only for `abs`. `headless=True` starts without a window, and there
-Google Chrome tells sites that it has none.
+`os='windows'` and `device='...'` are only for `abs`. `headless=True` starts without a window. On macOS and
+Windows sites can notice that in Google Chrome and Chromium.
 
 `context` is a Patchright context. The rules above hold with two differences: `context.request` goes
 through the proxy, and a `dialog` listener answers at once, so wait in it for a second or two. One

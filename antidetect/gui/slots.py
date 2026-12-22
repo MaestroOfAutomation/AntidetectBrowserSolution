@@ -122,6 +122,43 @@ PROXY_COLUMNS: list[dict] = [
     },
 ]
 
+HISTORY_COLUMNS: list[dict] = [
+    {
+        'name': 'time',
+        'label': 'Time',
+        'field': 'time',
+        'align': 'left',
+        'headerStyle': 'width: 72px',
+    },
+    {
+        'name': 'length',
+        'label': 'Open for',
+        'field': 'length',
+        'align': 'left',
+        'headerStyle': 'width: 96px',
+    },
+    {
+        'name': 'exit',
+        'label': 'Exit IP',
+        'field': 'ip',
+        'align': 'left',
+        'headerStyle': 'width: 250px',
+    },
+    {
+        'name': 'device',
+        'label': 'Device',
+        'field': 'device',
+        'align': 'left',
+    },
+    {
+        'name': 'browser',
+        'label': 'Browser',
+        'field': 'browser',
+        'align': 'left',
+        'headerStyle': 'width: 190px',
+    },
+]
+
 TAGS_TEMPLATE = """
     <span v-for="tag in props.row.shown_tags" :key="tag" class="tag cut" :title="tag">
       {{ tag }}</span>
@@ -160,7 +197,8 @@ PROFILE_NAME_SLOT = """
        :title="props.row.reason_title">
     <span class="cut">{{ props.row.reason }}</span>
     <button v-if="props.row.is_restart_offered" type="button" class="text-button link"
-            @click="() => $parent.$emit('restart', props.row)">Restart</button>
+            @click="() => $parent.$emit('restart', props.row)">
+      {{ props.row.restart_title || 'Restart' }}</button>
   </div>
 </q-td>
 """
@@ -229,6 +267,9 @@ PROFILE_ACTIONS_SLOT = """
           <q-item clickable @click="() => $parent.$emit('check', props.row)">
             <q-item-section>Check…</q-item-section>
           </q-item>
+          <q-item clickable @click="() => $parent.$emit('history', props.row)">
+            <q-item-section>History…</q-item-section>
+          </q-item>
           <q-item v-if="props.row.can_start_headless && props.row.status !== 'running'" clickable
                   @click="() => $parent.$emit('start_headless', props.row)">
             <q-item-section>Start without a window</q-item-section>
@@ -242,6 +283,9 @@ PROFILE_ACTIONS_SLOT = """
           </q-item>
           <q-item clickable @click="() => $parent.$emit('connect', props.row)">
             <q-item-section>Connect a script…</q-item-section>
+          </q-item>
+          <q-item clickable @click="() => $parent.$emit('cookies', props.row)">
+            <q-item-section>Cookies…</q-item-section>
           </q-item>
           <q-item v-if="props.row.can_renew_ip" clickable
                   @click="() => $parent.$emit('renew_ip', props.row)">
@@ -302,6 +346,10 @@ PROXY_CHILDREN_TEMPLATE = f"""
                :label="'New IP for ' + props.row.renew_count" class="btn-link"
                title="For the failed profiles and those with the same IP"
                @click="() => $parent.$emit('renew_failed', props.row)"></q-btn>
+        <q-btn v-if="props.row.keep_count" flat no-caps class="btn-link"
+               :label="'Keep one IP for ' + props.row.keep_count"
+               title="Each of them gets an IP of its own at its next start"
+               @click="() => $parent.$emit('keep_children', props.row)"></q-btn>
         <q-btn v-if="props.row.is_ip_shared" flat no-caps label="New IP" class="btn-link"
                :disable="props.row.checking" @click="() => $parent.$emit('rotate', props.row)">
         </q-btn>
@@ -358,11 +406,10 @@ PROXY_BODY_SLOT = f"""
       <span v-else class="state"></span>
       <q-spinner v-if="props.row.checking" size="12px"></q-spinner>{LOCATION_TEMPLATE}
     </div>
-    <div v-if="props.row.exits_text" class="row-reason muted">
-      <span>{{{{ props.row.exits_text }}}}<template v-if="props.row.failed_text"> ·
-        <span class="bad">{{{{ props.row.failed_text }}}}</span></template><template
-        v-if="props.row.same_ip_text"> ·
-        <span class="warn">{{{{ props.row.same_ip_text }}}}</span></template></span>
+    <div v-if="props.row.reasons.length" class="row-reason muted">
+      <span><template v-for="(reason, index) in props.row.reasons"><template
+        v-if="index"> · </template><span :class="reason.tone">{{{{ reason.text }}}}</span>
+      </template></span>
     </div>
   </q-td>
   <q-td key="address" :props="props">
@@ -445,4 +492,43 @@ PROXY_OPTION_SLOT = """
     </q-item-label>
   </q-item-section>
 </q-item>
+"""
+
+HISTORY_ROW_SLOT = """
+<q-tr v-if="props.row.day" class="day">
+  <q-td colspan="5">{{ props.row.day }}</q-td>
+</q-tr>
+<q-tr>
+  <q-td>{{ props.row.time }}</q-td>
+  <q-td :class="props.row.length_class" :title="props.row.length_title">
+    {{ props.row.length }}
+  </q-td>
+  <q-td v-if="props.row.ip || props.row.exit_text">
+    <div v-if="props.row.ip" class="event-exit">
+      <span class="mono">{{ props.row.country_code }}</span>
+      <span class="cut" :title="props.row.city">{{ props.row.city }}</span>
+      <span class="mono muted" :title="props.row.full_ip">{{ props.row.ip }}</span>
+    </div>
+    <div v-else :class="props.row.exit_class">{{ props.row.exit_text }}</div>
+    <div v-for="text in props.row.exit_changes" class="hint warn">{{ text }}</div>
+  </q-td>
+  <q-td v-if="props.row.text" class="muted" :colspan="props.row.ip ? 2 : 3">
+    {{ props.row.text }}
+  </q-td>
+  <template v-else>
+    <q-td>
+      <div>{{ props.row.device }}</div>
+      <div v-for="text in props.row.device_changes" class="hint warn">{{ text }}</div>
+    </q-td>
+    <q-td>
+      <div>{{ props.row.browser }}</div>
+      <div v-if="props.row.mode" class="hint">{{ props.row.mode }}</div>
+      <div v-for="text in props.row.browser_changes" class="hint warn">{{ text }}</div>
+      <template v-if="props.row.extension_changes">
+        <div class="hint">{{ props.row.extensions }}</div>
+        <div v-for="text in props.row.extension_changes" class="hint warn">{{ text }}</div>
+      </template>
+    </q-td>
+  </template>
+</q-tr>
 """

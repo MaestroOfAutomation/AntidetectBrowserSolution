@@ -16,7 +16,6 @@ from antidetect.gui.constants import (
     SCREEN_FORMAT_ERROR,
     SEVERAL_MATCH_ERROR,
     TIMEZONE_FORMAT_ERROR,
-    TRAFFIC_HINT_BY_LEVEL,
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.editor import ProfileEditor
@@ -26,9 +25,10 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ProfileForm
 from antidetect.gui.widgets import Toast, TypedPicker
 from antidetect.manager import ProfileManager
+from antidetect.proxy import ProxyParser
 from antidetect.store import Store
-from antidetect.structures import BrowserKind, FingerprintPlatform, Profile, TrafficSaving
-from tests.conftest import needs_posix
+from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
+from tests.conftest import add_browser_data, needs_posix
 
 
 @pytest.fixture
@@ -69,7 +69,7 @@ def make_mapper(store: Store, profile: Profile) -> ProfileFormMapper:
         {'language': 'fr-CA', 'timezone': 'Etc/GMT-3'},
         {'fingerprint_platform': 'windows', 'device': 'windows-rtx-3060', 'fingerprint_config': {'device_memory': 32, 'fonts': 'all'}},
         {'window_width': 1300, 'window_height': 800, 'sticky_session': True, 'start_urls': ['https://example.com']},
-        {'lean': True, 'save_traffic': 'maximum'},
+        {'lean': True},
     ],
 )
 def test_form_returns_what_it_got(manager: ProfileManager, fields: dict):
@@ -165,9 +165,7 @@ async def test_new_fingerprint_and_its_undo(
         device='windows-rtx-3060',
         fingerprint_config={'gpu_vendor': 'NVIDIA', 'fonts': 'all'},
     ))
-    browser_path = manager.store.determine_browser_path(profile)
-    browser_path.mkdir(parents=True)
-    browser_path.joinpath('Local State').touch()
+    add_browser_data(store=manager.store, profile=profile)
     async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
         await user.open('/')
         user.find('New fingerprint…').click()
@@ -192,9 +190,7 @@ async def test_new_fingerprint_and_its_undo(
 async def test_other_seed_can_be_undone(manager: ProfileManager, editor: ProfileEditor):
     """Номер отпечатка поправили руками: полоса говорит, что увидят сайты, и её Undo возвращает прежний номер."""
     profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, seed=7))
-    browser_path = manager.store.determine_browser_path(profile)
-    browser_path.mkdir(parents=True)
-    browser_path.joinpath('Local State').touch()
+    add_browser_data(store=manager.store, profile=profile)
     async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
         await user.open('/')
         assert not editor.identity_bar.visible
@@ -204,6 +200,92 @@ async def test_other_seed_can_be_undone(manager: ProfileManager, editor: Profile
         await user.should_see(IDENTITY_CHANGED_TEXT)
         editor._undo_identity()
     assert manager.store.get_profile(profile.profile_id).seed == 7
+
+
+@needs_posix
+async def test_new_device_is_free_on_its_exit(manager: ProfileManager, editor: ProfileEditor):
+    """Новому профилю берут устройство для выбранных ОС и прокси: на занятом IP у него своё число ядер. Вернули прежний выбор: вернулось и устройство."""
+    store = manager.store
+    [entry] = store.add_proxies([ProxyParser().parse('203.0.113.10:1080')], tags=[])
+    for index in range(5):
+        store.save_profile(Profile(
+            name=f'Shop {index}',
+            browser=BrowserKind.ABS,
+            fingerprint_platform=FingerprintPlatform.WINDOWS,
+            proxy_id=entry.proxy_id,
+        ))
+    taken = {store.catalog.determine_traits(profile).visitor for profile in store.list_profiles()}
+    async with user_simulation(lambda: editor.show(None)) as user:
+        await user.open('/')
+        first_seed = editor.form.seed
+        editor.form.browser = BrowserKind.ABS
+        editor.form.fingerprint_platform = 'windows'
+        editor.form.proxy_id = entry.proxy_id
+        editor._refresh()
+        assert store.catalog.determine_traits(editor._generate_form_profile()).visitor not in taken
+        assert editor.form.seed != first_seed
+        editor.form.fingerprint_platform = ''
+        editor.form.proxy_id = None
+        editor._refresh()
+        assert editor.form.seed == first_seed
+
+
+@needs_posix
+@pytest.mark.parametrize(
+    'fields',
+    [{'seed': 7}, {'device': 'windows-rtx-3060'}, {'hardware_concurrency': 64}, {'fingerprint_config': '{"fonts": "all"}'}],
+)
+async def test_chosen_device_stays_on_new_exit(manager: ProfileManager, editor: ProfileEditor, fields: dict):
+    """Номер, устройство или его ключ, которые человек указал сам, не меняются с выбором прокси."""
+    [entry] = manager.store.add_proxies([ProxyParser().parse('203.0.113.10:1080')], tags=[])
+    async with user_simulation(lambda: editor.show(None)) as user:
+        await user.open('/')
+        editor.form.browser = BrowserKind.ABS
+        editor.form.fingerprint_platform = 'windows'
+        editor._refresh()
+        for name, value in fields.items():
+            setattr(editor.form, name, value)
+        editor._refresh()
+        chosen = editor._generate_form_profile()
+        editor.form.proxy_id = entry.proxy_id
+        editor._refresh()
+        placed = editor._generate_form_profile()
+    assert (placed.seed, placed.device, placed.fingerprint_config) == (chosen.seed, chosen.device, chosen.fingerprint_config)
+    assert placed.proxy_id == entry.proxy_id
+
+
+@needs_posix
+async def test_seed_shown_before_can_be_typed(manager: ProfileManager, editor: ProfileEditor):
+    """Человек вписал номер, который окно показывало до выбора прокси: номер его, приложение свой на это место не ставит."""
+    [entry] = manager.store.add_proxies([ProxyParser().parse('203.0.113.10:1080')], tags=[])
+    async with user_simulation(lambda: editor.show(None)) as user:
+        await user.open('/')
+        editor.form.browser = BrowserKind.ABS
+        editor.form.fingerprint_platform = 'windows'
+        editor._refresh()
+        seen_seed = editor.form.seed
+        editor.form.proxy_id = entry.proxy_id
+        editor._refresh()
+        assert editor.form.seed != seen_seed
+        editor.seed_input.set_value(seen_seed)
+        editor._refresh()
+        assert editor.form.seed == seen_seed
+
+
+@needs_posix
+async def test_new_fingerprint_of_draft_moves_on(manager: ProfileManager, editor: ProfileEditor):
+    """«New fingerprint» в новом профиле не считается своим выбором: другая ОС по-прежнему берёт свободное устройство."""
+    async with user_simulation(lambda: editor.show(None)) as user:
+        await user.open('/')
+        editor.form.browser = BrowserKind.ABS
+        editor._renew_fingerprint()
+        renewed_seed = editor.form.seed
+        editor.form.fingerprint_platform = 'windows'
+        editor._refresh()
+        assert editor.form.seed != renewed_seed
+        editor.form.fingerprint_platform = ''
+        editor._refresh()
+        assert editor.form.seed == renewed_seed
 
 
 RENDERER = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684) Direct3D11 vs_5_0 ps_5_0, D3D11)'
@@ -302,17 +384,6 @@ async def test_refused_keys_open_their_section(manager: ProfileManager, editor: 
     async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
         await user.open('/')
         assert editor.more_expansion.value
-
-
-@needs_posix
-@pytest.mark.parametrize('level', list(TrafficSaving))
-async def test_traffic_hint_follows_choice(manager: ProfileManager, editor: ProfileEditor, level: TrafficSaving):
-    """Под экономией трафика написано, чем обернётся выбранный уровень, и включённый уровень выделен как предупреждение."""
-    profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, save_traffic=level))
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
-        await user.open('/')
-        assert editor.traffic_label.text == TRAFFIC_HINT_BY_LEVEL[level]
-        assert ('warn' in editor.traffic_label.classes) is (level is not TrafficSaving.OFF)
 
 
 @needs_posix

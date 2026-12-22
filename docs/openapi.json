@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AntidetectBrowserSolution local API",
-    "description": "Profiles of AntidetectBrowserSolution over HTTP and their browsers over CDP.\n\nThe API listens on the GUI port, by default http://127.0.0.1:8188. Without a token it serves only requests addressed to localhost and refuses web pages of other sites. With `--token` or `ANTIDETECT_TOKEN` every request needs the token.\n\n**The browser of a profile is a websocket**, which OpenAPI does not describe:\n\n- `ws://127.0.0.1:8188/cdp/{reference}?start=true&headless=true&stop=true` starts the profile, connects to it and closes it when the client leaves. `start`, `headless` (`true`, `false` or `virtual`), `stop` and `raw` are `false` by default, without `start` the profile has to run already. `headless=true` is for profiles on abs: Google Chrome and Chromium tell sites that they have no window.\n- `ws://127.0.0.1:8188/cdp?os=windows&headless=true` makes a throwaway profile, which vanishes with its data when the client leaves. It takes the fields of a profile as parameters, except `window` and `fingerprint_config`.\n\nGive both to `connect_over_cdp` of Playwright with `timeout=120_000`: the check of a slow proxy takes up to 45 seconds. The relay hides Playwright and Puppeteer from pages, `raw=true` turns that off. A refused handshake answers with the status and the body of an error of this API.\n\nAn error answer is `{\"detail\": \"<text for a person>\", \"code\": \"<stable name>\"}`. A 422 answer has a list of wrong fields in `detail`. An unknown field or parameter is a 422 too. No GET changes anything.",
+    "description": "Profiles of AntidetectBrowserSolution over HTTP and their browsers over CDP.\n\nThe API listens on the GUI port, by default http://127.0.0.1:8188. Without a token it serves only requests addressed to localhost and refuses web pages of other sites. With `--token` or `ANTIDETECT_TOKEN` every request needs the token.\n\n**The browser of a profile is a websocket**, which OpenAPI does not describe:\n\n- `ws://127.0.0.1:8188/cdp/{reference}?start=true&headless=true&stop=true` starts the profile, connects to it and closes it when the client leaves. `start`, `headless` (`true`, `false` or `virtual`), `stop` and `raw` are `false` by default, without `start` the profile has to run already. `headless=true` is for profiles on abs, on Linux for Google Chrome and Chromium too: on macOS and Windows sites can notice that those have no window.\n- `ws://127.0.0.1:8188/cdp?os=windows&headless=true` makes a throwaway profile, which vanishes with its data when the client leaves. It takes the fields of a profile as parameters, except `window` and `fingerprint_config`.\n\nGive both to `connect_over_cdp` of Playwright with `timeout=120_000`: the check of a slow proxy takes up to 45 seconds. The relay hides Playwright and Puppeteer from pages, `raw=true` turns that off. A refused handshake answers with the status and the body of an error of this API.\n\nAn error answer is `{\"detail\": \"<text for a person>\", \"code\": \"<stable name>\"}`. A 422 answer has a list of wrong fields in `detail`. An unknown field or parameter is a 422 too. No GET changes anything.",
     "contact": {
       "name": "GitHub issues",
       "url": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/issues"
     },
-    "version": "3.0.1"
+    "version": "3.0.2"
   },
   "servers": [
     {
@@ -234,7 +234,7 @@
             }
           },
           "400": {
-            "description": "`bad_proxy`: The proxy has an unknown form or a hidden password.\n\n`bad_identity`: Browser, OS, device and own keys contradict each other, or abs has no such one.\n\n`name_taken`: Another profile has the name.",
+            "description": "`bad_proxy`: The proxy has an unknown form or a hidden password.\n\n`bad_identity`: Browser, OS, device and own keys contradict each other, or abs has no such one.\n\n`bad_extension`: The app has no extension with this name.\n\n`name_taken`: Another profile has the name.",
             "content": {
               "application/json": {
                 "examples": {
@@ -250,6 +250,13 @@
                     "value": {
                       "detail": "windows-rtx-3060 is a windows device, not linux",
                       "code": "bad_identity"
+                    }
+                  },
+                  "bad_extension": {
+                    "summary": "The app has no extension with this name.",
+                    "value": {
+                      "detail": "The app has no extension \"sample-walet\". It has: sample-wallet",
+                      "code": "bad_extension"
                     }
                   },
                   "name_taken": {
@@ -502,7 +509,7 @@
             }
           },
           "400": {
-            "description": "`bad_proxy`: The proxy has an unknown form or a hidden password.\n\n`bad_identity`: Browser, OS, device and own keys contradict each other, or abs has no such one.\n\n`name_taken`: Another profile has the name.",
+            "description": "`bad_proxy`: The proxy has an unknown form or a hidden password.\n\n`bad_identity`: Browser, OS, device and own keys contradict each other, or abs has no such one.\n\n`bad_extension`: The app has no extension with this name.\n\n`name_taken`: Another profile has the name.",
             "content": {
               "application/json": {
                 "examples": {
@@ -518,6 +525,13 @@
                     "value": {
                       "detail": "windows-rtx-3060 is a windows device, not linux",
                       "code": "bad_identity"
+                    }
+                  },
+                  "bad_extension": {
+                    "summary": "The app has no extension with this name.",
+                    "value": {
+                      "detail": "The app has no extension \"sample-walet\". It has: sample-wallet",
+                      "code": "bad_extension"
                     }
                   },
                   "name_taken": {
@@ -1707,6 +1721,133 @@
         }
       }
     },
+    "/api/profiles/{reference}/history": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Show what sites saw",
+        "description": "The exit IP, the device and the browser of each start, newest first. `changes` names what was different at the start before: sites often ask to confirm a login then. The last 200 events of 90 days, without addresses of tabs and logins of proxies.",
+        "operationId": "getHistory",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The events, empty before the first start.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HistoryEvent"
+                  },
+                  "title": "Response Gethistory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`profile_not_found`: No profile has this id or name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_not_found": {
+                    "summary": "No profile has this id or name.",
+                    "value": {
+                      "detail": "No profile shop-9: GET /api/profiles lists all, PUT /api/profiles/<name> makes one",
+                      "code": "profile_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/profiles/{reference}/check": {
       "post": {
         "tags": [
@@ -2235,6 +2376,429 @@
         }
       }
     },
+    "/api/profiles/{reference}/cookies": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Read the cookies of a profile",
+        "description": "The cookies of an open or a closed profile, by default as storage_state of Playwright. The browser of a closed profile starts for 1 to 3 seconds in a copy of its cookies, without a window and a network: sites see nothing, the profile stays as it is. The answer is a login: whoever has it is in these accounts.",
+        "operationId": "getCookies",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          },
+          {
+            "name": "site",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the cookies that this site and its subdomains get. Without it: all.",
+              "examples": [
+                "shop.example"
+              ],
+              "title": "Site"
+            },
+            "description": "Only the cookies that this site and its subdomains get. Without it: all."
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CookieFormat",
+              "description": "playwright: storage_state. json: the list of Cookie-Editor and most other extensions. netscape: the text of cookies.txt, without partitioned cookies.",
+              "default": "playwright"
+            },
+            "description": "playwright: storage_state. json: the list of Cookie-Editor and most other extensions. netscape: the text of cookies.txt, without partitioned cookies."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cookies, format=json and format=netscape answer with a file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`profile_not_found`: No profile has this id or name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_not_found": {
+                    "summary": "No profile has this id or name.",
+                    "value": {
+                      "detail": "No profile shop-9: GET /api/profiles lists all, PUT /api/profiles/<name> makes one",
+                      "code": "profile_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`open_elsewhere`: The browser of the profile runs in another program.\n\n`cookies_unreadable`: The browser of the profile cannot read the cookies that it has, an import would delete them. Nothing was changed.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "open_elsewhere": {
+                    "summary": "The browser of the profile runs in another program.",
+                    "value": {
+                      "detail": "shop-1 runs in another program: close it there first",
+                      "code": "open_elsewhere"
+                    }
+                  },
+                  "cookies_unreadable": {
+                    "summary": "The browser of the profile cannot read the cookies that it has, an import would delete them. Nothing was changed.",
+                    "value": {
+                      "detail": "Cookies of shop-1 that abs cannot read: 3. Another computer or a newer browser saved them. A start of the profile deletes them for good. Start it once, then import again.",
+                      "code": "cookies_unreadable"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`browser_missing`: The browser of the profile is not installed.\n\n`launch_failed`: The browser did not start or does not answer.\n\n`disk_error`: The app could not write or delete its files.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "browser_missing": {
+                    "summary": "The browser of the profile is not installed.",
+                    "value": {
+                      "detail": "abs is not downloaded: get it in Settings or run antidetect abs install",
+                      "code": "browser_missing"
+                    }
+                  },
+                  "launch_failed": {
+                    "summary": "The browser did not start or does not answer.",
+                    "value": {
+                      "detail": "The browser of shop-1 does not answer: stop the profile and start it again",
+                      "code": "launch_failed"
+                    }
+                  },
+                  "disk_error": {
+                    "summary": "The app could not write or delete its files.",
+                    "value": {
+                      "detail": "[Errno 28] No space left on device",
+                      "code": "disk_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Add cookies to a profile",
+        "description": "Save the cookies of another browser in an open or a closed profile, also in one that has never run. The same cookies are replaced, the others stay. replace=true deletes the old cookies of the sites in the body first. The cookies that the browser does not take are in `skipped` with the reason, the others are saved. An open tab uses the new cookies after a reload.",
+        "operationId": "saveCookies",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCookiesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How many cookies the profile has got.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedCookies"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_cookies`: The text has no cookies in a known format.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "bad_cookies": {
+                    "summary": "The text has no cookies in a known format.",
+                    "value": {
+                      "detail": "This is a Cookie header: it does not say which site a cookie belongs to. Export JSON or cookies.txt.",
+                      "code": "bad_cookies"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`profile_not_found`: No profile has this id or name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_not_found": {
+                    "summary": "No profile has this id or name.",
+                    "value": {
+                      "detail": "No profile shop-9: GET /api/profiles lists all, PUT /api/profiles/<name> makes one",
+                      "code": "profile_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`open_elsewhere`: The browser of the profile runs in another program.\n\n`cookies_unreadable`: The browser of the profile cannot read the cookies that it has, an import would delete them. Nothing was changed.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "open_elsewhere": {
+                    "summary": "The browser of the profile runs in another program.",
+                    "value": {
+                      "detail": "shop-1 runs in another program: close it there first",
+                      "code": "open_elsewhere"
+                    }
+                  },
+                  "cookies_unreadable": {
+                    "summary": "The browser of the profile cannot read the cookies that it has, an import would delete them. Nothing was changed.",
+                    "value": {
+                      "detail": "Cookies of shop-1 that abs cannot read: 3. Another computer or a newer browser saved them. A start of the profile deletes them for good. Start it once, then import again.",
+                      "code": "cookies_unreadable"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`browser_missing`: The browser of the profile is not installed.\n\n`launch_failed`: The browser did not start or does not answer.\n\n`disk_error`: The app could not write or delete its files.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "browser_missing": {
+                    "summary": "The browser of the profile is not installed.",
+                    "value": {
+                      "detail": "abs is not downloaded: get it in Settings or run antidetect abs install",
+                      "code": "browser_missing"
+                    }
+                  },
+                  "launch_failed": {
+                    "summary": "The browser did not start or does not answer.",
+                    "value": {
+                      "detail": "The browser of shop-1 does not answer: stop the profile and start it again",
+                      "code": "launch_failed"
+                    }
+                  },
+                  "disk_error": {
+                    "summary": "The app could not write or delete its files.",
+                    "value": {
+                      "detail": "[Errno 28] No space left on device",
+                      "code": "disk_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/profiles/{reference}/sticky": {
       "get": {
         "tags": [
@@ -2468,7 +3032,7 @@
             }
           },
           "400": {
-            "description": "`bad_template`: The template of the sticky session has no {session}.\n\n`no_other_exit`: The proxy has one exit IP: nothing was asked or changed.",
+            "description": "`bad_template`: The template of the sticky session has no {session}.\n\n`no_other_exit`: The app has no other exit IP for this profile: nothing was asked or changed.",
             "content": {
               "application/json": {
                 "examples": {
@@ -2480,9 +3044,9 @@
                     }
                   },
                   "no_other_exit": {
-                    "summary": "The proxy has one exit IP: nothing was asked or changed.",
+                    "summary": "The app has no other exit IP for this profile: nothing was asked or changed.",
                     "value": {
-                      "detail": "http://203.0.113.10:8080 has one IP for all its profiles: add the link that changes it, or take a proxy with sessions or ports.",
+                      "detail": "The app cannot change the IP of http://203.0.113.10:8080: add the link that changes it, or paste an address with a session id or a range of ports.",
                       "code": "no_other_exit"
                     }
                   }
@@ -2617,14 +3181,14 @@
             }
           },
           "400": {
-            "description": "`no_other_exit`: The proxy has one exit IP: nothing was asked or changed.",
+            "description": "`no_other_exit`: The app has no other exit IP for this profile: nothing was asked or changed.",
             "content": {
               "application/json": {
                 "examples": {
                   "no_other_exit": {
-                    "summary": "The proxy has one exit IP: nothing was asked or changed.",
+                    "summary": "The app has no other exit IP for this profile: nothing was asked or changed.",
                     "value": {
-                      "detail": "http://203.0.113.10:8080 has one IP for all its profiles: add the link that changes it, or take a proxy with sessions or ports.",
+                      "detail": "The app cannot change the IP of http://203.0.113.10:8080: add the link that changes it, or paste an address with a session id or a range of ports.",
                       "code": "no_other_exit"
                     }
                   }
@@ -3713,14 +4277,14 @@
             }
           },
           "400": {
-            "description": "`no_other_exit`: The proxy has one exit IP: nothing was asked or changed.",
+            "description": "`no_other_exit`: The app has no other exit IP for this profile: nothing was asked or changed.",
             "content": {
               "application/json": {
                 "examples": {
                   "no_other_exit": {
-                    "summary": "The proxy has one exit IP: nothing was asked or changed.",
+                    "summary": "The app has no other exit IP for this profile: nothing was asked or changed.",
                     "value": {
-                      "detail": "http://203.0.113.10:8080 has one IP for all its profiles: add the link that changes it, or take a proxy with sessions or ports.",
+                      "detail": "The app cannot change the IP of http://203.0.113.10:8080: add the link that changes it, or paste an address with a session id or a range of ports.",
                       "code": "no_other_exit"
                     }
                   }
@@ -3990,6 +4554,98 @@
           }
         }
       }
+    },
+    "/api/extensions": {
+      "get": {
+        "tags": [
+          "app"
+        ],
+        "summary": "List extensions",
+        "description": "The unpacked extensions of the app, name goes into extension_names of a profile. A person adds them in the window, a script with add_extension of the library.",
+        "operationId": "listExtensions",
+        "responses": {
+          "200": {
+            "description": "The extensions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExtensionSummary"
+                  },
+                  "type": "array",
+                  "title": "Response Listextensions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                },
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4232,6 +4888,16 @@
         "title": "CloneProfileRequest",
         "description": "Body of POST /api/profiles/{reference}/clone."
       },
+      "CookieFormat": {
+        "type": "string",
+        "enum": [
+          "json",
+          "playwright",
+          "netscape"
+        ],
+        "title": "CookieFormat",
+        "description": "Format of a file with cookies."
+      },
       "CreateProfileRequest": {
         "properties": {
           "proxy": {
@@ -4423,20 +5089,6 @@
               ]
             ]
           },
-          "save_traffic": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TrafficSaving"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "careful: no ads, about a fifth less proxy traffic. maximum: also no pictures, web fonts and video, about half less. Sites can look worse, and a site can see that pictures do not load.",
-            "examples": [
-              "careful"
-            ]
-          },
           "window": {
             "anyOf": [
               {
@@ -4473,9 +5125,29 @@
               }
             ],
             "title": "Extensions",
-            "description": "Load the unpacked extensions from the extensions folder of the app.",
+            "description": "Load unpacked extensions: those of extension_names, or all shared ones. True alone after an empty list loads the shared ones again.",
             "examples": [
               true
+            ]
+          },
+          "extension_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extension Names",
+            "description": "Only these extensions, names from GET /api/extensions. Null: each one from the extensions folder of the app. Without extensions in the same request a list turns them on, [] off.",
+            "examples": [
+              [
+                "sample-wallet"
+              ]
             ]
           },
           "tags": {
@@ -4685,6 +5357,8 @@
           "bad_proxy",
           "bad_identity",
           "bad_template",
+          "bad_cookies",
+          "bad_extension",
           "name_taken",
           "proxy_taken",
           "no_other_exit",
@@ -4699,6 +5373,7 @@
           "needs_restart",
           "open_elsewhere",
           "start_cancelled",
+          "cookies_unreadable",
           "wait_timeout",
           "proxy_busy",
           "proxy_in_use",
@@ -4894,6 +5569,117 @@
         "title": "ExitState",
         "description": "Exit IP of a sticky profile compared with the one seen before."
       },
+      "ExtensionSummary": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Name for extension_names of a profile.",
+            "examples": [
+              "sample-wallet"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "examples": [
+              "Sample Wallet"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "description": "Empty for a broken one.",
+            "examples": [
+              "1.2.0"
+            ]
+          },
+          "extension_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extension Id",
+            "description": "Its pages have it: chrome-extension://<id>/popup.html. Null for a broken one.",
+            "examples": [
+              "pmpfpnafgoajehacekmnpibboiphcaml"
+            ]
+          },
+          "manifest_version": {
+            "type": "integer",
+            "title": "Manifest Version",
+            "description": "Google Chrome and Chromium do not load 2, abs does.",
+            "examples": [
+              3
+            ]
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Permissions",
+            "description": "What it may do and the pages that it reads and changes.",
+            "examples": [
+              [
+                "storage",
+                "https://*/*"
+              ]
+            ]
+          },
+          "every_profile": {
+            "type": "boolean",
+            "title": "Every Profile",
+            "description": "It loads in each profile whose extension_names is null."
+          },
+          "profile_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Profile Ids",
+            "description": "Profiles that load it.",
+            "examples": [
+              [
+                "3f9a1c2e"
+              ]
+            ]
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why no browser loads it.",
+            "examples": [
+              "manifest.json is broken at line 3."
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "version",
+          "extension_id",
+          "manifest_version",
+          "permissions",
+          "every_profile",
+          "profile_ids",
+          "problem"
+        ],
+        "title": "ExtensionSummary",
+        "description": "Unpacked extension that profiles can load."
+      },
       "FieldProblem": {
         "properties": {
           "loc": {
@@ -4948,12 +5734,14 @@
           "proxy_failed",
           "webrtc_leak",
           "extension_proxy",
+          "extension_webrtc",
           "timezone_differs",
           "key_refused",
           "page_differs",
           "country_changed",
           "same_device",
-          "real_device"
+          "real_device",
+          "data_center_ip"
         ],
         "title": "FindingCode",
         "description": "Problem that a check of a profile finds."
@@ -5029,6 +5817,28 @@
             ],
             "title": "City"
           },
+          "asn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asn"
+          },
+          "network": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network"
+          },
           "source": {
             "type": "string",
             "title": "Source",
@@ -5049,6 +5859,260 @@
         ],
         "title": "GeoInfo",
         "description": "Location of an exit IP."
+      },
+      "HistoryChange": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/HistoryChangeCode",
+            "description": "country: the exit IP is in another country. own_ip: the IP of the computer, before that a proxy. proxy: the other way round. device: another device. fingerprint: the same device with another `seed` or `fingerprint_config`. browser: another browser. window: no window after a start with one, or the other way round, when sites see it. extensions: another set of unpacked extensions."
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before",
+            "description": "What was there before, in words. Null for fingerprint.",
+            "examples": [
+              "DE Berlin"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "HistoryChange",
+        "description": "Change that sites saw, with what was there before."
+      },
+      "HistoryChangeCode": {
+        "type": "string",
+        "enum": [
+          "country",
+          "own_ip",
+          "proxy",
+          "device",
+          "fingerprint",
+          "browser",
+          "window",
+          "extensions"
+        ],
+        "title": "HistoryChangeCode",
+        "description": "Change that sites saw since the start before."
+      },
+      "HistoryEvent": {
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/HistoryEventKind",
+            "description": "started: the browser opened. exit_changed: the exit IP changed while it was open. cookies_imported: cookies came from a file. reset: cookies, logins and tabs were deleted."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "stopped_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped At",
+            "description": "Null: the browser runs, or the app or the script quit before it."
+          },
+          "browser": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrowserKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "browser_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Version",
+            "examples": [
+              "159.0.8154.113-1"
+            ]
+          },
+          "headless": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headless",
+            "description": "The browser had no window."
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device",
+            "description": "Device that sites saw.",
+            "examples": [
+              "Windows · Laptop · Core i7-13650HX"
+            ]
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint",
+            "description": "Mark of the fingerprint: another one after a change of `seed`, `device` or `fingerprint_config`. Null: Chrome and Chromium show the computer itself.",
+            "examples": [
+              "5f1c09ab"
+            ]
+          },
+          "screen_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screen Width",
+            "description": "Null: sites saw the screen of the computer.",
+            "examples": [
+              1920
+            ]
+          },
+          "screen_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screen Height",
+            "examples": [
+              1080
+            ]
+          },
+          "has_proxy": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Proxy",
+            "description": "False: sites saw the IP of the computer, which is not kept here."
+          },
+          "geo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GeoInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exit IP that sites saw, with its place. Null with a proxy: it did not answer at the start."
+          },
+          "ip_changes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Changes",
+            "description": "True: the proxy gives another IP with each request, and sites saw more than this one. Null: no check has told it."
+          },
+          "extension_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Extension Names",
+            "description": "Folders of the unpacked extensions that the browser loaded.",
+            "default": [],
+            "examples": [
+              [
+                "sample-wallet"
+              ]
+            ]
+          },
+          "cookie_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cookie Count",
+            "description": "Imported cookies."
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryChange"
+            },
+            "type": "array",
+            "title": "Changes",
+            "description": "What sites saw changed since the start before. They often ask to confirm a login then.",
+            "default": []
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "event",
+          "at"
+        ],
+        "title": "HistoryEvent",
+        "description": "Start of a profile with what sites saw, a new exit IP of a running one, an import of cookies or\na reset."
+      },
+      "HistoryEventKind": {
+        "type": "string",
+        "enum": [
+          "started",
+          "exit_changed",
+          "cookies_imported",
+          "reset"
+        ],
+        "title": "HistoryEventKind",
+        "description": "Kind of an event in the history of a profile."
       },
       "IdentityLine": {
         "properties": {
@@ -5364,9 +6428,6 @@
             "type": "array",
             "title": "Start Urls"
           },
-          "save_traffic": {
-            "$ref": "#/components/schemas/TrafficSaving"
-          },
           "window": {
             "anyOf": [
               {
@@ -5384,6 +6445,26 @@
           "extensions": {
             "type": "boolean",
             "title": "Extensions"
+          },
+          "extension_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extension Names",
+            "description": "Null: every extension from the extensions folder of the app.",
+            "examples": [
+              [
+                "sample-wallet"
+              ]
+            ]
           },
           "fingerprint_config": {
             "additionalProperties": {
@@ -5405,10 +6486,10 @@
           "webrtc",
           "sticky_session",
           "start_urls",
-          "save_traffic",
           "window",
           "lean",
           "extensions",
+          "extension_names",
           "fingerprint_config",
           "notes"
         ],
@@ -5781,6 +6862,41 @@
               "Europe/Berlin"
             ]
           },
+          "asn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asn",
+            "description": "Number of the network of the exit IP, null when the check did not learn it.",
+            "examples": [
+              64500
+            ]
+          },
+          "network": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network",
+            "description": "Owner of this network.",
+            "examples": [
+              "Example Hosting GmbH"
+            ]
+          },
+          "is_known_data_center": {
+            "type": "boolean",
+            "title": "Is Known Data Center",
+            "description": "True: the owner is a hosting company, sites block such an IP or ask for a captcha more often. False says only that the network is not in the list of the app."
+          },
           "latency_ms": {
             "anyOf": [
               {
@@ -5826,6 +6942,9 @@
           "country_code",
           "city",
           "timezone",
+          "asn",
+          "network",
+          "is_known_data_center",
           "latency_ms",
           "error",
           "checked_at"
@@ -6129,20 +7248,6 @@
               ]
             ]
           },
-          "save_traffic": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TrafficSaving"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "careful: no ads, about a fifth less proxy traffic. maximum: also no pictures, web fonts and video, about half less. Sites can look worse, and a site can see that pictures do not load.",
-            "examples": [
-              "careful"
-            ]
-          },
           "window": {
             "anyOf": [
               {
@@ -6179,9 +7284,29 @@
               }
             ],
             "title": "Extensions",
-            "description": "Load the unpacked extensions from the extensions folder of the app.",
+            "description": "Load unpacked extensions: those of extension_names, or all shared ones. True alone after an empty list loads the shared ones again.",
             "examples": [
               true
+            ]
+          },
+          "extension_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extension Names",
+            "description": "Only these extensions, names from GET /api/extensions. Null: each one from the extensions folder of the app. Without extensions in the same request a list turns them on, [] off.",
+            "examples": [
+              [
+                "sample-wallet"
+              ]
             ]
           },
           "tags": {
@@ -6231,6 +7356,109 @@
             ]
           }
         ]
+      },
+      "SaveCookiesRequest": {
+        "properties": {
+          "cookies": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/JsonValue"
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Cookies",
+            "description": "List of cookies as storage_state, Cookie-Editor, EditThisCookie, Puppeteer or Selenium has them, or the text of a file: such a JSON or cookies.txt."
+          },
+          "replace": {
+            "type": "boolean",
+            "title": "Replace",
+            "description": "Delete the old cookies of the same sites first.",
+            "default": false
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "array",
+            "title": "Origins",
+            "description": "Not used: the app does not write localStorage.",
+            "default": []
+          },
+          "bound_sites": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Bound Sites",
+            "description": "Not used.",
+            "default": []
+          },
+          "unreadable_count": {
+            "type": "integer",
+            "title": "Unreadable Count",
+            "description": "Not used.",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cookies"
+        ],
+        "title": "SaveCookiesRequest",
+        "description": "Body of PUT /api/profiles/{reference}/cookies, the answer of GET fits too.",
+        "examples": [
+          {
+            "cookies": [
+              {
+                "domain": "shop.example",
+                "expires": 1800532535,
+                "httpOnly": true,
+                "name": "sid",
+                "path": "/",
+                "sameSite": "Lax",
+                "secure": true,
+                "value": "Zm9vYmFy"
+              }
+            ],
+            "replace": false
+          }
+        ]
+      },
+      "SavedCookies": {
+        "properties": {
+          "saved": {
+            "type": "integer",
+            "title": "Saved",
+            "description": "How many cookies the browser took.",
+            "examples": [
+              41
+            ]
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedCookie"
+            },
+            "type": "array",
+            "title": "Skipped",
+            "description": "Given cookies that it did not take."
+          }
+        },
+        "type": "object",
+        "required": [
+          "saved",
+          "skipped"
+        ],
+        "title": "SavedCookies",
+        "description": "Result of an import of cookies."
       },
       "SeenDevice": {
         "properties": {
@@ -6383,6 +7611,152 @@
         "title": "SeenDevice",
         "description": "Device and place that a page saw in a check of a profile."
       },
+      "SkippedCookie": {
+        "properties": {
+          "item": {
+            "type": "integer",
+            "title": "Item",
+            "description": "Number of the cookie in the list or of its line in the text, from 1.",
+            "examples": [
+              3
+            ]
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "sid"
+            ]
+          },
+          "domain": {
+            "type": "string",
+            "title": "Domain",
+            "examples": [
+              "shop.example"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "Why the browser does not keep it, for a person.",
+            "examples": [
+              "it has expired"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "item",
+          "name",
+          "domain",
+          "reason"
+        ],
+        "title": "SkippedCookie",
+        "description": "Given cookie that is not in the profile."
+      },
+      "StateCookie": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "sid"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "title": "Value",
+            "examples": [
+              "Zm9vYmFy"
+            ]
+          },
+          "domain": {
+            "type": "string",
+            "title": "Domain",
+            "description": "The subdomains get a cookie with a leading dot too.",
+            "examples": [
+              "shop.example"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "examples": [
+              "/"
+            ]
+          },
+          "expires": {
+            "type": "number",
+            "title": "Expires",
+            "description": "Unix time in seconds, -1 for a cookie that lives until the browser closes.",
+            "examples": [
+              1800532535
+            ]
+          },
+          "httpOnly": {
+            "type": "boolean",
+            "title": "Httponly"
+          },
+          "secure": {
+            "type": "boolean",
+            "title": "Secure"
+          },
+          "sameSite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Samesite",
+            "description": "Strict, Lax or None. Missing when the site did not set it.",
+            "examples": [
+              "Lax"
+            ]
+          },
+          "partitionKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partitionkey",
+            "description": "Site that a partitioned cookie works inside of.",
+            "examples": [
+              "https://shop.example"
+            ]
+          },
+          "_crHasCrossSiteAncestor": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crhascrosssiteancestor",
+            "description": "Whether a frame of another site set a partitioned cookie."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "value",
+          "domain",
+          "path",
+          "expires",
+          "httpOnly",
+          "secure"
+        ],
+        "title": "StateCookie",
+        "description": "Cookie as storage_state() of Playwright returns it and add_cookies() takes it."
+      },
       "StickyState": {
         "type": "string",
         "enum": [
@@ -6515,15 +7889,51 @@
         "title": "StickyUpdate",
         "description": "Body of PATCH /api/profiles/{reference}/sticky, a missing field stays as it is."
       },
-      "TrafficSaving": {
-        "type": "string",
-        "enum": [
-          "off",
-          "careful",
-          "maximum"
+      "StorageState": {
+        "properties": {
+          "cookies": {
+            "items": {
+              "$ref": "#/components/schemas/StateCookie"
+            },
+            "type": "array",
+            "title": "Cookies"
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "array",
+            "title": "Origins",
+            "description": "Always empty: the app does not read localStorage.",
+            "default": []
+          },
+          "bound_sites": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Bound Sites",
+            "description": "Sites that tie the login to this profile: it stops working in another browser within minutes.",
+            "default": [],
+            "examples": [
+              [
+                "bank.example"
+              ]
+            ]
+          },
+          "unreadable_count": {
+            "type": "integer",
+            "title": "Unreadable Count",
+            "description": "Cookies of the whole profile that its browser cannot read: another computer or a newer browser saved them.",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "cookies"
         ],
-        "title": "TrafficSaving",
-        "description": "Part of the web that a profile gives up for less proxy traffic."
+        "title": "StorageState",
+        "description": "Cookies of a profile, a script can give them to storage_state of Playwright."
       },
       "UpdateProfileRequest": {
         "properties": {
@@ -6716,20 +8126,6 @@
               ]
             ]
           },
-          "save_traffic": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TrafficSaving"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "careful: no ads, about a fifth less proxy traffic. maximum: also no pictures, web fonts and video, about half less. Sites can look worse, and a site can see that pictures do not load.",
-            "examples": [
-              "careful"
-            ]
-          },
           "window": {
             "anyOf": [
               {
@@ -6766,9 +8162,29 @@
               }
             ],
             "title": "Extensions",
-            "description": "Load the unpacked extensions from the extensions folder of the app.",
+            "description": "Load unpacked extensions: those of extension_names, or all shared ones. True alone after an empty list loads the shared ones again.",
             "examples": [
               true
+            ]
+          },
+          "extension_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extension Names",
+            "description": "Only these extensions, names from GET /api/extensions. Null: each one from the extensions folder of the app. Without extensions in the same request a list turns them on, [] off.",
+            "examples": [
+              [
+                "sample-wallet"
+              ]
             ]
           },
           "tags": {

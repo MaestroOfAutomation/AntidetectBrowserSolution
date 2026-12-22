@@ -73,7 +73,7 @@ class AbsInstallation:
         return tuple(int(number) for number in numbers)
 
     @staticmethod
-    def _determine_machine() -> str:
+    def determine_machine() -> str:
         """
         Return the processor of this computer: 'arm64' on Apple silicon, also for Python on Rosetta.
         """
@@ -95,7 +95,9 @@ class AbsInstallation:
         """
         Return the platform of abs archives for this computer, None when abs has no build for it.
         """
-        return ABS_TARGET_BY_SYSTEM.get((sys.platform, self._determine_machine()))
+        return ABS_TARGET_BY_SYSTEM.get(
+            (sys.platform, self.determine_machine()),
+        )
 
     @staticmethod
     def find_binary(path: Path) -> Path | None:
@@ -464,20 +466,33 @@ class AbsInstallation:
         raise AbsInstallError(f'The archive has no {binary}')
 
     @staticmethod
-    def _is_running(build_path: Path) -> bool:
+    def is_in_use(folder_path: Path) -> bool:
         """
-        Check if a browser of any program runs from a build.
+        Check if a process runs from a folder, always False on Windows and True without ps.
         """
-        # Trap: without '-ww' ps of Linux cuts each line at the width in COLUMNS.
-        completed: subprocess.CompletedProcess = subprocess.run(
-            ['ps', '-A', '-ww', '-o', 'args='],
-            capture_output=True,
-            encoding='utf-8',
-            errors='replace',
-            check=False,
-        )
+        if sys.platform == 'win32':
+            return False
 
-        return f'{build_path}/' in completed.stdout
+        try:
+            # Trap: without '-ww' ps of Linux cuts each line at the width in COLUMNS.
+            completed: subprocess.CompletedProcess = subprocess.run(
+                ['ps', '-A', '-ww', '-o', 'args='],
+                capture_output=True,
+                encoding='utf-8',
+                errors='replace',
+                check=False,
+            )
+
+        except OSError as error:
+            # Trap: 'python:3.13-slim' and other slim images of Linux have no ps.
+            logger.info(
+                'Folder kept: ps does not say what runs from it',
+                path=str(folder_path),
+                error=str(error),
+            )
+            return True
+
+        return f'{folder_path}/' in completed.stdout
 
     def remove_old_builds(self, version: str):
         """
@@ -489,7 +504,7 @@ class AbsInstallation:
             if build.version != version
         ]
         for build in other_builds[1:]:
-            if not self._is_running(build.path):
+            if not self.is_in_use(build.path):
                 shutil.rmtree(build.path)
 
     def _unpack_build(
@@ -506,7 +521,7 @@ class AbsInstallation:
 
         partial_path: Path = self.path / f'{ABS_PARTIAL_PREFIX}{version}'
         build_path: Path = self.path / version
-        if build_path.exists() and self._is_running(build_path):
+        if build_path.exists() and self.is_in_use(build_path):
             raise AbsInstallError(f'Profiles run from abs {version}: stop them first')
 
         for left_path in self.path.glob(f'{ABS_PARTIAL_PREFIX}*'):

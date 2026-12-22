@@ -4,9 +4,13 @@ from fastapi import APIRouter, Query, Request, Response
 from pydantic import JsonValue
 
 from antidetect.browser import ChromeSetup
+from antidetect.cookie_files import CookieFileParser, CookieFileWriter
 from antidetect.gui.api_constants import (
     COMMON_ERROR_CODES,
+    COOKIE_ERROR_CODES,
     FONT_TABLE_KEYS,
+    MEDIA_TYPE_BY_COOKIE_FORMAT,
+    NO_STORE_HEADERS,
     START_DESCRIPTION,
     START_ERROR_CODES,
     WRITE_ERROR_CODES,
@@ -25,6 +29,8 @@ from antidetect.gui.api_structures import (
     ProfileSettings,
     ProfileSummary,
     PutProfileRequest,
+    SaveCookiesRequest,
+    SiteName,
     UpdateProfileRequest,
 )
 from antidetect.gui.fingerprint import FingerprintSummarizer
@@ -34,15 +40,21 @@ from antidetect.manager import ProfileManager, RuntimeState
 from antidetect.profile_writer import ProfileWriter
 from antidetect.store import Store
 from antidetect.structures import (
+    CookieFormat,
     ExitChange,
     HeadlessMode,
+    HistoryEvent,
     LaunchPlan,
+    ParsedCookies,
     Profile,
     ProfileCheck,
+    ProfileCookies,
     ProfileStatus,
     ProxyEntry,
+    SavedCookies,
     StickyStatus,
     StickyUpdate,
+    StorageState,
     WindowSize,
 )
 
@@ -373,6 +385,17 @@ class ProfileRoutes:
             request=request,
         )
 
+    async def get_history(
+        self,
+        reference: ProfileReference,
+    ) -> list[HistoryEvent]:
+        """
+        Return the starts and resets of a profile with what sites saw, newest first.
+        """
+        profile: Profile = self.store.get_profile(reference)
+
+        return self.manager.history.list_events(profile.profile_id)
+
     async def get_identity(
         self,
         reference: ProfileReference,
@@ -472,6 +495,74 @@ class ProfileRoutes:
         profile: Profile = self.store.get_profile(reference)
 
         return await self.manager.renew_exit(profile.profile_id)
+
+    async def get_cookies(
+        self,
+        reference: ProfileReference,
+        response: Response,
+        site: Annotated[
+            SiteName | None,
+            Query(
+                description=(
+                    'Only the cookies that this site and its subdomains get. Without it: all.'
+                ),
+                examples=['shop.example'],
+            ),
+        ] = None,
+        cookie_format: Annotated[
+            CookieFormat,
+            Query(
+                alias='format',
+                description=(
+                    'playwright: storage_state. json: the list of Cookie-Editor and most other '
+                    'extensions. netscape: the text of cookies.txt, without partitioned cookies.'
+                ),
+            ),
+        ] = CookieFormat.PLAYWRIGHT,
+    ) -> StorageState | Response:
+        """
+        Return the cookies of a profile, a closed one stays closed.
+        """
+        profile: Profile = self.store.get_profile(reference)
+        read_cookies: ProfileCookies = await self.manager.read_cookies(
+            profile_id=profile.profile_id,
+            site=site,
+        )
+        writer: CookieFileWriter = CookieFileWriter()
+        if cookie_format is CookieFormat.PLAYWRIGHT:
+            response.headers.update(NO_STORE_HEADERS)
+            return writer.generate_state(read_cookies)
+
+        return Response(
+            content=writer.write(
+                cookies=read_cookies.cookies,
+                cookie_format=cookie_format,
+            ),
+            media_type=MEDIA_TYPE_BY_COOKIE_FORMAT[cookie_format],
+            headers=NO_STORE_HEADERS,
+        )
+
+    async def save_cookies(
+        self,
+        reference: ProfileReference,
+        body: SaveCookiesRequest,
+    ) -> SavedCookies:
+        """
+        Add cookies to a profile, a closed one stays closed.
+        """
+        profile: Profile = self.store.get_profile(reference)
+        parser: CookieFileParser = CookieFileParser()
+        parsed: ParsedCookies = (
+            parser.parse_text(body.cookies)
+            if isinstance(body.cookies, str)
+            else parser.parse_items(body.cookies)
+        )
+
+        return await self.manager.save_cookies(
+            profile_id=profile.profile_id,
+            parsed=parsed,
+            replace=body.replace,
+        )
 
     def _add_profile_routes(self, router: APIRouter):
         """
@@ -647,6 +738,21 @@ class ProfileRoutes:
             ),
         )
         router.add_api_route(
+            '/{reference}/history',
+            self.get_history,
+            methods=['GET'],
+            summary='Show what sites saw',
+            description=(
+                'The exit IP, the device and the browser of each start, newest first. `changes` '
+                'names what was different at the start before: sites often ask to confirm a login '
+                'then. The last 200 events of 90 days, without addresses of tabs and logins of '
+                'proxies.'
+            ),
+            response_description='The events, empty before the first start.',
+            operation_id='getHistory',
+            responses=responses(ErrorCode.PROFILE_NOT_FOUND),
+        )
+        router.add_api_route(
             '/{reference}/check',
             self.check_profile,
             methods=['POST'],
@@ -705,6 +811,45 @@ class ProfileRoutes:
                 ErrorCode.OPEN_ELSEWHERE,
                 ErrorCode.DISK_ERROR,
             ),
+        )
+
+    def _add_cookie_routes(self, router: APIRouter):
+        """
+        Add the routes that move cookies between a profile and other browsers.
+        """
+        responses = ErrorTranslator.generate_responses
+        router.add_api_route(
+            '/{reference}/cookies',
+            self.get_cookies,
+            methods=['GET'],
+            summary='Read the cookies of a profile',
+            description=(
+                'The cookies of an open or a closed profile, by default as storage_state of '
+                'Playwright. The browser of a closed profile starts for 1 to 3 seconds in a copy '
+                'of its cookies, without a window and a network: sites see nothing, the profile '
+                'stays as it is. The answer is a login: whoever has it is in these accounts.'
+            ),
+            response_model=StorageState,
+            response_model_exclude_none=True,
+            response_description='The cookies, format=json and format=netscape answer with a file.',
+            operation_id='getCookies',
+            responses=responses(*COOKIE_ERROR_CODES),
+        )
+        router.add_api_route(
+            '/{reference}/cookies',
+            self.save_cookies,
+            methods=['PUT'],
+            summary='Add cookies to a profile',
+            description=(
+                'Save the cookies of another browser in an open or a closed profile, also in one '
+                'that has never run. The same cookies are replaced, the others stay. '
+                'replace=true deletes the old cookies of the sites in the body first. The cookies '
+                'that the browser does not take are in `skipped` with the reason, the others are '
+                'saved. An open tab uses the new cookies after a reload.'
+            ),
+            response_description='How many cookies the profile has got.',
+            operation_id='saveCookies',
+            responses=responses(ErrorCode.BAD_COOKIES, *COOKIE_ERROR_CODES),
         )
 
     def _add_sticky_routes(self, router: APIRouter):
@@ -775,6 +920,7 @@ class ProfileRoutes:
         )
         self._add_profile_routes(router)
         self._add_browser_routes(router)
+        self._add_cookie_routes(router)
         self._add_sticky_routes(router)
 
         return router

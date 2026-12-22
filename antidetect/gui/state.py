@@ -7,7 +7,7 @@ from loguru import logger
 
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
-from antidetect.constants import LOGS_DIR, UPDATE_LOG_FILE
+from antidetect.constants import LOGS_DIR, OLD_GUI_LOGS, UPDATE_LOG_FILE
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
@@ -57,6 +57,7 @@ class GuiState:
         self.installation: Installation = Installation()
         self.latest_version: str | None = None
         self.updated_to: str | None = None
+        self.newer_version: str | None = None
         self.reopen_ids: list[str] = []
         self.abs_installation: AbsInstallation = AbsInstallation()
         self.abs_target: str | None = self.abs_installation.determine_target()
@@ -91,6 +92,14 @@ class GuiState:
             return ''
 
         return ' '.join(line for line in lines[1:] if not line.startswith('Exit code: '))[-400:]
+
+    def list_old_logs(self) -> list[Path]:
+        """
+        Return the logs of versions before 3.0.2.
+        """
+        logs_path: Path = self.manager.store.data_path / LOGS_DIR
+
+        return list(logs_path.glob(OLD_GUI_LOGS))
 
     def mark_changed(self):
         """
@@ -149,14 +158,16 @@ class GuiState:
         """
         return bool(self.abs_target or self.manager.store.settings.abs_path)
 
-    def is_headless_hidden(self) -> bool:
+    def list_windowless_browsers(self) -> frozenset[BrowserKind]:
         """
-        Check if the abs in use hides from sites that it runs without a window.
+        Return the browsers in use that hide from sites that they run without a window.
         """
-        draft: Profile = Profile(name='', browser=BrowserKind.ABS)
+        setup: ChromeSetup = ChromeSetup(self.manager.store.settings)
 
-        return ChromeSetup(self.manager.store.settings).is_identity_native(
-            draft,
+        return frozenset(
+            browser
+            for browser in BrowserKind
+            if setup.is_headless_hidden(Profile(name='', browser=browser))
         )
 
     def determine_default_browser(self) -> BrowserKind:

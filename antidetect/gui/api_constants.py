@@ -2,7 +2,10 @@ from patchright.async_api import Error as PlaywrightError
 
 from antidetect.browser import BrowserUnavailableError, FingerprintConfigError
 from antidetect.constants import TOKEN_COOKIE, TOKEN_ENV
+from antidetect.cookie_files import CookieFormatError
+from antidetect.cookie_jar import UnreadableCookiesError
 from antidetect.display import VirtualDisplayError
+from antidetect.extensions import ExtensionNotFoundError
 from antidetect.geo import GeoLookupError
 from antidetect.gui.api_structures import ErrorCode, ErrorFact
 from antidetect.gui.constants import REPOSITORY_URL
@@ -21,12 +24,16 @@ from antidetect.store import (
     ProxyNotFoundError,
     ProxyPortsTakenError,
 )
-from antidetect.structures import ExitFailure
+from antidetect.structures import CookieFormat, ExitFailure
 
 TOKEN_REQUIRED_TEXT = (
     'Token required: send the X-Token header or open this address with ?token=<token> once.'
 )
 NOT_LOCAL_TEXT = 'Without --token only http://127.0.0.1 and http://localhost are served.'
+FOREIGN_LINK_TEXT = (
+    'A link of another site cannot open the API. Paste the address into the address bar.'
+)
+PROGRAM_PATHS: tuple[str, ...] = ('/api/', '/cdp')
 MISSING_PROFILE_HINT = 'GET /api/profiles lists all, PUT /api/profiles/<name> makes one'
 NAMELESS_ADDRESS_TEXT = (
     'No profile name in the address: write /cdp/<name>, or /cdp without the last slash for a '
@@ -43,6 +50,9 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (IdentityConflictError, ErrorCode.BAD_IDENTITY),
     (FingerprintConfigError, ErrorCode.BAD_IDENTITY),
     (StickyTemplateError, ErrorCode.BAD_TEMPLATE),
+    (CookieFormatError, ErrorCode.BAD_COOKIES),
+    (UnreadableCookiesError, ErrorCode.COOKIES_UNREADABLE),
+    (ExtensionNotFoundError, ErrorCode.BAD_EXTENSION),
     (StickySessionError, ErrorCode.NO_OTHER_EXIT),
     (ProfileStartCancelledError, ErrorCode.START_CANCELLED),
     (ProfileAlreadyRunningError, ErrorCode.OPEN_ELSEWHERE),
@@ -83,6 +93,19 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         meaning='The template of the sticky session has no {session}.',
         example='The session template needs {session}',
     ),
+    ErrorCode.BAD_COOKIES: ErrorFact(
+        status_code=400,
+        meaning='The text has no cookies in a known format.',
+        example=(
+            'This is a Cookie header: it does not say which site a cookie belongs to. Export '
+            'JSON or cookies.txt.'
+        ),
+    ),
+    ErrorCode.BAD_EXTENSION: ErrorFact(
+        status_code=400,
+        meaning='The app has no extension with this name.',
+        example='The app has no extension "sample-walet". It has: sample-wallet',
+    ),
     ErrorCode.NAME_TAKEN: ErrorFact(
         status_code=400,
         meaning='Another profile has the name.',
@@ -95,10 +118,10 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
     ),
     ErrorCode.NO_OTHER_EXIT: ErrorFact(
         status_code=400,
-        meaning='The proxy has one exit IP: nothing was asked or changed.',
+        meaning='The app has no other exit IP for this profile: nothing was asked or changed.',
         example=(
-            'http://203.0.113.10:8080 has one IP for all its profiles: add the link that changes '
-            'it, or take a proxy with sessions or ports.'
+            'The app cannot change the IP of http://203.0.113.10:8080: add the link that changes '
+            'it, or paste an address with a session id or a range of ports.'
         ),
     ),
     ErrorCode.TOKEN_REQUIRED: ErrorFact(
@@ -170,6 +193,17 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         meaning='Somebody stopped the profile while it started.',
         example='Profile shop-1 was stopped while it started',
     ),
+    ErrorCode.COOKIES_UNREADABLE: ErrorFact(
+        status_code=409,
+        meaning=(
+            'The browser of the profile cannot read the cookies that it has, an import would '
+            'delete them. Nothing was changed.'
+        ),
+        example=(
+            'Cookies of shop-1 that abs cannot read: 3. Another computer or a newer browser saved '
+            'them. A start of the profile deletes them for good. Start it once, then import again.'
+        ),
+    ),
     ErrorCode.PROXY_BUSY: ErrorFact(
         status_code=409,
         meaning=(
@@ -237,6 +271,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         example='[Errno 28] No space left on device',
     ),
 }
+NO_STORE_HEADERS: dict[str, str] = {'Cache-Control': 'no-store'}
+MEDIA_TYPE_BY_COOKIE_FORMAT: dict[CookieFormat, str] = {
+    CookieFormat.JSON: 'application/json',
+    CookieFormat.NETSCAPE: 'text/plain; charset=utf-8',
+}
 FONT_TABLE_KEYS: frozenset[str] = frozenset({'font_aliases', 'fonts'})
 API_METHODS: tuple[str, ...] = (
     'GET',
@@ -248,7 +287,7 @@ API_METHODS: tuple[str, ...] = (
     'OPTIONS',
 )
 # A list in the address of a throwaway profile: '?tags=shop&tags=paid'.
-REPEATED_PARAMETERS: frozenset[str] = frozenset({'start_urls', 'tags'})
+REPEATED_PARAMETERS: frozenset[str] = frozenset({'extension_names', 'start_urls', 'tags'})
 COMMON_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.TOKEN_REQUIRED,
     ErrorCode.NOT_LOCAL,
@@ -265,9 +304,18 @@ START_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.LAUNCH_FAILED,
     ErrorCode.DISK_ERROR,
 )
+COOKIE_ERROR_CODES: tuple[ErrorCode, ...] = (
+    ErrorCode.PROFILE_NOT_FOUND,
+    ErrorCode.OPEN_ELSEWHERE,
+    ErrorCode.COOKIES_UNREADABLE,
+    ErrorCode.BROWSER_MISSING,
+    ErrorCode.LAUNCH_FAILED,
+    ErrorCode.DISK_ERROR,
+)
 WRITE_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.BAD_PROXY,
     ErrorCode.BAD_IDENTITY,
+    ErrorCode.BAD_EXTENSION,
     ErrorCode.NAME_TAKEN,
 )
 
@@ -280,8 +328,8 @@ API_DESCRIPTION = (
     '- `ws://127.0.0.1:8188/cdp/{reference}?start=true&headless=true&stop=true` starts the '
     'profile, connects to it and closes it when the client leaves. `start`, `headless` '
     '(`true`, `false` or `virtual`), `stop` and `raw` are `false` by default, without `start` the '
-    'profile has to run already. `headless=true` is for profiles on abs: Google Chrome and '
-    'Chromium tell sites that they have no window.\n'
+    'profile has to run already. `headless=true` is for profiles on abs, on Linux for Google '
+    'Chrome and Chromium too: on macOS and Windows sites can notice that those have no window.\n'
     '- `ws://127.0.0.1:8188/cdp?os=windows&headless=true` makes a throwaway profile, which '
     'vanishes with its data when the client leaves. It takes the fields of a profile as '
     'parameters, except `window` and `fingerprint_config`.\n\n'

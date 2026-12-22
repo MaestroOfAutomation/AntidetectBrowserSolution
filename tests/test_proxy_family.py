@@ -35,7 +35,9 @@ def add_profiles(families: ProxyFamilies, count: int, **fields) -> list[Profile]
         ('proxy.example:10000-10099:bob:secret', FamilyKind.PORTS, 100),
         ('http://bob:secret@proxy.example:10000-10002', FamilyKind.PORTS, 3),
         ('http://customer-bob:secret@pr.oxylabs.io:7777', FamilyKind.SESSION, None),
-        ('http://customer-bob-sessid-mine1:secret@pr.oxylabs.io:7777', FamilyKind.SINGLE, 1),
+        ('http://customer-bob-sessid-mine1:secret@pr.oxylabs.io:7777', FamilyKind.SESSION, None),
+        ('http://bob-session-mine1234:secret@proxy.example:8080', FamilyKind.SESSION, None),
+        ('http://bob-us-3:secret@p.webshare.io:80', FamilyKind.SINGLE, 1),
         ('proxy.example:8080:bob:secret', FamilyKind.SINGLE, 1),
         ('proxy.example:8080:bob:secret https://modem.example/change?key=token', FamilyKind.ROTATION, None),
         ('proxy.example:8080:bob:secret[https://modem.example/change?key=token]', FamilyKind.ROTATION, None),
@@ -160,8 +162,7 @@ async def test_check_children_a_few_at_once(families: ProxyFamilies, provider: P
 
 async def test_check_of_too_many_children_repeats(families: ProxyFamilies, provider: ProviderProxy):
     """Провайдер отказал лишним одновременным проверкам: их повторяют, а не считают детей мёртвыми."""
-    provider.session_limit = 2
-    provider.session_idle_s = 0.03
+    provider.busy_count = 4  # отказанная проверка — два запроса
     entry = await make_parent(families, provider, FamilyKind.SESSION)
     add_children(families, entry, count=5)
     children = await families.check_children(entry.proxy_id)
@@ -220,10 +221,10 @@ def test_share_keeps_proxy_of_owner(families: ProxyFamilies):
 
 @pytest.mark.parametrize(
     ('was_on', 'keep_one_ip', 'is_on'),
-    [(False, False, False), (False, True, True), (True, False, True)],
+    [(False, False, False), (False, True, True), (True, False, False)],
 )
 def test_switch_goes_on_only_when_asked(families: ProxyFamilies, was_on: bool, keep_one_ip: bool, is_on: bool):
-    """«Keep one IP» включается только явным выбором, а включённый раньше сам не гаснет."""
+    """У профиля после раздачи тот «Keep one IP», который показал вопрос, что бы ни было раньше."""
     entry = add_parent(families, OXYLABS_LINE)
     profile = add_profiles(families, count=1, sticky_session=was_on)[0]
     families.assign(proxy_by_profile={profile.profile_id: entry.proxy_id}, keep_one_ip=keep_one_ip)

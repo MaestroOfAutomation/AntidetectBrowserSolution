@@ -72,6 +72,7 @@ class ProfileFormMapper:
             geolocation=profile.geolocation,
             webrtc=profile.webrtc,
             sticky_session=profile.sticky_session,
+            replaces_session=profile.replaces_session,
             seed=profile.seed,
             device_table=profile.device_table,
             fingerprint_platform=profile.fingerprint_platform or '',
@@ -79,9 +80,9 @@ class ProfileFormMapper:
             window_width=profile.window_width or 1440,
             window_height=profile.window_height or 900,
             extensions=profile.extensions,
+            extension_names=profile.extension_names,
             cdp=profile.cdp,
             lean=profile.lean,
-            save_traffic=profile.save_traffic,
         )
         other_keys: dict[str, JsonValue] = DeviceFields(form).load(profile)
         form.fingerprint_config = self.generate_config_text(other_keys)
@@ -208,10 +209,11 @@ class ProfileFormMapper:
             'geolocation': form.geolocation,
             'webrtc': form.webrtc,
             'sticky_session': form.sticky_session,
+            'replaces_session': form.replaces_session,
             'extensions': form.extensions,
+            'extension_names': form.extension_names,
             'cdp': form.cdp,
             'lean': form.lean,
-            'save_traffic': form.save_traffic,
             **self._generate_identity(config_problem),
         }
         if name_problem:

@@ -1,13 +1,18 @@
 import secrets
 from functools import partial
 from http.cookies import CookieError, SimpleCookie
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from starlette.responses import PlainTextResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from antidetect.constants import LOCAL_HOSTS, TOKEN_COOKIE
-from antidetect.gui.api_constants import NOT_LOCAL_TEXT, TOKEN_REQUIRED_TEXT
+from antidetect.gui.api_constants import (
+    FOREIGN_LINK_TEXT,
+    NOT_LOCAL_TEXT,
+    PROGRAM_PATHS,
+    TOKEN_REQUIRED_TEXT,
+)
 from antidetect.gui.api_errors import ApiError
 from antidetect.gui.api_structures import ErrorCode
 
@@ -43,7 +48,12 @@ class AccessGuard:
         Check if a request comes from a page of this computer, a link or a client without a page.
         """
         if 'origin' in headers:
-            host: str = urlsplit(headers['origin']).hostname or ''
+            try:
+                host: str = urlsplit(headers['origin']).hostname or ''
+
+            except ValueError:
+                return False
+
             return host in LOCAL_HOSTS
 
         # A picture or a frame sends no Origin: by its load event a site learns that the app runs.
@@ -71,41 +81,58 @@ class AccessGuard:
         except CookieError:
             return ''
 
-        return cookie[TOKEN_COOKIE].value if TOKEN_COOKIE in cookie else ''
+        return unquote(cookie[TOKEN_COOKIE].value) if TOKEN_COOKIE in cookie else ''
 
-    def is_allowed(
+    def is_token(self, text: str) -> bool:
+        """
+        Check if a request has the token.
+        """
+        # The header of 'clé' comes as b'cl\xe9' from requests and as b'cl\xc3\xa9' from curl.
+        header_text: str = self.token.encode().decode('latin-1')
+
+        return any(
+            secrets.compare_digest(text.encode(), token.encode())
+            for token in (self.token, header_text)
+        )
+
+    def find_denial(
         self,
         headers: dict[str, str],
         query: dict[str, list[str]],
-    ) -> bool:
+        path: str,
+    ) -> ApiError | None:
         """
         Check the token, or the host and the page of a request when there is no token.
         """
         if self.token:
-            token: str = self.extract_token(headers=headers, query=query)
-            return secrets.compare_digest(token.encode(), self.token.encode())
+            if self.is_token(self.extract_token(headers=headers, query=query)):
+                return None
 
-        is_local_host: bool = self.parse_host(headers.get('host', '')) in LOCAL_HOSTS
-
-        return (
-            is_local_host
-            # A websocket has no CORS: any site could open ws://127.0.0.1:8188/cdp/<name>.
-            and self.is_local_page(headers)
-        )
-
-    def _generate_denial(self, scope: Scope) -> Response:
-        """
-        Generate the answer to a request without access.
-        """
-        denial: ApiError = ApiError(
-            code=ErrorCode.NOT_LOCAL,
-            detail=NOT_LOCAL_TEXT,
-        )
-        if self.token:
-            denial = ApiError(
+            return ApiError(
                 code=ErrorCode.TOKEN_REQUIRED,
                 detail=TOKEN_REQUIRED_TEXT,
             )
+
+        is_local_host: bool = self.parse_host(headers.get('host', '')) in LOCAL_HOSTS
+        # A websocket has no CORS: any site could open ws://127.0.0.1:8188/cdp/<name>.
+        if not is_local_host or not self.is_local_page(headers):
+            return ApiError(code=ErrorCode.NOT_LOCAL, detail=NOT_LOCAL_TEXT)
+
+        # A link of a site has no Origin, and an address of the API can start a browser.
+        is_foreign_link: bool = (
+            'origin' not in headers
+            and headers.get('sec-fetch-site') == 'cross-site'
+        )
+        if is_foreign_link and path.startswith(PROGRAM_PATHS):
+            return ApiError(code=ErrorCode.NOT_LOCAL, detail=FOREIGN_LINK_TEXT)
+
+        return None
+
+    @staticmethod
+    def _generate_answer(denial: ApiError, scope: Scope) -> Response:
+        """
+        Generate the answer to a request without access.
+        """
         response: Response = denial.generate_response()
         is_program: bool = scope['type'] == 'websocket' or scope['path'].startswith('/api/')
         if is_program:
@@ -128,7 +155,7 @@ class AccessGuard:
         Wrap send so the answer sets the token cookie for the next requests of the browser.
         """
         cookie_text: str = (
-            f'{TOKEN_COOKIE}={self.token}; Path=/; HttpOnly; SameSite=Strict'
+            f'{TOKEN_COOKIE}={quote(self.token)}; Path=/; HttpOnly; SameSite=Strict'
         )
 
         return partial(
@@ -150,8 +177,14 @@ class AccessGuard:
             for name, value in scope['headers']
         }
         query: dict[str, list[str]] = parse_qs(scope.get('query_string', b'').decode('latin-1'))
-        if not self.is_allowed(headers=headers, query=query):
-            await self._generate_denial(scope)(scope, receive, send)
+        denial: ApiError | None = self.find_denial(
+            headers=headers,
+            query=query,
+            path=scope['path'],
+        )
+        if denial:
+            answer: Response = self._generate_answer(denial=denial, scope=scope)
+            await answer(scope, receive, send)
             return
 
         if self.token and scope['type'] == 'http' and query.get('token'):

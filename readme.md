@@ -123,23 +123,28 @@ ten Chrome profiles are one computer.
 </picture>
 
 The app needs no account. Paste proxies as `host:port:user:pass`, `socks5://user:pass@host:port` or in [another format](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#proxy-formats).
-The app checks the exit IP, country, time zone and latency of each. A profile behind a dead proxy does not
-start.
+The app checks the exit IP, country, time zone and latency of each. Behind a proxy that has never answered a
+profile does not start.
 
 Profiles keep their tabs, cookies and logins, also the logins that Chrome drops at a restart. The editor
 shows what sites see of a profile: **New fingerprint** draws the computer anew, **Change device** picks its model.
 **Check** opens a copy of the profile, reads what a page sees and links each problem to the setting that fixes it.
 Select many profiles to start, stop, tag or reset them, or to give each a proxy.
 
+A window opens with the way through the proxy to the exit IP, the local time and the device that sites see, and
+**History…** lists all starts with what changed for sites since the one before. **Cookies…** takes the cookies out
+and brings them in as a file of Cookie-Editor, Playwright or cookies.txt, also while the profile is closed. Each
+profile loads its own unpacked
+[extensions](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#extensions):
+a `.crx`, a `.zip` or a folder.
+
 Paste the address of a proxy provider once, and every profile gets its own exit IP and keeps it.
-This needs [a range of ports or a login with sessions](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#one-proxy-for-many-profiles), sessions are experimental. For proxies billed by the gigabyte there are
-[two ways to cut traffic](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#less-proxy-traffic), by about a fifth, or by about
-half without pictures, web fonts and video.
+This needs [a range of ports or a login with sessions](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#one-proxy-for-many-profiles), sessions are experimental.
 
 ## Playwright and Puppeteer
 
-One address opens a profile of the app, connects the Playwright, Patchright or Puppeteer that you have, and
-closes the profile after the script:
+One address opens a profile of the app, connects the Playwright or Puppeteer that you have, and closes
+the profile after the script:
 
 ```python
 browser = await playwright.chromium.connect_over_cdp('ws://localhost:8188/cdp/shop-2?start=true&stop=true')
@@ -173,8 +178,9 @@ text. `?raw=true` turns it off. All differences and recipes:
 - Bot protections judge the IP address too. abs does not repair a bad proxy.
 - Without a proxy, a device of another OS shows in the TCP/IP of the connection. Behind one, sites see the TCP/IP of
   the proxy server.
-- Two profiles that show the same Mac on one IP are one visitor to Fingerprint Pro. New profiles take
-  different Macs, but a MacBook with M1, M2 or M5 has only one to show: choose other devices there.
+- On one IP Fingerprint Pro usually takes macOS profiles with the same number of CPU cores for one visitor. New
+  profiles take another number first, but a MacBook with M1, M2 or M5 has only one: choose Windows or Linux
+  devices there.
 - In a window all macOS profiles share your real display.
 - Protected video needs the Widevine module of your own Google Chrome.
 - A profile on Google Chrome or Chromium shows your real hardware.

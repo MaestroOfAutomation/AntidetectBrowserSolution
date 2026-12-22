@@ -28,13 +28,16 @@ from antidetect.structures import (
     ExitFailure,
     FindingCode,
     GeoInfo,
+    HistoryEvent,
     ProfileCheck,
     ProfileFinding,
     ProfileStatus,
     ProxyCheck,
     SeenDevice,
     StickyStatus,
+    StorageState,
 )
+from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
 from tests.test_manager import make_session
 
 OPENAPI_PATH = Path(__file__).parents[1] / 'docs' / 'openapi.json'
@@ -45,6 +48,12 @@ GUIDE_PATH = OPENAPI_PATH.with_name('api.md')
 def manager(tmp_path) -> ProfileManager:
     """Менеджер профилей на пустой временной папке."""
     return ProfileManager(tmp_path)
+
+
+@pytest.fixture
+def browser(monkeypatch: pytest.MonkeyPatch) -> FakeBrowser:
+    """Подставной браузер, у которого есть cookies."""
+    return fake_launches(monkeypatch)
 
 
 @pytest.fixture
@@ -122,6 +131,7 @@ def test_create_without_name_answers_422(client):
         ('DELETE', '/api/profiles/missing'),
         ('PATCH', '/api/profiles/missing'),
         ('GET', '/api/profiles/missing'),
+        ('GET', '/api/profiles/missing/cookies'),
         ('POST', '/api/profiles/missing/clone'),
         ('POST', '/api/profiles/missing/fingerprint/renew'),
     ],
@@ -241,6 +251,7 @@ def test_sticky_renew_answers_new_exit(client, manager, monkeypatch: pytest.Monk
         return ProxyCheck(is_ok=True, geo=geo)
 
     monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    monkeypatch.setattr(manager.locator, 'watch_proxy', check_proxy)
     renewed = client.post('/api/profiles/shop-1/sticky/renew')
     assert renewed.status_code == 200
     assert renewed.json()['current_exit']['ip'] == '203.0.113.9'
@@ -346,10 +357,10 @@ FULL_BODY = {
     'geolocation': False,
     'webrtc': 'disabled',
     'start_urls': ['https://example.com'],
-    'save_traffic': 'careful',
     'window': {'width': 1440, 'height': 900},
     'lean': True,
     'extensions': False,
+    'extension_names': [],
     'tags': ['shop'],
     'notes': 'Paid until March',
 }
@@ -457,6 +468,21 @@ def test_unknown_parameter_answers_422(client, path: str, known: str):
     answer = client.get(f'/api/profiles{path}')
     assert (answer.status_code, answer.json()['code']) == (422, 'invalid_request')
     assert answer.json()['detail'][0]['msg'] == f'Unknown name. Known: {known}'
+
+
+@pytest.mark.parametrize(('level', 'status'), [('off', 200), (None, 200), ('careful', 422)])
+def test_settings_of_3_0_come_back(client, level: str | None, status: int):
+    """3.0.1 отдавала save_traffic в settings каждого профиля: сохранённые настройки с "off" годятся и сейчас."""
+    source = client.put('/api/profiles/shop-1', json={'language': 'fr-FR', 'notes': 'warm'}).json()
+    saved = source['settings'] | {'save_traffic': level}
+    answers = [
+        client.put('/api/profiles/shop-2', json=saved),
+        client.patch('/api/profiles/shop-1', json=saved),
+        client.post('/api/profiles', json={'name': 'shop-3'} | saved),
+    ]
+    assert [answer.status_code // 100 for answer in answers] == [status // 100] * 3
+    if status == 200:
+        assert [answer.json()['settings'] for answer in answers] == [source['settings']] * 3
 
 
 def test_clone_takes_settings(client):
@@ -643,6 +669,7 @@ def test_proxies_checked(client, manager, monkeypatch: pytest.MonkeyPatch, body:
         return ProxyCheck(is_ok=True, geo=geo, latency_ms=412)
 
     monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    monkeypatch.setattr(manager.locator, 'watch_proxy', check_proxy)
     ids = [
         item['proxy_id']
         for item in client.post('/api/proxies', json={'proxies': ['203.0.113.10:1', '203.0.113.11:1']}).json()['proxies']
@@ -654,6 +681,20 @@ def test_proxies_checked(client, manager, monkeypatch: pytest.MonkeyPatch, body:
     ]
     missing = client.post('/api/proxies/check', json={'proxy_ids': ['missing']})
     assert (missing.status_code, missing.json()['code']) == (404, 'proxy_not_found')
+
+
+@pytest.mark.parametrize(('asn', 'network', 'is_known'), [
+    (24940, 'Hetzner Online GmbH', True),
+    (3320, 'Deutsche Telekom AG', False),
+    (None, None, False),
+])
+def test_proxy_names_owner_of_network(client, manager, asn: int | None, network: str | None, is_known: bool):
+    """В проверке прокси владелец сети и дата-центр ли это по таблице, у старой проверки владельца нет."""
+    proxy_id = client.post('/api/proxies', json={'proxies': ['203.0.113.10:1']}).json()['proxies'][0]['proxy_id']
+    geo = GeoInfo(ip='203.0.113.9', country_code='DE', timezone='Europe/Berlin', asn=asn, network=network)
+    manager.store.save_proxy_check(proxy_id=proxy_id, check=ProxyCheck(is_ok=True, geo=geo))
+    check = client.get(f'/api/proxies/{proxy_id}').json()['check']
+    assert (check['asn'], check['network'], check['is_known_data_center']) == (asn, network, is_known)
 
 
 def test_rotate_without_link_refused(client):
@@ -686,6 +727,30 @@ def test_new_profile_takes_default_browser(client, abs_state, has_abs: bool, bro
     assert client.post('/api/profiles', json={'name': 'shop-1'}).json()['browser'] == browser
     chosen = client.put('/api/profiles/shop-1', json={'browser': 'chromium'}).json()
     assert (chosen['browser'], client.put('/api/profiles/shop-1', json={}).json()['browser']) == ('chromium',) * 2
+
+
+def test_extension_of_one_profile(client, manager: ProfileManager):
+    """Расширение выбирается по имени из списка: в списке видно, кто его грузит, а null возвращает все общие."""
+    store = manager.store
+    for path in (store.extensions_path / 'ads', store.picked_extensions_path / 'sample-wallet'):
+        path.mkdir(parents=True)
+        manifest = {'manifest_version': 3, 'name': path.name, 'version': '1.2.0', 'permissions': ['storage'], 'host_permissions': ['https://*/*']}
+        (path / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+    (store.extensions_path / 'ads' / 'manifest.json').write_text('{', encoding='utf-8')
+    shop = client.post('/api/profiles', json={'name': 'shop', 'extension_names': ['sample-wallet']}).json()
+    other = client.post('/api/profiles', json={'name': 'other'}).json()
+    assert (shop['settings']['extension_names'], shop['settings']['extensions']) == (['sample-wallet'], True)
+    ads, wallet = client.get('/api/extensions').json()
+    assert (ads['name'], ads['every_profile'], ads['profile_ids'], ads['extension_id']) == ('ads', True, [other['profile_id']], None)
+    assert ads['problem'] == 'manifest.json is broken at line 1.'
+    assert (wallet['every_profile'], wallet['profile_ids'], wallet['problem']) == (False, [shop['profile_id']], None)
+    assert wallet['permissions'] == ['storage', 'https://*/*']
+    refused = client.patch('/api/profiles/shop', json={'extension_names': ['sample-walet'], 'notes': 'x'})
+    assert (refused.status_code, refused.json()['code']) == (400, 'bad_extension')
+    assert refused.json()['detail'] == 'The app has no extension "sample-walet". It has: ads, sample-wallet'
+    assert client.get('/api/profiles/shop').json()['settings']['notes'] == ''
+    changed = client.patch('/api/profiles/shop', json={'extension_names': None}).json()
+    assert (changed['settings']['extension_names'], changed['settings']['extensions']) == (None, True)
 
 
 def test_devices_fit_profiles(client):
@@ -788,6 +853,8 @@ def test_guide_lists_whole_contract(client):
 
 @pytest.mark.parametrize(('heading', 'model'), [
     ('### Choose the device', AppInfo),
+    ('### See what sites saw', HistoryEvent),
+    ('### Move cookies', StorageState),
     ('## The profile', ProfileSummary),
     ('## The proxy', ProxySummary),
     ('## Reset', ExitChange),
@@ -799,6 +866,19 @@ def test_guide_answer_matches_model(heading: str, model: type[BaseModel]):
     answer = json.loads(re.search(r'```json\n(.*?)```', section, flags=re.DOTALL)[1])
     model.model_validate(answer)
     assert set(answer) == set(model.model_fields)
+
+
+def test_history_starts_with_newest_event(client, manager):
+    """Ручка отдаёт все поля каждой записи, новые первыми, а чужое имя получает profile_not_found."""
+    profile_id = client.put('/api/profiles/shop-1', json={}).json()['profile_id']
+    assert client.get('/api/profiles/shop-1/history').json() == []
+    manager.history.add_cookies(profile_id=profile_id, cookie_count=211)
+    manager.history.add_reset(profile_id)
+    events = client.get('/api/profiles/shop-1/history').json()
+    assert [(event['event'], event['cookie_count']) for event in events] == [('reset', None), ('cookies_imported', 211)]
+    assert events[0].keys() == HistoryEvent.model_fields.keys()
+    refused = client.get('/api/profiles/shop-2/history')
+    assert (refused.status_code, refused.json()['code']) == (404, 'profile_not_found')
 
 
 @pytest.mark.parametrize(('method', 'path', 'body', 'is_kept'), [
@@ -853,3 +933,93 @@ def test_trailing_slash_leads_to_path(client):
     assert client.post('/api/profiles', json={'name': 'shop-2'}).status_code == 200
     assert [item['name'] for item in client.get('/api/profiles/?tag=shop').json()] == ['shop-1']
     assert client.get('/api/nothing/').json()['code'] == 'path_not_found'
+
+
+def test_cookies_move_between_profiles(client, browser: FakeBrowser):
+    """Ответ GET одного профиля это готовое тело PUT другого, повторный запрос ничего не удваивает."""
+    client.put('/api/profiles/shop-1', json={})
+    client.put('/api/profiles/shop-2', json={})
+    cookies = [make_cookie('sid', sameSite='Lax'), make_cookie('chat', 'widget.example', partitionKey='https://shop.example', _crHasCrossSiteAncestor=True)]
+    assert client.put('/api/profiles/shop-1/cookies', json={'cookies': cookies}).json() == {'saved': 2, 'skipped': []}
+    state = client.get('/api/profiles/shop-1/cookies').json()
+    assert state == {'cookies': cookies, 'origins': [], 'bound_sites': [], 'unreadable_count': 0}
+    for _ in range(2):
+        assert client.put('/api/profiles/shop-2/cookies', json=state).json()['saved'] == 2
+        assert client.get('/api/profiles/shop-2/cookies').json() == state
+
+
+@pytest.mark.parametrize(('query', 'media_type', 'start'), [
+    ('', 'application/json', '{"cookies":[{'),
+    ('?format=json', 'application/json', '[\n  {\n    "domain"'),
+    ('?format=netscape', 'text/plain; charset=utf-8', '# Netscape HTTP Cookie File\n'),
+])
+def test_cookies_never_cached(client, browser: FakeBrowser, query: str, media_type: str, start: str):
+    """Каждый формат отдаётся как вход: ни браузер, ни прокси по дороге его не сохраняют."""
+    client.put('/api/profiles/shop-1', json={})
+    client.put('/api/profiles/shop-1/cookies', json={'cookies': [make_cookie('sid')]})
+    answer = client.get(f'/api/profiles/shop-1/cookies{query}')
+    assert answer.text.startswith(start)
+    assert (answer.headers['content-type'], answer.headers['cache-control']) == (media_type, 'no-store')
+
+
+def test_cookies_of_one_site(client, browser: FakeBrowser):
+    """?site= отдаёт cookies этого сайта и его поддоменов, адрес страницы тоже годится."""
+    client.put('/api/profiles/shop-1', json={})
+    cookies = [make_cookie('sid', '.shop.example'), make_cookie('cart', 'pay.shop.example'), make_cookie('other', 'mail.example')]
+    client.put('/api/profiles/shop-1/cookies', json={'cookies': cookies})
+    for site in ('shop.example', 'https://shop.example/login'):
+        answer = client.get('/api/profiles/shop-1/cookies', params={'site': site})
+        assert {cookie['name'] for cookie in answer.json()['cookies']} == {'sid', 'cart'}
+
+
+def test_bad_cookies_named_good_saved(client, browser: FakeBrowser):
+    """Просроченная cookie названа с номером, соседние сохранены, список без единой годной это ноль, а не ошибка."""
+    client.put('/api/profiles/shop-1', json={})
+    late = make_cookie('late', expires=1_600_000_000)
+    refusal = {'item': 2, 'name': 'late', 'domain': 'shop.example', 'reason': 'it has expired'}
+    answer = client.put('/api/profiles/shop-1/cookies', json={'cookies': [make_cookie('sid'), late]})
+    assert answer.json() == {'saved': 1, 'skipped': [refusal]}
+    answer = client.put('/api/profiles/shop-1/cookies', json={'cookies': [late]})
+    assert (answer.status_code, answer.json()) == (200, {'saved': 0, 'skipped': [{**refusal, 'item': 1}]})
+
+
+@pytest.mark.parametrize('is_text', [False, True])
+def test_half_of_emoji_is_named(client, browser: FakeBrowser, is_text: bool):
+    """Половина эмодзи в имени, списком или текстом файла: cookie пропущена с причиной, а не ошибка сервера."""
+    client.put('/api/profiles/shop-1', json={})
+    cookies = [make_cookie('sid'), make_cookie('a\ud83d')]
+    body = json.dumps({'cookies': json.dumps(cookies) if is_text else cookies})
+    answer = client.put('/api/profiles/shop-1/cookies', content=body, headers={'Content-Type': 'application/json'})
+    refusal = {'item': 2, 'name': 'a?', 'domain': 'shop.example', 'reason': 'it has a character that browsers refuse'}
+    assert (answer.status_code, answer.json()) == (200, {'saved': 1, 'skipped': [refusal]})
+
+
+@pytest.mark.parametrize(('method', 'query', 'body', 'status', 'code', 'text'), [
+    ('PUT', '', {'cookies': f'sid={SECRET}; lang=en'}, 400, 'bad_cookies', 'This is a Cookie header'),
+    ('PUT', '', {'cookies': '[{"name": "sid",'}, 400, 'bad_cookies', 'This JSON is broken at line 1'),
+    ('PUT', '', {'cookies': ''}, 400, 'bad_cookies', 'no cookies in an empty text'),
+    ('PUT', '', {'cookies': [{'sid': SECRET}]}, 400, 'bad_cookies', 'Item 1 of this JSON is not a cookie'),
+    pytest.param('PUT', '', {'cookies': '[' * 200_000}, 400, 'bad_cookies', 'no cookies in this JSON', id='deep JSON'),
+    ('PUT', '', {'cookies': [SECRET]}, 422, 'invalid_request', 'valid dictionary'),
+    ('PUT', '', {'cookies': [], 'replase': True}, 422, 'invalid_request', 'Known: bound_sites, cookies'),
+    ('GET', '?site=my shop', None, 422, 'invalid_request', 'is not a site. Write one like shop.example.'),
+    ('GET', '?format=csv', None, 422, 'invalid_request', "'json', 'playwright' or 'netscape'"),
+])
+def test_wrong_cookies_explained(client, method: str, query: str, body: dict | None, status: int, code: str, text: str):
+    """Отказ говорит, что не так с файлом или параметром, и не повторяет значений."""
+    client.put('/api/profiles/shop-1', json={})
+    answer = client.request(method, f'/api/profiles/shop-1/cookies{query}', json=body)
+    assert (answer.status_code, answer.json()['code']) == (status, code)
+    assert text in answer.text
+    assert SECRET not in answer.text
+
+
+def test_unreadable_cookies_refuse_import(client, browser: FakeBrowser):
+    """Cookies другого компьютера: чтение отдаёт остальные и называет число, запись отказывает с кодом."""
+    client.put('/api/profiles/shop-1', json={})
+    client.put('/api/profiles/shop-1/cookies', json={'cookies': [make_cookie('sid'), make_cookie('other', 'mail.example')]})
+    browser.foreign_domains = {'mail.example'}
+    state = client.get('/api/profiles/shop-1/cookies').json()
+    assert ([cookie['name'] for cookie in state['cookies']], state['unreadable_count']) == (['sid'], 1)
+    answer = client.put('/api/profiles/shop-1/cookies', json={'cookies': [make_cookie('lang')]})
+    assert (answer.status_code, answer.json()['code']) == (409, 'cookies_unreadable')

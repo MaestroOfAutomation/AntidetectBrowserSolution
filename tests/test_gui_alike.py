@@ -15,7 +15,7 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
 from antidetect.structures import AlikeProfiles, BrowserKind, FingerprintPlatform, Profile
-from tests.conftest import needs_posix
+from tests.conftest import add_browser_data, needs_posix
 
 PC = {'browser': BrowserKind.ABS, 'fingerprint_platform': FingerprintPlatform.WINDOWS, 'device': 'windows-rtx-3060'}
 OLD_MAC = {'browser': BrowserKind.ABS, 'device_table': 1}
@@ -129,9 +129,7 @@ async def test_used_profiles_are_not_picked(state: GuiState, undos: dict[str, Ca
     """Рабочие аккаунты сами не отмечены: устройство меняет только тот, кого выбрал человек."""
     profiles = add_profiles(state, {'A': PC, 'B': PC, 'C': PC, 'New': PC})
     for name in ('A', 'B', 'C'):
-        browser_path = state.manager.store.determine_browser_path(profiles[name])
-        browser_path.mkdir(parents=True)
-        (browser_path / 'Local State').touch()
+        add_browser_data(store=state.manager.store, profile=profiles[name])
     dialog = AlikeDialog(state=state, actions=FingerprintActions(state))
     alike_by_id = state.manager.checker.alike.find_all()
     async with user_simulation(lambda: dialog.show(alike_by_id)) as user:

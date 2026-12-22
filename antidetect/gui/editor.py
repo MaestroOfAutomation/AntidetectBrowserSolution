@@ -33,12 +33,11 @@ from antidetect.gui.constants import (
     SEED_HINT,
     SYSTEM_HINT,
     TIMEZONE_FORMAT_ERROR,
-    TRAFFIC_HINT_BY_LEVEL,
-    TRAFFIC_TITLE_BY_LEVEL,
     TYPED_PROFILE_FIELDS,
     WEBRTC_TITLE_BY_POLICY,
 )
 from antidetect.gui.device import DeviceFields
+from antidetect.gui.extensions import ExtensionField
 from antidetect.gui.fingerprint import FingerprintActions, FingerprintSummarizer
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.launch import ProfileStarter
@@ -68,9 +67,7 @@ from antidetect.structures import (
     ExitReport,
     FingerprintPlatform,
     Profile,
-    StickyExit,
     StickyState,
-    TrafficSaving,
     parse_language,
 )
 
@@ -179,6 +176,16 @@ class ProfileEditor:
         self.proxy_field.refresh()
         self.browser_field.refresh()
 
+    def _determine_place(self) -> tuple[object, ...]:
+        """
+        Return the OS and the exit of the form, a device is free or taken there.
+        """
+        return (
+            self.form.fingerprint_platform,
+            self.form.proxy_id or None,
+            self.form.sticky_session,
+        )
+
     def _open_form(self, profile: Profile):
         """
         Make the form of a profile with its own autosave.
@@ -205,6 +212,10 @@ class ProfileEditor:
         self.old_login: tuple[str, int | None] = ('', None)
         self.opened_form: tuple[object, ...] = dataclasses.astuple(self.form)
         self.shown_key: tuple[object, ...] | None = None
+        self.seed_by_place: dict[tuple[object, ...], int] = {}
+        self.drawn_seed: int | None = profile.seed if self.is_draft else None
+        if self.is_draft:
+            self.seed_by_place[self._determine_place()] = profile.seed
 
     def _generate_form_profile(self) -> Profile:
         """
@@ -212,12 +223,13 @@ class ProfileEditor:
         """
         return self.mapper.generate_profile(self.profile)
 
-    def _keep_draft_exit(self, profile_id: str, sticky_exit: StickyExit):
+    def _take_session(self, profile_id: str, changes: dict[str, object]):
         """
-        Keep the exit that a check found for a profile that is not saved yet.
+        Take what a check found about the session of a profile, a saved one has it already.
         """
         if self.is_draft and self.profile.profile_id == profile_id:
-            self.profile = self.profile.model_copy(update={'sticky_exit': sticky_exit})
+            self.profile = self.profile.model_copy(update=changes)
+            self._load({'sticky_session', 'replaces_session'} & changes.keys())
 
     def _merge_outside_changes(self):
         """
@@ -339,9 +351,14 @@ class ProfileEditor:
         self.identity_bar.set_visibility(bool(old_identity))
         if old_identity:
             self._show_old_ip()
-        has_data: bool = self.store.has_browser_data(self.profile)
-        self.reset_button.set_enabled(has_data)
-        self.renew_button.set_text('New fingerprint…' if has_data else 'New fingerprint')
+        self.reset_button.set_enabled(
+            self.store.has_saved_data(self.profile),
+        )
+        self.renew_button.set_text(
+            'New fingerprint…'
+            if self.store.has_browser_data(self.profile)
+            else 'New fingerprint',
+        )
 
     def _can_choose_mac(self) -> bool:
         """
@@ -358,6 +375,26 @@ class ProfileEditor:
         )
 
         return ChromeSetup(self.store.settings).is_other_mac(profile)
+
+    def _draw_free_device(self):
+        """
+        Draw the device of a new profile for another OS or exit, a chosen one stays.
+        """
+        place: tuple[object, ...] = self._determine_place()
+        if (
+            self.form.seed != self.drawn_seed
+            or self.form.seed == self.seed_by_place.get(place)
+        ):
+            return
+
+        profile: Profile = self._generate_form_profile()
+        if profile.device or profile.fingerprint_config:
+            return
+
+        if place not in self.seed_by_place:
+            self.seed_by_place[place] = self.store.draw_seed(profile)
+        self.drawn_seed = self.form.seed = self.seed_by_place[place]
+        self.mapper.device_fields.refresh()
 
     def _show_summary(self):
         """
@@ -388,14 +425,10 @@ class ProfileEditor:
         )
         self.seed_label.set_text(SEED_HINT if has_noise else SEED_DEVICE_HINT)
         self.config_row.set_visibility(is_abs)
-        self.traffic_label.set_text(
-            TRAFFIC_HINT_BY_LEVEL[self.form.save_traffic],
-        )
-        is_risky: bool = self.form.save_traffic is not TrafficSaving.OFF
-        self.traffic_label.classes(replace='hint warn' if is_risky else 'hint')
         self.proxy_field.refresh()
         self.sticky_field.refresh()
         self.browser_field.refresh()
+        self.extension_field.refresh()
         summary: FingerprintSummary = self.summarizer.summarize(
             self._generate_form_profile(),
         )
@@ -430,6 +463,7 @@ class ProfileEditor:
             self.autosave.save_if_due()
             self._show_state()
         self._show_problems()
+        self._draw_free_device()
         self._show_summary()
 
     def _save(self):
@@ -577,7 +611,7 @@ class ProfileEditor:
             config = None
         changes: dict[str, object] = self.store.generate_fingerprint_changes(
             fingerprint_config=config or {},
-            seed=self.store.draw_seed(self.profile),
+            seed=self.store.draw_seed(self._generate_form_profile()),
         )
         if config is not None:
             self.form.fingerprint_config = self.mapper.generate_config_text(
@@ -587,6 +621,9 @@ class ProfileEditor:
         self.form.device_table = changes['device_table']
         self.form.device = ''
         self.mapper.device_fields.refresh()
+        if self.is_draft:
+            self.seed_by_place = {self._determine_place(): self.form.seed}
+            self.drawn_seed = self.form.seed
         self._save()
 
     async def _check(self):
@@ -642,7 +679,8 @@ class ProfileEditor:
             state_line: SessionStateLine = SessionStateLine(
                 state=self.state,
                 get_profile=self._generate_form_profile,
-                on_draft_exit=self._keep_draft_exit,
+                on_try=self._save,
+                on_change=self._take_session,
             )
             self.proxy_field.state_line = state_line
             self.proxy_field.render()
@@ -837,10 +875,12 @@ class ProfileEditor:
                 ui.label('One per line, opened when there are no saved tabs.').classes('hint')
             self._add_window_row()
             with PropertySheet.add_row('Extensions'):
-                ui.switch('Load unpacked extensions').bind_value(
-                    self.form,
-                    'extensions',
-                ).props('dense')
+                self.extension_field = ExtensionField(
+                    state=self.state,
+                    form=self.form,
+                    generate_profile=self._generate_form_profile,
+                )
+                self.extension_field.render()
             with PropertySheet.add_row('Automation'):
                 ui.switch('Open a CDP port for Playwright and Puppeteer').bind_value(
                     self.form,
@@ -849,11 +889,6 @@ class ProfileEditor:
             with PropertySheet.add_row('Memory'):
                 ui.switch('Save memory').bind_value(self.form, 'lean').props('dense')
                 ui.label(LEAN_HINT).classes('hint')
-            with PropertySheet.add_row('Proxy traffic'):
-                traffic_select: ui.select = ui.select(TRAFFIC_TITLE_BY_LEVEL)
-                traffic_select.bind_value(self.form, 'save_traffic')
-                PropertySheet.name_control(control=traffic_select, title='Proxy traffic')
-                self.traffic_label = ui.label().classes('hint')
             self._add_fingerprint_rows()
             if not self.is_draft:
                 self._add_profile_facts()

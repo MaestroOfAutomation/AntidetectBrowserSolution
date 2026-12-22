@@ -1,19 +1,24 @@
+from collections import Counter
 from collections.abc import Callable
 
 from nicegui import ui
 
 from antidetect.constants import OWN_EXIT_KINDS
 from antidetect.gui.constants import (
+    FIRST_IP_TEXT,
     NO_PORT_TEXT,
     OWN_IP_TEXT,
     PORTS_SHORT_TEXT,
+    PROVIDER_CHANGES_IPS_TEXT,
     REPLACED_PROXY_TEXT,
+    SAME_EXIT_TEXT,
     SHARED_IP_TEXT_BY_KIND,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.proxy_field import ProxyField
+from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import ProfileForm, ProxyForm
+from antidetect.gui.structures import ExitNotice, ProfileForm, ProxyForm
 from antidetect.gui.widgets import Buttons, PropertySheet, Toast
 from antidetect.proxy import ProxyFormatError
 from antidetect.proxy_family import ProxyFamilies
@@ -28,6 +33,7 @@ class IpPreview:
 
     def __init__(self, state: GuiState):
         self.families: ProxyFamilies = state.families
+        self.texts: SessionText = SessionText(state)
         self.keep_one_ip: bool = True
         self.entries: list[ProxyEntry] = []
         self.profile_count: int = 0
@@ -43,29 +49,61 @@ class IpPreview:
         """
         return self.switch_line.visible and self.keep_one_ip
 
+    def _generate_ports_text(self) -> str:
+        """
+        Generate how many profiles get no port of a range.
+        """
+        if self.profile_count == 1:
+            return NO_PORT_TEXT
+
+        return PORTS_SHORT_TEXT.format(
+            left_count=self.left_count,
+            count=self.profile_count,
+        )
+
+    def _is_session_free(self, entry: ProxyEntry) -> bool:
+        """
+        Check if the next profile keeps the session id of a login: 'user-session-abc123'.
+        """
+        return (
+            self.families.determine_kind(entry) is FamilyKind.SESSION
+            and not self.families.has_choice(entry)
+            and not self.families.list_profiles(entry.proxy_id)
+        )
+
     def _generate_text(self) -> str:
         """
         Generate which IPs the profiles get: 'All 3 profiles get the same IP.'.
         """
         count: int = self.profile_count
-        if self.left_count:
-            return NO_PORT_TEXT if count == 1 else PORTS_SHORT_TEXT.format(
-                left_count=self.left_count,
-                count=count,
-            )
-
-        if count < 2 or not self.entries:
+        if not self.entries or not count:
             return ''
+
+        entry: ProxyEntry = self.entries[0]
+        is_single: bool = len(self.entries) == 1
+        if self.switch_line.visible and not self.keep_one_ip:
+            return PROVIDER_CHANGES_IPS_TEXT.format(
+                provider=self.texts.name_provider(entry) if is_single else 'The provider',
+            )
 
         kinds: set[FamilyKind] = {
             self.families.determine_kind(entry)
             for entry in self.entries
         }
-        is_own: bool = kinds <= OWN_EXIT_KINDS
-        if is_own and (self.is_kept or FamilyKind.SESSION not in kinds):
+        notice: ExitNotice = self.texts.describe_address(entry)
+        if is_single and notice.is_warning:
+            return notice.text
+
+        if count < 2:
+            return ''
+
+        if is_single and self._is_session_free(entry):
+            return FIRST_IP_TEXT
+
+        if kinds <= OWN_EXIT_KINDS:
             return OWN_IP_TEXT
 
-        if len(self.entries) == 1:
+        if is_single:
             return SHARED_IP_TEXT_BY_KIND[kinds.pop()].format(count=count)
 
         if len(self.entries) >= count:
@@ -73,13 +111,60 @@ class IpPreview:
 
         return f'{count} profiles share {len(self.entries)} proxies.'
 
+    def _is_checked_exit_used(self, entry: ProxyEntry) -> bool:
+        """
+        Check if a new profile of a proxy gets the exit IP that its last check found.
+        """
+        if not entry.check or not entry.check.geo or entry.check.ip_changes:
+            return False
+
+        if self.families.determine_kind(entry) not in OWN_EXIT_KINDS:
+            return True
+
+        return self._is_session_free(entry)
+
+    def _generate_same_exit_text(self) -> str:
+        """
+        Generate how many proxies lead to one exit IP, '' when each has its own.
+        """
+        count_by_ip: Counter[str] = Counter(
+            entry.check.geo.ip
+            for entry in self.entries
+            if self._is_checked_exit_used(entry)
+        )
+        shared_counts: list[int] = [
+            count
+            for count in count_by_ip.values()
+            if count > 1
+        ]
+        if not shared_counts or not self.profile_count:
+            return ''
+
+        exits_text: str = 'the same exit IP'
+        if len(shared_counts) > 1:
+            exits_text = f'only {len(shared_counts)} exit IPs'
+
+        return SAME_EXIT_TEXT.format(
+            count=sum(shared_counts),
+            exits=exits_text,
+        )
+
     def _refresh(self):
         """
         Show the text for the present choice.
         """
-        text: str = self._generate_text()
+        warning: str = (
+            self._generate_ports_text()
+            if self.left_count
+            else self._generate_same_exit_text()
+        )
+        text: str = warning or self._generate_text()
+        is_warning: bool = bool(warning) or (
+            len(self.entries) == 1
+            and self.texts.describe_address(self.entries[0]).is_warning
+        )
         self.label.set_text(text)
-        self.label.classes(replace='text-line warn' if self.left_count else 'text-line')
+        self.label.classes(replace='text-line warn' if is_warning else 'text-line')
         self.row.set_visibility(bool(text) or self.switch_line.visible)
 
     def show(
@@ -87,18 +172,22 @@ class IpPreview:
         entries: list[ProxyEntry],
         profile_count: int,
         left_count: int,
+        owners: list[Profile],
     ):
         """
         Show what so many profiles get from proxies, 'left_count' of them get no port.
         """
+        urls: list[str] = [entry.url for entry in entries]
+        if urls != [entry.url for entry in self.entries]:
+            self.keep_one_ip = not owners or any(
+                owner.sticky_session
+                for owner in owners
+            )
         self.entries = entries
         self.profile_count = profile_count
         self.left_count = left_count
-        has_sessions: bool = any(
-            self.families.determine_kind(entry) is FamilyKind.SESSION
-            for entry in entries
-        )
-        self.switch_line.set_visibility(has_sessions and bool(profile_count))
+        has_choice: bool = any(map(self.families.has_choice, entries))
+        self.switch_line.set_visibility(has_choice and bool(profile_count))
         self._refresh()
 
     def render(self):
@@ -109,7 +198,6 @@ class IpPreview:
             with ui.element('div').classes('sheet-line') as self.switch_line:
                 keep_switch: ui.switch = ui.switch('Keep one IP').props('dense')
                 keep_switch.bind_value(self, 'keep_one_ip')
-                ui.label('Experimental').classes('hint')
             self.label = ui.label().props('role=status')
         keep_switch.on_value_change(self._refresh)
 
@@ -265,10 +353,16 @@ class ProxyDialog:
         self.replaced_label.set_text(
             self._generate_replaced_text(entries=entries, profiles=profiles),
         )
+        picked_ids: set[str] = {entry.proxy_id for entry in entries}
         self.preview.show(
             entries=entries,
             profile_count=count,
             left_count=left_count,
+            owners=[
+                profile
+                for profile in profiles
+                if profile.proxy_id in picked_ids
+            ],
         )
         is_picked: bool = bool(entries)
         if not self.given_proxy_ids and not entries:
@@ -320,6 +414,11 @@ class ProxyDialog:
                 )
             self.state.forget_problem(profile.profile_id)
         self.dialog.close()
+        if proxy_ids:
+            self.proxy_field.actions.try_sessions(
+                profile_ids=[profile.profile_id for profile in profiles],
+                client=self.dialog.client,
+            )
         if self.on_used:
             self.on_used()
         self.state.mark_changed()

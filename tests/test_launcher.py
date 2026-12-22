@@ -1,8 +1,10 @@
 import asyncio
+import json
 import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from patchright.async_api import Error as PlaywrightError
@@ -18,7 +20,19 @@ from antidetect.display import VirtualDisplay
 from antidetect.driver import DriverPatcher
 from antidetect.launcher import LAUNCH_ERRORS, Launcher
 from antidetect.store import Store
-from antidetect.structures import BrowserKind, Profile, Settings
+from antidetect.structures import (
+    BrowserKind,
+    HeadlessDisplay,
+    LaunchPlan,
+    Profile,
+    Settings,
+)
+
+
+@pytest.fixture(autouse=True)
+def original_driver(monkeypatch: pytest.MonkeyPatch):
+    """Драйвер patchright остаётся как есть: его копия в домашней папке занимает десятки мегабайт."""
+    monkeypatch.setattr(DriverPatcher, 'install', lambda _: None)
 
 
 class FakePage:
@@ -30,6 +44,55 @@ class FakePage:
     async def bring_to_front(self):
         """Вкладку закрыли раньше, чем она получила фокус."""
         raise PlaywrightError('Target page, context or browser has been closed')
+
+
+class FakeDevtools:
+    """DevTools браузера, который взял из ключа только папку own, а broken не грузит и командой."""
+
+    def __init__(self, own_path: Path, has_commands: bool):
+        self.own_path = own_path
+        self.has_commands = has_commands
+        self.is_detached = False
+
+    def new_browser_cdp_session(self):
+        """Сам себе браузер."""
+        return self
+
+    def send(self, method: str, parameters: dict | None = None) -> dict:
+        """Отвечает на команды про расширения, как Chrome."""
+        if not self.has_commands:
+            raise PlaywrightError(f'CDPSession.send: Protocol error ({method}): Method not available.')
+
+        if method == 'Extensions.getExtensions':
+            return {'extensions': [{'path': str(self.own_path)}]}
+
+        if parameters['path'].endswith('broken'):
+            raise PlaywrightError(f'CDPSession.send: Protocol error ({method}): Manifest is not valid JSON.')
+
+        return {'id': 'mdhk'}
+
+    def detach(self):
+        """Запоминает, что сессию закрыли."""
+        self.is_detached = True
+
+
+def make_plan(
+    tmp_path: Path,
+    browser: BrowserKind = BrowserKind.CHROMIUM,
+    headless: bool = False,
+    extension_names: tuple[str, ...] = (),
+) -> LaunchPlan:
+    """План запуска без прокси."""
+    return ChromeSetup(Settings()).generate_plan(
+        profile=Profile(name='Shop', browser=browser),
+        user_data_dir=tmp_path,
+        proxy=None,
+        browser_proxy=None,
+        geo=None,
+        headless=headless,
+        cdp=False,
+        extension_paths=[str(tmp_path / name) for name in extension_names],
+    )
 
 
 class FakePlaywright:
@@ -100,7 +163,6 @@ async def test_refused_identity_explained(
     message: str,
 ):
     """abs без личности выходит с кодом 78 и строкой в stderr, пользователь видит причину, а не журнал patchright."""
-    monkeypatch.setattr(DriverPatcher, 'install', lambda _: None)
     abs_path = tmp_path / 'abs'
     abs_path.write_text(f"#!/bin/sh\necho '{output}' >&2\nexit 78\n", encoding='utf-8')
     abs_path.chmod(0o755)
@@ -145,7 +207,7 @@ async def test_virtual_screen_has_window(tmp_path: Path, monkeypatch: pytest.Mon
     async def start(display: VirtualDisplay):
         display.name = ':100'
 
-    async def launch_context(_: Launcher, options: dict):
+    async def launch_context(_: Launcher, plan: LaunchPlan, options: dict):
         launched.append(options)
         raise PlaywrightError('Browser closed')
 
@@ -165,6 +227,68 @@ async def test_virtual_screen_has_window(tmp_path: Path, monkeypatch: pytest.Mon
     assert launched[0]['env']['DISPLAY'] == ':100'
     assert not launched[0]['headless']
     assert '--allow-pre-commit-input' not in launched[0]['args']
+
+
+@pytest.mark.parametrize('is_async', [True, False])
+@pytest.mark.parametrize('output', [
+    "Chromium sandboxing failed!\nTo avoid the sandboxing issue, use 'chromiumSandbox: false' option",
+    '[7:7:1222/161607.1:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:130] No usable sandbox! If you are running',
+    'Failed to move to new namespace: PID namespaces supported, Network namespace supported, but failed: errno = Operation not permitted',
+])
+async def test_forbidden_sandbox_explained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool, output: str,
+):
+    """Ubuntu и Docker не дают Chromium песочницу. Совет драйвера, поменять опцию patchright, пользователю не выполнить."""
+    playwright = MagicMock(stop=AsyncMock() if is_async else MagicMock())
+    playwright.chromium.launch_persistent_context.side_effect = PlaywrightError(
+        f'BrowserType.launch_persistent_context: Failed to launch the browser process.\nBrowser logs:\n{output}',
+    )
+    monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: MagicMock(start=AsyncMock(return_value=playwright)))
+    monkeypatch.setattr('antidetect.library.sync_playwright', lambda: MagicMock(start=MagicMock(return_value=playwright)))
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
+    library = AsyncAntidetect if is_async else Antidetect
+    session = library(browser='chromium', user_data_dir=tmp_path)
+    with pytest.raises(PlaywrightError, match='^This system does not let the browser make its sandbox.*ANTIDETECT_NO_SANDBOX=1$'):
+        await (session.__aenter__() if is_async else asyncio.to_thread(session.__enter__))
+
+
+async def test_busy_port_file_read_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Chrome в Windows ещё ставит файл порта на место, и чтение отвечает отказом: запуск ждёт, а не падает."""
+    (tmp_path / 'DevToolsActivePort').write_text('9222\n/devtools/browser/1')
+    read_text = Path.read_text
+    refusals = [PermissionError(13, 'Permission denied'), FileNotFoundError(2, 'No such file or directory')]
+
+    def read_busy(port_path: Path, encoding: str) -> str:
+        if refusals:
+            raise refusals.pop()
+
+        return read_text(port_path, encoding=encoding)
+
+    monkeypatch.setattr(Path, 'read_text', read_busy)
+    cdp_url = await Launcher(Settings()).read_cdp_url(tmp_path)
+    assert cdp_url == 'ws://127.0.0.1:9222/devtools/browser/1'
+
+
+@pytest.mark.filterwarnings('ignore:Sites can still notice')
+@pytest.mark.parametrize('is_async', [True, False])
+async def test_display_known_before_preferences(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool):
+    """Место и размер окна лежат в настройках браузера, поэтому экран браузера без окна известен до их записи."""
+    display = HeadlessDisplay(width=1920, height=1080, scale=1.0, menu_bar_height=0, taskbar_height=48)
+
+    def add_display(_: ChromeSetup, plan: LaunchPlan) -> LaunchPlan:
+        return plan._replace(headless_display=display, window=(1100, 700))
+
+    monkeypatch.setattr(ChromeSetup, 'add_headless_display', add_display)
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
+    monkeypatch.setattr('antidetect.launcher.async_playwright', MagicMock(side_effect=PlaywrightError('No browser')))
+    monkeypatch.setattr('antidetect.library.sync_playwright', MagicMock(side_effect=PlaywrightError('No browser')))
+    library = AsyncAntidetect if is_async else Antidetect
+    session = library(browser='chromium', user_data_dir=tmp_path, headless=True)
+    with pytest.raises(PlaywrightError, match='No browser'):
+        await (session.__aenter__() if is_async else asyncio.to_thread(session.__enter__))
+    preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
+    placement = preferences['browser']['window_placement']
+    assert (placement['right'] - placement['left'], placement['bottom'] - placement['top']) == (1100, 700)
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='abs здесь — скрипт sh')
@@ -190,25 +314,175 @@ async def test_folder_of_live_container_untouched(tmp_path: Path, monkeypatch: p
     assert not list(browser_path.glob('**/*'))
 
 
-async def test_lost_first_tab_stops_driver(monkeypatch: pytest.MonkeyPatch):
+async def test_lost_first_tab_stops_driver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Браузер запустился, а первая вкладка умерла: драйвер с браузером не остаётся работать."""
     playwright = FakePlaywright()
-    monkeypatch.setattr(DriverPatcher, 'install', lambda _: None)
     monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: playwright)
-    monkeypatch.setattr('antidetect.launcher.FocusGuard.attach', lambda _: None)
+    monkeypatch.setattr('antidetect.launcher.FocusGuard.attach', lambda context, has_real_focus: None)
     with pytest.raises(PlaywrightError):
-        await Launcher(Settings())._launch_context({'focus_control': True})
+        await Launcher(Settings())._launch_context(plan=make_plan(tmp_path), options={'focus_control': True})
     assert playwright.is_stopped
 
 
+@pytest.mark.parametrize(
+    ('browser', 'headless', 'replaced'),
+    [
+        (BrowserKind.CHROME, False, 1),
+        (BrowserKind.CHROME, True, 0),
+        (BrowserKind.CHROMIUM, False, 0),
+    ],
+)
+async def test_tab_with_bar_replaced(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser: BrowserKind,
+    headless: bool,
+    replaced: int,
+):
+    """Плашка о ключе забирает у страниц первой вкладки 56 точек высоты."""
+    context = AsyncMock()
+    playwright = FakePlaywright()
+    playwright.launch_persistent_context = AsyncMock(return_value=context)
+    replace_first_tab = AsyncMock()
+    monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: playwright)
+    monkeypatch.setattr(Launcher, '_replace_first_tab', replace_first_tab)
+    plan = make_plan(tmp_path, browser=browser, headless=headless)
+    options = {'focus_control': False}
+    assert await Launcher(Settings())._launch_context(plan=plan, options=options) == (playwright, context)
+    assert replace_first_tab.await_count == replaced
+
+
+class FakeTab:
+    """Вкладка Chrome: о новой странице драйвер узнаёт раньше, чем сам браузер отвечает о ней."""
+
+    def __init__(self, answers: list[str | Exception]):
+        self.answers = answers
+        self.commands: list[str] = []
+
+    def send(self, command: str, _params: dict | None = None) -> dict | None:
+        self.commands.append(command)
+        if command != 'Page.getNavigationHistory':
+            return None
+
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+
+        return {'entries': [{'userTypedURL': url} for url in answer.split()]}
+
+
+@pytest.mark.parametrize('is_async', [True, False])
+@pytest.mark.parametrize(('error', 'answers', 'resets'), [
+    (None, ['chrome://newtab/'], 1),
+    (None, ['about:blank', 'about:blank chrome://newtab/', 'chrome://newtab/'], 3),
+    (None, [PlaywrightError('Protocol error: Not attached to an active page'), 'chrome://newtab/'], 2),
+    (PlaywrightError('Page.goto: net::ERR_BLOCKED_BY_ADMINISTRATOR'), [], 0),
+])
+async def test_own_tab_leaves_no_record(
+    tmp_path: Path, is_async: bool, error: Exception | None, answers: list[str | Exception], resets: int,
+):
+    """Chrome хранит в меню «История» каждую закрытую вкладку, кроме той, что показала только страницу новой вкладки. Если политика компании её запретила, вкладка закрывается как обычно."""
+    tab = FakeTab(list(answers))
+    page = AsyncMock() if is_async else MagicMock()
+    page.goto.side_effect = error
+    page.context.new_cdp_session.return_value.send.side_effect = tab.send
+    launcher = Launcher(Settings()) if is_async else Antidetect('shop', data_path=tmp_path)
+    closing = launcher._close_own_tab(page)
+    if is_async:
+        await closing
+    assert tab.commands.count('Page.resetNavigationHistory') == resets
+    assert not tab.answers
+    page.close.assert_called_once()
+
+
+class FakeWindow:
+    """Окно Chrome с первой вкладкой. Пока DevTools браузера открывает ещё одну, расширение открывает свою."""
+
+    def __init__(self, is_async: bool, error: Exception | None):
+        self.mock_class: type[MagicMock] = AsyncMock if is_async else MagicMock
+        self.error = error
+        self.context = self.mock_class()
+        self.context.pages = [self.open_tab('first')]
+        self.context.new_page.side_effect = lambda: self.context.pages.append(self.open_tab('plain'))
+        self.context.new_cdp_session.side_effect = lambda tab: tab.devtools
+        self.context.browser.new_browser_cdp_session.return_value.send.side_effect = self.create_target
+        self.shown_when_first_closed = ''
+
+    def close_tab(self, tab: MagicMock):
+        """Убирает вкладку: вперёд выходит последняя."""
+        self.context.pages.remove(tab)
+        self.shown_when_first_closed = self.context.pages[-1].url
+
+    def open_tab(self, target_id: str) -> MagicMock:
+        """Открывает about:blank, адрес которой меняют goto и go_back."""
+        tab = self.mock_class(url='about:blank', context=self.context, target_id=target_id)
+        tab.goto.side_effect = self.error or (lambda url, **_: setattr(tab, 'url', url))
+        tab.go_back.side_effect = lambda **_: setattr(tab, 'url', 'about:blank')
+        tab.close.side_effect = lambda: self.close_tab(tab)
+        tab.devtools = self.mock_class()
+        tab.devtools.send.side_effect = lambda *_: {
+            'targetInfo': {'targetId': target_id},
+            'entries': [{'userTypedURL': tab.url}],
+        }
+
+        return tab
+
+    def show_tabs(self, first_tab: MagicMock):
+        """Меняет вкладку, которую расширение тут же закрыло, на его страницу и вкладку браузера."""
+        self.context.pages[:] = [first_tab, self.open_tab('extension'), self.open_tab('own')]
+
+    def create_target(self, command: str, params: dict) -> dict[str, str]:
+        """Открывает вкладку позади остальных."""
+        assert (command, params) == ('Target.createTarget', {'url': 'about:blank', 'background': True})
+        closing_tab = self.open_tab('closing')
+        closing_tab.devtools.send.side_effect = PlaywrightError('Target page, context or browser has been closed')
+        first_tab = self.context.pages[0]
+        first_tab.wait_for_timeout.side_effect = lambda _: self.show_tabs(first_tab)
+        self.context.pages.append(closing_tab)
+
+        return {'targetId': 'own'}
+
+
+@pytest.mark.parametrize('is_async', [True, False])
+@pytest.mark.parametrize(('error', 'shown', 'goes_back', 'target_ids'), [
+    (None, 'chrome://newtab/', 1, ['extension', 'own']),
+    (PlaywrightError('Page.goto: net::ERR_BLOCKED_BY_ADMINISTRATOR'), 'about:blank', 0, ['extension', 'plain']),
+])
+async def test_replaced_tab_has_cursor_in_address_bar(
+    tmp_path: Path, is_async: bool, error: Exception | None, shown: str, goes_back: int, target_ids: list[str],
+):
+    """Chrome ставит курсор в адресную строку вкладки, которая вышла вперёд со страницей новой вкладки, иначе набранный адрес уходит в пустую страницу. Обратно вкладка идёт по своей истории: страница после goto('about:blank') не получает ничего с localhost. Если политика компании запретила страницу новой вкладки, профиль открывается без курсора."""
+    window = FakeWindow(is_async=is_async, error=error)
+    if is_async:
+        await Launcher(Settings())._replace_first_tab(window.context)
+    else:
+        library = Antidetect('shop', data_path=tmp_path)
+        library.context = window.context
+        library._replace_first_tab()
+    tab = window.context.pages[-1]
+    assert (window.shown_when_first_closed, tab.url) == (shown, 'about:blank')
+    assert [each.target_id for each in window.context.pages] == target_ids
+    assert (tab.go_back.call_count, tab.goto.call_count) == (goes_back, goes_back)
+
+
+async def test_new_tab_is_alone_in_history():
+    """Страница новой вкладки открывается в пустой первой вкладке, и about:blank перед ней в истории не остаётся."""
+    tab = FakeTab(['about:blank chrome://newtab/', 'chrome://newtab/'])
+    context = AsyncMock(pages=[AsyncMock(url='about:blank'), AsyncMock(url='about:blank')])
+    context.new_cdp_session.return_value.send.side_effect = tab.send
+    await Launcher(Settings()).open_new_tab(SimpleNamespace(context=context))
+    assert context.pages[0].goto.await_args.args == ('chrome://newtab/',)
+    assert (tab.commands.count('Page.resetNavigationHistory'), tab.answers) == (2, [])
+    context.pages[1].goto.assert_not_awaited()
+
+
 @pytest.mark.parametrize('cancels', [1, 2])
-async def test_cancelled_start_stops_driver(monkeypatch: pytest.MonkeyPatch, cancels: int):
+async def test_cancelled_start_stops_driver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cancels: int):
     """Stop нажали (или нажали дважды), пока поднимался драйвер: node не остаётся работать."""
     playwright = FakePlaywright()
     playwright.start_s = 0.1
-    monkeypatch.setattr(DriverPatcher, 'install', lambda _: None)
     monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: playwright)
-    launch = asyncio.create_task(Launcher(Settings())._launch_context({}))
+    launch = asyncio.create_task(Launcher(Settings())._launch_context(plan=make_plan(tmp_path), options={}))
     for _ in range(cancels):
         await asyncio.sleep(0.03)
         launch.cancel()
@@ -218,9 +492,50 @@ async def test_cancelled_start_stops_driver(monkeypatch: pytest.MonkeyPatch, can
     assert playwright.is_stopped
 
 
+@pytest.mark.parametrize(
+    ('has_commands', 'folder_names', 'warnings'),
+    [
+        (
+            True,
+            ['own', 'a,b'],
+            ['The extension broken did not load, fix its folder or delete it. Chrome says: Manifest is not valid JSON.'],
+        ),
+        (False, ['own', 'a,b', 'broken'], []),
+    ],
+)
+@pytest.mark.parametrize('is_async', [True, False])
+async def test_extensions_left_go_through_devtools(
+    tmp_path: Path,
+    is_async: bool,
+    has_commands: bool,
+    folder_names: list[str],
+    warnings: list[str],
+):
+    """Папки, которые ключ не загрузил, грузит DevTools. Причина отказа — в предупреждении, а Chrome без этих команд запускается как раньше."""
+    devtools = FakeDevtools(own_path=tmp_path / 'own', has_commands=has_commands)
+    plan = make_plan(tmp_path, extension_names=('own', 'a,b', 'broken'))
+    caught = []
+    if is_async:
+        browser = SimpleNamespace(new_browser_cdp_session=AsyncMock(return_value=SimpleNamespace(
+            send=AsyncMock(side_effect=devtools.send),
+            detach=AsyncMock(side_effect=devtools.detach),
+        )))
+        session = SimpleNamespace(plan=plan, context=SimpleNamespace(browser=browser), warnings=caught)
+        await Launcher(Settings())._load_extensions(session)
+    else:
+        session = Antidetect(browser='chromium', user_data_dir=tmp_path)
+        session.plan, session.context = plan, SimpleNamespace(browser=devtools)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(session, '_warn_about_browser', caught.extend)
+            session._load_extensions(ChromeSetup(Settings()))
+    assert [Path(path).name for path in session.plan.extension_paths] == folder_names
+    assert caught == warnings
+    assert devtools.is_detached is has_commands
+
+
 async def test_warning_as_error_closes_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Предупреждения включены как ошибки: браузер, который уже открыт, закрывается."""
-    session = SimpleNamespace(plan=None)
+    session = SimpleNamespace(plan=None, warnings=[])
     closed = []
 
     async def launch(*_, **__):

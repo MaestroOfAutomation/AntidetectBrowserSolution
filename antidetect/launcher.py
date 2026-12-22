@@ -1,12 +1,12 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from functools import partial
 from pathlib import Path
 from time import monotonic
 
 from loguru import logger
 from patchright.async_api import (
+    Browser,
     BrowserContext,
     CDPSession,
     Error as PlaywrightError,
@@ -15,6 +15,7 @@ from patchright.async_api import (
     async_playwright,
 )
 from patchright.sync_api import Page as SyncPage
+from pydantic import JsonValue
 
 from antidetect.browser import (
     BrowserUnavailableError,
@@ -27,6 +28,8 @@ from antidetect.constants import (
     DEVTOOLS_PORT_FILE,
     IGNORED_TAB_PREFIXES,
     LOCAL_HOSTS,
+    NEW_TAB_URL,
+    SANDBOX_HINT,
     STARTUP_SETTING_SCRIPT,
     STARTUP_SETTING_URL,
     URL_PREFIXES_WITHOUT_HOST,
@@ -38,9 +41,11 @@ from antidetect.focus import FocusGuard
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.page_world import PageWorldGuard
 from antidetect.relay import RelayError, SocksRelay
+from antidetect.resolver import IPv4Resolver, ResolveError
 from antidetect.store import ProxyNotFoundError, ProxyPortsTakenError
 from antidetect.structures import (
     BrowserKind,
+    ExitFailure,
     GeoInfo,
     HeadlessMode,
     LaunchOptions,
@@ -52,7 +57,6 @@ from antidetect.structures import (
     WebRtcPolicy,
     utc_now,
 )
-from antidetect.traffic import TrafficSaver
 
 LAUNCH_ERRORS: tuple[type[Exception], ...] = (
     BrowserUnavailableError,
@@ -99,9 +103,11 @@ class BrowserSession:
         self.display: VirtualDisplay | None = display
         self.proxy_check: ProxyCheck | None = proxy_check
         self.process: ChromeProcess = ChromeProcess(plan.user_data_dir)
-        self.warnings: list[str] = ChromeSetup.list_warnings(plan)
+        setup: ChromeSetup = ChromeSetup(plan.settings)
+        self.warnings: list[str] = setup.list_warnings(plan)
         self.cdp_url: str | None = None
         self.started_at: datetime = utc_now()
+        self.browser_version: str = plan.abs_build or context.browser.version
         self.closed: asyncio.Event = asyncio.Event()
         self.failed_url_by_page: dict[Page, str] = {}
         context.on('close', lambda _: self.closed.set())
@@ -140,6 +146,7 @@ class Launcher:
         self.locator: GeoLocator = GeoLocator()
         self.cdp_wait_s: float = 10.0
         self.page_timeout_ms: float = 30000.0
+        self.resolver_check_host: str = 'api.ipify.org'
 
     @staticmethod
     def list_tabs(
@@ -194,6 +201,37 @@ class Launcher:
 
         return await SocksRelay(proxy).check_udp()
 
+    async def find_resolver(
+        self,
+        proxy: Proxy | None,
+        keeps_ip: bool,
+    ) -> IPv4Resolver | None:
+        """
+        Return the resolver that leaves a session one exit IP, None when it has no IPv6.
+        """
+        # ProxyEmpire: the session has one IPv4, its IPv6 is of other homes and differs by site.
+        if not keeps_ip or not await self.locator.has_ipv6(proxy):
+            return None
+
+        resolver: IPv4Resolver = IPv4Resolver(proxy)
+        try:
+            await resolver.resolve(self.resolver_check_host)
+
+        except ResolveError as error:
+            await resolver.stop()
+            logger.warning(
+                'Session keeps its IPv6, sites can see several exit IPs',
+                proxy=proxy.masked,
+                error=str(error),
+            )
+            return None
+
+        except BaseException:
+            await resolver.stop()
+            raise
+
+        return resolver
+
     async def check_location(
         self,
         proxy: Proxy | None,
@@ -212,6 +250,7 @@ class Launcher:
         if not last_geo:
             raise GeoLookupError(
                 f'Proxy {proxy.masked} does not work: {check.error}',
+                failure=check.failure or ExitFailure.DEAD,
             )
 
         logger.warning(
@@ -229,15 +268,130 @@ class Launcher:
         port_path: Path = user_data_dir / DEVTOOLS_PORT_FILE
         started_at: float = monotonic()
         while monotonic() - started_at < self.cdp_wait_s:
-            lines: list[str] = []
-            if port_path.exists():
-                lines = port_path.read_text(encoding='utf-8').split()
+            try:
+                lines: list[str] = port_path.read_text(encoding='utf-8').split()
+
+            except OSError:
+                # Windows says '[Errno 13] Permission denied' while Chrome renames the file.
+                lines = []
+
             if len(lines) >= 2:
                 return f'ws://127.0.0.1:{lines[0]}{lines[1]}'
 
             await asyncio.sleep(0.2)
 
         return None
+
+    @staticmethod
+    async def _forget_own_pages(devtools: CDPSession, url: str):
+        """
+        Leave only this address in the history of a tab.
+        """
+        # The driver hears of a new page before the browser has it. Until then Chrome answers 'Not
+        # attached to an active page' or drops the history of the page that it still has.
+        for _ in range(100):
+            try:
+                await devtools.send('Page.resetNavigationHistory')
+                history: dict[str, JsonValue] = await devtools.send(
+                    'Page.getNavigationHistory',
+                )
+                if ChromeSetup.is_alone_in_history(history=history, url=url):
+                    return
+
+            except PlaywrightError as error:
+                logger.debug('History of a tab not dropped', error=error.message)
+
+            await asyncio.sleep(0.01)
+
+        logger.debug('A tab of the app stays in the History menu')
+
+    @staticmethod
+    async def _open_silent_new_tab(page: Page, devtools: CDPSession) -> bool:
+        """
+        Open the New Tab page without its scripts and return whether Chrome allows it.
+        """
+        # The New Tab page of Chrome asks 'https://www.google.com/async/ddljson' with its scripts.
+        await devtools.send('Emulation.setScriptExecutionDisabled', {'value': True})
+        try:
+            await page.goto(NEW_TAB_URL, wait_until='commit')
+
+        except PlaywrightError as error:
+            # Chrome under a company policy can answer 'net::ERR_BLOCKED_BY_ADMINISTRATOR'.
+            logger.debug('New Tab page not opened', error=error.message)
+            return False
+
+        return True
+
+    async def _close_own_tab(self, page: Page):
+        """
+        Close a tab of the app and leave it out of the closed tabs of the History menu.
+        """
+        devtools: CDPSession = await page.context.new_cdp_session(page)
+        # Chrome records every closed tab but one that showed only the New Tab page.
+        if await self._open_silent_new_tab(page=page, devtools=devtools):
+            await self._forget_own_pages(devtools=devtools, url=NEW_TAB_URL)
+        await page.close()
+
+    @staticmethod
+    async def _open_tab_behind(first_page: Page) -> Page:
+        """
+        Open a blank tab behind the first one.
+        """
+        context: BrowserContext = first_page.context
+        browser_devtools: CDPSession = (
+            await context.browser.new_browser_cdp_session()
+        )
+        created: dict[str, str] = await browser_devtools.send(
+            'Target.createTarget',
+            {'url': 'about:blank', 'background': True},
+        )
+        await browser_devtools.detach()
+        # An extension can open 'chrome-extension://<id>/welcome.html' or 'about:blank' meanwhile.
+        others: set[Page] = {first_page}
+        deadline: float = monotonic() + 30.0
+        while monotonic() < deadline:
+            for page in set(context.pages) - others:
+                try:
+                    devtools: CDPSession = await context.new_cdp_session(page)
+                    answer: dict = await devtools.send('Target.getTargetInfo')
+                    await devtools.detach()
+
+                except PlaywrightError as error:
+                    # 'Target page, context or browser has been closed': an extension closes it.
+                    logger.debug('A tab closes at the start', error=error.message)
+                    continue
+
+                if answer['targetInfo']['targetId'] == created['targetId']:
+                    return page
+
+                others.add(page)
+
+            await first_page.wait_for_timeout(10)
+
+        raise PlaywrightError('Chrome does not open a tab')
+
+    async def _replace_first_tab(self, context: BrowserContext):
+        """
+        Open a blank tab in place of the first one, with the cursor in the address bar.
+        """
+        first_page: Page = context.pages[0]
+        page: Page = await self._open_tab_behind(first_page)
+        devtools: CDPSession = await context.new_cdp_session(page)
+        # Chrome puts the cursor in the address bar of a tab that has the New Tab page when it
+        # comes to the front. With another page a typed address goes into that page and is lost.
+        if not await self._open_silent_new_tab(page=page, devtools=devtools):
+            # Its 'chrome-error://chromewebdata/' has no about:blank before it to go back to.
+            await page.close()
+            await context.new_page()
+            await self._close_own_tab(first_page)
+            return
+
+        await self._close_own_tab(first_page)
+        # page.goto('about:blank') makes a page of the public network: Chrome answers its requests
+        # to localhost with 'InsecureLocalNetwork'. The first page of a tab has no such limit.
+        await page.go_back(wait_until='commit')
+        await self._forget_own_pages(devtools=devtools, url='about:blank')
+        await devtools.detach()
 
     async def keep_session_cookies(self, session: BrowserSession):
         """
@@ -253,7 +407,7 @@ class Launcher:
                 STARTUP_SETTING_SCRIPT,
                 isolated_context=False,
             )
-            await page.close()
+            await self._close_own_tab(page)
 
         except PlaywrightError as error:
             logger.warning('Startup setting of Chrome not changed', error=str(error))
@@ -262,16 +416,33 @@ class Launcher:
         if not is_saved:
             logger.warning('Chrome refused the startup setting', profile=session.profile.name)
 
+    @staticmethod
+    def list_blank_pages(context: BrowserContext) -> list[Page]:
+        """
+        Return the tabs without a page.
+        """
+        return [
+            page
+            for page in context.pages
+            if page.url in ('about:blank', '')
+        ]
+
+    async def open_new_tab(self, session: BrowserSession):
+        """
+        Open the New Tab page in the blank start tab as the only one in its history.
+        """
+        for page in self.list_blank_pages(session.context)[:1]:
+            devtools: CDPSession = await session.context.new_cdp_session(page)
+            await page.goto(NEW_TAB_URL, wait_until='commit', timeout=self.page_timeout_ms)
+            await self._forget_own_pages(devtools=devtools, url=NEW_TAB_URL)
+            await devtools.detach()
+
     async def open_pages(self, session: BrowserSession, urls: list[str]):
         """
         Open the addresses in the blank start tab and new tabs.
         """
         context: BrowserContext = session.context
-        blank_pages: list[Page] = [
-            page
-            for page in context.pages
-            if page.url in ('about:blank', '')
-        ]
+        blank_pages: list[Page] = self.list_blank_pages(context)
         for index, url in enumerate(urls):
             if session.closed.is_set():
                 return
@@ -291,25 +462,43 @@ class Launcher:
 
             session.failed_url_by_page.pop(page)
 
-    @staticmethod
-    async def _cut_requests(context: BrowserContext, saver: TrafficSaver):
+    async def _load_extensions(self, session: BrowserSession):
         """
-        Load the extension of the maximum traffic saving until the browser closes.
+        Load the unpacked extensions that the browser did not take from its switch.
         """
-        # Google Chrome ignores --load-extension, and --disable-extensions-except turns off the
-        # extensions of the Chrome Web Store: the command of the driver pipe does neither.
+        if not session.plan.extension_paths:
+            return
+
+        browser: Browser = session.context.browser
+        devtools: CDPSession = await browser.new_browser_cdp_session()
         try:
-            devtools: CDPSession = (
-                await context.browser.new_browser_cdp_session()
-            )
-            await devtools.send(
-                'Extensions.loadUnpacked',
-                {'path': str(saver.extension_path)},
-            )
-            await devtools.detach()
+            listed: dict = await devtools.send('Extensions.getExtensions')
 
         except PlaywrightError as error:
-            logger.warning('Pictures, web fonts and video are not cut', error=str(error))
+            # Google Chrome before 149 answers 'Method not available.', its switch took them all.
+            logger.warning('Extensions of the browser not listed', error=error.message)
+            return
+
+        missing_paths: list[str] = self.setup.list_missing_extensions(
+            plan=session.plan,
+            listed=listed,
+        )
+        error_by_path: dict[str, str] = {}
+        for path in missing_paths:
+            try:
+                await devtools.send('Extensions.loadUnpacked', {'path': path})
+
+            except PlaywrightError as error:
+                error_by_path[path] = error.message
+
+        await devtools.detach()
+        session.warnings += self.setup.generate_extension_warnings(
+            error_by_path,
+        )
+        session.plan = self.setup.drop_extensions(
+            plan=session.plan,
+            failed_paths=list(error_by_path),
+        )
 
     @staticmethod
     async def _stop_late_driver(start: asyncio.Task[Playwright]):
@@ -341,19 +530,26 @@ class Launcher:
 
     async def _launch_context(
         self,
+        plan: LaunchPlan,
         options: LaunchOptions,
     ) -> tuple[Playwright, BrowserContext]:
         """
         Start patchright and Chrome, stopping patchright when Chrome fails.
         """
-        await asyncio.to_thread(DriverPatcher().install)
         playwright: Playwright = await self._start_driver()
         try:
             context: BrowserContext = (
                 await playwright.chromium.launch_persistent_context(**options)
             )
-            if options.get('focus_control'):
-                FocusGuard.attach(context)
+            if self.setup.has_switch_bar(plan):
+                # Chrome shows the bar in this tab only, where it takes 56 px from the pages.
+                await self._replace_first_tab(context)
+            has_real_focus: bool = options['focus_control']
+            FocusGuard.attach(
+                context=context,
+                has_real_focus=has_real_focus,
+            )
+            if has_real_focus:
                 # Headless Chrome gives the tab of its start no focus: document.hasFocus() is false.
                 for page in context.pages[:1]:
                     await page.bring_to_front()
@@ -362,6 +558,9 @@ class Launcher:
             await playwright.stop()
             if self.setup.is_browser_missing(error):
                 raise BrowserUnavailableError(CHROMIUM_MISSING_HINT) from error
+
+            if self.setup.is_sandbox_refused(error):
+                raise PlaywrightError(SANDBOX_HINT) from error
 
             identity_problem: str | None = (
                 self.setup.find_identity_problem(error)
@@ -387,10 +586,6 @@ class Launcher:
             session.context.close,
             # The driver kills a Chrome that quits by itself and still writes its cookies.
             session.process.wait_exit,
-            partial(
-                asyncio.to_thread,
-                TrafficSaver(session.plan).save_components,
-            ),
             session.playwright.stop,
         ]
         if session.relay:
@@ -423,6 +618,7 @@ class Launcher:
         real_focus: bool | None = None,
         waits_for_person: bool = False,
         known_geo: GeoInfo | None = None,
+        keeps_ip: bool = False,
     ) -> BrowserSession:
         """
         Start Chrome for a profile and return its session.
@@ -444,10 +640,18 @@ class Launcher:
         ):
             raise ExitMovedError(known_geo=known_geo, geo=proxy_check.geo)
 
-        proxied_udp: bool = await self.check_proxied_udp(profile=profile, proxy=proxy)
+        resolver: IPv4Resolver | None = await self.find_resolver(
+            proxy=proxy,
+            keeps_ip=keeps_ip,
+        )
+        # A STUN server with an IPv6 address would see another exit.
+        proxied_udp: bool = not resolver and await self.check_proxied_udp(
+            profile=profile,
+            proxy=proxy,
+        )
         relay: SocksRelay | None = None
-        if self.need_relay(proxy, profile.browser):
-            relay = SocksRelay(proxy)
+        if resolver or self.need_relay(proxy, profile.browser):
+            relay = SocksRelay(proxy, resolver=resolver)
         browser_proxy: str | None = proxy.server if proxy else None
         if relay:
             browser_proxy = await relay.start()
@@ -468,18 +672,24 @@ class Launcher:
                 proxied_udp=proxied_udp,
                 real_focus=real_focus,
             )
+            await asyncio.to_thread(DriverPatcher().install)
+            plan = await asyncio.to_thread(
+                self.setup.add_headless_display,
+                plan,
+            )
             self.setup.write_preferences(plan)
             self.setup.write_fingerprint(plan)
             self.setup.forget_windows(plan)
             self.setup.take_over_cookies(plan)
-            saver: TrafficSaver = TrafficSaver(plan)
-            await asyncio.to_thread(saver.prepare)
             # Chrome rewrites the file only when its DevTools server is up: the old port is stale.
             (user_data_dir / DEVTOOLS_PORT_FILE).unlink(missing_ok=True)
             options: LaunchOptions = self.setup.generate_options(plan)
             if display:
                 options['env']['DISPLAY'] = display.name
-            playwright, context = await self._launch_context(options)
+            playwright, context = await self._launch_context(
+                plan=plan,
+                options=options,
+            )
             DialogGuard(
                 context=context,
                 waits_for_person=waits_for_person,
@@ -504,8 +714,7 @@ class Launcher:
             proxy_check=proxy_check,
         )
         try:
-            if saver.is_load_needed:
-                await self._cut_requests(context=context, saver=saver)
+            await self._load_extensions(session)
             if plan.cdp:
                 session.cdp_url = await self.read_cdp_url(user_data_dir)
 

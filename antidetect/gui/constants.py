@@ -1,12 +1,20 @@
+from antidetect.constants import (
+    EXTENSION_PROXY_PERMISSION,
+    EXTENSION_WEBRTC_PERMISSION,
+    PLATFORM_TITLE_BY_NAME,
+)
 from antidetect.gui.structures import ScriptExample, StartRisk
 from antidetect.structures import (
     BrowserKind,
+    CookieFormat,
     FamilyKind,
     FindingCode,
     FindingFix,
     FingerprintPlatform,
     GuiTheme,
-    TrafficSaving,
+    HistoryChangeCode,
+    HistoryEventKind,
+    StartPageKind,
     WebRtcPolicy,
 )
 
@@ -60,10 +68,14 @@ TYPED_PROFILE_FIELDS: frozenset[str] = frozenset({
 })
 STICKY_TEMPLATE_PLACEHOLDER = '{user}-session-{session}'
 STICKY_TEMPLATE_HINT = (
-    'How the provider writes a session id into the login. Copy the format from its documentation.'
+    'For a provider that the app does not know. {session} becomes a different id for each profile.'
 )
 RENEWING_IP_TEXT = 'Taking a new IP…'
+DATA_CENTER_TEXT = 'data\u00a0center\u00a0IP'
+DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
+OLD_ABS_TEXT = 'Old abs build'
+OLD_ABS_TITLE = 'Runs on abs {old_version}, {new_version} is installed.'
 RISK_TITLE_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: 'Start {subject} without a proxy?',
     StartRisk.COUNTRY: 'Start {subject} from another country?',
@@ -82,9 +94,12 @@ RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
     StartRisk.WINDOW: 'Sites can take it for a new device. Use one way for one account.',
 }
 OWN_IP_PLACE = 'Your own IP and location'
-WINDOW_NEEDED_TEXT = '{count} not started: only abs hides from sites that it has no window.'
+WINDOW_NEEDED_TEXT = (
+    '{count} not started: sites can notice that their browser has no window. Start them with one.'
+)
 THROWAWAY_NOTE = 'Made by a script, vanishes after it closes. Give it another name to keep it.'
-TYPED_SETTINGS_FIELDS: frozenset[str] = frozenset({'chrome_path', 'abs_path'})
+BROWSER_PATH_FIELDS: frozenset[str] = frozenset({'chrome_path', 'abs_path'})
+TYPED_SETTINGS_FIELDS: frozenset[str] = BROWSER_PATH_FIELDS | {'start_urls'}
 TYPED_PROXY_FIELDS: frozenset[str] = frozenset({
     'url',
     'label',
@@ -128,19 +143,12 @@ BROWSER_TITLE_BY_KIND: dict[BrowserKind, str] = {
     BrowserKind.CHROME: 'Google Chrome',
     BrowserKind.CHROMIUM: 'Chromium',
 }
-BROWSER_SHORT_TITLE_BY_KIND: dict[BrowserKind, str] = {
-    BrowserKind.ABS: 'abs',
-    BrowserKind.CHROME: 'Chrome',
-    BrowserKind.CHROMIUM: 'Chromium',
-}
 BROWSER_HINT_BY_KIND: dict[BrowserKind, str] = {
     BrowserKind.ABS: 'Our own Chromium. Each profile can show another device. Recommended.',
     BrowserKind.CHROME: (
         'Your installed Google Chrome. All its profiles show this computer, so sites can link them.'
     ),
-    BrowserKind.CHROMIUM: (
-        'For servers and unpacked extensions. Some sites flag it because it is not Chrome.'
-    ),
+    BrowserKind.CHROMIUM: 'For servers. Some sites flag it because it is not Chrome.',
 }
 ABS_UNSUPPORTED_HINT = (
     'abs, the own browser of this app, has no build for {system} yet. New profiles use {browser}.'
@@ -150,9 +158,17 @@ ABS_UNSUPPORTED_ERROR = (
 )
 FINGERPRINT_PLATFORM_TITLE_BY_NAME: dict[str, str] = {
     '': 'This computer',
-    FingerprintPlatform.WINDOWS: 'Windows',
-    FingerprintPlatform.MACOS: 'macOS',
-    FingerprintPlatform.LINUX: 'Linux',
+    **PLATFORM_TITLE_BY_NAME,
+}
+MIXED_SYSTEMS = 'mix'
+MIXED_PLATFORMS: tuple[FingerprintPlatform, ...] = (
+    FingerprintPlatform.WINDOWS,
+    FingerprintPlatform.MACOS,
+    FingerprintPlatform.WINDOWS,
+)
+NEW_SYSTEM_TITLE_BY_NAME: dict[str, str] = {
+    **FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+    MIXED_SYSTEMS: 'Windows and macOS',
 }
 SYSTEM_HINT = 'Some sites can tell the real system from the network connection.'
 FINGERPRINT_CONFIG_PLACEHOLDER = '{"fonts": "all", "battery": "0.82,charging"}'
@@ -212,6 +228,12 @@ CHECK_GOOD_TEXT = (
     'A page sees the device and the place of this profile. A site also judges the IP and what you '
     'do there.'
 )
+OLD_LOGS_TEXT = 'Old logs can hold proxy passwords.'
+OLD_LOGS_CONFIRM_TEXT = (
+    'Versions before 3.0 could write proxy passwords there. Change these passwords if you sent a '
+    'log to anyone.'
+)
+DELETE_LOGS_TITLE = 'Delete old logs…'
 CHECK_LIMIT_TEXT = 'A site also judges the IP and what you do there. This check cannot tell that.'
 CHECK_USED_PROXY_TEXT = (
     'An open browser uses this proxy: the check left it alone and took the last known exit IP.'
@@ -268,16 +290,13 @@ USED_DEVICES_TEXT = (
 )
 FEW_DEVICES_TEXT = 'This computer has new devices for {count} of these profiles.'
 CHROME_LEFT_TEXT = 'Not in the list: {count} on Chrome or Chromium, they always show this computer.'
-CONNECT_START_TEXT = (
-    'The script starts the profile and closes it at the end. A profile that is open already stays '
-    'open.'
+CDP_ADDRESS = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true'
+CDP_ADDRESS_HINT = (
+    'The profile opens when a script connects and closes when it leaves. One that was open before '
+    'stays open. Pages do not see the script, with the debugging port of Chrome they do.'
 )
-CONNECT_STOP_TEXT = 'The profile is open now without a CDP port. Stop it before you run the script.'
+CONNECT_STOP_TEXT = 'The profile is open now without a CDP port. Stop it before you connect.'
 CONNECT_TOKEN_TEXT = 'This app has a token: set ANTIDETECT_TOKEN before you run the script.'
-CONNECT_HIDDEN_TEXT = (
-    'This address hides from pages that a script is connected. The debugging port of Chrome does '
-    'not.'
-)
 NO_WINDOW_TEXT = (
     "In a window sites see the screen of this computer, without one the profile's own. Use one way "
     'for one account.'
@@ -294,38 +313,27 @@ EXAMPLE_BY_CLIENT: dict[str, ScriptExample] = {
         language='python',
         code="""\
 # pip install playwright
+import asyncio
 import os
 
-from playwright.sync_api import sync_playwright
+from playwright.async_api import async_playwright
 
 ADDRESS = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true'
 HEADERS = {'X-Token': os.environ.get('ANTIDETECT_TOKEN', '')}
 
-with sync_playwright() as playwright:
-    browser = playwright.chromium.connect_over_cdp(ADDRESS, headers=HEADERS, timeout=120_000)
-    page = browser.contexts[0].new_page()  # this context has the cookies of the profile
-    page.goto('https://example.com')
-    print(page.title())
-    browser.close()
-""",
-    ),
-    'Patchright': ScriptExample(
-        language='python',
-        code="""\
-# pip install patchright
-import os
 
-from patchright.sync_api import sync_playwright
+async def main():
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.connect_over_cdp(
+            ADDRESS, headers=HEADERS, timeout=120_000,
+        )
+        page = await browser.contexts[0].new_page()  # this context has the cookies of the profile
+        await page.goto('https://example.com')
+        print(await page.title())
+        await browser.close()
 
-ADDRESS = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true'
-HEADERS = {'X-Token': os.environ.get('ANTIDETECT_TOKEN', '')}
 
-with sync_playwright() as playwright:
-    browser = playwright.chromium.connect_over_cdp(ADDRESS, headers=HEADERS, timeout=120_000)
-    page = browser.contexts[0].new_page()  # this context has the cookies of the profile
-    page.goto('https://example.com')
-    print(page.title())
-    browser.close()
+asyncio.run(main())
 """,
     ),
     'Playwright for Node': ScriptExample(
@@ -387,9 +395,12 @@ IDENTITY_CHANGED_IP_TEXT = (
 )
 RENEW_TEXT = 'Sites see a newly picked device from the next start.'
 RENEW_USED_TEXT = (
-    'Sites see a login from a new computer and can ask to confirm it. For an account that works, '
-    'better leave the device as it is. You can bring the old one back here later.'
+    'Sites see a login from a new computer and can ask to confirm it. They can link the old and '
+    'the new one by the cookies or the IP. For an account that works, better leave the device as '
+    'it is. You can bring the old one back here later, unless you delete the cookies.'
 )
+RENEW_DELETED_TEXT = 'Deleted cookies and logins do not come back.'
+RENEW_RUNNING_TEXT = 'Deleting them closes a running browser.'
 OLD_FINGERPRINT_TEXT = 'Sites saw another fingerprint of this profile before.'
 RENEW_NOTHING_TEXT = 'Sites see no change: the fingerprint keys of the profile turn it off.'
 RENEW_NOISE_TEXT = (
@@ -401,28 +412,13 @@ RENEW_MAC_TEXT = (
     'another model in the profile.'
 )
 RESET_TEXT = (
-    'Cookies, logins, history and saved tabs are deleted. Settings, proxy and tags stay.'
+    'Cookies, logins, visited pages and saved tabs are deleted. '
+    'Settings, proxy, tags and history stay.'
 )
 DELETE_TEXT = 'Their cookies and logins are deleted from this computer. There is no undo.'
 DELETE_ONE_TEXT = 'Its cookies and logins are deleted from this computer. There is no undo.'
 LEGACY_FOLDER_TEXT = 'The 1.x folder stays on disk, the profile gets a new empty one.'
 LEAN_HINT = 'About a fifth less with many tabs of one site.'
-TRAFFIC_TITLE_BY_LEVEL: dict[TrafficSaving, str] = {
-    TrafficSaving.OFF: 'Off',
-    TrafficSaving.CAREFUL: 'Careful: no ads',
-    TrafficSaving.MAXIMUM: 'Maximum: no ads, pictures, web fonts or video',
-}
-TRAFFIC_HINT_BY_LEVEL: dict[TrafficSaving, str] = {
-    TrafficSaving.OFF: 'Careful takes about a fifth less, Maximum about half.',
-    TrafficSaving.CAREFUL: (
-        'About a fifth less. Sites can look worse or stop working, and some bot checks trust the '
-        'browser less.'
-    ),
-    TrafficSaving.MAXIMUM: (
-        'About half less. Sites can look worse or stop working, and they see that pictures do not '
-        'load. Some bot checks trust the browser less.'
-    ),
-}
 WEBRTC_TITLE_BY_POLICY: dict[WebRtcPolicy, str] = {
     WebRtcPolicy.PROXY_ONLY: 'Only through the proxy',
     WebRtcPolicy.REAL: 'As is, can show your real IP',
@@ -447,6 +443,7 @@ PROXY_ROW_EVENTS: tuple[str, ...] = (
     'delete',
     'edit',
     'expand',
+    'keep_children',
     'renew_failed',
     'rotate',
     'stop_children',
@@ -458,23 +455,42 @@ PROXY_CHILD_EVENTS: tuple[str, ...] = (
     'open_child',
     'renew_child',
 )
-EXITS_TEXT_BY_KIND: dict[FamilyKind, str] = {
-    FamilyKind.PORTS: 'Own IP for every profile, {free_count} of {port_count} ports free',
-    FamilyKind.ROTATION: 'One IP for all its profiles, the link changes it',
-    FamilyKind.SESSION: 'Own IP for every profile',
-    FamilyKind.SINGLE: '',
-}
-SINGLE_EXIT_TEXT = (
-    'One IP for all its profiles. A session template or a range of ports gives each its own'
+KEPT_IP_TEXT = '{provider} keeps the IP of this profile{lifetime}.'
+PROVIDER_CHANGES_TEXT = '{provider} changes the IP by itself.'
+PROVIDER_CHANGES_IPS_TEXT = '{provider} changes the IPs by itself.'
+SESSION_REFUSED_TEXT = (
+    '{provider} refused the login with a session id. The profile uses the address as you pasted '
+    'it.'
 )
+SESSION_LOGIN_REFUSED_TEXT = (
+    '{provider} refused the login with a session id. Turn Keep one IP off.'
+)
+SESSIONS_REFUSED_TEXT = (
+    '{provider} refused the login with a session id. {count} use the address as it is saved.'
+)
+IP_STILL_CHANGES_TEXT = (
+    'The IP still changes. Paste an address with a sticky session from the dashboard of '
+    '{provider}.'
+)
+IP_CHANGES_TEXT = (
+    'The IP changes with each request. Switch on sticky sessions in the dashboard of {provider} '
+    'and paste the address it shows.'
+)
+ADDRESS_IP_TEXT = 'This profile keeps the IP that came with the address.'
+PROFILE_IP_TEXT = 'This profile has an IP of its own.'
+SAME_IP_NOTICE = '{name} has the same IP.'
+PORT_IP_TEXT = 'Port {port} belongs to this profile.'
+LINK_IP_TEXT = 'The link of this proxy changes the IP for all its profiles.'
+SHARED_LINK_TEXT = 'All its profiles have the same IP. The link changes it.'
 OWN_IP_TEXT = 'Each profile gets its own IP.'
+FIRST_IP_TEXT = 'The first profile keeps the IP of the address. The others get their own.'
 SHARED_IP_TEXT_BY_KIND: dict[FamilyKind, str] = {
     FamilyKind.ROTATION: 'All {count} profiles get the same IP, the link changes it for all.',
-    FamilyKind.SESSION: 'The provider picks the IPs: two profiles can get the same one.',
     FamilyKind.SINGLE: 'All {count} profiles get the same IP.',
 }
 NO_PORT_TEXT = 'Every port of this proxy has another profile. Add ports or pick another proxy.'
 REPLACED_PROXY_TEXT = '{subject} another proxy now, it is replaced.'
+SAME_EXIT_TEXT = '{count} of these proxies have {exits}: sites can link their profiles.'
 PORTS_SHORT_TEXT = (
     'No free port for {left_count} of {count} profiles. Add ports or pick fewer profiles.'
 )
@@ -525,8 +541,8 @@ DOUBLE_CLICK_SCRIPT = """
 document.addEventListener('click', (event) => {
   if (event.detail < 2) return;
   const button = event.target.closest('button, .q-item');
-  const isMain = button?.matches('.page-main-action');
-  if (!isMain && !button?.innerText.trim().endsWith('…')) return;
+  const isOnce = button?.matches('.page-main-action, .dialog-buttons button');
+  if (!isOnce && !button?.innerText.trim().endsWith('…')) return;
   event.preventDefault();
   event.stopImmediatePropagation();
 }, true);
@@ -555,3 +571,155 @@ document.addEventListener('keydown', (event) => {
 });
 </script>
 """
+HISTORY_HINT = 'What sites saw at each start. After a change they often ask to confirm a login.'
+HISTORY_EMPTY_TEXT = 'The history begins with the next start of this profile.'
+HISTORY_NO_END_TITLE = 'The app or the script quit before the browser closed.'
+HISTORY_TEXT_BY_EVENT: dict[HistoryEventKind, str] = {
+    HistoryEventKind.EXIT_CHANGED: 'The IP changed while the browser was open',
+    HistoryEventKind.RESET: 'Browser data deleted: cookies, logins and tabs',
+}
+HISTORY_CELL_BY_CODE: dict[HistoryChangeCode, str] = {
+    HistoryChangeCode.COUNTRY: 'exit_changes',
+    HistoryChangeCode.OWN_IP: 'exit_changes',
+    HistoryChangeCode.PROXY: 'exit_changes',
+    HistoryChangeCode.DEVICE: 'device_changes',
+    HistoryChangeCode.FINGERPRINT: 'device_changes',
+    HistoryChangeCode.BROWSER: 'browser_changes',
+    HistoryChangeCode.WINDOW: 'browser_changes',
+    HistoryChangeCode.EXTENSIONS: 'extension_changes',
+}
+START_PAGE_TITLE_BY_KIND: dict[StartPageKind, str] = {
+    StartPageKind.PROFILE: 'Profile page',
+    StartPageKind.NEW_TAB: 'New tab',
+    StartPageKind.ADDRESSES: 'My pages',
+}
+START_PAGE_HINT_BY_KIND: dict[StartPageKind, str] = {
+    StartPageKind.PROFILE: 'What sites see of the profile. No site can read this page.',
+    StartPageKind.NEW_TAB: 'The new tab page of the browser.',
+    StartPageKind.ADDRESSES: 'One address on each line. Without one the profile page opens.',
+}
+START_PAGE_ORDER_HINT = 'Saved tabs and the start pages of a profile come first.'
+START_CHANGE_TEXT_BY_CODE: dict[HistoryChangeCode, str] = {
+    HistoryChangeCode.COUNTRY: 'Another country than at the last start: {before} before.',
+    HistoryChangeCode.OWN_IP: 'Sites see your own IP now, {before} at the last start.',
+    HistoryChangeCode.PROXY: 'Sites see the IP of the proxy now, your own IP at the last start.',
+    HistoryChangeCode.DEVICE: 'Another device than at the last start: {before} before.',
+    HistoryChangeCode.FINGERPRINT: 'Another fingerprint than at the last start.',
+    HistoryChangeCode.BROWSER: 'Another browser than at the last start: {before} before.',
+    HistoryChangeCode.WINDOW: 'The screen of this computer, {before} at the last start.',
+    HistoryChangeCode.EXTENSIONS: 'Other extensions than at the last start: {before} before.',
+}
+START_NOTE_TONES: tuple[str, ...] = ('bad', 'warn', 'ok', 'hint')
+START_SAME_TEXT = 'Sites see the same as at the last start.'
+START_FIRST_TEXT = 'First start of this profile.'
+START_DATA_CENTER_TEXT = 'The IP is from a data center: some sites trust it less than a home one.'
+START_IP_CHANGES_TEXT = 'The proxy gives another IP with each request: sites end logins for that.'
+START_REAL_WEBRTC_TEXT = 'WebRTC can show your real IP to a site.'
+COOKIES_READ_TEXT = (
+    'The browser starts for a moment without a window. It opens no site and sends nothing to the '
+    'network.'
+)
+COOKIES_SECRET_TEXT = (
+    'Cookies are logins: whoever has them is in your accounts. Keep the file like a password and '
+    'delete it after use.'
+)
+COOKIE_FORMAT_TITLE_BY_NAME: dict[CookieFormat, str] = {
+    CookieFormat.JSON: 'JSON',
+    CookieFormat.PLAYWRIGHT: 'Playwright',
+    CookieFormat.NETSCAPE: 'cookies.txt',
+}
+COOKIE_FORMAT_HINT_BY_NAME: dict[CookieFormat, str] = {
+    CookieFormat.JSON: (
+        'For Cookie-Editor, EditThisCookie and most other browsers. Keeps everything.'
+    ),
+    CookieFormat.PLAYWRIGHT: 'For storage_state of a script. It has no localStorage.',
+    CookieFormat.NETSCAPE: (
+        'For curl, wget and yt-dlp. It has no SameSite: take JSON to move a login.'
+    ),
+}
+PROFILE_COUNT_ERROR = 'Write a number from 1 to 500.'
+COOKIE_IMPORT_STOPS_TEXT = (
+    'Cookies are being imported into {title}. Quitting stops it.'
+)
+COOKIE_SITE_ERROR = 'The profile has no cookies of this site.'
+COOKIE_FILE_SIZE_LIMIT = 50_000_000
+COOKIE_FILE_SIZE_ERROR = 'The file is over 50 MB. Export only the sites that you need.'
+COOKIE_FOLDER_ERROR = 'This is a folder: drop the file with the cookies.'
+COOKIES_PLACEHOLDER = 'Paste cookies here or drop a file'
+COOKIES_HINT = (
+    'JSON of Cookie-Editor or EditThisCookie, a Playwright storage state, or cookies.txt.'
+)
+OLD_COOKIES_TEXT = (
+    '{profile} has cookies of {sites} already. The same ones are replaced, so its login there '
+    'changes.'
+)
+DELETE_OLD_COOKIES_HINT = 'Turn it on when a site still shows the old login.'
+OLD_COOKIES_KEPT_TEXT = '{profile} keeps the cookies it had.'
+RELOAD_TABS_TEXT = 'Reload its open tabs to use them.'
+UNKNOWN_ERROR_TEXT = 'An error that the app does not know: {reason}. The page Logs has its details.'
+MOVED_LOGIN_TEXT = (
+    'Sites see this login from another device and IP and can ask to confirm it. A proxy in the old '
+    'country helps.'
+)
+OWN_IP_LOGIN_TEXT = (
+    '{profile} has no proxy: sites will see this login from the IP of this computer.'
+)
+# Workaround: NiceGUI drops a text over 1 MB from a field without an error, a file has no limit.
+COOKIE_PASTE_HANDLER = """(event) => {
+  const text = event.clipboardData.getData('text');
+  if (text.length < 200000) return;
+  event.preventDefault();
+  getElement(UPLOAD_ID).$refs.qRef.addFiles([new File([text], 'cookies.txt')]);
+}"""
+FILE_DROP_HANDLER = """(event) => {
+  const files = event.dataTransfer.files;
+  if (!files.length) return;
+  event.preventDefault();
+  const first = [...event.dataTransfer.items].find((item) => item.kind === 'file');
+  if (first?.webkitGetAsEntry()?.isDirectory) return emit('');
+  if (files.length > 1) emit(files[0].name);
+  getElement(UPLOAD_ID).$refs.qRef.addFiles(files);
+}"""
+FILE_PICK_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.pickFiles()'
+
+EXTENSION_FILE_SIZE_LIMIT = 100_000_000
+EXTENSION_FILE_SIZE_ERROR = 'The file is over 100 MB. Unpack it and write the path of its folder.'
+EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: write its path or drop a .zip of it.'
+REMOTE_EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: drop a .zip of it.'
+# '<all_urls>', '*://*/*', 'https://*/' in the permissions of an extension.
+EVERY_PAGE_PATTERN = r'<all_urls>|(\*|https?)://\*/.*'
+EXTENSIONS_HINT = (
+    'Checked ones load in this profile. A site can notice an extension that changes its pages.'
+)
+EXTENSION_TRUST_TEXT = (
+    'An extension sees everything in its profile. Take it from its author or the Chrome Web Store.'
+)
+EXTENSION_TEXT_BY_PERMISSION: dict[str, str] = {
+    EXTENSION_PROXY_PERMISSION: (
+        'It can switch the proxy off. abs does not let it, Google Chrome and Chromium do.'
+    ),
+    EXTENSION_WEBRTC_PERMISSION: (
+        'It can open WebRTC past the proxy and show your real IP. abs does not let it, Google '
+        'Chrome and Chromium do.'
+    ),
+}
+EXTENSION_NOTE_BY_PERMISSION: dict[str, str] = {
+    EXTENSION_PROXY_PERMISSION: 'It can switch the proxy off.',
+    EXTENSION_WEBRTC_PERMISSION: 'It can open WebRTC past the proxy.',
+}
+MANIFEST_V2_TEXT = 'It has the old Manifest V2: only abs loads it.'
+OLDER_EXTENSION_TEXT = (
+    'The file is older: {new_version}. An older version may not read the data of {old_version}.'
+)
+MISSING_FOLDER_NOTE = 'Its folder is gone: add it again or take it out.'
+EXTENSIONS_FOLDER_HINT = (
+    'Each profile without a choice of its own loads the extensions from that folder.'
+)
+DELETE_EXTENSION_TEXT = (
+    'It {users}.\nThe app deletes its folder {path}. What it saved in the profiles, such as a '
+    'wallet or a login, can be lost.'
+)
+SHARED_EXTENSION_HINT = (
+    'Each profile without a choice of its own loads it. A site that sees the same extension in two '
+    'profiles can link them.'
+)

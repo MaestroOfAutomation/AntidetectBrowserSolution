@@ -1,4 +1,5 @@
 import asyncio
+import json
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -26,10 +27,10 @@ from antidetect.structures import (
     ProxyCheck,
     ProxyEntry,
     StickyExit,
-    TrafficSaving,
     WebRtcPolicy,
     utc_now,
 )
+from tests.conftest import add_browser_data
 
 PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
 BERLIN = GeoInfo(ip='198.51.100.7', country_code='DE', city='Berlin', timezone='Europe/Berlin', latitude=52.5, longitude=13.4)
@@ -90,6 +91,7 @@ async def run_check(
     page: dict | None = None,
     worker: dict | None = None,
     hosts: list[str] | None = None,
+    is_reset: bool = False,
 ) -> tuple[ProfileCheck, LaunchPlan]:
     """Проверяет профиль Shop без браузера: страница отвечает тем, что задал тест."""
     plans: list[LaunchPlan] = []
@@ -113,8 +115,39 @@ async def run_check(
     monkeypatch.setattr(manager.checker, '_open_copy', open_copy)
     fields = {'name': 'Shop', 'browser': BrowserKind.ABS, 'fingerprint_platform': WINDOWS, 'proxy_id': 'proxy'}
     profile = manager.store.save_profile(Profile.model_validate(fields | changes))
+    if profile.last_started_at and not is_reset:
+        add_browser_data(store=manager.store, profile=profile)
 
     return await manager.check_profile(profile.profile_id), plans[0]
+
+
+@pytest.mark.parametrize(('asn', 'is_ok', 'codes'), [
+    (24940, True, [FindingCode.DATA_CENTER_IP]),
+    # Мёртвый прокси всё равно менять, второй совет о нём лишний.
+    (24940, False, [FindingCode.PROXY_FAILED]),
+    (3320, True, []),
+    (None, True, []),
+])
+async def test_data_center_exit_is_named(
+    manager: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    asn: int | None,
+    is_ok: bool,
+    codes: list[FindingCode],
+):
+    """Выход из сети хостинга это находка с владельцем сети, про остальные сети проверка молчит."""
+    geo = BERLIN.model_copy(update={'asn': asn, 'network': 'Example GmbH'})
+    manager.store.proxy_by_id['proxy'].check = ProxyCheck(is_ok=True, geo=geo)
+
+    async def check_proxy(_) -> ProxyCheck:
+        return ProxyCheck(is_ok=is_ok, geo=geo if is_ok else None, error='' if is_ok else 'timeout')
+
+    monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    check, _ = await run_check(manager, monkeypatch, changes={})
+    assert [finding.code for finding in check.findings] == codes
+    if codes == [FindingCode.DATA_CENTER_IP]:
+        assert check.findings[0].fix is FindingFix.PROXY
+        assert check.findings[0].text.startswith('It belongs to Example GmbH (AS24940). ')
 
 
 async def test_healthy_profile_has_no_findings(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
@@ -160,6 +193,28 @@ async def test_problem_is_found(
     assert check.findings[0].advice
 
 
+@pytest.mark.parametrize(('host', 'codes'), [
+    ('[2001:db8::7]', []),
+    ('[2001:db8::99]', [FindingCode.WEBRTC_LEAK]),
+])
+async def test_ipv6_exit_is_compared(
+    manager: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    host: str,
+    codes: list[FindingCode],
+):
+    """Chrome даёт странице IPv6 в квадратных скобках: свой выход не утечка, чужой адрес утечка."""
+    geo = BERLIN.model_copy(update={'ip': '2001:db8::7'})
+
+    async def check_proxy(_) -> ProxyCheck:
+        return ProxyCheck(is_ok=True, geo=geo)
+
+    monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    check, _ = await run_check(manager, monkeypatch, changes={}, hosts=[host])
+    assert [finding.code for finding in check.findings] == codes
+    assert check.seen.webrtc_ips == [host.strip('[]')]
+
+
 async def test_missing_proxy_is_named(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
     """Без прокси сайты видят адрес человека: зелёного ответа нет, ссылка ведёт к выбору прокси."""
     check, _ = await run_check(manager, monkeypatch, changes={'proxy_id': None}, hosts=[])
@@ -185,15 +240,53 @@ async def test_extension_names_its_folder(manager: ProfileManager, monkeypatch: 
     assert 'agent-switcher' in check.findings[0].text
 
 
+async def test_odd_folder_name_goes_into_json(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
+    """Имя папки на Linux не в UTF-8: находка остаётся текстом, иначе API на проверку отвечает 500."""
+    monkeypatch.setattr(manager.store, 'list_extension_paths', lambda _: ['/ext/caf\udce9-wallet'])
+    check, _ = await run_check(manager, monkeypatch, changes={}, page={'hardware_concurrency': 3})
+    assert ' caf?-wallet.' in check.findings[0].text
+    assert check.model_dump_json()
+
+
 async def test_proxy_extension_stays_out_of_copy(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
     """Расширение, которое снимет прокси с Chrome, копия не загружает, а человек о нём узнаёт."""
     folder = manager.store.extensions_path / 'vpn'
     folder.mkdir(parents=True)
-    (folder / 'manifest.json').write_text('{"name": "Free VPN", "permissions": ["proxy"]}', encoding='utf-8')
+    manifest = {'name': 'Free VPN', 'version': '1.0', 'manifest_version': 3, 'permissions': ['proxy']}
+    (folder / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
     check, plan = await run_check(manager, monkeypatch, changes={'browser': BrowserKind.CHROME})
     assert plan.extension_paths == []
     assert [finding.code for finding in check.findings] == [FindingCode.EXTENSION_PROXY]
     assert 'Free VPN' in check.findings[0].text
+    assert check.findings[0].advice.startswith('Uncheck it in More settings of the profile')
+
+
+@pytest.mark.parametrize(
+    ('changes', 'permissions', 'codes'),
+    [
+        ({'browser': BrowserKind.CHROME}, ['privacy'], [FindingCode.EXTENSION_WEBRTC]),
+        ({'browser': BrowserKind.ABS}, ['privacy'], []),
+        ({'browser': BrowserKind.CHROME}, ['privacy', 'proxy'], [FindingCode.EXTENSION_PROXY]),
+        ({'browser': BrowserKind.CHROME, 'webrtc': WebRtcPolicy.REAL}, ['privacy'], [FindingCode.WEBRTC_LEAK]),
+        ({'browser': BrowserKind.CHROME, 'proxy_id': None}, ['privacy'], [FindingCode.NO_PROXY]),
+    ],
+)
+async def test_webrtc_extension_is_named(
+    manager: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    changes: dict,
+    permissions: list[str],
+    codes: list[FindingCode],
+):
+    """Расширение с правом privacy может пустить WebRTC мимо прокси. abs его не слушает, а без прокси говорить не о чем."""
+    folder = manager.store.extensions_path / 'badger'
+    folder.mkdir(parents=True)
+    manifest = {'name': 'Badger', 'version': '1.0', 'manifest_version': 3, 'permissions': permissions}
+    (folder / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+    check, _ = await run_check(manager, monkeypatch, changes=changes, hosts=[] if 'proxy_id' in changes else None)
+    assert [finding.code for finding in check.findings] == codes
+    if codes == [FindingCode.EXTENSION_WEBRTC]:
+        assert 'Badger' in check.findings[0].text
 
 
 @pytest.mark.parametrize(
@@ -251,6 +344,13 @@ async def test_used_proxy_is_left_alone(
     assert (check.geo, check.is_exit_checked, check.findings) == (BERLIN, False, [])
 
 
+async def test_country_of_deleted_data_is_no_problem(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
+    """Данные браузера удалили: сайты уже не знают, из какой страны профиль выходил раньше."""
+    changes = {'last_started_at': utc_now(), 'sticky_exit': StickyExit(login_id='old', geo=WARSAW)}
+    check, _ = await run_check(manager, monkeypatch, changes=changes, is_reset=True)
+    assert check.findings == []
+
+
 async def test_check_changes_nothing(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
     """Проверка не меняет профиль и прокси: прошлая страна остаётся для сравнения."""
     changes = {'last_started_at': utc_now(), 'sticky_exit': StickyExit(login_id='old', geo=WARSAW)}
@@ -293,7 +393,6 @@ async def test_copy_is_deleted(manager: ProfileManager, monkeypatch: pytest.Monk
         browser=BrowserKind.ABS,
         proxy_id='proxy',
         cdp=True,
-        save_traffic=TrafficSaving.MAXIMUM,
     ))
     with pytest.raises((OSError, asyncio.CancelledError)):
         await manager.check_profile(profile.profile_id)
@@ -302,8 +401,37 @@ async def test_copy_is_deleted(manager: ProfileManager, monkeypatch: pytest.Monk
     assert shader_paths == [options['user_data_dir'].resolve()]
     assert options['proxy'] == CHECK_PROXY
     assert (options['headless'], options['cdp'], options['profile'].cdp) == (True, False, False)
-    assert options['profile'].save_traffic is TrafficSaving.OFF
     assert bool(closed) is (failure is None)
+
+
+async def test_cancel_waits_for_browser_of_copy(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Проверку отменяют, пока закрывается браузер копии: он закрыт до конца, папки нет, отмена не потерялась."""
+    closing = asyncio.Event()
+    closed: list[bool] = []
+    monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+
+    async def launch(_, **options) -> BrowserSession:
+        return BrowserSession.__new__(BrowserSession)
+
+    async def close(_, session: BrowserSession):
+        closing.set()
+        await asyncio.sleep(0.1)
+        closed.append(True)
+
+    async def read_page(session: BrowserSession, has_proxy: bool):
+        raise OSError('page')
+
+    monkeypatch.setattr(Launcher, 'launch', launch)
+    monkeypatch.setattr(Launcher, 'close', close)
+    monkeypatch.setattr(manager.checker, '_read_page', read_page)
+    profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS))
+    running_check = asyncio.create_task(manager.check_profile(profile.profile_id))
+    await closing.wait()
+    running_check.cancel()
+    await asyncio.wait([running_check])
+    assert running_check.cancelled()
+    assert closed == [True]
+    assert not list(tmp_path.glob('antidetect-check-*'))
 
 
 @pytest.mark.parametrize(

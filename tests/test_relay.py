@@ -1,8 +1,11 @@
 import asyncio
 import base64
 import gc
+import socket
 import struct
 import warnings
+
+import pytest
 
 from antidetect.relay import SocksRelay
 from antidetect.structures import Proxy
@@ -132,3 +135,102 @@ async def test_udp_check_follows_proxy_answer():
         server.close()
     http = Proxy(scheme='http', host='127.0.0.1', port=1, username='alice', password='s3cret')
     assert await SocksRelay(http).check_udp() is False
+
+
+async def ask_relay(relay: SocksRelay, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Просит у ретранслятора туннель и не ждёт ответа."""
+    reader, writer = await asyncio.open_connection('127.0.0.1', relay.server.sockets[0].getsockname()[1])
+    writer.write(b'\x05\x01\x00\x05\x01\x00\x01\x7f\x00\x00\x01' + struct.pack('!H', port))
+
+    return reader, writer
+
+
+@pytest.mark.parametrize('proxy_kind', ['silent', 'idle', 'stalled'])
+async def test_stop_ends_open_tunnels(monkeypatch: pytest.MonkeyPatch, proxy_kind: str):
+    """Прокси не дозвонился до сайта, соединение простаивает или не берёт данные: stop() не ждёт и ничего не оставляет."""
+    asked = asyncio.Event()
+    upstream_writers: list[asyncio.StreamWriter] = []
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        await reader.readuntil(b'\r\n\r\n')
+        if proxy_kind != 'silent':
+            writer.write(b'HTTP/1.1 200 Connection established\r\n\r\n')
+        if proxy_kind == 'stalled':
+            writer.transport.pause_reading()
+        asked.set()
+        await asyncio.sleep(60.0)
+
+    async def connect(host: str, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        reader, writer = await open_connection(host, port)
+        if port == upstream_port:
+            upstream_writers.append(writer)
+
+        return reader, writer
+
+    _, upstream_port = await start_server(handle)
+    open_connection = asyncio.open_connection
+    monkeypatch.setattr(asyncio, 'open_connection', connect)
+    relay = SocksRelay(Proxy(scheme='http', host='127.0.0.1', port=upstream_port))
+    await relay.start()
+    before = asyncio.all_tasks()
+    reader, writer = await ask_relay(relay, port=443)
+    await asked.wait()
+    if proxy_kind != 'silent':
+        await reader.readexactly(12)
+    if proxy_kind == 'stalled':
+        writer.write(bytes(20_000_000))
+        await asyncio.sleep(0.2)
+    await asyncio.wait_for(relay.stop(), 1.0)
+    left = [task for task in asyncio.all_tasks() - before if 'SocksRelay' in repr(task)]
+    assert not left
+    transport = upstream_writers[0].transport
+    assert (transport.is_closing(), transport.get_write_buffer_size()) == (True, 0)
+
+
+async def test_stop_with_proxy_answer_ends_tunnel(monkeypatch: pytest.MonkeyPatch):
+    """Остановка пришла вместе с ответом прокси: stop() не ждёт, пока браузер сам закроет соединение."""
+    answered = asyncio.Event()
+    request_tunnel = SocksRelay._request_http_tunnel
+
+    async def request(self: SocksRelay, **options: object):
+        await request_tunnel(self, **options)
+        answered.set()
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        await reader.readuntil(b'\r\n\r\n')
+        writer.write(b'HTTP/1.1 200 Connection established\r\n\r\n')
+        await asyncio.sleep(60.0)
+
+    monkeypatch.setattr(SocksRelay, '_request_http_tunnel', request)
+    _, upstream_port = await start_server(handle)
+    relay = SocksRelay(Proxy(scheme='http', host='127.0.0.1', port=upstream_port))
+    await relay.start()
+    _, writer = await ask_relay(relay, port=443)
+    await answered.wait()
+    await asyncio.wait_for(relay.stop(), 1.0)
+    writer.close()
+
+
+async def test_dropped_request_closes_upstream():
+    """Браузер оборвал соединение, пока прокси дозванивался: соединение с прокси не остаётся открытым."""
+    asked, dropped, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        await reader.readuntil(b'\r\n\r\n')
+        asked.set()
+        await dropped.wait()
+        writer.write(b'HTTP/1.1 200 Connection established\r\n\r\n')
+        assert await reader.read() == b''
+        closed.set()
+
+    _, upstream_port = await start_server(handle)
+    relay = SocksRelay(Proxy(scheme='http', host='127.0.0.1', port=upstream_port))
+    await relay.start()
+    _, writer = await ask_relay(relay, port=443)
+    await asked.wait()
+    writer.get_extra_info('socket').setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+    writer.close()
+    await asyncio.sleep(0.1)
+    dropped.set()
+    await asyncio.wait_for(closed.wait(), 1.0)
+    await relay.stop()

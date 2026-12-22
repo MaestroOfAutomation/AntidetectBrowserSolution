@@ -5,6 +5,178 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.0.2] - 2026-12-22
+
+### Added
+
+- **History of a profile.** **History…** in its menu shows what sites saw at each start: the exit IP with its country,
+  the device, the browser, and what changed since the start before. Starts from scripts are in it too. In the API
+  `GET /api/profiles/{name}/history`, in Python `Profiles().history()`.
+- **Cookies in and out of a profile.** **Cookies…** in its menu takes JSON of Cookie-Editor or EditThisCookie, a
+  storage state of Playwright or cookies.txt, and saves any of the three. A closed profile stays closed: its browser
+  reads and writes them without a window and without a request. In the API `GET` and
+  `PUT /api/profiles/{name}/cookies`, in Python `Profiles().read_cookies()` and `save_cookies()`, in a terminal
+  `antidetect cookies`.
+- **Extensions of each profile.** **More settings → Extensions** lists them by name, and **Add extension…** takes a
+  .crx, a .zip or a folder and says what it can do. One that you add for a profile does not load in the others, and a
+  newer file keeps the id and the data. In the API `extension_names` and `GET /api/extensions`, in Python
+  `Profiles().add_extension()`. The `extensions` folder works as before.
+- **Google Chrome and Chromium without a window no longer call themselves `HeadlessChrome`**, in no page, worker or
+  request. They have the client hints of the browser and a usual monitor in place of 800×600, and on Linux they need
+  no display. What a site can still notice is in
+  [docs/library.md](docs/library.md#google-chrome-and-chromium-without-a-window), the app warns about it on a Mac and
+  on Windows.
+- **Sessions by themselves.** Paste the address as your provider shows it: the app knows 36 providers by the host, 16
+  more than before, and gives each profile an id of its own.
+- An address with a session id in it works with any provider: the first profile keeps its IP, the next ones and a
+  **Clone** get their own id in the same place, and **New IP** puts a new one there.
+- A check asks for the exit IP twice and says when the proxy changes it with each request.
+- When you give a proxy to profiles, the app tries the login with the id at once. A provider that refuses it gets the
+  login you pasted, and the app says so.
+- **Check…** names an extension that can let WebRTC past the proxy in Google Chrome or Chromium, and says when the
+  exit IP belongs to a data center: sites block such an IP or ask for a captcha more often.
+- **Create profiles…** asks which system the new profiles show, counts them while it makes them, and warns when the
+  proxies have one exit IP.
+- An open profile on an older abs than the installed one offers **Restart to update**, and one whose proxy did not
+  answer says that pages will not load until it does.
+- The app says when a newer version has opened its data folder.
+- macOS profiles know the updates of November and December 2026.
+- `docker compose up --build` on arm64 makes an image with Google Chrome too: on a Mac with Apple silicon both
+  browsers run without emulation. The published image is for amd64.
+- With abs 159.0.8154.113-2 Google voices speak in Windows, Linux and macOS profiles, `LanguageDetector` works, and
+  `hyphens: auto` breaks words with the dictionaries of Chrome. Each profile downloads 0.4 MB and 1.1 MB for the last
+  two, once.
+- **A window without saved tabs opens with the page of its profile**: the way through the proxy to the exit IP, the
+  local time, the device that sites see, the number of cookies and what changed since the last start. Sites cannot
+  read it. **Settings → Behaviour → New window** opens the new tab page or your own pages instead.
+
+### Changed
+
+- **A new profile shows a device that no other profile has**, and among the profiles on one exit IP another number of
+  CPU cores first: Fingerprint Pro usually takes Macs with one number of cores on one IP for one visitor.
+- **New fingerprint…** remembers its switches **Also delete cookies and logins** and **Also take a new IP**. Its text
+  no longer changes when you turn them, and it says how many of the chosen profiles lose cookies.
+- **New fingerprint** never brings the same device back while another one is free. A profile on Google Chrome or
+  Chromium counts as this computer, in new devices and in **Alike**.
+- **A window of a Windows or Linux profile of abs is never larger than the screen of the profile.** On a bigger
+  monitor the green button and stretching by hand stop there, full screen still fills the monitor. Popups and
+  Picture-in-Picture stay inside that screen too. They showed the size of your monitor before. Needs abs
+  159.0.8154.113-2.
+- The canvas picture of Windows and Linux profiles changes once with abs 159.0.8154.113-2: the noise leaves more
+  pixels alone, and Linux profiles draw text with the outlines and the shades of Chrome on Linux.
+- Without a window `window.print()` of abs waits 1.5 to 4 seconds and ends with `afterprint`, as when a person cancels
+  the preview, and `document.hasFocus()` is true from the first script of a page.
+- **Connect a script…** shows the CDP address of the profile first, with a button that copies it, and a part of the
+  code can be selected in the window of the app. The Python examples and guides use the async API of Playwright. The
+  separate examples for Patchright are gone: it takes the same code.
+- **Keep one IP** shows only where there is something to choose. The line under the proxy says whose IP the profile
+  has, and the check shows the IP.
+- The local API answers `active` and the name of the provider for the new providers, and `own` for a login with a
+  session id of an unknown one. It was `unknown` before.
+- Without a proxy a site that may see your location gets the error `POSITION_UNAVAILABLE` from abs, and no silence.
+- The app copies profiles, proxies and settings before the first start of each new version. 3.0.1 made no copy for a
+  small one such as this.
+- Copies of the browser driver that nothing has used for 30 days are deleted.
+- The log of the app is `logs/app.log`. Versions before 3.0 could write proxy passwords into `gui.log`: the app offers
+  to delete the old logs. Change these passwords if you sent such a log to anyone.
+
+### Removed
+
+- **Proxy traffic**, the two modes that cut ads, pictures, web fonts and video: sites could see them, and pages broke.
+  Profiles that had one of them on load everything again. Take `save_traffic` out of your scripts: the library and the
+  local API answer it with an error. The local API still takes settings that 3.0.1 saved with `"save_traffic": "off"`.
+  The app no longer uses the folder `~/.antidetect-browser-solution/components`, you can delete it.
+
+### Fixed
+
+- **Update and restart** did nothing when the page of the app was closed before its browsers. So did **Quit**.
+- Extensions from the Chrome Web Store stay on beside your unpacked ones. A broken unpacked extension no longer stops
+  the start, a warning names it.
+- A window of Google Chrome or Chromium fits into the display. On a small screen, and under the taskbar of Windows, a
+  page saw a window larger than its screen.
+- **Keep one IP** with a provider that takes the IPv6 of a session from other homes, such as ProxyEmpire: the profile
+  goes out by IPv4 only. Before, one site saw one address and the next site another. A site that has only IPv6 does
+  not open in such a profile.
+- **Check…** no longer calls the IPv6 of the proxy a WebRTC leak.
+- Windows: Google Chrome without a window starts when the app runs as administrator. Chrome started itself again
+  without these rights, and the profile failed with "Failed to launch the browser process".
+- Windows: the first page of a Chromium profile could stay empty or fail with `ERR_ABORTED`.
+- Windows: a start with a debugging port could fail with `Permission denied: DevToolsActivePort`.
+- Windows: the own window of the app has the icon of the app, not the one of Python, and on a laptop it no longer ends
+  below the screen: it opens maximized when it does not fit.
+- Linux: dates and numbers of Google Chrome and Chromium pages follow the language of the profile, not of the
+  computer.
+- Google Chrome has its 19 Google voices, and the voices of Windows profiles stand in the order of Windows.
+- A system that forbids the sandbox of Chromium, such as Ubuntu 24.04, gets an error that says what to do.
+- On Linux Chromium without a window has no WebGL, as Google Chrome. Its software renderer told sites that they see a
+  bot.
+- On a Mac with Apple silicon and macOS 15 the app from Applications ran through Rosetta. With a Python from
+  python.org it closed at once, with any other one Google Chrome profiles started slower and gave sites another audio
+  value than from a terminal: theirs changes once.
+- The app opens from Applications on a Mac with macOS 15 or 26 and without Rosetta. macOS did not open the app of
+  3.0.1 there and does not open a new one in its place, so the app has the name "Antidetect Browser Solution" on such
+  a Mac.
+- On a Mac with Apple silicon an app on a Python for Intel starts Google Chrome without Rosetta. Heavy pages timed out
+  there. Sites see another audio value of these profiles once. **Update and restart** also moves such an app to a
+  Python for Apple silicon.
+- Keys and clicks right after a navigation no longer get lost in a window: the library and the CDP relay wait until
+  the page shows its first text or picture.
+- `antidetect start` closes the browser on `docker stop`, so the last cookies stay. SIGTERM also ends the window of
+  the app.
+- Quitting the app during **Check…** leaves no browser and no copy behind.
+- A browser behind a proxy with a password closes at once, also while the proxy still connects to a site. It took two
+  seconds more, and a script printed errors about pending tasks.
+- A profile that another program deleted no longer comes back empty.
+- A data folder that is read-only or full no longer stops the app.
+- A profile that another computer has open on a shared folder does not open a second time, and the error names that
+  computer. On a Mac the same profile could open twice after the Mac had got another name.
+- `context.service_workers` of the library no longer lists the workers of Chrome itself.
+- A link on a site can no longer open an address of the local API, and a token takes any characters.
+- `GET /api/info` has the version of Google Chrome on Linux and Windows too.
+- No needless question about the screen after **New fingerprint**, and **Bring it back** is right after a start in
+  2.10.
+- New profiles go to abs again after Google Chrome is installed, when the app had picked Chromium by itself.
+- "IP changes with each request" stays after a start of the profile.
+- After Escape in the question before a start the focus goes back to **Start**.
+
+With abs 159.0.8154.113-2:
+
+- Windows and Linux profiles no longer show the math library of macOS: `10 ** 23`, `Math.atan()`, `oklch()` colors,
+  `calc()`, `DOMMatrix`, arcs of SVG, pen angles and Web Audio give the last digits of Chrome on that system.
+- On a Mac the clock of a Windows profile moves as on Windows. `Date.now()` drifted against `performance.now()` as
+  only on a Mac, by the same amount in every open profile.
+- `setTimeout()` of 32 ms and more is 10 to 15 ms late in a Windows profile, as in Chrome on Windows. It was 1 ms late
+  as on a Mac, and one line of JavaScript could see that.
+- The noise of the canvas no longer gives a color channel that both colors share another value: a red text on blue had
+  pixels with green, and one Windows or Linux profile in three had such a red triangle in WebGL. The edge of a flat
+  shape there almost always keeps its exact shades.
+- A canvas copied to a WebGL texture has the noise too. A page read the same picture in every profile of your
+  computer.
+- The location of the proxy comes back after a script has set another one and left.
+- A function can call itself as many times as in Chrome on your Mac. The number fell with the length of the
+  fingerprint.
+- Without a window the frames of Windows profiles and of other Macs come at the rate of a display of their own. A
+  timer gave every profile the same rate, exact to the microsecond.
+- A profile on a network drive that is away no longer stops the others: they opened, but no page loaded until the
+  drive answered.
+- `LanguageModel` and `Summarizer` answer for the computer that sites see, not for a Mac with 8 GB of memory.
+- Speech recognition ends as in Chrome when nobody speaks, not with a network error.
+- A Linux profile has a default voice, and a Microsoft voice of a Windows profile speaks its own language.
+- A push subscription has the address of the stable Chrome.
+- Windows 10 profiles show an empty box for emoji and scripts that came with Windows 11.
+- Windows and Linux profiles scroll, paste, drag and edit as on these systems: the middle mouse button, PageDown and
+  Ctrl+End, the space after a double click, the HTML of a paste, Ctrl+Y and Shift+F10. Cmd shortcuts did not change.
+- A Linux profile names the version of Chrome that Google released for Linux, 159.0.8154.112 now, and no version that
+  Linux never had.
+- The logo of Apple in `Georgia` and other fonts, `XRSession.end()`, `-webkit-font-smoothing`, scroll bars,
+  `MS Sans Serif` and other small traits no longer tell that a Windows or Linux profile runs on a Mac.
+- `local()` and the width of a text find the same fonts in a Windows profile as on Windows: the icon fonts have no
+  letters there, and Javanese Text and four more have.
+- Thai, Chinese and Japanese text of a Windows profile has the widths of Windows. A popup, a window on half of the
+  screen and Picture-in-Picture have the frame and the place of Windows.
+- `page.pdf()` failed after a page had called `window.print()` without a window, and `window.print()` of a PDF in a
+  frame crashed the tab.
+
 ## [3.0.1] - 2026-12-22
 
 ### Added

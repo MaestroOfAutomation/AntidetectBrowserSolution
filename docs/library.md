@@ -15,6 +15,7 @@ API works as is.
 - [Tabs and focus](#tabs-and-focus)
 - [Dialogs](#dialogs)
 - [Permission prompts and file dialogs](#permission-prompts-and-file-dialogs)
+- [Google Chrome and Chromium without a window](#google-chrome-and-chromium-without-a-window)
 - [HTTP requests with the identity of the browser](#http-requests-with-the-identity-of-the-browser)
 
 ## First steps
@@ -85,9 +86,9 @@ device and from the seed of the profile. abs gives each event the shape of a rea
 faster than the screen merge into one per frame, a press has the pressure of a mouse, a wheel turn
 counts notches.
 
-In a window Chrome drops keys, clicks and wheel turns that come before the first paint of a page.
-`humanize` waits for that paint. Without it click a field before you type: `locator.click()`, then
-`locator.press_sequentially(text, delay=80)`.
+Chrome drops keys and clicks that come before a page shows its first text or picture. Keys, clicks
+and wheel turns of the library wait for it, at most 3 seconds after the first byte of the page.
+Without `humanize` type key by key too: `locator.press_sequentially(text, delay=80)`.
 
 <p align="center">
   <img width="640" alt="humanize on abs: a test page draws the path of the mouse, a dot per event, the clicks with their hold, the wheel and the keys" src="screenshots/humanize-demo.gif">
@@ -103,7 +104,7 @@ In a window Chrome drops keys, clicks and wheel turns that come before the first
 | `proxy` | Any [proxy format](app.md#proxy-formats) or the dict of Playwright and Camoufox: `{'server': ..., 'username': ..., 'password': ...}`. The exit IP sets the timezone, languages and geolocation |
 | `sticky_session` | Experimental. `True`: keep one exit IP of a rotating proxy, see [Sticky sessions](#sticky-sessions). A string: the login of a provider that the app does not know, `'{user}-session-{session}'`. `False` turns it off for a saved profile |
 | `new_ip` | `True`: another sticky session or port of the proxy at this start, so another exit IP. A warning says when the proxy has none |
-| `headless` | `True`: no window. abs shows the screen of its device, see [Headless](abs.md#headless). Google Chrome says `HeadlessChrome` in its User-Agent and has an 800×600 screen. `'virtual'`: a normal window on an Xvfb screen (Linux, `apt install xvfb`) |
+| `headless` | `True`: no window. abs shows the screen of its device, see [Headless](abs.md#headless), Google Chrome and Chromium look [almost as with a window](#google-chrome-and-chromium-without-a-window). `'virtual'`: a normal window on an Xvfb screen (Linux, `apt install xvfb`) |
 | `browser` | `abs`, `chrome` or `chromium`. Default: abs when `os`, `device`, `seed` or `fingerprint_config` is given. Else a new saved profile takes the browser picked in the Settings of the app. When none is picked, and for a start without `profile`, it is abs if it is installed, else Google Chrome, or Chromium without it. `browser='chrome'` takes Google Chrome in any case. A saved profile keeps its browser |
 | `os` | abs: `windows`, `macos` or `linux`, the OS of its device, or a list to draw one from on every start. Default: the OS of this computer |
 | `device` | abs: a model, such as `windows-rtx-3060` or `linux-rtx-3060-ryzen-5-5600`, or a list. It sets `os` too. `'host'`: the real hardware of this computer. Default: drawn from the seed |
@@ -117,7 +118,7 @@ In a window Chrome drops keys, clicks and wheel turns that come before the first
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async). It has no filter: pages see a plain Playwright or Puppeteer there. The relay of the app has one, see [CDP relay](api.md#cdp-relay) |
 | `humanize` | `True`: human mouse paths, clicks, scrolling and typing, needs `antidetect[humanize]`. A dict turns channels off, pins the stream or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
 | `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window and CDP port, else off. With a window it must stay uncovered |
-| `save_traffic` | Save proxy traffic: `'careful'` blocks ads and reuses browser files, about a fifth less; `'maximum'` also cuts pictures, web fonts, video and audio, about half less. Sites can look worse or stop working, and a site can see that pictures do not load: [Less proxy traffic](app.md#less-proxy-traffic). `'off'` turns it off for a saved profile |
+| `extension_names` | Unpacked extensions that load: names from [`add_extension`](#profiles), such as `['sample-wallet']`. `[]`: none. Default: a saved profile keeps its choice or loads the `extensions` folder of the app, a throwaway one loads none |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
 | `.identity` | After the start: the identity that abs got, `{'seed': 1234, 'platform': 'windows', ...}` |
 | `user_data_dir` | Keep the browser data of a throwaway profile in this folder |
@@ -135,6 +136,8 @@ browser: it finds, changes, copies, resets and deletes the saved profiles, the s
 shows.
 
 ```python
+from pathlib import Path
+
 from antidetect.profiles import Profiles
 
 profiles = Profiles()   # the data folder of the app, another one: Profiles(data_path='...')
@@ -151,6 +154,11 @@ for profile in profiles:
     if 'shop' in profile.tags:
         print(profile.name, profile.fingerprint_platform, profile.last_started_at)
 
+# What sites saw change from start to start, newest first: country, device, browser.
+for event in profiles.history('shop-1'):
+    for change in event.changes:
+        print(event.at, change.code, '- before:', change.before)
+
 # Copy the settings: another device, no cookies.
 profiles.clone('shop-1', 'shop-2')
 
@@ -160,15 +168,38 @@ profiles.renew_fingerprint('shop-2')
 # A new visitor: no cookies, another exit IP, another device.
 print(profiles.reset('shop-2', new_fingerprint=True).text)
 
+# The cookies as storage_state of Playwright, the profile stays closed.
+state = profiles.read_cookies('shop-1', site='shop.example')
+
+# Add the cookies of a file, a text, a list or a storage_state: shop-1.json for the profile shop-1.
+for path in Path('old-browser').glob('*.json'):
+    saved = profiles.save_cookies(path.stem, path)
+    print(path.stem, saved.saved, [(cookie.name, cookie.reason) for cookie in saved.skipped])
+
+# Load an extension in one profile only: a folder, a .zip or a .crx.
+wallet = profiles.add_extension('wallet.crx')
+profiles.save('shop-1', extension_names=[wallet.name])
+
 profiles.delete('shop-2')
 ```
 
 - `save` takes the fields of the local API: `proxy`, `sticky_session`, `browser`, `os`, `device`, `seed`,
-  `fingerprint_config`, `timezone`, `language`, `geolocation`, `webrtc`, `start_urls`, `save_traffic`,
-  `window`, `lean`, `extensions`, `tags` and `notes`. A name that it does not know is an error. Every
-  field is described in [docs/api.md](api.md#profile-fields).
+  `fingerprint_config`, `timezone`, `language`, `geolocation`, `webrtc`, `start_urls`, `window`,
+  `lean`, `extensions`, `extension_names`, `tags` and `notes`. A name that it does not know is an error.
+  Every field is described in [docs/api.md](api.md#profile-fields).
 - `reset` takes another session or port of the proxy, `keep_exit=True` keeps the IP. Its answer says in
   `text` whether the next start has another IP.
+- `read_cookies` and `save_cookies` know JSON of browser extensions, `storage_state` and `cookies.txt`.
+  `replace=True` deletes the old cookies of the same sites first. More in
+  [docs/api.md](api.md#move-cookies).
+- `add_extension` changes nothing when the app has the same files, a script can call it at each start. It
+  puts a new version in place of the old one: the id and the data in the profiles stay, but the profiles
+  that load it have to be closed. An extension without a `key` in its manifest is a version of the one
+  with the same name, an older one replaces it too. With `every_profile=True` each profile without
+  `extension_names` loads it. `list_extensions` shows the name, the id and the permissions of each
+  one. More in [docs/app.md](app.md#extensions).
+- `history` has the starts of the app and of scripts, 200 events of the last 90 days. Its fields are
+  in [docs/api.md](api.md#see-what-sites-saw).
 - A profile that is open does not reset and is not deleted: close its browser first.
 - The app reads the list of profiles when it starts. While it runs, change them over its
   [local API](api.md), not here.
@@ -207,10 +238,12 @@ Antidetect(profile='shop', new_ip=True)   # a new session id, so another exit IP
   script take the ports in turn.
 - `new_ip` does not open the rotation link of a mobile proxy: its IP is one for all profiles.
 - How long an IP stays depends on the provider and on the home connection behind it.
-- Known login formats: Bright Data, Decodo, DataImpulse, Evomi, FloppyData, Geonode, Infatica,
-  IPRoyal, Massive, NetNut, NodeMaven, Oxylabs, PacketStream, Plain Proxies, ProxyEmpire, Proxy-Seller, Rayobyte,
-  SOAX, Thordata and Webshare. Most of them come from the documentation of the providers, not from tests
-  with their accounts.
+- Known login formats: 2Captcha, 711Proxy, Bright Data, Byteful, Cliproxy, DataImpulse, Decodo,
+  Evomi, FloppyData, Geonode, Infatica, IPFoxy, IPRoyal, Kookeey, MarsProxies, Massive, NaProxy,
+  NetNut, Nimble, NodeMaven, Novada, Oxylabs, PacketStream, Plain Proxies, Proxidize, Proxy-Seller,
+  ProxyEmpire, ProxyRack, ProxyScrape, ProxyWing, PYPROXY, Rayobyte, Shifter, SOAX, Thordata and
+  Webshare. Most of them come from the documentation of the providers, not from tests with their
+  accounts.
 - Another provider: `sticky_session='{user}-session-{session}'`, or
   `'{user}:{password}_session-{session}'` with the id in the password. A saved profile gives this
   template to its saved proxy, so every profile of the proxy gets it.
@@ -302,8 +335,9 @@ clipboard, fonts, MIDI and screens. Answer before the click that asks:
 context.grant_permissions(['geolocation', 'notifications'], origin='https://example.com')
 ```
 
-The location is the one of the exit IP. In a profile without a proxy a page gets neither a location nor
-an error.
+The location is the one of the exit IP. In a profile without a proxy the page gets the error
+`POSITION_UNAVAILABLE`, as from a computer that cannot find its place. An abs before 159.0.8154.113-2 gives no
+answer there. `fingerprint_config={'geolocation': '52.52,13.40'}` gives a place by hand.
 
 To refuse one:
 
@@ -322,10 +356,35 @@ A public page that loads something from `127.0.0.1` or a home network asks for `
 and its `load` event waits for the answer: `page.goto(url, wait_until='domcontentloaded')` goes on
 without one. To refuse it, name both `loopback-network` and `local-network`.
 
-Google Chrome without a window refuses every prompt at once, and a page can see that.
-
 A file dialog that no script answers closes by itself after 1.5–4 seconds, as if a person changed
 their mind. `page.expect_file_chooser()` and `locator.set_input_files(path)` choose a file.
+
+## Google Chrome and Chromium without a window
+
+With `headless=True` Google Chrome and Chromium from version 136 on show pages and servers the same
+User-Agent and client hints as with a window, `Chrome` and not `HeadlessChrome`, also in workers, in
+frames of other sites and in `context.browser.new_context()`. They have a monitor with a menu bar or a
+taskbar, drawn from the seed of the profile, and a window that fits on it. A profile that runs once with a
+window and once without shows two screens: use one way for one account.
+
+What a site can still notice without a window:
+
+- Everywhere Chrome refuses permission prompts at once.
+- On Linux there is no WebGL, also on a computer with a graphics card, and the keyboard has one key more
+  (`IntlYen`). After a page has called `print()`, new tabs have no focus until the first click, and in
+  Google Chrome full screen fails, until the next start.
+- On macOS and Windows some requests carry empty `Sec-CH-UA-Arch` and `Sec-CH-UA-Platform-Version` when the
+  site asks for them: those that a page sends while it is left (`navigator.sendBeacon`, `fetch` with
+  `keepalive`), the first one of a tab that a link with `target=_blank` opens, and those of a service worker
+  that runs for more than 20 seconds. The library warns at the start there.
+- On macOS and Windows a server gets the files of workers and prefetched pages with `User-Agent` before the
+  `Sec-Fetch-*` headers. With a window it comes after them.
+- On macOS and Windows the first script of a new tab often sees a window of 0×0 after `new_page()` and
+  `goto()`. A tab that the page itself opens has its size.
+
+On macOS and Windows the first start after an update of the browser takes about a second longer: the library
+reads the hints of the new version and keeps them for all profiles. With a Chrome before 136 the User-Agent
+says `HeadlessChrome` and the screen is 800×600. abs has none of these traces.
 
 ## HTTP requests with the identity of the browser
 

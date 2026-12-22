@@ -9,8 +9,9 @@ from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import FirstRun
 from antidetect.gui.proxy_dialog import ProxyDialog
-from antidetect.gui.proxy_field import ProxyEditDialog, ProxyStateLine
+from antidetect.gui.proxy_field import ProxyActions, ProxyEditDialog, ProxyStateLine
 from antidetect.gui.state import GuiState
+from antidetect.gui.sticky_field import SessionStateLine
 from antidetect.gui.widgets import ConfirmDialog
 from antidetect.manager import ProfileManager
 from antidetect.structures import Profile
@@ -27,6 +28,8 @@ def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GuiState:
         """Проверка, которая ничего не делает."""
 
     monkeypatch.setattr(ProxyStateLine, 'check', check)
+    monkeypatch.setattr(ProxyActions, 'try_sessions', lambda actions, profile_ids, client: None)
+    monkeypatch.setattr(SessionStateLine, 'try_session', check)
 
     return GuiState(ProfileManager(tmp_path))
 
@@ -286,7 +289,7 @@ async def test_dialog_says_who_gets_own_ip(state: GuiState, text: str, answer: s
     ],
 )
 async def test_dialog_asks_about_one_ip(state: GuiState, profile_count: int, is_switch_on: bool, is_kept: bool):
-    """«Keep one IP» включён с самого начала, а выключенный честно говорит, что адреса профилей могут совпасть."""
+    """«Keep one IP» включён с самого начала, а выключенный честно говорит, что адреса меняет провайдер."""
     profiles = add_profiles(state=state, proxy_ids=[None] * profile_count)
     dialog = ProxyDialog(state=state, profiles=profiles)
     async with user_simulation(dialog.show) as user:
@@ -297,8 +300,7 @@ async def test_dialog_asks_about_one_ip(state: GuiState, profile_count: int, is_
         assert dialog.preview.row.visible
         dialog.preview.keep_one_ip = is_switch_on
         dialog.preview._refresh()
-        is_warned = profile_count > 1 and not is_switch_on
-        assert ('can get the same' in dialog.preview.label.text) is is_warned
+        assert ('changes the IPs by itself' in dialog.preview.label.text) is not is_switch_on
         dialog._use()
     assert all(profile.sticky_session is is_kept for profile in state.manager.store.list_profiles())
 

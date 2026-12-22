@@ -31,15 +31,18 @@ from antidetect.constants import (
     MAC_DOCK_WEIGHTS,
     MAC_EXTERNAL_DISPLAYS,
     MAC_GPU_FAMILIES,
+    MAC_GPU_RENDERER,
     MAC_MENU_BARS_BY_VERSION,
     MAC_PANEL_LABEL,
     MAC_RELEASE_LAG_WEIGHTS,
     MAC_RELEASES_BY_VERSION,
     MEDIA_NAMES_BY_FORM,
     MEMORY_SALT,
+    SEED_OFF_VALUES,
     VERSION_SALT,
 )
 from antidetect.structures import (
+    BrowserKind,
     CpuShare,
     DeviceBase,
     DevicePreset,
@@ -49,7 +52,6 @@ from antidetect.structures import (
     MacBase,
     MediaNames,
     Profile,
-    ShownDeviceKey,
     ShownTraits,
     generate_seed,
 )
@@ -243,7 +245,7 @@ class DeviceCatalog:
     """
 
     def __init__(self):
-        self.traits_by_key: dict[ShownDeviceKey, ShownTraits | None] = {}
+        self.host_macs: tuple[MacBase, ...] | None = None
 
     @staticmethod
     def generate_gpu_label(renderer: str) -> str:
@@ -369,6 +371,17 @@ class DeviceCatalog:
         return gpu_name.removeprefix('Apple ').split(' ', 1)[0]
 
     @staticmethod
+    def _generate_hardware(
+        renderer: JsonValue,
+        cores: JsonValue,
+        memory: JsonValue,
+    ) -> DeviceTraits:
+        """
+        Generate the hardware of a device: abs takes 14 cores and '14' of an own key alike.
+        """
+        return str(renderer), str(cores), str(memory)
+
+    @staticmethod
     def _is_own_mac(platform: FingerprintPlatform) -> bool:
         """
         Check if a device is a Mac claimed on a Mac.
@@ -390,9 +403,9 @@ class DeviceCatalog:
             if HostDevice.round_device_memory(memory_gb * 1024) != host_memory
         }
 
-    def list_host_macs(self) -> tuple[MacBase, ...]:
+    def _generate_host_macs(self) -> tuple[MacBase, ...]:
         """
-        List the Macs with the GPU family, the own display and about the cores of this Mac.
+        Generate the Macs with the GPU family, the own display and about the cores of this Mac.
         """
         chip: str | None = HostDevice.find_apple_chip()
         host_model: str | None = HostDevice.find_mac_model()
@@ -446,6 +459,78 @@ class DeviceCatalog:
 
         return tuple(macs)
 
+    def list_host_macs(self) -> tuple[MacBase, ...]:
+        """
+        List the Macs that a profile can show on this Mac.
+        """
+        if self.host_macs is None:
+            self.host_macs = self._generate_host_macs()
+
+        return self.host_macs
+
+    def _list_memory(self, base: MacBase, cores: int) -> dict[int, int]:
+        """
+        List the memory sizes of a Mac that is not this one.
+        """
+        gpu_label: str = self.generate_gpu_label(base.gpu_renderer)
+        is_own_chip: bool = gpu_label == HostDevice.find_apple_chip()
+        if is_own_chip and cores == HostDevice.determine_cores():
+            return self._list_other_memory(base)
+
+        return base.memory_weights
+
+    def _list_auto_devices(
+        self,
+        platform: FingerprintPlatform,
+    ) -> set[tuple[str, int, int]]:
+        """
+        List the graphics cards, cores and memory in GB that seeds draw for an OS.
+        """
+        if self._is_own_mac(platform):
+            return {
+                (base.gpu_renderer, cores, memory_gb)
+                for base in self.list_host_macs()
+                for cores in base.core_weights
+                for memory_gb in self._list_memory(base=base, cores=cores)
+            }
+
+        if platform is FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform):
+            return set()
+
+        if platform in DEVICE_BASES_BY_PLATFORM:
+            return {
+                (base.gpu_renderer, cpu.threads, memory_gb)
+                for base in DEVICE_BASES_BY_PLATFORM[platform]
+                for cpu in base.cpus
+                for memory_gb in base.memory_weights
+            }
+
+        return {
+            (
+                preset.gpu_renderer,
+                preset.hardware_concurrency,
+                preset.device_memory,
+            )
+            for preset in DEVICE_PRESETS_BY_PLATFORM[platform]
+            if preset.weight
+        }
+
+    def list_hardware(
+        self,
+        platform: FingerprintPlatform,
+    ) -> set[DeviceTraits]:
+        """
+        List the hardware that Auto shows sites for an OS, none when that is this computer.
+        """
+        return {
+            self._generate_hardware(
+                renderer=renderer,
+                cores=cores,
+                memory=HostDevice.round_device_memory(memory_gb * 1024),
+            )
+            for renderer, cores, memory_gb in self._list_auto_devices(platform)
+        }
+
     def _draw_mac(self, seed: int) -> DevicePreset:
         """
         Draw the model, cores, memory and display of a Mac like this one.
@@ -464,13 +549,10 @@ class DeviceCatalog:
         )
         cores: int = list(base.core_weights)[cores_index]
         gpu_label: str = self.generate_gpu_label(base.gpu_renderer)
-        memory_weights: dict[int, int] = base.memory_weights
-        if (
-                gpu_label == HostDevice.find_apple_chip()
-                and cores == HostDevice.determine_cores()
-        ):
-            memory_weights = self._list_other_memory(base)
-
+        memory_weights: dict[int, int] = self._list_memory(
+            base=base,
+            cores=cores,
+        )
         memory_index: int = self._draw_index(
             weights=list(memory_weights.values()),
             seed=seed,
@@ -562,6 +644,33 @@ class DeviceCatalog:
 
         return None
 
+    @staticmethod
+    def is_identity_enabled(profile: Profile) -> bool:
+        """
+        Check if abs takes the identity of a profile, for which it needs a seed.
+        """
+        if profile.browser is not BrowserKind.ABS:
+            return False
+
+        seed: JsonValue = profile.fingerprint_config.get('seed', profile.seed)
+        if seed is None:
+            return False
+
+        return str(seed).lower() not in SEED_OFF_VALUES
+
+    @staticmethod
+    def determine_platform(profile: Profile) -> FingerprintPlatform:
+        """
+        Return the OS of the identity: the profile's own, else the one of this computer.
+        """
+        if profile.fingerprint_platform:
+            return profile.fingerprint_platform
+
+        return FINGERPRINT_PLATFORM_BY_SYSTEM.get(
+            sys.platform,
+            FingerprintPlatform.WINDOWS,
+        )
+
     def determine_device(self, profile: Profile, platform: FingerprintPlatform) -> DevicePreset:
         """
         Return the device of a profile: the chosen one, else the one its seed draws.
@@ -577,104 +686,208 @@ class DeviceCatalog:
             table=profile.device_table,
         )
 
-    def _find_shown_traits(
+    def _draw_macos_version(self, seed: int) -> str:
+        """
+        Draw a release of the macOS version of this Mac, never a newer one: '27.0.1' on 27.2.
+        """
+        host_version: tuple[int, ...] = HostDevice.determine_macos_version()
+        releases: list[tuple[int, ...]] = [
+            release
+            for release in MAC_RELEASES_BY_VERSION.get(host_version[0], ())
+            if release < host_version
+        ]
+        releases.append(host_version)
+        lag: int = self._draw_index(
+            weights=MAC_RELEASE_LAG_WEIGHTS,
+            seed=seed,
+            salt=VERSION_SALT,
+        )
+
+        release: tuple[int, ...] = releases[-1 - min(lag, len(releases) - 1)]
+
+        return '.'.join(str(number) for number in release)
+
+    def _draw_dock_height(self, seed: int) -> int:
+        """
+        Draw the height of the Dock in points, 0 for a hidden one.
+        """
+        dock_index: int = self._draw_index(
+            weights=list(MAC_DOCK_WEIGHTS.values()),
+            seed=seed,
+            salt=DOCK_SALT,
+        )
+
+        return list(MAC_DOCK_WEIGHTS)[dock_index]
+
+    def determine_host_hardware(self) -> DeviceTraits:
+        """
+        Return the graphics card, cores and memory of this computer, no card of a PC.
+        """
+        chip: str | None = HostDevice.find_apple_chip()
+        memory_mb: int = HostDevice.determine_memory_mb()
+
+        return self._generate_hardware(
+            renderer=MAC_GPU_RENDERER.format(chip=chip) if chip else '',
+            cores=HostDevice.determine_cores(),
+            memory=HostDevice.round_device_memory(memory_mb),
+        )
+
+    def _is_host_shown(
         self,
         profile: Profile,
         platform: FingerprintPlatform,
-    ) -> ShownTraits | None:
+    ) -> bool:
         """
-        Find the hardware of a claimed device, with its screen and with its OS, None for this Mac.
+        Check if sites see this computer in a profile.
         """
-        is_kept: bool = profile.device_table < AXES_TABLE
-        is_host_shown: bool = is_kept or profile.device == HOST_DEVICE
-        if (
-                self._is_own_mac(platform)
-                and (is_host_shown or not self.list_host_macs())
-        ):
-            return None
+        if not self.is_identity_enabled(profile):
+            return True
 
+        if not self._is_own_mac(platform):
+            return platform is FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform)
+
+        if profile.device_table < AXES_TABLE or profile.device == HOST_DEVICE:
+            return True
+
+        device: DevicePreset | None = None
+        if profile.device:
+            device = self.find_device(platform=platform, name=profile.device)
+
+        return not (device or self.list_host_macs())
+
+    @staticmethod
+    def _generate_visitor(
+        profile: Profile,
+        platform: FingerprintPlatform,
+        cores: str,
+    ) -> DeviceTraits:
+        """
+        Generate what the profiles of one 'visitor_id' have in common, the exit IP first.
+        """
+        session: str | None = None
+        if profile.sticky_session:
+            session = profile.sticky_key
+        # On one IP a site with Fingerprint Pro takes Macs with 12, 14 and 16 cores for three
+        # visitors and Macs with 11 and 12 for one. PCs with 8 and 12 threads are two visitors.
+        core_pair: str = cores
+        if cores.isdigit():
+            core_pair = str((int(cores) + 1) // 2)
+
+        return (
+            profile.proxy_id,
+            profile.proxy_port,
+            session,
+            platform,
+            core_pair,
+        )
+
+    def _generate_claimed_traits(
+        self,
+        profile: Profile,
+        platform: FingerprintPlatform,
+    ) -> ShownTraits:
+        """
+        Generate the traits of the device that abs claims for a profile.
+        """
         preset: DevicePreset = self.determine_device(
             profile=profile,
             platform=platform,
         )
-        hardware: DeviceTraits = (
-            preset.gpu_renderer,
-            preset.hardware_concurrency,
-            preset.device_memory,
+        keys: dict[str, JsonValue] = {
+            **preset._asdict(),
+            **profile.fingerprint_config,
+        }
+        hardware: DeviceTraits = self._generate_hardware(
+            renderer=keys['gpu_renderer'],
+            cores=keys['hardware_concurrency'],
+            memory=keys['device_memory'],
         )
-        screen: DeviceTraits = (
+        look: DeviceTraits = (
             preset.screen_width,
             preset.screen_height,
             preset.screen_scale,
         )
-        system_keys: dict[str, JsonValue] = self.generate_system_keys(
-            profile=profile,
-            platform=platform,
-            headless=False,
-        )
-        system: DeviceTraits = (
-            str(system_keys.get('platform_version')),
-            str(system_keys.get('dock_height')),
-        )
-
-        return (
-            hardware,
-            hardware + screen,
-            # A site sees the screen of this computer in a window: only the OS tells them apart.
-            hardware + system,
-        )
-
-    def determine_traits(self, profile: Profile) -> ShownTraits | tuple[()]:
-        """
-        Return the claimed hardware of a profile from the cache, empty for this Mac.
-        """
-        platform: FingerprintPlatform | None = profile.fingerprint_platform
-        if not platform:
-            platform = FINGERPRINT_PLATFORM_BY_SYSTEM.get(
-                sys.platform,
-                FingerprintPlatform.WINDOWS,
+        if self._is_own_mac(platform):
+            # A site sees the screen of this computer in a window. FingerprintJS counts the Dock in
+            # tens of points.
+            look = (
+                self._draw_macos_version(profile.seed),
+                round(self._draw_dock_height(profile.seed), -1),
             )
-        key: ShownDeviceKey = (
-            platform,
-            profile.device,
-            profile.device_table,
-            profile.seed,
+
+        return ShownTraits(
+            hardware=hardware,
+            visitor=self._generate_visitor(
+                profile=profile,
+                platform=platform,
+                cores=hardware[1],
+            ),
+            look=hardware + look,
         )
-        if key not in self.traits_by_key:
-            self.traits_by_key[key] = self._find_shown_traits(
+
+    def determine_traits(self, profile: Profile) -> ShownTraits:
+        """
+        Return the hardware that sites see in a profile and what else tells it from others.
+        """
+        platform: FingerprintPlatform = self.determine_platform(profile)
+        if not self._is_host_shown(profile=profile, platform=platform):
+            return self._generate_claimed_traits(
                 profile=profile,
                 platform=platform,
             )
 
-        return self.traits_by_key[key] or ()
+        hardware: DeviceTraits = self.determine_host_hardware()
+
+        return ShownTraits(
+            hardware=hardware,
+            visitor=self._generate_visitor(
+                profile=profile,
+                platform=FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform),
+                cores=hardware[1],
+            ),
+            look=(),
+        )
 
     def draw_seed(self, profile: Profile, others: list[Profile]) -> int:
         """
         Draw a seed whose device the fewest other profiles show.
         """
-        # A site with Fingerprint Pro takes two profiles with one GPU, cores, memory and color depth
-        # on one IP for one visitor, also when canvas, audio and the size of the screen differ.
         counts: Counter[DeviceTraits] = Counter()
         for other in others:
             counts.update(self.determine_traits(other))
+        platform: FingerprintPlatform = self.determine_platform(profile)
+        ranks: list[tuple[int, int, int]] = []
+        for hardware in self.list_hardware(platform):
+            visitor: DeviceTraits = self._generate_visitor(
+                profile=profile,
+                platform=platform,
+                cores=hardware[1],
+            )
+            ranks.append((counts[hardware], counts[visitor], 0))
+        if not ranks:
+            return generate_seed()
+
+        lowest_rank: tuple[int, int, int] = min(ranks)
         best_seed: int = 0
         best_rank: tuple[int, ...] = ()
-        for _ in range(100):
+        # 'NVIDIA GeForce RTX 4060' with 12 threads and 8 GB on Linux comes once in 900 seeds.
+        for _ in range(2000):
             seed: int = generate_seed()
             draft: Profile = profile.model_copy(update={
+                'browser': BrowserKind.ABS,
                 'seed': seed,
                 'device': None,
                 'device_table': DEVICE_TABLE,
+                'fingerprint_config': {},
             })
             rank: tuple[int, ...] = tuple(
                 counts[traits]
                 for traits in self.determine_traits(draft)
             )
-            if not any(rank):
-                return seed
-
             if not best_rank or rank < best_rank:
                 best_seed, best_rank = seed, rank
+            if rank == lowest_rank:
+                break
 
         return best_seed
 
@@ -713,27 +926,6 @@ class DeviceCatalog:
                 )
 
         return None
-
-    def _draw_macos_version(self, seed: int) -> str:
-        """
-        Draw a release of the macOS version of this Mac, never a newer one: '27.0.1' on 27.2.
-        """
-        host_version: tuple[int, ...] = HostDevice.determine_macos_version()
-        releases: list[tuple[int, ...]] = [
-            release
-            for release in MAC_RELEASES_BY_VERSION.get(host_version[0], ())
-            if release < host_version
-        ]
-        releases.append(host_version)
-        lag: int = self._draw_index(
-            weights=MAC_RELEASE_LAG_WEIGHTS,
-            seed=seed,
-            salt=VERSION_SALT,
-        )
-
-        release: tuple[int, ...] = releases[-1 - min(lag, len(releases) - 1)]
-
-        return '.'.join(str(number) for number in release)
 
     def generate_device_keys(
         self,
@@ -877,14 +1069,9 @@ class DeviceCatalog:
             profile=profile,
             platform=FingerprintPlatform.MACOS,
         )
-        dock_index: int = self._draw_index(
-            weights=list(MAC_DOCK_WEIGHTS.values()),
-            seed=profile.seed,
-            salt=DOCK_SALT,
-        )
         keys: dict[str, JsonValue] = {
             'platform_version': self._draw_macos_version(profile.seed),
-            'dock_height': list(MAC_DOCK_WEIGHTS)[dock_index],
+            'dock_height': self._draw_dock_height(profile.seed),
             'battery': 'desktop',
             'media_devices': self._generate_mac_media_names(preset),
         }

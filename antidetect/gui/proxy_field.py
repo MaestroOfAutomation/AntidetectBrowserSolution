@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from functools import partial
 
-from nicegui import background_tasks, ui
+from nicegui import Client, background_tasks, ui
 
 from antidetect.constants import OWN_EXIT_KINDS
 from antidetect.gui.autosave import Autosave
@@ -11,16 +11,22 @@ from antidetect.gui.constants import (
     PROXY_FORMAT_ERROR,
     PROXY_LIST_ERROR,
     PROXY_PASTE_PLACEHOLDER,
-    SINGLE_EXIT_TEXT,
+    SESSIONS_REFUSED_TEXT,
     STICKY_TEMPLATE_HINT,
     STICKY_TEMPLATE_PLACEHOLDER,
     TYPED_PROXY_FIELDS,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.rows import RowGenerator
+from antidetect.gui.session_text import SessionText
 from antidetect.gui.slots import PROXY_OPTION_LABEL, PROXY_OPTION_SLOT
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import FormValues, ProfileForm, ProxyForm
+from antidetect.gui.structures import (
+    ExitNotice,
+    FormValues,
+    ProfileForm,
+    ProxyForm,
+)
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
@@ -31,15 +37,13 @@ from antidetect.gui.widgets import (
 )
 from antidetect.proxy import ProxyFormatError
 from antidetect.proxy_family import ProxyFamilies
-from antidetect.sticky import StickySessionError, StickyTemplateError
-from antidetect.store import ProxyNotFoundError, Store
-from antidetect.structures import (
-    FamilyKind,
-    Proxy,
-    ProxyCheck,
-    ProxyEntry,
-    StickyState,
+from antidetect.sticky import (
+    StickySessionError,
+    StickySessions,
+    StickyTemplateError,
 )
+from antidetect.store import ProxyNotFoundError, Store
+from antidetect.structures import Profile, Proxy, ProxyCheck, ProxyEntry
 
 
 class ProxyActions:
@@ -52,7 +56,42 @@ class ProxyActions:
         self.store: Store = state.manager.store
         self.families: ProxyFamilies = state.families
         self.rows: RowGenerator = RowGenerator(state)
+        self.texts: SessionText = SessionText(state)
         self.formatter: Formatter = Formatter()
+
+    async def _try_sessions(self, profile_ids: list[str], client: Client):
+        """
+        Try the new sessions of profiles and say which provider refused them.
+        """
+        self.state.checking_profile_ids.update(profile_ids)
+        self.state.mark_changed()
+        try:
+            count_by_proxy: dict[str, int] = await self.families.try_sessions(
+                profile_ids,
+            )
+
+        finally:
+            self.state.checking_profile_ids.difference_update(profile_ids)
+            self.state.mark_changed()
+        for proxy_id, count in count_by_proxy.items():
+            entry: ProxyEntry | None = self.store.proxy_by_id.get(proxy_id)
+            if not entry:
+                continue
+
+            text: str = SESSIONS_REFUSED_TEXT.format(
+                provider=self.texts.name_provider(entry),
+                count='1 profile' if count == 1 else f'{count} profiles',
+            )
+            with client:
+                Toast.error(text)
+
+    def try_sessions(self, profile_ids: list[str], client: Client):
+        """
+        Try the new sessions of profiles in the background, 'client' is the page for the answer.
+        """
+        background_tasks.create(
+            self._try_sessions(profile_ids=profile_ids, client=client),
+        )
 
     async def check(self, proxy_id: str) -> ProxyEntry | None:
         """
@@ -131,7 +170,7 @@ class ProxyActions:
             options[entry.proxy_id] = self.formatter.describe_proxy(
                 entry=entry,
                 proxy=self.store.parse_proxy(entry),
-                exits_text=self.rows.describe_exits(entry),
+                exits_text=self.texts.describe_option(entry),
             )
         # ui.select turns a value missing from its options into None: the profile lost its proxy.
         options.setdefault(proxy_id, 'Deleted proxy')
@@ -163,6 +202,8 @@ class ProxyEditDialog:
         self.template_input: ui.input | None = None
         self.state_line: ProxyStateLine | None = None
         self.exits_label: ui.label | None = None
+        self.renewed_label: ui.label | None = None
+        self.saved_template: str = ''
         self.dialog: ui.dialog | None = None
         self.timer: ui.timer | None = None
         self.autosave: Autosave = Autosave(
@@ -237,8 +278,9 @@ class ProxyEditDialog:
         Save changed fields and return the values before.
         """
         entry: ProxyEntry = self.store.get_proxy(self.proxy_id)
+        had_choice: bool = self.state.families.has_choice(entry)
         self.store.update_proxy(proxy_id=self.proxy_id, changes=changes)
-        if changes.get('sticky_template') and not entry.sticky_template:
+        if changes.get('sticky_template') and not had_choice:
             self.state.families.keep_one_ip(self.proxy_id)
         self.state.mark_changed()
         if 'url' in changes:
@@ -262,6 +304,26 @@ class ProxyEditDialog:
         if 'sticky_template' in names:
             self.form.sticky_template = entry.sticky_template or ''
 
+    def _generate_renewed_text(self, entry: ProxyEntry) -> str:
+        """
+        Generate how many profiles a changed template gives a new IP, empty for none.
+        """
+        if (entry.sticky_template or '') == self.saved_template:
+            return ''
+
+        count: int = sum(
+            profile.sticky_session
+            for profile in self.state.families.list_profiles(self.proxy_id)
+        )
+        if not count:
+            return ''
+
+        return (
+            '1 profile gets a new IP at its next start.'
+            if count == 1
+            else f'{count} profiles get a new IP at their next start.'
+        )
+
     def _show_problems(self):
         """
         Show the reasons under the fields that are not saved.
@@ -269,10 +331,16 @@ class ProxyEditDialog:
         self.address_input.error = self.autosave.problems.get('url')
         self.rotate_input.error = self.autosave.problems.get('rotate_url')
         self.template_input.error = self.autosave.problems.get('sticky_template')
-        exits_text: str = self.actions.rows.describe_exits(
-            self.store.get_proxy(self.proxy_id),
+        entry: ProxyEntry = self.store.get_proxy(self.proxy_id)
+        notice: ExitNotice = self.actions.texts.describe_address(entry)
+        self.exits_label.set_text(notice.text)
+        self.exits_label.classes(
+            replace='hint warn' if notice.is_warning else 'hint',
         )
-        self.exits_label.set_text(f'{exits_text or SINGLE_EXIT_TEXT}.')
+        self.exits_label.set_visibility(bool(notice.text))
+        renewed_text: str = self._generate_renewed_text(entry)
+        self.renewed_label.set_text(renewed_text)
+        self.renewed_label.set_visibility(bool(renewed_text))
         self.save_status.show()
 
     def _save(self):
@@ -356,23 +424,7 @@ class ProxyEditDialog:
             PropertySheet.name_control(control=self.rotate_input, title='Rotation link')
             ui.label('A link of a mobile proxy that changes its exit IP.').classes('hint')
 
-    def _is_template_needed(self) -> bool:
-        """
-        Check if a profile of the proxy keeps one IP and the app does not know its login format.
-        """
-        if self.store.get_proxy(self.proxy_id).sticky_template:
-            return True
-
-        return any(
-            self.state.manager.sticky.describe(profile).state
-            is StickyState.UNKNOWN
-            for profile in self.store.group_profiles_by_proxy().get(
-                self.proxy_id,
-                [],
-            )
-        )
-
-    def _add_template(self, is_open: bool):
+    def _add_template(self):
         """
         Add the login format of the provider for profiles that keep one IP, folded.
         """
@@ -386,29 +438,28 @@ class ProxyEditDialog:
                 PropertySheet.name_control(control=self.template_input, title='Session template')
                 self.template_input.on('blur', self._save)
                 ui.label(STICKY_TEMPLATE_HINT).classes('hint')
+                self.renewed_label = ui.label().classes('hint warn').props('role=status')
         with toggle_line:
             PropertySheet.add_toggle(
                 title='Session template',
                 sheet=template_sheet,
-                is_open=is_open,
+                is_open=bool(self.saved_template),
             )
-            ui.label('Experimental').classes('hint')
 
-    def show(self, proxy_id: str, is_template_open: bool = False):
+    def show(self, proxy_id: str):
         """
         Show the dialog of a proxy.
         """
         self.proxy_id = proxy_id
         self._load({'url', 'label', 'tags', 'rotate_url', 'sticky_template'})
+        self.saved_template = self.form.sticky_template
         with ui.dialog() as self.dialog, ui.card().props('flat').classes('dialog'):
             with ui.element('div').classes('sheet-line w-full'):
                 ui.label('Proxy').classes('dialog-title')
                 self.save_status.render()
             with ui.element('div').classes('sheet'):
                 self._add_fields()
-                self._add_template(
-                    is_template_open or self._is_template_needed(),
-                )
+                self._add_template()
             ui.label(self._describe_users()).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.default('Close', on_click=self.dialog.close)
@@ -446,6 +497,13 @@ class ProxyStateLine:
         self.label.set_text(text)
         self.label.classes(replace=tone)
 
+    @property
+    def profile_id(self) -> str:
+        """
+        Return the id of the profile that gets the proxy, empty for several or none.
+        """
+        return ''
+
     def is_checking(self) -> bool:
         """
         Check if the picked proxy is checked now.
@@ -457,6 +515,12 @@ class ProxyStateLine:
         Return the last check to show.
         """
         return entry.check
+
+    def describe_check(self, check: ProxyCheck | None) -> str:
+        """
+        Return the last check in words, the picker shows the place of the exit.
+        """
+        return self.formatter.describe_check(check)
 
     def show(self):
         """
@@ -480,7 +544,7 @@ class ProxyStateLine:
 
         check: ProxyCheck | None = self.find_check(entry)
         is_failed: bool = bool(check and not check.is_ok)
-        text: str = self.formatter.describe_check(check)
+        text: str = self.describe_check(check)
         if self.note:
             text = f'{self.note} {text}'
         self._show_text(text=text, tone='bad' if is_failed else 'hint')
@@ -492,6 +556,12 @@ class ProxyStateLine:
         """
         await self.actions.check(self.get_proxy_id())
         self.show()
+
+    async def try_session(self):
+        """
+        Check a proxy that is new here, a session needs a profile.
+        """
+        await self.check()
 
     def render(self):
         """
@@ -547,25 +617,39 @@ class ProxyField:
         )
         self.state_line.show()
 
-    def _keep_one_ip(self):
+    def _keep_one_ip(self) -> bool:
         """
-        Turn on "Keep one IP" for a newly picked proxy that takes a session id.
+        Give the profile an IP of its own on a newly picked proxy, False when nothing is new.
         """
         entry: ProxyEntry | None = self.store.proxy_by_id.get(self.form.proxy_id or '')
         # Trap: ui.select reports a proxy that a script gave to the profile like a pick.
         if not entry or entry.proxy_id == self.shown_proxy_id:
-            return
+            return False
 
-        if self.state.families.determine_kind(entry) is FamilyKind.SESSION:
-            self.form.sticky_session = True
+        profile: Profile = Profile(
+            profile_id=self.state_line.profile_id,
+            name='',
+            proxy_id=entry.proxy_id,
+        )
+        sticky: StickySessions = self.state.manager.sticky
+        switches: dict[str, bool] = sticky.determine_switches(
+            profile=profile,
+            keep_one_ip=True,
+        )
+        self.form.sticky_session = switches['sticky_session']
+        self.form.replaces_session = switches['replaces_session']
+
+        return self.form.sticky_session
 
     def _show_picked(self):
         """
-        Show the check of a proxy after the pick of it.
+        Show the check of a proxy after the pick of it and try a new session.
         """
         self.state_line.note = ''
-        self._keep_one_ip()
+        is_session_new: bool = self._keep_one_ip()
         self.refresh()
+        if is_session_new and self.state_line.profile_id:
+            background_tasks.create(self.state_line.try_session())
 
     def _add_pasted(self) -> bool:
         """
@@ -587,14 +671,15 @@ class ProxyField:
         self.paste_input.error = None
         self.paste_input.set_value('')
         self.form.proxy_id = entry.proxy_id
-        self._keep_one_ip()
+        is_session_new: bool = self._keep_one_ip()
         self.state.mark_changed()
         self.refresh()
-        if entry.proxy_id in known_ids:
+        is_known: bool = entry.proxy_id in known_ids
+        if is_known:
             self.state_line.note = 'Already saved, picked it.'
             self.state_line.show()
-        else:
-            background_tasks.create(self.state_line.check())
+        if not is_known or (is_session_new and self.state_line.profile_id):
+            background_tasks.create(self.state_line.try_session())
 
         return True
 

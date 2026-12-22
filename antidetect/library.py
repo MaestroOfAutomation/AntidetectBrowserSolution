@@ -7,13 +7,16 @@ import tempfile
 import threading
 import warnings
 from collections.abc import Coroutine
+from datetime import datetime
 from itertools import count
 from pathlib import Path
+from time import monotonic, sleep
 from typing import ClassVar, NamedTuple
 
 from loguru import logger
 from patchright.async_api import BrowserContext, Page
 from patchright.sync_api import (
+    Browser as SyncBrowser,
     BrowserContext as SyncBrowserContext,
     BrowserType as SyncBrowserType,
     CDPSession as SyncCDPSession,
@@ -35,6 +38,8 @@ from antidetect.constants import (
     CHROMIUM_MISSING_HINT,
     HOST_DEVICE,
     HUMANIZE_MISSING_HINT,
+    NEW_TAB_URL,
+    SANDBOX_HINT,
     STARTUP_SETTING_SCRIPT,
     STARTUP_SETTING_URL,
 )
@@ -43,8 +48,10 @@ from antidetect.dialog import DialogGuard
 from antidetect.display import VirtualDisplay
 from antidetect.driver import DriverPatcher
 from antidetect.exit_renewal import ExitRenewal
+from antidetect.extensions import ExtensionCatalog
 from antidetect.focus import FocusGuard
 from antidetect.geo import GeoLocator
+from antidetect.history import ProfileHistory
 from antidetect.http_identity import (
     HttpIdentity,
     read_identity_values,
@@ -57,8 +64,9 @@ from antidetect.metal_cache import MetalCache
 from antidetect.page_world import PageWorldGuard
 from antidetect.proxy import ProxyParser
 from antidetect.relay import SocksRelay
+from antidetect.resolver import IPv4Resolver
 from antidetect.sticky import StickyLoginBuilder, StickySessions
-from antidetect.store import Store
+from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
@@ -73,10 +81,9 @@ from antidetect.structures import (
     Settings,
     StickyLogin,
     StickyState,
-    TrafficSaving,
     WebRtcPolicy,
+    utc_now,
 )
-from antidetect.traffic import TrafficSaver
 
 
 class IdentityArgumentError(ValueError):
@@ -94,6 +101,7 @@ class LaunchTarget(NamedTuple):
     proxy: Proxy | None
     last_geo: GeoInfo | None
     extension_paths: list[str]
+    keeps_ip: bool
 
 
 class LibraryLaunch:
@@ -127,7 +135,7 @@ class LibraryLaunch:
         restore_tabs: bool = False,
         sticky_session: bool | str | None = None,
         new_ip: bool = False,
-        save_traffic: TrafficSaving | str | None = None,
+        extension_names: list[str] | None = None,
     ):
         self.profile_reference: str | None = profile
         self.proxy: Proxy | None = None
@@ -164,9 +172,6 @@ class LibraryLaunch:
             self.fingerprint_platform = self._determine_device_platform()
         self.seed: int | None = seed
         self.lean: bool | None = lean
-        self.save_traffic: TrafficSaving | None = None
-        if save_traffic:
-            self.save_traffic = TrafficSaving(save_traffic)
         self.humanize: HumanizeSetting = humanize
         self.real_focus: bool | None = real_focus
         self.restore_tabs: bool = restore_tabs
@@ -178,6 +183,7 @@ class LibraryLaunch:
         if sticky_session is not None:
             self.sticky_session = bool(sticky_session)
         self.new_ip: bool = new_ip
+        self.extension_names: list[str] | None = extension_names
         self.sticky: StickySessions | None = None
         if HumanizeOptions.is_enabled(humanize):
             HumanizeOptions(humanize, seed=0)
@@ -213,6 +219,7 @@ class LibraryLaunch:
             self.user_data_dir = Path(user_data_dir)
         self.data_path: Path | None = Path(data_path) if data_path else None
         self.store: Store | None = None
+        self.started_at: datetime | None = None
         self.temp_path: Path | None = None
         self.target: LaunchTarget | None = None
         self.plan: LaunchPlan | None = None
@@ -237,11 +244,11 @@ class LibraryLaunch:
         return platform
 
     @staticmethod
-    def _warn_about_browser(plan: LaunchPlan):
+    def _warn_about_browser(browser_warnings: list[str]):
         """
-        Warn about what sites can notice about the browser.
+        Warn about what sites can notice about the browser and extensions that did not load.
         """
-        for warning in ChromeSetup.list_warnings(plan):
+        for warning in browser_warnings:
             warnings.warn(warning, stacklevel=4)
 
     @staticmethod
@@ -325,7 +332,6 @@ class LibraryLaunch:
             'device': self.device,
             'seed': self.seed,
             'lean': self.lean,
-            'save_traffic': self.save_traffic,
             'fingerprint_config': self.fingerprint_config,
             'start_urls': self.start_urls,
             'window_width': window_width,
@@ -381,6 +387,8 @@ class LibraryLaunch:
         if not profile:
             profile = self.store.profile_by_id.get(reference)
         changes: dict = self._generate_changes()
+        if self.extension_names is not None:
+            changes |= ExtensionCatalog(self.store).choose(self.extension_names)
         if profile:
             self._warn_about_tabs(profile)
         else:
@@ -419,7 +427,8 @@ class LibraryLaunch:
             user_data_dir=self.store.determine_browser_path(profile),
             proxy=proxy,
             last_geo=last_geo,
-            extension_paths=self.store.list_extension_paths(),
+            extension_paths=self.store.list_extension_paths(profile),
+            keeps_ip=self.sticky.keeps_ip(profile),
         )
 
     def _resolve_throwaway(self) -> LaunchTarget:
@@ -435,9 +444,18 @@ class LibraryLaunch:
             browser=ChromeSetup(self.settings).determine_default_browser(),
         )
         profile = profile.model_copy(update=self._generate_changes())
+        extension_paths: list[str] = []
+        if self.extension_names:
+            store: Store = Store(self.data_path or Store.determine_data_path())
+            profile = profile.model_copy(
+                update=ExtensionCatalog(store).choose(self.extension_names),
+            )
+            extension_paths = store.list_extension_paths(profile)
         proxy: Proxy | None = self.proxy
+        keeps_ip: bool = False
         if proxy and proxy.last_port:
             proxy = proxy.take_port(self._draw_port(proxy))
+            keeps_ip = True
         elif proxy and profile.sticky_session:
             login: StickyLogin = StickyLoginBuilder().build(
                 proxy=proxy,
@@ -446,13 +464,15 @@ class LibraryLaunch:
             )
             self._warn_about_sticky(login)
             proxy = login.proxy
+            keeps_ip = login.state in {StickyState.ACTIVE, StickyState.OWN}
 
         return LaunchTarget(
             profile=profile,
             user_data_dir=user_data_dir,
             proxy=proxy,
             last_geo=None,
-            extension_paths=[],
+            extension_paths=extension_paths,
+            keeps_ip=keeps_ip,
         )
 
     def resolve_target(self) -> LaunchTarget:
@@ -477,7 +497,12 @@ class LibraryLaunch:
 
         return tabs or profile.start_urls
 
-    def save_start(self, proxy_check: ProxyCheck | None, headless: bool):
+    def save_start(
+        self,
+        proxy_check: ProxyCheck | None,
+        headless: bool,
+        browser_version: str,
+    ):
         """
         Save the start and the proxy check of a saved profile.
         """
@@ -500,6 +525,13 @@ class LibraryLaunch:
             headless=headless,
             has_proxy=bool(self.target.proxy),
         )
+        self.started_at = utc_now()
+        ProfileHistory(self.store).add_start(
+            plan=self.plan,
+            proxy_check=proxy_check,
+            browser_version=browser_version,
+            started_at=self.started_at,
+        )
 
     def save_tabs(self, tabs: list[str]):
         """
@@ -508,7 +540,14 @@ class LibraryLaunch:
         if not self.store or not self.restore_tabs or not tabs:
             return
 
-        self.store.update_profile(profile_id=self.target.profile.profile_id, changes={'tabs': tabs})
+        try:
+            self.store.update_profile(
+                profile_id=self.target.profile.profile_id,
+                changes={'tabs': tabs},
+            )
+
+        except ProfileNotFoundError as error:
+            logger.warning('Tabs not saved', error=str(error))
 
     def attach_humanize(self, context: object):
         """
@@ -527,8 +566,14 @@ class LibraryLaunch:
 
     def cleanup(self):
         """
-        Delete the temporary folder of a throwaway profile.
+        Save the stop of a saved profile, delete the temporary folder of a throwaway one.
         """
+        if self.started_at:
+            ProfileHistory(self.store).add_stop(
+                profile_id=self.target.profile.profile_id,
+                started_at=self.started_at,
+            )
+            self.started_at = None
         if self.temp_path:
             MetalCache(self.temp_path).delete()
             shutil.rmtree(self.temp_path, ignore_errors=True)
@@ -561,6 +606,7 @@ class AsyncAntidetect(LibraryLaunch):
                 cdp=self.cdp,
                 extension_paths=target.extension_paths,
                 real_focus=self.real_focus,
+                keeps_ip=target.keeps_ip,
             )
 
         except BaseException:
@@ -569,12 +615,13 @@ class AsyncAntidetect(LibraryLaunch):
 
         self.plan = self.session.plan
         try:
-            self._warn_about_browser(self.plan)
+            self._warn_about_browser(self.session.warnings)
             self._warn_about_device(self.plan)
             self.attach_humanize(self.session.context)
             self.save_start(
                 proxy_check=self.session.proxy_check,
                 headless=self.plan.headless,
+                browser_version=self.session.browser_version,
             )
             if not self.temp_path:
                 await launcher.keep_session_cookies(self.session)
@@ -698,14 +745,24 @@ class Antidetect(LibraryLaunch):
                 last_geo=target.last_geo,
             ),
         )
-        proxied_udp: bool = self.loop_thread.run(
+        resolver: IPv4Resolver | None = self.loop_thread.run(
+            launcher.find_resolver(
+                proxy=target.proxy,
+                keeps_ip=target.keeps_ip,
+            ),
+        )
+        proxied_udp: bool = not resolver and self.loop_thread.run(
             launcher.check_proxied_udp(profile=target.profile, proxy=target.proxy),
         )
         browser_proxy: str | None = None
         if target.proxy:
             browser_proxy = target.proxy.server
-        if launcher.need_relay(target.proxy, target.profile.browser):
-            self.relay = SocksRelay(target.proxy)
+        needs_relay: bool = launcher.need_relay(
+            target.proxy,
+            target.profile.browser,
+        )
+        if resolver or needs_relay:
+            self.relay = SocksRelay(target.proxy, resolver=resolver)
             browser_proxy = self.loop_thread.run(self.relay.start())
         if self.headless == 'virtual':
             self.display = VirtualDisplay()
@@ -723,24 +780,161 @@ class Antidetect(LibraryLaunch):
             proxied_udp=proxied_udp,
             real_focus=self.real_focus,
         )
-        self._warn_about_browser(plan)
+        DriverPatcher().install()
+        plan = setup.add_headless_display(plan)
+        self._warn_about_browser(setup.list_warnings(plan))
         self._warn_about_device(plan)
 
         return plan
 
-    def _cut_requests(self, saver: TrafficSaver):
+    def _load_extensions(self, setup: ChromeSetup):
         """
-        Load the extension of the maximum traffic saving until the browser closes.
+        Load the unpacked extensions that the browser did not take from its switch.
         """
+        if not self.plan.extension_paths:
+            return
+
+        browser: SyncBrowser = self.context.browser
+        devtools: SyncCDPSession = browser.new_browser_cdp_session()
         try:
-            devtools: SyncCDPSession = (
-                self.context.browser.new_browser_cdp_session()
-            )
-            devtools.send('Extensions.loadUnpacked', {'path': str(saver.extension_path)})
-            devtools.detach()
+            listed: dict = devtools.send('Extensions.getExtensions')
 
         except SyncPlaywrightError as error:
-            logger.warning('Pictures, web fonts and video are not cut', error=str(error))
+            # Google Chrome before 149 answers 'Method not available.', its switch took them all.
+            logger.warning('Extensions of the browser not listed', error=error.message)
+            return
+
+        missing_paths: list[str] = setup.list_missing_extensions(
+            plan=self.plan,
+            listed=listed,
+        )
+        error_by_path: dict[str, str] = {}
+        for path in missing_paths:
+            try:
+                devtools.send('Extensions.loadUnpacked', {'path': path})
+
+            except SyncPlaywrightError as error:
+                error_by_path[path] = error.message
+
+        devtools.detach()
+        self._warn_about_browser(
+            setup.generate_extension_warnings(error_by_path),
+        )
+        self.plan = setup.drop_extensions(
+            plan=self.plan,
+            failed_paths=list(error_by_path),
+        )
+
+    @staticmethod
+    def _forget_own_pages(devtools: SyncCDPSession, url: str):
+        """
+        Leave only this address in the history of a tab.
+        """
+        # The driver hears of a new page before the browser has it. Until then Chrome answers 'Not
+        # attached to an active page' or drops the history of the page that it still has.
+        for _ in range(100):
+            try:
+                devtools.send('Page.resetNavigationHistory')
+                history: dict[str, JsonValue] = devtools.send(
+                    'Page.getNavigationHistory',
+                )
+                if ChromeSetup.is_alone_in_history(history=history, url=url):
+                    return
+
+            except SyncPlaywrightError as error:
+                logger.debug('History of a tab not dropped', error=error.message)
+
+            sleep(0.01)
+
+        logger.debug('A tab of the app stays in the History menu')
+
+    @staticmethod
+    def _open_silent_new_tab(page: SyncPage, devtools: SyncCDPSession) -> bool:
+        """
+        Open the New Tab page without its scripts and return whether Chrome allows it.
+        """
+        # The New Tab page of Chrome asks 'https://www.google.com/async/ddljson' with its scripts.
+        devtools.send('Emulation.setScriptExecutionDisabled', {'value': True})
+        try:
+            page.goto(NEW_TAB_URL, wait_until='commit')
+
+        except SyncPlaywrightError as error:
+            # Chrome under a company policy can answer 'net::ERR_BLOCKED_BY_ADMINISTRATOR'.
+            logger.debug('New Tab page not opened', error=error.message)
+            return False
+
+        return True
+
+    def _close_own_tab(self, page: SyncPage):
+        """
+        Close a tab of the app and leave it out of the closed tabs of the History menu.
+        """
+        devtools: SyncCDPSession = page.context.new_cdp_session(page)
+        # Chrome records every closed tab but one that showed only the New Tab page.
+        if self._open_silent_new_tab(page=page, devtools=devtools):
+            self._forget_own_pages(devtools=devtools, url=NEW_TAB_URL)
+        page.close()
+
+    @staticmethod
+    def _open_tab_behind(first_page: SyncPage) -> SyncPage:
+        """
+        Open a blank tab behind the first one.
+        """
+        context: SyncBrowserContext = first_page.context
+        browser_devtools: SyncCDPSession = (
+            context.browser.new_browser_cdp_session()
+        )
+        created: dict[str, str] = browser_devtools.send(
+            'Target.createTarget',
+            {'url': 'about:blank', 'background': True},
+        )
+        browser_devtools.detach()
+        # An extension can open 'chrome-extension://<id>/welcome.html' or 'about:blank' meanwhile.
+        others: set[SyncPage] = {first_page}
+        deadline: float = monotonic() + 30.0
+        while monotonic() < deadline:
+            for page in set(context.pages) - others:
+                try:
+                    devtools: SyncCDPSession = context.new_cdp_session(page)
+                    answer: dict = devtools.send('Target.getTargetInfo')
+                    devtools.detach()
+
+                except SyncPlaywrightError as error:
+                    # 'Target page, context or browser has been closed': an extension closes it.
+                    logger.debug('A tab closes at the start', error=error.message)
+                    continue
+
+                if answer['targetInfo']['targetId'] == created['targetId']:
+                    return page
+
+                others.add(page)
+
+            first_page.wait_for_timeout(10)
+
+        raise SyncPlaywrightError('Chrome does not open a tab')
+
+    def _replace_first_tab(self):
+        """
+        Open a blank tab in place of the first one, with the cursor in the address bar.
+        """
+        first_page: SyncPage = self.context.pages[0]
+        page: SyncPage = self._open_tab_behind(first_page)
+        devtools: SyncCDPSession = self.context.new_cdp_session(page)
+        # Chrome puts the cursor in the address bar of a tab that has the New Tab page when it
+        # comes to the front. With another page a typed address goes into that page and is lost.
+        if not self._open_silent_new_tab(page=page, devtools=devtools):
+            # Its 'chrome-error://chromewebdata/' has no about:blank before it to go back to.
+            page.close()
+            self.context.new_page()
+            self._close_own_tab(first_page)
+            return
+
+        self._close_own_tab(first_page)
+        # page.goto('about:blank') makes a page of the public network: Chrome answers its requests
+        # to localhost with 'InsecureLocalNetwork'. The first page of a tab has no such limit.
+        page.go_back(wait_until='commit')
+        self._forget_own_pages(devtools=devtools, url='about:blank')
+        devtools.detach()
 
     def _keep_session_cookies(self):
         """
@@ -750,7 +944,7 @@ class Antidetect(LibraryLaunch):
             page: SyncPage = self.context.new_page()
             page.goto(STARTUP_SETTING_URL)
             page.evaluate(STARTUP_SETTING_SCRIPT, isolated_context=False)
-            page.close()
+            self._close_own_tab(page)
 
         except SyncPlaywrightError as error:
             logger.warning('Startup setting of Chrome not changed', error=str(error))
@@ -768,7 +962,6 @@ class Antidetect(LibraryLaunch):
 
         # The driver kills a Chrome that quits by itself and still writes its cookies.
         self.loop_thread.run(self.process.wait_exit())
-        TrafficSaver(self.plan).save_components()
 
     def _stop_helpers(self):
         """
@@ -811,35 +1004,40 @@ class Antidetect(LibraryLaunch):
             setup.write_fingerprint(self.plan)
             setup.forget_windows(self.plan)
             setup.take_over_cookies(self.plan)
-            saver: TrafficSaver = TrafficSaver(self.plan)
-            saver.prepare()
             options: LaunchOptions = setup.generate_options(self.plan)
             if self.display:
                 options['env']['DISPLAY'] = self.display.name
-            DriverPatcher().install()
             self.playwright = sync_playwright().start()
             browser_type: SyncBrowserType = self.playwright.chromium
             self.context = browser_type.launch_persistent_context(**options)
             self.process = ChromeProcess(self.plan.user_data_dir)
+            if setup.has_switch_bar(self.plan):
+                # Chrome shows the bar in this tab only, where it takes 56 px from the pages.
+                self._replace_first_tab()
             DialogGuard(
                 context=self.context,
                 waits_for_person=False,
                 has_cdp=self.plan.cdp,
             ).attach()
-            if options.get('focus_control'):
-                FocusGuard.attach(self.context)
+            has_real_focus: bool = options['focus_control']
+            FocusGuard.attach(
+                context=self.context,
+                has_real_focus=has_real_focus,
+            )
+            if has_real_focus:
                 # Headless Chrome gives the tab of its start no focus: document.hasFocus() is false.
                 for page in self.context.pages[:1]:
                     page.bring_to_front()
             if setup.is_identity_enabled(self.plan.profile):
                 PageWorldGuard.attach(self.context)
-            if saver.is_load_needed:
-                self._cut_requests(saver)
 
         except SyncPlaywrightError as error:
             self._stop_helpers()
             if setup.is_browser_missing(error):
                 raise BrowserUnavailableError(CHROMIUM_MISSING_HINT) from error
+
+            if setup.is_sandbox_refused(error):
+                raise SyncPlaywrightError(SANDBOX_HINT) from error
 
             identity_problem: str | None = setup.find_identity_problem(error)
             if identity_problem:
@@ -852,10 +1050,13 @@ class Antidetect(LibraryLaunch):
             raise
 
         try:
+            self._load_extensions(setup)
             self.attach_humanize(self.context)
+            chrome_version: str = self.context.browser.version
             self.save_start(
                 proxy_check=self.proxy_check,
                 headless=self.plan.headless,
+                browser_version=self.plan.abs_build or chrome_version,
             )
             is_saved_profile: bool = not self.temp_path
             if is_saved_profile and setup.is_startup_setting_needed(self.plan):

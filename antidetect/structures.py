@@ -9,7 +9,15 @@ from string import ascii_lowercase, digits
 from typing import Literal, NamedTuple, TypedDict
 from urllib.parse import quote
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    field_validator,
+    model_validator,
+)
 
 
 class BrowserKind(StrEnum):
@@ -186,13 +194,13 @@ class WebRtcPolicy(StrEnum):
     DISABLED = 'disabled'
 
 
-class TrafficSaving(StrEnum):
+class StartPageKind(StrEnum):
     """
-    Part of the web that a profile gives up for less proxy traffic.
+    First tab of a window whose profile has no saved tabs and no start pages.
     """
-    OFF = 'off'
-    CAREFUL = 'careful'
-    MAXIMUM = 'maximum'
+    PROFILE = 'profile'
+    NEW_TAB = 'new_tab'
+    ADDRESSES = 'addresses'
 
 
 class GuiTheme(StrEnum):
@@ -275,6 +283,9 @@ class GeoInfo(StoredModel):
     latitude: float | None = None
     longitude: float | None = None
     city: str | None = None
+    # Number and owner of the network of the IP: 64500, 'Example Hosting GmbH'.
+    asn: int | None = None
+    network: str | None = None
     source: str = ''
     checked_at: datetime = Field(default_factory=utc_now)
 
@@ -313,6 +324,7 @@ class ProxyCheck(StoredModel):
     latency_ms: int | None = None
     error: str = ''
     failure: ExitFailure | None = None
+    ip_changes: bool | None = None
     checked_at: datetime = Field(default_factory=utc_now)
 
 
@@ -349,7 +361,8 @@ class StickyProvider(NamedTuple):
     own_pattern: str
     is_in_password: bool = False
     login_pattern: str = ''
-    ports: range | None = None
+    login_prefix: str = ''
+    ports: tuple[range, ...] = ()
     id_length: int = 12
     id_characters: str = ascii_lowercase + digits
     options: tuple[tuple[str, str], ...] = ()
@@ -359,6 +372,17 @@ class StickyProvider(NamedTuple):
     separator: str = ''
     lifetime_s: int | None = None
     idle_limit_s: int | None = None
+
+
+class GivenSession(NamedTuple):
+    """
+    Session id that a pasted login has: 'mine1234' of 'bob-session-mine1234'.
+    """
+    field_name: str
+    start: int
+    end: int
+    session_id: str
+    provider: StickyProvider | None
 
 
 class OldFingerprint(StoredModel):
@@ -378,6 +402,7 @@ class StickyExit(StoredModel):
     """
     login_id: str
     geo: GeoInfo | None = None
+    ip_changes: bool | None = None
     changed_at: datetime | None = None
     failed_at: datetime | None = None
     error: str = ''
@@ -602,13 +627,14 @@ class Profile(StoredModel):
     geolocation: bool = True
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
     sticky_session: bool = False
+    replaces_session: bool = False
     sticky_key: str = Field(default_factory=generate_sticky_key)
     sticky_exit: StickyExit | None = None
     proxy_port: int | None = None
     extensions: bool = True
+    extension_names: list[str] | None = None
     cdp: bool = False
     lean: bool = False
-    save_traffic: TrafficSaving = TrafficSaving.OFF
     data_dir: str | None = None
     legacy: LegacyInfo | None = None
     throwaway: bool = False
@@ -616,6 +642,22 @@ class Profile(StoredModel):
     last_started_at: datetime | None = None
     last_started_headless: bool = False
     old_fingerprint: OldFingerprint | None = None
+
+
+class Extension(NamedTuple):
+    """
+    Unpacked extension of the app, 'problem' says why no browser loads it.
+    """
+    name: str
+    title: str
+    extension_id: str
+    path: Path
+    is_shared: bool
+    version: str = ''
+    manifest_version: int = 3
+    permissions: tuple[str, ...] = ()
+    pages: tuple[str, ...] = ()
+    problem: str = ''
 
 
 class FindingCode(StrEnum):
@@ -626,12 +668,14 @@ class FindingCode(StrEnum):
     PROXY_FAILED = 'proxy_failed'
     WEBRTC_LEAK = 'webrtc_leak'
     EXTENSION_PROXY = 'extension_proxy'
+    EXTENSION_WEBRTC = 'extension_webrtc'
     TIMEZONE_DIFFERS = 'timezone_differs'
     KEY_REFUSED = 'key_refused'
     PAGE_DIFFERS = 'page_differs'
     COUNTRY_CHANGED = 'country_changed'
     SAME_DEVICE = 'same_device'
     REAL_DEVICE = 'real_device'
+    DATA_CENTER_IP = 'data_center_ip'
 
 
 class FindingFix(StrEnum):
@@ -645,6 +689,132 @@ class FindingFix(StrEnum):
     KEYS = 'keys'
     FINGERPRINT = 'fingerprint'
     BROWSER = 'browser'
+
+
+class HistoryEventKind(StrEnum):
+    """
+    Kind of an event in the history of a profile.
+    """
+    STARTED = 'started'
+    EXIT_CHANGED = 'exit_changed'
+    COOKIES_IMPORTED = 'cookies_imported'
+    RESET = 'reset'
+
+
+class HistoryChangeCode(StrEnum):
+    """
+    Change that sites saw since the start before.
+    """
+    COUNTRY = 'country'
+    OWN_IP = 'own_ip'
+    PROXY = 'proxy'
+    DEVICE = 'device'
+    FINGERPRINT = 'fingerprint'
+    BROWSER = 'browser'
+    WINDOW = 'window'
+    EXTENSIONS = 'extensions'
+
+
+class HistoryChange(BaseModel):
+    """
+    Change that sites saw, with what was there before.
+    """
+    code: HistoryChangeCode = Field(
+        description=(
+            'country: the exit IP is in another country. own_ip: the IP of the computer, before '
+            'that a proxy. proxy: the other way round. device: another device. fingerprint: the '
+            'same device with another `seed` or `fingerprint_config`. browser: another browser. '
+            'window: no window after a start with one, or the other way round, when sites see '
+            'it. extensions: another set of unpacked extensions.'
+        ),
+    )
+    before: str | None = Field(
+        default=None,
+        description='What was there before, in words. Null for fingerprint.',
+        examples=['DE Berlin'],
+    )
+
+
+class HistoryEvent(StoredModel):
+    """
+    Start of a profile with what sites saw, a new exit IP of a running one, an import of cookies or
+    a reset.
+    """
+    event: HistoryEventKind = Field(
+        description=(
+            'started: the browser opened. exit_changed: the exit IP changed while it was open. '
+            'cookies_imported: cookies came from a file. reset: cookies, logins and tabs were '
+            'deleted.'
+        ),
+    )
+    at: AwareDatetime
+    stopped_at: AwareDatetime | None = Field(
+        default=None,
+        description='Null: the browser runs, or the app or the script quit before it.',
+    )
+    browser: BrowserKind | None = None
+    browser_version: str | None = Field(default=None, examples=['159.0.8154.113-1'])
+    headless: bool | None = Field(default=None, description='The browser had no window.')
+    device: str | None = Field(
+        default=None,
+        description='Device that sites saw.',
+        examples=['Windows · Laptop · Core i7-13650HX'],
+    )
+    fingerprint: str | None = Field(
+        default=None,
+        description=(
+            'Mark of the fingerprint: another one after a change of `seed`, `device` or '
+            '`fingerprint_config`. Null: Chrome and Chromium show the computer itself.'
+        ),
+        examples=['5f1c09ab'],
+    )
+    screen_width: int | None = Field(
+        default=None,
+        description='Null: sites saw the screen of the computer.',
+        examples=[1920],
+    )
+    screen_height: int | None = Field(default=None, examples=[1080])
+    has_proxy: bool | None = Field(
+        default=None,
+        description='False: sites saw the IP of the computer, which is not kept here.',
+    )
+    geo: GeoInfo | None = Field(
+        default=None,
+        description=(
+            'Exit IP that sites saw, with its place. Null with a proxy: it did not answer at '
+            'the start.'
+        ),
+    )
+    ip_changes: bool | None = Field(
+        default=None,
+        description=(
+            'True: the proxy gives another IP with each request, and sites saw more than this '
+            'one. Null: no check has told it.'
+        ),
+    )
+    extension_names: list[str] = Field(
+        default=[],
+        description='Folders of the unpacked extensions that the browser loaded.',
+        examples=[['sample-wallet']],
+    )
+    cookie_count: int | None = Field(default=None, description='Imported cookies.')
+    changes: list[HistoryChange] = Field(
+        default=[],
+        description=(
+            'What sites saw changed since the start before. They often ask to confirm a login '
+            'then.'
+        ),
+    )
+
+    @model_validator(mode='after')
+    def check_browser(self) -> 'HistoryEvent':
+        """
+        Refuse a start without its browser.
+        """
+        if self.event is HistoryEventKind.STARTED and not self.browser:
+            raise ValueError('No browser of a start.')
+
+        return self
 
 
 class ProfileFinding(BaseModel):
@@ -859,15 +1029,6 @@ class ProfileFields(BaseModel):
         ),
         examples=[['https://example.com']],
     )
-    save_traffic: TrafficSaving | None = Field(
-        default=None,
-        description=(
-            'careful: no ads, about a fifth less proxy traffic. maximum: also no pictures, web '
-            'fonts and video, about half less. Sites can look worse, and a site can see that '
-            'pictures do not load.'
-        ),
-        examples=['careful'],
-    )
     window: WindowSize | None = Field(
         default=None,
         description='Size of the window. Null: a common one inside the screen of the device.',
@@ -879,11 +1040,40 @@ class ProfileFields(BaseModel):
     )
     extensions: bool | None = Field(
         default=None,
-        description='Load the unpacked extensions from the extensions folder of the app.',
+        description=(
+            'Load unpacked extensions: those of extension_names, or all shared ones. True alone '
+            'after an empty list loads the shared ones again.'
+        ),
         examples=[True],
+    )
+    extension_names: list[str] | None = Field(
+        default=None,
+        description=(
+            'Only these extensions, names from GET /api/extensions. Null: each one from the '
+            'extensions folder of the app. Without extensions in the same request a list turns '
+            'them on, [] off.'
+        ),
+        examples=[['sample-wallet']],
     )
     tags: list[str] | None = Field(default=None, examples=[['shop']])
     notes: str | None = Field(default=None, examples=['Paid until March'])
+
+    @model_validator(mode='before')
+    @classmethod
+    def drop_save_traffic(cls, fields: JsonValue | bytes) -> JsonValue | bytes:
+        """
+        Drop a 'save_traffic' that is off.
+        """
+        # 3.0.1 answers "save_traffic": "off" in the settings of every profile, and a script can
+        # send them back. A body without 'Content-Type: application/json' comes as bytes.
+        if not isinstance(fields, dict) or fields.get('save_traffic', '') not in ('off', None):
+            return fields
+
+        return {
+            field_name: value
+            for field_name, value in fields.items()
+            if field_name != 'save_traffic'
+        }
 
     @field_validator('timezone')
     @classmethod
@@ -919,7 +1109,7 @@ class FolderVersion(BaseModel):
     """
     Newest version of the app that has opened a data folder.
     """
-    version: str = '0'
+    version: str = '2.10.0'
     is_announced: bool = True
 
 
@@ -929,12 +1119,17 @@ class Settings(StoredModel):
     """
     default_browser: BrowserKind = BrowserKind.CHROME
     is_browser_chosen: bool = False
+    is_chromium_automatic: bool = False
     chrome_path: str | None = None
     abs_path: str | None = None
     gui_port: int = 8188
     restore_tabs: bool = True
+    start_page: StartPageKind = StartPageKind.PROFILE
+    start_urls: list[str] = Field(default_factory=list)
     check_updates: bool = True
     theme: GuiTheme = GuiTheme.SYSTEM
+    renew_deletes_data: bool = False
+    renew_takes_ip: bool = True
     legacy_converted: int = 0
 
 
@@ -1005,6 +1200,189 @@ class Proxy(NamedTuple):
         return self._replace(port=port, last_port=None)
 
 
+class CookieFormat(StrEnum):
+    """
+    Format of a file with cookies.
+    """
+    JSON = 'json'
+    PLAYWRIGHT = 'playwright'
+    NETSCAPE = 'netscape'
+
+
+class RawCookie(NamedTuple):
+    """
+    Fields of a cookie as a file has them, before any check.
+    """
+    item: int
+    name: JsonValue
+    value: JsonValue
+    domain: JsonValue
+    path: JsonValue
+    date: JsonValue
+    is_http_only: bool
+    is_secure: bool
+    same_site: JsonValue
+    is_host_only: bool | None = None
+    partition: JsonValue = None
+    has_cross_site_ancestor: bool | None = None
+
+
+class SiteCookie(NamedTuple):
+    """
+    Cookie that a browser keeps, its text has no value.
+    """
+    name: str
+    value: str
+    domain: str
+    path: str = '/'
+    expires: float = -1.0
+    is_http_only: bool = False
+    is_secure: bool = False
+    same_site: str | None = None
+    partition_site: str | None = None
+    has_cross_site_ancestor: bool = False
+
+    def __repr__(self) -> str:
+        return f'{self.name} of {self.domain}{self.path}'
+
+    @property
+    def key(self) -> tuple[str, str, str, str | None, bool]:
+        """
+        Return the fields that tell two cookies of a browser apart.
+        """
+        return (
+            self.name,
+            self.domain,
+            self.path,
+            self.partition_site,
+            self.has_cross_site_ancestor,
+        )
+
+    @property
+    def host(self) -> str:
+        """
+        Return the domain without its dot: '.shop.example' -> 'shop.example'.
+        """
+        return self.domain.removeprefix('.')
+
+    @property
+    def mark(self) -> tuple[str, str, str, bool]:
+        """
+        Return the fields that a browser keeps as a file has them.
+        """
+        # Chrome turns the path '/a b' into '/a%20b', the domain '.co.uk' into 'co.uk' and the
+        # partition 'https://www.shop.example' into 'https://shop.example'.
+        return self.name, self.value, self.host, bool(self.partition_site)
+
+
+class StateCookie(BaseModel):
+    """
+    Cookie as storage_state() of Playwright returns it and add_cookies() takes it.
+    """
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str = Field(examples=['sid'])
+    value: str = Field(examples=['Zm9vYmFy'])
+    domain: str = Field(
+        description='The subdomains get a cookie with a leading dot too.',
+        examples=['shop.example'],
+    )
+    path: str = Field(examples=['/'])
+    expires: float = Field(
+        description='Unix time in seconds, -1 for a cookie that lives until the browser closes.',
+        examples=[1800532535],
+    )
+    http_only: bool = Field(alias='httpOnly')
+    secure: bool
+    same_site: str | None = Field(
+        default=None,
+        alias='sameSite',
+        description='Strict, Lax or None. Missing when the site did not set it.',
+        examples=['Lax'],
+    )
+    partition_key: str | None = Field(
+        default=None,
+        alias='partitionKey',
+        description='Site that a partitioned cookie works inside of.',
+        examples=['https://shop.example'],
+    )
+    has_cross_site_ancestor: bool | None = Field(
+        default=None,
+        alias='_crHasCrossSiteAncestor',
+        description='Whether a frame of another site set a partitioned cookie.',
+    )
+
+
+class StorageState(BaseModel):
+    """
+    Cookies of a profile, a script can give them to storage_state of Playwright.
+    """
+    cookies: list[StateCookie]
+    origins: list[JsonValue] = Field(
+        default=[],
+        description='Always empty: the app does not read localStorage.',
+    )
+    bound_sites: list[str] = Field(
+        default=[],
+        description=(
+            'Sites that tie the login to this profile: it stops working in another browser within '
+            'minutes.'
+        ),
+        examples=[['bank.example']],
+    )
+    unreadable_count: int = Field(
+        default=0,
+        description=(
+            'Cookies of the whole profile that its browser cannot read: another computer or a '
+            'newer browser saved them.'
+        ),
+    )
+
+
+class SkippedCookie(BaseModel):
+    """
+    Given cookie that is not in the profile.
+    """
+    item: int = Field(
+        description='Number of the cookie in the list or of its line in the text, from 1.',
+        examples=[3],
+    )
+    name: str = Field(examples=['sid'])
+    domain: str = Field(examples=['shop.example'])
+    reason: str = Field(
+        description='Why the browser does not keep it, for a person.',
+        examples=['it has expired'],
+    )
+
+
+class SavedCookies(BaseModel):
+    """
+    Result of an import of cookies.
+    """
+    saved: int = Field(description='How many cookies the browser took.', examples=[41])
+    skipped: list[SkippedCookie] = Field(description='Given cookies that it did not take.')
+
+
+class ParsedCookies(NamedTuple):
+    """
+    Cookies of a file, the ones that no browser takes apart from the others.
+    """
+    cookie_format: CookieFormat
+    cookies: list[SiteCookie]
+    skipped: list[SkippedCookie]
+    item_by_key: dict[tuple, int]
+    storage_count: int = 0
+
+
+class ProfileCookies(NamedTuple):
+    """
+    Cookies that the browser of a profile returned.
+    """
+    cookies: list[SiteCookie]
+    bound_sites: list[str]
+    unreadable_count: int = 0
+
+
 class PastedProxy(NamedTuple):
     """
     Line of a pasted list: a proxy and the link that changes its IP.
@@ -1026,13 +1404,49 @@ class StickyLogin(NamedTuple):
     port: int | None = None
 
 
-# 'virtual' opens a window on an Xvfb screen: headless Chrome says HeadlessChrome in its User-Agent.
+class SessionTrial(NamedTuple):
+    """
+    Check of a login with a session id, with the fields of the profile that the check changes.
+    """
+    check: ProxyCheck
+    changes: dict[str, object]
+    is_refused: bool
+
+
+# 'virtual' opens a window on an Xvfb screen. Without one Chrome refuses permission prompts at once.
 HeadlessMode = bool | Literal['virtual']
-# ('ANGLE (Apple, ...)', 14, 16), then with a screen (..., 1728, 1117, 2.0) or an OS (..., '27.2').
-DeviceTraits = tuple[str | int | float, ...]
-ShownTraits = tuple[DeviceTraits, DeviceTraits, DeviceTraits]
-# ('macos', 'macbook-air-13-m1-8', 4, 1234567): OS, device, device table and seed.
-ShownDeviceKey = tuple[FingerprintPlatform, str | None, int, int]
+# ('ANGLE (Apple, ...)', '14', '16'): graphics card, cores and memory.
+DeviceTraits = tuple[str | int | float | None, ...]
+
+
+class ShownTraits(NamedTuple):
+    """
+    Signs that tell two profiles of this computer apart on a site, the strongest one first.
+    """
+    hardware: DeviceTraits
+    visitor: DeviceTraits
+    look: DeviceTraits
+
+
+class HeadlessDisplay(NamedTuple):
+    """
+    Display that a browser without a window shows to pages, in CSS pixels.
+    """
+    width: int
+    height: int
+    scale: float
+    menu_bar_height: int
+    taskbar_height: int
+
+
+class ClientHints(BaseModel):
+    """
+    User-Agent and client hints of a browser with a window.
+    """
+    version: str
+    system: str
+    user_agent: str
+    metadata: dict[str, JsonValue]
 
 
 class LaunchPlan(NamedTuple):
@@ -1057,6 +1471,11 @@ class LaunchPlan(NamedTuple):
     exit_country: str | None = None
     proxied_udp: bool = False
     real_focus: bool = False
+    is_first_start: bool = False
+    # abs itself says '159.0.8154.113', without the number of its build.
+    abs_build: str | None = None
+    headless_display: HeadlessDisplay | None = None
+    client_hints: ClientHints | None = None
 
 
 class UpdatePlan(TypedDict):
@@ -1080,6 +1499,7 @@ class LaunchOptions(TypedDict, total=False):
     args: list[str]
     env: dict[str, str]
     ignore_default_args: list[str]
+    user_agent: str
     chromium_sandbox: bool
     focus_control: bool
     handle_sigint: bool

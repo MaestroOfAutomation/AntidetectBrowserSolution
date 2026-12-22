@@ -25,6 +25,7 @@ from antidetect.structures import (
     ProxyCheck,
     ProxyChild,
     ProxyEntry,
+    SessionTrial,
     StickyExit,
     StickyLogin,
     StickyState,
@@ -55,6 +56,12 @@ class ProxyFamilies:
         Return how a saved proxy gives an exit to each of its profiles.
         """
         return self.sticky.determine_kind(entry)
+
+    def has_choice(self, entry: ProxyEntry) -> bool:
+        """
+        Check if "Keep one IP" of the profiles of a proxy can be on or off.
+        """
+        return self.sticky.takes_session(entry)
 
     def list_profiles(self, proxy_id: str) -> list[Profile]:
         """
@@ -278,10 +285,92 @@ class ProxyFamilies:
             if kind is FamilyKind.PORTS and newcomers:
                 self.sticky.claim_ports(newcomers)
                 newcomers = []
+            has_choice: bool = self.has_choice(self.store.get_proxy(proxy_id))
             for profile in owners + newcomers:
-                if keep_one_ip and kind is FamilyKind.SESSION:
-                    profile = profile.model_copy(update={'sticky_session': True})
+                # The first profile keeps the 'mine1234' of 'bob-session-mine1234'.
+                if has_choice or profile.proxy_id != self.store.get_profile(
+                        profile.profile_id,
+                ).proxy_id:
+                    profile = profile.model_copy(
+                        update=self.sticky.determine_switches(
+                            profile=profile,
+                            keep_one_ip=keep_one_ip,
+                        ),
+                    )
                 self.sticky.claim_session(profile)
+
+    async def try_sessions(self, profile_ids: list[str]) -> dict[str, int]:
+        """
+        Try the new sessions of profiles, one per proxy, and count those that a provider refuses.
+        """
+        profiles_by_proxy: dict[str, list[Profile]] = {}
+        for profile_id in profile_ids:
+            profile: Profile | None = self.store.profile_by_id.get(profile_id)
+            if not profile:
+                continue
+
+            login: StickyLogin = self.sticky.determine_login(profile)
+            is_new: bool = (
+                login.state is StickyState.ACTIVE
+                and login.port is None
+                and not self.sticky.find_exit(profile=profile, login=login)
+            )
+            if is_new:
+                new_profiles: list[Profile] = profiles_by_proxy.setdefault(
+                    profile.proxy_id,
+                    [],
+                )
+                new_profiles.append(profile)
+        trials: list[SessionTrial] = await asyncio.gather(*(
+            self.sticky.try_session(profiles[0])
+            for profiles in profiles_by_proxy.values()
+        ))
+        count_by_proxy: dict[str, int] = {}
+        for (proxy_id, profiles), trial in zip(
+                profiles_by_proxy.items(),
+                trials,
+                strict=True,
+        ):
+            if not trial.is_refused:
+                continue
+
+            count_by_proxy[proxy_id] = len(profiles)
+            for profile in profiles[1:]:
+                current: Profile | None = self.store.profile_by_id.get(
+                    profile.profile_id,
+                )
+                if current and current.proxy_id == proxy_id:
+                    self.store.update_profile(
+                        profile_id=current.profile_id,
+                        changes={
+                            'sticky_session': trial.changes['sticky_session'],
+                            'replaces_session': False,
+                        },
+                    )
+
+        return count_by_proxy
+
+    def clone_profile(self, profile_id: str) -> Profile:
+        """
+        Copy a profile without its browser data, the copy gets a session id of its own.
+        """
+        clone: Profile = self.store.clone_profile(profile_id)
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(
+            clone.proxy_id or '',
+        )
+        is_given: bool = (
+            entry is not None
+            and self.determine_kind(entry) is FamilyKind.SESSION
+            and not self.sticky.takes_session(entry)
+        )
+        if not is_given:
+            return clone
+
+        return self.sticky.claim_session(
+            clone.model_copy(
+                update={'sticky_session': True, 'replaces_session': True},
+            ),
+        )
 
     def keep_one_ip(self, proxy_id: str):
         """

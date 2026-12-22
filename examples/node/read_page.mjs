@@ -1,6 +1,6 @@
 // Read a page as text with a reference for each element, then act by these references.
-// npm install patchright
-import { chromium } from 'patchright';
+// npm install playwright
+import { chromium } from 'playwright';
 
 // Without a name in the address the app makes a new profile and deletes it at the end.
 const address = 'ws://127.0.0.1:8188/cdp?headless=true';

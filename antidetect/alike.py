@@ -3,7 +3,6 @@ from collections import defaultdict
 
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
-from antidetect.constants import DEVICE_KEYS
 from antidetect.sticky import StickySessions
 from antidetect.store import ProxyNotFoundError, Store
 from antidetect.structures import (
@@ -13,7 +12,6 @@ from antidetect.structures import (
     FingerprintPlatform,
     GeoInfo,
     Profile,
-    ShownTraits,
 )
 
 
@@ -25,10 +23,6 @@ class AlikeFinder:
     def __init__(self, store: Store, sticky: StickySessions):
         self.store: Store = store
         self.sticky: StickySessions = sticky
-        self.auto_devices_by_platform: dict[
-            FingerprintPlatform,
-            set[DeviceTraits],
-        ] = {}
 
     def _has_abs(self) -> bool:
         """
@@ -47,65 +41,20 @@ class AlikeFinder:
 
         return ChromeSetup(self.store.settings).is_identity_native(draft)
 
-    def _determine_claimed_device(self, profile: Profile) -> DeviceTraits:
-        """
-        Return the device that abs claims for a profile, empty for this computer.
-        """
-        traits: ShownTraits | tuple[()] = self.store.catalog.determine_traits(
-            profile,
-        )
-        if not traits:
-            return ()
-
-        hardware, device, _ = traits
-        platform: FingerprintPlatform = ChromeSetup.determine_platform(profile)
-        # Fingerprint Pro gives Macs with one chip, cores and memory one 'visitor_id' on every
-        # resolution of the screen.
-        shown: DeviceTraits = (
-            hardware
-            if platform is FingerprintPlatform.MACOS
-            else device
-        )
-
-        return tuple(
-            str(profile.fingerprint_config.get(key, value))
-            for key, value in zip(DEVICE_KEYS, shown, strict=False)
-        )
-
     def _determine_device(
         self,
         profile: Profile,
         is_mac_replaced: bool,
     ) -> DeviceTraits:
         """
-        Return the device that a profile shows, empty for this computer.
+        Return the graphics card, cores and memory that a profile shows.
         """
         platform: FingerprintPlatform = ChromeSetup.determine_platform(profile)
         is_own_mac: bool = platform is FingerprintPlatform.MACOS and sys.platform == 'darwin'
-        is_real: bool = is_own_mac and not is_mac_replaced
-        if is_real or not ChromeSetup.is_identity_enabled(profile):
-            return ()
+        if is_own_mac and not is_mac_replaced:
+            return self.store.catalog.determine_host_hardware()
 
-        return self._determine_claimed_device(profile)
-
-    def _list_auto_devices(
-        self,
-        platform: FingerprintPlatform,
-    ) -> set[DeviceTraits]:
-        """
-        List the devices of a system that Auto draws on this computer.
-        """
-        if platform not in self.auto_devices_by_platform:
-            drafts: list[Profile] = [
-                Profile(name='', fingerprint_platform=platform, seed=seed)
-                for seed in range(1, 200)
-            ]
-            self.auto_devices_by_platform[platform] = {
-                self._determine_claimed_device(draft)
-                for draft in drafts
-            }
-
-        return self.auto_devices_by_platform[platform]
+        return self.store.catalog.determine_traits(profile).hardware
 
     def _find_exit_ip(self, profile: Profile) -> str | None:
         """
@@ -137,9 +86,8 @@ class AlikeFinder:
             free_devices: set[DeviceTraits] = set()
             if is_mac_replaced or not is_own_mac:
                 free_devices = (
-                    self._list_auto_devices(platform)
+                    self.store.catalog.list_hardware(platform)
                     - taken_devices
-                    - {()}
                 )
             free_count_by_platform[platform] = len(free_devices)
 
@@ -210,8 +158,9 @@ class AlikeFinder:
             for device, group in profiles_by_device.items()
             if len(group) > 1
         }
+        host_device: DeviceTraits = self.store.catalog.determine_host_hardware()
         if not self._has_abs():
-            groups.pop((), None)
+            groups.pop(host_device, None)
         free_count_by_platform: dict[
             FingerprintPlatform,
             int,
@@ -228,7 +177,7 @@ class AlikeFinder:
         for device, group in groups.items():
             alike_by_id |= self._describe_group(
                 profiles=group,
-                is_real=not device,
+                is_real=device == host_device,
                 free_count_by_platform=free_count_by_platform,
             )
 
@@ -239,23 +188,15 @@ class AlikeFinder:
         Find a seed whose device no other profile shows, None when this computer has no more.
         """
         is_mac_replaced: bool = self._is_mac_replaced()
-        device_by_id: dict[str, DeviceTraits] = {
-            other.profile_id: self._determine_device(
+        taken_devices: set[DeviceTraits] = {
+            self._determine_device(
                 profile=other,
                 is_mac_replaced=is_mac_replaced,
             )
             for other in self.store.list_profiles()
-            if other.profile_id != profile.profile_id
         }
-        # A profile on Chrome has a seed too, but nobody sees its device.
-        seed: int = self.store.catalog.draw_seed(
-            profile=profile,
-            others=[
-                self.store.get_profile(profile_id)
-                for profile_id, device in device_by_id.items()
-                if device
-            ],
-        )
+        taken_devices.add(self.store.catalog.determine_host_hardware())
+        seed: int = self.store.draw_seed(profile)
         draft: Profile = profile.model_copy(
             update=self.store.generate_fingerprint_changes(
                 fingerprint_config=profile.fingerprint_config,
@@ -267,4 +208,4 @@ class AlikeFinder:
             is_mac_replaced=is_mac_replaced,
         )
 
-        return seed if device and device not in device_by_id.values() else None
+        return None if device in taken_devices else seed

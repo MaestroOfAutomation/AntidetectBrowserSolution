@@ -33,13 +33,10 @@ from antidetect.constants import (
     HUMANIZE_FRAME_ORIGIN_JS,
     HUMANIZE_MAX_PENDING_MOVES,
     HUMANIZE_MISSING_HINT,
-    HUMANIZE_PAINT_POLLING_MS,
-    HUMANIZE_PAINTED_JS,
     HUMANIZE_PICKER_TYPES,
     HUMANIZE_VIEWPORT_JS,
 )
-from antidetect.focus import front
-from antidetect.page_world import wait_for_function_async
+from antidetect.focus import front, wait_for_paint
 
 Flow = Generator[Any, Any, Any]
 HumanizeSetting = bool | dict[str, Any] | None
@@ -114,19 +111,6 @@ class PageHost:
         self.keyboard: Any = self.page.keyboard
         self.timeout: float | None = None
         self.pending: list[asyncio.Future] = []
-
-    async def wait_for_paint(self):
-        """
-        Wait until a new page shows something, nobody clicks on an empty screen.
-        """
-        await wait_for_function_async(
-            target=self.page,
-            expression=HUMANIZE_PAINTED_JS,
-            arg=None,
-            timeout=0.0,
-            interval=HUMANIZE_PAINT_POLLING_MS,
-            deadline=None,
-        )
 
     async def drain(self):
         """
@@ -295,7 +279,7 @@ class PageHumanizer:
         from myuri import run_async
 
         async with front(self.host.page):
-            await self.host.wait_for_paint()
+            await wait_for_paint(self.host.page)
             try:
                 return await run_async(flow)
 

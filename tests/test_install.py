@@ -1,5 +1,7 @@
 import ast
 import json
+import os
+import platform
 import plistlib
 import shlex
 import subprocess
@@ -10,7 +12,9 @@ from pathlib import Path
 import pytest
 
 from antidetect import __version__, install
+from antidetect.abs_install import AbsInstallation
 from antidetect.constants import REOPEN_ENV, UPDATED_TO_ENV, UPDATER_PATH
+from antidetect.device import HostDevice
 from antidetect.install import Installation, ShortcutError
 from antidetect.structures import InstallKind
 from antidetect.updater import Updater
@@ -27,6 +31,16 @@ def gui_script(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(sys, 'executable', str(bin_path / 'python'))
 
     return bin_path / 'antidetect-gui'
+
+
+@pytest.fixture(autouse=True)
+def rosetta_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Rosetta стоит на любой машине, где идут тесты: без неё приложение в Applications называется иначе."""
+    rosetta_path = tmp_path / 'libRosettaRuntime'
+    rosetta_path.touch()
+    monkeypatch.setattr(install, 'ROSETTA_PATH', rosetta_path)
+
+    return rosetta_path
 
 
 @pytest.mark.parametrize(
@@ -116,10 +130,41 @@ def test_macos_shortcut_is_app_bundle(monkeypatch: pytest.MonkeyPatch, tmp_path:
     info = plistlib.loads((bundle_path / 'Contents' / 'Info.plist').read_bytes())
     launcher = (bundle_path / 'Contents' / 'MacOS' / info['CFBundleExecutable']).read_text(encoding='utf-8')
     assert launcher.startswith('#!/bin/sh\n')
-    assert shlex.split(launcher.splitlines()[1]) == ['exec', str(gui_script), '$@']
+    assert shlex.split(launcher.splitlines()[1])[-2:] == [str(gui_script), '$@']
     assert (bundle_path / 'Contents' / 'Resources' / info['CFBundleIconFile']).exists()
     assert installation.remove_shortcuts() == [bundle_path]
     assert installation.remove_shortcuts() == []
+
+
+@pytest.mark.parametrize(('machine', 'start'), [('arm64', ['/usr/bin/arch', '-arm64']), ('x86_64', [])])
+def test_app_bundle_starts_native(monkeypatch: pytest.MonkeyPatch, gui_script: Path, machine: str, start: list[str]):
+    """
+    macOS 15 открывает скрипт через Rosetta, и Python для ARM от этого уходит сам. На Маке с Intel
+    и с Python для Intel arch -arm64 не нашёл бы, что запускать. Первой macOS берёт ту половину
+    Python, в которой приложение уже работает: пакеты стоят для неё.
+    """
+    monkeypatch.setattr(platform, 'machine', lambda: machine)
+    launcher = Installation._generate_app_launcher(gui_script)
+    assert shlex.split(launcher.splitlines()[1]) == ['exec', *start, str(gui_script), '$@']
+    info = plistlib.loads(Installation._generate_info_plist())
+    assert info['LSArchitecturePriority'][0] == machine
+
+
+@pytest.mark.skipif(not Path('/Library/Apple/usr/share/rosetta').exists(), reason='нет Rosetta')
+def test_app_bundle_leaves_rosetta(tmp_path: Path):
+    """Приложение открыто через Rosetta, как в macOS 15: программы из antidetect-gui всё равно родные."""
+    script_path = tmp_path / 'antidetect-gui'
+    script_path.write_text('#!/bin/sh\nuname -m\n', encoding='utf-8')
+    script_path.chmod(0o755)
+    launcher_path = tmp_path / 'launcher'
+    launcher_path.write_text(Installation._generate_app_launcher(script_path), encoding='utf-8')
+    completed = subprocess.run(
+        ['/usr/bin/arch', '-x86_64', '/bin/sh', str(launcher_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert completed.stdout.strip() == platform.machine()
 
 
 @pytest.mark.parametrize('is_own', [True, False])
@@ -140,10 +185,61 @@ def test_app_bundle_follows_update(
     icon_path = contents_path / 'Resources' / 'antidetect.icns'
     icon_path.write_bytes(b'icon of 2.10')
     (contents_path / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleShortVersionString': '2.10.0'}))
+    os.utime(contents_path.parent, (1.0, 1.0))
     installation.refresh_app_bundle()
     info = plistlib.loads((contents_path / 'Info.plist').read_bytes())
     assert (info['CFBundleShortVersionString'] == __version__) is is_own
     assert (icon_path.read_bytes() != b'icon of 2.10') is is_own
+    # macOS 15 помнит прежний Info.plist, пока папка приложения не станет новее.
+    assert (contents_path.parent.stat().st_mtime > 1.0) is is_own
+
+
+@pytest.mark.parametrize(
+    ('machine', 'macos_version', 'has_rosetta', 'has_app', 'info', 'name'),
+    [
+        ('arm64', 15, False, True, {}, 'Antidetect Browser Solution.app'),
+        ('arm64', 26, False, False, {}, 'Antidetect Browser Solution.app'),
+        ('arm64', 15, False, True, {'LSArchitecturePriority': ['arm64']}, 'AntidetectBrowserSolution.app'),
+        ('arm64', 15, True, True, {}, 'AntidetectBrowserSolution.app'),
+        ('arm64', 27, False, True, {}, 'AntidetectBrowserSolution.app'),
+        ('x86_64', 15, False, True, {}, 'AntidetectBrowserSolution.app'),
+    ],
+)
+def test_app_without_rosetta_gets_other_name(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    gui_script: Path,
+    rosetta_path: Path,
+    machine: str,
+    macos_version: int,
+    has_rosetta: bool,
+    has_app: bool,
+    info: dict[str, list[str]],
+    name: str,
+):
+    """
+    macOS 15 и 26 без Rosetta не открывают приложение 3.0.1, а потом и любое другое на его месте.
+    Новое приложение получает другое имя, старое из Applications уходит, следующее обновление имя
+    не меняет. macOS 27 открывает и приложение 3.0.1, другое имя убрало бы его значок из Dock.
+    """
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    monkeypatch.setattr(platform, 'machine', lambda: machine)
+    monkeypatch.setattr(HostDevice, 'determine_macos_version', lambda: (macos_version, 0, 0))
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    monkeypatch.setenv('__CFBundleIdentifier', 'com.maestroofautomation.antidetect')
+    applications_path = tmp_path / 'Applications'
+    installation = Installation()
+    if has_app:
+        (installation.create_shortcuts()[0] / 'Contents' / 'Info.plist').write_bytes(plistlib.dumps(info))
+    if not has_rosetta:
+        rosetta_path.unlink()
+    installation.refresh_app_bundle()
+    assert installation.create_shortcuts() == [applications_path / name]
+    assert [path.name for path in applications_path.iterdir()] == [name]
+    written_info = plistlib.loads((applications_path / name / 'Contents' / 'Info.plist').read_bytes())
+    assert written_info['LSArchitecturePriority'][0] == machine
+    assert installation.determine_start_argv({})[-1] == str(applications_path / name)
+    assert installation.remove_shortcuts() == [applications_path / name]
 
 
 def test_windows_shortcut_quotes_path(monkeypatch: pytest.MonkeyPatch, gui_script: Path):
@@ -210,6 +306,7 @@ def test_update_argv_by_kind(
 ):
     """Само обновляется то, что ставили uv tool, pipx и pip, если их программа нашлась; uvx, git и Docker — нет."""
     monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: kind))
+    monkeypatch.setattr(AbsInstallation, 'determine_machine', staticmethod(install.platform.machine))
     monkeypatch.setattr(install.shutil, 'which', program_paths.get)
     monkeypatch.setattr(install, 'UV_INSTALL_PATH', tmp_path)
     monkeypatch.setattr(install.importlib.util, 'find_spec', lambda name: object() if has_pip else None)
@@ -221,9 +318,81 @@ def test_update_argv_finds_uv_of_installer(monkeypatch: pytest.MonkeyPatch, tmp_
     uv_name = 'uv.exe' if sys.platform == 'win32' else 'uv'
     (tmp_path / uv_name).touch()
     monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: InstallKind.UV_TOOL))
+    monkeypatch.setattr(AbsInstallation, 'determine_machine', staticmethod(install.platform.machine))
     monkeypatch.setattr(install.shutil, 'which', lambda name: None)
     monkeypatch.setattr(install, 'UV_INSTALL_PATH', tmp_path)
     assert Installation().determine_update_argv() == [str(tmp_path / uv_name), 'tool', 'upgrade', 'antidetect']
+
+
+def make_intel_tool(monkeypatch: pytest.MonkeyPatch, prefix_path: Path, requirements: str) -> Installation:
+    """Приложение из uv tool install с Python для Intel на Маке с Apple silicon."""
+    (prefix_path / 'uv-receipt.toml').write_text(f'[tool]\nrequirements = [{requirements}]\n', encoding='utf-8')
+    monkeypatch.setattr(sys, 'prefix', str(prefix_path))
+    monkeypatch.setattr(install.platform, 'machine', lambda: 'x86_64')
+    monkeypatch.setattr(AbsInstallation, 'determine_machine', staticmethod(lambda: 'arm64'))
+    monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: InstallKind.UV_TOOL))
+
+    return Installation()
+
+
+@pytest.mark.parametrize(
+    ('requirements', 'package'),
+    [
+        ('{ name = "antidetect", extras = ["native"] }', 'antidetect[native]'),
+        ('{ name = "pandas" }, { name = "antidetect" }', 'antidetect[]'),
+        ('{ name = "antidetect", path = "/tmp/antidetect-3.1.0-py3-none-any.whl" }', None),
+        ('{ name = "antidetect", specifier = "==3.1.0" }', None),
+    ],
+)
+def test_update_moves_intel_python(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    requirements: str,
+    package: str | None,
+):
+    """Обновление меняет Python для Intel на родной с теми же дополнениями, а поставленное из файла обновляет как раньше."""
+    installation = make_intel_tool(monkeypatch, tmp_path, requirements)
+    monkeypatch.setattr(install.shutil, 'which', {'uv': '/opt/bin/uv'}.get)
+    argv = installation.determine_update_argv()
+    if package:
+        assert argv[-3:] == ['/opt/bin/uv', 'cpython-3.13-macos-aarch64-none', package]
+        assert installation.update_command == 'uv tool upgrade --python cpython-3.13-macos-aarch64-none antidetect'
+    else:
+        assert argv == ['/opt/bin/uv', 'tool', 'upgrade', 'antidetect']
+        assert installation.update_command == 'uv tool upgrade antidetect'
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='на Windows нет /bin/sh, а команда только для macOS')
+@pytest.mark.parametrize(
+    ('failed_option', 'calls', 'exit_code'),
+    [
+        ('no failure', ['run --isolated', 'upgrade --offline'], 0),
+        ('--isolated', ['run --isolated', 'upgrade antidetect'], 0),
+        ('--offline', ['run --isolated', 'upgrade --offline', 'upgrade antidetect'], 0),
+        ('tool', ['run --isolated', 'upgrade antidetect'], 1),
+    ],
+)
+def test_move_to_arm_falls_back(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    failed_option: str,
+    calls: list[str],
+    exit_code: int,
+):
+    """Новое окружение не скачалось, не запустилось или не встало: приложение обновляется на прежнем Python."""
+    uv_path = tmp_path / 'uv'
+    uv_path.write_text(
+        f'#!/bin/sh\necho "$2 $3" >> "{tmp_path}/calls"\ncase "$*" in *"{failed_option}"*) exit 1 ;; esac\n',
+        encoding='utf-8',
+    )
+    uv_path.chmod(0o755)
+    installation = make_intel_tool(monkeypatch, tmp_path, '{ name = "antidetect", extras = ["native"] }')
+    monkeypatch.setattr(install.shutil, 'which', {'uv': str(uv_path)}.get)
+    log_path = tmp_path / 'update.log'
+    plan = {'start': [], 'cwd': str(tmp_path), 'log_path': str(log_path), 'env': {}}
+    Updater({'update': installation.determine_update_argv(), **plan}).run_update()
+    assert (tmp_path / 'calls').read_text(encoding='utf-8').splitlines() == calls
+    assert log_path.read_text(encoding='utf-8').splitlines()[-1] == f'Exit code: {exit_code}'
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>login</title>
+<script>
+  const who = new URLSearchParams(location.search).get('who');
+  document.cookie = `kept=${who}; max-age=864000`;
+  document.cookie = `session=${who}`;
+  localStorage.setItem('login', who);
+</script>

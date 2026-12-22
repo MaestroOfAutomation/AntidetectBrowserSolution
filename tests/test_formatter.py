@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -17,7 +17,26 @@ from antidetect.structures import GeoInfo, Proxy, ProxyCheck, ProxyEntry, utc_no
 )
 def test_uptime_by_elapsed_time(elapsed: timedelta, text: str):
     """Сколько работает браузер — в строке профиля: минуты, часы, дни."""
-    assert Formatter.uptime(utc_now() - elapsed) == text
+    assert Formatter().uptime(utc_now() - elapsed) == text
+
+
+def test_day_by_local_midnight():
+    """Дни в истории профиля считаются по местной полуночи, год виден только у прошлых лет."""
+    midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    evening = midnight - timedelta(seconds=1)
+    assert [Formatter.day(moment.astimezone()) for moment in (midnight, evening)] == ['Today', 'Yesterday']
+    assert Formatter.day(datetime(2024, 11, 18).astimezone()) == '18 November 2024'
+
+
+@pytest.mark.parametrize(('asn', 'latency_ms', 'text'), [
+    (3320, 401, 'Works · 401 ms · checked just now'),
+    (24940, 401, 'Works · 401 ms · checked just now · data\u00a0center\u00a0IP'),
+    (None, None, 'Works · checked just now'),
+])
+def test_check_names_data_center(asn: int | None, latency_ms: int | None, text: str):
+    """Строка проверки прокси называет дата-центр, а про обычную или неизвестную сеть молчит."""
+    geo = GeoInfo(ip='198.51.100.7', country_code='DE', timezone='Europe/Berlin', asn=asn)
+    assert Formatter().describe_check(ProxyCheck(is_ok=True, geo=geo, latency_ms=latency_ms)) == text
 
 
 @pytest.mark.parametrize(
@@ -97,6 +116,11 @@ def test_short_ip_keeps_both_ends(ip: str, short_ip: str):
     [
         ('', ''),
         ('Proxy http://u:***@203.0.113.7:1 does not work: Timed out', 'The proxy does not answer (timed out). Check it or pick another one.'),
+        (
+            'Proxy http://bob-s-1:***@gate.example:1 does not work: the proxy refused: 407 No. '
+            'gate.example refused the login with a session id: turn the sticky session off.',
+            'gate.example refused the login with a session id. Turn Keep one IP off.',
+        ),
         ('The saved proxy 12ab34cd does not exist', 'This proxy was deleted. Pick another one, the profile does not start without it.'),
         ('Google Chrome is not installed\nstack of the driver', 'Google Chrome is not installed'),
     ],

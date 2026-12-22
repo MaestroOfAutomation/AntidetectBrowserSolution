@@ -1,13 +1,16 @@
 from pathlib import Path
 
 import pytest
+from nicegui import ui
+from nicegui.testing import UserInteraction, user_simulation
 
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
-from antidetect.gui.settings import SettingsPage
+from antidetect.constants import GUI_LOG_FILE
+from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
-from antidetect.structures import BrowserKind, Settings
+from antidetect.structures import BrowserKind, Settings, StartPageKind
 
 
 @pytest.fixture
@@ -28,7 +31,9 @@ def page(state: GuiState) -> SettingsPage:
 def open_settings(state: GuiState) -> SettingsPage:
     """Форма настроек с тем, что сохранено."""
     page = SettingsPage(state=state, api_port=3000, api_token=None)
-    page._load({'default_browser', 'chrome_path', 'abs_path', 'restore_tabs', 'check_updates'})
+    page._load({
+        'default_browser', 'chrome_path', 'abs_path', 'start_page', 'start_urls', 'restore_tabs', 'check_updates',
+    })
     page.autosave.accept()
 
     return page
@@ -92,6 +97,17 @@ def test_vanished_path_blocks_no_edit(state: GuiState, tmp_path: Path):
     assert (saved.chrome_path, saved.restore_tabs) == (missing_path, False)
 
 
+def test_own_pages_saved_line_by_line(state: GuiState, page: SettingsPage):
+    """Свои адреса нового окна: по одному в строке, пустые строки и пробелы не сохраняются."""
+    assert page.form.start_page is StartPageKind.PROFILE
+    page.form.start_page = StartPageKind.ADDRESSES
+    page.form.start_urls = ' a.example \n\nhttps://b.example/cart\n'
+    page.autosave.flush()
+    saved = state.manager.store.settings
+    assert (saved.start_page, saved.start_urls) == (StartPageKind.ADDRESSES, ['a.example', 'https://b.example/cart'])
+    assert open_settings(state).form.start_urls == 'a.example\nhttps://b.example/cart'
+
+
 def test_second_tab_keeps_other_settings(state: GuiState, page: SettingsPage):
     """Две вкладки меняют разные настройки: сохраняются обе."""
     second_page = open_settings(state)
@@ -113,3 +129,29 @@ def test_closed_tab_saves_its_last_edit(state: GuiState, page: SettingsPage):
     state.forget_form(page.autosave)
     assert not state.manager.store.settings.check_updates
     assert not state.autosaves
+
+
+async def test_old_logs_are_deleted_on_request(state: GuiState):
+    """Логи прошлых версий удаляются только по кнопке и после вопроса. Лог этой версии и лог обновления остаются."""
+    logs_path = state.update_log_path.parent
+    logs_path.mkdir(parents=True)
+    for name in (GUI_LOG_FILE, 'gui.2026-12-01_10-00-00_000000.log', 'gui.log', 'update.log'):
+        logs_path.joinpath(name).touch()
+    page = LogsPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        user.find('Delete old logs…').click()
+        await user.should_see('Delete the old logs?')
+        assert len(state.list_old_logs()) == 2
+        delete_button = max(user.find(kind=ui.button, content='Delete').elements, key=lambda button: button.id)
+        UserInteraction(user=user, elements={delete_button}, target='Delete').click()
+        await user.should_see('Old logs deleted.')
+        await user.should_not_see('Old logs can hold proxy passwords.')
+    assert {path.name for path in logs_path.iterdir()} == {GUI_LOG_FILE, 'update.log'}
+
+
+async def test_no_old_logs_no_offer(state: GuiState):
+    """Без логов прошлых версий о них нет ни слова."""
+    async with user_simulation(LogsPage(state).render) as user:
+        await user.open('/')
+        await user.should_not_see('Old logs can hold proxy passwords.')

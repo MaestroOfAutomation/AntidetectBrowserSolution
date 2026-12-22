@@ -1,3 +1,4 @@
+import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -5,9 +6,15 @@ from fastapi import APIRouter, Query
 from antidetect import __version__
 from antidetect.browser import ChromeSetup
 from antidetect.constants import DEVICE_PRESETS_BY_PLATFORM
+from antidetect.extensions import ExtensionCatalog
 from antidetect.gui.api_constants import COMMON_ERROR_CODES
 from antidetect.gui.api_errors import ApiRoute, ErrorTranslator
-from antidetect.gui.api_structures import AppInfo, BrowserInfo, DeviceSummary
+from antidetect.gui.api_structures import (
+    AppInfo,
+    BrowserInfo,
+    DeviceSummary,
+    ExtensionSummary,
+)
 from antidetect.store import Store
 from antidetect.structures import BrowserKind, FingerprintPlatform
 
@@ -34,7 +41,10 @@ class AppRoutes:
                 version=(
                     None
                     if problem
-                    else setup.find_browser_version(browser)
+                    else await asyncio.to_thread(
+                        setup.find_browser_version,
+                        browser,
+                    )
                 ),
                 problem=problem,
             ))
@@ -60,6 +70,30 @@ class AppRoutes:
             for platform, presets in DEVICE_PRESETS_BY_PLATFORM.items()
             for preset in presets
             if preset.weight and os in (None, platform)
+        ]
+
+    async def list_extensions(self) -> list[ExtensionSummary]:
+        """
+        Return the unpacked extensions with the profiles that load them.
+        """
+        catalog: ExtensionCatalog = ExtensionCatalog(self.store)
+
+        return [
+            ExtensionSummary(
+                name=extension.name,
+                title=extension.title,
+                version=extension.version,
+                extension_id=extension.extension_id or None,
+                manifest_version=extension.manifest_version,
+                permissions=[*extension.permissions, *extension.pages],
+                every_profile=extension.is_shared,
+                profile_ids=[
+                    profile.profile_id
+                    for profile in catalog.list_users(extension)
+                ],
+                problem=extension.problem or None,
+            )
+            for extension in catalog.list_extensions()
         ]
 
     def generate_router(self) -> APIRouter:
@@ -96,6 +130,18 @@ class AppRoutes:
             ),
             response_description='The devices.',
             operation_id='listDevices',
+        )
+        router.add_api_route(
+            '/extensions',
+            self.list_extensions,
+            methods=['GET'],
+            summary='List extensions',
+            description=(
+                'The unpacked extensions of the app, name goes into extension_names of a profile. '
+                'A person adds them in the window, a script with add_extension of the library.'
+            ),
+            response_description='The extensions.',
+            operation_id='listExtensions',
         )
 
         return router

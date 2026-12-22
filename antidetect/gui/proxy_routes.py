@@ -18,6 +18,7 @@ from antidetect.gui.api_structures import (
     UpdateProxyRequest,
 )
 from antidetect.manager import ProfileManager
+from antidetect.network import NetworkCatalog
 from antidetect.store import Store
 from antidetect.structures import GeoInfo, Profile, ProxyCheck, ProxyEntry
 
@@ -44,6 +45,9 @@ class ProxyRoutes:
             country_code=geo.country_code if geo else None,
             city=geo.city if geo else None,
             timezone=geo.timezone if geo else None,
+            asn=geo.asn if geo else None,
+            network=geo.network if geo else None,
+            is_known_data_center=NetworkCatalog().is_data_center(geo),
             latency_ms=check.latency_ms,
             error=check.error or None,
             checked_at=check.checked_at,

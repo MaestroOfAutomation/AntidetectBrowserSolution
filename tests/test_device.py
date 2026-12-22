@@ -342,26 +342,70 @@ def test_neo_has_no_double(host_mac: Callable):
 
 @pytest.fixture
 def steady_seeds(monkeypatch: pytest.MonkeyPatch):
-    """Одни и те же случайные seed в каждом запуске: из ста случайных свободный Мак находится не всегда."""
+    """Одни и те же случайные seed в каждом запуске."""
     monkeypatch.setattr(device_module, 'generate_seed', partial(random.Random(4).randint, 1, 2 ** 31 - 1))
 
 
-def draw_profiles(catalog: DeviceCatalog, count: int) -> list[Profile]:
-    """Новые профили по одному: каждый видит устройства всех прежних."""
+def draw_profiles(catalog: DeviceCatalog, count: int, others: tuple[Profile, ...] = (), **fields) -> list[Profile]:
+    """Новые профили abs по одному: каждый видит устройства всех прежних."""
     profiles: list[Profile] = []
     for index in range(count):
-        draft = Profile(name=f'Shop {index}')
-        profiles.append(draft.model_copy(update={'seed': catalog.draw_seed(profile=draft, others=profiles)}))
+        draft = Profile(name=f'Shop {index}', browser=BrowserKind.ABS, **fields)
+        seed = catalog.draw_seed(profile=draft, others=[*others, *profiles])
+        profiles.append(draft.model_copy(update={'seed': seed}))
 
     return profiles
 
 
-def test_seeds_show_different_macs(host_mac: Callable, steady_seeds: None):
-    """Новым профилям достаются разные Маки, пока они есть: на M4 Pro их семь."""
+@pytest.mark.parametrize('others', [(), (Profile(name='Mail', browser=BrowserKind.CHROME),)])
+@pytest.mark.parametrize(
+    ('host', 'count'),
+    [
+        ({}, 7),
+        ({'chip': 'Apple M4', 'model': 'Mac mini', 'cores': 10, 'memory_mb': 16 * 1024}, 9),
+        ({'chip': 'Apple M3', 'model': 'MacBook Air 13', 'cores': 8, 'memory_mb': 16 * 1024}, 3),
+    ],
+)
+def test_every_mac_before_repeat(host_mac: Callable, steady_seeds: None, host: dict, count: int, others: tuple[Profile, ...]):
+    """Новым профилям достаются разные Маки, пока они есть, и профиль на Chrome ни одного из них не занимает."""
+    host_mac(**host)
     catalog = DeviceCatalog()
-    profiles = draw_profiles(catalog=catalog, count=8)
-    macs = [catalog.determine_device(profile=profile, platform=FingerprintPlatform.MACOS) for profile in profiles]
-    assert len({(mac.gpu_renderer, mac.hardware_concurrency, mac.device_memory) for mac in macs}) == 7
+    profiles = draw_profiles(catalog=catalog, count=count + 1, others=others)
+    shown = [catalog.determine_traits(profile).hardware for profile in profiles]
+    assert set(shown[:count]) == catalog.list_hardware(FingerprintPlatform.MACOS)
+    assert len(set(shown)) == count
+
+
+@pytest.mark.parametrize(
+    ('platform', 'count'),
+    [(FingerprintPlatform.MACOS, 3), (FingerprintPlatform.WINDOWS, 6), (FingerprintPlatform.LINUX, 6)],
+)
+def test_first_profiles_differ_in_cores(host_mac: Callable, steady_seeds: None, platform: FingerprintPlatform, count: int):
+    """Профили на одном IP сайт с Fingerprint Pro разводит по числу ядер: у первых оно разное."""
+    catalog = DeviceCatalog()
+    profiles = draw_profiles(catalog=catalog, count=count, fingerprint_platform=platform)
+    cores = [catalog.determine_device(profile=profile, platform=platform).hardware_concurrency for profile in profiles]
+    assert len(set(cores)) == count
+
+
+@pytest.mark.parametrize(
+    ('fields', 'is_same'),
+    [
+        ({}, True),
+        ({'fingerprint_config': {'hardware_concurrency': '11'}}, True),
+        ({'fingerprint_config': {'hardware_concurrency': 14}}, False),
+        ({'proxy_id': 'paris'}, False),
+        ({'proxy_port': 10002}, False),
+        ({'sticky_session': True}, False),
+        ({'fingerprint_platform': FingerprintPlatform.WINDOWS, 'fingerprint_config': {'hardware_concurrency': 12}}, False),
+    ],
+)
+def test_visitor_has_exit_and_cores(host_mac: Callable, fields: dict, is_same: bool):
+    """Другое число ядер нужно только соседям по выходу: у своего прокси, порта и сессии выход свой."""
+    catalog = DeviceCatalog()
+    shop = {'name': 'Shop', 'browser': BrowserKind.ABS, 'proxy_id': 'berlin', 'fingerprint_config': {'hardware_concurrency': 12}}
+    first, second = (catalog.determine_traits(Profile.model_validate(shop | changes)).visitor for changes in ({}, fields))
+    assert (first == second) is is_same
 
 
 def test_repeated_mac_has_another_system(host_mac: Callable, steady_seeds: None):

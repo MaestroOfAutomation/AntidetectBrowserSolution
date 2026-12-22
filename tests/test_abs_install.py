@@ -4,7 +4,6 @@ import io
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tarfile
@@ -24,7 +23,7 @@ from antidetect.structures import AbsBuild, AbsRelease, BrowserKind, Settings
 
 VERSION = '158.0.8127.108'
 FRAMEWORK = 'abs.app/Contents/Frameworks/abs Framework.framework'
-# В образе Docker нет ps.
+# В python:3.13-slim и других тонких образах нет ps.
 IS_PS_MISSING = sys.platform == 'win32' or not shutil.which('ps')
 
 
@@ -32,7 +31,7 @@ IS_PS_MISSING = sys.platform == 'win32' or not shutil.which('ps')
 def installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AbsInstallation:
     """Установка abs во временную папку, как на Маке с Apple silicon."""
     if IS_PS_MISSING:
-        monkeypatch.setattr(AbsInstallation, '_is_running', staticmethod(lambda _: False))
+        monkeypatch.setattr(AbsInstallation, 'is_in_use', staticmethod(lambda _: False))
     monkeypatch.setattr(abs_install.sys, 'platform', 'darwin')
     monkeypatch.setattr(abs_install.platform, 'machine', lambda: 'arm64')
     monkeypatch.setattr(abs_install, 'ABS_INSTALL_PATH', tmp_path / 'abs')
@@ -229,12 +228,11 @@ def test_old_builds_keep_previous(installation: AbsInstallation):
 def running_build(installation: AbsInstallation) -> Iterator[AbsBuild]:
     """Старая сборка, из которой сейчас работает браузер."""
     build = make_build(installation.path, '158.0.8127.100')
-    build.binary_path.write_text('#!/bin/sh\nsleep 60\n')
+    # Скрипт кончается вместе с каналом: os.killpg на macOS отвечает на умерший процесс PermissionError.
+    build.binary_path.write_text('#!/bin/sh\nread line\n')
     build.binary_path.chmod(0o755)
-    browser = subprocess.Popen([build.binary_path], start_new_session=True)
-    yield build
-    os.killpg(browser.pid, signal.SIGKILL)
-    browser.wait()
+    with subprocess.Popen([build.binary_path], stdin=subprocess.PIPE):
+        yield build
 
 
 @pytest.mark.skipif(IS_PS_MISSING, reason='abs builds exist for macOS only')

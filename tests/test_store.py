@@ -1,9 +1,13 @@
 import errno
 import json
 import os
+import re
 from collections.abc import Callable
-from datetime import timedelta
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -31,11 +35,12 @@ from antidetect.structures import (
     Profile,
     ProfileFields,
     ProxyCheck,
+    Settings,
+    StartPageKind,
     StickyExit,
-    TrafficSaving,
     utc_now,
 )
-from tests.conftest import rewrite_as_2_10
+from tests.conftest import add_browser_data, rewrite_as_2_10
 
 
 def add_proxy(store: Store, url: str, tags: list[str] | None = None) -> str:
@@ -104,6 +109,20 @@ def test_broken_profile_file_skipped(store: Store, tmp_path):
     assert [profile.name for profile in reloaded.list_profiles()] == ['Good']
 
 
+def test_profile_deleted_elsewhere_stays_deleted(store: Store, tmp_path):
+    """Профиль удалила другая программа: сохранение вкладок не заводит его заново, а битый файл пишется опять."""
+    profile = store.save_profile(Profile(name='Shop', notes='warm'))
+    profile_file = store.determine_profile_path(profile) / 'profile.json'
+    profile_file.write_text('{not json', encoding='utf-8')
+    store.update_profile(profile_id=profile.profile_id, changes={'tabs': ['https://a.example']})
+    assert open_store(tmp_path).get_profile('Shop').notes == 'warm'
+    open_store(tmp_path).delete_profile(profile.profile_id)
+    with pytest.raises(ProfileNotFoundError, match='No profile Shop: another program deleted it'):
+        store.update_profile(profile_id=profile.profile_id, changes={'tabs': []})
+    assert not profile_file.parent.exists()
+    assert store.list_profiles() == []
+
+
 def test_add_proxies_keeps_one_entry_per_address(store: Store):
     """Тот же прокси, вставленный дважды и в другом формате, остаётся одной записью."""
     first_id = add_proxy(store, 'http://u:p@1.2.3.4:8080')
@@ -164,6 +183,44 @@ def test_update_keeps_changes_of_another_store(store: Store, tmp_path):
     assert saved.last_started_at
 
 
+@pytest.mark.parametrize(
+    ('file_names', 'has_run'),
+    [
+        (['Local State'], False),
+        (['Default/Preferences'], False),
+        (['Local State', 'Default/Preferences'], True),
+    ],
+)
+def test_imported_cookies_are_no_start(store: Store, file_names: list[str], has_run: bool):
+    """Cookies, вставленные до первого запуска, приносят один Local State: сайты такой профиль ещё не видели."""
+    profile = store.save_profile(Profile(name='Shop'))
+    for file_name in file_names:
+        file_path = store.determine_browser_path(profile) / file_name
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.touch()
+    assert store.has_browser_data(profile) is has_run
+
+
+@pytest.mark.parametrize(
+    ('file_names', 'has_data'),
+    [
+        ([], False),
+        (['Local State'], False),
+        (['Local State', 'Default/Cookies'], True),
+        (['Local State', 'Default/Network/Cookies'], True),
+        (['Local State', 'Default/Preferences'], True),
+    ],
+)
+def test_imported_cookies_can_be_deleted(store: Store, file_names: list[str], has_data: bool):
+    """Сброс данных доступен и до первого запуска, если в профиль уже вставили cookies: ошибочный импорт можно убрать."""
+    profile = store.save_profile(Profile(name='Shop'))
+    for file_name in file_names:
+        file_path = store.determine_browser_path(profile) / file_name
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.touch()
+    assert store.has_saved_data(profile) is has_data
+
+
 def test_old_fingerprint_comes_back(store: Store, monkeypatch: pytest.MonkeyPatch):
     """Профиль помнит отпечаток, который видели сайты: замена до запуска его не вытесняет, возврат даёт прежние поля."""
     profile = store.save_profile(Profile(
@@ -172,10 +229,9 @@ def test_old_fingerprint_comes_back(store: Store, monkeypatch: pytest.MonkeyPatc
         device='host',
         device_table=1,
         fingerprint_config={'gpu_vendor': 'Apple'},
+        last_started_at=utc_now(),
     ))
-    browser_path = store.determine_browser_path(profile)
-    browser_path.mkdir(parents=True)
-    (browser_path / 'Local State').touch()
+    add_browser_data(store=store, profile=profile)
     for seed in (8, 9):
         store.renew_fingerprint(profile_id=profile.profile_id, seed=seed)
     assert store.bring_fingerprint_back(profile.profile_id) == profile
@@ -184,6 +240,44 @@ def test_old_fingerprint_comes_back(store: Store, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr('antidetect.store.utc_now', lambda: utc_now() + timedelta(seconds=1))
     store.mark_started(profile_id=profile.profile_id, device_table=DEVICE_TABLE, headless=False, has_proxy=True)
     assert store.renew_fingerprint(profile_id=profile.profile_id, seed=9).old_fingerprint.seed == 8
+
+
+def test_device_of_interrupted_start_is_unseen(store: Store):
+    """Первый старт прервали до страницы: возвращать после нового отпечатка нечего."""
+    profile = store.save_profile(Profile(name='Shop', seed=7))
+    add_browser_data(store=store, profile=profile)
+    assert store.renew_fingerprint(profile_id=profile.profile_id, seed=8).old_fingerprint is None
+
+
+@pytest.mark.parametrize(
+    ('changes', 'was_headless', 'old_seed'),
+    [
+        ({}, True, None),
+        ({'last_started_at': '2027-01-01T00:00:00Z'}, False, None),
+        ({'seed': 8, 'device': None}, True, 7),
+        ({'seed': 8, 'device': None, 'last_started_at': '2027-01-01T00:00:00Z'}, False, 7),
+    ],
+)
+def test_start_in_2_10_is_noticed(
+    store: Store,
+    tmp_path: Path,
+    changes: dict,
+    was_headless: bool,
+    old_seed: int | None,
+):
+    """2.10 запустила профиль или дала ему новый отпечаток: старт был с окном, а прежний отпечаток можно вернуть."""
+    profile = store.save_profile(Profile(name='Shop', seed=7, device='windows-rtx-3060'))
+    add_browser_data(store=store, profile=profile)
+    store.mark_started(profile_id=profile.profile_id, device_table=DEVICE_TABLE, headless=True, has_proxy=False)
+    rewrite_as_2_10(tmp_path)
+    add_to_file(tmp_path / 'profiles' / profile.profile_id / 'profile.json', changes)
+    returned = open_store(tmp_path)
+    saved = returned.update_profile(profile_id=profile.profile_id, changes={'notes': 'from 3.x'})
+    assert saved.last_started_headless is was_headless
+    assert (saved.old_fingerprint and saved.old_fingerprint.seed) == old_seed
+    if old_seed:
+        old = returned.bring_fingerprint_back(profile.profile_id)
+        assert (old.seed, old.device, old.device_table) == (7, 'windows-rtx-3060', DEVICE_TABLE)
 
 
 @pytest.mark.parametrize('has_proxy', [True, False])
@@ -251,6 +345,20 @@ def test_file_open_elsewhere_replaced_later(
     assert not list(tmp_path.glob('.tmp-*'))
 
 
+def test_deletion_waits_for_lock(store: Store, tmp_path: Path):
+    """Другой процесс пишет в папку профиля под замком: удаление ждёт, и папка потом не вернётся."""
+    profile = store.save_profile(Profile(name='Shop'))
+    profile_file = store.determine_profile_path(profile) / 'profile.json'
+    with ThreadPoolExecutor() as executor:
+        with open_store(tmp_path).lock_profiles():
+            deletion = executor.submit(store.delete_profile, profile.profile_id)
+            with pytest.raises(TimeoutError):
+                deletion.result(timeout=0.2)
+            assert profile_file.exists()
+        deletion.result(timeout=10)
+    assert not profile_file.parent.exists()
+
+
 @pytest.mark.skipif(os.name == 'nt', reason='flock есть на macOS и Linux')
 def test_folder_without_locks_works(store: Store, monkeypatch: pytest.MonkeyPatch):
     """Сетевая папка без flock: профили и прокси сохраняются без замка."""
@@ -262,6 +370,18 @@ def test_folder_without_locks_works(store: Store, monkeypatch: pytest.MonkeyPatc
     profile = store.save_profile(Profile(name='Shop'))
     proxy_id = add_proxy(store, 'socks5://203.0.113.5:1080')
     assert store.update_profile(profile.profile_id, {'proxy_id': proxy_id}).proxy_id == proxy_id
+
+
+def test_windows_lock_waits_longer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """LK_LOCK сам сдаётся через 10 секунд: приложение ждёт дальше, а другую ошибку диска не прячет."""
+    busy = OSError(errno.EDEADLK, 'Resource deadlock avoided')
+    locking = Mock(side_effect=[busy, busy, None, PermissionError(errno.EACCES, 'Permission denied')])
+    monkeypatch.setattr('antidetect.store.msvcrt', SimpleNamespace(LK_LOCK=1, locking=locking), raising=False)
+    with open(tmp_path / 'profiles.lock', 'a+b') as lock_file:
+        Store._lock_windows(lock_file)
+        assert locking.call_count == 3
+        with pytest.raises(PermissionError):
+            Store._lock_windows(lock_file)
 
 
 @pytest.mark.parametrize(
@@ -309,7 +429,6 @@ def test_start_of_2_10_keeps_new_fields(store: Store, tmp_path):
             proxy_port=10005,
             sticky_session=True,
             sticky_exit=last_exit,
-            save_traffic=TrafficSaving.CAREFUL,
         ),
     )
     store.save_settings(store.settings.model_copy(update={'is_browser_chosen': True, 'theme': GuiTheme.DARK}))
@@ -323,6 +442,28 @@ def test_start_of_2_10_keeps_new_fields(store: Store, tmp_path):
     assert returned.settings == store.settings
     # Открытый GUI перечитывает прокси перед каждой правкой: диапазон не теряется и там.
     assert store.update_proxy(proxy_id=proxy_id, changes={'label': 'x'}).url == saved_entry.url
+
+
+def test_times_survive_2_10_on_coarse_clock(store: Store, tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """Часы Windows до Python 3.13 идут шагом 15,6 мс: время, равное «сейчас», возвращается после 2.10 прежним."""
+    now = utc_now()
+
+    class StoppedClock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return now
+
+    with monkeypatch.context() as patch:
+        patch.setattr('antidetect.structures.datetime', StoppedClock)
+        geo = GeoInfo(ip='198.51.100.7', country_code='PL', timezone='Europe/Warsaw')
+        profile = store.save_profile(Profile(name='Shop', sticky_exit=StickyExit(login_id='abc', geo=geo)))
+        add_browser_data(store, profile)
+        store.mark_started(profile_id=profile.profile_id, device_table=DEVICE_TABLE, headless=False, has_proxy=True)
+        profile = store.renew_fingerprint(profile_id=profile.profile_id, seed=7)
+    rewrite_as_2_10(tmp_path)
+    returned = open_store(tmp_path).get_profile('Shop')
+    assert (returned.old_fingerprint.replaced_at, returned.sticky_exit.geo.checked_at) == (now, now)
+    assert returned == profile
 
 
 def test_throwaway_used_in_2_10_stays(store: Store, tmp_path):
@@ -360,15 +501,30 @@ def test_new_address_in_2_10_forgets_range(store: Store, tmp_path):
     assert open_store(tmp_path).get_proxy(proxy_id).url == 'http://203.0.113.8:8080'
 
 
+def test_start_page_setting_is_optional(tmp_path):
+    """settings.json из 3.0.1 без настройки нового окна читается: окно открывает страницу профиля."""
+    (tmp_path / 'settings.json').write_text('{"restore_tabs": false}', encoding='utf-8')
+    settings = open_store(tmp_path).settings
+    assert (settings.restore_tabs, settings.start_page, settings.start_urls) == (False, StartPageKind.PROFILE, [])
+
+
+def test_start_page_setting_survives_2_10(store: Store, tmp_path):
+    """2.10 стирает незнакомую настройку нового окна, после возврата она на месте."""
+    settings = Settings(start_page=StartPageKind.ADDRESSES, start_urls=['shop.example'])
+    store.save_settings(settings)
+    rewrite_as_2_10(tmp_path)
+    assert open_store(tmp_path).settings == settings
+
+
 def test_defaults_need_no_extra_files(store: Store, tmp_path):
     """Пока новых функций не включали, лишних файлов рядом нет, а вернули как было — в файле пусто."""
     proxy_id = add_proxy(store, 'http://203.0.113.7:10000')
     profile = store.save_profile(Profile(name='Shop', proxy_id=proxy_id))
     store.save_settings(store.settings)
     assert not list(tmp_path.rglob('*-extra.json'))
-    store.update_profile(profile_id=profile.profile_id, changes={'save_traffic': TrafficSaving.MAXIMUM})
+    store.update_profile(profile_id=profile.profile_id, changes={'sticky_session': True})
     assert len(list(tmp_path.rglob('*-extra.json'))) == 1
-    store.update_profile(profile_id=profile.profile_id, changes={'save_traffic': TrafficSaving.OFF})
+    store.update_profile(profile_id=profile.profile_id, changes={'sticky_session': False})
     assert [path.read_text(encoding='utf-8') for path in tmp_path.rglob('*-extra.json')] == ['{}']
 
 
@@ -436,10 +592,10 @@ def make_old_folder(path: Path) -> dict[str, str]:
 
 
 def test_first_start_of_release_copies_files(tmp_path, monkeypatch: pytest.MonkeyPatch):
-    """Перед первым стартом 3.0 файлы 2.10 копируются один раз, перед стартом 3.1 — ещё раз, для 3.1.1 уже нет."""
+    """Перед первым стартом каждой новой версии файлы копируются один раз, перед возвратом на старую нет."""
     old_files = make_old_folder(tmp_path)
     (tmp_path / 'proxies.json').chmod(0o600)
-    for version in ('3.0.0', '3.0.0', '3.1.0', '3.1.1', '3.0.5'):
+    for version in ('3.0.0', '3.0.0', '3.0.2', '3.1.0', '3.0.5'):
         monkeypatch.setattr('antidetect.__version__', version)
         open_store(tmp_path)
     backup_path = tmp_path / 'backups' / 'before-3.0.0'
@@ -451,7 +607,11 @@ def test_first_start_of_release_copies_files(tmp_path, monkeypatch: pytest.Monke
     # Пароли прокси в копии открыты не шире, чем в самом файле.
     assert (backup_path / 'proxies.json').stat().st_mode == (tmp_path / 'proxies.json').stat().st_mode
     assert str(tmp_path) in (backup_path / 'README.txt').read_text(encoding='utf-8')
-    assert sorted(path.name for path in (tmp_path / 'backups').iterdir()) == ['before-3.0.0', 'before-3.1.0']
+    old_version_by_copy = {
+        path.parent.name: re.search(r'antidetect==(\S+)', path.read_text(encoding='utf-8'))[1]
+        for path in (tmp_path / 'backups').glob('*/README.txt')
+    }
+    assert old_version_by_copy == {'before-3.0.0': '2.10.0', 'before-3.0.2': '3.0.0', 'before-3.1.0': '3.0.2'}
 
 
 def test_update_is_new_until_user_knows(tmp_path, monkeypatch: pytest.MonkeyPatch):
@@ -465,6 +625,24 @@ def test_update_is_new_until_user_knows(tmp_path, monkeypatch: pytest.MonkeyPatc
     assert not open_store(tmp_path).is_updated()
     monkeypatch.setattr('antidetect.__version__', '3.0.1')
     assert open_store(tmp_path).is_updated()
+
+
+@pytest.mark.parametrize('is_announced', [False, True])
+def test_older_version_keeps_mark_of_newer(tmp_path, monkeypatch: pytest.MonkeyPatch, is_announced: bool):
+    """Папку открывала версия новее: старая её называет, не говорит «Updated» и отметку не занижает."""
+    monkeypatch.setattr('antidetect.__version__', '3.1.0')
+    open_store(tmp_path).save_profile(Profile(name='Shop'))
+    monkeypatch.setattr('antidetect.__version__', '3.2.0')
+    newer = open_store(tmp_path)
+    if is_announced:
+        newer.forget_update()
+    assert (newer.find_newer_version(), newer.is_updated()) == (None, not is_announced)
+    monkeypatch.setattr('antidetect.__version__', '3.1.0')
+    older = open_store(tmp_path)
+    older.forget_update()
+    assert (older.find_newer_version(), older.is_updated()) == ('3.2.0', False)
+    monkeypatch.setattr('antidetect.__version__', '3.2.0')
+    assert open_store(tmp_path).is_updated() is not is_announced
 
 
 def test_new_folder_has_no_copy(tmp_path):
@@ -503,13 +681,13 @@ def test_broken_file_set_aside(tmp_path, file_name: str):
 
 
 def test_failed_check_keeps_last_location(store: Store):
-    """Неудачная проверка сохраняет ошибку, но не стирает последнее известное место."""
+    """Неудачная проверка сохраняет ошибку, но не стирает последнее известное место и слова, что IP меняется."""
     proxy_id = add_proxy(store, 'socks5://1.2.3.4:1080')
     geo = GeoInfo(ip='1.2.3.4', country_code='DE', timezone='Europe/Berlin')
-    store.save_proxy_check(proxy_id=proxy_id, check=ProxyCheck(is_ok=True, geo=geo, latency_ms=80))
+    store.save_proxy_check(proxy_id=proxy_id, check=ProxyCheck(is_ok=True, geo=geo, latency_ms=80, ip_changes=True))
     store.save_proxy_check(proxy_id=proxy_id, check=ProxyCheck(is_ok=False, error='timeout'))
     check = store.get_proxy(proxy_id).check
-    assert not check.is_ok
+    assert (check.is_ok, check.ip_changes) == (False, True)
     assert check.error == 'timeout'
     assert check.geo.timezone == 'Europe/Berlin'
 
@@ -544,13 +722,11 @@ def test_clone_profile_copies_settings_not_identity(store: Store):
             tags=['shop'],
             tabs=['https://a.example'],
             lean=True,
-            save_traffic=TrafficSaving.CAREFUL,
         ),
     )
     clone = store.clone_profile(source.profile_id)
     assert clone.name == 'Shop 2'
     assert clone.lean
-    assert clone.save_traffic is TrafficSaving.CAREFUL
     assert clone.proxy_id == proxy_id
     assert clone.tags == ['shop']
     assert clone.tabs == []
@@ -589,6 +765,44 @@ def test_chrome_installed_later_leaves_abs(tmp_path, monkeypatch: pytest.MonkeyP
         monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda _, path=chrome_path: path)
         settings = ProfileManager(tmp_path).store.settings
         assert ChromeSetup(settings).determine_default_browser() is BrowserKind.ABS
+
+
+@pytest.mark.parametrize(('abs_target', 'browser'), [('macos-arm64', BrowserKind.ABS), (None, BrowserKind.CHROME)])
+@pytest.mark.parametrize('version', ['2.10', '3.0', None])
+def test_chrome_installed_later_leaves_chromium(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    abs_target: str | None,
+    browser: BrowserKind,
+    version: str | None,
+):
+    """Chromium записало само приложение, пока Google Chrome не было. После его установки это не выбор человека."""
+    monkeypatch.setattr(AbsInstallation, 'determine_target', lambda _: abs_target)
+    if version:
+        saved = {'default_browser': 'chromium', 'restore_tabs': True}
+        saved |= {'is_browser_chosen': False} if version == '3.0' else {}
+        (tmp_path / 'settings.json').write_text(json.dumps(saved), encoding='utf-8')
+    for chrome_path in (None, '/opt/chrome'):
+        monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda _, path=chrome_path: path)
+        setup = ChromeSetup(ProfileManager(tmp_path).store.settings)
+    assert setup.determine_default_browser(can_download=True) is browser
+
+
+def test_read_only_folder_opens(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """Папка данных только для чтения или диск полон: отметка о Chromium не сохранится, а команды работают."""
+    (tmp_path / 'settings.json').write_text('{"default_browser": "chromium"}', encoding='utf-8')
+    monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda _: None)
+    monkeypatch.setattr(Store, 'save_settings', Mock(side_effect=PermissionError(13, 'Permission denied')))
+    assert ProfileManager(tmp_path).store.settings.default_browser is BrowserKind.CHROMIUM
+
+
+def test_chromium_beside_chrome_is_picked(tmp_path, monkeypatch: pytest.MonkeyPatch, abs_state: Callable[[bool], None]):
+    """Chromium, записанный 2.10 рядом с Google Chrome, выбрал человек."""
+    abs_state(has_abs=True)
+    monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda _: '/opt/chrome')
+    (tmp_path / 'settings.json').write_text('{"default_browser": "chromium"}', encoding='utf-8')
+    setup = ChromeSetup(ProfileManager(tmp_path).store.settings)
+    assert setup.determine_default_browser() is BrowserKind.CHROMIUM
 
 
 def test_same_proxy_address_keeps_check(store: Store):
@@ -680,6 +894,17 @@ def test_new_profile_takes_free_device(store: Store, monkeypatch: pytest.MonkeyP
     assert second.seed == 101
     assert store.save_profile(Profile(name='Own', seed=7)).seed == 7
     assert store.update_profile(profile_id=second.profile_id, changes={'notes': 'x'}).seed == 101
+
+
+@pytest.mark.parametrize('platform', [FingerprintPlatform.MACOS, FingerprintPlatform.LINUX])
+def test_new_fingerprint_shows_another_device(store: Store, host_mac: Callable, platform: FingerprintPlatform):
+    """New fingerprint даёт профилю другое устройство, а не то же ещё раз."""
+    profile = store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform))
+    device = store.catalog.determine_device(profile=profile, platform=platform)
+    for _ in range(20):
+        draft = profile.model_copy(update={'seed': store.draw_seed(profile)})
+        drawn = store.catalog.determine_device(profile=draft, platform=platform)
+        assert (drawn.gpu_renderer, drawn.hardware_concurrency) != (device.gpu_renderer, device.hardware_concurrency)
 
 
 def test_throwaway_proxy_of_saved_profile_stays(store: Store):

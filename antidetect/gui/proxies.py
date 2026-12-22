@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 from functools import partial
 
 from nicegui import ui
@@ -6,10 +7,16 @@ from nicegui.events import GenericEventArguments
 
 from antidetect.constants import OWN_EXIT_KINDS
 from antidetect.gui.constants import (
+    MIXED_PLATFORMS,
+    MIXED_SYSTEMS,
+    NEW_SYSTEM_TITLE_BY_NAME,
+    PROFILE_COUNT_ERROR,
     PROXY_CHILD_EVENTS,
     PROXY_LINES_PLACEHOLDER,
     PROXY_ROW_EVENTS,
+    SYSTEM_HINT,
 )
+from antidetect.gui.device import DeviceFields
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxy_children import ChildActions
@@ -18,7 +25,7 @@ from antidetect.gui.proxy_field import ProxyActions, ProxyEditDialog
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.slots import PROXY_BODY_SLOT, PROXY_COLUMNS
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import ProxyForm
+from antidetect.gui.structures import ExitNotice, ProxyForm
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.widgets import (
     Buttons,
@@ -28,9 +35,17 @@ from antidetect.gui.widgets import (
     Toast,
 )
 from antidetect.proxy_family import ProxyFamilies
-from antidetect.store import ProxyPortsTakenError
+from antidetect.sticky import StickySessions
+from antidetect.store import (
+    DuplicateNameError,
+    ProfileNotFoundError,
+    ProxyNotFoundError,
+    ProxyPortsTakenError,
+)
 from antidetect.structures import (
+    BrowserKind,
     FamilyKind,
+    FingerprintPlatform,
     PastedProxy,
     Profile,
     ProxyChild,
@@ -54,23 +69,19 @@ class ProxyPaste:
 
     def _generate_exits_text(self, pasted: list[PastedProxy]) -> str:
         """
-        Generate how the pasted proxies give IPs: 'pr.oxylabs.io:7777 · Own IP for every profile'.
+        Generate how pasted proxies give IPs: 'gate.example:7777 · Own IP for each profile'.
         """
         lines: list[str] = []
         for proxy, rotate_url in pasted:
-            exits_text: str = self.page.rows.describe_exits(
-                ProxyEntry(url=proxy.url, rotate_url=rotate_url),
+            exits: ExitNotice = self.page.rows.texts.describe_row(
+                entry=ProxyEntry(url=proxy.url, rotate_url=rotate_url),
+                profiles=[],
             )
-            if exits_text:
-                lines.append(f'{self.page.rows.formatter.host_port(proxy)} · {exits_text}')
+            if exits.text:
+                lines.append(f'{self.page.rows.formatter.host_port(proxy)} · {exits.text}')
         shown_lines: list[str] = lines[:3]
         if len(lines) > 3:
             shown_lines.append(f'{len(lines) - 3} more give IPs to many profiles.')
-        single_count: int = len(pasted) - len(lines)
-        if single_count == 1:
-            shown_lines.append('1 proxy has one IP for all its profiles.')
-        elif single_count:
-            shown_lines.append(f'{single_count} proxies have one IP each.')
 
         return '\n'.join(shown_lines)
 
@@ -165,6 +176,7 @@ class ProxiesPage(TablePage):
         self.delete_failed_button: ui.button | None = None
         self.empty_box: ui.element | None = None
         self.add_dialog: ui.dialog | None = None
+        self.create_button: ui.button | None = None
 
     def _list_children(
         self,
@@ -407,29 +419,105 @@ class ProxiesPage(TablePage):
             ProxyPaste(self).render()
         self.add_dialog.open()
 
-    def _create_profiles(
+    @staticmethod
+    def _determine_platform(
+        system: str,
+        index: int,
+    ) -> FingerprintPlatform | None:
+        """
+        Return the OS of a new profile, None for the one of this computer.
+        """
+        if system == MIXED_SYSTEMS:
+            return MIXED_PLATFORMS[index % len(MIXED_PLATFORMS)]
+
+        return FingerprintPlatform(system) if system else None
+
+    @staticmethod
+    def _find_count_problem(count: float | None) -> str | None:
+        """
+        Return what is wrong with the number of new profiles.
+        """
+        is_right: bool = bool(count) and 1 <= count <= 500 and count % 1 == 0
+
+        return None if is_right else PROFILE_COUNT_ERROR
+
+    async def _create_profile(
+        self,
+        form: ProxyForm,
+        index: int,
+        proxy_id: str,
+        keep_one_ip: bool,
+    ) -> Profile:
+        """
+        Create one of the profiles that the form asks for.
+        """
+        name_prefix: str = (form.name_prefix or '').strip() or 'Profile'
+        draft: Profile = Profile(
+            name=name_prefix,
+            tags=form.tags,
+            browser=self.state.determine_default_browser(),
+            fingerprint_platform=self._determine_platform(
+                system=form.system,
+                index=index,
+            ),
+            proxy_id=proxy_id,
+        )
+        sticky: StickySessions = self.state.manager.sticky
+        switches: dict[str, bool] = sticky.determine_switches(
+            profile=draft,
+            keep_one_ip=keep_one_ip,
+        )
+        draft = draft.model_copy(update=switches)
+        seed: int = await asyncio.to_thread(self.store.draw_seed, draft)
+
+        return self.store.save_profile(draft.model_copy(update={
+            'name': self.store.generate_name(name_prefix),
+            'seed': seed,
+        }))
+
+    async def _create_profiles(
         self,
         form: ProxyForm,
         tags_field: TagsField,
         preview: IpPreview,
+        sheet: ui.element,
         dialog: ui.dialog,
     ):
         """
         Create one profile per selected proxy, or as many as the form asks from one of them.
         """
+        if not self.create_button.enabled:
+            return
+
+        self.create_button.set_enabled(False)
+        sheet.props('inert')
         tags_field.take_typed()
+        asked_form: ProxyForm = dataclasses.replace(form)
         proxy_ids: list[str] = [
             entry.proxy_id
             for entry in preview.entries
-        ] * int(form.profile_count or 1)
+        ] * int(asked_form.profile_count)
         proxy_by_profile: dict[str, str] = {}
-        for proxy_id in proxy_ids:
-            profile: Profile = self.store.save_profile(Profile(
-                name=self.store.generate_name((form.name_prefix or '').strip() or 'Profile'),
-                tags=form.tags,
-                browser=self.state.determine_default_browser(),
-                proxy_id=proxy_id,
-            ))
+        problem: str = ''
+        for index, proxy_id in enumerate(proxy_ids):
+            if not dialog.value:
+                break
+
+            self.create_button.set_text(
+                f'Creating {index + 1} of {len(proxy_ids)}…',
+            )
+            try:
+                profile: Profile = await self._create_profile(
+                    form=asked_form,
+                    index=index,
+                    proxy_id=proxy_id,
+                    keep_one_ip=preview.is_kept,
+                )
+
+            except (DuplicateNameError, ProxyNotFoundError, OSError) as error:
+                problem = str(error)
+                break
+
             proxy_by_profile[profile.profile_id] = proxy_id
         try:
             self.state.families.assign(
@@ -437,26 +525,59 @@ class ProxiesPage(TablePage):
                 keep_one_ip=preview.is_kept,
             )
 
-        except ProxyPortsTakenError as error:
-            Toast.error(str(error))
+        except (
+            ProfileNotFoundError,
+            ProxyNotFoundError,
+            ProxyPortsTakenError,
+        ) as error:
+            problem = problem or str(error)
+        self.actions.try_sessions(
+            profile_ids=list(proxy_by_profile),
+            client=dialog.client,
+        )
+        self.state.mark_changed()
+        if dialog.is_deleted:
+            return
+
         dialog.close()
         self.clear_selection()
-        self.state.mark_changed()
-        noun: str = 'profile' if len(proxy_ids) == 1 else 'profiles'
-        Toast.show(f'Created {len(proxy_ids)} {noun}.')
+        if problem:
+            Toast.error(problem)
+        noun: str = 'profile' if len(proxy_by_profile) == 1 else 'profiles'
+        Toast.show(f'Created {len(proxy_by_profile)} {noun}.')
+
+    def _generate_system_hint(self, system: str, count: int) -> str:
+        """
+        Generate the systems of a mix and what sites can notice: '3 Windows, 2 macOS. Some …'.
+        """
+        if system != MIXED_SYSTEMS:
+            return SYSTEM_HINT if DeviceFields.is_other_platform(system) else ''
+
+        platforms: list[FingerprintPlatform | None] = [
+            self._determine_platform(system=system, index=index)
+            for index in range(count)
+        ]
+        mac_count: int = platforms.count(FingerprintPlatform.MACOS)
+
+        return f'{count - mac_count} Windows, {mac_count} macOS. {SYSTEM_HINT}'
 
     def _show_new_profiles(
         self,
         entries: list[ProxyEntry],
         form: ProxyForm,
         preview: IpPreview,
-        create_button: ui.button,
+        system_hint: ui.label,
     ):
         """
         Show which IPs the new profiles get, too many of them for the free ports are not created.
         """
+        if self._find_count_problem(form.profile_count):
+            self.create_button.set_text('Create profiles')
+            self.create_button.set_enabled(False)
+            return
+
         families: ProxyFamilies = self.state.families
-        count: int = int(form.profile_count or 1)
+        count: int = int(form.profile_count)
         left_count: int = sum(
             max(0, count - families.count_free_exits(entry))
             for entry in entries
@@ -467,10 +588,14 @@ class ProxiesPage(TablePage):
             entries=entries,
             profile_count=total,
             left_count=left_count,
+            owners=[],
         )
         noun: str = 'profile' if total == 1 else 'profiles'
-        create_button.set_text(f'Create {total} {noun}')
-        create_button.set_enabled(not left_count)
+        self.create_button.set_text(f'Create {total} {noun}')
+        self.create_button.set_enabled(not left_count)
+        system_hint.set_text(
+            self._generate_system_hint(system=form.system, count=total),
+        )
 
     def _open_create_dialog(self):
         """
@@ -490,10 +615,13 @@ class ProxiesPage(TablePage):
             if count > 1:
                 title = f'Create {count} profiles, one per proxy'
             ui.label(title).classes('dialog-title')
-            with ui.element('div').classes('sheet'):
+            with ui.element('div').classes('sheet') as sheet:
                 if count == 1:
                     with PropertySheet.add_row('How many'):
-                        count_input = ui.number(min=1, max=500, precision=0)
+                        # Trap: with 'min' and 'max' NiceGUI turns 900 into 500 without a word.
+                        count_input = ui.number(
+                            validation=self._find_count_problem,
+                        )
                         count_input.bind_value(form, 'profile_count')
                         PropertySheet.name_control(control=count_input, title='How many')
                 with PropertySheet.add_row('Name'):
@@ -503,16 +631,31 @@ class ProxiesPage(TablePage):
                     ui.label('A number is added to each next one.').classes('hint')
                 with PropertySheet.add_row('Tags'):
                     tags_field.render()
+                with PropertySheet.add_row('System') as system_row:
+                    system_select: ui.select = ui.select(
+                        NEW_SYSTEM_TITLE_BY_NAME,
+                    )
+                    system_select.bind_value(form, 'system')
+                    PropertySheet.name_control(
+                        control=system_select,
+                        title='System',
+                    )
+                    system_hint: ui.label = ui.label().classes('hint')
+                    system_hint.props('role=status')
+                system_row.set_visibility(
+                    self.state.determine_default_browser() is BrowserKind.ABS,
+                )
                 preview.render()
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet('Cancel', on_click=dialog.close)
-                create_button: ui.button = Buttons.primary(
+                self.create_button = Buttons.primary(
                     'Create',
                     on_click=partial(
                         self._create_profiles,
                         form=form,
                         tags_field=tags_field,
                         preview=preview,
+                        sheet=sheet,
                         dialog=dialog,
                     ),
                 )
@@ -521,8 +664,9 @@ class ProxiesPage(TablePage):
             entries=entries,
             form=form,
             preview=preview,
-            create_button=create_button,
+            system_hint=system_hint,
         )
+        system_select.on_value_change(lambda: show_profiles())
         if count_input:
             count_input.on_value_change(lambda: show_profiles())
         show_profiles()
@@ -593,6 +737,22 @@ class ProxiesPage(TablePage):
         else:
             await self.actions.check(proxy_id)
 
+    def _keep_children(self, proxy_id: str):
+        """
+        Turn on "Keep one IP" for the profiles of a proxy that have it off.
+        """
+        profile_ids: list[str] = [
+            profile.profile_id
+            for profile in self.state.families.list_profiles(proxy_id)
+            if not profile.sticky_session
+        ]
+        self.state.families.keep_one_ip(proxy_id)
+        self.state.mark_changed()
+        self.actions.try_sessions(
+            profile_ids=profile_ids,
+            client=self.table.client,
+        )
+
     async def _renew_failed(self, proxy_id: str):
         """
         Take new IPs for the profiles of a proxy that have no working IP of their own.
@@ -630,6 +790,8 @@ class ProxiesPage(TablePage):
             await self._check_children(proxy_id)
         elif event_name == 'stop_children':
             self.child_actions.stop(proxy_id)
+        elif event_name == 'keep_children':
+            self._keep_children(proxy_id)
         elif event_name == 'renew_failed':
             await self._renew_failed(proxy_id)
 

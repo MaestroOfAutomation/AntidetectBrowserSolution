@@ -15,6 +15,7 @@ from antidetect.gui.constants import (
     RISK_TITLE_BY_NAME,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.start_page import StartPage
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
 from antidetect.gui.structures import StartChange, StartQuestion, StartRisk
 from antidetect.gui.widgets import ConfirmDialog, Toast
@@ -23,7 +24,7 @@ from antidetect.manager import (
     ProfileAlreadyRunningError,
     ProfileStartCancelledError,
 )
-from antidetect.store import Store
+from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
     GeoInfo,
@@ -43,6 +44,7 @@ class ProfileStarter:
     def __init__(self, state: GuiState):
         self.state: GuiState = state
         self.store: Store = state.manager.store
+        self.start_page: StartPage = StartPage(state.manager)
         self.semaphore: asyncio.Semaphore = asyncio.Semaphore(
             BULK_START_CONCURRENCY,
         )
@@ -69,15 +71,17 @@ class ProfileStarter:
         Find another screen than at the last start, a window has the one of this computer.
         """
         has_window: bool = headless is not True
-        if has_window is not profile.last_started_headless:
+        if (
+                has_window is not profile.last_started_headless
+                or not self.store.is_fingerprint_seen(profile)
+        ):
             return None
 
         setup: ChromeSetup = ChromeSetup(self.store.settings)
-        screen: tuple[int, int] | None = setup.determine_screen(
-            profile=profile,
-            headless=True,
+        screen: tuple[int, int] | None = setup.determine_headless_screen(
+            profile,
         )
-        if screen == setup.determine_screen(profile=profile, headless=False):
+        if not screen:
             return None
 
         size: str = f'{screen[0]} × {screen[1]}'
@@ -169,8 +173,7 @@ class ProfileStarter:
 
     def _determine_headless(self, profile_id: str) -> HeadlessMode:
         """
-        Return the window mode that a restart keeps. A browser that shows sites it has no window
-        gets one: 'HeadlessChrome' in the User-Agent of Chrome.
+        Return the window mode that a restart keeps, a window where sites would notice none.
         """
         session: BrowserSession | None = self.state.manager.get_session(
             profile_id,
@@ -183,7 +186,7 @@ class ProfileStarter:
 
         return (
             session.plan.headless
-            and ChromeSetup(self.store.settings).is_identity_native(
+            and ChromeSetup(self.store.settings).is_headless_hidden(
                 self.store.get_profile(profile_id),
             )
         )
@@ -214,11 +217,14 @@ class ProfileStarter:
         if StartRisk.COUNTRY not in agreed_risks:
             known_geo = self._find_known_geo(profile)
         try:
-            return await self.state.manager.start(
+            session: BrowserSession = await self.state.manager.start(
                 profile_id=profile_id,
                 headless=headless,
                 known_geo=known_geo,
             )
+            await self.start_page.open_first_tab(session)
+
+            return session
 
         except (ProfileAlreadyRunningError, ProfileStartCancelledError):
             return self.state.manager.get_session(profile_id)
@@ -228,6 +234,9 @@ class ProfileStarter:
 
         except GeoLookupError as error:
             self._save_dead_proxy(profile=profile, error=error)
+
+        except ProfileNotFoundError as error:
+            Toast.error(str(error))
 
         except LAUNCH_ERRORS:
             return None
@@ -308,6 +317,15 @@ class ProfileStarter:
                 is_danger=False,
             )
         dialog.on_value_change(partial(self._finish_question, question))
+        # Workaround: the check of a proxy draws the row again, its button with the focus is gone.
+        dialog.on(
+            'hide',
+            js_handler=(
+                '() => { if (document.activeElement === document.body)'
+                f' document.querySelector(\'[data-profile="{question.profile_ids[0]}"]\')'
+                '?.closest("tr").querySelector(\'[aria-label^="Start "]\')?.focus(); }'
+            ),
+        )
 
     def _add_question(
         self,

@@ -1,12 +1,16 @@
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
+from antidetect.constants import SESSION_LOGIN_REFUSED
 from antidetect.gui.constants import (
+    DATA_CENTER_TEXT,
     IDENTITY_REFUSED_PREFIX,
     IDENTITY_REFUSED_TEXT,
     PROXY_DELETED_TEXT,
     PROXY_FAILED_TEXT,
+    SESSION_LOGIN_REFUSED_TEXT,
 )
+from antidetect.network import NetworkCatalog
 from antidetect.structures import (
     GeoInfo,
     Proxy,
@@ -56,13 +60,30 @@ class Formatter:
         return f'{age} ago' if age.endswith((' min', ' h')) else age
 
     @staticmethod
-    def uptime(started_at: datetime) -> str:
+    def day(moment: datetime) -> str:
         """
-        Return how long a browser runs: '5 min', '2 h 10 min'.
+        Return the day of a moment: 'Today', 'Yesterday', '18 November', '18 November 2025'.
         """
-        minutes: int = int((utc_now() - started_at).total_seconds() // 60)
+        local_day: date = moment.astimezone().date()
+        today: date = utc_now().astimezone().date()
+        if local_day == today:
+            return 'Today'
+
+        if local_day == today - timedelta(days=1):
+            return 'Yesterday'
+
+        year: str = f' {local_day.year}' if local_day.year != today.year else ''
+
+        return f'{local_day.day} {local_day:%B}{year}'
+
+    @staticmethod
+    def duration(length: timedelta) -> str:
+        """
+        Return a length of time: 'Under 1 min', '5 min', '2 h 10 min', '3 d 4 h'.
+        """
+        minutes: int = int(length.total_seconds() // 60)
         if minutes < 1:
-            return 'Just now'
+            return 'Under 1 min'
 
         if minutes < 60:
             return f'{minutes} min'
@@ -74,6 +95,16 @@ class Formatter:
         days, hours = divmod(hours, 24)
 
         return f'{days} d {hours} h'
+
+    def uptime(self, started_at: datetime) -> str:
+        """
+        Return how long a browser runs: 'Just now', '5 min', '2 h 10 min'.
+        """
+        length: timedelta = utc_now() - started_at
+        if length < timedelta(minutes=1):
+            return 'Just now'
+
+        return self.duration(length)
 
     @staticmethod
     def place(geo: GeoInfo) -> str:
@@ -164,6 +195,12 @@ class Formatter:
         if not error:
             return ''
 
+        if error.endswith(SESSION_LOGIN_REFUSED):
+            reason: str = error.removesuffix(SESSION_LOGIN_REFUSED)
+            return SESSION_LOGIN_REFUSED_TEXT.format(
+                provider=reason.rsplit('. ', 1)[-1],
+            )
+
         if error.startswith('Proxy ') and ' does not work: ' in error:
             return PROXY_FAILED_TEXT.format(reason=self.proxy_error(error))
 
@@ -189,10 +226,14 @@ class Formatter:
         if not check.is_ok:
             return f'Failed: {self.proxy_error(check.error)} · {checked}'
 
-        if not check.latency_ms:
-            return f'Works · checked {checked}'
+        parts: list[str] = ['Works']
+        if check.latency_ms:
+            parts.append(f'{check.latency_ms} ms')
+        parts.append(f'checked {checked}')
+        if NetworkCatalog().is_data_center(check.geo):
+            parts.append(DATA_CENTER_TEXT)
 
-        return f'Works · {check.latency_ms} ms · checked {checked}'
+        return ' · '.join(parts)
 
     def describe_proxy(
         self,

@@ -10,14 +10,24 @@ A copy of the driver of patchright without the traces of automation that pages c
   checks: the InjectedScript of Playwright no longer starts in the main world of the page, where
   its listeners and observers show up in the stacks of page hooks;
 - the driver leaves the service workers of sites alone: one with DevTools attached never stops when
-  idle, a real one stops after 30 seconds. Service workers of extensions stay attached;
+  idle, a real one stops after 30 seconds. Service workers of extensions stay attached, but for
+  those of Chrome itself: a script takes the one of its extension as context.service_workers[0];
 - a screenshot leaves the inputs of the page alone without caret='hide': by default Playwright sets
   caret-color in the style of each input, and a MutationObserver of the page sees it;
 - grant_permissions leaves the other permissions as they are: the command of the driver denies them
   all, and a page reads 'denied' for clipboard-write, which Chrome grants to every site;
+- headless Chrome takes its client hints from ANTIDETECT_CLIENT_HINTS, in the shared and service
+  workers of sites and in the contexts of browser.new_context() too. A service worker reads them
+  when it starts, so the driver leaves it after 20 seconds, before Chrome would stop it;
+- the driver opens the first tab of a Chrome that starts with --no-startup-window: it waited for a
+  tab of Chrome until the timeout;
 - headless Chrome keeps its own fonts: the driver sets Courier for monospace, Chrome has Menlo;
 - go_back and go_forward end when Chrome takes the page from its back/forward cache: such a page
-  has no load event, and the driver waited for it until the timeout.
+  has no load event, and the driver waited for it until the timeout;
+- the driver starts the Chrome of Apple silicon on Apple silicon: macOS gives the children of a
+  process on Rosetta their Intel half, where each new script of a page waits for the translation. A
+  native Python and a native driver in between change nothing, and macOS 15 opens an app whose
+  program is a script on Rosetta.
 
 Each change replaces an exact text a known number of times. When the driver of an installed
 patchright has other text, the original driver runs and the log says so.
@@ -34,6 +44,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
@@ -45,12 +56,16 @@ from patchright._impl._driver import compute_driver_executable
 from patchright._impl._page import Page as PageImpl
 from patchright._repo_version import version as patchright_version
 
+from antidetect.abs_install import AbsInstallation
 from antidetect.constants import (
     BROWSERS_PATH_ENV,
     CDP_DESCRIPTOR_BY_PERMISSION,
+    CHROME_EXTENSION_IDS,
+    CLIENT_HINTS_ENV,
     DRIVER_DIR,
     DRIVER_LOCAL_BROWSERS,
     DRIVER_PATCHED_MARKER,
+    DRIVER_USED_FILE,
 )
 
 BUNDLE = Path('lib') / 'coreBundle.js'
@@ -85,6 +100,52 @@ GRANT_ONE_BY_ONE = (
     '          if (!filtered.length)\n'
     '            await this._browser._session.send("Browser.grantPermissions", '
     '{ ...target, permissions: [] });'
+)
+EXTENSION_WORKER = (
+    f'const isOfChrome = {json.dumps(CHROME_EXTENSION_IDS)}'
+    '.some((id) => targetInfo.url.includes(id));\n'
+    '        if (targetInfo.type === "service_worker" && !isOfChrome && '
+    'targetInfo.url.startsWith("chrome-extension://")) {\n          const serviceWorker'
+)
+SITE_WORKER = (
+    'const metadata = calculateUserAgentMetadata(context._options);\n'
+    '        const isSite = !targetInfo.url.startsWith("chrome-extension://");\n'
+    '        const isShared = ["shared_worker", "service_worker"].includes(targetInfo.type);\n'
+    '        if (metadata && isSite && isShared) {\n'
+    '          session._sendMayFail("Emulation.setUserAgentOverride", '
+    '{ userAgent: context._options.userAgent, userAgentMetadata: metadata });\n'
+    '          session._sendMayFail("Runtime.runIfWaitingForDebugger");\n'
+    '          if (targetInfo.type === "service_worker")\n'
+    '            setTimeout(() => session.detach().catch(() => {}), 20000);\n'
+    '          return;\n'
+    '        }\n'
+)
+HINTS_START = 'function calculateUserAgentMetadata(options) {\n'
+GIVEN_HINTS = (
+    f'  const given = options.env?.find((entry) => entry.name === "{CLIENT_HINTS_ENV}");\n'
+    '  if (given) return JSON.parse(given.value);\n'
+)
+NEW_CONTEXT_START = '          proxyBypassList\n        });\n'
+HINTS_OF_FIRST_CONTEXT = (
+    '        const first = this._defaultContext?._options;\n'
+    '        if (first && !options.userAgent)\n'
+    '          options = { ...options, userAgent: first.userAgent, env: first.env };\n'
+)
+FIRST_PAGE_START = 'if (!this.possiblyUninitializedPages().length) {\n'
+FIRST_PAGE = (
+    '          const { args } = this._browser.options.originalLaunchOptions || {};\n'
+    '          if (args?.includes("--no-startup-window")) this.doCreateNewPage().catch(() => {});\n'
+)
+# '-arm64 -x86_64' is the order in which arch tries the halves: an old Chrome has the second only.
+SPAWN = 'const spawnedProcess = childProcess.spawn(options.command, options.args || [], '
+# sysctl is universal, as Google Chrome: on Rosetta it answers '1', an Intel Mac has no such name.
+SPAWN_NATIVE = (
+    'const isOnRosetta = process.platform === "darwin" && '
+    'childProcess.spawnSync("/usr/sbin/sysctl", ["-n", "sysctl.proc_translated"], '
+    '{ encoding: "utf8" }).stdout === "1\\n";\n'
+    '  const [command, ...args] = [...isOnRosetta ? ["/usr/bin/arch", "-arm64", "-x86_64"] : [], '
+    'options.command, ...options.args || []];\n'
+    '  const spawnedProcess = childProcess.spawn(command, args, '
 )
 
 
@@ -131,13 +192,26 @@ PATCHES: tuple[DriverPatch, ...] = (
     ),
     DriverPatch(
         old='if (targetInfo.type === "service_worker") {\n          const serviceWorker',
-        new=(
-            'if (targetInfo.type === "service_worker" && '
-            'targetInfo.url.startsWith("chrome-extension://")) {\n          const serviceWorker'
-        ),
+        new=f'{SITE_WORKER}        {EXTENSION_WORKER}',
+        count=1,
+    ),
+    DriverPatch(
+        old=f'{HINTS_START}  const ua',
+        new=f'{HINTS_START}{GIVEN_HINTS}  const ua',
+        count=1,
+    ),
+    DriverPatch(
+        old=f'{NEW_CONTEXT_START}        const context',
+        new=f'{NEW_CONTEXT_START}{HINTS_OF_FIRST_CONTEXT}        const context',
+        count=1,
+    ),
+    DriverPatch(
+        old=f'{FIRST_PAGE_START}          const waitForEvent',
+        new=f'{FIRST_PAGE_START}{FIRST_PAGE}          const waitForEvent',
         count=1,
     ),
     DriverPatch(old=GRANT, new=GRANT_ONE_BY_ONE, count=1),
+    DriverPatch(old=SPAWN, new=SPAWN_NATIVE, count=1),
     DriverPatch(
         old='options.caret !== "initial",',
         new='options.caret === "hide",',
@@ -181,6 +255,7 @@ class DriverPatcher:
 
     def __init__(self, root: Path = DRIVER_DIR):
         self.root: Path = root
+        self.keep_s: float = 60 * 60 * 24 * 30  # 30 days
 
     @staticmethod
     def determine_key() -> str:
@@ -236,6 +311,35 @@ class DriverPatcher:
             text.count(use) == 1 for use in INJECTION_LIST_USES
         )
 
+    @staticmethod
+    def _mark_use(copy_path: Path):
+        """
+        Write down that a driver starts from a copy now.
+        """
+        try:
+            (copy_path / DRIVER_USED_FILE).touch()
+
+        except OSError as error:
+            logger.debug('Use of a driver copy not written down', error=str(error))
+
+    def delete_unused(self):
+        """
+        Delete the copies that no driver has started from for 30 days.
+        """
+        for used_path in self.root.glob(f'*/{DRIVER_USED_FILE}'):
+            copy_path: Path = used_path.parent
+            try:
+                unused_s: float = time.time() - used_path.stat().st_mtime
+
+            except OSError:
+                continue
+
+            if unused_s < self.keep_s or AbsInstallation.is_in_use(copy_path):
+                continue
+
+            shutil.rmtree(copy_path, ignore_errors=True)
+            logger.info('Unused copy of the driver deleted', path=str(copy_path))
+
     def prepare(self) -> tuple[str, str] | None:
         """
         Return the node and cli.js of the patched copy, made on first use; None to run the original.
@@ -245,6 +349,8 @@ class DriverPatcher:
         key: str = self.determine_key()
         target: Path = self.root / key / 'package'
         if self.is_complete(target, key):
+            self._mark_use(target.parent)
+
             return node, str(target / 'cli.js')
 
         if DriverPatcher.is_refused:
@@ -273,6 +379,8 @@ class DriverPatcher:
         except OSError as error:
             logger.warning('Could not copy the driver of patchright', error=error)
             return None
+
+        self._mark_use(target.parent)
 
         return node, str(target / 'cli.js')
 
@@ -322,11 +430,18 @@ class DriverPatcher:
 
         BrowserContextRoute.drop()
 
+    @staticmethod
+    def is_installed() -> bool:
+        """
+        Check if patchright of this process runs the patched driver.
+        """
+        return getattr(transport.compute_driver_executable, 'antidetect', False)
+
     def install(self):
         """
         Let every later start of patchright in this process run the patched driver.
         """
-        if getattr(transport.compute_driver_executable, 'antidetect', False):
+        if self.is_installed():
             return
 
         if os.environ.get(BROWSERS_PATH_ENV) == '0':
@@ -334,12 +449,13 @@ class DriverPatcher:
             return
 
         self.drop_inject_route(Path(compute_driver_executable()[1]).parent / BUNDLE)
-        executable: tuple[str, str] | None = self.prepare()
-        if not executable:
+        if not self.prepare():
             return
 
+        self.delete_unused()
+
         def compute_patched_driver() -> tuple[str, str]:
-            return executable
+            return self.prepare() or compute_driver_executable()
 
         compute_patched_driver.antidetect = True
         transport.compute_driver_executable = compute_patched_driver

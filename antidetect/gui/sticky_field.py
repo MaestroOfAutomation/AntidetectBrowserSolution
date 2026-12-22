@@ -4,22 +4,21 @@ from collections.abc import Awaitable, Callable
 from nicegui import ui
 
 from antidetect.gui.constants import RENEWING_IP_TEXT
-from antidetect.gui.proxy_field import (
-    ProxyActions,
-    ProxyEditDialog,
-    ProxyStateLine,
-)
+from antidetect.gui.proxy_field import ProxyActions, ProxyStateLine
+from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import ProfileForm
+from antidetect.gui.structures import ExitNotice, ProfileForm
 from antidetect.gui.widgets import Buttons, Toast
 from antidetect.sticky import StickySessionError, StickySessions
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import (
     ExitReport,
+    FamilyKind,
     Profile,
     Proxy,
     ProxyCheck,
     ProxyEntry,
+    SessionTrial,
     StickyExit,
     StickyLogin,
     StickyState,
@@ -48,14 +47,21 @@ class StickyActions:
 
         return f'{text}.'
 
-    async def renew(self, profile_id: str) -> StickyStatus | None:
+    async def renew(
+        self,
+        profile_id: str,
+        keep_one_ip: bool = False,
+    ) -> StickyStatus | None:
         """
         Take a new exit IP for a profile, None when it keeps the old one.
         """
         self.state.renewing_profile_ids.add(profile_id)
         self.state.mark_changed()
         try:
-            return await self.state.manager.renew_exit(profile_id)
+            return await self.state.manager.renew_exit(
+                profile_id=profile_id,
+                keep_one_ip=keep_one_ip,
+            )
 
         except (
             StickySessionError,
@@ -93,13 +99,30 @@ class SessionStateLine(ProxyStateLine):
         self,
         state: GuiState,
         get_profile: Callable[[], Profile],
-        on_draft_exit: Callable[[str, StickyExit], None],
+        on_try: Callable[[], None],
+        on_change: Callable[[str, dict[str, object]], None],
     ):
         super().__init__(state=state, get_proxy_id=lambda: get_profile().proxy_id or '')
         self.sticky: StickySessions = state.manager.sticky
         self.get_profile: Callable[[], Profile] = get_profile
-        self.on_draft_exit: Callable[[str, StickyExit], None] = on_draft_exit
+        self.on_try: Callable[[], None] = on_try
+        self.on_change: Callable[[str, dict[str, object]], None] = on_change
         self.checking_login: Proxy | None = None
+        self.refused_proxy_id: str = ''
+
+    @property
+    def profile_id(self) -> str:
+        """
+        Return the id of the profile that gets the proxy.
+        """
+        return self.get_profile().profile_id
+
+    @property
+    def is_refused(self) -> bool:
+        """
+        Return if the provider of the picked proxy refused a session id here.
+        """
+        return self.refused_proxy_id == self.get_proxy_id()
 
     def is_checking(self) -> bool:
         """
@@ -142,6 +165,24 @@ class SessionStateLine(ProxyStateLine):
             checked_at=last_exit.geo.checked_at,
         )
 
+    def describe_check(self, check: ProxyCheck | None) -> str:
+        """
+        Return the last check with the exit IP: 'US Dallas 203.0.113.7 · checked just now'.
+        """
+        text: str = super().describe_check(check)
+        entry: ProxyEntry = self.store.get_proxy(self.get_proxy_id())
+        is_place_shown: bool = not self.actions.texts.describe_option(entry)
+        if is_place_shown or not check or not check.is_ok or not check.geo:
+            return text
+
+        place: str = ' '.join(
+            part
+            for part in (check.geo.country_code, check.geo.city, check.geo.ip)
+            if part
+        )
+
+        return text.replace('Works', place, 1)
+
     async def check(self):
         """
         Check the proxy through the session of the profile, the browser gets the same exit IP.
@@ -165,14 +206,86 @@ class SessionStateLine(ProxyStateLine):
                 login=login,
                 check=check,
             )
-            self.on_draft_exit(profile.profile_id, draft_exit)
+            self.on_change(profile.profile_id, {'sticky_exit': draft_exit})
         self.state.mark_changed()
+        self.show()
+
+    async def try_session(self):
+        """
+        Check a new session id, the profile goes back to the pasted login when it is refused.
+        """
+        self.on_try()
+        profile: Profile = self.get_profile()
+        login: StickyLogin = self.sticky.determine_login(profile)
+        self.refused_proxy_id = ''
+        if login.state is not StickyState.ACTIVE or login.port:
+            await self.check()
+            return
+
+        if self.sticky.find_exit(profile=profile, login=login):
+            return
+
+        self.checking_login = login.proxy
+        self.show()
+        try:
+            trial: SessionTrial = await self.sticky.try_session(profile)
+
+        finally:
+            self.checking_login = None
+        if self.get_profile().proxy_id != profile.proxy_id:
+            return
+
+        changes: dict[str, object] = trial.changes
+        if not changes:
+            changes = {
+                'sticky_exit': self.sticky.generate_exit(
+                    profile=profile,
+                    login=login,
+                    check=trial.check,
+                ),
+            }
+        if trial.is_refused:
+            self.refused_proxy_id = profile.proxy_id
+        self.on_change(profile.profile_id, changes)
+        self.state.mark_changed()
+        self.show()
+
+
+class SessionLine:
+    """
+    Words about the exit IP of a profile under its proxy, hidden when there is nothing to say.
+    """
+
+    def __init__(self, state: GuiState, state_line: SessionStateLine):
+        self.texts: SessionText = SessionText(state)
+        self.state_line: SessionStateLine = state_line
+        self.label: ui.label | None = None
+
+    def show(self) -> ExitNotice:
+        """
+        Show what is known about the exit IP and return it.
+        """
+        notice: ExitNotice = self.texts.describe_profile(
+            profile=self.state_line.get_profile(),
+            is_refused=self.state_line.is_refused,
+        )
+        self.label.set_text(notice.text)
+        self.label.classes(replace='hint warn' if notice.is_warning else 'hint')
+        self.label.set_visibility(bool(notice.text))
+
+        return notice
+
+    def render(self):
+        """
+        Add the line to the current container.
+        """
+        self.label = ui.label().props('role=status')
         self.show()
 
 
 class StickyField:
     """
-    Experimental switch that keeps one exit IP for a profile, with its state and the new IP.
+    Switch that keeps one exit IP for a profile, with its state and the new IP.
     """
 
     def __init__(
@@ -190,10 +303,10 @@ class StickyField:
         self.on_restart: Callable[[], Awaitable[None]] = on_restart
         self.actions: StickyActions = StickyActions(state)
         self.proxy_actions: ProxyActions = ProxyActions(state)
+        self.line: SessionLine = SessionLine(state=state, state_line=state_line)
         self.box: ui.element | None = None
-        self.text_label: ui.label | None = None
+        self.switch: ui.switch | None = None
         self.renew_button: ui.button | None = None
-        self.template_button: ui.button | None = None
         self.news_line: ui.element | None = None
         self.news_label: ui.label | None = None
         self.restart_button: ui.button | None = None
@@ -218,76 +331,69 @@ class StickyField:
         Show the state of the session and the news about the exit IP.
         """
         profile: Profile = self.state_line.get_profile()
-        self.box.set_visibility(bool(self.store.proxy_by_id.get(self.form.proxy_id or '')))
-        status: StickyStatus = self.sticky.describe(profile)
-        is_active: bool = status.state is StickyState.ACTIVE
-        is_unknown: bool = status.state in (
-            StickyState.UNKNOWN,
-            StickyState.NO_LOGIN,
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(
+            profile.proxy_id or '',
         )
+        has_choice: bool = bool(entry and self.state.families.has_choice(entry))
+        status: StickyStatus = self.sticky.describe(profile)
         is_renewing: bool = (
             profile.profile_id in self.state.renewing_profile_ids
         )
         is_saved: bool = profile.profile_id in self.store.profile_by_id
-        self.text_label.set_text(
-            RENEWING_IP_TEXT if is_renewing else status.text,
-        )
-        self.text_label.classes(replace='hint warn' if is_unknown else 'hint')
+        self.switch.set_visibility(has_choice)
+        notice: ExitNotice = self.line.show()
+        if is_renewing:
+            self.line.label.set_text(RENEWING_IP_TEXT)
+            self.line.label.classes(replace='hint')
         self.renew_button.set_visibility(
-            is_active and is_saved and not is_renewing,
+            notice.has_new_ip and is_saved and not is_renewing,
         )
-        self.template_button.set_visibility(status.state is StickyState.UNKNOWN)
         news, is_restart_offered = self._generate_news(status)
+        self.box.set_visibility(has_choice or bool(notice.text or news))
         self.news_line.set_visibility(bool(news) and not is_renewing)
         self.news_label.set_text(news)
         self.restart_button.set_visibility(is_restart_offered)
 
     async def _check_session(self):
         """
-        Check the exit IP of a session right after the switch goes on.
+        Try the session right after the switch goes on.
         """
+        if self.form.sticky_session:
+            self.state_line.refused_proxy_id = ''
         self.refresh()
         self.state_line.show()
-        status: StickyStatus = self.sticky.describe(
-            self.state_line.get_profile(),
-        )
-        if status.state is StickyState.ACTIVE and not status.current_exit:
-            await self.state_line.check()
+        profile: Profile = self.state_line.get_profile()
+        if self.sticky.determine_login(profile).state is StickyState.ACTIVE:
+            await self.state_line.try_session()
+            self.refresh()
 
     async def renew(self):
         """
         Take a new exit IP for the profile and say when it applies.
         """
-        await self.actions.renew(self.state_line.get_profile().profile_id)
+        profile: Profile = self.state_line.get_profile()
+        entry: ProxyEntry = self.store.get_proxy(profile.proxy_id)
+        if self.state.families.determine_kind(entry) is FamilyKind.ROTATION:
+            await self.proxy_actions.rotate(entry.proxy_id)
+        else:
+            await self.actions.renew(
+                profile_id=profile.profile_id,
+                keep_one_ip=True,
+            )
         self.refresh()
-
-    def _open_template(self):
-        """
-        Open the dialog of the proxy at its session template.
-        """
-        ProxyEditDialog(state=self.state, on_changed=self.refresh).show(
-            proxy_id=self.form.proxy_id,
-            is_template_open=True,
-        )
 
     def render(self):
         """
         Add the switch with its state to a control cell.
         """
         with ui.element('div').classes('sub-control') as self.box:
-            with ui.element('div').classes('sheet-line'):
-                sticky_switch: ui.switch = ui.switch('Keep one IP').props('dense')
-                sticky_switch.bind_value(self.form, 'sticky_session')
-                ui.label('Experimental').classes('hint')
+            self.switch = ui.switch('Keep one IP').props('dense')
+            self.switch.bind_value(self.form, 'sticky_session')
             with ui.element('div').classes('text-line'):
-                self.text_label = ui.label()
+                self.line.render()
                 self.renew_button = Buttons.link('New IP', on_click=self.renew)
-                self.template_button = Buttons.link(
-                    'Session template…',
-                    on_click=self._open_template,
-                )
             with ui.element('div').classes('text-line') as self.news_line:
                 self.news_label = ui.label().classes('hint warn').props('role=status')
                 self.restart_button = Buttons.link('Restart', on_click=self.on_restart)
-        sticky_switch.on_value_change(self._check_session)
+        self.switch.on_value_change(self._check_session)
         self.refresh()

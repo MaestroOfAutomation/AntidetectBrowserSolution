@@ -47,23 +47,29 @@ class WindowsIdentity:
 
     def generate_voices(self, language: str) -> list[JsonValue]:
         """
-        Generate the voices of Windows with a display language, those of en-US last.
+        Generate the voices of Windows with a display language, the default one first.
         """
         english: WindowsVoices = self.voices[0]
+        display: WindowsVoices = self._find_voices(language) or english
         groups: list[WindowsVoices] = [english]
-        voices: WindowsVoices | None = self._find_voices(language)
-        if voices and voices != english:
-            groups.insert(0, voices)
+        if display is not english:
+            groups = sorted([english, display])
 
-        return [
+        voices: list[JsonValue] = [
             {
                 'name': f'Microsoft {name} - {group.language}',
                 'lang': group.lang,
-                'default': group is groups[0] and name == group.names[0],
+                'default': group is display and name == group.names[0],
             }
             for group in groups
             for name in group.names
         ]
+        # Chrome on Windows sorts the voices by language, then the default one changes places with
+        # the first one: Irina, Mark, Zira, David, Pavel.
+        default_index: int = [voice['default'] for voice in voices].index(True)
+        voices[0], voices[default_index] = voices[default_index], voices[0]
+
+        return voices
 
     def _find_audio_names(self, language: str) -> dict[str, str]:
         """

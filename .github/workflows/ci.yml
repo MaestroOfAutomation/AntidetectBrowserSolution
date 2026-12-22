@@ -37,9 +37,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: [ubuntu-24.04, windows-2025]
         python: ['3.11', '3.15']
     runs-on: ${{ matrix.os }}
+    # A test that hangs keeps the machine for 6 hours without a limit.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     env:
       # The installer takes the wheel of this commit from dist and its dependencies from PyPI.
@@ -107,22 +109,68 @@ jobs:
           Get-Content -Raw install.ps1 | Invoke-Expression
       - name: Check the installed app
         shell: bash
+        run: bash tests/installed_check.sh
+
+  # One job for the tests and the installer: GitHub drops a macOS job that waits 15 minutes for a machine.
+  # A release does not wait for it: the pull request has run it.
+  macos:
+    name: Tests and installer on macos-15
+    needs: package
+    if: github.workflow == 'CI'
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      UV_FIND_LINKS: ${{ github.workspace }}/dist
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Tests on Python 3.11
         run: |
-          PATH="$HOME/.local/bin:$PATH"
-          version="$(sed -n "s/^__version__ = '\(.*\)'$/\1/p" antidetect/__init__.py)"
-          test "$(antidetect --version)" = "AntidetectBrowserSolution $version"
-          antidetect browsers
-          antidetect gui --no-show --port 8199 &
-          gui_pid=$!
-          curl --silent --fail --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8199/ > /dev/null
-          kill "$gui_pid"
-          removed="$(antidetect shortcut --remove)"
-          echo "$removed"
-          test "$(echo "$removed" | wc -l)" -eq "$([ "$RUNNER_OS" = Windows ] && echo 2 || echo 1)"
+          python -m pip install -e ".[dev]"
+          python -m pytest -q -p no:cacheprovider
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: ${{ !cancelled() }}
+        with:
+          python-version: '3.15'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Tests on Python 3.15
+        if: ${{ !cancelled() }}
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest -q -p no:cacheprovider
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: dist
+          path: dist
+      # uv takes this Python of python.org for the app: the only one that also has a half for Intel.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: ${{ !cancelled() }}
+        with:
+          python-version: '3.13'
+      - name: Run install.sh
+        if: ${{ !cancelled() }}
+        run: sh install.sh
+      - name: Check the installed app
+        if: ${{ !cancelled() }}
+        run: bash tests/installed_check.sh
 
   docker:
-    name: Docker image
-    runs-on: ubuntu-24.04
+    name: Docker image on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The published image is for amd64: a release does not wait for arm64.
+        os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-24.04", "ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -3,8 +3,8 @@ from nicegui import ui
 from antidetect.browser import ChromeSetup
 from antidetect.gui.constants import (
     API_GUIDE_URL,
-    CONNECT_HIDDEN_TEXT,
-    CONNECT_START_TEXT,
+    CDP_ADDRESS,
+    CDP_ADDRESS_HINT,
     CONNECT_STOP_TEXT,
     CONNECT_TOKEN_TEXT,
     EXAMPLE_BY_CLIENT,
@@ -15,6 +15,7 @@ from antidetect.gui.constants import (
     NO_WINDOW_TEXT,
 )
 from antidetect.gui.state import GuiState
+from antidetect.gui.structures import ScriptExample
 from antidetect.gui.widgets import Buttons, CodeBlock, Segments
 from antidetect.launcher import BrowserSession
 from antidetect.structures import Profile
@@ -32,35 +33,38 @@ class ConnectDialog:
         self.is_headless: bool = False
         self.host: str = ''
         self.profile_id: str = ''
+        self.address_label: ui.label | None = None
+        self.copy_button: ui.button | None = None
         self.code_box: ui.element | None = None
-        self.address_notes: ui.element | None = None
 
-    def _generate_code(self) -> str:
+    def _fill_example(self, example: str) -> str:
         """
-        Generate the script of the picked client for the profile.
+        Put the address of the app and the profile into an example.
         """
-        code: str = EXAMPLE_BY_CLIENT[self.client].code
         if not self.is_headless:
             for headless_text in EXAMPLE_HEADLESS_TEXTS:
-                code = code.replace(headless_text, '')
+                example = example.replace(headless_text, '')
 
-        return code.replace(EXAMPLE_HOST, self.host).replace(
+        return example.replace(EXAMPLE_HOST, self.host).replace(
             EXAMPLE_PROFILE,
             self.profile_id,
         )
 
     def _show_code(self):
         """
-        Show the script, and the notes about its address when it connects to the browser.
+        Show the CDP address and the script of the picked client.
         """
-        code: str = self._generate_code()
+        address: str = self._fill_example(CDP_ADDRESS)
+        self.address_label.set_text(address)
+        self.copy_button.props['data-copy'] = address
+        self.copy_button.update()
+        example: ScriptExample = EXAMPLE_BY_CLIENT[self.client]
         self.code_box.clear()
         with self.code_box:
             CodeBlock.add(
-                code,
-                language=EXAMPLE_BY_CLIENT[self.client].language,
+                self._fill_example(example.code),
+                language=example.language,
             )
-        self.address_notes.set_visibility('/cdp/' in code)
 
     def _pick_client(self, client: str):
         """
@@ -69,18 +73,34 @@ class ConnectDialog:
         self.client = client
         self._show_code()
 
+    def _add_address(self, session: BrowserSession | None):
+        """
+        Add the CDP address with a button that copies it.
+        """
+        with ui.element('div').classes('copy-line'):
+            ui.label('CDP address').classes('muted')
+            self.address_label = ui.label().classes('mono path grow')
+            self.copy_button = Buttons.icon(
+                icon='content_copy',
+                label='Copy the CDP address',
+            )
+            self.copy_button.props['data-copy-note'] = 'Copied the CDP address'
+        ui.label(CDP_ADDRESS_HINT).classes('hint')
+        if session and not session.cdp_url:
+            ui.label(CONNECT_STOP_TEXT)
+
     def _add_headless_switch(self, profile: Profile):
         """
         Add the start without a window for a browser that hides it from sites.
         """
         setup: ChromeSetup = ChromeSetup(self.state.manager.store.settings)
-        if not setup.is_identity_native(profile):
+        if not setup.is_headless_hidden(profile):
             return
 
         headless_switch: ui.switch = ui.switch('Start without a window')
         headless_switch.bind_value(self, 'is_headless').props('dense')
         headless_switch.on_value_change(self._show_code)
-        if setup.is_other_mac(profile):
+        if setup.determine_headless_screen(profile):
             ui.label(NO_WINDOW_TEXT).classes('hint')
 
     def show(self, profile_id: str):
@@ -96,6 +116,8 @@ class ConnectDialog:
         self.is_headless = False
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog connect'):
             ui.label(f'Connect a script to {profile.name}').classes('dialog-title')
+            with ui.element('div').classes('sheet'):
+                self._add_address(session)
             Segments(
                 titles={client: client for client in EXAMPLE_BY_CLIENT},
                 on_pick=self._pick_client,
@@ -105,10 +127,6 @@ class ConnectDialog:
             self._add_headless_switch(profile)
             if self.has_token:
                 ui.label(CONNECT_TOKEN_TEXT)
-            with ui.element('div').classes('sheet') as self.address_notes:
-                is_closed: bool = not session or bool(session.cdp_url)
-                ui.label(CONNECT_START_TEXT if is_closed else CONNECT_STOP_TEXT)
-                ui.label(CONNECT_HIDDEN_TEXT).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
                 with ui.element('div').classes('sheet-line toggles'):
                     ui.link('API guide', API_GUIDE_URL, new_tab=True)

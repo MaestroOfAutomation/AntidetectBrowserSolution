@@ -16,23 +16,34 @@ from antidetect.gui.constants import (
     ABS_UNSUPPORTED_HINT,
     API_GUIDE_URL,
     BROWSER_HINT_BY_KIND,
+    BROWSER_PATH_FIELDS,
     BROWSER_TITLE_BY_KIND,
     CHROME_DOWNLOAD_URL,
+    DELETE_LOGS_TITLE,
+    EXTENSIONS_FOLDER_HINT,
     LOG_LINES_LIMIT,
     MODEL_MISSING_TEXT,
+    OLD_LOGS_CONFIRM_TEXT,
+    OLD_LOGS_TEXT,
     RELEASES_URL,
+    START_PAGE_HINT_BY_KIND,
+    START_PAGE_ORDER_HINT,
+    START_PAGE_TITLE_BY_KIND,
     SYSTEM_TITLE_BY_PLATFORM,
     TYPED_SETTINGS_FIELDS,
     WIDEVINE_MISSING_TEXT,
 )
+from antidetect.gui.extensions import ExtensionList
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import FormValues, SettingsForm
 from antidetect.gui.widgets import (
     Buttons,
     CodeBlock,
+    ConfirmDialog,
     FolderOpener,
     PropertySheet,
     SaveStatus,
+    Segments,
     Toast,
 )
 from antidetect.store import Store
@@ -42,6 +53,7 @@ from antidetect.structures import (
     BrowserKind,
     GoogleParts,
     Settings,
+    StartPageKind,
 )
 
 
@@ -64,12 +76,21 @@ class SettingsPage:
             typed_fields=TYPED_SETTINGS_FIELDS,
         )
         self.save_status: SaveStatus = SaveStatus(self.autosave)
+        self.extension_list: ExtensionList = ExtensionList(state)
         self.shown_key: tuple[object, ...] | None = None
         self.browsers_box: ui.element | None = None
         self.paths_expansion: ui.expansion | None = None
         self.path_problem_by_name: dict[str, str] = {}
         self.chrome_input: ui.input | None = None
         self.abs_input: ui.input | None = None
+        self.start_segments: Segments = Segments(
+            titles=START_PAGE_TITLE_BY_KIND,
+            on_pick=self._pick_start_page,
+            label='A new window opens',
+        )
+        self.shown_start_page: StartPageKind | None = None
+        self.start_hint: ui.label | None = None
+        self.start_urls_input: ui.textarea | None = None
 
     def _find_binary(self, name: str, path_text: str) -> Path | None:
         """
@@ -103,10 +124,16 @@ class SettingsPage:
         values: dict[str, object] = {
             'default_browser': self.form.default_browser,
             'restore_tabs': self.form.restore_tabs,
+            'start_page': self.form.start_page,
+            'start_urls': [
+                line.strip()
+                for line in self.form.start_urls.splitlines()
+                if line.strip()
+            ],
             'check_updates': self.form.check_updates,
         }
         problems: dict[str, str] = {}
-        for name in TYPED_SETTINGS_FIELDS:
+        for name in BROWSER_PATH_FIELDS:
             path_text: str = (getattr(self.form, name) or '').strip()
             saved_path: str | None = getattr(self.store.settings, name)
             problem: str = self._find_path_problem(
@@ -155,7 +182,9 @@ class SettingsPage:
             setattr(self.form, name, getattr(settings, name))
         if 'default_browser' in names:
             self.form.default_browser = self.state.determine_default_browser()
-        for name in names & TYPED_SETTINGS_FIELDS:
+        if 'start_urls' in names:
+            self.form.start_urls = '\n'.join(settings.start_urls)
+        for name in names & BROWSER_PATH_FIELDS:
             setattr(self.form, name, getattr(settings, name) or '')
 
     def _generate_abs_title(self, build: AbsBuild | None) -> str:
@@ -389,6 +418,8 @@ class SettingsPage:
         self._show_path_problems()
         self.save_status.show()
         self._show_browsers()
+        if self.shown_start_page is not self.form.start_page:
+            self._show_start_page()
 
     def _add_path_rows(self):
         """
@@ -411,12 +442,42 @@ class SettingsPage:
                 self.abs_input.on('blur', self.autosave.flush)
                 PropertySheet.name_control(control=self.abs_input, title='Path of abs')
 
+    def _pick_start_page(self, kind: str):
+        """
+        Take what a new window opens and save it.
+        """
+        self.form.start_page = StartPageKind(kind)
+        self.autosave.flush()
+
+    def _show_start_page(self):
+        """
+        Show what a new window opens, with the field for own addresses.
+        """
+        kind: StartPageKind = self.form.start_page
+        self.shown_start_page = kind
+        self.start_segments.press(kind)
+        self.start_hint.set_text(f'{START_PAGE_HINT_BY_KIND[kind]} {START_PAGE_ORDER_HINT}')
+        self.start_urls_input.set_visibility(kind is StartPageKind.ADDRESSES)
+
+    def _add_start_page_row(self):
+        """
+        Add the choice of what a new window opens.
+        """
+        with PropertySheet.add_row('New window'):
+            self.start_segments.render(self.form.start_page)
+            self.start_urls_input = ui.textarea(placeholder='https://example.com')
+            self.start_urls_input.bind_value(self.form, 'start_urls')
+            self.start_urls_input.props('autogrow rows=1').on('blur', self.autosave.flush)
+            PropertySheet.name_control(control=self.start_urls_input, title='Pages of a new window')
+            self.start_hint = ui.label().classes('hint')
+
     def _add_behaviour_section(self):
         """
         Add the switches of the app.
         """
         with ui.element('div').classes('settings-section'):
             PropertySheet.add_title('Behaviour')
+            self._add_start_page_row()
             tabs_switch: ui.switch = ui.switch('Reopen the tabs of the last session')
             tabs_switch.bind_value(self.form, 'restore_tabs').props('dense')
             updates_switch: ui.switch = ui.switch(
@@ -469,7 +530,8 @@ class SettingsPage:
                     ui.label(str(path)).classes('mono path')
                     if self.state.is_local:
                         Buttons.link('Open', on_click=partial(FolderOpener.open_folder, path))
-            ui.label('Unpacked extensions from that folder load in every profile.').classes('hint')
+            ui.label(EXTENSIONS_FOLDER_HINT).classes('hint')
+            self.extension_list.render()
 
     def _add_about_section(self):
         """
@@ -519,7 +581,34 @@ class LogsPage:
         self.state: GuiState = state
         self.log_view: ui.log | None = None
         self.empty_label: ui.label | None = None
+        self.old_logs_bar: ui.element | None = None
         self.shown_count: int = 0
+
+    def _delete_old_logs(self):
+        """
+        Delete the logs of versions before 3.0.2.
+        """
+        try:
+            for path in self.state.list_old_logs():
+                path.unlink(missing_ok=True)
+
+        except OSError as error:
+            Toast.error(f'The old logs are not deleted: {error}')
+            return
+
+        self.old_logs_bar.set_visibility(False)
+        Toast.show('Old logs deleted.')
+
+    def ask_delete(self):
+        """
+        Ask before deleting the old logs.
+        """
+        ConfirmDialog.show(
+            title='Delete the old logs?',
+            text=OLD_LOGS_CONFIRM_TEXT,
+            button_title='Delete',
+            on_confirm=self._delete_old_logs,
+        )
 
     def _pull_lines(self):
         """
@@ -541,6 +630,10 @@ class LogsPage:
         """
         with ui.element('div').classes('page-header'):
             ui.label('Logs').classes('page-title')
+        with ui.element('div').classes('notice-bar') as self.old_logs_bar:
+            ui.label(OLD_LOGS_TEXT)
+            Buttons.link(DELETE_LOGS_TITLE, on_click=self.ask_delete)
+        self.old_logs_bar.set_visibility(bool(self.state.list_old_logs()))
         self.empty_label = ui.label('Nothing logged yet.').classes('muted px-4')
         self.log_view = ui.log(max_lines=LOG_LINES_LIMIT).classes('mono')
         self._pull_lines()

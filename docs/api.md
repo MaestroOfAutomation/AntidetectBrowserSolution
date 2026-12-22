@@ -14,23 +14,29 @@ Scripts in any language make, open and drive the profiles of the app. It answers
 4. Run this:
 
 ```python
+import asyncio
+
 import requests
-from playwright.sync_api import sync_playwright
+from playwright.async_api import async_playwright
+
+
+async def main():
+    async with async_playwright() as playwright:
+        # Opens the profile without a window, closes it after the script. On macOS and Windows take
+        # headless=true out when the profile is not on abs: sites can notice the missing window.
+        browser = await playwright.chromium.connect_over_cdp(
+            'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true',
+            timeout=120_000,
+        )
+        page = await browser.contexts[0].new_page()
+        await page.goto('https://example.com')
+        print(await page.title())  # Example Domain
+        await browser.close()
+
 
 # Makes the profile on the first run, finds it on the next ones.
 requests.put('http://127.0.0.1:8188/api/profiles/shop-1', json={}).raise_for_status()
-
-with sync_playwright() as playwright:
-    # Opens the profile without a window, closes it after the script. Take headless=true out when
-    # the profile is not on abs: Google Chrome and Chromium tell sites that they have no window.
-    browser = playwright.chromium.connect_over_cdp(
-        'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true',
-        timeout=120_000,
-    )
-    page = browser.contexts[0].new_page()
-    page.goto('https://example.com')
-    print(page.title())  # Example Domain
-    browser.close()
+asyncio.run(main())
 ```
 
 The profile keeps its cookies and logins for the next run. To give it a proxy and a Windows
@@ -55,8 +61,9 @@ An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: th
 [let a person sign in](#let-a-person-sign-in) · [new IP](#take-a-new-ip) ·
 [new visitor](#become-a-new-visitor) · [many at once](#open-many-profiles) ·
 [proxies](#add-and-check-proxies) · [what sites see](#see-what-sites-see) ·
-[cookies](#move-cookies) · [read a page as text](#read-a-page-as-text) ·
-[try again](#try-again-after-an-error) · [token](#use-a-token-or-another-computer)
+[what sites saw](#see-what-sites-saw) · [cookies](#move-cookies) ·
+[read a page as text](#read-a-page-as-text) · [try again](#try-again-after-an-error) ·
+[token](#use-a-token-or-another-computer)
 
 **Reference:** [endpoints](#endpoints) · [fields](#profile-fields) · [profile](#the-profile) ·
 [CDP relay](#cdp-relay) · [proxy](#the-proxy) · [reset](#reset) ·
@@ -188,10 +195,10 @@ ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true
 | Parameter | Meaning |
 |---|---|
 | `start=true` | Open the profile when it is closed. An open one stays as it is. |
-| `headless=true` | Without a window. Good for profiles on `abs`: Google Chrome and Chromium tell sites that they have no window. `headless=virtual` gives them one that nobody sees, on Linux with Xvfb. The Docker image does that by itself: leave `headless` out there. |
+| `headless=true` | Without a window. Good for profiles on `abs`, on Linux for Google Chrome and Chromium too. On macOS and Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that those two have no window. `headless=virtual` opens a window that nobody sees, on Linux with Xvfb. The Docker image does that by itself: leave `headless` out there. |
 | `stop=true` | Close the browser when the script leaves, also after a crash. With `start=true` a browser that was open before stays open. |
 
-Playwright and Patchright for Node:
+Playwright for Node:
 
 ```js
 import { chromium } from 'playwright';
@@ -263,23 +270,30 @@ for profile in call('GET', '/profiles', params={'tag': 'old'}):
 the script leaves or crashes, and so does a proxy that only it had:
 
 ```python
+import asyncio
 from urllib.parse import urlencode
 
-from playwright.sync_api import sync_playwright
+from playwright.async_api import async_playwright
 
-fields = urlencode({
+FIELDS = urlencode({
     'os': 'windows',
     'proxy': 'socks5://user:pass@203.0.113.10:1080',
     'headless': 'true',
 })
-with sync_playwright() as playwright:
-    browser = playwright.chromium.connect_over_cdp(
-        f'ws://{HOST}/cdp?{fields}', headers=HEADERS, timeout=120_000,
-    )
-    page = browser.contexts[0].new_page()
-    page.goto('https://example.com')
-    page.screenshot(path='example.png')
-    browser.close()
+
+
+async def main():
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.connect_over_cdp(
+            f'ws://{HOST}/cdp?{FIELDS}', headers=HEADERS, timeout=120_000,
+        )
+        page = await browser.contexts[0].new_page()
+        await page.goto('https://example.com')
+        await page.screenshot(path='example.png')
+        await browser.close()
+
+
+asyncio.run(main())
 ```
 
 The address takes the [fields](#profile-fields) of a profile, except `window` and
@@ -293,24 +307,32 @@ A login, a captcha or a code from a phone is work for a person. Open the page in
 the person closes it, then go on without a window:
 
 ```python
-from playwright.sync_api import sync_playwright
+import asyncio
 
-with sync_playwright() as playwright:
-    browser = playwright.chromium.connect_over_cdp(
-        f'ws://{HOST}/cdp/shop-1?start=true', headers=HEADERS, timeout=120_000,
-    )
-    browser.contexts[0].new_page().goto('https://example.com')
-    browser.close()  # only disconnects, the window stays
-    print('Sign in and close the window')
-    call('GET', '/profiles/shop-1/wait?status=stopped&timeout_s=600', timeout=660)
+from playwright.async_api import async_playwright
 
-    browser = playwright.chromium.connect_over_cdp(
-        f'ws://{HOST}/cdp/shop-1?start=true&headless=true&stop=true',
-        headers=HEADERS,
-        timeout=120_000,
-    )
-    print(browser.contexts[0].cookies('https://example.com'))
-    browser.close()
+
+async def main():
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.connect_over_cdp(
+            f'ws://{HOST}/cdp/shop-1?start=true', headers=HEADERS, timeout=120_000,
+        )
+        page = await browser.contexts[0].new_page()
+        await page.goto('https://example.com')
+        await browser.close()  # only disconnects, the window stays
+        print('Sign in and close the window')
+        call('GET', '/profiles/shop-1/wait?status=stopped&timeout_s=600', timeout=660)
+
+        browser = await playwright.chromium.connect_over_cdp(
+            f'ws://{HOST}/cdp/shop-1?start=true&headless=true&stop=true',
+            headers=HEADERS,
+            timeout=120_000,
+        )
+        print(await browser.contexts[0].cookies('https://example.com'))
+        await browser.close()
+
+
+asyncio.run(main())
 ```
 
 `wait` answers as soon as the profile has one of the states, `?status=running&status=failed` for a
@@ -346,7 +368,7 @@ print(proxy['check']['ip'])  # 203.0.113.43
 Cookies stay. An open browser keeps its old IP, so stop it before. An IP of another country also
 changes the time zone and the language of the profile.
 
-The app knows the logins of [20 providers](#sticky-session-experimental). For another one tell it once
+The app knows the logins of [36 providers](#sticky-session-experimental). For another one tell it once
 where the session id goes: `json={'enabled': True, 'template': '{user}-session-{session}'}`. A proxy
 that has no other IP answers with the error `no_other_exit`.
 
@@ -475,42 +497,135 @@ for finding in check['findings']:
 
 An empty list means that no problem was found. `code` of a finding is `no_proxy`, `proxy_failed`,
 `webrtc_leak`, `timezone_differs`, `country_changed`, `same_device`, `real_device`, `page_differs`,
-`key_refused` or `extension_proxy`. The profile can be open, the check does not touch it.
+`key_refused`, `extension_proxy`, `extension_webrtc` or `data_center_ip`. The last one is a trait of
+the proxy, not a mistake in the profile. The profile can be open, the check does not touch it.
+
+### See what sites saw
+
+A site asks to confirm a login again? The history of the profile says what changed since the start
+before:
+
+```python
+for event in call('GET', '/profiles/shop-1/history'):
+    for change in event['changes']:
+        print(event['at'], change['code'], '- before:', change['before'])
+```
+
+The newest event is the first one. Each has the same fields:
+
+```json
+{
+  "event": "started",
+  "at": "2026-12-22T14:02:11.471563Z",
+  "stopped_at": "2026-12-22T14:27:40.473603Z",
+  "browser": "abs",
+  "browser_version": "159.0.8154.113-1",
+  "headless": false,
+  "device": "Windows · Laptop · Intel UHD Graphics · Core i3-1315U",
+  "fingerprint": "5f1c09ab",
+  "screen_width": 1280,
+  "screen_height": 720,
+  "has_proxy": true,
+  "geo": {
+    "ip": "203.0.113.7",
+    "country_code": "DE",
+    "timezone": "Europe/Berlin",
+    "latitude": 52.52,
+    "longitude": 13.405,
+    "city": "Berlin",
+    "asn": 64500,
+    "network": "Example Mobile GmbH",
+    "source": "ipwho.is",
+    "checked_at": "2026-12-22T14:02:09.318204Z"
+  },
+  "ip_changes": null,
+  "extension_names": [],
+  "cookie_count": null,
+  "changes": [{"code": "country", "before": "PL Warsaw"}]
+}
+```
+
+| `event` | What happened |
+|---|---|
+| `started` | The browser opened. `stopped_at` is `null` while it runs, or when the app or the script quit before it. |
+| `exit_changed` | The exit IP changed while the browser was open. |
+| `cookies_imported` | `cookie_count` cookies came from a file. |
+| `reset` | Cookies, logins and tabs were deleted. |
+
+`code` of a change is `country`, `own_ip`, `proxy`, `device`, `fingerprint`, `browser`, `window` or
+`extensions`. `has_proxy` without `geo` means that the proxy did not answer at the start. The history
+has the starts of the app and of the Python library, 200 events of the last 90 days. It has no names
+of sites, no logins of proxies and not the IP of the computer.
 
 ### Move cookies
 
-Playwright reads and writes the cookies of an open profile, the API has no call of its own for them:
+`GET` reads the cookies of an open or a closed profile, `PUT` adds them to another one:
 
 ```python
-from playwright.sync_api import sync_playwright
-
-ADDRESS = 'ws://{}/cdp/{}?start=true&headless=true&stop=true'
-
-with sync_playwright() as playwright:
-    browser = playwright.chromium.connect_over_cdp(
-        ADDRESS.format(HOST, 'shop-1'), headers=HEADERS, timeout=120_000,
-    )
-    # A file for later runs and the same as a dict: cookies, and localStorage of the open pages.
-    state = browser.contexts[0].storage_state(path='shop-1.json')
-    browser.close()
-
-    browser = playwright.chromium.connect_over_cdp(
-        ADDRESS.format(HOST, 'shop-2'), headers=HEADERS, timeout=120_000,
-    )
-    browser.contexts[0].add_cookies(state['cookies'])
-    browser.close()
+state = call('GET', '/profiles/shop-1/cookies')
+saved = call('PUT', '/profiles/shop-2/cookies', json=state)
+print(saved['saved'], saved['skipped'])  # 41 []
 ```
+
+`state` is a `storage_state` of Playwright without localStorage, `state['cookies']` fits `add_cookies`:
+
+```json
+{
+  "cookies": [
+    {
+      "name": "sid",
+      "value": "Zm9vYmFy",
+      "domain": "shop.example",
+      "path": "/",
+      "expires": 1800532535,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    }
+  ],
+  "origins": [],
+  "bound_sites": ["bank.example"],
+  "unreadable_count": 0
+}
+```
+
+A file of another browser goes in as text: JSON of Cookie-Editor, EditThisCookie, Puppeteer or
+Selenium, a `storage_state` or `cookies.txt`:
+
+```python
+with open('cookies.txt', encoding='utf-8') as file:
+    saved = call('PUT', '/profiles/shop-1/cookies', json={'cookies': file.read()})
+for cookie in saved['skipped']:
+    print(cookie['item'], cookie['name'], cookie['reason'])  # 3 promo it has expired
+```
+
+- `?site=shop.example` gives only the cookies that this site and its subdomains get. `?format=json` is
+  the list that Cookie-Editor and most other extensions import, `?format=netscape` the text of
+  `cookies.txt` for curl, wget and yt-dlp. That one has no place for partitioned cookies.
+- A closed profile stays closed, also one that has never run. Its browser starts for 1–3 seconds in a
+  copy of its cookies, without a window and a network.
+- The same cookies are replaced, the others stay. `"replace": true` deletes the old cookies of these
+  sites first: take it when a site still shows the old login.
+- One bad cookie does not stop the others: `skipped` has its number in the list, or of its line in the
+  text, and the reason. An open tab takes the new cookies after a reload.
+- Cookies are logins: whoever has them is in these accounts. A site sees the login from another device
+  and IP and can ask to confirm it, a proxy in the old country helps.
+- `bound_sites` tie the login to this profile. It stops working in another browser within minutes.
+- `unreadable_count` cookies of the profile come from another computer or a newer browser, its browser
+  cannot read them. An import into such a profile is refused with `cookies_unreadable`.
+- A site that keeps its login in localStorage asks for it again. Playwright reads localStorage of the
+  sites that are open: `browser.contexts[0].storage_state(path='shop-1.json')`.
 
 ### Read a page as text
 
 A short text where each element has a reference. An agent reads it and acts by the references:
 
 ```python
-print(page.aria_snapshot(mode='ai'))
+print(await page.aria_snapshot(mode='ai'))
 # - textbox "Email" [ref=e3]
 # - button "Send" [ref=e4]
-page.locator('aria-ref=e3').fill('user@example.com')
-page.locator('aria-ref=e4').click()
+await page.locator('aria-ref=e3').fill('user@example.com')
+await page.locator('aria-ref=e4').click()
 ```
 
 Take a new snapshot after each change of the page.
@@ -518,17 +633,17 @@ Take a new snapshot after each change of the page.
 ### Try again after an error
 
 ```python
-import time
+import asyncio
 
-from playwright.sync_api import Error, sync_playwright
+from playwright.async_api import Error, async_playwright
 
 
-def connect(playwright, name):
+async def connect(playwright, name):
     """Open a profile, wait and try again while its proxy is down."""
     for pause_s in (0, 5, 20):
-        time.sleep(pause_s)
+        await asyncio.sleep(pause_s)
         try:
-            return playwright.chromium.connect_over_cdp(
+            return await playwright.chromium.connect_over_cdp(
                 f'ws://{HOST}/cdp/{name}?start=true&headless=true&stop=true',
                 headers=HEADERS,
                 timeout=120_000,
@@ -543,10 +658,14 @@ def connect(playwright, name):
     raise SystemExit(f'The proxy of {name} does not work')
 
 
-with sync_playwright() as playwright:
-    browser = connect(playwright, 'shop-1')
-    print(browser.version)
-    browser.close()
+async def main():
+    async with async_playwright() as playwright:
+        browser = await connect(playwright, 'shop-1')
+        print(browser.version)
+        await browser.close()
+
+
+asyncio.run(main())
 ```
 
 The error of `connect_over_cdp` has the same text and [code](#errors) as an answer of the API:
@@ -598,7 +717,10 @@ address. More about it: [access](#access).
 | `POST /api/profiles/{reference}/stop` | Close its browser or cancel its start. A closed profile is no error. |
 | `GET /api/profiles/{reference}/wait` | Wait for a state. `?status=stopped&timeout_s=60`. |
 | `GET /api/profiles/{reference}/identity` | Show what sites see. |
+| `GET /api/profiles/{reference}/history` | Show [what sites saw](#see-what-sites-saw) at each start. |
 | `POST /api/profiles/{reference}/check` | Open a page in a copy of the profile and tell what does not fit. |
+| `GET /api/profiles/{reference}/cookies` | Read its [cookies](#move-cookies). `?site=shop.example`, `?format=playwright`, `json` or `netscape`. |
+| `PUT /api/profiles/{reference}/cookies` | Add cookies: `{"cookies": […], "replace": false}`. |
 | `POST /api/profiles/{reference}/fingerprint/renew` | Draw another device, `abs` only. |
 | `POST /api/profiles/{reference}/reset` | Delete the browser data, take a new exit IP. `?new_fingerprint=true`, `?keep_exit=true`. |
 | `POST /api/profiles/{reference}/clone` | Copy the settings into a new profile. |
@@ -615,6 +737,7 @@ address. More about it: [access](#access).
 | `POST /api/proxies/{proxy_id}/rotate` | Change the IP with its link. |
 | `GET /api/info` | Version of the app, browsers that are ready. |
 | `GET /api/devices` | Devices of `abs`. `?os=windows`. |
+| `GET /api/extensions` | Unpacked extensions of the app and the profiles that load them. |
 | `GET /api/openapi.json` | The contract: each field, answer and error with an example. |
 | `GET /llms.txt` | The guide for agents. |
 | `ws /cdp/{reference}` | The browser of a profile, see [CDP relay](#cdp-relay). |
@@ -641,13 +764,13 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
 | `fingerprint_config` | Own [identity keys](abs.md) of `abs`, they win over the device | `{}` |
 | `timezone` | `Europe/Berlin` | The one of the exit IP |
 | `language` | `de-DE` | The one of the country of the exit IP |
-| `geolocation` | `true` gives sites the place of the exit IP, `false` that of the computer | `true` |
+| `geolocation` | `true` gives sites the place of the exit IP, without a proxy an error. `false` gives that of the computer, once macOS has asked you | `true` |
 | `webrtc` | `proxy_only` never goes past the proxy, `real` can show the real IP, `disabled` has no addresses | `proxy_only` |
 | `start_urls` | Pages that open with the profile. The app and `POST …/start` open its saved tabs instead when there are any | `[]` |
-| `save_traffic` | `careful`: no ads, about a fifth less traffic of the proxy. `maximum`: also no pictures, web fonts and video, about half less, and a site can see that | `off` |
 | `window` | `{"width": 1440, "height": 900}` | A common size inside the screen |
 | `lean` | `true` takes less memory | `false` |
 | `extensions` | `false` leaves out the extensions of the app | `true` |
+| `extension_names` | Only these extensions: `["sample-wallet"]`, names from `GET /api/extensions`. `[]` is none | Each one of the `extensions` folder |
 | `tags` | `["shop"]` | `[]` |
 | `notes` | Any text | Empty |
 | `throwaway` | `true`: the profile vanishes with its browser, or after 10 minutes without one. `POST` only, a new name or a `PUT` keeps the profile | `false` |
@@ -682,10 +805,10 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
     "webrtc": "proxy_only",
     "sticky_session": false,
     "start_urls": [],
-    "save_traffic": "off",
     "window": null,
     "lean": false,
     "extensions": true,
+    "extension_names": null,
     "fingerprint_config": {},
     "notes": ""
   },
@@ -715,8 +838,8 @@ Every key is always there.
 
 `ws://127.0.0.1:8188/cdp/{reference}` passes CDP between a client and the browser of a profile. It
 takes `start`, `headless` and `stop` from [above](#open-a-profile), and `raw`. Without `start=true` the
-profile has to be open. Playwright, Patchright, Puppeteer and other tools that take a CDP address
-connect as they are.
+profile has to be open. Playwright, Puppeteer and other tools that take a CDP address connect as
+they are.
 
 Clients switch on commands that a page can notice, such as `Runtime.enable`. The relay does their work
 another way, so a page sees no client. This changes some things for a script:
@@ -728,6 +851,8 @@ another way, so a page sees no client. This changes some things for a script:
 - Console events have the text of a message and no objects. `pageerror` events do not come.
 - `set_viewport_size`, `emulate_media` and touch emulation have no effect. The window and the theme
   stay as they are.
+- Keys, clicks and wheel turns wait until a new page shows its first text or picture, at most 3
+  seconds: Chrome drops the keys and clicks that come earlier.
 - The page gets the answer to `alert()`, `confirm()` or `prompt()` 1–3 seconds after the dialog opens,
   as from a person. Playwright closes a dialog without a listener by itself, in a window too: add a
   `dialog` listener to keep it open.
@@ -781,6 +906,9 @@ client that leaves while the browser starts cancels the start only with `stop=tr
     "country_code": "DE",
     "city": "Berlin",
     "timezone": "Europe/Berlin",
+    "asn": 64500,
+    "network": "Example Mobile GmbH",
+    "is_known_data_center": false,
     "latency_ms": 412,
     "error": null,
     "checked_at": "2026-12-22T09:14:12Z"
@@ -792,6 +920,10 @@ client that leaves while the browser starts cancels the start only with `stop=tr
 `check` is `null` before the first check. Give a link that changes the IP in square brackets after the
 address, `203.0.113.10:1080:user:pass[https://provider.example/rotate?key=1]`, or as `rotate_url` in
 `PATCH`. The app never returns it, `has_rotate_url` tells that there is one.
+
+`network` is the owner of the exit IP. With `is_known_data_center` it is in the app's list of hosting
+companies: sites block such an IP or ask for a captcha more often. `false` says only that the network
+is not in this list, or that `asn` is not known yet: check the proxy again.
 
 ## Reset
 
@@ -814,7 +946,7 @@ profile gets another session id or port of its proxy, `keep_exit=true` keeps the
 | `port` | `true` | Another free port of a proxy with a range of ports. |
 | `no_port` | `false` | Every other port of the range has a profile. |
 | `own` | `false` | The saved login has a session id of its own. It stays as it is. |
-| `single` | `false` | The app knows no sessions or ports of this proxy. |
+| `single` | `false` | The app cannot change the IP of this proxy. |
 | `link` | `false` | A mobile proxy: only `rotate` changes its IP. |
 | `off` | `false` | The sticky session is off, so the provider picks the IP. |
 | `kept` | `false` | The request had `keep_exit=true`. |
@@ -862,7 +994,7 @@ The fields can still change.
 |---|---|
 | `off` | The switch is off. |
 | `active` | The app adds a session id to the login when the browser starts. |
-| `own` | The saved login has a session id already. It stays as it is. |
+| `own` | The saved login has a session id already. It stays as it is. In the window of the app the next profiles of such a proxy get their own id in its place, their `state` is `active`. |
 | `unknown` | The app does not know the form of the login. It stays as it is: set `template`. |
 | `no_login` | The proxy has no user name. |
 | `no_proxy` | The profile has no proxy. |
@@ -872,16 +1004,20 @@ A proxy with a range of ports, `203.0.113.7:10000-10099:user:pass`, gives each p
 and with it an IP of its own. Its `state` is `active` with the switch off too, and `renew` takes another
 free port.
 
-Known logins: Bright Data, Decodo, DataImpulse, Evomi, FloppyData, Geonode, Infatica, IPRoyal, Massive,
-NetNut, NodeMaven, Oxylabs, PacketStream, Plain Proxies, ProxyEmpire, Proxy-Seller, Rayobyte, SOAX, Thordata and
-Webshare. Most of them come from the documentation of the providers, not from tests with their accounts. For
-another provider send its login with `{user}`, `{password}` and `{session}`:
+Known logins: 2Captcha, 711Proxy, Bright Data, Byteful, Cliproxy, DataImpulse, Decodo, Evomi, FloppyData,
+Geonode, Infatica, IPFoxy, IPRoyal, Kookeey, MarsProxies, Massive, NaProxy, NetNut, Nimble, NodeMaven,
+Novada, Oxylabs, PacketStream, Plain Proxies, Proxidize, Proxy-Seller, ProxyEmpire, ProxyRack,
+ProxyScrape, ProxyWing, PYPROXY, Rayobyte, Shifter, SOAX, Thordata and Webshare. Most of them come from
+the documentation of the providers, not from tests with their accounts. For another provider send its
+login with `{user}`, `{password}` and `{session}`:
 
 ```bash
 curl -X PATCH 127.0.0.1:8188/api/profiles/shop-1/sticky -H 'content-type: application/json' \
   -d '{"enabled": true, "template": "{user}-session-{session}"}'
 ```
 
+- `PATCH` does not ask the provider. When it refuses the login with the id, the start answers
+  `proxy_failed` and says so: send `{"enabled": false}`.
 - A session id in the password: `{user}:{password}_session-{session}`.
 - The template belongs to the saved proxy, so all its profiles get it. `null` takes it away.
 - `renew` finds a session or port with a working exit IP that no other profile of the proxy has. Until
@@ -918,11 +1054,13 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `bad_proxy` | 400 | The text is not a proxy. The answer lists the forms. |
 | `bad_identity` | 400 | The device, OS, browser or identity keys do not fit together. |
 | `bad_template` | 400 | The session template needs `{session}` and knows no other names than `{user}` and `{password}`. |
+| `bad_cookies` | 400 | The text has no cookies in a known format. `detail` says what is wrong with it. |
+| `bad_extension` | 400 | The app has no extension with this name. `detail` lists those that it has. |
 | `name_taken` | 400 | Another profile has this name. `PUT` takes it over. |
 | `proxy_taken` | 400 | Another saved proxy has this address already. |
 | `no_other_exit` | 400 | The proxy has no other IP for this profile: take another proxy, or switch the sticky session on. |
 | `token_required` | 401 | The app has a token: send it as `X-Token`. |
-| `not_local` | 403 | Without a token only programs of the same computer get in, and no web page. |
+| `not_local` | 403 | Without a token only programs of the same computer get in, no web page and no link of one. |
 | `profile_not_found` | 404 | No profile with this id or name: make it with `PUT`. |
 | `proxy_not_found` | 404 | No saved proxy with this id. |
 | `path_not_found` | 404 | The API has no such path. |
@@ -933,6 +1071,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `needs_restart` | 409 | The browser is open with its old proxy: stop the profile, then connect again. |
 | `open_elsewhere` | 409 | Another program has this profile open, such as the library or a second app. Close it there. |
 | `start_cancelled` | 409 | Somebody stopped or deleted the profile while it started. |
+| `cookies_unreadable` | 409 | The browser cannot read the cookies that the profile has, an import would delete them. Start the profile once, then import again. |
 | `proxy_busy` | 409 | Other profiles are open through this mobile proxy. Stop those that `detail` names. |
 | `proxy_in_use` | 409 | Profiles have this proxy. Give them another one before you delete it. |
 | `websocket_only` | 426 | `/cdp` takes a websocket: give the address to Playwright or Puppeteer. |
@@ -951,13 +1090,13 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 
 | App started | Who gets in |
 |---|---|
-| Without `--token` | Programs of the same computer that call `127.0.0.1`, `localhost` or `[::1]`. No page of a site: the app refuses its requests, pictures and frames. A link to the app works. |
+| Without `--token` | Programs of the same computer that call `127.0.0.1`, `localhost` or `[::1]`. No page of a site: the app refuses its requests, pictures and frames. A link of a site opens the window of the app, a link to the API does not: paste the address into the address bar. |
 | With `--token <token>` or `ANTIDETECT_TOKEN` | Requests with the token, from any address. |
 
 - Send the token as `X-Token: <token>` or as `?token=<token>`. The answer to `?token=` sets a cookie, so
   a browser tab needs it once.
 - The check is the same for the window, the API and the CDP relay.
-- CDP gives full control of a profile with its cookies. Keep the token secret, and use a trusted
+- CDP gives full control of a profile, `GET …/cookies` all its logins. Keep the token secret, and use a trusted
   network, an SSH tunnel or a TLS proxy: the token goes over plain HTTP.
 - `cdp_url` has no token check. Only programs of the computer of the app reach it.
 - A page of another site reads nothing from the app. It can still find out that some program listens on
@@ -968,6 +1107,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 - There is no limit of requests. Starts of different profiles run at the same time, two starts of one
   profile open one browser.
 - Use one script for one profile at a time: two clients move the same tabs.
-- Settings of the app, extensions and saved tabs are only in its window.
+- Settings of the app and saved tabs are only in its window. A person adds an extension there, a script
+  with `Profiles().add_extension()` of the [library](library.md).
 - The paths have no version, `info.version` of the contract is the version of the app. Paths, fields
   and codes stay as they are when new ones come.

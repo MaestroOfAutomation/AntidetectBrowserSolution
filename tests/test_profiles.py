@@ -1,4 +1,5 @@
 """Profiles: сохранённые профили приложения из скрипта, без браузера."""
+import json
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,8 @@ from antidetect.profile_writer import IdentityConflictError
 from antidetect.profiles import Profiles
 from antidetect.store import ProfileNotFoundError
 from antidetect.structures import FingerprintPlatform, Profile
+from tests.conftest import add_browser_data
+from tests.cookie_browser import SECRET, fake_launches, make_cookie
 
 PROXY = 'socks5://user:pass@203.0.113.10:1080'
 
@@ -19,8 +22,7 @@ def profiles(tmp_path: Path) -> Profiles:
 
 def add_cookies(profiles: Profiles, profile: Profile) -> Path:
     """Файл cookies в папке браузера, как после запуска."""
-    cookies_path = profiles.store.determine_browser_path(profile) / 'Default' / 'Cookies'
-    cookies_path.parent.mkdir(parents=True)
+    cookies_path = add_browser_data(store=profiles.store, profile=profile) / 'Default' / 'Cookies'
     cookies_path.write_text('login')
 
     return cookies_path
@@ -93,6 +95,16 @@ async def test_reset_inside_async_script(profiles, new_fingerprint: bool):
     assert (reset_profile.seed != profile.seed) is new_fingerprint
 
 
+def test_history_belongs_to_one_profile(profiles):
+    """Сброс из скрипта остаётся в истории профиля, а его копия начинает свою."""
+    profiles.save('shop-1')
+    profiles.reset('shop-1')
+    profiles.clone('shop-1', 'shop-2')
+
+    assert [event.event.value for event in profiles.history('shop-1')] == ['reset']
+    assert profiles.history('shop-2') == []
+
+
 def test_delete_removes_folder(profiles, tmp_path):
     """Удаление забирает папку профиля, второе удаление — ошибка."""
     profile = profiles.save('shop-1')
@@ -103,3 +115,45 @@ def test_delete_removes_folder(profiles, tmp_path):
     assert not profile_path.exists()
     with pytest.raises(ProfileNotFoundError):
         profiles.delete('shop-1')
+
+
+def test_cookies_from_any_source(profiles, tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """Файл путём и строкой, текст, список и storage_state дают профилю одну и ту же cookie."""
+    fake_launches(monkeypatch)
+    cookie = {**make_cookie('sid'), 'sameSite': 'Lax'}
+    path = tmp_path / 'shop-1.json'
+    path.write_text(json.dumps([cookie]), encoding='utf-8')
+    line = f'#HttpOnly_shop.example\tFALSE\t/\tTRUE\t0\tsid\t{SECRET}\t\t\tLax'
+    for number, source in enumerate([path, str(path), json.dumps([cookie]), line, [cookie], {'cookies': [cookie], 'origins': []}]):
+        profiles.save(f'shop-{number}')
+        assert profiles.save_cookies(f'shop-{number}', source).saved == 1
+        assert profiles.read_cookies(f'shop-{number}')['cookies'] == [cookie]
+
+
+def test_cookies_move_with_nothing_in_them(profiles, monkeypatch: pytest.MonkeyPatch):
+    """Скрипт переносит cookies пустого профиля: это ноль, а не ошибка, и браузер ради них не запускается."""
+    browser = fake_launches(monkeypatch)
+    profiles.save('shop-1')
+    profiles.save('shop-2')
+    assert profiles.save_cookies('shop-2', profiles.read_cookies('shop-1')).saved == 0
+    assert not browser.launches
+
+
+@pytest.mark.parametrize(('source', 'error', 'text'), [
+    ('cokies.json', FileNotFoundError, 'cokies.json'),
+    (f'sid={SECRET}; lang=en', ValueError, 'Cookie header'),
+    ('', ValueError, 'empty text'),
+    ({'name': 'sid', 'value': SECRET}, ValueError, 'no cookies in this JSON'),
+])
+def test_wrong_source_of_cookies(profiles, source: object, error: type[Exception], text: str):
+    """Опечатка в пути это отказ с этим путём, а не разбор пути как текста."""
+    profiles.save('shop-1')
+    with pytest.raises(error, match=text):
+        profiles.save_cookies('shop-1', source)
+
+
+def test_cookies_of_wrong_site(profiles):
+    """Не сайт: отказ с примером до того, как запустится браузер."""
+    profiles.save('shop-1')
+    with pytest.raises(ValueError, match=r'is not a site. Write one like shop.example.'):
+        profiles.read_cookies('shop-1', site='my shop')

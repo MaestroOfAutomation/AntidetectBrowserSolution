@@ -1,4 +1,5 @@
 """Примеры и docs/agents.md не расходятся с приложением: синтаксис, пути и параметры, без сети."""
+import ast
 import re
 import subprocess
 from pathlib import Path
@@ -115,12 +116,12 @@ def test_guide_repeats_first_examples(name: str):
 
 
 def test_guide_python_compiles():
-    """Куски Python в docs/agents.md без ошибок синтаксиса."""
+    """Куски Python в docs/agents.md без ошибок синтаксиса, await вне функции там для вставки в main()."""
     blocks = re.findall(r'```python\n(.*?)```', GUIDE_PATH.read_text(encoding='utf-8'), flags=re.DOTALL)
 
     assert blocks
     for block in blocks:
-        compile(source=block, filename='agents.md', mode='exec')
+        compile(source=block, filename='agents.md', mode='exec', flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
 
 
 def test_served_guide_is_same():

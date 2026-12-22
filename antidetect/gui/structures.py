@@ -1,12 +1,12 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import NamedTuple
+from typing import NamedTuple, TypedDict
 
 from antidetect.constants import DEVICE_TABLE
 from antidetect.structures import (
     BrowserKind,
-    TrafficSaving,
+    StartPageKind,
     WebRtcPolicy,
 )
 
@@ -17,6 +17,15 @@ class ScriptExample(NamedTuple):
     """
     language: str
     code: str
+
+
+class ExitNotice(NamedTuple):
+    """
+    Words about an exit IP with their tone and the offer of a new IP.
+    """
+    text: str = ''
+    is_warning: bool = False
+    has_new_ip: bool = False
 
 
 @dataclass
@@ -35,6 +44,7 @@ class ProfileForm:
     geolocation: bool = True
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
     sticky_session: bool = False
+    replaces_session: bool = False
     seed: int = 1
     device_table: int = DEVICE_TABLE
     fingerprint_platform: str = ''
@@ -48,8 +58,8 @@ class ProfileForm:
     window_width: int = 1440
     window_height: int = 900
     extensions: bool = True
+    extension_names: list[str] | None = None
     lean: bool = False
-    save_traffic: TrafficSaving = TrafficSaving.OFF
     cdp: bool = False
     problem_by_field: dict[str, str] = field(default_factory=dict)
 
@@ -67,6 +77,7 @@ class ProxyForm:
     check_after_add: bool = True
     name_prefix: str = 'Profile'
     profile_count: float | None = 1
+    system: str = ''
     only_free_profiles: bool = True
     profile_tag: str | None = None
 
@@ -80,6 +91,8 @@ class SettingsForm:
     chrome_path: str = ''
     abs_path: str = ''
     restore_tabs: bool = True
+    start_page: StartPageKind = StartPageKind.PROFILE
+    start_urls: str = ''
     check_updates: bool = True
 
 
@@ -145,6 +158,39 @@ class SummaryNote(NamedTuple):
     """
     text: str
     tone: str = 'hint'
+
+
+class RouteStop(NamedTuple):
+    """
+    Stop on the way from this computer to a site: 'Sites see', 'Berlin', ['198.51.100.24'].
+    """
+    title: str
+    value: str
+    lines: list[str] = []
+    tone: str = ''
+    country_code: str | None = None
+
+
+class StartColumn(NamedTuple):
+    """
+    Column on the page of a profile, the page puts its own value in place of 'timezone'.
+    """
+    title: str
+    value: str
+    lines: list[str]
+
+
+class StartFacts(TypedDict):
+    """
+    Texts on the page of a profile.
+    """
+    name: str
+    tags: list[str]
+    theme: str
+    computer_offset_min: int
+    route: list[dict[str, object]]
+    notes: list[dict[str, str]]
+    columns: list[dict[str, object]]
 
 
 class FingerprintSummary(NamedTuple):

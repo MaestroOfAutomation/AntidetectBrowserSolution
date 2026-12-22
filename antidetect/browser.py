@@ -8,9 +8,10 @@ import shutil
 import socket
 import subprocess
 import sys
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from time import monotonic, sleep, time, time_ns
+from typing import BinaryIO
 from urllib.parse import urlsplit
 
 import patchright
@@ -30,8 +31,10 @@ from antidetect.constants import (
     ABS_REMOVED_DEFAULT_ARGS,
     ABS_SOCKS5_PROXY_ENV,
     ABS_WEBRTC_IP_ENV,
-    AD_FILTER_FEATURE,
-    AI_MODEL_FEATURE,
+    AI_MODEL_AUDIO_FEATURE,
+    AI_MODEL_AUDIO_GPU_PATTERN,
+    AI_MODEL_CLASS_ARG,
+    AI_MODEL_CPU_AUDIO_FEATURE,
     AXES_TABLE,
     BROWSERS_DIR,
     BROWSERS_PATH_ENV,
@@ -39,16 +42,20 @@ from antidetect.constants import (
     CHROME_LOCK_FILE,
     CHROME_PATHS_BY_PLATFORM,
     CHROMIUM_MISSING_HINT,
+    CLIENT_HINTS_ENV,
     CONTAINER_HOST_PATTERN,
     CONTAINER_MARK_PATHS,
     COUNTRY_ARG,
     CPU_TIER_PREFERENCE,
     DATABASE_LOCKS_PATTERN,
+    DEVTOOLS_EXTENSION_FLAG,
     DNS_UPGRADE_FEATURE,
     DRIVER_FEATURE,
     EDITING_ARG_BY_PLATFORM,
-    EXTENSION_PROXY_PERMISSION,
-    EXTENSION_PROXY_WARNING,
+    EXTENSION_COMMANDS_VERSION,
+    EXTENSION_FAILED_WARNING,
+    EXTENSION_SWITCH_BY_BROWSER,
+    EXTENSION_WARNING_BY_PERMISSION,
     EXTENSIONS_EXCEPT_FEATURE,
     FIELD_TRIALS,
     FINGERPRINT_FILE,
@@ -57,6 +64,8 @@ from antidetect.constants import (
     FINGERPRINT_PLATFORM_NAMES,
     FOLDER_KEY_MAJOR_VERSION,
     HEADLESS_ABS_WARNING,
+    HEADLESS_TRACE_ABS_WARNING,
+    HEADLESS_TRACE_WARNING,
     HEADLESS_WARNING,
     HOST_DEVICE,
     IDENTITY_PROBLEM_TEXT,
@@ -64,46 +73,63 @@ from antidetect.constants import (
     INSTALLATION_MARKER_FILE,
     LEAN_ARGS,
     LEAN_FIRST_START_ARGS,
+    LINUX_VERSION_BY_ABS_VERSION,
     MAC_FEATURES_BY_PLATFORM,
     MAC_SHADER_CACHE_ARG,
     MAC_WINDOW_OFFSET,
     MISSING_EXECUTABLE_TEXT,
+    NETWORK_SANDBOX_FEATURE,
     NO_SANDBOX_ENV,
     OPEN_IN_CONTAINER_TEXT,
+    OPEN_ON_COMPUTER_TEXT,
     PAINT_HOLDING_FEATURE,
     PATCHRIGHT_FEATURES_END,
     PATCHRIGHT_FEATURES_START,
+    PERSON_EXTENSION_LOCATIONS,
+    PLATFORM_TITLE_BY_NAME,
     REMOVED_DEFAULT_ARGS,
     RESOLVER_RULES_ARG,
     RESTORE_ON_STARTUP_LAST,
+    SANDBOX_REFUSED_PATTERN,
+    SCREEN_INFO_ARG,
+    SCREEN_INFO_VERSION,
     SEED_OFF_VALUES,
     SOCKS_RESOLVER_RULES_ARG,
     TASKBAR_HEIGHT_BY_PLATFORM,
-    TRAFFIC_ARGS,
-    TRAFFIC_EXTENSION_DIR,
     UPTIME_FEATURE,
     WEBRTC_PROXY_ONLY_POLICY,
     WINDOW_OFFSET,
     WINDOW_SIZES,
+    WINDOWLESS_LINUX_ARGS,
+    WINDOWS_ADMIN_ARG,
     WINDOWS_CHROME_LOCK_FILE,
 )
 from antidetect.cookies import CookieConverter
 from antidetect.device import DeviceCatalog, HostDevice
+from antidetect.display import ClientHintsReader, DisplayPicker
+from antidetect.driver import DriverPatcher
+from antidetect.extension_files import (
+    ExtensionFormatError,
+    ExtensionManifest,
+    ExtensionReader,
+)
 from antidetect.geo import GeoLocator
 from antidetect.store import Store
 from antidetect.structures import (
     AbsBuild,
     BrowserKind,
+    ClientHints,
     DevicePreset,
+    Extension,
     FieldTrial,
     FingerprintPlatform,
     GeoInfo,
+    HeadlessDisplay,
     LaunchOptions,
     LaunchPlan,
     Profile,
     Proxy,
     Settings,
-    TrafficSaving,
     WebRtcPolicy,
 )
 from antidetect.windows import WindowsIdentity
@@ -124,7 +150,13 @@ class FingerprintConfigError(ValueError):
     """
 
 
-class OpenInContainerError(RuntimeError):
+class OpenOnComputerError(RuntimeError):
+    """
+    Another computer has the browser of a profile open.
+    """
+
+
+class OpenInContainerError(OpenOnComputerError):
     """
     Another container has the browser of a profile open.
     """
@@ -165,42 +197,55 @@ class ChromeProcess:
 
         return int(raw_pid)
 
-    def _find_container(self) -> str | None:
+    def _find_other_host(self) -> str | None:
         """
-        Find the name of another container in the lock of the folder.
+        Find the name of another computer or container in the lock of the folder.
         """
-        if not any(path.exists() for path in CONTAINER_MARK_PATHS):
-            return None
-
+        # A Mac gets another name with another network too: 'MacBook-Pro.local' -> 'mac.fritz.box'.
         host, _ = self._read_lock()
-        if (
-                host == socket.gethostname()
-                or not re.fullmatch(CONTAINER_HOST_PATTERN, host)
-        ):
-            return None
 
-        return host
+        return host if host and host != socket.gethostname() else None
 
-    def _has_open_databases(self) -> bool:
+    @staticmethod
+    def _is_locked(lock_path: Path) -> bool:
         """
-        Check if a Chrome of any container on this computer has the databases of the folder open.
+        Check if a running Chrome holds a lock file of its databases.
         """
-        for lock_path in self.browser_path.glob(DATABASE_LOCKS_PATTERN):
-            with lock_path.open('r+b') as lock_file:
-                try:
-                    fcntl.lockf(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            lock_file: BinaryIO = lock_path.open('r+b')
 
-                except OSError:
-                    return True
+        except OSError:
+            return False
+
+        with lock_file:
+            try:
+                fcntl.lockf(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            except (BlockingIOError, PermissionError):
+                # Another Linux computer on an SMB drive: '[Errno 13] Permission denied'.
+                return True
+
+            except OSError:
+                # A Mac has no locks on an SMB drive: '[Errno 45] Operation not supported'.
+                return False
 
         return False
 
+    def _has_open_databases(self) -> bool:
+        """
+        Check if a Chrome has the databases of the folder open, one of another container too.
+        """
+        return any(
+            self._is_locked(lock_path)
+            for lock_path in self.browser_path.glob(DATABASE_LOCKS_PATTERN)
+        )
+
     def take_over_lock(self):
         """
-        Delete the lock of a container that is gone, refuse the folder of a running one.
+        Delete the lock of a container that is gone, refuse the folder of a running browser.
         """
-        container: str | None = self._find_container()
-        if not container:
+        host: str | None = self._find_other_host()
+        if not host or sys.platform == 'win32':
             return
 
         lock_path: Path = self.browser_path / CHROME_LOCK_FILE
@@ -211,13 +256,22 @@ class ChromeProcess:
                 self.database_timeout_s,
                 max(0.0, self.database_timeout_s - lock_age_s),
             ))
+        is_container: bool = bool(
+            re.fullmatch(CONTAINER_HOST_PATTERN, host),
+        )
         if self._has_open_databases():
-            raise OpenInContainerError(
-                OPEN_IN_CONTAINER_TEXT.format(container=container),
+            if is_container:
+                raise OpenInContainerError(
+                    OPEN_IN_CONTAINER_TEXT.format(container=host),
+                )
+
+            raise OpenOnComputerError(
+                OPEN_ON_COMPUTER_TEXT.format(computer=host),
             )
 
-        lock_path.unlink(missing_ok=True)
-        logger.info('Lock of a removed container deleted', container=container)
+        if is_container and any(path.exists() for path in CONTAINER_MARK_PATHS):
+            lock_path.unlink(missing_ok=True)
+            logger.info('Lock of a removed container deleted', container=host)
 
     def is_running(self) -> bool:
         """
@@ -228,7 +282,7 @@ class ChromeProcess:
 
         if self.pid is None:
             return (
-                self._find_container() is not None
+                self._find_other_host() is not None
                 and self._has_open_databases()
             )
 
@@ -383,21 +437,23 @@ class ChromeSetup:
 
     def find_browser_version(self, browser: BrowserKind) -> str | None:
         """
-        Find the version of an installed browser, None for one that keeps it in no file.
+        Find the version of an installed browser, None for one that does not tell it.
         """
         if browser is BrowserKind.CHROMIUM:
             return self._parse_bundled_chromium()['browserVersion']
 
-        binary_path: str | None = self.find_chrome_path()
-        if browser is BrowserKind.ABS:
-            build: AbsBuild | None = AbsInstallation().find_newest_build()
-            if build and not self.settings.abs_path:
-                return build.version
+        if browser is BrowserKind.CHROME:
+            version: tuple[int, ...] | None = self._find_chrome_version()
 
-            binary_path = self.find_abs_path()
+            return '.'.join(map(str, version)) if version else None
+
+        build: AbsBuild | None = AbsInstallation().find_newest_build()
+        if build and not self.settings.abs_path:
+            return build.version
+
         try:
             return str(
-                self._read_app_info(Path(binary_path or ''))['CFBundleShortVersionString'],
+                self._read_app_info(Path(self.find_abs_path() or ''))['CFBundleShortVersionString'],
             )
 
         except (OSError, KeyError, ValueError):
@@ -422,14 +478,7 @@ class ChromeSetup:
         """
         Check if abs takes the identity of a profile: without a seed it ignores every key.
         """
-        if profile.browser is not BrowserKind.ABS:
-            return False
-
-        seed: JsonValue = profile.fingerprint_config.get('seed', profile.seed)
-        if seed is None:
-            return False
-
-        return str(seed).lower() not in SEED_OFF_VALUES
+        return DeviceCatalog.is_identity_enabled(profile)
 
     def is_identity_native(self, profile: Profile) -> bool:
         """
@@ -441,60 +490,88 @@ class ChromeSetup:
         return self._is_abs_since(ABS_IDENTITY_VERSION)
 
     @staticmethod
-    def list_proxy_extensions(plan: LaunchPlan) -> list[str]:
+    def list_extensions_with(plan: LaunchPlan, permission: str) -> list[str]:
         """
-        Return the extensions of a profile that may change its proxy.
+        Return the extensions of a profile that may show sites the real IP with a permission.
         """
         # abs from 159.0.8154.113 on ignores chrome.proxy.settings.set() of an extension while a
-        # profile with an identity has a proxy.
+        # profile with an identity has a proxy, and its WebRTC sends no UDP past the proxy.
         if ChromeSetup(plan.settings).is_identity_native(plan.profile):
             return []
 
         # Chrome keeps them in Default/Extensions/<id>/<version>/manifest.json.
         store_path: Path = plan.user_data_dir / 'Default' / 'Extensions'
-        manifest_paths: list[Path] = [
-            *(Path(path) / 'manifest.json' for path in plan.extension_paths),
-            *sorted(store_path.glob('*/*/manifest.json')),
+        folders: list[Path] = [
+            *(Path(path) for path in plan.extension_paths),
+            *sorted(store_path.glob('*/*')),
         ]
-        names: list[str] = []
-        for manifest_path in manifest_paths:
+        titles: list[str] = []
+        for folder in folders:
+            is_from_store: bool = folder.is_relative_to(store_path)
             try:
-                manifest: dict = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
+                extension: Extension = ExtensionManifest(
+                    partial(ExtensionReader.read_file, folder),
+                ).generate_extension(
+                    path=folder.parent if is_from_store else folder,
+                    is_shared=False,
+                )
 
-            except (OSError, ValueError):
+            except (OSError, ExtensionFormatError):
                 continue
 
-            permissions: list = [
-                *manifest.get('permissions', []),
-                *manifest.get('optional_permissions', []),
-            ]
-            if EXTENSION_PROXY_PERMISSION not in permissions:
-                continue
+            if permission in extension.permissions:
+                titles.append(extension.title)
 
-            name: str = str(manifest.get('name', ''))
-            # The name of a translated extension is a key: '__MSG_appName__'.
-            if not name or name.startswith('__MSG_'):
-                name = manifest_path.parent.name
-                if manifest_path.is_relative_to(store_path):
-                    name = manifest_path.parent.parent.name
-            names.append(name)
-
-        return list(dict.fromkeys(names))
+        return list(dict.fromkeys(titles))
 
     @staticmethod
-    def list_warnings(plan: LaunchPlan) -> list[str]:
+    def is_headless_mode(plan: LaunchPlan) -> bool:
+        """
+        Check if a browser without a window gets --headless.
+        """
+        is_usual_mode: bool = (
+            sys.platform == 'linux'
+            and plan.headless_display is not None
+        )
+
+        return plan.headless and not is_usual_mode
+
+    def _find_headless_warning(self, plan: LaunchPlan) -> str | None:
+        """
+        Find what sites can notice about a browser without a window, None when it is nothing.
+        """
+        is_identity: bool = self.is_identity_enabled(plan.profile)
+        if is_identity or not self.is_headless_mode(plan):
+            return None
+
+        has_abs: bool = bool(AbsInstallation().determine_target())
+        if not plan.headless_display:
+            return HEADLESS_ABS_WARNING if has_abs else HEADLESS_WARNING
+
+        return (
+            HEADLESS_TRACE_ABS_WARNING
+            if has_abs
+            else HEADLESS_TRACE_WARNING
+        )
+
+    def list_warnings(self, plan: LaunchPlan) -> list[str]:
         """
         Return what sites can notice about a browser, each with what to do about it.
         """
         warnings: list[str] = []
-        if plan.headless and not ChromeSetup.is_identity_enabled(plan.profile):
-            has_abs: bool = bool(AbsInstallation().determine_target())
-            warnings.append(
-                HEADLESS_ABS_WARNING if has_abs else HEADLESS_WARNING,
+        headless_warning: str | None = self._find_headless_warning(plan)
+        if headless_warning:
+            warnings.append(headless_warning)
+        if not plan.browser_proxy:
+            return warnings
+
+        for permission, warning in EXTENSION_WARNING_BY_PERMISSION.items():
+            names: list[str] = self.list_extensions_with(
+                plan=plan,
+                permission=permission,
             )
-        names: list[str] = ChromeSetup.list_proxy_extensions(plan)
-        if plan.browser_proxy and names:
-            warnings.append(EXTENSION_PROXY_WARNING.format(names=', '.join(names)))
+            if names:
+                warnings.append(warning.format(names=', '.join(names)))
 
         return warnings
 
@@ -502,10 +579,30 @@ class ChromeSetup:
         """
         Check if a window needs --test-type to hide the bar about unsupported switches.
         """
-        if plan.headless:
+        # With --test-type Google Chrome has none of the 19 Google voices of speechSynthesis.
+        if plan.headless or plan.profile.browser is BrowserKind.CHROME:
             return False
 
         return not self.is_identity_enabled(plan.profile) or not self.is_sandbox_allowed()
+
+    @staticmethod
+    def has_switch_bar(plan: LaunchPlan) -> bool:
+        """
+        Check if the first tab opens with the bar about an unsupported switch.
+        """
+        return plan.profile.browser is BrowserKind.CHROME and not plan.headless
+
+    @staticmethod
+    def is_alone_in_history(history: dict[str, JsonValue], url: str) -> bool:
+        """
+        Check if a tab has only this address in its history.
+        """
+        urls: list[str] = [
+            entry['userTypedURL']
+            for entry in history['entries']
+        ]
+
+        return urls == [url]
 
     def find_chrome_path(self) -> str | None:
         """
@@ -520,6 +617,21 @@ class ChromeSetup:
                 return chrome_path
 
         return shutil.which('google-chrome') or shutil.which('google-chrome-stable')
+
+    @staticmethod
+    @lru_cache(maxsize=1)
+    def _ask_chrome_version(chrome_path: str, changed_at_ns: int) -> str:
+        """
+        Return what Chrome on Linux says about its version: 'Google Chrome 159.0.8154.110 '.
+        """
+        completed: subprocess.CompletedProcess[str] = subprocess.run(
+            [chrome_path, '--version'],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+        )
+
+        return completed.stdout
 
     def _find_chrome_version(self) -> tuple[int, ...] | None:
         """
@@ -541,14 +653,12 @@ class ChromeSetup:
                 paths: list[Path] = list(Path(chrome_path).parent.iterdir())
                 version_text = ' '.join(path.name for path in paths)
             else:
-                completed: subprocess.CompletedProcess[str] = subprocess.run(
-                    [chrome_path, '--version'],
-                    capture_output=True,
-                    text=True,
-                    timeout=5.0,
+                # An update replaces the files of /opt/google/chrome.
+                folder_path: Path = Path(chrome_path).resolve().parent
+                version_text = self._ask_chrome_version(
+                    chrome_path=chrome_path,
+                    changed_at_ns=folder_path.stat().st_mtime_ns,
                 )
-                # 'Google Chrome 159.0.8154.110 '
-                version_text = completed.stdout
 
         except (OSError, ValueError, subprocess.SubprocessError):
             return None
@@ -587,7 +697,11 @@ class ChromeSetup:
         if browser is BrowserKind.ABS or self.settings.is_browser_chosen:
             return browser
 
-        if browser is BrowserKind.CHROMIUM and self.find_chrome_path():
+        if (
+                browser is BrowserKind.CHROMIUM
+                and not self.settings.is_chromium_automatic
+                and self.find_chrome_path()
+        ):
             # Trap: 2.10 saved no choice, it picked Chromium by itself without Google Chrome.
             return browser
 
@@ -697,6 +811,16 @@ class ChromeSetup:
         return MISSING_EXECUTABLE_TEXT in str(error)
 
     @staticmethod
+    def is_sandbox_refused(error: Exception) -> bool:
+        """
+        Check if a launch error of patchright says that the system forbids the sandbox.
+        """
+        return bool(re.search(
+            pattern=SANDBOX_REFUSED_PATTERN,
+            string=str(error),
+        ))
+
+    @staticmethod
     def find_identity_problem(error: Exception) -> str | None:
         """
         Find in a launch error of patchright why abs refused the identity file, None for another
@@ -785,10 +909,7 @@ class ChromeSetup:
         """
         Return the OS of the identity: the profile's own, else the one of this computer.
         """
-        if profile.fingerprint_platform:
-            return profile.fingerprint_platform
-
-        return FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform, FingerprintPlatform.WINDOWS)
+        return DeviceCatalog.determine_platform(profile)
 
     @staticmethod
     def determine_foreign_platform(profile: Profile) -> FingerprintPlatform | None:
@@ -884,6 +1005,70 @@ class ChromeSetup:
 
         return profile.device_table
 
+    def _generate_shown_keys(self, profile: Profile) -> dict[str, JsonValue]:
+        """
+        Generate the device keys that an identity shows, only its own ones for this computer.
+        """
+        platform: FingerprintPlatform | None = self.determine_device_platform(
+            profile,
+        )
+        if not platform:
+            return profile.fingerprint_config
+
+        return DeviceCatalog().generate_device_keys(
+            profile=profile,
+            platform=platform,
+        )
+
+    def determine_shown_memory(self, profile: Profile) -> int:
+        """
+        Return the navigator.deviceMemory of an identity in GB.
+        """
+        keys: dict[str, JsonValue] = self._generate_shown_keys(profile)
+        memory_gb: JsonValue = keys.get('device_memory')
+        # abs goes on without a wrong value: {"device_memory": "much"}.
+        if str(memory_gb).isdigit():
+            return int(memory_gb)
+
+        return HostDevice.round_device_memory(HostDevice.determine_memory_mb())
+
+    def has_audio_model(self, profile: Profile) -> bool:
+        """
+        Check if the language model of Chrome takes sound on the claimed device.
+        """
+        if not self.is_identity_enabled(profile):
+            return False
+
+        if self.determine_platform(profile) is FingerprintPlatform.MACOS:
+            return self.determine_shown_memory(profile) >= 16
+
+        if not self.is_identity_native(profile):
+            return False
+
+        gpu_renderer: JsonValue = self._generate_shown_keys(profile).get('gpu_renderer')
+
+        return bool(re.search(AI_MODEL_AUDIO_GPU_PATTERN, str(gpu_renderer)))
+
+    def is_model_class_needed(self, profile: Profile) -> bool:
+        """
+        Check if Chrome runs its language model on the claimed device and abs would refuse it.
+        """
+        if not self.is_identity_enabled(profile):
+            return False
+
+        if self.determine_platform(profile) is FingerprintPlatform.MACOS:
+            return True
+
+        # Chromium takes every computer from this memory on, without a look at the GPU.
+        lowest_memory_mb: int = 15000
+        if HostDevice.determine_memory_mb() >= lowest_memory_mb:
+            return False
+
+        if self.has_audio_model(profile):
+            return True
+
+        return self.determine_shown_memory(profile) * 1024 >= lowest_memory_mb
+
     def determine_screen(
         self,
         profile: Profile,
@@ -910,10 +1095,46 @@ class ChromeSetup:
 
         return device.screen_width, device.screen_height
 
+    @staticmethod
+    def generate_computer_title() -> str:
+        """
+        Generate the name of this computer: 'This Mac', 'This computer'.
+        """
+        return 'This Mac' if sys.platform == 'darwin' else 'This computer'
+
+    def generate_device_title(self, profile: Profile) -> str:
+        """
+        Generate the device that sites see: 'Windows · Laptop · Core i7-13650HX',
+        'MacBook Pro 16″ · M3 Pro', 'This Mac'.
+        """
+        platform: FingerprintPlatform | None = self.determine_device_platform(
+            profile,
+        )
+        if not platform:
+            return self.generate_computer_title()
+
+        catalog: DeviceCatalog = DeviceCatalog()
+        device: DevicePreset = catalog.determine_device(
+            profile=profile,
+            platform=platform,
+        )
+        parts: list[str] = device.label.split(' · ')
+        if self.is_other_mac(profile):
+            # A site sees 18 GB as 16, and a window has the real display.
+            model: str = re.sub(r' (\d+)$', r' \1″', parts[0])
+
+            return f'{model} · {parts[1]}'
+
+        gpu_label: str = catalog.generate_gpu_label(device.gpu_renderer)
+        # Some labels name the graphics: 'Laptop · Intel UHD Graphics 620' -> 'Laptop'.
+        titles: list[str] = [part for part in parts if part != gpu_label]
+
+        return ' · '.join([PLATFORM_TITLE_BY_NAME[platform], *titles])
+
     def determine_window(
         self,
         profile: Profile,
-        user_data_dir: Path,
+        is_first_start: bool,
         headless: bool,
         screen: tuple[int, int] | None,
     ) -> tuple[int, int] | None:
@@ -941,7 +1162,6 @@ class ChromeSetup:
 
             return random.Random(profile.seed).choice(fitting_sizes)
 
-        is_first_start: bool = not (user_data_dir / 'Local State').exists()
         if not is_first_start and not headless:
             return None
 
@@ -997,9 +1217,10 @@ class ChromeSetup:
             profile=profile,
             headless=headless,
         )
+        is_first_start: bool = not Store.is_browser_started(user_data_dir)
         window: tuple[int, int] | None = self.determine_window(
             profile=profile,
-            user_data_dir=user_data_dir,
+            is_first_start=is_first_start,
             headless=headless,
             screen=screen,
         )
@@ -1012,6 +1233,9 @@ class ChromeSetup:
                 profile=profile,
                 geo=geo,
             )
+        abs_build: str | None = None
+        if profile.browser is BrowserKind.ABS:
+            abs_build = self.find_browser_version(BrowserKind.ABS)
 
         return LaunchPlan(
             profile=profile,
@@ -1035,6 +1259,8 @@ class ChromeSetup:
             headless=headless,
             cdp=cdp or profile.cdp,
             extension_paths=extension_paths if profile.extensions else [],
+            is_first_start=is_first_start,
+            abs_build=abs_build,
         )
 
     @staticmethod
@@ -1103,8 +1329,11 @@ class ChromeSetup:
         ]
         if plan.headless:
             features.append(PAINT_HOLDING_FEATURE)
-        if plan.profile.save_traffic is not TrafficSaving.OFF:
-            features.append(AD_FILTER_FEATURE)
+        if self.has_audio_model(plan.profile):
+            audio_feature: str = AI_MODEL_CPU_AUDIO_FEATURE
+            if self.is_model_class_needed(plan.profile):
+                audio_feature = AI_MODEL_AUDIO_FEATURE
+            features.append(audio_feature)
 
         return [DRIVER_FEATURE, *features] if features else []
 
@@ -1123,14 +1352,13 @@ class ChromeSetup:
         # brings the real one back.
         if not is_native or 'clock' in str(own_surfaces).lower():
             features.append(UPTIME_FEATURE)
-        # Google Chrome 158 ignores --load-extension. --disable-extensions-except loads the folders
-        # once this feature is off.
+        # Google Chrome loads the folders of --disable-extensions-except once this feature is off.
         if plan.extension_paths and plan.profile.browser is BrowserKind.CHROME:
             features.append(EXTENSIONS_EXCEPT_FEATURE)
+        if sys.platform == 'win32' and plan.profile.browser is BrowserKind.CHROMIUM:
+            features.append(NETWORK_SANDBOX_FEATURE)
         if plan.browser_proxy and plan.profile.browser is BrowserKind.ABS:
             features.append(DNS_UPGRADE_FEATURE)
-        if plan.profile.save_traffic is not TrafficSaving.OFF:
-            features.append(AI_MODEL_FEATURE)
         for trial in field_trials:
             if not trial.is_enabled:
                 features += trial.features
@@ -1145,25 +1373,110 @@ class ChromeSetup:
         return features
 
     @staticmethod
-    def is_window_saved(plan: LaunchPlan) -> bool:
+    def _has_person_extensions(user_data_dir: Path) -> bool:
         """
-        Check if Chrome opens its main window in the size of the plan by itself.
+        Check if a person added extensions to a profile inside its browser.
         """
-        preferences_path: Path = plan.user_data_dir / 'Default' / 'Preferences'
-        try:
-            preferences: dict = json.loads(preferences_path.read_text(encoding='utf-8'))
+        records: list[dict] = []
+        # Chrome on Linux keeps them in Preferences, on macOS and Windows in the signed file.
+        for file_name in ('Preferences', 'Secure Preferences'):
+            path: Path = user_data_dir / 'Default' / file_name
+            try:
+                preferences: dict = json.loads(path.read_text(encoding='utf-8'))
 
-        except (OSError, ValueError):
-            return False
+            except (OSError, ValueError):
+                continue
 
-        placement: dict[str, int] | None = preferences.get('browser', {}).get('window_placement')
-        if not placement or placement['maximized']:
-            return False
+            # {"location": 1, "creation_flags": 9, "was_installed_by_default": false, ...} by id.
+            records += preferences.get('extensions', {}).get('settings', {}).values()
 
-        width: int = placement['right'] - placement['left']
-        height: int = placement['bottom'] - placement['top']
+        return any(
+            record.get('location') in PERSON_EXTENSION_LOCATIONS
+            and not record.get('creation_flags', 0) & DEVTOOLS_EXTENSION_FLAG
+            and not record.get('was_installed_by_default')
+            for record in records
+        )
 
-        return (width, height) == plan.window
+    def _list_switch_extensions(self, plan: LaunchPlan) -> list[str]:
+        """
+        Return the folders of unpacked extensions that go into a switch, DevTools loads the others.
+        """
+        # Chrome reads '/ext/a,b' as two folders.
+        paths: list[str] = [path for path in plan.extension_paths if ',' not in path]
+        if not paths or plan.profile.browser is not BrowserKind.CHROME:
+            return paths
+
+        version: tuple[int, ...] | None = self._find_chrome_version()
+        if version and version < EXTENSION_COMMANDS_VERSION:
+            return paths
+
+        is_alone: bool = (
+            paths == plan.extension_paths
+            and not self._has_person_extensions(plan.user_data_dir)
+        )
+
+        return paths if is_alone else []
+
+    @staticmethod
+    def list_missing_extensions(plan: LaunchPlan, listed: dict) -> list[str]:
+        """
+        Return the folders of unpacked extensions that DevTools does not list.
+        """
+        # {"extensions": [{"name": "Own", "path": "/ext/a", "enabled": true, ...}]}
+        loaded_paths: set[Path] = {
+            Path(extension['path']).resolve()
+            for extension in listed['extensions']
+        }
+
+        return [
+            path
+            for path in plan.extension_paths
+            if Path(path).resolve() not in loaded_paths
+        ]
+
+    @staticmethod
+    def drop_extensions(
+        plan: LaunchPlan,
+        failed_paths: list[str],
+    ) -> LaunchPlan:
+        """
+        Return the plan without the folders of extensions that did not load.
+        """
+        loaded_paths: list[str] = [
+            path
+            for path in plan.extension_paths
+            if path not in failed_paths
+        ]
+
+        return plan._replace(extension_paths=loaded_paths)
+
+    @staticmethod
+    def generate_extension_warnings(error_by_path: dict[str, str]) -> list[str]:
+        """
+        Generate the warnings about extensions that did not load.
+        """
+        # 'CDPSession.send: Protocol error (Extensions.loadUnpacked): Manifest is not valid JSON.'
+        # A folder of Linux can have a name that is not UTF-8, JSON does not take it: 'caf\udce9'.
+        return [
+            EXTENSION_FAILED_WARNING.format(
+                name=Path(path).name.encode(errors='replace').decode(),
+                reason=error_text.rpartition('(Extensions.loadUnpacked): ')[2],
+            )
+            for path, error_text in error_by_path.items()
+        ]
+
+    @staticmethod
+    def _generate_screen_info(display: HeadlessDisplay) -> str:
+        """
+        Generate the switch with the display of Chrome without a window, in its physical pixels.
+        """
+        return SCREEN_INFO_ARG.format(
+            width=round(display.width * display.scale),
+            height=round(display.height * display.scale),
+            scale=f'{display.scale:g}',
+            top=round(display.menu_bar_height * display.scale),
+            bottom=round(display.taskbar_height * display.scale),
+        )
 
     def generate_args(self, plan: LaunchPlan) -> list[str]:
         """
@@ -1172,35 +1485,37 @@ class ChromeSetup:
         # Chrome deletes the cookies without an expiry date, which hold the login of many sites, at
         # every start that does not go on with the last session.
         args: list[str] = ['--restore-last-session']
-        # Chrome gives the size to its popups too: window.open(url, '', 'width=500,height=400') of a
-        # page opens at 1536x930. Headless Chrome cuts a saved window to its 800x600 screen.
-        if plan.window and (plan.headless or not self.is_window_saved(plan)):
+        # Headless Chrome cuts a saved window to its 800x600 screen. With this switch its popups are
+        # large too: window.open(url, '', 'width=500,height=400') of a page opens at 1536x930.
+        if plan.window and plan.headless and not plan.headless_display:
             args.append(f'--window-size={plan.window[0]},{plan.window[1]}')
+        if plan.headless_display:
+            args.append(self._generate_screen_info(plan.headless_display))
+        if plan.headless and not self.is_headless_mode(plan):
+            args += WINDOWLESS_LINUX_ARGS
+        if plan.client_hints:
+            args.append(f'--user-agent={plan.client_hints.user_agent}')
         # Chrome on macOS takes the UI language from the system and ignores --lang.
         if plan.languages and sys.platform != 'darwin':
             args.append(f'--lang={plan.languages[0]}')
         if plan.cdp:
             args.append('--remote-debugging-port=0')
+        if sys.platform == 'win32':
+            args.append(WINDOWS_ADMIN_ARG)
         # Chrome drops keys, clicks and wheel turns that come before the first paint of a page. In a
         # window they come from a person, and a page could see one that was not dropped.
         if plan.headless:
             args.append('--allow-pre-commit-input')
-        # Chrome hides its bar about unsupported switches with --test-type: patchright passes
+        # Chromium hides its bar about unsupported switches with --test-type: patchright passes
         # --disable-blink-features=AutomationControlled and --no-sandbox, both raise it.
         if self.is_test_type_needed(plan):
             args.append('--test-type')
-        if plan.extension_paths:
-            extension_paths: list[str] = list(plan.extension_paths)
-            # Chrome with --disable-extensions-except turns off an extension of the driver.
-            if plan.profile.save_traffic is TrafficSaving.MAXIMUM:
-                extension_paths.append(
-                    str(plan.user_data_dir / TRAFFIC_EXTENSION_DIR),
-                )
-            joined_paths: str = ','.join(extension_paths)
-            args += [
-                f'--disable-extensions-except={joined_paths}',
-                f'--load-extension={joined_paths}',
-            ]
+        switch_paths: list[str] = self._list_switch_extensions(plan)
+        if switch_paths:
+            switch: str = EXTENSION_SWITCH_BY_BROWSER[plan.profile.browser]
+            args.append(f'{switch}={",".join(switch_paths)}')
+            # Chrome waits at its start until a person closes 'Extension error' about a folder.
+            args.append('--noerrdialogs')
         field_trials: list[FieldTrial] = self._list_field_trials(plan)
         enabled_features: list[str] = self.determine_enabled_features(
             plan=plan,
@@ -1225,6 +1540,8 @@ class ChromeSetup:
         is_identity: bool = self.is_identity_enabled(plan.profile)
         if platform and is_identity and not is_native:
             args.append(EDITING_ARG_BY_PLATFORM[platform])
+        if self.is_model_class_needed(plan.profile):
+            args.append(AI_MODEL_CLASS_ARG)
         if plan.browser_proxy and plan.profile.browser is not BrowserKind.ABS:
             proxy_host: str = self.determine_proxy_host(plan.browser_proxy)
             args.append(RESOLVER_RULES_ARG.format(host=proxy_host))
@@ -1236,10 +1553,8 @@ class ChromeSetup:
             args.append('--allow-legacy-extension-manifests')
         if plan.profile.lean:
             args += LEAN_ARGS
-        if plan.profile.lean and not (plan.user_data_dir / 'Local State').exists():
+        if plan.profile.lean and plan.is_first_start:
             args += LEAN_FIRST_START_ARGS
-        if plan.profile.save_traffic is not TrafficSaving.OFF:
-            args += TRAFFIC_ARGS
 
         return args
 
@@ -1276,6 +1591,16 @@ class ChromeSetup:
             )
 
         return keys
+
+    def _find_linux_version(self, profile: Profile) -> str | None:
+        """
+        Find the version of Chrome for Linux that a Linux identity names, None for that of abs.
+        """
+        if self.determine_platform(profile) is not FingerprintPlatform.LINUX:
+            return None
+        abs_version: tuple[int, ...] = self._find_abs_version() or ()
+
+        return LINUX_VERSION_BY_ABS_VERSION.get(abs_version[:4])
 
     def generate_fingerprint(self, plan: LaunchPlan) -> dict[str, JsonValue]:
         """
@@ -1321,8 +1646,13 @@ class ChromeSetup:
             fingerprint['locale'] = ','.join(plan.languages)
         if plan.geolocation:
             fingerprint['geolocation'] = f'{plan.geolocation[0]},{plan.geolocation[1]}'
+        elif not plan.profile.geolocation:
+            fingerprint['geolocation'] = 'real'
         if plan.webrtc_ip:
             fingerprint['webrtc_ip'] = plan.webrtc_ip
+        linux_version: str | None = self._find_linux_version(plan.profile)
+        if linux_version:
+            fingerprint['brand_version'] = linux_version
         # abs skips a null key: {"webrtc_ip": null} leaves WebRTC without candidates again.
         fingerprint.update(plan.profile.fingerprint_config)
 
@@ -1338,6 +1668,11 @@ class ChromeSetup:
         env.pop(ABS_WEBRTC_IP_ENV, None)
         if plan.timezone and sys.platform != 'win32':
             env['TZ'] = plan.timezone
+        # Chrome on Linux ignores --lang: Intl says en-US while navigator.languages says de-DE.
+        if plan.languages and sys.platform == 'linux':
+            env['LANGUAGE'] = plan.languages[0]
+        if plan.client_hints:
+            env[CLIENT_HINTS_ENV] = json.dumps(plan.client_hints.metadata)
         if plan.profile.browser is not BrowserKind.ABS or not plan.proxy:
             return env
 
@@ -1358,6 +1693,11 @@ class ChromeSetup:
         # it would put the window right at the menu bar, its own first window is lower.
         if sys.platform != 'darwin':
             return WINDOW_OFFSET, WINDOW_OFFSET
+
+        if plan.headless_display:
+            top: int = plan.headless_display.menu_bar_height + MAC_WINDOW_OFFSET
+
+            return MAC_WINDOW_OFFSET, top
 
         display: str = HostDevice.determine_main_display()
         menu_bar_height: int = HostDevice.determine_menu_bar_height(display)
@@ -1385,6 +1725,40 @@ class ChromeSetup:
             place.randint(WINDOW_OFFSET, max(WINDOW_OFFSET, last_left)),
             place.randint(menu_bar_height, max(menu_bar_height, last_top)),
         )
+
+    def _generate_placement(
+        self,
+        plan: LaunchPlan,
+        saved: dict[str, int | bool],
+    ) -> dict[str, int | bool]:
+        """
+        Generate the place and the size of the main window the way Chrome keeps them.
+        """
+        placement: dict[str, int | bool] = dict(saved)
+        if plan.window:
+            left, top = (
+                (saved['left'], saved['top'])
+                if saved
+                else self.determine_window_origin(plan)
+            )
+            placement |= {
+                'left': left,
+                'top': top,
+                'right': left + plan.window[0],
+                'bottom': top + plan.window[1],
+                'maximized': False,
+            }
+        if plan.profile.browser is BrowserKind.ABS:
+            return placement
+
+        # Chrome fits a window into the display only when the saved work area is another one, else
+        # 1680x1050 at 10, 10 goes under the taskbar of a display of 1920x1080.
+        work_area: dict[str, int] = {
+            f'work_area_{side}': placement[side]
+            for side in ('left', 'top', 'right', 'bottom')
+        }
+
+        return placement | work_area
 
     def write_preferences(self, plan: LaunchPlan):
         """
@@ -1426,16 +1800,16 @@ class ChromeSetup:
             webrtc_preferences.pop('multiple_routes_enabled', None)
             webrtc_preferences.pop('nonproxied_udp_enabled', None)
         browser_preferences: dict = preferences.setdefault('browser', {})
-        is_window_new: bool = 'window_placement' not in browser_preferences
-        if plan.window and is_window_new and not plan.headless:
-            left, top = self.determine_window_origin(plan)
-            browser_preferences['window_placement'] = {
-                'left': left,
-                'top': top,
-                'right': left + plan.window[0],
-                'bottom': top + plan.window[1],
-                'maximized': False,
-            }
+        placement: dict[str, int | bool] = browser_preferences.get(
+            'window_placement',
+            {},
+        )
+        is_cut: bool = plan.headless and not plan.headless_display
+        if not is_cut and (plan.window or placement):
+            browser_preferences['window_placement'] = self._generate_placement(
+                plan=plan,
+                saved=placement,
+            )
         # Without a clean exit Chrome greets the next start with "Restore pages?".
         profile_preferences: dict = preferences.setdefault('profile', {})
         profile_preferences['exit_type'] = 'Normal'
@@ -1531,6 +1905,132 @@ class ChromeSetup:
 
         return None
 
+    def determine_browser_target(self, browser: BrowserKind) -> dict[str, str]:
+        """
+        Return the binary or the channel of a launch.
+        """
+        executable: str | None = self.determine_executable(browser)
+        if executable:
+            return {'executable_path': executable}
+
+        # Headless Chromium without a channel is chrome-headless-shell, the old headless mode.
+        channel: str = 'chrome' if browser is BrowserKind.CHROME else 'chromium'
+
+        return {'channel': channel}
+
+    def _has_screen_info(self, browser: BrowserKind) -> bool:
+        """
+        Check if a browser without a window takes a display with a work area.
+        """
+        version: str | None = self.find_browser_version(browser)
+        if not version:
+            return False
+
+        return AbsInstallation.parse_version(version) >= SCREEN_INFO_VERSION
+
+    def is_headless_hidden(self, profile: Profile) -> bool:
+        """
+        Check if sites do not see that the browser of a profile runs without a window.
+        """
+        if self.is_identity_enabled(profile):
+            return self.is_identity_native(profile)
+
+        return sys.platform == 'linux' and self._has_screen_info(profile.browser)
+
+    @staticmethod
+    def _pick_display(profile: Profile) -> HeadlessDisplay:
+        """
+        Return the display that Chrome and Chromium show without a window.
+        """
+        return DisplayPicker(profile.seed).pick(
+            window=(profile.window_width or 0, profile.window_height or 0),
+        )
+
+    def determine_headless_screen(
+        self,
+        profile: Profile,
+    ) -> tuple[int, int] | None:
+        """
+        Return the screen that sites see only without a window, None when a window has it too.
+        """
+        if self.is_identity_enabled(profile):
+            screen: tuple[int, int] | None = self.determine_screen(
+                profile=profile,
+                headless=True,
+            )
+            window_screen: tuple[int, int] | None = self.determine_screen(
+                profile=profile,
+                headless=False,
+            )
+
+            return None if screen == window_screen else screen
+
+        if not self.is_headless_hidden(profile):
+            return None
+
+        display: HeadlessDisplay = self._pick_display(profile)
+
+        return display.width, display.height
+
+    @staticmethod
+    def _determine_display_window(
+        plan: LaunchPlan,
+        display: HeadlessDisplay,
+    ) -> tuple[int, int] | None:
+        """
+        Return the window size on a display without a window: the profile's own, a seeded one that
+        fits on the first start, else none.
+        """
+        if plan.profile.window_width and plan.profile.window_height:
+            return plan.window
+
+        if not plan.is_first_start:
+            return None
+
+        bars_height: int = display.menu_bar_height + display.taskbar_height
+        fitting_sizes: list[tuple[int, int]] = [
+            size
+            for size in WINDOW_SIZES
+            if size[0] <= display.width
+            and size[1] <= display.height - bars_height
+        ]
+
+        return random.Random(plan.profile.seed).choice(fitting_sizes)
+
+    def add_headless_display(self, plan: LaunchPlan) -> LaunchPlan:
+        """
+        Add the display and the client hints that Chrome without a window lacks.
+        """
+        if not plan.headless or self.is_identity_enabled(plan.profile):
+            return plan
+
+        browser: BrowserKind = plan.profile.browser
+        is_supported: bool = (
+            DriverPatcher.is_installed()
+            and self._has_screen_info(browser)
+        )
+        if not is_supported:
+            return plan
+
+        display: HeadlessDisplay = self._pick_display(plan.profile)
+        client_hints: ClientHints | None = None
+        if sys.platform != 'linux':
+            version: str = self.find_browser_version(browser)
+            client_hints = ClientHintsReader(
+                browser_target=self.determine_browser_target(browser),
+                # '159.0.8154.113-1' of abs -> '159.0.8154.113', which its pages see.
+                version=version.partition('-')[0],
+                screen_info=self._generate_screen_info(display),
+            ).find()
+            if not client_hints:
+                return plan
+
+        return plan._replace(
+            headless_display=display,
+            client_hints=client_hints,
+            window=self._determine_display_window(plan=plan, display=display),
+        )
+
     def generate_options(self, plan: LaunchPlan) -> LaunchOptions:
         """
         Generate keyword arguments of launch_persistent_context for a plan.
@@ -1546,7 +2046,7 @@ class ChromeSetup:
             removed_args.append(SOCKS_RESOLVER_RULES_ARG.format(host=host))
         options: LaunchOptions = LaunchOptions(
             user_data_dir=str(plan.user_data_dir),
-            headless=plan.headless,
+            headless=self.is_headless_mode(plan),
             no_viewport=True,
             args=self.generate_args(plan),
             env=self.generate_env(plan),
@@ -1564,15 +2064,10 @@ class ChromeSetup:
             reduced_motion='null',
             forced_colors='null',
             contrast='null',
+            **self.determine_browser_target(plan.profile.browser),
         )
-        executable: str | None = self.determine_executable(plan.profile.browser)
-        if executable:
-            options['executable_path'] = executable
-        elif plan.profile.browser is BrowserKind.CHROME:
-            options['channel'] = 'chrome'
-        elif plan.profile.browser is BrowserKind.CHROMIUM:
-            # Headless Chromium without a channel is chrome-headless-shell, the old headless mode.
-            options['channel'] = 'chromium'
+        if plan.client_hints:
+            options['user_agent'] = plan.client_hints.user_agent
         if plan.browser_proxy:
             options['proxy'] = {'server': plan.browser_proxy}
         # Windows Chrome ignores TZ: the timezone goes through CDP emulation there. abs takes the

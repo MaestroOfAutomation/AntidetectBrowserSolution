@@ -13,6 +13,7 @@ from nicegui.events import GenericEventArguments
 
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.constants import (
+    FILE_DROP_HANDLER,
     FOLDER_OPENER_BY_PLATFORM,
     PICKER_LEFT_HANDLER,
     SEVERAL_MATCH_ERROR,
@@ -605,39 +606,115 @@ class Toast:
         )
 
     @staticmethod
-    def show_link(text: str, link_title: str, url: str):
+    def _create(text: str, timeout_ms: int, script_by_title: dict[str, str]):
         """
-        Show a notice with a link until it is closed.
+        Show a notice with buttons that run JavaScript.
         """
         options: str = json.dumps({
             'message': text,
             'position': 'bottom-left',
-            'timeout': 0,
-        })
-        ui.run_javascript(
-            f'Quasar.Notify.create({{...{options}, actions: ['
-            f'{{label: "{link_title}", noCaps: true, '
-            f'handler: () => window.open("{url}", "_blank")}}, '
-            f'{{label: "Close", noCaps: true}}]}})',
-        )
-
-    @staticmethod
-    def show_undo(text: str, on_undo: Callable[[], None]):
-        """
-        Show a notice with a button that undoes the change.
-        """
-        event_name: str = f'undo_{generate_short_id()}'
-        ui.on(event_name, on_undo)
-        options: str = json.dumps({
-            'message': text,
-            'position': 'bottom-left',
-            'timeout': 10000,
+            'timeout': timeout_ms,
             # Trap: with 'group' Quasar shows two equal notices as one with the second button.
             'group': False,
         })
+        actions: str = ', '.join(
+            f'{{label: "{title}", noCaps: true, handler: () => {script}}}'
+            for title, script in script_by_title.items()
+        )
         ui.run_javascript(
-            f'Quasar.Notify.create({{...{options}, actions: [{{label: "Undo", noCaps: true, '
-            f'handler: () => emitEvent("{event_name}")}}]}})',
+            f'Quasar.Notify.create({{...{options}, actions: [{actions}]}})',
+        )
+
+    @staticmethod
+    def _generate_event(on_click: Callable[[], None]) -> str:
+        """
+        Generate the JavaScript that calls on_click.
+        """
+        event_name: str = f'click_{generate_short_id()}'
+        ui.on(event_name, on_click)
+
+        return f'emitEvent("{event_name}")'
+
+    @classmethod
+    def show_link(cls, text: str, link_title: str, url: str):
+        """
+        Show a notice with a link until it is closed.
+        """
+        cls._create(
+            text=text,
+            timeout_ms=0,
+            script_by_title={
+                link_title: f'window.open("{url}", "_blank")',
+                'Close': '{}',
+            },
+        )
+
+    @classmethod
+    def show_button(
+        cls,
+        text: str,
+        button_title: str,
+        on_click: Callable[[], None],
+    ):
+        """
+        Show a notice with a button until it is closed.
+        """
+        cls._create(
+            text=text,
+            timeout_ms=0,
+            script_by_title={
+                button_title: cls._generate_event(on_click),
+                'Close': '{}',
+            },
+        )
+
+    @classmethod
+    def show_undo(cls, text: str, on_undo: Callable[[], None]):
+        """
+        Show a notice with a button that undoes the change.
+        """
+        cls._create(
+            text=text,
+            timeout_ms=10000,
+            script_by_title={'Undo': cls._generate_event(on_undo)},
+        )
+
+
+class FileDrop:
+    """
+    Files that a user drops on a dialog for its hidden upload.
+    """
+
+    @staticmethod
+    def _answer(
+        on_folder: Callable[[], None],
+        event: GenericEventArguments,
+    ):
+        """
+        Say which one of several dropped files the upload takes, a folder has no name here.
+        """
+        if not event.args:
+            on_folder()
+            return
+
+        Toast.show(f'One file at a time: {event.args} is taken.')
+
+    @classmethod
+    def attach(
+        cls,
+        dialog: ui.dialog,
+        upload: ui.upload,
+        on_folder: Callable[[], None],
+    ):
+        """
+        Give the files that are dropped on a dialog to an upload, on_folder answers a folder.
+        """
+        # Chrome opens a dropped file in place of the app without it.
+        dialog.on('dragover', js_handler='(event) => event.preventDefault()')
+        dialog.on(
+            'drop',
+            handler=partial(cls._answer, on_folder),
+            js_handler=FILE_DROP_HANDLER.replace('UPLOAD_ID', str(upload.id)),
         )
 
 

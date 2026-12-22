@@ -7,23 +7,26 @@ from nicegui import ui
 from pydantic import JsonValue
 
 from antidetect.browser import ChromeSetup
-from antidetect.constants import DEVICE_MEMORY_CHOICES
+from antidetect.constants import (
+    BROWSER_SHORT_TITLE_BY_KIND,
+    DEVICE_MEMORY_CHOICES,
+)
 from antidetect.device import DeviceCatalog, HostDevice
 from antidetect.gui.constants import (
-    BROWSER_SHORT_TITLE_BY_KIND,
     CANVAS_HOST_TEXT,
     CANVAS_MAC_TEXT,
     CANVAS_NOISE_TEXT,
-    FINGERPRINT_PLATFORM_TITLE_BY_NAME,
     LEGACY_FOLDER_TEXT,
     MEMORY_LIMIT_NOTE,
     NO_GPU_NOTE,
     OLD_FINGERPRINT_TEXT,
     OWN_PLACE_TEXT,
     REAL_HARDWARE_NOTE,
+    RENEW_DELETED_TEXT,
     RENEW_MAC_TEXT,
     RENEW_NOISE_TEXT,
     RENEW_NOTHING_TEXT,
+    RENEW_RUNNING_TEXT,
     RENEW_TEXT,
     RENEW_USED_TEXT,
     RESET_TEXT,
@@ -44,14 +47,13 @@ from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
-    DevicePreset,
     ExitChange,
     ExitForecast,
-    FingerprintPlatform,
     GeoInfo,
     LaunchPlan,
     Profile,
     Proxy,
+    Settings,
     WebRtcPolicy,
     generate_seed,
 )
@@ -67,36 +69,6 @@ class FingerprintSummarizer:
         self.store: Store = manager.store
         self.catalog: DeviceCatalog = DeviceCatalog()
 
-    def _generate_device_title(self, profile: Profile) -> str:
-        """
-        Generate the device line: 'Windows · Laptop · Core i7-1255U', 'MacBook Pro 16 · M3 Pro',
-        'This Mac'.
-        """
-        setup: ChromeSetup = ChromeSetup(self.store.settings)
-        platform: FingerprintPlatform | None = setup.determine_device_platform(
-            profile,
-        )
-        if not platform:
-            return 'This Mac' if sys.platform == 'darwin' else 'This computer'
-
-        preset: DevicePreset = self.catalog.determine_device(
-            profile=profile,
-            platform=platform,
-        )
-        if setup.is_other_mac(profile):
-            # A site sees 18 GB as 16, and a window has the real display.
-            return ' · '.join(Formatter.mac_label(preset.label).split(' · ')[:2])
-
-        gpu_label: str = self.catalog.generate_gpu_label(preset.gpu_renderer)
-        # The graphics have an own line: 'Laptop · Intel UHD Graphics 620' -> 'Laptop'.
-        parts: list[str] = [
-            part
-            for part in preset.label.split(' · ')
-            if part != gpu_label
-        ]
-
-        return ' · '.join([FINGERPRINT_PLATFORM_TITLE_BY_NAME[platform], *parts])
-
     def _generate_canvas_text(self, profile: Profile) -> str:
         """
         Generate where the pictures of canvas and WebGL come from.
@@ -110,7 +82,7 @@ class FingerprintSummarizer:
 
         return CANVAS_HOST_TEXT
 
-    def _generate_device_lines(
+    def generate_device_lines(
         self,
         plan: LaunchPlan,
         fingerprint: dict[str, JsonValue],
@@ -138,9 +110,13 @@ class FingerprintSummarizer:
         screen: str = 'The screen of this computer'
         if plan.screen:
             screen = f'{plan.screen[0]} × {plan.screen[1]}'
+        setup: ChromeSetup = ChromeSetup(self.store.settings)
 
         return [
-            SummaryLine(title='Device', value=self._generate_device_title(plan.profile)),
+            SummaryLine(
+                title='Device',
+                value=setup.generate_device_title(plan.profile),
+            ),
             SummaryLine(title='Graphics', value=graphics),
             SummaryLine(title='Processor', value=processor),
             SummaryLine(title='Screen', value=screen),
@@ -173,7 +149,7 @@ class FingerprintSummarizer:
         return notes
 
     @staticmethod
-    def _generate_webrtc_line(
+    def generate_webrtc_line(
         plan: LaunchPlan,
         geo: GeoInfo | None,
     ) -> SummaryLine:
@@ -268,7 +244,7 @@ class FingerprintSummarizer:
         )
         lines: list[SummaryLine] = []
         if setup.is_identity_enabled(profile):
-            lines = self._generate_device_lines(
+            lines = self.generate_device_lines(
                 plan=plan,
                 fingerprint=setup.generate_fingerprint(plan),
             )
@@ -281,7 +257,7 @@ class FingerprintSummarizer:
             lines.append(SummaryLine(title='Place', value=OWN_PLACE_TEXT))
         else:
             lines += self._generate_place_lines(plan=plan, geo=geo)
-            lines.append(self._generate_webrtc_line(plan=plan, geo=geo))
+            lines.append(self.generate_webrtc_line(plan=plan, geo=geo))
         notes += self._generate_place_notes(plan=plan, geo=geo)
 
         return FingerprintSummary(lines=lines, notes=notes)
@@ -296,8 +272,6 @@ class FingerprintActions:
         self.state: GuiState = state
         self.store: Store = state.manager.store
         self.sticky_actions: StickyActions = StickyActions(state)
-        self.is_reset: bool = False
-        self.is_ip_renewed: bool = False
 
     @staticmethod
     def _generate_subject(profiles: list[Profile]) -> str:
@@ -476,23 +450,30 @@ class FingerprintActions:
         self,
         profiles: list[Profile],
         dialog: ui.dialog,
+        switch_by_field: dict[str, ui.switch],
         on_done: Callable[[], None] | None,
     ):
         """
         Renew the fingerprints of the dialog, together with the browser data when it is asked.
         """
         dialog.close()
-        if self.is_reset:
+        choice: dict[str, bool] = {
+            field_name: switch.value
+            for field_name, switch in switch_by_field.items()
+        }
+        self.store.save_settings(self.store.settings.model_copy(update=choice))
+        is_ip_renewed: bool = choice.get('renew_takes_ip', False)
+        if choice.get('renew_deletes_data'):
             await self._reset_many(
                 profiles=profiles,
                 is_renewed=True,
-                keep_exit=not self.is_ip_renewed,
+                keep_exit=not is_ip_renewed,
                 on_done=on_done,
             )
             return
 
         moved_profiles: list[Profile] = []
-        if self.is_ip_renewed:
+        if is_ip_renewed:
             changes: list[ExitChange] = self._forecast_exits(profiles).changes
             moved_profiles = [
                 profile
@@ -554,13 +535,19 @@ class FingerprintActions:
             Toast.show('Chrome and Chromium show the real device. Only abs has a fingerprint.')
             return
 
-        has_data: bool = any(
-            self.store.has_browser_data(profile)
+        is_used: bool = any(map(self.store.has_browser_data, profiles))
+        saved_profiles: list[Profile] = [
+            profile
             for profile in profiles
+            if self.store.has_saved_data(profile)
+        ]
+        is_running: bool = any(
+            self.state.manager.is_running(profile.profile_id)
+            for profile in saved_profiles
         )
         forecast: ExitForecast = self._forecast_exits(profiles)
-        self.is_reset = False
-        self.is_ip_renewed = bool(forecast.new_count)
+        settings: Settings = self.store.settings
+        switch_by_field: dict[str, ui.switch] = {}
         text: str = self._generate_renew_text(
             profiles=profiles,
             other_count=len(chosen) - len(profiles),
@@ -568,9 +555,8 @@ class FingerprintActions:
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
             subject: str = self._generate_subject(profiles)
             ui.label(f'New fingerprint for {subject}?').classes('dialog-title')
-            if has_data and text.startswith((RENEW_TEXT, RENEW_MAC_TEXT)):
-                used_label: ui.label = ui.label(RENEW_USED_TEXT)
-                used_label.bind_visibility_from(self, 'is_reset', value=False)
+            if is_used and text.startswith((RENEW_TEXT, RENEW_MAC_TEXT)):
+                ui.label(RENEW_USED_TEXT)
             ui.label(text)
             if len(profiles) == 1 and profiles[0].old_fingerprint:
                 with ui.element('div').classes('sheet-line hint'):
@@ -579,12 +565,24 @@ class FingerprintActions:
                         'Bring it back',
                         on_click=partial(self._bring_back, profiles[0], dialog),
                     )
-            if has_data:
-                reset_switch: ui.switch = ui.switch('Also delete cookies and logins')
-                reset_switch.bind_value(self, 'is_reset').props('dense')
+            if saved_profiles:
+                title: str = 'Also delete cookies and logins'
+                if len(profiles) > 1:
+                    title += f' of {self._generate_subject(saved_profiles)}'
+                switch_by_field['renew_deletes_data'] = ui.switch(
+                    title,
+                    value=settings.renew_deletes_data,
+                ).props('dense')
             if forecast.new_count:
-                ip_switch: ui.switch = ui.switch('Also take a new IP').props('dense')
-                ip_switch.bind_value(self, 'is_ip_renewed')
+                switch_by_field['renew_takes_ip'] = ui.switch(
+                    'Also take a new IP',
+                    value=settings.renew_takes_ip,
+                ).props('dense')
+            if saved_profiles:
+                deleted_text: str = RENEW_DELETED_TEXT
+                if is_running:
+                    deleted_text += f' {RENEW_RUNNING_TEXT}'
+                ui.label(deleted_text).classes('hint')
             if forecast.new_count < len(profiles):
                 ui.label(forecast.text).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
@@ -594,6 +592,7 @@ class FingerprintActions:
                     on_click=lambda: self._apply_renew(
                         profiles=profiles,
                         dialog=dialog,
+                        switch_by_field=switch_by_field,
                         on_done=on_done,
                     ),
                 )
@@ -627,7 +626,7 @@ class FingerprintActions:
         profiles: list[Profile] = [
             profile
             for profile in map(self.store.get_profile, profile_ids)
-            if self.store.has_browser_data(profile)
+            if self.store.has_saved_data(profile)
         ]
         if not profiles:
             Toast.show('No browser data yet: these profiles never started.')

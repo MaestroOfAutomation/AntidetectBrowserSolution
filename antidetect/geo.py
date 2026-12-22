@@ -1,3 +1,5 @@
+import asyncio
+import re
 from ipaddress import ip_address
 from time import monotonic
 
@@ -12,6 +14,7 @@ from antidetect.constants import (
     EXIT_IP_URLS,
     GEO_FAILURE_BY_ERROR,
     GEO_SOURCE_URL_BY_NAME,
+    IPV6_EXIT_URL,
     LANGUAGE_BY_COUNTRY,
     PROXY_DOWN_ERRORS,
     PROXY_REFUSAL_ERRORS,
@@ -38,6 +41,7 @@ class GeoLocator:
     def __init__(self):
         self.timeout_s: float = 15.0
         self.connect_timeout_s: float = 10.0
+        self.ipv6_timeout_s: float = 5.0
 
     @staticmethod
     def determine_languages(
@@ -55,12 +59,28 @@ class GeoLocator:
         return list(dict.fromkeys(languages))
 
     @staticmethod
-    def _parse_ipwho(payload: dict) -> GeoInfo | None:
+    def _parse_network(text: str | None) -> dict[str, int | str]:
+        """
+        Parse 'AS64500 Example Hosting' -> {'asn': 64500, 'network': 'Example Hosting'}.
+        """
+        # 'AS0 …' is an address that no network announces.
+        owner: re.Match[str] | None = re.match(r'AS([1-9]\d*) (.+)', text or '')
+        if not owner:
+            return {}
+
+        return {'asn': int(owner[1]), 'network': owner[2]}
+
+    def _parse_ipwho(self, payload: dict) -> GeoInfo | None:
         """
         Parse {"success": true, "ip": ..., "timezone": {"id": "Europe/Berlin"}, ...}.
         """
         if not payload.get('success'):
             return None
+
+        connection: dict | None = payload.get('connection')
+        owner: str | None = None
+        if connection and connection.get('isp'):
+            owner = f'AS{connection.get("asn")} {connection["isp"]}'
 
         return GeoInfo(
             ip=payload['ip'],
@@ -70,10 +90,10 @@ class GeoLocator:
             longitude=payload['longitude'],
             city=payload['city'],
             source='ipwho.is',
+            **self._parse_network(owner),
         )
 
-    @staticmethod
-    def _parse_ipinfo(payload: dict) -> GeoInfo | None:
+    def _parse_ipinfo(self, payload: dict) -> GeoInfo | None:
         """
         Parse {"ip": ..., "country": "DE", "loc": "52.52,13.40", "timezone": ...}.
         """
@@ -90,10 +110,10 @@ class GeoLocator:
             longitude=float(longitude) if longitude else None,
             city=payload.get('city'),
             source='ipinfo.io',
+            **self._parse_network(payload.get('org')),
         )
 
-    @staticmethod
-    def _parse_ip_api(payload: dict) -> GeoInfo | None:
+    def _parse_ip_api(self, payload: dict) -> GeoInfo | None:
         """
         Parse {"status": "success", "query": ip, "countryCode": "DE", "lat": ..., ...}.
         """
@@ -108,6 +128,7 @@ class GeoLocator:
             longitude=payload['lon'],
             city=payload['city'],
             source='ip-api.com',
+            **self._parse_network(payload.get('as')),
         )
 
     def _parse_geo(self, source: str, payload: dict) -> GeoInfo | None:
@@ -270,10 +291,28 @@ class GeoLocator:
 
         raise GeoLookupError('; '.join(dict.fromkeys(failures)), failure=failure_kind)
 
+    async def has_ipv6(self, proxy: Proxy) -> bool:
+        """
+        Check if the exit of a proxy opens sites by IPv6.
+        """
+        try:
+            async with (
+                asyncio.timeout(self.ipv6_timeout_s),
+                self._generate_session(proxy) as client,
+                client.get(IPV6_EXIT_URL) as answer,
+            ):
+                exit_ip: str = await answer.text()
+
+            return ip_address(exit_ip.strip()).version == 6
+
+        except (aiohttp.ClientError, ProxyError, TimeoutError, ValueError):
+            return False
+
     async def get_geo(self, proxy: Proxy) -> GeoInfo:
         """
-        Fetch the exit IP through the proxy from the first geo source that answers.
+        Fetch the exit IP through the proxy from the first geo source that answers, IPv4 first.
         """
+        ipv6_geo: GeoInfo | None = None
         failures: list[str] = []
         refusals: list[str] = []
         failure_kind: ExitFailure = ExitFailure.DEAD
@@ -290,6 +329,9 @@ class GeoLocator:
                     )
 
                 except PROXY_DOWN_ERRORS as error:
+                    if ipv6_geo:
+                        break
+
                     reason: str = self._describe_failure(error)
                     raise GeoLookupError(
                         reason,
@@ -302,6 +344,8 @@ class GeoLocator:
                     TimeoutError,
                     ValueError,
                     KeyError,
+                    TypeError,
+                    AttributeError,
                 ) as error:
                     # repr() of an aiohttp error prints the proxy address with its password.
                     failure: str = self._describe_failure(error)
@@ -315,15 +359,41 @@ class GeoLocator:
 
                     continue
 
+                if geo and ip_address(geo.ip).version == 6:
+                    # ipwho.is has both addresses, the other sources only IPv4, as many sites.
+                    ipv6_geo = geo
+                    continue
+
                 if geo:
                     return geo
 
                 failures.append(f'{source} refused the lookup')
 
+        if ipv6_geo:
+            return ipv6_geo
+
         # A refusal of the proxy explains the failures of the other sources too.
         message: str = refusals[0] if refusals else '; '.join(dict.fromkeys(failures))
 
         raise GeoLookupError(message, failure=failure_kind)
+
+    async def _find_ip_change(self, proxy: Proxy, exit_ip: str) -> bool | None:
+        """
+        Find if the next connection has another exit IP, None when nothing tells it.
+        """
+        for _ in range(2):
+            try:
+                async with asyncio.timeout(self.connect_timeout_s):
+                    next_ip: str = await self.get_exit_ip(proxy)
+
+            except (GeoLookupError, TimeoutError):
+                return None
+
+            # An exit with both shows its IPv4 to one site and its IPv6 to another.
+            if ip_address(next_ip).version == ip_address(exit_ip).version:
+                return next_ip != exit_ip
+
+        return None
 
     async def check_proxy(self, proxy: Proxy) -> ProxyCheck:
         """
@@ -343,3 +413,16 @@ class GeoLocator:
         latency_ms: int = round((monotonic() - started_at) * 1000)
 
         return ProxyCheck(is_ok=True, geo=geo, latency_ms=latency_ms)
+
+    async def watch_proxy(self, proxy: Proxy) -> ProxyCheck:
+        """
+        Check a proxy and find if its exit IP changes by itself.
+        """
+        check: ProxyCheck = await self.check_proxy(proxy)
+        if check.is_ok:
+            check.ip_changes = await self._find_ip_change(
+                proxy=proxy,
+                exit_ip=check.geo.ip,
+            )
+
+        return check

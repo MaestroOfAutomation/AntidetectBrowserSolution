@@ -1,3 +1,4 @@
+import errno
 import json
 import os
 import re
@@ -23,17 +24,23 @@ from antidetect.constants import (
     CHECKOUT_DATA_PATH,
     CHECKOUT_EXTENSIONS_PATH,
     CLONED_PROFILE_FIELDS,
+    COOKIE_FILES,
     DATA_PATH_ENV,
     DELETED_PROXY_URL,
     DEVICE_BOUND_KEYS,
     DEVICE_TABLE,
     EXTENSIONS_DIR,
+    EXTENSIONS_LOCK_FILE,
     EXTRA_FILE_SUFFIX,
     FIELDS_LOST_IN_2_10,
     FIELDS_OF_2_10_BY_FILE,
+    FINGERPRINT_FIELDS,
     FOLDER_LOCK_FILE,
     HOME_DATA_DIR,
+    MANIFEST_FILE,
+    NEW_EXTENSION_PREFIX,
     OLD_BROWSER_DIR_PREFIX,
+    PICKED_EXTENSIONS_DIR,
     PROFILE_FILE,
     PROFILES_DIR,
     PROFILES_LOCK_FILE,
@@ -174,18 +181,56 @@ class Store:
 
         return self.data_path / EXTENSIONS_DIR
 
-    def list_extension_paths(self) -> list[str]:
+    @property
+    def picked_extensions_path(self) -> Path:
         """
-        Return the folders with manifest.json in the extensions folder.
+        Return the folder of unpacked extensions that only the profiles that chose them load.
         """
-        if not self.extensions_path.is_dir():
+        return self.data_path / PICKED_EXTENSIONS_DIR
+
+    @staticmethod
+    def _list_manifest_folders(path: Path) -> list[Path]:
+        """
+        Return the folders with a manifest.json in a folder.
+        """
+        if not path.is_dir():
             return []
 
         return [
-            str(path.resolve())
-            for path in sorted(self.extensions_path.iterdir())
-            if (path / 'manifest.json').exists()
+            folder
+            for folder in sorted(path.iterdir())
+            if (folder / MANIFEST_FILE).exists()
+            and not folder.name.startswith(NEW_EXTENSION_PREFIX)
         ]
+
+    def list_extension_folders(self) -> list[Path]:
+        """
+        Return the folders of unpacked extensions, one of each name.
+        """
+        folder_by_name: dict[str, Path] = {}
+        for path in (self.extensions_path, self.picked_extensions_path):
+            for folder in self._list_manifest_folders(path):
+                folder_by_name[folder.name] = folder
+
+        return list(folder_by_name.values())
+
+    def list_extension_paths(self, profile: Profile) -> list[str]:
+        """
+        Return the folders of the unpacked extensions that a profile loads when it loads any.
+        """
+        folders: list[Path] = self._list_manifest_folders(self.extensions_path)
+        if profile.extension_names is not None:
+            folder_by_name: dict[str, Path] = {
+                folder.name: folder
+                for folder in self.list_extension_folders()
+            }
+            # Chrome names a folder that is gone in the warning of the start.
+            folders = [
+                folder_by_name.get(name, self.picked_extensions_path / name)
+                for name in profile.extension_names
+            ]
+
+        return [str(folder.resolve()) for folder in folders]
 
     @staticmethod
     def determine_data_path() -> Path:
@@ -309,11 +354,38 @@ class Store:
             extra=self._read_extra(profile_path),
         )
 
+    @staticmethod
+    def _take_over_from_2_10(profile: Profile, extra: dict[str, JsonValue]):
+        """
+        Correct what sites saw last after version 2.10 has started a profile or changed its device.
+        """
+        before: Profile = Profile.model_validate(
+            profile.model_dump(mode='json') | extra,
+        )
+        if before.last_started_at != profile.last_started_at:
+            profile.last_started_headless = False
+        is_renewed: bool = any(
+            getattr(before, field_name) != getattr(profile, field_name)
+            for field_name in FINGERPRINT_FIELDS
+        )
+        if is_renewed:
+            profile.old_fingerprint = OldFingerprint(
+                **before.model_dump(include=FINGERPRINT_FIELDS),
+                replaced_at=before.last_started_at,
+            )
+
     def _read_profile(self, profile_path: Path) -> Profile:
         """
         Read a profile.json into a profile.
         """
-        return Profile.model_validate(self._read_raw_profile(profile_path))
+        profile: Profile = Profile.model_validate(
+            self._read_raw_profile(profile_path),
+        )
+        extra: dict[str, JsonValue] = self._read_extra(profile_path)
+        if extra.get('last_started_at') and self.is_from_2_10(profile):
+            self._take_over_from_2_10(profile=profile, extra=extra)
+
+        return profile
 
     def _load_profiles(self):
         """
@@ -467,7 +539,7 @@ class Store:
 
     def _load_version(self) -> FolderVersion:
         """
-        Load the newest version that has opened the folder, '0' before 3.0.
+        Load the newest version that has opened the folder, '2.10.0' before 3.0.
         """
         try:
             return FolderVersion.model_validate_json(
@@ -490,7 +562,7 @@ class Store:
             text=folder_version.model_dump_json(),
         )
 
-    def _back_up(self, records: list[Path]):
+    def _back_up(self, records: list[Path], old_version: str):
         """
         Copy the JSON files into backups/before-3.0.0 with a note how to return them.
         """
@@ -501,6 +573,7 @@ class Store:
             shutil.copy2(path, copy_path)
         readme: str = BACKUP_README.format(
             version=antidetect.__version__,
+            old_version=old_version,
             data_path=self.data_path,
         )
         (backup_path / BACKUP_README_FILE).write_text(readme, encoding='utf-8')
@@ -508,38 +581,49 @@ class Store:
 
     def _start_version(self):
         """
-        Mark the folder with a newer version, copy the JSON files first when 3.0 becomes 3.1.
+        Mark the folder with a newer version, copy the JSON files first.
         """
         current: tuple[int, ...] = self._parse_version(antidetect.__version__)
         if current <= self._parse_version(self._load_version().version):
             return
 
         with self._lock(PROFILES_LOCK_FILE):
-            saved: tuple[int, ...] = self._parse_version(
-                self._load_version().version,
-            )
-            if current <= saved:
+            saved_version: str = self._load_version().version
+            if current <= self._parse_version(saved_version):
                 return
 
             records: list[Path] = [
                 *self.data_path.glob('*.json'),
                 *self.profiles_path.glob('*/*.json'),
             ]
-            if records and current[:2] > saved[:2]:
-                self._back_up(records)
+            if records:
+                self._back_up(records=records, old_version=saved_version)
             self._save_version(is_announced=not records)
+
+    def find_newer_version(self) -> str | None:
+        """
+        Return the version that has opened the folder when it is newer than the running one.
+        """
+        version: str = self._load_version().version
+        current: tuple[int, ...] = self._parse_version(antidetect.__version__)
+
+        return version if self._parse_version(version) > current else None
 
     def is_updated(self) -> bool:
         """
         Check if the folder has got the running version and the user does not know it yet.
         """
+        if self.find_newer_version():
+            return False
+
         return not self._load_version().is_announced
 
     def forget_update(self):
         """
         Remember that the user knows about the update.
         """
-        self._save_version(is_announced=True)
+        if not self.find_newer_version():
+            self._save_version(is_announced=True)
 
     def load(self):
         """
@@ -629,32 +713,69 @@ class Store:
 
         return self.determine_profile_path(profile) / BROWSER_DIR
 
+    @staticmethod
+    def is_browser_started(user_data_dir: Path) -> bool:
+        """
+        Check if a browser has run in the folder of a profile.
+        """
+        # Imported cookies bring only 'Local State', a start that failed leaves only 'Preferences'.
+        return (
+            (user_data_dir / 'Local State').exists()
+            and (user_data_dir / 'Default' / 'Preferences').exists()
+        )
+
     def has_browser_data(self, profile: Profile) -> bool:
         """
-        Check if the browser of a profile started once: Chrome writes 'Local State' first.
+        Check if the browser of a profile has run.
         """
-        return (self.determine_browser_path(profile) / 'Local State').exists()
+        return self.is_browser_started(self.determine_browser_path(profile))
+
+    def has_saved_data(self, profile: Profile) -> bool:
+        """
+        Check if a profile has data to delete, imported cookies without a start are data too.
+        """
+        browser_path: Path = self.determine_browser_path(profile)
+
+        return self.is_browser_started(browser_path) or any(
+            (browser_path / name).exists()
+            for name in COOKIE_FILES
+        )
+
+    def is_fingerprint_seen(self, profile: Profile) -> bool:
+        """
+        Check if a profile started with its fingerprint, after the last new one too.
+        """
+        if not profile.last_started_at or not self.has_browser_data(profile):
+            return False
+
+        old: OldFingerprint | None = profile.old_fingerprint
+
+        return not old or profile.last_started_at > old.replaced_at
 
     def draw_seed(self, profile: Profile) -> int:
         """
         Draw a seed that shows sites a device of its own among the saved profiles.
         """
-        others: list[Profile] = [
-            other
-            for other in self.profile_by_id.values()
-            if other.profile_id != profile.profile_id
-        ]
-
-        return self.catalog.draw_seed(profile=profile, others=others)
+        return self.catalog.draw_seed(
+            profile=profile,
+            others=self.list_profiles(),
+        )
 
     def _extract_profile_extra(self, profile: Profile) -> dict:
         """
         Extract what version 2.10 drops from a profile, empty when the profile has only defaults.
         """
+        # Trap: 'exclude_defaults' looks into 'old_fingerprint' and 'sticky_exit' too and drops a
+        # time that equals utc_now(). Python 3.11 and 3.12 on Windows have a clock of 15.6 ms steps.
+        changed_names: set[str] = set(profile.model_dump(exclude_defaults=True))
         extra: dict = self._extract_extra(
             file_name=PROFILE_FILE,
-            raw_record=profile.model_dump(mode='json', exclude_defaults=True),
+            raw_record=profile.model_dump(mode='json', include=changed_names),
         )
+        if self.is_fingerprint_seen(profile):
+            extra |= profile.model_dump(mode='json', include=FINGERPRINT_FIELDS)
+        if profile.last_started_at and self.has_browser_data(profile):
+            extra['last_started_at'] = profile.last_started_at.isoformat()
 
         return (
             extra
@@ -713,6 +834,22 @@ class Store:
         except OSError as error:
             logger.debug('No file locks in the data folder', error=str(error))
 
+    @staticmethod
+    def _lock_windows(lock_file: BinaryIO):
+        """
+        Lock a file, however long another process has it.
+        """
+        while True:
+            try:
+                lock_file.seek(0)
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+                return
+
+            except OSError as error:
+                # Trap: LK_LOCK gives up after ten seconds: '[Errno 36] Resource deadlock avoided'.
+                if error.errno != errno.EDEADLK:
+                    raise
+
     @contextmanager
     def _lock(self, file_name: str) -> Iterator[None]:
         """
@@ -720,8 +857,7 @@ class Store:
         """
         with open(self.data_path / file_name, 'a+b') as lock_file:
             if os.name == 'nt':
-                lock_file.seek(0)
-                msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+                self._lock_windows(lock_file)
             else:
                 self._lock_posix(lock_file)
             try:
@@ -741,6 +877,24 @@ class Store:
             self.load()
             yield
 
+    @contextmanager
+    def lock_profiles(self) -> Iterator[None]:
+        """
+        Hold the files of all profiles for this process.
+        """
+        # `flock()` is not reentrant: update_profile() inside waits forever.
+        with self._lock(PROFILES_LOCK_FILE):
+            yield
+
+    @contextmanager
+    def lock_extensions(self) -> Iterator[None]:
+        """
+        Hold the unpacked extensions of the app for this process.
+        """
+        self.data_path.mkdir(parents=True, exist_ok=True)
+        with self._lock(EXTENSIONS_LOCK_FILE):
+            yield
+
     def update_profile(self, profile_id: str, changes: dict) -> Profile:
         """
         Change fields of a profile as it is on the disk, a new name keeps a throwaway one.
@@ -752,6 +906,12 @@ class Store:
             try:
                 saved_profile: Profile = self._read_profile(profile_file)
                 fields |= saved_profile.model_dump(exclude_unset=True)
+
+            except FileNotFoundError as error:
+                self.profile_by_id.pop(profile.profile_id)
+                raise ProfileNotFoundError(
+                    f'No profile {profile.name}: another program deleted it',
+                ) from error
 
             except (OSError, ValueError) as error:
                 logger.warning(
@@ -834,22 +994,6 @@ class Store:
             'fingerprint_config': kept_config,
         }
 
-    def _is_fingerprint_seen(self, profile: Profile) -> bool:
-        """
-        Check if a profile started with its fingerprint, after the last new one too.
-        """
-        if not self.has_browser_data(profile):
-            return False
-
-        old: OldFingerprint | None = profile.old_fingerprint
-        if not old:
-            return True
-
-        return bool(
-            profile.last_started_at
-            and profile.last_started_at > old.replaced_at,
-        )
-
     def renew_fingerprint(self, profile_id: str, seed: int) -> Profile:
         """
         Give a profile a new seed and the Auto device of the newest table, keep the old one.
@@ -859,7 +1003,7 @@ class Store:
             fingerprint_config=profile.fingerprint_config,
             seed=seed,
         )
-        if self._is_fingerprint_seen(profile):
+        if self.is_fingerprint_seen(profile):
             changes['old_fingerprint'] = OldFingerprint(
                 seed=profile.seed,
                 device=profile.device,
@@ -920,8 +1064,9 @@ class Store:
         """
         profile: Profile = self.get_profile(profile_id)
         profile_file: Path = self.determine_profile_path(profile) / PROFILE_FILE
-        profile_file.unlink(missing_ok=True)
-        self._determine_extra_path(profile_file).unlink(missing_ok=True)
+        with self.lock_profiles():
+            profile_file.unlink(missing_ok=True)
+            self._determine_extra_path(profile_file).unlink(missing_ok=True)
         self.profile_by_id.pop(profile.profile_id)
 
     def delete_profile(self, profile_id: str):
@@ -1124,11 +1269,14 @@ class Store:
 
     def save_proxy_check(self, proxy_id: str, check: ProxyCheck) -> ProxyEntry:
         """
-        Save the result of a proxy check, keeping the last known location of a failed one.
+        Save the result of a proxy check, keeping what only the last one could find.
         """
         entry: ProxyEntry = self.get_proxy(proxy_id)
         if not check.is_ok and entry.check and entry.check.geo:
             check = check.model_copy(update={'geo': entry.check.geo})
+        # Workaround: a start asks a proxy for the exit IP once and cannot see that it changes.
+        if check.ip_changes is None and entry.check:
+            check = check.model_copy(update={'ip_changes': entry.check.ip_changes})
 
         return self.update_proxy(proxy_id=proxy_id, changes={'check': check})
 

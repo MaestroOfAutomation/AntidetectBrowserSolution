@@ -1,11 +1,26 @@
 from collections.abc import Coroutine, Iterator
 from pathlib import Path
 
+from pydantic import JsonValue
+
+from antidetect.cookie_files import CookieFileParser, CookieFileWriter
+from antidetect.extension_files import ExtensionReader
+from antidetect.extensions import ExtensionCatalog
 from antidetect.library import LoopThread
 from antidetect.manager import ProfileManager
 from antidetect.profile_writer import ProfileWriter
 from antidetect.store import ProfileNotFoundError, Store
-from antidetect.structures import ExitChange, Profile, ProfileFields
+from antidetect.structures import (
+    ExitChange,
+    Extension,
+    HistoryEvent,
+    ParsedCookies,
+    Profile,
+    ProfileCookies,
+    ProfileFields,
+    SavedCookies,
+    StorageState,
+)
 
 
 class Profiles:
@@ -97,6 +112,67 @@ class Profiles:
                 seed=seed,
                 keep_exit=keep_exit,
             ),
+        )
+
+    def history(self, reference: str) -> list[HistoryEvent]:
+        """
+        Return the starts and resets of a profile with what sites saw, newest first.
+        """
+        profile: Profile = self.store.get_profile(reference)
+
+        return self.manager.history.list_events(profile.profile_id)
+
+    def read_cookies(
+        self,
+        reference: str,
+        site: str | None = None,
+    ) -> dict[str, JsonValue]:
+        """
+        Return the cookies of a profile as storage_state of Playwright.
+        """
+        read_cookies: ProfileCookies = self._run(
+            self.manager.read_cookies(profile_id=reference, site=site),
+        )
+        state: StorageState = CookieFileWriter().generate_state(read_cookies)
+
+        return state.model_dump(by_alias=True, exclude_none=True)
+
+    def save_cookies(
+        self,
+        reference: str,
+        cookies: str | Path | list[JsonValue] | dict[str, JsonValue],
+        replace: bool = False,
+    ) -> SavedCookies:
+        """
+        Save the cookies of a file, a text, a list or a storage_state in a profile.
+        """
+        parsed: ParsedCookies = CookieFileParser().parse_source(cookies)
+
+        return self._run(
+            self.manager.save_cookies(
+                profile_id=reference,
+                parsed=parsed,
+                replace=replace,
+            ),
+        )
+
+    def list_extensions(self) -> list[Extension]:
+        """
+        Return the unpacked extensions of the app.
+        """
+        return ExtensionCatalog(self.store).list_extensions()
+
+    def add_extension(
+        self,
+        source: str | Path,
+        every_profile: bool = False,
+    ) -> Extension:
+        """
+        Add an extension from a folder, a .zip or a .crx, or replace its older version.
+        """
+        return ExtensionCatalog(self.store).install(
+            package=ExtensionReader().read(source),
+            is_shared=every_profile,
         )
 
     def delete(self, reference: str):

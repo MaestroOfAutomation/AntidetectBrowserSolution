@@ -19,12 +19,14 @@ from antidetect.gui.constants import (
     SEARCHED_CELLS,
     WINDOW_NEEDED_TEXT,
 )
+from antidetect.gui.cookies import CookiesDialog
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.fingerprint import FingerprintActions
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.history import HistoryDialog
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxy_dialog import ProxyDialog
-from antidetect.gui.proxy_field import ProxyField
+from antidetect.gui.proxy_field import ProxyActions, ProxyField
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.slots import (
     BROWSER_SLOT,
@@ -38,7 +40,11 @@ from antidetect.gui.slots import (
     TAGS_SLOT,
 )
 from antidetect.gui.state import GuiState
-from antidetect.gui.sticky_field import StickyActions
+from antidetect.gui.sticky_field import (
+    SessionLine,
+    SessionStateLine,
+    StickyActions,
+)
 from antidetect.gui.structures import ProfileForm
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.widgets import (
@@ -70,12 +76,49 @@ class FirstRun:
         self.form: ProfileForm = ProfileForm(
             browser=state.determine_default_browser(),
         )
+        self.profile: Profile = Profile(name='')
         self.proxy_field: ProxyField = ProxyField(state=state, form=self.form)
+        self.proxy_field.state_line = SessionStateLine(
+            state=state,
+            get_profile=self._generate_profile,
+            on_try=self.refresh,
+            on_change=self._take_session,
+        )
+        self.session_line: SessionLine = SessionLine(
+            state=state,
+            state_line=self.proxy_field.state_line,
+        )
         self.browser_field: BrowserField = BrowserField(
             state=state,
             form=self.form,
         )
         self.create_button: ui.button | None = None
+
+    def _generate_profile(self) -> Profile:
+        """
+        Generate the profile that the form describes now.
+        """
+        return self.profile.model_copy(
+            update={
+                'browser': self.form.browser,
+                'proxy_id': self.form.proxy_id or None,
+                'sticky_session': self.form.sticky_session,
+                'replaces_session': self.form.replaces_session,
+            },
+        )
+
+    def _take_session(self, profile_id: str, changes: dict[str, object]):
+        """
+        Take what a check found about the session of the profile.
+        """
+        if self.profile.profile_id != profile_id:
+            return
+
+        self.profile = self.profile.model_copy(update=changes)
+        for name in ('sticky_session', 'replaces_session'):
+            if name in changes:
+                setattr(self.form, name, changes[name])
+        self.session_line.show()
 
     def refresh(self):
         """
@@ -85,6 +128,7 @@ class FirstRun:
         self.proxy_field.picker_line.set_visibility(
             bool(self.store.proxy_by_id),
         )
+        self.session_line.show()
         self.browser_field.refresh()
         title: str = 'Create and start'
         if self.state.is_download_needed(self.form.browser):
@@ -98,12 +142,13 @@ class FirstRun:
         if self.store.profile_by_id or not self.proxy_field.take_typed():
             return
 
-        profile: Profile = self.store.save_profile(Profile(
-            name=self.store.generate_name('Profile'),
-            browser=self.form.browser,
-            proxy_id=self.form.proxy_id or None,
-            sticky_session=self.form.sticky_session,
-        ))
+        draft: Profile = self._generate_profile()
+        profile: Profile = self.store.save_profile(
+            draft.model_copy(
+                update={'name': self.store.generate_name('Profile')},
+            ),
+        )
+        self.profile = Profile(name='')
         self.state.mark_changed()
         await self.starter.start(profile.profile_id)
 
@@ -125,6 +170,7 @@ class FirstRun:
                         'Optional. Without a proxy sites see your own IP.'
                     )
                     self.proxy_field.render()
+                    self.session_line.render()
             self.create_button = Buttons.primary('Create and start', on_click=self._create)
             self.create_button.classes('self-start')
             with ui.element('div').classes('sheet-line hint'):
@@ -153,6 +199,7 @@ class ProfilesPage(TablePage):
         self.rows: RowGenerator = RowGenerator(state)
         self.fingerprint: FingerprintActions = FingerprintActions(state)
         self.sticky_actions: StickyActions = StickyActions(state)
+        self.proxy_actions: ProxyActions = ProxyActions(state)
         self.editor: ProfileEditor = ProfileEditor(
             state=state,
             starter=self.starter,
@@ -162,6 +209,7 @@ class ProfilesPage(TablePage):
             state=state,
             open_editor=self.editor.show,
         )
+        self.history_dialog: HistoryDialog = HistoryDialog(state)
         self.first_run: FirstRun = FirstRun(
             state=state,
             starter=self.starter,
@@ -173,7 +221,7 @@ class ProfilesPage(TablePage):
         )
         self.tag_filter: list[str] = []
         self.alike_by_id: dict[str, AlikeProfiles] = {}
-        self.is_headless_hidden: bool = False
+        self.windowless_browsers: frozenset[BrowserKind] = frozenset()
         self.new_profile_id: str | None = None
         self.seen_download: str = ''
         self.seen_stopping_ids: list[str] = []
@@ -208,8 +256,12 @@ class ProfilesPage(TablePage):
         """
         Check if sites do not see that a profile runs without a window.
         """
-        return self.is_headless_hidden and ChromeSetup.is_identity_enabled(
-            profile,
+        if profile.browser not in self.windowless_browsers:
+            return False
+
+        return (
+            profile.browser is not BrowserKind.ABS
+            or ChromeSetup.is_identity_enabled(profile)
         )
 
     def _generate_match_cells(self, profile: Profile, row: dict) -> dict:
@@ -301,7 +353,7 @@ class ProfilesPage(TablePage):
         Redraw the table, the counts and the tag filter, or the form of the first profile.
         """
         profiles: list[Profile] = self.store.list_profiles()
-        self.is_headless_hidden = self.state.is_headless_hidden()
+        self.windowless_browsers = self.state.list_windowless_browsers()
         self._show_alike()
         self.first_run_box.set_visibility(not profiles)
         self.table.set_visibility(bool(profiles))
@@ -404,9 +456,13 @@ class ProfilesPage(TablePage):
         """
         Clone a profile without its browser data.
         """
-        clone: Profile = self.store.clone_profile(profile_id)
+        clone: Profile = self.state.families.clone_profile(profile_id)
         self.state.mark_changed()
         self._show_created(clone.profile_id)
+        self.proxy_actions.try_sessions(
+            profile_ids=[clone.profile_id],
+            client=ui.context.client,
+        )
 
     async def _delete_profile(self, profile_id: str) -> str:
         """
@@ -516,7 +572,7 @@ class ProfilesPage(TablePage):
 
     async def _start_headless(self, profile_ids: list[str]):
         """
-        Start profiles without a window, those on Chrome and Chromium stay closed.
+        Start profiles without a window, those that sites would notice stay closed.
         """
         profiles: list[Profile] = list(filter(
             self._can_start_headless,
@@ -562,10 +618,18 @@ class ProfilesPage(TablePage):
             self.editor.show(profile_id)
         elif event_name == 'check':
             await self.check_dialog.show(profile_id)
+        elif event_name == 'history':
+            self.history_dialog.show(profile_id)
         elif event_name == 'proxy':
             self._open_proxy_dialog([profile_id])
         elif event_name == 'connect':
             self.connect_script(profile_id)
+        elif event_name == 'cookies':
+            await CookiesDialog(
+                state=self.state,
+                starter=self.starter,
+                profile=self.store.get_profile(profile_id),
+            ).show()
         elif event_name == 'renew_ip':
             await self.sticky_actions.renew_many(
                 [self.store.get_profile(profile_id)],
@@ -715,8 +779,10 @@ class ProfilesPage(TablePage):
             'restart',
             'edit',
             'check',
+            'history',
             'proxy',
             'connect',
+            'cookies',
             'renew_ip',
             'fingerprint',
             'reset',

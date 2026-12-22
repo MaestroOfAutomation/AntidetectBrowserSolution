@@ -1,5 +1,6 @@
 import asyncio
 import re
+import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -7,6 +8,7 @@ import pytest
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
+from antidetect.abs_install import AbsInstallation
 from antidetect.gui import slots
 from antidetect.gui.proxies import ProxiesPage, ProxyPaste
 from antidetect.gui.proxy_children import ChildActions
@@ -17,8 +19,15 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ProxyForm
 from antidetect.gui.widgets import ConfirmDialog, TagsField, Toast
 from antidetect.manager import ProfileManager
-from antidetect.structures import Profile, ProfileStatus, ProxyEntry
+from antidetect.structures import (
+    GeoInfo,
+    Profile,
+    ProfileStatus,
+    ProxyCheck,
+    ProxyEntry,
+)
 from tests.provider_proxy import ProviderProxy
+from tests.test_gui_cookies import wait_for
 
 TEMPLATE = '{user}-s-{session}'
 MODEM_LINE = 'http://bob:secret@modem.example:8080 http://modem.example/change?key=token'
@@ -96,20 +105,20 @@ def set_running(state: GuiState, profiles: list[Profile]):
 @pytest.mark.parametrize(
     ('line', 'text', 'is_expandable'),
     [
-        ('customer-bob:secret@pr.oxylabs.io:7777', 'Own IP for every profile', True),
-        ('203.0.113.7:10000-10099:bob:secret', 'Own IP for every profile, 100 of 100 ports free', True),
-        (MODEM_LINE, 'One IP for all its profiles, the link changes it', True),
+        ('customer-bob:secret@pr.oxylabs.io:7777', 'Oxylabs · own IP for each profile', True),
+        ('203.0.113.7:10000-10099:bob:secret', 'Own IP for each profile · 100 of 100 ports free', True),
+        (MODEM_LINE, 'One IP for all profiles · the link changes it', True),
         ('203.0.113.7:8080:bob:secret', '', False),
     ],
 )
 def test_row_says_how_many_ips(state: GuiState, line: str, text: str, is_expandable: bool):
     """В строке прокси видно, скольким профилям он даёт свой адрес, а одиночный без профилей не раскрывается."""
     row = RowGenerator(state).generate_proxy_row(entry=add_proxy(state, line), profiles=[], children=[])
-    assert (row['exits_text'], row['is_expandable']) == (text, is_expandable)
+    assert (row['reasons'], row['is_expandable']) == ([{'text': text, 'tone': ''}] if text else [], is_expandable)
 
 
 async def test_paste_says_how_many_ips(state: GuiState, page: ProxiesPage):
-    """При вставке родители названы по одному, одиночные — числом, пароля и ссылки в тексте нет."""
+    """При вставке названы прокси со своим IP на профиль, про одиночные без проверки нечего сказать, пароля и ссылки нет."""
     paste = ProxyPaste(page)
     with page.table:
         paste.render()
@@ -121,10 +130,9 @@ async def test_paste_says_how_many_ips(state: GuiState, page: ProxiesPage):
         '203.0.113.9:8080:bob:secret',
     ]))
     assert paste.exits_label.text.splitlines() == [
-        'pr.oxylabs.io:7777 · Own IP for every profile',
-        '203.0.113.7:10000-10099 · Own IP for every profile, 100 of 100 ports free',
-        'modem.example:8080 · One IP for all its profiles, the link changes it',
-        '2 proxies have one IP each.',
+        'pr.oxylabs.io:7777 · Oxylabs · own IP for each profile',
+        '203.0.113.7:10000-10099 · Own IP for each profile · 100 of 100 ports free',
+        'modem.example:8080 · One IP for all profiles · the link changes it',
     ]
 
 
@@ -141,7 +149,7 @@ async def test_repeated_line_is_one_proxy(state: GuiState, page: ProxiesPage, mo
         page.open_add_dialog()
         paste.render()
         paste.area.set_value('\n'.join(['203.0.113.8:8080:bob:secret'] * 2))
-        assert (paste.add_button.text, paste.exits_label.text) == ('Add 1 proxy', '1 proxy has one IP for all its profiles.')
+        assert (paste.add_button.text, paste.exits_label.text) == ('Add 1 proxy', '')
         await paste._add()
     assert checked_ids == list(state.manager.store.proxy_by_id)
 
@@ -219,7 +227,7 @@ async def test_failed_child_keeps_proxy(state: GuiState, page: ProxiesPage, prov
     await page.child_actions.check_all(entry.proxy_id)
     page.shown_filter = 'failed'
     page.refresh()
-    assert [row['failed_text'] for row in page.table.rows] == ['1 failed']
+    assert [row['reasons'][-1] for row in page.table.rows] == [{'text': '1 failed', 'tone': 'bad'}]
     assert not page._list_dead_ids()
     assert not page.delete_failed_button.visible
 
@@ -364,8 +372,98 @@ async def test_double_click_creates_once(state: GuiState):
         with page.table:
             page._open_create_dialog()
         user.find('Create 1 profile').click().click()
-        await asyncio.sleep(0.05)
+        await user.should_see('Created 1 profile.')
     assert len(state.families.list_profiles(entry.proxy_id)) == 1
+
+
+async def test_failed_creation_keeps_made_ones(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    toasts: list[str],
+):
+    """Диск кончился на третьем профиле: окно не остаётся с мёртвой кнопкой, говорит причину и сколько профилей есть."""
+    entry = add_proxy(state, '203.0.113.7:8080')
+    store = state.manager.store
+    save_profile = store.save_profile
+
+    def save_two(profile: Profile) -> Profile:
+        if len(store.list_profiles()) == 2:
+            raise OSError(28, 'No space left on device')
+
+        return save_profile(profile)
+
+    monkeypatch.setattr(store, 'save_profile', save_two)
+    page = ProxiesPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        page.table.selected = page.table.rows
+        with page.table:
+            page._open_create_dialog()
+        [field] = user.find(kind=ui.number).elements
+        field.set_value(5)
+        user.find('Create 5 profiles').click()
+        await wait_for(lambda: len(toasts) == 2)
+        [dialog] = [element for element in page.create_button.ancestors() if isinstance(element, ui.dialog)]
+        assert not dialog.value
+    assert toasts == ['[Errno 28] No space left on device', 'Created 2 profiles.']
+    assert len(state.families.list_profiles(entry.proxy_id)) == 2
+
+
+@pytest.mark.parametrize(
+    ('count', 'title'),
+    [
+        (500, 'Create 500 profiles'),
+        (501, None),
+        (0, None),
+        (-3, None),
+        (2.7, None),
+        (None, None),
+    ],
+)
+async def test_count_has_limits(state: GuiState, count: float | None, title: str | None):
+    """Только целое от 1 до 500: иначе кнопка выключена, причина под полем, а число человека остаётся как есть."""
+    add_proxy(state, '203.0.113.7:8080')
+    page = ProxiesPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        page.table.selected = page.table.rows
+        with page.table:
+            page._open_create_dialog()
+        [field] = user.find(kind=ui.number).elements
+        [button] = user.find('Create 1 profile').elements
+        field.set_value(count)
+        user.find(kind=ui.number).trigger('blur')
+        assert (button.enabled, button.text) == (bool(title), title or 'Create profiles')
+        assert (field.error, field.value) == (None if title else 'Write a number from 1 to 500.', count)
+
+
+async def test_closed_dialog_stops_creation(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Устройства рисует поток: страница отвечает, кнопка считает профили. Окно закрыли: созданные остались, остальных не будет."""
+    entry = add_proxy(state, '203.0.113.7:8080')
+    is_first_drawn = threading.Event()
+
+    def draw_slowly(profile: Profile) -> int:
+        if state.manager.store.list_profiles():
+            is_first_drawn.wait(5)
+
+        return len(state.manager.store.list_profiles()) + 1
+
+    monkeypatch.setattr(state.manager.store, 'draw_seed', draw_slowly)
+    page = ProxiesPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        page.table.selected = page.table.rows
+        with page.table:
+            page._open_create_dialog()
+        [field] = user.find(kind=ui.number).elements
+        field.set_value(300)
+        user.find('Create 300 profiles').click()
+        await user.should_see('Creating 2 of 300…')
+        user.find('Cancel').click()
+        is_first_drawn.set()
+        await user.should_see('Created 2 profiles.')
+    profiles = state.families.list_profiles(entry.proxy_id)
+    assert [(profile.name, profile.seed) for profile in profiles] == [('Profile 1', 1), ('Profile 2', 2)]
 
 
 @pytest.mark.parametrize(
@@ -380,24 +478,98 @@ async def test_create_from_parent(
     state: GuiState,
     page: ProxiesPage,
     toasts: list[str],
+    monkeypatch: pytest.MonkeyPatch,
     line: str,
     count: int,
     text: str,
     is_sticky: bool,
 ):
     """Новые профили от родителя: свой адрес у каждого, без порта не создают."""
+    monkeypatch.setattr(ProxyActions, 'try_sessions', lambda actions, profile_ids, client: None)
     entry = add_proxy(state, line)
     form = ProxyForm(profile_count=count)
     preview = IpPreview(state)
     with page.table:
         preview.render()
-        button = ui.button()
-        dialog = ui.dialog()
-    page._show_new_profiles(entries=[entry], form=form, preview=preview, create_button=button)
+        hint = ui.label()
+        page.create_button = button = ui.button()
+        dialog = ui.dialog(value=True)
+    page._show_new_profiles(entries=[entry], form=form, preview=preview, system_hint=hint)
     assert preview.label.text == text
     assert button.enabled is not text.startswith('No free port')
-    if button.enabled:
-        page._create_profiles(form=form, tags_field=TagsField(form), preview=preview, dialog=dialog)
+    is_allowed = button.enabled
+    if is_allowed:
+        await page._create_profiles(form=form, tags_field=TagsField(form), preview=preview, sheet=hint, dialog=dialog)
     profiles = state.families.list_profiles(entry.proxy_id)
-    assert len(profiles) == (count if button.enabled else 0)
+    assert len(profiles) == (count if is_allowed else 0)
     assert all(profile.sticky_session is is_sticky for profile in profiles)
+
+
+@pytest.mark.parametrize(('lines', 'exit_ips', 'ip_changes', 'warning'), [
+    (['203.0.113.{n}:8080'] * 5, ['198.51.100.9'] * 5, False, '5 of these proxies have the same exit IP'),
+    (
+        ['203.0.113.{n}:8080'] * 4,
+        ['198.51.100.9', '198.51.100.9', '198.51.100.8', '198.51.100.8'],
+        False,
+        '4 of these proxies have only 2 exit IPs',
+    ),
+    (['bob-session-mine123{n}:secret@proxy.example:8080'] * 2, ['198.51.100.9'] * 2, False, '2 of these proxies have'),
+    (['203.0.113.{n}:8080'] * 2, ['198.51.100.9', '198.51.100.8'], False, ''),
+    (['203.0.113.{n}:8080'] * 2, ['198.51.100.9'] * 2, True, ''),
+    # Каждый профиль известного провайдера получит свой id, а с ним и другой выход.
+    (['customer-bob{n}:secret@pr.oxylabs.io:7777'] * 2, ['198.51.100.9'] * 2, False, ''),
+])
+async def test_new_profiles_with_same_exit(
+    state: GuiState,
+    page: ProxiesPage,
+    lines: list[str],
+    exit_ips: list[str],
+    ip_changes: bool,
+    warning: str,
+):
+    """Об общем IP предупреждают, только когда новый профиль выйдет с тем адресом, который проверяли."""
+    entries = []
+    for index, (line, exit_ip) in enumerate(zip(lines, exit_ips, strict=True)):
+        entry = add_proxy(state, line.format(n=index + 1))
+        geo = GeoInfo(ip=exit_ip, country_code='DE', timezone='Europe/Berlin')
+        check = ProxyCheck(is_ok=True, geo=geo, ip_changes=ip_changes)
+        entries.append(state.manager.store.save_proxy_check(proxy_id=entry.proxy_id, check=check))
+    preview = IpPreview(state)
+    with page.table:
+        preview.render()
+    preview.show(entries=entries, profile_count=len(entries), left_count=0, owners=[])
+    assert ('warn' in preview.label.classes) is bool(warning)
+    assert preview.label.text.startswith(warning or 'Each profile gets')
+    preview.show(entries=entries, profile_count=0, left_count=0, owners=[])
+    assert preview.label.text == ''
+
+
+@pytest.mark.parametrize(('system', 'hint', 'platforms'), [
+    ('', '', [None] * 5),
+    ('mix', '3 Windows, 2 macOS. ', ['windows', 'macos', 'windows', 'windows', 'macos']),
+])
+async def test_create_asks_for_system(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    system: str,
+    hint: str,
+    platforms: list[str | None],
+):
+    """Система новых профилей: без выбора поле пустое, смесь говорит, сколько каких, и столько же создаёт."""
+    monkeypatch.setattr(AbsInstallation, 'determine_target', lambda _: 'macos-arm64')
+    for index in range(5):
+        add_proxy(state, f'203.0.113.{index + 1}:8080')
+    page = ProxiesPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        page.table.selected = page.table.rows
+        with page.table:
+            page._open_create_dialog()
+        select = next(iter(user.find(kind=ui.select).elements))
+        hint_label = select.parent_slot.children[-1]
+        select.set_value(system)
+        assert hint_label.text.startswith(hint)
+        assert bool(hint_label.text) is bool(hint)
+        user.find(kind=ui.button, content='Create 5 profiles').click()
+        await wait_for(lambda: len(state.manager.store.list_profiles()) == 5)
+    assert [profile.fingerprint_platform for profile in state.manager.store.list_profiles()] == platforms

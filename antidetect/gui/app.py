@@ -1,8 +1,11 @@
 import asyncio
+import ctypes
 import logging
+import multiprocessing
 import os
 import re
 import socket
+import sys
 import webbrowser
 from collections.abc import Callable
 from functools import partial
@@ -10,13 +13,14 @@ from pathlib import Path
 
 import aiohttp
 from loguru import logger
-from nicegui import app, ui
+from nicegui import app, background_tasks, ui
 from nicegui.events import GenericEventArguments
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallError
 from antidetect.constants import (
     APP_TITLE,
+    ICONS_PATH,
     LOCAL_HOSTS,
     REOPEN_ENV,
     UPDATED_TO_ENV,
@@ -24,10 +28,12 @@ from antidetect.constants import (
 from antidetect.gui.api import LocalApi
 from antidetect.gui.connect import ConnectDialog
 from antidetect.gui.constants import (
+    COOKIE_IMPORT_STOPS_TEXT,
     COPY_SCRIPT,
     DARK_MODE_BY_THEME,
     DARK_PAGE_COLOR,
     DARK_SURFACE_COLOR,
+    DELETE_LOGS_TITLE,
     DOUBLE_CLICK_SCRIPT,
     HELP_LINKS,
     LIGHT_ACCENT_COLOR,
@@ -35,6 +41,7 @@ from antidetect.gui.constants import (
     LIGHT_OK_COLOR,
     LIGHT_WARN_COLOR,
     NATIVE_WINDOW_SIZE,
+    OLD_LOGS_TEXT,
     REFRESH_INTERVAL_S,
     RELEASES_URL,
     SHORTCUTS_SCRIPT,
@@ -87,19 +94,24 @@ class GuiShell:
     def __init__(self, state: GuiState, api_port: int, api_token: str | None):
         self.state: GuiState = state
         self.store: Store = state.manager.store
-        self.api_port: int = api_port
-        self.api_token: str | None = api_token
         self.connect_dialog: ConnectDialog = ConnectDialog(
             state=state,
             has_token=bool(api_token),
         )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
+        self.settings_page: SettingsPage = SettingsPage(
+            state=state,
+            api_port=api_port,
+            api_token=api_token,
+        )
+        self.logs_page: LogsPage = LogsPage(state)
         self.item_by_page: dict[str, SideItem] = {}
         self.running_label: ui.label | None = None
         self.update_item: SideItem | None = None
         self.theme_item: SideItem | None = None
         self.dark: ui.dark_mode | None = None
+        self.update_pause_s: float = 1.0
 
     def _count_running(self) -> int:
         """
@@ -110,17 +122,36 @@ class GuiShell:
             for profile_id in self.store.profile_by_id
         )
 
+    def _generate_import_text(self) -> str:
+        """
+        Generate which imports of cookies a quit stops.
+        """
+        names: list[str] = [
+            profile.name
+            for profile_id, profile in self.store.profile_by_id.items()
+            if profile_id in self.state.manager.importing_ids
+        ]
+        if not names:
+            return ''
+
+        return COOKIE_IMPORT_STOPS_TEXT.format(
+            title=names[0] if len(names) == 1 else f'{len(names)} profiles',
+        )
+
     def _generate_running_text(self) -> str:
         """
         Generate what a quit closes: '3 open browsers will close.'.
         """
+        sentences: list[str] = []
         browser_count: int = self.state.count_open_browsers()
-        if not browser_count:
-            return ''
+        if browser_count:
+            noun: str = 'browser' if browser_count == 1 else 'browsers'
+            sentences.append(f'{browser_count} open {noun} will close.')
+        import_text: str = self._generate_import_text()
+        if import_text:
+            sentences.append(import_text)
 
-        noun: str = 'browser' if browser_count == 1 else 'browsers'
-
-        return f'{browser_count} open {noun} will close.'
+        return ' '.join(sentences)
 
     def _show_closing(self, label: ui.label):
         """
@@ -142,16 +173,27 @@ class GuiShell:
         self._show_closing(label)
         dialog.open()
 
-    async def _quit(self):
+    async def _end_app(self, pause_s: float):
         """
-        Close every browser while the page still shows how many are left, then end the app.
+        Close every browser, then end the app.
+        """
+        await asyncio.sleep(pause_s)
+        self.state.save_forms()
+        self.state.cancel_starts(self.store.profile_by_id)
+        try:
+            await self.state.manager.stop_all()
+
+        finally:
+            app.shutdown()
+
+    def _quit(self, pause_s: float = 0.0):
+        """
+        End the app while the page shows how many browsers are left.
         """
         if self.state.count_open_browsers():
             self._show_quitting()
-        self.state.save_forms()
-        self.state.cancel_starts(self.store.profile_by_id)
-        await self.state.manager.stop_all()
-        app.shutdown()
+        # Workaround: NiceGUI cancels a timer and what it waits for 3 s after its page closes.
+        background_tasks.create(self._end_app(pause_s))
 
     def _confirm_quit(self):
         """
@@ -197,7 +239,7 @@ class GuiShell:
             return
 
         Toast.show('Updating. The app opens again by itself.')
-        ui.timer(1.0, self._quit, once=True)
+        self._quit(pause_s=self.update_pause_s)
 
     def _show_update(self):
         """
@@ -214,6 +256,11 @@ class GuiShell:
             else:
                 ui.label('Quit the app, then run this command.')
             CodeBlock.add(self.state.installation.update_command, language='bash')
+            if self.state.installation.arm_package:
+                ui.label(
+                    'The app runs on a Python for Intel and gets one for Apple silicon. '
+                    'The app and its browsers then start faster.',
+                )
             if can_update and running_text:
                 ui.label(f'{running_text} Profiles with a window start again after the update.')
             ui.link('What is new', f'{RELEASES_URL}/tag/v{version}', new_tab=True)
@@ -251,8 +298,26 @@ class GuiShell:
             link_title='What is new',
             url=f'{RELEASES_URL}/tag/v{__version__}',
         )
+        if self.state.list_old_logs():
+            Toast.show_button(
+                text=OLD_LOGS_TEXT,
+                button_title=DELETE_LOGS_TITLE,
+                on_click=self.logs_page.ask_delete,
+            )
 
-    async def _reopen_profiles(self):
+    def _show_newer_version(self):
+        """
+        Say once that a newer version of the app has opened the data folder.
+        """
+        version: str | None = self.state.newer_version
+        self.state.newer_version = None
+        if version:
+            Toast.error(
+                f'Version {version} has opened this data folder, this app is {__version__}. '
+                'Update the app: it ignores settings that it does not know.',
+            )
+
+    def _reopen_profiles(self):
         """
         Start the profiles that the update closed.
         """
@@ -263,7 +328,10 @@ class GuiShell:
         ]
         self.state.reopen_ids = []
         if profile_ids:
-            await ProfileStarter(self.state).start_many(profile_ids)
+            background_tasks.create(
+                ProfileStarter(self.state).start_many(profile_ids),
+                context=ui.context.client,
+            )
 
     def _show_state(self):
         """
@@ -279,6 +347,8 @@ class GuiShell:
         Show a page and mark it in the navigation.
         """
         self.panels.set_value(page)
+        if page == 'settings':
+            self.settings_page.extension_list.show_rows()
         for name, item in self.item_by_page.items():
             if name == page:
                 item.classes(add='active').props['aria-current'] = 'page'
@@ -372,13 +442,9 @@ class GuiShell:
             with ui.tab_panel('proxies').props('tabindex=-1'):
                 self.proxies_page.render()
             with ui.tab_panel('settings').props('tabindex=-1'):
-                SettingsPage(
-                    state=self.state,
-                    api_port=self.api_port,
-                    api_token=self.api_token,
-                ).render()
+                self.settings_page.render()
             with ui.tab_panel('logs').props('tabindex=-1'):
-                LogsPage(self.state).render()
+                self.logs_page.render()
 
     @staticmethod
     def _report_copy(event: GenericEventArguments):
@@ -414,6 +480,8 @@ class GuiShell:
         # A timer runs only once a browser has connected to the page: 'curl /' is no reader.
         if self.state.updated_to:
             ui.timer(0.1, self._show_update_result, once=True)
+        if self.state.newer_version:
+            ui.timer(0.1, self._show_newer_version, once=True)
         if self.state.reopen_ids:
             ui.timer(0.5, self._reopen_profiles, once=True)
 
@@ -492,6 +560,21 @@ class GuiServer:
             'clear-icon=sym_o_close popup-content-class=select-popup',
         )
 
+    @staticmethod
+    def _determine_window_place() -> dict[str, int | bool]:
+        """
+        Determine where the app window opens on Windows, maximized on a small screen.
+        """
+        # Workaround: pywebview leaves the place to Windows, and the window ends below the screen.
+        # SM_CXFULLSCREEN and SM_CYFULLSCREEN of a screen of 1920x1080 at 150 % -> 1280 and 649.
+        free_width: int = ctypes.windll.user32.GetSystemMetrics(16)
+        free_height: int = ctypes.windll.user32.GetSystemMetrics(17)
+        width, height = NATIVE_WINDOW_SIZE
+        if free_width < width or free_height < height:
+            return {'maximized': True}
+
+        return {'x': (free_width - width) // 2, 'y': (free_height - height) // 2}
+
     def is_port_busy(self) -> bool:
         """
         Check if a program on this computer listens on the port of the GUI already.
@@ -510,6 +593,15 @@ class GuiServer:
         record.args = ()
 
         return True
+
+    @staticmethod
+    def _close_window():
+        """
+        End the process of the window.
+        """
+        # Workaround: uvicorn repeats SIGTERM for itself, and Python ends without its children then.
+        for process in multiprocessing.active_children():
+            process.terminate()
 
     def run(
         self,
@@ -534,6 +626,7 @@ class GuiServer:
         if self.manager.store.is_updated():
             self.state.updated_to = self.state.updated_to or __version__
             self.state.installation.refresh_app_bundle()
+        self.state.newer_version = self.manager.store.find_newer_version()
         address: str = f'http://{host}:{self.api_port}'
         if self.is_port_busy():
             logger.error(
@@ -552,8 +645,12 @@ class GuiServer:
             lambda: self.state.cancel_starts(self.manager.store.profile_by_id),
         )
         app.on_shutdown(self.manager.stop_all)
+        app.on_shutdown(self._close_window)
         app.on_startup(self.update_worker)
         app.on_startup(self.manager.throwaway_worker)
+        app.on_startup(
+            partial(asyncio.to_thread, self.manager.leftovers.delete_all),
+        )
         self._set_default_props()
         ui.add_css(Path(__file__).with_name('theme.css'), shared=True)
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)
@@ -565,11 +662,21 @@ class GuiServer:
             address=address,
             data_path=str(self.manager.store.data_path),
         )
+        # Workaround: the window of pywebview drops every file that a page saves.
+        app.native.settings['ALLOW_DOWNLOADS'] = True
+        # Workaround: pywebview turns the selection of text off: 'body {user-select: none}'.
+        app.native.window_args['text_select'] = True
+        favicon_path: Path = Path(__file__).with_name('favicon.svg')
+        if native and sys.platform == 'win32':
+            # Workaround: a window takes no .svg: 'Could not set native window icon'.
+            favicon_path = ICONS_PATH / 'antidetect.ico'
+            app.native.window_args.update(self._determine_window_place())
+
         ui.run(
             host=host,
             port=self.api_port,
             title=APP_TITLE,
-            favicon=Path(__file__).with_name('favicon.svg'),
+            favicon=favicon_path,
             native=native,
             window_size=NATIVE_WINDOW_SIZE if native else None,
             show=show,

@@ -6,7 +6,7 @@ pip install antidetect
 from antidetect import Antidetect
 
 # Also proxy='socks5://user:pass@203.0.113.10:1080', os='windows' and new_ip=True.
-# headless=True hides the window, only for abs: Google Chrome tells sites that it has no window.
+# headless=True hides the window. On macOS and Windows sites can notice that in Google Chrome.
 with Antidetect(profile='shop-1') as context:
     page = context.new_page()
     page.goto('https://example.com')

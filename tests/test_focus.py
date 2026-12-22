@@ -1,17 +1,21 @@
 import asyncio
+import json
+import subprocess
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from patchright._impl._driver import compute_driver_executable
 from patchright._impl._element_handle import ElementHandle as ElementHandleImpl
 from patchright._impl._errors import Error as PlaywrightError
 from patchright._impl._frame import Frame as FrameImpl
 from patchright._impl._input import Keyboard, Mouse
 from patchright._impl._locator import Locator as LocatorImpl
 from patchright._impl._page import Page as PageImpl
+from pyee import EventEmitter
 
 from antidetect import focus
-from antidetect.constants import FOCUS_POLLING_MS
+from antidetect.constants import FOCUS_POLLING_MS, PAGE_PAINTED_JS
 from antidetect.focus import (
     ELEMENT_ACTIONS,
     FRAME_ACTIONS,
@@ -294,6 +298,86 @@ async def test_flow_in_front_skips_check(monkeypatch: pytest.MonkeyPatch, fronts
 def test_attach_gives_context_lock():
     """attach ставит обёртки и даёт контексту лок, с которым его вкладки действуют по очереди."""
     context = SimpleNamespace(_impl_obj=SimpleNamespace())
-    FocusGuard.attach(context)
+    FocusGuard.attach(context=context, has_real_focus=True)
     assert isinstance(getattr(context._impl_obj, LOCK_ATTRIBUTE), FrontLock)
     assert getattr(FrameImpl._click, focus.MARKER)
+
+
+@pytest.fixture
+def painted_page(monkeypatch: pytest.MonkeyPatch) -> PageImpl:
+    """Страница своего контекста с окном: первые два опроса ещё пустая, на третьем отрисована."""
+    monkeypatch.setattr(focus, 'PAGE_PAINTED_POLLING_MS', 1)
+    monkeypatch.setattr(Keyboard, 'press', AsyncMock())
+    context = SimpleNamespace(_impl_obj=make_context(real_focus=False))
+    FocusGuard.attach(context=context, has_real_focus=False)
+    page = make_page(context=context._impl_obj)
+    page._main_frame._event_emitter = EventEmitter()
+    page.evaluate = AsyncMock(side_effect=[[False, None], [False, None], [True, True]] * 2)
+
+    return page
+
+
+@pytest.mark.usefixtures('original_actions')
+async def test_input_waits_for_paint_once(painted_page: PageImpl):
+    """Клавиша ждёт отрисовки документа, следующие идут без вопросов. Новый документ спрашивают снова, pushState нет."""
+    keyboard = make_keyboard(painted_page)
+    polls = []
+    for event in (None, None, {'url': '/#a'}, {'url': '/b', 'newDocument': {}}, None):
+        if event:
+            painted_page.main_frame._event_emitter.emit('navigated', event)
+        await keyboard.press('a')
+        polls.append(painted_page.evaluate.await_count)
+    assert polls == [3, 3, 3, 6, 6]
+
+
+@pytest.mark.usefixtures('original_actions')
+async def test_silent_page_gets_input(monkeypatch: pytest.MonkeyPatch, painted_page: PageImpl):
+    """Страница не отвечает, закрылась или занята диалогом: ввод всё равно уходит, и второй раз её не ждут."""
+    monkeypatch.setattr(focus, 'FOCUS_CHECK_TIMEOUT_S', 0.01)
+
+    async def hang(*_):
+        await asyncio.sleep(9.0)
+
+    for answer in (PlaywrightError('Target page, context or browser has been closed'), hang):
+        painted_page.evaluate = AsyncMock(side_effect=answer)
+        for _ in range(2):
+            await make_keyboard(painted_page).press('a')
+        assert painted_page.evaluate.await_count == 1
+        painted_page.main_frame._event_emitter.emit('navigated', {'url': '/b', 'newDocument': {}})
+
+
+@pytest.mark.usefixtures('original_actions', 'painted_page')
+async def test_foreign_browser_waits_for_nothing():
+    """Обёртки стоят на всём процессе, а чужой браузер того же скрипта не ждёт отрисовки и вопросов не получает."""
+    page = make_page(context=make_context(real_focus=False))
+    page.evaluate = AsyncMock()
+    await make_keyboard(page).press('a')
+    Keyboard.press.__wrapped__.assert_awaited_once()
+    page.evaluate.assert_not_awaited()
+
+
+@pytest.mark.parametrize(('times', 'state', 'expected'), [
+    ({}, 'visible', False),
+    ({}, 'hidden', True),
+    ({'first-paint': 4900.0, 'first-contentful-paint': 4900.0}, 'visible', True),
+    ({'first-paint': 4900.0, 'domComplete': 4900.0}, 'visible', False),
+    ({'first-paint': 4400.0}, 'visible', True),
+    ({'domComplete': 4400.0}, 'visible', True),
+    ({'domComplete': 4400.0, 'visibility-state': 4900.0}, 'visible', False),
+    ({'responseStart': 1900.0}, 'visible', True),
+    ({'responseStart': 0.0}, 'visible', True),
+])
+def test_paint_rules(times: dict[str, float], state: str, expected: bool):
+    """Правила на 5000-й мс: первый байт на 4000-й, load ещё не было, вкладка видна с начала, если не сказано иначе."""
+    times = {'responseStart': 4000.0, 'domComplete': 0.0, 'visibility-state': 0.0} | times
+    script = f"""
+      const times = {json.dumps(times)};
+      const page = [{{responseStart: times.responseStart, domComplete: times.domComplete}}];
+      const find = name => name === 'navigation' ? page : name in times ? [{{startTime: times[name]}}] : [];
+      globalThis.document = {{visibilityState: '{state}'}};
+      globalThis.performance = {{now: () => 5000, getEntriesByName: find, getEntriesByType: find}};
+      console.log(({PAGE_PAINTED_JS})());
+    """
+    node, _ = compute_driver_executable()
+    completed = subprocess.run([node, '--eval', script], capture_output=True, text=True, check=True, timeout=30)
+    assert completed.stdout.strip() == str(expected).lower()

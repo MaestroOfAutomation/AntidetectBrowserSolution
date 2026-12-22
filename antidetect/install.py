@@ -1,35 +1,44 @@
 import importlib.util
 import json
 import os
+import platform
 import plistlib
 import shlex
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import aiohttp
 from loguru import logger
 
 from antidetect import __version__
+from antidetect.abs_install import AbsInstallation
 from antidetect.constants import (
     APP_BUNDLE_ID,
     APP_DESCRIPTION,
     APP_TITLE,
+    ARM_PYTHON,
     DESKTOP_ENTRY_FILE,
     DOCKER_MARKER_PATH,
     GUI_SCRIPT,
     ICONS_PATH,
     INSTALL_KIND_BY_MARKER_FILE,
+    MOVE_TO_ARM_SCRIPT,
     PACKAGE_NAME,
     PYPI_JSON_URL,
+    RENAMED_APP_TITLE,
     REOPEN_ENV,
     ROOT_PATH,
+    ROSETTA_PATH,
     UPDATE_COMMAND_BY_INSTALL_KIND,
     UPDATED_TO_ENV,
     UPDATER_PATH,
     UV_INSTALL_PATH,
+    UV_RECEIPT_FILE,
 )
+from antidetect.device import HostDevice
 from antidetect.structures import InstallKind, UpdatePlan
 from antidetect.updater import CREATION_FLAGS
 
@@ -47,6 +56,7 @@ class Installation:
 
     def __init__(self):
         self.kind: InstallKind = self.determine_kind()
+        self.arm_package: str | None = self._find_arm_package()
         self.timeout_s: float = 10.0
         self.update_process: subprocess.Popen | None = None
 
@@ -55,6 +65,9 @@ class Installation:
         """
         Return the command that updates this installation.
         """
+        if self.arm_package:
+            return f'uv tool upgrade --python {ARM_PYTHON} {PACKAGE_NAME}'
+
         return UPDATE_COMMAND_BY_INSTALL_KIND[self.kind]
 
     @property
@@ -71,7 +84,10 @@ class Installation:
         """
         Return the app bundle in the Applications folder of the user on macOS.
         """
-        return Path.home() / 'Applications' / f'{APP_TITLE}.app'
+        bundle_path: Path = Path.home() / 'Applications' / f'{APP_TITLE}.app'
+        renamed_path: Path = bundle_path.with_name(f'{RENAMED_APP_TITLE}.app')
+
+        return renamed_path if renamed_path.exists() else bundle_path
 
     @staticmethod
     def determine_kind() -> InstallKind:
@@ -94,6 +110,28 @@ class Installation:
             return InstallKind.UVX
 
         return InstallKind.PIP
+
+    def _find_arm_package(self) -> str | None:
+        """
+        Return the package that uv moves off a Python for Intel: 'antidetect[native]'.
+        """
+        if (
+                self.kind is not InstallKind.UV_TOOL
+                or platform.machine() == AbsInstallation.determine_machine()
+        ):
+            return None
+
+        receipt_path: Path = Path(sys.prefix) / UV_RECEIPT_FILE
+        receipt: dict = tomllib.loads(receipt_path.read_text(encoding='utf-8'))
+        for requirement in receipt['tool']['requirements']:
+            # uv adds 'path' for a wheel and 'specifier' for a version that the user has pinned.
+            is_from_pypi: bool = requirement.keys() <= {'name', 'extras'}
+            if requirement['name'] == PACKAGE_NAME and is_from_pypi:
+                extras: str = ','.join(requirement.get('extras', []))
+
+                return f'{PACKAGE_NAME}[{extras}]'
+
+        return None
 
     @staticmethod
     def _parse_version(version: str) -> tuple[int, ...] | None:
@@ -151,6 +189,16 @@ class Installation:
         """
         if self.kind is InstallKind.UV_TOOL:
             uv_path: str | None = self._find_program('uv')
+            if uv_path and self.arm_package:
+                return [
+                    '/bin/sh',
+                    '-c',
+                    MOVE_TO_ARM_SCRIPT,
+                    'sh',
+                    uv_path,
+                    ARM_PYTHON,
+                    self.arm_package,
+                ]
 
             return [uv_path, 'tool', 'upgrade', PACKAGE_NAME] if uv_path else None
 
@@ -254,6 +302,12 @@ class Installation:
         """
         Generate Info.plist of the macOS app bundle.
         """
+        machines: list[str] = ['arm64', 'x86_64']
+        if platform.machine() != 'arm64':
+            # Trap: a Python of python.org has both halves, and uv on Rosetta gives it packages for
+            # Intel: 'arm64' first would start the half that cannot load them.
+            machines.reverse()
+
         return plistlib.dumps({
             'CFBundleDisplayName': APP_TITLE,
             'CFBundleExecutable': APP_TITLE,
@@ -262,9 +316,22 @@ class Installation:
             'CFBundleName': APP_TITLE,
             'CFBundlePackageType': 'APPL',
             'CFBundleShortVersionString': __version__,
+            # Trap: without this list macOS 15 opens an app with a '#!/bin/sh' program on Rosetta.
+            'LSArchitecturePriority': machines,
             'LSMinimumSystemVersion': '13.5',
             'NSHighResolutionCapable': True,
         })
+
+    @staticmethod
+    def _generate_app_launcher(script_path: Path) -> str:
+        """
+        Generate the program of the macOS app bundle.
+        """
+        # A process on Rosetta starts universal programs, such as Python of python.org and Google
+        # Chrome, on Rosetta too, also through a native one. 'arch -arm64' ends that.
+        native_start: str = '/usr/bin/arch -arm64 ' if platform.machine() == 'arm64' else ''
+
+        return f'#!/bin/sh\nexec {native_start}{shlex.quote(str(script_path))} "$@"\n'
 
     @staticmethod
     def _generate_windows_script(script_path: Path | None) -> str:
@@ -331,24 +398,46 @@ class Installation:
             if line.strip()
         ]
 
+    def _is_app_refused(self) -> bool:
+        """
+        Check if this Mac can refuse an app at the path of the app of 3.0.1.
+        """
+        # macOS 27 opens an app with a '#!/bin/sh' program natively, the one of 3.0.1 too.
+        if (
+            platform.machine() != 'arm64'
+            or ROSETTA_PATH.exists()
+            or HostDevice.determine_macos_version()[0] > 26
+        ):
+            return False
+
+        info_path: Path = self.app_bundle_path / 'Contents' / 'Info.plist'
+
+        return not info_path.exists() or b'LSArchitecturePriority' not in info_path.read_bytes()
+
     def _write_app_bundle(self, script_path: Path) -> Path:
         """
         Write the app bundle that starts the GUI script and return its path.
         """
-        contents_path: Path = self.app_bundle_path / 'Contents'
+        bundle_path: Path = self.app_bundle_path
+        if self._is_app_refused():
+            shutil.rmtree(bundle_path, ignore_errors=True)
+            bundle_path = bundle_path.with_name(f'{RENAMED_APP_TITLE}.app')
+        contents_path: Path = bundle_path / 'Contents'
         launcher_path: Path = contents_path / 'MacOS' / APP_TITLE
         resources_path: Path = contents_path / 'Resources'
         launcher_path.parent.mkdir(parents=True, exist_ok=True)
         resources_path.mkdir(parents=True, exist_ok=True)
         (contents_path / 'Info.plist').write_bytes(self._generate_info_plist())
         launcher_path.write_text(
-            f'#!/bin/sh\nexec {shlex.quote(str(script_path))} "$@"\n',
+            self._generate_app_launcher(script_path),
             encoding='utf-8',
         )
         launcher_path.chmod(0o755)
         shutil.copyfile(ICONS_PATH / 'antidetect.icns', resources_path / 'antidetect.icns')
+        # macOS 15 reads 'Info.plist' of an app that it knows again only when the folder is newer.
+        os.utime(bundle_path)
 
-        return self.app_bundle_path
+        return bundle_path
 
     def refresh_app_bundle(self):
         """
@@ -397,12 +486,13 @@ class Installation:
             return self._run_powershell(script)
 
         if sys.platform == 'darwin':
-            if not self.app_bundle_path.exists():
+            bundle_path: Path = self.app_bundle_path
+            if not bundle_path.exists():
                 return []
 
-            shutil.rmtree(self.app_bundle_path)
+            shutil.rmtree(bundle_path)
 
-            return [self.app_bundle_path]
+            return [bundle_path]
 
         if not self.desktop_entry_path.exists():
             return []

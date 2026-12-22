@@ -1,6 +1,10 @@
 import json
+import os
 import re
 import subprocess
+import sys
+import time
+from datetime import timedelta
 from pathlib import Path
 
 import patchright._impl._transport as transport
@@ -9,7 +13,7 @@ from patchright._impl._browser_context import BrowserContext as ContextImpl
 from patchright._impl._driver import compute_driver_executable
 from patchright._impl._page import Page as PageImpl
 
-from antidetect.constants import DRIVER_PATCHED_MARKER
+from antidetect.constants import DRIVER_PATCHED_MARKER, DRIVER_USED_FILE
 from antidetect.driver import BUNDLE, PATCHES, BrowserContextRoute, DriverPatcher
 
 INSTALLED_BUNDLE: Path = Path(compute_driver_executable()[1]).parent / BUNDLE
@@ -38,22 +42,137 @@ def test_installed_driver_takes_every_patch(bundle_text: str):
         assert patched.count(patch.new) >= patch.count
 
 
-def grant_permissions(bundle_text: str, names: list[str]) -> list[list]:
-    """Команды, которые драйвер после правки шлёт Chrome на grant_permissions, или текст его ошибки."""
+def cut_driver(bundle_text: str, start: str, end: str) -> str:
+    """Кусок драйвера после правок, от первой строки функции до следующей за ней."""
     patched = DriverPatcher.patch_bundle(bundle_text)
-    start = patched.index('async doGrantPermissions(origin, permissions) {')
-    script = f"""
-        const commands = [];
-        const context = {{
-          _browser: {{ _session: {{ send: async (...command) => commands.push(command) }} }},
-          {patched[start:patched.index('async doClearPermissions()', start)]}
-        }};
-        context.doGrantPermissions('https://example.com', {json.dumps(names)})
-          .then(() => console.log(JSON.stringify(commands)), error => console.log(JSON.stringify(error.message)));
-    """
+    start_index = patched.index(start)
+
+    return patched[start_index:patched.index(end, start_index)]
+
+
+def run_node(script: str) -> dict | list | str:
+    """То, что скрипт напечатал в node драйвера."""
     node, _ = compute_driver_executable()
 
     return json.loads(subprocess.run([node, '--eval', script], capture_output=True, check=True, timeout=30).stdout)
+
+
+def grant_permissions(bundle_text: str, names: list[str]) -> list[list]:
+    """Команды, которые драйвер после правки шлёт Chrome на grant_permissions, или текст его ошибки."""
+    return run_node(f"""
+        const commands = [];
+        const context = {{
+          _browser: {{ _session: {{ send: async (...command) => commands.push(command) }} }},
+          {cut_driver(bundle_text, 'async doGrantPermissions(origin, permissions) {', 'async doClearPermissions()')}
+        }};
+        context.doGrantPermissions('https://example.com', {json.dumps(names)})
+          .then(() => console.log(JSON.stringify(commands)), error => console.log(JSON.stringify(error.message)));
+    """)
+
+
+HINTS_ENV = [{'name': 'ANTIDETECT_CLIENT_HINTS', 'value': '{"model": "", "architecture": "arm"}'}]
+
+
+@pytest.mark.parametrize(('options', 'expected'), [
+    ({'userAgent': 'Chrome', 'env': [{'name': 'PATH', 'value': '/bin'}, *HINTS_ENV]}, {'model': '', 'architecture': 'arm'}),
+    ({'env': [{'name': 'PATH', 'value': '/bin'}]}, None),
+    ({}, None),
+])
+def test_driver_sends_given_hints(bundle_text: str, options: dict, expected: dict | None):
+    """Chrome с чужим User-Agent получает подсказки настоящего, без него драйвер их, как и раньше, не трогает."""
+    script = cut_driver(bundle_text, 'function calculateUserAgentMetadata(options) {', '\n}\n')
+    metadata = run_node(f'{script}\n}}\nconsole.log(JSON.stringify(calculateUserAgentMetadata({json.dumps(options)}) ?? null));')
+    assert metadata == expected
+
+
+@pytest.mark.parametrize(('options', 'user_agent', 'has_hints'), [
+    ({}, 'Chrome', True),
+    ({'userAgent': 'Own'}, 'Own', False),
+])
+def test_new_context_gets_hints(bundle_text: str, options: dict, user_agent: str, has_hints: bool):
+    """context.browser.new_context() показывает тот же браузер, что и контекст профиля, свой user_agent скрипта важнее."""
+    created = run_node(f"""
+        class CRBrowserContext {{
+          constructor(browser, contextId, options) {{ this.options = options; }}
+          async initialize() {{}}
+        }}
+        const browser = {{
+          _defaultContext: {{ _options: {{ userAgent: 'Chrome', env: {json.dumps(HINTS_ENV)}, noViewport: true }} }},
+          _contexts: new Map(),
+          _session: {{ send: async () => ({{ browserContextId: '1' }}) }},
+          {cut_driver(bundle_text, 'async doCreateNewContext(options) {', 'contexts() {')}
+        }};
+        browser.doCreateNewContext({json.dumps(options)}).then(context => console.log(JSON.stringify(context.options)));
+    """)
+    assert created == {'userAgent': user_agent, **({'env': HINTS_ENV} if has_hints else {})}
+
+
+@pytest.mark.parametrize(('switches', 'opened'), [(['--no-startup-window'], 1), ([], 0)])
+def test_driver_opens_first_tab(bundle_text: str, switches: list[str], opened: int):
+    """Chrome с --no-startup-window запускается без вкладок: первую открывает драйвер, у остальных она своя."""
+    count = run_node(f"""
+        let opened = 0;
+        const helper = {{ waitForEvent: () => ({{ promise: Promise.resolve() }}) }};
+        const _BrowserContext = {{ Events: {{}} }};
+        const context = {{
+          _browser: {{ options: {{ originalLaunchOptions: {{ args: {json.dumps(switches)} }} }} }},
+          possiblyUninitializedPages: () => [],
+          doCreateNewPage: async () => {{ opened += 1; }},
+          {cut_driver(bundle_text, 'async loadDefaultContextAsIs(progress2) {', 'async loadDefaultContext(')}
+        }};
+        context.loadDefaultContextAsIs({{ race: promise => promise }}).then(() => console.log(opened));
+    """)
+    assert count == opened
+
+
+@pytest.mark.parametrize(('system', 'answer', 'started'), [
+    ('darwin', '1\n', ['/usr/bin/arch', '-arm64', '-x86_64', '/Chrome', '--no-first-run']),
+    ('darwin', '0\n', ['/Chrome', '--no-first-run']),
+    ('darwin', '', ['/Chrome', '--no-first-run']),
+    ('linux', None, ['/Chrome', '--no-first-run']),
+])
+def test_chrome_native_on_rosetta(bundle_text: str, system: str, answer: str | None, started: list[str]):
+    """Дети драйвера идут через Rosetta: Chrome запускается для ARM. Intel-Мак про sysctl.proc_translated не знает и печатает пустоту."""
+    command = run_node(f"""
+        const childProcess = {{
+          spawnSync: (command, args) => ({{ stdout: args[1] === 'sysctl.proc_translated' ? {json.dumps(answer)} : '1' }}),
+          spawn: (command, args) => {{ console.log(JSON.stringify([command, ...args])); }}
+        }};
+        Object.defineProperty(process, 'platform', {{ value: {json.dumps(system)} }});
+        {cut_driver(bundle_text, 'async function launchProcess(options) {', 'const cleanup = async () => {')}
+        }}
+        launchProcess({{ log() {{}}, command: '/Chrome', args: ['--no-first-run'] }});
+    """)
+    assert command == started
+
+
+@pytest.mark.parametrize(('kind', 'url', 'has_hints', 'commands'), [
+    ('service_worker', 'https://example.com/worker.js', True, ['Emulation.setUserAgentOverride', 'Runtime.runIfWaitingForDebugger']),
+    ('shared_worker', 'https://example.com/worker.js', True, ['Emulation.setUserAgentOverride', 'Runtime.runIfWaitingForDebugger']),
+    ('service_worker', 'https://example.com/worker.js', False, ['detach']),
+    ('service_worker', 'chrome-extension://abcdefghijklmnopabcdefghijklmnop/worker.js', True, ['driver']),
+    ('service_worker', 'chrome-extension://nkeimhogjdpnpccoofpliimaahmaaome/worker.js', True, ['detach']),
+])
+def test_workers_of_sites_get_hints(bundle_text: str, kind: str, url: str, has_hints: bool, commands: list[str]):
+    """Воркеры сайтов живут вне страниц и получают подсказки отдельно. Воркер своего расширения драйвер ведёт сам, служебные расширения Chrome ему не нужны."""
+    found = run_node(f"""
+        const commands = [];
+        const session = {{ detach: async () => commands.push('detach'), _sendMayFail: name => commands.push(name) }};
+        const assert = () => {{}};
+        const calculateUserAgentMetadata = () => ({'{}' if has_hints else 'undefined'});
+        class CRServiceWorker {{ constructor() {{ commands.push('driver'); }} }}
+        class CRBrowserContext {{ static CREvents = {{}}; }}
+        const browser = {{
+          _session: {{ createChildSession: () => session }},
+          _contexts: new Map(), _crPages: new Map(), _serviceWorkers: new Map(),
+          _defaultContext: {{ _options: {{ userAgent: 'Chrome' }}, emit() {{}} }},
+          {cut_driver(bundle_text, '_onAttachedToTarget({ targetInfo', '_onDetachedFromTarget(payload) {')}
+        }};
+        browser._onAttachedToTarget({{ targetInfo: {{ type: {json.dumps(kind)}, url: {json.dumps(url)}, targetId: '1' }} }});
+        console.log(JSON.stringify(commands));
+        process.exit();
+    """)
+    assert found == commands
 
 
 def test_grant_leaves_other_permissions(bundle_text: str):
@@ -170,3 +289,77 @@ def test_browsers_inside_driver_keep_original(tmp_path: Path, monkeypatch: pytes
     DriverPatcher(tmp_path).install()
     assert transport.compute_driver_executable is original
     assert not tmp_path.exists() or not any(tmp_path.iterdir())
+
+
+def make_old_copy(root: Path, name: str, age_days: int | None) -> Path:
+    """Копия другой версии, из которой драйвер стартовал age_days назад, с None копия версии до 3.0.2 без отметки."""
+    package = make_copy(root / f'patchright-1.60.0-{name}' / 'package', key=name)
+    if age_days is not None:
+        used_path = package.parent / DRIVER_USED_FILE
+        used_path.touch()
+        used_at = time.time() - timedelta(days=age_days).total_seconds()
+        os.utime(used_path, (used_at, used_at))
+
+    return package
+
+
+@pytest.mark.usefixtures('original_patchright')
+def test_unused_copies_deleted(tmp_path: Path):
+    """Копию, которую месяц никто не запускал, удаляем, а недавнюю, копию версии до 3.0.2 и чужую папку нет."""
+    root = tmp_path / 'driver'
+    for name, age_days in {'old': 31, 'recent': 29, 'unmarked': None}.items():
+        make_old_copy(root, name=name, age_days=age_days)
+    (root / 'mine').mkdir()
+    DriverPatcher(root).install()
+    left = ['mine', 'patchright-1.60.0-recent', 'patchright-1.60.0-unmarked', DriverPatcher.determine_key()]
+    assert sorted(path.name for path in root.iterdir()) == left
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='на Windows работающий драйвер не ищем')
+def test_copy_of_running_driver_stays(tmp_path: Path):
+    """Браузер открыт дольше месяца: копия, из которой работает его драйвер, остаётся."""
+    package = make_old_copy(tmp_path, name='old', age_days=40)
+    argv = [sys.executable, '-c', 'input()', str(package / 'cli.js')]
+    with subprocess.Popen(argv, stdin=subprocess.PIPE) as driver:
+        DriverPatcher(tmp_path).delete_unused()
+        is_kept = package.is_dir()
+        driver.communicate(b'\n')
+    assert is_kept
+    DriverPatcher(tmp_path).delete_unused()
+    assert not package.parent.exists()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='на Windows работающий драйвер не ищем')
+@pytest.mark.usefixtures('original_patchright')
+def test_old_copy_stays_without_ps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """В тонких образах Linux нет ps: старая копия остаётся, а драйвер всё равно ставится."""
+    package = make_old_copy(tmp_path, name='old', age_days=40)
+    monkeypatch.setenv('PATH', str(tmp_path / 'empty'))
+    DriverPatcher(tmp_path).install()
+    assert Path(transport.compute_driver_executable()[1]).is_relative_to(tmp_path)
+    assert package.is_dir()
+
+
+@pytest.mark.usefixtures('original_patchright')
+def test_deleted_copy_made_again(tmp_path: Path):
+    """Копию удалили, пока приложение работало: следующий браузер запускается, а не падает с «Cannot find module»."""
+    DriverPatcher(tmp_path).install()
+    cli = Path(transport.compute_driver_executable()[1])
+    used_path = cli.parents[1] / DRIVER_USED_FILE
+    os.utime(used_path, (0, 0))
+    cli.unlink()
+    assert Path(transport.compute_driver_executable()[1]) == cli
+    assert cli.is_file()
+    assert used_path.stat().st_mtime
+
+
+def test_read_only_copy_starts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Папка драйвера только для чтения: отметку не записать, а браузер запускается."""
+
+    def refuse(_: Path):
+        raise OSError(30, 'Read-only file system')
+
+    monkeypatch.setattr(Path, 'touch', refuse)
+    patcher = DriverPatcher(tmp_path)
+    assert patcher.prepare()
+    assert patcher.prepare()

@@ -1,12 +1,12 @@
 # The app
 
 - [Install](#install), [other ways to install](#other-ways-to-install), [updates](#updates)
-- [Profiles](#profiles), [check](#check-a-profile), [same device](#profiles-with-the-same-device),
-  [without a window](#start-without-a-window), [questions before a start](#questions-before-a-start),
-  [connect a script](#connect-a-script)
+- [Profiles](#profiles), [check](#check-a-profile), [move cookies](#move-cookies),
+  [extensions](#extensions), [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
+  [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
 - [Proxies](#proxies), [proxy formats](#proxy-formats)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
-- [Start over with a profile](#start-over-with-a-profile), [less proxy traffic](#less-proxy-traffic)
+- [Start over with a profile](#start-over-with-a-profile)
 - [Command line](#command-line)
 - [Docker](#docker)
 - [Good to know](#good-to-know)
@@ -61,7 +61,12 @@ An app installed with a fixed version, such as `antidetect==2.10.0`, stays on it
 
 Before the first start of a new release the app copies profiles, proxies and settings into
 `backups/before-<version>` of the data folder. `README.txt` there says how to take them back. The copy
-has the passwords of your proxies and no cookies: delete it when everything works.
+has the passwords of your proxies and no cookies: delete it when everything works. Versions before 3.0.2 do
+not know that profiles of one pasted login have session ids of their own: after a return to one of them they
+share one IP again. Update, and each profile gets its IP back.
+
+The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
+`logs/gui.log`: the app offers once to delete the old logs, and the **Logs** page does it later.
 
 A checkout updates itself on start. The check is one request to `pypi.org/pypi/antidetect/json`
 and one to the releases of this repository on GitHub, without your profiles or settings.
@@ -76,7 +81,7 @@ A switch in Settings → Behaviour turns it off.
 </picture>
 </p>
 
-- A profile has its own cookies, logins, history, tabs, proxy, time zone, language, geolocation and
+- A profile has its own cookies, logins, visited pages, tabs, proxy, time zone, language, geolocation and
   WebRTC policy, and on abs its own device. Time zone, language and geolocation follow the exit IP
   unless you set them.
 - Many sites keep a login in a cookie that Chrome deletes at its next start. Profiles keep it, with the
@@ -84,7 +89,8 @@ A switch in Settings → Behaviour turns it off.
 - A new profile starts on abs where it has a build. Google Chrome and Chromium are one click away, for
   one profile or for all new ones in Settings.
 - Every change saves itself. When a running browser has to start again for it, the editor offers
-  **Restart**.
+  **Restart**. A profile that runs on an older abs than the installed one offers **Restart to update**
+  in its row.
 - The bar of selected profiles has **Start**, **Stop**, **Proxy…** and **Tag…**, and under **More**
   **Start without a window**, **New fingerprint…**, **Reset browser data…** and **Delete…**.
 - **Save memory** is a switch per profile: tabs of one site share a process and a new profile skips the
@@ -102,6 +108,23 @@ The editor shows what sites see of a profile:
 </picture>
 </p>
 
+### The first tab
+
+A window without saved tabs opens with the page of its profile: the way through the proxy to the exit IP and
+its place, the local time, the device that sites see, the number of cookies and what changed since the last
+start.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-start-dark.png">
+  <img alt="The first tab of a profile: from this Mac through a proxy to New York, the local time there, a Windows desktop, 48 cookies, and that sites see the same as at the last start" src="screenshots/gui-start-light.png">
+</picture>
+</p>
+
+The app draws it in the blank tab, writes nothing of it to the disk and loads nothing from the network. Sites
+and usual extensions cannot read it. An extension with the `debugger` permission can, as it reads any tab.
+**Settings → Behaviour → New window** opens the new tab page or your own pages instead.
+
 ### Check a profile
 
 **Check…** in the menu of a profile, or **Check profile…** in the editor, opens a copy of the profile without a
@@ -117,14 +140,79 @@ proxy or a second profile with the same device.
 </p>
 
 The copy opens no site and has no cookies, logins or extensions of the Chrome Web Store. An open profile keeps
-running, and the check then leaves its proxy alone. How a site rates the IP and what you do there, the check
-cannot tell.
+running, and the check then leaves its proxy alone. The check says when the exit IP is from a data center: sites
+block such an IP or ask for a captcha more often. How else a site rates the IP and what you do there, it cannot
+tell.
+
+### History of a profile
+
+When a site suddenly asks to confirm a login, **History…** in the menu of the profile says what changed for it:
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-history-dark.png">
+  <img alt="The history of a profile: today it went out in Warsaw instead of New York, three days ago it got another device after a reset" src="screenshots/gui-history-light.png">
+</picture>
+</p>
+
+Every start is in it, also from a script, the terminal or the API, with its exit IP, device, browser and
+extensions. `before: PL Warsaw` under one of them is what sites saw at the start before. Resets, imported cookies
+and another IP of an open browser have lines of their own.
+
+The app keeps up to 200 events of the last 90 days in `history.jsonl` in the folder of the profile, without the
+names of sites, the logins of proxies and your own IP. A reset leaves the history, a copy of the profile starts a
+new one. Another IP of an open browser gets into it after **New IP** and with **Keep one IP**, otherwise the next
+start shows it. Starts before version 3.0.2 are missing.
+
+### Move cookies
+
+**Cookies…** in the menu of a profile takes logins out of it, or brings them in from another browser:
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-cookies-dark.png">
+  <img alt="Cookies of another browser before the import: how many of which sites, two left out, and a switch that deletes the old ones" src="screenshots/gui-cookies-light.png">
+</picture>
+</p>
+
+- **Export** copies or saves the cookies of all sites or of one: JSON for Cookie-Editor, EditThisCookie and
+  most other browsers, `storage_state` of Playwright, or `cookies.txt` for curl and yt-dlp. Cookies are logins:
+  whoever has the file is in your accounts. Delete it after use.
+- **Import** takes the same formats and sees by itself which one it is. Paste the text, or drop a file on the
+  window. Before anything changes it says how many cookies of which sites there are, which ones no browser takes,
+  and which sites the profile has cookies of already.
+- A closed profile stays closed. Its own browser reads and writes the cookies in a copy, without a window and
+  without a request to the network. An open one takes them at once: reload its tabs.
+
+Sites see a moved login from another device and IP and can ask to confirm it. A proxy in the old country helps.
+Some logins do not move with cookies: a site can keep them in localStorage, or tie them to the browser where you
+logged in. The export names the tied ones.
+
+### Extensions
+
+**More settings → Extensions** in the editor of a profile lists the unpacked extensions of the app. The
+checked ones load in this profile. **Add extension…** takes a `.zip`, a `.crx` or a folder with a
+`manifest.json`, shows what the extension can do and asks who loads it: only this profile or every one.
+
+- As before, a folder that you put into `extensions` of the data folder loads in every profile. A profile
+  whose checkmarks you changed keeps to its own list and does not take new ones by itself.
+- An extension keeps its id, so its settings and logins stay in the profile. A `.crx` has the id of the
+  Chrome Web Store, one from a `.zip` gets an id of its own. Add a newer file and choose **Replace**: the
+  id and the data stay.
+- abs loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
+- A site can notice an extension that changes its pages, and one that it sees in two profiles links them.
+  Load an extension only where you need it. **Settings → Folders** shows which profiles load each one and
+  deletes it.
+- In Google Chrome and Chromium an extension with the `proxy` permission can switch the proxy off, and one
+  with `privacy` can open WebRTC past it: both show your real IP. The app warns about them. abs lets an
+  extension do neither.
 
 ### Profiles with the same device
 
-On one IP Fingerprint Pro takes two profiles with the same Mac for one visitor. New profiles take a device that
-no other profile shows, older ones can share one: on a Mac, macOS profiles from before 3.0.0 all show your real
-Mac. The filter **Alike** lists such profiles while this computer has other devices to give.
+On one IP Fingerprint Pro usually takes macOS profiles with the same number of cores for one visitor, see
+[Links between profiles](abs.md#links-between-profiles). New profiles take a device that no other profile shows,
+older ones can share one: on a Mac, macOS profiles from before 3.0.0 all show your real Mac. The filter **Alike**
+lists the profiles with one device while this computer has other devices to give.
 
 <p>
 <picture>
@@ -140,8 +228,9 @@ seen its old device. Google Chrome and Chromium always show this computer.
 
 ### Start without a window
 
-On abs a profile can run without a window: **Start without a window** in its menu, or under **More** for all
-selected ones. **Stop** closes it as usual, a restart keeps it without a window.
+On abs, and on Linux in Google Chrome and Chromium too, a profile can run without a window: **Start without a
+window** in its menu, or under **More** for all selected ones. **Stop** closes it as usual, a restart keeps it
+without a window.
 
 <p>
 <picture>
@@ -151,8 +240,9 @@ selected ones. **Stop** closes it as usual, a restart keeps it without a window.
 </p>
 
 A profile that shows another Mac has the screen of this computer in a window and the screen of that Mac without
-one: use one way for one account. Google Chrome and Chromium tell sites that they have no window, so they
-always get one.
+one, and Google Chrome and Chromium get a screen of their own without a window: use one way for one account. On
+macOS and Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that Google Chrome
+and Chromium have no window, so there they always get one.
 
 ### Questions before a start
 
@@ -175,20 +265,21 @@ it: sites can ask to log in again. The API, the command line and the library nev
 
 ### Connect a script
 
-**Connect a script…** in the menu of a profile shows the code that opens it from Playwright, Patchright,
-Puppeteer or curl, with the address of the app and the id of the profile. More in [the local API](api.md).
+**Connect a script…** in the menu of a profile shows its CDP address and the code that opens it from Playwright,
+Puppeteer or curl. More in [the local API](api.md).
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-connect-dark.png">
-  <img alt="The code for Playwright that starts a profile, opens a page and closes the profile" src="screenshots/gui-connect-light.png">
+  <img alt="The CDP address of a profile, and the code for Playwright that starts it, opens a page and closes it" src="screenshots/gui-connect-light.png">
 </picture>
 </p>
 
 ## Proxies
 
 **Add proxies** takes a list in any format. Each proxy is checked through itself: exit IP, country, city,
-time zone, latency. A rotation link of a mobile proxy can follow its address in the same line.
+time zone, latency, and whether the IP belongs to a known data center. A rotation link of a mobile proxy can
+follow its address in the same line.
 
 One row is one address. The arrow opens the profiles that use it, here three with a port and an exit IP of
 their own:
@@ -221,8 +312,13 @@ host:10000-10099:user:pass        # a range of ports, one for each profile
 host:port:user:pass https://provider.example/rotate?key=...    # with a rotation link
 ```
 
-Before a start the proxy is checked through itself. A dead proxy stops the start. Google Chrome cannot
-log in to a SOCKS5 proxy, so a small local relay does it; abs logs in by itself.
+Before a start the proxy is checked through itself. When it does not answer and its place is not known yet,
+the start stops. Otherwise the browser opens with the last known place, and its row says that pages will not
+load until the proxy answers. Google Chrome cannot log in to a SOCKS5 proxy, so a small local relay does it;
+abs logs in by itself.
+
+A new profile of Google Chrome downloads about 41 MB through its proxy in its first minute, models and
+components of Google. Chrome without the app does the same, abs downloads none.
 
 ### One proxy for many profiles
 
@@ -231,9 +327,10 @@ Paste the address of a provider once. How its profiles get their IPs stands in i
 | Proxy | Exit IP of a profile |
 |---|---|
 | A range of ports | Its own. Every profile gets a free port |
-| A login with sessions, [Keep one IP](#keep-one-ip) on | Its own. Every profile gets a session id |
+| A login of a [known provider](#keep-one-ip), **Keep one IP** on | Its own. Every profile gets a session id |
+| An address with a session id in it | The first profile keeps that IP, every other gets its own id |
 | A mobile proxy with a rotation link | One for all its profiles, the link changes it |
-| Any other | One for all its profiles |
+| Any other | The one that the proxy gives. A check says when it changes with each request |
 
 A profile keeps its port or session id after a restart, and a copy of a profile gets another one. How long the
 IP behind it stays, the provider decides.
@@ -242,6 +339,8 @@ IP behind it stays, the provider decides.
   proxy, or all. It names the profiles, says whether each gets its own IP, and how many lose another proxy.
 - **Proxy…** on the Profiles page asks the same for the selected profiles.
 - **Create profiles…** makes one profile per selected proxy, or as many as you ask for from one proxy.
+  It warns when several of the proxies lead to one exit IP. On abs you choose their system: this
+  computer, Windows, macOS, Linux, or Windows and macOS together.
 
 ### New IP
 
@@ -254,11 +353,19 @@ the open ones and asks first.
 
 ### Keep one IP
 
-Experimental. Residential and mobile providers change the exit IP with each request or after some
-minutes, unless the proxy login has a session id. The switch **Keep one IP** under the proxy of a
-profile adds one. In the app it turns on by itself when you pick a proxy that takes a session id, or
-save a **Session template** for a proxy. A profile from a script or a terminal needs it turned on. While
-the browser runs, the app checks the exit IP and says when the provider has changed it.
+Residential and mobile providers change the exit IP with each request or after some minutes, unless the
+proxy login has a session id. Paste the address as the provider shows it: the app knows the provider by the
+host and adds an id of its own for each profile. The switch **Keep one IP** under the proxy is on then, turn
+it off for a new IP with each request. A profile from a script or a terminal needs it turned on. While the
+browser runs, the app checks the exit IP and says when the provider has changed it.
+
+- **An address with a session id in it**, `user-session-abc123`, works with any provider. The first profile
+  keeps it, the next ones get their own id in the same place. **New IP** puts a new id there.
+- **A provider that the app does not know:** switch on sticky sessions in the dashboard of the provider and
+  paste the address it shows. Or write the form of its login into **Session template** in the settings of
+  the proxy.
+- **A provider that refuses the id:** the window goes back to the login you pasted and says so. A script
+  or a terminal gets the reason as the error of the start: turn the sticky session off there.
 
 ```bash
 antidetect sticky shop-1 on        # also: status, off, new-ip
@@ -268,38 +375,27 @@ antidetect sticky shop-1 on --template '{user}-session-{session}'
 In Python `sticky_session=True` does the same and `new_ip=True` takes another IP. How long an IP
 stays depends on the provider and on the home connection behind it.
 
-The app knows the login formats of Bright Data, Decodo, DataImpulse, Evomi, FloppyData, Geonode,
-Infatica, IPRoyal, Massive, NetNut, NodeMaven, Oxylabs, PacketStream, Plain Proxies, ProxyEmpire, Proxy-Seller,
-Rayobyte, SOAX, Thordata and Webshare. Most of them come from the documentation of the providers, not from
-tests with their accounts. Any other provider needs the **Session template** in the settings of the proxy.
+Some providers, such as ProxyEmpire, give a session one IPv4 but take its IPv6 from other homes. Such a profile goes
+out by IPv4 only and asks for the addresses of sites through the proxy. A site that has only IPv6 does not open in it.
+
+Known providers: 2Captcha, 711Proxy, Bright Data, Byteful, Cliproxy, DataImpulse, Decodo, Evomi,
+FloppyData, Geonode, Infatica, IPFoxy, IPRoyal, Kookeey, MarsProxies, Massive, NaProxy, NetNut, Nimble,
+NodeMaven, Novada, Oxylabs, PacketStream, Plain Proxies, Proxidize, Proxy-Seller, ProxyEmpire, ProxyRack,
+ProxyScrape, ProxyWing, PYPROXY, Rayobyte, Shifter, SOAX, Thordata and Webshare. Most of the login
+formats come from the documentation of the providers, not from tests with their accounts.
 
 ### Start over with a profile
 
-- **Reset browser data…** deletes cookies, logins, history and saved tabs. The next start has a new exit IP
-  where the proxy has another one. Settings, proxy and tags stay. In a terminal it is `antidetect reset shop-1`, and `--keep-ip` keeps the IP.
+- **Reset browser data…** deletes cookies, logins, visited pages and saved tabs. The next start has a new exit IP
+  where the proxy has another one. Settings, proxy, tags and **History…** stay. In a terminal it is `antidetect reset shop-1`, and `--keep-ip` keeps the IP.
 - **New fingerprint…** draws the device of an abs profile anew. **Also delete cookies and logins** and **Also
   take a new IP** are switches in its dialog: with the old cookies or the old IP, sites can link the two devices.
+  **Change fingerprint** remembers both for the next time.
   With the cookies kept, sites see a login from a new computer and can ask to confirm it. **Bring it back** in
   the same dialog returns the fingerprint that sites saw before, until you delete the browser data.
 
 Both dialogs say when a profile gets no new IP: its proxy has one IP or a rotation link, the login has a session id
 of your own, every port is taken, or **Keep one IP** is off.
-
-### Less proxy traffic
-
-For proxies that bill by the gigabyte. Off by default. In the editor it is **Proxy traffic** under
-**More settings**, in Python `save_traffic='careful'` or `'maximum'`:
-
-| | What it does | Traffic |
-|---|---|---|
-| **Careful** | Blocks ads with the ad filter of Chrome, keeps a bigger cache, downloads no AI models. A new profile takes the browser files that other profiles have downloaded, 20–60 MB less at its first start | About a fifth less |
-| **Maximum** | Also cuts pictures, web fonts, video and audio, except those of captchas | About half less |
-
-> **Sites can look worse or stop working. With Maximum pictures do not load, and a site can see that:**
-> bot.sannysoft.com fails one more check.
-
-The savings are from one run per browser on eight big sites without a window. The
-[benchmarks](benchmarks.md) ran with this mode off.
 
 ## Command line
 
@@ -314,6 +410,8 @@ antidetect create shop-1 --proxy socks5://user:pass@1.2.3.4:1080 --tag shop
 antidetect create shop-2 --browser abs --proxy user:pass@1.2.3.4:8080 --sticky
 antidetect sticky shop-2 new-ip              # another exit IP of a rotating proxy
 antidetect reset shop-1 shop-2               # delete cookies and logins, take new exit IPs
+antidetect cookies export shop-1 shop.txt --site shop.example   # .txt: cookies.txt, else JSON
+antidetect cookies import shop-2 shop.txt    # --replace deletes the old ones of these sites first
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list
 antidetect delete shop-1
@@ -342,8 +440,7 @@ container at a time, a second container on the same volume gets an error with th
 In a checkout `docker compose up --build` builds the image and keeps profiles in `./docker-data`.
 
 Browsers run with a window on a virtual display. The image has Google Chrome and Chromium; abs
-has no Linux build yet. The image for arm64 has Chromium only, which detectors that look for the
-Google Chrome brand flag: run the image on amd64.
+has no Linux build yet. The published image is for amd64: on arm64 build it in a checkout.
 Without a GPU Chrome has no WebGL. Without a proxy the clock of the container is UTC: set `TZ` to
 the zone of the server, or give profiles a proxy.
 
@@ -351,10 +448,16 @@ the zone of the server, or give profiles a proxy.
 
 - Profiles of earlier versions convert on the first start, and their files stay untouched
   ([details](../antidetect/legacy/README.md)).
-- Google Chrome ignores `--load-extension` since version 137. The app loads the `extensions`
-  folder with a feature flag that Google may remove. Then install extensions from the Chrome Web
-  Store inside a profile, or use Chromium.
+- Google Chrome ignores `--load-extension` since version 137, so the app loads the `extensions` folder in other
+  ways. In a profile that also has extensions from the Chrome Web Store, an unpacked one keeps its storage and
+  loses its dynamic `declarativeNetRequest` rules at each start. Chromium and abs keep both.
+- Ubuntu since 24.04 and Docker do not let Chromium make its sandbox, and the profile does not start. On Ubuntu
+  take Google Chrome for it, its package has the permission. In a container of your own set
+  `ANTIDETECT_NO_SANDBOX=1`, the image of the app has it.
 - On macOS Chrome keeps the system UI language for `Intl`. `navigator.languages` and
   `Accept-Language` follow the proxy.
-- On a Mac with Apple silicon, run the app on an arm64 Python, as the install script does. Google
-  Chrome started from an Intel Python runs under Rosetta, and heavy pages time out.
+- Keep the data folder on a disk of the computer. On a Mac Chrome saves no cookies and no site data on a
+  network drive (SMB). One computer at a time opens a profile: a second one says which computer has it
+  open, but not on every network drive.
+- On a Mac with Apple silicon, run the app on an arm64 Python, as the install script does. On a Python for Intel
+  the app starts its browsers slower. **Update and restart** moves an app that uv installed to an arm64 Python.
