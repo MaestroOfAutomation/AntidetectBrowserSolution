@@ -450,13 +450,13 @@ async def test_double_click_updates_once(state: GuiState, monkeypatch: pytest.Mo
 
 
 async def test_update_names_move_to_arm(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """С Python для Intel на Apple silicon окно обновления говорит, что после него сменится для сайтов."""
+    """С Python для Intel на Apple silicon окно обновления говорит, что приложение переедет на родной Python."""
     monkeypatch.setattr(state.installation, 'kind', InstallKind.UV_TOOL)
     monkeypatch.setattr(state.installation, 'arm_package', 'antidetect[native]')
     state.latest_version = '99.0.0'
     async with user_simulation(GuiShell(state=state, api_port=8188, api_token=None)._show_update) as user:
         await user.open('/')
-        await user.should_see('sites get another audio value')
+        await user.should_see('gets one for Apple silicon')
         await user.should_see('uv tool upgrade --python cpython-3.13-macos-aarch64-none antidetect')
 
 
