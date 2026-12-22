@@ -152,7 +152,7 @@ class ProfileHistory:
             event.screen_width == last.screen_width
             and event.screen_height == last.screen_height
         )
-        # Chrome and Chromium without a window have 'HeadlessChrome' in their User-Agent.
+        # Without a window Chrome and Chromium show a drawn monitor, before version 136 of 800×600.
         if event.browser is BrowserKind.ABS and is_screen_same:
             return None
 
@@ -417,6 +417,9 @@ class ProfileHistory:
             )
         if plan.screen:
             event.screen_width, event.screen_height = plan.screen
+        elif plan.headless_display:
+            event.screen_width = plan.headless_display.width
+            event.screen_height = plan.headless_display.height
         if proxy_check and proxy_check.is_ok:
             event.geo = proxy_check.geo
             event.ip_changes = self._find_ip_change(

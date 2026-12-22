@@ -15,6 +15,7 @@ from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
     GeoInfo,
+    HeadlessDisplay,
     HistoryChangeCode,
     HistoryEvent,
     Profile,
@@ -74,6 +75,7 @@ def start(
     geo: GeoInfo | None = BERLIN,
     is_ok: bool = True,
     headless: bool = False,
+    headless_display: HeadlessDisplay | None = None,
     extension_paths: tuple[str, ...] = (),
     **fields: object,
 ) -> datetime:
@@ -89,7 +91,7 @@ def start(
         headless=headless,
         cdp=False,
         extension_paths=list(extension_paths),
-    )
+    )._replace(headless_display=headless_display)
     started_at = utc_now()
     history.add_start(
         plan=plan,
@@ -188,11 +190,13 @@ def test_new_device_title_is_no_change(history: ProfileHistory, history_path: Pa
 
 
 def test_chrome_without_window_is_told(history: ProfileHistory):
-    """Chrome без окна пишет HeadlessChrome в User-Agent, сайты видят разницу с окном."""
+    """Chrome без окна показывает сайтам другой монитор: перемена названа, его размер в записи."""
+    display = HeadlessDisplay(width=2560, height=1440, scale=1.0, menu_bar_height=0, taskbar_height=48)
     start(history, browser=BrowserKind.CHROME)
-    start(history, headless=True)
+    start(history, headless=True, headless_display=display)
     start(history)
     assert list_codes(history) == [[], ['window'], ['window']]
+    assert [event.screen_width for event in list_oldest_first(history)] == [None, 2560, None]
 
 
 def test_extensions_are_told_by_folder(history: ProfileHistory):
