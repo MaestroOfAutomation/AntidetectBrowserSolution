@@ -638,6 +638,7 @@ class FindingCode(StrEnum):
     PROXY_FAILED = 'proxy_failed'
     WEBRTC_LEAK = 'webrtc_leak'
     EXTENSION_PROXY = 'extension_proxy'
+    EXTENSION_WEBRTC = 'extension_webrtc'
     TIMEZONE_DIFFERS = 'timezone_differs'
     KEY_REFUSED = 'key_refused'
     PAGE_DIFFERS = 'page_differs'

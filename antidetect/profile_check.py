@@ -17,6 +17,7 @@ from antidetect.constants import (
     CHECK_PROXY,
     CHECKED_KEYS,
     EXTENSION_PROXY_PERMISSION,
+    EXTENSION_WEBRTC_PERMISSION,
     FINDING_ADVICE_BY_FIX,
     FINDING_TEXT_BY_CODE,
     FINDING_TITLE_BY_CODE,
@@ -140,7 +141,8 @@ class ProfileChecker:
         profile: Profile,
         exit_check: ProxyCheck | None,
         report: PageReport,
-        extension_names: list[str],
+        proxy_extensions: list[str],
+        webrtc_extensions: list[str],
     ) -> list[ProfileFinding]:
         """
         Find a missing or dead proxy and the ways past it.
@@ -178,13 +180,25 @@ class ProfileChecker:
                 },
                 advice='Update the browser in Settings.',
             ))
-        if extension_names:
-            findings.append(self._generate_finding(
-                code=FindingCode.EXTENSION_PROXY,
+        names_by_code: dict[FindingCode, list[str]] = {
+            FindingCode.EXTENSION_PROXY: proxy_extensions,
+        }
+        if profile.webrtc is not WebRtcPolicy.REAL:
+            names_by_code[FindingCode.EXTENSION_WEBRTC] = [
+                name
+                for name in webrtc_extensions
+                if name not in proxy_extensions
+            ]
+        findings += [
+            self._generate_finding(
+                code=code,
                 fix=None,
-                values={'names': ', '.join(extension_names)},
+                values={'names': ', '.join(names)},
                 advice='Delete it or switch the profile to abs, which does not let it.',
-            ))
+            )
+            for code, names in names_by_code.items()
+            if names
+        ]
 
         return findings
 
@@ -509,7 +523,7 @@ class ProfileChecker:
             extension_paths=self.store.list_extension_paths(),
         )
         # An extension with the "proxy" permission takes Chrome off the proxy of the copy.
-        extension_names: list[str] = setup.list_extensions_with(
+        proxy_extensions: list[str] = setup.list_extensions_with(
             plan=window_plan,
             permission=EXTENSION_PROXY_PERMISSION,
         )
@@ -518,7 +532,7 @@ class ProfileChecker:
             geo=geo,
             extension_paths=(
                 []
-                if extension_names
+                if proxy_extensions
                 else window_plan.extension_paths
             ),
         )
@@ -527,7 +541,11 @@ class ProfileChecker:
                 profile=profile,
                 exit_check=exit_check,
                 report=report,
-                extension_names=extension_names,
+                proxy_extensions=proxy_extensions,
+                webrtc_extensions=setup.list_extensions_with(
+                    plan=window_plan,
+                    permission=EXTENSION_WEBRTC_PERMISSION,
+                ),
             ),
             *self._find_place_problems(profile=profile, geo=geo, report=report),
             *self._find_value_problems(plan=plan, report=report),

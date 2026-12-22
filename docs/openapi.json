@@ -4934,6 +4934,7 @@
           "proxy_failed",
           "webrtc_leak",
           "extension_proxy",
+          "extension_webrtc",
           "timezone_differs",
           "key_refused",
           "page_differs",

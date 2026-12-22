@@ -1,4 +1,5 @@
 import asyncio
+import json
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -197,6 +198,33 @@ async def test_proxy_extension_stays_out_of_copy(manager: ProfileManager, monkey
     assert plan.extension_paths == []
     assert [finding.code for finding in check.findings] == [FindingCode.EXTENSION_PROXY]
     assert 'Free VPN' in check.findings[0].text
+
+
+@pytest.mark.parametrize(
+    ('changes', 'permissions', 'codes'),
+    [
+        ({'browser': BrowserKind.CHROME}, ['privacy'], [FindingCode.EXTENSION_WEBRTC]),
+        ({'browser': BrowserKind.ABS}, ['privacy'], []),
+        ({'browser': BrowserKind.CHROME}, ['privacy', 'proxy'], [FindingCode.EXTENSION_PROXY]),
+        ({'browser': BrowserKind.CHROME, 'webrtc': WebRtcPolicy.REAL}, ['privacy'], [FindingCode.WEBRTC_LEAK]),
+        ({'browser': BrowserKind.CHROME, 'proxy_id': None}, ['privacy'], [FindingCode.NO_PROXY]),
+    ],
+)
+async def test_webrtc_extension_is_named(
+    manager: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    changes: dict,
+    permissions: list[str],
+    codes: list[FindingCode],
+):
+    """Расширение с правом privacy может пустить WebRTC мимо прокси. abs его не слушает, а без прокси говорить не о чем."""
+    folder = manager.store.extensions_path / 'badger'
+    folder.mkdir(parents=True)
+    (folder / 'manifest.json').write_text(json.dumps({'name': 'Badger', 'permissions': permissions}), encoding='utf-8')
+    check, _ = await run_check(manager, monkeypatch, changes=changes, hosts=[] if 'proxy_id' in changes else None)
+    assert [finding.code for finding in check.findings] == codes
+    if codes == [FindingCode.EXTENSION_WEBRTC]:
+        assert 'Badger' in check.findings[0].text
 
 
 @pytest.mark.parametrize(
