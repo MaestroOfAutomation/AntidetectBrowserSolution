@@ -156,6 +156,12 @@ class IPv4Resolver:
 
         return await asyncio.shield(lookup)
 
+    def forget(self, host: str):
+        """
+        Forget the address of a site that did not open, the next request can get another one.
+        """
+        self.host_by_name.pop(host, None)
+
     async def stop(self):
         """
         Stop the lookups and close the connections.

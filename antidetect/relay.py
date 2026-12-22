@@ -230,8 +230,9 @@ class SocksRelay:
         """
         Open a tunnel through the upstream proxy of any scheme.
         """
+        target_host: str = host
         if self.resolver:
-            host = await self.resolver.resolve(host)
+            target_host = await self.resolver.resolve(host)
         reader, writer = await asyncio.open_connection(
             self.upstream.host,
             self.upstream.port,
@@ -241,19 +242,21 @@ class SocksRelay:
                 await self._request_socks5_tunnel(
                     reader=reader,
                     writer=writer,
-                    host=host,
+                    host=target_host,
                     port=port,
                 )
             else:
                 await self._request_http_tunnel(
                     reader=reader,
                     writer=writer,
-                    host=host,
+                    host=target_host,
                     port=port,
                 )
 
         except BaseException:
             writer.close()
+            if self.resolver:
+                self.resolver.forget(host)
             raise
 
         return reader, writer

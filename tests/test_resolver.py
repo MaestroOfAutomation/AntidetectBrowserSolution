@@ -98,6 +98,18 @@ async def test_relay_sends_only_ipv4(dns: DnsProxy, host: str, is_open: bool):
     echo.close()
 
 
+async def test_dead_address_is_asked_again(dns: DnsProxy):
+    """Адрес сайта не отвечает: перезагрузка страницы спрашивает заново, а не ждёт конца его срока."""
+    relay = SocksRelay(dns.proxy, resolver=IPv4Resolver(dns.proxy))
+    url = await relay.start()
+    for _ in range(2):
+        _, writer, status = await connect_through_relay(url, 'shop.example', 1)
+        assert status != 0
+        writer.close()
+    assert dns.names == ['shop.example'] * 2
+    await relay.stop()
+
+
 @pytest.mark.parametrize(('keeps_ip', 'has_ipv6', 'check_host', 'is_found'), [
     (True, True, 'shop.example', True),
     # Прокси без сессии и выход без IPv6 работают как раньше.
