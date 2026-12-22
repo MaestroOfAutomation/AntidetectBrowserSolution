@@ -1,7 +1,8 @@
+from unittest.mock import AsyncMock
+
 import pytest
 from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
-from httpx import ASGITransport, AsyncClient
 from starlette.websockets import WebSocketDisconnect
 
 from antidetect.gui.guard import AccessGuard
@@ -117,11 +118,12 @@ def test_token_takes_any_characters(token: str):
 @pytest.mark.parametrize(('header', 'status_code'), [(b'cl\xe9', 200), (b'cl\xc3\xa9', 200), (b'cl\xe8', 401)])
 async def test_token_header_in_both_encodings(header: bytes, status_code: int):
     """Букву é токена requests шлёт в latin-1, а curl в UTF-8: подходят оба заголовка."""
-    # TestClient сам переводит заголовки в UTF-8, ASGITransport отдаёт байты как есть.
-    transport = ASGITransport(app=make_client('clé').app)
-    async with AsyncClient(transport=transport, base_url='http://127.0.0.1:8188') as client:
-        answer = await client.get('/api/ping', headers={'X-Token': header})
-    assert answer.status_code == status_code
+    # TestClient сам переводит заголовки в UTF-8, поэтому запрос идёт мимо него.
+    headers = [(b'host', b'127.0.0.1:8188'), (b'x-token', header)]
+    scope = {'type': 'http', 'method': 'GET', 'path': '/api/ping', 'query_string': b'', 'headers': headers}
+    send = AsyncMock()
+    await make_client('clé').app(scope, AsyncMock(), send)
+    assert send.await_args_list[0].args[0]['status'] == status_code
 
 
 def test_guard_closes_foreign_page_websocket():
