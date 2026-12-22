@@ -4,8 +4,8 @@ import shutil
 import stat
 import sys
 from asyncio.subprocess import PIPE, STDOUT, Process
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -31,6 +31,7 @@ from antidetect.constants import (
     RESTART_FIELDS,
     SINGLE_EXIT_TEXT,
 )
+from antidetect.cookie_jar import CookieJar, CookiesLockedError
 from antidetect.exit_renewal import ExitRenewal
 from antidetect.geo import GeoLocator
 from antidetect.history import ProfileHistory
@@ -55,12 +56,15 @@ from antidetect.structures import (
     FamilyKind,
     GeoInfo,
     HeadlessMode,
+    ParsedCookies,
     Profile,
     ProfileCheck,
+    ProfileCookies,
     ProfileStatus,
     Proxy,
     ProxyCheck,
     ProxyEntry,
+    SavedCookies,
     Settings,
     StickyState,
     StickyStatus,
@@ -141,6 +145,7 @@ class ProfileManager:
             store=self.store,
             sticky=self.sticky,
         )
+        self.cookie_jar: CookieJar = CookieJar(self.store)
         self.writer: ProfileWriter = ProfileWriter(self.store)
         self.leftovers: Leftovers = Leftovers(self.store)
         self.jobs: set[asyncio.Task[object]] = set()
@@ -1082,6 +1087,89 @@ class ProfileManager:
         raise ProfileOpenElsewhereError(
             OPEN_ELSEWHERE_TEXT.format(profile=profile.name),
         )
+
+    @asynccontextmanager
+    async def _hold_browser(
+        self,
+        profile_id: str,
+    ) -> AsyncIterator[BrowserSession | None]:
+        """
+        Let nothing start, reset or delete a profile and return its open browser.
+        """
+        state: RuntimeState = self.determine_state(profile_id)
+        with self.hold_job():
+            async with state.lock:
+                if state.session and not state.session.closed.is_set():
+                    yield state.session
+                    return
+
+                if state.tracker:
+                    await asyncio.shield(state.tracker)
+                profile: Profile = self.store.get_profile(profile_id)
+                await self._wait_browser_exit(
+                    profile=profile,
+                    browser_path=self.store.determine_browser_path(profile),
+                    was_open=state.tracker is not None,
+                )
+                try:
+                    yield None
+
+                except CookiesLockedError as error:
+                    raise ProfileOpenElsewhereError(
+                        OPEN_ELSEWHERE_TEXT.format(profile=profile.name),
+                    ) from error
+
+    async def read_cookies(self, profile_id: str) -> ProfileCookies:
+        """
+        Read the cookies of a profile, a closed one stays closed.
+        """
+        profile: Profile = self.store.get_profile(profile_id)
+        async with self._hold_browser(profile.profile_id) as session:
+            read_cookies: ProfileCookies = await self.cookie_jar.read(
+                profile=self.store.get_profile(profile.profile_id),
+                session=session,
+            )
+        logger.info(
+            'Cookies read',
+            profile=profile.name,
+            count=len(read_cookies.cookies),
+        )
+
+        return read_cookies
+
+    async def save_cookies(
+        self,
+        profile_id: str,
+        parsed: ParsedCookies,
+        replace: bool = False,
+    ) -> SavedCookies:
+        """
+        Save the cookies of a file in a profile, `replace` deletes the old ones of their sites.
+        """
+        profile: Profile = self.store.get_profile(profile_id)
+        if not parsed.cookies:
+            return SavedCookies(saved=0, skipped=parsed.skipped)
+
+        async with self._hold_browser(profile.profile_id) as session:
+            saved: SavedCookies = await self.cookie_jar.save(
+                profile=self.store.get_profile(profile.profile_id),
+                session=session,
+                parsed=parsed,
+                replace=replace,
+            )
+        logger.info(
+            'Cookies saved',
+            profile=profile.name,
+            count=saved.saved,
+            skipped=len(saved.skipped),
+        )
+        if saved.saved:
+            self.history.add_cookies(
+                profile_id=profile.profile_id,
+                cookie_count=saved.saved,
+            )
+
+        return saved
 
     async def reset_browser_data(
         self,
