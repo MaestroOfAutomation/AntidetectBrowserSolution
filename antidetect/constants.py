@@ -85,6 +85,7 @@ FOLDER_LOCK_FILE = 'folder.lock'
 PROFILE_FILE = 'profile.json'
 HISTORY_FILE = 'history.jsonl'
 PROFILES_LOCK_FILE = 'profiles.lock'
+EXTENSIONS_LOCK_FILE = 'extensions.lock'
 PROXIES_FILE = 'proxies.json'
 PROXIES_LOCK_FILE = 'proxies.lock'
 SETTINGS_FILE = 'settings.json'
@@ -273,6 +274,28 @@ STARTUP_SETTING_SCRIPT = (
 )
 NEW_TAB_URL = 'chrome://newtab/'
 EXTENSIONS_DIR = 'extensions'
+PICKED_EXTENSIONS_DIR = 'picked_extensions'
+NEW_EXTENSION_PREFIX = '.new-'
+MANIFEST_FILE = 'manifest.json'
+CRX_MAGIC = b'Cr24'
+CRX_VERSION = 3
+LEFT_OUT_FILE_NAMES: frozenset[str] = frozenset({'.DS_Store', '.git', '__MACOSX'})
+# '"https://a.example"' in a string of JSON, '// a comment' or '/* a comment */' of Chrome.
+JSON_PART_PATTERN = r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/'
+# '<all_urls>', '*://*/*', 'https://shop.example/*' among the permissions of Manifest V2.
+PAGE_PATTERN = r'<all_urls>|[a-z*]+://'
+NO_MANIFEST_TEXT = (
+    'There is no manifest.json in it: take the folder or the archive of the extension itself.'
+)
+BROKEN_ARCHIVE_TEXT = (
+    'The archive is damaged or has a password. Unpack it yourself and take its folder.'
+)
+DAMAGED_CRX_TEXT = 'This .crx is damaged: download it again.'
+LINK_IN_ARCHIVE_TEXT = (
+    'The archive has a link in place of a file: {name}. Unpack it yourself and take its folder.'
+)
+MISSING_EXTENSION_TEXT = 'The app has no extension "{name}". It has: {known_names}'
+EXTENSION_IN_USE_TEXT = 'Close {names} first: {title} is loaded there.'
 LEGACY_PICKLE_FILE = 'profiles.pkl'
 LEGACY_STATE_FILE = 'legacy.json'
 
@@ -1861,6 +1884,7 @@ LEGACY_SAFE_GLOBALS: frozenset[tuple[str, str]] = frozenset({
 CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'browser',
     'cdp',
+    'extension_names',
     'extensions',
     'fingerprint_platform',
     'geolocation',
@@ -1905,6 +1929,7 @@ RESTART_FIELDS: tuple[str, ...] = (
     'geolocation',
     'webrtc',
     'extensions',
+    'extension_names',
     'cdp',
     'lean',
 )

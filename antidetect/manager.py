@@ -746,7 +746,7 @@ class ProfileManager:
                 last_geo=last_geo,
                 headless=headless,
                 cdp=cdp,
-                extension_paths=self.store.list_extension_paths(),
+                extension_paths=self.store.list_extension_paths(profile),
                 # Clients of the CDP port drive these tabs, and only the actions of patchright take
                 # turns: the tabs stay focused and visible for them.
                 real_focus=False,

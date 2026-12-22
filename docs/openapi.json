@@ -5019,9 +5019,29 @@
               }
             ],
             "title": "Extensions",
-            "description": "Load the unpacked extensions from the extensions folder of the app.",
+            "description": "Load unpacked extensions: those of extension_names, or all shared ones. True alone after an empty list loads the shared ones again.",
             "examples": [
               true
+            ]
+          },
+          "extension_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extension Names",
+            "description": "Only these extensions, names from GET /api/extensions. Null: each one from the extensions folder of the app. Without extensions in the same request a list turns them on, [] off.",
+            "examples": [
+              [
+                "sample-wallet"
+              ]
             ]
           },
           "tags": {
@@ -7025,9 +7045,29 @@
               }
             ],
             "title": "Extensions",
-            "description": "Load the unpacked extensions from the extensions folder of the app.",
+            "description": "Load unpacked extensions: those of extension_names, or all shared ones. True alone after an empty list loads the shared ones again.",
             "examples": [
               true
+            ]
+          },
+          "extension_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extension Names",
+            "description": "Only these extensions, names from GET /api/extensions. Null: each one from the extensions folder of the app. Without extensions in the same request a list turns them on, [] off.",
+            "examples": [
+              [
+                "sample-wallet"
+              ]
             ]
           },
           "tags": {
@@ -7883,9 +7923,29 @@
               }
             ],
             "title": "Extensions",
-            "description": "Load the unpacked extensions from the extensions folder of the app.",
+            "description": "Load unpacked extensions: those of extension_names, or all shared ones. True alone after an empty list loads the shared ones again.",
             "examples": [
               true
+            ]
+          },
+          "extension_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extension Names",
+            "description": "Only these extensions, names from GET /api/extensions. Null: each one from the extensions folder of the app. Without extensions in the same request a list turns them on, [] off.",
+            "examples": [
+              [
+                "sample-wallet"
+              ]
             ]
           },
           "tags": {

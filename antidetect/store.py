@@ -29,13 +29,17 @@ from antidetect.constants import (
     DEVICE_BOUND_KEYS,
     DEVICE_TABLE,
     EXTENSIONS_DIR,
+    EXTENSIONS_LOCK_FILE,
     EXTRA_FILE_SUFFIX,
     FIELDS_LOST_IN_2_10,
     FIELDS_OF_2_10_BY_FILE,
     FINGERPRINT_FIELDS,
     FOLDER_LOCK_FILE,
     HOME_DATA_DIR,
+    MANIFEST_FILE,
+    NEW_EXTENSION_PREFIX,
     OLD_BROWSER_DIR_PREFIX,
+    PICKED_EXTENSIONS_DIR,
     PROFILE_FILE,
     PROFILES_DIR,
     PROFILES_LOCK_FILE,
@@ -176,18 +180,56 @@ class Store:
 
         return self.data_path / EXTENSIONS_DIR
 
-    def list_extension_paths(self) -> list[str]:
+    @property
+    def picked_extensions_path(self) -> Path:
         """
-        Return the folders with manifest.json in the extensions folder.
+        Return the folder of unpacked extensions that only the profiles that chose them load.
         """
-        if not self.extensions_path.is_dir():
+        return self.data_path / PICKED_EXTENSIONS_DIR
+
+    @staticmethod
+    def _list_manifest_folders(path: Path) -> list[Path]:
+        """
+        Return the folders with a manifest.json in a folder.
+        """
+        if not path.is_dir():
             return []
 
         return [
-            str(path.resolve())
-            for path in sorted(self.extensions_path.iterdir())
-            if (path / 'manifest.json').exists()
+            folder
+            for folder in sorted(path.iterdir())
+            if (folder / MANIFEST_FILE).exists()
+            and not folder.name.startswith(NEW_EXTENSION_PREFIX)
         ]
+
+    def list_extension_folders(self) -> list[Path]:
+        """
+        Return the folders of unpacked extensions, one of each name.
+        """
+        folder_by_name: dict[str, Path] = {}
+        for path in (self.extensions_path, self.picked_extensions_path):
+            for folder in self._list_manifest_folders(path):
+                folder_by_name[folder.name] = folder
+
+        return list(folder_by_name.values())
+
+    def list_extension_paths(self, profile: Profile) -> list[str]:
+        """
+        Return the folders of the unpacked extensions that a profile loads when it loads any.
+        """
+        folders: list[Path] = self._list_manifest_folders(self.extensions_path)
+        if profile.extension_names is not None:
+            folder_by_name: dict[str, Path] = {
+                folder.name: folder
+                for folder in self.list_extension_folders()
+            }
+            # Chrome names a folder that is gone in the warning of the start.
+            folders = [
+                folder_by_name.get(name, self.picked_extensions_path / name)
+                for name in profile.extension_names
+            ]
+
+        return [str(folder.resolve()) for folder in folders]
 
     @staticmethod
     def determine_data_path() -> Path:
@@ -827,6 +869,15 @@ class Store:
         """
         # `flock()` is not reentrant: update_profile() inside waits forever.
         with self._lock(PROFILES_LOCK_FILE):
+            yield
+
+    @contextmanager
+    def lock_extensions(self) -> Iterator[None]:
+        """
+        Hold the unpacked extensions of the app for this process.
+        """
+        self.data_path.mkdir(parents=True, exist_ok=True)
+        with self._lock(EXTENSIONS_LOCK_FILE):
             yield
 
     def update_profile(self, profile_id: str, changes: dict) -> Profile:

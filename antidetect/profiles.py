@@ -4,12 +4,15 @@ from pathlib import Path
 from pydantic import JsonValue
 
 from antidetect.cookie_files import CookieFileParser, CookieFileWriter
+from antidetect.extension_files import ExtensionReader
+from antidetect.extensions import ExtensionCatalog
 from antidetect.library import LoopThread
 from antidetect.manager import ProfileManager
 from antidetect.profile_writer import ProfileWriter
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     ExitChange,
+    Extension,
     HistoryEvent,
     ParsedCookies,
     Profile,
@@ -151,6 +154,25 @@ class Profiles:
                 parsed=parsed,
                 replace=replace,
             ),
+        )
+
+    def list_extensions(self) -> list[Extension]:
+        """
+        Return the unpacked extensions of the app.
+        """
+        return ExtensionCatalog(self.store).list_extensions()
+
+    def add_extension(
+        self,
+        source: str | Path,
+        every_profile: bool = False,
+    ) -> Extension:
+        """
+        Add an extension from a folder, a .zip or a .crx, or replace its older version.
+        """
+        return ExtensionCatalog(self.store).install(
+            package=ExtensionReader().read(source),
+            is_shared=every_profile,
         )
 
     def delete(self, reference: str):

@@ -48,6 +48,7 @@ from antidetect.dialog import DialogGuard
 from antidetect.display import VirtualDisplay
 from antidetect.driver import DriverPatcher
 from antidetect.exit_renewal import ExitRenewal
+from antidetect.extensions import ExtensionCatalog
 from antidetect.focus import FocusGuard
 from antidetect.geo import GeoLocator
 from antidetect.history import ProfileHistory
@@ -132,6 +133,7 @@ class LibraryLaunch:
         restore_tabs: bool = False,
         sticky_session: bool | str | None = None,
         new_ip: bool = False,
+        extension_names: list[str] | None = None,
     ):
         self.profile_reference: str | None = profile
         self.proxy: Proxy | None = None
@@ -179,6 +181,7 @@ class LibraryLaunch:
         if sticky_session is not None:
             self.sticky_session = bool(sticky_session)
         self.new_ip: bool = new_ip
+        self.extension_names: list[str] | None = extension_names
         self.sticky: StickySessions | None = None
         if HumanizeOptions.is_enabled(humanize):
             HumanizeOptions(humanize, seed=0)
@@ -382,6 +385,8 @@ class LibraryLaunch:
         if not profile:
             profile = self.store.profile_by_id.get(reference)
         changes: dict = self._generate_changes()
+        if self.extension_names is not None:
+            changes |= ExtensionCatalog(self.store).choose(self.extension_names)
         if profile:
             self._warn_about_tabs(profile)
         else:
@@ -420,7 +425,7 @@ class LibraryLaunch:
             user_data_dir=self.store.determine_browser_path(profile),
             proxy=proxy,
             last_geo=last_geo,
-            extension_paths=self.store.list_extension_paths(),
+            extension_paths=self.store.list_extension_paths(profile),
         )
 
     def _resolve_throwaway(self) -> LaunchTarget:
@@ -436,6 +441,13 @@ class LibraryLaunch:
             browser=ChromeSetup(self.settings).determine_default_browser(),
         )
         profile = profile.model_copy(update=self._generate_changes())
+        extension_paths: list[str] = []
+        if self.extension_names:
+            store: Store = Store(self.data_path or Store.determine_data_path())
+            profile = profile.model_copy(
+                update=ExtensionCatalog(store).choose(self.extension_names),
+            )
+            extension_paths = store.list_extension_paths(profile)
         proxy: Proxy | None = self.proxy
         if proxy and proxy.last_port:
             proxy = proxy.take_port(self._draw_port(proxy))
@@ -453,7 +465,7 @@ class LibraryLaunch:
             user_data_dir=user_data_dir,
             proxy=proxy,
             last_geo=None,
-            extension_paths=[],
+            extension_paths=extension_paths,
         )
 
     def resolve_target(self) -> LaunchTarget:

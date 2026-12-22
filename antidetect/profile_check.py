@@ -522,7 +522,7 @@ class ProfileChecker:
             geo=geo,
             headless=False,
             cdp=False,
-            extension_paths=self.store.list_extension_paths(),
+            extension_paths=self.store.list_extension_paths(profile),
         )
         # An extension with the "proxy" permission takes Chrome off the proxy of the copy.
         proxy_extensions: list[str] = setup.list_extensions_with(

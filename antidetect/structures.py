@@ -623,6 +623,7 @@ class Profile(StoredModel):
     sticky_exit: StickyExit | None = None
     proxy_port: int | None = None
     extensions: bool = True
+    extension_names: list[str] | None = None
     cdp: bool = False
     lean: bool = False
     data_dir: str | None = None
@@ -632,6 +633,23 @@ class Profile(StoredModel):
     last_started_at: datetime | None = None
     last_started_headless: bool = False
     old_fingerprint: OldFingerprint | None = None
+
+
+class Extension(NamedTuple):
+    """
+    Unpacked extension of the app, 'problem' says why no browser loads it.
+    """
+    name: str
+    title: str
+    extension_id: str
+    path: Path
+    is_shared: bool
+    version: str = ''
+    manifest_version: int = 3
+    permissions: tuple[str, ...] = ()
+    optional_permissions: tuple[str, ...] = ()
+    pages: tuple[str, ...] = ()
+    problem: str = ''
 
 
 class FindingCode(StrEnum):
@@ -1014,8 +1032,20 @@ class ProfileFields(BaseModel):
     )
     extensions: bool | None = Field(
         default=None,
-        description='Load the unpacked extensions from the extensions folder of the app.',
+        description=(
+            'Load unpacked extensions: those of extension_names, or all shared ones. True alone '
+            'after an empty list loads the shared ones again.'
+        ),
         examples=[True],
+    )
+    extension_names: list[str] | None = Field(
+        default=None,
+        description=(
+            'Only these extensions, names from GET /api/extensions. Null: each one from the '
+            'extensions folder of the app. Without extensions in the same request a list turns '
+            'them on, [] off.'
+        ),
+        examples=[['sample-wallet']],
     )
     tags: list[str] | None = Field(default=None, examples=[['shop']])
     notes: str | None = Field(default=None, examples=['Paid until March'])
