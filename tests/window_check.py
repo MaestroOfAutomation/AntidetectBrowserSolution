@@ -72,6 +72,20 @@ foreach ($window in $element::RootElement.FindAll('Children', $chrome)) {
     }
 }
 """
+LOAD_FROM_SITE = """
+async (url) => {
+    const script = document.createElement('script');
+    script.src = url;
+    const loaded = new Promise((resolve) => {
+        script.onload = () => resolve('loaded');
+        script.onerror = () => resolve('refused');
+    });
+    document.head.append(script);
+    const fetched = fetch(url, {mode: 'no-cors'}).then(() => 'loaded', String);
+
+    return [await loaded, await fetched];
+}
+"""
 KEY_UP = 2  # KEYEVENTF_KEYUP из winuser.h
 SHIFT_KEY = 0x10  # VK_SHIFT
 ENTER_KEY = 0x0D  # VK_RETURN
@@ -565,12 +579,24 @@ class WindowCheck:
 
         return page
 
+    async def check_own_page(self, page: Page, who: str):
+        """Страница, которую скрипт написал в первой вкладке, берёт файлы с этого компьютера."""
+        await page.set_content('<title>own page</title>')
+        answers = await page.evaluate(
+            LOAD_FROM_SITE,
+            f'{self.site.url}/collect.js',
+            isolated_context=False,
+        )
+        is_right = answers == ['loaded', 'loaded']
+        self.journal.expect(who, 'its own page reaches this computer', is_right, answers)
+
     async def check_library(self):
         """Два профиля рядом: у каждого свой вход, закрытие одного не трогает другой."""
         first, second = f'{self.browser}-first', f'{self.browser}-second'
         german = {'language': 'de-DE', 'timezone': 'Asia/Tokyo'}
         login_urls = [f'{self.site.url}/login.html?who=First']
         async with self.open_profile('Second', **german) as second_context:
+            await self.check_own_page(page=second_context.pages[0], who=second)
             async with self.open_profile('First', start_urls=login_urls) as first_context:
                 await first_context.pages[0].wait_for_load_state()
                 title = await first_context.pages[0].title()
