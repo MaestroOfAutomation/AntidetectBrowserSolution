@@ -35,7 +35,10 @@ RENAMED_APP_TITLE = 'Antidetect Browser Solution'
 ROSETTA_PATH: Path = Path('/Library/Apple/usr/libexec/oah/libRosettaRuntime')
 PACKAGE_NAME = 'antidetect'
 GUI_SCRIPT = 'antidetect-gui'
-PYPI_JSON_URL = f'https://pypi.org/pypi/{PACKAGE_NAME}/json'
+# Trap: 'https://pypi.org/pypi/antidetect/json' and the index that uv and pip install from get a
+# new version at different moments.
+PYPI_INDEX_URL = f'https://pypi.org/simple/{PACKAGE_NAME}/'
+PYPI_INDEX_TYPE = 'application/vnd.pypi.simple.v1+json'
 UPDATE_COMMAND_BY_INSTALL_KIND: dict[InstallKind, str] = {
     InstallKind.CHECKOUT: 'git pull',
     InstallKind.DOCKER: 'docker pull ghcr.io/maestroofautomation/antidetect-browser-solution',
@@ -53,8 +56,11 @@ INSTALL_KIND_BY_MARKER_FILE: dict[str, InstallKind] = {
 ARM_PYTHON = 'cpython-3.13-macos-aarch64-none'
 # Trap: 'uv tool upgrade --python' deletes the old environment first, a network that breaks then
 # leaves no app. The new one is downloaded and started apart, the move itself needs no network.
+# Trap: 'uv tool run' takes the list of versions from its cache for 10 minutes, 'uv tool upgrade'
+# asks PyPI each time and knows no --refresh-package.
 MOVE_TO_ARM_SCRIPT = (
-    '{ "$1" tool run --isolated --python "$2" --from "$3" antidetect --version'
+    '{ "$1" tool run --isolated --refresh-package antidetect --python "$2" --from "$3"'
+    ' antidetect --version'
     ' && "$1" tool upgrade --offline --python "$2" antidetect; }'
     ' || "$1" tool upgrade antidetect'
 )
@@ -112,7 +118,7 @@ wrong with the profiles after the update:
 
 1. Quit the app.
 2. Copy everything from this folder into {data_path}, over the files there.
-3. Install the version that you had, such as: uv tool install antidetect=={old_version}
+3. Install the version that you had, such as: uv tool install "antidetect[native]=={old_version}"
 
 Cookies and other data of the browsers and the runs of tasks are not in this copy. They stay in
 their folders. The lists in ai/lists have the lines again that tasks took after the update.

@@ -55,7 +55,8 @@ SITE_CUSTOMIZE = """
 import os
 from antidetect import install
 
-install.PYPI_JSON_URL = os.environ['UPGRADE_CHECK_URL']
+# До 3.1.1 версию называл JSON пакета, потом индекс, из которого ставят uv и pip.
+install.PYPI_JSON_URL = install.PYPI_INDEX_URL = os.environ['UPGRADE_CHECK_URL']
 """
 LIST_WINDOWS_PROCESSES = (
     'Get-CimInstance Win32_Process | '
@@ -71,6 +72,12 @@ class Site(BaseHTTPRequestHandler):
     def do_GET(self):
         body = json.dumps({
             'info': {'version': self.latest_version},
+            'files': [
+                {
+                    'filename': f'antidetect-{self.latest_version}-py3-none-any.whl',
+                    'yanked': False,
+                },
+            ],
             'cookies': self.headers.get('Cookie', ''),
         })
         self.send_response(200)

@@ -7,7 +7,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from antidetect.ai.constants import VALUES_PROMPT
 from antidetect.ai.model import ModelClient, ModelError
-from antidetect.ai.structures import ModelReply, TalkEntry, TalkKind
+from antidetect.ai.structures import ModelReply, TalkEntry, TalkKind, ValueSource
 from antidetect.ai.value_book import ValueBook
 
 SETS_ADAPTER: TypeAdapter[list[dict[str, str]]] = TypeAdapter(list[dict[str, str]])
@@ -19,13 +19,15 @@ class PasswordMaker:
     """
 
     @staticmethod
-    def make(length: int, has_symbols: bool) -> str:
+    def make(source: ValueSource) -> str:
         """
-        Make a password with small and big letters, digits and symbols that sites accept.
+        Make a password with small and big letters, digits and the symbols of the person.
         """
         groups: list[str] = [string.ascii_lowercase, string.ascii_uppercase, string.digits]
-        if has_symbols:
-            groups.append('!#%*-_.')
+        if source.symbols:
+            groups.append(source.symbols)
+        shortest, longest = sorted((source.length, source.max_length))
+        length: int = secrets.choice(range(shortest, longest + 1))
         letters: list[str] = [secrets.choice(group) for group in groups]
         while len(letters) < length:
             letters.append(secrets.choice(''.join(groups)))

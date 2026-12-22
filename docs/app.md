@@ -60,7 +60,7 @@ uv tool upgrade antidetect    # pipx upgrade antidetect, pip install -U antidete
 ```
 
 An app installed with a fixed version, such as `antidetect==2.10.0`, stays on it:
-`uv tool install antidetect@latest` or the install script takes the newest one.
+`uv tool install --upgrade "antidetect[native]"` or the install script takes the newest one.
 
 Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation
 with their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to
@@ -72,7 +72,7 @@ back.
 The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
 `logs/gui.log`: the app offers once to delete the old logs, and the **Logs** page does it later.
 
-A checkout updates itself on start. The check is one request to `pypi.org/pypi/antidetect/json`
+A checkout updates itself on start. The check is one request to `pypi.org/simple/antidetect/`
 and one to the releases of this repository on GitHub, without your profiles or settings.
 A switch in Settings → Behaviour turns it off.
 
@@ -328,7 +328,12 @@ Say what to do and what to write down. A word in {braces} is a value, and you ch
 - **a list**, one line for each run. A line that a run takes leaves the list, so no email is used twice. A list can
   hold `email:password`, and each value takes its part of the line. **Put back into the list** in the run returns it;
 - **the AI makes it up** from your words, such as *a random home address in London*, another one for each run;
-- **a password** of the length you set, a new one for each run.
+- **a password**, a new one for each run. You set the shortest and the longest length and the symbols that it may have;
+- **a phone number from 5sim**, and **the code** that the site sends to it, see [codes by SMS](#codes-by-sms).
+
+The AI only names a value, the app types it and then looks at the field. A word or a phone number that has lost a letter
+or a digit is typed once more. When the field still holds something else, the AI hears of it and tries another form. A
+value that the AI has copied by hand with a slip is not typed at all.
 
 **My profiles** runs the task once in each profile that you pick. **New profiles** makes them for the task: how many,
 the browser, the system that sites see and a proxy. A range of ports or a login with a session id gives each its own IP.
@@ -368,11 +373,27 @@ about the task and about each site. **Experience** shows the notes of sites, and
 
 ### Codes by SMS
 
-With the key of a 5sim account in **Settings → Phone numbers** a task in one profile can rent a phone number and wait
-for the message. You set the highest price, how long to wait, when to ask the site for the message again, and how many
-numbers a run may rent. A number without a message is cancelled, and 5sim returns the money. A start in several
-profiles rents no numbers: there the AI asks you for each number and its code. We tested this against a copy of the 5sim
-API, not with a paid number.
+Write the phone number and its code into the task as two values, such as *Sign up with {mobile} and type {code}*.
+Choose **5sim number** for the first one: a panel opens, and the second one turns into **5sim code** by itself.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-number-dark.png">
+  <img alt="Phone number from 5sim: the key with the balance, then the service, the country and the operator with prices, the share of delivered messages, the stock and how many numbers the money is enough for" src="screenshots/gui-ai-number-light.png">
+</picture>
+</p>
+
+You pick the service, the country and the operator, the AI has no say in it. **Delivered** is the share of numbers of
+an operator that got their message, **Enough for** is how many of them your balance pays. The key of a 5sim account goes
+into the panel or into **Settings → Phone numbers**.
+
+The app rents the number when the AI types it into the site, and waits when it types the code. When no message comes,
+the AI asks the site to send it again. Then the app cancels the number, 5sim returns the money, and the AI goes on with
+another one. You set the highest price, both times and how many numbers a run may try. The app asks you before it pays
+more, and when the operator has no numbers left.
+
+A start in one profile rents by itself, a start in several profiles asks you before each number. We tested this against
+a copy of the 5sim API with its real prices, not with a paid number.
 
 ### What the AI gets
 

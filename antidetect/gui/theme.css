@@ -195,6 +195,24 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .events .q-table tbody tr + tr:not(.day) td { border-top: 1px solid var(--line); }
 .events .q-table tbody tr.day td { padding: 12px 8px 4px; font-weight: 600; }
 .events .q-table tbody tr.day + tr td { border-top: 0; }
+.dialog.shop { width: 1160px; }
+.sim-account { width: 100%; display: flex; align-items: center; gap: 12px; }
+.sim-account .q-field { flex: 0 0 280px; }
+.sim-account .q-field__prefix { padding: 0 6px 0 0; line-height: 32px; color: var(--text-2); }
+.offer-lists { width: 100%; display: grid; gap: 16px;
+               grid-template-columns: minmax(0, 23fr) minmax(0, 36fr) minmax(0, 50fr); }
+.offer-list { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.offers .q-table__middle { height: min(340px, 40vh); }
+.offers .q-table tbody td { padding: 6px 8px; white-space: nowrap; }
+.offers .q-table tbody tr { cursor: pointer; }
+.offers .q-table tbody tr:hover { background: var(--hover); }
+.offers .q-table tbody tr.selected { background: var(--selected); }
+/* The column of the checkboxes: Quasar counts it in the rows that keep the height of the list. */
+.offers .q-table .q-table--col-auto-width { width: 0; padding: 0; }
+.offer-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.offer-title > .tag { flex: none; }
+.offer-limits { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.offer-limits .ai-number { width: 120px; }
 .event-exit { display: flex; gap: 8px; }
 .event-exit > * { flex: none; }
 .event-exit > .cut { flex: 0 1 auto; }

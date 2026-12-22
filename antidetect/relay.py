@@ -2,6 +2,7 @@ import asyncio
 import base64
 import ipaddress
 import struct
+import sys
 
 from loguru import logger
 
@@ -21,6 +22,9 @@ from antidetect.constants import (
 )
 from antidetect.resolver import IPv4Resolver
 from antidetect.structures import Proxy
+
+if sys.platform != 'win32':
+    import resource
 
 StreamPair = tuple[asyncio.StreamReader, asyncio.StreamWriter]
 
@@ -46,6 +50,7 @@ class SocksRelay:
         self.tunnels: set[asyncio.Task] = set()
         self.connect_timeout_s: float = 30.0
         self.udp_check_timeout_s: float = 10.0
+        self.file_limit: int = 10240
 
     @property
     def server_url(self) -> str:
@@ -367,10 +372,27 @@ class SocksRelay:
             self.tunnels.discard(tunnel)
             client_writer.close()
 
+    def _raise_file_limit(self):
+        """
+        Raise the number of files that this process can open, a tunnel takes two of them.
+        """
+        if sys.platform == 'win32':
+            return
+
+        soft_limit, hard_limit = resource.getrlimit(resource.RLIMIT_NOFILE)
+        # macOS gives an app from Finder 256 files, one page with ads needs more. Without a free
+        # one the name of the proxy does not resolve either: 'nodename nor servname provided'.
+        if soft_limit < self.file_limit:
+            resource.setrlimit(
+                resource.RLIMIT_NOFILE,
+                (min(self.file_limit, hard_limit), hard_limit),
+            )
+
     async def start(self) -> str:
         """
         Start listening and return the address for the browser.
         """
+        self._raise_file_limit()
         self.server = await asyncio.start_server(self._serve_client, '127.0.0.1', 0)
 
         return self.server_url

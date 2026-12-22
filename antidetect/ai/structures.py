@@ -2,7 +2,16 @@ from datetime import datetime
 from enum import StrEnum
 from typing import NamedTuple
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    field_validator,
+    model_validator,
+)
 
 from antidetect.constants import NEW_PROFILE_ID
 from antidetect.structures import (
@@ -54,6 +63,8 @@ class ValueKind(StrEnum):
     LIST = 'list'
     MADE = 'made'
     PASSWORD = 'password'
+    NUMBER = 'number'
+    CODE = 'code'
 
 
 class TalkKind(StrEnum):
@@ -81,8 +92,7 @@ class ActionKind(StrEnum):
     BACK = 'back'
     TAB = 'tab'
     DIALOG = 'dialog'
-    RENT_NUMBER = 'rent_number'
-    WAIT_SMS = 'wait_sms'
+    NEW_NUMBER = 'new_number'
     ASK = 'ask'
     DONE = 'done'
     FAIL = 'fail'
@@ -99,10 +109,9 @@ class AgentAction(BaseModel):
     x: float | None = None
     y: float | None = None
     text: str = ''
-    country: str = ''
     values: dict[str, str] = Field(default_factory=dict)
 
-    @field_validator('text', 'country', mode='before')
+    @field_validator('text', mode='before')
     @classmethod
     def _replace_null(cls, raw_text: JsonValue) -> JsonValue:
         """
@@ -137,6 +146,23 @@ class PageElement(NamedTuple):
     marks: tuple[str, ...]
     options: tuple[str, ...]
     box: Box
+
+
+class FieldTraits(NamedTuple):
+    """
+    What a field takes: the type of an <input> and its longest text, -1 for any.
+    """
+    kind: str
+    max_length: int
+
+
+class FieldState(NamedTuple):
+    """
+    What a field holds after typing, 'row_text' with the fields after it.
+    """
+    text: str
+    row_text: str
+    has_focus: bool
 
 
 class PageView(NamedTuple):
@@ -225,8 +251,22 @@ class ValueSource(StoredModel):
     # The last line of a list does not show how many parts the others had.
     line_format: LineFormat = LineFormat(separator='', part_count=1)
     wish: str = ''
-    length: int = 14
-    has_symbols: bool = True
+    length: int = 12
+    max_length: int = 16
+    symbols: str = '!#%*-_.'
+
+    @model_validator(mode='before')
+    @classmethod
+    def _read_old_password(cls, raw_source: JsonValue) -> JsonValue:
+        """
+        Read the password of 3.1.0: {"length": 14, "has_symbols": false}.
+        """
+        if 'length' in raw_source and 'max_length' not in raw_source:
+            raw_source = raw_source | {'max_length': raw_source['length']}
+        if raw_source.get('has_symbols') is False and 'symbols' not in raw_source:
+            raw_source = raw_source | {'symbols': ''}
+
+        return raw_source
 
 
 class NewProfiles(StoredModel):
@@ -238,6 +278,36 @@ class NewProfiles(StoredModel):
     browser: BrowserKind = BrowserKind.CHROME
     platform: FingerprintPlatform | None = None
     proxy: str = ''
+
+
+class NumberChoice(StoredModel):
+    """
+    Phone number that a person has chosen at 5sim, with how long a run waits for its messages.
+    """
+    product: str = ''
+    service_title: str = ''
+    country: str = ''
+    country_title: str = ''
+    prefix: str = ''
+    operator: str = ''
+    max_price: float = 0.0
+    resend_s: float = 60.0
+    wait_s: float = 180.0
+    max_numbers: int = 3
+
+    @property
+    def is_complete(self) -> bool:
+        """
+        Check if a run can rent the number.
+        """
+        return bool(self.product and self.country and self.operator)
+
+    @property
+    def title(self) -> str:
+        """
+        Return the choice in words: 'OpenAI / ChatGPT, England, operator virtual4'.
+        """
+        return f'{self.service_title}, {self.country_title}, operator {self.operator}'
 
 
 class RentedNumber(StoredModel):
@@ -364,7 +434,6 @@ class PathAction(StoredModel):
     name: str = ''
     nearby: str = ''
     text: str = ''
-    country: str = ''
 
 
 class PathTurn(StoredModel):
@@ -405,8 +474,25 @@ class AiTask(StoredModel):
     path: TaskPath = Field(default_factory=TaskPath)
     # Sites that may get the passwords and cards of the task besides those in its text.
     trusted_hosts: list[str] = Field(default_factory=list)
+    number: NumberChoice = Field(default_factory=NumberChoice)
     created_at: datetime = Field(default_factory=utc_now)
     used_at: datetime = Field(default_factory=utc_now)
+
+    @field_validator('path', mode='wrap')
+    @classmethod
+    def _forget_other_path(
+        cls,
+        raw_path: JsonValue | TaskPath,
+        validate: ValidatorFunctionWrapHandler,
+    ) -> TaskPath:
+        """
+        Forget a way with an action that this version does not have: 'rent_number' of 3.1.0.
+        """
+        try:
+            return validate(raw_path)
+
+        except ValidationError:
+            return TaskPath()
 
     @property
     def run_count(self) -> int:
@@ -435,14 +521,56 @@ class OrderStatus(StrEnum):
     BANNED = 'BANNED'
 
 
-class SmsLimits(NamedTuple):
+class OperatorOffer(NamedTuple):
     """
-    How long a run waits for a message and how many numbers it may rent.
+    Numbers of one operator with the percents of them that have got their message.
     """
-    max_price: float
-    wait_s: float
-    resend_s: float
-    max_numbers: int
+    operator: str
+    price: float
+    count: int
+    rate: float | None
+    rate_by_period: dict[str, float]
+
+
+class CountryOffer(NamedTuple):
+    """
+    Numbers of a country for one service: all of them together and by operator.
+    """
+    country: str
+    title: str
+    iso_code: str
+    prefix: str
+    total: OperatorOffer
+    operators: list[OperatorOffer]
+
+    @property
+    def rate(self) -> float | None:
+        """
+        Return the best rate of its operators.
+        """
+        return max(
+            (offer.rate for offer in self.operators if offer.rate is not None),
+            default=None,
+        )
+
+    def find_offer(self, operator: str) -> OperatorOffer | None:
+        """
+        Return the numbers of an operator, None when it has no more of them.
+        """
+        for offer in (self.total, *self.operators):
+            if offer.operator == operator:
+                return offer
+
+        return None
+
+
+class ServiceOffer(NamedTuple):
+    """
+    Site or app that 5sim has numbers for.
+    """
+    product: str
+    title: str
+    price: float
 
 
 class SmsMessage(BaseModel):

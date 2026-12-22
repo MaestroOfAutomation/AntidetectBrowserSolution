@@ -27,7 +27,8 @@ from antidetect.constants import (
     INSTALL_KIND_BY_MARKER_FILE,
     MOVE_TO_ARM_SCRIPT,
     PACKAGE_NAME,
-    PYPI_JSON_URL,
+    PYPI_INDEX_TYPE,
+    PYPI_INDEX_URL,
     RENAMED_APP_TITLE,
     REOPEN_ENV,
     ROOT_PATH,
@@ -56,9 +57,12 @@ class Installation:
 
     def __init__(self):
         self.kind: InstallKind = self.determine_kind()
-        self.arm_package: str | None = self._find_arm_package()
+        self.arm_package: str | None = None
+        self.pinned_package: str | None = None
         self.timeout_s: float = 10.0
         self.update_process: subprocess.Popen | None = None
+        if self.kind is InstallKind.UV_TOOL:
+            self._read_receipt()
 
     @property
     def update_command(self) -> str:
@@ -67,6 +71,9 @@ class Installation:
         """
         if self.arm_package:
             return f'uv tool upgrade --python {ARM_PYTHON} {PACKAGE_NAME}'
+
+        if self.pinned_package:
+            return f'uv tool install --upgrade "{self.pinned_package}"'
 
         return UPDATE_COMMAND_BY_INSTALL_KIND[self.kind]
 
@@ -111,27 +118,25 @@ class Installation:
 
         return InstallKind.PIP
 
-    def _find_arm_package(self) -> str | None:
+    def _read_receipt(self):
         """
-        Return the package that uv moves off a Python for Intel: 'antidetect[native]'.
+        Find the package that a plain 'uv tool upgrade' does not update as it should.
         """
-        if (
-                self.kind is not InstallKind.UV_TOOL
-                or platform.machine() == AbsInstallation.determine_machine()
-        ):
-            return None
-
+        is_native: bool = platform.machine() == AbsInstallation.determine_machine()
         receipt_path: Path = Path(sys.prefix) / UV_RECEIPT_FILE
         receipt: dict = tomllib.loads(receipt_path.read_text(encoding='utf-8'))
         for requirement in receipt['tool']['requirements']:
-            # uv adds 'path' for a wheel and 'specifier' for a version that the user has pinned.
-            is_from_pypi: bool = requirement.keys() <= {'name', 'extras'}
-            if requirement['name'] == PACKAGE_NAME and is_from_pypi:
-                extras: str = ','.join(requirement.get('extras', []))
+            if requirement['name'] != PACKAGE_NAME:
+                continue
 
-                return f'{PACKAGE_NAME}[{extras}]'
-
-        return None
+            extras: str = ','.join(requirement.get('extras', []))
+            package: str = f'{PACKAGE_NAME}[{extras}]' if extras else PACKAGE_NAME
+            # uv adds 'path' for a wheel and 'specifier' for a version. 'uv tool upgrade' leaves
+            # 'antidetect==3.1.0' as it is, says 'Nothing to upgrade' and ends with 0.
+            if requirement.get('specifier', '').startswith('=='):
+                self.pinned_package = package
+            elif not is_native and requirement.keys() <= {'name', 'extras'}:
+                self.arm_package = package
 
     @staticmethod
     def _parse_version(version: str) -> tuple[int, ...] | None:
@@ -155,19 +160,26 @@ class Installation:
 
     async def fetch_latest_version(self) -> str:
         """
-        Fetch the newest version of the package on PyPI.
+        Fetch the newest version that uv, pipx and pip can install now.
         """
         timeout: aiohttp.ClientTimeout = aiohttp.ClientTimeout(
             total=self.timeout_s,
         )
         async with (
             aiohttp.ClientSession(timeout=timeout) as session,
-            session.get(PYPI_JSON_URL) as response,
+            session.get(PYPI_INDEX_URL, headers={'Accept': PYPI_INDEX_TYPE}) as response,
         ):
             response.raise_for_status()
             payload: dict = await response.json()
 
-        return payload['info']['version']
+        # 'antidetect-3.1.0-py3-none-any.whl' -> '3.1.0'
+        versions: list[str] = [
+            package_file['filename'].split('-')[1]
+            for package_file in payload['files']
+            if package_file['filename'].endswith('.whl') and not package_file['yanked']
+        ]
+
+        return max(filter(self._parse_version, versions), key=self._parse_version)
 
     @staticmethod
     def _find_program(name: str) -> str | None:
@@ -187,6 +199,11 @@ class Installation:
         """
         Return the command that updates this installation, None when only the user can run it.
         """
+        # Trap: 'uv tool install' can make the environment again, Windows does not delete the one
+        # whose Python runs the updater.
+        if self.pinned_package:
+            return None
+
         if self.kind is InstallKind.UV_TOOL:
             uv_path: str | None = self._find_program('uv')
             if uv_path and self.arm_package:

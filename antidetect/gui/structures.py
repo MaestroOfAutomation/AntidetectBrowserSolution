@@ -203,12 +203,12 @@ class FingerprintSummary(NamedTuple):
 
 class NumberRow(NamedTuple):
     """
-    Number in the settings, unit_s is how many seconds of the saved value one unit has.
+    Field for a number, unit_s is how much of the saved value one unit has.
     """
     title: str
     field_name: str
     unit_s: float
     least: float
     most: float
+    prefix: str
     suffix: str
-    hint: str

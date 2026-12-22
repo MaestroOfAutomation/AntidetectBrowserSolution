@@ -162,6 +162,29 @@ class SnapshotPage:
         return SECRET_SNAPSHOT
 
 
+@pytest.mark.parametrize(('others', 'place'), [
+    ([], (-1, 0)),
+    ([(180.0, 200.0, 14.0, 14.0)], (0, -1)),
+])
+def test_number_stands_beside_its_check_box(others: list, place: tuple[int, int]):
+    """Номер закрывал саму галочку: модель не видела, что она стоит, и снимала её."""
+    output = io.BytesIO()
+    Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
+    picture = PagePicture(screenshot=output.getvalue(), width=1000.0, height=800.0)
+    box = (200.0, 200.0, 14.0, 14.0)
+    picture.add_number(PageElement(29, 'e1', 'icon', '', '', '', (), (), box), others=others)
+    pink = [
+        (x, y)
+        for x in range(150, 260)
+        for y in range(150, 260)
+        if picture.image.getpixel((x, y))[1] == 0
+    ]
+    assert pink
+    assert not any(200 < x < 214 and 200 < y < 214 for x, y in pink)
+    left, top = min(x for x, _ in pink), min(y for _, y in pink)
+    assert (left < 200, top < 200) == (place[0] < 0, place[1] < 0)
+
+
 async def test_password_on_a_page_is_covered():
     """Пароль в тексте, кнопке и поле не виден модели ни в строках, ни на снимке, остальное видно."""
     book = ValueBook({'pw': 'Kq7-violet', 'name': 'Ann'}, secret_names=['pw'])

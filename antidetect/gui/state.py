@@ -83,18 +83,6 @@ class GuiState:
         """
         return self.manager.store.data_path / LOGS_DIR / UPDATE_LOG_FILE
 
-    def read_update_error(self) -> str:
-        """
-        Return what the last update printed, without its command and exit code.
-        """
-        try:
-            lines: list[str] = self.update_log_path.read_text(encoding='utf-8').splitlines()
-
-        except OSError:
-            return ''
-
-        return ' '.join(line for line in lines[1:] if not line.startswith('Exit code: '))[-400:]
-
     def list_old_logs(self) -> list[Path]:
         """
         Return the logs of versions before 3.0.2.

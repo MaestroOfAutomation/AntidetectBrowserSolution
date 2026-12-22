@@ -473,23 +473,19 @@ async def test_update_names_move_to_arm(state: GuiState, monkeypatch: pytest.Mon
         await user.should_see('uv tool upgrade --python cpython-3.13-macos-aarch64-none antidetect')
 
 
-def test_failed_update_says_why(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """Обновление не встало: в сообщении путь к логу и слова самой программы, как чинить."""
+def test_failed_update_says_what_to_do(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Обновление не встало: сообщение говорит, что делать, а вывод программы остаётся в журнале."""
     errors: list[str] = []
     monkeypatch.setattr(Toast, 'error', errors.append)
+    monkeypatch.setattr(state.installation, 'kind', InstallKind.UV_TOOL)
     state.update_log_path.parent.mkdir(parents=True)
-    state.update_log_path.write_text(
-        '$ uv tool upgrade antidetect\n'
-        'Nothing to upgrade\n'
-        'hint: `antidetect` is pinned to `3.0.0`; reinstall with `uv tool install antidetect@latest`\n'
-        'Exit code: 0\n',
-        encoding='utf-8',
-    )
+    state.update_log_path.write_text('$ uv tool upgrade antidetect\nNothing to upgrade\n', encoding='utf-8')
     state.updated_to = '99.0.0'
     GuiShell(state=state, api_port=8188, api_token=None)._show_update_result()
     assert errors == [
-        f'Version 99.0.0 did not install, see {state.update_log_path}. Nothing to upgrade '
-        'hint: `antidetect` is pinned to `3.0.0`; reinstall with `uv tool install antidetect@latest`',
+        f'Version 99.0.0 did not install, the app is still {__version__}. Wait a few minutes and press Update to '
+        '99.0.0 on the left again. If that does not help, quit the app and run this in a terminal: '
+        f'uv tool upgrade antidetect. The output of the update is in {state.update_log_path}.',
     ]
 
 

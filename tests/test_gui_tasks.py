@@ -8,21 +8,26 @@ from unittest.mock import AsyncMock
 
 import pytest
 from nicegui import ui
-from nicegui.testing import user_simulation
+from nicegui.testing import User, user_simulation
 
 from antidetect.ai.agent import RunSlot
 from antidetect.ai.catalog import ModelCatalog
 from antidetect.ai.constants import TASK_FILE
+from antidetect.ai.five_sim import FiveSimClient, FiveSimError
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import (
     AfterRun,
     AiRun,
     AiTask,
+    CountryOffer,
     EntryKind,
     ModelInfo,
     NewProfiles,
+    NumberChoice,
+    OperatorOffer,
     RunEntry,
     RunStatus,
+    ServiceOffer,
     TalkEntry,
     TalkKind,
     TaskPath,
@@ -34,7 +39,8 @@ from antidetect.browser import ChromeSetup
 from antidetect.constants import HEADLESS_TRACE_WARNING
 from antidetect.gui.ai_settings import AiSettings, SourceDialog
 from antidetect.gui.app import GuiShell
-from antidetect.gui.constants import CARD_WARNING, FIVE_SIM_NUMBER_ROWS
+from antidetect.gui.constants import CARD_WARNING, NUMBER_LIMIT_ROWS
+from antidetect.gui.number_panel import NumberPanel
 from antidetect.gui.run_results import RunResults
 from antidetect.gui.state import GuiState
 from antidetect.gui.tasks import TasksPage
@@ -248,18 +254,184 @@ async def test_failed_run_offers_another_model(state: GuiState):
         await user.should_see('What the AI remembers')
 
 
-async def test_minutes_of_5sim_are_saved_as_seconds(state: GuiState):
-    """В настройках минуты, в файле секунды; пустое поле и число вне границ ничего не меняют."""
+def make_offers() -> list[CountryOffer]:
+    """Две страны с операторами, как их даёт клиент 5sim: первыми стоят те, у кого доставка лучше."""
+    def operator(name: str, price: float, rate: float | None = None) -> OperatorOffer:
+        return OperatorOffer(name, price, count=200265, rate=rate, rate_by_period={'24 hours': rate} if rate else {})
+
+    england = [operator('virtual66', 0.15, 38.09), operator('virtual51', 0.06, 1.54), operator('virtual63', 0.2194)]
+    spain = [operator('virtual51', 0.3, 12.0)]
+
+    return [
+        CountryOffer('england', 'England', 'gb', '+44', total=operator('any', 0.06), operators=england),
+        CountryOffer('spain', 'Spain', 'es', '+34', total=operator('any', 0.3), operators=spain),
+    ]
+
+
+@pytest.fixture
+def shop(state: GuiState, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """5sim с двумя сервисами и счётом, тест может сменить его ответы."""
+    shop = SimpleNamespace(balance=3.4, error='', countries=make_offers())
+
+    async def answer(self: FiveSimClient, value):
+        if shop.error:
+            raise FiveSimError(shop.error)
+
+        return value
+
+    services = [ServiceOffer('openai', 'OpenAI / ChatGPT', 0.01), ServiceOffer('other', 'Other', 0.02)]
+    monkeypatch.setattr(FiveSimClient, 'fetch_services', lambda self: answer(self, services))
+    monkeypatch.setattr(FiveSimClient, 'fetch_countries', lambda self, product: answer(self, shop.countries))
+    monkeypatch.setattr(FiveSimClient, 'fetch_balance', lambda self: answer(self, shop.balance))
+    monkeypatch.setattr(
+        FiveSimClient,
+        'find_offer',
+        lambda self, choice: answer(self, make_offers()[0].find_offer(choice.operator)),
+    )
+    store = state.manager.store
+    store.save_settings(store.settings.model_copy(update={'five_sim_key': 'good'}))
+
+    return shop
+
+
+async def pick_number(user: User, panel: NumberPanel, operator: str = 'virtual66'):
+    """Человек проходит панель слева направо и нажимает «Choose»."""
+    with user:
+        await panel._load()
+        await panel._pick_service('openai')
+        panel._pick_country('england')
+        panel._pick_operator(operator)
+        panel._choose()
+
+
+async def test_number_and_its_code_are_chosen_by_hand(state: GuiState, shop: SimpleNamespace):
+    """Телефон из 5sim сам забирает туда и код, в форме видны выбор, цена, доставка и на сколько хватит денег."""
+    connect(state)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        user.find(kind=ui.textarea).type('Sign up with {mobile}, then type {code} and {promo code}')
+        await user.should_see('I type it')
+        with user:
+            page.form.values._pick_kind('mobile', SimpleNamespace(value='number'))
+        await user.should_see('Phone number from 5sim')
+        await pick_number(user, panel=page.form.values.number_panel)
+        await user.should_see('OpenAI / ChatGPT, England, operator virtual66')
+        await user.should_see('$0.15 now, 38 % get their message, your $3.40 is enough for 22', retries=10)
+        await user.should_see('The code that the site sends to {mobile}')
+    task = page.form.task
+    assert [task.source_by_name[name].kind.value for name in ('mobile', 'code', 'promo code')] == ['number', 'code', 'own']
+    assert (task.number.product, task.number.prefix, task.number.max_price) == ('openai', '+44', 0.17)
+
+
+async def test_typed_code_stays_typed(state: GuiState, shop: SimpleNamespace):
+    """Код, который человек уже вписал, не переходит в 5sim вслед за номером."""
+    connect(state)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._open_new()
+            page.form.task.prompt = 'Type {phone} and {code}'
+            page.form.task.text_by_name_by_profile = {'p1': {'code': 'SALE'}}
+            page.form.task.number = NumberChoice(product='other', country='spain', operator='any')
+            page.form.values._pick_kind('phone', SimpleNamespace(value='number'))
+        await user.should_not_see('Phone number from 5sim')
+    assert page.form.task.source_by_name['code'].kind is ValueKind.OWN
+
+
+async def test_code_without_a_number(state: GuiState):
+    """Код из 5sim есть, а номера нет: форма говорит, чего не хватает."""
+    connect(state)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        user.find(kind=ui.textarea).type('Type {code of the letter}')
+        await user.should_see('I type it')
+        with user:
+            page.form.values._pick_kind('code of the letter', SimpleNamespace(value='code'))
+        await user.should_see('Choose «5sim number» for the phone number too.')
+
+
+async def test_new_service_keeps_the_country(state: GuiState, shop: SimpleNamespace):
+    """Сервис сменили: страна и оператор остаются, если номера есть, иначе выбирать нечего."""
+    chosen: list[NumberChoice] = []
+    panel = NumberPanel(service=state.ai, on_choose=chosen.append)
+    async with user_simulation(lambda: ui.label('page')) as user:
+        await user.open('/')
+        with user:
+            panel.show(NumberChoice(product='openai', country='england', operator='virtual51', max_price=0.09))
+        with user:
+            await panel._load()
+            assert (panel.choice.max_price, panel.choose_button.enabled) == (0.09, True)
+            await panel._pick_service('other')
+            assert (panel.choice.country, panel.choice.operator, panel.choice.max_price) == ('england', 'virtual51', 0.07)
+            shop.countries = make_offers()[1:]
+            await panel._pick_service('openai')
+            assert not panel.choose_button.enabled
+
+
+async def test_limits_of_a_number(state: GuiState, shop: SimpleNamespace):
+    """Минуты хранятся секундами, пустое поле и число вне границ ничего не меняют."""
+    chosen: list[NumberChoice] = []
+    panel = NumberPanel(service=state.ai, on_choose=chosen.append)
+    async with user_simulation(lambda: ui.label('page')) as user:
+        await user.open('/')
+        with user:
+            panel.show(NumberChoice())
+        for title, value in (('Cancel after', 10), ('Try numbers', 5.0), ('Send again after', 99), ('Pay at most', None)):
+            row = next(row for row in NUMBER_LIMIT_ROWS if row.title == title)
+            with user:
+                panel._set_limit(row, SimpleNamespace(value=value))
+        await user.should_see('After 10 min the app gives the number back')
+        await pick_number(user, panel=panel, operator='any')
+    (choice,) = chosen
+    assert (choice.wait_s, choice.max_numbers, choice.resend_s, choice.max_price) == (600.0, 5, 60.0, 0.22)
+
+
+@pytest.mark.parametrize(('balance', 'error', 'text'), [
+    (3.4, '', 'Balance $3.40'),
+    (0.0, '5sim does not answer', '5sim does not answer'),
+])
+async def test_key_of_5sim_shows_its_money(state, shop, balance: float, error: str, text: str):
+    """Ключ вписан в настройках: баланс или причина видны сразу, без отдельной кнопки."""
+    shop.balance, shop.error = balance, error
     settings_page = AiSettings(state)
     async with user_simulation(settings_page.render) as user:
         await user.open('/')
-        for title, value in (('Cancel after', 10), ('Try numbers', 5), ('Send again after', 99), ('Pay at most', None)):
-            row = next(row for row in FIVE_SIM_NUMBER_ROWS if row.title == title)
-            settings_page._save_number(row, SimpleNamespace(value=value))
-        await user.should_see('Cancel after')
-    saved = state.manager.store.settings
-    assert (saved.five_sim_wait_s, saved.five_sim_max_numbers) == (600.0, 5)
-    assert (saved.five_sim_resend_s, saved.five_sim_max_price) == (60.0, 1.0)
+        with user:
+            await settings_page.sim_account._set_key(SimpleNamespace(value=' other-key '))
+        await user.should_see(text)
+    assert state.manager.store.settings.five_sim_key == 'other-key'
+
+
+@pytest.mark.parametrize(('balance', 'text'), [
+    (0.05, 'your $0.05 is not enough'),
+    (0.3, 'your $0.30 is enough for 2'),
+    (None, 'no key of 5sim yet'),
+])
+def test_money_for_numbers(balance: float | None, text: str):
+    """На сколько номеров хватит денег, сказано до запуска."""
+    assert NumberPanel.generate_state(offer=make_offers()[0].operators[0], balance=balance).endswith(text)
+
+
+async def test_password_has_a_range_and_symbols(state: GuiState):
+    """Длина пароля от и до, символы только те, что вписал человек."""
+    connect(state)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        user.find(kind=ui.textarea).type('Sign up with {password}')
+        await user.should_see('I type it')
+        values = page.form.values
+        with user:
+            values._pick_kind('password', SimpleNamespace(value='password'))
+            values._set_length('password', 'length', SimpleNamespace(value=8))
+            values._set_length('password', 'max_length', SimpleNamespace(value=100))
+            values._set_symbols('password', SimpleNamespace(value='@ @a1$'))
+        await user.should_see('Letters, digits and these symbols')
+    source = page.form.task.source_by_name['password']
+    assert (source.length, source.max_length, source.symbols) == (8, 16, '@$')
 
 
 async def test_each_task_has_its_own_ai(state: GuiState):
@@ -368,6 +540,11 @@ async def test_email_from_a_list_comes_without_its_password(state: GuiState):
                 page.form.values._pick_kind(name, SimpleNamespace(value='list'))
         await user.should_see('2 left, next: ann@mail.example')
         await user.should_see('2 left, next: pw1')
+        fields = list(page.form.values.box.default_slot.children)
+        with user:
+            page.form.values.refresh()
+        # Поля, нарисованные ещё раз через полсекунды, закрывали меню, которое человек уже открыл.
+        assert page.form.values.box.default_slot.children == fields
     assert [source.part for source in page.form.task.source_by_name.values()] == [1, 2]
 
 

@@ -243,6 +243,16 @@ class App:
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if IS_WINDOWS else 0,
             )
 
+    def is_up(self) -> bool:
+        """Говорит, открывается ли страница приложения."""
+        try:
+            urllib.request.urlopen(self.url, timeout=5.0).close()
+
+        except OSError:
+            return False
+
+        return True
+
     def stop(self) -> bool:
         """Просит выйти, как Ctrl+C в терминале, и говорит, вышло ли приложение за 30 с."""
         self.process.send_signal(signal.CTRL_BREAK_EVENT if IS_WINDOWS else signal.SIGTERM)

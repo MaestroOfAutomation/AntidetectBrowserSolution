@@ -12,15 +12,16 @@ def test_true_turns_every_channel_on():
     options = HumanizeOptions(setting=True, seed=2**32 + 5)
     assert options.channels == {'mouse': True, 'keyboard': True, 'scroll': True}
     assert options.seed == 5
-    assert options.settings is None
+    assert options.settings == {'typing': {'mistake_multiplier': 0.0}}
 
 
 def test_dict_picks_channels_seed_and_settings():
     """Словарь выключает каналы, задаёт свой seed и настройки myuri."""
-    options = HumanizeOptions({'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}}}, seed=1)
+    settings = {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}
+    options = HumanizeOptions({'scroll': False, 'seed': 7, 'settings': settings}, seed=1)
     assert options.channels == {'mouse': True, 'keyboard': True, 'scroll': False}
     assert options.seed == 7
-    assert options.settings == {'typing': {'wpm': 70}}
+    assert options.settings == settings | {'typing': {'wpm': 70, 'mistake_multiplier': 0.0}}
 
 
 @pytest.mark.parametrize('setting', [False, None])
@@ -87,17 +88,16 @@ async def test_fill_selects_old_text_without_keys():
     assert select_index < calls.index(call.keyboard.down('n'))
 
 
-@pytest.mark.parametrize(('text', 'has_misprints'), [
-    ('4539578763621486', False),
-    ('+44 7700 900123', False),
-    ('the quick brown fox jumps over the lazy dog', True),
+@pytest.mark.parametrize(('typing', 'has_misprints'), [
+    ({'wpm': 900}, False),
+    ({'wpm': 900, 'mistake_multiplier': 5.0}, True),
 ])
-async def test_digits_have_no_misprints(text: str, has_misprints: bool):
-    """Поле «только цифры» выбрасывает букву опечатки, а Backspace после неё стирает верную цифру."""
+async def test_typing_has_no_misprints(typing: dict, has_misprints: bool):
+    """Случайных опечаток нет, пока их не попросили в настройках."""
     events = AsyncMock(_parent=None)
-    # С 25 myuri ошибается в каждой букве, сдаётся и печатает без опечаток.
-    typing = {'mistake_multiplier': 5.0, 'wpm': 900}
     humanizer = make_keyboard_humanizer(events, settings={'typing': typing})
-    await humanizer.run(owner=None, flow=humanizer.type_text(text))
-    assert (call.keyboard.down('Backspace') in events.mock_calls) is has_misprints
-    assert humanizer.actions.settings.typing.mistake_multiplier == 5.0
+    text = 'the quick brown fox jumps over the lazy dog, 7700900123'
+    await humanizer.run(owner=None, flow=humanizer.actions.type(text))
+    pressed = [args[0] for name, args, _ in events.mock_calls if name == 'keyboard.down']
+    assert ('Backspace' in pressed) is has_misprints
+    assert has_misprints or ''.join(pressed).replace(' ', '') == text.replace(' ', '')

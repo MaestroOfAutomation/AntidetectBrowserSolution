@@ -1,5 +1,4 @@
 import asyncio
-import difflib
 import json
 from time import monotonic
 from types import TracebackType
@@ -9,8 +8,22 @@ import aiohttp
 from loguru import logger
 from pydantic import JsonValue, TypeAdapter
 
-from antidetect.ai.constants import FIVE_SIM_ERROR_BY_ANSWER, FIVE_SIM_URL
-from antidetect.ai.structures import SmsMessage, SmsOrder
+from antidetect.ai.constants import (
+    ANY_OPERATOR,
+    FIVE_SIM_ERROR_BY_ANSWER,
+    FIVE_SIM_PERIOD_BY_FIELD,
+    FIVE_SIM_URL,
+    POPULAR_SERVICES,
+    TITLE_BY_SERVICE,
+)
+from antidetect.ai.structures import (
+    CountryOffer,
+    NumberChoice,
+    OperatorOffer,
+    ServiceOffer,
+    SmsMessage,
+    SmsOrder,
+)
 
 
 class FiveSimError(RuntimeError):
@@ -72,8 +85,9 @@ class FiveSimClient:
         except ValueError:
             payload = text
 
-        if status == 200 and isinstance(payload, dict):
-            return payload
+        # The price list answers null about a service that a country has no numbers for.
+        if status == 200 and (payload is None or isinstance(payload, dict)):
+            return payload or {}
 
         reason: str = payload if isinstance(payload, str) and payload else f'HTTP {status}'
 
@@ -164,36 +178,137 @@ class FiveSimClient:
         return ORDERS_ADAPTER.validate_python(payload['Data'] or [])
 
     @staticmethod
-    def _choose_name(kind: str, name: str, names: list[str]) -> str:
+    def _parse_service(product: str, raw_offer: dict[str, JsonValue]) -> ServiceOffer:
         """
-        Return the name that 5sim uses: 'Telegram ' -> 'telegram'.
+        Parse a service: {"Category": "activation", "Qty": 5, "Price": 0.07}.
         """
-        key: str = ''.join(letter for letter in name.casefold() if letter.isalnum())
-        if key in names:
-            return key
-
-        similar: list[str] = difflib.get_close_matches(key, names, n=5, cutoff=0.6)
-        hint: str = f', similar: {", ".join(similar)}' if similar else ''
-
-        raise FiveSimError(f'5sim has no {kind} {name!r}{hint}')
-
-    async def _choose_offer(self, product: str, country: str) -> tuple[str, str, str]:
-        """
-        Return the service, the country and its phone code in the words of the shop of 5sim.
-        """
-        country_by_name: JsonValue = await self._request('guest/countries')
-        country = self._choose_name(kind='country', name=country, names=list(country_by_name))
-        offer_by_product: JsonValue = await self._request(f'guest/products/{country}/any')
-        product = self._choose_name(
-            kind=f'service in {country}',
-            name=product,
-            names=list(offer_by_product),
+        return ServiceOffer(
+            product=product,
+            title=TITLE_BY_SERVICE.get(product, product.capitalize()),
+            price=raw_offer['Price'],
         )
 
-        # "england": {"prefix": {"+44": 1}, "text_en": "England", ...}
-        prefix: str = next(iter(country_by_name[country]['prefix']))
+    async def fetch_services(self) -> list[ServiceOffer]:
+        """
+        Fetch the services that have numbers, the popular ones first.
+        """
+        offer_by_product: JsonValue = await self._request('guest/products/any/any')
+        services: list[ServiceOffer] = [
+            self._parse_service(product=product, raw_offer=raw_offer)
+            for product, raw_offer in offer_by_product.items()
+            if raw_offer['Qty']
+        ]
+        rank_by_product: dict[str, int] = {
+            product: rank
+            for rank, product in enumerate(POPULAR_SERVICES)
+        }
 
-        return product, country, prefix
+        return sorted(
+            services,
+            key=lambda service: (
+                rank_by_product.get(service.product, len(POPULAR_SERVICES)),
+                service.title.casefold(),
+            ),
+        )
+
+    @staticmethod
+    def _parse_operator(operator: str, raw_offer: dict[str, float]) -> OperatorOffer:
+        """
+        Parse an operator: {"cost": 1.04, "count": 126, "rate": 3.23, "rate24": 26.25}.
+        """
+        rate_by_period: dict[str, float] = {
+            period: raw_offer[field_name]
+            for field_name, period in FIVE_SIM_PERIOD_BY_FIELD.items()
+            if field_name in raw_offer
+        }
+        rates: list[float] = [*rate_by_period.values()]
+        if 'rate' in raw_offer:
+            rates.append(raw_offer['rate'])
+
+        return OperatorOffer(
+            operator=operator,
+            price=raw_offer['cost'],
+            count=raw_offer['count'],
+            # The site of 5sim shows the best period too.
+            rate=max(rates, default=None),
+            rate_by_period=rate_by_period,
+        )
+
+    @classmethod
+    def _parse_country(
+        cls,
+        country: str,
+        raw_country: dict[str, JsonValue],
+        raw_offer_by_operator: dict[str, dict[str, float]],
+    ) -> CountryOffer | None:
+        """
+        Parse a country: {"iso": {"gb": 1}, "prefix": {"+44": 1}, "text_en": "England"}.
+        """
+        operators: list[OperatorOffer] = [
+            cls._parse_operator(operator=operator, raw_offer=raw_offer)
+            for operator, raw_offer in raw_offer_by_operator.items()
+            if raw_offer['count']
+        ]
+        if not operators:
+            return None
+
+        operators.sort(key=lambda offer: (-(offer.rate or 0.0), offer.price, offer.operator))
+
+        return CountryOffer(
+            country=country,
+            title=raw_country['text_en'],
+            iso_code=next(iter(raw_country['iso'])),
+            prefix=next(iter(raw_country['prefix'])),
+            total=OperatorOffer(
+                operator=ANY_OPERATOR,
+                price=min(offer.price for offer in operators),
+                count=sum(offer.count for offer in operators),
+                rate=None,
+                rate_by_period={},
+            ),
+            operators=operators,
+        )
+
+    async def fetch_countries(self, product: str, country: str = '') -> list[CountryOffer]:
+        """
+        Fetch the countries that have numbers for a service, or only one of them.
+        """
+        params: dict[str, str] = {'product': product}
+        if country:
+            params['country'] = country
+        raw_country_by_name, raw_prices = await asyncio.gather(
+            self._request('guest/countries'),
+            self._request('guest/prices', params=params),
+        )
+        # {"england": {"openai": {...}}} with a country, {"openai": {"england": {...}}} without.
+        raw_offers_by_country: dict[str, dict[str, dict[str, float]]] = {
+            name: raw_offers_by_product[product]
+            for name, raw_offers_by_product in raw_prices.items()
+        } if country else raw_prices.get(product, {})
+        countries: list[CountryOffer | None] = [
+            self._parse_country(
+                country=name,
+                raw_country=raw_country_by_name[name],
+                raw_offer_by_operator=raw_offer_by_operator,
+            )
+            for name, raw_offer_by_operator in raw_offers_by_country.items()
+            # The price list has two countries that 5sim no longer sells.
+            if name in raw_country_by_name
+        ]
+
+        return sorted(
+            (offer for offer in countries if offer),
+            key=lambda offer: offer.title,
+        )
+
+    async def find_offer(self, choice: NumberChoice) -> OperatorOffer | None:
+        """
+        Find what a chosen number costs now, None when its operator has no numbers.
+        """
+        for country in await self.fetch_countries(choice.product, country=choice.country):
+            return country.find_offer(choice.operator)
+
+        return None
 
     async def _find_new_order(
         self,
@@ -211,24 +326,20 @@ class FiveSimClient:
 
         return None
 
-    async def rent(
-        self,
-        product: str,
-        country: str,
-        max_price: float | None = None,
-    ) -> SmsOrder:
+    async def rent(self, choice: NumberChoice, max_price: float) -> SmsOrder:
         """
-        Rent a number of a country for the messages of one service.
+        Rent the number that the person has chosen.
         """
-        product, country, prefix = await self._choose_offer(product=product, country=country)
         known_ids: set[int] = {order.order_id for order in await self._list_orders()}
         params: dict[str, str] = {}
-        if max_price is not None:
+        # 5sim takes maxPrice only with the operator "any".
+        if choice.operator == ANY_OPERATOR:
             params['maxPrice'] = f'{max_price:g}'
         try:
-            # maxPrice works only with the operator "any".
             payload: JsonValue = await self._request(
-                path=f'user/buy/activation/{country}/any/{product}',
+                path=(
+                    f'user/buy/activation/{choice.country}/{choice.operator}/{choice.product}'
+                ),
                 params=params,
                 is_repeatable=False,
             )
@@ -236,16 +347,16 @@ class FiveSimClient:
         except FiveSimSilentError:
             order: SmsOrder | None = await self._find_new_order(
                 known_ids=known_ids,
-                product=product,
-                country=country,
+                product=choice.product,
+                country=choice.country,
             )
             if not order:
                 raise
 
             logger.warning('Number found after a broken answer', order_id=order.order_id)
-            return order.model_copy(update={'prefix': prefix})
+            return order.model_copy(update={'prefix': choice.prefix})
 
-        return SmsOrder.model_validate(payload).model_copy(update={'prefix': prefix})
+        return SmsOrder.model_validate(payload).model_copy(update={'prefix': choice.prefix})
 
     async def fetch_order(self, order_id: int) -> SmsOrder:
         """

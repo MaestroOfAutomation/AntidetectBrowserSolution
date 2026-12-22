@@ -27,6 +27,7 @@ from antidetect.ai.constants import (
 from antidetect.ai.five_sim import FiveSimClient, FiveSimError, FiveSimSilentError
 from antidetect.ai.model import ModelClient, ModelError
 from antidetect.ai.page_reader import PageReader
+from antidetect.ai.phone_line import PhoneLine
 from antidetect.ai.profile_maker import NewProfilesError, ProfileMaker
 from antidetect.ai.secret_guard import SecretGuard
 from antidetect.ai.site_book import SiteBook
@@ -42,7 +43,6 @@ from antidetect.ai.structures import (
     RentedNumber,
     RunEntry,
     RunStatus,
-    SmsLimits,
     TalkEntry,
     TaskPath,
     ValueKind,
@@ -166,6 +166,22 @@ class AiService:
         )
         self.mark_changed()
 
+    def _list_kind_names(self, run: AiRun, kind: ValueKind) -> list[str]:
+        """
+        Return the values of a run that come from one place.
+        """
+        # A task with a broken file is not loaded, its runs are.
+        if run.task_id not in self.task_by_id:
+            return []
+
+        source_by_name: dict[str, ValueSource] = self.task_by_id[run.task_id].source_by_name
+
+        return [
+            name
+            for name in ValueBook.list_names(run.entries[0].text)
+            if source_by_name.get(name, ValueSource()).kind is kind
+        ]
+
     def _keep_number(self, run: AiRun, number: RentedNumber):
         """
         Write a rented number into its run at once: the app can be killed before it is closed.
@@ -175,6 +191,13 @@ class AiService:
             for other in run.numbers
             if other.order_id != number.order_id
         ] + [number]
+        # A number that has got no message belongs to somebody else a minute later.
+        is_kept: bool = number.is_open or number.has_message
+        for name in self._list_kind_names(run=run, kind=ValueKind.NUMBER):
+            if is_kept:
+                run.text_by_name[name] = number.phone
+            elif run.text_by_name.get(name) == number.phone:
+                del run.text_by_name[name]
         self._save_run(run)
 
     def _trust_host(self, task_id: str, host: str, question: str):
@@ -195,11 +218,10 @@ class AiService:
         Close the numbers that runs before this start of the app have left open.
         """
         runs: list[AiRun] = [run for run in self.run_by_id.values() if run.open_order_ids]
-        key: str = self.manager.store.settings.five_sim_key
-        if not runs or not key:
+        if not runs or not self.manager.store.settings.five_sim_key:
             return
 
-        async with FiveSimClient(key) as sms:
+        async with self.generate_sms_client() as sms:
             for run in runs:
                 for number in [number for number in run.numbers if number.is_open]:
                     try:
@@ -264,11 +286,35 @@ class AiService:
             if other.batch_id == run.batch_id
         ]
 
-    def _is_rent_allowed(self, run: AiRun) -> bool:
+    def generate_sms_client(self) -> FiveSimClient:
         """
-        Check if a run may rent numbers itself, several runs of one start ask the person.
+        Generate the client of 5sim with the key of the person.
         """
-        return bool(self.manager.store.settings.five_sim_key) and len(self.list_batch(run)) == 1
+        return FiveSimClient(self.manager.store.settings.five_sim_key)
+
+    def _generate_phone_line(
+        self,
+        run: AiRun,
+        sms: FiveSimClient,
+        book: ValueBook,
+    ) -> PhoneLine | None:
+        """
+        Generate the number of a run, None when its task has no value from 5sim.
+        """
+        number_names: list[str] = self._list_kind_names(run=run, kind=ValueKind.NUMBER)
+        if not number_names:
+            return None
+
+        return PhoneLine(
+            sms=sms,
+            book=book,
+            number_names=number_names,
+            code_names=self._list_kind_names(run=run, kind=ValueKind.CODE),
+            find_choice=lambda: self.task_by_id[run.task_id].number,
+            # Several runs of one start would buy a number for each account without a word.
+            asks_always=len(self.list_batch(run)) > 1,
+            on_number=partial(self._keep_number, run),
+        )
 
     def count_asking(self) -> int:
         """
@@ -456,18 +502,11 @@ class AiService:
         Add the values from the lists, the generator and the model to the typed ones.
         """
         wish_by_name: dict[str, str] = {}
-        run.secret_names = [
-            name
-            for name, source in task.source_by_name.items()
-            if source.kind is ValueKind.PASSWORD
-        ]
+        run.secret_names = self._list_kind_names(run=run, kind=ValueKind.PASSWORD)
         for name in ValueBook.list_names(run.entries[0].text):
             source: ValueSource = task.source_by_name.get(name, ValueSource())
             if source.kind is ValueKind.PASSWORD:
-                run.text_by_name[name] = PasswordMaker.make(
-                    length=source.length,
-                    has_symbols=source.has_symbols,
-                )
+                run.text_by_name[name] = PasswordMaker.make(source)
             elif source.kind is ValueKind.MADE:
                 wish_by_name[name] = source.wish or name
         run.text_by_name |= self._take_lines(run=run, task=task)
@@ -569,7 +608,7 @@ class AiService:
         task: AiTask = self.task_by_id[run.task_id]
         async with (
             self.generate_model(self._get_source(run.source_id), model=run.model) as model,
-            FiveSimClient(settings.five_sim_key) as sms,
+            self.generate_sms_client() as sms,
         ):
             # A run that has done nothing yet has given its lines back to the lists.
             if not run.has_steps:
@@ -579,30 +618,32 @@ class AiService:
                 headless=run.is_headless,
             )
             self._describe_browser(run=run, session=session)
+            book: ValueBook = ValueBook(
+                run.text_by_name,
+                secret_names=run.secret_names,
+                open_names=[
+                    *self._list_kind_names(run=run, kind=ValueKind.NUMBER),
+                    *self._list_kind_names(run=run, kind=ValueKind.CODE),
+                ],
+            )
             reader: PageReader = PageReader(
                 context=session.context,
                 page=await self._choose_page(context=session.context, is_continued=is_continued),
-                book=ValueBook(run.text_by_name, secret_names=run.secret_names),
+                book=book,
             )
             guard: SecretGuard = SecretGuard(
-                book=reader.book,
+                book=book,
                 find_trusted_hosts=lambda: self.task_by_id[run.task_id].trusted_hosts,
                 on_trust=partial(self._trust_host, run.task_id),
             )
+            phone: PhoneLine | None = self._generate_phone_line(run=run, sms=sms, book=book)
             agent: Agent = Agent(
                 run=run,
                 task=task,
                 model=model,
                 reader=reader,
                 guard=guard,
-                sms=sms if self._is_rent_allowed(run) else None,
-                sms_limits=SmsLimits(
-                    max_price=settings.five_sim_max_price,
-                    wait_s=settings.five_sim_wait_s,
-                    resend_s=settings.five_sim_resend_s,
-                    max_numbers=settings.five_sim_max_numbers,
-                ),
-                on_number=partial(self._keep_number, run),
+                phone=phone,
                 max_cost_usd=settings.ai_max_cost_usd,
                 rules=settings.ai_rules,
                 sites=self.sites,
@@ -621,7 +662,8 @@ class AiService:
                 run.duration_s += monotonic() - started_at - agent.waited_s
                 reader.detach()
                 del self.agent_by_run_id[run.run_id]
-                await agent.actions.give_back_number()
+                if phone:
+                    await phone.give_back()
 
             await self._learn(run=run, agent=agent, is_new=not is_continued)
 
@@ -771,6 +813,25 @@ class AiService:
                 profile: Profile = self.manager.store.get_profile(profile_id)
                 raise AiUnavailableError(f'{profile.name} works on a task already')
 
+    def _raise_if_no_number(self, task: AiTask, name: str):
+        """
+        Check that 5sim can send a number and its codes.
+        """
+        kinds: set[ValueKind] = {
+            task.source_by_name.get(other, ValueSource()).kind
+            for other in ValueBook.list_names(task.prompt)
+        }
+        if ValueKind.NUMBER not in kinds:
+            raise AiUnavailableError(
+                f'{{{name}}} is a code from 5sim: take the phone number from 5sim too',
+            )
+
+        if not task.number.is_complete:
+            raise AiUnavailableError(f'{{{name}}}: choose a number at 5sim first')
+
+        if not self.manager.store.settings.five_sim_key:
+            raise AiUnavailableError(f'{{{name}}}: add the key of your 5sim account first')
+
     def _raise_if_empty(self, task: AiTask, name: str):
         """
         Check that every profile gets a value for a name.
@@ -789,6 +850,8 @@ class AiService:
 
             return
 
+        if source.kind in (ValueKind.NUMBER, ValueKind.CODE):
+            self._raise_if_no_number(task=task, name=name)
         if source.kind is not ValueKind.OWN:
             return
 
@@ -998,5 +1061,5 @@ class AiService:
         """
         Fetch the money on the account of 5sim.
         """
-        async with FiveSimClient(self.manager.store.settings.five_sim_key) as sms:
+        async with self.generate_sms_client() as sms:
             return await sms.fetch_balance()

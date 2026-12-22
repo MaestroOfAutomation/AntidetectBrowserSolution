@@ -33,6 +33,12 @@ def gui_script(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return bin_path / 'antidetect-gui'
 
 
+def write_receipt(monkeypatch: pytest.MonkeyPatch, prefix_path: Path, requirements: str):
+    """Кладёт в окружение запись, по которой uv обновляет инструмент."""
+    (prefix_path / 'uv-receipt.toml').write_text(f'[tool]\nrequirements = [{requirements}]\n', encoding='utf-8')
+    monkeypatch.setattr(sys, 'prefix', str(prefix_path))
+
+
 @pytest.fixture(autouse=True)
 def rosetta_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Rosetta стоит на любой машине, где идут тесты: без неё приложение в Applications называется иначе."""
@@ -88,21 +94,32 @@ def test_is_newer_compares_numbers(monkeypatch: pytest.MonkeyPatch, version: str
     assert Installation().is_newer(version) is is_newer
 
 
-async def test_latest_version_from_pypi(monkeypatch: pytest.MonkeyPatch):
-    """Последняя версия — поле info.version JSON-ответа PyPI."""
-    body = b'{"info": {"name": "antidetect", "version": "2.2.0"}, "releases": {}}'
+async def test_latest_version_from_index(monkeypatch: pytest.MonkeyPatch):
+    """Предлагается то, что сейчас поставят uv и pip: готовое колесо в индексе PyPI, не снятое и не пре-релиз."""
+    yanked_by_file = {
+        'antidetect-2.9.0-py3-none-any.whl': False,
+        'antidetect-2.10.0-py3-none-any.whl': False,
+        'antidetect-2.10.1-py3-none-any.whl': 'Breaks profiles',
+        'antidetect-3.0.0rc1-py3-none-any.whl': False,
+        'antidetect-3.0.0.tar.gz': False,
+    }
+    files = [{'filename': name, 'yanked': yanked} for name, yanked in yanked_by_file.items()]
+    body = json.dumps({'name': 'antidetect', 'files': files}).encode()
+    requests: list[bytes] = []
 
     async def handle(reader, writer):
-        await reader.readuntil(b'\r\n\r\n')
-        head = f'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n'
+        requests.append(await reader.readuntil(b'\r\n\r\n'))
+        kind = 'application/vnd.pypi.simple.v1+json'
+        head = f'HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {len(body)}\r\n\r\n'
         writer.write(head.encode() + body)
         await writer.drain()
         writer.close()
 
     server, port = await start_server(handle)
-    monkeypatch.setattr(install, 'PYPI_JSON_URL', f'http://127.0.0.1:{port}/pypi/antidetect/json')
+    monkeypatch.setattr(install, 'PYPI_INDEX_URL', f'http://127.0.0.1:{port}/simple/antidetect/')
     async with server:
-        assert await Installation().fetch_latest_version() == '2.2.0'
+        assert await Installation().fetch_latest_version() == '2.10.0'
+    assert b'Accept: application/vnd.pypi.simple.v1+json\r\n' in requests[0]
 
 
 def test_linux_shortcut_in_app_menu(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, gui_script: Path):
@@ -305,6 +322,7 @@ def test_update_argv_by_kind(
     argv: list[str] | None,
 ):
     """Само обновляется то, что ставили uv tool, pipx и pip, если их программа нашлась; uvx, git и Docker — нет."""
+    write_receipt(monkeypatch, tmp_path, '{ name = "antidetect" }')
     monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: kind))
     monkeypatch.setattr(AbsInstallation, 'determine_machine', staticmethod(install.platform.machine))
     monkeypatch.setattr(install.shutil, 'which', program_paths.get)
@@ -317,6 +335,7 @@ def test_update_argv_finds_uv_of_installer(monkeypatch: pytest.MonkeyPatch, tmp_
     """Ярлык запускает приложение без ~/.local/bin в PATH: uv ищется и в папке установщика uv."""
     uv_name = 'uv.exe' if sys.platform == 'win32' else 'uv'
     (tmp_path / uv_name).touch()
+    write_receipt(monkeypatch, tmp_path, '{ name = "antidetect" }')
     monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: InstallKind.UV_TOOL))
     monkeypatch.setattr(AbsInstallation, 'determine_machine', staticmethod(install.platform.machine))
     monkeypatch.setattr(install.shutil, 'which', lambda name: None)
@@ -326,8 +345,7 @@ def test_update_argv_finds_uv_of_installer(monkeypatch: pytest.MonkeyPatch, tmp_
 
 def make_intel_tool(monkeypatch: pytest.MonkeyPatch, prefix_path: Path, requirements: str) -> Installation:
     """Приложение из uv tool install с Python для Intel на Маке с Apple silicon."""
-    (prefix_path / 'uv-receipt.toml').write_text(f'[tool]\nrequirements = [{requirements}]\n', encoding='utf-8')
-    monkeypatch.setattr(sys, 'prefix', str(prefix_path))
+    write_receipt(monkeypatch, prefix_path, requirements)
     monkeypatch.setattr(install.platform, 'machine', lambda: 'x86_64')
     monkeypatch.setattr(AbsInstallation, 'determine_machine', staticmethod(lambda: 'arm64'))
     monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: InstallKind.UV_TOOL))
@@ -339,9 +357,9 @@ def make_intel_tool(monkeypatch: pytest.MonkeyPatch, prefix_path: Path, requirem
     ('requirements', 'package'),
     [
         ('{ name = "antidetect", extras = ["native"] }', 'antidetect[native]'),
-        ('{ name = "pandas" }, { name = "antidetect" }', 'antidetect[]'),
+        ('{ name = "pandas" }, { name = "antidetect" }', 'antidetect'),
         ('{ name = "antidetect", path = "/tmp/antidetect-3.1.0-py3-none-any.whl" }', None),
-        ('{ name = "antidetect", specifier = "==3.1.0" }', None),
+        ('{ name = "antidetect", specifier = ">=3.0" }', None),
     ],
 )
 def test_update_moves_intel_python(
@@ -360,6 +378,29 @@ def test_update_moves_intel_python(
     else:
         assert argv == ['/opt/bin/uv', 'tool', 'upgrade', 'antidetect']
         assert installation.update_command == 'uv tool upgrade antidetect'
+
+
+@pytest.mark.parametrize(
+    ('requirements', 'command'),
+    [
+        (
+            '{ name = "antidetect", extras = ["native", "http"], specifier = "==3.1.0" }',
+            'uv tool install --upgrade "antidetect[native,http]"',
+        ),
+        ('{ name = "antidetect", specifier = "==3.1.0" }', 'uv tool install --upgrade "antidetect"'),
+    ],
+)
+def test_pinned_version_needs_own_command(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    requirements: str,
+    command: str,
+):
+    """uv tool upgrade закреплённую версию не трогает: кнопки нет, а команда снимает закрепление и хранит дополнения."""
+    installation = make_intel_tool(monkeypatch, tmp_path, requirements)
+    monkeypatch.setattr(install.shutil, 'which', {'uv': '/opt/bin/uv'}.get)
+    assert installation.determine_update_argv() is None
+    assert installation.update_command == command
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='на Windows нет /bin/sh, а команда только для macOS')
@@ -393,6 +434,22 @@ def test_move_to_arm_falls_back(
     Updater({'update': installation.determine_update_argv(), **plan}).run_update()
     assert (tmp_path / 'calls').read_text(encoding='utf-8').splitlines() == calls
     assert log_path.read_text(encoding='utf-8').splitlines()[-1] == f'Exit code: {exit_code}'
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='на Windows нет /bin/sh, а команда только для macOS')
+def test_move_to_arm_asks_fresh_index(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """uv tool run помнит список версий 10 минут и вернул бы прежнюю, uv tool upgrade такого ключа не знает."""
+    uv_path = tmp_path / 'uv'
+    uv_path.write_text(f'#!/bin/sh\necho "$*" >> "{tmp_path}/calls"\n', encoding='utf-8')
+    uv_path.chmod(0o755)
+    installation = make_intel_tool(monkeypatch, tmp_path, '{ name = "antidetect" }')
+    monkeypatch.setattr(install.shutil, 'which', {'uv': str(uv_path)}.get)
+    subprocess.run(installation.determine_update_argv(), check=True)
+    run_call, upgrade_call = (tmp_path / 'calls').read_text(encoding='utf-8').splitlines()
+    assert run_call.startswith('tool run ')
+    assert ' --refresh-package antidetect ' in run_call
+    assert upgrade_call.startswith('tool upgrade ')
+    assert '--refresh' not in upgrade_call
 
 
 @pytest.mark.parametrize(

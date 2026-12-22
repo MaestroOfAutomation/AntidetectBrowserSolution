@@ -5,6 +5,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-12-23
+
+### Added
+
+- **Phone numbers of 5sim, picked by hand.** Choose **5sim number** for a value such as `{mobile}` and **5sim code** for
+  `{code}`. A panel shows services, countries and operators with their prices, the share of delivered messages, the
+  stock, your balance and how many numbers it is enough for. A task that only says in words to rent a number asks you
+  for one now.
+- A password of a task has a shortest and a longest length, and you choose its symbols.
+
+### Changed
+
+- `humanize=True` and the AI type without typos. `{'settings': {'typing': {'mistake_multiplier': 1}}}` brings them back.
+- A start of a task in several profiles can rent numbers too, it asks you before each one.
+
+### Fixed
+
+- AI: a phone number could lose a digit when the model copied it by hand. A copy with a slip is not typed any more, and
+  after typing the app looks at the field: a phone number or a word with a missing digit or letter is typed again.
+- AI: a check box that a page draws itself is clicked under its own layer or on its label, and the number of an icon on
+  the screenshot stands beside it. It covered the tick, and the AI took it off again.
+- AI: the menu that opens after **From a list** no longer closes by itself.
+- On a Mac, sites behind a proxy stopped opening for seconds with several profiles at once. macOS gives a program 256
+  open files, the app asks for more now.
+- **Update and restart** installs a version that came out minutes ago on a Mac whose app runs on a Python for Intel. uv
+  took the list of versions from its cache and installed the old one again. 3.0.2 and 3.1.0 can still do this once:
+  wait ten minutes and press it again.
+- The app offers a new version only when it can be installed already, and never a withdrawn one. An update that did not
+  install says what to do, its output stays in `logs/update.log`.
+- An app with a fixed version, such as `antidetect==3.1.0`, shows the command that updates it instead of a button that
+  changed nothing.
+
 ## [3.1.0] - 2026-12-22
 
 ### Added

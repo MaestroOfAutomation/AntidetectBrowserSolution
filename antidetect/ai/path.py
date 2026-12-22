@@ -21,8 +21,6 @@ KNOWN_ACTIONS: frozenset[ActionKind] = frozenset({
     ActionKind.PRESS,
     ActionKind.SCROLL,
     ActionKind.WAIT,
-    ActionKind.RENT_NUMBER,
-    ActionKind.WAIT_SMS,
 })
 
 
@@ -153,7 +151,6 @@ class PathBook:
                     do=action.do,
                     on=number,
                     text=action.text,
-                    country=action.country,
                 ),
             )
 
@@ -180,7 +177,6 @@ class PathBook:
                     name=self.book.generalize(element.name) if element else '',
                     nearby=self.book.generalize(element.nearby) if element else '',
                     text=self.book.generalize(action.text),
-                    country=action.country,
                 ),
             )
             if is_place:

@@ -1146,10 +1146,6 @@ class Settings(StoredModel):
     ai_rules: str = ''
     ai_max_cost_usd: float = 0.5
     five_sim_key: str = Field(default='', repr=False)
-    five_sim_max_price: float = 1.0
-    five_sim_wait_s: float = 180.0
-    five_sim_resend_s: float = 60.0
-    five_sim_max_numbers: int = 3
 
 
 class Proxy(NamedTuple):

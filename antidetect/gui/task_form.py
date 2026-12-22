@@ -1,9 +1,11 @@
+import re
 from collections.abc import Callable
 from functools import partial
 
 from nicegui import background_tasks, ui
 from nicegui.events import ValueChangeEventArguments
 
+from antidetect.ai.five_sim import FiveSimError
 from antidetect.ai.model import ModelError
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import (
@@ -11,6 +13,8 @@ from antidetect.ai.structures import (
     AiTask,
     LineFormat,
     NewProfiles,
+    NumberChoice,
+    OperatorOffer,
     ValueKind,
     ValueSource,
 )
@@ -23,10 +27,15 @@ from antidetect.gui.constants import (
     AFTER_RUN_TITLES,
     BROWSER_TITLE_BY_KIND,
     CARD_WARNING,
+    CODE_HINT,
+    CODE_NAME_PATTERN,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
     LIST_PART_TITLES,
     NEW_PROFILES_HINT,
+    NUMBER_RUNS_HINT,
     OWN_PROFILES_HINT,
+    PASSWORD_HINT,
+    PHONE_NAME_PATTERN,
     PLACE_TITLES,
     TASK_PLACEHOLDER,
     TASK_VALUES_HINT,
@@ -34,6 +43,7 @@ from antidetect.gui.constants import (
     WINDOWLESS_PROFILES_TEXT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.number_panel import NumberPanel
 from antidetect.gui.proxy_field import ProxyActions
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, PropertySheet, Segments
@@ -43,13 +53,14 @@ from antidetect.structures import AiSource, BrowserKind, FingerprintPlatform, Pr
 
 class ValueFields:
     """
-    Values of a task: typed, taken from a list, made by the AI or random passwords.
+    Values of a task: typed, from a list, made by the AI, random passwords or from 5sim.
     """
 
     def __init__(self, service: AiService, store: Store, on_new_list: Callable[[], object]):
         self.service: AiService = service
         self.store: Store = store
         self.on_new_list: Callable[[], object] = on_new_list
+        self.number_panel: NumberPanel = NumberPanel(service=service, on_choose=self._take_number)
         self.task: AiTask = AiTask()
         self.shown_state: tuple[object, ...] = ()
         self.box: ui.element | None = None
@@ -66,11 +77,59 @@ class ValueFields:
         """
         self.task.source_by_name[name] = self._get_source(name).model_copy(update=changes)
 
+    def _list_kind_names(self, kind: ValueKind) -> list[str]:
+        """
+        Return the values that come from one place.
+        """
+        return [
+            name
+            for name in ValueBook.list_names(self.task.prompt)
+            if self._get_source(name).kind is kind
+        ]
+
+    def _pair_value(self, kind: ValueKind, name_pattern: str):
+        """
+        Take the code from 5sim too when its number comes from there, or the number of a code.
+        """
+        if self._list_kind_names(kind):
+            return
+
+        for name in self._list_kind_names(ValueKind.OWN):
+            is_typed: bool = any(
+                texts.get(name)
+                for texts in self.task.text_by_name_by_profile.values()
+            )
+            if re.fullmatch(name_pattern, name, re.IGNORECASE) and not is_typed:
+                self._change(name=name, changes={'kind': kind})
+                return
+
+    def _open_panel(self):
+        """
+        Show the numbers of 5sim.
+        """
+        # Each change draws the fields again, a dialog between them would go with the old ones.
+        with self.box.parent_slot:
+            self.number_panel.show(self.task.number)
+
     def _pick_kind(self, name: str, event: ValueChangeEventArguments):
         """
         Take a value from another place and show its fields.
         """
-        self._change(name=name, changes={'kind': ValueKind(event.value)})
+        kind: ValueKind = ValueKind(event.value)
+        self._change(name=name, changes={'kind': kind})
+        if kind is ValueKind.NUMBER:
+            self._pair_value(kind=ValueKind.CODE, name_pattern=CODE_NAME_PATTERN)
+        elif kind is ValueKind.CODE:
+            self._pair_value(kind=ValueKind.NUMBER, name_pattern=PHONE_NAME_PATTERN)
+        self.refresh()
+        if kind is ValueKind.NUMBER and not self.task.number.is_complete:
+            self._open_panel()
+
+    def _take_number(self, choice: NumberChoice):
+        """
+        Remember the number that the person has chosen.
+        """
+        self.task.number = choice
         self.refresh()
 
     def _set_text(self, profile_id: str, name: str, event: ValueChangeEventArguments):
@@ -111,10 +170,7 @@ class ValueFields:
         """
         Put a new password into a field.
         """
-        source: ValueSource = self._get_source(name)
-        text_input.set_value(
-            PasswordMaker.make(length=source.length, has_symbols=source.has_symbols),
-        )
+        text_input.set_value(PasswordMaker.make(self._get_source(name)))
 
     def _add_list(self, name: str):
         """
@@ -236,46 +292,121 @@ class ValueFields:
             partial(self._show_example, name, example_button, example_label),
         )
 
-    def _set_length(self, name: str, event: ValueChangeEventArguments):
+    def _set_length(self, name: str, field_name: str, event: ValueChangeEventArguments):
         """
-        Remember the length of the passwords.
+        Remember the shortest or the longest length of the passwords.
         """
         if event.value and 6 <= event.value <= 64:
-            self._change(name=name, changes={'length': int(event.value)})
+            self._change(name=name, changes={field_name: int(event.value)})
+
+    def _set_symbols(self, name: str, event: ValueChangeEventArguments):
+        """
+        Remember the symbols of the passwords: '!@ #a' -> '!@#'.
+        """
+        symbols: dict[str, None] = dict.fromkeys(
+            letter
+            for letter in event.value or ''
+            if not letter.isalnum() and not letter.isspace()
+        )
+        self._change(name=name, changes={'symbols': ''.join(symbols)})
 
     def _add_password(self, name: str):
         """
-        Add the length and the letters of random passwords.
+        Add the length and the symbols of random passwords.
         """
         source: ValueSource = self._get_source(name)
-        with ui.element('div').classes('sheet-line'):
-            length_input: ui.number = ui.number(
-                value=source.length,
-                min=6,
-                max=64,
-                format='%d',
-                suffix='letters',
-                on_change=partial(self._set_length, name),
+        with ui.element('div').classes('typed-line'):
+            for title, field_name, length in (
+                ('from', 'length', source.length),
+                ('to', 'max_length', source.max_length),
+            ):
+                length_input: ui.number = ui.number(
+                    value=length,
+                    min=6,
+                    max=64,
+                    prefix=title,
+                    format='%d',
+                    on_change=partial(self._set_length, name, field_name),
+                )
+                length_input.props('outlined dense').classes('ai-number')
+                PropertySheet.name_control(length_input, f'Length of {name}, {title}')
+            symbols_input: ui.input = ui.input(
+                value=source.symbols,
+                placeholder='none',
+                prefix='Symbols',
+                on_change=partial(self._set_symbols, name),
             )
-            length_input.props('outlined dense').classes('ai-number')
-            PropertySheet.name_control(length_input, 'Length of the password')
-            symbols_switch: ui.switch = ui.switch(
-                'Symbols',
-                value=source.has_symbols,
-                on_change=lambda event: self._change(
-                    name=name,
-                    changes={'has_symbols': event.value},
-                ),
+            symbols_input.props('outlined dense autocomplete=off spellcheck=false')
+            PropertySheet.name_control(symbols_input, f'Symbols of {name}')
+            symbols_input.on(
+                'blur',
+                lambda: symbols_input.set_value(self._get_source(name).symbols),
             )
-            symbols_switch.props('dense')
-        ui.label('A new one for each run, you find it in the results.').classes('hint')
+        ui.label(PASSWORD_HINT).classes('hint')
 
-    def refresh(self):
+    async def _show_price(self, price_label: ui.label):
         """
-        Show the fields of the values when something that they depend on has changed.
+        Show what the chosen number costs now and for how many there is money.
+        """
+        choice: NumberChoice = self.task.number
+        look: str = 'hint'
+        try:
+            async with self.service.generate_sms_client() as sms:
+                offer: OperatorOffer | None = await sms.find_offer(choice)
+                balance: float | None = None
+                if offer and sms.key:
+                    balance = await sms.fetch_balance()
+
+        except FiveSimError as error:
+            text: str = str(error)
+            look = 'hint bad'
+
+        else:
+            text = NumberPanel.generate_state(offer=offer, balance=balance)
+            if not offer or balance is None or balance < offer.price:
+                look = 'hint warn'
+
+        if not price_label.is_deleted:
+            price_label.set_text(text)
+            price_label.classes(replace=look)
+
+    def _add_number(self, name: str):
+        """
+        Add the number that 5sim rents and the button that opens its panel.
+        """
+        choice: NumberChoice = self.task.number
+        with ui.element('div').classes('typed-line'):
+            number_button: ui.button = Buttons.default(
+                choice.title if choice.is_complete else 'Choose a number…',
+                on_click=self._open_panel,
+                icon='sim_card',
+            )
+            PropertySheet.name_control(number_button, f'Number for {name}: {choice.title}')
+        if not choice.is_complete:
+            return
+
+        price_label: ui.label = ui.label().classes('hint')
+        background_tasks.create(self._show_price(price_label))
+        if self.task.run_count > 1:
+            ui.label(NUMBER_RUNS_HINT).classes('hint')
+
+    def _add_code(self, name: str):
+        """
+        Add which number a code comes to.
+        """
+        number_names: list[str] = self._list_kind_names(ValueKind.NUMBER)
+        if number_names:
+            ui.label(CODE_HINT.format(number=number_names[0])).classes('hint line')
+        else:
+            ui.label('Choose «5sim number» for the phone number too.').classes('hint bad line')
+
+    def _generate_state(self) -> tuple[object, ...]:
+        """
+        Return everything that the fields show.
         """
         names: list[str] = ValueBook.list_names(self.task.prompt)
-        state: tuple[object, ...] = (
+
+        return (
             names,
             list(self.task.typed_ids),
             self.task.run_count,
@@ -287,25 +418,32 @@ class ValueFields:
                 )
                 for name in names
             ],
+            self.task.number,
             {
                 list_name: self.service.lists.read(list_name)
                 for list_name in self.service.lists.list_names()
             },
         )
+
+    def refresh(self):
+        """
+        Show the fields of the values when something that they depend on has changed.
+        """
         # Typing goes on in the prompt: the fields change only with their names.
-        if state == self.shown_state:
+        if self._generate_state() == self.shown_state:
             return
 
-        self.shown_state = state
         self.box.clear()
         add_by_kind: dict[ValueKind, Callable[[str], None]] = {
             ValueKind.OWN: self._add_typed,
             ValueKind.LIST: self._add_list,
             ValueKind.MADE: self._add_made,
             ValueKind.PASSWORD: self._add_password,
+            ValueKind.NUMBER: self._add_number,
+            ValueKind.CODE: self._add_code,
         }
         with self.box:
-            for name in names:
+            for name in ValueBook.list_names(self.task.prompt):
                 with PropertySheet.add_row(name), ui.element('div').classes('value-row'):
                     kind_select: ui.select = ui.select(
                         VALUE_KIND_TITLES,
@@ -318,6 +456,8 @@ class ValueFields:
                         add_by_kind[self._get_source(name).kind](name)
                         if ValueBook.is_card_name(name):
                             ui.label(CARD_WARNING).classes('hint warn')
+        # A list that was just chosen gets its part while its fields are drawn.
+        self.shown_state = self._generate_state()
 
     def render(self, task: AiTask):
         """
@@ -535,11 +675,12 @@ class TaskForm:
 
     def generate_task(self) -> AiTask:
         """
-        Generate a new task with the AI and the kind of profiles of the last one.
+        Generate a new task with the AI, the kind of profiles and the number of the last one.
         """
         tasks: list[AiTask] = self.service.list_tasks()
         if tasks:
             return AiTask(
+                number=tasks[0].number.model_copy(),
                 source_id=tasks[0].source_id,
                 model=tasks[0].model,
                 parallel=tasks[0].parallel,

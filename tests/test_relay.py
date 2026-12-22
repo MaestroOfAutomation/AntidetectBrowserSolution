@@ -3,6 +3,7 @@ import base64
 import gc
 import socket
 import struct
+import sys
 import warnings
 
 import pytest
@@ -234,3 +235,27 @@ async def test_dropped_request_closes_upstream():
     dropped.set()
     await asyncio.wait_for(closed.wait(), 1.0)
     await relay.stop()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no such limit')
+async def test_page_with_many_connections_on_macos():
+    """macOS даёт приложению 256 файлов: сотня соединений страницы всё равно открывается."""
+    import resource
+
+    echo, echo_port = await start_echo_server()
+    upstream, upstream_port = await start_fake_socks5('alice', 's3cret', [])
+    relay = SocksRelay(Proxy(scheme='socks5', host='127.0.0.1', port=upstream_port, username='alice', password='s3cret'))
+    limits = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (256, limits[1]))
+    try:
+        url = await relay.start()
+        tunnels = await asyncio.gather(*(connect_through_relay(url, 'localhost', echo_port) for _ in range(100)))
+        assert [status for _, _, status in tunnels] == [0] * 100
+        for _, writer, _ in tunnels:
+            writer.close()
+        await relay.stop()
+
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, limits)
+        upstream.close()
+        echo.close()
