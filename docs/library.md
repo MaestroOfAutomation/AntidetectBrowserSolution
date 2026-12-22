@@ -118,6 +118,7 @@ Without `humanize` type key by key too: `locator.press_sequentially(text, delay=
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async). It has no filter: pages see a plain Playwright or Puppeteer there. The relay of the app has one, see [CDP relay](api.md#cdp-relay) |
 | `humanize` | `True`: human mouse paths, clicks, scrolling and typing, needs `antidetect[humanize]`. A dict turns channels off, pins the stream or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
 | `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window and CDP port, else off. With a window it must stay uncovered |
+| `extension_names` | Unpacked extensions that load: names from [`add_extension`](#profiles), such as `['sample-wallet']`. `[]`: none. Default: a saved profile keeps its choice or loads the `extensions` folder of the app, a throwaway one loads none |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
 | `.identity` | After the start: the identity that abs got, `{'seed': 1234, 'platform': 'windows', ...}` |
 | `user_data_dir` | Keep the browser data of a throwaway profile in this folder |
@@ -175,18 +176,27 @@ for path in Path('old-browser').glob('*.json'):
     saved = profiles.save_cookies(path.stem, path)
     print(path.stem, saved.saved, [(cookie.name, cookie.reason) for cookie in saved.skipped])
 
+# Load an extension in one profile only: a folder, a .zip or a .crx.
+wallet = profiles.add_extension('wallet.crx')
+profiles.save('shop-1', extension_names=[wallet.name])
+
 profiles.delete('shop-2')
 ```
 
 - `save` takes the fields of the local API: `proxy`, `sticky_session`, `browser`, `os`, `device`, `seed`,
   `fingerprint_config`, `timezone`, `language`, `geolocation`, `webrtc`, `start_urls`, `window`,
-  `lean`, `extensions`, `tags` and `notes`. A name that it does not know is an error. Every field is
-  described in [docs/api.md](api.md#profile-fields).
+  `lean`, `extensions`, `extension_names`, `tags` and `notes`. A name that it does not know is an error.
+  Every field is described in [docs/api.md](api.md#profile-fields).
 - `reset` takes another session or port of the proxy, `keep_exit=True` keeps the IP. Its answer says in
   `text` whether the next start has another IP.
 - `read_cookies` and `save_cookies` know JSON of browser extensions, `storage_state` and `cookies.txt`.
   `replace=True` deletes the old cookies of the same sites first. More in
   [docs/api.md](api.md#move-cookies).
+- `add_extension` changes nothing when the app has the same files, a script can call it at each start. It
+  puts a new version in place of the old one: the id and the data in the profiles stay, but the profiles
+  that load it have to be closed. With `every_profile=True` each profile without `extension_names` loads
+  it. `list_extensions` shows the name, the id and the permissions of each one. More in
+  [docs/app.md](app.md#extensions).
 - `history` has the starts of the app and of scripts, 200 events of the last 90 days. Its fields are
   in [docs/api.md](api.md#see-what-sites-saw).
 - A profile that is open does not reset and is not deleted: close its browser first.

@@ -2,7 +2,7 @@
 
 - [Install](#install), [other ways to install](#other-ways-to-install), [updates](#updates)
 - [Profiles](#profiles), [check](#check-a-profile), [move cookies](#move-cookies),
-  [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
+  [extensions](#extensions), [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
   [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
 - [Proxies](#proxies), [proxy formats](#proxy-formats)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
@@ -170,6 +170,25 @@ start shows it. Starts in 3.0 and older versions are missing.
 Sites see a moved login from another device and IP and can ask to confirm it. A proxy in the old country helps.
 Some logins do not move with cookies: a site can keep them in localStorage, or tie them to the browser where you
 logged in. The export names the tied ones.
+
+### Extensions
+
+**More settings → Extensions** in the editor of a profile lists the unpacked extensions of the app. The
+checked ones load in this profile. **Add extension…** takes a `.zip`, a `.crx` or a folder with a
+`manifest.json`, shows what the extension can do and asks who loads it: only this profile or every one.
+
+- As before, a folder that you put into `extensions` of the data folder loads in every profile. A profile
+  whose checkmarks you changed keeps to its own list and does not take new ones by itself.
+- An extension keeps its id, so its settings and logins stay in the profile. A `.crx` has the id of the
+  Chrome Web Store, one from a `.zip` gets an id of its own. Add a newer file and choose **Replace**: the
+  id and the data stay.
+- abs loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
+- A site can notice an extension that changes its pages, and one that it sees in two profiles links them.
+  Load an extension only where you need it. **Settings → Folders** shows which profiles load each one and
+  deletes it.
+- In Google Chrome and Chromium an extension with the `proxy` permission can switch the proxy off, and one
+  with `privacy` can open WebRTC past it: both show your real IP. The app warns about them. abs lets an
+  extension do neither.
 
 ### Profiles with the same device
 
