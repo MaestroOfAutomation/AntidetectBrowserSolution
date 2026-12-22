@@ -623,6 +623,8 @@ class GuiServer:
             address=address,
             data_path=str(self.manager.store.data_path),
         )
+        # Workaround: the window of pywebview drops every file that a page saves.
+        app.native.settings['ALLOW_DOWNLOADS'] = True
         ui.run(
             host=host,
             port=self.api_port,
