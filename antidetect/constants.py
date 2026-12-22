@@ -243,8 +243,11 @@ PLAIN_LOGIN_PATTERN = r'(?:\w+://)?[\w.-]*'
 GEO_SOURCE_URL_BY_NAME: dict[str, str] = {
     'ipwho.is': 'https://ipwho.is/',
     'ipinfo.io': 'https://ipinfo.io/json',
-    'ip-api.com': 'http://ip-api.com/json/?fields=status,query,countryCode,timezone,lat,lon,city',
+    'ip-api.com': (
+        'http://ip-api.com/json/?fields=status,query,countryCode,timezone,lat,lon,city,as'
+    ),
 }
+DATA_CENTER_ASNS_PATH: Path = Path(__file__).resolve().parent / 'data_center_asns.txt'
 # They answer with the bare address: b'203.0.113.7'.
 EXIT_IP_URLS: tuple[str, ...] = (
     'http://api.ipify.org/',

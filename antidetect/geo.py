@@ -1,4 +1,5 @@
 import asyncio
+import re
 from ipaddress import ip_address
 from time import monotonic
 
@@ -56,12 +57,26 @@ class GeoLocator:
         return list(dict.fromkeys(languages))
 
     @staticmethod
-    def _parse_ipwho(payload: dict) -> GeoInfo | None:
+    def _parse_network(text: str) -> dict[str, int | str]:
+        """
+        Parse 'AS64500 Example Hosting' -> {'asn': 64500, 'network': 'Example Hosting'}.
+        """
+        # 'AS0 …' is an address that no network announces.
+        owner: re.Match[str] | None = re.match(r'AS([1-9]\d*) (.+)', text)
+        if not owner:
+            return {}
+
+        return {'asn': int(owner[1]), 'network': owner[2]}
+
+    def _parse_ipwho(self, payload: dict) -> GeoInfo | None:
         """
         Parse {"success": true, "ip": ..., "timezone": {"id": "Europe/Berlin"}, ...}.
         """
         if not payload.get('success'):
             return None
+
+        connection: dict = payload.get('connection', {})
+        owner: str = f'AS{connection.get("asn")} {connection.get("isp")}'
 
         return GeoInfo(
             ip=payload['ip'],
@@ -71,10 +86,10 @@ class GeoLocator:
             longitude=payload['longitude'],
             city=payload['city'],
             source='ipwho.is',
+            **self._parse_network(owner),
         )
 
-    @staticmethod
-    def _parse_ipinfo(payload: dict) -> GeoInfo | None:
+    def _parse_ipinfo(self, payload: dict) -> GeoInfo | None:
         """
         Parse {"ip": ..., "country": "DE", "loc": "52.52,13.40", "timezone": ...}.
         """
@@ -91,10 +106,10 @@ class GeoLocator:
             longitude=float(longitude) if longitude else None,
             city=payload.get('city'),
             source='ipinfo.io',
+            **self._parse_network(payload.get('org', '')),
         )
 
-    @staticmethod
-    def _parse_ip_api(payload: dict) -> GeoInfo | None:
+    def _parse_ip_api(self, payload: dict) -> GeoInfo | None:
         """
         Parse {"status": "success", "query": ip, "countryCode": "DE", "lat": ..., ...}.
         """
@@ -109,6 +124,7 @@ class GeoLocator:
             longitude=payload['lon'],
             city=payload['city'],
             source='ip-api.com',
+            **self._parse_network(payload.get('as', '')),
         )
 
     def _parse_geo(self, source: str, payload: dict) -> GeoInfo | None:

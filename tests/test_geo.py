@@ -130,6 +130,28 @@ def test_exit_moves_with_its_ip(ip: str, country_code: str, is_moved: bool):
     assert geo.is_moved_from(berlin) is is_moved
 
 
+@pytest.mark.parametrize(('source', 'owner', 'asn', 'network'), [
+    ('ipwho.is', {'connection': {'asn': 24940, 'org': 'Hetzner', 'isp': 'Hetzner Online GmbH'}}, 24940, 'Hetzner Online GmbH'),
+    ('ipwho.is', {'connection': {'asn': 0, 'org': 'M247 Europe SRL', 'isp': 'M247 Europe SRL'}}, None, None),
+    ('ipwho.is', {}, None, None),
+    ('ipinfo.io', {'org': 'AS14061 DigitalOcean, LLC'}, 14061, 'DigitalOcean, LLC'),
+    ('ipinfo.io', {}, None, None),
+    ('ip-api.com', {'as': 'AS16509 Amazon.com, Inc.'}, 16509, 'Amazon.com, Inc.'),
+    ('ip-api.com', {'as': ''}, None, None),
+])
+def test_owner_of_network(source: str, owner: dict, asn: int | None, network: str | None):
+    """Владелец сети приходит в том же ответе, а без него место прокси всё равно известно."""
+    payload = {
+        'success': True, 'status': 'success', 'ip': '198.51.100.7', 'query': '198.51.100.7',
+        'country_code': 'DE', 'country': 'DE', 'countryCode': 'DE',
+        'timezone': {'id': 'Europe/Berlin'} if source == 'ipwho.is' else 'Europe/Berlin',
+        'latitude': 52.52, 'longitude': 13.4, 'loc': '52.52,13.4', 'lat': 52.52, 'lon': 13.4, 'city': 'Berlin',
+    }
+    geo = GeoLocator()._parse_geo(source=source, payload=payload | owner)
+    assert (geo.ip, geo.city) == ('198.51.100.7', 'Berlin')
+    assert (geo.asn, geo.network) == (asn, network)
+
+
 async def test_http_proxy_gets_password_as_is():
     """Пароль с @ / # ? % уходит HTTP-прокси в Proxy-Authorization без искажений."""
     token = base64.b64encode(b'bob:p@ss/w#rd?%41').decode()

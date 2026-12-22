@@ -273,6 +273,9 @@ class GeoInfo(StoredModel):
     latitude: float | None = None
     longitude: float | None = None
     city: str | None = None
+    # Number and owner of the network of the IP: 64500, 'Example Hosting GmbH'.
+    asn: int | None = None
+    network: str | None = None
     source: str = ''
     checked_at: datetime = Field(default_factory=utc_now)
 
