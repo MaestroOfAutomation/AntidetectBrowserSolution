@@ -1,5 +1,5 @@
-# The way of a user from 2.10.0 and 1.x to this commit, and from one container to the next. release.yml does
-# not wait for it: the old versions come from PyPI and GitHub.
+# The way of a user from the last release, 2.10.0 and 1.x to this commit, and from one container to the next.
+# release.yml does not wait for it: the old versions come from PyPI and GitHub.
 name: Upgrade
 
 on:
@@ -8,6 +8,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
 
 concurrency:
   group: upgrade-${{ github.ref }}
@@ -21,9 +24,6 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
-    env:
-      # uv tool upgrade of the old version finds the wheel of this commit here.
-      UV_FIND_LINKS: ${{ github.workspace }}/dist
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,16 +32,30 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Install build and uv
-        run: python -m pip install build==1.6.1 uv==0.12.0
+      - name: Install build, uv and patchright
+        run: python -m pip install build==1.6.1 uv==0.12.0 patchright==1.64.4
       - name: Build the wheel
         run: python -m build --wheel
-      - name: Update and restart of 2.10.0, back to it and forward again
+      - name: Find the last release
         shell: bash
-        run: python tests/upgrade_check.py dist/*.whl 2.10.0
-      - name: Checkouts of 2.10.0 and 1.x update themselves
+        run: echo "LAST_RELEASE=$(gh release view --json tagName --jq .tagName)" >> "$GITHUB_ENV"
+      - name: Screen of 1920x1080
+        if: runner.os == 'Linux'
+        run: |
+          Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp > /dev/null 2>&1 &
+          until [ -S /tmp/.X11-unix/X99 ]; do sleep 0.1; done
+          echo DISPLAY=:99 >> "$GITHUB_ENV"
+      # An app from Applications has no PATH of a terminal, it finds uv where the installer of uv puts it.
+      - name: Put uv into its usual folder
+        if: runner.os == 'macOS'
+        run: mkdir -p ~/.local/bin && ln -s "$(command -v uv)" ~/.local/bin/uv
+      - name: Update and restart of the last release and 2.10.0, back to them and forward again
         shell: bash
-        run: bash tests/upgrade_checkout.sh v2.10.0 040fc68
+        run: python tests/upgrade_check.py dist/*.whl "${LAST_RELEASE#v}" 2.10.0
+      - name: Checkouts of the last release, 2.10.0 and 1.x update themselves
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash tests/upgrade_checkout.sh 040fc68 "$LAST_RELEASE" v2.10.0
 
   container:
     name: Upgrade of a container
