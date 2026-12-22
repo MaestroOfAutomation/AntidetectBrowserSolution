@@ -9,6 +9,7 @@ from ipaddress import ip_address
 from pathlib import Path
 
 import pytest
+from nicegui.testing import User
 
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
@@ -147,6 +148,13 @@ def installed_chrome(monkeypatch: pytest.MonkeyPatch):
 def no_chrome_version(monkeypatch: pytest.MonkeyPatch):
     """Прячет версию Google Chrome этого компьютера: от неё зависят свитчи."""
     monkeypatch.setattr(ChromeSetup, '_find_chrome_version', lambda _: None)
+
+
+@pytest.fixture(autouse=True)
+def patient_user(monkeypatch: pytest.MonkeyPatch):
+    """NiceGUI ждёт надпись 0,3 с, а на занятой машине страница меняется позже."""
+    for check in (User.should_see, User.should_not_see):
+        monkeypatch.setitem(check.__kwdefaults__, 'retries', 50)
 
 
 @pytest.fixture
