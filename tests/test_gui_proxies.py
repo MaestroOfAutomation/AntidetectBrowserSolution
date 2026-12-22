@@ -7,6 +7,7 @@ import pytest
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
+from antidetect.abs_install import AbsInstallation
 from antidetect.gui import slots
 from antidetect.gui.proxies import ProxiesPage, ProxyPaste
 from antidetect.gui.proxy_children import ChildActions
@@ -18,7 +19,6 @@ from antidetect.gui.structures import ProxyForm
 from antidetect.gui.widgets import ConfirmDialog, TagsField, Toast
 from antidetect.manager import ProfileManager
 from antidetect.structures import (
-    BrowserKind,
     GeoInfo,
     Profile,
     ProfileStatus,
@@ -455,9 +455,15 @@ async def test_new_profiles_with_same_exit(
     ('', '', [None] * 5),
     ('mix', '3 Windows, 2 macOS. ', ['windows', 'macos', 'windows', 'windows', 'macos']),
 ])
-async def test_create_asks_for_system(state: GuiState, system: str, hint: str, platforms: list[str | None]):
+async def test_create_asks_for_system(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    system: str,
+    hint: str,
+    platforms: list[str | None],
+):
     """Система новых профилей: без выбора поле пустое, смесь говорит, сколько каких, и столько же создаёт."""
-    state.manager.store.settings.default_browser = BrowserKind.ABS
+    monkeypatch.setattr(AbsInstallation, 'determine_target', lambda _: 'macos-arm64')
     for index in range(5):
         add_proxy(state, f'203.0.113.{index + 1}:8080')
     page = ProxiesPage(state)

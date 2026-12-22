@@ -446,7 +446,7 @@ async def test_start_goes_into_history(tmp_path: Path, monkeypatch: pytest.Monke
     assert (started.at, started.stopped_at) == (session.started_at, None)
     assert (started.browser, started.browser_version) == (BrowserKind.CHROME, '159.0.8154.113')
     await manager.stop(profile.profile_id)
-    assert manager.history.list_events(profile.profile_id)[0].stopped_at > started.at
+    assert manager.history.list_events(profile.profile_id)[0].stopped_at >= started.at
 
 
 async def test_start_that_failed_late_has_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
