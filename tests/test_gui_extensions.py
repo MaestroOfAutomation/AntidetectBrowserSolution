@@ -261,6 +261,22 @@ async def test_new_version_replaces_old(manager: ProfileManager, catalog: Extens
     assert [extension.version for extension in catalog.list_extensions() if extension.name == wallet.name] == ['1.3.0']
 
 
+@pytest.mark.parametrize(('version', 'is_older'), [('1.1.9', True), ('1.10', False), ('1.2.0.1', False), ('0.9 beta', True)])
+async def test_older_file_is_named(manager: ProfileManager, catalog: ExtensionCatalog, version: str, is_older: bool):
+    """Файл старее того, что стоит: окно предупреждает о данных, а главная кнопка оставляет новое. 1.10 новее, чем 1.2."""
+    catalog.add(package=open_wallet(), is_shared=False)
+    async with open_editor(manager) as user:
+        content = make_zip({'manifest.json': json.dumps(MANIFEST | {'version': version})})
+        await open_dialog(user, content, page='Sample Wallet 1.2.0 is in the app already')
+        text = f'The file is older: {version}. An older version may not read the data of 1.2.0.'
+        await user.should_see(text if is_older else f'Replace it with {version}?')
+        main_title = 'Use 1.2.0' if is_older else 'Replace'
+        looks = {title: 'btn-primary' in find_button(user, title).classes for title in ('Use 1.2.0', 'Replace')}
+        assert looks == {title: title == main_title for title in looks}
+        press(user, 'Replace')
+        await user.should_see(f'Sample Wallet {version} added.')
+
+
 async def test_same_file_changes_nothing(manager: ProfileManager, catalog: ExtensionCatalog, monkeypatch: pytest.MonkeyPatch):
     """Тот же файл для ещё одного профиля: заменять нечего, и открытый профиль с этим расширением не мешает."""
     content = make_zip({'manifest.json': json.dumps(MANIFEST), 'page.js': 'run()'})

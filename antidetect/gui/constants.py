@@ -687,6 +687,9 @@ EXTENSION_NOTE_BY_PERMISSION: dict[str, str] = {
     EXTENSION_WEBRTC_PERMISSION: 'It can open WebRTC past the proxy.',
 }
 MANIFEST_V2_TEXT = 'It has the old Manifest V2: only abs loads it.'
+OLDER_EXTENSION_TEXT = (
+    'The file is older: {new_version}. An older version may not read the data of {old_version}.'
+)
 MISSING_FOLDER_NOTE = 'Its folder is gone: add it again or take it out.'
 EXTENSIONS_FOLDER_HINT = (
     'Each profile without a choice of its own loads the extensions from that folder.'

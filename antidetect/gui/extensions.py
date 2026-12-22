@@ -29,6 +29,7 @@ from antidetect.gui.constants import (
     FILE_PICK_HANDLER,
     MANIFEST_V2_TEXT,
     MISSING_FOLDER_NOTE,
+    OLDER_EXTENSION_TEXT,
     SHARED_EXTENSION_HINT,
     UNKNOWN_ERROR_TEXT,
 )
@@ -71,6 +72,18 @@ class AddExtensionDialog:
         self.card: ui.card | None = None
         self.upload: ui.upload | None = None
         self.shared_hint: ui.label | None = None
+
+    @staticmethod
+    def _parse_version(version: str) -> tuple[int, ...]:
+        """
+        Parse a version as Chrome compares it: '1.10' -> (1, 10, 0, 0).
+        """
+        numbers: list[int] = [
+            int(digits)
+            for digits in re.findall(r'\d+', version)
+        ]
+
+        return tuple([*numbers, 0, 0, 0, 0][:4])
 
     @staticmethod
     def _add_warning(text: str):
@@ -207,6 +220,10 @@ class AddExtensionDialog:
         """
         self.show_page = self._show_old
         old_version: str = self.old_extension.version
+        new_version: str = self.new_extension.version
+        is_older: bool = (
+            self._parse_version(new_version) < self._parse_version(old_version)
+        )
         users: list[str] = [
             profile.name
             for profile in self.catalog.list_users(self.old_extension)
@@ -216,9 +233,16 @@ class AddExtensionDialog:
             ui.label(
                 f'{self.old_extension.title} {old_version} is in the app already',
             ).classes('dialog-title')
-            if not self.is_same:
+            if is_older:
+                self._add_warning(
+                    OLDER_EXTENSION_TEXT.format(
+                        new_version=new_version,
+                        old_version=old_version,
+                    ),
+                )
+            elif not self.is_same:
                 ui.label(
-                    f'Replace it with {self.new_extension.version}? '
+                    f'Replace it with {new_version}? '
                     'Its data in the profiles stays.',
                 )
             if users:
@@ -233,6 +257,9 @@ class AddExtensionDialog:
                     self.old_extension,
                 )
                 if self.is_same:
+                    Buttons.primary(use_title, on_click=use)
+                elif is_older:
+                    Buttons.default('Replace', on_click=self._install)
                     Buttons.primary(use_title, on_click=use)
                 else:
                     Buttons.default(use_title, on_click=use)
