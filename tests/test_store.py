@@ -3,7 +3,7 @@ import json
 import os
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -406,6 +406,28 @@ def test_start_of_2_10_keeps_new_fields(store: Store, tmp_path):
     assert returned.settings == store.settings
     # Открытый GUI перечитывает прокси перед каждой правкой: диапазон не теряется и там.
     assert store.update_proxy(proxy_id=proxy_id, changes={'label': 'x'}).url == saved_entry.url
+
+
+def test_times_survive_2_10_on_coarse_clock(store: Store, tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """Часы Windows до Python 3.13 идут шагом 15,6 мс: время, равное «сейчас», возвращается после 2.10 прежним."""
+    now = utc_now()
+
+    class StoppedClock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return now
+
+    with monkeypatch.context() as patch:
+        patch.setattr('antidetect.structures.datetime', StoppedClock)
+        geo = GeoInfo(ip='198.51.100.7', country_code='PL', timezone='Europe/Warsaw')
+        profile = store.save_profile(Profile(name='Shop', sticky_exit=StickyExit(login_id='abc', geo=geo)))
+        add_browser_data(store, profile)
+        store.mark_started(profile_id=profile.profile_id, device_table=DEVICE_TABLE, headless=False, has_proxy=True)
+        profile = store.renew_fingerprint(profile_id=profile.profile_id, seed=7)
+    rewrite_as_2_10(tmp_path)
+    returned = open_store(tmp_path).get_profile('Shop')
+    assert (returned.old_fingerprint.replaced_at, returned.sticky_exit.geo.checked_at) == (now, now)
+    assert returned == profile
 
 
 def test_throwaway_used_in_2_10_stays(store: Store, tmp_path):

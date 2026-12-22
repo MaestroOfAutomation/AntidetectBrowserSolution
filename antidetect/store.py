@@ -711,9 +711,12 @@ class Store:
         """
         Extract what version 2.10 drops from a profile, empty when the profile has only defaults.
         """
+        # Trap: 'exclude_defaults' looks into 'old_fingerprint' and 'sticky_exit' too and drops a
+        # time that equals utc_now(). Python 3.11 and 3.12 on Windows have a clock of 15.6 ms steps.
+        changed_names: set[str] = set(profile.model_dump(exclude_defaults=True))
         extra: dict = self._extract_extra(
             file_name=PROFILE_FILE,
-            raw_record=profile.model_dump(mode='json', exclude_defaults=True),
+            raw_record=profile.model_dump(mode='json', include=changed_names),
         )
         if self.is_fingerprint_seen(profile):
             extra |= profile.model_dump(mode='json', include=FINGERPRINT_FIELDS)
