@@ -372,7 +372,7 @@ async def test_double_click_creates_once(state: GuiState):
     ('line', 'count', 'text', 'is_sticky'),
     [
         ('customer-bob:secret@pr.oxylabs.io:7777', 3, 'Each profile gets its own IP.', True),
-        ('customer-bob:secret@pr.oxylabs.io:7777', 1, '', False),
+        ('customer-bob:secret@pr.oxylabs.io:7777', 1, '', True),
         ('203.0.113.7:10000-10001:bob:secret', 3, 'No free port for 1 of 3 profiles. Add ports or pick fewer profiles.', False),
     ],
 )
@@ -385,7 +385,7 @@ async def test_create_from_parent(
     text: str,
     is_sticky: bool,
 ):
-    """Новые профили от родителя: у нескольких свой адрес у каждого, одному переключатель не включают, без порта не создают."""
+    """Новые профили от родителя: свой адрес у каждого, без порта не создают."""
     entry = add_proxy(state, line)
     form = ProxyForm(profile_count=count)
     preview = IpPreview(state)

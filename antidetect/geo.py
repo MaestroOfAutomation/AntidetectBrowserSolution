@@ -169,6 +169,16 @@ class GeoLocator:
             else ExitFailure.BAD_LOGIN
         )
 
+    @staticmethod
+    def _is_login_refused(error: Exception) -> bool:
+        """
+        Check if a proxy refused the login itself, its 403 can be a rule for one site.
+        """
+        if isinstance(error, aiohttp.ClientHttpProxyError):
+            return error.status == 407
+
+        return isinstance(error, ProxyError) and 'authentication' in str(error)
+
     def _generate_session(self, proxy: Proxy) -> aiohttp.ClientSession:
         """
         Generate an HTTP session that goes through the proxy.
@@ -253,6 +263,9 @@ class GeoLocator:
                 ) as error:
                     failures.append(self._describe_failure(error))
                     failure_kind = self._determine_failure(error)
+                    if self._is_login_refused(error):
+                        break
+
                     continue
 
         raise GeoLookupError('; '.join(dict.fromkeys(failures)), failure=failure_kind)
@@ -297,6 +310,9 @@ class GeoLocator:
                     if isinstance(error, PROXY_REFUSAL_ERRORS) and not refusals:
                         refusals.append(failure)
                         failure_kind = self._determine_failure(error)
+                    if self._is_login_refused(error):
+                        break
+
                     continue
 
                 if geo:

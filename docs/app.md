@@ -256,8 +256,9 @@ the open ones and asks first.
 
 Experimental. Residential and mobile providers change the exit IP with each request or after some
 minutes, unless the proxy login has a session id. The switch **Keep one IP** under the proxy of a
-profile adds one. While the browser runs, the app checks the exit IP and says when the provider has
-changed it.
+profile adds one. In the app it turns on by itself when you pick a proxy that takes a session id, or
+save a **Session template** for a proxy. A profile from a script or a terminal needs it turned on. While
+the browser runs, the app checks the exit IP and says when the provider has changed it.
 
 ```bash
 antidetect sticky shop-1 on        # also: status, off, new-ip
@@ -268,8 +269,8 @@ In Python `sticky_session=True` does the same and `new_ip=True` takes another IP
 stays depends on the provider and on the home connection behind it.
 
 The app knows the login formats of Bright Data, Decodo, DataImpulse, Evomi, FloppyData, Geonode,
-Infatica, IPRoyal, Massive, NetNut, NodeMaven, Oxylabs, PacketStream, Plain Proxies, Proxy-Seller,
-Rayobyte, SOAX, Thordata and Webshare. They come from the documentation of the providers, not from
+Infatica, IPRoyal, Massive, NetNut, NodeMaven, Oxylabs, PacketStream, Plain Proxies, ProxyEmpire, Proxy-Seller,
+Rayobyte, SOAX, Thordata and Webshare. Most of them come from the documentation of the providers, not from
 tests with their accounts. Any other provider needs the **Session template** in the settings of the proxy.
 
 ### Start over with a profile

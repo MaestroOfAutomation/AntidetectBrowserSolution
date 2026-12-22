@@ -162,7 +162,7 @@ the `browser` of the profile, and it never changes by itself.
 
 ```json
 {
-  "version": "3.0.0",
+  "version": "3.0.1",
   "browsers": [
     {"browser": "chrome", "is_ready": true, "version": "159.0.8154.110", "problem": null},
     {"browser": "chromium", "is_ready": true, "version": "156.0.8078.4", "problem": null},
@@ -346,7 +346,7 @@ print(proxy['check']['ip'])  # 203.0.113.43
 Cookies stay. An open browser keeps its old IP, so stop it before. An IP of another country also
 changes the time zone and the language of the profile.
 
-The app knows the logins of [19 providers](#sticky-session-experimental). For another one tell it once
+The app knows the logins of [20 providers](#sticky-session-experimental). For another one tell it once
 where the session id goes: `json={'enabled': True, 'template': '{user}-session-{session}'}`. A proxy
 that has no other IP answers with the error `no_other_exit`.
 
@@ -827,7 +827,8 @@ old IP again: compare `exit_ip` after the start.
 
 Residential and mobile providers change the exit IP with each request or after some minutes, unless
 the login of the proxy has a session id. With a sticky session the app adds one: each profile has its
-own id, and keeps it after a restart. It is off by default. The fields can still change.
+own id, and keeps it after a restart. A profile made over the API has it off until you turn it on.
+The fields can still change.
 
 `GET` and `PATCH /api/profiles/{reference}/sticky` answer with this:
 
@@ -872,8 +873,8 @@ and with it an IP of its own. Its `state` is `active` with the switch off too, a
 free port.
 
 Known logins: Bright Data, Decodo, DataImpulse, Evomi, FloppyData, Geonode, Infatica, IPRoyal, Massive,
-NetNut, NodeMaven, Oxylabs, PacketStream, Plain Proxies, Proxy-Seller, Rayobyte, SOAX, Thordata and
-Webshare. They come from the documentation of the providers, not from tests with their accounts. For
+NetNut, NodeMaven, Oxylabs, PacketStream, Plain Proxies, ProxyEmpire, Proxy-Seller, Rayobyte, SOAX, Thordata and
+Webshare. Most of them come from the documentation of the providers, not from tests with their accounts. For
 another provider send its login with `{user}`, `{password}` and `{session}`:
 
 ```bash

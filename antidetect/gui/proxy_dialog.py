@@ -80,7 +80,7 @@ class IpPreview:
         text: str = self._generate_text()
         self.label.set_text(text)
         self.label.classes(replace='text-line warn' if self.left_count else 'text-line')
-        self.row.set_visibility(bool(text))
+        self.row.set_visibility(bool(text) or self.switch_line.visible)
 
     def show(
         self,
@@ -98,7 +98,7 @@ class IpPreview:
             self.families.determine_kind(entry) is FamilyKind.SESSION
             for entry in entries
         )
-        self.switch_line.set_visibility(has_sessions and profile_count > 1)
+        self.switch_line.set_visibility(has_sessions and bool(profile_count))
         self._refresh()
 
     def render(self):

@@ -34,6 +34,7 @@ from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import StickySessionError, StickyTemplateError
 from antidetect.store import ProxyNotFoundError, Store
 from antidetect.structures import (
+    FamilyKind,
     Proxy,
     ProxyCheck,
     ProxyEntry,
@@ -237,6 +238,8 @@ class ProxyEditDialog:
         """
         entry: ProxyEntry = self.store.get_proxy(self.proxy_id)
         self.store.update_proxy(proxy_id=self.proxy_id, changes=changes)
+        if changes.get('sticky_template') and not entry.sticky_template:
+            self.state.families.keep_one_ip(self.proxy_id)
         self.state.mark_changed()
         if 'url' in changes:
             ui.timer(0.0, self.state_line.check, once=True)
@@ -511,6 +514,7 @@ class ProxyField:
         self.form: ProfileForm = form
         self.actions: ProxyActions = ProxyActions(state)
         self.is_pasted: bool = False
+        self.shown_proxy_id: str | None = form.proxy_id
         self.options: dict[str, str] = {}
         self.picker_line: ui.element | None = None
         self.select: ui.select | None = None
@@ -533,6 +537,7 @@ class ProxyField:
         """
         Show the saved proxies and the last check again after a change of them.
         """
+        self.shown_proxy_id = self.form.proxy_id
         options: dict[str, str] = self.actions.generate_options(self.form.proxy_id or '')
         if options != self.options:
             self.options = options
@@ -542,11 +547,24 @@ class ProxyField:
         )
         self.state_line.show()
 
+    def _keep_one_ip(self):
+        """
+        Turn on "Keep one IP" for a newly picked proxy that takes a session id.
+        """
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(self.form.proxy_id or '')
+        # Trap: ui.select reports a proxy that a script gave to the profile like a pick.
+        if not entry or entry.proxy_id == self.shown_proxy_id:
+            return
+
+        if self.state.families.determine_kind(entry) is FamilyKind.SESSION:
+            self.form.sticky_session = True
+
     def _show_picked(self):
         """
         Show the check of a proxy after the pick of it.
         """
         self.state_line.note = ''
+        self._keep_one_ip()
         self.refresh()
 
     def _add_pasted(self) -> bool:
@@ -569,6 +587,7 @@ class ProxyField:
         self.paste_input.error = None
         self.paste_input.set_value('')
         self.form.proxy_id = entry.proxy_id
+        self._keep_one_ip()
         self.state.mark_changed()
         self.refresh()
         if entry.proxy_id in known_ids:

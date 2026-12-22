@@ -118,6 +118,9 @@ class FakeLocator:
         ),
         ('http://td-customer-bob:pw@abc.na.thordata.net:9999', 'Thordata', r'td-customer-bob-sessid-\w{12}-sesstime-90:pw'),
         ('http://bob-country-us:pw@res.plainproxies.com:8080', 'Plain Proxies', r'bob-country-us-session-[1-9]{6}-ttl-86400:pw'),
+        ('socks5://bob-country-us:pw@v2.proxyempire.io:5000', 'ProxyEmpire', r'bob-country-us-sid-\w{8}:pw'),
+        ('http://bob-country-us-ttl-30m:pw@v2.proxyempire.io:5000', 'ProxyEmpire', r'bob-country-us-sid-\w{8}-ttl-30m:pw'),
+        ('http://bob-us:pw@datacenter.proxyempire.io:9000', 'ProxyEmpire', r'bob-us-sid-[1-9]{8}:pw'),
     ],
 )
 def test_known_login_gets_session(url: str, provider: str, login: str):
@@ -143,6 +146,9 @@ def test_every_provider_has_case():
         ('http://bob:pw_session-mine1234_lifetime-1h@geo.iproyal.com:12321', StickyState.OWN),
         ('http://bob-us-7:pw@p.webshare.io:80', StickyState.OWN),
         ('http://brd-customer-c1-zone-z1-ip-203.0.113.5:pw@brd.superproxy.io:33335', StickyState.OWN),
+        ('http://customer-bob-cc-DE-sessid_similar_ip-mine1:pw@pr.oxylabs.io:7777', StickyState.OWN),
+        ('http://stateful-checkout:pw@proxy.soax.com:1337', StickyState.OWN),
+        ('http://c-us-ci-new_york-s-job1:pw@proxy.soax.com:1337', StickyState.OWN),
         ('http://bob:pw@pr.oxylabs.io:7777', StickyState.UNKNOWN),
         ('http://bob:pw@proxy.geonode.io:9000', StickyState.UNKNOWN),
         ('http://bob:pw@gw.netnut.net:5959', StickyState.UNKNOWN),
