@@ -54,7 +54,9 @@ December 2026:
 <sub>\* In four of five runs. In the full run its test of the network delay, `connectionRTT`, failed too. As a Mac and
 as a Windows PC it passed five of five.</sub>
 
-Fingerprint Pro saw no tampering in six of six Windows profiles, each with another graphics card or processor.
+Fingerprint Pro usually sees no tampering: in five of six Windows profiles made by the app and in the Linux one. We picked
+the sixth because it scored high before. It was flagged with canvas noise and passed without it.
+The picture comes with the fingerprint, so **New fingerprint** gives another one.
 
 ## Bot protections of sites
 
@@ -86,7 +88,7 @@ python -m bench.report abs chrome    # markdown table of the runs
 `bench` opens a profile, visits the detector sites of
 [bench/sites.py](../bench/sites.py),
 reads their verdicts from an isolated world the page cannot see, saves screenshots and runs its
-own probe: 38 checks that the User-Agent, Client Hints, headers, workers, WebGL and `navigator`
+own probe: 41 checks that the User-Agent, Client Hints, headers, workers, WebGL and `navigator`
 agree. The bot protections above are sites of the bench too. `--target camoufox`, `seleniumbase`
 or `playwright` runs that tool with its defaults from a Python that has it installed, and
 [bench/compare.Dockerfile](../bench/compare.Dockerfile)

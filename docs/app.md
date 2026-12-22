@@ -61,9 +61,9 @@ An app installed with a fixed version, such as `antidetect==2.10.0`, stays on it
 
 Before the first start of a new release the app copies profiles, proxies and settings into
 `backups/before-<version>` of the data folder. `README.txt` there says how to take them back. The copy
-has the passwords of your proxies and no cookies: delete it when everything works. Version 3.0 does not know
-that profiles of one pasted login have session ids of their own: after a return to it they share one IP
-again. Update, and each profile gets its IP back.
+has the passwords of your proxies and no cookies: delete it when everything works. Versions before 3.0.2 do
+not know that profiles of one pasted login have session ids of their own: after a return to one of them they
+share one IP again. Update, and each profile gets its IP back.
 
 The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
 `logs/gui.log`: the app offers once to delete the old logs, and the **Logs** page does it later.
@@ -88,12 +88,6 @@ A switch in Settings → Behaviour turns it off.
   open tabs.
 - A new profile starts on abs where it has a build. Google Chrome and Chromium are one click away, for
   one profile or for all new ones in Settings.
-- A window without saved tabs opens with the page of its profile: the way through the proxy to the exit
-  IP and its place, the local time, the device that sites see, the number of cookies and what changed
-  since the last start. The app draws it in the blank first tab, writes nothing of it to the disk and
-  loads nothing from the network. Sites and usual extensions cannot read it. An extension with the
-  `debugger` permission can, as it reads any tab. **Settings → Behaviour → New window** opens the new
-  tab page or your own pages instead.
 - Every change saves itself. When a running browser has to start again for it, the editor offers
   **Restart**. A profile that runs on an older abs than the installed one offers **Restart to update**
   in its row.
@@ -113,6 +107,23 @@ The editor shows what sites see of a profile:
   <img alt="The editor of a profile: a Windows laptop with a German proxy and what sites see of it" src="screenshots/gui-editor-light.png">
 </picture>
 </p>
+
+### The first tab
+
+A window without saved tabs opens with the page of its profile: the way through the proxy to the exit IP and
+its place, the local time, the device that sites see, the number of cookies and what changed since the last
+start.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-start-dark.png">
+  <img alt="The first tab of a profile: from this Mac through a proxy to New York, the local time there, a Windows desktop, 48 cookies, and that sites see the same as at the last start" src="screenshots/gui-start-light.png">
+</picture>
+</p>
+
+The app draws it in the blank tab, writes nothing of it to the disk and loads nothing from the network. Sites
+and usual extensions cannot read it. An extension with the `debugger` permission can, as it reads any tab.
+**Settings → Behaviour → New window** opens the new tab page or your own pages instead.
 
 ### Check a profile
 
@@ -151,7 +162,7 @@ and another IP of an open browser have lines of their own.
 The app keeps up to 200 events of the last 90 days in `history.jsonl` in the folder of the profile, without the
 names of sites, the logins of proxies and your own IP. A reset leaves the history, a copy of the profile starts a
 new one. Another IP of an open browser gets into it after **New IP** and with **Keep one IP**, otherwise the next
-start shows it. Starts in 3.0 and older versions are missing.
+start shows it. Starts before version 3.0.2 are missing.
 
 ### Move cookies
 
@@ -379,6 +390,7 @@ formats come from the documentation of the providers, not from tests with their 
   where the proxy has another one. Settings, proxy, tags and **History…** stay. In a terminal it is `antidetect reset shop-1`, and `--keep-ip` keeps the IP.
 - **New fingerprint…** draws the device of an abs profile anew. **Also delete cookies and logins** and **Also
   take a new IP** are switches in its dialog: with the old cookies or the old IP, sites can link the two devices.
+  **Change fingerprint** remembers both for the next time.
   With the cookies kept, sites see a login from a new computer and can ask to confirm it. **Bring it back** in
   the same dialog returns the fingerprint that sites saw before, until you delete the browser data.
 

@@ -14,7 +14,7 @@ from antidetect.structures import (
     WebRtcPolicy,
 )
 
-__version__ = '3.0.1'
+__version__ = '3.0.2'
 
 # A library stays quiet until the app enables it: logger.enable('antidetect').
 logger.disable('antidetect')

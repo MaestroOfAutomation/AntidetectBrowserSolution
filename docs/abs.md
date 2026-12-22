@@ -114,7 +114,7 @@ A detector does not stop at the name of the graphics card. It looks at what come
 | **WebGL** | The limits and extensions of Direct3D 11 for this card |
 | **WebGPU** | The features, limits and subgroup sizes that Chrome has on it under D3D12 |
 | **Shader source** | HLSL, as Chrome on Windows returns, not the Metal of your Mac |
-| **Sines and cosines** | The last digits of such a PC in `DOMMatrix`, `rotate()` of a canvas and CSS |
+| **Sines, powers, logarithms** | The last digits of such a PC in `Math.pow()`, `DOMMatrix`, `rotate()` of a canvas, CSS and Web Audio |
 | **Video codecs** | The ones Chrome on Windows has with this card, in playback, WebCodecs and WebRTC |
 | **Width of text** | The widths and line heights of Calibri, Cambria, Consolas and Segoe UI |
 | **Installed fonts** | `local()` finds Segoe UI and Calibri and no Helvetica Neue |
@@ -123,12 +123,14 @@ A detector does not stop at the name of the graphics card. It looks at what come
 | **Voices, camera** | The voices of Windows in the language of the profile, the camera name of such a PC |
 | **Time zone** | The zone that Windows has for the place, `America/New_York` in Detroit |
 | **Microphone, speakers** | Their names in the language of the profile, such as `Mikrofon (Realtek(R) Audio)` |
-| **Keyboard and mouse** | Your Cmd+C arrives as Ctrl+C, a notch of the wheel scrolls by 100 |
+| **Keyboard and mouse** | Your Cmd+C arrives as Ctrl+C, a notch of the wheel scrolls by 100, the middle button scrolls |
 | **Picked files** | A zip is `application/x-zip-compressed` |
 | **Window** | The frame of Windows in `outerWidth`, the taskbar in the free height of the screen |
 
 Pages, frames, workers and HTTP headers all report the same device. A Linux profile answers as Mesa or
-the NVIDIA driver does and has no Web Bluetooth.
+the NVIDIA driver does and has no Web Bluetooth. It carries Liberation and DejaVu, the fonts of a common
+Linux desktop, and draws text with the shapes and the shades of Chrome on Debian and Ubuntu. Its version of
+Chrome is the one that Google released for Linux.
 
 ## Links between profiles
 
@@ -258,7 +260,8 @@ headless Chrome. The User-Agent has no `HeadlessChrome`. A profile starts in 0.5
 
 Nobody sits at a browser without a window, and a page can notice that by what happens too fast. abs
 leaves a permission prompt open, as a window in which nobody clicks does, and closes a file dialog after
-1.5 to 4 seconds. A popup opens in the size that the page asked for. A script gives permissions with
+1.5 to 4 seconds. `window.print()` waits as long, as if somebody cancelled the preview, and `page.pdf()` ends
+the wait at once. A popup opens in the size that the page asked for. A script gives permissions with
 `grant_permissions`, see [docs/library.md](library.md#permission-prompts-and-file-dialogs).
 
 The real device of your Mac shows the displays of your Mac. On a Mac without a display, such as a
@@ -289,6 +292,11 @@ browser, Chromium of patchright, is there for servers.
   Windows PC and as a Linux PC on a Mac. As a Linux PC bot.incolumitas.com failed it in one of five runs.
 - Another OS than yours also shows to some sites in the TCP/IP of the connection. Behind a proxy, sites
   see the TCP/IP of the proxy server.
+- macOS draws the text of a Windows profile, so its canvas picture is not the one of a Windows PC. The box of a letter
+  in `measureText()` can differ by one to three pixels, and rare characters, such as ★ in Arial, have other widths. The
+  noise makes the picture another one in each profile.
+- A Windows or Linux profile still runs on the processor of your Mac: a function can call itself 12 to 25 % fewer times
+  than in Chrome on a PC, and a few colors of a canvas differ by one step.
 - Bot protections judge the IP address as well as the browser: abs does not repair a bad proxy.
 - On one IP Fingerprint Pro usually takes macOS profiles with the same number of cores for one visitor. A Mac has
   one to four numbers to show: take Windows or Linux devices for more, or an exit IP for each profile, see
@@ -297,10 +305,22 @@ browser, Chromium of patchright, is there for servers.
   with relaxed SIMD dot products takes a third to a half longer in a Windows or Linux profile: abs computes them as
   an x86 processor does.
 - In a window all macOS profiles share your real display.
+- A window of a Windows or Linux profile is never larger than the screen of the profile: on a bigger monitor the
+  green button and stretching by hand stop there. Full screen fills the monitor, and a page sees the size of the
+  monitor then. When the screen of the profile is larger than your monitor, a popup stops at the edge of the
+  monitor.
 - A site can offer to bind a login to the browser. abs answers only with
   [`bound_keys`](#logins-bound-to-the-browser-experimental), and the key then lies unencrypted in the
   profile folder.
-- The component updater, which brings Widevine and certificate lists, tells the update server of Google the
-  real system with any identity: macOS, its version, the processor type and the amount of memory. The server
-  picks the files by the system. Sites do not see this request.
+- The component updater, which brings Widevine and certificate lists, tells the update server of Google that it
+  runs on a Mac with an Apple processor, also in a Windows or Linux profile: the server picks the files by that.
+  The memory and the version of macOS in the request are those of the profile. Sites do not see this request.
+- Speech recognition gives no text: the service of Google serves only Google Chrome.
+- A Google voice starts a long text later than in Google Chrome: abs makes the whole speech first.
+- After a click a page can start the download of the language model of Chrome, 3 to 4 GB through the proxy of the
+  profile. Chrome does the same, but in abs the model does not run.
+- Playwright and Puppeteer start abs with `--disable-component-update` when you launch it without this package.
+  The model of `LanguageDetector` and the hyphenation dictionaries do not arrive then.
+- Launched without this package, a macOS profile shows the real battery of your Mac, the same in every profile. The app
+  and the library hide it.
 - Protected video needs the Widevine module of your own Google Chrome, see [Widevine](#widevine).
