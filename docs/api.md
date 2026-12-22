@@ -823,6 +823,8 @@ another way, so a page sees no client. This changes some things for a script:
 - Console events have the text of a message and no objects. `pageerror` events do not come.
 - `set_viewport_size`, `emulate_media` and touch emulation have no effect. The window and the theme
   stay as they are.
+- Keys, clicks and wheel turns wait until a new page shows its first text or picture, at most 3
+  seconds: Chrome drops the keys and clicks that come earlier.
 - The page gets the answer to `alert()`, `confirm()` or `prompt()` 1–3 seconds after the dialog opens,
   as from a person. Playwright closes a dialog without a listener by itself, in a window too: add a
   `dialog` listener to keep it open.

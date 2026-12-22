@@ -991,6 +991,22 @@ FOCUS_HIDDEN_STATE = 'hidden'
 FOCUS_CHECK_TIMEOUT_S = 5
 # wait_for_function with real focus polls this often instead of on every animation frame.
 FOCUS_POLLING_MS = 100
+# Chrome shows nothing of a page and drops its keys and clicks until the first text or picture, on a
+# page without them for 0.5 s after the background or the 'load' event at most. We wait 3 s for a
+# page that hangs. A hidden tab paints nothing until it comes to the front, 'about:blank' has no
+# first byte.
+PAGE_PAINTED_JS = """() => {
+  if (document.visibilityState === 'hidden') return true;
+  if (performance.getEntriesByName('first-contentful-paint').length) return true;
+  const [page] = performance.getEntriesByType('navigation');
+  if (!page?.responseStart) return true;
+  const shown = performance.getEntriesByType('visibility-state').at(-1).startTime;
+  const passed = time => time ? performance.now() - Math.max(time, shown) : 0;
+  const [paint] = performance.getEntriesByName('first-paint');
+  return passed(paint?.startTime) > 500 || passed(page.domComplete) > 500
+    || passed(page.responseStart) > 3000;
+}"""
+PAGE_PAINTED_POLLING_MS = 50
 ABS_DOWNLOADS_DIR = '.downloads'
 ABS_LOCK_FILE = '.install.lock'
 ABS_PARTIAL_PREFIX = '.partial-'
@@ -1478,13 +1494,6 @@ HUMANIZE_FRAME_ORIGIN_JS = (
 )
 # Moves sent before waiting for their answers: a path keeps the rate of a mouse, not of frames.
 HUMANIZE_MAX_PENDING_MOVES = 64
-# Chrome reports no paint for a page without content: such a page counts as painted 3 s after its
-# first byte.
-HUMANIZE_PAINTED_JS = (
-    '() => performance.getEntriesByType("paint").length > 0 '
-    '|| Date.now() - performance.timing.responseStart > 3000'
-)
-HUMANIZE_PAINT_POLLING_MS = 50
 
 # Identity for an HTTP client: curl_cffi target and the navigator values of the headers.
 HTTP_IDENTITY_IMPERSONATE = 'chrome'
@@ -1955,6 +1964,21 @@ CDP_DEFAULT_TARGET_FILTER: tuple[dict[str, str | bool], ...] = (
     {},
 )
 CDP_RESTORED_LIFECYCLE: tuple[str, ...] = ('DOMContentLoaded', 'load')
+CDP_INPUT_METHODS: frozenset[str] = frozenset({
+    'Input.dispatchDragEvent',
+    'Input.dispatchKeyEvent',
+    'Input.dispatchMouseEvent',
+    'Input.dispatchTouchEvent',
+    'Input.emulateTouchFromMouseEvent',
+    'Input.imeSetComposition',
+    'Input.insertText',
+    'Input.synthesizePinchGesture',
+    'Input.synthesizeScrollGesture',
+    'Input.synthesizeTapGesture',
+})
+CDP_PAINT_LIMIT_S = 3.0
+CDP_CONTENT_LIMIT_S = 0.5
+CDP_CONTENT_LIMIT_EVENTS: frozenset[str] = frozenset({'firstPaint', 'load'})
 
 # A person needs a second or more to read a dialog and answer it, a client of CDP 10 ms.
 DIALOG_ANSWER_MIN_S = 1.0

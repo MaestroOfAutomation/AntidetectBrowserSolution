@@ -864,8 +864,12 @@ class Antidetect(LibraryLaunch):
                 waits_for_person=False,
                 has_cdp=self.plan.cdp,
             ).attach()
-            if options.get('focus_control'):
-                FocusGuard.attach(self.context)
+            has_real_focus: bool = options['focus_control']
+            FocusGuard.attach(
+                context=self.context,
+                has_real_focus=has_real_focus,
+            )
+            if has_real_focus:
                 # Headless Chrome gives the tab of its start no focus: document.hasFocus() is false.
                 for page in self.context.pages[:1]:
                     page.bring_to_front()

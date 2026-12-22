@@ -85,9 +85,9 @@ device and from the seed of the profile. abs gives each event the shape of a rea
 faster than the screen merge into one per frame, a press has the pressure of a mouse, a wheel turn
 counts notches.
 
-In a window Chrome drops keys, clicks and wheel turns that come before the first paint of a page.
-`humanize` waits for that paint. Without it click a field before you type: `locator.click()`, then
-`locator.press_sequentially(text, delay=80)`.
+Chrome drops keys and clicks that come before a page shows its first text or picture. Keys, clicks
+and wheel turns of the library wait for it, at most 3 seconds after the first byte of the page.
+Without `humanize` type key by key too: `locator.press_sequentially(text, delay=80)`.
 
 <p align="center">
   <img width="640" alt="humanize on abs: a test page draws the path of the mouse, a dot per event, the clicks with their hold, the wheel and the keys" src="screenshots/humanize-demo.gif">

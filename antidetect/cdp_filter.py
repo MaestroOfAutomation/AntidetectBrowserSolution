@@ -9,7 +9,8 @@ A page notices these commands, and every client sends them on its own:
 - a script, a binding or an evaluate without a context id runs in the world of the page;
 - Emulation.setFocusEmulationEnabled, setEmulatedMedia and setDeviceMetricsOverride change what the
   page measures;
-- Target.setAutoAttach attaches to service workers, and an attached one never stops when idle.
+- Target.setAutoAttach attaches to service workers, and an attached one never stops when idle;
+- a key or a click comes before the page shows anything. In a window Chrome drops it.
 
 The client gets an isolated world as the world of the page: it shares the DOM with the page and no
 JavaScript objects. Without Runtime.enable Chrome still runs Page.createIsolatedWorld,
@@ -29,15 +30,19 @@ from typing import Any, NamedTuple
 
 from antidetect.constants import (
     CDP_ANSWERED_METHODS,
+    CDP_CONTENT_LIMIT_EVENTS,
+    CDP_CONTENT_LIMIT_S,
     CDP_CONTEXT_PARAMETER_BY_METHOD,
     CDP_DEFAULT_TARGET_FILTER,
     CDP_DESCRIPTOR_BY_PERMISSION,
     CDP_DOCUMENT_TARGET_TYPES,
     CDP_EARLY_BINDING_SCRIPT,
     CDP_HIDE_CARET,
+    CDP_INPUT_METHODS,
     CDP_MISSING_NAME_HINT,
     CDP_MISSING_NAME_PATTERN,
     CDP_PAGE_WORLD,
+    CDP_PAINT_LIMIT_S,
     CDP_REFUSED_METHODS,
     CDP_RESTORED_LIFECYCLE,
     CDP_SERVICE_WORKER_FILTER,
@@ -89,6 +94,9 @@ class CdpSession:
     parent_by_frame: dict[str, str] = field(default_factory=dict)
     document_by_frame: Counter[str] = field(default_factory=Counter)
     waiting_entries: list[CdpMessage] = field(default_factory=list)
+    has_lifecycle: bool = False
+    paint_timer: asyncio.TimerHandle | None = None
+    held_inputs: list[CdpMessage] = field(default_factory=list)
 
     @property
     def has_documents(self) -> bool:
@@ -156,6 +164,7 @@ class CdpFilter:
             'Page.addScriptToEvaluateOnNewDocument': self._add_script,
             'Page.createIsolatedWorld': self._create_world,
             'Page.handleJavaScriptDialog': self._answer_dialog,
+            'Page.setLifecycleEventsEnabled': self._enable_lifecycle,
             'Runtime.addBinding': self._add_binding,
             'Runtime.disable': self._disable_runtime,
             'Runtime.enable': self._enable_runtime,
@@ -165,6 +174,7 @@ class CdpFilter:
             **dict.fromkeys(CDP_ANSWERED_METHODS, self._answer),
             **dict.fromkeys(CDP_REFUSED_METHODS, self._refuse),
             **dict.fromkeys(CDP_CONTEXT_PARAMETER_BY_METHOD, self._run_script),
+            **dict.fromkeys(CDP_INPUT_METHODS, self._send_input),
         }
         self.event_handler_by_method: dict[
             str,
@@ -175,6 +185,7 @@ class CdpFilter:
             'Page.frameDetached': self._receive_frame_detached,
             'Page.frameNavigated': self._receive_frame_navigated,
             'Page.javascriptDialogOpening': self._receive_dialog,
+            'Page.lifecycleEvent': self._receive_lifecycle,
             'Target.attachedToTarget': self._receive_attached,
             'Target.detachedFromTarget': self._receive_detached,
         }
@@ -758,6 +769,79 @@ class CdpFilter:
         message['params']['filter'] = [CDP_SERVICE_WORKER_FILTER, *target_filter]
         self.send_to_browser(json.dumps(message))
 
+    def _enable_lifecycle(self, session: CdpSession, message: CdpMessage):
+        """
+        Remember whether Chrome reports the paints of a page.
+        """
+        session.has_lifecycle = message['params']['enabled']
+        self.send_to_browser(json.dumps(message))
+
+    def _send_input(self, session: CdpSession, message: CdpMessage):
+        """
+        Pass input on, or keep it until the page shows something.
+        """
+        # Chrome lets the moves of the mouse through before the first paint.
+        is_move: bool = message['params'].get('type') == 'mouseMoved'
+        if session.paint_timer is None or (is_move and not session.held_inputs):
+            self.send_to_browser(json.dumps(message))
+            return
+
+        session.held_inputs.append(message)
+
+    def _release_input(self, session: CdpSession):
+        """
+        Send the input that waited for the paint of a page.
+        """
+        if session.paint_timer:
+            session.paint_timer.cancel()
+        session.paint_timer = None
+        for message in session.held_inputs:
+            self.send_to_browser(json.dumps(message))
+        session.held_inputs.clear()
+
+    def _hold_input(self, session: CdpSession, limit_s: float):
+        """
+        Keep the input from now on, at most for limit_s.
+        """
+        if session.paint_timer:
+            session.paint_timer.cancel()
+        session.paint_timer = asyncio.get_running_loop().call_later(
+            limit_s,
+            self._release_input,
+            session,
+        )
+
+    def _receive_document(self, session: CdpSession, event: CdpMessage):
+        """
+        Keep the input of a new document until its paint.
+        """
+        url: str = event['params']['frame']['url']
+        is_restored: bool = event['params'].get('type') == 'BackForwardCacheRestore'
+        if not session.has_lifecycle or is_restored or url.startswith('about:'):
+            self._release_input(session)
+            return
+
+        self._hold_input(session=session, limit_s=CDP_PAINT_LIMIT_S)
+
+    def _receive_lifecycle(
+        self,
+        session: CdpSession,
+        event: CdpMessage,
+        text: str,
+    ):
+        """
+        Pass an event of a document on and send the input that waited for its paint.
+        """
+        self.send_to_client(text)
+        params: dict[str, Any] = event['params']
+        if session.paint_timer is None or params['frameId'] != session.root_frame_id:
+            return
+
+        if params['name'] == 'firstContentfulPaint':
+            self._release_input(session)
+        elif params['name'] in CDP_CONTENT_LIMIT_EVENTS:
+            self._hold_input(session=session, limit_s=CDP_CONTENT_LIMIT_S)
+
     def _answer_dialog(self, session: CdpSession, message: CdpMessage):
         """
         Answer a dialog no faster than a person: Playwright closes confirm() in 10 ms.
@@ -848,6 +932,7 @@ class CdpFilter:
         frame: dict[str, Any] = event['params']['frame']
         if 'parentId' not in frame:
             session.root_frame_id = frame['id']
+            self._receive_document(session=session, event=event)
         self._drop_document(session=session, frame_id=frame['id'])
         self.send_to_client(text)
         lifecycle_names: tuple[str, ...] = ()
@@ -914,7 +999,12 @@ class CdpFilter:
         """
         Forget a closed session.
         """
-        self.session_by_id.pop(event['params']['sessionId'], None)
+        gone_session: CdpSession | None = self.session_by_id.pop(
+            event['params']['sessionId'],
+            None,
+        )
+        if gone_session and gone_session.paint_timer:
+            gone_session.paint_timer.cancel()
         self.send_to_client(text)
 
     def receive_from_client(self, text: str):

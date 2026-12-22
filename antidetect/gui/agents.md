@@ -146,8 +146,7 @@ Do:
   `- button "Buy" [ref=e4]`. Act by it: `page.locator('aria-ref=e4').click()`. Take a new snapshot
   after each change of the page.
 - Click a field, then type key by key: `locator.click()`, `locator.press_sequentially(text, delay=80)`,
-  in Puppeteer `page.click(selector)`, `page.type(selector, text, { delay: 80 })`. Without the click a
-  window can lose the first keys: Chrome drops them until it has painted the page. `fill` sets the
+  in Puppeteer `page.click(selector)`, `page.type(selector, text, { delay: 80 })`. `fill` sets the
   whole text without keys.
 - Answer dialogs in a `dialog` listener. The page gets the answer 1–3 s later, as from a person. A
   dialog without a listener closes by itself.

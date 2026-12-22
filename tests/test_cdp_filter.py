@@ -436,3 +436,69 @@ def test_other_commands_pass(chrome: FakeChrome, command: dict[str, Any]):
     """Остальное идёт в Chrome как есть, и об ошибке в команде тоже говорит он."""
     chrome.filter.receive_from_client(json.dumps(command))
     assert chrome.browser == [command]
+
+
+@pytest.fixture
+async def new_page(chrome: FakeChrome) -> FakeChrome:
+    """Страница, которая только что перешла на новый документ и ещё ничего не показала."""
+    chrome.send('Page.setLifecycleEventsEnabled', {'enabled': True})
+    chrome.navigate()
+
+    return chrome
+
+
+def report_paint(chrome: FakeChrome, name: str, frame_id: str = ROOT):
+    chrome.emit('Page.lifecycleEvent', {'frameId': frame_id, 'loaderId': '34F36A57', 'name': name, 'timestamp': 1.0})
+
+
+async def test_input_waits_for_content(new_page: FakeChrome):
+    """Chrome выбрасывает клавиши и клики до первого текста страницы: они ждут его и уходят по порядку, движения мыши идут сразу."""
+    for event_type in ('mouseMoved', 'mousePressed', 'mouseMoved'):
+        new_page.send('Input.dispatchMouseEvent', {'type': event_type, 'x': 1, 'y': 1})
+    new_page.send('Input.dispatchKeyEvent', {'type': 'keyDown', 'key': 'a'})
+    report_paint(new_page, 'firstContentfulPaint', frame_id=CHILD)
+    assert [params['type'] for params in new_page.list_sent('Input.dispatchMouseEvent')] == ['mouseMoved']
+    assert not new_page.list_sent('Input.dispatchKeyEvent')
+    report_paint(new_page, 'firstContentfulPaint')
+    moves = [params['type'] for params in new_page.list_sent('Input.dispatchMouseEvent')]
+    assert moves == ['mouseMoved', 'mousePressed', 'mouseMoved']
+    assert [message['method'] for message in new_page.browser][-1] == 'Input.dispatchKeyEvent'
+    new_page.send('Input.dispatchKeyEvent', {'type': 'keyUp', 'key': 'a'})
+    assert len(new_page.list_sent('Input.dispatchKeyEvent')) == 2
+
+
+@pytest.mark.parametrize('name', ['firstPaint', 'load', None])
+async def test_input_waits_no_longer_than_limit(new_page: FakeChrome, monkeypatch: pytest.MonkeyPatch, name: str | None):
+    """Страница без текста и картинок: ввод уходит через полсекунды после фона или load, а если она висит, через три."""
+    monkeypatch.setattr(cdp_filter, 'CDP_CONTENT_LIMIT_S', 0.01)
+    monkeypatch.setattr(cdp_filter, 'CDP_PAINT_LIMIT_S', 9.0 if name else 0.01)
+    new_page.navigate()
+    if name:
+        report_paint(new_page, name)
+    new_page.send('Input.insertText', {'text': 'a'})
+    assert not new_page.list_sent('Input.insertText')
+    await asyncio.sleep(0.05)
+    assert new_page.list_sent('Input.insertText') == [{'text': 'a'}]
+
+
+@pytest.mark.parametrize('page_kind', ['no lifecycle events', 'back/forward cache', 'painted', 'about:blank'])
+async def test_input_goes_at_once(chrome: FakeChrome, page_kind: str):
+    """Ждать нечего, если Chrome не сообщает клиенту об отрисовке, страница вернулась из кэша, уже отрисована или пуста."""
+    chrome.send('Page.setLifecycleEventsEnabled', {'enabled': page_kind != 'no lifecycle events'})
+    chrome.navigate(navigation_type='BackForwardCacheRestore' if page_kind == 'back/forward cache' else 'Navigation')
+    if page_kind == 'painted':
+        report_paint(chrome, 'firstContentfulPaint')
+    if page_kind == 'about:blank':
+        chrome.emit('Page.frameNavigated', {'frame': {'id': ROOT, 'loaderId': '1', 'url': 'about:blank'}, 'type': 'Navigation'})
+    chrome.send('Input.insertText', {'text': 'a'})
+    assert chrome.list_sent('Input.insertText') == [{'text': 'a'}]
+
+
+async def test_closed_tab_gets_no_input(new_page: FakeChrome, monkeypatch: pytest.MonkeyPatch):
+    """Вкладку закрыли, пока ввод ждал отрисовки: команд в закрытую сессию Chrome не получает."""
+    monkeypatch.setattr(cdp_filter, 'CDP_PAINT_LIMIT_S', 0.01)
+    new_page.navigate()
+    new_page.send('Input.insertText', {'text': 'a'})
+    new_page.emit('Target.detachedFromTarget', {'sessionId': SESSION, 'targetId': ROOT})
+    await asyncio.sleep(0.05)
+    assert not new_page.list_sent('Input.insertText')

@@ -226,7 +226,7 @@ async def test_lost_first_tab_stops_driver(monkeypatch: pytest.MonkeyPatch):
     playwright = FakePlaywright()
     monkeypatch.setattr(DriverPatcher, 'install', lambda _: None)
     monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: playwright)
-    monkeypatch.setattr('antidetect.launcher.FocusGuard.attach', lambda _: None)
+    monkeypatch.setattr('antidetect.launcher.FocusGuard.attach', lambda context, has_real_focus: None)
     with pytest.raises(PlaywrightError):
         await Launcher(Settings())._launch_context({'focus_control': True})
     assert playwright.is_stopped

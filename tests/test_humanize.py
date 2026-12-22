@@ -56,20 +56,19 @@ def make_keyboard_humanizer(events: AsyncMock) -> PageHumanizer:
     )
 
 
-async def test_first_key_waits_for_paint():
-    """До первой отрисовки Chrome выбрасывает клавиши: буква ждёт, пока страница что-то покажет."""
+async def test_first_key_waits_for_paint(monkeypatch: pytest.MonkeyPatch):
+    """До первой отрисовки Chrome выбрасывает клавиши: поток ждёт её до своего первого события."""
     events = AsyncMock(_parent=None)
-    events.evaluate.side_effect = [[False, None], [False, None], [True, True]]
+    monkeypatch.setattr('antidetect.humanize.wait_for_paint', events.wait_for_paint)
     humanizer = make_keyboard_humanizer(events)
     await humanizer.run(owner=None, flow=humanizer.actions.key('n'))
     names = [name for name, *_ in events.mock_calls]
-    assert names == ['evaluate', 'evaluate', 'evaluate', 'keyboard.down', 'keyboard.up']
+    assert names == ['wait_for_paint', 'keyboard.down', 'keyboard.up']
 
 
 async def test_fill_selects_old_text_without_keys():
     """Старый abs на Маке не выделяет текст по Ctrl+A: fill выделяет его сам до первой буквы."""
     events = AsyncMock(_parent=None)
-    events.evaluate.return_value = [True, True]
     events.field.is_editable.return_value = True
     events.field.evaluate.return_value = 'text'
     humanizer = make_keyboard_humanizer(events)
