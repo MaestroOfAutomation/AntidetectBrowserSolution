@@ -39,7 +39,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends xvfb openbox imagemagick
+          sudo apt-get install --yes --no-install-recommends xvfb openbox imagemagick xdotool
           Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp > /dev/null 2>&1 &
           until [ -S /tmp/.X11-unix/X99 ]; do sleep 0.1; done
           DISPLAY=:99 openbox > /dev/null 2>&1 &

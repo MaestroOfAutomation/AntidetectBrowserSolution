@@ -1,10 +1,12 @@
 """
-Настоящие окна против того же браузера, запущенного руками на этом компьютере: библиотека и /cdp.
+Настоящие окна против того же браузера, запущенного руками на этом компьютере: библиотека, /cdp
+и кнопка Start с настоящей клавиатурой.
 
 python tests/window_check.py window-report chrome chromium
 python tests/window_check.py window-report app: своё окно приложения, только Windows
 """
 import asyncio
+import ctypes
 import json
 import os
 import re
@@ -33,6 +35,7 @@ from patchright.async_api import (
 from antidetect import AsyncAntidetect
 from antidetect.browser import ChromeSetup
 from antidetect.constants import FIELD_TRIALS
+from antidetect.profiles import Profiles
 from antidetect.structures import Settings
 
 WWW_PATH = Path(__file__).parent / 'www'
@@ -53,6 +56,25 @@ $graphics = [System.Drawing.Graphics]::FromImage($picture)
 $graphics.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
 $picture.Save('PATH')
 """
+# Надписи окон Chrome для программ чтения с экрана, в поле ввода ещё и набранное.
+READ_WINDOWS_TEXTS = """
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$element = [System.Windows.Automation.AutomationElement]
+$any = [System.Windows.Automation.Condition]::TrueCondition
+$names = $element::ClassNameProperty
+$chrome = New-Object System.Windows.Automation.PropertyCondition $names, 'Chrome_WidgetWin_1'
+foreach ($window in $element::RootElement.FindAll('Children', $chrome)) {
+    foreach ($part in $window.FindAll('Descendants', $any)) {
+        $part.Current.Name
+        $value = $null
+        $pattern = [System.Windows.Automation.ValuePattern]::Pattern
+        if ($part.TryGetCurrentPattern($pattern, [ref]$value)) { $value.Current.Value }
+    }
+}
+"""
+KEY_UP = 2  # KEYEVENTF_KEYUP из winuser.h
+SHIFT_KEY = 0x10  # VK_SHIFT
+ENTER_KEY = 0x0D  # VK_RETURN
 # Порт отладки окна задаёт только настройка pywebview, не переменная среды WebView2.
 OPEN_WINDOW_FOR_DEBUGGER = """
 from nicegui import app
@@ -160,6 +182,35 @@ class Desktop:
         completed = self.run(*command)
         if completed.returncode or not path.exists():
             print(f'  no screenshot {path.name}: {completed.stderr.strip()[:300]}')
+
+    def read_front_title(self) -> str:
+        """Возвращает заголовок окна, в которое попадает набранное."""
+        if not IS_WINDOWS:
+            return self.run('xdotool', 'getactivewindow', 'getwindowname').stdout.strip()
+
+        title = ctypes.create_unicode_buffer(256)
+        front_window = ctypes.windll.user32.GetForegroundWindow()
+        ctypes.windll.user32.GetWindowTextW(front_window, title, 256)
+
+        return title.value
+
+    def type_line(self, line: str):
+        """Набирает строку и Enter на клавиатуре компьютера, мимо драйвера."""
+        if not IS_WINDOWS:
+            self.run('xdotool', 'type', '--delay', '30', line)
+            self.run('xdotool', 'key', 'Return')
+            return
+
+        press = ctypes.windll.user32.keybd_event
+        # Старший байт ответа говорит о Shift: '?' это '/' с Shift.
+        codes = [ctypes.windll.user32.VkKeyScanW(ord(letter)) for letter in line]
+        for code in [*codes, ENTER_KEY]:
+            keys = [SHIFT_KEY, code & 0xFF] if code >> 8 else [code]
+            for key in keys:
+                press(key, 0, 0, 0)
+            for key in reversed(keys):
+                press(key, 0, KEY_UP, 0)
+            time.sleep(0.03)
 
 
 class App:
@@ -608,9 +659,69 @@ class WindowCheck:
         visit = Visit(who=who, site=self.site, journal=self.journal)
         visit.check(['kept=First', 'session=First'])
 
+    async def wait_front(self):
+        """Ждёт, пока окно браузера встанет впереди остальных."""
+        deadline = time.monotonic() + 60.0
+        title = ''
+        while 'Chrom' not in title:
+            assert time.monotonic() < deadline, f'the window in front is still {title!r}'
+            await asyncio.sleep(0.05)
+            title = self.desktop.read_front_title()
+
+    async def wait_texts(self, expected: set[str]) -> set[str]:
+        """Ждёт надписи в окнах браузера 30 с и возвращает те, которых нет."""
+        deadline = time.monotonic() + 30.0
+        missing = expected
+        while missing and time.monotonic() < deadline:
+            command = ('powershell', '-NoProfile', '-Command', READ_WINDOWS_TEXTS)
+            completed = await asyncio.to_thread(self.desktop.run, *command)
+            missing = expected - set(completed.stdout.splitlines())
+
+        return missing
+
+    async def check_button(self):
+        """Человек открывает профиль кнопкой и набирает адрес, в другом видит страницу профиля."""
+        who = f'{self.browser}-button'
+        for name in ('Typed', 'Shown'):
+            Profiles(self.data_path).save(name, browser=self.browser)
+        app = App(
+            data_path=self.data_path,
+            log_path=self.out_path / f'{who}.log',
+            command=['-m', 'antidetect', 'gui', '--no-show'],
+        )
+        try:
+            await self.wait_stopped(app.url)
+            async with async_playwright() as playwright:
+                browser = await playwright.chromium.launch(channel=self.browser)
+                page = await browser.new_page()
+                await page.goto(app.url)
+                await page.get_by_role('button', name='Start Typed').click()
+                await page.get_by_role('button', name='Stop Typed').wait_for()
+                await self.wait_front()
+                address = f'{self.site.url}/window.html?who={who}'
+                await asyncio.to_thread(self.desktop.type_line, address)
+                await self.site.wait_report(who=who, part='window')
+                await page.get_by_role('button', name='Start Shown').click()
+                await page.get_by_role('button', name='Stop Shown').wait_for()
+                if IS_WINDOWS:
+                    missing = await self.wait_texts({'Shown', 'This computer', 'about:blank'})
+                    self.journal.expect(who, 'shows the page of its profile', not missing, missing)
+                await browser.close()
+
+        finally:
+            self.take_screenshot('button')
+            self.journal.expect(who, 'the app quits', app.stop(), 'it runs 30 s after the signal')
+        await self.expect_no_processes(who)
+
     async def run(self):
         """Проходит все шаги, упавший шаг не мешает следующему."""
-        steps = (self.check_by_hand, self.check_library, self.check_second_start, self.check_app)
+        steps = (
+            self.check_by_hand,
+            self.check_library,
+            self.check_second_start,
+            self.check_app,
+            self.check_button,
+        )
         for step in steps:
             name = f'{self.browser} {step.__name__}'
             started = time.monotonic()
