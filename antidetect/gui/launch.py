@@ -314,6 +314,15 @@ class ProfileStarter:
                 is_danger=False,
             )
         dialog.on_value_change(partial(self._finish_question, question))
+        # Workaround: the check of a proxy draws the row again, its button with the focus is gone.
+        dialog.on(
+            'hide',
+            js_handler=(
+                '() => { if (document.activeElement === document.body)'
+                f' document.querySelector(\'[data-profile="{question.profile_ids[0]}"]\')'
+                '?.closest("tr").querySelector(".btn-start").focus(); }'
+            ),
+        )
 
     def _add_question(
         self,
