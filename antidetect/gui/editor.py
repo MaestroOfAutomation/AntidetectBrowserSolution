@@ -176,6 +176,16 @@ class ProfileEditor:
         self.proxy_field.refresh()
         self.browser_field.refresh()
 
+    def _determine_place(self) -> tuple[object, ...]:
+        """
+        Return the OS and the exit of the form, a device is free or taken there.
+        """
+        return (
+            self.form.fingerprint_platform,
+            self.form.proxy_id or None,
+            self.form.sticky_session,
+        )
+
     def _open_form(self, profile: Profile):
         """
         Make the form of a profile with its own autosave.
@@ -202,6 +212,9 @@ class ProfileEditor:
         self.old_login: tuple[str, int | None] = ('', None)
         self.opened_form: tuple[object, ...] = dataclasses.astuple(self.form)
         self.shown_key: tuple[object, ...] | None = None
+        self.seed_by_place: dict[tuple[object, ...], int] = {}
+        if self.is_draft:
+            self.seed_by_place[self._determine_place()] = profile.seed
 
     def _generate_form_profile(self) -> Profile:
         """
@@ -362,6 +375,26 @@ class ProfileEditor:
 
         return ChromeSetup(self.store.settings).is_other_mac(profile)
 
+    def _draw_free_device(self):
+        """
+        Draw the device of a new profile for another OS or exit, a chosen one stays.
+        """
+        place: tuple[object, ...] = self._determine_place()
+        if (
+            self.form.seed not in self.seed_by_place.values()
+            or self.form.seed == self.seed_by_place.get(place)
+        ):
+            return
+
+        profile: Profile = self._generate_form_profile()
+        if profile.device or profile.fingerprint_config:
+            return
+
+        if place not in self.seed_by_place:
+            self.seed_by_place[place] = self.store.draw_seed(profile)
+        self.form.seed = self.seed_by_place[place]
+        self.mapper.device_fields.refresh()
+
     def _show_summary(self):
         """
         Show what sites see after a change of the form or of the proxies.
@@ -429,6 +462,7 @@ class ProfileEditor:
             self.autosave.save_if_due()
             self._show_state()
         self._show_problems()
+        self._draw_free_device()
         self._show_summary()
 
     def _save(self):
@@ -576,7 +610,7 @@ class ProfileEditor:
             config = None
         changes: dict[str, object] = self.store.generate_fingerprint_changes(
             fingerprint_config=config or {},
-            seed=self.store.draw_seed(self.profile),
+            seed=self.store.draw_seed(self._generate_form_profile()),
         )
         if config is not None:
             self.form.fingerprint_config = self.mapper.generate_config_text(
@@ -586,6 +620,8 @@ class ProfileEditor:
         self.form.device_table = changes['device_table']
         self.form.device = ''
         self.mapper.device_fields.refresh()
+        if self.is_draft:
+            self.seed_by_place = {self._determine_place(): self.form.seed}
         self._save()
 
     async def _check(self):
