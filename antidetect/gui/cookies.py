@@ -26,19 +26,19 @@ from antidetect.cookie_jar import (
 )
 from antidetect.gui.api_constants import MEDIA_TYPE_BY_COOKIE_FORMAT
 from antidetect.gui.constants import (
-    COOKIE_DROP_HANDLER,
     COOKIE_FILE_SIZE_ERROR,
     COOKIE_FILE_SIZE_LIMIT,
     COOKIE_FORMAT_HINT_BY_NAME,
     COOKIE_FORMAT_TITLE_BY_NAME,
     COOKIE_PASTE_HANDLER,
-    COOKIE_PICK_HANDLER,
     COOKIE_SITE_ERROR,
     COOKIES_HINT,
     COOKIES_PLACEHOLDER,
     COOKIES_READ_TEXT,
     COOKIES_SECRET_TEXT,
     DELETE_OLD_COOKIES_HINT,
+    FILE_DROP_HANDLER,
+    FILE_PICK_HANDLER,
     MOVED_LOGIN_TEXT,
     OLD_COOKIES_KEPT_TEXT,
     OLD_COOKIES_TEXT,
@@ -490,7 +490,7 @@ class CookieImport:
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.default('Choose a file…').on(
                     'click',
-                    js_handler=COOKIE_PICK_HANDLER.replace('UPLOAD_ID', upload_id),
+                    js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', upload_id),
                 )
                 ui.element('div').classes('space')
                 Buttons.quiet('Close', on_click=self.dialog.close)
@@ -853,7 +853,7 @@ class CookiesDialog:
         self.dialog.on('dragover', js_handler='(event) => event.preventDefault()')
         self.dialog.on(
             'drop',
-            js_handler=COOKIE_DROP_HANDLER.replace(
+            js_handler=FILE_DROP_HANDLER.replace(
                 'UPLOAD_ID',
                 str(self.upload.id),
             ),

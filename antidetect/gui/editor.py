@@ -37,6 +37,7 @@ from antidetect.gui.constants import (
     WEBRTC_TITLE_BY_POLICY,
 )
 from antidetect.gui.device import DeviceFields
+from antidetect.gui.extensions import ExtensionField
 from antidetect.gui.fingerprint import FingerprintActions, FingerprintSummarizer
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.launch import ProfileStarter
@@ -393,6 +394,7 @@ class ProfileEditor:
         self.proxy_field.refresh()
         self.sticky_field.refresh()
         self.browser_field.refresh()
+        self.extension_field.refresh()
         summary: FingerprintSummary = self.summarizer.summarize(
             self._generate_form_profile(),
         )
@@ -835,10 +837,12 @@ class ProfileEditor:
                 ui.label('One per line, opened when there are no saved tabs.').classes('hint')
             self._add_window_row()
             with PropertySheet.add_row('Extensions'):
-                ui.switch('Load unpacked extensions').bind_value(
-                    self.form,
-                    'extensions',
-                ).props('dense')
+                self.extension_field = ExtensionField(
+                    state=self.state,
+                    form=self.form,
+                    generate_profile=self._generate_form_profile,
+                )
+                self.extension_field.render()
             with PropertySheet.add_row('Automation'):
                 ui.switch('Open a CDP port for Playwright and Puppeteer').bind_value(
                     self.form,

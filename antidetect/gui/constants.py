@@ -1,4 +1,8 @@
-from antidetect.constants import PLATFORM_TITLE_BY_NAME
+from antidetect.constants import (
+    EXTENSION_PROXY_PERMISSION,
+    EXTENSION_WEBRTC_PERMISSION,
+    PLATFORM_TITLE_BY_NAME,
+)
 from antidetect.gui.structures import ScriptExample, StartRisk
 from antidetect.structures import (
     BrowserKind,
@@ -642,9 +646,46 @@ COOKIE_PASTE_HANDLER = """(event) => {
   event.preventDefault();
   getElement(UPLOAD_ID).$refs.qRef.addFiles([new File([text], 'cookies.txt')]);
 }"""
-COOKIE_DROP_HANDLER = """(event) => {
+FILE_DROP_HANDLER = """(event) => {
   if (!event.dataTransfer.files.length) return;
   event.preventDefault();
   getElement(UPLOAD_ID).$refs.qRef.addFiles(event.dataTransfer.files);
 }"""
-COOKIE_PICK_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.pickFiles()'
+FILE_PICK_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.pickFiles()'
+
+EXTENSION_FILE_SIZE_LIMIT = 100_000_000
+EXTENSION_FILE_SIZE_ERROR = 'The file is over 100 MB. Unpack it and write the path of its folder.'
+# '<all_urls>', '*://*/*', 'https://*/' in the permissions of an extension.
+EVERY_PAGE_PATTERN = r'<all_urls>|(\*|https?)://\*/.*'
+EXTENSIONS_HINT = (
+    'Checked ones load in this profile. A site can notice an extension that changes its pages.'
+)
+EXTENSION_TRUST_TEXT = (
+    'An extension sees everything in its profile. Take it from its author or the Chrome Web Store.'
+)
+EXTENSION_TEXT_BY_PERMISSION: dict[str, str] = {
+    EXTENSION_PROXY_PERMISSION: (
+        'It can switch the proxy off. abs does not let it, Google Chrome and Chromium do.'
+    ),
+    EXTENSION_WEBRTC_PERMISSION: (
+        'It can open WebRTC past the proxy and show your real IP. abs does not let it, Google '
+        'Chrome and Chromium do.'
+    ),
+}
+EXTENSION_NOTE_BY_PERMISSION: dict[str, str] = {
+    EXTENSION_PROXY_PERMISSION: 'It can switch the proxy off.',
+    EXTENSION_WEBRTC_PERMISSION: 'It can open WebRTC past the proxy.',
+}
+MANIFEST_V2_TEXT = 'It has the old Manifest V2: only abs loads it.'
+MISSING_FOLDER_NOTE = 'Its folder is gone: add it again or take it out.'
+EXTENSIONS_FOLDER_HINT = (
+    'Each profile without a choice of its own loads the extensions from that folder.'
+)
+DELETE_EXTENSION_TEXT = (
+    'It {users}.\nThe app deletes its folder {path}. What it saved in the profiles, such as a '
+    'wallet or a login, can be lost.'
+)
+SHARED_EXTENSION_HINT = (
+    'Each profile without a choice of its own loads it. A site that sees the same extension in two '
+    'profiles can link them.'
+)

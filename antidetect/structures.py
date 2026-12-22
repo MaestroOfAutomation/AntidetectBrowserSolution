@@ -647,7 +647,6 @@ class Extension(NamedTuple):
     version: str = ''
     manifest_version: int = 3
     permissions: tuple[str, ...] = ()
-    optional_permissions: tuple[str, ...] = ()
     pages: tuple[str, ...] = ()
     problem: str = ''
 

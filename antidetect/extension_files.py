@@ -22,6 +22,7 @@ from antidetect.constants import (
     CRX_MAGIC,
     CRX_VERSION,
     DAMAGED_CRX_TEXT,
+    EXTENSION_PROXY_PERMISSION,
     JSON_PART_PATTERN,
     LEFT_OUT_FILE_NAMES,
     LINK_IN_ARCHIVE_TEXT,
@@ -62,7 +63,7 @@ class ExtensionManifest:
         # The manifest.json of a site: {"name": "Shop", "start_url": "/", "icons": [...]}.
         if not is_extension:
             raise ExtensionFormatError(
-                f'{MANIFEST_FILE} in it is not that of a browser extension.',
+                f'This is not a browser extension: its {MANIFEST_FILE} is of another kind.',
             )
 
         self.key: bytes | None = self._parse_key()
@@ -189,7 +190,9 @@ class ExtensionManifest:
                         key=translated[1],
                     )
 
-        return ' '.join(title.split())[:80]
+        title = ' '.join(title.split())
+
+        return title if len(title) <= 80 else f'{title[:79]}…'
 
     def _list_texts(self, field_name: str) -> list[str]:
         """
@@ -228,6 +231,9 @@ class ExtensionManifest:
             *self._list_texts('host_permissions'),
             *self._list_script_pages(),
         ]
+        # Chrome gives a permission of "optional_permissions" once a person agrees to it.
+        if EXTENSION_PROXY_PERMISSION in self._list_texts('optional_permissions'):
+            permissions.append(EXTENSION_PROXY_PERMISSION)
         pages: list[str] = [
             permission
             for permission in permissions
@@ -247,7 +253,6 @@ class ExtensionManifest:
                 for permission in permissions
                 if permission not in pages
             )),
-            optional_permissions=tuple(self._list_texts('optional_permissions')),
             pages=tuple(dict.fromkeys(pages)),
         )
 

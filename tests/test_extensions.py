@@ -135,6 +135,7 @@ def test_id_of_folder_without_key(store: Store, catalog: ExtensionCatalog, monke
     ('manifest', 'locales', 'title'),
     [
         ({'name': '  Sample   Wallet '}, {}, 'Sample Wallet'),
+        ({'name': 'a' * 81}, {}, f'{"a" * 79}…'),
         ({'name': '__MSG_appName__', 'default_locale': 'de'}, {'de': 'Brieftasche', 'en': 'Wallet'}, 'Wallet'),
         ({'name': '__MSG_appName__', 'default_locale': 'de'}, {'de': 'Brieftasche'}, 'Brieftasche'),
         ({'name': '__MSG_appName__', 'default_locale': 'de'}, {'de': ''}, ''),
@@ -163,6 +164,20 @@ def test_comments_of_chrome():
     text = '// top\n{"manifest_version": 3, /* two\nlines */ "name": "A //\nb", "version": "1", "homepage_url": "https://a.example"}'
     fields = ExtensionReader().read_archive(make_zip({'manifest.json': text})).manifest.fields
     assert (fields['name'], fields['homepage_url']) == ('A //\nb', 'https://a.example')
+
+
+def test_abilities_of_extension(catalog: ExtensionCatalog):
+    """Права и страницы отдельно, как бы их ни записали: в Manifest V2 страницы лежат среди прав. Право proxy считается и необязательным."""
+    fields = {
+        'manifest_version': 2,
+        'permissions': ['storage', 'https://shop.example/*', {'usbDevices': []}],
+        'optional_permissions': ['proxy', 'privacy'],
+        'content_scripts': [{'matches': ['<all_urls>', 'https://shop.example/*']}, 'odd', {'matches': 'odd'}],
+    }
+    extension = catalog.add(package=open_wallet(**fields), is_shared=False)
+    assert extension.permissions == ('storage', 'proxy')
+    assert extension.pages == ('https://shop.example/*', '<all_urls>')
+    assert extension.manifest_version == 2
 
 
 def test_archive_of_repository(catalog: ExtensionCatalog):
@@ -213,7 +228,7 @@ def make_damaged_zip() -> bytes:
         (make_zip({'manifest.json': '[1]'}), 'manifest.json is broken.'),
         (make_zip({'manifest.json': '[' * 200_000}), 'manifest.json is broken.'),
         # Так выглядит manifest.json обычного сайта.
-        (make_zip({'manifest.json': '{"name": "Shop", "start_url": "/"}'}), 'manifest.json in it is not that of a browser extension.'),
+        (make_zip({'manifest.json': '{"name": "Shop", "start_url": "/"}'}), 'This is not a browser extension: its manifest.json is of another kind.'),
         (make_zip({'manifest.json': '{}', '../../evil.txt': 'x'}), 'A file of the archive leaves its folder: ../../evil.txt.'),
         (make_zip({'manifest.json': '{}', '/etc/evil.txt': 'x'}), 'A file of the archive leaves its folder: /etc/evil.txt.'),
         (make_zip({'manifest.json': '{}', 'C:evil.txt': 'x'}), 'A file of the archive leaves its folder: C:evil.txt.'),

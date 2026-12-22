@@ -57,6 +57,7 @@ class ProfileForm:
     window_width: int = 1440
     window_height: int = 900
     extensions: bool = True
+    extension_names: list[str] | None = None
     lean: bool = False
     cdp: bool = False
     problem_by_field: dict[str, str] = field(default_factory=dict)

@@ -80,6 +80,7 @@ class ProfileFormMapper:
             window_width=profile.window_width or 1440,
             window_height=profile.window_height or 900,
             extensions=profile.extensions,
+            extension_names=profile.extension_names,
             cdp=profile.cdp,
             lean=profile.lean,
         )
@@ -210,6 +211,7 @@ class ProfileFormMapper:
             'sticky_session': form.sticky_session,
             'replaces_session': form.replaces_session,
             'extensions': form.extensions,
+            'extension_names': form.extension_names,
             'cdp': form.cdp,
             'lean': form.lean,
             **self._generate_identity(config_problem),

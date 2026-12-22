@@ -19,6 +19,7 @@ from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     CHROME_DOWNLOAD_URL,
     DELETE_LOGS_TITLE,
+    EXTENSIONS_FOLDER_HINT,
     LOG_LINES_LIMIT,
     MODEL_MISSING_TEXT,
     OLD_LOGS_CONFIRM_TEXT,
@@ -28,6 +29,7 @@ from antidetect.gui.constants import (
     TYPED_SETTINGS_FIELDS,
     WIDEVINE_MISSING_TEXT,
 )
+from antidetect.gui.extensions import ExtensionList
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import FormValues, SettingsForm
 from antidetect.gui.widgets import (
@@ -473,7 +475,8 @@ class SettingsPage:
                     ui.label(str(path)).classes('mono path')
                     if self.state.is_local:
                         Buttons.link('Open', on_click=partial(FolderOpener.open_folder, path))
-            ui.label('Unpacked extensions from that folder load in every profile.').classes('hint')
+            ui.label(EXTENSIONS_FOLDER_HINT).classes('hint')
+            ExtensionList(self.state).render()
 
     def _add_about_section(self):
         """

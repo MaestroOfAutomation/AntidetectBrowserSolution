@@ -210,6 +210,9 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .pick .q-checkbox { display: flex; min-width: 0; }
 .pick .q-checkbox__label { min-width: 0; padding-left: 8px; font-weight: 600; overflow-wrap: anywhere; }
 .pick .hint { padding-left: 24px; overflow-wrap: anywhere; }
+.extension-row { padding: 6px 0; min-width: 0; }
+.extension-row .q-checkbox__label { min-width: 0; padding-left: 8px; overflow-wrap: anywhere; }
+.extension-row .hint { padding-left: 24px; overflow-wrap: anywhere; }
 .dialog-buttons { width: 100%; display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
 .q-dialog__inner--right { padding: 0 !important; }
 /* Quasar shakes a persistent dialog on Esc and on a click outside, the panel closes there. */
