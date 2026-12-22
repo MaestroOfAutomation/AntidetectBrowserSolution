@@ -2,6 +2,7 @@ import asyncio
 import sys
 import tempfile
 from datetime import datetime, timedelta
+from ipaddress import ip_address
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -135,9 +136,13 @@ class ProfileChecker:
     @staticmethod
     def _extract_ips(report: PageReport) -> list[str]:
         """
-        Extract the IP addresses of WebRTC from '198.51.100.7', '4f0c1f6e-….local'.
+        Extract the IP addresses of WebRTC from '[2001:db8::7]', '4f0c1f6e-….local'.
         """
-        return [host for host in report.webrtc_hosts if not host.endswith('.local')]
+        return [
+            str(ip_address(host.strip('[]')))
+            for host in report.webrtc_hosts
+            if not host.endswith('.local')
+        ]
 
     def _find_network_problems(
         self,
@@ -164,20 +169,23 @@ class ProfileChecker:
                 fix=FindingFix.PROXY,
                 values={'error': exit_check.error[:1].upper() + exit_check.error[1:]},
             ))
-        shown_ips: list[str] = self._extract_ips(report)
+        shown_ips: set[str] = set(self._extract_ips(report))
+        exit_ips: set[str] = set()
+        if exit_check.geo:
+            exit_ips.add(str(ip_address(exit_check.geo.ip)))
         if profile.webrtc is WebRtcPolicy.REAL:
             findings.append(self._generate_finding(
                 code=FindingCode.WEBRTC_LEAK,
                 fix=FindingFix.WEBRTC,
                 values={'reason': WEBRTC_REAL_TEXT},
             ))
-        elif exit_check.geo and set(shown_ips) - {exit_check.geo.ip}:
+        elif exit_ips and shown_ips - exit_ips:
             findings.append(self._generate_finding(
                 code=FindingCode.WEBRTC_LEAK,
                 fix=FindingFix.KEYS if 'webrtc_ip' in profile.fingerprint_config else None,
                 values={
                     'reason': WEBRTC_OTHER_IP_TEXT.format(
-                        shown_ips=', '.join(shown_ips),
+                        shown_ips=', '.join(sorted(shown_ips)),
                         exit_ip=exit_check.geo.ip,
                     ),
                 },

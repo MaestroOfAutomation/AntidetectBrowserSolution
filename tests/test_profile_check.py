@@ -193,6 +193,28 @@ async def test_problem_is_found(
     assert check.findings[0].advice
 
 
+@pytest.mark.parametrize(('host', 'codes'), [
+    ('[2001:db8::7]', []),
+    ('[2001:db8::99]', [FindingCode.WEBRTC_LEAK]),
+])
+async def test_ipv6_exit_is_compared(
+    manager: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    host: str,
+    codes: list[FindingCode],
+):
+    """Chrome даёт странице IPv6 в квадратных скобках: свой выход не утечка, чужой адрес утечка."""
+    geo = BERLIN.model_copy(update={'ip': '2001:db8::7'})
+
+    async def check_proxy(_) -> ProxyCheck:
+        return ProxyCheck(is_ok=True, geo=geo)
+
+    monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    check, _ = await run_check(manager, monkeypatch, changes={}, hosts=[host])
+    assert [finding.code for finding in check.findings] == codes
+    assert check.seen.webrtc_ips == [host.strip('[]')]
+
+
 async def test_missing_proxy_is_named(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
     """Без прокси сайты видят адрес человека: зелёного ответа нет, ссылка ведёт к выбору прокси."""
     check, _ = await run_check(manager, monkeypatch, changes={'proxy_id': None}, hosts=[])
