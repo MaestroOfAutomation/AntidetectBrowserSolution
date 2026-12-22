@@ -922,7 +922,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `proxy_taken` | 400 | Another saved proxy has this address already. |
 | `no_other_exit` | 400 | The proxy has no other IP for this profile: take another proxy, or switch the sticky session on. |
 | `token_required` | 401 | The app has a token: send it as `X-Token`. |
-| `not_local` | 403 | Without a token only programs of the same computer get in, and no web page. |
+| `not_local` | 403 | Without a token only programs of the same computer get in, no web page and no link of one. |
 | `profile_not_found` | 404 | No profile with this id or name: make it with `PUT`. |
 | `proxy_not_found` | 404 | No saved proxy with this id. |
 | `path_not_found` | 404 | The API has no such path. |
@@ -951,7 +951,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 
 | App started | Who gets in |
 |---|---|
-| Without `--token` | Programs of the same computer that call `127.0.0.1`, `localhost` or `[::1]`. No page of a site: the app refuses its requests, pictures and frames. A link to the app works. |
+| Without `--token` | Programs of the same computer that call `127.0.0.1`, `localhost` or `[::1]`. No page of a site: the app refuses its requests, pictures and frames. A link of a site opens the window of the app, a link to the API does not: paste the address into the address bar. |
 | With `--token <token>` or `ANTIDETECT_TOKEN` | Requests with the token, from any address. |
 
 - Send the token as `X-Token: <token>` or as `?token=<token>`. The answer to `?token=` sets a cookie, so

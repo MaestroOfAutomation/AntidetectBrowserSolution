@@ -67,10 +67,12 @@ def test_guard_with_token_checks_header_query_cookie():
         ('http://[::1]:8188', 200),
         ('https://evil.example', 403),
         ('null', 403),
+        ('http://[', 403),
+        ('http://[abc]', 403),
     ],
 )
 def test_guard_without_token_checks_origin(origin: str, status_code: int):
-    """Без токена запрос со страницы чужого сайта (заголовок Origin) получает 403."""
+    """Без токена запрос со страницы чужого сайта (заголовок Origin) получает 403, и с адресом, который не разобрать, тоже."""
     response = make_client(None).get('/api/ping', headers={'Origin': origin})
     assert response.status_code == status_code
 
@@ -89,6 +91,26 @@ def test_guard_without_token_checks_origin(origin: str, status_code: int):
 def test_guard_hides_app_from_foreign_page(headers: dict[str, str], status_code: int):
     """Картинка и рамка чужого сайта приходят без Origin и получают 403, ссылка с него открывает окно."""
     assert make_client(None).get('/', headers=headers).status_code == status_code
+
+
+@pytest.mark.parametrize('path', ['/api/ping', '/cdp/shop/json/version', '/cdp'])
+def test_foreign_link_opens_no_api(path: str):
+    """Ссылка чужого сайта на API подняла бы браузер профиля: отказ с советом, а вставленный адрес работает."""
+    client = make_client(None)
+    denial = client.get(path, headers={'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'document'})
+    assert (denial.status_code, 'Paste the address into the address bar' in denial.text) == (403, True)
+    typed = client.get(path, headers={'Sec-Fetch-Site': 'none', 'Sec-Fetch-Dest': 'document'})
+    assert typed.status_code != 403
+
+
+@pytest.mark.parametrize('token', ['my secret; "1"', 'пароль'])
+def test_token_takes_any_characters(token: str):
+    """Токен с пробелом, кавычкой или кириллицей работает в заголовке, в ссылке и потом в куке."""
+    base_url = 'http://192.168.1.10:8188'
+    assert make_client(token, base_url=base_url).get('/api/ping', headers={'X-Token': token.encode()}).status_code == 200
+    client = make_client(token, base_url=base_url)
+    assert client.get('/', params={'token': token}).status_code == 200
+    assert client.get('/api/ping').status_code == 200
 
 
 def test_guard_closes_foreign_page_websocket():
