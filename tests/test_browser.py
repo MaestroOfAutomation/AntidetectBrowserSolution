@@ -1653,11 +1653,25 @@ def make_windows_fingerprint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ge
     ],
 )
 def test_windows_voices_follow_language(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, language: str, first: str, count: int):
-    """Голоса Windows идут на языке профиля, затем английские, голос по умолчанию стоит первым."""
+    """Голоса Windows есть на языке профиля и английские, голос по умолчанию стоит первым."""
     voices = make_windows_fingerprint(tmp_path, monkeypatch, geo_language=language, seed=5)['voices']
     assert voices[0]['name'] == first
     assert len(voices) == count
     assert [voice['default'] for voice in voices] == [True] + [False] * (count - 1)
+
+
+@pytest.mark.parametrize(
+    ('language', 'names'),
+    [
+        ('ru-RU', ['Irina', 'Mark', 'Zira', 'David', 'Pavel']),
+        ('de-DE', ['Hedda', 'Katja', 'Stefan', 'David', 'Mark', 'Zira']),
+        ('en-US', ['David', 'Mark', 'Zira']),
+    ],
+)
+def test_windows_voices_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, language: str, names: list[str]):
+    """Порядок как в Chrome на Windows: список по языку, голос по умолчанию меняется местом с первым."""
+    voices = make_windows_fingerprint(tmp_path, monkeypatch, geo_language=language, seed=5)['voices']
+    assert [voice['name'].split(' ')[1] for voice in voices] == names
 
 
 @pytest.mark.parametrize(
