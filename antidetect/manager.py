@@ -31,7 +31,8 @@ from antidetect.constants import (
     RESTART_FIELDS,
     SINGLE_EXIT_TEXT,
 )
-from antidetect.cookie_jar import CookieJar, CookiesLockedError
+from antidetect.cookie_files import CookieFileParser
+from antidetect.cookie_jar import CookieJar, CookiesLockedError, SiteFilter
 from antidetect.exit_renewal import ExitRenewal
 from antidetect.geo import GeoLocator
 from antidetect.history import ProfileHistory
@@ -1119,11 +1120,18 @@ class ProfileManager:
                         OPEN_ELSEWHERE_TEXT.format(profile=profile.name),
                     ) from error
 
-    async def read_cookies(self, profile_id: str) -> ProfileCookies:
+    async def read_cookies(
+        self,
+        profile_id: str,
+        site: str | None = None,
+    ) -> ProfileCookies:
         """
-        Read the cookies of a profile, a closed one stays closed.
+        Read the cookies of a profile or only those of a site, a closed profile stays closed.
         """
         profile: Profile = self.store.get_profile(profile_id)
+        site_filter: SiteFilter | None = None
+        if site:
+            site_filter = SiteFilter({CookieFileParser().parse_site(site)})
         async with self._hold_browser(profile.profile_id) as session:
             read_cookies: ProfileCookies = await self.cookie_jar.read(
                 profile=self.store.get_profile(profile.profile_id),
@@ -1134,6 +1142,8 @@ class ProfileManager:
             profile=profile.name,
             count=len(read_cookies.cookies),
         )
+        if site_filter:
+            return site_filter.narrow(read_cookies)
 
         return read_cookies
 

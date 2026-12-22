@@ -1277,6 +1277,13 @@ class StorageState(BaseModel):
         ),
         examples=[['bank.example']],
     )
+    unreadable_count: int = Field(
+        default=0,
+        description=(
+            'Cookies of the whole profile that its browser cannot read: another computer or a '
+            'newer browser saved them.'
+        ),
+    )
 
 
 class SkippedCookie(BaseModel):

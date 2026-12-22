@@ -3,6 +3,7 @@ import re
 from datetime import datetime
 from ipaddress import ip_address
 from math import isfinite
+from pathlib import Path
 from time import time
 
 from pydantic import JsonValue
@@ -14,6 +15,7 @@ from antidetect.constants import (
     COOKIE_PATH_SIZE_LIMIT,
     COOKIE_REFUSED_PATTERN,
     COOKIE_SIZE_LIMIT,
+    COOKIE_TEXT_PATTERN,
     EXTENSION_SAME_SITE_BY_NAME,
     HOST_COOKIE_PREFIX,
     HTTP_ONLY_COOKIE_PREFIXES,
@@ -27,6 +29,7 @@ from antidetect.constants import (
 from antidetect.structures import (
     CookieFormat,
     ParsedCookies,
+    ProfileCookies,
     RawCookie,
     SiteCookie,
     SkippedCookie,
@@ -37,7 +40,7 @@ from antidetect.structures import (
 
 class CookieFormatError(ValueError):
     """
-    Text that has no cookies in a known format.
+    Text that is no cookies in a known format, or no site.
     """
 
 
@@ -75,7 +78,9 @@ class CookieFileParser:
         address: str = text.rpartition('://')[2]
         host: str | None = self._find_host(re.split(r'[/:?#]', address)[0])
         if not host:
-            raise ValueError(f'"{text}" is not a site. Write one like shop.example.')
+            raise CookieFormatError(
+                f'"{text}" is not a site. Write one like shop.example.',
+            )
 
         return host
 
@@ -320,19 +325,13 @@ class CookieFileParser:
             storage_count=storage_count,
         )
 
-    def _parse_json(self, text: str) -> ParsedCookies:
+    def _parse_content(
+        self,
+        content: list[JsonValue] | dict[str, JsonValue],
+    ) -> ParsedCookies:
         """
         Parse [{...}] of an extension or {"cookies": [...], "origins": [...]} of Playwright.
         """
-        try:
-            content: JsonValue = json.loads(text)
-
-        except json.JSONDecodeError as error:
-            raise CookieFormatError(
-                f'This JSON is broken at line {error.lineno}, column {error.colno}. '
-                'Export it again.',
-            ) from None
-
         items: JsonValue = content
         cookie_format: CookieFormat = CookieFormat.JSON
         storage_count: int = 0
@@ -341,7 +340,7 @@ class CookieFileParser:
             if 'origins' in content:
                 cookie_format = CookieFormat.PLAYWRIGHT
                 storage_count = len(content['origins'] or [])
-        if not isinstance(items, list) or not items:
+        if not isinstance(items, list):
             raise CookieFormatError('There are no cookies in this JSON.')
 
         return self.parse_items(
@@ -349,6 +348,25 @@ class CookieFileParser:
             cookie_format=cookie_format,
             storage_count=storage_count,
         )
+
+    def _parse_json(self, text: str) -> ParsedCookies:
+        """
+        Parse the JSON of a file, one without cookies is a wrong file.
+        """
+        try:
+            content: list[JsonValue] | dict[str, JsonValue] = json.loads(text)
+
+        except json.JSONDecodeError as error:
+            raise CookieFormatError(
+                f'This JSON is broken at line {error.lineno}, column {error.colno}. '
+                'Export it again.',
+            ) from None
+
+        parsed: ParsedCookies = self._parse_content(content)
+        if not parsed.cookies and not parsed.skipped:
+            raise CookieFormatError('There are no cookies in this JSON.')
+
+        return parsed
 
     @staticmethod
     def _extract_line(line_number: int, line: str) -> RawCookie:
@@ -447,6 +465,21 @@ class CookieFileParser:
 
         return self.parse_text(text)
 
+    def parse_source(
+        self,
+        source: str | Path | list[JsonValue] | dict[str, JsonValue],
+    ) -> ParsedCookies:
+        """
+        Parse a list, a storage_state, a text or the path of a file.
+        """
+        if isinstance(source, (list, dict)):
+            return self._parse_content(source)
+
+        if isinstance(source, str) and re.search(COOKIE_TEXT_PATTERN, source):
+            return self.parse_text(source)
+
+        return self.parse_file(Path(source).read_bytes())
+
 
 class CookieFileWriter:
     """
@@ -454,30 +487,45 @@ class CookieFileWriter:
     """
 
     @staticmethod
-    def generate_state(cookies: list[SiteCookie]) -> StorageState:
+    def describe_count(count: int) -> str:
         """
-        Generate the storage_state of Playwright.
+        Return a number of cookies with its noun: '1 cookie', '41 cookies'.
+        """
+        return f'{count} {"cookie" if count == 1 else "cookies"}'
+
+    @staticmethod
+    def _generate_state_cookie(cookie: SiteCookie) -> StateCookie:
+        """
+        Generate a cookie as storage_state of Playwright has it.
+        """
+        return StateCookie(
+            name=cookie.name,
+            value=cookie.value,
+            domain=cookie.domain,
+            path=cookie.path,
+            expires=cookie.expires,
+            http_only=cookie.is_http_only,
+            secure=cookie.is_secure,
+            same_site=cookie.same_site,
+            partition_key=cookie.partition_site,
+            has_cross_site_ancestor=(
+                cookie.has_cross_site_ancestor
+                if cookie.partition_site
+                else None
+            ),
+        )
+
+    def generate_state(self, read_cookies: ProfileCookies) -> StorageState:
+        """
+        Generate the storage_state of a profile.
         """
         return StorageState(
             cookies=[
-                StateCookie(
-                    name=cookie.name,
-                    value=cookie.value,
-                    domain=cookie.domain,
-                    path=cookie.path,
-                    expires=cookie.expires,
-                    http_only=cookie.is_http_only,
-                    secure=cookie.is_secure,
-                    same_site=cookie.same_site,
-                    partition_key=cookie.partition_site,
-                    has_cross_site_ancestor=(
-                        cookie.has_cross_site_ancestor
-                        if cookie.partition_site
-                        else None
-                    ),
-                )
-                for cookie in cookies
+                self._generate_state_cookie(cookie)
+                for cookie in read_cookies.cookies
             ],
+            bound_sites=read_cookies.bound_sites,
+            unreadable_count=read_cookies.unreadable_count,
         )
 
     @staticmethod
@@ -525,6 +573,19 @@ class CookieFileWriter:
 
         return '\t'.join(columns)
 
+    @staticmethod
+    def count_left_out(
+        cookies: list[SiteCookie],
+        cookie_format: CookieFormat,
+    ) -> int:
+        """
+        Count the partitioned cookies, cookies.txt has no place for them.
+        """
+        if cookie_format is not CookieFormat.NETSCAPE:
+            return 0
+
+        return sum(bool(cookie.partition_site) for cookie in cookies)
+
     def write(
         self,
         cookies: list[SiteCookie],
@@ -547,10 +608,13 @@ class CookieFileWriter:
             for cookie in cookies
         ]
         if cookie_format is CookieFormat.PLAYWRIGHT:
-            content = self.generate_state(cookies).model_dump(
+            state: StorageState = self.generate_state(
+                ProfileCookies(cookies=cookies, bound_sites=[]),
+            )
+            content = state.model_dump(
                 by_alias=True,
                 exclude_none=True,
-                exclude={'bound_sites'},
+                include={'cookies', 'origins'},
             )
 
-        return json.dumps(content, ensure_ascii=False, indent=2)
+        return f'{json.dumps(content, ensure_ascii=False, indent=2)}\n'

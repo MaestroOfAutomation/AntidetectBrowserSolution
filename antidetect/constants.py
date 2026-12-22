@@ -189,6 +189,8 @@ SECURE_COOKIE_PREFIXES: tuple[str, ...] = ('__host-', '__secure-', '__http-')
 HTTP_ONLY_COOKIE_PREFIXES: tuple[str, ...] = ('__http-', '__host-http-')
 COOKIE_HOST_PATTERN = r'[a-z0-9_-]+(\.[a-z0-9_-]+)*'
 COOKIE_REFUSED_PATTERN = r'[\x00-\x1f\x7f;\ud800-\udfff]'
+# '[{"name": "sid", ...', '.shop.example' with TRUE after a tab. A path has no such thing.
+COOKIE_TEXT_PATTERN = r'^\s*([\[{]|$)|[\n\t;]'
 COOKIE_HEADER_PATTERN = r'(cookie:\s*)?[^\s=;<>]+=[^;]*(;|$)'
 COOKIE_SIZE_LIMIT = 4096
 COOKIE_PATH_SIZE_LIMIT = 1024

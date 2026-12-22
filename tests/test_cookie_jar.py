@@ -8,62 +8,34 @@ import time
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from loguru import logger
 from patchright.async_api import Error as PlaywrightError
 
 from antidetect.browser import ChromeProcess
-from antidetect.constants import CHECK_PROXY, CHROME_EPOCH_OFFSET_US
+from antidetect.constants import CHECK_PROXY
 from antidetect.cookie_files import CookieFileParser
 from antidetect.cookie_jar import SiteFilter, UnreadableCookiesError
-from antidetect.launcher import BrowserSession, Launcher
+from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager, ProfileOpenElsewhereError
-from antidetect.structures import HistoryEventKind, Profile, SavedCookies, SiteCookie
-
-SECRET = 'invented-login'
-OLD_FILE = 'Default/Cookies'
-NEW_FILE = 'Default/Network/Cookies'
-TABLES = """
-CREATE TABLE meta(key LONGVARCHAR NOT NULL UNIQUE PRIMARY KEY, value LONGVARCHAR);
-CREATE TABLE cookies(host_key TEXT, name TEXT, value TEXT, has_expires INTEGER, expires_utc INTEGER, last_update_utc INTEGER);
-"""
-
-
-def write_cookies(path: Path, cookies: list[dict], version: int = 24, changed_names: set[str] = frozenset()):
-    """Пишет файл cookies так, как его оставляет Chrome: сроки в микросекундах с 1601 года."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.unlink(missing_ok=True)
-    now_us = int(time.time() * 1_000_000) + CHROME_EPOCH_OFFSET_US
-    with closing(sqlite3.connect(path)) as connection, connection:
-        connection.executescript(TABLES)
-        connection.execute("INSERT INTO meta VALUES ('version', ?)", (version,))
-        connection.executemany(
-            'INSERT INTO cookies VALUES (?, ?, ?, ?, ?, ?)',
-            [
-                (
-                    cookie['domain'],
-                    cookie['name'],
-                    cookie['value'],
-                    cookie['expires'] > 0,
-                    int(cookie['expires'] * 1_000_000) + CHROME_EPOCH_OFFSET_US if cookie['expires'] > 0 else 0,
-                    now_us if cookie['name'] in changed_names else 1,
-                )
-                for cookie in cookies
-            ],
-        )
-
-
-def read_file(path: Path) -> dict[str, str]:
-    """Значения cookies файла по именам."""
-    with closing(sqlite3.connect(path)) as connection:
-        return dict(connection.execute('SELECT name, value FROM cookies'))
-
-
-def make_cookie(name: str, domain: str = 'shop.example', **fields) -> dict:
-    """Одна cookie, какой её отдаёт Storage.getCookies."""
-    return {'name': name, 'value': SECRET, 'domain': domain, 'path': '/', 'expires': -1, 'httpOnly': True, 'secure': True, **fields}
+from antidetect.structures import (
+    HistoryEventKind,
+    Profile,
+    ProfileCookies,
+    SavedCookies,
+    SiteCookie,
+)
+from tests.cookie_browser import (
+    NEW_FILE,
+    OLD_FILE,
+    SECRET,
+    FakeBrowser,
+    fake_launches,
+    make_cookie,
+    read_file,
+    write_cookies,
+)
 
 
 def snapshot(path: Path) -> dict[str, bytes]:
@@ -75,123 +47,10 @@ def snapshot(path: Path) -> dict[str, bytes]:
     }
 
 
-class FakeBrowser:
-    """
-    Браузер без процесса: читает cookies из файла копии, отвечает на Storage.* и при закрытии пишет файл.
-    """
-
-    def __init__(self):
-        self.cookies: list[dict] = []
-        self.launches: list[dict] = []
-        self.changed_names: set[str] = set()
-        self.foreign_domains: set[str] = set()
-        self.dropped_names: set[str] = set()
-        self.refused_names: set[str] = set()
-        self.lost_names: set[str] = set()
-        self.bound_answer: list[dict] | None = None
-        self.new_file: str = OLD_FILE
-        self.state: dict = {}
-        self.failure: BaseException | None = None
-        self.gate: asyncio.Event = asyncio.Event()
-        self.gate.set()
-        self.is_killed: bool = False
-        self.on_close: Callable[[], None] = lambda: None
-
-    def find_file(self, browser_path: Path) -> Path:
-        """Файл cookies папки, а в новой папке место, где его заведёт эта система."""
-        names = [name for name in (NEW_FILE, OLD_FILE) if (browser_path / name).exists()]
-
-        return browser_path / (names[0] if names else self.new_file)
-
-    @staticmethod
-    def has_table(path: Path) -> bool:
-        """Файл бывает и пустым."""
-        with closing(sqlite3.connect(path)) as connection:
-            return bool(connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'cookies'").fetchone())
-
-    def set_cookies(self, given: list[dict]):
-        """Как Chrome: одна негодная cookie, и из всей пачки не принята ни одна."""
-        if self.refused_names & {cookie['name'] for cookie in given}:
-            raise PlaywrightError('CDPSession.send: Protocol error (Storage.setCookies): Invalid cookie fields')
-
-        for raw_cookie in given:
-            cookie = {**raw_cookie, 'path': raw_cookie['path'].replace(' ', '%20')}
-            key = (cookie['name'], cookie['domain'], cookie['path'])
-            self.cookies = [old for old in self.cookies if (old['name'], old['domain'], old['path']) != key]
-            if cookie.get('expires') != 1.0 and cookie['name'] not in self.lost_names:
-                self.cookies.append(make_cookie(**cookie))
-                self.changed_names.add(cookie['name'])
-
-    async def open_devtools(self, _page: str | None = None) -> SimpleNamespace:
-        """Сессия DevTools браузера или вкладки."""
-        handlers = {}
-
-        async def send(method: str, parameters: dict | None = None) -> dict:
-            if method == 'Storage.getCookies':
-                return {'cookies': self.cookies}
-
-            if method == 'Storage.setCookies':
-                self.set_cookies(parameters['cookies'])
-            elif self.bound_answer is not None:
-                handlers['Network.deviceBoundSessionsAdded']({'sessions': self.bound_answer})
-
-            return {}
-
-        async def detach():
-            handlers.clear()
-
-        return SimpleNamespace(send=send, detach=detach, on=handlers.__setitem__)
-
-    def open_session(self) -> SimpleNamespace:
-        """Сессия, у которой есть вкладка и DevTools."""
-        return SimpleNamespace(
-            closed=asyncio.Event(),
-            context=SimpleNamespace(
-                pages=['page'],
-                new_cdp_session=self.open_devtools,
-                browser=SimpleNamespace(new_browser_cdp_session=self.open_devtools),
-            ),
-        )
-
-    async def launch(self, _launcher: Launcher, **options) -> SimpleNamespace:
-        """Запуск в копии: файл прочитан, того, что браузер не может прочитать, в памяти нет."""
-        self.launches.append(options)
-        await self.gate.wait()
-        if self.failure:
-            raise self.failure
-
-        path = self.find_file(options['user_data_dir'])
-        if path.exists() and self.has_table(path):
-            with closing(sqlite3.connect(path)) as connection:
-                rows = connection.execute('SELECT host_key, name, value, has_expires, expires_utc FROM cookies').fetchall()
-            self.cookies = [
-                make_cookie(name, domain, value=value, expires=(expires - CHROME_EPOCH_OFFSET_US) / 1_000_000 if has_expires else -1)
-                for domain, name, value, has_expires, expires in rows
-                if domain not in self.foreign_domains and name not in self.dropped_names
-            ]
-
-        return self.open_session()
-
-    async def close(self, _launcher: Launcher, _session: SimpleNamespace):
-        """Закрытие: cookies из памяти уходят в файл."""
-        copy_path = self.launches[-1]['user_data_dir']
-        (copy_path / 'Local State').write_text(json.dumps(self.state), encoding='utf-8')
-        path = self.find_file(copy_path)
-        if not self.is_killed:
-            write_cookies(path, self.cookies, changed_names=self.changed_names)
-        elif not path.exists():
-            write_cookies(path, [])
-        self.on_close()
-
-
 @pytest.fixture
 def browser(monkeypatch: pytest.MonkeyPatch) -> FakeBrowser:
     """Подставной браузер вместо настоящего при каждом запуске."""
-    fake_browser = FakeBrowser()
-    monkeypatch.setattr(Launcher, 'launch', lambda launcher, **options: fake_browser.launch(launcher, **options))
-    monkeypatch.setattr(Launcher, 'close', lambda launcher, session: fake_browser.close(launcher, session))
-
-    return fake_browser
+    return fake_launches(monkeypatch)
 
 
 @pytest.fixture
@@ -257,8 +116,8 @@ def test_cookies_of_site(cookie: SiteCookie, site: str, is_listed: bool):
 
 def test_bound_logins_of_site():
     """Из привязанных входов в выгрузке одного сайта названы его вход, вход родителя и поддомена."""
-    bound_sites = ['accounts.shop.example', 'bank.example', 'shop.example', 'example']
-    assert SiteFilter({'shop.example'}).list_bound_sites(bound_sites) == ['accounts.shop.example', 'shop.example', 'example']
+    read_cookies = ProfileCookies(cookies=[], bound_sites=['accounts.shop.example', 'bank.example', 'shop.example', 'example'])
+    assert SiteFilter({'shop.example'}).narrow(read_cookies).bound_sites == ['accounts.shop.example', 'shop.example', 'example']
 
 
 async def test_read_leaves_folder_as_it_was(manager: ProfileManager, browser: FakeBrowser, folder: Path):

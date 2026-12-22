@@ -106,15 +106,18 @@ class SiteFilter:
         """
         return [cookie for cookie in cookies if self._is_chosen(cookie)]
 
-    def list_bound_sites(self, bound_sites: list[str]) -> list[str]:
+    def narrow(self, read_cookies: ProfileCookies) -> ProfileCookies:
         """
-        Return the sites with a bound login that are the chosen ones, above them or inside them.
+        Return what the sites get of the cookies and the bound logins of a profile.
         """
-        return [
-            site
-            for site in bound_sites
-            if site in self.parents or self._is_inside(site)
-        ]
+        return read_cookies._replace(
+            cookies=self.list_cookies(read_cookies.cookies),
+            bound_sites=[
+                site
+                for site in read_cookies.bound_sites
+                if site in self.parents or self._is_inside(site)
+            ],
+        )
 
 
 class CookieJar:
