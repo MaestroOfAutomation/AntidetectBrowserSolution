@@ -22,6 +22,7 @@ from antidetect.gui.constants import (
     EVERY_PAGE_PATTERN,
     EXTENSION_FILE_SIZE_ERROR,
     EXTENSION_FILE_SIZE_LIMIT,
+    EXTENSION_FOLDER_ERROR,
     EXTENSION_NOTE_BY_PERMISSION,
     EXTENSION_TEXT_BY_PERMISSION,
     EXTENSION_TRUST_TEXT,
@@ -30,6 +31,7 @@ from antidetect.gui.constants import (
     MANIFEST_V2_TEXT,
     MISSING_FOLDER_NOTE,
     OLDER_EXTENSION_TEXT,
+    REMOTE_EXTENSION_FOLDER_ERROR,
     SHARED_EXTENSION_HINT,
     UNKNOWN_ERROR_TEXT,
 )
@@ -368,7 +370,14 @@ class AddExtensionDialog:
                 auto_upload=True,
             )
         self.upload.classes('hidden')
-        FileDrop.attach(dialog=self.dialog, upload=self.upload)
+        folder_problem: str = REMOTE_EXTENSION_FOLDER_ERROR
+        if self.state.is_local:
+            folder_problem = EXTENSION_FOLDER_ERROR
+        FileDrop.attach(
+            dialog=self.dialog,
+            upload=self.upload,
+            on_folder=partial(self._show_sources, folder_problem),
+        )
         self.dialog.on('hide', self.dialog.delete)
         self._show_sources()
         self.dialog.open()

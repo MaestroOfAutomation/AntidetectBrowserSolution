@@ -272,11 +272,14 @@ async def test_file_opens_import(manager: ProfileManager):
 
 
 async def test_one_of_two_dropped_files_named(manager: ProfileManager, toasts: list[str]):
-    """Бросили два файла: окно берёт первый и говорит об этом, а не молчит о втором."""
+    """Бросили два файла: окно берёт первый и говорит об этом. Бросили папку: говорит, что нужен файл."""
     async with open_window(manager) as user:
         await user.should_see(ui.upload)
         user.find(ui.dialog).trigger('drop', 'one.json')
-    assert toasts == ['One file at a time: one.json is taken.']
+        assert toasts == ['One file at a time: one.json is taken.']
+        user.find(ui.dialog).trigger('drop', '')
+        await user.should_see(ui.textarea)
+        assert find_one(user, ui.textarea).error == 'This is a folder: drop the file with the cookies.'
 
 
 async def test_open_browser_keeps_its_window(manager: ProfileManager, browser: FakeBrowser):

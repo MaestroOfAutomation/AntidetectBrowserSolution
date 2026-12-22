@@ -686,22 +686,34 @@ class FileDrop:
     """
 
     @staticmethod
-    def _name_taken_file(event: GenericEventArguments):
+    def _answer(
+        on_folder: Callable[[], None],
+        event: GenericEventArguments,
+    ):
         """
-        Say which one of several dropped files the upload takes.
+        Say which one of several dropped files the upload takes, a folder has no name here.
         """
+        if not event.args:
+            on_folder()
+            return
+
         Toast.show(f'One file at a time: {event.args} is taken.')
 
     @classmethod
-    def attach(cls, dialog: ui.dialog, upload: ui.upload):
+    def attach(
+        cls,
+        dialog: ui.dialog,
+        upload: ui.upload,
+        on_folder: Callable[[], None],
+    ):
         """
-        Give the files that are dropped on a dialog to an upload.
+        Give the files that are dropped on a dialog to an upload, on_folder answers a folder.
         """
         # Chrome opens a dropped file in place of the app without it.
         dialog.on('dragover', js_handler='(event) => event.preventDefault()')
         dialog.on(
             'drop',
-            handler=cls._name_taken_file,
+            handler=partial(cls._answer, on_folder),
             js_handler=FILE_DROP_HANDLER.replace('UPLOAD_ID', str(upload.id)),
         )
 

@@ -626,6 +626,7 @@ COOKIE_IMPORT_STOPS_TEXT = (
 COOKIE_SITE_ERROR = 'The profile has no cookies of this site.'
 COOKIE_FILE_SIZE_LIMIT = 50_000_000
 COOKIE_FILE_SIZE_ERROR = 'The file is over 50 MB. Export only the sites that you need.'
+COOKIE_FOLDER_ERROR = 'This is a folder: drop the file with the cookies.'
 COOKIES_PLACEHOLDER = 'Paste cookies here or drop a file'
 COOKIES_HINT = (
     'JSON of Cookie-Editor or EditThisCookie, a Playwright storage state, or cookies.txt.'
@@ -656,6 +657,8 @@ FILE_DROP_HANDLER = """(event) => {
   const files = event.dataTransfer.files;
   if (!files.length) return;
   event.preventDefault();
+  const first = [...event.dataTransfer.items].find((item) => item.kind === 'file');
+  if (first?.webkitGetAsEntry()?.isDirectory) return emit('');
   if (files.length > 1) emit(files[0].name);
   getElement(UPLOAD_ID).$refs.qRef.addFiles(files);
 }"""
@@ -663,6 +666,8 @@ FILE_PICK_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.pickFiles()'
 
 EXTENSION_FILE_SIZE_LIMIT = 100_000_000
 EXTENSION_FILE_SIZE_ERROR = 'The file is over 100 MB. Unpack it and write the path of its folder.'
+EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: write its path or drop a .zip of it.'
+REMOTE_EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: drop a .zip of it.'
 # '<all_urls>', '*://*/*', 'https://*/' in the permissions of an extension.
 EVERY_PAGE_PATTERN = r'<all_urls>|(\*|https?)://\*/.*'
 EXTENSIONS_HINT = (

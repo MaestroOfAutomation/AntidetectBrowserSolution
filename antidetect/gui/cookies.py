@@ -28,6 +28,7 @@ from antidetect.gui.api_constants import MEDIA_TYPE_BY_COOKIE_FORMAT
 from antidetect.gui.constants import (
     COOKIE_FILE_SIZE_ERROR,
     COOKIE_FILE_SIZE_LIMIT,
+    COOKIE_FOLDER_ERROR,
     COOKIE_FORMAT_HINT_BY_NAME,
     COOKIE_FORMAT_TITLE_BY_NAME,
     COOKIE_PASTE_HANDLER,
@@ -828,13 +829,13 @@ class CookiesDialog:
         if import_view:
             await import_view.take_file(content)
 
-    def _refuse_file(self):
+    def _refuse_file(self, problem: str):
         """
-        Say that a file is too big.
+        Show the import with what is wrong with a file.
         """
         import_view: CookieImport | None = self._find_import()
         if import_view:
-            import_view.show_problem(COOKIE_FILE_SIZE_ERROR)
+            import_view.show_problem(problem)
 
     async def show(self):
         """
@@ -845,11 +846,18 @@ class CookiesDialog:
             self.upload = ui.upload(
                 max_file_size=COOKIE_FILE_SIZE_LIMIT,
                 on_upload=self._take_file,
-                on_rejected=self._refuse_file,
+                on_rejected=partial(
+                    self._refuse_file,
+                    COOKIE_FILE_SIZE_ERROR,
+                ),
                 auto_upload=True,
             )
         self.upload.classes('hidden')
-        FileDrop.attach(dialog=self.dialog, upload=self.upload)
+        FileDrop.attach(
+            dialog=self.dialog,
+            upload=self.upload,
+            on_folder=partial(self._refuse_file, COOKIE_FOLDER_ERROR),
+        )
         self.dialog.on('hide', self._finish)
         self.dialog.open()
         await self._read()

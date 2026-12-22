@@ -237,6 +237,17 @@ async def test_folder_added_by_path(manager: ProfileManager, tmp_path: Path):
         await user.should_see('Add Sample Wallet 1.2.0?')
 
 
+@pytest.mark.parametrize(('is_local', 'advice'), [(True, 'write its path or drop a .zip of it.'), (False, 'drop a .zip of it.')])
+async def test_dropped_folder_has_answer(manager: ProfileManager, is_local: bool, advice: str):
+    """Chrome не отдаёт странице брошенную папку: окно не молчит, а говорит, как её дать."""
+    async with open_editor(manager, is_local=is_local) as user:
+        press(user, 'Add extension…')
+        await user.should_see('Add an extension')
+        dialog = max(user.find(ui.dialog).elements, key=lambda element: element.id)
+        UserInteraction(user=user, elements={dialog}, target=None).trigger('drop', '')
+        await user.should_see(f'A folder cannot be dropped here: {advice}')
+
+
 async def test_path_in_quotes(manager: ProfileManager, tmp_path: Path):
     """Проводник Windows копирует путь в кавычках: окно их снимает."""
     make_folder(tmp_path / 'my extension')
