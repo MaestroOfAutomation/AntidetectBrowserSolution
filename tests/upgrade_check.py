@@ -106,6 +106,7 @@ class UpgradeCheck:
             self.data_path = Path.home() / '.antidetect-browser-solution'
             self.bundle_path = Path.home() / 'Applications' / 'AntidetectBrowserSolution.app'
         self.log_path = self.data_path / 'logs' / 'update.log'
+        self.output_path = self.work_path / 'app.log'
         self.tool_path = Path(self.run('uv', 'tool', 'dir').strip()) / 'antidetect'
         site = ThreadingHTTPServer(('127.0.0.1', 0), Site)
         threading.Thread(target=site.serve_forever, daemon=True).start()
@@ -184,13 +185,14 @@ class UpgradeCheck:
             self.run(self.determine_program('antidetect'), 'shortcut')
 
     def read_logs(self) -> str:
-        """Возвращает журналы приложения и обновления."""
+        """Возвращает журналы приложения и обновления, вывод приложения и его процессы."""
         texts = [
             f'== {path.name}\n{path.read_text(encoding="utf-8", errors="replace")[-3000:]}'
-            for path in sorted(self.log_path.parent.glob('*.log'))
+            for path in [*sorted(self.log_path.parent.glob('*.log')), self.output_path]
+            if path.exists()
         ]
 
-        return '\n'.join(texts)
+        return '\n'.join([*texts, '== processes', *self.find_processes()])
 
     def wait_until(self, what: str, is_done: Callable[[], bool], timeout_s: float = 60.0):
         """Ждёт события, а не дождался, показывает журналы приложения."""
@@ -237,14 +239,16 @@ class UpgradeCheck:
         command = [str(self.determine_program('antidetect-gui'))]
         if self.bundle_path:
             env_options = [option for pair in env.items() for option in ('--env', '='.join(pair))]
-            command = ['open', '-n', *env_options, str(self.bundle_path)]
-        subprocess.Popen(
-            command,
-            env=os.environ | env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+            output_options = ['--stdout', str(self.output_path), '--stderr', str(self.output_path)]
+            command = ['open', '-n', *output_options, *env_options, str(self.bundle_path)]
+        with self.output_path.open('ab') as output:
+            subprocess.Popen(
+                command,
+                env=os.environ | env,
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=output,
+            )
         self.wait_until('the app answers', lambda: bool(self.find_status_by_name()))
 
     def open_page(self) -> Page:
