@@ -63,6 +63,9 @@ Before the first start of a new release the app copies profiles, proxies and set
 `backups/before-<version>` of the data folder. `README.txt` there says how to take them back. The copy
 has the passwords of your proxies and no cookies: delete it when everything works.
 
+The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
+`logs/gui.log`: the app offers once to delete the old logs, and the **Logs** page does it later.
+
 A checkout updates itself on start. The check is one request to `pypi.org/pypi/antidetect/json`
 and one to the releases of this repository on GitHub, without your profiles or settings.
 A switch in Settings → Behaviour turns it off.

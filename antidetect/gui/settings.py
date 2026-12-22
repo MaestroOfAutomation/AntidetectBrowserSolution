@@ -18,8 +18,11 @@ from antidetect.gui.constants import (
     BROWSER_HINT_BY_KIND,
     BROWSER_TITLE_BY_KIND,
     CHROME_DOWNLOAD_URL,
+    DELETE_LOGS_TITLE,
     LOG_LINES_LIMIT,
     MODEL_MISSING_TEXT,
+    OLD_LOGS_CONFIRM_TEXT,
+    OLD_LOGS_TEXT,
     RELEASES_URL,
     SYSTEM_TITLE_BY_PLATFORM,
     TYPED_SETTINGS_FIELDS,
@@ -30,6 +33,7 @@ from antidetect.gui.structures import FormValues, SettingsForm
 from antidetect.gui.widgets import (
     Buttons,
     CodeBlock,
+    ConfirmDialog,
     FolderOpener,
     PropertySheet,
     SaveStatus,
@@ -519,7 +523,34 @@ class LogsPage:
         self.state: GuiState = state
         self.log_view: ui.log | None = None
         self.empty_label: ui.label | None = None
+        self.old_logs_bar: ui.element | None = None
         self.shown_count: int = 0
+
+    def _delete_old_logs(self):
+        """
+        Delete the logs of versions before 3.0.2.
+        """
+        try:
+            for path in self.state.list_old_logs():
+                path.unlink(missing_ok=True)
+
+        except OSError as error:
+            Toast.error(f'The old logs are not deleted: {error}')
+            return
+
+        self.old_logs_bar.set_visibility(False)
+        Toast.show('Old logs deleted.')
+
+    def ask_delete(self):
+        """
+        Ask before deleting the old logs.
+        """
+        ConfirmDialog.show(
+            title='Delete the old logs?',
+            text=OLD_LOGS_CONFIRM_TEXT,
+            button_title='Delete',
+            on_confirm=self._delete_old_logs,
+        )
 
     def _pull_lines(self):
         """
@@ -541,6 +572,10 @@ class LogsPage:
         """
         with ui.element('div').classes('page-header'):
             ui.label('Logs').classes('page-title')
+        with ui.element('div').classes('notice-bar') as self.old_logs_bar:
+            ui.label(OLD_LOGS_TEXT)
+            Buttons.link(DELETE_LOGS_TITLE, on_click=self.ask_delete)
+        self.old_logs_bar.set_visibility(bool(self.state.list_old_logs()))
         self.empty_label = ui.label('Nothing logged yet.').classes('muted px-4')
         self.log_view = ui.log(max_lines=LOG_LINES_LIMIT).classes('mono')
         self._pull_lines()

@@ -63,7 +63,9 @@ DATA_PATH_ENV = 'ANTIDETECT_HOME'
 NO_SANDBOX_ENV = 'ANTIDETECT_NO_SANDBOX'
 TOKEN_ENV = 'ANTIDETECT_TOKEN'
 LOGS_DIR = 'logs'
-GUI_LOG_FILE = 'gui.log'
+GUI_LOG_FILE = 'app.log'
+# Version 2.10 wrote 'Proxy-Authorization: Basic ...' of proxies there.
+OLD_GUI_LOGS = 'gui*.log'
 NATIVE_WINDOW_PLATFORMS: frozenset[str] = frozenset({
     'win32',
     'darwin',

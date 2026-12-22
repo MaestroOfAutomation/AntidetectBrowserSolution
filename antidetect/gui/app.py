@@ -29,6 +29,7 @@ from antidetect.gui.constants import (
     DARK_MODE_BY_THEME,
     DARK_PAGE_COLOR,
     DARK_SURFACE_COLOR,
+    DELETE_LOGS_TITLE,
     DOUBLE_CLICK_SCRIPT,
     HELP_LINKS,
     LIGHT_ACCENT_COLOR,
@@ -36,6 +37,7 @@ from antidetect.gui.constants import (
     LIGHT_OK_COLOR,
     LIGHT_WARN_COLOR,
     NATIVE_WINDOW_SIZE,
+    OLD_LOGS_TEXT,
     REFRESH_INTERVAL_S,
     RELEASES_URL,
     SHORTCUTS_SCRIPT,
@@ -96,6 +98,7 @@ class GuiShell:
         )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
+        self.logs_page: LogsPage = LogsPage(state)
         self.item_by_page: dict[str, SideItem] = {}
         self.running_label: ui.label | None = None
         self.update_item: SideItem | None = None
@@ -264,6 +267,12 @@ class GuiShell:
             link_title='What is new',
             url=f'{RELEASES_URL}/tag/v{__version__}',
         )
+        if self.state.list_old_logs():
+            Toast.show_button(
+                text=OLD_LOGS_TEXT,
+                button_title=DELETE_LOGS_TITLE,
+                on_click=self.logs_page.ask_delete,
+            )
 
     def _reopen_profiles(self):
         """
@@ -394,7 +403,7 @@ class GuiShell:
                     api_token=self.api_token,
                 ).render()
             with ui.tab_panel('logs').props('tabindex=-1'):
-                LogsPage(self.state).render()
+                self.logs_page.render()
 
     @staticmethod
     def _report_copy(event: GenericEventArguments):

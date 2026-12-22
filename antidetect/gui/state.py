@@ -7,7 +7,7 @@ from loguru import logger
 
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
-from antidetect.constants import LOGS_DIR, UPDATE_LOG_FILE
+from antidetect.constants import LOGS_DIR, OLD_GUI_LOGS, UPDATE_LOG_FILE
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
@@ -91,6 +91,14 @@ class GuiState:
             return ''
 
         return ' '.join(line for line in lines[1:] if not line.startswith('Exit code: '))[-400:]
+
+    def list_old_logs(self) -> list[Path]:
+        """
+        Return the logs of versions before 3.0.2.
+        """
+        logs_path: Path = self.manager.store.data_path / LOGS_DIR
+
+        return list(logs_path.glob(OLD_GUI_LOGS))
 
     def mark_changed(self):
         """

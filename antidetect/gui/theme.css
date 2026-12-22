@@ -339,6 +339,7 @@ tr:hover .tag { background: var(--bg); }
                 border-radius: 6px; font-size: 12px; }
 .nicegui-log, .nicegui-log * { white-space: pre-wrap; overflow-wrap: anywhere; }
 .nicegui-log { flex: 1 1 0; height: auto; margin: 0 16px 16px; width: calc(100% - 32px); background: var(--bg-side); outline: none; }
+.q-tab-panel > .notice-bar { flex: none; margin: 0 16px 8px; width: calc(100% - 32px); }
 .settings { max-width: 720px; display: flex; flex-direction: column; }
 .settings-section { padding: 24px 0; border-top: 1px solid var(--line); display: flex;
                     flex-direction: column; gap: 8px; }

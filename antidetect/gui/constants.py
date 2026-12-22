@@ -206,6 +206,12 @@ CHECK_GOOD_TEXT = (
     'A page sees the device and the place of this profile. A site also judges the IP and what you '
     'do there.'
 )
+OLD_LOGS_TEXT = 'Old logs can hold proxy passwords.'
+OLD_LOGS_CONFIRM_TEXT = (
+    'Versions before 3.0 could write proxy passwords there. Change these passwords if you sent a '
+    'log to anyone.'
+)
+DELETE_LOGS_TITLE = 'Delete old logs…'
 CHECK_LIMIT_TEXT = 'A site also judges the IP and what you do there. This check cannot tell that.'
 CHECK_USED_PROXY_TEXT = (
     'An open browser uses this proxy: the check left it alone and took the last known exit IP.'

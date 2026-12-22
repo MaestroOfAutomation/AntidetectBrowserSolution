@@ -17,7 +17,7 @@ from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
 from antidetect.geo import GeoLookupError
 from antidetect.gui.app import GuiServer, GuiShell
-from antidetect.gui.constants import OWN_IP_PLACE, RELEASES_URL, RISK_TEXT_BY_NAME
+from antidetect.gui.constants import OLD_LOGS_TEXT, OWN_IP_PLACE, RELEASES_URL, RISK_TEXT_BY_NAME
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
@@ -472,6 +472,22 @@ def test_update_is_announced_once(state: GuiState, monkeypatch: pytest.MonkeyPat
     assert links == [f'Updated to {__version__}. {RELEASES_URL}/tag/v{__version__}']
     assert not state.manager.store.is_updated()
     assert not Store(state.manager.store.data_path).is_updated()
+
+
+@pytest.mark.parametrize('log_name', ['gui.log', 'app.log'])
+def test_update_offers_to_delete_logs(state: GuiState, monkeypatch: pytest.MonkeyPatch, log_name: str):
+    """После обновления приложение один раз предлагает удалить логи прошлых версий, а без них молчит."""
+    offers: list[str] = []
+    monkeypatch.setattr(Toast, 'show_link', lambda text, link_title, url: None)
+    monkeypatch.setattr(Toast, 'show_button', lambda text, button_title, on_click: offers.append(text))
+    logs_path = state.update_log_path.parent
+    logs_path.mkdir(parents=True)
+    logs_path.joinpath(log_name).touch()
+    state.updated_to = __version__
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    shell._show_update_result()
+    shell._show_update_result()
+    assert offers == ([OLD_LOGS_TEXT] if log_name == 'gui.log' else [])
 
 
 async def test_bulk_start_counts_failures(state: GuiState, monkeypatch: pytest.MonkeyPatch, toasts: list[str]):
