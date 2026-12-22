@@ -473,11 +473,16 @@ class CookieFileParser:
         """
         Parse the bytes of a file, PowerShell 5.1 writes UTF-16 with '>'.
         """
+        if not content.strip():
+            raise CookieFormatError('The file is empty. Export the cookies again.')
+
         try:
             text: str = content.decode(json.detect_encoding(content))
 
         except UnicodeDecodeError:
-            raise CookieFormatError('This file is not a text.') from None
+            raise CookieFormatError(
+                'This file is not a text in UTF-8. Save it as UTF-8 or choose another file.',
+            ) from None
 
         return self.parse_text(text)
 

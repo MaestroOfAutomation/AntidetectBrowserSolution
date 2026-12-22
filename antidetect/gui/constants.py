@@ -626,7 +626,7 @@ COOKIE_IMPORT_STOPS_TEXT = (
 )
 COOKIE_SITE_ERROR = 'The profile has no cookies of this site.'
 COOKIE_FILE_SIZE_LIMIT = 50_000_000
-COOKIE_FILE_SIZE_ERROR = 'The file is over 50 MB.'
+COOKIE_FILE_SIZE_ERROR = 'The file is over 50 MB. Export only the sites that you need.'
 COOKIES_PLACEHOLDER = 'Paste cookies here or drop a file'
 COOKIES_HINT = (
     'JSON of Cookie-Editor or EditThisCookie, a Playwright storage state, or cookies.txt.'

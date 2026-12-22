@@ -378,7 +378,7 @@ def test_partitioned_cookies_left_out_of_txt(monkeypatch, tmp_path: Path, browse
 
 @pytest.mark.parametrize(('content', 'text'), [
     (f'Cookie: sid={SECRET}', 'error: This is a Cookie header'),
-    ('', 'error: There are no cookies in an empty text.'),
+    ('', 'error: The file is empty. Export the cookies again.'),
     (json.dumps([make_cookie('late', expires=5)]), 'Saved 0 cookies in shop-1, skipped 1\n  ? 1: late of shop.example: it has expired\n'),
 ])
 def test_failed_import_exits_1(monkeypatch, tmp_path: Path, browser: FakeBrowser, capsys: pytest.CaptureFixture, content: str, text: str):

@@ -237,10 +237,21 @@ def test_parse_refuses_other_texts(parser, text, error):
     assert str(raised.value) == error
 
 
-def test_parse_refuses_binary_file(parser):
-    """Архив вместо выгрузки."""
-    with pytest.raises(CookieFormatError, match='This file is not a text'):
-        parser.parse_file(b'PK\x03\x04\xff\xfe\x00\x01\x02')
+@pytest.mark.parametrize(
+    ('content', 'error'),
+    [
+        (b'PK\x03\x04\xff\xfe\x00\x01\x02', 'This file is not a text in UTF-8. Save it as UTF-8 or choose another file.'),
+        ('[{"name": "корзина"}]'.encode('cp1251'), 'This file is not a text in UTF-8. Save it as UTF-8 or choose another file.'),
+        (b'', 'The file is empty. Export the cookies again.'),
+        (b'\r\n', 'The file is empty. Export the cookies again.'),
+    ],
+)
+def test_parse_refuses_other_files(parser, content: bytes, error: str):
+    """Архив, старая кодировка и пустой файл вместо выгрузки: ошибка говорит, что сделать."""
+    with pytest.raises(CookieFormatError) as raised:
+        parser.parse_file(content)
+
+    assert str(raised.value) == error
 
 
 @pytest.mark.parametrize('cookie_format', [CookieFormat.JSON, CookieFormat.PLAYWRIGHT])

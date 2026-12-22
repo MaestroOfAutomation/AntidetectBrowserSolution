@@ -266,7 +266,7 @@ async def test_file_opens_import(manager: ProfileManager):
         await user.should_see('JSON: 1 cookie of shop.example')
         await give_file(user=user, content=b'PK\x03\x04\xff\xfe')
         await user.should_see(ui.textarea)
-        assert find_one(user, ui.textarea).error == 'This file is not a text.'
+        assert find_one(user, ui.textarea).error.startswith('This file is not a text in UTF-8.')
         user.find(ui.upload).trigger('rejected')
         await wait_for(lambda: find_one(user, ui.textarea).error == COOKIE_FILE_SIZE_ERROR)
 
