@@ -359,8 +359,8 @@ window and once without shows two screens: use one way for one account.
 What a site can still notice without a window:
 
 - Everywhere Chrome refuses permission prompts at once.
-- On Linux there is no WebGL, also on a computer with a graphics card, the keyboard has one key more
-  (`IntlYen`), and full screen fails after a page has called `print()`, until the next start.
+- On Linux there is no WebGL, also on a computer with a graphics card, and the keyboard has one key more
+  (`IntlYen`). In Google Chrome full screen fails after a page has called `print()`, until the next start.
 - On macOS and Windows some requests carry empty `Sec-CH-UA-Arch` and `Sec-CH-UA-Platform-Version` when the
   site asks for them: those that a page sends while it is left (`navigator.sendBeacon`, `fetch` with
   `keepalive`), the first one of a tab that a link with `target=_blank` opens, and those of a service worker
