@@ -1,6 +1,7 @@
 """Распакованные расширения: что берётся из архива и папки, откуда постоянный id и что грузит каждый профиль."""
 
 import base64
+import errno
 import json
 import shutil
 import stat
@@ -506,6 +507,25 @@ def test_unknown_name_refused(store: Store):
     with pytest.raises(ExtensionNotFoundError, match='no extension "sample-walet". It has: sample-wallet'):
         ProfileWriter(store).create_profile(name='Shop', fields=fields)
     assert not store.list_profiles()
+
+
+def test_same_files_wait_for_nobody(store: Store, catalog: ExtensionCatalog):
+    """Сценарии, запущенные разом с тем же расширением, сравнивают его каждый сам, а не по очереди под замком."""
+    wallet = catalog.install(package=open_wallet(), is_shared=False)
+    with ThreadPoolExecutor() as pool, store.lock_extensions():
+        again = pool.submit(catalog.install, package=open_wallet(), is_shared=False)
+        assert again.result(timeout=5) == wallet
+
+
+def test_folder_that_goes_is_not_same(catalog: ExtensionCatalog, monkeypatch: pytest.MonkeyPatch):
+    """Другой сценарий ставит новую версию, пока этот сравнивает файлы: файл пропал из-под рук, это не ошибка, а другая версия."""
+    wallet = catalog.install(package=open_wallet(), is_shared=False)
+
+    def lose_file(_reader: ExtensionReader, folder: Path):
+        raise FileNotFoundError(errno.ENOENT, 'No such file or directory', str(folder / 'page.js'))
+
+    monkeypatch.setattr(ExtensionReader, 'read_folder', lose_file)
+    assert not catalog.is_same(package=open_wallet(), extension=wallet)
 
 
 def test_deleted_leaves_profiles(store: Store, catalog: ExtensionCatalog):

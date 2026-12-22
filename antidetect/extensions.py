@@ -206,7 +206,8 @@ class ExtensionCatalog:
                 ExtensionReader().read_folder(extension.path),
             )
 
-        except ExtensionFormatError:
+        except (ExtensionFormatError, OSError):
+            # Another process replaces the folder now: "No such file or directory: 'wallet/a.js'".
             return False
 
     def _generate_name(self, title: str) -> str:
@@ -292,10 +293,18 @@ class ExtensionCatalog:
 
     def install(self, package: ExtensionPackage, is_shared: bool) -> Extension:
         """
-        Add an extension, or put its files in place of the version that the app has.
+        Add an extension or its new version, the files that the app has already need no lock.
         """
+        old: Extension | None = self.find_twin(package)
+        if (
+            old
+            and (old.is_shared or not is_shared)
+            and self.is_same(package=package, extension=old)
+        ):
+            return old
+
         with self.store.lock_extensions():
-            old: Extension | None = self.find_twin(package)
+            old = self.find_twin(package)
             if not old:
                 return self.add(package=package, is_shared=is_shared)
 
