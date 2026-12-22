@@ -172,6 +172,33 @@ ENCRYPTED_COLUMNS: dict[str, tuple[str, str]] = {
     'Cookies': ('cookies', 'encrypted_value'),
     'Login Data': ('logins', 'password_value'),
 }
+# Chrome stores a cookie with one of these prefixes only with the fields that the prefix promises.
+HOST_COOKIE_PREFIX = '__host-'
+SECURE_COOKIE_PREFIXES: tuple[str, ...] = ('__host-', '__secure-', '__http-')
+HTTP_ONLY_COOKIE_PREFIXES: tuple[str, ...] = ('__http-', '__host-http-')
+COOKIE_HOST_PATTERN = r'[a-z0-9_-]+(\.[a-z0-9_-]+)*'
+COOKIE_REFUSED_PATTERN = r'[\x00-\x1f\x7f;]'
+COOKIE_HEADER_PATTERN = r'(cookie:\s*)?[^\s=;<>]+=[^;]*(;|$)'
+COOKIE_SIZE_LIMIT = 4096
+# Extensions write 'expirationDate', Playwright and Puppeteer 'expires', Selenium 'expiry'.
+COOKIE_DATE_KEYS: tuple[str, ...] = ('expirationDate', 'expires', 'expiry')
+SAME_SITE_BY_NAME: dict[str, str] = {
+    'strict': 'Strict',
+    'lax': 'Lax',
+    'none': 'None',
+    'no_restriction': 'None',
+}
+EXTENSION_SAME_SITE_BY_NAME: dict[str | None, str] = {
+    'Strict': 'strict',
+    'Lax': 'lax',
+    'None': 'no_restriction',
+    None: 'unspecified',
+}
+NETSCAPE_HEADER = '# Netscape HTTP Cookie File\n# https://curl.se/docs/http-cookies.html\n'
+NETSCAPE_HTTP_ONLY_MARK = '#HttpOnly_'
+# '.shop.example TRUE / TRUE 1800532535 sid a1', with tabs or, copied from a page, with spaces.
+NETSCAPE_LINE_PATTERN = r'\S+\s+(TRUE|FALSE)\s+/'
+NETSCAPE_COLUMN_COUNT = 10
 # "On startup: Continue where you left off". Chrome on Windows signs this setting and resets one
 # written into its files, so its own settings page writes it.
 RESTORE_ON_STARTUP_LAST = 1

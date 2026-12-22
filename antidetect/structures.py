@@ -1025,6 +1025,177 @@ class Proxy(NamedTuple):
         return self._replace(port=port, last_port=None)
 
 
+class CookieFormat(StrEnum):
+    """
+    Format of a file with cookies.
+    """
+    JSON = 'json'
+    PLAYWRIGHT = 'playwright'
+    NETSCAPE = 'netscape'
+
+
+class RawCookie(NamedTuple):
+    """
+    Fields of a cookie as a file has them, before any check.
+    """
+    item: int
+    name: JsonValue
+    value: JsonValue
+    domain: JsonValue
+    path: JsonValue
+    date: JsonValue
+    is_http_only: bool
+    is_secure: bool
+    same_site: JsonValue
+    is_host_only: bool | None = None
+    partition: JsonValue = None
+    has_cross_site_ancestor: bool | None = None
+
+
+class SiteCookie(NamedTuple):
+    """
+    Cookie that a browser keeps, its text has no value.
+    """
+    name: str
+    value: str
+    domain: str
+    path: str = '/'
+    expires: float = -1.0
+    is_http_only: bool = False
+    is_secure: bool = False
+    same_site: str | None = None
+    partition_site: str | None = None
+    has_cross_site_ancestor: bool = False
+
+    def __repr__(self) -> str:
+        return f'{self.name} of {self.domain}{self.path}'
+
+    @property
+    def key(self) -> tuple[str, str, str, str | None, bool]:
+        """
+        Return the fields that tell two cookies of a browser apart.
+        """
+        return (
+            self.name,
+            self.domain,
+            self.path,
+            self.partition_site,
+            self.has_cross_site_ancestor,
+        )
+
+    @property
+    def host(self) -> str:
+        """
+        Return the domain without its dot: '.shop.example' -> 'shop.example'.
+        """
+        return self.domain.removeprefix('.')
+
+    def is_related_to(self, site: str) -> bool:
+        """
+        Check if a site or its subdomains get the cookie, a partitioned one also inside the site.
+        """
+        partition_host: str = (self.partition_site or '').partition('://')[2]
+
+        return (
+            self.host == site
+            or self.host.endswith(f'.{site}')
+            or (self.domain.startswith('.') and site.endswith(self.domain))
+            or partition_host == site
+            or site.endswith(f'.{partition_host}')
+        )
+
+
+class StateCookie(BaseModel):
+    """
+    Cookie as storage_state() of Playwright returns it and add_cookies() takes it.
+    """
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str = Field(examples=['sid'])
+    value: str = Field(examples=['Zm9vYmFy'])
+    domain: str = Field(
+        description='The subdomains get a cookie with a leading dot too.',
+        examples=['shop.example'],
+    )
+    path: str = Field(examples=['/'])
+    expires: float = Field(
+        description='Unix time in seconds, -1 for a cookie that lives until the browser closes.',
+        examples=[1800532535],
+    )
+    http_only: bool = Field(alias='httpOnly')
+    secure: bool
+    same_site: str | None = Field(
+        default=None,
+        alias='sameSite',
+        description='Strict, Lax or None. Missing when the site did not set it.',
+        examples=['Lax'],
+    )
+    partition_key: str | None = Field(
+        default=None,
+        alias='partitionKey',
+        description='Site that a partitioned cookie works inside of.',
+        examples=['https://shop.example'],
+    )
+    has_cross_site_ancestor: bool | None = Field(
+        default=None,
+        alias='_crHasCrossSiteAncestor',
+        description='Whether a frame of another site set a partitioned cookie.',
+    )
+
+
+class StorageState(BaseModel):
+    """
+    Cookies of a profile, a script can give them to storage_state of Playwright.
+    """
+    cookies: list[StateCookie]
+    origins: list[JsonValue] = Field(
+        default=[],
+        description='Always empty: the app does not read localStorage.',
+    )
+    bound_sites: list[str] = Field(
+        default=[],
+        description=(
+            'Sites that tie the login to this profile: it stops working in another browser within '
+            'minutes.'
+        ),
+        examples=[['bank.example']],
+    )
+
+
+class SkippedCookie(BaseModel):
+    """
+    Given cookie that is not in the profile.
+    """
+    item: int = Field(
+        description='Number of the cookie in the list or of its line in the text, from 1.',
+        examples=[3],
+    )
+    name: str = Field(examples=['sid'])
+    domain: str = Field(examples=['shop.example'])
+    reason: str = Field(
+        description='Why the browser does not keep it, for a person.',
+        examples=['it has expired'],
+    )
+
+
+class SavedCookies(BaseModel):
+    """
+    Result of an import of cookies.
+    """
+    saved: int = Field(description='How many cookies the browser took.', examples=[41])
+    skipped: list[SkippedCookie] = Field(description='Given cookies that it did not take.')
+
+
+class ParsedCookies(NamedTuple):
+    """
+    Cookies of a file, the ones that no browser takes apart from the others.
+    """
+    cookie_format: CookieFormat
+    cookies: list[SiteCookie]
+    skipped: list[SkippedCookie]
+    storage_count: int = 0
+
+
 class PastedProxy(NamedTuple):
     """
     Line of a pasted list: a proxy and the link that changes its IP.
