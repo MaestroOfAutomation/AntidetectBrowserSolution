@@ -43,13 +43,13 @@ def test_public_arguments_become_impl_arguments():
     }
 
 
-def make_keyboard_humanizer(events: AsyncMock) -> PageHumanizer:
+def make_keyboard_humanizer(events: AsyncMock, settings: dict | None = None) -> PageHumanizer:
     """Страница, у которой myuri ведёт только клавиатуру, все вызовы видны в events."""
     myuri = pytest.importorskip('myuri')
 
     return PageHumanizer(
         page=SimpleNamespace(_impl_obj=events),
-        options=HumanizeOptions({'mouse': False, 'scroll': False}, seed=1),
+        options=HumanizeOptions({'mouse': False, 'scroll': False, 'settings': settings}, seed=1),
         os='windows',
         rng=myuri.make_rng(1),
         is_async=True,
@@ -85,3 +85,19 @@ async def test_fill_selects_old_text_without_keys():
     select_index = calls.index(call.field.select_text(force=None, timeout=1000.0))
     assert calls.index(call.keyboard.down('Control')) < select_index
     assert select_index < calls.index(call.keyboard.down('n'))
+
+
+@pytest.mark.parametrize(('text', 'has_misprints'), [
+    ('4539578763621486', False),
+    ('+44 7700 900123', False),
+    ('the quick brown fox jumps over the lazy dog', True),
+])
+async def test_digits_have_no_misprints(text: str, has_misprints: bool):
+    """Поле «только цифры» выбрасывает букву опечатки, а Backspace после неё стирает верную цифру."""
+    events = AsyncMock(_parent=None)
+    # С 25 myuri ошибается в каждой букве, сдаётся и печатает без опечаток.
+    typing = {'mistake_multiplier': 5.0, 'wpm': 900}
+    humanizer = make_keyboard_humanizer(events, settings={'typing': typing})
+    await humanizer.run(owner=None, flow=humanizer.type_text(text))
+    assert (call.keyboard.down('Backspace') in events.mock_calls) is has_misprints
+    assert humanizer.actions.settings.typing.mistake_multiplier == 5.0

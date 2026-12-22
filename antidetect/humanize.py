@@ -358,6 +358,22 @@ class PageHumanizer:
 
         return field_type not in HUMANIZE_PICKER_TYPES
 
+    def type_text(self, text: str) -> Flow:
+        """
+        Type a text, one without letters has no misprints.
+        """
+        typing: Any = self.actions.settings.typing
+        mistake_multiplier: float = typing.mistake_multiplier
+        # A field for digits drops the 'y' of a misprint, and Backspace after it deletes a digit:
+        # '4539' becomes '453'.
+        if not any(letter.isalpha() for letter in text):
+            typing.mistake_multiplier = 0.0
+        try:
+            return (yield from self.actions.type(text))
+
+        finally:
+            typing.mistake_multiplier = mistake_multiplier
+
     def _type_lines(self, text: str) -> Flow:
         """
         Type a text with Shift+Enter between its lines, Enter alone sends a chat message.
@@ -366,7 +382,7 @@ class PageHumanizer:
             if index:
                 yield from self.actions.key('Shift+Enter')
             if line:
-                yield from self.actions.type(line)
+                yield from self.type_text(line)
 
     def keys_flow(
         self,
@@ -409,7 +425,7 @@ class PageHumanizer:
             yield target.select_text(force=params.get('force'), timeout=timeout)
             return (yield from self._type_lines(text))
 
-        return (yield from self.actions.type(text))
+        return (yield from self.type_text(text))
 
 
 class Humanizer:
@@ -499,7 +515,11 @@ class Humanizer:
             raw_wheel,
             lambda delta_x, delta_y: actions.wheel(delta_x, delta_y),
         )
-        keyboard.type = driven('keyboard', raw_type, lambda text, delay=None: actions.type(text))
+        keyboard.type = driven(
+            'keyboard',
+            raw_type,
+            lambda text, delay=None: humanizer.type_text(text),
+        )
         keyboard.press = driven('keyboard', raw_press, lambda key, delay=None: actions.key(key))
 
     @staticmethod
