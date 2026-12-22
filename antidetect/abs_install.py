@@ -464,10 +464,13 @@ class AbsInstallation:
         raise AbsInstallError(f'The archive has no {binary}')
 
     @staticmethod
-    def _is_running(build_path: Path) -> bool:
+    def is_in_use(folder_path: Path) -> bool:
         """
-        Check if a browser of any program runs from a build.
+        Check if a process runs from a folder, always False on Windows.
         """
+        if sys.platform == 'win32':
+            return False
+
         # Trap: without '-ww' ps of Linux cuts each line at the width in COLUMNS.
         completed: subprocess.CompletedProcess = subprocess.run(
             ['ps', '-A', '-ww', '-o', 'args='],
@@ -477,7 +480,7 @@ class AbsInstallation:
             check=False,
         )
 
-        return f'{build_path}/' in completed.stdout
+        return f'{folder_path}/' in completed.stdout
 
     def remove_old_builds(self, version: str):
         """
@@ -489,7 +492,7 @@ class AbsInstallation:
             if build.version != version
         ]
         for build in other_builds[1:]:
-            if not self._is_running(build.path):
+            if not self.is_in_use(build.path):
                 shutil.rmtree(build.path)
 
     def _unpack_build(
@@ -506,7 +509,7 @@ class AbsInstallation:
 
         partial_path: Path = self.path / f'{ABS_PARTIAL_PREFIX}{version}'
         build_path: Path = self.path / version
-        if build_path.exists() and self._is_running(build_path):
+        if build_path.exists() and self.is_in_use(build_path):
             raise AbsInstallError(f'Profiles run from abs {version}: stop them first')
 
         for left_path in self.path.glob(f'{ABS_PARTIAL_PREFIX}*'):

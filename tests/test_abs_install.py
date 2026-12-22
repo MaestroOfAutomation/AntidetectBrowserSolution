@@ -31,7 +31,7 @@ IS_PS_MISSING = sys.platform == 'win32' or not shutil.which('ps')
 def installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AbsInstallation:
     """Установка abs во временную папку, как на Маке с Apple silicon."""
     if IS_PS_MISSING:
-        monkeypatch.setattr(AbsInstallation, '_is_running', staticmethod(lambda _: False))
+        monkeypatch.setattr(AbsInstallation, 'is_in_use', staticmethod(lambda _: False))
     monkeypatch.setattr(abs_install.sys, 'platform', 'darwin')
     monkeypatch.setattr(abs_install.platform, 'machine', lambda: 'arm64')
     monkeypatch.setattr(abs_install, 'ABS_INSTALL_PATH', tmp_path / 'abs')

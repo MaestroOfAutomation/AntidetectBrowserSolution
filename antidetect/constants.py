@@ -984,6 +984,7 @@ ABS_INSTALL_PATH: Path = Path.home() / HOME_DATA_DIR / 'abs'
 # The copy of the driver of patchright without the traces of automation, see antidetect/driver.py.
 DRIVER_DIR: Path = Path.home() / HOME_DATA_DIR / 'driver'
 DRIVER_PATCHED_MARKER = 'ANTIDETECT_PATCHED'
+DRIVER_USED_FILE = 'last-used'
 DRIVER_LOCAL_BROWSERS = '.local-browsers'
 # antidetect/focus.py: the state of a tab Chrome hides in the background.
 FOCUS_VISIBILITY_SCRIPT = 'document.visibilityState'

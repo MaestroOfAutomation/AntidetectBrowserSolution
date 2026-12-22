@@ -34,6 +34,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
@@ -45,12 +46,14 @@ from patchright._impl._driver import compute_driver_executable
 from patchright._impl._page import Page as PageImpl
 from patchright._repo_version import version as patchright_version
 
+from antidetect.abs_install import AbsInstallation
 from antidetect.constants import (
     BROWSERS_PATH_ENV,
     CDP_DESCRIPTOR_BY_PERMISSION,
     DRIVER_DIR,
     DRIVER_LOCAL_BROWSERS,
     DRIVER_PATCHED_MARKER,
+    DRIVER_USED_FILE,
 )
 
 BUNDLE = Path('lib') / 'coreBundle.js'
@@ -181,6 +184,7 @@ class DriverPatcher:
 
     def __init__(self, root: Path = DRIVER_DIR):
         self.root: Path = root
+        self.keep_s: float = 60 * 60 * 24 * 30  # 30 days
 
     @staticmethod
     def determine_key() -> str:
@@ -236,6 +240,35 @@ class DriverPatcher:
             text.count(use) == 1 for use in INJECTION_LIST_USES
         )
 
+    @staticmethod
+    def _mark_use(copy_path: Path):
+        """
+        Write down that a driver starts from a copy now.
+        """
+        try:
+            (copy_path / DRIVER_USED_FILE).touch()
+
+        except OSError as error:
+            logger.debug('Use of a driver copy not written down', error=str(error))
+
+    def delete_unused(self):
+        """
+        Delete the copies that no driver has started from for 30 days.
+        """
+        for used_path in self.root.glob(f'*/{DRIVER_USED_FILE}'):
+            copy_path: Path = used_path.parent
+            try:
+                unused_s: float = time.time() - used_path.stat().st_mtime
+
+            except OSError:
+                continue
+
+            if unused_s < self.keep_s or AbsInstallation.is_in_use(copy_path):
+                continue
+
+            shutil.rmtree(copy_path, ignore_errors=True)
+            logger.info('Unused copy of the driver deleted', path=str(copy_path))
+
     def prepare(self) -> tuple[str, str] | None:
         """
         Return the node and cli.js of the patched copy, made on first use; None to run the original.
@@ -245,6 +278,8 @@ class DriverPatcher:
         key: str = self.determine_key()
         target: Path = self.root / key / 'package'
         if self.is_complete(target, key):
+            self._mark_use(target.parent)
+
             return node, str(target / 'cli.js')
 
         if DriverPatcher.is_refused:
@@ -273,6 +308,8 @@ class DriverPatcher:
         except OSError as error:
             logger.warning('Could not copy the driver of patchright', error=error)
             return None
+
+        self._mark_use(target.parent)
 
         return node, str(target / 'cli.js')
 
@@ -334,12 +371,13 @@ class DriverPatcher:
             return
 
         self.drop_inject_route(Path(compute_driver_executable()[1]).parent / BUNDLE)
-        executable: tuple[str, str] | None = self.prepare()
-        if not executable:
+        if not self.prepare():
             return
 
+        self.delete_unused()
+
         def compute_patched_driver() -> tuple[str, str]:
-            return executable
+            return self.prepare() or compute_driver_executable()
 
         compute_patched_driver.antidetect = True
         transport.compute_driver_executable = compute_patched_driver

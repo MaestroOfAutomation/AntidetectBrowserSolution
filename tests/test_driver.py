@@ -1,6 +1,10 @@
 import json
+import os
 import re
 import subprocess
+import sys
+import time
+from datetime import timedelta
 from pathlib import Path
 
 import patchright._impl._transport as transport
@@ -9,7 +13,7 @@ from patchright._impl._browser_context import BrowserContext as ContextImpl
 from patchright._impl._driver import compute_driver_executable
 from patchright._impl._page import Page as PageImpl
 
-from antidetect.constants import DRIVER_PATCHED_MARKER
+from antidetect.constants import DRIVER_PATCHED_MARKER, DRIVER_USED_FILE
 from antidetect.driver import BUNDLE, PATCHES, BrowserContextRoute, DriverPatcher
 
 INSTALLED_BUNDLE: Path = Path(compute_driver_executable()[1]).parent / BUNDLE
@@ -170,3 +174,66 @@ def test_browsers_inside_driver_keep_original(tmp_path: Path, monkeypatch: pytes
     DriverPatcher(tmp_path).install()
     assert transport.compute_driver_executable is original
     assert not tmp_path.exists() or not any(tmp_path.iterdir())
+
+
+def make_old_copy(root: Path, name: str, age_days: int | None) -> Path:
+    """Копия другой версии, из которой драйвер стартовал age_days назад, с None копия версии до 3.0.2 без отметки."""
+    package = make_copy(root / f'patchright-1.60.0-{name}' / 'package', key=name)
+    if age_days is not None:
+        used_path = package.parent / DRIVER_USED_FILE
+        used_path.touch()
+        used_at = time.time() - timedelta(days=age_days).total_seconds()
+        os.utime(used_path, (used_at, used_at))
+
+    return package
+
+
+@pytest.mark.usefixtures('original_patchright')
+def test_unused_copies_deleted(tmp_path: Path):
+    """Копию, которую месяц никто не запускал, удаляем, а недавнюю, копию версии до 3.0.2 и чужую папку нет."""
+    root = tmp_path / 'driver'
+    for name, age_days in {'old': 31, 'recent': 29, 'unmarked': None}.items():
+        make_old_copy(root, name=name, age_days=age_days)
+    (root / 'mine').mkdir()
+    DriverPatcher(root).install()
+    left = ['mine', 'patchright-1.60.0-recent', 'patchright-1.60.0-unmarked', DriverPatcher.determine_key()]
+    assert sorted(path.name for path in root.iterdir()) == left
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='на Windows работающий драйвер не ищем')
+def test_copy_of_running_driver_stays(tmp_path: Path):
+    """Браузер открыт дольше месяца: копия, из которой работает его драйвер, остаётся."""
+    package = make_old_copy(tmp_path, name='old', age_days=40)
+    argv = [sys.executable, '-c', 'input()', str(package / 'cli.js')]
+    with subprocess.Popen(argv, stdin=subprocess.PIPE) as driver:
+        DriverPatcher(tmp_path).delete_unused()
+        is_kept = package.is_dir()
+        driver.communicate(b'\n')
+    assert is_kept
+    DriverPatcher(tmp_path).delete_unused()
+    assert not package.parent.exists()
+
+
+@pytest.mark.usefixtures('original_patchright')
+def test_deleted_copy_made_again(tmp_path: Path):
+    """Копию удалили, пока приложение работало: следующий браузер запускается, а не падает с «Cannot find module»."""
+    DriverPatcher(tmp_path).install()
+    cli = Path(transport.compute_driver_executable()[1])
+    used_path = cli.parents[1] / DRIVER_USED_FILE
+    os.utime(used_path, (0, 0))
+    cli.unlink()
+    assert Path(transport.compute_driver_executable()[1]) == cli
+    assert cli.is_file()
+    assert used_path.stat().st_mtime
+
+
+def test_read_only_copy_starts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Папка драйвера только для чтения: отметку не записать, а браузер запускается."""
+
+    def refuse(_: Path):
+        raise OSError(30, 'Read-only file system')
+
+    monkeypatch.setattr(Path, 'touch', refuse)
+    patcher = DriverPatcher(tmp_path)
+    assert patcher.prepare()
+    assert patcher.prepare()
