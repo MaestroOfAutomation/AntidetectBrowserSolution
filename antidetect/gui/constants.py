@@ -655,9 +655,11 @@ COOKIE_PASTE_HANDLER = """(event) => {
   getElement(UPLOAD_ID).$refs.qRef.addFiles([new File([text], 'cookies.txt')]);
 }"""
 FILE_DROP_HANDLER = """(event) => {
-  if (!event.dataTransfer.files.length) return;
+  const files = event.dataTransfer.files;
+  if (!files.length) return;
   event.preventDefault();
-  getElement(UPLOAD_ID).$refs.qRef.addFiles(event.dataTransfer.files);
+  if (files.length > 1) emit(files[0].name);
+  getElement(UPLOAD_ID).$refs.qRef.addFiles(files);
 }"""
 FILE_PICK_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.pickFiles()'
 

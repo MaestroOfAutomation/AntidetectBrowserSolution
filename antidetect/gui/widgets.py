@@ -13,6 +13,7 @@ from nicegui.events import GenericEventArguments
 
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.constants import (
+    FILE_DROP_HANDLER,
     FOLDER_OPENER_BY_PLATFORM,
     PICKER_LEFT_HANDLER,
     SEVERAL_MATCH_ERROR,
@@ -676,6 +677,32 @@ class Toast:
             text=text,
             timeout_ms=10000,
             script_by_title={'Undo': cls._generate_event(on_undo)},
+        )
+
+
+class FileDrop:
+    """
+    Files that a user drops on a dialog for its hidden upload.
+    """
+
+    @staticmethod
+    def _name_taken_file(event: GenericEventArguments):
+        """
+        Say which one of several dropped files the upload takes.
+        """
+        Toast.show(f'One file at a time: {event.args} is taken.')
+
+    @classmethod
+    def attach(cls, dialog: ui.dialog, upload: ui.upload):
+        """
+        Give the files that are dropped on a dialog to an upload.
+        """
+        # Chrome opens a dropped file in place of the app without it.
+        dialog.on('dragover', js_handler='(event) => event.preventDefault()')
+        dialog.on(
+            'drop',
+            handler=cls._name_taken_file,
+            js_handler=FILE_DROP_HANDLER.replace('UPLOAD_ID', str(upload.id)),
         )
 
 

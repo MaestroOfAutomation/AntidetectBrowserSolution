@@ -37,7 +37,6 @@ from antidetect.gui.constants import (
     COOKIES_READ_TEXT,
     COOKIES_SECRET_TEXT,
     DELETE_OLD_COOKIES_HINT,
-    FILE_DROP_HANDLER,
     FILE_PICK_HANDLER,
     MOVED_LOGIN_TEXT,
     OLD_COOKIES_KEPT_TEXT,
@@ -51,6 +50,7 @@ from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import (
     Buttons,
+    FileDrop,
     PropertySheet,
     Segments,
     Toast,
@@ -849,15 +849,7 @@ class CookiesDialog:
                 auto_upload=True,
             )
         self.upload.classes('hidden')
-        # Chrome opens a dropped file in place of the app without it.
-        self.dialog.on('dragover', js_handler='(event) => event.preventDefault()')
-        self.dialog.on(
-            'drop',
-            js_handler=FILE_DROP_HANDLER.replace(
-                'UPLOAD_ID',
-                str(self.upload.id),
-            ),
-        )
+        FileDrop.attach(dialog=self.dialog, upload=self.upload)
         self.dialog.on('hide', self._finish)
         self.dialog.open()
         await self._read()
