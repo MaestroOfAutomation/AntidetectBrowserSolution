@@ -41,6 +41,7 @@ class SocksRelay:
     def __init__(self, upstream: Proxy):
         self.upstream: Proxy = upstream
         self.server: asyncio.Server | None = None
+        self.tunnels: set[asyncio.Task] = set()
         self.connect_timeout_s: float = 30.0
         self.udp_check_timeout_s: float = 10.0
 
@@ -293,10 +294,12 @@ class SocksRelay:
             return
 
         try:
-            upstream_reader, upstream_writer = await asyncio.wait_for(
-                self._open_upstream(host=host, port=port),
-                self.connect_timeout_s,
-            )
+            # 'asyncio.wait_for' of Python 3.11 loses a cancel that comes with the proxy answer.
+            async with asyncio.timeout(self.connect_timeout_s):
+                upstream_reader, upstream_writer = await self._open_upstream(
+                    host=host,
+                    port=port,
+                )
 
         except (
             TimeoutError,
@@ -314,12 +317,18 @@ class SocksRelay:
             client_writer.write(self._generate_reply(SOCKS_REPLY_FAILURE))
             return
 
-        client_writer.write(self._generate_reply(SOCKS_REPLY_SUCCEEDED))
-        await client_writer.drain()
-        await asyncio.gather(
-            self._pipe(reader=client_reader, writer=upstream_writer),
-            self._pipe(reader=upstream_reader, writer=client_writer),
-        )
+        try:
+            client_writer.write(self._generate_reply(SOCKS_REPLY_SUCCEEDED))
+            await client_writer.drain()
+            await asyncio.gather(
+                self._pipe(reader=client_reader, writer=upstream_writer),
+                self._pipe(reader=upstream_reader, writer=client_writer),
+            )
+
+        except BaseException:
+            # Data that the proxy does not take keeps a closed socket open.
+            upstream_writer.transport.abort()
+            raise
 
     async def _serve_client(
         self,
@@ -329,6 +338,8 @@ class SocksRelay:
         """
         Serve one browser connection and close it.
         """
+        tunnel: asyncio.Task = asyncio.current_task()
+        self.tunnels.add(tunnel)
         try:
             await self._handle_client(
                 client_reader=client_reader,
@@ -341,10 +352,12 @@ class SocksRelay:
             RelayError,
             # b'xn--zz'.decode('idna') of a SOCKS domain: UnicodeDecodeError, a ValueError.
             ValueError,
+            asyncio.CancelledError,
         ):
             return
 
         finally:
+            self.tunnels.discard(tunnel)
             client_writer.close()
 
     async def start(self) -> str:
@@ -363,6 +376,11 @@ class SocksRelay:
             return
 
         self.server.close()
+        # A tunnel to a site that does not answer lives for 'connect_timeout_s' after the browser.
+        for tunnel in self.tunnels:
+            tunnel.cancel()
+        if self.tunnels:
+            await asyncio.wait(self.tunnels)
         try:
             await asyncio.wait_for(self.server.wait_closed(), 2.0)
 
