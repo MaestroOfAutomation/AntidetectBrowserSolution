@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import importlib.util
 import os
+import signal
 import sys
 from pathlib import Path
 
@@ -297,6 +298,8 @@ class Cli:
         Start a profile and wait until its browser closes or Ctrl+C.
         """
         profile: Profile = self.manager.store.get_profile(arguments.name)
+        # 'docker stop' sends SIGTERM and then kills Chrome, before it saves the last cookies.
+        signal.signal(signal.SIGTERM, signal.getsignal(signal.SIGINT))
         session: BrowserSession = await self.manager.start(
             profile_id=profile.profile_id,
             headless=arguments.headless,

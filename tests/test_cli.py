@@ -1,6 +1,7 @@
 import importlib.util
 import io
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -12,6 +13,30 @@ from antidetect.__main__ import main_gui
 from antidetect.browser import ChromeSetup
 from antidetect.cli import Cli
 from antidetect.manager import ProfileManager
+
+# Команда start, у которой браузер подменён, а через 0,1 с после запуска или во время него приходит SIGTERM.
+START_WITH_SIGTERM = """
+import asyncio, os, signal, sys
+from types import SimpleNamespace
+from antidetect.cli import Cli
+from antidetect.manager import ProfileManager
+
+
+async def start(self, **_):
+    asyncio.get_running_loop().call_later(0.1, os.kill, os.getpid(), signal.SIGTERM)
+    await asyncio.sleep(float(sys.argv[2]))
+    plan = SimpleNamespace(timezone=None)
+    return SimpleNamespace(closed=asyncio.Event(), proxy_check=None, cdp_url=None, plan=plan)
+
+
+async def stop(self, profile_id):
+    await asyncio.sleep(0.05)
+    print('browser closed')
+
+
+ProfileManager.start, ProfileManager.stop = start, stop
+Cli().run(['--data', sys.argv[1], 'start', 'Shop'])
+"""
 
 
 def run_cli(monkeypatch: pytest.MonkeyPatch, data_path: Path, *argv: str, stdin: str = '') -> str:
@@ -50,6 +75,21 @@ def test_created_profile_takes_default_browser(monkeypatch: pytest.MonkeyPatch, 
         abs_state(has_abs=has_abs)
         run_cli(monkeypatch, tmp_path / browser, 'create', 'Shop')
         assert f' {browser} ' in run_cli(monkeypatch, tmp_path / browser, 'list')
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='os.kill ends the process at once on Windows')
+@pytest.mark.parametrize(('start_s', 'is_closed'), [(0.0, True), (30.0, False)])
+def test_start_closes_browser_on_sigterm(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start_s: float, is_closed: bool):
+    """docker stop шлёт SIGTERM: команда закрывает браузер, как по Ctrl+C, и запуск на полпути тоже обрывает."""
+    run_cli(monkeypatch, tmp_path, 'create', 'Shop')
+    process = subprocess.run(
+        [sys.executable, '-c', START_WITH_SIGTERM, str(tmp_path), str(start_s)],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert ('browser closed' in process.stdout) is is_closed, process.stderr
+    assert (process.returncode, 'Traceback' in process.stderr) == (130, False)
 
 
 def test_proxies_add_reads_file_not_stdin(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
