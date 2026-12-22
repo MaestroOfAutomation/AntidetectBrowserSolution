@@ -10,7 +10,7 @@ from pathlib import Path
 
 import aiohttp
 from loguru import logger
-from nicegui import app, ui
+from nicegui import app, background_tasks, ui
 from nicegui.events import GenericEventArguments
 
 from antidetect import __version__
@@ -100,6 +100,7 @@ class GuiShell:
         self.update_item: SideItem | None = None
         self.theme_item: SideItem | None = None
         self.dark: ui.dark_mode | None = None
+        self.update_pause_s: float = 1.0
 
     def _count_running(self) -> int:
         """
@@ -142,16 +143,27 @@ class GuiShell:
         self._show_closing(label)
         dialog.open()
 
-    async def _quit(self):
+    async def _end_app(self, pause_s: float):
         """
-        Close every browser while the page still shows how many are left, then end the app.
+        Close every browser, then end the app.
+        """
+        await asyncio.sleep(pause_s)
+        self.state.save_forms()
+        self.state.cancel_starts(self.store.profile_by_id)
+        try:
+            await self.state.manager.stop_all()
+
+        finally:
+            app.shutdown()
+
+    def _quit(self, pause_s: float = 0.0):
+        """
+        End the app while the page shows how many browsers are left.
         """
         if self.state.count_open_browsers():
             self._show_quitting()
-        self.state.save_forms()
-        self.state.cancel_starts(self.store.profile_by_id)
-        await self.state.manager.stop_all()
-        app.shutdown()
+        # Workaround: NiceGUI cancels a timer and what it waits for 3 s after its page closes.
+        background_tasks.create(self._end_app(pause_s))
 
     def _confirm_quit(self):
         """
@@ -197,7 +209,7 @@ class GuiShell:
             return
 
         Toast.show('Updating. The app opens again by itself.')
-        ui.timer(1.0, self._quit, once=True)
+        self._quit(pause_s=self.update_pause_s)
 
     def _show_update(self):
         """
@@ -252,7 +264,7 @@ class GuiShell:
             url=f'{RELEASES_URL}/tag/v{__version__}',
         )
 
-    async def _reopen_profiles(self):
+    def _reopen_profiles(self):
         """
         Start the profiles that the update closed.
         """
@@ -263,7 +275,10 @@ class GuiShell:
         ]
         self.state.reopen_ids = []
         if profile_ids:
-            await ProfileStarter(self.state).start_many(profile_ids)
+            background_tasks.create(
+                ProfileStarter(self.state).start_many(profile_ids),
+                context=ui.context.client,
+            )
 
     def _show_state(self):
         """

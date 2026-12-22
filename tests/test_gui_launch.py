@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from nicegui import ui
+from nicegui import app, ui
 from nicegui.testing import user_simulation
 from nicegui.testing.user_interaction import UserInteraction
 
@@ -376,9 +376,44 @@ async def test_update_reopens_visible_browsers(state: GuiState, monkeypatch: pyt
     state.manager.get_session(virtual.profile_id).display = SimpleNamespace(name=':99')
     assert shell._list_visible_ids() == [visible.profile_id]
     state.reopen_ids = ['deadbeef', stopped.profile_id]
-    await shell._reopen_profiles()
+    async with user_simulation(shell._reopen_profiles) as user:
+        await user.open('/')
+        await asyncio.sleep(0.05)
     assert state.manager.calls == ['start']
     assert state.reopen_ids == []
+
+
+async def test_reopening_outlives_closed_page(state: GuiState, ready_abs: None):
+    """После обновления страницу сразу закрыли: профили, которые ждали своей очереди, всё равно открываются."""
+    state.manager.is_start_slow = True
+    state.reopen_ids = [add_profile(state, name=f'Shop {index}').profile_id for index in range(5)]
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(lambda: ui.timer(0.01, shell._reopen_profiles, once=True)) as user:
+        await user.open('/')
+        await asyncio.sleep(0.04)
+        assert state.manager.calls.count('start') == 3
+        user.client.delete()
+        await asyncio.sleep(0.15)
+    assert state.manager.calls.count('start') == 5
+
+
+async def test_update_outlives_closed_page(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Страницу закрыли, пока браузеры ещё закрываются: приложение всё равно выходит, и обновление ставится."""
+    open_counts: list[int] = []
+    monkeypatch.setattr(state.installation, 'determine_update_argv', lambda: ['uv', 'tool', 'upgrade', 'antidetect'])
+    monkeypatch.setattr(state.installation, 'start_update', lambda **fields: None)
+    monkeypatch.setattr(app, 'shutdown', lambda: open_counts.append(state.count_open_browsers()))
+    open_browser(state, add_profile(state), exit_s=0.3)
+    state.latest_version = '99.0.0'
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    shell.update_pause_s = 0.01
+    async with user_simulation(shell._show_update) as user:
+        await user.open('/')
+        user.find('Update and restart').click()
+        await user.should_see('Waiting for 1 browser')
+        user.client.delete()
+        await asyncio.sleep(0.4)
+    assert open_counts == [0]
 
 
 async def test_double_click_updates_once(state: GuiState, monkeypatch: pytest.MonkeyPatch):
