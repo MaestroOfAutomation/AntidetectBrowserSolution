@@ -1,4 +1,5 @@
 import asyncio
+import ctypes
 import logging
 import multiprocessing
 import os
@@ -559,6 +560,21 @@ class GuiServer:
             'clear-icon=sym_o_close popup-content-class=select-popup',
         )
 
+    @staticmethod
+    def _determine_window_place() -> dict[str, int | bool]:
+        """
+        Determine where the app window opens on Windows, maximized on a small screen.
+        """
+        # Workaround: pywebview leaves the place to Windows, and the window ends below the screen.
+        # SM_CXFULLSCREEN and SM_CYFULLSCREEN of a screen of 1920x1080 at 150 % -> 1280 and 649.
+        free_width: int = ctypes.windll.user32.GetSystemMetrics(16)
+        free_height: int = ctypes.windll.user32.GetSystemMetrics(17)
+        width, height = NATIVE_WINDOW_SIZE
+        if free_width < width or free_height < height:
+            return {'maximized': True}
+
+        return {'x': (free_width - width) // 2, 'y': (free_height - height) // 2}
+
     def is_port_busy(self) -> bool:
         """
         Check if a program on this computer listens on the port of the GUI already.
@@ -654,6 +670,7 @@ class GuiServer:
         if native and sys.platform == 'win32':
             # Workaround: a window takes no .svg: 'Could not set native window icon'.
             favicon_path = ICONS_PATH / 'antidetect.ico'
+            app.native.window_args.update(self._determine_window_place())
 
         ui.run(
             host=host,

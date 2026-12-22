@@ -48,6 +48,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: python tests/window_check.py window-report/chrome-small-screen chrome
+      - name: Window of the app itself on the same screen
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: bash
+        run: |
+          python -m pip install '.[native]'
+          python tests/window_check.py window-report/app app
       - name: Screen of 1920x1080
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: powershell
@@ -73,12 +79,6 @@ jobs:
         env:
           ANTIDETECT_NO_SANDBOX: ${{ runner.os == 'Linux' && '1' || '0' }}
         run: python tests/window_check.py window-report/chromium chromium
-      - name: Window of the app itself
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
-        shell: bash
-        run: |
-          python -m pip install '.[native]'
-          python tests/window_check.py window-report/app app
       # ci.yml does the same with Google Chrome.
       - name: Cookies of a closed Chromium profile
         if: ${{ !cancelled() }}

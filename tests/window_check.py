@@ -680,6 +680,10 @@ class AppWindow:
                 await page.dblclick('.page-title')
                 selected = await page.evaluate('getSelection().toString().trim()')
                 self.journal.expect(who, 'text can be selected', selected == 'Profiles', selected)
+                corner = await page.evaluate('[screenX + innerWidth, screenY + innerHeight]')
+                area = await page.evaluate('[screen.availWidth, screen.availHeight]')
+                fits = corner[0] <= area[0] and corner[1] <= area[1]
+                self.journal.expect(who, 'the window ends on the screen', fits, [corner, area])
                 Desktop().take_screenshot(self.out_path / f'{who}.png')
                 # 'Could not set native window icon (unsupported format?)' пишет NiceGUI.
                 log_text = log_path.read_text(encoding='utf-8', errors='replace')

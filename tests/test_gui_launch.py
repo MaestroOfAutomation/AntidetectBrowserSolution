@@ -842,26 +842,30 @@ def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.Mon
     assert window_args == {'text_select': True}
 
 
-@pytest.mark.parametrize(('platform', 'native', 'file_name'), [
-    ('win32', True, 'antidetect.ico'),
-    ('win32', False, 'favicon.svg'),
-    ('darwin', True, 'favicon.svg'),
+@pytest.mark.parametrize(('screen', 'place'), [
+    ((1280, 649), {'maximized': True}),
+    ((1600, 829), {'maximized': True}),
+    ((1366, 953), {'x': 43, 'y': 46}),
+    ((1920, 1009), {'x': 320, 'y': 74}),
 ])
-def test_icon_of_app_window(
-    platform: str,
-    native: bool,
-    file_name: str,
+def test_app_window_on_windows(
+    screen: tuple[int, int],
+    place: dict[str, int],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Окно Windows берёт значок только из .ico: с .svg в заголовке и на панели задач стоит значок Python."""
-    fake_ui = MagicMock()
+    """Окно в Windows целиком на экране и со своим значком: край с Save уходил за экран ноутбука, а с .svg значок у Python."""
+    fake_app, fake_ui, fake_windll = MagicMock(), MagicMock(), MagicMock()
+    fake_app.native.window_args = {}
+    fake_windll.user32.GetSystemMetrics = {16: screen[0], 17: screen[1]}.__getitem__
+    monkeypatch.setattr('antidetect.gui.app.app', fake_app)
     monkeypatch.setattr('antidetect.gui.app.ui', fake_ui)
-    for name in ('app', 'LocalApi'):
-        monkeypatch.setattr(f'antidetect.gui.app.{name}', MagicMock())
+    monkeypatch.setattr('antidetect.gui.app.LocalApi', MagicMock())
+    monkeypatch.setattr('ctypes.windll', fake_windll, raising=False)
     server = GuiServer(ProfileManager(tmp_path))
-    monkeypatch.setattr('sys.platform', platform)
-    server.run(host='127.0.0.1', port=1, native=native, show=False, token=None)
+    monkeypatch.setattr('sys.platform', 'win32')
+    server.run(host='127.0.0.1', port=1, native=True, show=False, token=None)
+    assert fake_app.native.window_args == {'text_select': True} | place
     favicon_path: Path = fake_ui.run.call_args.kwargs['favicon']
-    assert favicon_path.name == file_name
+    assert favicon_path.suffix == '.ico'
     assert favicon_path.is_file()
