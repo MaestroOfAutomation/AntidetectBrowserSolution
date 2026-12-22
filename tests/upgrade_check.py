@@ -347,9 +347,9 @@ class UpgradeCheck:
         assert not translated, translated
 
     def check_backup(self):
-        """Проверяет копию данных: она делается, когда меняется вторая цифра версии."""
+        """Проверяет копию данных: её делает каждая новая версия, но 3.0.1.1 это всё ещё 3.0.1."""
         backup_path = self.data_path / 'backups' / f'before-{self.new_version}'
-        is_needed = self.old_version.split('.')[:2] != self.new_version.split('.')[:2]
+        is_needed = self.old_version.split('.')[:3] != self.new_version.split('.')[:3]
         assert len(list(backup_path.glob('profiles/*/profile.json'))) == (2 if is_needed else 0)
 
     def check_installer_refuses(self):
