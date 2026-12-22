@@ -202,11 +202,20 @@ class UpgradeCheck:
             time.sleep(0.5)
 
     @staticmethod
-    def fetch(path: str, method: str = 'GET') -> object:
+    def fetch(path: str, method: str = 'GET', timeout_s: float = 60.0) -> object:
         """Спрашивает API приложения."""
         request = urllib.request.Request(f'http://127.0.0.1:{PORT}{path}', method=method)
-        with urllib.request.urlopen(request, timeout=60.0) as response:
+        with urllib.request.urlopen(request, timeout=timeout_s) as response:
             return json.load(response)
+
+    def start_shop(self):
+        """Открывает профиль, а не вышло, показывает журналы приложения."""
+        try:
+            # 3.0.1 из Applications открывает Google Chrome в macOS 15 через Rosetta, больше минуты.
+            self.fetch('/api/profiles/Shop/start', method='POST', timeout_s=240.0)
+
+        except OSError as error:
+            raise AssertionError(f'Shop does not start: {error}\n{self.read_logs()}') from error
 
     def find_status_by_name(self) -> dict[str, str]:
         """Возвращает состояния профилей, пустые, пока приложение не отвечает."""
@@ -277,7 +286,7 @@ class UpgradeCheck:
         """Нажимает кнопку обновления при открытом профиле и возвращает страницу новой версии."""
         self.log_path.unlink(missing_ok=True)
         self.start_app(version)
-        self.fetch('/api/profiles/Shop/start', method='POST')
+        self.start_shop()
         page = self.open_page()
         page.get_by_text(f'Update to {version}').locator('visible=true').first.click()
         page.get_by_role('button', name='Update and restart').click()
