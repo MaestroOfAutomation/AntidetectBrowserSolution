@@ -146,9 +146,7 @@ BROWSER_HINT_BY_KIND: dict[BrowserKind, str] = {
     BrowserKind.CHROME: (
         'Your installed Google Chrome. All its profiles show this computer, so sites can link them.'
     ),
-    BrowserKind.CHROMIUM: (
-        'For servers and unpacked extensions. Some sites flag it because it is not Chrome.'
-    ),
+    BrowserKind.CHROMIUM: 'For servers. Some sites flag it because it is not Chrome.',
 }
 ABS_UNSUPPORTED_HINT = (
     'abs, the own browser of this app, has no build for {system} yet. New profiles use {browser}.'

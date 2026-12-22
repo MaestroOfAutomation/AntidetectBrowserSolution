@@ -112,6 +112,12 @@ async def test_choice_in_editor(manager: ProfileManager):
         await wait_choice(manager, None)
 
 
+async def test_extensions_need_no_chromium(manager: ProfileManager):
+    """Расширения грузят все три браузера: подсказка не зовёт за ними в Chromium, который видят сайты."""
+    async with open_editor(manager) as user:
+        await user.should_see('For servers. Some sites flag it because it is not Chrome.')
+
+
 async def test_last_tick_stays_off(manager: ProfileManager, catalog: ExtensionCatalog):
     """Общих расширений нет, единственная галочка снята: это «ни одного», и добавленное потом «для всех» сюда не попадает."""
     for name in ('ads', 'mail'):

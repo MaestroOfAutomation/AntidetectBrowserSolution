@@ -281,7 +281,7 @@ keeps device fingerprints can link them as one computer.
 
 Google Chrome with this app still makes sense: on the device of your computer it passes the same
 14 detectors as abs. Take it on Windows, Linux and servers, where abs has no build yet. A third
-browser, Chromium of patchright, is there for servers and unpacked extensions.
+browser, Chromium of patchright, is there for servers.
 
 ## Limits
 
