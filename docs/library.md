@@ -377,6 +377,8 @@ What a site can still notice without a window:
   site asks for them: those that a page sends while it is left (`navigator.sendBeacon`, `fetch` with
   `keepalive`), the first one of a tab that a link with `target=_blank` opens, and those of a service worker
   that runs for more than 20 seconds. The library warns at the start there.
+- On macOS and Windows a server gets the files of workers and prefetched pages with `User-Agent` before the
+  `Sec-Fetch-*` headers. With a window it comes after them.
 - On macOS and Windows the first script of a new tab often sees a window of 0×0 after `new_page()` and
   `goto()`. A tab that the page itself opens has its size.
 
