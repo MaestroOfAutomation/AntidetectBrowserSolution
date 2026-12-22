@@ -1,0 +1,94 @@
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from nicegui.testing import user_simulation
+
+from antidetect.gui.constants import WINDOW_NEEDED_TEXT
+from antidetect.gui.profiles import ProfilesPage
+from antidetect.gui.state import GuiState
+from antidetect.gui.widgets import Toast
+from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
+from antidetect.structures import BrowserKind, HeadlessMode, Profile
+from tests.conftest import needs_posix
+
+
+@pytest.mark.parametrize(
+    ('refused_names', 'texts'),
+    [
+        ([], []),
+        (['Shop 1'], ['Shop 1 runs in another program: close it there first.']),
+        (
+            ['Shop 0', 'Shop 2'],
+            ['2 of 4 profiles were not deleted. Shop 0 runs in another program: close it there first.'],
+        ),
+    ],
+)
+async def test_refused_delete_does_not_stop_others(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    refused_names: list[str],
+    texts: list[str],
+):
+    """Профиль открыт в другой программе: он остаётся, причина показана, остальные выбранные удалены."""
+    manager = ProfileManager(tmp_path)
+    profiles = [manager.store.save_profile(Profile(name=f'Shop {index}')) for index in range(3)]
+    delete_profile = manager.delete_profile
+    toasts: list[str] = []
+
+    async def delete(profile_id: str):
+        name = manager.store.get_profile(profile_id).name
+        if name in refused_names:
+            raise ProfileAlreadyRunningError(f'{name} runs in another program: close it there first')
+
+        await delete_profile(profile_id)
+
+    monkeypatch.setattr(manager, 'delete_profile', delete)
+    monkeypatch.setattr(Toast, 'error', toasts.append)
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None)
+    await page._delete_profiles([profile.profile_id for profile in profiles] + ['gone1234'])
+    assert [profile.name for profile in manager.store.list_profiles()] == refused_names
+    assert toasts == texts
+
+
+@needs_posix
+@pytest.mark.parametrize(
+    ('abs_version', 'offered_names'),
+    [('159.0.8154.113-1', {'Mac', 'Windows'}), ('159.0.8154.110-1', set())],
+)
+async def test_headless_start_is_for_abs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
+    abs_version: str,
+    offered_names: set[str],
+):
+    """Без окна запускается только abs, который это скрывает: остальные выбранные остаются закрытыми, и сказано почему."""
+    host_mac(abs_version=abs_version)
+    state = GuiState(ProfileManager(tmp_path))
+    for name, fields in {
+        'Mac': {'browser': BrowserKind.ABS},
+        'Windows': {'browser': BrowserKind.ABS, 'fingerprint_platform': 'windows'},
+        'Own Chrome': {'browser': BrowserKind.CHROME},
+        'No fingerprint': {'browser': BrowserKind.ABS, 'fingerprint_config': {'seed': 0}},
+    }.items():
+        state.manager.store.save_profile(Profile(name=name, **fields))
+    starts: list[tuple[set[str], HeadlessMode]] = []
+    toasts: list[str] = []
+
+    async def start_many(profile_ids: list[str], headless: HeadlessMode = False):
+        starts.append(({state.manager.store.get_profile(profile_id).name for profile_id in profile_ids}, headless))
+
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None)
+    monkeypatch.setattr(page.starter, 'start_many', start_many)
+    monkeypatch.setattr(Toast, 'show', toasts.append)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        assert {row['name'] for row in page.table.rows if row['can_start_headless']} == offered_names
+        page.table.selected = page.table.rows
+        page.show_bulk_bar()
+        assert page.headless_item.visible is bool(offered_names)
+        if offered_names:
+            await page._start_headless(page.list_selected_ids())
+            assert starts == [(offered_names, True)]
+            assert toasts == [WINDOW_NEEDED_TEXT.format(count=2)]

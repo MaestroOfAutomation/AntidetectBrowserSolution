@@ -1,7 +1,11 @@
 import asyncio
+import logging
 import os
+import re
 import socket
 import webbrowser
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import aiohttp
@@ -11,93 +15,189 @@ from nicegui.events import GenericEventArguments
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallError
-from antidetect.constants import APP_TITLE, LOCAL_HOSTS, UPDATED_TO_ENV
-from antidetect.gui.api import LocalApi
-from antidetect.gui.constants import (
-    COMMUNITY_URL,
-    COPY_SCRIPT,
-    GLOBAL_CSS,
-    HEADER_STYLE,
-    NATIVE_WINDOW_SIZE,
-    PRIMARY_COLOR,
-    RELEASES_URL,
-    REPOSITORY_URL,
-    SHORTCUTS_SCRIPT,
+from antidetect.constants import (
+    APP_TITLE,
+    LOCAL_HOSTS,
+    REOPEN_ENV,
+    UPDATED_TO_ENV,
 )
+from antidetect.gui.api import LocalApi
+from antidetect.gui.connect import ConnectDialog
+from antidetect.gui.constants import (
+    COPY_SCRIPT,
+    DARK_MODE_BY_THEME,
+    DARK_PAGE_COLOR,
+    DARK_SURFACE_COLOR,
+    DOUBLE_CLICK_SCRIPT,
+    HELP_LINKS,
+    LIGHT_ACCENT_COLOR,
+    LIGHT_BAD_COLOR,
+    LIGHT_OK_COLOR,
+    LIGHT_WARN_COLOR,
+    NATIVE_WINDOW_SIZE,
+    REFRESH_INTERVAL_S,
+    RELEASES_URL,
+    SHORTCUTS_SCRIPT,
+    THEME_TITLE_BY_NAME,
+)
+from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
+from antidetect.gui.widgets import Buttons, CodeBlock, ConfirmDialog, Toast
+from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager
-from antidetect.structures import AbsBuild, AbsRelease
+from antidetect.store import Store
+from antidetect.structures import AbsBuild, AbsRelease, GuiTheme
 
 
-class GuiShell:
+class SideItem(ui.button):
     """
-    Layout of one open GUI tab with the header, the navigation and the pages.
+    Item of the side navigation, only its icon stays in a narrow window.
     """
 
     def __init__(
         self,
-        state: GuiState,
-        api_port: int,
-        api_token: str | None,
-        can_quit: bool,
+        title: str,
+        icon: str,
+        on_click: Callable[[], object] | None,
     ):
+        super().__init__(color=None, on_click=on_click)
+        self.props('flat no-caps').classes('side-item')
+        with self:
+            ui.icon(f'sym_o_{icon}')
+            self.word: ui.label = ui.label().classes('side-word')
+        self.show_title(title)
+
+    def show_title(self, title: str):
+        """
+        Show a title in the item, in its tooltip and to screen readers.
+        """
+        self.word.set_text(title)
+        self.props['aria-label'] = title
+        self.props['title'] = title
+
+
+class GuiShell:
+    """
+    Side navigation and pages of one open GUI tab.
+    """
+
+    def __init__(self, state: GuiState, api_port: int, api_token: str | None):
         self.state: GuiState = state
+        self.store: Store = state.manager.store
         self.api_port: int = api_port
         self.api_token: str | None = api_token
-        self.can_quit: bool = can_quit
-        self.tabs: ui.tabs | None = None
+        self.connect_dialog: ConnectDialog = ConnectDialog(
+            state=state,
+            has_token=bool(api_token),
+        )
+        self.panels: ui.tab_panels | None = None
+        self.proxies_page: ProxiesPage | None = None
+        self.item_by_page: dict[str, SideItem] = {}
+        self.running_label: ui.label | None = None
+        self.update_item: SideItem | None = None
+        self.theme_item: SideItem | None = None
+        self.dark: ui.dark_mode | None = None
 
-    @staticmethod
-    def _confirm_quit():
+    def _count_running(self) -> int:
+        """
+        Return how many profiles run.
+        """
+        return sum(
+            self.state.manager.is_running(profile_id)
+            for profile_id in self.store.profile_by_id
+        )
+
+    def _generate_running_text(self) -> str:
+        """
+        Generate what a quit closes: '3 open browsers will close.'.
+        """
+        browser_count: int = self.state.count_open_browsers()
+        if not browser_count:
+            return ''
+
+        noun: str = 'browser' if browser_count == 1 else 'browsers'
+
+        return f'{browser_count} open {noun} will close.'
+
+    def _show_closing(self, label: ui.label):
+        """
+        Show how many browsers a quit still waits for.
+        """
+        browser_count: int = self.state.count_open_browsers()
+        noun: str = 'browser' if browser_count == 1 else 'browsers'
+        label.set_text(f'Waiting for {browser_count} {noun} to save cookies and close.')
+
+    def _show_quitting(self):
+        """
+        Show the browsers that a quit waits for in place of the page.
+        """
+        dialog: ui.dialog = ui.dialog().props('persistent')
+        with dialog, ui.card().props('flat').classes('dialog'):
+            ui.label('Quitting').classes('dialog-title')
+            label: ui.label = ui.label()
+            ui.timer(0.25, partial(self._show_closing, label))
+        self._show_closing(label)
+        dialog.open()
+
+    async def _quit(self):
+        """
+        Close every browser while the page still shows how many are left, then end the app.
+        """
+        if self.state.count_open_browsers():
+            self._show_quitting()
+        self.state.save_forms()
+        self.state.cancel_starts(self.store.profile_by_id)
+        await self.state.manager.stop_all()
+        app.shutdown()
+
+    def _confirm_quit(self):
         """
         Ask before the app stops every profile and quits.
         """
-        with ui.dialog() as dialog, ui.card():
-            ui.label('Quit AntidetectBrowserSolution?').classes('text-h6')
-            ui.label('Every running profile closes.').classes('text-body2')
-            with ui.row().classes('w-full justify-end'):
-                ui.button('Cancel', on_click=dialog.close).props('flat no-caps')
-                ui.button(
-                    'Quit',
-                    icon='power_settings_new',
-                    on_click=app.shutdown,
-                ).props('unelevated no-caps color=negative')
-        dialog.open()
+        ConfirmDialog.show(
+            title='Quit?',
+            text=self._generate_running_text(),
+            button_title='Quit',
+            on_confirm=self._quit,
+            is_danger=False,
+        )
 
-    @staticmethod
-    def _generate_update_title(version: str | None) -> str:
+    def _list_visible_ids(self) -> list[str]:
         """
-        Generate the text of the header button about a new version: '2.2.0' -> 'Update to 2.2.0'.
+        Return the profiles whose browsers have a window on the screen of the user.
         """
-        return f'Update to {version}'
+        profile_ids: list[str] = []
+        for profile_id in self.store.profile_by_id:
+            session: BrowserSession | None = self.state.manager.get_session(
+                profile_id,
+            )
+            if session and not session.plan.headless and not session.display:
+                profile_ids.append(profile_id)
 
-    @staticmethod
-    def _generate_abs_update_title(is_installing: bool) -> str:
-        """
-        Generate the text of the header button about a new build of abs.
-        """
-        return 'Downloading abs' if is_installing else 'Update abs'
+        return profile_ids
 
-    def _update_and_restart(self, update_argv: list[str]):
+    def _update_and_restart(self, dialog: ui.dialog, update_argv: list[str]):
         """
         Quit the app so that the updater installs the new version and starts the app again.
         """
+        dialog.close()
         try:
             self.state.installation.start_update(
                 update_argv=update_argv,
                 version=self.state.latest_version,
                 log_path=self.state.update_log_path,
+                profile_ids=self._list_visible_ids(),
             )
 
         except OSError as error:
-            ui.notify(f'The update did not start: {error}', type='negative')
+            Toast.error(f'The update did not start: {error}.')
             return
 
-        ui.notify('Updating: the app opens again by itself', type='ongoing')
-        ui.timer(1.0, app.shutdown, once=True)
+        Toast.show('Updating. The app opens again by itself.')
+        ui.timer(1.0, self._quit, once=True)
 
     def _show_update(self):
         """
@@ -105,139 +205,179 @@ class GuiShell:
         """
         version: str = self.state.latest_version
         update_argv: list[str] | None = self.state.installation.determine_update_argv()
-        can_update: bool = self.can_quit and update_argv is not None
-        has_running: bool = any(
-            self.state.manager.is_running(profile.profile_id)
-            for profile in self.state.manager.store.list_profiles()
-        )
-        with ui.dialog() as dialog, ui.card().classes('q-pa-lg').style('min-width: 420px'):
-            ui.label(f'Version {version} is out').classes('text-h6')
+        can_update: bool = self.state.is_local and update_argv is not None
+        running_text: str = self._generate_running_text()
+        with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
+            ui.label(f'Update to {version}').classes('dialog-title')
             if can_update:
-                ui.label(
-                    f'You have {__version__}. The app quits, runs this command and opens again:',
-                ).classes('text-body2')
+                ui.label('The app quits, runs this command and opens again.')
             else:
-                ui.label(f'You have {__version__}. Quit the app, then run:').classes('text-body2')
-            ui.code(self.state.installation.update_command, language='bash').classes('w-full')
-            if can_update and has_running:
-                ui.label('Running profiles close.').classes('text-body2 text-warning')
-            with ui.row().classes('w-full items-center'):
-                ui.link("What's new", f'{RELEASES_URL}/tag/v{version}', new_tab=True)
-                ui.space()
-                ui.button('Close', on_click=dialog.close).props('flat no-caps')
+                ui.label('Quit the app, then run this command.')
+            CodeBlock.add(self.state.installation.update_command, language='bash')
+            if can_update and running_text:
+                ui.label(f'{running_text} Profiles with a window start again after the update.')
+            ui.link('What is new', f'{RELEASES_URL}/tag/v{version}', new_tab=True)
+            with ui.element('div').classes('dialog-buttons'):
+                Buttons.quiet('Close', on_click=dialog.close)
                 if can_update:
-                    ui.button(
+                    Buttons.primary(
                         'Update and restart',
-                        icon='restart_alt',
-                        on_click=lambda: self._update_and_restart(update_argv),
-                    ).props('unelevated no-caps')
+                        on_click=partial(
+                            self._update_and_restart,
+                            dialog,
+                            update_argv,
+                        ),
+                    )
         dialog.open()
 
     def _show_update_result(self):
         """
-        Say once whether the update that restarted the app installed.
+        Say once that the app has a new version, or why the update did not install.
         """
-        version: str = self.state.updated_to
+        version: str | None = self.state.updated_to
         self.state.updated_to = None
-        if self.state.installation.is_newer(version):
-            ui.notify(
-                f'Version {version} did not install, see {self.state.update_log_path}',
-                type='negative',
-                multi_line=True,
-                close_button=True,
-                timeout=0,
-            )
+        if not version:
             return
 
-        ui.notify(f'Updated to {__version__}', type='positive')
+        if self.state.installation.is_newer(version):
+            reason: str = self.state.read_update_error()
+            log_path: str = str(self.state.update_log_path)
+            Toast.error(f'Version {version} did not install, see {log_path}. {reason}')
+            return
 
-    def _add_header(self):
+        self.store.forget_update()
+        Toast.show_link(
+            text=f'Updated to {__version__}.',
+            link_title='What is new',
+            url=f'{RELEASES_URL}/tag/v{__version__}',
+        )
+
+    async def _reopen_profiles(self):
         """
-        Add the top bar with the name, the version and the theme switch.
+        Start the profiles that the update closed.
         """
-        dark: ui.dark_mode = ui.dark_mode(None)
-        with ui.header().classes('items-center q-px-lg q-py-sm').style(HEADER_STYLE):
-            ui.icon('fingerprint', size='28px').classes('text-white')
-            ui.label(APP_TITLE).classes('text-subtitle1 text-weight-bold text-white')
-            ui.badge(f'v{__version__}', color='grey-8').props('rounded')
-            ui.space()
-            update_button: ui.button = ui.button(icon='upgrade', on_click=self._show_update)
-            update_button.props('flat no-caps color=white').tooltip('A new version is out')
-            update_button.bind_text_from(
-                self.state,
-                'latest_version',
-                backward=self._generate_update_title,
+        profile_ids: list[str] = [
+            profile_id
+            for profile_id in self.state.reopen_ids
+            if profile_id in self.store.profile_by_id
+        ]
+        self.state.reopen_ids = []
+        if profile_ids:
+            await ProfileStarter(self.state).start_many(profile_ids)
+
+    def _show_state(self):
+        """
+        Show the number of running profiles and the new version.
+        """
+        running_count: int = self._count_running()
+        self.running_label.set_text(f'{running_count} running' if running_count else '')
+        self.update_item.set_visibility(bool(self.state.latest_version))
+        self.update_item.show_title(f'Update to {self.state.latest_version}')
+
+    def _open_page(self, page: str):
+        """
+        Show a page and mark it in the navigation.
+        """
+        self.panels.set_value(page)
+        for name, item in self.item_by_page.items():
+            if name == page:
+                item.classes(add='active').props['aria-current'] = 'page'
+            else:
+                item.classes(remove='active').props.pop('aria-current', None)
+            item.update()
+
+    def _open_proxy_list(self):
+        """
+        Open the Proxies page with the field for a list of proxies.
+        """
+        self._open_page('proxies')
+        self.proxies_page.open_add_dialog()
+
+    def _switch_theme(self):
+        """
+        Take the next theme and remember it.
+        """
+        themes: list[GuiTheme] = list(GuiTheme)
+        theme: GuiTheme = themes[
+            (themes.index(self.store.settings.theme) + 1) % len(themes)
+        ]
+        self.store.save_settings(self.store.settings.model_copy(update={'theme': theme}))
+        self.dark.set_value(DARK_MODE_BY_THEME[theme])
+        self.theme_item.show_title(THEME_TITLE_BY_NAME[theme])
+
+    def _add_sidebar(self):
+        """
+        Add the navigation with the update, the theme, the help and the quit.
+        """
+        pages: list[tuple[str, str, str]] = [
+            ('profiles', 'Profiles', 'group'),
+            ('proxies', 'Proxies', 'dns'),
+            ('settings', 'Settings', 'settings'),
+            ('logs', 'Logs', 'article'),
+        ]
+        with ui.element('nav').classes('side'):
+            with ui.element('div').classes('side-title'):
+                ui.label('Antidetect').classes('side-name')
+                ui.label(__version__).classes('hint')
+            for name, title, icon in pages:
+                self.item_by_page[name] = SideItem(
+                    title=title,
+                    icon=icon,
+                    on_click=partial(self._open_page, name),
+                )
+            with self.item_by_page['profiles']:
+                self.running_label = ui.label().classes('side-count')
+            ui.element('div').classes('space')
+            self.update_item = SideItem(
+                title='Update',
+                icon='download',
+                on_click=self._show_update,
             )
-            update_button.bind_visibility_from(self.state, 'latest_version', backward=bool)
-            abs_button: ui.button = ui.button(
-                'Update abs',
-                icon='system_update_alt',
-                on_click=lambda: self.tabs.set_value('settings'),
+            self.update_item.classes('side-update')
+            self.dark = ui.dark_mode(
+                DARK_MODE_BY_THEME[self.store.settings.theme],
             )
-            abs_button.props('flat no-caps color=white').tooltip('A new build of abs is out')
-            abs_button.bind_text_from(
-                self.state,
-                'is_abs_installing',
-                backward=self._generate_abs_update_title,
+            self.theme_item = SideItem(
+                title=THEME_TITLE_BY_NAME[self.store.settings.theme],
+                icon='dark_mode',
+                on_click=self._switch_theme,
             )
-            abs_button.bind_visibility_from(self.state, 'abs_update_version', backward=bool)
-            ui.button(
-                icon='contrast',
-                on_click=lambda: dark.set_value(not dark.value),
-            ).props('flat round color=white').tooltip('Light or dark')
-            ui.button(
-                icon='forum',
-                on_click=lambda: ui.navigate.to(COMMUNITY_URL, new_tab=True),
-            ).props('flat round color=white').tooltip('Community on Telegram')
-            ui.button(
-                icon='code',
-                on_click=lambda: ui.navigate.to(REPOSITORY_URL, new_tab=True),
-            ).props('flat round color=white').tooltip('Source code and docs')
-            if self.can_quit:
-                ui.button(
+            with SideItem(title='Help', icon='help', on_click=None), ui.menu():
+                for title, url in HELP_LINKS:
+                    ui.menu_item(
+                        title,
+                        on_click=partial(ui.navigate.to, url, new_tab=True),
+                    )
+            if self.state.is_local:
+                SideItem(
+                    title='Quit',
                     icon='power_settings_new',
                     on_click=self._confirm_quit,
-                ).props('flat round color=white').tooltip('Quit')
-
-    def _add_navigation(self):
-        """
-        Add the side navigation.
-        """
-        drawer: ui.left_drawer = ui.left_drawer(
-            value=True,
-            fixed=True,
-            bordered=True,
-        )
-        drawer.props('width=210 breakpoint=760').classes('q-pa-sm')
-        with drawer:
-            self.tabs = ui.tabs().classes('w-full nav-tabs')
-            self.tabs.props('vertical inline-label no-caps indicator-color=transparent')
-            with self.tabs:
-                ui.tab('profiles', label='Profiles', icon='badge')
-                ui.tab('proxies', label='Proxies', icon='public')
-                ui.tab('settings', label='Settings', icon='tune')
-                ui.tab('logs', label='Logs', icon='receipt_long')
+                )
 
     def _add_pages(self):
         """
         Add the pages, one shown at a time.
         """
-        panels: ui.tab_panels = ui.tab_panels(self.tabs, value='profiles', animated=False)
-        with panels.classes('w-full bg-transparent'):
-            with ui.tab_panel('profiles').classes('q-pa-lg'):
-                ProfilesPage(self.state).render(
-                    open_proxies=lambda: self.tabs.set_value('proxies'),
-                )
-            with ui.tab_panel('proxies').classes('q-pa-lg'):
-                ProxiesPage(self.state).render()
-            with ui.tab_panel('settings').classes('q-pa-lg'):
+        self.proxies_page = ProxiesPage(self.state)
+        with ui.element('main').classes('main'):
+            self.panels = ui.tab_panels(value='profiles', animated=False, keep_alive=True)
+        with self.panels:
+            with ui.tab_panel('profiles').props('tabindex=-1'):
+                ProfilesPage(
+                    state=self.state,
+                    open_proxies=self._open_proxy_list,
+                    connect_script=self.connect_dialog.show,
+                ).render()
+            with ui.tab_panel('proxies').props('tabindex=-1'):
+                self.proxies_page.render()
+            with ui.tab_panel('settings').props('tabindex=-1'):
                 SettingsPage(
                     state=self.state,
                     api_port=self.api_port,
                     api_token=self.api_token,
-                    is_local=self.can_quit,
                 ).render()
-            with ui.tab_panel('logs').classes('q-pa-lg'):
+            with ui.tab_panel('logs').props('tabindex=-1'):
                 LogsPage(self.state).render()
 
     @staticmethod
@@ -246,23 +386,36 @@ class GuiShell:
         Show whether the copy script of the page put the text on the clipboard.
         """
         if not event.args['ok']:
-            ui.notify('Copy failed: select the text and press Ctrl+C', type='warning')
+            Toast.error('The copy failed. Select the text and press Ctrl+C.')
             return
 
-        ui.notify(event.args['note'], type='info')
+        Toast.show(event.args['note'])
 
     def render(self):
         """
         Add the whole layout to the page.
         """
-        ui.colors(primary=PRIMARY_COLOR)
+        ui.colors(
+            primary=LIGHT_ACCENT_COLOR,
+            positive=LIGHT_OK_COLOR,
+            negative=LIGHT_BAD_COLOR,
+            warning=LIGHT_WARN_COLOR,
+            dark=DARK_SURFACE_COLOR,
+            dark_page=DARK_PAGE_COLOR,
+        )
         ui.page_title(APP_TITLE)
         ui.on('clipboard', self._report_copy)
-        self._add_header()
-        self._add_navigation()
-        self._add_pages()
+        with ui.element('div').classes('shell'):
+            self._add_sidebar()
+            self._add_pages()
+        self._open_page('profiles')
+        self._show_state()
+        ui.timer(REFRESH_INTERVAL_S, self._show_state)
+        # A timer runs only once a browser has connected to the page: 'curl /' is no reader.
         if self.state.updated_to:
-            self._show_update_result()
+            ui.timer(0.1, self._show_update_result, once=True)
+        if self.state.reopen_ids:
+            ui.timer(0.5, self._reopen_profiles, once=True)
 
 
 class GuiServer:
@@ -275,7 +428,6 @@ class GuiServer:
         self.state: GuiState = GuiState(manager)
         self.api_port: int = manager.store.settings.gui_port
         self.api_token: str | None = None
-        self.can_quit: bool = False
         self.update_interval_s: float = 60 * 60 * 24  # 1 day
 
     def _render_index(self):
@@ -286,7 +438,6 @@ class GuiServer:
             state=self.state,
             api_port=self.api_port,
             api_token=self.api_token,
-            can_quit=self.can_quit,
         ).render()
 
     async def _check_version(self):
@@ -329,6 +480,18 @@ class GuiServer:
 
             await asyncio.sleep(self.update_interval_s)
 
+    @staticmethod
+    def _set_default_props():
+        """
+        Give every field of the app one look.
+        """
+        for field_class in (ui.input, ui.number, ui.textarea, ui.input_chips):
+            field_class.default_props('outlined dense hide-bottom-space')
+        ui.select.default_props(
+            'outlined dense options-dense hide-bottom-space dropdown-icon=sym_o_expand_more '
+            'clear-icon=sym_o_close popup-content-class=select-popup',
+        )
+
     def is_port_busy(self) -> bool:
         """
         Check if a program on this computer listens on the port of the GUI already.
@@ -337,6 +500,16 @@ class GuiServer:
             probe.settimeout(1.0)
 
             return probe.connect_ex(('127.0.0.1', self.api_port)) == 0
+
+    @staticmethod
+    def cut_parameters(record: logging.LogRecord) -> bool:
+        """
+        Cut the parameters, with a token or a proxy login, from an address that NiceGUI logs.
+        """
+        record.msg = re.sub(r'(https?://[^\s?]+)\?\S*', r'\1', record.getMessage())
+        record.args = ()
+
+        return True
 
     def run(
         self,
@@ -351,10 +524,16 @@ class GuiServer:
         """
         self.api_token = token
         self.api_port = port or self.api_port
-        self.can_quit = host in LOCAL_HOSTS
+        self.state.is_local = host in LOCAL_HOSTS
         # The tab that started the update reloads by itself once the app is back.
         self.state.updated_to = os.environ.pop(UPDATED_TO_ENV, None)
         show = show and not self.state.updated_to
+        reopen_ids: str | None = os.environ.pop(REOPEN_ENV, None)
+        if reopen_ids:
+            self.state.reopen_ids = reopen_ids.split(',')
+        if self.manager.store.is_updated():
+            self.state.updated_to = self.state.updated_to or __version__
+            self.state.installation.refresh_app_bundle()
         address: str = f'http://{host}:{self.api_port}'
         if self.is_port_busy():
             logger.error(
@@ -365,11 +544,20 @@ class GuiServer:
                 webbrowser.open(f'http://127.0.0.1:{self.api_port}')
             raise SystemExit(1)
 
+        # 'http://127.0.0.1:8188/cpd?proxy=http://user:pass@… not found' for a wrong path.
+        logging.getLogger('nicegui').addFilter(self.cut_parameters)
         LocalApi(self.manager).register(app=app, token=token)
+        app.on_shutdown(self.state.save_forms)
+        app.on_shutdown(
+            lambda: self.state.cancel_starts(self.manager.store.profile_by_id),
+        )
         app.on_shutdown(self.manager.stop_all)
         app.on_startup(self.update_worker)
-        ui.add_css(GLOBAL_CSS, shared=True)
+        app.on_startup(self.manager.throwaway_worker)
+        self._set_default_props()
+        ui.add_css(Path(__file__).with_name('theme.css'), shared=True)
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)
+        ui.add_body_html(DOUBLE_CLICK_SCRIPT, shared=True)
         ui.add_body_html(COPY_SCRIPT, shared=True)
         ui.page('/')(self._render_index)
         logger.info(
@@ -388,4 +576,9 @@ class GuiServer:
             reload=False,
             dark=None,
             show_welcome_message=True,
+            # A no-cors fetch of a foreign site succeeds with any answer, also with a 403, and fails
+            # on a closed port. With the header the browser fails it here too.
+            headers=[('Cross-Origin-Resource-Policy', 'same-site')],
+            # Without a limit an API client that waits for a profile keeps the app from its end.
+            timeout_graceful_shutdown=5,
         )

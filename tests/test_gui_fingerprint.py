@@ -1,91 +1,89 @@
-import json
+import asyncio
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from nicegui.testing.user_simulation import user_simulation
 
-from antidetect.constants import DEVICE_TABLE
+from antidetect.abs_install import AbsInstallation
 from antidetect.device import HostDevice
-from antidetect.gui.constants import HOST_GPU_TEXT, NO_GPU_NOTE, SEED_OFF_NOTE
-from antidetect.gui.device import DeviceFields
-from antidetect.gui.editor import ProfileEditor
-from antidetect.gui.fingerprint import FingerprintSummarizer
+from antidetect.gui.constants import (
+    CANVAS_HOST_TEXT,
+    CANVAS_MAC_TEXT,
+    CANVAS_NOISE_TEXT,
+    NO_GPU_NOTE,
+    REAL_HARDWARE_NOTE,
+    RENEW_MAC_TEXT,
+    RENEW_NOISE_TEXT,
+    RENEW_NOTHING_TEXT,
+    RENEW_TEXT,
+    RENEW_USED_TEXT,
+    SEED_OFF_NOTE,
+    UNCHECKED_PLACE_NOTE,
+)
+from antidetect.gui.fingerprint import FingerprintActions, FingerprintSummarizer
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import FingerprintSummary, ProfileForm
+from antidetect.gui.sticky_field import StickyActions
+from antidetect.gui.structures import FingerprintSummary
+from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
-from antidetect.store import Store
-from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
+from antidetect.structures import BrowserKind, FingerprintPlatform, GeoInfo, Profile, ProxyCheck
+from tests.conftest import needs_posix
 
-
-class FakeSelect:
-    """Выпадающий список без страницы."""
-
-    def set_options(self, options: dict | list, value: str | None = None):
-        self.options = options
-        self.value = value
+PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
+SESSION_URL = 'http://customer-bob:secret@pr.oxylabs.io:7777'
+BERLIN = GeoInfo(ip='198.51.100.1', country_code='DE', city='Berlin', timezone='Europe/Berlin', latitude=52.5, longitude=13.4)
 
 
 @pytest.fixture(autouse=True)
-def mac_host(monkeypatch: pytest.MonkeyPatch):
-    """Железо как у Мака на M2 Pro: 12 ядер, 24 ГБ."""
-    monkeypatch.setattr(sys, 'platform', 'darwin')
-    monkeypatch.setattr(HostDevice, 'determine_cores', staticmethod(lambda: 12))
-    monkeypatch.setattr(HostDevice, 'determine_memory_mb', staticmethod(lambda: 24576))
-    monkeypatch.setattr(HostDevice, 'find_apple_chip', staticmethod(lambda: 'Apple M2 Pro'))
+def old_abs(host_mac: Callable, monkeypatch: pytest.MonkeyPatch):
+    """Мак на M2 Pro без сборки abs, которая умеет показать другой Мак."""
+    host_mac(chip='Apple M2 Pro', model='MacBook Pro 14', cores=12, memory_mb=24576)
+    monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: None)
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> Store:
-    """Пустое хранилище во временной папке."""
-    data_store = Store(tmp_path)
-    data_store.load()
-
-    return data_store
+def manager(tmp_path: Path) -> ProfileManager:
+    """Менеджер с пустым хранилищем."""
+    return ProfileManager(tmp_path)
 
 
-def summarize(store: Store, profile: Profile) -> FingerprintSummary:
-    """Карточка профиля, который ещё ни разу не запускали."""
-    return FingerprintSummarizer(store).summarize(profile=profile, browser_path=store.determine_browser_path(profile))
+def find_value(summary: FingerprintSummary, title: str) -> str | None:
+    """Значение строки, None — такой строки нет."""
+    return next((line.value for line in summary.lines if line.title == title), None)
 
 
-def find_value(summary: FingerprintSummary, title: str) -> tuple[str, str]:
-    """Значение и источник строки карточки."""
-    line = next(line for line in summary.device_lines if line.title == title)
-
-    return line.value, line.source
+def list_notes(summary: FingerprintSummary) -> list[str]:
+    """Тексты под строками."""
+    return [note.text for note in summary.notes]
 
 
-def test_summary_takes_device_with_own_changes(store: Store):
-    """Карточка берёт устройство с правками профиля, а шапка с правкой видеокарты не врёт."""
-    profile = Profile(
+def test_summary_takes_device_with_own_changes(manager: ProfileManager):
+    """Карточка берёт устройство вместе с правками профиля."""
+    summary = FingerprintSummarizer(manager).summarize(Profile(
         name='Shop',
         browser=BrowserKind.ABS,
         fingerprint_platform=FingerprintPlatform.WINDOWS,
         device='windows-rtx-3060',
         fingerprint_config={'device_memory': 16},
-    )
-    summary = summarize(store, profile)
-    assert summary.device_title.startswith('Desktop · NVIDIA GeForce RTX 3060')
-    assert find_value(summary, 'Memory') == ('16 GB', 'changed')
-    assert find_value(summary, 'Graphics card') == ('NVIDIA GeForce RTX 3060', '')
-    assert summary.system_title.startswith('Windows · Google Chrome')
-    profile.fingerprint_config['gpu_renderer'] = 'ANGLE (AMD, AMD Radeon RX 6600 (0x000073FF) Direct3D11 vs_5_0 ps_5_0, D3D11)'
-    changed = summarize(store, profile)
-    assert changed.device_title == 'Changed device · AMD Radeon RX 6600'
-    assert find_value(changed, 'Graphics card') == ('AMD Radeon RX 6600', 'changed')
+    ))
+    assert find_value(summary, 'Device').startswith('Windows · Desktop')
+    assert find_value(summary, 'Graphics') == 'NVIDIA GeForce RTX 3060'
+    assert find_value(summary, 'Processor') == '12 cores, 16 GB memory'
+    assert find_value(summary, 'Screen') == '1920 × 1080'
 
 
 @pytest.mark.parametrize(
     ('system', 'chip', 'gpu', 'has_no_gpu_note'),
     [
         ('darwin', 'Apple M2 Pro', 'Apple M2 Pro', False),
-        ('darwin', None, HOST_GPU_TEXT, False),
-        ('linux', None, HOST_GPU_TEXT, True),
+        ('darwin', None, 'The graphics card of this computer', False),
+        ('linux', None, 'The graphics card of this computer', True),
     ],
 )
 def test_summary_host_names_no_gpu(
-    store: Store,
+    manager: ProfileManager,
     monkeypatch: pytest.MonkeyPatch,
     system: str,
     chip: str | None,
@@ -95,76 +93,257 @@ def test_summary_host_names_no_gpu(
     """Своя ОС: память округлена, как у Chrome, а видеокарту карточка не выдумывает."""
     monkeypatch.setattr(sys, 'platform', system)
     monkeypatch.setattr(HostDevice, 'find_apple_chip', staticmethod(lambda: chip))
-    summary = summarize(store, Profile(name='Shop', browser=BrowserKind.ABS))
-    assert find_value(summary, 'Graphics card') == (gpu, 'real')
-    assert find_value(summary, 'CPU') == ('12 cores', 'real')
-    assert find_value(summary, 'Memory') == ('16 GB', 'real')
-    assert summary.system_title.endswith('real hardware')
-    assert (NO_GPU_NOTE in [note.text for note in summary.device_notes]) is has_no_gpu_note
+    summary = FingerprintSummarizer(manager).summarize(Profile(name='Shop', browser=BrowserKind.ABS))
+    assert find_value(summary, 'Graphics') == gpu
+    assert find_value(summary, 'Processor') == '12 cores, 16 GB memory'
+    assert (NO_GPU_NOTE in list_notes(summary)) is has_no_gpu_note
 
 
-def test_summary_seed_off_shows_real_device(store: Store):
-    """С seed off abs не берёт отпечаток: карточка показывает настоящее железо и говорит почему."""
+@pytest.mark.parametrize(
+    ('abs_version', 'device', 'device_table', 'title', 'canvas'),
+    [
+        ('159.0.8154.113-1', 'macbook-pro-14-m3-pro-16', 4, 'MacBook Pro 14″ · M3 Pro', CANVAS_MAC_TEXT),
+        ('159.0.8154.113-1', 'macbook-pro-14-m3-pro-16', 3, 'This Mac', CANVAS_NOISE_TEXT),
+        ('159.0.8154.113-1', 'host', 4, 'This Mac', CANVAS_NOISE_TEXT),
+        ('159.0.8154.59-7', 'macbook-pro-14-m3-pro-16', 4, 'This Mac', CANVAS_NOISE_TEXT),
+    ],
+)
+def test_summary_mac_says_what_abs_shows(
+    manager: ProfileManager,
+    host_mac: Callable,
+    abs_version: str,
+    device: str,
+    device_table: int,
+    title: str,
+    canvas: str,
+):
+    """Мак в карточке — тот, что покажет эта сборка abs: старая сборка и старый профиль показывают настоящий."""
+    host_mac(abs_version=abs_version)
+    summary = FingerprintSummarizer(manager).summarize(Profile(
+        name='Shop',
+        browser=BrowserKind.ABS,
+        device=device,
+        device_table=device_table,
+    ))
+    assert find_value(summary, 'Device') == title
+    assert find_value(summary, 'Canvas, WebGL') == canvas
+    is_real = REAL_HARDWARE_NOTE.format(browser='abs') in list_notes(summary)
+    assert is_real is (title == 'This Mac')
+
+
+def test_summary_ignores_wrong_value(manager: ProfileManager):
+    """Неверное значение ключа abs молча пропускает: карточка показывает настоящую память, а не «much GB»."""
+    summary = FingerprintSummarizer(manager).summarize(Profile(
+        name='Shop',
+        browser=BrowserKind.ABS,
+        fingerprint_config={'device_memory': 'much'},
+    ))
+    assert find_value(summary, 'Processor') == '12 cores, 16 GB memory'
+
+
+def test_summary_warns_about_missing_noise(manager: ProfileManager, host_mac: Callable):
+    """Человек сам выключил шум ключом: все его профили рисуют одинаково, и карточка об этом предупреждает."""
+    summary = FingerprintSummarizer(manager).summarize(Profile(
+        name='Shop',
+        browser=BrowserKind.ABS,
+        device='host',
+        fingerprint_config={'noise': False},
+    ))
+    assert find_value(summary, 'Canvas, WebGL') == CANVAS_HOST_TEXT
+    assert (REAL_HARDWARE_NOTE.format(browser='abs'), 'warn') in summary.notes
+
+
+@pytest.mark.parametrize(
+    ('abs_version', 'fingerprint_platform', 'fingerprint_config', 'text'),
+    [
+        ('159.0.8154.113-1', None, {}, RENEW_MAC_TEXT),
+        ('159.0.8154.113-1', 'windows', {}, RENEW_TEXT),
+        ('159.0.8154.59-7', None, {}, RENEW_NOISE_TEXT),
+        ('159.0.8154.59-7', None, {'disable_spoofing': 'canvas'}, RENEW_NOTHING_TEXT),
+    ],
+)
+def test_renew_promises_only_real_changes(
+    manager: ProfileManager,
+    host_mac: Callable,
+    abs_version: str,
+    fingerprint_platform: str | None,
+    fingerprint_config: dict,
+    text: str,
+):
+    """Вопрос о новом отпечатке обещает другое устройство, только шум или ничего — смотря что умеет сборка и что в ключах."""
+    host_mac(abs_version=abs_version)
     profile = Profile(
+        name='Shop',
+        browser=BrowserKind.ABS,
+        fingerprint_platform=fingerprint_platform,
+        fingerprint_config=fingerprint_config,
+    )
+    actions = FingerprintActions(GuiState(manager))
+    assert actions._generate_renew_text(profiles=[profile], other_count=0) == text
+
+
+@pytest.fixture
+def toasts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Сообщения, которые увидел человек."""
+    texts: list[str] = []
+    monkeypatch.setattr(Toast, 'show', texts.append)
+    monkeypatch.setattr(Toast, 'error', texts.append)
+    monkeypatch.setattr(Toast, 'show_undo', lambda text, on_undo: texts.append(text))
+
+    return texts
+
+
+def add_profile(manager: ProfileManager, name: str, proxy_url: str | None, is_sticky: bool = True) -> Profile:
+    """Профиль на abs, который уже запускали."""
+    store = manager.store
+    proxy_id = None
+    if proxy_url:
+        proxy_id = store.add_proxies(proxies=[store.parser.parse(proxy_url)], tags=[])[0].proxy_id
+    profile = store.save_profile(Profile(name=name, proxy_id=proxy_id, sticky_session=is_sticky, browser=BrowserKind.ABS))
+    browser_path = store.determine_browser_path(profile)
+    browser_path.mkdir(parents=True)
+    (browser_path / 'Local State').write_text('{}')
+
+    return profile
+
+
+@needs_posix
+async def test_reset_takes_new_ip(manager: ProfileManager, toasts: list[str]):
+    """Удаление данных браузера берёт и новый адрес: вопрос говорит об этом до нажатия, сообщение — после."""
+    profile = add_profile(manager, name='Shop', proxy_url=SESSION_URL)
+    actions = FingerprintActions(GuiState(manager))
+    async with user_simulation(lambda: actions.show_reset([profile.profile_id])) as user:
+        await user.open('/')
+        await user.should_see('New exit IP at the next start: a new session of')
+        user.find('Delete data').click()
+        await asyncio.sleep(0.2)
+    assert manager.store.get_profile(profile.profile_id).sticky_key != profile.sticky_key
+    assert toasts[0].startswith('The browser data of Shop is deleted. New exit IP at the next start:')
+    assert 'secret' not in toasts[0]
+
+
+async def test_reset_of_many_counts_new_ips(manager: ProfileManager, toasts: list[str]):
+    """В выборке новый адрес получает не каждый: сообщение называет число, а не обещает всем."""
+    profiles = [
+        add_profile(manager, name='Own', proxy_url=SESSION_URL),
+        add_profile(manager, name='Switch off', proxy_url=SESSION_URL, is_sticky=False),
+        add_profile(manager, name='No proxy', proxy_url=None),
+    ]
+    actions = FingerprintActions(GuiState(manager))
+    await actions._reset_many(profiles=profiles, is_renewed=False, keep_exit=False, on_done=None)
+    assert toasts == ['The browser data of 3 of 3 profiles is deleted. New exit IP at the next start: 1.']
+
+
+@needs_posix
+@pytest.mark.parametrize('is_ip_renewed', [True, False])
+@pytest.mark.parametrize('is_reset', [True, False])
+async def test_new_fingerprint_asks_about_ip(
+    manager: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    toasts: list[str],
+    host_mac: Callable,
+    is_reset: bool,
+    is_ip_renewed: bool,
+):
+    """Новый отпечаток берёт новый адрес один раз: вместе с данными без вопросов к прокси, без них — проверенный."""
+    host_mac()
+    profile = add_profile(manager, name='Shop', proxy_url=SESSION_URL)
+    plain = add_profile(manager, name='Plain', proxy_url=PROXY_URL)
+    renewed_ids: list[str] = []
+
+    async def renew(self: StickyActions, profiles: list[Profile]):
+        renewed_ids.extend(profile.profile_id for profile in profiles)
+
+    monkeypatch.setattr(StickyActions, 'renew_many', renew)
+    actions = FingerprintActions(GuiState(manager))
+    async with user_simulation(lambda: actions.show_renew([profile.profile_id, plain.profile_id])) as user:
+        await user.open('/')
+        await user.should_see('1 of 2 profiles get a new exit IP at their next start. No change for Plain.')
+        await user.should_see(RENEW_USED_TEXT)
+        assert actions.is_ip_renewed
+        actions.is_reset = is_reset
+        await (user.should_not_see if is_reset else user.should_see)(RENEW_USED_TEXT)
+        actions.is_ip_renewed = is_ip_renewed
+        user.find('Change fingerprint').click()
+        await asyncio.sleep(0.2)
+    saved = manager.store.get_profile(profile.profile_id)
+    assert saved.seed != profile.seed
+    assert (saved.sticky_key != profile.sticky_key) is (is_reset and is_ip_renewed)
+    assert renewed_ids == ([profile.profile_id] if is_ip_renewed and not is_reset else [])
+    assert manager.store.has_browser_data(saved) is not is_reset
+
+
+@needs_posix
+async def test_old_fingerprint_is_offered(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
+    """Проверка входа пришла через час: окно возвращает прежний отпечаток, а Undo снова даёт новый."""
+    undos: list[Callable] = []
+    monkeypatch.setattr(Toast, 'show_undo', lambda text, on_undo: undos.append(on_undo))
+    profile = add_profile(manager, name='Shop', proxy_url=PROXY_URL)
+    renewed = manager.store.renew_fingerprint(profile_id=profile.profile_id, seed=42)
+    actions = FingerprintActions(GuiState(manager))
+    async with user_simulation(lambda: actions.show_renew([profile.profile_id])) as user:
+        await user.open('/')
+        user.find('Bring it back').click().click()
+        await asyncio.sleep(0.05)
+    assert manager.store.get_profile(profile.profile_id) == profile
+    undos[0]()
+    assert (len(undos), manager.store.get_profile(profile.profile_id)) == (1, renewed)
+
+
+@needs_posix
+async def test_new_fingerprint_without_new_ip(manager: ProfileManager):
+    """Прокси с одним адресом: переключателя нового адреса нет, а причина написана."""
+    profile = add_profile(manager, name='Shop', proxy_url=PROXY_URL)
+    actions = FingerprintActions(GuiState(manager))
+    async with user_simulation(lambda: actions.show_renew([profile.profile_id])) as user:
+        await user.open('/')
+        await user.should_see('No new exit IP: the app knows no sessions or ports of')
+        await user.should_not_see('Also take a new IP')
+    assert not actions.is_ip_renewed
+
+
+def test_summary_seed_off_says_real_device(manager: ProfileManager):
+    """С seed off abs не берёт отпечаток: строк устройства нет, а причина написана."""
+    summary = FingerprintSummarizer(manager).summarize(Profile(
         name='Shop',
         browser=BrowserKind.ABS,
         fingerprint_platform=FingerprintPlatform.WINDOWS,
         fingerprint_config={'seed': 'off'},
-    )
-    summary = summarize(store, profile)
-    assert summary.device_title == 'This Mac · Apple M2 Pro'
-    assert SEED_OFF_NOTE in [note.text for note in summary.device_notes]
-    assert summary.is_renewable
-
-
-def test_summary_chrome_has_no_new_fingerprint(store: Store):
-    """У Google Chrome нечего менять: настоящее устройство и один шум на все профили."""
-    summary = summarize(store, Profile(name='Mail', browser=BrowserKind.CHROME))
-    assert not summary.is_renewable
-    assert summary.device_title == 'This computer, as it is'
-    assert find_value(summary, 'Canvas, audio, WebGL')[0].startswith('Real: the same in every Google Chrome')
-
-
-def test_form_new_fingerprint_drops_chosen(tmp_path: Path):
-    """Кнопка нового отпечатка в форме сбрасывает выбранное устройство, его правки и ключи видеокарты."""
-    editor = ProfileEditor(state=GuiState(ProfileManager(tmp_path)), on_saved=lambda: None, on_start=None)
-    editor.form = ProfileForm(
-        seed=7,
-        device_table=1,
-        fingerprint_platform='windows',
-        device='windows-rtx-3060',
-        device_memory=16,
-        fingerprint_config='{"gpu_vendor": "NVIDIA", "fonts": "all"}',
-    )
-    editor.device_fields = DeviceFields(editor.form)
-    editor.device_fields.device_select = editor.device_fields.gpu_select = editor.device_fields.screen_select = FakeSelect()
-    editor._renew_fingerprint()
-    assert (editor.form.device, editor.form.device_table) == ('', DEVICE_TABLE)
-    assert editor.form.seed != 7
-    assert json.loads(editor.form.fingerprint_config) == {'fonts': 'all'}
-    auto = editor.device_fields.determine_preset(FingerprintPlatform.WINDOWS)
-    assert editor.form.device_memory == auto.device_memory
-
-
-# NiceGUI на старте заводит пул процессов, и multiprocessing под подменённой darwin ищет _posixsubprocess, которого на Windows нет.
-@pytest.mark.skipif(sys.platform == 'win32', reason='the faked macOS host breaks the process pool of NiceGUI on Windows')
-async def test_editor_keeps_own_values(tmp_path: Path):
-    """Свой язык и часовой пояс не из списков и свёрнутые поля устройства переживают открытие и сохранение редактора."""
-    manager = ProfileManager(tmp_path)
-    profile = manager.store.save_profile(Profile(
-        name='Shop',
-        browser=BrowserKind.ABS,
-        language='fr-CA',
-        timezone='Etc/GMT-3',
-        fingerprint_platform=FingerprintPlatform.WINDOWS,
-        device='windows-rtx-3060',
-        fingerprint_config={'device_memory': 32, 'fonts': 'all'},
     ))
-    editor = ProfileEditor(state=GuiState(manager), on_saved=lambda: None, on_start=None)
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
-        await user.open('/')
-        assert await editor._save() == profile.profile_id
-    saved = manager.store.get_profile(profile.profile_id)
-    assert (saved.language, saved.timezone) == ('fr-CA', 'Etc/GMT-3')
-    assert saved.fingerprint_config == {'device_memory': 32, 'fonts': 'all'}
-    assert saved.device == 'windows-rtx-3060'
+    assert find_value(summary, 'Device') is None
+    assert SEED_OFF_NOTE in list_notes(summary)
+
+
+def test_summary_chrome_says_real_hardware(manager: ProfileManager):
+    """У Google Chrome вместо строк устройства одно предложение: железо настоящее."""
+    summary = FingerprintSummarizer(manager).summarize(Profile(name='Mail', browser=BrowserKind.CHROME))
+    assert find_value(summary, 'Device') is None
+    assert list_notes(summary) == [REAL_HARDWARE_NOTE.format(browser='Chrome')]
+
+
+@pytest.mark.parametrize(
+    ('check', 'place', 'timezone'),
+    [
+        (ProxyCheck(is_ok=True, geo=BERLIN), 'DE  Berlin  198.51.100.1', 'Europe/Berlin'),
+        (None, None, None),
+    ],
+)
+def test_summary_place_follows_proxy(
+    manager: ProfileManager,
+    check: ProxyCheck | None,
+    place: str | None,
+    timezone: str | None,
+):
+    """Место и часовой пояс берутся из проверки прокси, а до неё карточка их не выдумывает."""
+    entry = manager.store.add_proxies(proxies=[manager.store.parser.parse(PROXY_URL)], tags=[])[0]
+    if check:
+        manager.store.save_proxy_check(proxy_id=entry.proxy_id, check=check)
+    summary = FingerprintSummarizer(manager).summarize(Profile(name='Shop', proxy_id=entry.proxy_id))
+    assert (find_value(summary, 'Place'), find_value(summary, 'Time zone')) == (place, timezone)
+    assert (UNCHECKED_PLACE_NOTE in list_notes(summary)) is (check is None)
+
+
+def test_summary_deleted_proxy_has_no_place(manager: ProfileManager):
+    """Удалённый прокси не показывается как свой IP: профиль без него не стартует."""
+    summary = FingerprintSummarizer(manager).summarize(Profile(name='Shop', proxy_id='gone1234'))
+    assert find_value(summary, 'Place') is None

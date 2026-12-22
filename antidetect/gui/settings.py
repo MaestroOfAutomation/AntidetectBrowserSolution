@@ -1,298 +1,513 @@
-import os
-import subprocess
+import asyncio
 import sys
+import time
+from functools import partial
 from pathlib import Path
 
 from nicegui import ui
-from nicegui.events import ValueChangeEventArguments
 
 from antidetect import __version__
-from antidetect.browser import BrowserUnavailableError, ChromeSetup
-from antidetect.gui.abs_card import AbsCard
-from antidetect.gui.browser_picker import BrowserPicker
+from antidetect.abs_install import AbsInstallation, AbsInstallError
+from antidetect.browser import ChromeSetup
+from antidetect.constants import ABS_APP_DIR
+from antidetect.gui.autosave import Autosave
+from antidetect.gui.browser_field import BrowserDownload
 from antidetect.gui.constants import (
-    ABS_MISSING_PATH_HINT,
-    ABS_PATH_HINT,
+    ABS_UNSUPPORTED_HINT,
     API_GUIDE_URL,
     BROWSER_HINT_BY_KIND,
-    BROWSER_MISSING_HINT_BY_KIND,
     BROWSER_TITLE_BY_KIND,
-    CHROME_MISSING_PATH_HINT,
-    CHROME_PATH_HINT,
-    FOLDER_OPENER_BY_PLATFORM,
+    CHROME_DOWNLOAD_URL,
     LOG_LINES_LIMIT,
+    MODEL_MISSING_TEXT,
     RELEASES_URL,
+    SYSTEM_TITLE_BY_PLATFORM,
+    TYPED_SETTINGS_FIELDS,
+    WIDEVINE_MISSING_TEXT,
 )
 from antidetect.gui.state import GuiState
+from antidetect.gui.structures import FormValues, SettingsForm
+from antidetect.gui.widgets import (
+    Buttons,
+    CodeBlock,
+    FolderOpener,
+    PropertySheet,
+    SaveStatus,
+    Toast,
+)
 from antidetect.store import Store
-from antidetect.structures import BrowserKind, Settings
+from antidetect.structures import (
+    AbsBuild,
+    AbsRelease,
+    BrowserKind,
+    GoogleParts,
+    Settings,
+)
 
 
 class SettingsPage:
     """
-    Browsers, defaults, the local API and the data folder.
+    Browsers, behaviour, automation, folders and the version, saved as they change.
     """
 
-    def __init__(
-        self,
-        state: GuiState,
-        api_port: int,
-        api_token: str | None,
-        is_local: bool,
-    ):
+    def __init__(self, state: GuiState, api_port: int, api_token: str | None):
         self.state: GuiState = state
         self.store: Store = state.manager.store
+        self.installation: AbsInstallation = state.abs_installation
         self.api_port: int = api_port
         self.api_token: str | None = api_token
-        self.is_local: bool = is_local
-        self.settings: Settings = self.store.settings.model_copy()
-        self.auto_chrome_path: str | None = None
-        self.auto_abs_path: str | None = None
+        self.form: SettingsForm = SettingsForm()
+        self.autosave: Autosave = Autosave(
+            read=self._read,
+            write=self._write,
+            load=self._load,
+            typed_fields=TYPED_SETTINGS_FIELDS,
+        )
+        self.save_status: SaveStatus = SaveStatus(self.autosave)
+        self.shown_key: tuple[object, ...] | None = None
+        self.browsers_box: ui.element | None = None
+        self.paths_expansion: ui.expansion | None = None
+        self.path_problem_by_name: dict[str, str] = {}
         self.chrome_input: ui.input | None = None
         self.abs_input: ui.input | None = None
-        self.browsers_box: ui.column | None = None
-        self.download_button: ui.button | None = None
-        self.browser_picker: BrowserPicker | None = None
+
+    def _find_binary(self, name: str, path_text: str) -> Path | None:
+        """
+        Find the program that a path of a browser means: 'Google Chrome.app' is a folder of it.
+        """
+        path: Path = Path(path_text).expanduser()
+        if name == 'abs_path':
+            return path if self.installation.find_binary(path) else None
+
+        if path.suffix == '.app':
+            path = path / 'Contents' / 'MacOS' / path.stem
+
+        return path if path.is_file() else None
+
+    def _find_path_problem(self, name: str, path_text: str) -> str:
+        """
+        Return why no browser starts from a path.
+        """
+        if not path_text or self._find_binary(name=name, path_text=path_text):
+            return ''
+
+        if Path(path_text).expanduser().is_dir():
+            return 'This folder has no browser that starts on this computer.'
+
+        return 'There is no such file.'
+
+    def _read(self) -> FormValues:
+        """
+        Read the valid settings of the form and the reasons why the others are not.
+        """
+        values: dict[str, object] = {
+            'default_browser': self.form.default_browser,
+            'restore_tabs': self.form.restore_tabs,
+            'check_updates': self.form.check_updates,
+        }
+        problems: dict[str, str] = {}
+        for name in TYPED_SETTINGS_FIELDS:
+            path_text: str = (getattr(self.form, name) or '').strip()
+            saved_path: str | None = getattr(self.store.settings, name)
+            problem: str = self._find_path_problem(
+                name=name,
+                path_text=path_text,
+            )
+            self.path_problem_by_name[name] = problem
+            if path_text == (saved_path or ''):
+                values[name] = saved_path
+            elif problem:
+                problems[name] = problem
+            else:
+                values[name] = str(
+                    self._find_binary(name=name, path_text=path_text),
+                )
+            if not path_text:
+                values[name] = None
+
+        return FormValues(values=values, problems=problems)
+
+    def _write(self, changes: dict[str, object]) -> dict[str, object]:
+        """
+        Save changed settings and return the values before.
+        """
+        settings: Settings = self.store.settings
+        old_values: dict[str, object] = {
+            name: getattr(settings, name)
+            for name in changes
+        }
+        if 'default_browser' in changes:
+            old_values['default_browser'] = self.autosave.saved['default_browser']
+            changes = changes | {'is_browser_chosen': True}
+        self.store.save_settings(
+            Settings.model_validate(settings.model_dump() | changes),
+        )
+        self.state.mark_changed()
+
+        return old_values
+
+    def _load(self, names: set[str]):
+        """
+        Put saved settings into the form.
+        """
+        settings: Settings = self.store.settings
+        for name in names:
+            setattr(self.form, name, getattr(settings, name))
+        if 'default_browser' in names:
+            self.form.default_browser = self.state.determine_default_browser()
+        for name in names & TYPED_SETTINGS_FIELDS:
+            setattr(self.form, name, getattr(settings, name) or '')
+
+    def _generate_abs_title(self, build: AbsBuild | None) -> str:
+        """
+        Generate the name of abs with its version: 'abs 159.0.8154.59-7'.
+        """
+        if self.store.settings.abs_path:
+            return 'abs, own build'
+
+        return f'abs {build.version}' if build else 'abs'
+
+    async def _check_abs(self):
+        """
+        Ask GitHub for the newest build of abs.
+        """
+        try:
+            release: (
+                AbsRelease | None
+            ) = await self.installation.fetch_latest_release()
+
+        except AbsInstallError as error:
+            Toast.error(f'{error}.')
+            return
+
+        self.state.remember_abs_release(release)
+        self.state.mark_changed()
+
+    async def _update_abs(self):
+        """
+        Download the newest build of abs in place of the older one.
+        """
+        if self.state.is_abs_installing:
+            return
+
+        try:
+            await self.state.install_abs_release(self.state.abs_release)
+
+        except (AbsInstallError, OSError) as error:
+            Toast.error(f'abs was not updated: {error}.')
+
+        self.state.mark_changed()
+
+    def _add_abs_action(self, build: AbsBuild | None):
+        """
+        Add the download of abs, its update or the check for one.
+        """
+        if self.store.settings.abs_path:
+            return
+
+        if not build:
+            BrowserDownload(state=self.state, browser=BrowserKind.ABS).render()
+            return
+
+        release: AbsRelease | None = self.state.abs_release
+        if release and self.installation.is_newer(release):
+            size_text: str = BrowserDownload.generate_size_text(
+                release.size_bytes,
+            )
+            update_button: ui.button = Buttons.default(
+                f'Update, {size_text}',
+                on_click=self._update_abs,
+            )
+            update_button.bind_enabled_from(
+                self.state,
+                'is_abs_installing',
+                backward=lambda is_installing: not is_installing,
+            )
+            return
+
+        if self.state.abs_checked_at:
+            checked_at: str = time.strftime('%H:%M', time.localtime(self.state.abs_checked_at))
+            ui.label(f'Newest, checked at {checked_at}').classes('hint')
+        Buttons.default('Check for updates', on_click=self._check_abs)
+
+    async def _add_google_parts(self, build: AbsBuild, chrome_path: str):
+        """
+        Copy the missing parts of Google Chrome into the build of abs.
+        """
+        try:
+            await asyncio.to_thread(
+                self.installation.add_google_parts,
+                app_path=build.path / ABS_APP_DIR,
+                chrome_path=chrome_path,
+            )
+
+        except (AbsInstallError, OSError) as error:
+            Toast.error(f'The parts of Google Chrome were not added: {error}.')
+
+        self.state.mark_changed()
+
+    def _add_missing_parts(self, build: AbsBuild):
+        """
+        Add what abs misses without the parts of Google Chrome.
+        """
+        parts: GoogleParts = self.installation.determine_google_parts(
+            build.path / ABS_APP_DIR,
+        )
+        texts: list[str] = []
+        if not parts.widevine_version:
+            texts.append(WIDEVINE_MISSING_TEXT)
+        if not parts.has_model_library:
+            major: str = build.version.split('.', maxsplit=1)[0]
+            texts.append(MODEL_MISSING_TEXT.format(major=major))
+        if not texts:
+            return
+
+        chrome_path: str | None = ChromeSetup(
+            self.store.settings,
+        ).find_chrome_path()
+        with ui.element('div').classes('sheet-line'):
+            ui.label(' '.join(texts)).classes('hint warn')
+            if chrome_path:
+                Buttons.link(
+                    'Add from Google Chrome',
+                    on_click=partial(
+                        self._add_google_parts,
+                        build,
+                        chrome_path,
+                    ),
+                )
+
+    def _pick_browser(self, browser: BrowserKind):
+        """
+        Take the browser of new profiles and save it.
+        """
+        self.form.default_browser = browser
+        self.autosave.flush()
+
+    def _add_browser_row(self, browser: BrowserKind):
+        """
+        Add a browser with its state, its action and the choice for new profiles.
+        """
+        setup: ChromeSetup = ChromeSetup(self.store.settings)
+        missing: str | None = setup.check_browser(browser)
+        is_abs: bool = browser is BrowserKind.ABS
+        build: AbsBuild | None = (
+            self.installation.find_newest_build() if is_abs else None
+        )
+        title: str = (
+            self._generate_abs_title(build)
+            if is_abs
+            else BROWSER_TITLE_BY_KIND[browser]
+        )
+        with ui.element('div').classes('browser-row'):
+            # Trap: ui.radio turns a value missing from its options, 'abs', into None.
+            choice: ui.element = ui.element('q-radio').props(f'dense val={browser.value}')
+            choice.props['label'] = title
+            choice.props['model-value'] = self.form.default_browser.value
+            choice.on('update:model-value', partial(self._pick_browser, browser))
+            with ui.element('div').classes('sheet-line'):
+                if not missing:
+                    ui.label('Ready').classes('ok')
+                elif browser is BrowserKind.CHROME:
+                    ui.label('Not installed').classes('muted')
+                    ui.link('Get Chrome', CHROME_DOWNLOAD_URL, new_tab=True)
+                elif not self.state.can_download(browser):
+                    ui.label('Not found').classes('bad')
+                if is_abs:
+                    self._add_abs_action(build)
+                elif missing and browser is BrowserKind.CHROMIUM:
+                    BrowserDownload(state=self.state, browser=browser).render()
+            ui.label(BROWSER_HINT_BY_KIND[browser]).classes('hint browser-hint')
+            if build and sys.platform == 'darwin' and not self.store.settings.abs_path:
+                with ui.element('div').classes('browser-hint'):
+                    self._add_missing_parts(build)
 
     def _show_browsers(self):
         """
-        Show which browsers are ready.
+        Show the browsers again when a download, a path or a release changed them.
         """
-        self.browsers_box.clear()
         setup: ChromeSetup = ChromeSetup(self.store.settings)
-        with self.browsers_box:
-            for kind in BrowserKind:
-                missing: str | None = setup.check_browser(kind)
-                with ui.row().classes('items-center no-wrap'):
-                    if missing:
-                        ui.icon('cancel').classes('text-grey-5')
-                    else:
-                        ui.icon('check_circle').classes('text-positive')
-                    with ui.column().classes('gap-0'):
-                        ui.label(BROWSER_TITLE_BY_KIND[kind]).classes('text-weight-medium')
-                        hint: str = BROWSER_HINT_BY_KIND[kind]
-                        if missing:
-                            hint = BROWSER_MISSING_HINT_BY_KIND[kind]
-                        ui.label(hint).classes('text-caption text-grey-7')
-        self.download_button.set_visibility(not setup.is_chromium_ready())
+        shown_key: tuple[object, ...] = (
+            *(setup.check_browser(kind) for kind in BrowserKind),
+            self.store.settings.abs_path,
+            self.installation.find_newest_build(),
+            self.state.abs_release,
+            self.state.abs_checked_at,
+            self.form.default_browser,
+            self.state.version,
+        )
+        if shown_key == self.shown_key:
+            return
 
-    def _fill_auto_paths(self):
+        self.shown_key = shown_key
+        self.browsers_box.clear()
+        with self.browsers_box:
+            if not self.state.is_abs_available():
+                system: str = SYSTEM_TITLE_BY_PLATFORM.get(sys.platform, 'this computer')
+                browser: BrowserKind = self.state.determine_default_browser()
+                ui.label(ABS_UNSUPPORTED_HINT.format(
+                    system=system,
+                    browser=BROWSER_TITLE_BY_KIND[browser],
+                ))
+            else:
+                self._add_browser_row(BrowserKind.ABS)
+            self._add_browser_row(BrowserKind.CHROME)
+            self._add_browser_row(BrowserKind.CHROMIUM)
+
+    def _show_path_problems(self):
         """
-        Put the browsers found on this computer into the path fields that the user did not change.
+        Show why a path does not work, open the closed section for it.
+        """
+        chrome_problem: str = self.path_problem_by_name['chrome_path']
+        abs_problem: str = self.path_problem_by_name['abs_path']
+        is_new: bool = bool(
+            (chrome_problem and not self.chrome_input.error)
+            or (abs_problem and not self.abs_input.error),
+        )
+        self.chrome_input.error = chrome_problem or None
+        self.abs_input.error = abs_problem or None
+        if is_new:
+            self.paths_expansion.open()
+
+    def _refresh(self):
+        """
+        Save what is due, take settings that another tab changed and show the browsers.
+        """
+        settings: Settings = self.store.settings
+        form_values: FormValues = self._read()
+        changed_names: set[str] = {
+            name
+            for name, value in self.autosave.saved.items()
+            if name != 'default_browser'
+            and getattr(settings, name) != value
+            and form_values.values.get(name) == value
+        }
+        if changed_names:
+            self._load(changed_names)
+            self.autosave.accept(changed_names)
+        self.autosave.save_if_due()
+        self._show_path_problems()
+        self.save_status.show()
+        self._show_browsers()
+
+    def _add_path_rows(self):
+        """
+        Add the paths of other builds of the browsers, collapsed.
         """
         setup: ChromeSetup = ChromeSetup(Settings())
-        chrome_path: str | None = setup.find_chrome_path()
-        abs_path: str | None = setup.find_abs_path()
-        if self.settings.chrome_path in (None, '', self.auto_chrome_path):
-            self.settings.chrome_path = chrome_path
-        if self.settings.abs_path in (None, '', self.auto_abs_path):
-            self.settings.abs_path = abs_path
-        self.auto_chrome_path = chrome_path
-        self.auto_abs_path = abs_path
+        chrome_path: str = setup.find_chrome_path() or 'Not found'
+        abs_path: str = setup.find_abs_path() or 'Not found'
+        self.paths_expansion = ui.expansion('Use another binary').classes('w-full')
+        self.paths_expansion.props('dense expand-icon=sym_o_expand_more')
+        with self.paths_expansion, ui.element('div').classes('sheet'):
+            with PropertySheet.add_row('Google Chrome'):
+                self.chrome_input = ui.input(placeholder=chrome_path)
+                self.chrome_input.bind_value(self.form, 'chrome_path').classes('mono')
+                self.chrome_input.on('blur', self.autosave.flush)
+                PropertySheet.name_control(control=self.chrome_input, title='Path of Google Chrome')
+            with PropertySheet.add_row('abs'):
+                self.abs_input = ui.input(placeholder=abs_path)
+                self.abs_input.bind_value(self.form, 'abs_path').classes('mono')
+                self.abs_input.on('blur', self.autosave.flush)
+                PropertySheet.name_control(control=self.abs_input, title='Path of abs')
 
-    def _show_path_hints(self):
+    def _add_behaviour_section(self):
         """
-        Say under each path field whether its browser was found on this computer.
+        Add the switches of the app.
         """
-        chrome_hint: str = CHROME_PATH_HINT if self.auto_chrome_path else CHROME_MISSING_PATH_HINT
-        abs_hint: str = ABS_PATH_HINT if self.auto_abs_path else ABS_MISSING_PATH_HINT
-        self.chrome_input.props(f'hint="{chrome_hint}"')
-        self.abs_input.props(f'hint="{abs_hint}"')
-
-    def _show_downloaded(self):
-        """
-        Show the browser states, the paths and the browser of new profiles again after a download.
-        """
-        self._fill_auto_paths()
-        self._show_path_hints()
-        self._show_browsers()
-        self.browser_picker.refresh()
-
-    async def _download_chromium(self):
-        """
-        Download Chromium of patchright and redraw the browser states.
-        """
-        self.download_button.disable()
-        self.download_button.props('loading')
-        try:
-            await self.state.install_chromium()
-
-        except (BrowserUnavailableError, OSError) as error:
-            ui.notify(str(error), type='negative', multi_line=True)
-
-        else:
-            ui.notify('Chromium downloaded', type='positive')
-        self.download_button.props(remove='loading')
-        self.download_button.enable()
-        self._show_downloaded()
-
-    def _save(self):
-        """
-        Save the fields of this page over the current settings and redraw the browser states.
-        """
-        chrome_path: str | None = (self.settings.chrome_path or '').strip() or None
-        abs_path: str | None = (self.settings.abs_path or '').strip() or None
-        # A path that is the found one stays unset: Chrome and abs are found again on each start.
-        changes: dict = {
-            'chrome_path': None if chrome_path == self.auto_chrome_path else chrome_path,
-            'abs_path': None if abs_path == self.auto_abs_path else abs_path,
-            'default_browser': self.settings.default_browser,
-            'restore_tabs': self.settings.restore_tabs,
-        }
-        self.store.save_settings(self.store.settings.model_copy(update=changes))
-        self._fill_auto_paths()
-        self._show_path_hints()
-        self._show_browsers()
-        ui.notify('Settings saved', type='positive')
-
-    def _add_browsers_card(self):
-        """
-        Add the browser paths and their states.
-        """
-        self._fill_auto_paths()
-        with ui.card().classes('w-full q-pa-lg'):
-            ui.label('Browsers').classes('section-title')
-            self.browsers_box = ui.column().classes('gap-2')
-            self.download_button = ui.button(
-                'Download Chromium',
-                icon='download',
-                on_click=self._download_chromium,
-            ).props('outline no-caps')
-            self._show_browsers()
-            self.chrome_input = ui.input('Google Chrome binary')
-            self.chrome_input.bind_value(self.settings, 'chrome_path')
-            self.chrome_input.props('outlined clearable').classes('w-full')
-            self.abs_input = ui.input('Own build of abs')
-            self.abs_input.bind_value(self.settings, 'abs_path')
-            self.abs_input.props('outlined clearable').classes('w-full')
-            self._show_path_hints()
-            self.browser_picker = BrowserPicker(
-                state=self.state,
-                label='Browser of new profiles',
-                on_downloaded=self._show_browsers,
+        with ui.element('div').classes('settings-section'):
+            PropertySheet.add_title('Behaviour')
+            tabs_switch: ui.switch = ui.switch('Reopen the tabs of the last session')
+            tabs_switch.bind_value(self.form, 'restore_tabs').props('dense')
+            updates_switch: ui.switch = ui.switch(
+                'Check for updates once a day and download new builds of abs',
             )
-            self.browser_picker.render(model=self.settings, attribute='default_browser')
-            tabs_switch: ui.switch = ui.switch('Reopen the tabs a profile had when it closed')
-            tabs_switch.bind_value(self.settings, 'restore_tabs')
-            with ui.row().classes('w-full justify-end'):
-                ui.button('Save', icon='check', on_click=self._save).props('unelevated no-caps')
+            updates_switch.bind_value(self.form, 'check_updates').props('dense')
 
-    def _add_api_card(self):
+    def _add_api_section(self):
         """
         Add how to drive profiles from code.
         """
-        token_note: str = 'open to this computer only'
+        access: str = 'only for programs on this computer'
         if self.api_token:
-            token_note = 'X-Token header required'
-        with ui.card().classes('w-full q-pa-lg'):
-            ui.label('Automation').classes('section-title')
-            ui.label(f'Local API on this port, {token_note}.').classes('text-body2')
-            token_header: str = ' -H "X-Token: $ANTIDETECT_TOKEN"' if self.api_token else ''
-            ui.code(
-                f'curl -X POST{token_header} localhost:{self.api_port}/api/profiles/<name>/start\n'
+            access = 'with the X-Token header'
+        token_header: str = ' -H "X-Token: $ANTIDETECT_TOKEN"' if self.api_token else ''
+        address: str = f'localhost:{self.api_port}'
+        with ui.element('div').classes('settings-section'):
+            PropertySheet.add_title('Automation')
+            ui.label(f'The local API runs on port {self.api_port}, {access}.')
+            ui.label('For a ready script pick Connect a script… in the menu of a profile.')
+            CodeBlock.add(
+                f'curl -X POST{token_header} {address}/api/profiles/<name>/start\n'
                 '# then connect Playwright to the running profile through this port\n'
-                f"browser = await chromium.connect_over_cdp('ws://localhost:{self.api_port}/cdp/<name>')",
+                f"browser = await chromium.connect_over_cdp('ws://{address}/cdp/<name>')",
                 language='python',
-            ).classes('w-full')
-            ui.label('Or run profiles from Python without the GUI:').classes('text-body2')
-            ui.code(
+            )
+            ui.label('Or run profiles from Python without this app.')
+            CodeBlock.add(
                 'from antidetect import AsyncAntidetect\n\n'
                 "async with AsyncAntidetect(profile='work') as context:\n"
                 '    page = await context.new_page()',
                 language='python',
-            ).classes('w-full')
-            with ui.row().classes('items-center gap-4'):
+            )
+            with ui.element('div').classes('sheet-line'):
                 ui.link('API guide', API_GUIDE_URL, new_tab=True)
                 ui.link('OpenAPI document', '/api/openapi.json', new_tab=True)
 
-    @staticmethod
-    def _open_folder(path: Path):
-        """
-        Open a folder in the file manager of this computer.
-        """
-        path.mkdir(parents=True, exist_ok=True)
-        try:
-            if sys.platform == 'win32':
-                os.startfile(path)
-            else:
-                opener: str = FOLDER_OPENER_BY_PLATFORM.get(sys.platform, 'xdg-open')
-                subprocess.Popen([opener, str(path)])
-
-        except OSError as error:
-            ui.notify(f'Cannot open the folder: {error}', type='warning')
-
-    def _add_folder_row(self, title: str, path: Path):
-        """
-        Add a folder with its path and a button that opens it.
-        """
-        with ui.row().classes('w-full items-center no-wrap'):
-            with ui.column().classes('gap-0 col'):
-                ui.label(title).classes('text-body2')
-                ui.label(str(path)).classes('text-mono text-grey-7 ellipsis')
-            if self.is_local:
-                ui.button(
-                    'Open',
-                    icon='folder_open',
-                    on_click=lambda: self._open_folder(path),
-                ).props('flat dense no-caps')
-
-    def _add_data_card(self):
+    def _add_folders_section(self):
         """
         Add where the data lives.
         """
-        with ui.card().classes('w-full q-pa-lg'):
-            ui.label('Data').classes('section-title')
-            self._add_folder_row(
-                title='Profiles, proxies and settings',
-                path=self.store.data_path,
-            )
-            self._add_folder_row(
-                title='Unpacked extensions, loaded by every profile',
-                path=self.store.extensions_path,
-            )
-            ui.label(
-                'Version 1.x profiles found here are converted on start, '
-                'the 1.x files stay untouched.',
-            ).classes('text-caption text-grey-7')
+        folders: list[tuple[str, Path]] = [
+            ('Data', self.store.data_path),
+            ('Extensions', self.store.extensions_path),
+        ]
+        with ui.element('div').classes('settings-section'):
+            PropertySheet.add_title('Folders')
+            for title, path in folders:
+                with PropertySheet.add_row(title), ui.element('div').classes('sheet-line'):
+                    ui.label(str(path)).classes('mono path')
+                    if self.state.is_local:
+                        Buttons.link('Open', on_click=partial(FolderOpener.open_folder, path))
+            ui.label('Unpacked extensions from that folder load in every profile.').classes('hint')
 
-    def _save_check_updates(self, event: ValueChangeEventArguments):
+    def _add_about_section(self):
         """
-        Save the switch of the daily update check.
+        Add the version and the command that updates the app.
         """
-        settings: Settings = self.store.settings.model_copy(update={'check_updates': event.value})
-        self.store.save_settings(settings)
-        ui.notify('Settings saved', type='positive')
-
-    def _add_updates_card(self):
-        """
-        Add the version, the command that updates the app and the switch of the update check.
-        """
-        with ui.card().classes('w-full q-pa-lg'):
-            ui.label('Updates').classes('section-title')
-            ui.label(f'Version {__version__}. Update it with:').classes('text-body2')
-            ui.code(self.state.installation.update_command, language='bash').classes('w-full')
-            ui.switch(
-                'Check for updates once a day and download new builds of abs',
-                value=self.store.settings.check_updates,
-                on_change=self._save_check_updates,
-            )
-            ui.link('All versions and their changes', RELEASES_URL, new_tab=True)
+        with ui.element('div').classes('settings-section'):
+            PropertySheet.add_title('About')
+            ui.label(f'Version {__version__}. Update it with this command.')
+            CodeBlock.add(self.state.installation.update_command, language='bash')
+            ui.link('All versions', RELEASES_URL, new_tab=True)
 
     def render(self):
         """
         Add the page to the current container.
         """
-        ui.label('Settings').classes('page-title q-mb-sm')
-        with ui.column().classes('w-full gap-4').style('max-width: 860px'):
-            self._add_browsers_card()
-            AbsCard(
-                state=self.state,
-                open_folder=self._open_folder if self.is_local else None,
-                on_changed=self._show_downloaded,
-            ).render()
-            self._add_api_card()
-            self._add_data_card()
-            self._add_updates_card()
+        self._load(
+            set(Settings.model_fields) & set(SettingsForm.__dataclass_fields__),
+        )
+        self.autosave.accept()
+        self.state.autosaves.append(self.autosave)
+        ui.context.client.on_delete(
+            lambda: self.state.forget_form(self.autosave),
+        )
+        with ui.element('div').classes('page-header'):
+            ui.label('Settings').classes('page-title')
+            with ui.element('div').classes('sheet-line hint'):
+                self.save_status.render()
+        with ui.element('div').classes('page-body'), ui.element('div').classes('settings'):
+            with ui.element('div').classes('settings-section'):
+                PropertySheet.add_title('Browser of new profiles')
+                self.browsers_box = ui.element('div').classes('w-full')
+                self._add_path_rows()
+            self._add_behaviour_section()
+            self._add_api_section()
+            self._add_folders_section()
+            self._add_about_section()
+        self._refresh()
+        ui.timer(0.25, self._refresh)
 
 
 class LogsPage:
@@ -303,6 +518,7 @@ class LogsPage:
     def __init__(self, state: GuiState):
         self.state: GuiState = state
         self.log_view: ui.log | None = None
+        self.empty_label: ui.label | None = None
         self.shown_count: int = 0
 
     def _pull_lines(self):
@@ -310,6 +526,8 @@ class LogsPage:
         Show the lines logged since the last pull.
         """
         new_count: int = self.state.log_count - self.shown_count
+        self.log_view.set_visibility(bool(self.state.log_count))
+        self.empty_label.set_visibility(not self.state.log_count)
         if not new_count:
             return
 
@@ -321,8 +539,9 @@ class LogsPage:
         """
         Add the page to the current container.
         """
-        ui.label('Logs').classes('page-title q-mb-sm')
-        self.log_view = ui.log(max_lines=LOG_LINES_LIMIT).classes('w-full text-mono')
-        self.log_view.style('height: 70vh')
+        with ui.element('div').classes('page-header'):
+            ui.label('Logs').classes('page-title')
+        self.empty_label = ui.label('Nothing logged yet.').classes('muted px-4')
+        self.log_view = ui.log(max_lines=LOG_LINES_LIMIT).classes('mono')
         self._pull_lines()
         ui.timer(1.0, self._pull_lines)

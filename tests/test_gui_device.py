@@ -1,4 +1,4 @@
-import sys
+from collections.abc import Callable
 
 import pytest
 from nicegui.testing.user_simulation import user_simulation
@@ -8,12 +8,12 @@ from antidetect.device import DeviceCatalog
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.structures import ProfileForm
 from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
+from tests.conftest import needs_posix
 
 
 @pytest.fixture(autouse=True)
-def mac_host(monkeypatch: pytest.MonkeyPatch):
+def mac_host(host_mac: Callable):
     """Тесты идут как на Маке: Windows и Linux — чужие ОС, macOS — своя."""
-    monkeypatch.setattr(sys, 'platform', 'darwin')
 
 
 class FakeSelect:
@@ -104,8 +104,7 @@ def test_device_fields_seed_keeps_chosen_edits():
     assert fields.form.gpu_renderer == auto.gpu_renderer
 
 
-# NiceGUI на старте заводит пул процессов, и multiprocessing под подменённой darwin ищет _posixsubprocess, которого на Windows нет.
-@pytest.mark.skipif(sys.platform == 'win32', reason='the faked macOS host breaks the process pool of NiceGUI on Windows')
+@needs_posix
 async def test_device_fields_page_keeps_chosen_device():
     """На странице поля показывают выбранное устройство чужой ОС, а смена ОС заполняет их устройством новой."""
     profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=7, fingerprint_platform=FingerprintPlatform.WINDOWS, device='windows-rtx-3060')

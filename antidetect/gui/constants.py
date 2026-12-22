@@ -1,13 +1,32 @@
-from antidetect.constants import TOKEN_COOKIE, TOKEN_ENV
-from antidetect.gui.structures import ErrorBody
-from antidetect.structures import BrowserKind, FingerprintPlatform, WebRtcPolicy
+from antidetect.gui.structures import ScriptExample, StartRisk
+from antidetect.structures import (
+    BrowserKind,
+    FamilyKind,
+    FindingCode,
+    FindingFix,
+    FingerprintPlatform,
+    GuiTheme,
+    TrafficSaving,
+    WebRtcPolicy,
+)
 
-PRIMARY_COLOR = '#5b5bd6'
-HEADER_STYLE = 'background: #15151f; border-bottom: 1px solid rgba(255, 255, 255, 0.06)'
 REPOSITORY_URL = 'https://github.com/MaestroOfAutomation/AntidetectBrowserSolution'
+GUIDE_URL = f'{REPOSITORY_URL}#readme'
 API_GUIDE_URL = f'{REPOSITORY_URL}/blob/main/docs/api.md'
+EXAMPLES_URL = f'{REPOSITORY_URL}/tree/main/examples'
 RELEASES_URL = f'{REPOSITORY_URL}/releases'
 COMMUNITY_URL = 'https://t.me/maestroofautomation'
+HELP_LINKS: tuple[tuple[str, str], ...] = (
+    ('Guide', GUIDE_URL),
+    ('Telegram group', COMMUNITY_URL),
+    ('Source code', REPOSITORY_URL),
+)
+LIGHT_ACCENT_COLOR = '#0f5c7a'
+LIGHT_OK_COLOR = '#1a7f37'
+LIGHT_BAD_COLOR = '#b42318'
+LIGHT_WARN_COLOR = '#8a5a00'
+DARK_SURFACE_COLOR = '#1b1f21'
+DARK_PAGE_COLOR = '#141718'
 CHROME_DOWNLOAD_URL = 'https://www.google.com/chrome/'
 REFRESH_INTERVAL_S = 0.5
 BULK_START_CONCURRENCY = 3
@@ -16,487 +35,457 @@ NATIVE_WINDOW_SIZE: tuple[int, int] = (1280, 860)
 FOLDER_OPENER_BY_PLATFORM: dict[str, str] = {
     'darwin': 'open',
 }
+SYSTEM_TITLE_BY_PLATFORM: dict[str, str] = {
+    'darwin': 'macOS',
+    'win32': 'Windows',
+    'linux': 'Linux',
+}
 
+IDENTITY_FIELDS: frozenset[str] = frozenset({
+    'browser',
+    'seed',
+    'fingerprint_platform',
+    'device',
+    'device_table',
+    'fingerprint_config',
+})
+TYPED_PROFILE_FIELDS: frozenset[str] = frozenset({
+    'name',
+    'notes',
+    'start_urls',
+    'seed',
+    'fingerprint_config',
+    'window_width',
+    'window_height',
+})
+STICKY_TEMPLATE_PLACEHOLDER = '{user}-session-{session}'
+STICKY_TEMPLATE_HINT = (
+    'How the provider writes a session id into the login. Copy the format from its documentation.'
+)
+RENEWING_IP_TEXT = 'Taking a new IP…'
+RUNNING_HEADLESS_TEXT = 'Running, no window'
+RISK_TITLE_BY_NAME: dict[StartRisk, str] = {
+    StartRisk.OWN_IP: 'Start {subject} without a proxy?',
+    StartRisk.COUNTRY: 'Start {subject} from another country?',
+    StartRisk.NO_WINDOW: 'Start {subject} without a window?',
+    StartRisk.WINDOW: 'Start {subject} in a window?',
+}
+RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
+    StartRisk.OWN_IP: (
+        'Sites can ask to log in again. If you did not mean to show your own IP, cancel and pick a '
+        'proxy.'
+    ),
+    StartRisk.COUNTRY: (
+        'Sites can ask to log in again. If you did not change the proxy, cancel and check it.'
+    ),
+    StartRisk.NO_WINDOW: 'Sites can take it for a new device. Use one way for one account.',
+    StartRisk.WINDOW: 'Sites can take it for a new device. Use one way for one account.',
+}
+OWN_IP_PLACE = 'Your own IP and location'
+WINDOW_NEEDED_TEXT = '{count} not started: only abs hides from sites that it has no window.'
+THROWAWAY_NOTE = 'Made by a script, vanishes after it closes. Give it another name to keep it.'
+TYPED_SETTINGS_FIELDS: frozenset[str] = frozenset({'chrome_path', 'abs_path'})
+TYPED_PROXY_FIELDS: frozenset[str] = frozenset({
+    'url',
+    'label',
+    'rotate_url',
+    'sticky_template',
+})
+DEVICE_FORM_FIELDS: tuple[str, ...] = (
+    'seed',
+    'device_table',
+    'fingerprint_platform',
+    'device',
+    'gpu_renderer',
+    'hardware_concurrency',
+    'device_memory',
+    'screen',
+    'fingerprint_config',
+)
+WINDOW_FORM_FIELDS: tuple[str, ...] = ('custom_window', 'window_width', 'window_height')
+FORM_FIELDS_BY_PROFILE_FIELD: dict[str, tuple[str, ...]] = {
+    'seed': DEVICE_FORM_FIELDS,
+    'device_table': DEVICE_FORM_FIELDS,
+    'fingerprint_platform': DEVICE_FORM_FIELDS,
+    'device': DEVICE_FORM_FIELDS,
+    'fingerprint_config': DEVICE_FORM_FIELDS,
+    'window_width': WINDOW_FORM_FIELDS,
+    'window_height': WINDOW_FORM_FIELDS,
+}
+
+THEME_TITLE_BY_NAME: dict[GuiTheme, str] = {
+    GuiTheme.SYSTEM: 'Theme: system',
+    GuiTheme.LIGHT: 'Theme: light',
+    GuiTheme.DARK: 'Theme: dark',
+}
+DARK_MODE_BY_THEME: dict[GuiTheme, bool | None] = {
+    GuiTheme.SYSTEM: None,
+    GuiTheme.LIGHT: False,
+    GuiTheme.DARK: True,
+}
 BROWSER_TITLE_BY_KIND: dict[BrowserKind, str] = {
+    BrowserKind.ABS: 'abs',
     BrowserKind.CHROME: 'Google Chrome',
     BrowserKind.CHROMIUM: 'Chromium',
+}
+BROWSER_SHORT_TITLE_BY_KIND: dict[BrowserKind, str] = {
     BrowserKind.ABS: 'abs',
+    BrowserKind.CHROME: 'Chrome',
+    BrowserKind.CHROMIUM: 'Chromium',
 }
 BROWSER_HINT_BY_KIND: dict[BrowserKind, str] = {
-    BrowserKind.CHROME: 'Your installed Google Chrome with the real device of this computer.',
-    BrowserKind.CHROMIUM: 'Chromium of patchright: for servers, Docker and unpacked extensions.',
-    BrowserKind.ABS: (
-        'Own Chromium: its device comes from the seed, location and WebRTC from the proxy, all '
-        'set inside the browser.'
+    BrowserKind.ABS: 'Our own Chromium. Each profile can show another device. Recommended.',
+    BrowserKind.CHROME: (
+        'Your installed Google Chrome. All its profiles show this computer, so sites can link them.'
+    ),
+    BrowserKind.CHROMIUM: (
+        'For servers and unpacked extensions. Some sites flag it because it is not Chrome.'
     ),
 }
-INSTALLING_FLAG_BY_BROWSER: dict[BrowserKind, str] = {
-    BrowserKind.CHROMIUM: 'is_chromium_installing',
-    BrowserKind.ABS: 'is_abs_installing',
-}
-BROWSER_MISSING_HINT_BY_KIND: dict[BrowserKind, str] = {
-    BrowserKind.CHROME: 'Not found: install Google Chrome or set its binary below.',
-    BrowserKind.CHROMIUM: 'Not downloaded yet: press Download.',
-    BrowserKind.ABS: 'Not downloaded yet: get it in the abs card below.',
-}
-ABS_PATH_HINT = 'Found automatically: the downloaded build. Or a binary, abs.app or its folder'
-ABS_MISSING_PATH_HINT = 'Not downloaded yet. Or a binary, abs.app or its folder'
-CHROME_PATH_HINT = 'Found automatically: change it to use another Google Chrome'
-CHROME_MISSING_PATH_HINT = 'Not found: the path of the Google Chrome binary'
-ABS_PITCH = (
-    'Own Chromium of the app: the device, location and WebRTC of each profile are set inside the '
-    'browser, with no scripts on the pages.'
-)
 ABS_UNSUPPORTED_HINT = (
-    'abs has builds for macOS on Apple silicon so far. On this computer set the path of your own '
-    'build in Browsers.'
+    'abs, the own browser of this app, has no build for {system} yet. New profiles use {browser}.'
 )
-ABS_GOOGLE_PARTS_HINT = (
-    'Google does not let others share them, so abs takes them from your Google Chrome. Without '
-    'Widevine protected video does not play and sites see a browser unlike Chrome.'
+ABS_UNSUPPORTED_ERROR = (
+    'abs has no build for this computer yet. Pick another browser for the profile.'
 )
 FINGERPRINT_PLATFORM_TITLE_BY_NAME: dict[str, str] = {
-    '': 'Same as this computer',
+    '': 'This computer',
     FingerprintPlatform.WINDOWS: 'Windows',
     FingerprintPlatform.MACOS: 'macOS',
     FingerprintPlatform.LINUX: 'Linux',
 }
+SYSTEM_HINT = 'Some sites can tell the real system from the network connection.'
 FINGERPRINT_CONFIG_PLACEHOLDER = '{"fonts": "all", "battery": "0.82,charging"}'
 FINGERPRINT_CONFIG_HINT = (
-    'Other keys of the abs identity file, for example voices, fonts, battery, webgl_parameters. '
-    'They win over the proxy and the seed, null drops a key.'
+    'Other keys of the abs identity file, for example voices, fonts, battery. They win over the '
+    'proxy and the fingerprint number, null drops a key.'
 )
-SEED_HINT = 'Draws the Auto device and the noise of canvas, audio and WebGL'
-HOST_NOISE_NOTE = (
-    'Its real graphics card draws the pixels, so the hardware stays true. Profiles differ by '
-    'their noise.'
+SAME_MAC_HINT = 'Sites can link profiles that show the same model.'
+AUTO_MAC_HINT = f'Picked for this profile: a Mac close to yours. {SAME_MAC_HINT}'
+SEARCHED_CELLS: tuple[str, ...] = (
+    'name',
+    'all_tags',
+    'location_text',
+    'country_code',
+    'city',
+    'ip',
 )
-HOST_GPU_TEXT = 'The graphics card of this computer'
-NO_GPU_NOTE = 'Without a GPU, as in Docker or on a VPS, sites see no WebGL.'
-LINKED_PROFILES_NOTE = (
-    'Sites that keep fingerprints can link the {browser} profiles of this computer as one device.'
+MEMORY_LIMIT_NOTE = ', the most Chrome tells'
+HOST_MAC_HINT = 'Every profile with this choice shows the same computer, sites can link them.'
+OTHER_CHIP_HINT = (
+    'The real chip, {chip}, draws canvas and WebGL. A model with a chip of the same generation is '
+    'safer.'
 )
-CHROMIUM_NOTE = 'Sites see Chromium, not Google Chrome: some detectors flag it.'
-SEED_OFF_NOTE = 'abs runs without a fingerprint of its own: the key seed turns it off.'
-NO_PROXY_NOTE = 'No proxy: sites see the IP, timezone and language of this computer.'
-UNCHECKED_PROXY_NOTE = 'The check runs on every start.'
-FAILED_PROXY_NOTE = (
-    'The proxy did not answer at the last check: {error}. A start checks it again and uses this '
-    'place if it still fails.'
+OTHER_CHIPS_TITLE = 'Other chips, less safe'
+DEVICE_OPTION_DISABLE = f'(option) => option.label === "{OTHER_CHIPS_TITLE}"'
+PICKER_LEFT_HANDLER = """(event) => {
+  const next = event.relatedTarget;
+  if (next?.closest('.q-menu') || event.target.closest('.q-field').contains(next)) return;
+  emit(event.target.value);
+}"""
+SEVERAL_MATCH_ERROR = 'Several options match "{text}". Pick one from the list.'
+GPU_FORMAT_ERROR = 'This is not in the list. A WebGL renderer starts with "ANGLE (".'
+SCREEN_FORMAT_ERROR = 'Write a width and a height from 200 to 10000: 1920 × 1080.'
+LANGUAGE_FORMAT_ERROR = 'Write a language code: fr-CA.'
+TIMEZONE_FORMAT_ERROR = 'No such time zone. Write one like Europe/Berlin.'
+DEVICE_PROBLEM_FIELDS: frozenset[str] = frozenset({'gpu_renderer', 'screen'})
+LOCATION_PROBLEM_FIELDS: frozenset[str] = frozenset({'language', 'timezone'})
+MORE_PROBLEM_FIELDS: frozenset[str] = frozenset({'fingerprint_config', 'seed', 'window'})
+SEED_HINT = 'The device and the noise of canvas and WebGL come from this number.'
+SEED_DEVICE_HINT = 'The device comes from this number.'
+CANVAS_NOISE_TEXT = 'Noise of this profile'
+CANVAS_MAC_TEXT = 'As this Mac model draws it'
+CANVAS_HOST_TEXT = 'As this computer draws it'
+REAL_HARDWARE_NOTE = (
+    '{browser} shows the real hardware of this computer: sites can link the profiles that show it.'
 )
-DEAD_PROXY_NOTE = 'The proxy never answered: {error}. The profile does not start until it works.'
-FOREIGN_NOISE_TEXT = 'A new device and new noise of canvas, audio and WebGL.'
-HOST_NOISE_TEXT = (
-    'New noise of canvas, audio and WebGL. The hardware stays the real one of this computer.'
+NO_GPU_NOTE = 'Without a graphics card, as in Docker or on a VPS, sites see no WebGL.'
+SEED_OFF_NOTE = 'The key seed turns the fingerprint off: sites see the real device.'
+OWN_PLACE_TEXT = 'Your own IP, time zone and language, as in your usual browser.'
+UNCHECKED_PLACE_NOTE = 'Place, time zone and language: known after the first proxy check.'
+TIMEZONE_DIFFERS_NOTE = 'The time zone is not the one of the proxy, {timezone}.'
+CHECK_TEXT = (
+    'A copy of the profile starts without a window. It opens no site and has no cookies, logins '
+    'or Web Store extensions.'
 )
-REAL_DEVICE_TEXT = (
-    '{browser} shows the real device of this computer: there is nothing to change.'
+CHECK_GOOD_TEXT = (
+    'A page sees the device and the place of this profile. A site also judges the IP and what you '
+    'do there.'
 )
-RESET_DATA_TEXT = (
-    'Deletes cookies, logins, history, cache, saved tabs and extensions from the Chrome Web '
-    'Store. Keeps the settings, proxy, tags and notes.'
+CHECK_LIMIT_TEXT = 'A site also judges the IP and what you do there. This check cannot tell that.'
+CHECK_USED_PROXY_TEXT = (
+    'An open browser uses this proxy: the check left it alone and took the last known exit IP.'
 )
-LEGACY_FOLDER_TEXT = 'Its 1.x folder stays on disk as it is: the profile gets a new empty folder.'
-LINKED_DATA_WARNING = 'Cookies and logins stay: sites can link the old and the new fingerprint.'
-SEED_OFF_TEXT = 'The key seed turned the fingerprint off: New fingerprint turns it on.'
-NOTE_LOOK_BY_TONE: dict[str, tuple[str, str]] = {
-    'info': ('info', 'text-grey-6'),
-    'warning': ('warning', 'text-warning'),
-    'negative': ('error', 'text-negative'),
+CHECK_RESTART_TEXT = 'The open browser keeps its old settings until a restart.'
+CERTAIN_FINDINGS: frozenset[FindingCode] = frozenset({
+    FindingCode.PROXY_FAILED,
+    FindingCode.WEBRTC_LEAK,
+    FindingCode.EXTENSION_PROXY,
+    FindingCode.TIMEZONE_DIFFERS,
+    FindingCode.KEY_REFUSED,
+    FindingCode.PAGE_DIFFERS,
+})
+FIX_TITLE_BY_NAME: dict[FindingFix, str] = {
+    FindingFix.PROXY: 'Change proxy…',
+    FindingFix.WEBRTC: 'Only through the proxy',
+    FindingFix.EXTENSIONS: 'Turn extensions off',
+    FindingFix.TIMEZONE: 'Follow the proxy',
+    FindingFix.KEYS: 'Edit keys',
+    FindingFix.FINGERPRINT: 'New fingerprint…',
+    FindingFix.BROWSER: 'Switch to abs…',
 }
-KEPT_FINGERPRINT_WARNING = (
-    'The fingerprint stays: sites can recognize the device after the reset.'
+SWITCH_BROWSER_TEXT = (
+    'Cookies, logins and tabs stay. Sites see another computer from the next start and can ask to '
+    'log in again.'
 )
-LEAN_HINT = (
-    'Tabs of one site share a process, and a new profile starts without the payment app of '
-    'Google: about a fifth less memory with several tabs of a site, pages see no difference.'
+FIX_CHANGES_BY_NAME: dict[FindingFix, dict[str, object]] = {
+    FindingFix.WEBRTC: {'webrtc': WebRtcPolicy.PROXY_ONLY},
+    FindingFix.EXTENSIONS: {'extensions': False},
+    FindingFix.TIMEZONE: {'timezone': None},
+    FindingFix.BROWSER: {'browser': BrowserKind.ABS},
+}
+FIX_DONE_TEXT_BY_NAME: dict[FindingFix, str] = {
+    FindingFix.WEBRTC: 'WebRTC of {name} goes only through the proxy.',
+    FindingFix.EXTENSIONS: '{name} starts without unpacked extensions.',
+    FindingFix.TIMEZONE: 'The time zone of {name} follows the proxy.',
+    FindingFix.BROWSER: '{name} runs in abs.',
+}
+ALIKE_TEXT = (
+    'These profiles show the same device as another one. On one IP sites can take them for one '
+    'visitor.'
 )
+ALIKE_CHROME_TEXT = 'Chrome and Chromium always show this computer. abs can show another one.'
+NEW_DEVICES_TEXT = (
+    'Each one gets a device that no other profile shows. Sites see a login from a new computer and '
+    'can ask to confirm it. Cookies stay. New fingerprint… in the menu of a profile brings its old '
+    'device back.'
+)
+KEEPS_DEVICE_TEXT = 'The oldest with this device, better leave it'
+USED_DEVICE_TEXT = 'Has browser data'
+USED_DEVICES_TEXT = (
+    'Profiles with browser data are not picked: for an account that works, better leave the device '
+    'as it is.'
+)
+FEW_DEVICES_TEXT = 'This computer has new devices for {count} of these profiles.'
+CHROME_LEFT_TEXT = 'Not in the list: {count} on Chrome or Chromium, they always show this computer.'
+CONNECT_START_TEXT = (
+    'The script starts the profile and closes it at the end. A profile that is open already stays '
+    'open.'
+)
+CONNECT_STOP_TEXT = 'The profile is open now without a CDP port. Stop it before you run the script.'
+CONNECT_TOKEN_TEXT = 'This app has a token: set ANTIDETECT_TOKEN before you run the script.'
+CONNECT_HIDDEN_TEXT = (
+    'This address hides from pages that a script is connected. The debugging port of Chrome does '
+    'not.'
+)
+NO_WINDOW_TEXT = (
+    "In a window sites see the screen of this computer, without one the profile's own. Use one way "
+    'for one account.'
+)
+EXAMPLE_HOST = '127.0.0.1:8188'
+EXAMPLE_PROFILE = 'shop-1'
+EXAMPLE_HEADLESS_TEXTS: tuple[str, ...] = (
+    'headless=true&',
+    '?headless=true',
+    ' without a window',
+)
+EXAMPLE_BY_CLIENT: dict[str, ScriptExample] = {
+    'Playwright': ScriptExample(
+        language='python',
+        code="""\
+# pip install playwright
+import os
+
+from playwright.sync_api import sync_playwright
+
+ADDRESS = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true'
+HEADERS = {'X-Token': os.environ.get('ANTIDETECT_TOKEN', '')}
+
+with sync_playwright() as playwright:
+    browser = playwright.chromium.connect_over_cdp(ADDRESS, headers=HEADERS, timeout=120_000)
+    page = browser.contexts[0].new_page()  # this context has the cookies of the profile
+    page.goto('https://example.com')
+    print(page.title())
+    browser.close()
+""",
+    ),
+    'Patchright': ScriptExample(
+        language='python',
+        code="""\
+# pip install patchright
+import os
+
+from patchright.sync_api import sync_playwright
+
+ADDRESS = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true'
+HEADERS = {'X-Token': os.environ.get('ANTIDETECT_TOKEN', '')}
+
+with sync_playwright() as playwright:
+    browser = playwright.chromium.connect_over_cdp(ADDRESS, headers=HEADERS, timeout=120_000)
+    page = browser.contexts[0].new_page()  # this context has the cookies of the profile
+    page.goto('https://example.com')
+    print(page.title())
+    browser.close()
+""",
+    ),
+    'Playwright for Node': ScriptExample(
+        language='javascript',
+        code="""\
+// npm install playwright
+import { chromium } from 'playwright';
+
+const address = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true';
+const headers = { 'X-Token': process.env.ANTIDETECT_TOKEN ?? '' };
+
+const browser = await chromium.connectOverCDP(address, { headers, timeout: 120_000 });
+const page = await browser.contexts()[0].newPage(); // this context has the cookies of the profile
+await page.goto('https://example.com');
+console.log(await page.title());
+await browser.close();
+""",
+    ),
+    'Puppeteer': ScriptExample(
+        language='javascript',
+        code="""\
+// npm install puppeteer-core
+import puppeteer from 'puppeteer-core';
+
+const browser = await puppeteer.connect({
+  browserWSEndpoint: 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true',
+  headers: { 'X-Token': process.env.ANTIDETECT_TOKEN ?? '' },
+  defaultViewport: null, // the window size of the profile
+});
+const page = await browser.newPage();
+await page.goto('https://example.com');
+console.log(await page.title());
+await browser.disconnect();
+""",
+    ),
+    'curl': ScriptExample(
+        language='bash',
+        code="""\
+#!/usr/bin/env bash
+# Start a profile without a window, print its state and stop it.
+set -euo pipefail
+
+PROFILE=http://127.0.0.1:8188/api/profiles/shop-1
+TOKEN="X-Token: ${ANTIDETECT_TOKEN:-}"
+
+curl -sS --fail-with-body -X POST -H "$TOKEN" "$PROFILE/start?headless=true"
+echo
+curl -sS --fail-with-body -X POST -H "$TOKEN" "$PROFILE/stop"
+""",
+    ),
+}
+IDENTITY_CHANGED_TEXT = (
+    'New fingerprint: sites see a login from a new computer and can ask to confirm it. Undo if the '
+    'account works. The cookies are still the old ones, so sites can link the two.'
+)
+IDENTITY_CHANGED_IP_TEXT = (
+    'New fingerprint: sites see a login from a new computer and can ask to confirm it. Undo if the '
+    'account works. The cookies and the IP are still the old ones, so sites can link the two.'
+)
+RENEW_TEXT = 'Sites see a newly picked device from the next start.'
+RENEW_USED_TEXT = (
+    'Sites see a login from a new computer and can ask to confirm it. For an account that works, '
+    'better leave the device as it is. You can bring the old one back here later.'
+)
+OLD_FINGERPRINT_TEXT = 'Sites saw another fingerprint of this profile before.'
+RENEW_NOTHING_TEXT = 'Sites see no change: the fingerprint keys of the profile turn it off.'
+RENEW_NOISE_TEXT = (
+    'Only the noise of canvas and WebGL changes, the device stays the real one. Sites can still '
+    'link the two.'
+)
+RENEW_MAC_TEXT = (
+    'Picks a Mac close to yours. If it is the same model as before, sites can link the two: pick '
+    'another model in the profile.'
+)
+RESET_TEXT = (
+    'Cookies, logins, history and saved tabs are deleted. Settings, proxy and tags stay.'
+)
+DELETE_TEXT = 'Their cookies and logins are deleted from this computer. There is no undo.'
+DELETE_ONE_TEXT = 'Its cookies and logins are deleted from this computer. There is no undo.'
+LEGACY_FOLDER_TEXT = 'The 1.x folder stays on disk, the profile gets a new empty one.'
+LEAN_HINT = 'About a fifth less with many tabs of one site.'
+TRAFFIC_TITLE_BY_LEVEL: dict[TrafficSaving, str] = {
+    TrafficSaving.OFF: 'Off',
+    TrafficSaving.CAREFUL: 'Careful: no ads',
+    TrafficSaving.MAXIMUM: 'Maximum: no ads, pictures, web fonts or video',
+}
+TRAFFIC_HINT_BY_LEVEL: dict[TrafficSaving, str] = {
+    TrafficSaving.OFF: 'Careful takes about a fifth less, Maximum about half.',
+    TrafficSaving.CAREFUL: (
+        'About a fifth less. Sites can look worse or stop working, and some bot checks trust the '
+        'browser less.'
+    ),
+    TrafficSaving.MAXIMUM: (
+        'About half less. Sites can look worse or stop working, and they see that pictures do not '
+        'load. Some bot checks trust the browser less.'
+    ),
+}
 WEBRTC_TITLE_BY_POLICY: dict[WebRtcPolicy, str] = {
-    WebRtcPolicy.PROXY_ONLY: 'Through the proxy only (recommended)',
-    WebRtcPolicy.REAL: 'As is: can show your real IP',
-    WebRtcPolicy.DISABLED: 'Off: sites see no WebRTC addresses',
+    WebRtcPolicy.PROXY_ONLY: 'Only through the proxy',
+    WebRtcPolicy.REAL: 'As is, can show your real IP',
+    WebRtcPolicy.DISABLED: 'Off',
 }
-PROXY_FORMATS_HINT = (
-    'socks5://user:pass@host:port · http://host:port · host:port:user:pass · '
-    'user:pass@host:port · user:pass:host:port'
+PROXY_PASTE_PLACEHOLDER = 'Paste a new proxy, any format'
+PROXY_FORMAT_ERROR = (
+    'This is not a proxy address. Use host:port, host:port:user:pass or '
+    'socks5://user:pass@host:port.'
 )
-
-PROFILE_COLUMNS: list[dict] = [
-    {
-        'name': 'name',
-        'label': 'Profile',
-        'field': 'name',
-        'align': 'left',
-        'sortable': True,
-    },
-    {
-        'name': 'proxy',
-        'label': 'Proxy and location',
-        'field': 'proxy_sort',
-        'align': 'left',
-        'sortable': True,
-    },
-    {
-        'name': 'browser',
-        'label': 'Browser',
-        'field': 'browser_title',
-        'align': 'left',
-        'sortable': True,
-    },
-    {
-        'name': 'last_started',
-        'label': 'Last start',
-        'field': 'last_started_sort',
-        'align': 'left',
-        'sortable': True,
-    },
-    {
-        'name': 'actions',
-        'label': '',
-        'field': 'profile_id',
-        'align': 'right',
-        'headerClasses': 'sticky-actions',
-    },
-]
-
-PROXY_COLUMNS: list[dict] = [
-    {
-        'name': 'location',
-        'label': 'Exit IP and location',
-        'field': 'location_sort',
-        'align': 'left',
-        'sortable': True,
-    },
-    {
-        'name': 'address',
-        'label': 'Proxy',
-        'field': 'host',
-        'align': 'left',
-        'sortable': True,
-    },
-    {
-        'name': 'last_check',
-        'label': 'Last check',
-        'field': 'last_check_sort',
-        'align': 'left',
-        'sortable': True,
-    },
-    {
-        'name': 'used_by',
-        'label': 'Used by',
-        'field': 'used_by_count',
-        'align': 'left',
-        'sortable': True,
-    },
-    {
-        'name': 'actions',
-        'label': '',
-        'field': 'proxy_id',
-        'align': 'right',
-        'headerClasses': 'sticky-actions',
-    },
-]
-
-# With 'virtual-scroll' the $parent of a body slot is QVirtualScroll: row events miss the table.
-TABLE_PROPS = 'flat bordered hide-selected-banner :rows-per-page-options=[100]'
-TABLE_PAGE_SIZE = 100
-BULK_BAR_CLASSES = 'w-full items-center q-py-xs q-px-md rounded-borders bg-primary text-white'
-
-NO_MATCHES_SLOT = """
-<div class="full-width text-center q-pa-lg text-grey-6">Nothing matches the filter</div>
-"""
-
-NO_PROXIES_SLOT = """
-<div class="full-width text-center q-pa-xl text-grey-6">
-  No proxies yet. Press «Add proxies» and paste a list in any format.
-</div>
-"""
-
-PROFILE_NAME_SLOT = """
-<q-td :props="props">
-  <div class="row items-center no-wrap q-gutter-x-xs">
-    <q-spinner-dots v-if="props.row.status === 'starting'" color="warning" size="16px">
-    </q-spinner-dots>
-    <q-icon v-else :name="props.row.status_icon" :color="props.row.status_color" size="12px">
-      <q-tooltip>{{ props.row.status_text }}</q-tooltip>
-    </q-icon>
-    <a class="profile-name" @click="() => $parent.$emit('edit', props.row)">{{ props.row.name }}</a>
-    <q-chip v-for="tag in props.row.tags" :key="tag" dense square outline color="primary"
-            class="text-caption">{{ tag }}</q-chip>
-  </div>
-  <div v-if="props.row.error" class="text-caption text-negative cell-line">
-    {{ props.row.error }}
-    <q-tooltip max-width="480px">{{ props.row.error }}</q-tooltip>
-  </div>
-  <div v-else-if="props.row.notes" class="text-caption text-grey-6 cell-line">
-    {{ props.row.notes }}
-  </div>
-</q-td>
-"""
-
-PROFILE_PROXY_SLOT = """
-<q-td :props="props">
-  <div class="proxy-cell row inline items-center no-wrap"
-       @click="() => $parent.$emit('proxy', props.row)">
-    <template v-if="props.row.proxy_title">
-      <span class="text-h6" style="line-height: 1">{{ props.row.flag }}</span>
-      <div class="cell-ellipsis">
-        <div class="ellipsis">{{ props.row.proxy_title }}</div>
-        <div class="text-caption text-grey-6 ellipsis">{{ props.row.proxy_caption }}</div>
-      </div>
-      <q-icon v-if="props.row.proxy_stale" name="warning" color="warning" size="16px" />
-    </template>
-    <span v-else class="text-grey-6">Direct connection</span>
-    <q-icon name="edit" size="14px" class="proxy-cell-edit text-grey-6" />
-    <q-tooltip max-width="480px">
-      <div v-if="props.row.proxy_address" class="text-mono">{{ props.row.proxy_address }}</div>
-      <div v-if="props.row.proxy_error">{{ props.row.proxy_error }}</div>
-      <div>Change the proxy</div>
-    </q-tooltip>
-  </div>
-</q-td>
-"""
-
-LAST_STARTED_SLOT = """
-<q-td :props="props">
-  <div v-if="props.row.running_for">
-    <div class="text-positive">Running</div>
-    <div class="text-caption text-grey-6">{{ props.row.running_for }}</div>
-  </div>
-  <span v-else class="text-grey-7">{{ props.row.last_started }}</span>
-</q-td>
-"""
-
-PROFILE_ACTIONS_SLOT = """
-<q-td :props="props" class="text-right no-wrap sticky-actions profile-actions">
-  <q-btn v-if="props.row.status === 'running'" unelevated dense no-caps icon="stop" label="Stop"
-         class="btn-soft-negative q-px-sm" @click="() => $parent.$emit('stop', props.row)">
-  </q-btn>
-  <q-btn v-else unelevated dense no-caps icon="play_arrow" label="Start"
-         class="btn-soft q-px-sm" :loading="props.row.status === 'starting'"
-         @click="() => $parent.$emit('start', props.row)">
-  </q-btn>
-  <q-btn flat round dense icon="more_vert" class="q-ml-xs">
-    <q-menu auto-close>
-      <q-list dense style="min-width: 230px">
-        <q-item clickable @click="() => $parent.$emit('edit', props.row)">
-          <q-item-section avatar><q-icon name="edit"></q-icon></q-item-section>
-          <q-item-section>Edit</q-item-section>
-        </q-item>
-        <q-item clickable @click="() => $parent.$emit('proxy', props.row)">
-          <q-item-section avatar><q-icon name="public"></q-icon></q-item-section>
-          <q-item-section>Change proxy</q-item-section>
-        </q-item>
-        <q-item v-if="props.row.proxy_url" clickable :data-copy="props.row.proxy_url"
-                :data-copy-note="props.row.copy_note">
-          <q-item-section avatar><q-icon name="content_copy"></q-icon></q-item-section>
-          <q-item-section>Copy proxy</q-item-section>
-        </q-item>
-        <q-item v-if="props.row.cdp_path" clickable :data-copy="props.row.cdp_path"
-                data-copy-origin="ws" data-copy-note="Copied the CDP address">
-          <q-item-section avatar><q-icon name="lan"></q-icon></q-item-section>
-          <q-item-section>Copy CDP address</q-item-section>
-        </q-item>
-        <q-separator></q-separator>
-        <q-item clickable :disable="!props.row.can_renew"
-                @click="() => $parent.$emit('fingerprint', props.row)">
-          <q-item-section avatar><q-icon name="casino"></q-icon></q-item-section>
-          <q-item-section>
-            <q-item-label>New fingerprint…</q-item-label>
-            <q-item-label v-if="props.row.renew_hint" caption>
-              {{ props.row.renew_hint }}
-            </q-item-label>
-          </q-item-section>
-        </q-item>
-        <q-item clickable :disable="!props.row.can_reset"
-                @click="() => $parent.$emit('reset', props.row)">
-          <q-item-section avatar><q-icon name="restart_alt"></q-icon></q-item-section>
-          <q-item-section>
-            <q-item-label>Reset browser data…</q-item-label>
-            <q-item-label v-if="props.row.reset_hint" caption>
-              {{ props.row.reset_hint }}
-            </q-item-label>
-          </q-item-section>
-        </q-item>
-        <q-item clickable @click="() => $parent.$emit('clone', props.row)">
-          <q-item-section avatar><q-icon name="control_point_duplicate"></q-icon></q-item-section>
-          <q-item-section>Clone</q-item-section>
-        </q-item>
-        <q-separator></q-separator>
-        <q-item clickable class="text-negative" @click="() => $parent.$emit('delete', props.row)">
-          <q-item-section avatar><q-icon name="delete_outline"></q-icon></q-item-section>
-          <q-item-section>Delete</q-item-section>
-        </q-item>
-      </q-list>
-    </q-menu>
-  </q-btn>
-</q-td>
-"""
-
-PROXY_LOCATION_SLOT = """
-<q-td :props="props">
-  <div v-if="props.row.ip" class="row items-center no-wrap q-gutter-x-sm">
-    <span class="text-h6" style="line-height: 1">{{ props.row.flag }}</span>
-    <div class="location-cell">
-      <div class="ellipsis">{{ props.row.place }}</div>
-      <div class="text-caption text-grey-6 ellipsis">
-        {{ props.row.ip }} · {{ props.row.timezone }}
-        <q-tooltip>{{ props.row.ip }} · {{ props.row.timezone }}</q-tooltip>
-      </div>
-    </div>
-  </div>
-  <div v-else>
-    <div class="text-grey-6">{{ props.row.location_hint }}</div>
-    <div v-if="props.row.error" class="text-caption text-negative ellipsis location-cell">
-      {{ props.row.error }}
-      <q-tooltip max-width="420px">{{ props.row.error }}</q-tooltip>
-    </div>
-  </div>
-</q-td>
-"""
-
-PROXY_ADDRESS_SLOT = """
-<q-td :props="props">
-  <div class="address-cell">
-    <a class="proxy-host text-mono ellipsis" @click="() => $parent.$emit('edit', props.row)">
-      {{ props.row.host }}
-    </a>
-    <div class="row items-center no-wrap q-gutter-x-xs">
-      <span class="text-caption text-grey-7 ellipsis">{{ props.row.details }}</span>
-      <q-chip v-for="tag in props.row.tags" :key="tag" dense square outline color="primary"
-              class="text-caption">{{ tag }}</q-chip>
-    </div>
-    <q-tooltip max-width="480px" class="text-mono">{{ props.row.address }}</q-tooltip>
-  </div>
-</q-td>
-"""
-
-PROXY_LAST_CHECK_SLOT = """
-<q-td :props="props">
-  <div v-if="props.row.checking" class="row items-center no-wrap q-gutter-x-xs">
-    <q-spinner-dots color="warning" size="16px"></q-spinner-dots>
-    <span class="text-grey-6">Checking…</span>
-  </div>
-  <template v-else>
-    <div class="row items-center no-wrap q-gutter-x-xs">
-      <q-icon :name="props.row.status_icon" :color="props.row.status_color" size="12px"></q-icon>
-      <span :class="props.row.latency_class">{{ props.row.check_title }}</span>
-    </div>
-    <div class="text-caption text-grey-6">{{ props.row.checked }}</div>
-  </template>
-  <q-tooltip v-if="props.row.error" max-width="420px">{{ props.row.error }}</q-tooltip>
-</q-td>
-"""
-
-PROXY_USED_BY_SLOT = """
-<q-td :props="props">
-  <div class="row items-center no-wrap">
-    <q-chip v-for="name in props.row.used_by.slice(0, 2)" :key="name" dense square
-            class="text-caption used-by-chip">
-      <span class="ellipsis">{{ name }}</span>
-    </q-chip>
-    <q-chip v-if="props.row.used_by.length > 2" dense square class="text-caption">
-      +{{ props.row.used_by.length - 2 }}
-    </q-chip>
-    <span v-if="!props.row.used_by.length" class="text-grey-6">Free</span>
-  </div>
-  <q-tooltip v-if="props.row.used_by.length > 2" max-width="420px">
-    {{ props.row.used_by.join(', ') }}
-  </q-tooltip>
-</q-td>
-"""
-
-PROXY_ACTIONS_SLOT = """
-<q-td :props="props" class="text-right no-wrap sticky-actions">
-  <q-btn flat round dense icon="travel_explore" class="row-action"
-         :loading="props.row.checking" @click="() => $parent.$emit('check', props.row)">
-    <q-tooltip>Check now</q-tooltip>
-  </q-btn>
-  <q-btn flat round dense icon="content_copy" class="row-action" :data-copy="props.row.proxy_url"
-         :data-copy-note="props.row.copy_note">
-    <q-tooltip>{{ props.row.copy_hint }}</q-tooltip>
-  </q-btn>
-  <q-btn flat round dense icon="edit" class="row-action"
-         @click="() => $parent.$emit('edit', props.row)">
-    <q-tooltip>Edit</q-tooltip>
-  </q-btn>
-  <q-btn flat round dense icon="more_vert" class="row-action">
-    <q-menu auto-close>
-      <q-list dense style="min-width: 210px">
-        <q-item v-if="props.row.rotate_url" clickable
-                @click="() => $parent.$emit('rotate', props.row)">
-          <q-item-section avatar><q-icon name="autorenew"></q-icon></q-item-section>
-          <q-item-section>Rotate IP</q-item-section>
-        </q-item>
-        <q-item v-if="props.row.has_password" clickable :data-copy="props.row.address"
-                :data-copy-note="'Copied ' + props.row.address">
-          <q-item-section avatar><q-icon name="content_copy"></q-icon></q-item-section>
-          <q-item-section>Copy without the password</q-item-section>
-        </q-item>
-        <q-separator v-if="props.row.rotate_url || props.row.has_password"></q-separator>
-        <q-item clickable class="text-negative" @click="() => $parent.$emit('delete', props.row)">
-          <q-item-section avatar><q-icon name="delete_outline"></q-icon></q-item-section>
-          <q-item-section>Delete</q-item-section>
-        </q-item>
-      </q-list>
-    </q-menu>
-  </q-btn>
-</q-td>
-"""
-
-GLOBAL_CSS = """
-/* Quasar sets no color-scheme: without it the browser draws light scrollbars on the dark theme. */
-.body--dark { color-scheme: dark; }
-.profile-name { cursor: pointer; font-weight: 500; color: inherit; text-decoration: none; }
-.profile-name:hover { color: var(--q-primary); text-decoration: underline; }
-.text-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
-.page-title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
-.section-title { font-size: 13px; font-weight: 600; text-transform: uppercase;
-                 letter-spacing: 0.06em; opacity: 0.6; }
-.q-table th { font-weight: 600; }
-.q-select .q-field__input { text-overflow: ellipsis; }
-.legacy-banner { background: #eef0ff; color: #2b2b8f; }
-.location-cell { max-width: 170px; }
-.address-cell { max-width: 270px; }
-.address-cell > .row { min-width: 0; }
-.cell-ellipsis { max-width: 300px; min-width: 0; }
-.used-by-chip { max-width: 110px; }
-.row-action { opacity: 0.7; }
-.row-action:hover { opacity: 1; }
-.proxy-host { display: block; cursor: pointer; color: inherit; text-decoration: none; }
-.proxy-host:hover { color: var(--q-primary); text-decoration: underline; }
-.cell-line { max-width: 260px; white-space: normal; display: -webkit-box;
-             -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.btn-soft { background: rgba(91, 91, 214, 0.12); color: #4646c0; }
-.btn-soft-negative { background: rgba(193, 0, 21, 0.09); color: #b00014; }
-.body--dark .btn-soft { background: rgba(132, 132, 255, 0.18); color: #c9c9ff; }
-.body--dark .btn-soft-negative { background: rgba(255, 99, 99, 0.16); color: #ffb4b4; }
-.proxy-cell { cursor: pointer; gap: 8px; border-radius: 8px; padding: 4px 8px; margin: -4px -8px; }
-.proxy-cell:hover { background: rgba(91, 91, 214, 0.08); }
-.proxy-cell-edit { opacity: 0; transition: opacity 0.15s; }
-.proxy-cell:hover .proxy-cell-edit { opacity: 1; }
-.sticky-table { max-height: calc(100vh - 190px); }
-.sticky-table thead tr th { position: sticky; top: 0; z-index: 2; background: #fff; }
-.body--dark .sticky-table thead tr th { background: var(--q-dark); }
-/* Quasar cells inherit their background: a pinned cell needs its own over the scrolled ones. */
-.sticky-table .sticky-actions { position: sticky; right: 0; z-index: 1; background: #fff;
-                                box-shadow: inset 1px 0 rgba(0, 0, 0, 0.12); }
-.sticky-table thead tr th.sticky-actions { z-index: 3; }
-/* A table wider than its box squeezes the cell of the loading Start button below its buttons. */
-.profile-actions { min-width: 150px; }
-.body--dark .sticky-table .sticky-actions { background: var(--q-dark);
-                                            box-shadow: inset 1px 0 rgba(255, 255, 255, 0.28); }
-.sticky-table tbody { scroll-margin-top: 48px; }
-kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 6px;
-      border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 4px; opacity: 0.75; }
-.body--dark .legacy-banner { background: rgba(91, 91, 214, 0.18); color: #d6d6ff; }
-.nav-tabs .q-tab { justify-content: flex-start; border-radius: 8px; min-height: 44px; }
-.nav-tabs .q-tab__content { justify-content: flex-start; width: 100%; }
-.nav-tabs .q-tab--active { background: rgba(91, 91, 214, 0.12); color: var(--q-primary); }
-.q-dialog__inner--right { padding: 0 !important; }
-.q-dialog__inner--right > .q-card { border-radius: 0 !important; max-height: 100vh !important;
-                                    padding: 0 !important; gap: 0 !important; }
-"""
+PROXY_LIST_ERROR = 'These are several proxies. Paste one here, or add the list on the Proxies page.'
+PROXY_DELETED_TEXT = (
+    'This proxy was deleted. Pick another one, the profile does not start without it.'
+)
+PROXY_FAILED_TEXT = 'The proxy does not answer ({reason}). Check it or pick another one.'
+IDENTITY_REFUSED_PREFIX = 'abs did not take the identity of this profile: '
+IDENTITY_REFUSED_TEXT = 'abs refused the fingerprint keys: {reason}. Fix them in More settings.'
+NO_PROXY_TEXT = 'Sites see your own IP and location.'
+PROXY_ROW_EVENTS: tuple[str, ...] = (
+    'check',
+    'check_children',
+    'delete',
+    'edit',
+    'expand',
+    'renew_failed',
+    'rotate',
+    'stop_children',
+    'use',
+)
+PROXY_CHILD_EVENTS: tuple[str, ...] = (
+    'check_child',
+    'move_child',
+    'open_child',
+    'renew_child',
+)
+EXITS_TEXT_BY_KIND: dict[FamilyKind, str] = {
+    FamilyKind.PORTS: 'Own IP for every profile, {free_count} of {port_count} ports free',
+    FamilyKind.ROTATION: 'One IP for all its profiles, the link changes it',
+    FamilyKind.SESSION: 'Own IP for every profile',
+    FamilyKind.SINGLE: '',
+}
+SINGLE_EXIT_TEXT = (
+    'One IP for all its profiles. A session template or a range of ports gives each its own'
+)
+OWN_IP_TEXT = 'Each profile gets its own IP.'
+SHARED_IP_TEXT_BY_KIND: dict[FamilyKind, str] = {
+    FamilyKind.ROTATION: 'All {count} profiles get the same IP, the link changes it for all.',
+    FamilyKind.SESSION: 'The provider picks the IPs: two profiles can get the same one.',
+    FamilyKind.SINGLE: 'All {count} profiles get the same IP.',
+}
+NO_PORT_TEXT = 'Every port of this proxy has another profile. Add ports or pick another proxy.'
+REPLACED_PROXY_TEXT = '{subject} another proxy now, it is replaced.'
+PORTS_SHORT_TEXT = (
+    'No free port for {left_count} of {count} profiles. Add ports or pick fewer profiles.'
+)
+PROXY_LINES_PLACEHOLDER = (
+    'socks5://user:pass@203.0.113.7:1080\n203.0.113.8:8080:user:pass\n'
+    '203.0.113.9:10000-10099:user:pass'
+)
+WIDEVINE_MISSING_TEXT = 'Widevine is missing: protected video does not play.'
+MODEL_MISSING_TEXT = (
+    'A part of Google Chrome {major} is missing: sites see a browser unlike Chrome.'
+)
 
 # Vue templates of NiceGUI see no navigator: the copy runs in the click itself. Without a secure
 # context (the app on http://server:8188) there is no Clipboard API, execCommand still copies.
@@ -529,15 +518,35 @@ document.addEventListener('click', (event) => {
 </script>
 """
 
+# Both clicks of a double click reach the app before its dialog is on the screen: two dialogs, one
+# above the other. `event.detail` is 2 for the second click and 0 for Enter.
+DOUBLE_CLICK_SCRIPT = """
+<script>
+document.addEventListener('click', (event) => {
+  if (event.detail < 2) return;
+  const button = event.target.closest('button, .q-item');
+  const isMain = button?.matches('.page-main-action');
+  if (!isMain && !button?.innerText.trim().endsWith('…')) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+</script>
+"""
+
 # event.key depends on the keyboard layout, event.code finds "/" and "N" in any of them.
 SHORTCUTS_SCRIPT = """
 <script>
 document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+  if (document.querySelector('.q-dialog, .q-menu')) return;
+  if (event.code === 'Escape') {
+    const clear = document.querySelector('.bulk-clear');
+    if (clear?.offsetParent) clear.click();
+    return;
+  }
   if (event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
-  if (document.querySelector('.q-dialog')) return;
   if (event.code === 'Slash') {
-    const search = document.querySelector('.page-search input');
+    const search = document.querySelector('.search input');
     if (search) { event.preventDefault(); search.focus(); }
   } else if (event.code === 'KeyN') {
     const button = document.querySelector('.page-main-action');
@@ -546,99 +555,3 @@ document.addEventListener('keydown', (event) => {
 });
 </script>
 """
-
-API_DESCRIPTION = (
-    'Profiles of AntidetectBrowserSolution over HTTP and their browsers over CDP.\n\n'
-    'The API listens on the GUI port, by default http://127.0.0.1:8188. Without a token it '
-    'serves only requests addressed to localhost and refuses web pages of other sites. With '
-    '`--token` or `ANTIDETECT_TOKEN` every request needs the token.\n\n'
-    'A running profile has a CDP relay: the websocket `/cdp/{reference}` with the same access '
-    'check. OpenAPI does not describe websockets. The handshake fails with HTTP 403 when access '
-    'is refused, the profile does not exist or it does not run with CDP.\n\n'
-    'An error answer is `{"detail": "<text>"}`. A 422 answer has a list of field errors in '
-    '`detail`.'
-)
-API_CONTACT: dict[str, str] = {
-    'name': 'GitHub issues',
-    'url': f'{REPOSITORY_URL}/issues',
-}
-API_TAGS: list[dict[str, str]] = [
-    {
-        'name': 'profiles',
-        'description': 'Create, start, stop and delete profiles.',
-    },
-]
-API_SERVERS: list[dict[str, str]] = [
-    {
-        'url': 'http://127.0.0.1:8188',
-        'description': 'Default address of the app',
-    },
-]
-API_SECURITY_SCHEMES: dict[str, dict[str, str]] = {
-    'token_header': {
-        'type': 'apiKey',
-        'in': 'header',
-        'name': 'X-Token',
-        'description': f'Token of --token or {TOKEN_ENV}.',
-    },
-    'token_query': {
-        'type': 'apiKey',
-        'in': 'query',
-        'name': 'token',
-        'description': 'The same token in the address. The answer sets the token cookie.',
-    },
-    'token_cookie': {
-        'type': 'apiKey',
-        'in': 'cookie',
-        'name': TOKEN_COOKIE,
-        'description': 'Cookie that the answer to a request with ?token= sets.',
-    },
-}
-API_SECURITY: list[dict[str, list[str]]] = [
-    {},
-    {'token_header': []},
-    {'token_query': []},
-    {'token_cookie': []},
-]
-ACCESS_RESPONSES: dict[int | str, dict] = {
-    401: {
-        'model': ErrorBody,
-        'description': 'The app runs with a token and the request has no valid token.',
-    },
-    403: {
-        'model': ErrorBody,
-        'description': (
-            'The app runs without a token and the request is not addressed to localhost '
-            'or comes from a page of another site.'
-        ),
-    },
-}
-CREATE_RESPONSES: dict[int | str, dict] = {
-    400: {
-        'model': ErrorBody,
-        'description': 'The proxy has an unknown form or the name is taken.',
-    },
-}
-PROFILE_RESPONSES: dict[int | str, dict] = {
-    404: {
-        'model': ErrorBody,
-        'description': 'No profile with this id or name.',
-    },
-}
-START_RESPONSES: dict[int | str, dict] = {
-    404: {
-        'model': ErrorBody,
-        'description': 'No profile with this id or name.',
-    },
-    500: {
-        'model': ErrorBody,
-        'description': (
-            'Chrome did not start: no browser binary, a proxy that does not work and has no '
-            'known location, or a failed launch.'
-        ),
-    },
-}
-START_DESCRIPTION = (
-    'Start the browser of a profile with CDP on and answer when it runs. '
-    'A running profile is returned as it is. Connect to its cdp_path over a websocket.'
-)

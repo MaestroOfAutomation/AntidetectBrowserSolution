@@ -3,16 +3,16 @@ from datetime import timedelta
 import pytest
 
 from antidetect.gui.formatter import Formatter
-from antidetect.structures import Proxy, utc_now
+from antidetect.structures import GeoInfo, Proxy, ProxyCheck, ProxyEntry, utc_now
 
 
 @pytest.mark.parametrize(
     ('elapsed', 'text'),
     [
-        (timedelta(seconds=20), 'just started'),
-        (timedelta(minutes=5), 'for 5 min'),
-        (timedelta(hours=2, minutes=10), 'for 2 h 10 min'),
-        (timedelta(days=3, hours=4), 'for 3 d 4 h'),
+        (timedelta(seconds=20), 'Just now'),
+        (timedelta(minutes=5), '5 min'),
+        (timedelta(hours=2, minutes=10), '2 h 10 min'),
+        (timedelta(days=3, hours=4), '3 d 4 h'),
     ],
 )
 def test_uptime_by_elapsed_time(elapsed: timedelta, text: str):
@@ -20,8 +20,97 @@ def test_uptime_by_elapsed_time(elapsed: timedelta, text: str):
     assert Formatter.uptime(utc_now() - elapsed) == text
 
 
+@pytest.mark.parametrize(
+    ('elapsed', 'age', 'ago'),
+    [
+        (timedelta(seconds=20), 'now', 'Just now'),
+        (timedelta(minutes=5), '5 min', '5 min ago'),
+        (timedelta(hours=3), '3 h', '3 h ago'),
+    ],
+)
+def test_age_is_shorter_than_ago(elapsed: timedelta, age: str, ago: str):
+    """В узкой колонке время без «ago», в остальных местах — словами."""
+    moment = utc_now() - elapsed
+    assert (Formatter().age(moment), Formatter().ago(moment)) == (age, ago)
+
+
+@pytest.mark.parametrize(
+    ('label', 'mac_label'),
+    [
+        ('MacBook Pro 16 · M4 Pro · 48 GB', 'MacBook Pro 16″ · M4 Pro · 48 GB'),
+        ('MacBook Air 13.6″ · M2 · 8 GB', 'MacBook Air 13.6″ · M2 · 8 GB'),
+        ('Mac mini · M4 · 16 GB · 2560 × 1440 display', 'Mac mini · M4 · 16 GB'),
+    ],
+)
+def test_mac_label_has_inch_sign(label: str, mac_label: str):
+    """Маки подписаны одинаково, со знаком дюйма и без экрана: в окне сайт видит настоящий экран компьютера."""
+    assert Formatter.mac_label(label) == mac_label
+
+
+@pytest.mark.parametrize(
+    ('text', 'word', 'excerpt'),
+    [
+        ('Warm up', 'up', 'Warm up'),
+        ('Warm up until 28 Dec, then ads', 'Dec', '…28 Dec, then ads'),
+        ('http://customer-acme-cc-de-sessid-1@gate', 'de', '…cc-de-sessid-1@gate'),
+    ],
+)
+def test_excerpt_starts_before_word(text: str, word: str, excerpt: str):
+    """Из длинной заметки видно найденное слово и слово перед ним, короткая показана целиком."""
+    assert Formatter.excerpt(text=text, position=text.index(word)) == excerpt
+
+
+def test_refused_identity_names_field():
+    """abs не принял файл отпечатка: причина сохраняется, а поле названо так, как оно подписано на странице."""
+    error = (
+        'abs did not take the identity of this profile: unknown platform "windws", use windows, macos or linux. '
+        'Fix the identity keys of the profile'
+    )
+    assert Formatter().start_error(error) == (
+        'abs refused the fingerprint keys: unknown platform "windws", use windows, macos or linux. '
+        'Fix them in More settings.'
+    )
+
+
 def test_proxy_parts_hide_password():
     """Для таблицы адрес делится на хост и логин без пароля."""
     proxy = Proxy(scheme='socks5', host='203.0.113.7', port=1080, username='alice', password='secret')
     assert Formatter.host_port(proxy) == '203.0.113.7:1080'
     assert Formatter.address(proxy) == 'socks5://alice@203.0.113.7:1080'
+
+
+@pytest.mark.parametrize(
+    ('ip', 'short_ip'),
+    [
+        ('203.0.113.77', '203.0.113.77'),
+        ('2001:db8::7', '2001:db8::7'),
+        ('2001:db8:85a3:8d3:1319:8a2e:370:7348', '2001:db8:…:7348'),
+    ],
+)
+def test_short_ip_keeps_both_ends(ip: str, short_ip: str):
+    """Длинный IPv6 режется в середине и занимает столько же, сколько IPv4."""
+    assert Formatter.short_ip(ip) == short_ip
+
+
+@pytest.mark.parametrize(
+    ('error', 'text'),
+    [
+        ('', ''),
+        ('Proxy http://u:***@203.0.113.7:1 does not work: Timed out', 'The proxy does not answer (timed out). Check it or pick another one.'),
+        ('The saved proxy 12ab34cd does not exist', 'This proxy was deleted. Pick another one, the profile does not start without it.'),
+        ('Google Chrome is not installed\nstack of the driver', 'Google Chrome is not installed'),
+    ],
+)
+def test_start_error_says_what_to_do(error: str, text: str):
+    """Строка под профилем говорит, что случилось и что делать, без стека драйвера."""
+    assert Formatter().start_error(error) == text
+
+
+def test_describe_proxy_first_line_for_picker():
+    """В списке прокси первая строка — место и метка, вторая — адрес без пароля."""
+    geo = GeoInfo(ip='198.51.100.1', country_code='DE', city='Berlin', timezone='Europe/Berlin')
+    entry = ProxyEntry(url='socks5://alice:secret@203.0.113.7:1080', label='Mobile', check=ProxyCheck(is_ok=True, geo=geo))
+    proxy = Proxy(scheme='socks5', host='203.0.113.7', port=1080, username='alice', password='secret')
+    first_line, second_line = Formatter().describe_proxy(entry=entry, proxy=proxy, exits_text='').split('\n')
+    assert first_line == 'DE  Berlin  198.51.100.1  ·  Mobile'
+    assert second_line == 'socks5://alice@203.0.113.7:1080'

@@ -1,15 +1,37 @@
+import asyncio
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 from loguru import logger
 
 from antidetect.abs_install import AbsInstallation, AbsInstallError
-from antidetect.browser import ChromeSetup
+from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import LOGS_DIR, UPDATE_LOG_FILE
-from antidetect.gui.constants import LOG_LINES_LIMIT
+from antidetect.gui.autosave import Autosave
+from antidetect.gui.constants import (
+    BROWSER_TITLE_BY_KIND,
+    LOG_LINES_LIMIT,
+)
 from antidetect.install import Installation
-from antidetect.manager import ProfileEvent, ProfileManager
-from antidetect.structures import AbsBuild, AbsRelease, BrowserKind, ProfileStatus
+from antidetect.manager import ProfileEvent, ProfileManager, RuntimeState
+from antidetect.proxy_family import ProxyFamilies
+from antidetect.structures import (
+    AbsBuild,
+    AbsProgress,
+    AbsRelease,
+    BrowserKind,
+    ExitReport,
+    ExitState,
+    Profile,
+    ProfileStatus,
+)
+
+DOWNLOAD_ERRORS: tuple[type[Exception], ...] = (
+    AbsInstallError,
+    BrowserUnavailableError,
+    OSError,
+)
 
 
 class GuiState:
@@ -19,24 +41,36 @@ class GuiState:
 
     def __init__(self, manager: ProfileManager):
         self.manager: ProfileManager = manager
+        self.families: ProxyFamilies = ProxyFamilies(manager)
         self.version: int = 0
+        self.is_local: bool = True
         self.log_lines: list[str] = []
         self.log_count: int = 0
         self.checking_proxy_ids: set[str] = set()
+        self.checking_profile_ids: set[str] = set()
+        self.queued_profile_ids: set[str] = set()
+        self.waiting_profile_ids: set[str] = set()
+        self.restarting_profile_ids: set[str] = set()
+        self.renewing_profile_ids: set[str] = set()
+        self.problem_by_profile: dict[str, str] = {}
+        self.autosaves: list[Autosave] = []
         self.installation: Installation = Installation()
         self.latest_version: str | None = None
         self.updated_to: str | None = None
+        self.reopen_ids: list[str] = []
         self.abs_installation: AbsInstallation = AbsInstallation()
+        self.abs_target: str | None = self.abs_installation.determine_target()
         self.abs_release: AbsRelease | None = None
         self.abs_checked_at: float | None = None
         self.abs_update_version: str | None = None
         self.is_abs_installing: bool = False
-        self.is_chromium_installing: bool = False
+        self.download_by_browser: dict[BrowserKind, asyncio.Task[None]] = {}
         manager.subscribe(self.on_profile_event)
         logger.add(
             self.write_log,
             level='INFO',
             format='{time:HH:mm:ss} {level:<7} {message} {extra}',
+            diagnose=False,
         )
 
     @property
@@ -46,6 +80,18 @@ class GuiState:
         """
         return self.manager.store.data_path / LOGS_DIR / UPDATE_LOG_FILE
 
+    def read_update_error(self) -> str:
+        """
+        Return what the last update printed, without its command and exit code.
+        """
+        try:
+            lines: list[str] = self.update_log_path.read_text(encoding='utf-8').splitlines()
+
+        except OSError:
+            return ''
+
+        return ' '.join(line for line in lines[1:] if not line.startswith('Exit code: '))[-400:]
+
     def mark_changed(self):
         """
         Make every open tab redraw its tables.
@@ -54,7 +100,7 @@ class GuiState:
 
     def remember_abs_release(self, release: AbsRelease | None):
         """
-        Keep the newest release of abs and offer it in the header when it is newer than the build.
+        Keep the newest release of abs and offer it when it is newer than the downloaded build.
         """
         self.abs_release = release
         self.abs_checked_at = time.time()
@@ -97,16 +143,29 @@ class GuiState:
 
         return await self.install_abs_release(self.abs_release)
 
-    async def install_chromium(self):
+    def is_abs_available(self) -> bool:
         """
-        Download the Chromium of patchright.
+        Check if GitHub has a build of abs for this computer or the user has an own one.
         """
-        self.is_chromium_installing = True
-        try:
-            await self.manager.install_chromium()
+        return bool(self.abs_target or self.manager.store.settings.abs_path)
 
-        finally:
-            self.is_chromium_installing = False
+    def is_headless_hidden(self) -> bool:
+        """
+        Check if the abs in use hides from sites that it runs without a window.
+        """
+        draft: Profile = Profile(name='', browser=BrowserKind.ABS)
+
+        return ChromeSetup(self.manager.store.settings).is_identity_native(
+            draft,
+        )
+
+    def determine_default_browser(self) -> BrowserKind:
+        """
+        Return the browser of new profiles, also abs that downloads at their first start.
+        """
+        setup: ChromeSetup = ChromeSetup(self.manager.store.settings)
+
+        return setup.determine_default_browser(can_download=True)
 
     def can_download(self, browser: BrowserKind) -> bool:
         """
@@ -118,7 +177,229 @@ class GuiState:
         if browser is not BrowserKind.ABS or self.manager.store.settings.abs_path:
             return False
 
-        return bool(self.abs_installation.determine_target())
+        return bool(self.abs_target)
+
+    def is_download_needed(self, browser: BrowserKind) -> bool:
+        """
+        Check if a browser is missing and the app can download it.
+        """
+        if not self.can_download(browser):
+            return False
+
+        return bool(
+            ChromeSetup(self.manager.store.settings).check_browser(browser),
+        )
+
+    def is_downloading(self, browser: BrowserKind) -> bool:
+        """
+        Check if a browser downloads now, for a profile or by the daily update.
+        """
+        if browser is BrowserKind.ABS:
+            return self.is_abs_installing or browser in self.download_by_browser
+
+        return browser in self.download_by_browser
+
+    def generate_download_text(self, browser: BrowserKind) -> str:
+        """
+        Generate the state of a download: 'Downloading abs, 45 of 151 MB', 'Unpacking'.
+        """
+        progress: AbsProgress = self.abs_installation.progress
+        title: str = BROWSER_TITLE_BY_KIND[browser]
+        if browser is not BrowserKind.ABS:
+            return f'Downloading {title}'
+
+        if not progress.total_bytes:
+            return progress.stage or f'Downloading {title}'
+
+        done_mb: float = progress.done_bytes / 1_000_000
+        total_mb: float = progress.total_bytes / 1_000_000
+
+        return f'Downloading {title}, {done_mb:.0f} of {total_mb:.0f} MB'
+
+    async def _download_browser(self, browser: BrowserKind):
+        """
+        Download a browser and redraw every tab before and after.
+        """
+        self.mark_changed()
+        try:
+            if browser is BrowserKind.ABS:
+                await self.install_latest_abs()
+            else:
+                await self.manager.install_chromium()
+
+        finally:
+            self.download_by_browser.pop(browser, None)
+            self.mark_changed()
+
+    async def ensure_browser(self, browser: BrowserKind):
+        """
+        Download a missing browser, or wait for its download that runs already.
+        """
+        if not self.is_download_needed(browser):
+            return
+
+        download: asyncio.Task[None] | None = self.download_by_browser.get(
+            browser,
+        )
+        if not download:
+            download = asyncio.create_task(self._download_browser(browser))
+            self.download_by_browser[browser] = download
+        await asyncio.wait([download])
+        if download.cancelled():
+            title: str = BROWSER_TITLE_BY_KIND[browser]
+            raise BrowserUnavailableError(f'The download of {title} was stopped')
+
+        download.result()
+
+    def cancel_download(self, browser: BrowserKind):
+        """
+        Stop the running download of a browser.
+        """
+        download: asyncio.Task[None] | None = self.download_by_browser.get(
+            browser,
+        )
+        if download:
+            download.cancel()
+
+    def _list_pending_ids(self) -> tuple[set[str], ...]:
+        """
+        Return the profiles that start after others, after a download or after their own stop.
+        """
+        return (
+            self.queued_profile_ids,
+            self.waiting_profile_ids,
+            self.restarting_profile_ids,
+        )
+
+    def cancel_starts(self, profile_ids: Iterable[str]):
+        """
+        Forget the starts of profiles that have no browser yet.
+        """
+        for pending_ids in self._list_pending_ids():
+            pending_ids.difference_update(profile_ids)
+        self.mark_changed()
+
+    def is_closing(self, profile_id: str) -> bool:
+        """
+        Check if the browser of a profile is asked to close and still runs.
+        """
+        runtime: RuntimeState = self.manager.determine_state(profile_id)
+        if runtime.launch:
+            return runtime.launch.cancelling() > 0
+
+        if runtime.session:
+            return runtime.session.closed.is_set()
+
+        # Chrome writes its cookies after its last window is gone, up to 15 s.
+        is_exiting: bool = bool(runtime.tracker) and not runtime.tracker.done()
+
+        return is_exiting
+
+    def _is_pending(self, profile_id: str) -> bool:
+        """
+        Check if a profile waits for its start.
+        """
+        return any(
+            profile_id in profile_ids
+            for profile_ids in self._list_pending_ids()
+        )
+
+    def is_stopping(self, profile_id: str) -> bool:
+        """
+        Check if the browser of a profile closes now and no start follows.
+        """
+        return (
+            not self._is_pending(profile_id)
+            and self.is_closing(profile_id)
+        )
+
+    def list_stopping_ids(self) -> list[str]:
+        """
+        Return the profiles whose browsers close now.
+        """
+        return list(filter(self.is_stopping, self.manager.store.profile_by_id))
+
+    def is_busy(self, profile_id: str) -> bool:
+        """
+        Check if a profile starts now, restarts or waits for its turn or its browser.
+        """
+        if self._is_pending(profile_id):
+            return True
+
+        return (
+            self.manager.determine_status(profile_id) is ProfileStatus.STARTING
+            and not self.is_closing(profile_id)
+        )
+
+    def count_open_browsers(self) -> int:
+        """
+        Return how many browsers run, start or close now.
+        """
+        return sum(
+            self.manager.determine_status(profile_id)
+            in (ProfileStatus.STARTING, ProfileStatus.RUNNING)
+            for profile_id in self.manager.store.profile_by_id
+        )
+
+    def find_problem(self, profile_id: str) -> str:
+        """
+        Return why the last start of a profile failed, empty when it did not.
+        """
+        if self.is_busy(profile_id):
+            return ''
+
+        return (
+            self.problem_by_profile.get(profile_id)
+            or self.manager.determine_state(
+                profile_id,
+            ).error
+        )
+
+    def find_exit_news(self, profile: Profile) -> ExitReport | None:
+        """
+        Return the exit of a running profile that keeps one IP after it changed or went silent.
+        """
+        profile_id: str = profile.profile_id
+        is_own: bool = profile.sticky_session or bool(profile.proxy_port)
+        if (
+            not is_own
+            or not self.manager.is_running(profile_id)
+            or self.is_closing(profile_id)
+        ):
+            return None
+
+        report: ExitReport | None = self.manager.sticky.describe(
+            profile,
+        ).current_exit
+        if not report or report.state is ExitState.SAME:
+            return None
+
+        return report
+
+    def forget_problem(self, profile_id: str):
+        """
+        Forget why the last start of a changed profile failed.
+        """
+        self.problem_by_profile.pop(profile_id, None)
+        runtime: RuntimeState = self.manager.determine_state(profile_id)
+        if runtime.status is ProfileStatus.FAILED:
+            runtime.status = ProfileStatus.STOPPED
+            runtime.error = ''
+
+    def forget_form(self, autosave: Autosave):
+        """
+        Save the last edits of a form whose tab was closed and forget it.
+        """
+        if autosave in self.autosaves:
+            autosave.flush()
+            self.autosaves.remove(autosave)
+
+    def save_forms(self):
+        """
+        Save the last edits of every open form before the app quits.
+        """
+        for autosave in list(self.autosaves):
+            autosave.flush()
 
     def on_profile_event(self, event: ProfileEvent):
         """

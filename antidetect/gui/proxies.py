@@ -1,680 +1,551 @@
-from collections.abc import Callable
+import asyncio
 from functools import partial
 
-import aiohttp
 from nicegui import ui
-from nicegui.events import GenericEventArguments, ValueChangeEventArguments
+from nicegui.events import GenericEventArguments
 
+from antidetect.constants import OWN_EXIT_KINDS
 from antidetect.gui.constants import (
-    BULK_BAR_CLASSES,
-    NO_PROXIES_SLOT,
-    PROXY_ACTIONS_SLOT,
-    PROXY_ADDRESS_SLOT,
-    PROXY_COLUMNS,
-    PROXY_FORMATS_HINT,
-    PROXY_LAST_CHECK_SLOT,
-    PROXY_LOCATION_SLOT,
-    PROXY_USED_BY_SLOT,
-    REFRESH_INTERVAL_S,
-    TABLE_PAGE_SIZE,
-    TABLE_PROPS,
+    PROXY_CHILD_EVENTS,
+    PROXY_LINES_PLACEHOLDER,
+    PROXY_ROW_EVENTS,
 )
-from antidetect.gui.formatter import Formatter
+from antidetect.gui.editor import ProfileEditor
+from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.proxy_children import ChildActions
+from antidetect.gui.proxy_dialog import IpPreview, ProxyDialog
+from antidetect.gui.proxy_field import ProxyActions, ProxyEditDialog
+from antidetect.gui.rows import RowGenerator
+from antidetect.gui.slots import PROXY_BODY_SLOT, PROXY_COLUMNS
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ProxyForm
-from antidetect.proxy import ProxyFormatError
-from antidetect.store import DuplicateProxyError, Store
-from antidetect.structures import GeoInfo, Profile, Proxy, ProxyEntry
+from antidetect.gui.table_page import TablePage
+from antidetect.gui.widgets import (
+    Buttons,
+    ConfirmDialog,
+    PropertySheet,
+    TagsField,
+    Toast,
+)
+from antidetect.proxy_family import ProxyFamilies
+from antidetect.store import ProxyPortsTakenError
+from antidetect.structures import (
+    FamilyKind,
+    PastedProxy,
+    Profile,
+    ProxyChild,
+    ProxyEntry,
+)
 
 
-class ProxyActions:
+class ProxyPaste:
     """
-    Copy, check and the edit dialog of one saved proxy for every page and the profile editor.
+    Field for a list of proxies with the count and the lines that are not proxies.
+    """
+
+    def __init__(self, page: 'ProxiesPage'):
+        self.page: ProxiesPage = page
+        self.form: ProxyForm = ProxyForm()
+        self.tags_field: TagsField = TagsField(self.form)
+        self.area: ui.textarea | None = None
+        self.exits_label: ui.label | None = None
+        self.bad_label: ui.label | None = None
+        self.add_button: ui.button | None = None
+
+    def _generate_exits_text(self, pasted: list[PastedProxy]) -> str:
+        """
+        Generate how the pasted proxies give IPs: 'pr.oxylabs.io:7777 · Own IP for every profile'.
+        """
+        lines: list[str] = []
+        for proxy, rotate_url in pasted:
+            exits_text: str = self.page.rows.describe_exits(
+                ProxyEntry(url=proxy.url, rotate_url=rotate_url),
+            )
+            if exits_text:
+                lines.append(f'{self.page.rows.formatter.host_port(proxy)} · {exits_text}')
+        shown_lines: list[str] = lines[:3]
+        if len(lines) > 3:
+            shown_lines.append(f'{len(lines) - 3} more give IPs to many profiles.')
+        single_count: int = len(pasted) - len(lines)
+        if single_count == 1:
+            shown_lines.append('1 proxy has one IP for all its profiles.')
+        elif single_count:
+            shown_lines.append(f'{single_count} proxies have one IP each.')
+
+        return '\n'.join(shown_lines)
+
+    def _show_count(self):
+        """
+        Show how many proxies the text has, their IPs and the lines that are not proxies.
+        """
+        lines, bad_lines = self.page.store.parser.parse_lines(self.form.text or '')
+        pasted: list[PastedProxy] = list(
+            {line.proxy: line for line in lines}.values(),
+        )
+        noun: str = 'proxy' if len(pasted) == 1 else 'proxies'
+        self.add_button.set_text(f'Add {len(pasted)} {noun}' if pasted else 'Add proxies')
+        self.add_button.set_enabled(bool(pasted))
+        self.exits_label.set_text(self._generate_exits_text(pasted))
+        text_lines: list[str] = [line.strip() for line in (self.form.text or '').splitlines()]
+        shown_lines: list[str] = [
+            f'Line {text_lines.index(line.strip()) + 1} is not a proxy: {line.strip()[:60]}'
+            for line in bad_lines[:3]
+        ]
+        if len(bad_lines) > 3:
+            shown_lines.append(f'{len(bad_lines) - 3} more lines are not proxies.')
+        self.bad_label.set_text('\n'.join(shown_lines))
+
+    async def _add(self):
+        """
+        Save the pasted proxies and check them.
+        """
+        self.tags_field.take_typed()
+        pasted: list[PastedProxy] = self.page.store.parser.parse_lines(self.form.text or '')[0]
+        if not pasted:
+            return
+
+        entries: list[ProxyEntry] = self.page.store.add_pasted(
+            pasted=pasted,
+            tags=self.form.tags,
+        )
+        is_checked: bool = self.form.check_after_add
+        self.area.set_value('')
+        self.page.finish_add()
+        if is_checked:
+            proxy_ids: dict[str, None] = dict.fromkeys(
+                entry.proxy_id
+                for entry in entries
+            )
+            await self.page.check_proxies(list(proxy_ids))
+
+    def render(self):
+        """
+        Add the field, its options and the button to the current container.
+        """
+        self.area = ui.textarea(placeholder=PROXY_LINES_PLACEHOLDER)
+        self.area.bind_value(self.form, 'text')
+        self.area.props('rows=8 autofocus').classes('mono w-full')
+        PropertySheet.name_control(control=self.area, title='Proxies, one per line')
+        self.area.on_value_change(self._show_count)
+        self.exits_label = ui.label().classes('hint whitespace-pre-line')
+        self.exits_label.props('role=status')
+        self.bad_label = ui.label().classes('hint bad whitespace-pre-line')
+        with ui.element('div').classes('sheet'):
+            with PropertySheet.add_row('Tags'):
+                self.tags_field.render()
+            with PropertySheet.add_row('Check'):
+                check_switch: ui.switch = ui.switch('Check after adding').props('dense')
+                check_switch.bind_value(self.form, 'check_after_add')
+        with ui.element('div').classes('dialog-buttons'):
+            self.add_button = Buttons.primary('Add proxies', on_click=self._add)
+        self._show_count()
+
+
+class ProxiesPage(TablePage):
+    """
+    Saved proxies with checks, their profiles and bulk actions.
     """
 
     def __init__(self, state: GuiState):
-        self.state: GuiState = state
-        self.store: Store = state.manager.store
-        self.formatter: Formatter = Formatter()
+        super().__init__(state=state, row_key='proxy_id', noun='proxy')
+        self.rows: RowGenerator = RowGenerator(state)
+        self.actions: ProxyActions = ProxyActions(state)
+        self.child_actions: ChildActions = ChildActions(state)
+        self.editor: ProfileEditor = ProfileEditor(
+            state=state,
+            starter=ProfileStarter(state),
+            on_created=lambda profile_id: state.mark_changed(),
+        )
+        self.expanded_ids: set[str] = set()
+        self.check: asyncio.Task[list[ProxyEntry]] | None = None
+        self.check_total: int = 0
+        self.header_tools: list[ui.element] = []
+        self.check_button: ui.button | None = None
+        self.stop_button: ui.button | None = None
+        self.delete_failed_button: ui.button | None = None
+        self.empty_box: ui.element | None = None
+        self.add_dialog: ui.dialog | None = None
 
-    async def check(self, proxy_id: str) -> ProxyEntry:
+    def _list_children(
+        self,
+        profiles_by_proxy: dict[str, list[Profile]],
+    ) -> dict[str, list[ProxyChild]]:
         """
-        Check a proxy while its row shows the spinner.
+        Return the exits of the profiles of the proxies that give each profile its own.
         """
-        self.state.checking_proxy_ids.add(proxy_id)
-        self.state.mark_changed()
-        try:
-            return await self.state.manager.check_proxy(proxy_id)
+        families: ProxyFamilies = self.state.families
 
-        finally:
-            self.state.checking_proxy_ids.discard(proxy_id)
-            self.state.mark_changed()
+        return {
+            entry.proxy_id: families.list_children(entry.proxy_id)
+            for entry in self.store.list_proxies()
+            if entry.proxy_id in profiles_by_proxy
+            and families.determine_kind(entry) in OWN_EXIT_KINDS
+        }
 
-    def _describe_users(self, proxy_id: str) -> str:
+    def _list_dead_ids(self) -> list[str]:
         """
-        Return the hint under the address: 'Used by Shop DE, Ads US: running ones take …'.
+        Return ids of the proxies that do not work themselves, whatever their profiles have.
         """
         profiles_by_proxy: dict[str, list[Profile]] = (
             self.store.group_profiles_by_proxy()
         )
-        profiles: list[Profile] = profiles_by_proxy.get(proxy_id, [])
-        if not profiles:
-            return 'Any format. A new address is checked after saving.'
 
-        names: str = ', '.join(profile.name for profile in profiles[:3])
-        if len(profiles) > 3:
-            names += f' and {len(profiles) - 3} more'
-
-        return f'Used by {names}: running ones take a change on the next start.'
-
-    async def _save(
-        self,
-        proxy_id: str,
-        form: ProxyForm,
-        dialog: ui.dialog,
-        on_saved: Callable[[], None],
-    ):
-        """
-        Save the edited address, label, tags and rotation link of a proxy, check a new address.
-        """
-        try:
-            proxy: Proxy = self.store.parser.parse(form.text)
-
-        except ProxyFormatError as error:
-            ui.notify(str(error), type='warning')
-            return
-
-        rotate_url: str = form.rotate_url.strip()
-        if rotate_url and not rotate_url.startswith(('http://', 'https://')):
-            ui.notify('The rotation link starts with http:// or https://', type='warning')
-            return
-
-        old_entry: ProxyEntry = self.store.get_proxy(proxy_id)
-        old_proxy: Proxy = self.store.parse_proxy(old_entry)
-        try:
-            self.store.update_proxy(
-                proxy_id=proxy_id,
-                changes={
-                    'url': proxy.url,
-                    'label': form.label.strip(),
-                    'tags': form.tags,
-                    'rotate_url': rotate_url or None,
-                },
-            )
-
-        except DuplicateProxyError as error:
-            ui.notify(str(error), type='warning')
-            return
-
-        dialog.close()
-        self.state.mark_changed()
-        on_saved()
-        if proxy == old_proxy:
-            return
-
-        ui.notify('Saved. Checking the new address…', type='info')
-        await self.check(proxy_id)
-        on_saved()
-
-    def open_edit_dialog(self, proxy_id: str, on_saved: Callable[[], None]):
-        """
-        Open the dialog that edits one proxy.
-        """
-        entry: ProxyEntry = self.store.get_proxy(proxy_id)
-        form: ProxyForm = ProxyForm(
-            text=entry.url,
-            label=entry.label,
-            tags=list(entry.tags),
-            rotate_url=entry.rotate_url or '',
-        )
-        with ui.dialog() as dialog, ui.card().classes('w-[560px] max-w-[95vw]'):
-            ui.label('Edit proxy').classes('text-h6')
-            address_input: ui.input = ui.input('Address').bind_value(form, 'text')
-            address_input.props('outlined')
-            address_input.props['hint'] = self._describe_users(proxy_id)
-            address_input.classes('w-full text-mono')
-            with address_input.add_slot('append'):
-                saved_proxy: Proxy = self.store.parse_proxy(entry)
-                copy_button: ui.button = ui.button(icon='content_copy').props('flat round dense')
-                copy_button.props['data-copy'] = saved_proxy.url
-                copy_button.props['data-copy-note'] = f'Copied {saved_proxy.masked}'
-                copy_button.tooltip('Copy the saved address with the password')
-            label_input: ui.input = ui.input('Label', placeholder='Mobile DE #3')
-            label_input.bind_value(form, 'label').props('outlined').classes('w-full')
-            tags_input: ui.input_chips = ui.input_chips('Tags', new_value_mode='add-unique')
-            tags_input.bind_value(form, 'tags').props('outlined dense').classes('w-full')
-            rotate_input: ui.input = ui.input(
-                'Rotation link',
-                placeholder='https://provider.example/rotate?key=…',
-            ).bind_value(form, 'rotate_url').classes('w-full')
-            rotate_input.props(
-                'outlined hint="Mobile proxies: a link that changes the exit IP"',
-            )
-            with ui.row().classes('w-full justify-end'):
-                ui.button('Cancel', on_click=dialog.close).props('flat no-caps')
-                ui.button(
-                    'Save',
-                    on_click=partial(
-                        self._save,
-                        proxy_id=proxy_id,
-                        form=form,
-                        dialog=dialog,
-                        on_saved=on_saved,
-                    ),
-                ).props('unelevated no-caps')
-        dialog.open()
-
-    def generate_options(self) -> dict[str, str]:
-        """
-        Generate the proxy picker with the direct connection first.
-        """
-        options: dict[str, str] = {'': 'Direct connection, no proxy'}
-        for entry in self.store.list_proxies():
-            options[entry.proxy_id] = self.formatter.describe_proxy(
+        return [
+            entry.proxy_id
+            for entry in self.store.list_proxies()
+            if self.rows.is_proxy_failed(
                 entry=entry,
-                proxy=self.store.parse_proxy(entry),
+                profiles=profiles_by_proxy.get(entry.proxy_id, []),
             )
+        ]
 
-        return options
-
-    def _show_copy_target(
+    def _group_ids(
         self,
-        copy_button: ui.button,
-        proxy_id: str | None,
-    ):
+        profiles_by_proxy: dict[str, list[Profile]],
+        children_by_proxy: dict[str, list[ProxyChild]],
+    ) -> dict[str, set[str]]:
         """
-        Point the copy button at the picked proxy, hide it without one.
+        Return ids of the proxies of every filter, one failed profile makes a proxy failed.
         """
-        entry: ProxyEntry | None = self.store.proxy_by_id.get(
-            proxy_id or '',
-        )
-        copy_button.set_visibility(bool(entry))
-        if not entry:
-            return
-
-        proxy: Proxy = self.store.parse_proxy(entry)
-        copy_button.props['data-copy'] = proxy.url
-        copy_button.props['data-copy-note'] = f'Copied {proxy.masked}'
-        copy_button.update()
-
-    def _refresh_picked(
-        self,
-        proxy_select: ui.select,
-        copy_button: ui.button,
-        on_saved: Callable[[], None],
-    ):
-        """
-        Refresh the picker and its copy button after an edit of the picked proxy.
-        """
-        on_saved()
-        self._show_copy_target(
-            copy_button=copy_button,
-            proxy_id=proxy_select.value,
-        )
-
-    def _edit_picked(
-        self,
-        proxy_select: ui.select,
-        copy_button: ui.button,
-        on_saved: Callable[[], None],
-    ):
-        """
-        Open the edit dialog of the proxy picked in a select.
-        """
-        if not proxy_select.value:
-            return
-
-        self.open_edit_dialog(
-            proxy_id=proxy_select.value,
-            on_saved=partial(
-                self._refresh_picked,
-                proxy_select=proxy_select,
-                copy_button=copy_button,
-                on_saved=on_saved,
-            ),
-        )
-
-    def add_picker_buttons(
-        self,
-        proxy_select: ui.select,
-        on_saved: Callable[[], None],
-    ):
-        """
-        Add the copy and edit buttons of the proxy picked in a select.
-        """
-        copy_button: ui.button = ui.button(icon='content_copy')
-        copy_button.props('flat round dense').tooltip('Copy with the password')
-        edit_button: ui.button = ui.button(
-            icon='edit',
-            on_click=partial(
-                self._edit_picked,
-                proxy_select=proxy_select,
-                copy_button=copy_button,
-                on_saved=on_saved,
-            ),
-        )
-        edit_button.props('flat round dense').tooltip('Edit the proxy')
-        edit_button.bind_visibility_from(proxy_select, 'value', backward=bool)
-        proxy_select.on_value_change(
-            lambda event: self._show_copy_target(
-                copy_button=copy_button,
-                proxy_id=event.value,
-            ),
-        )
-        self._show_copy_target(
-            copy_button=copy_button,
-            proxy_id=proxy_select.value,
-        )
-
-
-class ProxiesPage:
-    """
-    Proxy pool page with the paste dialog, checks, usage and handing out to profiles.
-    """
-
-    def __init__(self, state: GuiState):
-        self.state: GuiState = state
-        self.store: Store = state.manager.store
-        self.formatter: Formatter = Formatter()
-        self.proxy_actions: ProxyActions = ProxyActions(state)
-        self.search: str = ''
-        self.seen_version: int = -1
-        self.table: ui.table | None = None
-        self.summary_label: ui.label | None = None
-        self.bulk_bar: ui.row | None = None
-
-    def _generate_check_cells(self, entry: ProxyEntry) -> dict:
-        """
-        Generate the location and last check cells of a row.
-        """
-        if entry.proxy_id in self.state.checking_proxy_ids:
-            return {
-                'location_hint': 'Checking…',
-                'last_check_sort': 0,
-            }
-
-        if not entry.check:
-            return {
-                'status_icon': 'radio_button_unchecked',
-                'status_color': 'grey-6',
-                'check_title': 'Not checked',
-                'location_hint': 'Not checked yet',
-                'last_check_sort': 10 ** 7,
-            }
-
-        latency_ms: int = entry.check.latency_ms or 0
-        check_title: str = 'Failed'
-        if entry.check.is_ok:
-            check_title = f'{latency_ms}\u00a0ms' if latency_ms else 'Working'
-        cells: dict = {
-            'status_icon': 'circle' if entry.check.is_ok else 'error',
-            'status_color': 'positive' if entry.check.is_ok else 'negative',
-            'check_title': check_title,
-            'location_hint': 'Check failed',
-            'error': entry.check.error or '',
-            'last_check_sort': latency_ms if entry.check.is_ok else 10 ** 6,
-            'latency_class': 'text-negative' if latency_ms > 3000 else '',
+        ids_by_filter: dict[str, set[str]] = {
+            'all': set(self.store.proxy_by_id),
+            'working': set(),
+            'failed': set(),
+            'unused': set(self.store.proxy_by_id) - set(profiles_by_proxy),
         }
-        if entry.check.geo:
-            geo: GeoInfo = entry.check.geo
-            cells.update({
-                'flag': self.formatter.flag(geo.country_code),
-                'place': self.formatter.place(geo),
-                'ip': geo.ip,
-                'timezone': geo.timezone,
-                'location_sort': f'{geo.country_code} {geo.city}',
-            })
+        for entry in self.store.list_proxies():
+            profiles: list[Profile] = profiles_by_proxy.get(entry.proxy_id, [])
+            children: list[ProxyChild] = children_by_proxy.get(
+                entry.proxy_id,
+                [],
+            )
+            if self.rows.count_children(children).failed:
+                ids_by_filter['failed'].add(entry.proxy_id)
+            elif self.rows.is_proxy_working(entry=entry, profiles=profiles):
+                ids_by_filter['working'].add(entry.proxy_id)
+            elif self.rows.is_proxy_failed(entry=entry, profiles=profiles):
+                ids_by_filter['failed'].add(entry.proxy_id)
 
-        return cells
+        return ids_by_filter
 
-    def _generate_row(self, entry: ProxyEntry, profiles: list[Profile]) -> dict:
+    def _show_check(self):
         """
-        Generate a table row of a saved proxy.
+        Show the progress of a check of many proxies.
         """
-        proxy: Proxy = self.store.parse_proxy(entry)
-        details: list[str] = [proxy.username or '', proxy.scheme, entry.label]
-        row: dict = {
-            'proxy_id': entry.proxy_id,
-            'host': self.formatter.host_port(proxy),
-            'details': ' · '.join(part for part in details if part),
-            'address': self.formatter.address(proxy),
-            'proxy_url': proxy.url,
-            'copy_note': f'Copied {proxy.masked}',
-            'has_password': bool(proxy.password),
-            'copy_hint': 'Copy with the password' if proxy.password else 'Copy the address',
-            'tags': entry.tags,
-            'rotate_url': entry.rotate_url or '',
-            'used_by': [profile.name for profile in profiles],
-            'used_by_count': len(profiles),
-            'checked': self.formatter.ago(entry.check.checked_at) if entry.check else '',
-            'checking': entry.proxy_id in self.state.checking_proxy_ids,
-            'location_sort': '',
-        }
-        row.update(self._generate_check_cells(entry))
+        is_checking: bool = bool(self.check and not self.check.done())
+        self.check_button.set_visibility(
+            not is_checking and bool(self.store.proxy_by_id),
+        )
+        self.stop_button.set_visibility(is_checking)
+        done_count: int = self.check_total - len(self.state.checking_proxy_ids)
+        self.stop_button.set_text(f'Stop, {max(0, done_count)} of {self.check_total} checked')
 
-        return row
-
-    def _is_shown(self, entry: ProxyEntry) -> bool:
+    def _generate_row(
+        self,
+        entry: ProxyEntry,
+        profiles: list[Profile],
+        children: list[ProxyChild],
+    ) -> dict | None:
         """
-        Check the proxy against the search.
+        Generate the row of a proxy that fits the search, by itself or by some of its profiles.
         """
-        needle: str = self.search.strip().casefold()
-        if not needle:
-            return True
+        proxy_text: str = self.rows.generate_proxy_text(
+            entry=entry,
+            profiles=profiles,
+        )
+        if not self.is_text_found(proxy_text):
+            return None
 
-        geo: GeoInfo | None = entry.check.geo if entry.check else None
-        address: str = self.formatter.address(self.store.parse_proxy(entry))
-        parts: list[str] = [address, entry.label, *entry.tags]
-        if geo:
-            parts += [geo.ip, geo.country_code, geo.city or '', geo.timezone]
+        row: dict = self.rows.generate_proxy_row(
+            entry=entry,
+            profiles=profiles,
+            children=children,
+        )
+        if entry.proxy_id not in self.expanded_ids:
+            return row
 
-        return needle in ' '.join(parts).casefold()
+        # A proxy with one IP for all its profiles has no exits to count above.
+        children = children or self.state.families.list_children(entry.proxy_id)
+        found_children: list[ProxyChild] = [
+            child
+            for child in children
+            if self.is_text_found(self.rows.generate_child_text(child))
+        ]
 
-    def _show_pagination(self):
-        """
-        Show the page switcher only when the rows do not fit on one page.
-        """
-        if len(self.table.rows) > TABLE_PAGE_SIZE:
-            self.table.props(remove='hide-pagination')
-        else:
-            self.table.props('hide-pagination')
+        return row | self.rows.generate_children_cells(
+            entry=entry,
+            children=found_children or children,
+            profile_count=len(profiles),
+        )
 
     def refresh(self):
         """
-        Redraw the table and the counters.
+        Redraw the table and the counts, or the paste field without proxies.
         """
         entries: list[ProxyEntry] = self.store.list_proxies()
         profiles_by_proxy: dict[str, list[Profile]] = (
             self.store.group_profiles_by_proxy()
         )
-        working_count: int = sum(
-            1
-            for entry in entries
-            if entry.check and entry.check.is_ok
+        children_by_proxy: dict[str, list[ProxyChild]] = self._list_children(
+            profiles_by_proxy,
         )
-        failed_count: int = sum(
-            1
-            for entry in entries
-            if entry.check and not entry.check.is_ok
+        ids_by_filter: dict[str, set[str]] = self._group_ids(
+            profiles_by_proxy=profiles_by_proxy,
+            children_by_proxy=children_by_proxy,
         )
-        self.summary_label.set_text(
-            f'{len(entries)} proxies · {working_count} working · {failed_count} failed · '
-            f'{len(entries) - working_count - failed_count} not checked',
+        self.filters.show_counts(
+            {name: len(ids) for name, ids in ids_by_filter.items()},
         )
-        self.table.rows = [
+        self.empty_box.set_visibility(not entries)
+        self.table.set_visibility(bool(entries))
+        for tool in self.header_tools:
+            tool.set_visibility(bool(entries))
+        self.delete_failed_button.set_visibility(
+            self.shown_filter == 'failed' and bool(self._list_dead_ids()),
+        )
+        self._show_check()
+        shown_ids: set[str] = ids_by_filter[self.shown_filter]
+        rows: list[dict | None] = [
             self._generate_row(
                 entry=entry,
                 profiles=profiles_by_proxy.get(entry.proxy_id, []),
+                children=children_by_proxy.get(entry.proxy_id, []),
             )
             for entry in entries
-            if self._is_shown(entry)
+            if entry.proxy_id in shown_ids
         ]
-        self.bulk_bar.set_visibility(bool(self.table.selected))
-        self._show_pagination()
+        self.show_rows([row for row in rows if row])
 
-    def _refresh_if_changed(self):
+    async def _check_in_line(
+        self,
+        semaphore: asyncio.Semaphore,
+        proxy_id: str,
+    ) -> ProxyEntry | None:
         """
-        Redraw when the shared state changed since the last redraw.
+        Check a proxy when the semaphore lets it.
         """
-        if self.state.version == self.seen_version:
-            return
+        async with semaphore:
+            return await self.actions.check(proxy_id)
 
-        self.seen_version = self.state.version
-        self.refresh()
+    async def _run_checks(
+        self, proxy_ids: list[str],
+    ) -> list[ProxyEntry | None]:
+        """
+        Check proxies, no more than the limit of the manager at once.
+        """
+        semaphore: asyncio.Semaphore = asyncio.Semaphore(
+            self.state.manager.check_concurrency,
+        )
 
-    def _show_bulk_bar(self):
-        """
-        Show the bulk bar while rows are selected.
-        """
-        self.bulk_bar.set_visibility(bool(self.table.selected))
-
-    def _search(self, event: ValueChangeEventArguments):
-        """
-        Filter the table by the search text.
-        """
-        self.search = event.value or ''
-        self.refresh()
-
-    def _add_tags_input(self, form: ProxyForm):
-        """
-        Add the tags field of a proxy dialog.
-        """
-        tags_input: ui.input_chips = ui.input_chips('Tags', new_value_mode='add-unique')
-        tags_input.bind_value(form, 'tags').props('outlined dense').classes('w-full')
-
-    def _list_selected_ids(self) -> list[str]:
-        """
-        Return ids of the selected rows.
-        """
-        return [row['proxy_id'] for row in self.table.selected]
+        return await asyncio.gather(*(
+            self._check_in_line(semaphore=semaphore, proxy_id=proxy_id)
+            for proxy_id in proxy_ids
+        ))
 
     async def check_proxies(self, proxy_ids: list[str]):
         """
-        Check proxies a few at a time and redraw.
+        Check proxies a few at a time and report how many work.
         """
-        self.state.checking_proxy_ids.update(proxy_ids)
-        self.state.mark_changed()
-        try:
-            entries: list[ProxyEntry] = await self.state.manager.check_proxies(
-                proxy_ids,
-            )
-        finally:
-            self.state.checking_proxy_ids.difference_update(proxy_ids)
-            self.state.mark_changed()
-        working_count: int = sum(1 for entry in entries if entry.check.is_ok)
-        failed_count: int = len(entries) - working_count
-        ui.notify(
-            f'Checked {len(entries)}: {working_count} working, {failed_count} failed',
-            type='warning' if failed_count else 'positive',
-        )
+        if self.check and not self.check.done():
+            return
 
-    async def check_all(self):
+        self.check_total = len(proxy_ids)
+        self.state.checking_proxy_ids.update(proxy_ids)
+        self.check = asyncio.create_task(self._run_checks(proxy_ids))
+        self.state.mark_changed()
+        await asyncio.wait([self.check])
+        self.state.checking_proxy_ids.difference_update(proxy_ids)
+        self.state.mark_changed()
+        if self.check.cancelled() or len(proxy_ids) < 2:
+            return
+
+        entries: list[ProxyEntry] = [
+            entry
+            for entry in self.check.result()
+            if entry
+        ]
+        working_count: int = sum(
+            bool(entry.check and entry.check.is_ok)
+            for entry in entries
+        )
+        failed_count: int = len(entries) - working_count
+        Toast.show(f'Checked {len(entries)} proxies: {working_count} work, {failed_count} failed.')
+
+    async def _check_all(self):
         """
         Check every saved proxy.
         """
-        proxy_ids: list[str] = [
-            entry.proxy_id
-            for entry in self.store.list_proxies()
-        ]
-        await self.check_proxies(proxy_ids)
+        await self.check_proxies(list(self.store.proxy_by_id))
 
-    async def check_selected(self):
+    def _stop_check(self):
         """
-        Check the selected proxies.
+        Stop the check of many proxies, finished checks stay.
         """
-        await self.check_proxies(self._list_selected_ids())
+        if self.check:
+            self.check.cancel()
 
-    async def rotate_proxy(self, proxy_id: str):
+    def finish_add(self):
         """
-        Call the rotation link of a proxy and check the new exit IP.
+        Close the paste dialog and show the added proxies.
         """
-        self.state.checking_proxy_ids.add(proxy_id)
+        if self.add_dialog:
+            self.add_dialog.close()
         self.state.mark_changed()
-        try:
-            entry: ProxyEntry = await self.state.manager.rotate_proxy(proxy_id)
-
-        except aiohttp.ClientResponseError as error:
-            ui.notify(f'Rotation link answered {error.status} {error.message}', type='negative')
-            return
-
-        except (aiohttp.ClientError, TimeoutError) as error:
-            ui.notify(f'Rotation link failed: {error or "timed out"}', type='negative')
-            return
-
-        finally:
-            self.state.checking_proxy_ids.discard(proxy_id)
-            self.state.mark_changed()
-        geo: GeoInfo | None = entry.check.geo if entry.check else None
-        ui.notify(f'New exit IP {geo.ip if geo else "unknown"}', type='positive')
-
-    async def _add_proxies(self, form: ProxyForm, dialog: ui.dialog):
-        """
-        Save the pasted proxies and check them.
-        """
-        proxies, bad_lines = self.store.parser.parse_lines(form.text)
-        if not proxies:
-            ui.notify('No proxy recognized: see the formats under the field', type='warning')
-            return
-
-        entries: list[ProxyEntry] = self.store.add_proxies(
-            proxies=proxies,
-            tags=form.tags,
-        )
-        dialog.close()
-        self.state.mark_changed()
-        message: str = f'Saved {len(entries)} proxies'
-        if bad_lines:
-            message += f', {len(bad_lines)} lines not recognized'
-        ui.notify(message, type='positive' if not bad_lines else 'warning')
-        if form.check_after_add:
-            await self.check_proxies([entry.proxy_id for entry in entries])
-
-    @staticmethod
-    def _describe_paste(
-        text: str,
-        parser_result: tuple[list[Proxy], list[str]],
-    ) -> str:
-        """
-        Return the live summary under the paste field: '12 proxies, 1 line not recognized: …'.
-        """
-        if not text.strip():
-            return 'Paste one proxy per line, in any of the formats below.'
-
-        proxies, bad_lines = parser_result
-        summary: str = f'{len(proxies)} proxies recognized'
-        if bad_lines:
-            summary += f', {len(bad_lines)} not: {bad_lines[0][:60]}'
-
-        return summary
 
     def open_add_dialog(self):
         """
         Open the dialog that saves many pasted proxies at once.
         """
-        form: ProxyForm = ProxyForm()
-        with ui.dialog() as dialog, ui.card().classes('w-[640px] max-w-[95vw]'):
-            ui.label('Add proxies').classes('text-h6')
-            paste_area: ui.textarea = ui.textarea(
-                'Proxies',
-                placeholder='socks5://user:pass@1.2.3.4:1080\n1.2.3.4:8080:user:pass',
-            ).bind_value(form, 'text')
-            paste_area.props('outlined rows=8 autofocus').classes('w-full text-mono')
-            summary: ui.label = ui.label().classes('text-body2')
-            summary.bind_text_from(
-                paste_area,
-                'value',
-                backward=lambda text: self._describe_paste(
-                    text=text or '',
-                    parser_result=self.store.parser.parse_lines(text or ''),
-                ),
-            )
-            ui.label(PROXY_FORMATS_HINT).classes('text-caption text-grey-7')
-            self._add_tags_input(form)
-            ui.switch('Check them after adding').bind_value(form, 'check_after_add')
-            with ui.row().classes('w-full justify-end'):
-                ui.button('Cancel', on_click=dialog.close).props('flat no-caps')
-                ui.button(
-                    'Add',
-                    icon='add',
-                    on_click=partial(
-                        self._add_proxies,
-                        form=form,
-                        dialog=dialog,
-                    ),
-                ).props('unelevated no-caps')
-        dialog.open()
+        if not self.store.proxy_by_id:
+            return
 
-    def _create_profiles(self, form: ProxyForm, dialog: ui.dialog):
+        with ui.dialog() as self.add_dialog, ui.card().props('flat').classes('dialog'):
+            with ui.element('div').classes('sheet-title w-full'):
+                ui.label('Add proxies').classes('dialog-title')
+                Buttons.icon(icon='close', label='Close', on_click=self.add_dialog.close)
+            ui.label('One per line, any format.').classes('hint')
+            ProxyPaste(self).render()
+        self.add_dialog.open()
+
+    def _create_profiles(
+        self,
+        form: ProxyForm,
+        tags_field: TagsField,
+        preview: IpPreview,
+        dialog: ui.dialog,
+    ):
         """
-        Create one profile per selected proxy.
+        Create one profile per selected proxy, or as many as the form asks from one of them.
         """
-        created: list[Profile] = []
-        for proxy_id in self._list_selected_ids():
-            profile: Profile = Profile(
-                name=self.store.generate_name(form.name_prefix.strip() or 'Profile'),
-                proxy_id=proxy_id,
+        tags_field.take_typed()
+        proxy_ids: list[str] = [
+            entry.proxy_id
+            for entry in preview.entries
+        ] * int(form.profile_count or 1)
+        proxy_by_profile: dict[str, str] = {}
+        for proxy_id in proxy_ids:
+            profile: Profile = self.store.save_profile(Profile(
+                name=self.store.generate_name((form.name_prefix or '').strip() or 'Profile'),
                 tags=form.tags,
-                browser=self.store.settings.default_browser,
+                browser=self.state.determine_default_browser(),
+                proxy_id=proxy_id,
+            ))
+            proxy_by_profile[profile.profile_id] = proxy_id
+        try:
+            self.state.families.assign(
+                proxy_by_profile=proxy_by_profile,
+                keep_one_ip=preview.is_kept,
             )
-            created.append(self.store.save_profile(profile))
-        dialog.close()
-        self.table.selected = []
-        self.state.mark_changed()
-        ui.notify(f'Created {len(created)} profiles', type='positive')
 
-    def open_create_profiles(self):
+        except ProxyPortsTakenError as error:
+            Toast.error(str(error))
+        dialog.close()
+        self.clear_selection()
+        self.state.mark_changed()
+        noun: str = 'profile' if len(proxy_ids) == 1 else 'profiles'
+        Toast.show(f'Created {len(proxy_ids)} {noun}.')
+
+    def _show_new_profiles(
+        self,
+        entries: list[ProxyEntry],
+        form: ProxyForm,
+        preview: IpPreview,
+        create_button: ui.button,
+    ):
+        """
+        Show which IPs the new profiles get, too many of them for the free ports are not created.
+        """
+        families: ProxyFamilies = self.state.families
+        count: int = int(form.profile_count or 1)
+        left_count: int = sum(
+            max(0, count - families.count_free_exits(entry))
+            for entry in entries
+            if families.determine_kind(entry) is FamilyKind.PORTS
+        )
+        total: int = count * len(entries)
+        preview.show(
+            entries=entries,
+            profile_count=total,
+            left_count=left_count,
+        )
+        noun: str = 'profile' if total == 1 else 'profiles'
+        create_button.set_text(f'Create {total} {noun}')
+        create_button.set_enabled(not left_count)
+
+    def _open_create_dialog(self):
         """
         Ask how to name the profiles made from the selected proxies.
         """
         form: ProxyForm = ProxyForm()
-        with ui.dialog() as dialog, ui.card().classes('w-[480px]'):
-            ui.label(f'One profile per proxy: {len(self.table.selected)}').classes('text-h6')
-            prefix_input: ui.input = ui.input('Name prefix').bind_value(form, 'name_prefix')
-            prefix_input.props('outlined').classes('w-full')
-            self._add_tags_input(form)
-            with ui.row().classes('w-full justify-end'):
-                ui.button('Cancel', on_click=dialog.close).props('flat no-caps')
-                ui.button(
+        tags_field: TagsField = TagsField(form)
+        preview: IpPreview = IpPreview(self.state)
+        entries: list[ProxyEntry] = [
+            self.store.get_proxy(proxy_id)
+            for proxy_id in self.list_selected_ids()
+        ]
+        count: int = len(entries)
+        count_input: ui.number | None = None
+        with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
+            title: str = 'Create profiles with this proxy'
+            if count > 1:
+                title = f'Create {count} profiles, one per proxy'
+            ui.label(title).classes('dialog-title')
+            with ui.element('div').classes('sheet'):
+                if count == 1:
+                    with PropertySheet.add_row('How many'):
+                        count_input = ui.number(min=1, max=500, precision=0)
+                        count_input.bind_value(form, 'profile_count')
+                        PropertySheet.name_control(control=count_input, title='How many')
+                with PropertySheet.add_row('Name'):
+                    name_input: ui.input = ui.input().bind_value(form, 'name_prefix')
+                    name_input.props('autofocus')
+                    PropertySheet.name_control(control=name_input, title='Name')
+                    ui.label('A number is added to each next one.').classes('hint')
+                with PropertySheet.add_row('Tags'):
+                    tags_field.render()
+                preview.render()
+            with ui.element('div').classes('dialog-buttons'):
+                Buttons.quiet('Cancel', on_click=dialog.close)
+                create_button: ui.button = Buttons.primary(
                     'Create',
                     on_click=partial(
                         self._create_profiles,
                         form=form,
+                        tags_field=tags_field,
+                        preview=preview,
                         dialog=dialog,
                     ),
-                ).props('unelevated no-caps')
+                )
+        show_profiles: partial = partial(
+            self._show_new_profiles,
+            entries=entries,
+            form=form,
+            preview=preview,
+            create_button=create_button,
+        )
+        if count_input:
+            count_input.on_value_change(lambda: show_profiles())
+        show_profiles()
         dialog.open()
 
-    def _assign_to_profiles(self, form: ProxyForm, dialog: ui.dialog):
+    def _open_use_dialog(self, proxy_ids: list[str]):
         """
-        Hand the selected proxies to profiles in turn.
+        Ask which profiles use proxies.
         """
-        proxy_ids: list[str] = self._list_selected_ids()
-        profiles: list[Profile] = [
-            profile
-            for profile in self.store.list_profiles()
-            if not form.only_free_profiles or not profile.proxy_id
-        ]
-        for index, profile in enumerate(profiles):
-            self.store.update_profile(
-                profile_id=profile.profile_id,
-                changes={'proxy_id': proxy_ids[index % len(proxy_ids)]},
-            )
-        dialog.close()
-        self.state.mark_changed()
-        ui.notify(f'{len(profiles)} profiles got a proxy', type='positive')
+        ProxyDialog(
+            state=self.state,
+            proxy_ids=proxy_ids,
+            on_used=self.clear_selection,
+        ).show()
 
-    def open_assign_dialog(self):
+    def _delete_proxies(self, proxy_ids: list[str]):
         """
-        Ask which profiles get the selected proxies.
-        """
-        form: ProxyForm = ProxyForm()
-        with ui.dialog() as dialog, ui.card().classes('w-[480px]'):
-            ui.label(f'Assign {len(self.table.selected)} proxies to profiles').classes('text-h6')
-            hint: str = 'Profiles get the proxies in turn: first, second, …, first again.'
-            ui.label(hint).classes('text-grey-7')
-            ui.switch('Only profiles without a proxy').bind_value(form, 'only_free_profiles')
-            with ui.row().classes('w-full justify-end'):
-                ui.button('Cancel', on_click=dialog.close).props('flat no-caps')
-                ui.button(
-                    'Assign',
-                    on_click=partial(
-                        self._assign_to_profiles,
-                        form=form,
-                        dialog=dialog,
-                    ),
-                ).props('unelevated no-caps')
-        dialog.open()
-
-    def _delete_proxies(self, proxy_ids: list[str], dialog: ui.dialog):
-        """
-        Delete proxies and detach them from profiles.
+        Delete proxies.
         """
         self.store.delete_proxies(proxy_ids)
-        dialog.close()
-        self.table.selected = []
         self.state.mark_changed()
 
-    def confirm_delete(self, proxy_ids: list[str]):
+    def _confirm_delete(self, proxy_ids: list[str]):
         """
         Ask before deleting proxies that profiles may use.
         """
@@ -685,153 +556,173 @@ class ProxiesPage:
             len(profiles_by_proxy.get(proxy_id, []))
             for proxy_id in proxy_ids
         )
-        with ui.dialog() as dialog, ui.card().classes('w-[420px]'):
-            ui.label(f'Delete {len(proxy_ids)} proxies?').classes('text-h6')
-            if used_count:
-                detach_text: str = f'{used_count} profiles lose their proxy and go out directly.'
-                ui.label(detach_text).classes('text-negative')
-            with ui.row().classes('w-full justify-end'):
-                ui.button('Cancel', on_click=dialog.close).props('flat no-caps')
-                ui.button(
-                    'Delete',
-                    color='negative',
-                    on_click=partial(
-                        self._delete_proxies,
-                        proxy_ids=proxy_ids,
-                        dialog=dialog,
-                    ),
-                ).props('unelevated no-caps')
-        dialog.open()
+        title: str = f'Delete {len(proxy_ids)} proxies?'
+        object_text: str = 'these proxies'
+        if len(proxy_ids) == 1:
+            title = 'Delete this proxy?'
+            object_text = 'it'
+        text: str = ''
+        if used_count == 1:
+            text = f'One profile uses {object_text}. It will not start until you pick another one.'
+        elif used_count:
+            text = (
+                f'{used_count} profiles use {object_text}. They will not start until you pick '
+                'another one.'
+            )
+        ConfirmDialog.show(
+            title=title,
+            text=text,
+            button_title='Delete',
+            on_confirm=partial(self._delete_proxies, proxy_ids),
+        )
 
-    def confirm_delete_failed(self):
+    def _toggle_children(self, proxy_id: str):
         """
-        Ask before deleting every proxy whose last check failed.
+        Open or close the list of the profiles of a proxy.
         """
-        failed_ids: list[str] = [
-            entry.proxy_id
-            for entry in self.store.list_proxies()
-            if entry.check and not entry.check.is_ok
-        ]
-        if not failed_ids:
-            ui.notify('No failed proxies', type='info')
-            return
+        self.expanded_ids ^= {proxy_id}
+        self.refresh()
 
-        self.confirm_delete(failed_ids)
-
-    def delete_selected(self):
+    async def _check_children(self, proxy_id: str):
         """
-        Ask before deleting the selected proxies.
+        Check the profiles of a proxy, or the proxy alone when they share its IP.
         """
-        self.confirm_delete(self._list_selected_ids())
+        entry: ProxyEntry = self.store.get_proxy(proxy_id)
+        if self.state.families.determine_kind(entry) in OWN_EXIT_KINDS:
+            await self.child_actions.check_all(proxy_id)
+        else:
+            await self.actions.check(proxy_id)
 
-    def _handle_row_event(
-        self,
-        event_name: str,
-        event: GenericEventArguments,
+    async def _renew_failed(self, proxy_id: str):
+        """
+        Take new IPs for the profiles of a proxy that have no working IP of their own.
+        """
+        await self.child_actions.renew([
+            child.profile_id
+            for child in self.state.families.list_children(proxy_id)
+            if child.error
+        ])
+
+    async def _handle_row_event(
+        self, event_name: str, event: GenericEventArguments,
     ):
         """
         Route a click in a table row.
         """
         proxy_id: str = event.args['proxy_id']
-        if event_name == 'edit':
-            self.proxy_actions.open_edit_dialog(
-                proxy_id=proxy_id,
-                on_saved=self.refresh,
-            )
+        if proxy_id not in self.store.proxy_by_id:
+            self.refresh()
+            return
+
+        if event_name == 'check':
+            await self.actions.check(proxy_id)
+        elif event_name == 'rotate':
+            await self.actions.rotate(proxy_id)
+        elif event_name == 'edit':
+            ProxyEditDialog(self.state).show(proxy_id)
         elif event_name == 'delete':
-            self.confirm_delete([proxy_id])
+            self._confirm_delete([proxy_id])
+        elif event_name == 'expand':
+            self._toggle_children(proxy_id)
+        elif event_name == 'use':
+            self._open_use_dialog([proxy_id])
+        elif event_name == 'check_children':
+            await self._check_children(proxy_id)
+        elif event_name == 'stop_children':
+            self.child_actions.stop(proxy_id)
+        elif event_name == 'renew_failed':
+            await self._renew_failed(proxy_id)
+
+    async def _handle_child_event(
+        self, event_name: str, event: GenericEventArguments,
+    ):
+        """
+        Route a click in the line of a profile under its proxy.
+        """
+        profile_id: str = event.args['profile_id']
+        if profile_id not in self.store.profile_by_id:
+            self.refresh()
+            return
+
+        if event_name == 'open_child':
+            self.editor.show(profile_id)
+        elif event_name == 'check_child':
+            await self.child_actions.check(profile_id)
+        elif event_name == 'renew_child':
+            await self.child_actions.renew([profile_id])
+        elif event_name == 'move_child':
+            ProxyDialog(
+                state=self.state,
+                profiles=[self.store.get_profile(profile_id)],
+            ).show()
 
     def _add_header(self):
         """
-        Add the title, the search and the main buttons.
+        Add the title, the filters, the search and the main buttons.
         """
-        with ui.row().classes('w-full items-center q-mb-sm'):
-            with ui.column().classes('gap-0'):
-                ui.label('Proxies').classes('page-title')
-                self.summary_label = ui.label().classes('text-grey-7')
-            ui.space()
-            search_input: ui.input = ui.input(
-                placeholder='IP, country, label or tag',
-                on_change=self._search,
-            ).props('outlined dense clearable').classes('w-64 page-search')
-            search_input.add_slot('prepend', '<q-icon name="search" />')
-            search_input.add_slot('append', '<kbd>/</kbd>')
-            ui.button(
-                'Check all',
-                icon='travel_explore',
-                on_click=self.check_all,
-            ).props('outline no-caps')
-            with ui.button(icon='more_vert').props('flat round'), ui.menu():
-                ui.menu_item('Delete failed', on_click=self.confirm_delete_failed)
-            add_button: ui.button = ui.button(
-                'Add proxies',
-                icon='add',
-                on_click=self.open_add_dialog,
-            ).props('unelevated no-caps').classes('page-main-action')
-            add_button.tooltip('Shortcut: N')
-
-    def _add_bulk_bar(self):
-        """
-        Add the bar of actions on selected rows.
-        """
-        with ui.row().classes(BULK_BAR_CLASSES) as bar:
-            ui.label().bind_text_from(
-                self.table,
-                'selected',
-                backward=lambda selected: f'{len(selected)} selected',
-            ).classes('text-weight-medium')
-            ui.space()
-            bulk_actions: list[tuple[str, str, Callable[[], object]]] = [
-                ('Check', 'travel_explore', self.check_selected),
-                ('Create profiles', 'person_add', self.open_create_profiles),
-                ('Assign to profiles', 'call_split', self.open_assign_dialog),
-                ('Delete', 'delete_outline', self.delete_selected),
-            ]
-            for title, icon, handler in bulk_actions:
-                bulk_button: ui.button = ui.button(
-                    title,
-                    icon=icon,
-                    on_click=handler,
-                )
-                bulk_button.props('flat no-caps color=white')
-        self.bulk_bar = bar
-
-    def _add_table(self):
-        """
-        Add the proxies table with its cell templates and row events.
-        """
-        self.table = ui.table(
-            columns=PROXY_COLUMNS,
-            rows=[],
-            row_key='proxy_id',
-            selection='multiple',
-            pagination={'rowsPerPage': TABLE_PAGE_SIZE},
-            on_select=self._show_bulk_bar,
-        ).props(TABLE_PROPS).classes('w-full sticky-table')
-        self.table.add_slot('body-cell-location', PROXY_LOCATION_SLOT)
-        self.table.add_slot('body-cell-address', PROXY_ADDRESS_SLOT)
-        self.table.add_slot('body-cell-last_check', PROXY_LAST_CHECK_SLOT)
-        self.table.add_slot('body-cell-used_by', PROXY_USED_BY_SLOT)
-        self.table.add_slot('body-cell-actions', PROXY_ACTIONS_SLOT)
-        self.table.add_slot('no-data', NO_PROXIES_SLOT)
-        self.table.on('check', lambda event: self.check_proxies([event.args['proxy_id']]))
-        self.table.on('rotate', lambda event: self.rotate_proxy(event.args['proxy_id']))
-        for event_name in ('edit', 'delete'):
-            self.table.on(
-                event_name,
-                partial(self._handle_row_event, event_name),
+        with ui.element('div').classes('page-header') as self.header:
+            ui.label('Proxies').classes('page-title')
+            with ui.element('div') as filter_box:
+                self.add_filters({
+                    'all': 'All',
+                    'working': 'Working',
+                    'failed': 'Failed',
+                    'unused': 'Unused',
+                })
+            self.add_search('Search IP, country, label, profile')
+            ui.element('div').classes('space')
+            self.delete_failed_button = Buttons.quiet(
+                'Delete failed…',
+                on_click=lambda: self._confirm_delete(self._list_dead_ids()),
             )
+            self.delete_failed_button.classes('bad')
+            self.check_button = Buttons.default('Check all', on_click=self._check_all)
+            self.stop_button = Buttons.default('Stop', on_click=self._stop_check)
+            add_button: ui.button = Buttons.primary(
+                'Add proxies',
+                on_click=self.open_add_dialog,
+                icon='add',
+            )
+            add_button.classes('page-main-action')
+            add_button.props['aria-label'] = 'Add proxies'
+            add_button.props['title'] = 'Add proxies, shortcut N'
+        self.header_tools = [filter_box, self.search_input, add_button]
+
+    def _add_empty_state(self):
+        """
+        Add the paste field shown while there are no proxies.
+        """
+        with ui.element('div').classes('page-body') as self.empty_box:
+            with ui.element('div').classes('first-run'):
+                with ui.element('div'):
+                    ui.label('No proxies yet').classes('page-title')
+                    ui.label('Paste a list in any format, one proxy per line.')
+                ProxyPaste(self).render()
 
     def render(self):
         """
         Add the page to the current container.
         """
         self._add_header()
-        self._add_table()
-        self._add_bulk_bar()
-        self.bulk_bar.move(
-            target_index=self.table.parent_slot.children.index(self.table),
-        )
-        self.refresh()
-        ui.timer(REFRESH_INTERVAL_S, self._refresh_if_changed)
-        ui.timer(30.0, self.refresh)
+        self.add_bulk_bar([
+            ('Check', lambda: self.check_proxies(self.list_selected_ids())),
+            ('Create profiles…', self._open_create_dialog),
+            ('Use for profiles…', lambda: self._open_use_dialog(self.list_selected_ids())),
+            ('Delete…', lambda: self._confirm_delete(self.list_selected_ids())),
+        ])
+        self._add_empty_state()
+        self.add_table(columns=PROXY_COLUMNS, slot_by_column={})
+        self.table.add_slot('body', PROXY_BODY_SLOT)
+        for event_name in PROXY_ROW_EVENTS:
+            self.table.on(
+                event_name,
+                partial(self._handle_row_event, event_name),
+                args=['proxy_id'],
+            )
+        for event_name in PROXY_CHILD_EVENTS:
+            self.table.on(
+                event_name,
+                partial(self._handle_child_event, event_name),
+                args=['profile_id'],
+            )
+        self.start_refresh()
