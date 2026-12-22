@@ -218,6 +218,14 @@ async def test_extension_names_its_folder(manager: ProfileManager, monkeypatch: 
     assert 'agent-switcher' in check.findings[0].text
 
 
+async def test_odd_folder_name_goes_into_json(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
+    """Имя папки на Linux не в UTF-8: находка остаётся текстом, иначе API на проверку отвечает 500."""
+    monkeypatch.setattr(manager.store, 'list_extension_paths', lambda _: ['/ext/caf\udce9-wallet'])
+    check, _ = await run_check(manager, monkeypatch, changes={}, page={'hardware_concurrency': 3})
+    assert ' caf?-wallet.' in check.findings[0].text
+    assert check.model_dump_json()
+
+
 async def test_proxy_extension_stays_out_of_copy(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
     """Расширение, которое снимет прокси с Chrome, копия не загружает, а человек о нём узнаёт."""
     folder = manager.store.extensions_path / 'vpn'

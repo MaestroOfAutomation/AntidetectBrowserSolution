@@ -27,6 +27,7 @@ from antidetect.constants import (
     WEBRTC_OTHER_IP_TEXT,
     WEBRTC_REAL_TEXT,
 )
+from antidetect.extension_files import ExtensionManifest
 from antidetect.geo import GeoLocator
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.leftovers import Leftovers, finish
@@ -269,7 +270,10 @@ class ProfileChecker:
             if worker_values[name] != value
         ]
         if different_names:
-            extension_names: str = ', '.join(Path(path).name for path in plan.extension_paths)
+            extension_names: str = ', '.join(
+                ExtensionManifest.generate_name(Path(path))
+                for path in plan.extension_paths
+            )
             cause: str = ''
             if extension_names:
                 cause = f' An unpacked extension can do that: {extension_names}.'
