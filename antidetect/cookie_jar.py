@@ -135,6 +135,7 @@ class CookieJar:
         self.copy_slots: asyncio.Semaphore = asyncio.Semaphore(3)
         self.bound_wait_s: float = 2.0
         self.lock_wait_s: float = 1.0
+        self.copy_min_age_s: float = 10.0
 
     @staticmethod
     def _determine_now_us() -> int:
@@ -426,7 +427,11 @@ class CookieJar:
         profile_path: Path = self.store.determine_profile_path(profile)
         copy_path: Path = profile_path / COOKIES_COPY_DIR
         async with self.copy_slots:
-            await asyncio.to_thread(self.leftovers.delete_cookies_copy, profile)
+            await asyncio.to_thread(
+                self.leftovers.delete_cookies_copy,
+                profile=profile,
+                min_age_s=self.copy_min_age_s,
+            )
             try:
                 copy_path.mkdir(mode=0o700)
 
@@ -476,15 +481,19 @@ class CookieJar:
         finally:
             await finish(launcher.close(session))
 
-    def _check_copy(self, copy_path: Path, since_us: int, cookie_count: int):
+    @staticmethod
+    def _check_copy(
+        source: sqlite3.Connection,
+        since_us: int,
+        cookie_count: int,
+    ):
         """
         Raise when the browser of a copy has closed before it wrote the cookies of a file.
         """
-        with closing(sqlite3.connect(self._find_file(copy_path))) as connection:
-            (written_count,) = connection.execute(
-                COOKIE_COUNT_QUERY,
-                (since_us,),
-            ).fetchone()
+        (written_count,) = source.execute(
+            COOKIE_COUNT_QUERY,
+            (since_us,),
+        ).fetchone()
         if written_count < cookie_count:
             raise OSError(
                 'The browser closed before it wrote the cookies. Try again.',
@@ -547,14 +556,13 @@ class CookieJar:
                 OPEN_ELSEWHERE_TEXT.format(profile=profile.name),
             )
 
-    def _put_back(
+    def _raise_if_changed(
         self,
         profile: Profile,
-        copy_path: Path,
         copied_files: dict[str, bytes],
     ):
         """
-        Write the cookies of a copy into the folder of a closed profile.
+        Raise when another program has opened a profile while its copy was in use.
         """
         browser_path: Path = self.store.determine_browser_path(profile)
         if ChromeProcess(browser_path).is_running():
@@ -568,25 +576,49 @@ class CookieJar:
                 COOKIES_BUSY_TEXT.format(profile=profile.name),
             )
 
-        self._put_key(browser_path=browser_path, copy_path=copy_path)
-        copied_path: Path = self._find_file(copy_path)
+    def _put_back(
+        self,
+        profile: Profile,
+        copy_path: Path,
+        copied_files: dict[str, bytes],
+        since_us: int,
+        cookie_count: int,
+    ):
+        """
+        Write the cookies of a copy into the folder of a closed profile.
+        """
+        browser_path: Path = self.store.determine_browser_path(profile)
+        copied_path: Path = (
+            self._find_file(copy_path)
+            or copy_path / COOKIE_FILES[-1]
+        )
         path: Path = (
             self._find_file(browser_path)
             or browser_path / copied_path.relative_to(copy_path)
         )
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch(mode=0o600)
         try:
-            with (
-                closing(sqlite3.connect(copied_path)) as source,
-                closing(
-                    sqlite3.connect(path, timeout=self.lock_wait_s),
-                ) as target,
-            ):
-                source.backup(
-                    target,
-                    progress=partial(self._raise_if_locked, profile),
+            # Workaround: connect() makes an empty file in place of a deleted copy, and backup()
+            # empties the profile with it. One connection counts the cookies and gives them.
+            with closing(sqlite3.connect(copied_path)) as source:
+                self._check_copy(
+                    source=source,
+                    since_us=since_us,
+                    cookie_count=cookie_count,
                 )
+                self._raise_if_changed(
+                    profile=profile,
+                    copied_files=copied_files,
+                )
+                self._put_key(browser_path=browser_path, copy_path=copy_path)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch(mode=0o600)
+                with closing(
+                    sqlite3.connect(path, timeout=self.lock_wait_s),
+                ) as target:
+                    source.backup(
+                        target,
+                        progress=partial(self._raise_if_locked, profile),
+                    )
 
         except sqlite3.OperationalError as error:
             # Chrome on Windows opens the file so that nobody else can.
@@ -712,21 +744,17 @@ class CookieJar:
                     devtools,
                 )
             if saved.saved:
-                await asyncio.to_thread(
-                    self._check_copy,
-                    copy_path=copy_path,
-                    since_us=since_us,
-                    cookie_count=sum(
-                        cookie.key in parsed.item_by_key
-                        for cookie in cookies
-                    ),
-                )
                 await finish(
                     asyncio.to_thread(
                         self._put_back,
                         profile=profile,
                         copy_path=copy_path,
                         copied_files=copied_files,
+                        since_us=since_us,
+                        cookie_count=sum(
+                            cookie.key in parsed.item_by_key
+                            for cookie in cookies
+                        ),
                     ),
                 )
 

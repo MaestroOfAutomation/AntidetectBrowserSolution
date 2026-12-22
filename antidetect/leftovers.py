@@ -63,13 +63,19 @@ class Leftovers:
             *Path(tempfile.gettempdir()).glob(f'{CHECK_COPY_PREFIX}*'),
         ]
 
-    def delete_cookies_copy(self, profile: Profile):
+    def delete_cookies_copy(self, profile: Profile, min_age_s: float = 0.0):
         """
         Delete the copy of the cookies of a profile that no browser has open.
         """
         profile_path: Path = self.store.determine_profile_path(profile)
         copy_path: Path = profile_path / COOKIES_COPY_DIR
-        if not ChromeProcess(copy_path).is_running():
+        try:
+            age_s: float = abs(time.time() - copy_path.stat().st_mtime)
+
+        except FileNotFoundError:
+            return
+
+        if age_s >= min_age_s and not ChromeProcess(copy_path).is_running():
             self.delete_copy(copy_path)
 
     def delete_all(self):

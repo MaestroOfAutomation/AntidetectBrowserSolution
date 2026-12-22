@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import shutil
 import sqlite3
 import sys
 import time
@@ -16,7 +17,7 @@ from patchright.async_api import Error as PlaywrightError
 from antidetect.browser import ChromeProcess
 from antidetect.constants import CHECK_PROXY, NETWORK_FOLDER_MARK
 from antidetect.cookie_files import CookieFileParser
-from antidetect.cookie_jar import SiteFilter, UnreadableCookiesError
+from antidetect.cookie_jar import CookieJar, SiteFilter, UnreadableCookiesError
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager, ProfileOpenElsewhereError
 from antidetect.structures import (
@@ -441,6 +442,37 @@ async def test_first_login_made_meanwhile_stays(manager: ProfileManager, browser
     with pytest.raises(ProfileOpenElsewhereError):
         await import_cookies(manager, make_cookie('lang'))
     assert read_file(path) == {'sid': SECRET}
+
+
+async def test_deleted_copy_empties_nothing(manager: ProfileManager, folder: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    Копию удалила другая программа в самом конце импорта. SQLite заводит на месте удалённого файла пустой, и запись
+    обратно стёрла бы им все cookies профиля: файл открыт с проверки до конца записи.
+    """
+    check_copy = CookieJar._check_copy
+
+    def check_and_lose_copy(**arguments):
+        check_copy(**arguments)
+        [copy_path] = list_copies(manager)
+        shutil.rmtree(copy_path / 'Default', ignore_errors=True)
+        (copy_path / 'Default').mkdir(exist_ok=True)
+
+    monkeypatch.setattr(CookieJar, '_check_copy', staticmethod(check_and_lose_copy))
+    assert (await import_cookies(manager, make_cookie('lang'))).saved == 1
+    assert read_file(folder / OLD_FILE).keys() == {'sid', 'cart', 'lang'}
+
+
+async def test_copy_of_other_program_stays(manager: ProfileManager, folder: Path):
+    """Копию только что завела другая программа: её не удаляют из-под рук, а от убитой программы удаляют."""
+    copy_path = folder.parent / 'cookies-copy'
+    copy_path.mkdir()
+    with pytest.raises(ProfileOpenElsewhereError, match='Another program works with the cookies of Shop: try again'):
+        await export_cookies(manager)
+    assert copy_path.exists()
+    minute_ago = time.time() - 60
+    os.utime(copy_path, (minute_ago, minute_ago))
+    assert {name for name, _ in await export_cookies(manager)} == {'sid', 'cart'}
+    assert not copy_path.exists()
 
 
 async def test_locked_file_refuses(manager: ProfileManager, browser: FakeBrowser, folder: Path):
