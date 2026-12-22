@@ -593,14 +593,23 @@ def test_preferences_keep_unknown_keys(tmp_path: Path):
     assert preferences['profile']['exit_type'] == 'Normal'
 
 
+def write_placement(plan: LaunchPlan, saved: dict | None = None) -> dict | None:
+    """Место окна в Preferences после подготовки запуска, saved оставил прошлый запуск."""
+    preferences_path = plan.user_data_dir / 'Default' / 'Preferences'
+    if saved:
+        preferences_path.parent.mkdir(exist_ok=True)
+        preferences_path.write_text(json.dumps({'browser': {'window_placement': saved}}), encoding='utf-8')
+    ChromeSetup(Settings()).write_preferences(plan)
+
+    return json.loads(preferences_path.read_text(encoding='utf-8'))['browser'].get('window_placement')
+
+
 @pytest.mark.parametrize('browser', list(BrowserKind))
 @pytest.mark.parametrize('headless', [True, False])
 def test_first_window_size(tmp_path: Path, browser: BrowserKind, headless: bool):
-    """Ключ --window-size растягивает и popup страницы, поэтому первое окно берёт размер из Preferences."""
+    """Ключ --window-size растягивает и popup страницы, поэтому окно берёт размер из Preferences."""
     plan = make_plan(tmp_path, Profile(name='Shop', browser=browser, window_width=1200, window_height=800), headless=headless)
-    ChromeSetup(Settings()).write_preferences(plan)
-    preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
-    placement = preferences['browser'].get('window_placement')
+    placement = write_placement(plan)
     assert ('--window-size=1200,800' in ChromeSetup(Settings()).generate_args(plan)) is headless
     if headless:
         assert placement is None
@@ -631,8 +640,7 @@ def test_first_window_place(
     host_mac(macos=macos, display=display)
     plan = make_plan(tmp_path, Profile(name='Shop', window_width=1200, window_height=800))
     monkeypatch.setattr(sys, 'platform', platform)
-    ChromeSetup(Settings()).write_preferences(plan)
-    placement = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))['browser']['window_placement']
+    placement = write_placement(plan)
     assert (placement['left'], placement['top']) == origin
 
 
@@ -652,18 +660,32 @@ def test_first_window_place_of_other_system(tmp_path: Path, host_mac: Callable, 
     assert len(places) > 15
 
 
+@pytest.mark.parametrize('browser', list(BrowserKind))
 @pytest.mark.parametrize(('right', 'maximized'), [(940, False), (1240, True)])
-def test_window_of_another_size_needs_switch(tmp_path: Path, right: int, maximized: bool):
-    """Окно, которое человек сузил или развернул, Chrome вернёт таким же: размер профиля задаёт ключ."""
-    placement = {'left': 40, 'top': 60, 'right': right, 'bottom': 860, 'maximized': maximized}
-    preferences_path = tmp_path / 'Default' / 'Preferences'
-    preferences_path.parent.mkdir()
-    preferences_path.write_text(json.dumps({'browser': {'window_placement': placement}}), encoding='utf-8')
-    plan = make_plan(tmp_path, Profile(name='Shop', window_width=1200, window_height=800))
-    ChromeSetup(Settings()).write_preferences(plan)
-    preferences = json.loads(preferences_path.read_text(encoding='utf-8'))
-    assert preferences['browser']['window_placement'] == placement
-    assert '--window-size=1200,800' in ChromeSetup(Settings()).generate_args(plan)
+def test_window_gets_size_of_profile_back(tmp_path: Path, browser: BrowserKind, right: int, maximized: bool):
+    """Окно, которое человек сузил или развернул, открывается на том же месте в размере профиля, и popup страницы не растёт вместе с ним."""
+    saved = {'left': 40, 'top': 60, 'right': right, 'bottom': 860, 'maximized': maximized}
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser, window_width=1200, window_height=800))
+    placement = write_placement(plan, saved=saved)
+    assert placement.items() >= {'left': 40, 'top': 60, 'right': 1240, 'bottom': 860, 'maximized': False}.items()
+    assert not [arg for arg in ChromeSetup(Settings()).generate_args(plan) if arg.startswith('--window-size')]
+
+
+@pytest.mark.parametrize(
+    ('browser', 'work_area'),
+    [
+        (BrowserKind.CHROME, {'work_area_top': 10, 'work_area_bottom': 1060}),
+        (BrowserKind.CHROMIUM, {'work_area_top': 10, 'work_area_bottom': 1060}),
+        (BrowserKind.ABS, {'work_area_top': 0, 'work_area_bottom': 1032}),
+    ],
+)
+def test_saved_window_fits_display(tmp_path: Path, browser: BrowserKind, work_area: dict[str, int]):
+    """Chrome вписывает окно в экран, только если прошлая рабочая область другая: без этого окно 1680×1050 каждый раз уходит под панель задач. abs вписывает своё окно сам."""
+    window = {'left': 10, 'top': 10, 'right': 1690, 'bottom': 1060, 'maximized': True}
+    saved_area = {'work_area_left': 0, 'work_area_top': 0, 'work_area_right': 1920, 'work_area_bottom': 1032}
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser))._replace(window=None)
+    placement = write_placement(plan, saved=window | saved_area)
+    assert placement.items() >= (window | work_area).items()
 
 
 @pytest.mark.parametrize(

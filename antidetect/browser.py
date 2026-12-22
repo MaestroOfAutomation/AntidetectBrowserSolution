@@ -1222,27 +1222,6 @@ class ChromeSetup:
         return features
 
     @staticmethod
-    def is_window_saved(plan: LaunchPlan) -> bool:
-        """
-        Check if Chrome opens its main window in the size of the plan by itself.
-        """
-        preferences_path: Path = plan.user_data_dir / 'Default' / 'Preferences'
-        try:
-            preferences: dict = json.loads(preferences_path.read_text(encoding='utf-8'))
-
-        except (OSError, ValueError):
-            return False
-
-        placement: dict[str, int] | None = preferences.get('browser', {}).get('window_placement')
-        if not placement or placement['maximized']:
-            return False
-
-        width: int = placement['right'] - placement['left']
-        height: int = placement['bottom'] - placement['top']
-
-        return (width, height) == plan.window
-
-    @staticmethod
     def _has_person_extensions(user_data_dir: Path) -> bool:
         """
         Check if a person added extensions to a profile inside its browser.
@@ -1341,9 +1320,9 @@ class ChromeSetup:
         # Chrome deletes the cookies without an expiry date, which hold the login of many sites, at
         # every start that does not go on with the last session.
         args: list[str] = ['--restore-last-session']
-        # Chrome gives the size to its popups too: window.open(url, '', 'width=500,height=400') of a
-        # page opens at 1536x930. Headless Chrome cuts a saved window to its 800x600 screen.
-        if plan.window and (plan.headless or not self.is_window_saved(plan)):
+        # Headless Chrome cuts a saved window to its 800x600 screen. With this switch its popups are
+        # large too: window.open(url, '', 'width=500,height=400') of a page opens at 1536x930.
+        if plan.window and plan.headless:
             args.append(f'--window-size={plan.window[0]},{plan.window[1]}')
         # Chrome on macOS takes the UI language from the system and ignores --lang.
         if plan.languages and sys.platform != 'darwin':
@@ -1554,6 +1533,40 @@ class ChromeSetup:
             place.randint(menu_bar_height, max(menu_bar_height, last_top)),
         )
 
+    def _generate_placement(
+        self,
+        plan: LaunchPlan,
+        saved: dict[str, int | bool],
+    ) -> dict[str, int | bool]:
+        """
+        Generate the place and the size of the main window the way Chrome keeps them.
+        """
+        placement: dict[str, int | bool] = dict(saved)
+        if plan.window:
+            left, top = (
+                (saved['left'], saved['top'])
+                if saved
+                else self.determine_window_origin(plan)
+            )
+            placement |= {
+                'left': left,
+                'top': top,
+                'right': left + plan.window[0],
+                'bottom': top + plan.window[1],
+                'maximized': False,
+            }
+        if plan.profile.browser is BrowserKind.ABS:
+            return placement
+
+        # Chrome fits a window into the display only when the saved work area is another one, else
+        # 1680x1050 at 10, 10 goes under the taskbar of a display of 1920x1080.
+        work_area: dict[str, int] = {
+            f'work_area_{side}': placement[side]
+            for side in ('left', 'top', 'right', 'bottom')
+        }
+
+        return placement | work_area
+
     def write_preferences(self, plan: LaunchPlan):
         """
         Write languages and the WebRTC policy into Default/Preferences the way Chrome keeps them.
@@ -1594,16 +1607,15 @@ class ChromeSetup:
             webrtc_preferences.pop('multiple_routes_enabled', None)
             webrtc_preferences.pop('nonproxied_udp_enabled', None)
         browser_preferences: dict = preferences.setdefault('browser', {})
-        is_window_new: bool = 'window_placement' not in browser_preferences
-        if plan.window and is_window_new and not plan.headless:
-            left, top = self.determine_window_origin(plan)
-            browser_preferences['window_placement'] = {
-                'left': left,
-                'top': top,
-                'right': left + plan.window[0],
-                'bottom': top + plan.window[1],
-                'maximized': False,
-            }
+        placement: dict[str, int | bool] = browser_preferences.get(
+            'window_placement',
+            {},
+        )
+        if not plan.headless and (plan.window or placement):
+            browser_preferences['window_placement'] = self._generate_placement(
+                plan=plan,
+                saved=placement,
+            )
         # Without a clean exit Chrome greets the next start with "Restore pages?".
         profile_preferences: dict = preferences.setdefault('profile', {})
         profile_preferences['exit_type'] = 'Normal'
