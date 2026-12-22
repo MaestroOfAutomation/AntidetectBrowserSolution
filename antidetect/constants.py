@@ -321,6 +321,8 @@ GEO_FAILURE_BY_ERROR: dict[type[Exception], str] = {
     aiohttp.ClientError: 'connection broke',
     ValueError: 'unexpected answer',
     KeyError: 'unexpected answer',
+    TypeError: 'unexpected answer',
+    AttributeError: 'unexpected answer',
 }
 
 EXIT_CLAIM_FIELDS: frozenset[str] = frozenset({

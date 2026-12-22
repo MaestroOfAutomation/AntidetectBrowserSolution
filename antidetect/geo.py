@@ -57,12 +57,12 @@ class GeoLocator:
         return list(dict.fromkeys(languages))
 
     @staticmethod
-    def _parse_network(text: str) -> dict[str, int | str]:
+    def _parse_network(text: str | None) -> dict[str, int | str]:
         """
         Parse 'AS64500 Example Hosting' -> {'asn': 64500, 'network': 'Example Hosting'}.
         """
         # 'AS0 …' is an address that no network announces.
-        owner: re.Match[str] | None = re.match(r'AS([1-9]\d*) (.+)', text)
+        owner: re.Match[str] | None = re.match(r'AS([1-9]\d*) (.+)', text or '')
         if not owner:
             return {}
 
@@ -75,8 +75,10 @@ class GeoLocator:
         if not payload.get('success'):
             return None
 
-        connection: dict = payload.get('connection', {})
-        owner: str = f'AS{connection.get("asn")} {connection.get("isp")}'
+        connection: dict | None = payload.get('connection')
+        owner: str | None = None
+        if connection and connection.get('isp'):
+            owner = f'AS{connection.get("asn")} {connection["isp"]}'
 
         return GeoInfo(
             ip=payload['ip'],
@@ -106,7 +108,7 @@ class GeoLocator:
             longitude=float(longitude) if longitude else None,
             city=payload.get('city'),
             source='ipinfo.io',
-            **self._parse_network(payload.get('org', '')),
+            **self._parse_network(payload.get('org')),
         )
 
     def _parse_ip_api(self, payload: dict) -> GeoInfo | None:
@@ -124,7 +126,7 @@ class GeoLocator:
             longitude=payload['lon'],
             city=payload['city'],
             source='ip-api.com',
-            **self._parse_network(payload.get('as', '')),
+            **self._parse_network(payload.get('as')),
         )
 
     def _parse_geo(self, source: str, payload: dict) -> GeoInfo | None:
@@ -319,6 +321,8 @@ class GeoLocator:
                     TimeoutError,
                     ValueError,
                     KeyError,
+                    TypeError,
+                    AttributeError,
                 ) as error:
                     # repr() of an aiohttp error prints the proxy address with its password.
                     failure: str = self._describe_failure(error)

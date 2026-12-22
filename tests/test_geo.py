@@ -19,6 +19,16 @@ def find_free_port() -> int:
         return probe.getsockname()[1]
 
 
+def generate_answer(source: str) -> dict:
+    """Ответ источника о выходе в Берлине, без владельца сети."""
+    return {
+        'success': True, 'status': 'success', 'ip': '198.51.100.7', 'query': '198.51.100.7',
+        'country_code': 'DE', 'country': 'DE', 'countryCode': 'DE',
+        'timezone': {'id': 'Europe/Berlin'} if source == 'ipwho.is' else 'Europe/Berlin',
+        'latitude': 52.52, 'longitude': 13.4, 'loc': '52.52,13.4', 'lat': 52.52, 'lon': 13.4, 'city': 'Berlin',
+    }
+
+
 @pytest.mark.parametrize('scheme', ['http', 'socks5'])
 async def test_dead_proxy_fails_at_once(scheme: str):
     """Прокси не принимает соединение: одна понятная причина, остальные источники не опрашиваются."""
@@ -134,22 +144,35 @@ def test_exit_moves_with_its_ip(ip: str, country_code: str, is_moved: bool):
     ('ipwho.is', {'connection': {'asn': 24940, 'org': 'Hetzner', 'isp': 'Hetzner Online GmbH'}}, 24940, 'Hetzner Online GmbH'),
     ('ipwho.is', {'connection': {'asn': 0, 'org': 'M247 Europe SRL', 'isp': 'M247 Europe SRL'}}, None, None),
     ('ipwho.is', {}, None, None),
+    ('ipwho.is', {'connection': None}, None, None),
+    ('ipwho.is', {'connection': {'asn': 64500}}, None, None),
+    ('ipwho.is', {'connection': {'asn': 64500, 'isp': None}}, None, None),
     ('ipinfo.io', {'org': 'AS14061 DigitalOcean, LLC'}, 14061, 'DigitalOcean, LLC'),
     ('ipinfo.io', {}, None, None),
+    ('ipinfo.io', {'org': None}, None, None),
     ('ip-api.com', {'as': 'AS16509 Amazon.com, Inc.'}, 16509, 'Amazon.com, Inc.'),
     ('ip-api.com', {'as': ''}, None, None),
+    ('ip-api.com', {'as': None}, None, None),
 ])
 def test_owner_of_network(source: str, owner: dict, asn: int | None, network: str | None):
     """Владелец сети приходит в том же ответе, а без него место прокси всё равно известно."""
-    payload = {
-        'success': True, 'status': 'success', 'ip': '198.51.100.7', 'query': '198.51.100.7',
-        'country_code': 'DE', 'country': 'DE', 'countryCode': 'DE',
-        'timezone': {'id': 'Europe/Berlin'} if source == 'ipwho.is' else 'Europe/Berlin',
-        'latitude': 52.52, 'longitude': 13.4, 'loc': '52.52,13.4', 'lat': 52.52, 'lon': 13.4, 'city': 'Berlin',
-    }
-    geo = GeoLocator()._parse_geo(source=source, payload=payload | owner)
+    geo = GeoLocator()._parse_geo(source=source, payload=generate_answer(source) | owner)
     assert (geo.ip, geo.city) == ('198.51.100.7', 'Berlin')
     assert (geo.asn, geo.network) == (asn, network)
+
+
+@pytest.mark.parametrize('odd', [{'timezone': None}, {'timezone': 'Europe/Berlin'}, {'connection': ['AS64500']}])
+async def test_odd_answer_leads_to_next_source(monkeypatch: pytest.MonkeyPatch, odd: dict):
+    """Ответ не той формы не роняет запуск: место говорит следующий источник."""
+
+    async def answer(_: GeoLocator, client: object, url: str) -> dict:
+        source = next(name for name, source_url in GEO_SOURCE_URL_BY_NAME.items() if source_url == url)
+
+        return generate_answer(source) | (odd if source == 'ipwho.is' else {})
+
+    monkeypatch.setattr(GeoLocator, '_fetch_payload', answer)
+    geo = await GeoLocator().get_geo(Proxy(scheme='http', host='127.0.0.1', port=1))
+    assert (geo.source, geo.ip) == ('ipinfo.io', '198.51.100.7')
 
 
 async def test_http_proxy_gets_password_as_is():
