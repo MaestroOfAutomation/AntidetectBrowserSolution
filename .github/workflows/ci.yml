@@ -175,8 +175,13 @@ jobs:
         run: bash tests/installed_check.sh
 
   docker:
-    name: Docker image
-    runs-on: ubuntu-24.04
+    name: Docker image on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The published image is for amd64: a release does not wait for arm64.
+        os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-24.04", "ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

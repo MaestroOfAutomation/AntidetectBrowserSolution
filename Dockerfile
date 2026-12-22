@@ -12,7 +12,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        tini xvfb xauth util-linux ca-certificates \
+        tini xvfb xauth util-linux ca-certificates curl \
         fonts-liberation fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
 
@@ -23,10 +23,12 @@ RUN mkdir antidetect && echo "__version__ = '0'" > antidetect/__init__.py && tou
     && pip install ".[dev]" \
     && pip uninstall -y antidetect && rm -rf antidetect readme.md build ./*.egg-info
 
-# patchright installs no Google Chrome on Linux arm64: there profiles with the chrome browser fail and need chromium.
-RUN if [ "$(dpkg --print-architecture)" = "amd64" ]; then patchright install --with-deps --no-shell chrome chromium; \
-    else patchright install --with-deps --no-shell chromium; fi \
-    && rm -rf /var/lib/apt/lists/*
+# patchright installs no Google Chrome on Linux arm64, and Google has a package for it.
+RUN patchright install --with-deps --no-shell chromium \
+    && curl --fail --silent --show-error --output /tmp/chrome.deb \
+        "https://dl.google.com/linux/direct/google-chrome-stable_current_$(dpkg --print-architecture).deb" \
+    && apt-get install -y --no-install-recommends /tmp/chrome.deb \
+    && rm -rf /tmp/chrome.deb /var/lib/apt/lists/*
 
 RUN useradd --create-home --uid 1000 antidetect && mkdir -p /data && chown antidetect /data
 USER antidetect
