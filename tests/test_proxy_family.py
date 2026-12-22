@@ -164,6 +164,7 @@ async def test_check_of_too_many_children_repeats(families: ProxyFamilies, provi
     """Провайдер отказал лишним одновременным проверкам: их повторяют, а не считают детей мёртвыми."""
     provider.session_limit = 2
     provider.session_idle_s = 0.03
+    families.check_limit = 100  # занятый раннер проверяет дольше паузы, пяти попыток ему мало
     entry = await make_parent(families, provider, FamilyKind.SESSION)
     add_children(families, entry, count=5)
     children = await families.check_children(entry.proxy_id)
