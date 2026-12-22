@@ -118,6 +118,9 @@ class FakeLocator:
         ),
         ('http://td-customer-bob:pw@abc.na.thordata.net:9999', 'Thordata', r'td-customer-bob-sessid-\w{12}-sesstime-90:pw'),
         ('http://bob-country-us:pw@res.plainproxies.com:8080', 'Plain Proxies', r'bob-country-us-session-[1-9]{6}-ttl-86400:pw'),
+        ('socks5://bob-country-us:pw@v2.proxyempire.io:5000', 'ProxyEmpire', r'bob-country-us-sid-\w{8}:pw'),
+        ('http://bob-country-us-ttl-30m:pw@v2.proxyempire.io:5000', 'ProxyEmpire', r'bob-country-us-sid-\w{8}-ttl-30m:pw'),
+        ('http://bob-us:pw@datacenter.proxyempire.io:9000', 'ProxyEmpire', r'bob-us-sid-[1-9]{8}:pw'),
     ],
 )
 def test_known_login_gets_session(url: str, provider: str, login: str):

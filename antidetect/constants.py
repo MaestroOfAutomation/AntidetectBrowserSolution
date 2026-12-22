@@ -588,6 +588,27 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         options=(('-ttl-', '86400'),),
         lifetime_s=60 * 60 * 24,  # 1 day
     ),
+    # ProxyEmpire keeps the IP of a 'sid' until its device goes offline, with 'ttl' for 120 minutes
+    # at most.
+    StickyProvider(
+        name='ProxyEmpire',
+        hosts=('v2.proxyempire.io', 'unlimited.proxyempire.io'),
+        docs_url='https://proxyempire.io/docs/connection-reference/',
+        session_mark='-sid-',
+        own_pattern='-sid-',
+        id_length=8,
+        later_marks=('-ttl-',),
+    ),
+    StickyProvider(
+        name='ProxyEmpire',
+        hosts=('datacenter.proxyempire.io',),
+        docs_url='https://proxyempire.io/docs/connection-reference/',
+        session_mark='-sid-',
+        own_pattern='-sid-',
+        id_length=8,
+        id_characters=STICKY_DIGITS,
+        later_marks=('-ttl-',),
+    ),
 )
 
 LANGUAGE_BY_COUNTRY: dict[str, str] = {
