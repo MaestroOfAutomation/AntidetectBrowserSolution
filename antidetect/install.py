@@ -28,14 +28,17 @@ from antidetect.constants import (
     MOVE_TO_ARM_SCRIPT,
     PACKAGE_NAME,
     PYPI_JSON_URL,
+    RENAMED_APP_TITLE,
     REOPEN_ENV,
     ROOT_PATH,
+    ROSETTA_PATH,
     UPDATE_COMMAND_BY_INSTALL_KIND,
     UPDATED_TO_ENV,
     UPDATER_PATH,
     UV_INSTALL_PATH,
     UV_RECEIPT_FILE,
 )
+from antidetect.device import HostDevice
 from antidetect.structures import InstallKind, UpdatePlan
 from antidetect.updater import CREATION_FLAGS
 
@@ -81,7 +84,10 @@ class Installation:
         """
         Return the app bundle in the Applications folder of the user on macOS.
         """
-        return Path.home() / 'Applications' / f'{APP_TITLE}.app'
+        bundle_path: Path = Path.home() / 'Applications' / f'{APP_TITLE}.app'
+        renamed_path: Path = bundle_path.with_name(f'{RENAMED_APP_TITLE}.app')
+
+        return renamed_path if renamed_path.exists() else bundle_path
 
     @staticmethod
     def determine_kind() -> InstallKind:
@@ -392,11 +398,31 @@ class Installation:
             if line.strip()
         ]
 
+    def _is_app_refused(self) -> bool:
+        """
+        Check if this Mac can refuse an app at the path of the app of 3.0.1.
+        """
+        # macOS 27 opens an app with a '#!/bin/sh' program natively, the one of 3.0.1 too.
+        if (
+            platform.machine() != 'arm64'
+            or ROSETTA_PATH.exists()
+            or HostDevice.determine_macos_version()[0] > 15
+        ):
+            return False
+
+        info_path: Path = self.app_bundle_path / 'Contents' / 'Info.plist'
+
+        return not info_path.exists() or b'LSArchitecturePriority' not in info_path.read_bytes()
+
     def _write_app_bundle(self, script_path: Path) -> Path:
         """
         Write the app bundle that starts the GUI script and return its path.
         """
-        contents_path: Path = self.app_bundle_path / 'Contents'
+        bundle_path: Path = self.app_bundle_path
+        if self._is_app_refused():
+            shutil.rmtree(bundle_path, ignore_errors=True)
+            bundle_path = bundle_path.with_name(f'{RENAMED_APP_TITLE}.app')
+        contents_path: Path = bundle_path / 'Contents'
         launcher_path: Path = contents_path / 'MacOS' / APP_TITLE
         resources_path: Path = contents_path / 'Resources'
         launcher_path.parent.mkdir(parents=True, exist_ok=True)
@@ -409,9 +435,9 @@ class Installation:
         launcher_path.chmod(0o755)
         shutil.copyfile(ICONS_PATH / 'antidetect.icns', resources_path / 'antidetect.icns')
         # macOS 15 reads 'Info.plist' of an app that it knows again only when the folder is newer.
-        os.utime(self.app_bundle_path)
+        os.utime(bundle_path)
 
-        return self.app_bundle_path
+        return bundle_path
 
     def refresh_app_bundle(self):
         """
@@ -460,12 +486,13 @@ class Installation:
             return self._run_powershell(script)
 
         if sys.platform == 'darwin':
-            if not self.app_bundle_path.exists():
+            bundle_path: Path = self.app_bundle_path
+            if not bundle_path.exists():
                 return []
 
-            shutil.rmtree(self.app_bundle_path)
+            shutil.rmtree(bundle_path)
 
-            return [self.app_bundle_path]
+            return [bundle_path]
 
         if not self.desktop_entry_path.exists():
             return []

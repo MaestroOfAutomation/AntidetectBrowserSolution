@@ -14,6 +14,7 @@ import pytest
 from antidetect import __version__, install
 from antidetect.abs_install import AbsInstallation
 from antidetect.constants import REOPEN_ENV, UPDATED_TO_ENV, UPDATER_PATH
+from antidetect.device import HostDevice
 from antidetect.install import Installation, ShortcutError
 from antidetect.structures import InstallKind
 from antidetect.updater import Updater
@@ -30,6 +31,16 @@ def gui_script(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(sys, 'executable', str(bin_path / 'python'))
 
     return bin_path / 'antidetect-gui'
+
+
+@pytest.fixture(autouse=True)
+def rosetta_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Rosetta стоит на любой машине, где идут тесты: без неё приложение в Applications называется иначе."""
+    rosetta_path = tmp_path / 'libRosettaRuntime'
+    rosetta_path.touch()
+    monkeypatch.setattr(install, 'ROSETTA_PATH', rosetta_path)
+
+    return rosetta_path
 
 
 @pytest.mark.parametrize(
@@ -181,6 +192,54 @@ def test_app_bundle_follows_update(
     assert (icon_path.read_bytes() != b'icon of 2.10') is is_own
     # macOS 15 помнит прежний Info.plist, пока папка приложения не станет новее.
     assert (contents_path.parent.stat().st_mtime > 1.0) is is_own
+
+
+@pytest.mark.parametrize(
+    ('machine', 'macos_version', 'has_rosetta', 'has_app', 'info', 'name'),
+    [
+        ('arm64', 15, False, True, {}, 'Antidetect Browser Solution.app'),
+        ('arm64', 15, False, False, {}, 'Antidetect Browser Solution.app'),
+        ('arm64', 15, False, True, {'LSArchitecturePriority': ['arm64']}, 'AntidetectBrowserSolution.app'),
+        ('arm64', 15, True, True, {}, 'AntidetectBrowserSolution.app'),
+        ('arm64', 27, False, True, {}, 'AntidetectBrowserSolution.app'),
+        ('x86_64', 15, False, True, {}, 'AntidetectBrowserSolution.app'),
+    ],
+)
+def test_app_without_rosetta_gets_other_name(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    gui_script: Path,
+    rosetta_path: Path,
+    machine: str,
+    macos_version: int,
+    has_rosetta: bool,
+    has_app: bool,
+    info: dict[str, list[str]],
+    name: str,
+):
+    """
+    macOS 15 без Rosetta не открывает приложение 3.0, а после этого и любое другое на его месте.
+    Новое приложение получает другое имя, старое из Applications уходит, следующее обновление имя
+    не меняет. macOS 27 открывает и приложение 3.0.1, другое имя убрало бы его значок из Dock.
+    """
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    monkeypatch.setattr(platform, 'machine', lambda: machine)
+    monkeypatch.setattr(HostDevice, 'determine_macos_version', lambda: (macos_version, 0, 0))
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    monkeypatch.setenv('__CFBundleIdentifier', 'com.maestroofautomation.antidetect')
+    applications_path = tmp_path / 'Applications'
+    installation = Installation()
+    if has_app:
+        (installation.create_shortcuts()[0] / 'Contents' / 'Info.plist').write_bytes(plistlib.dumps(info))
+    if not has_rosetta:
+        rosetta_path.unlink()
+    installation.refresh_app_bundle()
+    assert installation.create_shortcuts() == [applications_path / name]
+    assert [path.name for path in applications_path.iterdir()] == [name]
+    written_info = plistlib.loads((applications_path / name / 'Contents' / 'Info.plist').read_bytes())
+    assert written_info['LSArchitecturePriority'][0] == machine
+    assert installation.determine_start_argv({})[-1] == str(applications_path / name)
+    assert installation.remove_shortcuts() == [applications_path / name]
 
 
 def test_windows_shortcut_quotes_path(monkeypatch: pytest.MonkeyPatch, gui_script: Path):
