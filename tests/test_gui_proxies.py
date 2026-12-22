@@ -1,5 +1,6 @@
 import asyncio
 import re
+import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -26,6 +27,7 @@ from antidetect.structures import (
     ProxyEntry,
 )
 from tests.provider_proxy import ProviderProxy
+from tests.test_gui_cookies import wait_for
 
 TEMPLATE = '{user}-s-{session}'
 MODEM_LINE = 'http://bob:secret@modem.example:8080 http://modem.example/change?key=token'
@@ -370,8 +372,65 @@ async def test_double_click_creates_once(state: GuiState):
         with page.table:
             page._open_create_dialog()
         user.find('Create 1 profile').click().click()
-        await asyncio.sleep(0.05)
+        await user.should_see('Created 1 profile.')
     assert len(state.families.list_profiles(entry.proxy_id)) == 1
+
+
+@pytest.mark.parametrize(
+    ('count', 'title'),
+    [
+        (500, 'Create 500 profiles'),
+        (501, None),
+        (0, None),
+        (-3, None),
+        (2.7, None),
+        (None, None),
+    ],
+)
+async def test_count_has_limits(state: GuiState, count: float | None, title: str | None):
+    """Только целое от 1 до 500: иначе кнопка выключена, причина под полем, а число человека остаётся как есть."""
+    add_proxy(state, '203.0.113.7:8080')
+    page = ProxiesPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        page.table.selected = page.table.rows
+        with page.table:
+            page._open_create_dialog()
+        [field] = user.find(kind=ui.number).elements
+        [button] = user.find('Create 1 profile').elements
+        field.set_value(count)
+        user.find(kind=ui.number).trigger('blur')
+        assert (button.enabled, button.text) == (bool(title), title or 'Create profiles')
+        assert (field.error, field.value) == (None if title else 'Write a number from 1 to 500.', count)
+
+
+async def test_closed_dialog_stops_creation(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Устройства рисует поток: страница отвечает, кнопка считает профили. Окно закрыли: созданные остались, остальных не будет."""
+    entry = add_proxy(state, '203.0.113.7:8080')
+    is_first_drawn = threading.Event()
+
+    def draw_slowly(profile: Profile) -> int:
+        if state.manager.store.list_profiles():
+            is_first_drawn.wait(5)
+
+        return len(state.manager.store.list_profiles()) + 1
+
+    monkeypatch.setattr(state.manager.store, 'draw_seed', draw_slowly)
+    page = ProxiesPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        page.table.selected = page.table.rows
+        with page.table:
+            page._open_create_dialog()
+        [field] = user.find(kind=ui.number).elements
+        field.set_value(300)
+        user.find('Create 300 profiles').click()
+        await user.should_see('Creating 2 of 300…')
+        user.find('Cancel').click()
+        is_first_drawn.set()
+        await user.should_see('Created 2 profiles.')
+    profiles = state.families.list_profiles(entry.proxy_id)
+    assert [(profile.name, profile.seed) for profile in profiles] == [('Profile 1', 1), ('Profile 2', 2)]
 
 
 @pytest.mark.parametrize(
@@ -400,15 +459,16 @@ async def test_create_from_parent(
     with page.table:
         preview.render()
         hint = ui.label()
-        button = ui.button()
-        dialog = ui.dialog()
-    page._show_new_profiles(entries=[entry], form=form, preview=preview, system_hint=hint, create_button=button)
+        page.create_button = button = ui.button()
+        dialog = ui.dialog(value=True)
+    page._show_new_profiles(entries=[entry], form=form, preview=preview, system_hint=hint)
     assert preview.label.text == text
     assert button.enabled is not text.startswith('No free port')
-    if button.enabled:
-        page._create_profiles(form=form, tags_field=TagsField(form), preview=preview, dialog=dialog)
+    is_allowed = button.enabled
+    if is_allowed:
+        await page._create_profiles(form=form, tags_field=TagsField(form), preview=preview, sheet=hint, dialog=dialog)
     profiles = state.families.list_profiles(entry.proxy_id)
-    assert len(profiles) == (count if button.enabled else 0)
+    assert len(profiles) == (count if is_allowed else 0)
     assert all(profile.sticky_session is is_sticky for profile in profiles)
 
 
@@ -478,5 +538,5 @@ async def test_create_asks_for_system(
         assert hint_label.text.startswith(hint)
         assert bool(hint_label.text) is bool(hint)
         user.find(kind=ui.button, content='Create 5 profiles').click()
-        await asyncio.sleep(0.05)
+        await wait_for(lambda: len(state.manager.store.list_profiles()) == 5)
     assert [profile.fingerprint_platform for profile in state.manager.store.list_profiles()] == platforms

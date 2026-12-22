@@ -617,6 +617,7 @@ COOKIE_FORMAT_HINT_BY_NAME: dict[CookieFormat, str] = {
         'For curl, wget and yt-dlp. It has no SameSite: take JSON to move a login.'
     ),
 }
+PROFILE_COUNT_ERROR = 'Write a number from 1 to 500.'
 COOKIE_SITE_ERROR = 'The profile has no cookies of this site.'
 COOKIE_FILE_SIZE_LIMIT = 50_000_000
 COOKIE_FILE_SIZE_ERROR = 'The file is over 50 MB.'
