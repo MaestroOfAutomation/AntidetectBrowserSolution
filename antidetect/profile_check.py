@@ -220,8 +220,8 @@ class ProfileChecker:
             else None
         )
         is_moved: bool = bool(
-            profile.last_started_at
-            and last_geo
+            last_geo
+            and self.store.has_browser_data(profile)
             and geo.is_moved_from(last_geo),
         )
         if is_moved:

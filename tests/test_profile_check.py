@@ -29,6 +29,7 @@ from antidetect.structures import (
     WebRtcPolicy,
     utc_now,
 )
+from tests.conftest import add_browser_data
 
 PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
 BERLIN = GeoInfo(ip='198.51.100.7', country_code='DE', city='Berlin', timezone='Europe/Berlin', latitude=52.5, longitude=13.4)
@@ -89,6 +90,7 @@ async def run_check(
     page: dict | None = None,
     worker: dict | None = None,
     hosts: list[str] | None = None,
+    is_reset: bool = False,
 ) -> tuple[ProfileCheck, LaunchPlan]:
     """Проверяет профиль Shop без браузера: страница отвечает тем, что задал тест."""
     plans: list[LaunchPlan] = []
@@ -112,6 +114,8 @@ async def run_check(
     monkeypatch.setattr(manager.checker, '_open_copy', open_copy)
     fields = {'name': 'Shop', 'browser': BrowserKind.ABS, 'fingerprint_platform': WINDOWS, 'proxy_id': 'proxy'}
     profile = manager.store.save_profile(Profile.model_validate(fields | changes))
+    if profile.last_started_at and not is_reset:
+        add_browser_data(store=manager.store, profile=profile)
 
     return await manager.check_profile(profile.profile_id), plans[0]
 
@@ -248,6 +252,13 @@ async def test_used_proxy_is_left_alone(
     check, _ = await run_check(manager, monkeypatch, changes=changes)
     assert seen_proxies == []
     assert (check.geo, check.is_exit_checked, check.findings) == (BERLIN, False, [])
+
+
+async def test_country_of_deleted_data_is_no_problem(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
+    """Данные браузера удалили: сайты уже не знают, из какой страны профиль выходил раньше."""
+    changes = {'last_started_at': utc_now(), 'sticky_exit': StickyExit(login_id='old', geo=WARSAW)}
+    check, _ = await run_check(manager, monkeypatch, changes=changes, is_reset=True)
+    assert check.findings == []
 
 
 async def test_check_changes_nothing(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
