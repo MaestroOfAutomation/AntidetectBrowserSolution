@@ -1,18 +1,22 @@
+import asyncio
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from nicegui.testing.user_simulation import user_simulation
 
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.profiles import FirstRun
 from antidetect.gui.proxy_dialog import ProxyDialog
-from antidetect.gui.proxy_field import ProxyStateLine
+from antidetect.gui.proxy_field import ProxyEditDialog, ProxyStateLine
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import ConfirmDialog
 from antidetect.manager import ProfileManager
 from antidetect.structures import Profile
 
 PROXY_TEXT = '203.0.113.7:1080:shop:secret'
+SESSION_TEXT = 'customer-bob:secret@pr.oxylabs.io:7777'
 
 
 @pytest.fixture
@@ -70,16 +74,78 @@ async def test_create_takes_typed_proxy(state: GuiState, editor: ProfileEditor):
     assert profile.tags == ['warm']
 
 
-async def test_picked_parent_keeps_switch(state: GuiState, editor: ProfileEditor):
-    """Для одного профиля выбран прокси с сессиями: «Keep one IP» сам не включается, решает человек."""
+@pytest.mark.parametrize(('text', 'is_sticky'), [(SESSION_TEXT, True), (PROXY_TEXT, False)])
+async def test_typed_proxy_turns_session_on(state: GuiState, editor: ProfileEditor, text: str, is_sticky: bool):
+    """Набран прокси, который принимает id сессии: «Keep one IP» включается сам, иначе IP менялся бы на каждый запрос."""
     async with user_simulation(lambda: editor.show(None)) as user:
         await user.open('/')
         editor.form.name = 'Shop'
-        editor.proxy_field.paste_input.set_value('customer-bob:secret@pr.oxylabs.io:7777')
+        editor.proxy_field.paste_input.set_value(text)
         await editor._create(is_started=False)
     profile = state.manager.store.find_profile('Shop')
     assert profile.proxy_id
-    assert not profile.sticky_session
+    assert profile.sticky_session is is_sticky
+
+
+async def test_picked_proxy_turns_session_on(state: GuiState, editor: ProfileEditor):
+    """Выбор из списка включает «Keep one IP», а выключенный человеком переключатель сам назад не включается."""
+    proxy_id = add_proxy(state, SESSION_TEXT)
+    profile = add_profiles(state=state, proxy_ids=[None])[0]
+    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+        await user.open('/')
+        editor.proxy_field.select.set_value(proxy_id)
+        editor._refresh()
+        assert state.manager.store.get_profile(profile.profile_id).sticky_session
+        editor.form.sticky_session = False
+        editor._refresh()
+        editor.proxy_field.refresh()
+        editor._refresh()
+    saved = state.manager.store.get_profile(profile.profile_id)
+    assert (saved.proxy_id, saved.sticky_session) == (proxy_id, False)
+
+
+async def test_script_choice_stays_off(state: GuiState, editor: ProfileEditor):
+    """Прокси профилю дал скрипт, пока панель открыта: переключатель остаётся таким, каким его оставил скрипт."""
+    proxy_id = add_proxy(state, SESSION_TEXT)
+    profile = add_profiles(state=state, proxy_ids=[None])[0]
+    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+        await user.open('/')
+        state.manager.store.update_profile(profile_id=profile.profile_id, changes={'proxy_id': proxy_id})
+        editor._refresh()
+        await asyncio.sleep(0.3)
+        editor._refresh()
+        assert editor.proxy_field.select.value == proxy_id
+    assert not state.manager.store.get_profile(profile.profile_id).sticky_session
+
+
+async def test_first_profile_keeps_one_ip(state: GuiState):
+    """В форме первого профиля нет переключателя: прокси с сессиями включает его сам."""
+    first_run = FirstRun(state=state, starter=ProfileStarter(state), open_proxies=lambda: None)
+    first_run.starter.start = AsyncMock()
+    async with user_simulation(first_run.render) as user:
+        await user.open('/')
+        first_run.proxy_field.paste_input.set_value(SESSION_TEXT)
+        await first_run._create()
+    assert [profile.sticky_session for profile in state.manager.store.list_profiles()] == [True]
+
+
+async def test_new_template_turns_sessions_on(state: GuiState):
+    """Шаблон сессии задан прокси, у которого уже есть профили: он сразу действует у всех, у каждого со своим id."""
+    store = state.manager.store
+    proxy_id = add_proxy(state)
+    add_profiles(state=state, proxy_ids=[proxy_id, proxy_id])
+    dialog = ProxyEditDialog(state)
+    async with user_simulation(lambda: dialog.show(proxy_id)) as user:
+        await user.open('/')
+        dialog.form.sticky_template = '{user}-sid-{session}'
+        dialog._save()
+        profiles = store.list_profiles()
+        assert all(profile.sticky_session for profile in profiles)
+        assert len({state.manager.sticky.determine_login(profile).proxy for profile in profiles}) == 2
+        store.update_profile(profile_id=profiles[0].profile_id, changes={'sticky_session': False})
+        dialog.form.sticky_template = '{user}-sid-{session}-ttl-30m'
+        dialog._save()
+    assert not store.get_profile(profiles[0].profile_id).sticky_session
 
 
 async def test_create_stops_on_wrong_proxy(state: GuiState, editor: ProfileEditor):
@@ -215,21 +281,24 @@ async def test_dialog_says_who_gets_own_ip(state: GuiState, text: str, answer: s
     [
         (3, True, True),
         (3, False, False),
-        (1, True, False),
+        (1, True, True),
+        (1, False, False),
     ],
 )
 async def test_dialog_asks_about_one_ip(state: GuiState, profile_count: int, is_switch_on: bool, is_kept: bool):
-    """«Keep one IP» спрашивают только для нескольких профилей, а выключенный честно говорит, что адреса могут совпасть."""
+    """«Keep one IP» включён с самого начала, а выключенный честно говорит, что адреса профилей могут совпасть."""
     profiles = add_profiles(state=state, proxy_ids=[None] * profile_count)
     dialog = ProxyDialog(state=state, profiles=profiles)
     async with user_simulation(dialog.show) as user:
         await user.open('/')
         dialog.form.proxy_id = add_proxy(state, 'customer-bob:secret@pr.oxylabs.io:7777')
         dialog._show_choice()
-        assert dialog.preview.switch_line.visible is (profile_count > 1)
+        assert dialog.preview.switch_line.visible
+        assert dialog.preview.row.visible
         dialog.preview.keep_one_ip = is_switch_on
         dialog.preview._refresh()
-        assert ('can get the same' in dialog.preview.label.text) is (not is_switch_on)
+        is_warned = profile_count > 1 and not is_switch_on
+        assert ('can get the same' in dialog.preview.label.text) is is_warned
         dialog._use()
     assert all(profile.sticky_session is is_kept for profile in state.manager.store.list_profiles())
 

@@ -283,6 +283,15 @@ class ProxyFamilies:
                     profile = profile.model_copy(update={'sticky_session': True})
                 self.sticky.claim_session(profile)
 
+    def keep_one_ip(self, proxy_id: str):
+        """
+        Turn on the switch that keeps one IP for every profile of a proxy.
+        """
+        for profile in self.list_profiles(proxy_id):
+            self.sticky.claim_session(
+                profile.model_copy(update={'sticky_session': True}),
+            )
+
     async def renew(
         self,
         profile_id: str,
