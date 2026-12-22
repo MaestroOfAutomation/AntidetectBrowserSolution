@@ -112,10 +112,11 @@ def test_window_gives_address_to_first_only(manager: ProfileManager):
         proxy_by_profile={profile.profile_id: entry.proxy_id for profile in profiles},
         keep_one_ip=True,
     )
+    ProxyFamilies(manager).clone_profile(profiles[0].profile_id)
     logins = [sticky.determine_login(profile) for profile in store.list_profiles()]
-    assert [login.state for login in logins] == [StickyState.OWN, StickyState.ACTIVE, StickyState.ACTIVE]
+    assert sorted(login.state for login in logins) == [StickyState.ACTIVE] * 3 + [StickyState.OWN]
     assert logins[0].proxy == store.parse_proxy(entry)
-    assert len({login.proxy for login in logins}) == 3
+    assert len({login.proxy for login in logins}) == 4
 
 
 @pytest.mark.parametrize('sticky_session', [True, False])
@@ -141,8 +142,9 @@ def test_old_profiles_keep_given_login(tmp_path: Path, sticky_session: bool, cou
 
 
 def test_script_keeps_given_login(manager: ProfileManager):
-    """Скрипт дал адрес с id двум профилям: оба выходят с ним, сброс честно говорит, что нового IP не будет."""
+    """Скрипт дал адрес с id двум профилям и сделал копию: все выходят с ним, сброс честно говорит, что нового IP не будет."""
     profiles = [add_profile(manager.store, name, sticky_session=True) for name in ('One', 'Two')]
+    profiles.append(manager.writer.clone_profile(profiles[0]))
     logins = {manager.sticky.determine_login(profile).proxy for profile in profiles}
     assert logins == {ProxyParser().parse(GIVEN_LINE)}
     forecast = ExitRenewal(manager.sticky).forecast([profile.profile_id for profile in profiles])

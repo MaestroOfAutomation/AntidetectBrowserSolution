@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - **Sessions by themselves.** Paste the address as your provider shows it: the app knows 36 providers by
   the host, 16 more than before, and gives each profile an id of its own.
 - An address with a session id in it works with any provider: the first profile keeps its IP, the next ones
-  get their own id in the same place, and **New IP** puts a new one there.
+  and a **Clone** get their own id in the same place, and **New IP** puts a new one there.
 - A check asks for the exit IP twice and says when the proxy changes it with each request.
 - When you give a proxy to profiles, the app tries the login with the id at once. A provider that refuses it
   gets the login you pasted, and the app says so.

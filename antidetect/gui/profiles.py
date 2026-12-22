@@ -25,7 +25,7 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.history import HistoryDialog
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxy_dialog import ProxyDialog
-from antidetect.gui.proxy_field import ProxyField
+from antidetect.gui.proxy_field import ProxyActions, ProxyField
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.slots import (
     BROWSER_SLOT,
@@ -198,6 +198,7 @@ class ProfilesPage(TablePage):
         self.rows: RowGenerator = RowGenerator(state)
         self.fingerprint: FingerprintActions = FingerprintActions(state)
         self.sticky_actions: StickyActions = StickyActions(state)
+        self.proxy_actions: ProxyActions = ProxyActions(state)
         self.editor: ProfileEditor = ProfileEditor(
             state=state,
             starter=self.starter,
@@ -454,9 +455,13 @@ class ProfilesPage(TablePage):
         """
         Clone a profile without its browser data.
         """
-        clone: Profile = self.store.clone_profile(profile_id)
+        clone: Profile = self.state.families.clone_profile(profile_id)
         self.state.mark_changed()
         self._show_created(clone.profile_id)
+        self.proxy_actions.try_sessions(
+            profile_ids=[clone.profile_id],
+            client=ui.context.client,
+        )
 
     async def _delete_profile(self, profile_id: str) -> str:
         """

@@ -6,9 +6,11 @@ from nicegui.testing import user_simulation
 
 from antidetect.gui.constants import WINDOW_NEEDED_TEXT
 from antidetect.gui.profiles import ProfilesPage
+from antidetect.gui.proxy_field import ProxyActions
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
+from antidetect.proxy import ProxyParser
 from antidetect.structures import BrowserKind, HeadlessMode, Profile
 from tests.conftest import needs_posix
 
@@ -100,3 +102,22 @@ async def test_headless_start_is_for_hidden_browsers(
             await page._start_headless(page.list_selected_ids())
             assert starts == [(offered_names, True)]
             assert toasts == [WINDOW_NEEDED_TEXT.format(count=4 - len(offered_names))]
+
+
+async def test_clone_tries_own_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Копия профиля на адресе с id получает в окне свой id, и его сразу пробуют."""
+    tried_ids: list[str] = []
+    monkeypatch.setattr(ProxyActions, 'try_sessions', lambda actions, profile_ids, client: tried_ids.extend(profile_ids))
+    manager = ProfileManager(tmp_path)
+    url = 'http://bob-session-mine1234:secret@proxy.example:8080'
+    entry = manager.store.add_proxies([ProxyParser().parse(url)], tags=[])[0]
+    source = manager.store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id))
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._clone_profile(source.profile_id)
+    clone = manager.store.find_profile('Shop 2')
+    assert tried_ids == [clone.profile_id]
+    logins = [manager.sticky.determine_login(profile).proxy for profile in (source, clone)]
+    assert logins[0].username == 'bob-session-mine1234' != logins[1].username

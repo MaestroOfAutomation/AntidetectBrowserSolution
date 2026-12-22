@@ -350,6 +350,28 @@ class ProxyFamilies:
 
         return count_by_proxy
 
+    def clone_profile(self, profile_id: str) -> Profile:
+        """
+        Copy a profile without its browser data, the copy gets a session id of its own.
+        """
+        clone: Profile = self.store.clone_profile(profile_id)
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(
+            clone.proxy_id or '',
+        )
+        is_given: bool = (
+            entry is not None
+            and self.determine_kind(entry) is FamilyKind.SESSION
+            and not self.sticky.takes_session(entry)
+        )
+        if not is_given:
+            return clone
+
+        return self.sticky.claim_session(
+            clone.model_copy(
+                update={'sticky_session': True, 'replaces_session': True},
+            ),
+        )
+
     def keep_one_ip(self, proxy_id: str):
         """
         Turn on the switch that keeps one IP for every profile of a proxy.
