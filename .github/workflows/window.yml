@@ -1,5 +1,6 @@
 # Windows of Google Chrome and Chromium on a desktop: a profile against the same browser started by hand on the
-# same machine. release.yml does not wait for it: a new Google Chrome of the machine can turn it red.
+# same machine, a task of AI automation in two profiles. release.yml does not wait for it: a new Google Chrome of
+# the machine can turn it red.
 name: Window
 
 on:
@@ -62,6 +63,10 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: python tests/window_check.py window-report/chrome chrome
+      - name: Task of AI automation in two profiles, the model and the site are fake
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python tests/tasks_check.py window-report/tasks chrome
       # Ubuntu 24.04 gives a sandbox only to browsers that came as a package.
       - name: Chromium with its sandbox gets a refusal that names the sandbox
         if: ${{ !cancelled() && runner.os == 'Linux' }}
