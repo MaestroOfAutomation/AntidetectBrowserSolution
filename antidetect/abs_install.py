@@ -468,19 +468,29 @@ class AbsInstallation:
     @staticmethod
     def is_in_use(folder_path: Path) -> bool:
         """
-        Check if a process runs from a folder, always False on Windows.
+        Check if a process runs from a folder, always False on Windows and True without ps.
         """
         if sys.platform == 'win32':
             return False
 
-        # Trap: without '-ww' ps of Linux cuts each line at the width in COLUMNS.
-        completed: subprocess.CompletedProcess = subprocess.run(
-            ['ps', '-A', '-ww', '-o', 'args='],
-            capture_output=True,
-            encoding='utf-8',
-            errors='replace',
-            check=False,
-        )
+        try:
+            # Trap: without '-ww' ps of Linux cuts each line at the width in COLUMNS.
+            completed: subprocess.CompletedProcess = subprocess.run(
+                ['ps', '-A', '-ww', '-o', 'args='],
+                capture_output=True,
+                encoding='utf-8',
+                errors='replace',
+                check=False,
+            )
+
+        except OSError as error:
+            # Trap: 'python:3.13-slim' and other slim images of Linux have no ps.
+            logger.info(
+                'Folder kept: ps does not say what runs from it',
+                path=str(folder_path),
+                error=str(error),
+            )
+            return True
 
         return f'{folder_path}/' in completed.stdout
 

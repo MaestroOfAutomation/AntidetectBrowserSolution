@@ -330,6 +330,17 @@ def test_copy_of_running_driver_stays(tmp_path: Path):
     assert not package.parent.exists()
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='на Windows работающий драйвер не ищем')
+@pytest.mark.usefixtures('original_patchright')
+def test_old_copy_stays_without_ps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """В тонких образах Linux нет ps: старая копия остаётся, а драйвер всё равно ставится."""
+    package = make_old_copy(tmp_path, name='old', age_days=40)
+    monkeypatch.setenv('PATH', str(tmp_path / 'empty'))
+    DriverPatcher(tmp_path).install()
+    assert Path(transport.compute_driver_executable()[1]).is_relative_to(tmp_path)
+    assert package.is_dir()
+
+
 @pytest.mark.usefixtures('original_patchright')
 def test_deleted_copy_made_again(tmp_path: Path):
     """Копию удалили, пока приложение работало: следующий браузер запускается, а не падает с «Cannot find module»."""
