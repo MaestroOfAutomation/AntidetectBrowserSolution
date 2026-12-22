@@ -22,7 +22,9 @@ from antidetect.manager import (
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
+    ExitState,
     GeoInfo,
+    HistoryEventKind,
     OldFingerprint,
     Profile,
     ProfileFields,
@@ -262,7 +264,7 @@ async def test_check_proxies_skips_deleted(tmp_path: Path, monkeypatch: pytest.M
 
 
 async def test_reset_stops_and_empties_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Сброс закрывает браузер, убирает папку браузера и сохранённые вкладки."""
+    """Сброс закрывает браузер, убирает папку браузера и сохранённые вкладки, а в истории остаётся запись о нём."""
     manager = ProfileManager(tmp_path)
     profile, session = await start_fake(manager, monkeypatch, tmp_path, pages=[FakePage('https://a.example/')], headless=False)
     manager.store.update_profile(profile_id=profile.profile_id, changes={'tabs': ['https://a.example/']})
@@ -272,8 +274,9 @@ async def test_reset_stops_and_empties_folder(tmp_path: Path, monkeypatch: pytes
     await manager.reset_browser_data(profile.profile_id)
     assert session.context.is_closed
     assert not browser_path.exists()
-    assert list(browser_path.parent.iterdir()) == [browser_path.parent / 'profile.json']
+    assert sorted(path.name for path in browser_path.parent.iterdir()) == ['history.jsonl', 'profile.json']
     assert manager.store.get_profile(profile.profile_id).tabs == []
+    assert manager.history.list_events(profile.profile_id)[0].event is HistoryEventKind.RESET
 
 
 async def test_reset_does_not_wait_for_slow_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -390,6 +393,51 @@ async def test_browser_of_script_leaves_saved_tabs(
     await manager.stop(profile.profile_id)
     assert open_pages.await_args.kwargs['urls'] == [opened_url]
     assert manager.store.get_profile('Shop').tabs == [saved_url]
+
+
+async def test_start_goes_into_history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Запуск виден в истории сразу, а после закрытия браузера и его конец."""
+    manager = ProfileManager(tmp_path)
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    session = make_session(tmp_path, profile, pages=[], headless=True)
+    monkeypatch.setattr(Launcher, 'launch', AsyncMock(return_value=session))
+    monkeypatch.setattr(Launcher, 'open_pages', AsyncMock())
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
+    await manager.start(profile.profile_id, headless=True)
+    started = manager.history.list_events(profile.profile_id)[0]
+    assert (started.at, started.stopped_at) == (session.started_at, None)
+    assert (started.browser, started.browser_version) == (BrowserKind.CHROME, '159.0.8154.113')
+    await manager.stop(profile.profile_id)
+    assert manager.history.list_events(profile.profile_id)[0].stopped_at > started.at
+
+
+async def test_start_that_failed_late_has_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Браузер открылся и упал на первых вкладках: запуск в истории есть, и он закончен."""
+    manager = ProfileManager(tmp_path)
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    session = make_session(tmp_path, profile, pages=[], headless=True)
+    monkeypatch.setattr(Launcher, 'launch', AsyncMock(return_value=session))
+    monkeypatch.setattr(Launcher, 'open_pages', AsyncMock(side_effect=PlaywrightError('Target closed')))
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
+    with pytest.raises(PlaywrightError):
+        await manager.start(profile.profile_id, headless=True)
+    assert [bool(event.stopped_at) for event in manager.history.list_events(profile.profile_id)] == [True]
+
+
+@pytest.mark.parametrize(('state', 'ips'), [
+    (ExitState.SILENT, []),
+    (ExitState.CHANGED, ['198.51.100.9']),
+])
+def test_silent_exit_is_no_new_ip(tmp_path: Path, state: ExitState, ips: list[str]):
+    """Прокси замолчал: новость об этом есть, а нового IP сайты не видели."""
+    manager = ProfileManager(tmp_path)
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    manager.sticky.watcher_by_id[profile.profile_id] = SimpleNamespace(
+        report=SimpleNamespace(state=state),
+        geo=GeoInfo(ip='198.51.100.9', country_code='DE', timezone='Europe/Berlin'),
+    )
+    manager._emit_exit_news(profile_id=profile.profile_id, text='')
+    assert [event.geo.ip for event in manager.history.list_events(profile.profile_id)] == ips
 
 
 async def test_start_during_reset_takes_new_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -578,6 +626,31 @@ async def test_rotation_waits_for_new_ip(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(manager, '_open_rotation_link', open_link)
     entry = await manager.rotate_proxy(proxy_id)
     assert entry.check.geo.ip == '203.0.113.9'
+
+
+async def test_rotation_goes_into_history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Новый IP модема видят сайты открытого профиля: не закрытого и не того, чей браузер вышел через другой прокси."""
+    manager = ProfileManager(tmp_path)
+    pasted = manager.store.parser.parse_line('socks5://203.0.113.1:1080 http://modem.example/change?key=token')
+    proxy_id = manager.store.add_pasted(pasted=[pasted], tags=[])[0].proxy_id
+    opened, closed, moved = (
+        manager.store.save_profile(Profile(name=name, proxy_id=proxy_id))
+        for name in ('Opened', 'Closed', 'Moved')
+    )
+    answers = iter(['198.51.100.5', '198.51.100.9'])
+
+    async def check_proxy(_proxy) -> ProxyCheck:
+        return ProxyCheck(is_ok=True, geo=GeoInfo(ip=next(answers), country_code='DE', timezone='Europe/Berlin'))
+
+    monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    monkeypatch.setattr(manager.locator, 'watch_proxy', check_proxy)
+    monkeypatch.setattr(manager, '_open_rotation_link', AsyncMock(return_value=None))
+    monkeypatch.setattr(manager, 'is_open', lambda profile_id: profile_id != closed.profile_id)
+    monkeypatch.setattr(manager, 'is_proxy_changed', lambda profile: profile.name == 'Moved')
+    await manager.rotate_proxy(proxy_id=proxy_id, with_open_profiles=True)
+    events = manager.history.list_events(opened.profile_id)
+    assert [(event.event.value, event.geo.ip) for event in events] == [('exit_changed', '198.51.100.9')]
+    assert manager.history.list_events(closed.profile_id) == manager.history.list_events(moved.profile_id) == []
 
 
 @pytest.mark.parametrize('is_deleted', [False, True])

@@ -33,6 +33,7 @@ from antidetect.constants import (
 )
 from antidetect.exit_renewal import ExitRenewal
 from antidetect.geo import GeoLocator
+from antidetect.history import ProfileHistory
 from antidetect.launcher import BrowserSession, ExitMovedError, Launcher
 from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
@@ -50,6 +51,7 @@ from antidetect.structures import (
     BrowserKind,
     ExitChange,
     ExitFailure,
+    ExitState,
     FamilyKind,
     GeoInfo,
     HeadlessMode,
@@ -141,6 +143,7 @@ class ProfileManager:
         self.writer: ProfileWriter = ProfileWriter(self.store)
         self.leftovers: Leftovers = Leftovers(self.store)
         self.jobs: set[asyncio.Task[object]] = set()
+        self.history: ProfileHistory = ProfileHistory(self.store)
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
         self.tab_interval_s: float = 1.0
@@ -594,7 +597,15 @@ class ProfileManager:
                 with_open_profiles=with_open_profiles,
             )
 
-            return await self._wait_new_ip(proxy_id=proxy_id, old_ip=old_ip)
+            entry = await self._wait_new_ip(proxy_id=proxy_id, old_ip=old_ip)
+            for profile in self.list_open_profiles(proxy_id):
+                if not self.is_proxy_changed(profile):
+                    self.history.add_exit(
+                        profile_id=profile.profile_id,
+                        geo=entry.check.geo,
+                    )
+
+            return entry
 
     async def _renew_shared_exit(
         self,
@@ -674,6 +685,12 @@ class ProfileManager:
             headless=session.plan.headless,
             has_proxy=bool(session.plan.proxy),
         )
+        self.history.add_start(
+            plan=session.plan,
+            proxy_check=session.proxy_check,
+            browser_version=session.browser_version,
+            started_at=session.started_at,
+        )
 
     async def _launch(
         self,
@@ -740,6 +757,10 @@ class ProfileManager:
 
         except BaseException:
             await Launcher.close(session)
+            self.history.add_stop(
+                profile_id=profile.profile_id,
+                started_at=session.started_at,
+            )
             raise
 
         return session
@@ -772,6 +793,9 @@ class ProfileManager:
         """
         Emit news about the exit IP of a running profile.
         """
+        watcher: ExitWatcher = self.sticky.watcher_by_id[profile_id]
+        if watcher.report.state is not ExitState.SILENT:
+            self.history.add_exit(profile_id=profile_id, geo=watcher.geo)
         self._emit(
             profile_id=profile_id,
             status=ProfileStatus.RUNNING,
@@ -820,6 +844,10 @@ class ProfileManager:
             await Launcher.close(session)
 
         finally:
+            self.history.add_stop(
+                profile_id=profile_id,
+                started_at=session.started_at,
+            )
             self._emit(profile_id=profile_id, status=ProfileStatus.STOPPED, message='')
             is_throwaway: bool = (
                 session.profile.throwaway
@@ -1078,6 +1106,7 @@ class ProfileManager:
                     profile_id=profile.profile_id,
                     changes=changes | exit_changes,
                 )
+            self.history.add_reset(profile.profile_id)
         if old_path:
             await asyncio.to_thread(self._delete_folder, old_path)
 
