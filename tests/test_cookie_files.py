@@ -128,6 +128,7 @@ def test_parse_repairs_fields(parser, fields, cookie):
         ({'partitionKey': {'topLevelSite': 'https://shop.example'}}, True),
         ({'partitionKey': 'https://shop.example', 'domain': 'shop.example'}, False),
         ({'partitionKey': 'https://shop.example', 'domain': '.id.shop.example'}, False),
+        ({'partitionKey': 'https://shop.example', '_crHasCrossSiteAncestor': 'yes'}, True),
     ],
 )
 def test_parse_partitioned(parser, fields, has_ancestor):
@@ -152,6 +153,7 @@ def test_parse_empty_partition(parser, partition):
         ({'expirationDate': 'tomorrow'}, 'its date is not a number'),
         ({'expirationDate': '01/21/2027'}, 'its date is not a number'),
         ({'expirationDate': float('nan')}, 'its date is not a number'),
+        pytest.param({'expirationDate': 10**400}, 'its date is not a number', id='date with 400 zeros'),
         ({'domain': 'https://shop.example/'}, 'its domain is not a host name'),
         ({'domain': 'shop.example:8080'}, 'its domain is not a host name'),
         ({'domain': 'shop..example'}, 'its domain is not a host name'),
@@ -170,6 +172,7 @@ def test_parse_empty_partition(parser, partition):
         ({'name': '', 'value': ''}, 'it has no name and no value'),
         ({'value': 5}, 'its name or value is not a text'),
         ({'partitionKey': 'shop.example'}, 'its partition key is not a site'),
+        ({'partitionKey': 'https://\ud83d.example'}, 'its partition key is not a site'),
     ],
 )
 def test_parse_skips_bad_cookies(parser, fields, reason):
@@ -179,6 +182,21 @@ def test_parse_skips_bad_cookies(parser, fields, reason):
 
     assert [cookie.name for cookie in parsed.cookies] == ['good']
     assert [(skipped.item, skipped.reason) for skipped in parsed.skipped] == [(2, reason)]
+
+
+def test_skipped_cookie_has_clean_name(parser):
+    """Половина эмодзи в имени или домене: в ответе API и в терминале ей места нет, раньше из-за неё падал весь импорт."""
+    [skipped] = parser.parse_items([{'name': 'a\ud83d', 'value': '1', 'domain': '\udc00.example'}]).skipped
+
+    assert (skipped.name, skipped.domain) == ('a?', '?.example')
+
+
+@pytest.mark.parametrize('origins', [None, 5, True, {}])
+def test_parse_odd_origins(parser, origins):
+    """Вместо списка origins что угодно: cookies файла годны и без него."""
+    parsed = parser.parse_source({'cookies': [{'name': 'a', 'value': '1', 'domain': 'shop.example'}], 'origins': origins})
+
+    assert (len(parsed.cookies), parsed.storage_count) == (1, 0)
 
 
 def test_parse_last_twin_wins(parser):
@@ -207,6 +225,8 @@ def test_parse_last_twin_wins(parser):
         ('Cookie: sid=invented-login', 'This is a Cookie header: it does not say which site a cookie belongs to. Export JSON or cookies.txt.'),
         ('socks5://user:pass@203.0.113.10:1080', 'This is not a file with cookies.'),
         ('<!doctype html><title>shop</title>', 'This is not a file with cookies.'),
+        pytest.param('[' * 200_000, 'There are no cookies in this JSON.', id='too deep for json'),
+        pytest.param('[' + '1' * 5000 + ']', 'There are no cookies in this JSON.', id='too long number'),
     ],
 )
 def test_parse_refuses_other_texts(parser, text, error):

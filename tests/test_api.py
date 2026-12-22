@@ -958,11 +958,23 @@ def test_bad_cookies_named_good_saved(client, browser: FakeBrowser):
     assert (answer.status_code, answer.json()) == (200, {'saved': 0, 'skipped': [{**refusal, 'item': 1}]})
 
 
+@pytest.mark.parametrize('is_text', [False, True])
+def test_half_of_emoji_is_named(client, browser: FakeBrowser, is_text: bool):
+    """Половина эмодзи в имени, списком или текстом файла: cookie пропущена с причиной, а не ошибка сервера."""
+    client.put('/api/profiles/shop-1', json={})
+    cookies = [make_cookie('sid'), make_cookie('a\ud83d')]
+    body = json.dumps({'cookies': json.dumps(cookies) if is_text else cookies})
+    answer = client.put('/api/profiles/shop-1/cookies', content=body, headers={'Content-Type': 'application/json'})
+    refusal = {'item': 2, 'name': 'a?', 'domain': 'shop.example', 'reason': 'it has a character that browsers refuse'}
+    assert (answer.status_code, answer.json()) == (200, {'saved': 1, 'skipped': [refusal]})
+
+
 @pytest.mark.parametrize(('method', 'query', 'body', 'status', 'code', 'text'), [
     ('PUT', '', {'cookies': f'sid={SECRET}; lang=en'}, 400, 'bad_cookies', 'This is a Cookie header'),
     ('PUT', '', {'cookies': '[{"name": "sid",'}, 400, 'bad_cookies', 'This JSON is broken at line 1'),
     ('PUT', '', {'cookies': ''}, 400, 'bad_cookies', 'no cookies in an empty text'),
     ('PUT', '', {'cookies': [{'sid': SECRET}]}, 400, 'bad_cookies', 'Item 1 of this JSON is not a cookie'),
+    pytest.param('PUT', '', {'cookies': '[' * 200_000}, 400, 'bad_cookies', 'no cookies in this JSON', id='deep JSON'),
     ('PUT', '', {'cookies': [SECRET]}, 422, 'invalid_request', 'valid dictionary'),
     ('PUT', '', {'cookies': [], 'replase': True}, 422, 'invalid_request', 'Known: bound_sites, cookies'),
     ('GET', '?site=my shop', None, 422, 'invalid_request', 'is not a site. Write one like shop.example.'),

@@ -114,7 +114,7 @@ class CookieFileParser:
             else:
                 date = float(raw_date)
 
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise BadCookieError('its date is not a number') from None
 
         if not isfinite(date):
@@ -139,7 +139,11 @@ class CookieFileParser:
         if not site:
             return None, False
 
-        if not isinstance(site, str) or '://' not in site:
+        if (
+                not isinstance(site, str)
+                or '://' not in site
+                or re.search(COOKIE_REFUSED_PATTERN, site)
+        ):
             raise BadCookieError('its partition key is not a site')
 
         site = site.rstrip('/')
@@ -147,7 +151,7 @@ class CookieFileParser:
             top_host: str = site.partition('://')[2].partition(':')[0]
             has_ancestor = host != top_host and not host.endswith(f'.{top_host}')
 
-        return site, has_ancestor
+        return site, bool(has_ancestor)
 
     @staticmethod
     def _check_text(name: str, value: str, path: str):
@@ -236,6 +240,13 @@ class CookieFileParser:
             has_cross_site_ancestor=has_ancestor,
         )
 
+    @staticmethod
+    def _generate_shown_text(raw_text: JsonValue) -> str:
+        """
+        Generate the text that names a cookie, half of an emoji '\\ud83d' has no place in an answer.
+        """
+        return str(raw_text or '')[:80].encode(errors='replace').decode()
+
     def _parse_cookies(
         self,
         raw_cookies: list[RawCookie],
@@ -255,8 +266,8 @@ class CookieFileParser:
             except BadCookieError as error:
                 skipped.append(SkippedCookie(
                     item=raw_cookie.item,
-                    name=str(raw_cookie.name)[:80],
-                    domain=str(raw_cookie.domain or '')[:80],
+                    name=self._generate_shown_text(raw_cookie.name),
+                    domain=self._generate_shown_text(raw_cookie.domain),
                     reason=str(error),
                 ))
                 continue
@@ -339,7 +350,8 @@ class CookieFileParser:
             items = content.get('cookies')
             if 'origins' in content:
                 cookie_format = CookieFormat.PLAYWRIGHT
-                storage_count = len(content['origins'] or [])
+                origins: JsonValue = content['origins']
+                storage_count = len(origins) if isinstance(origins, list) else 0
         if not isinstance(items, list):
             raise CookieFormatError('There are no cookies in this JSON.')
 
@@ -361,6 +373,10 @@ class CookieFileParser:
                 f'This JSON is broken at line {error.lineno}, column {error.colno}. '
                 'Export it again.',
             ) from None
+
+        except (RecursionError, ValueError):
+            # Trap: json has no JSONDecodeError for 200 000 '[' and for a number of 5000 digits.
+            raise CookieFormatError('There are no cookies in this JSON.') from None
 
         parsed: ParsedCookies = self._parse_content(content)
         if not parsed.cookies and not parsed.skipped:
