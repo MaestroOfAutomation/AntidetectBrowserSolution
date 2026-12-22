@@ -233,9 +233,13 @@ class Launcher:
         port_path: Path = user_data_dir / DEVTOOLS_PORT_FILE
         started_at: float = monotonic()
         while monotonic() - started_at < self.cdp_wait_s:
-            lines: list[str] = []
-            if port_path.exists():
-                lines = port_path.read_text(encoding='utf-8').split()
+            try:
+                lines: list[str] = port_path.read_text(encoding='utf-8').split()
+
+            except OSError:
+                # Windows says '[Errno 13] Permission denied' while Chrome renames the file.
+                lines = []
+
             if len(lines) >= 2:
                 return f'ws://127.0.0.1:{lines[0]}{lines[1]}'
 

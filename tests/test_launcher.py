@@ -252,6 +252,23 @@ async def test_forbidden_sandbox_explained(
         await (session.__aenter__() if is_async else asyncio.to_thread(session.__enter__))
 
 
+async def test_busy_port_file_read_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Chrome в Windows ещё ставит файл порта на место, и чтение отвечает отказом: запуск ждёт, а не падает."""
+    (tmp_path / 'DevToolsActivePort').write_text('9222\n/devtools/browser/1')
+    read_text = Path.read_text
+    refusals = [PermissionError(13, 'Permission denied'), FileNotFoundError(2, 'No such file or directory')]
+
+    def read_busy(port_path: Path, encoding: str) -> str:
+        if refusals:
+            raise refusals.pop()
+
+        return read_text(port_path, encoding=encoding)
+
+    monkeypatch.setattr(Path, 'read_text', read_busy)
+    cdp_url = await Launcher(Settings()).read_cdp_url(tmp_path)
+    assert cdp_url == 'ws://127.0.0.1:9222/devtools/browser/1'
+
+
 @pytest.mark.filterwarnings('ignore:Sites can still notice')
 @pytest.mark.parametrize('is_async', [True, False])
 async def test_display_known_before_preferences(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool):
