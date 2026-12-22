@@ -24,6 +24,8 @@ elif [ -d venv ] && ! venv/bin/python -c "$IS_NEW_ENOUGH" 2>/dev/null; then
 fi
 
 if [ ! -d venv ] || [ -n "$venv_problem" ]; then
+    # run.sh of 1.x activated the venv: python3 is the one that goes away with it, the next may be older.
+    PATH="${PATH#"${VIRTUAL_ENV:-venv}/bin:"}"
     python_command=''
     for candidate in "${PYTHON:-}" python3 python3.15 python3.14 python3.13 python3.12 python3.11; do
         if [ -n "$candidate" ] && command -v "$candidate" >/dev/null \

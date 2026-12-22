@@ -34,6 +34,8 @@ dependencies = [
     "aiohttp>=3.14,<4",
     "aiohttp-socks>=0.12,<1",
     "loguru>=0.8,<0.9",
+    # Windows has no time zone database: zoneinfo.available_timezones() is empty there.
+    "tzdata; sys_platform == 'win32'",
     # fastapi 0.165.1 passes arguments to opentelemetry._logs.get_logger that 1.46.0 refuses.
     "opentelemetry-api<1.46",
 ]
@@ -62,7 +64,7 @@ version = {attr = "antidetect.__version__"}
 include = ["antidetect*"]
 
 [tool.setuptools.package-data]
-antidetect = ["devices.json", "gui/*.svg", "icons/*", "legacy/*.md"]
+antidetect = ["devices.json", "device_axes.json", "mac_axes.json", "windows_identity.json", "gui/*.svg", "gui/*.css", "gui/*.md", "icons/*", "legacy/*.md"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -152,6 +152,48 @@ def test_convert_renames_on_name_clash(legacy_path: Path):
     assert sorted(profile.name for profile in store.list_profiles()) == ['shop', 'work', 'work 2']
 
 
+@pytest.mark.parametrize('saved_count', [0, 1, 2])
+def test_killed_convert_goes_on(legacy_path: Path, monkeypatch: pytest.MonkeyPatch, saved_count: int):
+    """Перенос убили посередине или прямо перед записью итога: следующий старт доделывает его без двойников."""
+    save_profile = Store.save_profile
+    write_atomic = Store.write_atomic
+    saved_names = []
+
+    def save_until_killed(store: Store, profile: Profile) -> Profile:
+        if len(saved_names) == saved_count:
+            raise KeyboardInterrupt
+
+        saved_names.append(profile.name)
+
+        return save_profile(store, profile)
+
+    def write_until_killed(path: Path, text: str):
+        if path.name == 'legacy.json':
+            raise KeyboardInterrupt
+
+        write_atomic(path=path, text=text)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Store, 'save_profile', save_until_killed)
+        patch.setattr(Store, 'write_atomic', staticmethod(write_until_killed))
+        with pytest.raises(KeyboardInterrupt):
+            convert(legacy_path)
+    store, _ = convert(legacy_path)
+    assert sorted(profile.name for profile in store.list_profiles()) == ['shop', 'work']
+    assert store.settings.legacy_converted == 2
+    assert convert(legacy_path)[1] == []
+
+
+def test_two_programs_convert_once(legacy_path: Path):
+    """GUI и скрипт стартуют на папке 1.x вместе: переносит один, второй видит его профили."""
+    stores = [Store(legacy_path), Store(legacy_path)]
+    for store in stores:
+        store.load()
+    converted = [LegacyConverter(store).convert() for store in stores]
+    assert [len(profiles) for profiles in converted] == [2, 0]
+    assert len(stores[1].list_profiles()) == 2
+
+
 class Planted:
     """Объект, который при распаковке pickle вызвал бы eval."""
 

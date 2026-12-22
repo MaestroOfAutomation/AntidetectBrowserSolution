@@ -75,6 +75,22 @@ def test_guard_without_token_checks_origin(origin: str, status_code: int):
     assert response.status_code == status_code
 
 
+@pytest.mark.parametrize(
+    ('headers', 'status_code'),
+    [
+        ({'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'image'}, 403),
+        ({'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'iframe'}, 403),
+        ({'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'document'}, 200),
+        ({'Sec-Fetch-Site': 'none', 'Sec-Fetch-Dest': 'document'}, 200),
+        ({'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Dest': 'image'}, 200),
+        ({'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'empty', 'Origin': 'http://localhost:3000'}, 200),
+    ],
+)
+def test_guard_hides_app_from_foreign_page(headers: dict[str, str], status_code: int):
+    """Картинка и рамка чужого сайта приходят без Origin и получают 403, ссылка с него открывает окно."""
+    assert make_client(None).get('/', headers=headers).status_code == status_code
+
+
 def test_guard_closes_foreign_page_websocket():
     """Вебсокет CDP без CORS: скрипт без Origin подключается, страница чужого сайта — нет."""
     client = make_client(None)

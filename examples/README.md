@@ -1,0 +1,48 @@
+# Examples
+
+Short scripts, one task each. Every script stands alone: copy it into your project and change the
+names at its top. Pages are `example.com`, proxies are from a range that no one uses.
+
+The scripts drive the profiles of the running app, so start it first, `antidetect gui` or
+`antidetect gui --no-show`. Then install the client that a script needs:
+
+```bash
+pip install playwright patchright requests
+npm install playwright patchright puppeteer-core
+```
+
+The browser comes from the app: skip `playwright install`. The scripts in `library/` need no app, only
+`pip install antidetect`.
+
+| Task | File | Command |
+|---|---|---|
+| Connect with Playwright, Python | [connect_playwright.py](python/connect_playwright.py) | `python examples/python/connect_playwright.py` |
+| Connect with Patchright, Python | [connect_patchright.py](python/connect_patchright.py) | `python examples/python/connect_patchright.py` |
+| Connect with Playwright, Node | [connect_playwright.mjs](node/connect_playwright.mjs) | `node examples/node/connect_playwright.mjs` |
+| Connect with Patchright, Node | [connect_patchright.mjs](node/connect_patchright.mjs) | `node examples/node/connect_patchright.mjs` |
+| Connect with Puppeteer | [connect_puppeteer.mjs](node/connect_puppeteer.mjs) | `node examples/node/connect_puppeteer.mjs` |
+| Start and stop a profile with curl | [start_stop.sh](bash/start_stop.sh) | `bash examples/bash/start_stop.sh` |
+| Create a profile once, use it again on every run | [keep_profile.py](python/keep_profile.py) | `python examples/python/keep_profile.py` |
+| Create, list, copy and delete profiles with curl | [profiles.sh](bash/profiles.sh) | `bash examples/bash/profiles.sh` |
+| One job in many profiles, three browsers at a time | [many_profiles.py](python/many_profiles.py) | `python examples/python/many_profiles.py` |
+| The same in Node | [many_profiles.mjs](node/many_profiles.mjs) | `node examples/node/many_profiles.mjs` |
+| Log in by hand in a window, then work without it | [manual_login.py](python/manual_login.py) | `python examples/python/manual_login.py` |
+| New IP and new fingerprint | [new_identity.py](python/new_identity.py) | `python examples/python/new_identity.py` |
+| Visit once as a new Windows computer | [throwaway.py](python/throwaway.py) | `python examples/python/throwaway.py` |
+| Read a page as text and act by references | [read_page.py](python/read_page.py) | `python examples/python/read_page.py` |
+| The same in Node | [read_page.mjs](node/read_page.mjs) | `node examples/node/read_page.mjs` |
+| Try again when a proxy is down | [retry_proxy.py](python/retry_proxy.py) | `python examples/python/retry_proxy.py` |
+| The same with Puppeteer | [retry_proxy.mjs](node/retry_proxy.mjs) | `node examples/node/retry_proxy.mjs` |
+| Python library: a saved profile without the app | [saved_profile.py](library/saved_profile.py) | `python examples/library/saved_profile.py` |
+| Python library: many profiles at once, async | [many_profiles.py](library/many_profiles.py) | `python examples/library/many_profiles.py` |
+| Python library: make, find, copy, reset, delete | [manage_profiles.py](library/manage_profiles.py) | `python examples/library/manage_profiles.py` |
+
+- `connect_*` and `start_stop.sh` open the profile `shop-1`. Make it in the app or run `keep_profile.py`
+  first.
+- `headless=true` is for profiles on `abs`. Google Chrome and Chromium tell sites that they have no
+  window: take it out of the address there, or write `headless=virtual` on a Linux server.
+- The app has a token? Set it for the scripts: `export ANTIDETECT_TOKEN=<token>`.
+- There is no example for Selenium. It works only past the filter of the app, and its ChromeDriver adds
+  variables such as `cdc_adoQpoasnfa76pfcZLmcfl_Array` to the window of every page.
+
+What a script should and should not do: [docs/agents.md](../docs/agents.md).

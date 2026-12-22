@@ -26,6 +26,9 @@ if exist venv if not defined VENV_PROBLEM (
     if errorlevel 1 set "VENV_PROBLEM=The venv has Python older than 3.11"
 )
 
+rem run.bat of 1.x activated the venv: python is the one that goes away with it, the next may be older.
+if defined VENV_PROBLEM if exist venv\Scripts\deactivate.bat call venv\Scripts\deactivate.bat
+
 set "NEED_VENV="
 if not exist venv set "NEED_VENV=1"
 if defined VENV_PROBLEM set "NEED_VENV=1"

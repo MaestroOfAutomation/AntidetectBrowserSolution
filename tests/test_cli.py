@@ -11,6 +11,7 @@ from antidetect import __version__
 from antidetect.__main__ import main_gui
 from antidetect.browser import ChromeSetup
 from antidetect.cli import Cli
+from antidetect.manager import ProfileManager
 
 
 def run_cli(monkeypatch: pytest.MonkeyPatch, data_path: Path, *argv: str, stdin: str = '') -> str:
@@ -21,6 +22,13 @@ def run_cli(monkeypatch: pytest.MonkeyPatch, data_path: Path, *argv: str, stdin:
     Cli().run(['--data', str(data_path), *argv])
 
     return output.getvalue()
+
+
+def read_session_id(data_path: Path) -> str:
+    """Id сессии профиля Shop, с которым он запустится."""
+    manager = ProfileManager(data_path)
+
+    return manager.sticky.determine_login(manager.store.get_profile('Shop')).session_id
 
 
 def test_cli_adds_proxies_and_creates_profiles(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
@@ -34,6 +42,14 @@ def test_cli_adds_proxies_and_creates_profiles(monkeypatch: pytest.MonkeyPatch, 
     assert 'secret' not in listed
     proxies = run_cli(monkeypatch, tmp_path, 'proxies')
     assert proxies.count('1.2.3.4:1080') == 1
+
+
+def test_created_profile_takes_default_browser(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, abs_state):
+    """create без --browser даёт скачанный abs, а без него Google Chrome, как в 2.10."""
+    for has_abs, browser in {False: 'chrome', True: 'abs'}.items():
+        abs_state(has_abs=has_abs)
+        run_cli(monkeypatch, tmp_path / browser, 'create', 'Shop')
+        assert f' {browser} ' in run_cli(monkeypatch, tmp_path / browser, 'list')
 
 
 def test_proxies_add_reads_file_not_stdin(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
@@ -51,6 +67,7 @@ def test_proxies_add_reads_file_not_stdin(monkeypatch: pytest.MonkeyPatch, tmp_p
     [
         (('start', 'missing'), 'error: No profile missing\n'),
         (('create', 'Shop', '--proxy', 'socks4://1.2.3.4:1080'), 'error: Unsupported proxy type socks4'),
+        (('sticky', 'missing'), 'error: No profile missing\n'),
     ],
 )
 def test_cli_error_exits_1_without_traceback(
@@ -67,6 +84,39 @@ def test_cli_error_exits_1_without_traceback(
     assert stop.value.code == 1
     assert error in stderr.getvalue()
     assert 'Traceback' not in stderr.getvalue()
+
+
+def test_sticky_command_shows_and_switches(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """sticky показывает состояние, включает сессию с шаблоном и не печатает пароль."""
+    run_cli(monkeypatch, tmp_path, 'create', 'Shop', '--sticky', '--proxy', 'http://bob:secret@proxy.example:80')
+    assert run_cli(monkeypatch, tmp_path, 'sticky', 'Shop').startswith('unknown ')
+    template = '{user}:{password}_s-{session}'
+    turned_on = run_cli(monkeypatch, tmp_path, 'sticky', 'Shop', 'on', '--template', template)
+    assert turned_on.startswith('active ')
+    assert 'secret' not in turned_on + run_cli(monkeypatch, tmp_path, 'list')
+    assert run_cli(monkeypatch, tmp_path, 'sticky', 'Shop', 'on', '--template', '').startswith('unknown ')
+    assert run_cli(monkeypatch, tmp_path, 'sticky', 'Shop', 'off').startswith('off ')
+
+
+def test_reset_command_tells_about_ip(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """reset чистит несколько профилей и говорит про адрес каждого, --keep-ip оставляет сессию."""
+    stderr = io.StringIO()
+    monkeypatch.setattr('sys.stderr', stderr)
+    run_cli(monkeypatch, tmp_path, 'create', 'Shop', '--sticky', '--proxy', 'http://customer-bob:secret@pr.oxylabs.io:7777')
+    run_cli(monkeypatch, tmp_path, 'create', 'Ads')
+    login = read_session_id(tmp_path)
+    kept = run_cli(monkeypatch, tmp_path, 'reset', 'Shop', '--keep-ip')
+    assert kept == 'Reset Shop. No new exit IP: it stays as you asked.\n'
+    assert read_session_id(tmp_path) == login
+    lines = run_cli(monkeypatch, tmp_path, 'reset', 'Shop', 'Ads').splitlines()
+    assert lines == [
+        'Reset Shop. New exit IP at the next start: a new session of http://pr.oxylabs.io:7777.',
+        'Reset Ads. No proxy: sites see the IP of this computer.',
+    ]
+    assert read_session_id(tmp_path) != login
+    with pytest.raises(SystemExit):
+        run_cli(monkeypatch, tmp_path, 'reset', 'Shop', 'missing')
+    assert 'error: No profile missing' in stderr.getvalue()
 
 
 def test_create_taken_name_adds_no_proxy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
@@ -185,3 +235,22 @@ def test_gui_script_native_with_pywebview(
     monkeypatch.setattr(Cli, 'run', lambda cli, arguments: runs.append(arguments))
     main_gui()
     assert runs == [argv]
+
+
+def test_open_host_needs_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """--host 0.0.0.0 без токена открыл бы профили всей сети: команда отказывает и называет --token."""
+    stderr = io.StringIO()
+    monkeypatch.setattr('sys.stderr', stderr)
+    monkeypatch.setattr('antidetect.cli.CONTAINER_MARK_PATHS', ())
+    monkeypatch.delenv('ANTIDETECT_TOKEN', raising=False)
+    with pytest.raises(SystemExit) as stop:
+        run_cli(monkeypatch, tmp_path, 'gui', '--host', '0.0.0.0', '--no-show')
+    assert stop.value.code == 1
+    assert '--token' in stderr.getvalue()
+
+
+def test_list_survives_missing_proxy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Прокси профиля пропал из пула: список профилей работает и говорит об этом."""
+    run_cli(monkeypatch, tmp_path, 'create', 'Shop', '--proxy', 'socks5://203.0.113.5:1080')
+    (tmp_path / 'proxies.json').write_text('[]', encoding='utf-8')
+    assert 'proxy is gone' in run_cli(monkeypatch, tmp_path, 'list')
