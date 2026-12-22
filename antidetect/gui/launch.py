@@ -76,11 +76,10 @@ class ProfileStarter:
             return None
 
         setup: ChromeSetup = ChromeSetup(self.store.settings)
-        screen: tuple[int, int] | None = setup.determine_screen(
-            profile=profile,
-            headless=True,
+        screen: tuple[int, int] | None = setup.determine_headless_screen(
+            profile,
         )
-        if screen == setup.determine_screen(profile=profile, headless=False):
+        if not screen:
             return None
 
         size: str = f'{screen[0]} × {screen[1]}'
@@ -172,8 +171,7 @@ class ProfileStarter:
 
     def _determine_headless(self, profile_id: str) -> HeadlessMode:
         """
-        Return the window mode that a restart keeps. A browser that shows sites it has no window
-        gets one: 'HeadlessChrome' in the User-Agent of Chrome.
+        Return the window mode that a restart keeps, a window where sites would notice none.
         """
         session: BrowserSession | None = self.state.manager.get_session(
             profile_id,
@@ -186,7 +184,7 @@ class ProfileStarter:
 
         return (
             session.plan.headless
-            and ChromeSetup(self.store.settings).is_identity_native(
+            and ChromeSetup(self.store.settings).is_headless_hidden(
                 self.store.get_profile(profile_id),
             )
         )

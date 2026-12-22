@@ -74,13 +74,13 @@ class ConnectDialog:
         Add the start without a window for a browser that hides it from sites.
         """
         setup: ChromeSetup = ChromeSetup(self.state.manager.store.settings)
-        if not setup.is_identity_native(profile):
+        if not setup.is_headless_hidden(profile):
             return
 
         headless_switch: ui.switch = ui.switch('Start without a window')
         headless_switch.bind_value(self, 'is_headless').props('dense')
         headless_switch.on_value_change(self._show_code)
-        if setup.is_other_mac(profile):
+        if setup.determine_headless_screen(profile):
             ui.label(NO_WINDOW_TEXT).classes('hint')
 
     def show(self, profile_id: str):

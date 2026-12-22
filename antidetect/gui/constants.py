@@ -88,7 +88,9 @@ RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
     StartRisk.WINDOW: 'Sites can take it for a new device. Use one way for one account.',
 }
 OWN_IP_PLACE = 'Your own IP and location'
-WINDOW_NEEDED_TEXT = '{count} not started: only abs hides from sites that it has no window.'
+WINDOW_NEEDED_TEXT = (
+    '{count} not started: sites can notice that their browser has no window. Start them with one.'
+)
 THROWAWAY_NOTE = 'Made by a script, vanishes after it closes. Give it another name to keep it.'
 TYPED_SETTINGS_FIELDS: frozenset[str] = frozenset({'chrome_path', 'abs_path'})
 TYPED_PROXY_FIELDS: frozenset[str] = frozenset({

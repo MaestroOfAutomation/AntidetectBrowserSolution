@@ -587,6 +587,21 @@ class ChromeSetup:
 
         return shutil.which('google-chrome') or shutil.which('google-chrome-stable')
 
+    @staticmethod
+    @lru_cache(maxsize=1)
+    def _ask_chrome_version(chrome_path: str, changed_at_ns: int) -> str:
+        """
+        Return what Chrome on Linux says about its version: 'Google Chrome 159.0.8154.110 '.
+        """
+        completed: subprocess.CompletedProcess[str] = subprocess.run(
+            [chrome_path, '--version'],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+        )
+
+        return completed.stdout
+
     def _find_chrome_version(self) -> tuple[int, ...] | None:
         """
         Find the version of the installed Google Chrome, None when it is not known.
@@ -607,14 +622,12 @@ class ChromeSetup:
                 paths: list[Path] = list(Path(chrome_path).parent.iterdir())
                 version_text = ' '.join(path.name for path in paths)
             else:
-                completed: subprocess.CompletedProcess[str] = subprocess.run(
-                    [chrome_path, '--version'],
-                    capture_output=True,
-                    text=True,
-                    timeout=5.0,
+                # An update replaces the files of /opt/google/chrome.
+                folder_path: Path = Path(chrome_path).resolve().parent
+                version_text = self._ask_chrome_version(
+                    chrome_path=chrome_path,
+                    changed_at_ns=folder_path.stat().st_mtime_ns,
                 )
-                # 'Google Chrome 159.0.8154.110 '
-                version_text = completed.stdout
 
         except (OSError, ValueError, subprocess.SubprocessError):
             return None
@@ -1839,6 +1852,50 @@ class ChromeSetup:
 
         return AbsInstallation.parse_version(version) >= SCREEN_INFO_VERSION
 
+    def is_headless_hidden(self, profile: Profile) -> bool:
+        """
+        Check if sites do not see that the browser of a profile runs without a window.
+        """
+        if self.is_identity_enabled(profile):
+            return self.is_identity_native(profile)
+
+        return sys.platform == 'linux' and self._has_screen_info(profile.browser)
+
+    @staticmethod
+    def _pick_display(profile: Profile) -> HeadlessDisplay:
+        """
+        Return the display that Chrome and Chromium show without a window.
+        """
+        return DisplayPicker(profile.seed).pick(
+            window=(profile.window_width or 0, profile.window_height or 0),
+        )
+
+    def determine_headless_screen(
+        self,
+        profile: Profile,
+    ) -> tuple[int, int] | None:
+        """
+        Return the screen that sites see only without a window, None when a window has it too.
+        """
+        if self.is_identity_enabled(profile):
+            screen: tuple[int, int] | None = self.determine_screen(
+                profile=profile,
+                headless=True,
+            )
+            window_screen: tuple[int, int] | None = self.determine_screen(
+                profile=profile,
+                headless=False,
+            )
+
+            return None if screen == window_screen else screen
+
+        if not self.is_headless_hidden(profile):
+            return None
+
+        display: HeadlessDisplay = self._pick_display(profile)
+
+        return display.width, display.height
+
     @staticmethod
     def _determine_display_window(
         plan: LaunchPlan,
@@ -1879,10 +1936,7 @@ class ChromeSetup:
         if not is_supported:
             return plan
 
-        profile: Profile = plan.profile
-        display: HeadlessDisplay = DisplayPicker(profile.seed).pick(
-            window=(profile.window_width or 0, profile.window_height or 0),
-        )
+        display: HeadlessDisplay = self._pick_display(plan.profile)
         client_hints: ClientHints | None = None
         if sys.platform != 'linux':
             version: str = self.find_browser_version(browser)

@@ -67,24 +67,30 @@ def test_script_has_own_address(state: GuiState, client: str):
 
 @needs_posix
 @pytest.mark.parametrize(
-    ('fields', 'texts', 'hidden_texts'),
+    ('is_linux', 'fields', 'texts', 'hidden_texts'),
     [
         # Другой Mac: в окне сайт видит экран этого компьютера, без окна экран нарисованного.
-        ({'browser': BrowserKind.ABS}, ['Start without a window', NO_WINDOW_TEXT], []),
-        ({'browser': BrowserKind.ABS, 'fingerprint_platform': 'windows'}, ['Start without a window'], [NO_WINDOW_TEXT]),
-        # Chrome без окна сам говорит сайту 'HeadlessChrome'.
-        ({'browser': BrowserKind.CHROME}, [], ['Start without a window', NO_WINDOW_TEXT]),
+        (False, {'browser': BrowserKind.ABS}, ['Start without a window', NO_WINDOW_TEXT], []),
+        (False, {'browser': BrowserKind.ABS, 'fingerprint_platform': 'windows'}, ['Start without a window'], [NO_WINDOW_TEXT]),
+        # Chrome на Маке без окна оставляет сайту следы.
+        (False, {'browser': BrowserKind.CHROME}, [], ['Start without a window', NO_WINDOW_TEXT]),
+        (True, {'browser': BrowserKind.CHROME}, ['Start without a window', NO_WINDOW_TEXT], []),
+        (True, {'browser': BrowserKind.CHROMIUM}, ['Start without a window', NO_WINDOW_TEXT], []),
     ],
 )
-async def test_window_switch_is_for_abs(
+async def test_window_switch_is_for_hidden_browsers(
     state: GuiState,
     host_mac: Callable,
+    host_linux: Callable,
+    is_linux: bool,
     fields: dict,
     texts: list[str],
     hidden_texts: list[str],
 ):
     """Без окна предлагаем только браузер, который это скрывает, и говорим, что увидит сайт."""
     host_mac()
+    if is_linux:
+        host_linux()
     profile = state.manager.store.save_profile(Profile(name='Shop', **fields))
     dialog = ConnectDialog(state=state, has_token=False)
     async with user_simulation(lambda: ui.button('Connect', on_click=lambda: dialog.show(profile.profile_id))) as user:

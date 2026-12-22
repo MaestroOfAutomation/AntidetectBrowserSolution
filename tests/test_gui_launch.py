@@ -91,8 +91,8 @@ def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GuiState:
 
 
 def add_profile(state: GuiState, name: str = 'Shop', **fields) -> Profile:
-    """Профиль с abs."""
-    return state.manager.store.save_profile(Profile(name=name, browser=BrowserKind.ABS, **fields))
+    """Профиль, по умолчанию с abs."""
+    return state.manager.store.save_profile(Profile(name=name, **{'browser': BrowserKind.ABS} | fields))
 
 
 def replace_download(state: GuiState, monkeypatch: pytest.MonkeyPatch, error: Exception | None = None) -> list[str]:
@@ -225,24 +225,30 @@ async def test_row_says_no_window(state: GuiState, headless: HeadlessMode, reaso
 
 
 @pytest.mark.parametrize(
-    ('browser', 'headless', 'kept'),
+    ('is_linux', 'browser', 'headless', 'kept'),
     [
-        (BrowserKind.ABS, False, False),
-        (BrowserKind.ABS, True, True),
-        # Chrome без окна говорит сайту 'HeadlessChrome': после смены браузера окно возвращается.
-        (BrowserKind.CHROME, True, False),
-        (BrowserKind.CHROME, 'virtual', 'virtual'),
+        (False, BrowserKind.ABS, False, False),
+        (False, BrowserKind.ABS, True, True),
+        # Chrome на Маке без окна оставляет сайту следы: после смены браузера окно возвращается.
+        (False, BrowserKind.CHROME, True, False),
+        (False, BrowserKind.CHROME, 'virtual', 'virtual'),
+        (True, BrowserKind.CHROME, True, True),
+        (True, BrowserKind.CHROMIUM, True, True),
     ],
 )
 async def test_restart_keeps_window_mode(
     state: GuiState,
     monkeypatch: pytest.MonkeyPatch,
     host_mac: Callable,
+    host_linux: Callable,
+    is_linux: bool,
     browser: BrowserKind,
     headless: HeadlessMode,
     kept: HeadlessMode,
 ):
     """Перезапуск открывает профиль так же, как он работал: с окном или без."""
+    if is_linux:
+        host_linux()
     monkeypatch.setattr(ChromeSetup, 'find_abs_path', lambda self: '/abs/abs')
     monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
     profile = add_profile(state)
@@ -661,9 +667,23 @@ async def test_other_way_of_start_asks(
         await wait_until(lambda: state.manager.modes == [headless], 'Профиль не открылся')
 
 
+@needs_posix
+async def test_chrome_without_window_has_other_screen(state: GuiState, host_linux: Callable, ready_abs: None):
+    """У Chrome на Linux без окна свой экран, в окне экран компьютера: о смене способа запуск спрашивает."""
+    host_linux()
+    profile = add_seen_profile(state, name='Shop', browser=BrowserKind.CHROME)
+    starter = ProfileStarter(state)
+    async with user_simulation(lambda: ui.button('Run', on_click=lambda: starter.start(profile.profile_id, headless=True))) as user:
+        await user.open('/')
+        user.find('Run').click()
+        await user.should_see('Start Shop without a window?')
+        assert state.manager.modes == []
+
+
 @pytest.mark.parametrize(
     'fields',
     [
+        {'browser': BrowserKind.CHROME},
         {'fingerprint_platform': 'windows'},
         {'device': 'host'},
         {'device': 'macbook-air-136-m4-16', 'fingerprint_config': {'screen_width': 1920, 'screen_height': 1080}},

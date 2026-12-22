@@ -219,7 +219,7 @@ class ProfilesPage(TablePage):
         )
         self.tag_filter: list[str] = []
         self.alike_by_id: dict[str, AlikeProfiles] = {}
-        self.is_headless_hidden: bool = False
+        self.windowless_browsers: frozenset[BrowserKind] = frozenset()
         self.new_profile_id: str | None = None
         self.seen_download: str = ''
         self.seen_stopping_ids: list[str] = []
@@ -254,8 +254,12 @@ class ProfilesPage(TablePage):
         """
         Check if sites do not see that a profile runs without a window.
         """
-        return self.is_headless_hidden and ChromeSetup.is_identity_enabled(
-            profile,
+        if profile.browser not in self.windowless_browsers:
+            return False
+
+        return (
+            profile.browser is not BrowserKind.ABS
+            or ChromeSetup.is_identity_enabled(profile)
         )
 
     def _generate_match_cells(self, profile: Profile, row: dict) -> dict:
@@ -347,7 +351,7 @@ class ProfilesPage(TablePage):
         Redraw the table, the counts and the tag filter, or the form of the first profile.
         """
         profiles: list[Profile] = self.store.list_profiles()
-        self.is_headless_hidden = self.state.is_headless_hidden()
+        self.windowless_browsers = self.state.list_windowless_browsers()
         self._show_alike()
         self.first_run_box.set_visibility(not profiles)
         self.table.set_visibility(bool(profiles))
@@ -562,7 +566,7 @@ class ProfilesPage(TablePage):
 
     async def _start_headless(self, profile_ids: list[str]):
         """
-        Start profiles without a window, those on Chrome and Chromium stay closed.
+        Start profiles without a window, those that sites would notice stay closed.
         """
         profiles: list[Profile] = list(filter(
             self._can_start_headless,

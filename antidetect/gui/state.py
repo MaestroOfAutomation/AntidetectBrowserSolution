@@ -158,14 +158,16 @@ class GuiState:
         """
         return bool(self.abs_target or self.manager.store.settings.abs_path)
 
-    def is_headless_hidden(self) -> bool:
+    def list_windowless_browsers(self) -> frozenset[BrowserKind]:
         """
-        Check if the abs in use hides from sites that it runs without a window.
+        Return the browsers in use that hide from sites that they run without a window.
         """
-        draft: Profile = Profile(name='', browser=BrowserKind.ABS)
+        setup: ChromeSetup = ChromeSetup(self.manager.store.settings)
 
-        return ChromeSetup(self.manager.store.settings).is_identity_native(
-            draft,
+        return frozenset(
+            browser
+            for browser in BrowserKind
+            if setup.is_headless_hidden(Profile(name='', browser=browser))
         )
 
     def determine_default_browser(self) -> BrowserKind:

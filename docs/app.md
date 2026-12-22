@@ -168,8 +168,9 @@ seen its old device. Google Chrome and Chromium always show this computer.
 
 ### Start without a window
 
-On abs a profile can run without a window: **Start without a window** in its menu, or under **More** for all
-selected ones. **Stop** closes it as usual, a restart keeps it without a window.
+On abs, and on Linux in Google Chrome and Chromium too, a profile can run without a window: **Start without a
+window** in its menu, or under **More** for all selected ones. **Stop** closes it as usual, a restart keeps it
+without a window.
 
 <p>
 <picture>
@@ -179,8 +180,9 @@ selected ones. **Stop** closes it as usual, a restart keeps it without a window.
 </p>
 
 A profile that shows another Mac has the screen of this computer in a window and the screen of that Mac without
-one: use one way for one account. Google Chrome and Chromium tell sites that they have no window, so they
-always get one.
+one, and Google Chrome and Chromium get a screen of their own without a window: use one way for one account. On
+macOS and Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that Google Chrome
+and Chromium have no window, so there they always get one.
 
 ### Questions before a start
 

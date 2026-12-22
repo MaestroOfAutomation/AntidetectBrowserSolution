@@ -214,6 +214,17 @@ def host_mac(monkeypatch: pytest.MonkeyPatch) -> Callable:
     return set_host
 
 
+@pytest.fixture
+def host_linux(monkeypatch: pytest.MonkeyPatch) -> Callable[[tuple[int, ...]], None]:
+    """Компьютер с Linux и версия его Google Chrome."""
+
+    def set_host(version: tuple[int, ...] = (159, 0, 8154, 110)):
+        monkeypatch.setattr(sys, 'platform', 'linux')
+        monkeypatch.setattr(ChromeSetup, '_find_chrome_version', lambda _: version)
+
+    return set_host
+
+
 async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
     """Копирует байты из одного сокета в другой до конца потока."""
     while chunk := await reader.read(1024):

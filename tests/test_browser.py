@@ -494,6 +494,22 @@ def test_chrome_version_found(
     assert setup.find_browser_version(BrowserKind.CHROME) == version_text
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='Скрипт вместо Chrome запускается не на Windows')
+def test_chrome_asked_once_for_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Список профилей спрашивает версию при каждой перерисовке, а Chrome на Linux запускается ради неё целиком. Обновление меняет папку браузера."""
+    chrome_path, asked_path = tmp_path / 'Application' / 'chrome', tmp_path / 'asked'
+    chrome_path.parent.mkdir()
+    chrome_path.write_text(f'#!/bin/sh\necho x >> "{asked_path}"\necho "Google Chrome 159.0.8154.110 "\n')
+    chrome_path.chmod(0o755)
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    setup = ChromeSetup(Settings(chrome_path=str(chrome_path)))
+    assert FIND_CHROME_VERSION(setup) == FIND_CHROME_VERSION(setup) == (159, 0, 8154, 110)
+    assert asked_path.read_text().count('x') == 1
+    os.utime(chrome_path.parent, ns=(1, 1))
+    assert FIND_CHROME_VERSION(setup) == (159, 0, 8154, 110)
+    assert asked_path.read_text().count('x') == 2
+
+
 def test_broken_preferences_replaced(tmp_path: Path):
     """Битый Preferences заменяется нашими настройками, как это делает и сам Chrome."""
     preferences_path = tmp_path / 'Default' / 'Preferences'
@@ -1537,6 +1553,20 @@ def test_display_in_physical_pixels():
     assert ChromeSetup._generate_screen_info(display) == (
         '--screen-info={3360x2100 devicePixelRatio=2 workAreaTop=60 workAreaBottom=160}'
     )
+
+
+@pytest.mark.parametrize(('system', 'version', 'browser', 'is_hidden'), [
+    ('linux', '159.0.8154.110', BrowserKind.CHROME, True),
+    ('linux', '156.0.8078.4', BrowserKind.CHROMIUM, True),
+    ('linux', '135.0.7049.42', BrowserKind.CHROME, False),
+    ('linux', None, BrowserKind.CHROME, False),
+    ('darwin', '159.0.8154.110', BrowserKind.CHROME, False),
+    ('win32', '159.0.8154.110', BrowserKind.CHROMIUM, False),
+])
+def test_missing_window_hidden(set_windowless: Callable, system: str, version: str | None, browser: BrowserKind, is_hidden: bool):
+    """Без окна сайты не отличают от обычного только Chrome на Linux."""
+    set_windowless(system, version=version)
+    assert ChromeSetup(Settings()).is_headless_hidden(Profile(name='Shop', browser=browser)) is is_hidden
 
 
 @pytest.mark.parametrize(('system', 'words'), [('linux', []), ('darwin', ['can still notice']), ('win32', ['can still notice'])])

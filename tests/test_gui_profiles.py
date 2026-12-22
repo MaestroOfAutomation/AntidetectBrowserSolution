@@ -53,18 +53,26 @@ async def test_refused_delete_does_not_stop_others(
 
 @needs_posix
 @pytest.mark.parametrize(
-    ('abs_version', 'offered_names'),
-    [('159.0.8154.113-1', {'Mac', 'Windows'}), ('159.0.8154.110-1', set())],
+    ('system', 'offered_names'),
+    [
+        ('mac', {'Mac', 'Windows'}),
+        ('mac with old abs', set()),
+        ('linux', {'Own Chrome'}),
+        ('linux with old Chrome', set()),
+    ],
 )
-async def test_headless_start_is_for_abs(
+async def test_headless_start_is_for_hidden_browsers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     host_mac: Callable,
-    abs_version: str,
+    host_linux: Callable,
+    system: str,
     offered_names: set[str],
 ):
-    """Без окна запускается только abs, который это скрывает: остальные выбранные остаются закрытыми, и сказано почему."""
-    host_mac(abs_version=abs_version)
+    """Без окна запускается только браузер, который это скрывает: остальные выбранные остаются закрытыми, и сказано почему."""
+    host_mac(abs_version='159.0.8154.110-1' if system != 'mac' else '159.0.8154.113-1')
+    if 'linux' in system:
+        host_linux((135, 0, 7049, 42) if 'old' in system else (159, 0, 8154, 110))
     state = GuiState(ProfileManager(tmp_path))
     for name, fields in {
         'Mac': {'browser': BrowserKind.ABS},
@@ -91,4 +99,4 @@ async def test_headless_start_is_for_abs(
         if offered_names:
             await page._start_headless(page.list_selected_ids())
             assert starts == [(offered_names, True)]
-            assert toasts == [WINDOW_NEEDED_TEXT.format(count=2)]
+            assert toasts == [WINDOW_NEEDED_TEXT.format(count=4 - len(offered_names))]
