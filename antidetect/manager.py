@@ -830,6 +830,35 @@ class ProfileManager:
             message=text,
         )
 
+    async def _delete_files(self, profile: Profile):
+        """
+        Delete a profile whose browser is closed, with its folder and the proxy of a throwaway one.
+        """
+        profile_path: Path = self.store.determine_profile_path(profile)
+        metal_cache: MetalCache = MetalCache(profile_path / BROWSER_DIR)
+        self.store.forget_profile(profile.profile_id)
+        self.store.delete_throwaway_proxies()
+        # Chrome leaves thousands of files, deleting them here would stop every relay.
+        await asyncio.to_thread(metal_cache.delete)
+        await asyncio.to_thread(shutil.rmtree, profile_path, ignore_errors=True)
+        self.state_by_id.pop(profile.profile_id, None)
+
+    async def _delete_throwaway(self, profile: Profile):
+        """
+        Delete a throwaway profile, but not one that got a name since its start.
+        """
+        try:
+            saved_profile: Profile = self.store.reload_profile(
+                profile.profile_id,
+            )
+
+        except ProfileNotFoundError as error:
+            logger.warning('Throwaway profile not deleted', error=str(error))
+            return
+
+        if saved_profile.throwaway:
+            await self._delete_files(profile)
+
     async def _track_worker(self, session: BrowserSession, restore_tabs: bool):
         """
         Save open tabs while the browser runs, then clean up after it closes.
@@ -844,6 +873,10 @@ class ProfileManager:
                         session=session,
                         saved_tabs=saved_tabs,
                     )
+
+            except ProfileNotFoundError as error:
+                logger.warning('Tabs are no longer saved', error=str(error))
+                restore_tabs = False
 
             except Exception:
                 logger.exception('Failed to save tabs', profile_id=profile_id)
@@ -872,17 +905,13 @@ class ProfileManager:
             await Launcher.close(session)
 
         finally:
+            self._emit(profile_id=profile_id, status=ProfileStatus.STOPPED, message='')
             self.history.add_stop(
                 profile_id=profile_id,
                 started_at=session.started_at,
             )
-            self._emit(profile_id=profile_id, status=ProfileStatus.STOPPED, message='')
-            is_throwaway: bool = (
-                session.profile.throwaway
-                and self.store.reload_profile(profile_id).throwaway
-            )
-            if is_throwaway:
-                await self._delete_files(session.profile)
+            if session.profile.throwaway:
+                await self._delete_throwaway(session.profile)
 
     def _raise_if_stopped(self, profile: Profile, stop_count: int):
         """
@@ -1231,19 +1260,6 @@ class ProfileManager:
             await asyncio.to_thread(self._delete_folder, old_path)
 
         return exit_change
-
-    async def _delete_files(self, profile: Profile):
-        """
-        Delete a profile whose browser is closed, with its folder and the proxy of a throwaway one.
-        """
-        profile_path: Path = self.store.determine_profile_path(profile)
-        metal_cache: MetalCache = MetalCache(profile_path / BROWSER_DIR)
-        self.store.forget_profile(profile.profile_id)
-        self.store.delete_throwaway_proxies()
-        # Chrome leaves thousands of files, deleting them here would stop every relay.
-        await asyncio.to_thread(metal_cache.delete)
-        await asyncio.to_thread(shutil.rmtree, profile_path, ignore_errors=True)
-        self.state_by_id.pop(profile.profile_id, None)
 
     async def delete_profile(self, profile_id: str, is_cleanup: bool = False):
         """

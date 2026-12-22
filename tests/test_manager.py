@@ -1,12 +1,13 @@
 import asyncio
 import os
+import shutil
 import socket
 import sys
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from patchright.async_api import Error as PlaywrightError
@@ -97,10 +98,11 @@ async def start_fake(
     tmp_path: Path,
     pages: list[FakePage],
     headless: bool,
+    is_throwaway: bool = False,
 ) -> tuple[Profile, BrowserSession]:
     """Запускает профиль Shop с подставной сессией вместо Chrome."""
     manager.tab_interval_s = 0.01
-    profile = manager.store.save_profile(Profile(name='Shop'))
+    profile = manager.store.save_profile(Profile(name='Shop', throwaway=is_throwaway))
     session = make_session(tmp_path, profile, pages=pages, headless=headless)
 
     async def launch(**_) -> BrowserSession:
@@ -124,6 +126,42 @@ def test_session_knows_build_of_abs(tmp_path: Path, host_mac: Callable, browser:
     host_mac(abs_version='159.0.8154.113-2')
     session = make_session(tmp_path, Profile(name='Shop', browser=browser), pages=[], headless=False)
     assert session.browser_version == version
+
+
+@pytest.mark.parametrize('is_throwaway', [False, True])
+async def test_deleted_folder_of_open_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_throwaway: bool):
+    """Папку открытого профиля удалили руками: вкладки больше не сохраняем, и профиль останавливается без ошибки."""
+    manager = ProfileManager(tmp_path)
+    pages = [FakePage('https://a.example/')]
+    profile, session = await start_fake(
+        manager,
+        monkeypatch,
+        tmp_path,
+        pages=pages,
+        headless=False,
+        is_throwaway=is_throwaway,
+    )
+    await asyncio.sleep(0.05)
+    shutil.rmtree(manager.store.determine_profile_path(profile))
+    save = Mock(wraps=manager.store.update_profile)
+    monkeypatch.setattr(manager.store, 'update_profile', save)
+    for index in range(3):
+        pages.append(FakePage(f'https://{index}.example/'))
+        await asyncio.sleep(0.03)
+    assert save.call_count == 1
+    await manager.stop(profile.profile_id)
+    assert session.context.is_closed
+    assert manager.determine_status(profile.profile_id) is ProfileStatus.STOPPED
+
+
+async def test_history_error_frees_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Ошибка истории в конце браузера не оставляет профиль навсегда запущенным."""
+    manager = ProfileManager(tmp_path)
+    pages = [FakePage('https://a.example/')]
+    profile, _ = await start_fake(manager, monkeypatch, tmp_path, pages=pages, headless=False)
+    monkeypatch.setattr(manager.history, 'add_stop', Mock(side_effect=ValueError))
+    await asyncio.gather(manager.stop(profile.profile_id), return_exceptions=True)
+    assert manager.determine_status(profile.profile_id) is ProfileStatus.STOPPED
 
 
 async def test_closed_window_stops_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
