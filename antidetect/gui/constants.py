@@ -50,8 +50,8 @@ TASK_PLACEHOLDER = (
     'in green. Write down its price, the cost of delivery to {city} and the first delivery day.'
 )
 TASK_VALUES_HINT = (
-    'Words in {braces} are values: type them, take them from a list or let the AI make them up. '
-    'Passwords stay on this computer, the AI does not get them. '
+    'Words in {braces} are values: type them, take them from a list, let the AI make them up or '
+    'rent a phone number at 5sim. Passwords stay on this computer, the AI does not get them. '
     'Paying by card is not safe yet: leave card numbers out.'
 )
 CARD_WARNING = (
@@ -73,6 +73,8 @@ VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.LIST.value: 'From a list',
     ValueKind.MADE.value: 'AI makes it',
     ValueKind.PASSWORD.value: 'Random password',
+    ValueKind.NUMBER.value: '5sim number',
+    ValueKind.CODE.value: '5sim code',
 }
 LIST_PART_TITLES: dict[int, str] = {
     0: 'Whole line',
@@ -158,52 +160,63 @@ AI_OTHER_TEXT = (
 AI_KEY_DROPPED_TEXT = 'The key was for {host}. Add the key of the new address.'
 AI_LOCAL_MISSING_TEXT = 'No model server found. Start Ollama or LM Studio, then look again.'
 FIVE_SIM_KEY_URL = 'https://5sim.net/settings/security'
-WHOLE_AI_FIELDS: frozenset[str] = frozenset({'five_sim_max_numbers'})
-FIVE_SIM_NUMBER_ROWS: tuple[NumberRow, ...] = (
+NUMBER_LIMIT_ROWS: tuple[NumberRow, ...] = (
     NumberRow(
         title='Pay at most',
-        field_name='five_sim_max_price',
+        field_name='max_price',
         unit_s=1.0,
-        least=0.01,
+        least=0.001,
         most=1000.0,
+        prefix='$',
         suffix='',
-        hint='For one number, in the money of your account.',
     ),
     NumberRow(
         title='Send again after',
-        field_name='five_sim_resend_s',
+        field_name='resend_s',
         unit_s=60.0,
         least=0.0,
         most=30.0,
+        prefix='',
         suffix='min',
-        hint='No code yet: the AI asks the site to send it again. 0 turns this off.',
     ),
     NumberRow(
         title='Cancel after',
-        field_name='five_sim_wait_s',
+        field_name='wait_s',
         unit_s=60.0,
         least=0.5,
         most=30.0,
+        prefix='',
         suffix='min',
-        hint=(
-            'Still no code: the app cancels the number, 5sim returns the money. A number lives '
-            '5 to 30 minutes.'
-        ),
     ),
     NumberRow(
         title='Try numbers',
-        field_name='five_sim_max_numbers',
+        field_name='max_numbers',
         unit_s=1.0,
         least=1.0,
         most=20.0,
+        prefix='',
         suffix='',
-        hint='In one run, then the AI asks you. 5sim limits accounts that cancel very often.',
     ),
 )
-FIVE_SIM_TASK_HINT = 'A task can say its own time: wait 10 minutes for the code.'
+NUMBER_LIMITS_TEXT = (
+    'No code after {resend} min: the AI asks the site to send it again. After {wait} min the app '
+    'gives the number back, 5sim returns the money, and the AI tries another one, {count} in a '
+    'run. More of them, or one above ${price}, only after your yes.'
+)
 FIVE_SIM_TEXT = (
-    'A task in one profile can rent a number at 5sim and read its messages. The money is yours. '
-    'In several profiles at once the AI asks you for each number.'
+    'A phone number and the code that comes to it can be values of a task: write {phone} and '
+    '{code} there and choose «5sim number» and «5sim code» for them. The money is yours.'
+)
+CODE_HINT = 'The code that the site sends to {{{number}}}.'
+NUMBER_RUNS_HINT = 'Several profiles: each run asks you before it rents a number.'
+PASSWORD_HINT = (
+    'Letters, digits and these symbols. A new one for each run, you find it in the results.'
+)
+# Values that people write for a phone and its code: '{mobile}', '{sms code}', '{телефон}'.
+PHONE_NAME_PATTERN = r'phone|mobile|телефон|мобильн'
+CODE_NAME_PATTERN = (
+    r'(?:(?:sms|phone|mobile|verification|confirmation)[ _-]?)?code|sms|otp|'
+    r'код(?:[ _]из[ _]смс)?|смс'
 )
 BULK_START_CONCURRENCY = 3
 LOG_LINES_LIMIT = 500

@@ -19,6 +19,7 @@ from antidetect.ai.structures import (
     ValueKind,
     ValueSource,
 )
+from antidetect.ai.typing_check import TypingCheck
 from antidetect.ai.value_book import ValueBook
 from antidetect.ai.value_lists import ValueListError, ValueLists
 from antidetect.ai.value_maker import PasswordMaker, ValueMaker
@@ -163,15 +164,30 @@ def test_mail_copy_is_no_secret_field():
     assert ValueBook.is_card_name('cc')
 
 
-@pytest.mark.parametrize('has_symbols', [True, False])
-def test_password_fits_strict_sites(has_symbols: bool):
-    """Есть строчная, заглавная и цифра, длина точная, символы по выбору."""
-    password = PasswordMaker.make(length=16, has_symbols=has_symbols)
-    assert len(password) == 16
-    assert any(letter.islower() for letter in password)
-    assert any(letter.isupper() for letter in password)
-    assert any(letter.isdigit() for letter in password)
-    assert password.isalnum() is not has_symbols
+@pytest.mark.parametrize(('shortest', 'longest', 'symbols'), [(16, 16, '!#%*-_.'), (8, 10, ''), (20, 6, '€')])
+def test_password_fits_strict_sites(shortest: int, longest: int, symbols: str):
+    """Есть строчная, заглавная и цифра, длина в границах при любом их порядке, символы только из выбранных."""
+    source = ValueSource(kind=ValueKind.PASSWORD, length=shortest, max_length=longest, symbols=symbols)
+    passwords = [PasswordMaker.make(source) for _ in range(200)]
+    assert {len(password) for password in passwords} == set(range(min(shortest, longest), max(shortest, longest) + 1))
+    for password in passwords:
+        assert any(letter.islower() for letter in password)
+        assert any(letter.isupper() for letter in password)
+        assert any(letter.isdigit() for letter in password)
+        assert bool(set(password) & set(symbols)) is bool(symbols)
+        assert all((letter.isascii() and letter.isalnum()) or letter in symbols for letter in password)
+
+
+@pytest.mark.parametrize(('raw_source', 'expected'), [
+    ({'length': 14, 'has_symbols': True}, (14, 14, '!#%*-_.')),
+    ({'length': 20, 'has_symbols': False}, (20, 20, '')),
+    ({'length': 8, 'max_length': 12, 'symbols': '@', 'has_symbols': False}, (8, 12, '@')),
+    ({}, (12, 16, '!#%*-_.')),
+])
+def test_password_of_3_1_0_stays_the_same(raw_source: dict, expected: tuple):
+    """Задача из 3.1.0 с точной длиной и выключателем символов делает такие же пароли, как раньше."""
+    source = ValueSource.model_validate(raw_source)
+    assert (source.length, source.max_length, source.symbols) == expected
 
 
 async def test_used_value_is_not_made_again():
@@ -215,7 +231,7 @@ async def test_values_come_from_their_sources(service: AiService):
         source_by_name={
             'email': ValueSource(kind=ValueKind.LIST, list_name='emails', part=1, line_format=pairs),
             'mail password': ValueSource(kind=ValueKind.LIST, list_name='emails', part=2, line_format=pairs),
-            'password': ValueSource(kind=ValueKind.PASSWORD, length=20, has_symbols=False),
+            'password': ValueSource(kind=ValueKind.PASSWORD, length=20, max_length=20, symbols=''),
             'address': ValueSource(kind=ValueKind.MADE, wish='A home in London'),
         },
     )
@@ -280,3 +296,83 @@ def test_new_profiles_need_their_browser(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(AbsInstallation, 'determine_target', lambda self: None)
     with pytest.raises(NewProfilesError, match=reason):
         ProfileMaker(ProfileManager(tmp_path)).check(NewProfiles(browser=browser))
+
+
+PEOPLE_VALUES = {
+    'mobile': '7700900123',
+    'home': '+447911123456',
+    'work': '+375291234567',
+    'email': 'ann.smith@mail.example',
+    'login': 'annsmith',
+    'birth': '11.12.1990',
+    'address': '10 Green Street, London',
+}
+
+
+@pytest.mark.parametrize(('text', 'name'), [
+    ('770900123', 'mobile'),
+    ('700900123', 'mobile'),
+    ('77009001233', 'mobile'),
+    ('7700900132', 'mobile'),
+    ('791112345', 'home'),
+    ('+44791112356', 'home'),
+    ('29123567', 'work'),
+    ('annsmith@mail.example', 'email'),
+    ('annsmth', 'login'),
+])
+def test_slip_of_a_model_is_found(text: str, name: str):
+    """Модель переписала значение руками и потеряла цифру или букву: видно, какое это значение."""
+    assert TypingCheck.find_slip(text=text, text_by_name=PEOPLE_VALUES) == name
+
+
+@pytest.mark.parametrize('text', [
+    '7700900123',
+    '07700 900123',
+    '+447700900123',
+    '7911123456',
+    '80291234567',
+    '900123',
+    '7123456789',
+    'ann.smith',
+    'annsmith1',
+    '12/11/1990',
+    '1990-12-11',
+    '10 Green St, London',
+    'London',
+    '{mobile}',
+])
+def test_other_form_is_no_slip(text: str):
+    """Номер с кодом страны и без, часть адреса, дата в другом порядке: это не ошибки."""
+    assert TypingCheck.find_slip(text=text, text_by_name=PEOPLE_VALUES) is None
+
+
+@pytest.mark.parametrize(('text', 'kept', 'is_kept'), [
+    ('7700900123', '+44 7700 900123', True),
+    ('+447700900123', '07700 900123', True),
+    ('7700900123', '770090012', False),
+    ('+44 7700 900123', '+44 7700 90012', False),
+    ('7700900123', '', False),
+    ('52797', '5279', False),
+    ('Lon', 'London', True),
+    ('sw1a1aa', 'SW1A 1AA', True),
+    ('1000', '1,000.00', True),
+    ('1000000', '1,000,000.00', True),
+    ('12345.67', '$12,345.67', True),
+    ('1.234,50', '1234.5 €', True),
+    ('99.99', '99,99', True),
+    ('25.00', '25.00', True),
+    ('25.00', '25', True),
+    ('99.99', '9999', False),
+    ('1,234.56', '123456', False),
+    ('-73.985656', '73.985656', False),
+    ('5', '05', True),
+    ('02134', '2134', False),
+    ('7700900123', '+', False),
+    ('1/2/1990', '01/02/1990', True),
+    ('1/2/1990', '12/19/90', False),
+    ('Kq7-violet!', 'Kq7-violet', False),
+    ('ann.smith@mail.example', 'annsmith@mail.example', False),
+])
+def test_field_holds_what_was_typed(text: str, kept: str, is_kept: bool):
+    """Поле показывает текст по-своему, но потерянная цифра, точка или знак видны."""
+    assert TypingCheck.is_kept(text=text, kept=kept) is is_kept

@@ -3,43 +3,45 @@ import random
 import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from time import monotonic
 from urllib.parse import urlsplit
 
-from loguru import logger
 from patchright.async_api import (
     Dialog,
     Error as PlaywrightError,
     FileChooser,
     Locator,
     Page,
+    TimeoutError as PlaywrightTimeoutError,
 )
 
 from antidetect.ai.constants import (
     ADDRESS_ANSWERS,
+    CLICK_POINT_JS,
+    DRAWN_ROLES,
     ERROR_PAGE_URL,
+    FIELD_STATE_JS,
+    FIELD_TRAITS_JS,
     FILE_ANSWERS,
     PICTURE_SIDE,
     POPUP_ROLES,
     SECRET_ANSWERS,
 )
-from antidetect.ai.five_sim import FiveSimClient, FiveSimError
+from antidetect.ai.five_sim import FiveSimError
 from antidetect.ai.page_reader import PageReader
+from antidetect.ai.phone_line import PhoneLine, PhoneLineError
 from antidetect.ai.secret_guard import SecretGuard
 from antidetect.ai.structures import (
     ActionKind,
     AgentAction,
+    FieldState,
+    FieldTraits,
     PageElement,
     PageView,
-    RentedNumber,
-    SmsLimits,
-    SmsMessage,
-    SmsOrder,
 )
+from antidetect.ai.typing_check import TypingCheck
 from antidetect.ai.value_book import ValueBook
 from antidetect.constants import DIALOG_ANSWER_MAX_S, DIALOG_ANSWER_MIN_S
 from antidetect.network import NetworkCatalog
-from antidetect.structures import utc_now
 
 
 class ActionError(RuntimeError):
@@ -48,13 +50,12 @@ class ActionError(RuntimeError):
     """
 
 
-# The actions after these need the number, the code or the words that come back.
-ANSWERED_ACTIONS: frozenset[ActionKind] = frozenset({
-    ActionKind.ASK,
-    ActionKind.RENT_NUMBER,
-    ActionKind.WAIT_SMS,
-})
-ACTION_ERRORS: tuple[type[Exception], ...] = (ActionError, FiveSimError, PlaywrightError)
+ACTION_ERRORS: tuple[type[Exception], ...] = (
+    ActionError,
+    FiveSimError,
+    PhoneLineError,
+    PlaywrightError,
+)
 
 
 class ActionRunner:
@@ -67,9 +68,7 @@ class ActionRunner:
         task_text: str,
         reader: PageReader,
         guard: SecretGuard,
-        sms: FiveSimClient | None,
-        sms_limits: SmsLimits,
-        on_number: Callable[[RentedNumber], None],
+        phone: PhoneLine | None,
         ask_person: Callable[..., Awaitable[str]],
     ):
         self.task_text: str = task_text
@@ -77,20 +76,13 @@ class ActionRunner:
         self.reader: PageReader = reader
         self.book: ValueBook = reader.book
         self.guard: SecretGuard = guard
-        self.sms: FiveSimClient | None = sms
-        self.sms_limits: SmsLimits = sms_limits
-        self.on_number: Callable[[RentedNumber], None] = on_number
+        self.phone: PhoneLine | None = phone
         self.ask_person: Callable[..., Awaitable[str]] = ask_person
-        self.order: SmsOrder | None = None
-        self.seen_sms_count: int = 0
-        self.rent_count: int = 0
-        self.is_number_used: bool = False
-        self.wait_deadline: float | None = None
-        self.is_resend_asked: bool = False
-        self.expiry_guard: asyncio.Task[None] | None = None
-        self.expiry_margin_s: float = 20.0
         self.stalled: asyncio.Task[str] | None = None
+        self.doubted_texts: set[tuple[str, str]] = set()
         self.action_timeout_ms: float = 10000.0
+        self.drawn_timeout_ms: float = 3000.0
+        self.read_timeout_ms: float = 1000.0
         self.load_timeout_ms: float = 45000.0
         self.max_wait_s: float = 30.0
         self.dialog_poll_s: float = 0.1
@@ -135,8 +127,6 @@ class ActionRunner:
         parts: list[str] = [action.do.value.replace('_', ' ')]
         if action.text:
             parts.append(action.text)
-        if action.country:
-            parts.append(action.country)
         if target:
             parts.append(f'in {target}' if action.text else target)
 
@@ -200,13 +190,33 @@ class ActionRunner:
 
         return page.locator(f'aria-ref={matches[0].ref}')
 
+    async def _click_drawn(self, page: Page, target: Locator):
+        """
+        Click a control that a page draws, a layer of its own can lie on top.
+        """
+        try:
+            await target.click(timeout=self.drawn_timeout_ms)
+
+        except PlaywrightTimeoutError:
+            point: list[float] | None = await target.evaluate(
+                CLICK_POINT_JS,
+                timeout=self.read_timeout_ms,
+            )
+            if not point:
+                raise
+
+            await page.mouse.click(*point)
+
     async def _click(self, page: Page, action: AgentAction, view: PageView):
         """
         Click an element, or a place of the screenshot.
         """
         if action.on is not None:
             target: Locator = await self._locate(page=page, action=action, view=view)
-            await target.click(timeout=self.action_timeout_ms)
+            if self._get_element(action=action, view=view).role in DRAWN_ROLES:
+                await self._click_drawn(page=page, target=target)
+            else:
+                await target.click(timeout=self.action_timeout_ms)
             return
 
         if action.x is None or action.y is None:
@@ -236,23 +246,81 @@ class ActionRunner:
         )
         self.guard.on_trust(host, question)
 
-    async def _type(self, page: Page, action: AgentAction, view: PageView):
+    def _doubt(self, action: AgentAction, view: PageView, question: str):
         """
-        Type a text into a field in place of what it holds.
+        Stop an action that looks wrong, the same one goes through when the model repeats it.
         """
-        field: Locator = await self._locate(page=page, action=action, view=view)
-        if self.guard.list_secrets(action.text):
-            # The form of a payment or of an ad is a frame of another site. about:blank has no host.
-            frame_host: str = await field.evaluate('() => location.hostname')
-            await self._ask_secret(
-                text=action.text,
-                host=frame_host or urlsplit(page.url).hostname or '',
-            )
-            field = await self._locate(page=page, action=action, view=view)
+        # The next code of a site is another text with the same name.
         text: str = self.book.fill(action.text)
-        digits: str = ''.join(letter for letter in text if letter.isdigit())
-        if self.order and len(digits) > 5 and self.order.phone.endswith(digits.lstrip('0')):
-            self.is_number_used = True
+        doubt: tuple[str, str] = (self._get_element(action=action, view=view).name, text)
+        if doubt not in self.doubted_texts:
+            self.doubted_texts.add(doubt)
+            raise ActionError(question)
+
+    def _check_copy(self, action: AgentAction, view: PageView):
+        """
+        Stop a value that the model has copied by hand with a slip: '770900123' of '7700900123'.
+        """
+        open_texts: dict[str, str] = {
+            name: text
+            for name, text in self.book.text_by_name.items()
+            if not self.book.is_secret(name)
+        }
+        name: str | None = TypingCheck.find_slip(text=action.text, text_by_name=open_texts)
+        if name:
+            self._doubt(
+                action=action,
+                view=view,
+                question=(
+                    f'this is {{{name}}} with a slip, nothing is typed: write its name, '
+                    f'{{{name}}}, and the browser types the value. Is it another text, give it '
+                    'once more'
+                ),
+            )
+
+    @staticmethod
+    def _fit(text: str, traits: FieldTraits) -> str:
+        """
+        Return a text as its field takes it, a phone without signs where they have no place.
+        """
+        has_room: bool = traits.max_length < 0 or len(text) <= traits.max_length
+        if TypingCheck.is_phone(text) and (traits.kind == 'number' or not has_room):
+            text = re.sub(r'\D', '', text)
+        if 0 <= traits.max_length < len(text):
+            raise ActionError(
+                f'nothing is typed: the field takes {traits.max_length} characters, the text has '
+                f'{len(text)}. Type it in a shorter form, such as a phone number without the code '
+                'of its country',
+            )
+
+        return text
+
+    async def _find_loss(self, field: Locator, text: str) -> FieldState | None:
+        """
+        Return what a field holds when that is not the text typed into it.
+        """
+        try:
+            values: list | None = await field.evaluate(
+                FIELD_STATE_JS,
+                timeout=self.read_timeout_ms,
+            )
+
+        except PlaywrightError:
+            # The page has drawn the field again or has gone on to the next one.
+            return None
+
+        if not values:
+            return None
+
+        state: FieldState = FieldState(*values)
+        is_kept: bool = TypingCheck.is_kept(text=text, kept=state.text)
+
+        return None if is_kept or TypingCheck.is_in_row(text=text, state=state) else state
+
+    async def _fill(self, page: Page, field: Locator, text: str) -> FieldState | None:
+        """
+        Type a text in place of what a field holds, return what it holds instead.
+        """
         try:
             await field.fill(text, timeout=self.action_timeout_ms)
 
@@ -263,7 +331,99 @@ class ActionRunner:
 
             await field.click(timeout=self.action_timeout_ms)
             await page.keyboard.type(text)
+            return None
+
+        return await self._find_loss(field=field, text=text)
+
+    async def _fill_surely(self, page: Page, field: Locator, text: str) -> FieldState | None:
+        """
+        Type a text, once more when a page that still loads has lost letters of it.
+        """
+        state: FieldState | None = await self._fill(page=page, field=field, text=text)
+        if not state or not TypingCheck.is_safe_to_repeat(text=text, state=state):
+            return state
+
+        return await self._fill(page=page, field=field, text=text)
+
+    async def _type_digits(self, page: Page, field: Locator, text: str) -> FieldState | None:
+        """
+        Type a code that has a field for each digit: the page moves the focus by itself.
+        """
+        await field.click(timeout=self.action_timeout_ms)
+        await page.keyboard.type(text)
+
+        return await self._find_loss(field=field, text=text)
+
+    def _generate_loss(self, action: AgentAction, text: str, state: FieldState) -> str:
+        """
+        Generate what a model has to know about a field that holds another text.
+        """
+        if not state.text:
+            return (
+                'the field is empty after it. Go on if the page has taken the text, else type it '
+                'again'
+            )
+
+        if len(state.text) == 1:
+            return (
+                'the fields after it do not hold the whole text. Look at them and type what is '
+                'missing, one character a field'
+            )
+
+        is_secret: bool = bool(self.guard.list_secrets(action.text))
+        shown: str = f'"{state.text[:80]}"'
+        if is_secret:
+            shown = f'{len(state.text)} characters of {len(text)}'
+
+        return (
+            f'the field holds {shown} after it. Go on if that is right, else type it in another '
+            'form'
+        )
+
+    async def _type(self, page: Page, action: AgentAction, view: PageView) -> str:
+        """
+        Type a text in place of what a field holds, a number and a code come to it by themselves.
+        """
+        self._check_copy(action=action, view=view)
+        field: Locator = await self._locate(page=page, action=action, view=view)
+        if self.guard.list_secrets(action.text):
+            # The form of a payment or of an ad is a frame of another site. about:blank has no host.
+            frame_host: str = await field.evaluate('() => location.hostname')
+            await self._ask_secret(
+                text=action.text,
+                host=frame_host or urlsplit(page.url).hostname or '',
+            )
+            field = await self._locate(page=page, action=action, view=view)
+        news: str = ''
+        if self.phone:
+            news = await self.phone.prepare(text=action.text, ask_person=self.ask_person)
+            # A page can draw its form again in the minutes until a message comes.
+            field = await self._locate(page=page, action=action, view=view)
+        text: str = self.book.fill(action.text)
+        traits: FieldTraits = FieldTraits(
+            *await field.evaluate(FIELD_TRAITS_JS, timeout=self.action_timeout_ms),
+        )
+        state: FieldState | None
+        if traits.max_length == 1 and len(text) > 1:
+            state = await self._type_digits(page=page, field=field, text=text)
+        else:
+            state = await self._fill_surely(
+                page=page,
+                field=field,
+                text=self._fit(text=text, traits=traits),
+            )
+        if self.phone:
+            self.phone.mark_typed(text)
         await self.reader.wait_suggestions()
+        if state:
+            loss: str = self._generate_loss(action=action, text=text, state=state)
+            self._doubt(
+                action=action,
+                view=view,
+                question=f'{news}, but {loss}' if news else loss,
+            )
+
+        return f'ok, {news}' if news else 'ok'
 
     async def _select(self, page: Page, action: AgentAction, view: PageView):
         """
@@ -355,111 +515,6 @@ class ActionRunner:
             await asyncio.wait([self.stalled], timeout=self.action_timeout_ms / 1000)
             self.stalled = None
 
-    def _report_number(self, is_open: bool):
-        """
-        Tell the run what has become of the rented number.
-        """
-        self.on_number(
-            RentedNumber(
-                order_id=self.order.order_id,
-                phone=self.order.phone,
-                product=self.order.product,
-                country=self.order.country,
-                price=self.order.price,
-                is_open=is_open,
-                has_message=self.seen_sms_count > 0,
-            ),
-        )
-
-    def _count_left_seconds(self) -> float:
-        """
-        Return how long 5sim keeps the number open.
-        """
-        return (self.order.expires - utc_now()).total_seconds() - self.expiry_margin_s
-
-    async def _guard_expiry(self):
-        """
-        Cancel the number before it expires while a run waits for the person.
-        """
-        # 5sim returns the money of a cancelled number always, of an expired one only sometimes.
-        await asyncio.sleep(max(self._count_left_seconds() + self.expiry_margin_s / 2, 0.0))
-        if self.seen_sms_count == 0:
-            self.expiry_guard = None
-            await self.give_back_number()
-
-    async def _rent_number(self, action: AgentAction) -> str:
-        """
-        Rent a phone number and give back the one before it.
-        """
-        if not self.sms:
-            raise ActionError('this run rents no numbers: ask the person for one')
-
-        if self.rent_count >= self.sms_limits.max_numbers:
-            raise ActionError(
-                f'this run has rented {self.rent_count} numbers already: ask the person whether '
-                'to rent more',
-            )
-
-        await self.give_back_number()
-        self.order = await self.sms.rent(
-            product=action.text,
-            country=action.country,
-            max_price=self.sms_limits.max_price,
-        )
-        self.rent_count += 1
-        self.is_number_used = False
-        self.is_resend_asked = False
-        self.wait_deadline = None
-        self.seen_sms_count = 0
-        self._report_number(is_open=True)
-        self.expiry_guard = asyncio.create_task(self._guard_expiry())
-        logger.info('Number rented', order_id=self.order.order_id, price=self.order.price)
-
-        self.book.text_by_name |= {
-            'phone': self.order.phone,
-            'phone_local': self.order.local_phone,
-        }
-
-        return (
-            f'rented {{phone}} = {self.order.phone}, {{phone_local}} = {self.order.local_phone} '
-            'is the same without the code of the country'
-        )
-
-    def _read_message(self, message: SmsMessage) -> str:
-        """
-        Keep the code of a message and return the message in words.
-        """
-        self.seen_sms_count += 1
-        # The next message of the same number gets the whole time again.
-        self.wait_deadline = None
-        self.is_resend_asked = False
-        if message.code:
-            self.book.text_by_name['sms_code'] = message.code
-
-        text: str = message.text or message.code
-
-        return f'message: {text}, {{sms_code}} = {message.code or "unknown"}'
-
-    async def _end_wait(self, order_id: int) -> str:
-        """
-        Cancel the number that has got no message in time.
-        """
-        if self.seen_sms_count:
-            raise ActionError('no new message has come, the number stays open')
-
-        order: SmsOrder = await self.sms.cancel(order_id)
-        if order.messages:
-            return self._read_message(order.messages[-1])
-
-        logger.info('Number cancelled without a message', order_id=order_id)
-        self._forget_number(is_open=False)
-        left_count: int = self.sms_limits.max_numbers - self.rent_count
-        advice: str = 'ask the person whether to rent more'
-        if left_count > 0:
-            advice = f'rent another one without asking, the person allows {left_count} more'
-
-        raise ActionError(f'no message in time, the number is cancelled: {advice}')
-
     def _parse_number(self, text: str) -> float:
         """
         Parse the length of a pause: '5' -> 5.0.
@@ -469,83 +524,6 @@ class ActionRunner:
 
         except ValueError:
             raise ActionError(f'{text!r} is no number of seconds') from None
-
-    def _determine_sms_wait(self, text: str, orders: str) -> float:
-        """
-        Return the wait of the settings, or the minutes that the person has named in the task.
-        """
-        # Models like to send "10" by themselves: the settings of the person come first.
-        if not text or not re.search(rf'\b{re.escape(text)}\s*[mм]', orders, re.IGNORECASE):
-            return self.sms_limits.wait_s
-
-        return self._parse_number(text) * 60
-
-    async def _wait_sms(self, action: AgentAction, orders: str) -> str:
-        """
-        Wait for the next message to the rented number, cancel the number when none comes.
-        """
-        if not self.order:
-            raise ActionError('no number is rented')
-
-        if not self.is_number_used:
-            raise ActionError('the site does not have the number yet: type it there and send it')
-
-        order_id: int = self.order.order_id
-        if self.wait_deadline is None:
-            wait_s: float = self._determine_sms_wait(text=action.text, orders=orders)
-            self.wait_deadline = monotonic() + min(wait_s, self._count_left_seconds())
-        timeout_s: float = max(self.wait_deadline - monotonic(), 0.0)
-        is_resend_ahead: bool = (
-            not self.is_resend_asked
-            and 0.0 < self.sms_limits.resend_s < timeout_s
-        )
-        if is_resend_ahead:
-            timeout_s = self.sms_limits.resend_s
-        message: SmsMessage | None = await self.sms.wait_message(
-            order_id=order_id,
-            seen_count=self.seen_sms_count,
-            timeout_s=timeout_s,
-        )
-        if message:
-            return self._read_message(message)
-
-        if is_resend_ahead:
-            self.is_resend_asked = True
-            raise ActionError(
-                'no message yet: press the button of the site that sends it again if there is '
-                'one, then wait_sms again. The number is cancelled by itself later',
-            )
-
-        return await self._end_wait(order_id)
-
-    def _forget_number(self, is_open: bool):
-        """
-        Leave a number, one that is still open stays in the run for the next start of the app.
-        """
-        if self.order:
-            self._report_number(is_open=is_open)
-        self.order = None
-        if self.expiry_guard:
-            self.expiry_guard.cancel()
-            self.expiry_guard = None
-
-    async def give_back_number(self):
-        """
-        Close the order of the rented number, without a message its money comes back.
-        """
-        if not self.order:
-            return
-
-        order_id: int = self.order.order_id
-        is_open: bool = False
-        try:
-            await self.sms.give_back(order_id)
-
-        except FiveSimError as error:
-            logger.warning('Number not given back', order_id=order_id, error=str(error))
-            is_open = True
-
-        self._forget_number(is_open=is_open)
 
     async def _open(self, page: Page, action: AgentAction):
         """
@@ -573,7 +551,7 @@ class ActionRunner:
             )
         await page.goto(url, wait_until='domcontentloaded', timeout=self.load_timeout_ms)
 
-    async def _run(self, action: AgentAction, view: PageView, orders: str) -> str:
+    async def _run(self, action: AgentAction, view: PageView) -> str:
         """
         Run one action and return its outcome in words.
         """
@@ -583,7 +561,7 @@ class ActionRunner:
         elif action.do is ActionKind.CLICK:
             await self._click(page=page, action=action, view=view)
         elif action.do is ActionKind.TYPE:
-            await self._type(page=page, action=action, view=view)
+            return await self._type(page=page, action=action, view=view)
         elif action.do is ActionKind.SELECT:
             await self._select(page=page, action=action, view=view)
         elif action.do is ActionKind.UPLOAD:
@@ -601,25 +579,24 @@ class ActionRunner:
             await self.reader.page.bring_to_front()
         elif action.do is ActionKind.DIALOG:
             await self._answer_dialog(page=page, action=action)
-        elif action.do is ActionKind.RENT_NUMBER:
-            return await self._rent_number(action)
-        elif action.do is ActionKind.WAIT_SMS:
-            return await self._wait_sms(action=action, orders=orders)
+        elif action.do is ActionKind.NEW_NUMBER:
+            if not self.phone:
+                raise ActionError('this task rents no numbers: ask the person for one')
+
+            return await self.phone.take_another()
         elif action.do is ActionKind.ASK:
             answer: str = await self.ask_person(action.text)
-            if self.rent_count >= self.sms_limits.max_numbers:
-                self.rent_count = 0
 
             return f'the person says: {answer}'
 
         return 'ok'
 
-    async def run(self, action: AgentAction, view: PageView, orders: str) -> str:
+    async def run(self, action: AgentAction, view: PageView) -> str:
         """
         Run one action, stop waiting for it when the browser shows a window over the page.
         """
         task: asyncio.Task[str] = asyncio.create_task(
-            self._run(action=action, view=view, orders=orders),
+            self._run(action=action, view=view),
         )
         try:
             while not task.done():
@@ -667,7 +644,7 @@ class ActionRunner:
         """
         Return why an action planned for an earlier state of the page must not run any more.
         """
-        if last_action.do in ANSWERED_ACTIONS:
+        if last_action.do is ActionKind.ASK:
             return 'they depend on this answer'
 
         page: Page = await self.reader.get_page()

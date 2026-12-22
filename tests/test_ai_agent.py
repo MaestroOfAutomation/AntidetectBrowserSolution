@@ -5,10 +5,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from patchright.async_api import (
+    Error as PlaywrightError,
+    TimeoutError as PlaywrightTimeoutError,
+)
 
 from antidetect.ai.actions import ActionError, ActionRunner
 from antidetect.ai.agent import Agent, RunSlot
-from antidetect.ai.constants import ERROR_PAGE_URL
+from antidetect.ai.constants import ERROR_PAGE_URL, FIELD_STATE_JS, FIELD_TRAITS_JS
 from antidetect.ai.model import ModelError
 from antidetect.ai.secret_guard import SecretGuard
 from antidetect.ai.site_book import SiteBook
@@ -22,7 +26,6 @@ from antidetect.ai.structures import (
     PageView,
     RunEntry,
     RunStatus,
-    SmsLimits,
     TalkEntry,
     TalkKind,
     Verdict,
@@ -53,7 +56,6 @@ def make_view(names: tuple[str, ...], url: str = 'https://shop.example/', text: 
     return PageView(url=url, text=text or '\n'.join(names), elements=elements)
 
 
-LIMITS = SmsLimits(max_price=1.0, wait_s=180.0, resend_s=60.0, max_numbers=3)
 LOGIN_VIEW = make_view(('Email', 'Password', 'Log in'))
 HOME_VIEW = make_view(('Log out',))
 
@@ -104,7 +106,7 @@ def done_actions(monkeypatch: pytest.MonkeyPatch) -> list[AgentAction]:
     """Действия, которые дошли до браузера."""
     actions: list[AgentAction] = []
 
-    async def run(self: ActionRunner, action: AgentAction, view: PageView, orders: str) -> str:
+    async def run(self: ActionRunner, action: AgentAction, view: PageView) -> str:
         actions.append(action)
         if action.do == 'ask':
             return f'the person: {await self.ask_person(action.text)}'
@@ -140,9 +142,7 @@ def make_agent(
         model=model,
         reader=reader,
         guard=SecretGuard(book=reader.book, find_trusted_hosts=list, on_trust=print),
-        sms=None,
-        sms_limits=LIMITS,
-        on_number=lambda number: None,
+        phone=None,
         max_cost_usd=0.5,
         rules='Refuse newsletters',
         sites=sites or SiteBook(tmp_path / 'sites.json'),
@@ -170,9 +170,7 @@ def make_actions(
             find_trusted_hosts=lambda: trusted_hosts,
             on_trust=lambda host, question: trusted_hosts.append(host),
         ),
-        sms=None,
-        sms_limits=LIMITS,
-        on_number=None,
+        phone=None,
         ask_person=ask_person,
     )
 
@@ -304,7 +302,7 @@ async def test_local_address_needs_a_yes(answer: str, is_open: bool):
     action = AgentAction(do='open', text='http://192.168.1.1/')
     for _ in range(2):
         with contextlib.nullcontext() if is_open else pytest.raises(ActionError, match='does not open'):
-            await actions.run(action=action, view=HOME_VIEW, orders=answer)
+            await actions.run(action=action, view=HOME_VIEW)
     assert len(field.given) == (2 if is_open else 0)
     assert questions == ['192.168.1.1 is on this computer or in its network. Open it?']
 
@@ -316,7 +314,7 @@ async def test_file_of_the_computer_never_opens():
     actions = make_actions(reader)
     for url in ('file:///etc/passwd', 'chrome://settings/'):
         with pytest.raises(ActionError, match='not open to tasks'):
-            await actions.run(action=AgentAction(do='open', text=url), view=HOME_VIEW, orders=url)
+            await actions.run(action=AgentAction(do='open', text=url), view=HOME_VIEW)
 
 
 async def test_changed_page_stops_the_plan(tmp_path: Path, done_actions: list[AgentAction], monkeypatch):
@@ -502,13 +500,32 @@ def test_names_of_what_is_found_fit_all_profiles(tmp_path: Path, name: str, gene
 class StubField:
     """Поле и вкладка сразу: помнит, что в него ввели и что открыли."""
 
-    def __init__(self, url: str, frame_host: str = ''):
+    def __init__(self, url: str, frame_host: str = '', kind: str = 'text', max_length: int = -1):
         self.url: str = url
         self.frame_host: str = frame_host
+        self.traits: list = [kind, max_length]
+        self.show = str
+        self.row_text: str = ''
+        self.has_focus: bool = True
+        self.keyboard = SimpleNamespace(type=self._press_keys)
         self.given: list[str] = []
 
-    async def evaluate(self, script: str) -> str:
-        """Сайт фрейма, в котором стоит поле."""
+    async def _press_keys(self, text: str):
+        """Клавиши идут в поле с фокусом."""
+        self.given.append(f'keys {text}')
+
+    async def click(self, timeout: float):
+        """Ставит фокус."""
+        self.given.append('click')
+
+    async def evaluate(self, script: str, timeout: float = 0.0) -> str | list:
+        """Сайт фрейма, в котором стоит поле, его тип с длиной или то, что в нём видно."""
+        if script == FIELD_TRAITS_JS:
+            return self.traits
+
+        if script == FIELD_STATE_JS:
+            return [self.show(self.given[-1].removeprefix('keys ')), self.row_text, self.has_focus]
+
         return self.frame_host
 
     async def fill(self, text: str, timeout: float):
@@ -564,13 +581,207 @@ async def test_password_goes_into_no_address_of_a_page(text: str, is_open: bool)
     actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text=orders)
     action = AgentAction(do='open', text=text)
     if is_open:
-        await actions.run(action=action, view=LOGIN_VIEW, orders=orders)
+        await actions.run(action=action, view=LOGIN_VIEW)
         assert len(field.given) == 1
         return
 
     with pytest.raises(ActionError, match='only the task'):
-        await actions.run(action=action, view=LOGIN_VIEW, orders=orders)
+        await actions.run(action=action, view=LOGIN_VIEW)
     assert not field.given
+
+
+@pytest.mark.parametrize(('max_length', 'given'), [
+    (1, ['click', 'keys 52797']),
+    (6, ['52797']),
+    (-1, ['52797']),
+])
+async def test_code_with_a_field_for_each_digit(max_length: int, given: list[str]):
+    """Поля по одной цифре: код печатается клавишами, страница сама ведёт фокус дальше."""
+    field = StubField(url='https://shop.example/', max_length=max_length)
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    await actions.run(AgentAction(do='type', on=1, text='52797'), view=LOGIN_VIEW)
+    assert field.given == given
+
+
+async def test_copied_value_with_a_slip_is_stopped():
+    """Модель вписала номер цифрами и потеряла одну: в поле ничего не ушло, а повтор значит, что так и надо."""
+    field = StubField(url='https://shop.example/')
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    actions.book.text_by_name['mobile'] = '7700900123'
+    action = AgentAction(do='type', on=1, text='770900123')
+    with pytest.raises(ActionError, match=r'this is \{mobile\} with a slip'):
+        await actions.run(action, view=LOGIN_VIEW)
+    assert not field.given
+    await actions.run(action, view=LOGIN_VIEW)
+    assert field.given == ['770900123']
+
+
+async def test_field_that_loses_a_digit():
+    """Страница ещё грузилась и съела цифру: набрано ещё раз, и со второго раза поле верное."""
+    field = StubField(url='https://shop.example/')
+    field.show = lambda text: text if len(field.given) > 1 else text[:-1]
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    await actions.run(AgentAction(do='type', on=1, text='7700900123'), view=LOGIN_VIEW)
+    assert field.given == ['7700900123'] * 2
+
+
+@pytest.mark.parametrize(('text', 'kept', 'has_focus', 'question'), [
+    ('ls', '', True, 'the field is empty after it'),
+    ('ann@mail.example, bob@mail.example', 'bob@mail.example', True, 'the field holds "bob@mail.example"'),
+    ('52797', '5', False, 'one character a field'),
+])
+async def test_page_that_takes_the_text_out(text: str, kept: str, has_focus: bool, question: str):
+    """Терминал, метки через запятую, код по цифре: второй ввод удвоил бы текст, решает модель."""
+    field = StubField(url='https://shop.example/')
+    field.show, field.has_focus = lambda given: kept, has_focus
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    with pytest.raises(ActionError, match=question):
+        await actions.run(AgentAction(do='type', on=1, text=text), view=LOGIN_VIEW)
+    assert field.given == [text]
+
+
+@pytest.mark.parametrize(('row_text', 'is_whole'), [('52797', True), ('52797ann@mail.example', True), ('5279', False)])
+@pytest.mark.parametrize('max_length', [1, -1])
+async def test_digits_of_a_code_are_counted(max_length: int, row_text: str, is_whole: bool):
+    """Код по цифре сверяется по всем полям сразу, есть у них maxlength или нет."""
+    field = StubField(url='https://shop.example/', max_length=max_length)
+    field.show, field.row_text, field.has_focus = lambda given: '5', row_text, False
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    with contextlib.nullcontext() if is_whole else pytest.raises(ActionError, match='one character a field'):
+        await actions.run(AgentAction(do='type', on=1, text='52797'), view=LOGIN_VIEW)
+    assert field.given == (['click', 'keys 52797'] if max_length == 1 else ['52797'])
+
+
+async def test_drawn_editor_gets_the_text_once():
+    """Редактор, который страница рисует сама, берёт только клавиши: читать в нём нечего."""
+    async def refuse(text: str, timeout: float):
+        raise PlaywrightError('Element is not an <input>, <textarea> or [contenteditable] element')
+
+    field = StubField(url='https://shop.example/')
+    field.fill, field.show = refuse, lambda given: ''
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    await actions.run(AgentAction(do='type', on=1, text='hello'), view=LOGIN_VIEW)
+    assert field.given == ['click', 'keys hello']
+
+
+@pytest.mark.parametrize(('text', 'shown'), [
+    ('ann@mail.example', '"ann@mail.exampl"'),
+    ('{password}', '9 characters of 10'),
+])
+async def test_field_that_shows_another_text(text: str, shown: str):
+    """Поле держит не то: модель узнаёт об этом один раз, а пароль ей не показан."""
+    field = StubField(url='https://shop.example/')
+    field.show = lambda given: given[:-1]
+    actions = make_field_actions(field, answers=[], trusted_hosts=['shop.example'], task_text='')
+    action = AgentAction(do='type', on=1, text=text)
+    with pytest.raises(ActionError, match=f'the field holds {shown} after it'):
+        await actions.run(action, view=LOGIN_VIEW)
+    assert await actions.run(action, view=LOGIN_VIEW) == 'ok'
+
+
+@pytest.mark.parametrize(('kind', 'max_length', 'text', 'given'), [
+    ('tel', -1, '+44 7700 900123', '+44 7700 900123'),
+    ('tel', 12, '+44 7700 900123', '447700900123'),
+    ('number', -1, '7700 900123', '7700900123'),
+    ('number', -1, '12345.67', '12345.67'),
+    ('number', -1, '-73.985656', '-73.985656'),
+    ('text', 20, 'ann@mail.example', 'ann@mail.example'),
+])
+async def test_text_fits_its_field(kind: str, max_length: int, text: str, given: str):
+    """Пробелы и плюс уходят из номера только там, где полю для них нет места."""
+    field = StubField(url='https://shop.example/', kind=kind, max_length=max_length)
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    await actions.run(AgentAction(do='type', on=1, text=text), view=LOGIN_VIEW)
+    assert field.given == [given]
+
+
+@pytest.mark.parametrize(('text', 'length'), [('+447700900123', 12), ('123456789.50', 12)])
+async def test_text_longer_than_its_field(text: str, length: int):
+    """Номер с кодом страны или сумма не влезает: обрезанным ничего не вводится, модель берёт другую форму."""
+    field = StubField(url='https://shop.example/', kind='tel', max_length=10)
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    with pytest.raises(ActionError, match=f'the field takes 10 characters, the text has {length}'):
+        await actions.run(AgentAction(do='type', on=1, text=text), view=LOGIN_VIEW)
+    assert not field.given
+
+
+@pytest.mark.parametrize(('role', 'point', 'is_clicked'), [
+    ('icon', [17.0, 22.0], True),
+    ('checkbox', [17.0, 22.0], True),
+    ('checkbox', None, False),
+    ('button', [17.0, 22.0], False),
+])
+async def test_layer_over_a_drawn_check_box(role: str, point: list[float] | None, is_clicked: bool):
+    """Галочку закрывает её же слой: щелчок идёт в него. Под чужим баннером и на кнопке вслепую не жмут."""
+    points: list[tuple[float, float]] = []
+
+    async def refuse(timeout: float):
+        raise PlaywrightTimeoutError('element is covered')
+
+    async def click(x: float, y: float):
+        points.append((x, y))
+
+    target = SimpleNamespace(
+        click=refuse,
+        evaluate=lambda script, timeout: asyncio.sleep(0, result=point),
+    )
+    page = SimpleNamespace(mouse=SimpleNamespace(click=click))
+    view = PageView(
+        url='https://shop.example/',
+        text='',
+        elements=[PageElement(1, 'e1', role, '', '', '', (), (), (10.0, 20.0, 14.0, 4.0))],
+    )
+    reader = StubReader([view])
+    reader.get_page = lambda: asyncio.sleep(0, result=page)
+    actions = make_actions(reader)
+    actions._locate = lambda **_: asyncio.sleep(0, result=target)
+    with contextlib.nullcontext() if is_clicked else pytest.raises(PlaywrightTimeoutError):
+        await actions.run(AgentAction(do='click', on=1), view=view)
+    assert points == ([(17.0, 22.0)] if is_clicked else [])
+
+
+async def test_code_comes_while_the_page_waits():
+    """Код пришёл через минуту, страница за это время нарисовала форму заново: поле ищется ещё раз."""
+    fields = [StubField(url='https://shop.example/'), StubField(url='https://shop.example/')]
+    actions = make_field_actions(fields[0], answers=[], trusted_hosts=[], task_text='')
+    typed: list[str] = []
+
+    async def prepare(text: str, ask_person) -> str:
+        actions._locate = lambda **_: asyncio.sleep(0, result=fields[1])
+        actions.book.text_by_name['code'] = '52797'
+
+        return 'the message: 52797 is your code'
+
+    actions.phone = SimpleNamespace(prepare=prepare, mark_typed=typed.append)
+    outcome = await actions.run(AgentAction(do='type', on=1, text='{code}'), view=LOGIN_VIEW)
+    assert outcome == 'ok, the message: 52797 is your code'
+    assert ([field.given for field in fields], typed) == ([[], ['52797']], ['52797'])
+
+
+async def test_doubted_number_is_with_the_site():
+    """Поле показало номер не так: модель узнаёт и это, и цену, а код после такого ввода уже ждут."""
+    field = StubField(url='https://shop.example/')
+    field.show = lambda given: given[:-1]
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    typed: list[str] = []
+
+    async def prepare(text: str, ask_person) -> str:
+        actions.book.text_by_name['mobile'] = '7700900123'
+
+        return 'rented 7700900123 for $0.07'
+
+    actions.phone = SimpleNamespace(prepare=prepare, mark_typed=typed.append)
+    with pytest.raises(ActionError, match=r'^rented 7700900123 for \$0\.07, but the field holds "770090012"'):
+        await actions.run(AgentAction(do='type', on=1, text='{mobile}'), view=LOGIN_VIEW)
+    assert typed == ['7700900123']
+
+
+async def test_new_number_needs_a_number():
+    """В задаче без номера 5sim менять нечего: модель просит номер у человека."""
+    reader = StubReader([HOME_VIEW])
+    reader.get_page = lambda: asyncio.sleep(0)
+    with pytest.raises(ActionError, match='ask the person'):
+        await make_actions(reader).run(AgentAction(do='new_number'), view=HOME_VIEW)
 
 
 @pytest.mark.parametrize(('url', 'frame_host', 'orders'), [
@@ -583,7 +794,7 @@ async def test_named_site_gets_the_password(url: str, frame_host: str, orders: s
     """Сайт из задания и его поддомены получают пароль без вопроса."""
     field = StubField(url=url, frame_host=frame_host)
     actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text=orders)
-    await actions.run(AgentAction(do='type', on=2, text='{password}'), view=LOGIN_VIEW, orders=orders)
+    await actions.run(AgentAction(do='type', on=2, text='{password}'), view=LOGIN_VIEW)
     assert field.given == [VALUES['password']]
 
 
@@ -605,7 +816,7 @@ async def test_other_site_gets_the_password_after_a_yes(url: str, frame_host: st
         task_text=orders,
     )
     for _ in range(2):
-        await actions.run(AgentAction(do='type', on=2, text='{password}'), view=LOGIN_VIEW, orders=orders)
+        await actions.run(AgentAction(do='type', on=2, text='{password}'), view=LOGIN_VIEW)
     assert field.given == [VALUES['password']] * 2
     assert len(trusted_hosts) == 1
 
@@ -624,7 +835,7 @@ async def test_refused_site_stays_refused(answer: str):
     )
     for _ in range(3):
         with pytest.raises(ActionError, match='does not give {password}'):
-            await actions.run(AgentAction(do='type', on=2, text='{password}'), view=LOGIN_VIEW, orders=orders)
+            await actions.run(AgentAction(do='type', on=2, text='{password}'), view=LOGIN_VIEW)
     assert not field.given
     assert not trusted_hosts
 

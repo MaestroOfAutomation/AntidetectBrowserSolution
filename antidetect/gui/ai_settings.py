@@ -6,7 +6,6 @@ from nicegui import ui
 from nicegui.events import ValueChangeEventArguments
 
 from antidetect.ai.constants import AI_PROVIDER_BY_NAME, RECOMMENDED_MODELS
-from antidetect.ai.five_sim import FiveSimError
 from antidetect.ai.model import ModelError
 from antidetect.ai.service import AiService
 from antidetect.ai.structures import AiProvider, ModelCheck, ModelInfo
@@ -19,14 +18,10 @@ from antidetect.gui.constants import (
     AI_OTHER_TEXT,
     AI_PROVIDER_TITLES,
     AI_SOURCES_HINT,
-    FIVE_SIM_KEY_URL,
-    FIVE_SIM_NUMBER_ROWS,
-    FIVE_SIM_TASK_HINT,
     FIVE_SIM_TEXT,
-    WHOLE_AI_FIELDS,
 )
+from antidetect.gui.number_panel import SimAccount
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import NumberRow
 from antidetect.gui.widgets import Buttons, ConfirmDialog, PropertySheet, Segments
 from antidetect.store import Store
 from antidetect.structures import AiSource
@@ -410,8 +405,8 @@ class AiSettings:
             service=state.ai,
             on_save=self._show_saved,
         )
+        self.sim_account: SimAccount = SimAccount(state.ai)
         self.sources_box: ui.element | None = None
-        self.sms_label: ui.label | None = None
 
     def _change(self, changes: dict[str, object]):
         """
@@ -463,25 +458,6 @@ class AiSettings:
         """
         self.show_sources()
 
-    async def _check_sms(self, button: ui.button):
-        """
-        Show the money on the account of 5sim.
-        """
-        button.props('loading')
-        try:
-            balance: float = await self.service.fetch_sms_balance()
-
-        except FiveSimError as error:
-            self.sms_label.set_text(str(error))
-            self.sms_label.classes(replace='bad')
-
-        else:
-            self.sms_label.set_text(f'Works, {balance:g} on the account.')
-            self.sms_label.classes(replace='ok')
-
-        finally:
-            button.props(remove='loading')
-
     def _add_limit_row(self):
         """
         Add the money after which a run asks the person.
@@ -498,34 +474,6 @@ class AiSettings:
             PropertySheet.name_control(limit_input, 'Money for one run')
             ui.label('A run that costs more stops and asks whether to go on.').classes('hint')
 
-    def _save_number(self, row: NumberRow, event: ValueChangeEventArguments):
-        """
-        Save a number of 5sim, an empty or a wrong field changes nothing.
-        """
-        if event.value is None or not row.least <= event.value <= row.most:
-            return
-
-        value: float = event.value * row.unit_s
-        is_whole: bool = row.field_name in WHOLE_AI_FIELDS
-        self._change({row.field_name: int(value) if is_whole else value})
-
-    def _add_number_row(self, row: NumberRow):
-        """
-        Add a number of 5sim, minutes are seconds in the settings.
-        """
-        with PropertySheet.add_row(row.title):
-            number_input: ui.number = ui.number(
-                value=self.store.settings.model_dump()[row.field_name] / row.unit_s,
-                min=row.least,
-                max=row.most,
-                suffix=row.suffix,
-                format='%g',
-                on_change=partial(self._save_number, row),
-            )
-            number_input.props('outlined dense debounce=500').classes('ai-number')
-            PropertySheet.name_control(number_input, row.title)
-            ui.label(row.hint).classes('hint')
-
     def _add_sms_section(self):
         """
         Add the account of 5sim that rents phone numbers.
@@ -533,22 +481,8 @@ class AiSettings:
         with ui.element('div').classes('settings-section'):
             PropertySheet.add_title('Phone numbers')
             ui.label(FIVE_SIM_TEXT)
-            with PropertySheet.add_row('5sim key'):
-                key_input: ui.input = ui.input(
-                    value=self.store.settings.five_sim_key,
-                    on_change=lambda event: self._change({'five_sim_key': event.value.strip()}),
-                )
-                key_input.props('outlined dense debounce=500 type=password autocomplete=off')
-                PropertySheet.name_control(key_input, '5sim key')
-                with ui.element('div').classes('sheet-line hint'):
-                    ui.link('Take the key at 5sim', FIVE_SIM_KEY_URL, new_tab=True)
-            for row in FIVE_SIM_NUMBER_ROWS:
-                self._add_number_row(row)
-            ui.label(FIVE_SIM_TASK_HINT).classes('hint')
-            with PropertySheet.add_row(''), ui.element('div').classes('sheet-line'):
-                sms_button: ui.button = Buttons.default('Check')
-                sms_button.on_click(lambda: self._check_sms(sms_button))
-                self.sms_label = ui.label()
+            self.sim_account.render()
+            ui.timer(0.1, self.sim_account.load, once=True)
 
     def render(self):
         """

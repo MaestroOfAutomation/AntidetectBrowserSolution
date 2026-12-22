@@ -16,9 +16,15 @@ class ValueBook:
     Values of a run: a model gets the names of the secret ones, never their texts.
     """
 
-    def __init__(self, text_by_name: dict[str, str], secret_names: Iterable[str] = ()):
+    def __init__(
+        self,
+        text_by_name: dict[str, str],
+        secret_names: Iterable[str] = (),
+        open_names: Iterable[str] = (),
+    ):
         self.text_by_name: dict[str, str] = dict(text_by_name)
         self.secret_names: frozenset[str] = frozenset(secret_names)
+        self.open_names: frozenset[str] = frozenset(open_names)
 
     @staticmethod
     def list_names(prompt: str) -> list[str]:
@@ -54,6 +60,9 @@ class ValueBook:
         """
         Check if a model must not see a value: by its name, or because the app has made it.
         """
+        if name in self.open_names:
+            return False
+
         return name in self.secret_names or self.is_secret_name(name)
 
     def fill(self, text: str) -> str:

@@ -179,6 +179,90 @@ RESULT_COLUMNS: list[dict] = [
     },
 ]
 
+# 'da' sorts the highest numbers first with the first click.
+OFFER_COUNT_COLUMN: dict = {
+    'name': 'count',
+    'label': 'In stock',
+    'field': 'count',
+    'align': 'right',
+    'sortable': True,
+    'sortOrder': 'da',
+    'headerStyle': 'width: 70px',
+}
+OFFER_RATE_COLUMN: dict = {
+    'name': 'rate',
+    'label': 'Delivered',
+    'field': 'rate',
+    'align': 'right',
+    'sortable': True,
+    'sortOrder': 'da',
+    'headerStyle': 'width: 90px',
+}
+SERVICE_COLUMNS: list[dict] = [
+    {
+        'name': 'title',
+        'label': 'Service',
+        'field': 'title',
+        'align': 'left',
+        'sortable': True,
+    },
+    {
+        'name': 'price',
+        'label': 'From',
+        'field': 'price',
+        'align': 'right',
+        'sortable': True,
+        'headerStyle': 'width: 72px',
+    },
+]
+COUNTRY_COLUMNS: list[dict] = [
+    {
+        'name': 'title',
+        'label': 'Country',
+        'field': 'title',
+        'align': 'left',
+        'sortable': True,
+    },
+    OFFER_RATE_COLUMN,
+    OFFER_COUNT_COLUMN,
+    {
+        'name': 'price',
+        'label': 'From',
+        'field': 'price',
+        'align': 'right',
+        'sortable': True,
+        'headerStyle': 'width: 72px',
+    },
+]
+OPERATOR_COLUMNS: list[dict] = [
+    {
+        'name': 'title',
+        'label': 'Operator',
+        'field': 'title',
+        'align': 'left',
+        'sortable': True,
+    },
+    OFFER_RATE_COLUMN,
+    OFFER_COUNT_COLUMN,
+    {
+        'name': 'price',
+        'label': 'Price',
+        'field': 'price',
+        'align': 'right',
+        'sortable': True,
+        'headerStyle': 'width: 78px',
+    },
+    {
+        'name': 'affordable',
+        'label': 'Enough for',
+        'field': 'affordable',
+        'align': 'right',
+        'sortable': True,
+        'sortOrder': 'da',
+        'headerStyle': 'width: 96px',
+    },
+]
+
 HISTORY_COLUMNS: list[dict] = [
     {
         'name': 'time',
@@ -580,6 +664,21 @@ RESULT_BODY_SLOT = """
   <q-td key="cost" :props="props">{{ props.row.cost_text }}</q-td>
   <q-td key="duration" :props="props">{{ props.row.duration_text }}</q-td>
   <q-td key="started" :props="props">{{ props.row.started_text }}</q-td>
+</q-tr>
+"""
+
+OFFER_BODY_SLOT = """
+<q-tr :props="props" :class="{selected: props.selected}" tabindex="0"
+      @click="props.selected = true" @keydown.enter="props.selected = true">
+  <q-td auto-width></q-td>
+  <q-td v-for="col in props.cols" :key="col.name" :props="props"
+        :title="props.row[`${col.name}_hint`]">
+    <div v-if="col.name === 'title'" class="offer-title">
+      <span class="cut" :title="props.row.title">{{ props.row.title }}</span>
+      <span v-if="props.row.mark" class="tag">{{ props.row.mark }}</span>
+    </div>
+    <template v-else>{{ props.row[`${col.name}_text`] }}</template>
+  </q-td>
 </q-tr>
 """
 

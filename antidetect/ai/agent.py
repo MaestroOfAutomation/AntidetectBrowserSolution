@@ -15,15 +15,15 @@ from antidetect.ai.constants import (
     LINK_WORDS,
     NOTES_LANGUAGE,
     NOTES_PROMPT,
-    SMS_ACTIONS_PROMPT,
+    NUMBER_PROMPT,
     TALK_FILE,
     VERDICT_LANGUAGE,
     VERDICT_PROMPT,
 )
-from antidetect.ai.five_sim import FiveSimClient
 from antidetect.ai.model import ModelClient, ModelError
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.path import PathBook
+from antidetect.ai.phone_line import PhoneLine
 from antidetect.ai.picture import PagePicture
 from antidetect.ai.secret_guard import SecretGuard
 from antidetect.ai.site_book import SiteBook
@@ -37,10 +37,8 @@ from antidetect.ai.structures import (
     LearnedNotes,
     ModelReply,
     PageView,
-    RentedNumber,
     RunEntry,
     RunStatus,
-    SmsLimits,
     TalkEntry,
     TalkKind,
     Verdict,
@@ -88,9 +86,7 @@ class Agent:
         model: ModelClient,
         reader: PageReader,
         guard: SecretGuard,
-        sms: FiveSimClient | None,
-        sms_limits: SmsLimits,
-        on_number: Callable[[RentedNumber], None],
+        phone: PhoneLine | None,
         max_cost_usd: float,
         rules: str,
         sites: SiteBook,
@@ -108,9 +104,7 @@ class Agent:
             task_text=run.entries[0].text,
             reader=reader,
             guard=guard,
-            sms=sms,
-            sms_limits=sms_limits,
-            on_number=on_number,
+            phone=phone,
             ask_person=self.ask_person,
         )
         self.path: PathBook = PathBook(
@@ -198,9 +192,9 @@ class Agent:
 
     def _generate_prompt(self) -> str:
         """
-        Generate the rules for the model, with the numbers of 5sim when the run may rent them.
+        Generate the rules for the model, with the rented number when the task has one.
         """
-        sms_actions: str = SMS_ACTIONS_PROMPT if self.actions.sms else ASK_NUMBER_PROMPT
+        sms_actions: str = NUMBER_PROMPT if self.actions.phone else ASK_NUMBER_PROMPT
 
         return AGENT_PROMPT.replace('{sms_actions}', sms_actions)
 
@@ -212,6 +206,8 @@ class Agent:
             f'{{{name}}} is secret' if self.book.is_secret(name) else f'{{{name}}} = {text}'
             for name, text in self.book.text_by_name.items()
         ]
+        if self.actions.phone:
+            lines.extend(self.actions.phone.generate_values())
 
         return '\n'.join(lines)
 
@@ -416,7 +412,6 @@ class Agent:
                 entry.outcome = await self.actions.run(
                     action=action,
                     view=view,
-                    orders=self._list_orders(),
                 )
 
             except ACTION_ERRORS as error:
