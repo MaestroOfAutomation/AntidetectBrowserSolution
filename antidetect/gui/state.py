@@ -57,6 +57,7 @@ class GuiState:
         self.installation: Installation = Installation()
         self.latest_version: str | None = None
         self.updated_to: str | None = None
+        self.newer_version: str | None = None
         self.reopen_ids: list[str] = []
         self.abs_installation: AbsInstallation = AbsInstallation()
         self.abs_target: str | None = self.abs_installation.determine_target()

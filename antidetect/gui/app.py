@@ -274,6 +274,18 @@ class GuiShell:
                 on_click=self.logs_page.ask_delete,
             )
 
+    def _show_newer_version(self):
+        """
+        Say once that a newer version of the app has opened the data folder.
+        """
+        version: str | None = self.state.newer_version
+        self.state.newer_version = None
+        if version:
+            Toast.error(
+                f'Version {version} has opened this data folder, this app is {__version__}. '
+                'Update the app: it ignores settings that it does not know.',
+            )
+
     def _reopen_profiles(self):
         """
         Start the profiles that the update closed.
@@ -439,6 +451,8 @@ class GuiShell:
         # A timer runs only once a browser has connected to the page: 'curl /' is no reader.
         if self.state.updated_to:
             ui.timer(0.1, self._show_update_result, once=True)
+        if self.state.newer_version:
+            ui.timer(0.1, self._show_newer_version, once=True)
         if self.state.reopen_ids:
             ui.timer(0.5, self._reopen_profiles, once=True)
 
@@ -568,6 +582,7 @@ class GuiServer:
         if self.manager.store.is_updated():
             self.state.updated_to = self.state.updated_to or __version__
             self.state.installation.refresh_app_bundle()
+        self.state.newer_version = self.manager.store.find_newer_version()
         address: str = f'http://{host}:{self.api_port}'
         if self.is_port_busy():
             logger.error(

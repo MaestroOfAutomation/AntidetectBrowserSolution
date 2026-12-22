@@ -557,17 +557,30 @@ class Store:
                 self._back_up(records)
             self._save_version(is_announced=not records)
 
+    def find_newer_version(self) -> str | None:
+        """
+        Return the version that has opened the folder when it is newer than the running one.
+        """
+        version: str = self._load_version().version
+        current: tuple[int, ...] = self._parse_version(antidetect.__version__)
+
+        return version if self._parse_version(version) > current else None
+
     def is_updated(self) -> bool:
         """
         Check if the folder has got the running version and the user does not know it yet.
         """
+        if self.find_newer_version():
+            return False
+
         return not self._load_version().is_announced
 
     def forget_update(self):
         """
         Remember that the user knows about the update.
         """
-        self._save_version(is_announced=True)
+        if not self.find_newer_version():
+            self._save_version(is_announced=True)
 
     def load(self):
         """

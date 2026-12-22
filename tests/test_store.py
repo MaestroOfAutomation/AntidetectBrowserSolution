@@ -549,6 +549,24 @@ def test_update_is_new_until_user_knows(tmp_path, monkeypatch: pytest.MonkeyPatc
     assert open_store(tmp_path).is_updated()
 
 
+@pytest.mark.parametrize('is_announced', [False, True])
+def test_older_version_keeps_mark_of_newer(tmp_path, monkeypatch: pytest.MonkeyPatch, is_announced: bool):
+    """Папку открывала версия новее: старая её называет, не говорит «Updated» и отметку не занижает."""
+    monkeypatch.setattr('antidetect.__version__', '3.1.0')
+    open_store(tmp_path).save_profile(Profile(name='Shop'))
+    monkeypatch.setattr('antidetect.__version__', '3.2.0')
+    newer = open_store(tmp_path)
+    if is_announced:
+        newer.forget_update()
+    assert (newer.find_newer_version(), newer.is_updated()) == (None, not is_announced)
+    monkeypatch.setattr('antidetect.__version__', '3.1.0')
+    older = open_store(tmp_path)
+    older.forget_update()
+    assert (older.find_newer_version(), older.is_updated()) == ('3.2.0', False)
+    monkeypatch.setattr('antidetect.__version__', '3.2.0')
+    assert open_store(tmp_path).is_updated() is not is_announced
+
+
 def test_new_folder_has_no_copy(tmp_path):
     """В новой папке копировать нечего, и о версии говорить нечего."""
     new_store = open_store(tmp_path)

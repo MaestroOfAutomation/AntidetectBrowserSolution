@@ -474,6 +474,18 @@ def test_update_is_announced_once(state: GuiState, monkeypatch: pytest.MonkeyPat
     assert not Store(state.manager.store.data_path).is_updated()
 
 
+def test_newer_version_is_named_once(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Папку открывала версия новее: приложение называет её один раз за запуск."""
+    errors: list[str] = []
+    monkeypatch.setattr(Toast, 'error', errors.append)
+    state.newer_version = '99.0.0'
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    shell._show_newer_version()
+    shell._show_newer_version()
+    assert len(errors) == 1
+    assert errors[0].startswith('Version 99.0.0 has opened this data folder')
+
+
 @pytest.mark.parametrize('log_name', ['gui.log', 'app.log'])
 def test_update_offers_to_delete_logs(state: GuiState, monkeypatch: pytest.MonkeyPatch, log_name: str):
     """После обновления приложение один раз предлагает удалить логи прошлых версий, а без них молчит."""
