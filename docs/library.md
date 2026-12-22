@@ -84,6 +84,9 @@ device and from the seed of the profile. abs gives each event the shape of a rea
 faster than the screen merge into one per frame, a press has the pressure of a mouse, a wheel turn
 counts notches.
 
+Typing makes no typos. `humanize={'settings': {'typing': {'mistake_multiplier': 1}}}` adds them, each with a
+Backspace after it. A field that takes only digits drops the wrong letter, and the Backspace deletes a digit then.
+
 Chrome drops keys and clicks that come before a page shows its first text or picture. Keys, clicks
 and wheel turns of the library wait for it, at most 3 seconds after the first byte of the page.
 Without `humanize` type key by key too: `locator.press_sequentially(text, delay=80)`.
