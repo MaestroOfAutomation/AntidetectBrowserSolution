@@ -501,13 +501,13 @@ def test_broken_file_set_aside(tmp_path, file_name: str):
 
 
 def test_failed_check_keeps_last_location(store: Store):
-    """Неудачная проверка сохраняет ошибку, но не стирает последнее известное место."""
+    """Неудачная проверка сохраняет ошибку, но не стирает последнее известное место и слова, что IP меняется."""
     proxy_id = add_proxy(store, 'socks5://1.2.3.4:1080')
     geo = GeoInfo(ip='1.2.3.4', country_code='DE', timezone='Europe/Berlin')
-    store.save_proxy_check(proxy_id=proxy_id, check=ProxyCheck(is_ok=True, geo=geo, latency_ms=80))
+    store.save_proxy_check(proxy_id=proxy_id, check=ProxyCheck(is_ok=True, geo=geo, latency_ms=80, ip_changes=True))
     store.save_proxy_check(proxy_id=proxy_id, check=ProxyCheck(is_ok=False, error='timeout'))
     check = store.get_proxy(proxy_id).check
-    assert not check.is_ok
+    assert (check.is_ok, check.ip_changes) == (False, True)
     assert check.error == 'timeout'
     assert check.geo.timezone == 'Europe/Berlin'
 

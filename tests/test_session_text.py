@@ -161,7 +161,7 @@ async def test_panel_shows_ip_of_session(state: GuiState):
     ('line', 'is_switch_shown'),
     [(KNOWN_LINE, True), (GIVEN_LINE, False), (PORTS_LINE, False), (STATIC_LINE, False)],
 )
-async def test_switch_is_shown_for_a_choice(state: GuiState, line: str, is_switch_shown: bool):
+async def test_switch_shown_with_choice(state: GuiState, line: str, is_switch_shown: bool):
     """Переключатель есть только там, где его можно и включить, и выключить."""
     profile = add_profiles(state, add_proxy(state, line), count=1)[0]
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
@@ -236,3 +236,24 @@ async def test_refused_session_is_told_once(state: GuiState, provider: ProviderP
         assert 'secret' not in text
         assert not editor.form.sticky_session
     assert not state.manager.store.get_profile(profile.profile_id).sticky_session
+
+
+@pytest.mark.parametrize('was_started', [False, True])
+def test_start_keeps_changing_ip(state: GuiState, was_started: bool):
+    """Проверка прокси увидела, что IP меняется: запуск до неё и запуск после, который спрашивает адрес раз, слов не стирают."""
+    entry = add_proxy(state, STATIC_LINE)
+    profile = add_profiles(state, entry, count=1)[0]
+    store = state.manager.store
+    if was_started:
+        save_exit(state, profile, ip='198.51.100.6')
+    geo = GeoInfo(ip='198.51.100.7', country_code='DE', timezone='Europe/Berlin')
+    check = ProxyCheck(is_ok=True, geo=geo, ip_changes=True)
+    store.save_proxy_check(proxy_id=entry.proxy_id, check=check)
+    for ip in ('', '198.51.100.8'):
+        if ip:
+            save_exit(state, profile, ip=ip)
+        profile = store.get_profile(profile.profile_id)
+        notice = SessionText(state).describe_profile(profile, is_refused=False)
+        assert notice.text.startswith('The IP changes with each request.')
+    assert store.get_proxy(entry.proxy_id).check.ip_changes
+    assert profile.sticky_exit.ip_changes

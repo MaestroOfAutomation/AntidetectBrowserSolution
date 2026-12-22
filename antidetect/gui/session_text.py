@@ -24,6 +24,7 @@ from antidetect.structures import (
     FamilyKind,
     Profile,
     Proxy,
+    ProxyCheck,
     ProxyEntry,
     StickyExit,
     StickyLogin,
@@ -66,18 +67,23 @@ class SessionText:
             profile=profile,
             login=login,
         )
-        is_changing: bool = bool(last_exit and last_exit.ip_changes)
-        if login.state is StickyState.ACTIVE:
-            text: str = IP_STILL_CHANGES_TEXT.format(
-                provider=self.name_provider(entry),
-            )
-
-            return ExitNotice(text=text, is_warning=True) if is_changing else None
-
-        if not last_exit and entry.check:
-            is_changing = bool(entry.check.ip_changes)
-        if not is_changing:
+        ip_changes: bool | None = None
+        if last_exit:
+            ip_changes = last_exit.ip_changes
+        is_session: bool = login.state is StickyState.ACTIVE
+        check: ProxyCheck | None = entry.check
+        if check and check.ip_changes is not None and not is_session:
+            ip_changes = check.ip_changes
+        if not ip_changes:
             return None
+
+        if is_session:
+            return ExitNotice(
+                text=IP_STILL_CHANGES_TEXT.format(
+                    provider=self.name_provider(entry),
+                ),
+                is_warning=True,
+            )
 
         return ExitNotice(
             text=IP_CHANGES_TEXT.format(
@@ -138,7 +144,11 @@ class SessionText:
 
         return ExitNotice(text=text, has_new_ip=True)
 
-    def describe_profile(self, profile: Profile, is_refused: bool) -> ExitNotice:
+    def describe_profile(
+        self,
+        profile: Profile,
+        is_refused: bool,
+    ) -> ExitNotice:
         """
         Describe the exit IP of a profile: 'ProxyEmpire keeps the IP of this profile.'.
         """

@@ -1217,7 +1217,12 @@ class StickySessions:
             profile=profile,
             login=login,
         )
-        if check.ip_changes is None and known_exit:
+        if login.state is not StickyState.ACTIVE:
+            check = self.store.save_proxy_check(
+                proxy_id=profile.proxy_id,
+                check=check,
+            ).check
+        elif check.ip_changes is None and known_exit:
             check = check.model_copy(
                 update={'ip_changes': known_exit.ip_changes},
             )
@@ -1230,11 +1235,6 @@ class StickySessions:
             profile_id=profile_id,
             changes={'sticky_exit': new_exit},
         )
-        if login.state is not StickyState.ACTIVE:
-            self.store.save_proxy_check(
-                proxy_id=profile.proxy_id,
-                check=check,
-            )
 
     def _save_trial(
         self,

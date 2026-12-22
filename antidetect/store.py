@@ -1124,11 +1124,14 @@ class Store:
 
     def save_proxy_check(self, proxy_id: str, check: ProxyCheck) -> ProxyEntry:
         """
-        Save the result of a proxy check, keeping the last known location of a failed one.
+        Save the result of a proxy check, keeping what only the last one could find.
         """
         entry: ProxyEntry = self.get_proxy(proxy_id)
         if not check.is_ok and entry.check and entry.check.geo:
             check = check.model_copy(update={'geo': entry.check.geo})
+        # Workaround: a start asks a proxy for the exit IP once and cannot see that it changes.
+        if check.ip_changes is None and entry.check:
+            check = check.model_copy(update={'ip_changes': entry.check.ip_changes})
 
         return self.update_proxy(proxy_id=proxy_id, changes={'check': check})
 
