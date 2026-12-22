@@ -2,6 +2,7 @@ import errno
 import json
 import os
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 
@@ -248,6 +249,20 @@ def test_file_open_elsewhere_replaced_later(
             store.write_atomic(path=path, text='new')
     assert path.read_text(encoding='utf-8') == ('new' if is_saved else 'old')
     assert not list(tmp_path.glob('.tmp-*'))
+
+
+def test_deletion_waits_for_lock(store: Store, tmp_path: Path):
+    """Другой процесс пишет в папку профиля под замком: удаление ждёт, и папка потом не вернётся."""
+    profile = store.save_profile(Profile(name='Shop'))
+    profile_file = store.determine_profile_path(profile) / 'profile.json'
+    with ThreadPoolExecutor() as executor:
+        with open_store(tmp_path).lock_profiles():
+            deletion = executor.submit(store.delete_profile, profile.profile_id)
+            with pytest.raises(TimeoutError):
+                deletion.result(timeout=0.2)
+            assert profile_file.exists()
+        deletion.result(timeout=10)
+    assert not profile_file.parent.exists()
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='flock есть на macOS и Linux')

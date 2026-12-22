@@ -752,6 +752,15 @@ class Store:
             self.load()
             yield
 
+    @contextmanager
+    def lock_profiles(self) -> Iterator[None]:
+        """
+        Hold the files of all profiles for this process.
+        """
+        # `flock()` is not reentrant: update_profile() inside waits forever.
+        with self._lock(PROFILES_LOCK_FILE):
+            yield
+
     def update_profile(self, profile_id: str, changes: dict) -> Profile:
         """
         Change fields of a profile as it is on the disk, a new name keeps a throwaway one.
@@ -931,8 +940,9 @@ class Store:
         """
         profile: Profile = self.get_profile(profile_id)
         profile_file: Path = self.determine_profile_path(profile) / PROFILE_FILE
-        profile_file.unlink(missing_ok=True)
-        self._determine_extra_path(profile_file).unlink(missing_ok=True)
+        with self.lock_profiles():
+            profile_file.unlink(missing_ok=True)
+            self._determine_extra_path(profile_file).unlink(missing_ok=True)
         self.profile_by_id.pop(profile.profile_id)
 
     def delete_profile(self, profile_id: str):
