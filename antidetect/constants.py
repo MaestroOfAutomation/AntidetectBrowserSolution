@@ -188,9 +188,36 @@ HOST_COOKIE_PREFIX = '__host-'
 SECURE_COOKIE_PREFIXES: tuple[str, ...] = ('__host-', '__secure-', '__http-')
 HTTP_ONLY_COOKIE_PREFIXES: tuple[str, ...] = ('__http-', '__host-http-')
 COOKIE_HOST_PATTERN = r'[a-z0-9_-]+(\.[a-z0-9_-]+)*'
-COOKIE_REFUSED_PATTERN = r'[\x00-\x1f\x7f;]'
+COOKIE_REFUSED_PATTERN = r'[\x00-\x1f\x7f;\ud800-\udfff]'
 COOKIE_HEADER_PATTERN = r'(cookie:\s*)?[^\s=;<>]+=[^;]*(;|$)'
 COOKIE_SIZE_LIMIT = 4096
+COOKIE_PATH_SIZE_LIMIT = 1024
+# Chrome on Windows keeps the files of its network in 'Default/Network'.
+COOKIE_FILES: tuple[str, ...] = ('Default/Network/Cookies', 'Default/Cookies')
+BOUND_LOGIN_FILES: tuple[str, ...] = (
+    'Default/Network/Device Bound Sessions',
+    'Default/Device Bound Sessions',
+)
+# Chrome 159 deletes a file of version 22 (March 2024) or older with every cookie in it.
+COOKIE_DOMAINS_QUERY = """
+SELECT host_key FROM cookies
+JOIN meta ON meta.key = 'version' AND CAST(meta.value AS INTEGER) > 22
+WHERE has_expires = 0 OR expires_utc > ?
+"""
+COOKIE_COUNT_QUERY = 'SELECT count(*) FROM cookies WHERE last_update_utc >= ?'
+COOKIES_REFUSED_ERROR = 'Invalid cookie fields'
+REFUSED_COOKIE_REASON = 'the browser refuses it'
+LOST_COOKIE_REASON = (
+    'the browser did not keep it: it keeps about 180 cookies of one site and 3300 in all'
+)
+UNREADABLE_COOKIES_TEXT = (
+    'Cookies of {profile} that {browser} cannot read: {count}. Another computer or a newer browser '
+    'saved them.'
+)
+DAMAGED_COOKIES_TEXT = (
+    'The file with the cookies of {profile} is damaged. Start the profile once: its browser '
+    'deletes the file and makes a new one.'
+)
 # Extensions write 'expirationDate', Playwright and Puppeteer 'expires', Selenium 'expiry'.
 COOKIE_DATE_KEYS: tuple[str, ...] = ('expirationDate', 'expires', 'expiry')
 SAME_SITE_BY_NAME: dict[str, str] = {

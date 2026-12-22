@@ -162,7 +162,10 @@ def test_parse_empty_partition(parser, partition):
         ({'name': 'a=b'}, 'it has a character that browsers refuse'),
         ({'name': '', 'value': 'a=b'}, 'it has a character that browsers refuse'),
         ({'path': '/a;b'}, 'it has a character that browsers refuse'),
+        # Половина эмодзи: JSON такое допускает, UTF-8 нет.
+        ({'value': '\ud83d'}, 'it has a character that browsers refuse'),
         ({'path': 'account'}, 'its path does not start with /'),
+        ({'path': '/' + 'я' * 512}, 'its path is longer than 1024 bytes'),
         ({'value': 'x' * 4096}, 'it is longer than 4096 bytes'),
         ({'name': '', 'value': ''}, 'it has no name and no value'),
         ({'value': 5}, 'its name or value is not a text'),
@@ -262,25 +265,6 @@ def test_value_never_shown(parser):
 
     assert SECRET not in f'{parsed}'
     assert (len(parsed.cookies), len(parsed.skipped)) == (1, 1)
-
-
-@pytest.mark.parametrize(
-    ('cookie', 'site', 'is_related'),
-    [
-        (LOGIN, 'shop.example', True),
-        (LOGIN, 'www.shop.example', False),
-        (CART, 'www.shop.example', True),
-        (CART, 'myshop.example', False),
-        (SiteCookie('a', '1', 'www.shop.example'), 'shop.example', True),
-        (FRAMED, 'widget.example', True),
-        (FRAMED, 'shop.example', True),
-        (FRAMED, 'www.shop.example', True),
-        (FRAMED, 'news.example', False),
-    ],
-)
-def test_related_cookies(cookie, site, is_related):
-    """Сайт получает свои cookies, поддоменов и родителя с точкой, и cookies виджетов внутри него."""
-    assert cookie.is_related_to(site) is is_related
 
 
 @pytest.mark.parametrize(

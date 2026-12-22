@@ -1212,19 +1212,14 @@ class SiteCookie(NamedTuple):
         """
         return self.domain.removeprefix('.')
 
-    def is_related_to(self, site: str) -> bool:
+    @property
+    def mark(self) -> tuple[str, str, str, bool]:
         """
-        Check if a site or its subdomains get the cookie, a partitioned one also inside the site.
+        Return the fields that a browser keeps as a file has them.
         """
-        partition_host: str = (self.partition_site or '').partition('://')[2]
-
-        return (
-            self.host == site
-            or self.host.endswith(f'.{site}')
-            or (self.domain.startswith('.') and site.endswith(self.domain))
-            or partition_host == site
-            or site.endswith(f'.{partition_host}')
-        )
+        # Chrome turns the path '/a b' into '/a%20b', the domain '.co.uk' into 'co.uk' and the
+        # partition 'https://www.shop.example' into 'https://shop.example'.
+        return self.name, self.value, self.host, bool(self.partition_site)
 
 
 class StateCookie(BaseModel):
@@ -1315,7 +1310,17 @@ class ParsedCookies(NamedTuple):
     cookie_format: CookieFormat
     cookies: list[SiteCookie]
     skipped: list[SkippedCookie]
+    item_by_key: dict[tuple, int]
     storage_count: int = 0
+
+
+class ProfileCookies(NamedTuple):
+    """
+    Cookies that the browser of a profile returned.
+    """
+    cookies: list[SiteCookie]
+    bound_sites: list[str]
+    unreadable_count: int = 0
 
 
 class PastedProxy(NamedTuple):

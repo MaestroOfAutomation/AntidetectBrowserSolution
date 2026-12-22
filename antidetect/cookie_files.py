@@ -11,6 +11,7 @@ from antidetect.constants import (
     COOKIE_DATE_KEYS,
     COOKIE_HEADER_PATTERN,
     COOKIE_HOST_PATTERN,
+    COOKIE_PATH_SIZE_LIMIT,
     COOKIE_REFUSED_PATTERN,
     COOKIE_SIZE_LIMIT,
     EXTENSION_SAME_SITE_BY_NAME,
@@ -168,6 +169,9 @@ class CookieFileParser:
         if not path.startswith('/'):
             raise BadCookieError('its path does not start with /')
 
+        if len(path.encode()) > COOKIE_PATH_SIZE_LIMIT:
+            raise BadCookieError(f'its path is longer than {COOKIE_PATH_SIZE_LIMIT} bytes')
+
     def _parse_cookie(self, raw_cookie: RawCookie) -> SiteCookie:
         """
         Parse a cookie and give it the fields that its prefix or partition leaves no choice of.
@@ -237,6 +241,7 @@ class CookieFileParser:
         Parse the cookies of a file, the last one wins when a cookie is there twice.
         """
         cookie_by_key: dict[tuple, SiteCookie] = {}
+        item_by_key: dict[tuple, int] = {}
         skipped: list[SkippedCookie] = []
         for raw_cookie in raw_cookies:
             try:
@@ -252,11 +257,13 @@ class CookieFileParser:
                 continue
 
             cookie_by_key[cookie.key] = cookie
+            item_by_key[cookie.key] = raw_cookie.item
 
         return ParsedCookies(
             cookie_format=cookie_format,
             cookies=list(cookie_by_key.values()),
             skipped=skipped,
+            item_by_key=item_by_key,
             storage_count=storage_count,
         )
 
