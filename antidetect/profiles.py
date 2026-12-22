@@ -1,6 +1,9 @@
 from collections.abc import Coroutine, Iterator
 from pathlib import Path
 
+from pydantic import JsonValue
+
+from antidetect.cookie_files import CookieFileParser, CookieFileWriter
 from antidetect.library import LoopThread
 from antidetect.manager import ProfileManager
 from antidetect.profile_writer import ProfileWriter
@@ -8,8 +11,12 @@ from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     ExitChange,
     HistoryEvent,
+    ParsedCookies,
     Profile,
+    ProfileCookies,
     ProfileFields,
+    SavedCookies,
+    StorageState,
 )
 
 
@@ -111,6 +118,40 @@ class Profiles:
         profile: Profile = self.store.get_profile(reference)
 
         return self.manager.history.list_events(profile.profile_id)
+
+    def read_cookies(
+        self,
+        reference: str,
+        site: str | None = None,
+    ) -> dict[str, JsonValue]:
+        """
+        Return the cookies of a profile as storage_state of Playwright.
+        """
+        read_cookies: ProfileCookies = self._run(
+            self.manager.read_cookies(profile_id=reference, site=site),
+        )
+        state: StorageState = CookieFileWriter().generate_state(read_cookies)
+
+        return state.model_dump(by_alias=True, exclude_none=True)
+
+    def save_cookies(
+        self,
+        reference: str,
+        cookies: str | Path | list[JsonValue] | dict[str, JsonValue],
+        replace: bool = False,
+    ) -> SavedCookies:
+        """
+        Save the cookies of a file, a text, a list or a storage_state in a profile.
+        """
+        parsed: ParsedCookies = CookieFileParser().parse_source(cookies)
+
+        return self._run(
+            self.manager.save_cookies(
+                profile_id=reference,
+                parsed=parsed,
+                replace=replace,
+            ),
+        )
 
     def delete(self, reference: str):
         """

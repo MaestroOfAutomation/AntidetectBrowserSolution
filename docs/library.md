@@ -134,6 +134,8 @@ browser: it finds, changes, copies, resets and deletes the saved profiles, the s
 shows.
 
 ```python
+from pathlib import Path
+
 from antidetect.profiles import Profiles
 
 profiles = Profiles()   # the data folder of the app, another one: Profiles(data_path='...')
@@ -164,6 +166,14 @@ profiles.renew_fingerprint('shop-2')
 # A new visitor: no cookies, another exit IP, another device.
 print(profiles.reset('shop-2', new_fingerprint=True).text)
 
+# The cookies as storage_state of Playwright, the profile stays closed.
+state = profiles.read_cookies('shop-1', site='shop.example')
+
+# Add the cookies of a file, a text, a list or a storage_state: shop-1.json for the profile shop-1.
+for path in Path('old-browser').glob('*.json'):
+    saved = profiles.save_cookies(path.stem, path)
+    print(path.stem, saved.saved, [(cookie.name, cookie.reason) for cookie in saved.skipped])
+
 profiles.delete('shop-2')
 ```
 
@@ -173,6 +183,9 @@ profiles.delete('shop-2')
   described in [docs/api.md](api.md#profile-fields).
 - `reset` takes another session or port of the proxy, `keep_exit=True` keeps the IP. Its answer says in
   `text` whether the next start has another IP.
+- `read_cookies` and `save_cookies` know JSON of browser extensions, `storage_state` and `cookies.txt`.
+  `replace=True` deletes the old cookies of the same sites first. More in
+  [docs/api.md](api.md#move-cookies).
 - `history` has the starts of the app and of scripts, 200 events of the last 90 days. Its fields are
   in [docs/api.md](api.md#see-what-sites-saw).
 - A profile that is open does not reset and is not deleted: close its browser first.
