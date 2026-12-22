@@ -184,14 +184,20 @@ class ProfileManager:
         """
         settings: Settings = self.store.settings
         if (
-                settings.default_browser is BrowserKind.CHROMIUM
-                and not settings.is_browser_chosen
-                and not settings.is_chromium_automatic
-                and not ChromeSetup(settings).find_chrome_path()
+                settings.default_browser is not BrowserKind.CHROMIUM
+                or settings.is_browser_chosen
+                or settings.is_chromium_automatic
+                or ChromeSetup(settings).find_chrome_path()
         ):
+            return
+
+        try:
             self.store.save_settings(
                 settings.model_copy(update={'is_chromium_automatic': True}),
             )
+
+        except OSError as error:
+            logger.warning('Automatic choice of Chromium not saved', error=str(error))
 
     def subscribe(self, listener: Callable[[ProfileEvent], None]):
         """

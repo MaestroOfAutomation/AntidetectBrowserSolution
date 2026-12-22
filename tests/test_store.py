@@ -5,6 +5,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -708,6 +709,14 @@ def test_chrome_installed_later_leaves_chromium(
         monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda _, path=chrome_path: path)
         setup = ChromeSetup(ProfileManager(tmp_path).store.settings)
     assert setup.determine_default_browser(can_download=True) is browser
+
+
+def test_read_only_folder_opens(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """Папка данных только для чтения или диск полон: отметка о Chromium не сохранится, а команды работают."""
+    (tmp_path / 'settings.json').write_text('{"default_browser": "chromium"}', encoding='utf-8')
+    monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda _: None)
+    monkeypatch.setattr(Store, 'save_settings', Mock(side_effect=PermissionError(13, 'Permission denied')))
+    assert ProfileManager(tmp_path).store.settings.default_browser is BrowserKind.CHROMIUM
 
 
 def test_chromium_beside_chrome_is_picked(tmp_path, monkeypatch: pytest.MonkeyPatch, abs_state: Callable[[bool], None]):
