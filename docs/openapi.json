@@ -5859,7 +5859,8 @@
         "additionalProperties": true,
         "type": "object",
         "required": [
-          "event"
+          "event",
+          "at"
         ],
         "title": "HistoryEvent",
         "description": "Start of a profile with what sites saw, a new exit IP of a running one, an import of cookies or\na reset."

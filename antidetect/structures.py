@@ -10,6 +10,7 @@ from typing import Literal, NamedTuple, TypedDict
 from urllib.parse import quote
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -720,8 +721,8 @@ class HistoryEvent(StoredModel):
             'deleted.'
         ),
     )
-    at: datetime = Field(default_factory=utc_now)
-    stopped_at: datetime | None = Field(
+    at: AwareDatetime
+    stopped_at: AwareDatetime | None = Field(
         default=None,
         description='Null: the browser runs, or the app or the script quit before it.',
     )
@@ -778,6 +779,16 @@ class HistoryEvent(StoredModel):
             'then.'
         ),
     )
+
+    @model_validator(mode='after')
+    def check_browser(self) -> 'HistoryEvent':
+        """
+        Refuse a start without its browser.
+        """
+        if self.event is HistoryEventKind.STARTED and not self.browser:
+            raise ValueError('No browser of a start.')
+
+        return self
 
 
 class ProfileFinding(BaseModel):

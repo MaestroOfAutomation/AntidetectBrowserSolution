@@ -1,9 +1,11 @@
+import json
 import subprocess
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
 import pytest
+from loguru import logger
 
 from antidetect.browser import ChromeSetup
 from antidetect.history import ProfileHistory
@@ -118,6 +120,25 @@ def test_start_and_stop_make_one_event(history: ProfileHistory):
     assert (oldest.at, oldest.stopped_at) == (first_at, None)
     assert newest.at == second_at
     assert newest.stopped_at > second_at
+
+
+def test_time_on_coarse_clock(history: ProfileHistory, history_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Часы Windows до Python 3.13 идут шагом 15,6 мс: время, равное «сейчас», остаётся в файле."""
+    now = utc_now()
+
+    class StoppedClock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return now
+
+    monkeypatch.setattr('antidetect.structures.datetime', StoppedClock)
+    start(history)
+    history.add_exit(profile_id='shop', geo=GeoInfo(ip='198.51.100.7', country_code='PL', timezone='Europe/Warsaw'))
+    history.add_reset('shop')
+    lines = [json.loads(line) for line in history_path.read_text(encoding='utf-8').splitlines()]
+    assert [line['event'] for line in lines] == ['started', 'exit_changed', 'reset']
+    assert all('at' in line for line in lines)
+    assert 'checked_at' in lines[1]['geo']
 
 
 def test_file_has_no_secrets(history: ProfileHistory, history_path: Path):
@@ -317,13 +338,39 @@ def test_deleted_profile_stays_deleted(history: ProfileHistory, history_path: Pa
     '{"event":"moved","at":"2026-12-22T10:00:00Z"}',
     '\x00\x00',
     '[]',
+    '{"event":"reset"}',
+    '{"event":"reset","at":"2026-12-22T10:00:00"}',
+    '{"event":"started","at":"2026-12-22T10:00:00Z"}',
 ])
 def test_broken_line_is_skipped(history: ProfileHistory, history_path: Path, line: str):
-    """Битая строка и событие из новой версии не мешают остальным."""
+    """Битая строка, событие из новой версии и правка руками не мешают остальным."""
     start(history)
-    history_path.write_text(f'{line}\n{history_path.read_text(encoding="utf-8")}', encoding='utf-8')
-    start(history)
-    assert len(history.list_events('shop')) == 2
+    history_path.write_text(f'{history_path.read_text(encoding="utf-8")}{line}\n', encoding='utf-8')
+    started_at = start(history)
+    history.add_stop(profile_id='shop', started_at=started_at)
+    newest, _ = history.list_events('shop')
+    assert newest.stopped_at
+
+
+def test_broken_line_logs_no_ip(history: ProfileHistory, history_path: Path):
+    """О битой строке лог называет поле, а IP из неё не пишет."""
+    history_path.write_text('{"event":"reset","geo":{"ip":"198.51.100.7"}}\n', encoding='utf-8')
+    lines = []
+    logger.enable('antidetect')
+    sink_id = logger.add(lines.append, format='{message} {extra}')
+    events = history.list_events('shop')
+    logger.remove(sink_id)
+    logger.disable('antidetect')
+    assert events == []
+    assert 'country_code' in ''.join(lines)
+    assert '198.51.100.7' not in ''.join(lines)
+
+
+def test_extension_folder_is_not_utf8(history: ProfileHistory):
+    """Папка расширения на Linux с именем не в UTF-8 не мешает запуску, в истории вместо таких байтов вопрос."""
+    start(history, extension_paths=('/ext/caf\udce9',))
+    [event] = history.list_events('shop')
+    assert event.extension_names == ['caf?']
 
 
 def test_city_with_line_separator(history: ProfileHistory):
@@ -333,11 +380,12 @@ def test_city_with_line_separator(history: ProfileHistory):
     assert len(history.list_events('shop')) == 2
 
 
-def test_full_disk_stops_no_browser(history: ProfileHistory, monkeypatch: pytest.MonkeyPatch):
-    """Диск полон: браузер работает дальше, а событие пропало."""
+@pytest.mark.parametrize('error', [OSError(28, 'No space left on device'), ValueError('surrogates not allowed')])
+def test_failed_write_stops_no_browser(history: ProfileHistory, monkeypatch: pytest.MonkeyPatch, error: Exception):
+    """Диск полон или запись не получилась иначе: браузер работает дальше, а событие пропало."""
 
     def refuse(**_: object):
-        raise OSError(28, 'No space left on device')
+        raise error
 
     monkeypatch.setattr(Store, 'write_atomic', staticmethod(refuse))
     history.add_reset('shop')

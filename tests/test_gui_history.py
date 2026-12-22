@@ -116,7 +116,7 @@ async def test_change_is_under_its_cell(
 ])
 async def test_row_without_browser_is_one_phrase(manager: ProfileManager, fields: dict, text: str):
     """Сброс и импорт cookies это одна фраза, без выхода и устройства."""
-    [row] = await list_rows(manager, HistoryEvent(**fields))
+    [row] = await list_rows(manager, HistoryEvent(at=utc_now(), **fields))
     assert row['text'] == text
     assert not row.keys() & {'ip', 'exit_text', 'device', 'browser', 'length'}
 
@@ -127,6 +127,7 @@ async def test_new_ip_of_open_browser_has_own_row(manager: ProfileManager):
     warsaw = GeoInfo(ip='198.51.100.7', country_code='PL', timezone='Europe/Warsaw', city='Warsaw')
     moved = HistoryEvent(
         event=HistoryEventKind.EXIT_CHANGED,
+        at=utc_now(),
         has_proxy=True,
         geo=warsaw,
         changes=[HistoryChange(code=HistoryChangeCode.COUNTRY, before='DE Berlin')],

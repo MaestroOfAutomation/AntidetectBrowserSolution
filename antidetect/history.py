@@ -253,7 +253,10 @@ class ProfileHistory:
                 events.append(HistoryEvent.model_validate_json(line))
 
             except ValidationError as error:
-                logger.warning('History line not read', error=str(error))
+                logger.warning(
+                    'History line not read',
+                    errors=error.errors(include_input=False, include_url=False),
+                )
                 continue
 
         return events
@@ -334,17 +337,13 @@ class ProfileHistory:
                 events: list[HistoryEvent] = self._read_events(path)
                 change(events)
                 lines: list[str] = [
-                    event.model_dump_json(exclude_defaults=True)
+                    event.model_dump_json(exclude_none=True)
                     for event in self._trim(events)
                 ]
                 self.store.write_atomic(path=path, text='\n'.join([*lines, '']))
 
-        except OSError as error:
-            logger.warning(
-                'History not saved',
-                profile_id=profile_id,
-                error=str(error),
-            )
+        except Exception:
+            logger.exception('History not saved', profile_id=profile_id)
 
     def _append(self, event: HistoryEvent, events: list[HistoryEvent]):
         """
@@ -405,8 +404,9 @@ class ProfileHistory:
             headless=plan.headless,
             device=setup.generate_device_title(profile),
             has_proxy=bool(plan.proxy),
+            # A folder of Linux can have a name that is not UTF-8: 'caf\udce9' -> 'caf?'.
             extension_names=sorted(
-                Path(path).name
+                Path(path).name.encode(errors='replace').decode()
                 for path in plan.extension_paths
             ),
         )
@@ -434,6 +434,7 @@ class ProfileHistory:
         """
         event: HistoryEvent = HistoryEvent(
             event=HistoryEventKind.EXIT_CHANGED,
+            at=utc_now(),
             has_proxy=True,
             geo=geo,
         )
@@ -448,6 +449,7 @@ class ProfileHistory:
         """
         event: HistoryEvent = HistoryEvent(
             event=HistoryEventKind.COOKIES_IMPORTED,
+            at=utc_now(),
             cookie_count=cookie_count,
         )
         self._change(
@@ -459,7 +461,10 @@ class ProfileHistory:
         """
         Add a reset of the browser data.
         """
-        event: HistoryEvent = HistoryEvent(event=HistoryEventKind.RESET)
+        event: HistoryEvent = HistoryEvent(
+            event=HistoryEventKind.RESET,
+            at=utc_now(),
+        )
         self._change(
             profile_id=profile_id,
             change=partial(self._append, event),
