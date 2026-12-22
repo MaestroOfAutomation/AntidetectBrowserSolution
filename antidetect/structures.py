@@ -313,6 +313,7 @@ class ProxyCheck(StoredModel):
     latency_ms: int | None = None
     error: str = ''
     failure: ExitFailure | None = None
+    ip_changes: bool | None = None
     checked_at: datetime = Field(default_factory=utc_now)
 
 
@@ -349,7 +350,8 @@ class StickyProvider(NamedTuple):
     own_pattern: str
     is_in_password: bool = False
     login_pattern: str = ''
-    ports: range | None = None
+    login_prefix: str = ''
+    ports: tuple[range, ...] = ()
     id_length: int = 12
     id_characters: str = ascii_lowercase + digits
     options: tuple[tuple[str, str], ...] = ()
@@ -359,6 +361,17 @@ class StickyProvider(NamedTuple):
     separator: str = ''
     lifetime_s: int | None = None
     idle_limit_s: int | None = None
+
+
+class GivenSession(NamedTuple):
+    """
+    Session id that a pasted login has: 'mine1234' of 'bob-session-mine1234'.
+    """
+    field_name: str
+    start: int
+    end: int
+    session_id: str
+    provider: StickyProvider | None
 
 
 class OldFingerprint(StoredModel):
@@ -378,6 +391,7 @@ class StickyExit(StoredModel):
     """
     login_id: str
     geo: GeoInfo | None = None
+    ip_changes: bool | None = None
     changed_at: datetime | None = None
     failed_at: datetime | None = None
     error: str = ''
@@ -602,6 +616,7 @@ class Profile(StoredModel):
     geolocation: bool = True
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
     sticky_session: bool = False
+    replaces_session: bool = False
     sticky_key: str = Field(default_factory=generate_sticky_key)
     sticky_exit: StickyExit | None = None
     proxy_port: int | None = None
@@ -1024,6 +1039,15 @@ class StickyLogin(NamedTuple):
     lifetime_s: int | None = None
     idle_limit_s: int | None = None
     port: int | None = None
+
+
+class SessionTrial(NamedTuple):
+    """
+    Check of a login with a session id, with the fields of the profile that the check changes.
+    """
+    check: ProxyCheck
+    changes: dict[str, object]
+    is_refused: bool
 
 
 # 'virtual' opens a window on an Xvfb screen: headless Chrome says HeadlessChrome in its User-Agent.

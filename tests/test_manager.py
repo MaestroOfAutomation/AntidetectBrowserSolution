@@ -434,6 +434,7 @@ async def test_check_after_address_edit_is_dropped(tmp_path: Path, monkeypatch: 
         return ProxyCheck(is_ok=True, geo=geo, latency_ms=80)
 
     monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    monkeypatch.setattr(manager.locator, 'watch_proxy', check_proxy)
     await manager.check_proxy(proxy_id)
     assert manager.store.get_proxy(proxy_id).check is None
 
@@ -530,6 +531,7 @@ async def test_rotation_waits_for_new_ip(tmp_path: Path, monkeypatch: pytest.Mon
         """Ссылка сработала сразу."""
 
     monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    monkeypatch.setattr(manager.locator, 'watch_proxy', check_proxy)
     monkeypatch.setattr(manager, '_open_rotation_link', open_link)
     entry = await manager.rotate_proxy(proxy_id)
     assert entry.check.geo.ip == '203.0.113.9'

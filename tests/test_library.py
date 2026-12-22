@@ -301,7 +301,7 @@ def test_new_ip_takes_another_port(tmp_path: Path):
 @pytest.mark.parametrize(
     ('proxy', 'text'),
     [
-        ('http://bob:pw@proxy.example:80', 'no sessions or ports'),
+        ('http://bob:pw@proxy.example:80', 'cannot change the IP'),
         ('http://customer-bob:pw@pr.oxylabs.io:7777', '"Keep one IP" is off'),
         (None, 'No proxy'),
     ],

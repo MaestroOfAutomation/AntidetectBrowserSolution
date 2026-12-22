@@ -18,7 +18,7 @@ from antidetect.gui.proxy_field import ProxyActions, ProxyEditDialog
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.slots import PROXY_BODY_SLOT, PROXY_COLUMNS
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import ProxyForm
+from antidetect.gui.structures import ExitNotice, ProxyForm
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.widgets import (
     Buttons,
@@ -54,23 +54,19 @@ class ProxyPaste:
 
     def _generate_exits_text(self, pasted: list[PastedProxy]) -> str:
         """
-        Generate how the pasted proxies give IPs: 'pr.oxylabs.io:7777 · Own IP for every profile'.
+        Generate how pasted proxies give IPs: 'gate.example:7777 · Own IP for each profile'.
         """
         lines: list[str] = []
         for proxy, rotate_url in pasted:
-            exits_text: str = self.page.rows.describe_exits(
-                ProxyEntry(url=proxy.url, rotate_url=rotate_url),
+            exits: ExitNotice = self.page.rows.texts.describe_row(
+                entry=ProxyEntry(url=proxy.url, rotate_url=rotate_url),
+                profiles=[],
             )
-            if exits_text:
-                lines.append(f'{self.page.rows.formatter.host_port(proxy)} · {exits_text}')
+            if exits.text:
+                lines.append(f'{self.page.rows.formatter.host_port(proxy)} · {exits.text}')
         shown_lines: list[str] = lines[:3]
         if len(lines) > 3:
             shown_lines.append(f'{len(lines) - 3} more give IPs to many profiles.')
-        single_count: int = len(pasted) - len(lines)
-        if single_count == 1:
-            shown_lines.append('1 proxy has one IP for all its profiles.')
-        elif single_count:
-            shown_lines.append(f'{single_count} proxies have one IP each.')
 
         return '\n'.join(shown_lines)
 
@@ -424,12 +420,19 @@ class ProxiesPage(TablePage):
         ] * int(form.profile_count or 1)
         proxy_by_profile: dict[str, str] = {}
         for proxy_id in proxy_ids:
-            profile: Profile = self.store.save_profile(Profile(
+            draft: Profile = Profile(
                 name=self.store.generate_name((form.name_prefix or '').strip() or 'Profile'),
                 tags=form.tags,
                 browser=self.state.determine_default_browser(),
                 proxy_id=proxy_id,
-            ))
+            )
+            switches: dict[str, bool] = self.state.manager.sticky.determine_switches(
+                profile=draft,
+                keep_one_ip=preview.is_kept,
+            )
+            profile: Profile = self.store.save_profile(
+                draft.model_copy(update=switches),
+            )
             proxy_by_profile[profile.profile_id] = proxy_id
         try:
             self.state.families.assign(
@@ -439,6 +442,10 @@ class ProxiesPage(TablePage):
 
         except ProxyPortsTakenError as error:
             Toast.error(str(error))
+        self.actions.try_sessions(
+            profile_ids=list(proxy_by_profile),
+            client=dialog.client,
+        )
         dialog.close()
         self.clear_selection()
         self.state.mark_changed()
@@ -467,6 +474,7 @@ class ProxiesPage(TablePage):
             entries=entries,
             profile_count=total,
             left_count=left_count,
+            owners=[],
         )
         noun: str = 'profile' if total == 1 else 'profiles'
         create_button.set_text(f'Create {total} {noun}')
@@ -593,6 +601,22 @@ class ProxiesPage(TablePage):
         else:
             await self.actions.check(proxy_id)
 
+    def _keep_children(self, proxy_id: str):
+        """
+        Turn on "Keep one IP" for the profiles of a proxy that have it off.
+        """
+        profile_ids: list[str] = [
+            profile.profile_id
+            for profile in self.state.families.list_profiles(proxy_id)
+            if not profile.sticky_session
+        ]
+        self.state.families.keep_one_ip(proxy_id)
+        self.state.mark_changed()
+        self.actions.try_sessions(
+            profile_ids=profile_ids,
+            client=self.table.client,
+        )
+
     async def _renew_failed(self, proxy_id: str):
         """
         Take new IPs for the profiles of a proxy that have no working IP of their own.
@@ -630,6 +654,8 @@ class ProxiesPage(TablePage):
             await self._check_children(proxy_id)
         elif event_name == 'stop_children':
             self.child_actions.stop(proxy_id)
+        elif event_name == 'keep_children':
+            self._keep_children(proxy_id)
         elif event_name == 'renew_failed':
             await self._renew_failed(proxy_id)
 

@@ -65,6 +65,10 @@ class FakeLocator:
 
         return ProxyCheck(is_ok=True, geo=make_geo(self.places.pop(0)))
 
+    async def watch_proxy(self, proxy) -> ProxyCheck:
+        """Проверка вместе с наблюдением за сменой адреса."""
+        return await self.check_proxy(proxy)
+
 
 @pytest.mark.parametrize(
     ('url', 'provider', 'login'),
@@ -121,6 +125,26 @@ class FakeLocator:
         ('socks5://bob-country-us:pw@v2.proxyempire.io:5000', 'ProxyEmpire', r'bob-country-us-sid-\w{8}:pw'),
         ('http://bob-country-us-ttl-30m:pw@v2.proxyempire.io:5000', 'ProxyEmpire', r'bob-country-us-sid-\w{8}-ttl-30m:pw'),
         ('http://bob-us:pw@datacenter.proxyempire.io:9000', 'ProxyEmpire', r'bob-us-sid-[1-9]{8}:pw'),
+        ('http://bob:pw@gate.smartproxy.com:7000', 'Decodo', r'user-bob-session-\w{12}-sessionduration-1440:pw'),
+        ('http://bob-res_sc-nl_amsterdam:pw@gw-cs.netnut.net:5959', 'NetNut', r'bob-res_sc-nl_amsterdam-sid-[1-9]{8}:pw'),
+        ('socks5://bob:pw@proxy.geonode.io:12000', 'Geonode', r'bob-session-\w{12}-lifetime-1440:pw'),
+        ('http://bob:pw@isp.joinmassive.com:8000', 'Massive', r'bob-session-\w{12}:pw'),
+        ('http://bob-zone-custom-region-us:pw@eu3.proxy.2captcha.com:2334', '2Captcha', r'bob-zone-custom-region-us-session-\w{12}-sessTime-120:pw'),
+        ('http://bob-zone-custom-region-US:pw@us.abc.711proxy.com:10000', '711Proxy', r'bob-zone-custom-region-US-session-[1-9]{8}-sessTime-180:pw'),
+        ('http://bob_c_us_ttl_30m:pw@residential.byteful.com:8765', 'Byteful', r'bob_c_us_s_\w{12}_ttl_30m:pw'),
+        ('http://bob-region-US-st-Texas:pw@us.cliproxy.io:3010', 'Cliproxy', r'bob-region-US-st-Texas-sid-\w{8}-t-120:pw'),
+        ('http://customer-bob-cc-US:pw@gate-us.ipfoxy.io:58688', 'IPFoxy', r'customer-bob-cc-US-sessid-\w{12}-ttl-120:pw'),
+        ('http://bob:pw-US@gate.kookeey.info:1000', 'Kookeey', r'bob:pw-US-[1-9]{8}'),
+        ('http://bob:pw_country-us@ultra.marsproxies.com:44443', 'MarsProxies', r'bob:pw_country-us_session-\w{8}_lifetime-7d'),
+        ('http://bob_area-US:pw@us.naproxy.net:1234', 'NaProxy', r'bob_area-US_session-\w{12}_life-120:pw'),
+        ('http://account-bob-pipeline-shop:pw@ip.nimbleway.com:7000', 'Nimble', r'account-bob-pipeline-shop-session-\w{12}:pw'),
+        ('http://bob-zone-res:pw@super.novada.pro:7777', 'Novada', r'bob-zone-res-session-\w{12}-sessTime-120:pw'),
+        ('http://bob_shop-co-US-type-residential:pw@pg.proxi.es:20000', 'Proxidize', r'bob_shop-s-\w{12}-co-US-type-residential:pw'),
+        ('http://bob:pw@premium.residential.proxyrack.net:10000', 'ProxyRack', r'bob;session=\w{12}:pw'),
+        ('http://bob-country-us:pw@rp.scrapegw.com:6060', 'ProxyScrape', r'bob-country-us-session-\w{12}-lifetime-1440:pw'),
+        ('http://bob:pw_country-us@premium.proxywing.com:12345', 'ProxyWing', r'bob:pw_country-us_session-\w{8}'),
+        ('http://bob-country-de:pw@gw.pyproxy.com:1111', 'PYPROXY', r'bob-country-de-session-\w{8}:pw'),
+        ('http://customer-bob-country-us:pw@fra.p.shifter.io:443', 'Shifter', r'customer-bob-country-us-sid-\w{12}-ttl-86400:pw'),
     ],
 )
 def test_known_login_gets_session(url: str, provider: str, login: str):
@@ -130,6 +154,44 @@ def test_known_login_gets_session(url: str, provider: str, login: str):
     assert re.fullmatch(login, f'{sticky.proxy.username}:{sticky.proxy.password}')
     assert sticky.proxy[:3] == ProxyParser().parse(url)[:3]
     assert build(sticky.proxy.url).state is StickyState.OWN
+
+
+@pytest.mark.parametrize(
+    ('url', 'session_id'),
+    [
+        ('http://brd-customer-c1-zone-z1-country-de:pw@brd.superproxy.io:33335', 'v3w2uzy1o9nn'),
+        ('http://brd-customer-c1-zone-z1-const:pw@brd.superproxy.io:33335', 'vkfbtypsgli8'),
+        ('http://customer-bob-cc-de:pw@pr.oxylabs.io:7777', 'fncgob9flh45'),
+        ('http://customer-bob-sesstime-20:pw@us-pr.oxylabs.io:10000', '6u4v824i4ku2'),
+        ('http://user-bob:pw@gate.decodo.com:7000', 'cv4ru51p88qv'),
+        ('socks5://bob:pw_country-de@geo.iproyal.com:12321', 'xyuj3hd3'),
+        ('http://package-1-country-de:pw@proxy.soax.com:5000', '3pz4i8dfvniy'),
+        ('http://bob-country-de:pw@proxy.soax.com:1337', 'rm4d7guu33yh'),
+        ('http://bob-res-us:pw@gw.netnut.net:5959', '52195621'),
+        ('http://bob-us:pw@p.webshare.io:80', '8988'),
+        ('http://bob-us-rotate:pw@p.webshare.io:80', '7727'),
+        ('http://bob:pw@la.residential.rayobyte.com:8000', 'vtdxrbi6'),
+        ('http://bob:pw@eu.gw.rayobyte.com:8000', 'oebspoov3unx'),
+        ('http://bob:pw@gw.dataimpulse.com:823', 'ibf59rwqvyv7'),
+        ('http://bob__cr.us:pw@gw.dataimpulse.com:823', 'gooxoowm7v7d'),
+        ('http://bob-country-us-filter-medium:pw@gate.nodemaven.com:8080', '8zwxc7joc6g3x'),
+        ('http://bob_c_DE_ttl_24h:pw@res.proxy-seller.com:10000', 'm7w8t45cfsgr'),
+        ('http://bob_c_de:pw@pool.infatica.io:10000', 'h2ux3qzn1ad0'),
+        ('http://bob:pw_country-DE@proxy.packetstream.io:31112', 'tk62qz7y2i7j'),
+        ('http://bob:pw_country-DE_lifetime-30@rp.evomi.com:1000', 'jvp0kxy9p2'),
+        ('http://bob-type-residential:pw@proxy.geonode.io:10000', 'bvajaph295hn'),
+        ('http://bob-type-residential-country-US-rotation--1-udp-1:pw@geo.g-w.info:10080', 'qrxqa53d3rgg'),
+        ('http://bob-country-US:pw@network.joinmassive.com:65535', 'auuzxl2o03m5'),
+        ('http://td-customer-bob:pw@abc.na.thordata.net:9999', '5e99puh682ie'),
+        ('http://bob-country-us:pw@res.plainproxies.com:8080', '199389'),
+        ('socks5://bob-country-us:pw@v2.proxyempire.io:5000', 'huqz8g46'),
+        ('http://bob-country-us-ttl-30m:pw@v2.proxyempire.io:5000', 'b2pnmdt3'),
+        ('http://bob-us:pw@datacenter.proxyempire.io:9000', '71283993'),
+    ],
+)
+def test_released_session_ids_stay(url: str, session_id: str):
+    """Id из выпущенной 3.0.1 не меняется: другой id — другой IP у профиля, который уже греет аккаунт."""
+    assert build(url).session_id == session_id
 
 
 def test_every_provider_has_case():
@@ -149,6 +211,11 @@ def test_every_provider_has_case():
         ('http://customer-bob-cc-DE-sessid_similar_ip-mine1:pw@pr.oxylabs.io:7777', StickyState.OWN),
         ('http://stateful-checkout:pw@proxy.soax.com:1337', StickyState.OWN),
         ('http://c-us-ci-new_york-s-job1:pw@proxy.soax.com:1337', StickyState.OWN),
+        ('http://bob:pw-US-71261427-5m@gate.kookeey.info:1000', StickyState.OWN),
+        ('http://bob:pw@gate.kookeey.info:1000', StickyState.UNKNOWN),
+        ('http://bob-zone-custom:pw@us.abc.711proxy.com:30000', StickyState.UNKNOWN),
+        ('http://bob:pw@premium.residential.proxyrack.net:9000', StickyState.UNKNOWN),
+        ('http://customer-bob:pw@apollo.p.shifter.io:10001', StickyState.UNKNOWN),
         ('http://bob:pw@pr.oxylabs.io:7777', StickyState.UNKNOWN),
         ('http://bob:pw@proxy.geonode.io:9000', StickyState.UNKNOWN),
         ('http://bob:pw@gw.netnut.net:5959', StickyState.UNKNOWN),

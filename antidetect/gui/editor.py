@@ -68,7 +68,6 @@ from antidetect.structures import (
     ExitReport,
     FingerprintPlatform,
     Profile,
-    StickyExit,
     StickyState,
     TrafficSaving,
     parse_language,
@@ -212,12 +211,13 @@ class ProfileEditor:
         """
         return self.mapper.generate_profile(self.profile)
 
-    def _keep_draft_exit(self, profile_id: str, sticky_exit: StickyExit):
+    def _take_session(self, profile_id: str, changes: dict[str, object]):
         """
-        Keep the exit that a check found for a profile that is not saved yet.
+        Take what a check found about the session of a profile, a saved one has it already.
         """
         if self.is_draft and self.profile.profile_id == profile_id:
-            self.profile = self.profile.model_copy(update={'sticky_exit': sticky_exit})
+            self.profile = self.profile.model_copy(update=changes)
+            self._load({'sticky_session', 'replaces_session'} & changes.keys())
 
     def _merge_outside_changes(self):
         """
@@ -642,7 +642,8 @@ class ProfileEditor:
             state_line: SessionStateLine = SessionStateLine(
                 state=self.state,
                 get_profile=self._generate_form_profile,
-                on_draft_exit=self._keep_draft_exit,
+                on_try=self._save,
+                on_change=self._take_session,
             )
             self.proxy_field.state_line = state_line
             self.proxy_field.render()

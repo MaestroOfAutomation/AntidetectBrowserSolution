@@ -96,20 +96,20 @@ def set_running(state: GuiState, profiles: list[Profile]):
 @pytest.mark.parametrize(
     ('line', 'text', 'is_expandable'),
     [
-        ('customer-bob:secret@pr.oxylabs.io:7777', 'Own IP for every profile', True),
-        ('203.0.113.7:10000-10099:bob:secret', 'Own IP for every profile, 100 of 100 ports free', True),
-        (MODEM_LINE, 'One IP for all its profiles, the link changes it', True),
+        ('customer-bob:secret@pr.oxylabs.io:7777', 'Oxylabs · own IP for each profile', True),
+        ('203.0.113.7:10000-10099:bob:secret', 'Own IP for each profile · 100 of 100 ports free', True),
+        (MODEM_LINE, 'One IP for all profiles · the link changes it', True),
         ('203.0.113.7:8080:bob:secret', '', False),
     ],
 )
 def test_row_says_how_many_ips(state: GuiState, line: str, text: str, is_expandable: bool):
     """В строке прокси видно, скольким профилям он даёт свой адрес, а одиночный без профилей не раскрывается."""
     row = RowGenerator(state).generate_proxy_row(entry=add_proxy(state, line), profiles=[], children=[])
-    assert (row['exits_text'], row['is_expandable']) == (text, is_expandable)
+    assert (row['reasons'], row['is_expandable']) == ([{'text': text, 'tone': ''}] if text else [], is_expandable)
 
 
 async def test_paste_says_how_many_ips(state: GuiState, page: ProxiesPage):
-    """При вставке родители названы по одному, одиночные — числом, пароля и ссылки в тексте нет."""
+    """При вставке названы прокси со своим IP на профиль, про одиночные без проверки нечего сказать, пароля и ссылки нет."""
     paste = ProxyPaste(page)
     with page.table:
         paste.render()
@@ -121,10 +121,9 @@ async def test_paste_says_how_many_ips(state: GuiState, page: ProxiesPage):
         '203.0.113.9:8080:bob:secret',
     ]))
     assert paste.exits_label.text.splitlines() == [
-        'pr.oxylabs.io:7777 · Own IP for every profile',
-        '203.0.113.7:10000-10099 · Own IP for every profile, 100 of 100 ports free',
-        'modem.example:8080 · One IP for all its profiles, the link changes it',
-        '2 proxies have one IP each.',
+        'pr.oxylabs.io:7777 · Oxylabs · own IP for each profile',
+        '203.0.113.7:10000-10099 · Own IP for each profile · 100 of 100 ports free',
+        'modem.example:8080 · One IP for all profiles · the link changes it',
     ]
 
 
@@ -141,7 +140,7 @@ async def test_repeated_line_is_one_proxy(state: GuiState, page: ProxiesPage, mo
         page.open_add_dialog()
         paste.render()
         paste.area.set_value('\n'.join(['203.0.113.8:8080:bob:secret'] * 2))
-        assert (paste.add_button.text, paste.exits_label.text) == ('Add 1 proxy', '1 proxy has one IP for all its profiles.')
+        assert (paste.add_button.text, paste.exits_label.text) == ('Add 1 proxy', '')
         await paste._add()
     assert checked_ids == list(state.manager.store.proxy_by_id)
 
@@ -219,7 +218,7 @@ async def test_failed_child_keeps_proxy(state: GuiState, page: ProxiesPage, prov
     await page.child_actions.check_all(entry.proxy_id)
     page.shown_filter = 'failed'
     page.refresh()
-    assert [row['failed_text'] for row in page.table.rows] == ['1 failed']
+    assert [row['reasons'][-1] for row in page.table.rows] == [{'text': '1 failed', 'tone': 'bad'}]
     assert not page._list_dead_ids()
     assert not page.delete_failed_button.visible
 
@@ -380,12 +379,14 @@ async def test_create_from_parent(
     state: GuiState,
     page: ProxiesPage,
     toasts: list[str],
+    monkeypatch: pytest.MonkeyPatch,
     line: str,
     count: int,
     text: str,
     is_sticky: bool,
 ):
     """Новые профили от родителя: свой адрес у каждого, без порта не создают."""
+    monkeypatch.setattr(ProxyActions, 'try_sessions', lambda actions, profile_ids, client: None)
     entry = add_proxy(state, line)
     form = ProxyForm(profile_count=count)
     preview = IpPreview(state)

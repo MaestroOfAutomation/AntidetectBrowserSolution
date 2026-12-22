@@ -19,6 +19,15 @@ class ScriptExample(NamedTuple):
     code: str
 
 
+class ExitNotice(NamedTuple):
+    """
+    Words about an exit IP with their tone and the offer of a new IP.
+    """
+    text: str = ''
+    is_warning: bool = False
+    has_new_ip: bool = False
+
+
 @dataclass
 class ProfileForm:
     """
@@ -35,6 +44,7 @@ class ProfileForm:
     geolocation: bool = True
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
     sticky_session: bool = False
+    replaces_session: bool = False
     seed: int = 1
     device_table: int = DEVICE_TABLE
     fingerprint_platform: str = ''

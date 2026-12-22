@@ -95,10 +95,10 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
     ),
     ErrorCode.NO_OTHER_EXIT: ErrorFact(
         status_code=400,
-        meaning='The proxy has one exit IP: nothing was asked or changed.',
+        meaning='The app has no other exit IP for this profile: nothing was asked or changed.',
         example=(
-            'http://203.0.113.10:8080 has one IP for all its profiles: add the link that changes '
-            'it, or take a proxy with sessions or ports.'
+            'The app cannot change the IP of http://203.0.113.10:8080: add the link that changes '
+            'it, or paste an address with a session id or a range of ports.'
         ),
     ),
     ErrorCode.TOKEN_REQUIRED: ErrorFact(

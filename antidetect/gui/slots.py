@@ -302,6 +302,10 @@ PROXY_CHILDREN_TEMPLATE = f"""
                :label="'New IP for ' + props.row.renew_count" class="btn-link"
                title="For the failed profiles and those with the same IP"
                @click="() => $parent.$emit('renew_failed', props.row)"></q-btn>
+        <q-btn v-if="props.row.keep_count" flat no-caps class="btn-link"
+               :label="'Keep one IP for ' + props.row.keep_count"
+               title="Each of them gets an IP of its own at its next start"
+               @click="() => $parent.$emit('keep_children', props.row)"></q-btn>
         <q-btn v-if="props.row.is_ip_shared" flat no-caps label="New IP" class="btn-link"
                :disable="props.row.checking" @click="() => $parent.$emit('rotate', props.row)">
         </q-btn>
@@ -358,11 +362,10 @@ PROXY_BODY_SLOT = f"""
       <span v-else class="state"></span>
       <q-spinner v-if="props.row.checking" size="12px"></q-spinner>{LOCATION_TEMPLATE}
     </div>
-    <div v-if="props.row.exits_text" class="row-reason muted">
-      <span>{{{{ props.row.exits_text }}}}<template v-if="props.row.failed_text"> ·
-        <span class="bad">{{{{ props.row.failed_text }}}}</span></template><template
-        v-if="props.row.same_ip_text"> ·
-        <span class="warn">{{{{ props.row.same_ip_text }}}}</span></template></span>
+    <div v-if="props.row.reasons.length" class="row-reason muted">
+      <span><template v-for="(reason, index) in props.row.reasons"><template
+        v-if="index"> · </template><span :class="reason.tone">{{{{ reason.text }}}}</span>
+      </template></span>
     </div>
   </q-td>
   <q-td key="address" :props="props">

@@ -241,6 +241,7 @@ def test_sticky_renew_answers_new_exit(client, manager, monkeypatch: pytest.Monk
         return ProxyCheck(is_ok=True, geo=geo)
 
     monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    monkeypatch.setattr(manager.locator, 'watch_proxy', check_proxy)
     renewed = client.post('/api/profiles/shop-1/sticky/renew')
     assert renewed.status_code == 200
     assert renewed.json()['current_exit']['ip'] == '203.0.113.9'
@@ -643,6 +644,7 @@ def test_proxies_checked(client, manager, monkeypatch: pytest.MonkeyPatch, body:
         return ProxyCheck(is_ok=True, geo=geo, latency_ms=412)
 
     monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    monkeypatch.setattr(manager.locator, 'watch_proxy', check_proxy)
     ids = [
         item['proxy_id']
         for item in client.post('/api/proxies', json={'proxies': ['203.0.113.10:1', '203.0.113.11:1']}).json()['proxies']

@@ -214,7 +214,7 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .sheet-control { min-width: 0; min-height: 32px; display: flex; flex-direction: column;
                  justify-content: center; gap: 4px; }
 .sheet-control > .q-toggle:first-child, .sheet-control > .sheet-line:first-child { min-height: 32px; }
-.sheet-control > .sheet-line.hidden + .text-line { padding-top: 8px; }
+.sheet-control > .sheet-line.hidden + .text-line { min-height: 32px; padding-top: 8px; }
 .sheet-line { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; }
 .toggles { gap: 16px; }
 .facts .fact-label { color: var(--text-2); padding: 2px 12px 2px 0; }

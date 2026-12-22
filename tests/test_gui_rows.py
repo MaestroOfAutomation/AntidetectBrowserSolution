@@ -89,7 +89,7 @@ def test_sticky_profile_shows_its_own_ip(state: GuiState, entry: ProxyEntry):
 @pytest.mark.parametrize(
     ('ips', 'location_text', 'ip', 'check_text'),
     [
-        ([None], 'One IP per profile', None, 'At each start'),
+        ([None], '', None, 'Not checked'),
         (['198.51.100.7'], '', '198.51.100.7', 'Works · now'),
         (['198.51.100.7', '198.51.100.8'], '2 IPs', '', 'Works · now'),
     ],
@@ -102,7 +102,7 @@ def test_sticky_proxy_is_not_unchecked(
     ip: str | None,
     check_text: str,
 ):
-    """Прокси, который живёт только в сессиях профилей, не выглядит непроверенным."""
+    """Прокси, который живёт только в сессиях профилей, показывает их адреса, а «Not checked» говорит один раз."""
     profiles = [add_sticky_profile(state, entry, name=f'Shop {number}', ip=ip_text) for number, ip_text in enumerate(ips)]
     row = RowGenerator(state).generate_proxy_row(entry=entry, profiles=profiles, children=[])
     assert (row['location_text'], row.get('ip'), row['check_text']) == (location_text, ip, check_text)
@@ -177,7 +177,7 @@ def test_failed_session_is_problem(state: GuiState, entry: ProxyEntry, ip: str |
     row = rows.generate_profile_row(profile=profile, new_profile_id=None)
     assert row['location_text'].startswith('Failed: ')
     assert rows.is_problem(profile)
-    line = SessionStateLine(state=state, get_profile=lambda: profile, on_draft_exit=lambda profile_id, last_exit: None)
+    line = SessionStateLine(state=state, get_profile=lambda: profile, on_try=lambda: None, on_change=lambda profile_id, changes: None)
     check = line.find_check(entry)
     assert (check.is_ok, check.error) == (False, 'Connection refused')
 
@@ -190,7 +190,8 @@ def test_proxy_row_counts_its_profiles(state: GuiState, entry: ProxyEntry):
     children = state.families.list_children(entry.proxy_id)
     rows = RowGenerator(state)
     row = rows.generate_proxy_row(entry=entry, profiles=state.families.list_profiles(entry.proxy_id), children=children)
-    assert (row['location_text'], row['failed_text'], row['same_ip_text']) == ('2 IPs', '1 failed', '1 with the same IP')
+    assert row['location_text'] == '2 IPs'
+    assert [reason['text'] for reason in row['reasons']] == ['1 failed', '1 with the same IP']
     cells = rows.generate_children_cells(entry=entry, children=children, profile_count=5)
     assert cells['children_text'] == '5 profiles: 2 working, 1 failed, 1 with the same IP, 1 not checked'
     assert cells['renew_count'] == 2

@@ -44,6 +44,8 @@ class ProviderProxy:
     def __init__(self, session_pattern: str = '$^', password_pattern: str = '^secret'):
         self.session_pattern = session_pattern
         self.password_pattern = password_pattern
+        self.username_pattern: str = ''
+        self.refused_logins: list[str] = []
         self.lifetime_s: float | None = None
         self.networks: list[str] = ['203.0.113']
         self.exit_by_session: dict[str, Exit] = {}
@@ -80,6 +82,14 @@ class ProviderProxy:
             return Exit(self.stock[(self.address_count - 1) % len(self.stock)])
 
         return Exit(f'{self.networks[0]}.{self.address_count % 250 + 1}')
+
+    def is_login_ok(self, username: str, password: str) -> bool:
+        """Проверяет вид имени и пароль, отказы помнит."""
+        is_ok = bool(re.search(self.username_pattern, username) and re.search(self.password_pattern, password))
+        if not is_ok:
+            self.refused_logins.append(username)
+
+        return is_ok
 
     def find_session(self, username: str, password: str, port: int) -> str | None:
         """Id сессии из логина или пароля, порт диапазона, один на всех у модема."""
@@ -202,7 +212,7 @@ class ProviderProxy:
         if token:
             username, _, password = base64.b64decode(token[1]).decode().partition(':')
             login = (username, password)
-        if not re.search(self.password_pattern, login[1]):
+        if not self.is_login_ok(*login):
             writer.write(b'HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n')
             return
 
@@ -235,7 +245,7 @@ class ProviderProxy:
         await reader.readexactly(1)
         username = (await reader.readexactly((await reader.readexactly(1))[0])).decode()
         password = (await reader.readexactly((await reader.readexactly(1))[0])).decode()
-        is_ok = bool(re.search(self.password_pattern, password))
+        is_ok = self.is_login_ok(username, password)
         writer.write(b'\x01' + (b'\x00' if is_ok else b'\x01'))
         if not is_ok:
             return

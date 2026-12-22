@@ -1,0 +1,303 @@
+from collections import Counter
+
+from antidetect.gui.constants import (
+    ADDRESS_IP_TEXT,
+    IP_CHANGES_TEXT,
+    IP_STILL_CHANGES_TEXT,
+    KEPT_IP_TEXT,
+    LINK_IP_TEXT,
+    NO_PORT_TEXT,
+    OWN_IP_TEXT,
+    PORT_IP_TEXT,
+    PROFILE_IP_TEXT,
+    PROVIDER_CHANGES_TEXT,
+    SAME_IP_NOTICE,
+    SESSION_REFUSED_TEXT,
+    SHARED_LINK_TEXT,
+)
+from antidetect.gui.state import GuiState
+from antidetect.gui.structures import ExitNotice
+from antidetect.proxy_family import ProxyFamilies
+from antidetect.sticky import StickySessions
+from antidetect.store import Store
+from antidetect.structures import (
+    FamilyKind,
+    Profile,
+    Proxy,
+    ProxyEntry,
+    StickyExit,
+    StickyLogin,
+    StickyState,
+)
+
+
+class SessionText:
+    """
+    Words about the exit IPs that profiles get from a proxy, empty when there is no news.
+    """
+
+    def __init__(self, state: GuiState):
+        self.store: Store = state.manager.store
+        self.sticky: StickySessions = state.manager.sticky
+        self.families: ProxyFamilies = state.families
+
+    def find_provider(self, entry: ProxyEntry) -> str:
+        """
+        Return the name of the provider of a proxy, empty for an unknown host.
+        """
+        return self.sticky.find_provider(entry) or ''
+
+    def name_provider(self, entry: ProxyEntry) -> str:
+        """
+        Return the name of the provider of a proxy, else its host.
+        """
+        return self.find_provider(entry) or self.store.parse_proxy(entry).host
+
+    def _describe_change(
+        self,
+        profile: Profile,
+        entry: ProxyEntry,
+        login: StickyLogin,
+    ) -> ExitNotice | None:
+        """
+        Describe an exit IP that changes with each request, None when nothing says so.
+        """
+        last_exit: StickyExit | None = self.sticky.find_exit(
+            profile=profile,
+            login=login,
+        )
+        is_changing: bool = bool(last_exit and last_exit.ip_changes)
+        if login.state is StickyState.ACTIVE:
+            text: str = IP_STILL_CHANGES_TEXT.format(
+                provider=self.name_provider(entry),
+            )
+
+            return ExitNotice(text=text, is_warning=True) if is_changing else None
+
+        if not last_exit and entry.check:
+            is_changing = bool(entry.check.ip_changes)
+        if not is_changing:
+            return None
+
+        return ExitNotice(
+            text=IP_CHANGES_TEXT.format(
+                provider=self.find_provider(entry) or 'the provider',
+            ),
+            is_warning=True,
+        )
+
+    def _find_same_ip(self, profile: Profile, login: StickyLogin) -> str:
+        """
+        Return the name of another profile of the proxy with the same exit IP.
+        """
+        last_exit: StickyExit | None = self.sticky.find_exit(
+            profile=profile,
+            login=login,
+        )
+        if not last_exit or not last_exit.geo:
+            return ''
+
+        holder: Profile | None = self.sticky.find_holder(
+            profile=profile,
+            exit_ip=last_exit.geo.ip,
+        )
+
+        return holder.name if holder else ''
+
+    def _describe_session(
+        self,
+        profile: Profile,
+        entry: ProxyEntry,
+        login: StickyLogin,
+    ) -> ExitNotice:
+        """
+        Describe the exit IP of a profile whose login has a session id or a port of its own.
+        """
+        holder_name: str = self._find_same_ip(profile=profile, login=login)
+        if holder_name:
+            return ExitNotice(
+                text=SAME_IP_NOTICE.format(name=holder_name),
+                is_warning=True,
+                has_new_ip=True,
+            )
+
+        if login.port:
+            text: str = PORT_IP_TEXT.format(port=login.port)
+        elif login.state is StickyState.OWN:
+            text = ADDRESS_IP_TEXT
+        elif not self.families.has_choice(entry):
+            text = PROFILE_IP_TEXT
+        else:
+            lifetime: str = self.sticky.builder.describe_lifetime(
+                login.lifetime_s,
+            )
+            text = KEPT_IP_TEXT.format(
+                provider=self.name_provider(entry),
+                lifetime=f' for {lifetime}' if lifetime else '',
+            )
+
+        return ExitNotice(text=text, has_new_ip=True)
+
+    def describe_profile(self, profile: Profile, is_refused: bool) -> ExitNotice:
+        """
+        Describe the exit IP of a profile: 'ProxyEmpire keeps the IP of this profile.'.
+        """
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(
+            profile.proxy_id or '',
+        )
+        if not entry:
+            return ExitNotice()
+
+        kind: FamilyKind = self.families.determine_kind(entry)
+        if kind is FamilyKind.ROTATION:
+            return ExitNotice(text=LINK_IP_TEXT, has_new_ip=True)
+
+        login: StickyLogin = self.sticky.determine_login(profile)
+        if login.state is StickyState.FULL:
+            return ExitNotice(text=NO_PORT_TEXT, is_warning=True)
+
+        if is_refused and login.state is not StickyState.ACTIVE:
+            text: str = SESSION_REFUSED_TEXT.format(
+                provider=self.name_provider(entry),
+            )
+
+            return ExitNotice(text=text, is_warning=True)
+
+        if login.state is StickyState.OFF and self.families.has_choice(entry):
+            return ExitNotice(
+                text=PROVIDER_CHANGES_TEXT.format(
+                    provider=self.name_provider(entry),
+                ),
+            )
+
+        change: ExitNotice | None = self._describe_change(
+            profile=profile,
+            entry=entry,
+            login=login,
+        )
+        if change:
+            return change
+
+        if kind is FamilyKind.SINGLE:
+            return ExitNotice()
+
+        return self._describe_session(
+            profile=profile,
+            entry=entry,
+            login=login._replace(state=StickyState.OWN)
+            if login.state is StickyState.OFF
+            else login,
+        )
+
+    def describe_ports(self, entry: ProxyEntry) -> str:
+        """
+        Return how many ports of a range are free: '97 of 100 ports'.
+        """
+        port_count: int = len(self.store.parse_proxy(entry).ports)
+
+        return f'{self.families.count_free_exits(entry)} of {port_count} ports'
+
+    def describe_address(self, entry: ProxyEntry) -> ExitNotice:
+        """
+        Describe what the profiles of a proxy get: 'ProxyEmpire. Each profile gets its own IP.'.
+        """
+        kind: FamilyKind = self.families.determine_kind(entry)
+        if kind is FamilyKind.PORTS:
+            return ExitNotice(
+                text=f'{OWN_IP_TEXT} {self.describe_ports(entry)} are free.',
+            )
+
+        if kind is FamilyKind.ROTATION:
+            return ExitNotice(text=SHARED_LINK_TEXT)
+
+        if kind is FamilyKind.SESSION:
+            provider: str = self.find_provider(entry)
+
+            return ExitNotice(
+                text=f'{provider}. {OWN_IP_TEXT}' if provider else OWN_IP_TEXT,
+            )
+
+        if entry.check and entry.check.ip_changes:
+            return ExitNotice(text='The IP changes with each request.', is_warning=True)
+
+        count: int = len(self.families.list_profiles(entry.proxy_id))
+        is_shared: bool = bool(count > 1 and entry.check and entry.check.is_ok)
+
+        return ExitNotice(
+            text=f'All {count} profiles have the same IP.' if is_shared else '',
+        )
+
+    def _count_kept(self, entry: ProxyEntry, profiles: list[Profile]) -> str:
+        """
+        Return how many profiles have an IP of their own: 'own IP for each profile'.
+        """
+        count: int = len(profiles)
+        kept_count: int = sum(profile.sticky_session for profile in profiles)
+        if self.families.has_choice(entry):
+            if kept_count == count:
+                return 'own IP for each profile'
+
+            verb: str = 'keeps' if kept_count == 1 else 'keep'
+            return f'{kept_count} of {count} profiles {verb} one IP'
+
+        count_by_login: Counter[Proxy | None] = Counter(
+            self.sticky.determine_login(profile).proxy
+            for profile in profiles
+        )
+        shared_count: int = max(count_by_login.values(), default=0)
+        if shared_count < 2:
+            return 'own IP for each profile'
+
+        return f'{shared_count} of {count} profiles have the same IP'
+
+    def describe_row(
+        self,
+        entry: ProxyEntry,
+        profiles: list[Profile],
+        has_same_ip: bool = False,
+    ) -> ExitNotice:
+        """
+        Describe a proxy in the table: 'ProxyEmpire · own IP for each profile'.
+        """
+        kind: FamilyKind = self.families.determine_kind(entry)
+        if kind is FamilyKind.PORTS:
+            return ExitNotice(
+                text=f'Own IP for each profile · {self.describe_ports(entry)} free',
+            )
+
+        if kind is FamilyKind.ROTATION:
+            return ExitNotice(text='One IP for all profiles · the link changes it')
+
+        if kind is FamilyKind.SINGLE:
+            is_changing: bool = bool(entry.check and entry.check.ip_changes)
+
+            return ExitNotice(
+                text='IP changes with each request' if is_changing else '',
+                is_warning=is_changing,
+            )
+
+        if not self.families.has_choice(entry) and len(profiles) < 2:
+            return ExitNotice()
+
+        provider: str = self.find_provider(entry)
+        if has_same_ip:
+            return ExitNotice(text=provider)
+
+        kept: str = self._count_kept(entry=entry, profiles=profiles)
+
+        return ExitNotice(
+            text=f'{provider} · {kept}' if provider else f'{kept[0].upper()}{kept[1:]}',
+        )
+
+    def describe_option(self, entry: ProxyEntry) -> str:
+        """
+        Describe a proxy with an exit per profile in the picker, empty for one with one exit.
+        """
+        kind: FamilyKind = self.families.determine_kind(entry)
+        if kind is FamilyKind.PORTS:
+            return f'{self.families.count_free_exits(entry)} ports free'
+
+        if kind is FamilyKind.SESSION:
+            return self.find_provider(entry) or 'own IP for each profile'
+
+        return ''

@@ -60,7 +60,7 @@ TYPED_PROFILE_FIELDS: frozenset[str] = frozenset({
 })
 STICKY_TEMPLATE_PLACEHOLDER = '{user}-session-{session}'
 STICKY_TEMPLATE_HINT = (
-    'How the provider writes a session id into the login. Copy the format from its documentation.'
+    'For a provider that the app does not know. {session} becomes a different id for each profile.'
 )
 RENEWING_IP_TEXT = 'Taking a new IP…'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
@@ -447,6 +447,7 @@ PROXY_ROW_EVENTS: tuple[str, ...] = (
     'delete',
     'edit',
     'expand',
+    'keep_children',
     'renew_failed',
     'rotate',
     'stop_children',
@@ -458,19 +459,34 @@ PROXY_CHILD_EVENTS: tuple[str, ...] = (
     'open_child',
     'renew_child',
 )
-EXITS_TEXT_BY_KIND: dict[FamilyKind, str] = {
-    FamilyKind.PORTS: 'Own IP for every profile, {free_count} of {port_count} ports free',
-    FamilyKind.ROTATION: 'One IP for all its profiles, the link changes it',
-    FamilyKind.SESSION: 'Own IP for every profile',
-    FamilyKind.SINGLE: '',
-}
-SINGLE_EXIT_TEXT = (
-    'One IP for all its profiles. A session template or a range of ports gives each its own'
+KEPT_IP_TEXT = '{provider} keeps the IP of this profile{lifetime}.'
+PROVIDER_CHANGES_TEXT = '{provider} changes the IP by itself.'
+PROVIDER_CHANGES_IPS_TEXT = '{provider} changes the IPs by itself.'
+SESSION_REFUSED_TEXT = (
+    '{provider} refused the login with a session id. The profile uses the address as you pasted '
+    'it.'
 )
+SESSIONS_REFUSED_TEXT = (
+    '{provider} refused the login with a session id. {count} use the address as it is saved.'
+)
+IP_STILL_CHANGES_TEXT = (
+    'The IP still changes. Paste an address with a sticky session from the dashboard of '
+    '{provider}.'
+)
+IP_CHANGES_TEXT = (
+    'The IP changes with each request. Switch on sticky sessions in the dashboard of {provider} '
+    'and paste the address it shows.'
+)
+ADDRESS_IP_TEXT = 'This profile keeps the IP that came with the address.'
+PROFILE_IP_TEXT = 'This profile has an IP of its own.'
+SAME_IP_NOTICE = '{name} has the same IP.'
+PORT_IP_TEXT = 'Port {port} belongs to this profile.'
+LINK_IP_TEXT = 'The link of this proxy changes the IP for all its profiles.'
+SHARED_LINK_TEXT = 'All its profiles have the same IP. The link changes it.'
 OWN_IP_TEXT = 'Each profile gets its own IP.'
+FIRST_IP_TEXT = 'The first profile keeps the IP of the address. The others get their own.'
 SHARED_IP_TEXT_BY_KIND: dict[FamilyKind, str] = {
     FamilyKind.ROTATION: 'All {count} profiles get the same IP, the link changes it for all.',
-    FamilyKind.SESSION: 'The provider picks the IPs: two profiles can get the same one.',
     FamilyKind.SINGLE: 'All {count} profiles get the same IP.',
 }
 NO_PORT_TEXT = 'Every port of this proxy has another profile. Add ports or pick another proxy.'

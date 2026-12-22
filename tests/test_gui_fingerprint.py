@@ -297,7 +297,7 @@ async def test_new_fingerprint_without_new_ip(manager: ProfileManager):
     actions = FingerprintActions(GuiState(manager))
     async with user_simulation(lambda: actions.show_renew([profile.profile_id])) as user:
         await user.open('/')
-        await user.should_see('No new exit IP: the app knows no sessions or ports of')
+        await user.should_see('No new exit IP: the app cannot change the IP of')
         await user.should_not_see('Also take a new IP')
     assert not actions.is_ip_renewed
 

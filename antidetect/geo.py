@@ -1,3 +1,4 @@
+import asyncio
 from ipaddress import ip_address
 from time import monotonic
 
@@ -324,6 +325,37 @@ class GeoLocator:
         message: str = refusals[0] if refusals else '; '.join(dict.fromkeys(failures))
 
         raise GeoLookupError(message, failure=failure_kind)
+
+    async def _find_ip_change(self, proxy: Proxy, exit_ip: str) -> bool | None:
+        """
+        Find if the next connection has another exit IP, None when nothing tells it.
+        """
+        for _ in range(2):
+            try:
+                async with asyncio.timeout(self.connect_timeout_s):
+                    next_ip: str = await self.get_exit_ip(proxy)
+
+            except (GeoLookupError, TimeoutError):
+                return None
+
+            # An exit with both shows its IPv4 to one site and its IPv6 to another.
+            if ip_address(next_ip).version == ip_address(exit_ip).version:
+                return next_ip != exit_ip
+
+        return None
+
+    async def watch_proxy(self, proxy: Proxy) -> ProxyCheck:
+        """
+        Check a proxy and find if its exit IP changes by itself.
+        """
+        check: ProxyCheck = await self.check_proxy(proxy)
+        if check.is_ok:
+            check.ip_changes = await self._find_ip_change(
+                proxy=proxy,
+                exit_ip=check.geo.ip,
+            )
+
+        return check
 
     async def check_proxy(self, proxy: Proxy) -> ProxyCheck:
         """

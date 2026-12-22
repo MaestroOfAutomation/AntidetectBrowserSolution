@@ -1,7 +1,6 @@
 from antidetect.constants import OWN_EXIT_KINDS
 from antidetect.gui.constants import (
     BROWSER_SHORT_TITLE_BY_KIND,
-    EXITS_TEXT_BY_KIND,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
     RENEWING_IP_TEXT,
     RUNNING_HEADLESS_TEXT,
@@ -9,8 +8,9 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import ChildCounts
+from antidetect.gui.structures import ChildCounts, ExitNotice
 from antidetect.launcher import BrowserSession
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import StickySessions
@@ -42,6 +42,7 @@ class RowGenerator:
         self.store: Store = state.manager.store
         self.sticky: StickySessions = state.manager.sticky
         self.families: ProxyFamilies = state.families
+        self.texts: SessionText = SessionText(state)
         self.formatter: Formatter = Formatter()
 
     @staticmethod
@@ -483,12 +484,7 @@ class RowGenerator:
             if entry.check or not any(map(self._find_session, profiles)):
                 return {}
 
-            return {
-                'location_text': 'One IP per profile',
-                'location_class': 'muted',
-                'check_text': 'At each start',
-                'check_class': 'muted',
-            }
+            return {'location_text': ''}
 
         checked: str = self.formatter.age(
             max(report.checked_at for report in reports),
@@ -538,15 +534,6 @@ class RowGenerator:
             'check_class': 'warn' if latency_ms > 3000 else '',
             'last_check_sort': latency_ms,
         }
-
-    def describe_exits(self, entry: ProxyEntry) -> str:
-        """
-        Return how a proxy gives IPs to its profiles, empty when it has one for all.
-        """
-        return EXITS_TEXT_BY_KIND[self.families.determine_kind(entry)].format(
-            free_count=self.families.count_free_exits(entry),
-            port_count=len(self.store.parse_proxy(entry).ports),
-        )
 
     def _generate_child_place(self, child: ProxyChild) -> dict:
         """
@@ -603,6 +590,7 @@ class RowGenerator:
         self,
         child: ProxyChild,
         has_own_exits: bool,
+        has_choice: bool,
     ) -> dict:
         """
         Generate the line of a profile under its proxy.
@@ -612,8 +600,10 @@ class RowGenerator:
             session_text = f'port {child.port}'
         elif child.session_id:
             session_text = child.session_id
-        elif has_own_exits:
+        elif has_choice:
             session_text = 'Keep one IP off'
+        elif has_own_exits:
+            session_text = 'IP of the address'
         is_kept: bool = bool(child.port or child.session_id)
         row: dict = {
             'profile_id': child.profile_id,
@@ -621,7 +611,9 @@ class RowGenerator:
             'is_running': self.state.manager.is_running(child.profile_id),
             'session_text': session_text,
             'session_class': 'mono' if is_kept else '',
-            'renew_title': 'New IP' if is_kept else 'New IP, turns on Keep one IP',
+            'renew_title': 'New IP, turns on Keep one IP'
+            if has_choice and not is_kept
+            else 'New IP',
             **self._generate_child_place(child),
         }
         if has_own_exits:
@@ -731,6 +723,7 @@ class RowGenerator:
         """
         kind: FamilyKind = self.families.determine_kind(entry)
         has_own_exits: bool = kind in OWN_EXIT_KINDS
+        has_choice: bool = self.families.has_choice(entry)
 
         return {
             'is_expanded': True,
@@ -744,6 +737,10 @@ class RowGenerator:
                 has_own_exits and bool(child.error)
                 for child in children
             ),
+            'keep_count': sum(
+                has_choice and not child.session_id
+                for child in children
+            ),
             'children_text': self._generate_children_text(
                 children=children,
                 profile_count=profile_count,
@@ -753,10 +750,29 @@ class RowGenerator:
                 self._generate_child_row(
                     child=child,
                     has_own_exits=has_own_exits,
+                    has_choice=has_choice,
                 )
                 for child in children
             ],
         }
+
+    @staticmethod
+    def _generate_reasons(
+        exits: ExitNotice,
+        counts: ChildCounts,
+    ) -> list[dict[str, str]]:
+        """
+        Generate the second line of a proxy: 'ProxyEmpire · own IP for each profile · 1 failed'.
+        """
+        reasons: list[tuple[str, str]] = []
+        if exits.text:
+            reasons.append((exits.text, 'warn' if exits.is_warning else ''))
+        if counts.failed:
+            reasons.append((f'{counts.failed} failed', 'bad'))
+        if counts.same_ip:
+            reasons.append((f'{counts.same_ip} with the same IP', 'warn'))
+
+        return [{'text': text, 'tone': tone} for text, tone in reasons]
 
     def generate_proxy_row(
         self,
@@ -770,7 +786,14 @@ class RowGenerator:
         counts: ChildCounts = self.count_children(children)
         proxy: Proxy = self.store.parse_proxy(entry)
         short_host: str = self.formatter.short_ip(proxy.host)
-        exits_text: str = self.describe_exits(entry)
+        reasons: list[dict[str, str]] = self._generate_reasons(
+            exits=self.texts.describe_row(
+                entry=entry,
+                profiles=profiles,
+                has_same_ip=bool(counts.same_ip),
+            ),
+            counts=counts,
+        )
         row: dict = {
             'proxy_id': entry.proxy_id,
             'host': self.formatter.host_port(proxy),
@@ -778,10 +801,10 @@ class RowGenerator:
             if ':' in proxy.host
             else short_host,
             'port': f':{proxy.server.rsplit(":", 1)[1]}',
-            'exits_text': exits_text,
-            'failed_text': f'{counts.failed} failed' if counts.failed else '',
-            'same_ip_text': f'{counts.same_ip} with the same IP' if counts.same_ip else '',
-            'is_expandable': bool(profiles or exits_text),
+            'reasons': reasons,
+            'is_expandable': bool(
+                profiles or self.families.determine_kind(entry) is not FamilyKind.SINGLE,
+            ),
             'details': ' · '.join(
                 part
                 for part in (proxy.scheme, proxy.username)
@@ -798,7 +821,7 @@ class RowGenerator:
             'used_by': ', '.join(profile.name for profile in profiles),
             'used_by_count': len(profiles),
             'checking': entry.proxy_id in self.state.checking_proxy_ids,
-            'row_class': 'row-tall' if exits_text else '',
+            'row_class': 'row-tall' if reasons else '',
             **self._generate_tag_cells(
                 tags=entry.tags,
                 limit=0 if entry.label else 2,

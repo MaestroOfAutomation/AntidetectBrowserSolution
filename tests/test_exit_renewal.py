@@ -363,7 +363,7 @@ async def test_broken_link_hides_token(
 @pytest.mark.parametrize(
     ('line', 'is_on', 'text'),
     [
-        ('203.0.113.7:8080:bob:secret', False, 'has one IP for all its profiles'),
+        ('203.0.113.7:8080:bob:secret', False, 'The app cannot change the IP of'),
         (OXYLABS_URL, False, 'Turn on "Keep one IP" of Shop first'),
         ('http://customer-bob-sessid-mine1:secret@pr.oxylabs.io:7777', True, 'its own session id'),
         (None, True, 'Pick a proxy first'),

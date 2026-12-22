@@ -350,14 +350,21 @@ class ProfileManager:
 
         return self.is_proxy_changed(profile)
 
-    async def check_proxy(self, proxy_id: str) -> ProxyEntry:
+    async def check_proxy(
+        self,
+        proxy_id: str,
+        is_watched: bool = True,
+    ) -> ProxyEntry:
         """
-        Check a saved proxy and save the result.
+        Check a saved proxy, a watched one also for an IP that changes by itself, and save it.
         """
         entry: ProxyEntry = self.store.get_proxy(proxy_id)
         proxy: Proxy = self.store.parse_proxy(entry)
-        check: ProxyCheck = await self.locator.check_proxy(
-            proxy.take_port(proxy.port),
+        login: Proxy = proxy.take_port(proxy.port)
+        check: ProxyCheck = await (
+            self.locator.watch_proxy(login)
+            if is_watched
+            else self.locator.check_proxy(login)
         )
         current_entry: ProxyEntry = self.store.get_proxy(proxy_id)
         # Workaround: an edit of the address during the check, the result is of the old proxy.
@@ -505,7 +512,10 @@ class ProfileManager:
         # The modem of a proxy answers the link first, then drops its connection for some seconds.
         started_at: float = monotonic()
         while True:
-            entry: ProxyEntry = await self.check_proxy(proxy_id)
+            entry: ProxyEntry = await self.check_proxy(
+                proxy_id=proxy_id,
+                is_watched=False,
+            )
             check: ProxyCheck = entry.check or ProxyCheck(
                 is_ok=False,
                 error='its address changed',
@@ -553,7 +563,10 @@ class ProfileManager:
             asyncio.Lock(),
         )
         async with lock:
-            entry = await self.check_proxy(proxy_id)
+            entry = await self.check_proxy(
+                proxy_id=proxy_id,
+                is_watched=False,
+            )
             old_ip: str | None = None
             if entry.check and entry.check.geo:
                 old_ip = entry.check.geo.ip
@@ -614,7 +627,11 @@ class ProfileManager:
             )
 
         if kind is FamilyKind.SESSION and keep_one_ip:
-            profile = profile.model_copy(update={'sticky_session': True})
+            changes: dict[str, bool] = {
+                'sticky_session': True,
+                'replaces_session': not self.sticky.takes_session(entry),
+            }
+            profile = profile.model_copy(update=changes)
         await self.exit_renewal.renew(profile)
 
         return self.sticky.describe(self.store.get_profile(profile.profile_id))

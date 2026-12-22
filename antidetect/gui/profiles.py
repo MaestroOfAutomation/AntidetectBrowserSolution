@@ -38,7 +38,11 @@ from antidetect.gui.slots import (
     TAGS_SLOT,
 )
 from antidetect.gui.state import GuiState
-from antidetect.gui.sticky_field import StickyActions
+from antidetect.gui.sticky_field import (
+    SessionLine,
+    SessionStateLine,
+    StickyActions,
+)
 from antidetect.gui.structures import ProfileForm
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.widgets import (
@@ -70,12 +74,49 @@ class FirstRun:
         self.form: ProfileForm = ProfileForm(
             browser=state.determine_default_browser(),
         )
+        self.profile: Profile = Profile(name='')
         self.proxy_field: ProxyField = ProxyField(state=state, form=self.form)
+        self.proxy_field.state_line = SessionStateLine(
+            state=state,
+            get_profile=self._generate_profile,
+            on_try=self.refresh,
+            on_change=self._take_session,
+        )
+        self.session_line: SessionLine = SessionLine(
+            state=state,
+            state_line=self.proxy_field.state_line,
+        )
         self.browser_field: BrowserField = BrowserField(
             state=state,
             form=self.form,
         )
         self.create_button: ui.button | None = None
+
+    def _generate_profile(self) -> Profile:
+        """
+        Generate the profile that the form describes now.
+        """
+        return self.profile.model_copy(
+            update={
+                'browser': self.form.browser,
+                'proxy_id': self.form.proxy_id or None,
+                'sticky_session': self.form.sticky_session,
+                'replaces_session': self.form.replaces_session,
+            },
+        )
+
+    def _take_session(self, profile_id: str, changes: dict[str, object]):
+        """
+        Take what a check found about the session of the profile.
+        """
+        if self.profile.profile_id != profile_id:
+            return
+
+        self.profile = self.profile.model_copy(update=changes)
+        for name in ('sticky_session', 'replaces_session'):
+            if name in changes:
+                setattr(self.form, name, changes[name])
+        self.session_line.show()
 
     def refresh(self):
         """
@@ -85,6 +126,7 @@ class FirstRun:
         self.proxy_field.picker_line.set_visibility(
             bool(self.store.proxy_by_id),
         )
+        self.session_line.show()
         self.browser_field.refresh()
         title: str = 'Create and start'
         if self.state.is_download_needed(self.form.browser):
@@ -98,12 +140,13 @@ class FirstRun:
         if self.store.profile_by_id or not self.proxy_field.take_typed():
             return
 
-        profile: Profile = self.store.save_profile(Profile(
-            name=self.store.generate_name('Profile'),
-            browser=self.form.browser,
-            proxy_id=self.form.proxy_id or None,
-            sticky_session=self.form.sticky_session,
-        ))
+        draft: Profile = self._generate_profile()
+        profile: Profile = self.store.save_profile(
+            draft.model_copy(
+                update={'name': self.store.generate_name('Profile')},
+            ),
+        )
+        self.profile = Profile(name='')
         self.state.mark_changed()
         await self.starter.start(profile.profile_id)
 
@@ -125,6 +168,7 @@ class FirstRun:
                         'Optional. Without a proxy sites see your own IP.'
                     )
                     self.proxy_field.render()
+                    self.session_line.render()
             self.create_button = Buttons.primary('Create and start', on_click=self._create)
             self.create_button.classes('self-start')
             with ui.element('div').classes('sheet-line hint'):

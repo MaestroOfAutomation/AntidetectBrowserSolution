@@ -253,12 +253,17 @@ GEO_FAILURE_BY_ERROR: dict[type[Exception], str] = {
 EXIT_CLAIM_FIELDS: frozenset[str] = frozenset({
     'proxy_id',
     'proxy_port',
+    'replaces_session',
     'sticky_key',
     'sticky_session',
 })
 OWN_EXIT_KINDS: frozenset[FamilyKind] = frozenset({
     FamilyKind.PORTS,
     FamilyKind.SESSION,
+})
+SESSION_REFUSALS: frozenset[ExitFailure] = frozenset({
+    ExitFailure.BAD_LOGIN,
+    ExitFailure.DEAD,
 })
 EXIT_PAUSED_FAILURES: frozenset[ExitFailure] = frozenset({
     ExitFailure.DOWN,
@@ -292,8 +297,8 @@ EXIT_TEXT_BY_FAILURE: dict[ExitFailure, str] = {
 }
 EXIT_KEPT_TEXT = ' {profile} keeps {ip}.'
 SINGLE_EXIT_TEXT = (
-    '{proxy} has one IP for all its profiles: add the link that changes it, or take a proxy with '
-    'sessions or ports.'
+    'The app cannot change the IP of {proxy}: add the link that changes it, or paste an address '
+    'with a session id or a range of ports.'
 )
 SWITCH_OFF_TEXT = (
     'The provider of {proxy} picks the exit IP. Turn on "Keep one IP" of {profile} first, then '
@@ -316,7 +321,7 @@ EXIT_TEXT_BY_OUTCOME: dict[ExitOutcome, str] = {
         'the proxy.'
     ),
     ExitOutcome.OWN: 'No new exit IP: the login of {proxy} has a session id of its own.',
-    ExitOutcome.SINGLE: 'No new exit IP: the app knows no sessions or ports of {proxy}.',
+    ExitOutcome.SINGLE: 'No new exit IP: the app cannot change the IP of {proxy}.',
     ExitOutcome.LINK: 'No new exit IP: only the rotation link of {proxy} changes it.',
     ExitOutcome.OFF: (
         'No new exit IP: "Keep one IP" is off, so the provider of {proxy} picks it.'
@@ -334,9 +339,18 @@ STICKY_TEMPLATE_FIELDS: frozenset[str] = frozenset({
     'user',
 })
 STICKY_TEMPLATE_ID_LENGTH = 12
+# 'stateful-shop' of SOAX, 'zone-ip-203.0.113.5' of Bright Data: these take no other id.
+PINNED_LOGIN_PATTERN = (
+    r'^stateful-|(^|[-_;])(g?ip|nnid|dip)-|_iplock-|sessid_(similar_ip|oneip)-'
+)
+GIVEN_SESSION_PATTERN = (
+    r'(?:^|(?<=[-_;.]))(?:hardsession|sessionid|session|sessid|ssid|sid)[-_.=]'
+    r'(?P<session_id>(?=[A-Za-z0-9]*\d|[A-Za-z0-9]{8})[A-Za-z0-9]{4,64})(?=$|[-_;.,])'
+)
+GIVEN_MARK_PATTERN = r'%s(?P<session_id>[A-Za-z0-9]{2,64})(?=$|[-_;.,])'
 STICKY_TEXT_BY_STATE: dict[StickyState, str] = {
     StickyState.OFF: 'The provider decides when the exit IP changes.',
-    StickyState.ACTIVE: '{provider} keeps one exit IP for this profile, {lifetime}.',
+    StickyState.ACTIVE: '{provider} keeps one exit IP for this profile{lifetime}.',
     StickyState.OWN: (
         'The proxy login has its own session id, the app leaves it as it is. All profiles of '
         'this proxy share its IP.'
@@ -384,9 +398,9 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
     ),
     StickyProvider(
         name='Decodo',
-        hosts=('gate.decodo.com',),
+        hosts=('gate.decodo.com', 'gate.smartproxy.com'),
         docs_url='https://help.decodo.com/docs/residential-proxy-custom-sticky-sessions',
-        login_pattern='^user-',
+        login_prefix='user-',
         session_mark='-session-',
         own_pattern='-session(_iplock)?-',
         options=(('-sessionduration-', '1440'),),
@@ -395,7 +409,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
     ),
     StickyProvider(
         name='IPRoyal',
-        hosts=('geo.iproyal.com',),
+        hosts=('geo.iproyal.com', '*.xpt9k2wq.com'),
         docs_url='https://docs.iproyal.com/proxies/residential/proxy/rotation',
         is_in_password=True,
         session_mark='_session-',
@@ -407,7 +421,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
     StickyProvider(
         name='SOAX',
         hosts=('proxy.soax.com',),
-        docs_url='https://helpcenter.soax.com/en/articles/6723733-sticky-sessions',
+        docs_url='https://developers.soax.com/proxies/residential',
         login_pattern='^package-',
         session_mark='-sessionid-',
         own_pattern='-sessionid-',
@@ -424,12 +438,12 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
     ),
     StickyProvider(
         name='NetNut',
-        hosts=('gw.netnut.net',),
+        hosts=('gw.netnut.net', 'gw-cs.netnut.net'),
         docs_url=(
             'https://help.netnut.io/netnut-documentation/netnut-proxies/residential-proxies/'
             'curl-request-parameters'
         ),
-        login_pattern='-[a-z]+-[a-z]{2,3}(-|$)',
+        login_pattern='-[a-z_]+-[a-z]{2,3}(-|_|$)',
         session_mark='-sid-',
         own_pattern='-(sid|nnid|dip)-',
         id_length=8,
@@ -458,10 +472,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
     StickyProvider(
         name='Rayobyte',
         hosts=('*.residential.rayobyte.com',),
-        docs_url=(
-            'https://portal.rayobyte.com/en/support/solutions/articles/'
-            '64000307556-residential-proxy-configuration'
-        ),
+        docs_url='https://docs.rayobyte.com/proxies/reference/parameters/',
         is_in_password=True,
         session_mark='-session-',
         own_pattern='-(hard)?session-',
@@ -471,7 +482,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
     ),
     StickyProvider(
         name='DataImpulse',
-        hosts=('gw.dataimpulse.com',),
+        hosts=('gw.dataimpulse.com', '74.81.81.81'),
         docs_url='https://docs.dataimpulse.com/proxies/parameters/session-id',
         session_mark='sessid.',
         own_pattern=r'(__|;)(sessid|sid)\.',
@@ -493,7 +504,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         name='Proxy-Seller',
         hosts=('res.proxy-seller.com', '*.res.proxy-seller.com'),
         docs_url=(
-            'https://docs.proxy-seller.com/api-v1/residential-proxy/connect-and-target-via-login'
+            'https://docs.proxy-seller.com/api-v2/residential-proxy/connect-target-via-login'
         ),
         session_mark='_s_',
         own_pattern='_s_',
@@ -522,7 +533,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
     # device goes. 'hardsession' does not work with 'lifetime'.
     StickyProvider(
         name='Evomi',
-        hosts=('rp.evomi.com', 'rp.evomi-proxy.com', 'mp.evomi.com'),
+        hosts=('rp.evomi.com', 'rp.evomi-proxy.com', 'mp.evomi.com', 'dcp.evomi.com'),
         docs_url=(
             'https://docs.evomi.com/proxy-instructions/residential-proxies/proxy-sessions/'
         ),
@@ -539,7 +550,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
             'https://docs.geonode.com/docs/proxies/api-reference/sticky-session/'
             'get-sticky-session/get-proxy-session'
         ),
-        ports=range(10000, 10901),
+        ports=(range(10000, 10901), range(12000, 12011)),
         session_mark='-session-',
         own_pattern='-session-',
         options=(('-lifetime-', '1440'),),
@@ -567,8 +578,15 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         lifetime_s=60 * 60 * 24,  # 1 day
     ),
     StickyProvider(
+        name='Massive',
+        hosts=('isp.joinmassive.com',),
+        docs_url='https://docs.joinmassive.com/isp-proxies/sticky-sessions',
+        session_mark='-session-',
+        own_pattern='-session-',
+    ),
+    StickyProvider(
         name='Thordata',
-        hosts=('*.thordata.net',),
+        hosts=('*.thordata.net', '*.thordata.online'),
         docs_url='https://doc.thordata.com/doc/proxies/residential-proxies/session-control',
         login_pattern='^(td-customer|user)-',
         session_mark='-sessid-',
@@ -579,7 +597,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
     ),
     StickyProvider(
         name='Plain Proxies',
-        hosts=('res.plainproxies.com',),
+        hosts=('res.plainproxies.com', 'res-v2.pr.plainproxies.com'),
         docs_url='https://docs.plainproxies.com/concepts/sessions',
         session_mark='-session-',
         own_pattern='-session-',
@@ -608,6 +626,188 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         id_length=8,
         id_characters=STICKY_DIGITS,
         later_marks=('-ttl-',),
+    ),
+    StickyProvider(
+        name='2Captcha',
+        hosts=('*.proxy.2captcha.com',),
+        docs_url=(
+            'https://2captcha.com/h/how-to-fix-proxy-issues-login-format-protocols-and-tls-errors'
+        ),
+        login_pattern='-zone-',
+        session_mark='-session-',
+        own_pattern='-session-',
+        options=(('-sessTime-', '120'),),
+        lifetime_s=60 * 60 * 2,  # 2 hours
+    ),
+    # Static residential proxies of 711Proxy have the port 30000 and take no session.
+    StickyProvider(
+        name='711Proxy',
+        hosts=('*.711proxy.com',),
+        docs_url='https://docs.711proxy.com/proxies/proxy-configuration-parameters/session-types',
+        login_pattern='-zone-',
+        ports=(range(10000, 30000),),
+        session_mark='-session-',
+        own_pattern='-session-',
+        id_length=8,
+        id_characters=STICKY_DIGITS,
+        options=(('-sessTime-', '180'),),
+        lifetime_s=60 * 60 * 3,  # 3 hours
+    ),
+    StickyProvider(
+        name='Byteful',
+        hosts=('residential.byteful.com', 'mobile.byteful.com', 'residential.pingproxies.com'),
+        docs_url='https://documentation.byteful.com/general/generating-residential-proxies',
+        session_mark='_s_',
+        own_pattern='_s_',
+        later_marks=('_ttl_',),
+    ),
+    StickyProvider(
+        name='Cliproxy',
+        hosts=('*.cliproxy.io',),
+        docs_url='https://help.cliproxy.com/faq/traffic-api',
+        login_pattern='-region-',
+        session_mark='-sid-',
+        own_pattern='-sid-',
+        id_length=8,
+        options=(('-t-', '120'),),
+        lifetime_s=60 * 60 * 2,  # 2 hours
+    ),
+    # IPFoxy takes 1440 minutes too, but not with a state or a city in the login.
+    StickyProvider(
+        name='IPFoxy',
+        hosts=('*.ipfoxy.io',),
+        docs_url='https://www.ipfoxy.com/help/docs/session-time',
+        login_pattern='^customer-',
+        session_mark='-sessid-',
+        own_pattern='-sessid-',
+        options=(('-ttl-', '120'),),
+        lifetime_s=60 * 60 * 2,  # 2 hours
+    ),
+    # Kookeey knows a session id by its place after a country: 'password-US-71261427'.
+    StickyProvider(
+        name='Kookeey',
+        hosts=('gate.kookeey.info', 'gate-*.kookeey.info'),
+        docs_url='https://www.kookeey.com/apidoc',
+        is_in_password=True,
+        login_pattern='-([A-Z]{2}|global)$',
+        session_mark='-',
+        own_pattern=r'-([A-Z]{2}|global)-\d+(-\d+[mh])?$',
+        id_length=8,
+        id_characters=STICKY_DIGITS,
+    ),
+    StickyProvider(
+        name='MarsProxies',
+        hosts=('ultra.marsproxies.com',),
+        docs_url=(
+            'https://docs.marsproxies.com/marsproxies-documentation/overview/'
+            'residential-proxies/proxy/rotation'
+        ),
+        is_in_password=True,
+        session_mark='_session-',
+        own_pattern='_session-',
+        id_length=8,
+        options=(('_lifetime-', '7d'),),
+        lifetime_s=60 * 60 * 24 * 7,  # 7 days
+    ),
+    StickyProvider(
+        name='NaProxy',
+        hosts=('*.naproxy.net',),
+        docs_url='https://www.naproxy.com/help/user-guide/session-control/',
+        session_mark='_session-',
+        own_pattern='_session-',
+        options=(('_life-', '120'),),
+        lifetime_s=60 * 60 * 2,  # 2 hours
+    ),
+    StickyProvider(
+        name='Nimble',
+        hosts=('ip.nimbleway.com',),
+        docs_url='https://docs.nimbleway.com/nimble-sdk/web-tools/proxy/session-control',
+        login_pattern='^account-.+-pipeline-',
+        session_mark='-session-',
+        own_pattern='-(geo)?session-',
+        idle_limit_s=60 * 10,  # 10 minutes
+    ),
+    StickyProvider(
+        name='Novada',
+        hosts=('super.novada.pro', '*.na.novada.pro'),
+        docs_url=(
+            'https://developer.novada.com/novada/proxies/rotating-residential-proxy/session-type'
+        ),
+        login_pattern='-zone-',
+        session_mark='-session-',
+        own_pattern='-session-',
+        options=(('-sessTime-', '120'),),
+        lifetime_s=60 * 60 * 2,  # 2 hours
+        idle_limit_s=60,
+    ),
+    # Proxidize refuses a login that does not end with its '-type-residential'.
+    StickyProvider(
+        name='Proxidize',
+        hosts=('pg.proxi.es',),
+        docs_url=(
+            'https://help.proxidize.com/per-gb-proxies/'
+            'per-gb-connection-details-and-username-format'
+        ),
+        session_mark='-s-',
+        own_pattern='-s-',
+        later_marks=('-co-', '-st-', '-ci-', '-c-', '-type-'),
+    ),
+    # A sticky port of ProxyRack is one session by itself, 'session' makes more of them on it.
+    StickyProvider(
+        name='ProxyRack',
+        hosts=('*.residential.proxyrack.net', '*.rotating.proxyrack.net'),
+        docs_url=(
+            'https://help.proxyrack.com/en/articles/'
+            '5977249-create-multiple-sessions-on-a-sticky-port'
+        ),
+        ports=(range(10000, 65536),),
+        session_mark=';session=',
+        own_pattern=';session=',
+    ),
+    StickyProvider(
+        name='ProxyScrape',
+        hosts=('rp.scrapegw.com',),
+        docs_url='https://docs.proxyscrape.com/proxies/residential/sticky-sessions',
+        session_mark='-session-',
+        own_pattern='-session-',
+        options=(('-lifetime-', '1440'),),
+        lifetime_s=60 * 60 * 24,  # 1 day
+    ),
+    StickyProvider(
+        name='ProxyWing',
+        hosts=('premium.proxywing.com',),
+        docs_url=(
+            'https://proxywing.com/documentation/proxy-types-overview/residential-proxies/'
+            'premium/connection-formats'
+        ),
+        is_in_password=True,
+        session_mark='_session-',
+        own_pattern='_session-',
+        id_length=8,
+    ),
+    StickyProvider(
+        name='PYPROXY',
+        hosts=('gw.pyproxy.com',),
+        docs_url=(
+            'https://pyproxy.com/information/'
+            'how-to-set-up-pyproxy-in-dolphin-anty-and-adspower.html'
+        ),
+        session_mark='-session-',
+        own_pattern='-session-',
+        id_length=8,
+        lifetime_s=60 * 30,  # 30 minutes
+    ),
+    # Shifter ends a session after 120 seconds without 'ttl'. Its old plans with a port per IP have
+    # the hosts 'apollo', 'zeus' and 'cronos' of 'p.shifter.io' and take no login.
+    StickyProvider(
+        name='Shifter',
+        hosts=('p.shifter.io', '???.p.shifter.io'),
+        docs_url='https://shifter.io/docs/products/residential-proxies/sessions/',
+        login_pattern='^customer-',
+        session_mark='-sid-',
+        own_pattern='-sid-',
+        options=(('-ttl-', '86400'),),
+        lifetime_s=60 * 60 * 24,  # 1 day
     ),
 )
 
@@ -1452,6 +1652,7 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'lean',
     'notes',
     'proxy_id',
+    'replaces_session',
     'save_traffic',
     'start_urls',
     'sticky_session',

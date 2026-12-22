@@ -12,7 +12,12 @@ from patchright.async_api import Error as PlaywrightError
 
 from antidetect.constants import (
     EXIT_CLAIM_FIELDS,
+    GIVEN_MARK_PATTERN,
+    GIVEN_SESSION_PATTERN,
+    PINNED_LOGIN_PATTERN,
+    SESSION_REFUSALS,
     STICKY_BAD_LOGIN_TEXT,
+    STICKY_DIGITS,
     STICKY_PORT_TEXT,
     STICKY_PROVIDERS,
     STICKY_TEMPLATE_FIELDS,
@@ -29,11 +34,13 @@ from antidetect.structures import (
     ExitState,
     FamilyKind,
     GeoInfo,
+    GivenSession,
     LaunchPlan,
     Profile,
     Proxy,
     ProxyCheck,
     ProxyEntry,
+    SessionTrial,
     StickyExit,
     StickyLogin,
     StickyProvider,
@@ -133,6 +140,14 @@ class StickyLoginBuilder:
             if any(fnmatch(host, pattern) for pattern in provider.hosts)
         ]
 
+    def find_provider(self, proxy: Proxy) -> str | None:
+        """
+        Find the name of the provider of a proxy by its host.
+        """
+        providers: list[StickyProvider] = self._find_host_providers(proxy)
+
+        return providers[0].name if providers else None
+
     @staticmethod
     def _has_own_session(provider: StickyProvider, proxy: Proxy) -> bool:
         """
@@ -143,15 +158,64 @@ class StickyLoginBuilder:
             for text in (proxy.username, proxy.password or '')
         )
 
+    def find_given_session(self, proxy: Proxy) -> GivenSession | None:
+        """
+        Find the only session id that a login has already, None when another one cannot replace it.
+        """
+        text_by_field: dict[str, str] = {
+            'username': proxy.username or '',
+            'password': proxy.password or '',
+        }
+        if any(
+                re.search(PINNED_LOGIN_PATTERN, text)
+                for text in text_by_field.values()
+        ):
+            return None
+
+        provider_by_pattern: dict[str, StickyProvider | None] = {
+            GIVEN_SESSION_PATTERN: None,
+        }
+        for provider in self._find_host_providers(proxy):
+            # '-' of Webshare: 'bob-3' is the number of a proxy in its list, not a session.
+            if provider.session_mark.strip('-_') and self._has_own_session(
+                    provider=provider,
+                    proxy=proxy,
+            ):
+                mark: str = re.escape(provider.session_mark)
+                provider_by_pattern[GIVEN_MARK_PATTERN % mark] = provider
+        session_by_place: dict[tuple[str, int], GivenSession] = {}
+        for pattern, provider in provider_by_pattern.items():
+            for field_name, text in text_by_field.items():
+                for found in re.finditer(pattern, text):
+                    start, end = found.span('session_id')
+                    session_by_place[field_name, start] = GivenSession(
+                        field_name=field_name,
+                        start=start,
+                        end=end,
+                        session_id=found['session_id'],
+                        provider=provider,
+                    )
+        if len(session_by_place) != 1:
+            return None
+
+        return session_by_place.popitem()[1]
+
     @staticmethod
     def _is_login_known(provider: StickyProvider, proxy: Proxy) -> bool:
         """
         Check if a proxy of a provider has the login and the port that take a session id.
         """
-        if provider.ports and proxy.port not in provider.ports:
+        if provider.ports and not any(
+                proxy.port in ports
+                for ports in provider.ports
+        ):
             return False
 
-        return bool(re.search(provider.login_pattern, proxy.username))
+        login_text: str = proxy.username
+        if provider.is_in_password:
+            login_text = proxy.password or ''
+
+        return bool(re.search(provider.login_pattern, login_text))
 
     @staticmethod
     def _insert_session(
@@ -163,6 +227,8 @@ class StickyLoginBuilder:
         Insert a session id: 'user-udp-1' -> 'user-session-a1b2-rotation-0-udp-1'.
         """
         text: str = login_text
+        if not text.startswith(provider.login_prefix):
+            text = f'{provider.login_prefix}{text}'
         if provider.removed_pattern:
             text = re.sub(provider.removed_pattern, '', text)
         first_separator: str = provider.first_separator
@@ -275,6 +341,44 @@ class StickyLoginBuilder:
             idle_limit_s=provider.idle_limit_s,
         )
 
+    def _replace_session(
+        self,
+        proxy: Proxy,
+        given_session: GivenSession,
+        key: str,
+    ) -> StickyLogin:
+        """
+        Build a login with another id in place of the given one, the rest of it stays.
+        """
+        provider: StickyProvider | None = given_session.provider
+        length: int = len(given_session.session_id)
+        characters: str = ascii_lowercase + digits
+        if provider:
+            length = provider.id_length
+            characters = provider.id_characters
+        elif given_session.session_id.isdigit():
+            characters = STICKY_DIGITS
+        session_id: str = self._generate_session_id(
+            proxy=proxy,
+            key=key,
+            length=length,
+            characters=characters,
+        )
+        login_text: str = getattr(proxy, given_session.field_name)
+        changed_text: str = (
+            login_text[:given_session.start]
+            + session_id
+            + login_text[given_session.end:]
+        )
+
+        return StickyLogin(
+            state=StickyState.ACTIVE,
+            proxy=proxy._replace(**{given_session.field_name: changed_text}),
+            session_id=session_id,
+            provider=provider.name if provider else None,
+            idle_limit_s=provider.idle_limit_s if provider else None,
+        )
+
     @staticmethod
     def build_on_port(proxy: Proxy, port: int) -> StickyLogin:
         """
@@ -293,6 +397,7 @@ class StickyLoginBuilder:
         proxy: Proxy,
         template: str | None,
         key: str,
+        replaces_session: bool = False,
     ) -> StickyLogin:
         """
         Build the login of a proxy with the session id that the key gives.
@@ -304,6 +409,14 @@ class StickyLoginBuilder:
             return self._build_from_template(
                 proxy=proxy,
                 template=template,
+                key=key,
+            )
+
+        given_session: GivenSession | None = self.find_given_session(proxy)
+        if given_session and replaces_session:
+            return self._replace_session(
+                proxy=proxy,
+                given_session=given_session,
                 key=key,
             )
 
@@ -325,10 +438,18 @@ class StickyLoginBuilder:
                 )
 
         return StickyLogin(
-            state=StickyState.UNKNOWN,
+            state=StickyState.OWN if given_session else StickyState.UNKNOWN,
             proxy=proxy,
-            provider=providers[0].name if providers else None,
+            provider=self.find_provider(proxy),
         )
+
+    def takes_session(self, proxy: Proxy, template: str | None) -> bool:
+        """
+        Check if the app adds a session id to the login of a proxy.
+        """
+        login: StickyLogin = self.build(proxy=proxy, template=template, key='')
+
+        return login.state is StickyState.ACTIVE
 
     def determine_kind(
         self,
@@ -342,11 +463,17 @@ class StickyLoginBuilder:
         if proxy.last_port:
             return FamilyKind.PORTS
 
-        login: StickyLogin = self.build(proxy=proxy, template=template, key='')
-        if login.state is StickyState.ACTIVE:
+        if self.takes_session(proxy=proxy, template=template):
             return FamilyKind.SESSION
 
-        return FamilyKind.ROTATION if rotate_url else FamilyKind.SINGLE
+        if rotate_url:
+            return FamilyKind.ROTATION
+
+        return (
+            FamilyKind.SESSION
+            if self.find_given_session(proxy)
+            else FamilyKind.SINGLE
+        )
 
     def determine_login_id(self, proxy: Proxy, key: str) -> str:
         """
@@ -357,10 +484,10 @@ class StickyLoginBuilder:
     @staticmethod
     def describe_lifetime(lifetime_s: int | None) -> str:
         """
-        Return the time of a session in words: 86400 -> 'up to 24 hours'.
+        Return the time of a session in words: 86400 -> 'up to 24 hours', empty when unknown.
         """
         if not lifetime_s:
-            return 'for how long depends on the provider'
+            return ''
 
         minutes: int = lifetime_s // 60
         if minutes > 60 * 24 and minutes % (60 * 24) == 0:  # 1 day
@@ -390,10 +517,12 @@ class StickyLoginBuilder:
                 docs_url=providers[-1].docs_url,
             )
 
+        lifetime: str = self.describe_lifetime(login.lifetime_s)
+
         return STICKY_TEXT_BY_STATE[login.state].format(
-            provider=login.provider or 'The session template',
+            provider=login.provider or 'The proxy',
             host=login.proxy.host if login.proxy else None,
-            lifetime=self.describe_lifetime(login.lifetime_s),
+            lifetime=f', {lifetime}' if lifetime else '',
         )
 
 
@@ -414,6 +543,7 @@ class ExitWatcher:
         self.interval_s: float = 120.0
         if login.idle_limit_s:
             self.interval_s = min(self.interval_s, login.idle_limit_s * 2 / 3)
+        self.first_interval_s: float = 10.0
         self.retry_interval_s: float = 30.0
         self.silent_after: int = 2
         self.failure_count: int = 0
@@ -585,11 +715,10 @@ class ExitWatcher:
         """
         Check the exit IP until the browser closes.
         """
+        interval_s: float = min(self.interval_s, self.first_interval_s)
         while not self.session.closed.is_set():
-            interval_s: float = self.interval_s
-            if self.failure_count:
-                interval_s = min(interval_s, self.retry_interval_s)
             await asyncio.sleep(interval_s)
+            interval_s = self.interval_s
             try:
                 if await self.check():
                     on_news(self)
@@ -597,6 +726,9 @@ class ExitWatcher:
             except Exception:
                 logger.exception('Exit IP check failed', profile=self.plan.profile.name)
                 continue
+
+            if self.failure_count:
+                interval_s = min(self.interval_s, self.retry_interval_s)
 
 
 class StickySessions:
@@ -632,6 +764,25 @@ class StickySessions:
             template=entry.sticky_template,
             rotate_url=entry.rotate_url,
         )
+
+    def takes_session(self, entry: ProxyEntry) -> bool:
+        """
+        Check if the app adds a session id to the login of a saved proxy, else it has no choice.
+        """
+        proxy: Proxy = self.store.parse_proxy(entry)
+        if proxy.last_port:
+            return False
+
+        return self.builder.takes_session(
+            proxy=proxy,
+            template=entry.sticky_template,
+        )
+
+    def find_provider(self, entry: ProxyEntry) -> str | None:
+        """
+        Find the name of the provider of a saved proxy by its host.
+        """
+        return self.builder.find_provider(self.store.parse_proxy(entry))
 
     def _list_neighbours(self, profile: Profile) -> list[Profile]:
         """
@@ -716,7 +867,53 @@ class StickySessions:
             proxy=proxy,
             template=entry.sticky_template,
             key=profile.sticky_key,
+            replaces_session=profile.replaces_session,
         )
+
+    def is_login_given(self, profile: Profile) -> bool:
+        """
+        Check if a profile goes out with the session id that the login of its proxy had already.
+        """
+        entry: ProxyEntry = self.store.get_proxy(profile.proxy_id)
+        login: StickyLogin = self.builder.build(
+            proxy=self.store.parse_proxy(entry),
+            template=entry.sticky_template,
+            key=profile.sticky_key,
+            replaces_session=profile.replaces_session,
+        )
+
+        return login.state is StickyState.OWN
+
+    def is_login_taken(self, profile: Profile) -> bool:
+        """
+        Check if another profile goes out with the login of the proxy as it is saved.
+        """
+        entry: ProxyEntry = self.store.get_proxy(profile.proxy_id)
+        proxy: Proxy = self.store.parse_proxy(entry)
+
+        return any(
+            self.determine_login(other).proxy == proxy
+            for other in self._list_neighbours(profile)
+        )
+
+    def determine_switches(
+        self,
+        profile: Profile,
+        keep_one_ip: bool,
+    ) -> dict[str, bool]:
+        """
+        Return the switches of a profile that gets its proxy in the window of the app.
+        """
+        entry: ProxyEntry = self.store.get_proxy(profile.proxy_id)
+        if self.takes_session(entry):
+            return {'sticky_session': keep_one_ip, 'replaces_session': False}
+
+        is_given: bool = self.determine_kind(entry) is FamilyKind.SESSION
+
+        return {
+            'sticky_session': is_given,
+            'replaces_session': is_given and self.is_login_taken(profile),
+        }
 
     def save_template(self, profile: Profile, template: str | None):
         """
@@ -987,6 +1184,7 @@ class StickySessions:
                 key=profile.sticky_key,
             ),
             geo=check.geo,
+            ip_changes=check.ip_changes,
             changed_at=last_exit.changed_at,
         )
         if not check.is_ok:
@@ -1015,6 +1213,14 @@ class StickySessions:
         if login.proxy != proxy:
             return
 
+        known_exit: StickyExit | None = self.find_exit(
+            profile=profile,
+            login=login,
+        )
+        if check.ip_changes is None and known_exit:
+            check = check.model_copy(
+                update={'ip_changes': known_exit.ip_changes},
+            )
         new_exit: StickyExit = self.generate_exit(
             profile=profile,
             login=login,
@@ -1029,6 +1235,28 @@ class StickySessions:
                 proxy_id=profile.proxy_id,
                 check=check,
             )
+
+    def _save_trial(
+        self,
+        profile: Profile,
+        login: StickyLogin,
+        changes: dict[str, object],
+    ) -> bool:
+        """
+        Save what a trial changed, False when the profile got another login meanwhile.
+        """
+        saved_profile: Profile | None = self.store.profile_by_id.get(
+            profile.profile_id,
+        )
+        if not saved_profile or self.determine_login(saved_profile) != login:
+            return False
+
+        self.store.update_profile(
+            profile_id=profile.profile_id,
+            changes=changes,
+        )
+
+        return True
 
     async def check(self, profile: Profile) -> ProxyCheck:
         """
@@ -1048,7 +1276,7 @@ class StickySessions:
         if login.state in (StickyState.NO_PROXY, StickyState.FULL):
             return ProxyCheck(is_ok=False, error=self.builder.describe(login))
 
-        check: ProxyCheck = await self.locator.check_proxy(login.proxy)
+        check: ProxyCheck = await self.locator.watch_proxy(login.proxy)
         self.save_check(
             profile_id=profile.profile_id,
             proxy=login.proxy,
@@ -1056,6 +1284,57 @@ class StickySessions:
         )
 
         return check
+
+    async def try_session(self, profile: Profile) -> SessionTrial:
+        """
+        Check a login with a session id, then the pasted one when the provider refuses it.
+        """
+        is_saved: bool = profile.profile_id in self.store.profile_by_id
+        first_login: StickyLogin = self.determine_login(profile)
+        check: ProxyCheck = await self.check(profile)
+        is_session: bool = (
+            first_login.state is StickyState.ACTIVE
+            and first_login.port is None
+        )
+        if not is_session or check.failure not in SESSION_REFUSALS:
+            return SessionTrial(check=check, changes={}, is_refused=False)
+
+        plain_switches: dict[str, bool] = {
+            'sticky_session': not self.takes_session(
+                self.store.get_proxy(profile.proxy_id),
+            ),
+            'replaces_session': False,
+        }
+        drafts: list[dict[str, object]] = [plain_switches]
+        # ProxyEmpire: a wrong id and a session whose device is gone give the same SOCKS error.
+        if check.failure is ExitFailure.DEAD:
+            drafts.insert(0, {'sticky_key': self.draw_key(profile)})
+        for changes in drafts:
+            draft: Profile = profile.model_copy(update=changes)
+            login: StickyLogin = self.determine_login(draft)
+            next_check: ProxyCheck = await self.locator.watch_proxy(login.proxy)
+            if not next_check.is_ok:
+                continue
+
+            changes['sticky_exit'] = self.generate_exit(
+                profile=draft,
+                login=login,
+                check=next_check,
+            )
+            if is_saved and not self._save_trial(
+                    profile=profile,
+                    login=first_login,
+                    changes=changes,
+            ):
+                break
+
+            return SessionTrial(
+                check=next_check,
+                changes=changes,
+                is_refused='sticky_session' in changes,
+            )
+
+        return SessionTrial(check=check, changes={}, is_refused=False)
 
     def describe(self, profile: Profile) -> StickyStatus:
         """
