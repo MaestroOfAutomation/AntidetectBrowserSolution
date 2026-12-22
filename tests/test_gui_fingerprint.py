@@ -28,7 +28,14 @@ from antidetect.gui.sticky_field import StickyActions
 from antidetect.gui.structures import FingerprintSummary
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
-from antidetect.structures import BrowserKind, FingerprintPlatform, GeoInfo, Profile, ProxyCheck
+from antidetect.structures import (
+    BrowserKind,
+    FingerprintPlatform,
+    GeoInfo,
+    Profile,
+    ProxyCheck,
+    utc_now,
+)
 from tests.conftest import add_browser_data, needs_posix
 
 PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
@@ -199,7 +206,13 @@ def add_profile(manager: ProfileManager, name: str, proxy_url: str | None, is_st
     proxy_id = None
     if proxy_url:
         proxy_id = store.add_proxies(proxies=[store.parser.parse(proxy_url)], tags=[])[0].proxy_id
-    profile = store.save_profile(Profile(name=name, proxy_id=proxy_id, sticky_session=is_sticky, browser=BrowserKind.ABS))
+    profile = store.save_profile(Profile(
+        name=name,
+        proxy_id=proxy_id,
+        sticky_session=is_sticky,
+        browser=BrowserKind.ABS,
+        last_started_at=utc_now(),
+    ))
     add_browser_data(store=store, profile=profile)
 
     return profile

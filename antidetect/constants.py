@@ -145,6 +145,13 @@ FIELDS_OF_2_10_BY_FILE: dict[str, frozenset[str]] = {
         'restore_tabs',
     }),
 }
+# 'profile-extra.json' has a copy of them: another value in 'profile.json' is of version 2.10.
+FINGERPRINT_FIELDS: frozenset[str] = frozenset({
+    'device',
+    'device_table',
+    'fingerprint_config',
+    'seed',
+})
 # Version 2.10 shows a 'throwaway' profile as any other one: the user can have logged in there.
 FIELDS_LOST_IN_2_10: frozenset[str] = frozenset({'throwaway'})
 BROWSER_DIR = 'browser'

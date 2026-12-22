@@ -525,7 +525,11 @@ async def test_dead_start_marks_proxy(
 
 def add_seen_profile(state: GuiState, name: str, **fields) -> Profile:
     """Профиль, который сайты уже видели из Берлина."""
-    seen_fields = {'proxy_id': 'proxy', 'sticky_exit': StickyExit(login_id='', geo=BERLIN)}
+    seen_fields = {
+        'proxy_id': 'proxy',
+        'sticky_exit': StickyExit(login_id='', geo=BERLIN),
+        'last_started_at': utc_now(),
+    }
     profile = add_profile(state, name=name, **seen_fields | fields)
     add_browser_data(store=state.manager.store, profile=profile)
 
@@ -634,6 +638,23 @@ async def test_same_screen_needs_no_question(
 ):
     """Экран в окне и без него один и тот же: спрашивать не о чем."""
     profile = add_seen_profile(state, name='Shop', **fields)
+    assert await ProfileStarter(state).start(profile.profile_id, headless=True)
+
+
+@pytest.mark.parametrize('is_interrupted', [True, False])
+async def test_unseen_device_needs_no_question(
+    state: GuiState,
+    host_mac: Callable,
+    ready_abs: None,
+    is_interrupted: bool,
+):
+    """Первый старт прервали или устройство только что новое: экран профиля сайты ещё не видели, спрашивать не о чем."""
+    mac = {'device': 'macbook-air-136-m4-16'}
+    seen_fields = mac | ({'last_started_at': None} if is_interrupted else {})
+    profile = add_seen_profile(state, name='Shop', **seen_fields)
+    if not is_interrupted:
+        state.manager.store.renew_fingerprint(profile_id=profile.profile_id, seed=8)
+        state.manager.store.update_profile(profile_id=profile.profile_id, changes=mac)
     assert await ProfileStarter(state).start(profile.profile_id, headless=True)
 
 

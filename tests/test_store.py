@@ -190,6 +190,7 @@ def test_old_fingerprint_comes_back(store: Store, monkeypatch: pytest.MonkeyPatc
         device='host',
         device_table=1,
         fingerprint_config={'gpu_vendor': 'Apple'},
+        last_started_at=utc_now(),
     ))
     add_browser_data(store=store, profile=profile)
     for seed in (8, 9):
@@ -200,6 +201,44 @@ def test_old_fingerprint_comes_back(store: Store, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr('antidetect.store.utc_now', lambda: utc_now() + timedelta(seconds=1))
     store.mark_started(profile_id=profile.profile_id, device_table=DEVICE_TABLE, headless=False, has_proxy=True)
     assert store.renew_fingerprint(profile_id=profile.profile_id, seed=9).old_fingerprint.seed == 8
+
+
+def test_device_of_interrupted_start_is_unseen(store: Store):
+    """Первый старт прервали до страницы: возвращать после нового отпечатка нечего."""
+    profile = store.save_profile(Profile(name='Shop', seed=7))
+    add_browser_data(store=store, profile=profile)
+    assert store.renew_fingerprint(profile_id=profile.profile_id, seed=8).old_fingerprint is None
+
+
+@pytest.mark.parametrize(
+    ('changes', 'was_headless', 'old_seed'),
+    [
+        ({}, True, None),
+        ({'last_started_at': '2027-01-01T00:00:00Z'}, False, None),
+        ({'seed': 8, 'device': None}, True, 7),
+        ({'seed': 8, 'device': None, 'last_started_at': '2027-01-01T00:00:00Z'}, False, 7),
+    ],
+)
+def test_start_in_2_10_is_noticed(
+    store: Store,
+    tmp_path: Path,
+    changes: dict,
+    was_headless: bool,
+    old_seed: int | None,
+):
+    """2.10 запустила профиль или дала ему новый отпечаток: старт был с окном, а прежний отпечаток можно вернуть."""
+    profile = store.save_profile(Profile(name='Shop', seed=7, device='windows-rtx-3060'))
+    add_browser_data(store=store, profile=profile)
+    store.mark_started(profile_id=profile.profile_id, device_table=DEVICE_TABLE, headless=True, has_proxy=False)
+    rewrite_as_2_10(tmp_path)
+    add_to_file(tmp_path / 'profiles' / profile.profile_id / 'profile.json', changes)
+    returned = open_store(tmp_path)
+    saved = returned.update_profile(profile_id=profile.profile_id, changes={'notes': 'from 3.x'})
+    assert saved.last_started_headless is was_headless
+    assert (saved.old_fingerprint and saved.old_fingerprint.seed) == old_seed
+    if old_seed:
+        old = returned.bring_fingerprint_back(profile.profile_id)
+        assert (old.seed, old.device, old.device_table) == (7, 'windows-rtx-3060', DEVICE_TABLE)
 
 
 @pytest.mark.parametrize('has_proxy', [True, False])

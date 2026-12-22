@@ -69,7 +69,10 @@ class ProfileStarter:
         Find another screen than at the last start, a window has the one of this computer.
         """
         has_window: bool = headless is not True
-        if has_window is not profile.last_started_headless:
+        if (
+                has_window is not profile.last_started_headless
+                or not self.store.is_fingerprint_seen(profile)
+        ):
             return None
 
         setup: ChromeSetup = ChromeSetup(self.store.settings)

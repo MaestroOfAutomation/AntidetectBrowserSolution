@@ -31,6 +31,7 @@ from antidetect.constants import (
     EXTRA_FILE_SUFFIX,
     FIELDS_LOST_IN_2_10,
     FIELDS_OF_2_10_BY_FILE,
+    FINGERPRINT_FIELDS,
     FOLDER_LOCK_FILE,
     HOME_DATA_DIR,
     OLD_BROWSER_DIR_PREFIX,
@@ -309,11 +310,38 @@ class Store:
             extra=self._read_extra(profile_path),
         )
 
+    @staticmethod
+    def _take_over_from_2_10(profile: Profile, extra: dict[str, JsonValue]):
+        """
+        Correct what sites saw last after version 2.10 has started a profile or changed its device.
+        """
+        before: Profile = Profile.model_validate(
+            profile.model_dump(mode='json') | extra,
+        )
+        if before.last_started_at != profile.last_started_at:
+            profile.last_started_headless = False
+        is_renewed: bool = any(
+            getattr(before, field_name) != getattr(profile, field_name)
+            for field_name in FINGERPRINT_FIELDS
+        )
+        if is_renewed:
+            profile.old_fingerprint = OldFingerprint(
+                **before.model_dump(include=FINGERPRINT_FIELDS),
+                replaced_at=before.last_started_at,
+            )
+
     def _read_profile(self, profile_path: Path) -> Profile:
         """
         Read a profile.json into a profile.
         """
-        return Profile.model_validate(self._read_raw_profile(profile_path))
+        profile: Profile = Profile.model_validate(
+            self._read_raw_profile(profile_path),
+        )
+        extra: dict[str, JsonValue] = self._read_extra(profile_path)
+        if extra.get('last_started_at') and self.is_from_2_10(profile):
+            self._take_over_from_2_10(profile=profile, extra=extra)
+
+        return profile
 
     def _load_profiles(self):
         """
@@ -646,6 +674,17 @@ class Store:
         """
         return self.is_browser_started(self.determine_browser_path(profile))
 
+    def is_fingerprint_seen(self, profile: Profile) -> bool:
+        """
+        Check if a profile started with its fingerprint, after the last new one too.
+        """
+        if not profile.last_started_at or not self.has_browser_data(profile):
+            return False
+
+        old: OldFingerprint | None = profile.old_fingerprint
+
+        return not old or profile.last_started_at > old.replaced_at
+
     def draw_seed(self, profile: Profile) -> int:
         """
         Draw a seed that shows sites a device of its own among the saved profiles.
@@ -663,6 +702,10 @@ class Store:
             file_name=PROFILE_FILE,
             raw_record=profile.model_dump(mode='json', exclude_defaults=True),
         )
+        if self.is_fingerprint_seen(profile):
+            extra |= profile.model_dump(mode='json', include=FINGERPRINT_FIELDS)
+        if profile.last_started_at and self.has_browser_data(profile):
+            extra['last_started_at'] = profile.last_started_at.isoformat()
 
         return (
             extra
@@ -851,22 +894,6 @@ class Store:
             'fingerprint_config': kept_config,
         }
 
-    def _is_fingerprint_seen(self, profile: Profile) -> bool:
-        """
-        Check if a profile started with its fingerprint, after the last new one too.
-        """
-        if not self.has_browser_data(profile):
-            return False
-
-        old: OldFingerprint | None = profile.old_fingerprint
-        if not old:
-            return True
-
-        return bool(
-            profile.last_started_at
-            and profile.last_started_at > old.replaced_at,
-        )
-
     def renew_fingerprint(self, profile_id: str, seed: int) -> Profile:
         """
         Give a profile a new seed and the Auto device of the newest table, keep the old one.
@@ -876,7 +903,7 @@ class Store:
             fingerprint_config=profile.fingerprint_config,
             seed=seed,
         )
-        if self._is_fingerprint_seen(profile):
+        if self.is_fingerprint_seen(profile):
             changes['old_fingerprint'] = OldFingerprint(
                 seed=profile.seed,
                 device=profile.device,
