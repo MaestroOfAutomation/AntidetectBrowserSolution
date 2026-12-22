@@ -128,11 +128,14 @@ def test_macos_shortcut_is_app_bundle(monkeypatch: pytest.MonkeyPatch, tmp_path:
 def test_app_bundle_starts_native(monkeypatch: pytest.MonkeyPatch, gui_script: Path, machine: str, start: list[str]):
     """
     macOS 15 открывает скрипт через Rosetta, и Python для ARM от этого уходит сам. На Маке с Intel
-    и с Python для Intel arch -arm64 не нашёл бы, что запускать.
+    и с Python для Intel arch -arm64 не нашёл бы, что запускать. Первой macOS берёт ту половину
+    Python, в которой приложение уже работает: пакеты стоят для неё.
     """
     monkeypatch.setattr(platform, 'machine', lambda: machine)
     launcher = Installation._generate_app_launcher(gui_script)
     assert shlex.split(launcher.splitlines()[1]) == ['exec', *start, str(gui_script), '$@']
+    info = plistlib.loads(Installation._generate_info_plist())
+    assert info['LSArchitecturePriority'][0] == machine
 
 
 @pytest.mark.skipif(not Path('/Library/Apple/usr/share/rosetta').exists(), reason='нет Rosetta')

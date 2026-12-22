@@ -296,6 +296,12 @@ class Installation:
         """
         Generate Info.plist of the macOS app bundle.
         """
+        machines: list[str] = ['arm64', 'x86_64']
+        if platform.machine() != 'arm64':
+            # Trap: a Python of python.org has both halves, and uv on Rosetta gives it packages for
+            # Intel: 'arm64' first would start the half that cannot load them.
+            machines.reverse()
+
         return plistlib.dumps({
             'CFBundleDisplayName': APP_TITLE,
             'CFBundleExecutable': APP_TITLE,
@@ -305,7 +311,7 @@ class Installation:
             'CFBundlePackageType': 'APPL',
             'CFBundleShortVersionString': __version__,
             # Trap: without this list macOS 15 opens an app with a '#!/bin/sh' program on Rosetta.
-            'LSArchitecturePriority': ['arm64', 'x86_64'],
+            'LSArchitecturePriority': machines,
             'LSMinimumSystemVersion': '13.5',
             'NSHighResolutionCapable': True,
         })
