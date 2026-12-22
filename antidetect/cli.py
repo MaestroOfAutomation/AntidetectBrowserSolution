@@ -467,6 +467,17 @@ class Cli:
             profile_id=profile.profile_id,
             site=arguments.site,
         )
+        if arguments.site and not read_cookies.cookies:
+            self._write_export_notes(
+                profile=profile,
+                read_cookies=read_cookies,
+                left_out_count=0,
+            )
+            self.write_error(
+                f'{profile.name} has no cookies of {arguments.site}.',
+            )
+            raise SystemExit(1)
+
         writer: CookieFileWriter = CookieFileWriter()
         left_out_count: int = writer.count_left_out(
             cookies=read_cookies.cookies,

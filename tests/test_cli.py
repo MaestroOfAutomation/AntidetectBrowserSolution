@@ -365,6 +365,22 @@ def test_exported_stdout_is_only_json(monkeypatch, tmp_path: Path, browser: Fake
     assert 'вход' not in notes
 
 
+def test_export_of_unknown_site_exits_1(monkeypatch, tmp_path: Path, browser: FakeBrowser, capsys: pytest.CaptureFixture):
+    """Сайта в профиле нет: ошибка и код 1, пустой файл не появляется, а прежний остаётся как был."""
+    run_cookies(monkeypatch, tmp_path, 'import', 'shop-1', '-', stdin=json.dumps([make_cookie('sid')]).encode())
+    path = tmp_path / 'cookies.txt'
+    for old_text in (None, 'old export'):
+        if old_text:
+            path.write_text(old_text)
+        capsys.readouterr()
+        with pytest.raises(SystemExit) as stop:
+            Cli().run(['--data', str(tmp_path), 'cookies', 'export', 'shop-1', str(path), '--site', 'nothing.example'])
+        captured = capsys.readouterr()
+        assert (stop.value.code, captured.out) == (1, '')
+        assert 'error: shop-1 has no cookies of nothing.example.\n' in captured.err
+        assert (path.read_text() if path.exists() else None) == old_text
+
+
 def test_partitioned_cookies_left_out_of_txt(monkeypatch, tmp_path: Path, browser: FakeBrowser, capsys: pytest.CaptureFixture):
     """В cookies.txt нет места для раздельных cookies: их число названо, а не потеряно молча."""
     cookies = [make_cookie('sid'), make_cookie('chat', 'widget.example', partitionKey='https://shop.example')]
