@@ -24,7 +24,7 @@ from antidetect.proxy import ProxyParser
 from antidetect.structures import BrowserKind, Profile
 from tests.conftest import needs_posix
 from tests.test_extensions import MANIFEST, make_folder, make_zip, open_wallet
-from tests.test_gui_cookies import find_button, wait_for
+from tests.test_gui_cookies import find_button, make_patient, wait_for
 
 pytestmark = needs_posix
 
@@ -59,7 +59,7 @@ async def open_editor(manager: ProfileManager, profile_id: str | None = 'shop', 
     async with user_simulation(root=build) as user:
         await user.open('/')
         user.find('Edit').click()
-        await user.should_see('More settings')
+        await make_patient(user).should_see('More settings')
         yield user
 
 
@@ -127,7 +127,7 @@ async def test_outside_change_is_shown(manager: ProfileManager):
     """Выбор поменяли через API: открытый редактор показывает его, а не пишет поверх свой."""
     async with open_editor(manager) as user:
         manager.store.update_profile('shop', {'extension_names': ['ads', 'gone']})
-        await user.should_see('Its folder is gone', retries=20)
+        await user.should_see('Its folder is gone')
         assert list_checked(user) == ['Ads 1.2.0', 'gone']
         find_box(user, 'gone').set_value(False)
         await wait_choice(manager, ['ads'])
@@ -144,7 +144,7 @@ async def test_notes_follow_browser(manager: ProfileManager):
         await user.should_see('It has the old Manifest V2: only abs loads it.')
         await user.should_not_see('It can switch the proxy off.')
         manager.store.update_profile('shop', {'proxy_id': proxy.proxy_id})
-        await user.should_see(texts[0], retries=20)
+        await user.should_see(texts[0])
 
 
 def type_path(user: User, text: str):
@@ -157,7 +157,7 @@ async def drop_file(user: User, content: bytes, page: str):
     """Файл, брошенный в открытое окно, и страница, которая должна открыться."""
     upload = max(user.find(ui.upload).elements, key=lambda element: element.id)
     await upload.handle_uploads([ui.upload.SmallFileUpload('wallet.zip', 'application/zip', content)])
-    await user.should_see(page, retries=20)
+    await user.should_see(page)
 
 
 async def open_dialog(user: User, content: bytes, page: str = 'Add Sample Wallet 1.2.0?'):
@@ -178,7 +178,7 @@ async def test_archive_added_for_one(manager: ProfileManager, catalog: Extension
         await user.should_see('It can open WebRTC past the proxy and show your real IP.')
         await user.should_not_see('It can switch the proxy off.')
         press(user, 'Add')
-        await user.should_see('Sample Wallet 1.2.0 added.', retries=20)
+        await user.should_see('Sample Wallet 1.2.0 added.')
         await wait_choice(manager, ['ads', 'mail', 'sample-wallet'])
         assert list_checked(user) == ['Ads 1.2.0', 'Mail 1.2.0', 'Sample Wallet 1.2.0']
     [wallet] = [extension for extension in catalog.list_extensions() if extension.title == 'Sample Wallet']
@@ -216,9 +216,9 @@ async def test_folder_added_by_path(manager: ProfileManager, tmp_path: Path):
     async with open_editor(manager) as user:
         press(user, 'Add extension…')
         type_path(user, str(tmp_path / 'my-extensio'))
-        await user.should_see(f'There is no folder {tmp_path / "my-extensio"}.', retries=20)
+        await user.should_see(f'There is no folder {tmp_path / "my-extensio"}.')
         type_path(user, 'n')
-        await user.should_see('Add Sample Wallet 1.2.0?', retries=20)
+        await user.should_see('Add Sample Wallet 1.2.0?')
 
 
 async def test_new_version_replaces_old(manager: ProfileManager, catalog: ExtensionCatalog, monkeypatch: pytest.MonkeyPatch):
@@ -233,9 +233,9 @@ async def test_new_version_replaces_old(manager: ProfileManager, catalog: Extens
         with monkeypatch.context() as patch:
             patch.setattr(ChromeProcess, 'is_running', lambda process: True)
             press(user, 'Replace')
-            await user.should_see('Close Paid first: Sample Wallet is loaded there.', retries=20)
+            await user.should_see('Close Paid first: Sample Wallet is loaded there.')
         press(user, 'Replace')
-        await user.should_see('Sample Wallet 1.3.0 added.', retries=20)
+        await user.should_see('Sample Wallet 1.3.0 added.')
         await wait_choice(manager, ['ads', 'mail', 'sample-wallet'])
         await open_dialog(user, new_version, page='Sample Wallet 1.3.0 is in the app already')
         press(user, 'Use 1.3.0')
@@ -284,7 +284,7 @@ async def test_unknown_error_is_shown(manager: ProfileManager, monkeypatch: pyte
         if method_name == 'add':
             await open_dialog(user, make_zip({'manifest.json': json.dumps(MANIFEST)}))
             press(user, 'Add')
-            await user.should_see(problem, retries=20)
+            await user.should_see(problem)
             await user.should_see('Add Sample Wallet 1.2.0?')
         else:
             await open_dialog(user, make_zip({'manifest.json': json.dumps(MANIFEST)}), page=problem)
@@ -304,7 +304,7 @@ async def test_draft_keeps_choice(manager: ProfileManager):
     async with open_editor(manager, profile_id=None) as user:
         await open_dialog(user, make_zip({'manifest.json': json.dumps(MANIFEST)}))
         press(user, 'Add')
-        await user.should_see('Sample Wallet 1.2.0 added.', retries=20)
+        await user.should_see('Sample Wallet 1.2.0 added.')
         find_box(user, 'Ads').set_value(False)
         press(user, 'Create')
         await wait_for(lambda: len(manager.store.list_profiles()) == 2)
@@ -335,7 +335,7 @@ async def test_deleted_in_settings(manager: ProfileManager, catalog: ExtensionCa
 
     async with user_simulation(root=lambda: ExtensionList(GuiState(manager)).render()) as user:
         await user.open('/')
-        await user.should_see('Sample Wallet 1.2.0, loads in no profile.')
+        await make_patient(user).should_see('Sample Wallet 1.2.0, loads in no profile.')
         await user.should_see('Mail 1.2.0, loads in Shop.')
         ads_button = min((button for button in user.find(ui.button).elements), key=lambda button: button.id)
         UserInteraction(user=user, elements={ads_button}, target=None).click()

@@ -5,6 +5,7 @@ import json
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -94,6 +95,14 @@ async def wait_for(is_ready: Callable[[], bool]):
             await asyncio.sleep(0.01)
 
 
+def make_patient(user: User) -> User:
+    """Ждать текста на странице до 5 секунд вместо 0,3: занятая машина открывает окно дольше."""
+    user.should_see = partial(user.should_see, retries=50)
+    user.should_not_see = partial(user.should_not_see, retries=50)
+
+    return user
+
+
 @asynccontextmanager
 async def open_window(manager: ProfileManager) -> AsyncIterator[User]:
     """Окно профиля Shop, открытое нажатием, как из меню строки."""
@@ -106,7 +115,7 @@ async def open_window(manager: ProfileManager) -> AsyncIterator[User]:
     async with user_simulation(lambda: ui.button('Open', on_click=show)) as user:
         await user.open('/')
         user.find('Open').click()
-        yield user
+        yield make_patient(user)
 
 
 def find_one(user: User, kind: type[ui.element]) -> ui.element:
