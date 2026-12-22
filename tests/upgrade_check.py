@@ -295,8 +295,12 @@ class UpgradeCheck:
 
     def check_updated(self, version: str, page: Page, is_page_closed: bool):
         """Проверяет, что новая версия открыла профиль с окном и сказала об обновлении один раз."""
-        if not HAS_OWN_WINDOW:
-            # Окно приложения показало бы новость раньше страницы.
+        if HAS_OWN_WINDOW:
+            # Новость забирает тот, кто открылся первым: окно приложения или эта страница.
+            page.close()
+            page = self.open_page()
+            page.wait_for_timeout(3_000)
+        else:
             page.get_by_text(f'Updated to {version}.').wait_for()
         if is_page_closed:
             page.close()
