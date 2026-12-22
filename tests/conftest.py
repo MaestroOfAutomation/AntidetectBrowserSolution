@@ -222,6 +222,16 @@ async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
     writer.close()
 
 
+async def wait_until(condition: Callable[[], object], message: str):
+    """Ждёт условия до пяти секунд: на занятой машине ответ приходит позже."""
+    for _ in range(500):
+        if condition():
+            return
+
+        await asyncio.sleep(0.01)
+    raise AssertionError(message)
+
+
 async def start_server(handler) -> tuple[asyncio.Server, int]:
     """Запускает TCP-сервер на свободном порту и возвращает его порт."""
     server = await asyncio.start_server(handler, '127.0.0.1', 0)

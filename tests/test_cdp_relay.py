@@ -13,6 +13,7 @@ from antidetect.gui.api import LocalApi
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager
 from antidetect.structures import HeadlessMode, Profile, ProfileFields, ProfileStatus
+from tests.conftest import wait_until
 from tests.test_manager import FakePage, make_session
 
 
@@ -106,16 +107,6 @@ async def ask(client: ClientWebSocketResponse) -> dict:
     await client.send_json({'id': 7, 'method': 'Browser.getVersion'})
 
     return await client.receive_json(timeout=5)
-
-
-async def wait_until(condition, message: str):
-    """Ждёт условия до двух секунд."""
-    for _ in range(200):
-        if condition():
-            return
-
-        await asyncio.sleep(0.01)
-    raise AssertionError(message)
 
 
 async def refuse(http: ClientSession, url: str, **options) -> tuple[int, dict]:

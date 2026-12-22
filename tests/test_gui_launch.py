@@ -36,7 +36,7 @@ from antidetect.structures import (
     StickyExit,
     utc_now,
 )
-from tests.conftest import add_browser_data, needs_posix
+from tests.conftest import add_browser_data, needs_posix, wait_until
 
 PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
 BERLIN = GeoInfo(ip='198.51.100.1', country_code='DE', city='Berlin', timezone='Europe/Berlin')
@@ -380,6 +380,7 @@ async def test_update_reopens_visible_browsers(state: GuiState, monkeypatch: pyt
     state.reopen_ids = ['deadbeef', stopped.profile_id]
     async with user_simulation(shell._reopen_profiles) as user:
         await user.open('/')
+        await wait_until(lambda: state.manager.calls, 'Профиль не открылся')
         await asyncio.sleep(0.05)
     assert state.manager.calls == ['start']
     assert state.reopen_ids == []
@@ -392,11 +393,9 @@ async def test_reopening_outlives_closed_page(state: GuiState, ready_abs: None):
     shell = GuiShell(state=state, api_port=8188, api_token=None)
     async with user_simulation(lambda: ui.timer(0.01, shell._reopen_profiles, once=True)) as user:
         await user.open('/')
-        await asyncio.sleep(0.04)
-        assert state.manager.calls.count('start') == 3
+        await wait_until(lambda: state.manager.calls.count('start') >= 3, 'Первые три профиля не открылись')
         user.client.delete()
-        await asyncio.sleep(0.15)
-    assert state.manager.calls.count('start') == 5
+        await wait_until(lambda: state.manager.calls.count('start') == 5, 'Остальные два профиля не открылись')
 
 
 async def test_update_outlives_closed_page(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -438,6 +437,7 @@ async def test_double_click_updates_once(state: GuiState, monkeypatch: pytest.Mo
     async with user_simulation(shell._show_update) as user:
         await user.open('/')
         user.find('Update and restart').click().click()
+        await wait_until(lambda: updates, 'Обновление не началось')
         await asyncio.sleep(0.05)
     assert updates == ['99.0.0']
 
@@ -614,13 +614,16 @@ async def test_start_from_another_place_asks_once(
         user.find('Run').click().click()
         await user.should_see(question)
         await user.should_see('\n'.join([*lines, text]))
+        await wait_until(lambda: state.manager.modes, 'Новый профиль не открылся без вопроса')
         await asyncio.sleep(0.05)
         assert len(user.find(question).elements) == 1
         assert (state.manager.modes, toasts) == ([True], [])
         user.find(kind=ui.button, content='Start' if is_agreed else 'Cancel').click().click()
+        messages = ['Started 4 of 4.'] if is_agreed and len(names) > 1 else []
+        modes = [True] * (len(profile_ids) if is_agreed else 1)
+        await wait_until(lambda: (state.manager.modes, toasts) == (modes, messages), 'Профили не открылись')
         await asyncio.sleep(0.05)
-        assert state.manager.modes == [True] * (len(profile_ids) if is_agreed else 1)
-        assert toasts == (['Started 4 of 4.'] if is_agreed and len(names) > 1 else [])
+        assert (state.manager.modes, toasts) == (modes, messages)
         user.find('Run').click()
         await user.should_see(question)
 
@@ -655,8 +658,7 @@ async def test_other_way_of_start_asks(
             await user.should_see(f'{text}\n{RISK_TEXT_BY_NAME[StartRisk.WINDOW]}')
             assert state.manager.modes == []
             user.find(kind=ui.button, content='Start').click()
-        await asyncio.sleep(0.05)
-        assert state.manager.modes == [headless]
+        await wait_until(lambda: state.manager.modes == [headless], 'Профиль не открылся')
 
 
 @pytest.mark.parametrize(
@@ -709,8 +711,7 @@ async def test_two_risks_are_two_questions(state: GuiState, host_mac: Callable, 
             # Кнопка прошлого вопроса ещё в дереве страницы, нужна последняя.
             start_button = max(user.find(kind=ui.button, content='Start').elements, key=lambda button: button.id)
             UserInteraction(user=user, elements={start_button}, target=None).click()
-        await asyncio.sleep(0.05)
-        assert state.manager.modes == [True]
+        await wait_until(lambda: state.manager.modes == [True], 'Профиль не открылся')
 
 
 @needs_posix
@@ -744,8 +745,7 @@ async def test_question_outlives_closed_editor(state: GuiState, ready_abs: None)
         user.find('Run').click()
         await user.should_see('Start Shop from another country?')
         user.find(kind=ui.button, content='Start').click()
-        await asyncio.sleep(0.05)
-        assert state.manager.modes == [False]
+        await wait_until(lambda: state.manager.modes == [False], 'Профиль не открылся')
 
 
 async def test_abs_profile_without_build(state: GuiState):
