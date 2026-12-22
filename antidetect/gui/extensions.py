@@ -275,10 +275,10 @@ class AddExtensionDialog:
         """
         Read the extension of the typed path.
         """
-        if self.folder_text.strip():
-            await self._read(
-                partial(ExtensionReader().read, self.folder_text.strip()),
-            )
+        # 'Copy as path' of Windows adds quotes: "C:\Extensions\My wallet".
+        path_text: str = self.folder_text.strip().strip('"\'')
+        if path_text:
+            await self._read(partial(ExtensionReader().read, path_text))
 
     def _show_sources(self, problem: str = ''):
         """
@@ -305,6 +305,8 @@ class AddExtensionDialog:
                     )
                     folder_input.bind_value(self, 'folder_text')
                     folder_input.classes('mono grow')
+                    if problem and self.folder_text:
+                        folder_input.props('autofocus')
                     folder_input.on('keydown.enter', self._read_folder)
                     PropertySheet.name_control(
                         control=folder_input,

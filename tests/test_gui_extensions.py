@@ -149,10 +149,16 @@ async def test_notes_follow_browser(manager: ProfileManager):
         await user.should_see(texts[0])
 
 
+def find_path_input(user: User) -> ui.input:
+    """Поле пути в окне «Add an extension»."""
+    [path_input] = [field for field in user.find(ui.input).elements if field.props.get('aria-label') == 'Folder of the extension']
+
+    return path_input
+
+
 def type_path(user: User, text: str):
     """Текст, дописанный в поле пути, и Enter."""
-    [path_input] = [field for field in user.find(ui.input).elements if field.props.get('aria-label') == 'Folder of the extension']
-    UserInteraction(user=user, elements={path_input}, target=None).type(text).trigger('keydown.enter')
+    UserInteraction(user=user, elements={find_path_input(user)}, target=None).type(text).trigger('keydown.enter')
 
 
 async def drop_file(user: User, content: bytes, page: str):
@@ -213,13 +219,24 @@ async def test_next_file_is_asked_again(manager: ProfileManager, catalog: Extens
 
 
 async def test_folder_added_by_path(manager: ProfileManager, tmp_path: Path):
-    """Путь к папке: опечатка названа, поле и путь остаются на месте, Enter открывает."""
+    """Путь к папке: опечатка названа, поле, путь и курсор остаются на месте, Enter открывает."""
     make_folder(tmp_path / 'my-extension')
     async with open_editor(manager) as user:
         press(user, 'Add extension…')
+        assert 'autofocus' not in find_path_input(user).props
         type_path(user, str(tmp_path / 'my-extensio'))
         await user.should_see(f'There is no folder {tmp_path / "my-extensio"}.')
+        assert 'autofocus' in find_path_input(user).props
         type_path(user, 'n')
+        await user.should_see('Add Sample Wallet 1.2.0?')
+
+
+async def test_path_in_quotes(manager: ProfileManager, tmp_path: Path):
+    """Проводник Windows копирует путь в кавычках: окно их снимает."""
+    make_folder(tmp_path / 'my extension')
+    async with open_editor(manager) as user:
+        press(user, 'Add extension…')
+        type_path(user, f' "{tmp_path / "my extension"}" ')
         await user.should_see('Add Sample Wallet 1.2.0?')
 
 
