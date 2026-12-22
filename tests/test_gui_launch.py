@@ -1,0 +1,679 @@
+import asyncio
+import logging
+from collections.abc import Callable
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+from nicegui import ui
+from nicegui.testing import user_simulation
+from nicegui.testing.user_interaction import UserInteraction
+
+from antidetect import __version__
+from antidetect.abs_install import AbsInstallation, AbsInstallError
+from antidetect.browser import ChromeSetup
+from antidetect.geo import GeoLookupError
+from antidetect.gui.app import GuiServer, GuiShell
+from antidetect.gui.constants import OWN_IP_PLACE, RELEASES_URL, RISK_TEXT_BY_NAME
+from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.rows import RowGenerator
+from antidetect.gui.state import GuiState
+from antidetect.gui.structures import StartRisk
+from antidetect.gui.widgets import Toast
+from antidetect.launcher import ExitMovedError
+from antidetect.manager import ProfileManager
+from antidetect.store import Store
+from antidetect.structures import (
+    BrowserKind,
+    GeoInfo,
+    HeadlessMode,
+    Profile,
+    ProfileStatus,
+    ProxyCheck,
+    StickyExit,
+    utc_now,
+)
+from tests.conftest import needs_posix
+
+PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
+BERLIN = GeoInfo(ip='198.51.100.1', country_code='DE', city='Berlin', timezone='Europe/Berlin')
+WARSAW = GeoInfo(ip='198.51.100.2', country_code='PL', city='Warsaw', timezone='Europe/Warsaw')
+
+
+class FakeManager(ProfileManager):
+    """Менеджер без браузеров: записывает запуски и остановки, запуск падает с заданной ошибкой."""
+
+    def __init__(self, data_path: Path):
+        super().__init__(data_path)
+        self.calls: list[str] = []
+        self.modes: list[HeadlessMode] = []
+        self.exit_geo: GeoInfo = BERLIN
+        self.warnings: list[str] = []
+        self.start_error: Exception | None = None
+        self.is_stop_slow: bool = False
+        self.is_start_slow: bool = False
+
+    async def start(self, profile_id: str, headless: HeadlessMode, known_geo: GeoInfo | None) -> SimpleNamespace:
+        has_proxy = bool(self.store.get_profile(profile_id).proxy_id)
+        if has_proxy and known_geo and self.exit_geo.is_moved_from(known_geo):
+            raise ExitMovedError(known_geo=known_geo, geo=self.exit_geo)
+
+        self.calls.append('start')
+        self.modes.append(headless)
+        if self.is_start_slow:
+            await asyncio.sleep(0.05)
+        if self.start_error:
+            raise self.start_error
+
+        return SimpleNamespace(warnings=self.warnings)
+
+    async def stop(self, profile_id: str):
+        self.calls.append('stop')
+        if self.is_stop_slow:
+            await asyncio.sleep(0.05)
+        runtime = self.determine_state(profile_id)
+        if runtime.session:
+            runtime.session.closed.set()
+        if runtime.tracker:
+            await asyncio.shield(runtime.tracker)
+
+
+@pytest.fixture
+def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GuiState:
+    """Состояние GUI на Маке, где abs ещё не скачан."""
+    monkeypatch.setattr(AbsInstallation, 'determine_target', lambda self: 'macos-arm64')
+    monkeypatch.setattr(ChromeSetup, 'find_abs_path', lambda self: None)
+
+    return GuiState(FakeManager(tmp_path))
+
+
+def add_profile(state: GuiState, name: str = 'Shop', **fields) -> Profile:
+    """Профиль с abs."""
+    return state.manager.store.save_profile(Profile(name=name, browser=BrowserKind.ABS, **fields))
+
+
+def replace_download(state: GuiState, monkeypatch: pytest.MonkeyPatch, error: Exception | None = None) -> list[str]:
+    """Подмена скачивания abs: оно длится 50 мс и кончается сборкой или ошибкой."""
+    downloads: list[str] = []
+
+    async def install():
+        downloads.append('abs')
+        await asyncio.sleep(0.05)
+        if error:
+            raise error
+
+        monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+
+    monkeypatch.setattr(state, 'install_latest_abs', install)
+
+    return downloads
+
+
+async def test_start_downloads_abs_first(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Запуск без abs сначала скачивает его, для двух профилей один раз, и потом стартует."""
+    downloads = replace_download(state, monkeypatch)
+    first = add_profile(state)
+    second = state.manager.store.save_profile(Profile(name='Mail', browser=BrowserKind.ABS))
+    starter = ProfileStarter(state)
+    starts = asyncio.gather(starter.start(first.profile_id), starter.start(second.profile_id))
+    await asyncio.sleep(0.01)
+    assert state.is_busy(first.profile_id)
+    assert state.manager.calls == []
+    assert await starts == [True, True]
+    assert (downloads, state.manager.calls) == (['abs'], ['start', 'start'])
+
+
+async def test_failed_download_gives_reason(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Если abs не скачался, профиль не стартует, а причина остаётся под ним до следующей правки."""
+    replace_download(state, monkeypatch, error=AbsInstallError('GitHub does not answer'))
+    profile = add_profile(state)
+    assert not await ProfileStarter(state).start(profile.profile_id)
+    assert state.find_problem(profile.profile_id) == 'abs did not download: GitHub does not answer'
+    assert state.manager.calls == []
+    state.forget_problem(profile.profile_id)
+    assert state.find_problem(profile.profile_id) == ''
+
+
+async def test_cancel_while_abs_downloads(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Отмена запуска во время скачивания: abs докачивается, но профиль сам не открывается."""
+    replace_download(state, monkeypatch)
+    profile = add_profile(state)
+    starter = ProfileStarter(state)
+    start = asyncio.create_task(starter.start(profile.profile_id))
+    await asyncio.sleep(0.01)
+    await starter.stop(profile.profile_id)
+    assert not await start
+    assert 'start' not in state.manager.calls
+
+
+@pytest.mark.parametrize(('is_stopped', 'calls'), [(False, ['stop', 'start']), (True, ['stop', 'stop'])])
+async def test_stop_during_restart_wins(state: GuiState, monkeypatch: pytest.MonkeyPatch, is_stopped: bool, calls: list[str]):
+    """Stop, нажатый пока браузер перезапускается, оставляет его закрытым."""
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    state.manager.is_stop_slow = True
+    profile = add_profile(state)
+    starter = ProfileStarter(state)
+    restart = asyncio.create_task(starter.restart(profile.profile_id))
+    await asyncio.sleep(0.01)
+    if is_stopped:
+        await starter.stop(profile.profile_id)
+    await restart
+    assert state.manager.calls == calls
+
+
+def open_browser(state: GuiState, profile: Profile, exit_s: float = 0.05, headless: HeadlessMode = False):
+    """Работающий браузер профиля, который после команды закрыться ещё пишет куки."""
+    runtime = state.manager.determine_state(profile.profile_id)
+    runtime.status = ProfileStatus.RUNNING
+    runtime.session = SimpleNamespace(
+        closed=asyncio.Event(),
+        started_at=utc_now(),
+        cdp_url=None,
+        profile=profile,
+        plan=SimpleNamespace(proxy=None, headless=headless is True),
+        display=object() if headless == 'virtual' else None,
+    )
+
+    async def close():
+        await runtime.session.closed.wait()
+        runtime.session = None
+        await asyncio.sleep(exit_s)
+        runtime.status = ProfileStatus.STOPPED
+
+    runtime.tracker = asyncio.create_task(close())
+
+
+def make_row(state: GuiState, profile: Profile) -> dict:
+    """Строка профиля в таблице."""
+    return RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
+
+
+async def test_stopping_lasts_until_browser_is_gone(state: GuiState):
+    """От нажатия Stop до конца процесса строка говорит Stopping и не предлагает ни Stop, ни Start, потом снова Start."""
+    profile = add_profile(state)
+    open_browser(state, profile)
+    assert not state.is_stopping(profile.profile_id)
+    stop = asyncio.create_task(ProfileStarter(state).stop(profile.profile_id))
+    # Первый взгляд — сразу после команды, второй — когда окна уже нет, а процесс ещё пишет куки.
+    for pause_s in (0.0, 0.02):
+        await asyncio.sleep(pause_s)
+        row = make_row(state, profile)
+        assert (row['is_stopping'], row['is_busy'], row['status_text']) == (True, False, 'Stopping')
+        assert state.list_stopping_ids() == [profile.profile_id]
+    await stop
+    assert (make_row(state, profile)['is_stopping'], state.list_stopping_ids()) == (False, [])
+
+
+@pytest.mark.parametrize(
+    ('headless', 'reason', 'status_text'),
+    [(False, '', 'Running'), (True, 'Running, no window', 'Running, no window'), ('virtual', 'Running, no window', 'Running, no window')],
+)
+async def test_row_says_no_window(state: GuiState, headless: HeadlessMode, reason: str, status_text: str):
+    """Браузер без окна, в том числе запущенный скриптом, назван в строке, а кнопка у него обычная: Stop."""
+    profile = add_profile(state)
+    open_browser(state, profile, headless=headless)
+    row = make_row(state, profile)
+    assert (row['reason'], row['status_text'], row['status']) == (reason, status_text, 'running')
+    stop = asyncio.create_task(ProfileStarter(state).stop(profile.profile_id))
+    await asyncio.sleep(0)
+    row = make_row(state, profile)
+    assert (row['reason'], row['status_text']) == ('', 'Stopping')
+    await stop
+
+
+@pytest.mark.parametrize(
+    ('browser', 'headless', 'kept'),
+    [
+        (BrowserKind.ABS, False, False),
+        (BrowserKind.ABS, True, True),
+        # Chrome без окна говорит сайту 'HeadlessChrome': после смены браузера окно возвращается.
+        (BrowserKind.CHROME, True, False),
+        (BrowserKind.CHROME, 'virtual', 'virtual'),
+    ],
+)
+async def test_restart_keeps_window_mode(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
+    browser: BrowserKind,
+    headless: HeadlessMode,
+    kept: HeadlessMode,
+):
+    """Перезапуск открывает профиль так же, как он работал: с окном или без."""
+    monkeypatch.setattr(ChromeSetup, 'find_abs_path', lambda self: '/abs/abs')
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    profile = add_profile(state)
+    open_browser(state, profile, headless=headless)
+    state.manager.store.update_profile(profile_id=profile.profile_id, changes={'browser': browser})
+    await ProfileStarter(state).restart(profile.profile_id)
+    assert (state.manager.calls, state.manager.modes) == (['stop', 'start'], [kept])
+
+
+async def test_cancelled_start_is_stopping(state: GuiState):
+    """Отменённый запуск закрывает уже открытый браузер: строка говорит Stopping, а не предлагает отменить ещё раз."""
+    profile = add_profile(state)
+    runtime = state.manager.determine_state(profile.profile_id)
+    runtime.status = ProfileStatus.STARTING
+
+    async def launch():
+        try:
+            await asyncio.sleep(5.0)
+
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.02)
+            raise
+
+    runtime.launch = asyncio.create_task(launch())
+    await asyncio.sleep(0)
+    assert state.is_busy(profile.profile_id)
+    runtime.launch.cancel()
+    await asyncio.sleep(0.01)
+    assert (state.is_busy(profile.profile_id), state.is_stopping(profile.profile_id)) == (False, True)
+    await asyncio.wait([runtime.launch])
+
+
+async def test_restart_is_not_stopping(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """При перезапуске строка говорит Restarting и даёт его отменить: после отмены остаётся Stopping."""
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    profile = add_profile(state)
+    open_browser(state, profile)
+    restart = asyncio.create_task(ProfileStarter(state).restart(profile.profile_id))
+    await asyncio.sleep(0.01)
+    row = make_row(state, profile)
+    assert (row['last_started'], row['is_busy'], row['is_stopping']) == ('Restarting', True, False)
+    state.cancel_starts([profile.profile_id])
+    assert make_row(state, profile)['is_stopping']
+    await restart
+    assert 'start' not in state.manager.calls
+
+
+@pytest.fixture
+def toasts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Что приложение сказало после массового запуска."""
+    texts: list[str] = []
+    monkeypatch.setattr(Toast, 'show', texts.append)
+
+    return texts
+
+
+async def test_bulk_stop_ends_bulk_start(state: GuiState, monkeypatch: pytest.MonkeyPatch, toasts: list[str]):
+    """Пять профилей запускаются по три, и нажат Stop: четвёртый и пятый уже не стартуют и не считаются упавшими."""
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: True)
+    state.manager.is_start_slow = True
+    profile_ids = [add_profile(state, name=f'Shop {index}').profile_id for index in range(5)]
+    starter = ProfileStarter(state)
+    start = asyncio.create_task(starter.start_many(profile_ids))
+    await asyncio.sleep(0.01)
+    assert state.queued_profile_ids == set(profile_ids[3:])
+    assert all(state.is_busy(profile_id) for profile_id in profile_ids[3:])
+    await starter.stop_many(profile_ids)
+    await start
+    assert state.manager.calls.count('start') == 3
+    assert toasts == ['Started 3 of 5. 2 canceled.']
+
+
+async def test_bulk_stop_reports_gone_browsers(state: GuiState, toasts: list[str]):
+    """Число остановленных названо, когда браузеров уже нет, и без тех, кого снова запустили, пока остальные закрывались."""
+    profiles = [add_profile(state, name=f'Shop {index}') for index in range(3)]
+    for profile in profiles:
+        open_browser(state, profile)
+    add_profile(state, name='Never started')
+    stop = asyncio.create_task(ProfileStarter(state).stop_many(list(state.manager.store.profile_by_id)))
+    await asyncio.sleep(0.02)
+    assert (toasts, len(state.list_stopping_ids()), state.count_open_browsers()) == ([], 3, 3)
+    await state.manager.determine_state(profiles[0].profile_id).tracker
+    state.manager.determine_state(profiles[0].profile_id).status = ProfileStatus.RUNNING
+    await stop
+    assert toasts == ['Stopped 2 of 3.']
+
+
+async def test_bulk_start_waits_for_stopping(state: GuiState, monkeypatch: pytest.MonkeyPatch, toasts: list[str]):
+    """Start, нажатый пока браузеры закрываются, ждёт их конца и запускает профили, а не молча пропускает."""
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: True)
+    profiles = [add_profile(state, name=f'Shop {index}') for index in range(2)]
+    for profile in profiles:
+        open_browser(state, profile)
+    profile_ids = [profile.profile_id for profile in profiles]
+    starter = ProfileStarter(state)
+    stop = asyncio.create_task(starter.stop_many(profile_ids))
+    await asyncio.sleep(0.02)
+    start = asyncio.create_task(starter.start_many(profile_ids))
+    await asyncio.sleep(0.01)
+    assert make_row(state, profiles[0])['last_started'] == 'Waiting'
+    assert 'start' not in state.manager.calls
+    await asyncio.gather(stop, start)
+    assert state.manager.calls.count('start') == 2
+    assert 'Started 2 of 2.' in toasts
+
+
+async def test_quit_counts_every_open_browser(state: GuiState):
+    """Вопрос о выходе считает работающие, стартующие и закрывающиеся браузеры, а без них молчит."""
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    assert shell._generate_running_text() == ''
+    profiles = [add_profile(state, name=f'Shop {index}') for index in range(3)]
+    open_browser(state, profiles[0])
+    assert shell._generate_running_text() == '1 open browser will close.'
+    open_browser(state, profiles[1])
+    state.manager.determine_state(profiles[1].profile_id).session.closed.set()
+    state.manager.determine_state(profiles[2].profile_id).status = ProfileStatus.STARTING
+    assert shell._generate_running_text() == '3 open browsers will close.'
+    await state.manager.determine_state(profiles[1].profile_id).tracker
+    assert shell._generate_running_text() == '2 open browsers will close.'
+
+
+async def test_update_reopens_visible_browsers(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """После обновления снова открываются профили, у которых было окно, кроме удалённых за это время."""
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: True)
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    visible, headless, virtual, stopped = [add_profile(state, name=f'Shop {index}') for index in range(4)]
+    for profile in (visible, headless, virtual):
+        open_browser(state, profile)
+    state.manager.get_session(headless.profile_id).plan.headless = True
+    state.manager.get_session(virtual.profile_id).display = SimpleNamespace(name=':99')
+    assert shell._list_visible_ids() == [visible.profile_id]
+    state.reopen_ids = ['deadbeef', stopped.profile_id]
+    await shell._reopen_profiles()
+    assert state.manager.calls == ['start']
+    assert state.reopen_ids == []
+
+
+async def test_double_click_updates_once(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Двойной щелчок по «Update and restart» запускает обновление один раз."""
+    updates: list[str] = []
+    monkeypatch.setattr(state.installation, 'determine_update_argv', lambda: ['uv', 'tool', 'upgrade', 'antidetect'])
+    monkeypatch.setattr(state.installation, 'start_update', lambda **fields: updates.append(fields['version']))
+    state.latest_version = '99.0.0'
+    state.is_local = True
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(shell._show_update) as user:
+        await user.open('/')
+        user.find('Update and restart').click().click()
+        await asyncio.sleep(0.05)
+    assert updates == ['99.0.0']
+
+
+def test_failed_update_says_why(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Обновление не встало: в сообщении путь к логу и слова самой программы, как чинить."""
+    errors: list[str] = []
+    monkeypatch.setattr(Toast, 'error', errors.append)
+    state.update_log_path.parent.mkdir(parents=True)
+    state.update_log_path.write_text(
+        '$ uv tool upgrade antidetect\n'
+        'Nothing to upgrade\n'
+        'hint: `antidetect` is pinned to `3.0.0`; reinstall with `uv tool install antidetect@latest`\n'
+        'Exit code: 0\n',
+        encoding='utf-8',
+    )
+    state.updated_to = '99.0.0'
+    GuiShell(state=state, api_port=8188, api_token=None)._show_update_result()
+    assert errors == [
+        f'Version 99.0.0 did not install, see {state.update_log_path}. Nothing to upgrade '
+        'hint: `antidetect` is pinned to `3.0.0`; reinstall with `uv tool install antidetect@latest`',
+    ]
+
+
+def test_update_is_announced_once(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Новая версия называет себя один раз и ведёт на список изменений, как бы её ни поставили."""
+    links: list[str] = []
+    monkeypatch.setattr(Toast, 'show_link', lambda text, link_title, url: links.append(f'{text} {url}'))
+    state.manager.store._save_version(is_announced=False)
+    state.updated_to = __version__
+    GuiShell(state=state, api_port=8188, api_token=None)._show_update_result()
+    assert links == [f'Updated to {__version__}. {RELEASES_URL}/tag/v{__version__}']
+    assert not state.manager.store.is_updated()
+    assert not Store(state.manager.store.data_path).is_updated()
+
+
+async def test_bulk_start_counts_failures(state: GuiState, monkeypatch: pytest.MonkeyPatch, toasts: list[str]):
+    """Профиль, который не запустился, назван упавшим, а не отменённым."""
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: False)
+    profile_ids = [add_profile(state, name=f'Shop {index}').profile_id for index in range(2)]
+    await ProfileStarter(state).start_many(profile_ids)
+    assert toasts == ['Started 0 of 2. 2 failed, see Problems.']
+
+
+async def test_deleted_profile_leaves_line(state: GuiState, monkeypatch: pytest.MonkeyPatch, toasts: list[str]):
+    """Профиль удалили, пока он ждал своей очереди: остальные запускаются дальше."""
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: True)
+    state.manager.is_start_slow = True
+    profile_ids = [add_profile(state, name=f'Shop {index}').profile_id for index in range(5)]
+    start = asyncio.create_task(ProfileStarter(state).start_many(profile_ids))
+    await asyncio.sleep(0.01)
+    state.cancel_starts(profile_ids[3:4])
+    state.manager.store.delete_profile(profile_ids[3])
+    await start
+    assert state.manager.calls.count('start') == 4
+    assert toasts == ['Started 4 of 5. 1 canceled.']
+
+
+@pytest.mark.parametrize(
+    ('template', 'is_proxy_ok'),
+    [(None, False), ('{user}-session-{session}', True)],
+)
+async def test_dead_start_marks_proxy(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    template: str | None,
+    is_proxy_ok: bool,
+):
+    """Запуск, упавший на прокси, виден и на странице прокси, но конец чужой сессии прокси не портит."""
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    store = state.manager.store
+    entry = store.add_proxies(proxies=[store.parser.parse(PROXY_URL)], tags=[])[0]
+    store.save_proxy_check(proxy_id=entry.proxy_id, check=ProxyCheck(is_ok=True, geo=BERLIN))
+    if template:
+        store.update_proxy(proxy_id=entry.proxy_id, changes={'sticky_template': template})
+    profile = add_profile(state, proxy_id=entry.proxy_id, sticky_session=bool(template))
+    state.manager.start_error = GeoLookupError('Proxy socks5://user:***@203.0.113.7:1080 does not work: Timed out')
+    assert not await ProfileStarter(state).start(profile.profile_id)
+    check = store.get_proxy(entry.proxy_id).check
+    assert check.is_ok is is_proxy_ok
+    assert is_proxy_ok or check.error == 'Timed out'
+
+
+def add_seen_profile(state: GuiState, name: str, **fields) -> Profile:
+    """Профиль, который сайты уже видели из Берлина."""
+    seen_fields = {'proxy_id': 'proxy', 'sticky_exit': StickyExit(login_id='', geo=BERLIN)}
+    profile = add_profile(state, name=name, **seen_fields | fields)
+    browser_path = state.manager.store.determine_browser_path(profile)
+    browser_path.mkdir(parents=True)
+    (browser_path / 'Local State').touch()
+
+    return profile
+
+
+@pytest.fixture
+def ready_abs(monkeypatch: pytest.MonkeyPatch):
+    """abs стоит на месте, скачивать его не нужно."""
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: True)
+
+
+@pytest.mark.parametrize(
+    ('proxy_id', 'title', 'place', 'text'),
+    [
+        ('proxy', 'from another country', 'PL Warsaw', RISK_TEXT_BY_NAME[StartRisk.COUNTRY]),
+        (None, 'without a proxy', OWN_IP_PLACE, RISK_TEXT_BY_NAME[StartRisk.OWN_IP]),
+    ],
+)
+@pytest.mark.parametrize('names', [['Shop'], ['A', 'B', 'C', 'D']])
+@pytest.mark.parametrize('is_agreed', [True, False])
+async def test_start_from_another_place_asks_once(
+    state: GuiState,
+    ready_abs: None,
+    toasts: list[str],
+    proxy_id: str | None,
+    title: str,
+    place: str,
+    text: str,
+    names: list[str],
+    is_agreed: bool,
+):
+    """Прокси переехал или его убрали: до браузера один вопрос на всех, и двойной щелчок второго не даёт."""
+    state.manager.exit_geo = WARSAW
+    profile_ids = [add_seen_profile(state, name=name, proxy_id=proxy_id).profile_id for name in names]
+    # Этот профиль сайты ещё не видели: о нём не спрашиваем.
+    profile_ids.append(add_profile(state, name='New', sticky_exit=StickyExit(login_id='', geo=BERLIN)).profile_id)
+    line = f'{place} now, DE Berlin before.'
+    lines = [line] if len(names) == 1 else [f'A: {line}', f'B: {line}', f'C: {line}', 'And 1 more.']
+    question = f'Start {"Shop" if len(names) == 1 else "4 profiles"} {title}?'
+    starter = ProfileStarter(state)
+    async with user_simulation(lambda: ui.button('Run', on_click=lambda: starter.start_many(profile_ids, headless=True))) as user:
+        await user.open('/')
+        user.find('Run').click().click()
+        await user.should_see(question)
+        await user.should_see('\n'.join([*lines, text]))
+        await asyncio.sleep(0.05)
+        assert len(user.find(question).elements) == 1
+        assert (state.manager.modes, toasts) == ([True], [])
+        user.find(kind=ui.button, content='Start' if is_agreed else 'Cancel').click().click()
+        await asyncio.sleep(0.05)
+        assert state.manager.modes == [True] * (len(profile_ids) if is_agreed else 1)
+        assert toasts == (['Started 4 of 4.'] if is_agreed and len(names) > 1 else [])
+        user.find('Run').click()
+        await user.should_see(question)
+
+
+@needs_posix
+@pytest.mark.parametrize(
+    ('was_headless', 'headless', 'question', 'text'),
+    [
+        (False, True, 'Start Shop without a window?', 'A screen of 1470 × 956 now, the one of this computer before.'),
+        (True, False, 'Start Shop in a window?', 'The screen of this computer now, one of 1470 × 956 before.'),
+        (False, False, None, None),
+        (True, True, None, None),
+    ],
+)
+async def test_other_way_of_start_asks(
+    state: GuiState,
+    host_mac: Callable,
+    ready_abs: None,
+    was_headless: bool,
+    headless: bool,
+    question: str | None,
+    text: str | None,
+):
+    """У другого Мака экран без окна свой, а в окне настоящий: смену способа запуск называет до браузера."""
+    profile = add_seen_profile(state, name='Shop', device='macbook-air-136-m4-16', last_started_headless=was_headless)
+    starter = ProfileStarter(state)
+    async with user_simulation(lambda: ui.button('Run', on_click=lambda: starter.start(profile.profile_id, headless=headless))) as user:
+        await user.open('/')
+        user.find('Run').click()
+        if question:
+            await user.should_see(question)
+            await user.should_see(f'{text}\n{RISK_TEXT_BY_NAME[StartRisk.WINDOW]}')
+            assert state.manager.modes == []
+            user.find(kind=ui.button, content='Start').click()
+        await asyncio.sleep(0.05)
+        assert state.manager.modes == [headless]
+
+
+@pytest.mark.parametrize(
+    'fields',
+    [
+        {'fingerprint_platform': 'windows'},
+        {'device': 'host'},
+        {'device': 'macbook-air-136-m4-16', 'fingerprint_config': {'screen_width': 1920, 'screen_height': 1080}},
+    ],
+)
+async def test_same_screen_needs_no_question(
+    state: GuiState,
+    host_mac: Callable,
+    ready_abs: None,
+    fields: dict,
+):
+    """Экран в окне и без него один и тот же: спрашивать не о чем."""
+    profile = add_seen_profile(state, name='Shop', **fields)
+    assert await ProfileStarter(state).start(profile.profile_id, headless=True)
+
+
+@needs_posix
+async def test_two_risks_are_two_questions(state: GuiState, host_mac: Callable, ready_abs: None):
+    """Прокси убрали и окно убрали: вопросы идут по одному, и согласие на первый не отвечает на второй."""
+    profile = add_seen_profile(state, name='Shop', proxy_id=None, device='macbook-air-136-m4-16')
+    starter = ProfileStarter(state)
+    async with user_simulation(lambda: ui.button('Run', on_click=lambda: starter.start(profile.profile_id, headless=True))) as user:
+        await user.open('/')
+        user.find('Run').click()
+        for question in ('Start Shop without a proxy?', 'Start Shop without a window?'):
+            await user.should_see(question)
+            assert state.manager.modes == []
+            # Кнопка прошлого вопроса ещё в дереве страницы, нужна последняя.
+            start_button = max(user.find(kind=ui.button, content='Start').elements, key=lambda button: button.id)
+            UserInteraction(user=user, elements={start_button}, target=None).click()
+        await asyncio.sleep(0.05)
+        assert state.manager.modes == [True]
+
+
+@needs_posix
+async def test_questions_come_one_after_another(state: GuiState, host_mac: Callable, ready_abs: None):
+    """У группы разные причины: второй вопрос ждёт ответа на первый, даже если это отказ."""
+    lost = add_seen_profile(state, name='Lost', proxy_id=None)
+    moved_screen = add_seen_profile(state, name='Screen', device='macbook-air-136-m4-16')
+    starter = ProfileStarter(state)
+    profile_ids = [lost.profile_id, moved_screen.profile_id]
+    async with user_simulation(lambda: ui.button('Run', on_click=lambda: starter.start_many(profile_ids, headless=True))) as user:
+        await user.open('/')
+        user.find('Run').click()
+        await user.should_see('Start Lost without a proxy?')
+        await user.should_not_see('Start Screen without a window?')
+        user.find('Cancel').click()
+        await user.should_see('Start Screen without a window?')
+        assert state.manager.modes == []
+
+
+async def test_question_outlives_closed_editor(state: GuiState, ready_abs: None):
+    """Редактор закрыли сразу после Start: вопрос всё равно виден, он лежит на странице, а не внутри панели."""
+    state.manager.exit_geo = WARSAW
+    profile = add_seen_profile(state, name='Shop')
+
+    def render():
+        with ui.dialog(value=True) as editor:
+            ui.button('Run', on_click=lambda: (editor.close(), ProfileStarter(state).start(profile.profile_id))[1])
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        user.find('Run').click()
+        await user.should_see('Start Shop from another country?')
+        user.find(kind=ui.button, content='Start').click()
+        await asyncio.sleep(0.05)
+        assert state.manager.modes == [False]
+
+
+async def test_abs_profile_without_build(state: GuiState):
+    """Профиль с abs на системе без сборки не стартует и говорит, что сделать."""
+    state.abs_target = None
+    profile = add_profile(state)
+    assert not await ProfileStarter(state).start(profile.profile_id)
+    assert 'Pick another browser' in state.find_problem(profile.profile_id)
+
+
+@pytest.mark.parametrize(('message', 'logged'), [
+    (
+        'http://127.0.0.1:8188/cpd?proxy=http://bob:s3cret@203.0.113.10:80&token=t0ken not found',
+        'http://127.0.0.1:8188/cpd not found',
+    ),
+    ('Why? The page is slow', 'Why? The page is slow'),
+])
+def test_log_has_no_parameters_of_address(message: str, logged: str):
+    """NiceGUI пишет неизвестный адрес в журнал: логина прокси и токена из него там нет."""
+    record = logging.LogRecord('nicegui', logging.WARNING, 'x.py', 1, message, None, None)
+    assert GuiServer.cut_parameters(record)
+    assert record.getMessage() == logged
+
+
+def test_answers_are_closed_to_foreign_sites(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Каждый ответ сервера закрыт для чужих сайтов: иначе их fetch no-cors удаётся, а на закрытом порту падает."""
+    fake_ui = MagicMock()
+    monkeypatch.setattr('antidetect.gui.app.ui', fake_ui)
+    for name in ('app', 'LocalApi'):
+        monkeypatch.setattr(f'antidetect.gui.app.{name}', MagicMock())
+    server = GuiServer(ProfileManager(tmp_path))
+    server.run(host='127.0.0.1', port=1, native=False, show=False, token=None)
+    assert fake_ui.run.call_args.kwargs['headers'] == [('Cross-Origin-Resource-Policy', 'same-site')]

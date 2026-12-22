@@ -1,0 +1,813 @@
+from antidetect.constants import OWN_EXIT_KINDS
+from antidetect.gui.constants import (
+    BROWSER_SHORT_TITLE_BY_KIND,
+    EXITS_TEXT_BY_KIND,
+    FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+    RENEWING_IP_TEXT,
+    RUNNING_HEADLESS_TEXT,
+    THROWAWAY_NOTE,
+)
+from antidetect.gui.device import DeviceFields
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.state import GuiState
+from antidetect.gui.structures import ChildCounts
+from antidetect.launcher import BrowserSession
+from antidetect.proxy_family import ProxyFamilies
+from antidetect.sticky import StickySessions
+from antidetect.store import Store
+from antidetect.structures import (
+    AlikeProfiles,
+    BrowserKind,
+    ExitReport,
+    ExitState,
+    FamilyKind,
+    GeoInfo,
+    Profile,
+    ProfileStatus,
+    Proxy,
+    ProxyChild,
+    ProxyEntry,
+    StickyState,
+    StickyStatus,
+)
+
+
+class RowGenerator:
+    """
+    Rows of the profiles and proxies tables.
+    """
+
+    def __init__(self, state: GuiState):
+        self.state: GuiState = state
+        self.store: Store = state.manager.store
+        self.sticky: StickySessions = state.manager.sticky
+        self.families: ProxyFamilies = state.families
+        self.formatter: Formatter = Formatter()
+
+    @staticmethod
+    def _generate_tag_cells(tags: list[str], limit: int) -> dict:
+        """
+        Generate the first tags of a row and the number of the others.
+        """
+        # 'banned' and 'crypto' fit whole into the column, 'clients' and 'warmup' with '+2' do not.
+        text_limit: int = 14 if len(tags) == 2 else 9
+        is_wide: bool = len(''.join(tags[:2])) > text_limit
+        shown_count: int = min(limit, 1) if is_wide else limit
+
+        return {
+            'shown_tags': tags[:shown_count],
+            'more_tags': max(0, len(tags) - shown_count),
+            'all_tags': ', '.join(tags),
+        }
+
+    def _generate_exit_cells(self, place: GeoInfo | ExitReport) -> dict:
+        """
+        Generate the country, city and IP of an exit.
+        """
+        return {
+            'country_code': place.country_code,
+            'city': place.city,
+            'ip': self.formatter.short_ip(place.ip),
+            'location_title': f'Exit {place.ip}',
+            'location_sort': f'{place.country_code} {place.city}',
+        }
+
+    def _find_session(self, profile: Profile) -> StickyStatus | None:
+        """
+        Return the session of a profile that keeps one IP, None when it shares the proxy login.
+        """
+        if not profile.sticky_session and not profile.proxy_port:
+            return None
+
+        status: StickyStatus = self.sticky.describe(profile)
+
+        return status if status.state is StickyState.ACTIVE else None
+
+    def _list_session_exits(
+        self,
+        entry: ProxyEntry,
+        profiles: list[Profile],
+    ) -> list[ExitReport]:
+        """
+        Return the exits of profiles with own sessions that are newer than the check of the proxy.
+        """
+        reports: list[ExitReport] = []
+        for profile in profiles:
+            status: StickyStatus | None = self._find_session(profile)
+            if status and status.current_exit:
+                reports.append(status.current_exit)
+        if not entry.check:
+            return reports
+
+        return [
+            report
+            for report in reports
+            if report.checked_at > entry.check.checked_at
+        ]
+
+    def _generate_failed_cells(self, child: ProxyChild) -> dict:
+        """
+        Generate the reason why the exit of a profile does not answer.
+        """
+        reason: str = self.formatter.proxy_error(child.error)
+
+        return {
+            'country_code': child.country_code,
+            'place_class': 'muted',
+            'location_text': f'Failed: {reason}',
+            'location_title': f'Failed: {reason}',
+            'location_class': 'bad',
+            'location_sort': '~',
+        }
+
+    def _generate_place_cells(self, entry: ProxyEntry) -> dict:
+        """
+        Generate the country, city and IP of a proxy, or the state of its check in words.
+        """
+        address: str = self.formatter.address(self.store.parse_proxy(entry))
+        geo: GeoInfo | None = entry.check.geo if entry.check else None
+        # '~' sorts after every country code.
+        cells: dict = {'location_title': address, 'location_sort': '~'}
+        if geo:
+            cells |= self._generate_exit_cells(geo)
+            cells['location_title'] = f'{address}, exit {geo.ip}'
+        if not entry.check:
+            return cells | {'location_text': 'Not checked', 'location_class': 'muted'}
+
+        if entry.check.is_ok:
+            return cells
+
+        reason: str = self.formatter.proxy_error(entry.check.error)
+
+        return cells | {
+            'city': '',
+            'location_text': f'Failed: {reason}',
+            'location_title': f'{address}, failed: {reason}',
+            'location_class': 'bad',
+            'place_class': 'muted',
+        }
+
+    def _generate_location_cells(self, profile: Profile) -> dict:
+        """
+        Generate the location cell of a profile.
+        """
+        if not profile.proxy_id:
+            return {
+                'location_text': 'No proxy',
+                'location_class': 'muted',
+                'location_title': 'Sites see your own IP',
+                'location_sort': '~',
+            }
+
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(profile.proxy_id)
+        if not entry:
+            return {
+                'location_text': 'Deleted proxy',
+                'location_class': 'bad',
+                'location_title': 'Pick another proxy, the profile does not start without it',
+                'location_sort': '~',
+            }
+
+        proxy: Proxy = self.store.parse_proxy(entry)
+        copy_cells: dict = {'proxy_url': proxy.url, 'copy_note': f'Copied {proxy.masked}'}
+        status: StickyStatus | None = self._find_session(profile)
+        if not status:
+            return self._generate_place_cells(entry) | copy_cells
+
+        child: ProxyChild = self.families.get_child(profile.profile_id)
+        if child.is_alive is False and not self.state.find_exit_news(profile):
+            return copy_cells | self._generate_failed_cells(child)
+
+        title: str = f'{self.formatter.address(proxy)}, one IP'
+        if status.current_exit:
+            title += f' {status.current_exit.ip}'
+            return (
+                copy_cells
+                | self._generate_exit_cells(status.current_exit)
+                | {
+                    'location_title': title,
+                }
+            )
+
+        return copy_cells | {
+            'location_title': title,
+            'location_text': 'Not checked',
+            'location_class': 'muted',
+            'location_sort': '~',
+        }
+
+    def is_problem(self, profile: Profile) -> bool:
+        """
+        Check if a profile did not start, or its proxy is dead, deleted or gave it another IP.
+        """
+        if self.state.find_problem(profile.profile_id):
+            return True
+
+        if not profile.proxy_id:
+            return False
+
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(profile.proxy_id)
+        if not entry:
+            return True
+
+        news: ExitReport | None = self.state.find_exit_news(profile)
+        if news and (news.needs_restart or news.state is ExitState.SILENT):
+            return True
+
+        if self._find_session(profile):
+            return self.families.get_child(profile.profile_id).is_alive is False
+
+        return bool(entry.check and not entry.check.is_ok)
+
+    @staticmethod
+    def _generate_browser_title(profile: Profile) -> str:
+        """
+        Generate the browser with another system than this one: 'abs · Windows'.
+        """
+        title: str = BROWSER_SHORT_TITLE_BY_KIND[profile.browser]
+        platform: str = profile.fingerprint_platform or ''
+        if (
+            profile.browser is not BrowserKind.ABS
+            or not DeviceFields.is_other_platform(platform)
+        ):
+            return title
+
+        return f'{title} · {FINGERPRINT_PLATFORM_TITLE_BY_NAME[platform]}'
+
+    def _generate_reason_cells(self, profile: Profile) -> dict:
+        """
+        Generate the second line of a row about a failed start, a download or the exit IP.
+        """
+        profile_id: str = profile.profile_id
+        if profile_id in self.state.waiting_profile_ids:
+            return {
+                'reason': self.state.generate_download_text(profile.browser),
+                'reason_class': 'muted',
+            }
+
+        if profile_id in self.state.renewing_profile_ids:
+            return {'reason': RENEWING_IP_TEXT, 'reason_class': 'muted'}
+
+        news: ExitReport | None = self.state.find_exit_news(profile)
+        if news:
+            return {
+                'reason': news.text,
+                'reason_class': 'warn',
+                'reason_title': ' '.join([news.text, *news.warnings]),
+                'is_restart_offered': news.needs_restart,
+            }
+
+        reason: str = self.formatter.start_error(
+            self.state.find_problem(profile_id),
+        )
+
+        return {'reason': reason, 'reason_class': 'bad', 'reason_title': reason}
+
+    @staticmethod
+    def generate_alike_text(alike: AlikeProfiles) -> str:
+        """
+        Generate who shows the device of a profile too: 'Same device and IP as Shop DE'.
+        """
+        neighbours: str = alike.oldest.name
+        if alike.count > 1:
+            neighbours = f'{alike.count} other profiles'
+        if alike.is_real:
+            return f'Shows this computer, as {neighbours}'
+
+        if alike.is_exit_shared:
+            return f'Same device and IP as {neighbours}'
+
+        exit_text: str = ', another IP' if alike.is_exit_shared is False else ''
+
+        return f'Same device as {neighbours}{exit_text}'
+
+    def _generate_alike_cells(self, alike: AlikeProfiles) -> dict:
+        """
+        Generate the second line of a row about the profiles with the same device.
+        """
+        text: str = self.generate_alike_text(alike)
+        is_linked: bool = bool(alike.is_real or alike.is_exit_shared)
+
+        return {
+            'reason': text,
+            'reason_class': 'warn' if is_linked else 'muted',
+            'reason_title': text,
+        }
+
+    def _generate_busy_text(self, profile_id: str) -> str:
+        """
+        Generate the step of a start: 'Waiting', 'Restarting' or 'Starting'.
+        """
+        if profile_id in self.state.queued_profile_ids:
+            return 'Waiting'
+
+        if profile_id in self.state.restarting_profile_ids:
+            return 'Restarting'
+
+        return 'Starting'
+
+    def _generate_state_cells(self, profile: Profile) -> dict:
+        """
+        Generate the cells that depend on the running browser of a profile.
+        """
+        profile_id: str = profile.profile_id
+        session: BrowserSession | None = self.state.manager.get_session(
+            profile_id,
+        )
+        status: ProfileStatus = self.state.manager.determine_status(profile_id)
+        problem: str = self.state.find_problem(profile_id)
+        if problem:
+            status = ProfileStatus.FAILED
+        elif status is ProfileStatus.FAILED:
+            status = ProfileStatus.STOPPED
+        is_busy: bool = self.state.is_busy(profile_id)
+        is_stopping: bool = self.state.is_stopping(profile_id)
+        cells: dict = {
+            'status': status.value,
+            'status_text': '' if status is ProfileStatus.STOPPED else status.value.capitalize(),
+            'is_busy': is_busy,
+            'is_stopping': is_stopping,
+            'is_queued': profile_id in self.state.queued_profile_ids,
+            'is_restart_needed': self.state.manager.is_restart_needed(profile),
+            'can_renew_ip': bool(self._find_session(profile)),
+            'can_reset': self.store.has_browser_data(profile) and not is_busy,
+            'last_started': self.formatter.ago(profile.last_started_at),
+            'last_started_class': '' if profile.last_started_at else 'muted',
+            'last_started_sort': '',
+            **self._generate_reason_cells(profile),
+        }
+        if profile.last_started_at:
+            cells['last_started_sort'] = profile.last_started_at.isoformat()
+        if is_busy:
+            cells['last_started'] = self._generate_busy_text(profile_id)
+            cells['last_started_class'] = 'muted'
+        if is_stopping:
+            cells['status_text'] = 'Stopping'
+        elif session and not is_busy:
+            cells['last_started'] = self.formatter.uptime(session.started_at)
+            cells['last_started_class'] = 'ok'
+            if session.plan.headless or session.display:
+                cells['status_text'] = RUNNING_HEADLESS_TEXT
+        if session and session.cdp_url:
+            cells['cdp_path'] = f'/cdp/{profile_id}'
+
+        return cells
+
+    def generate_profile_row(
+        self,
+        profile: Profile,
+        new_profile_id: str | None,
+        alike: AlikeProfiles | None = None,
+    ) -> dict:
+        """
+        Generate a table row of a profile, with whose device it shows when there is no other news.
+        """
+        notes: str = profile.notes
+        if profile.throwaway:
+            notes = f'{THROWAWAY_NOTE} {notes}'.rstrip()
+        row: dict = {
+            'profile_id': profile.profile_id,
+            'name': profile.name,
+            'notes': notes,
+            'browser_title': self._generate_browser_title(profile),
+            'can_renew': profile.browser is BrowserKind.ABS,
+            **self._generate_tag_cells(tags=profile.tags, limit=2),
+            **self._generate_location_cells(profile),
+            **self._generate_state_cells(profile),
+        }
+        if alike and not row['reason']:
+            row |= self._generate_alike_cells(alike)
+        if row['status_text'] == RUNNING_HEADLESS_TEXT and not row['reason']:
+            row |= {'reason': RUNNING_HEADLESS_TEXT, 'reason_class': 'muted'}
+        row_classes: list[str] = []
+        if row['reason']:
+            row_classes.append('row-tall')
+        if profile.profile_id == new_profile_id:
+            row_classes.append('row-new')
+        row['row_class'] = ' '.join(row_classes)
+
+        return row
+
+    def generate_proxy_text(
+        self,
+        entry: ProxyEntry,
+        profiles: list[Profile],
+    ) -> str:
+        """
+        Generate the text the search looks in from the address, the label, exits and profiles.
+        """
+        address: str = self.formatter.address(self.store.parse_proxy(entry))
+        parts: list[str] = [
+            address,
+            entry.label,
+            *entry.tags,
+            *(profile.name for profile in profiles),
+        ]
+        geo: GeoInfo | None = entry.check.geo if entry.check else None
+        if geo:
+            parts += [geo.ip, geo.country_code, geo.city or '', geo.timezone]
+        for report in self._list_session_exits(entry=entry, profiles=profiles):
+            parts += [report.ip, report.country_code, report.city or '', report.timezone]
+
+        return ' '.join(parts)
+
+    def generate_profile_text(self, profile: Profile) -> str:
+        """
+        Generate the text the search looks in: 'Shop DE shop socks5://user@1.2.3.4:1080 Berlin'.
+        """
+        parts: list[str] = [profile.name, profile.notes, *profile.tags]
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(profile.proxy_id or '')
+        if entry:
+            parts.append(
+                self.generate_proxy_text(entry=entry, profiles=[profile]),
+            )
+
+        return ' '.join(parts)
+
+    def list_hidden_texts(self, profile: Profile) -> list[tuple[str, str]]:
+        """
+        Return the texts of a profile that its row does not show: ('Note', 'Warm up until Friday').
+        """
+        texts: list[tuple[str, str]] = [
+            ('Note', ' '.join(profile.notes.split())),
+        ]
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(profile.proxy_id or '')
+        if entry:
+            address: str = self.formatter.address(self.store.parse_proxy(entry))
+            texts += [
+                ('Proxy', address),
+                ('Proxy', ' '.join([entry.label, *entry.tags])),
+            ]
+
+        return texts
+
+    def is_proxy_working(
+        self,
+        entry: ProxyEntry,
+        profiles: list[Profile],
+    ) -> bool:
+        """
+        Check if the last check of a proxy, or a newer one of a session through it, was good.
+        """
+        if self._list_session_exits(entry=entry, profiles=profiles):
+            return True
+
+        return bool(entry.check and entry.check.is_ok)
+
+    def is_proxy_failed(
+        self,
+        entry: ProxyEntry,
+        profiles: list[Profile],
+    ) -> bool:
+        """
+        Check if the last check of a proxy failed and no session through it worked since.
+        """
+        if self._list_session_exits(entry=entry, profiles=profiles):
+            return False
+
+        return bool(entry.check and not entry.check.is_ok)
+
+    def _generate_session_cells(
+        self,
+        entry: ProxyEntry,
+        profiles: list[Profile],
+    ) -> dict:
+        """
+        Generate the place and the check of a proxy from the profiles that keep one IP on it.
+        """
+        reports: list[ExitReport] = self._list_session_exits(
+            entry=entry,
+            profiles=profiles,
+        )
+        if not reports:
+            if entry.check or not any(map(self._find_session, profiles)):
+                return {}
+
+            return {
+                'location_text': 'One IP per profile',
+                'location_class': 'muted',
+                'check_text': 'At each start',
+                'check_class': 'muted',
+            }
+
+        checked: str = self.formatter.age(
+            max(report.checked_at for report in reports),
+        )
+        cells: dict = {
+            'location_text': '',
+            'check_text': f'Works · {checked}',
+            'check_class': '',
+            'last_check_sort': 0,
+        }
+        ips: set[str] = {report.ip for report in reports}
+        if len(ips) == 1:
+            return cells | self._generate_exit_cells(reports[0])
+
+        countries: list[str] = sorted(
+            {report.country_code for report in reports},
+        )
+
+        return cells | {
+            'country_code': ' '.join(countries[:3]),
+            'city': '',
+            'ip': '',
+            'location_text': f'{len(ips)} IPs',
+            'location_class': 'muted',
+            'location_sort': countries[0],
+        }
+
+    def _generate_check_cells(self, entry: ProxyEntry) -> dict:
+        """
+        Generate the last check of a proxy: '234 ms · 5 min', 'Failed · 2 min'.
+        """
+        if not entry.check:
+            return {'check_text': 'Not checked', 'check_class': 'muted', 'last_check_sort': 10 ** 7}
+
+        checked: str = self.formatter.age(entry.check.checked_at)
+        if not entry.check.is_ok:
+            return {
+                'check_text': f'Failed · {checked}',
+                'check_class': 'bad',
+                'last_check_sort': 10 ** 6,
+            }
+
+        latency_ms: int = entry.check.latency_ms or 0
+
+        return {
+            'check_text': f'{latency_ms} ms · {checked}' if latency_ms else f'Works · {checked}',
+            'check_class': 'warn' if latency_ms > 3000 else '',
+            'last_check_sort': latency_ms,
+        }
+
+    def describe_exits(self, entry: ProxyEntry) -> str:
+        """
+        Return how a proxy gives IPs to its profiles, empty when it has one for all.
+        """
+        return EXITS_TEXT_BY_KIND[self.families.determine_kind(entry)].format(
+            free_count=self.families.count_free_exits(entry),
+            port_count=len(self.store.parse_proxy(entry).ports),
+        )
+
+    def _generate_child_place(self, child: ProxyChild) -> dict:
+        """
+        Generate the exit of a profile of a proxy, or what is wrong with it.
+        """
+        profile_id: str = child.profile_id
+        if profile_id in self.state.renewing_profile_ids:
+            return {'location_text': RENEWING_IP_TEXT, 'location_class': 'muted', 'is_busy': True}
+
+        if profile_id in self.state.checking_profile_ids:
+            return {'location_text': 'Checking…', 'location_class': 'muted', 'is_busy': True}
+
+        if child.error and not child.is_alive:
+            return self._generate_failed_cells(child)
+
+        if not child.ip:
+            return {'location_text': 'Not checked', 'location_class': 'muted'}
+
+        if child.error:
+            return {
+                'location_text': child.error,
+                'location_title': f'{child.ip}. {child.error}',
+                'location_class': 'warn',
+            }
+
+        return {
+            'country_code': child.country_code,
+            'city': child.city,
+            'ip': self.formatter.short_ip(child.ip),
+            'location_title': f'Exit {child.ip}',
+        }
+
+    def _generate_child_check(self, child: ProxyChild) -> dict:
+        """
+        Generate when the exit of a profile was checked, or that a new IP waits for a restart.
+        """
+        profile: Profile = self.store.get_profile(child.profile_id)
+        if (
+            self.state.manager.is_running(child.profile_id)
+            and self.sticky.describe(profile).is_pending
+        ):
+            return {'check_text': 'After a restart', 'check_class': 'warn'}
+
+        if not child.checked_at:
+            return {'check_text': ''}
+
+        checked: str = self.formatter.age(child.checked_at)
+        if child.is_alive:
+            return {'check_text': f'Works · {checked}'}
+
+        return {'check_text': f'Failed · {checked}', 'check_class': 'bad'}
+
+    def _generate_child_row(
+        self,
+        child: ProxyChild,
+        has_own_exits: bool,
+    ) -> dict:
+        """
+        Generate the line of a profile under its proxy.
+        """
+        session_text: str = ''
+        if child.port:
+            session_text = f'port {child.port}'
+        elif child.session_id:
+            session_text = child.session_id
+        elif has_own_exits:
+            session_text = 'Keep one IP off'
+        is_kept: bool = bool(child.port or child.session_id)
+        row: dict = {
+            'profile_id': child.profile_id,
+            'name': child.profile_name,
+            'is_running': self.state.manager.is_running(child.profile_id),
+            'session_text': session_text,
+            'session_class': 'mono' if is_kept else '',
+            'renew_title': 'New IP' if is_kept else 'New IP, turns on Keep one IP',
+            **self._generate_child_place(child),
+        }
+        if has_own_exits:
+            row |= self._generate_child_check(child)
+
+        return row
+
+    @staticmethod
+    def count_children(children: list[ProxyChild]) -> ChildCounts:
+        """
+        Count the profiles of a proxy by the state of their exits.
+        """
+        working_count: int = sum(
+            bool(child.is_alive and not child.error)
+            for child in children
+        )
+        same_ip_count: int = sum(
+            bool(child.is_alive and child.error)
+            for child in children
+        )
+        failed_count: int = sum(
+            bool(child.error and not child.is_alive)
+            for child in children
+        )
+
+        return ChildCounts(
+            working=working_count,
+            failed=failed_count,
+            same_ip=same_ip_count,
+            unchecked=(
+                len(children) - working_count - same_ip_count - failed_count
+            ),
+        )
+
+    @staticmethod
+    def describe_counts(counts: ChildCounts) -> str:
+        """
+        Return the counts that are not zero: '11 working, 1 with the same IP'.
+        """
+        count_by_state: dict[str, int] = {
+            'working': counts.working,
+            'failed': counts.failed,
+            'with the same IP': counts.same_ip,
+            'not checked': counts.unchecked,
+        }
+
+        return ', '.join(
+            f'{count} {state}'
+            for state, count in count_by_state.items()
+            if count
+        )
+
+    def _generate_children_text(
+        self,
+        children: list[ProxyChild],
+        profile_count: int,
+        has_own_exits: bool,
+    ) -> str:
+        """
+        Generate the state of the profiles of a proxy: '12 profiles: 11 working, 1 failed'.
+        """
+        checking_count: int = sum(
+            child.profile_id in self.state.checking_profile_ids
+            for child in children
+        )
+        noun: str = 'profile' if profile_count == 1 else 'profiles'
+        if checking_count:
+            return f'Checking, {checking_count} of {profile_count} {noun} left'
+
+        if not profile_count:
+            return 'No profile uses it yet'
+
+        if len(children) < profile_count:
+            return f'{len(children)} of {profile_count} {noun} match the search'
+
+        if not has_own_exits:
+            return f'{profile_count} {noun}'
+
+        states: str = self.describe_counts(self.count_children(children))
+
+        return f'{profile_count} {noun}: {states}'
+
+    @staticmethod
+    def generate_child_text(child: ProxyChild) -> str:
+        """
+        Generate the text the search looks in: 'Shop 1 203.0.113.11 DE Berlin'.
+        """
+        return ' '.join(
+            part
+            for part in (
+                child.profile_name,
+                child.ip,
+                child.country_code,
+                child.city,
+            )
+            if part
+        )
+
+    def generate_children_cells(
+        self,
+        entry: ProxyEntry,
+        children: list[ProxyChild],
+        profile_count: int,
+    ) -> dict:
+        """
+        Generate the open list of the profiles of a proxy.
+        """
+        kind: FamilyKind = self.families.determine_kind(entry)
+        has_own_exits: bool = kind in OWN_EXIT_KINDS
+
+        return {
+            'is_expanded': True,
+            'has_own_exits': has_own_exits,
+            'is_ip_shared': kind is FamilyKind.ROTATION,
+            'is_checking_children': any(
+                child.profile_id in self.state.checking_profile_ids
+                for child in children
+            ),
+            'renew_count': sum(
+                has_own_exits and bool(child.error)
+                for child in children
+            ),
+            'children_text': self._generate_children_text(
+                children=children,
+                profile_count=profile_count,
+                has_own_exits=has_own_exits,
+            ),
+            'children': [
+                self._generate_child_row(
+                    child=child,
+                    has_own_exits=has_own_exits,
+                )
+                for child in children
+            ],
+        }
+
+    def generate_proxy_row(
+        self,
+        entry: ProxyEntry,
+        profiles: list[Profile],
+        children: list[ProxyChild],
+    ) -> dict:
+        """
+        Generate a table row of a saved proxy, 'children' are the exits of its profiles.
+        """
+        counts: ChildCounts = self.count_children(children)
+        proxy: Proxy = self.store.parse_proxy(entry)
+        short_host: str = self.formatter.short_ip(proxy.host)
+        exits_text: str = self.describe_exits(entry)
+        row: dict = {
+            'proxy_id': entry.proxy_id,
+            'host': self.formatter.host_port(proxy),
+            'short_host': f'[{short_host}]'
+            if ':' in proxy.host
+            else short_host,
+            'port': f':{proxy.server.rsplit(":", 1)[1]}',
+            'exits_text': exits_text,
+            'failed_text': f'{counts.failed} failed' if counts.failed else '',
+            'same_ip_text': f'{counts.same_ip} with the same IP' if counts.same_ip else '',
+            'is_expandable': bool(profiles or exits_text),
+            'details': ' · '.join(
+                part
+                for part in (proxy.scheme, proxy.username)
+                if part
+            ),
+            'address': self.formatter.address(proxy),
+            'proxy_url': proxy.url,
+            'copy_note': f'Copied {proxy.masked}',
+            'has_password': bool(proxy.password),
+            'copy_hint': 'Copy with the password' if proxy.password else 'Copy',
+            'label': entry.label,
+            'rotate_url': entry.rotate_url or '',
+            'first_user': profiles[0].name if profiles else '',
+            'used_by': ', '.join(profile.name for profile in profiles),
+            'used_by_count': len(profiles),
+            'checking': entry.proxy_id in self.state.checking_proxy_ids,
+            'row_class': 'row-tall' if exits_text else '',
+            **self._generate_tag_cells(
+                tags=entry.tags,
+                limit=0 if entry.label else 2,
+            ),
+            **self._generate_place_cells(entry),
+            **self._generate_check_cells(entry),
+            **self._generate_session_cells(entry=entry, profiles=profiles),
+        }
+        if row['checking']:
+            row |= {'location_text': 'Checking…', 'location_class': 'muted'}
+
+        return row

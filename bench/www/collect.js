@@ -59,3 +59,36 @@ async function collectCommon() {
   }
   return out;
 }
+
+// Traps in objects that the page logs: Chrome reads them only for a client that sent Runtime.enable.
+// eslint-disable-next-line no-unused-vars
+function countCdpLeaks() {
+  const leaks = { ownStack: 0, inheritedStack: 0, prepareStackTrace: 0, builtinGetter: 0, tableMs: 0 };
+  const count = (name) => ({ configurable: true, get() { leaks[name]++; return ''; } });
+
+  const own = new Error('probe');
+  Object.defineProperty(own, 'stack', count('ownStack'));
+  console.debug(own);
+
+  const inherited = new Error('probe');
+  delete inherited.stack;
+  Object.setPrototypeOf(inherited, Object.create(Error.prototype, { stack: count('inheritedStack') }));
+  console.debug(inherited);
+
+  const prepareStackTrace = Error.prepareStackTrace;
+  Error.prepareStackTrace = () => { leaks.prepareStackTrace++; return ''; };
+  console.debug(new Error('probe'));
+  if (prepareStackTrace) Error.prepareStackTrace = prepareStackTrace;
+  else delete Error.prepareStackTrace;
+
+  // Chrome runs the getters of the engine for a preview, and RegExp.prototype.flags reads `global`.
+  const flags = {};
+  Object.defineProperty(flags, 'flags', { ...Object.getOwnPropertyDescriptor(RegExp.prototype, 'flags'), enumerable: true });
+  Object.defineProperty(flags, 'global', count('builtinGetter'));
+  console.debug(flags);
+
+  const rows = Array.from({ length: 200 }, () => Object.fromEntries(Array.from({ length: 60 }, (_, i) => ['k' + i, 'v'.repeat(80)])));
+  const times = Array.from({ length: 5 }, () => { const start = performance.now(); console.table(rows); return performance.now() - start; });
+  leaks.tableMs = Math.min(...times);
+  return leaks;
+}

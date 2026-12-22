@@ -1,23 +1,40 @@
+import re
 import sys
 
 from nicegui import ui
 from pydantic import JsonValue
 
 from antidetect.constants import (
+    AXES_TABLE,
     DEVICE_KEYS,
     DEVICE_MEMORY_CHOICES,
     DEVICE_PRESETS_BY_PLATFORM,
+    DEVICE_TABLE,
     FINGERPRINT_PLATFORM_BY_SYSTEM,
     HARDWARE_CONCURRENCY_CHOICES,
+    HOST_DEVICE,
+    MAC_GPU_FAMILIES,
 )
-from antidetect.device import DeviceCatalog
+from antidetect.device import DeviceCatalog, HostDevice
+from antidetect.gui.constants import (
+    AUTO_MAC_HINT,
+    DEVICE_OPTION_DISABLE,
+    GPU_FORMAT_ERROR,
+    HOST_MAC_HINT,
+    OTHER_CHIP_HINT,
+    OTHER_CHIPS_TITLE,
+    SAME_MAC_HINT,
+    SCREEN_FORMAT_ERROR,
+)
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.structures import ProfileForm
+from antidetect.gui.widgets import PropertySheet, TypedPicker
 from antidetect.structures import DevicePreset, FingerprintPlatform, Profile
 
 
 class DeviceFields:
     """
-    Fields of the device that the identity of abs claims for another OS.
+    Fields of the PC, or of the other Mac on a Mac, that the identity of abs claims.
     """
 
     def __init__(self, form: ProfileForm):
@@ -26,6 +43,9 @@ class DeviceFields:
         self.device_select: ui.select | None = None
         self.gpu_select: ui.select | None = None
         self.screen_select: ui.select | None = None
+        self.details_box: ui.element | None = None
+        self.mac_label: ui.label | None = None
+        self.typed_pickers: list[TypedPicker] = []
         self.shown: tuple[str, str, int] = self._determine_shown()
 
     def _determine_shown(self) -> tuple[str, str, int]:
@@ -46,14 +66,15 @@ class DeviceFields:
         """
         Parse a screen: '1920 × 1080' or '1920x1080' -> (1920, 1080), None when it is not one.
         """
-        if not text:
+        # Workaround: '1920x1080' typed on a Russian keyboard has the Cyrillic letter \u0445.
+        size: re.Match[str] | None = re.fullmatch(
+            pattern=r'\s*(\d+)\s*[x\u0445×*]\s*(\d+)\s*',
+            string=(text or '').casefold(),
+        )
+        if not size:
             return None
 
-        parts: list[str] = text.replace('×', 'x').lower().split('x')
-        if len(parts) != 2 or not all(part.strip().isdigit() for part in parts):
-            return None
-
-        return int(parts[0]), int(parts[1])
+        return int(size[1]), int(size[2])
 
     @staticmethod
     def _generate_number_options(choices: tuple[int, ...], value: int | None) -> list[int]:
@@ -74,6 +95,26 @@ class DeviceFields:
             return False
 
         return FingerprintPlatform(name) is not FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform)
+
+    def is_own_mac(self) -> bool:
+        """
+        Check if the form asks for macOS on a Mac.
+        """
+        is_mac_asked: bool = self.form.fingerprint_platform in ('', FingerprintPlatform.MACOS)
+
+        return sys.platform == 'darwin' and is_mac_asked
+
+    @classmethod
+    def determine_kept_device(cls, profile: Profile) -> str | None:
+        """
+        Return the device that a profile really shows: 'host' for one older than the drawn Macs.
+        """
+        is_other: bool = cls.is_other_platform(profile.fingerprint_platform or '')
+        is_older: bool = profile.device_table < AXES_TABLE
+        if sys.platform == 'darwin' and not is_other and is_older:
+            return HOST_DEVICE
+
+        return profile.device
 
     def determine_platform(self) -> FingerprintPlatform | None:
         """
@@ -118,6 +159,77 @@ class DeviceFields:
                 options[preset.name] = preset.label
 
         return options
+
+    def _is_chip_related(self, renderer: str) -> bool:
+        """
+        Check if a graphics chip draws like the one of this Mac: 'Apple M3 Pro' on an M4.
+        """
+        host_generation: str = (HostDevice.find_apple_chip() or 'Apple ?').split(' ')[1]
+        generation: str = self.catalog.generate_gpu_label(renderer).split(' ')[1]
+
+        return generation == host_generation or any(
+            {generation, host_generation} <= family
+            for family in MAC_GPU_FAMILIES
+        )
+
+    def _generate_mac_options(self) -> dict[str, str]:
+        """
+        Generate the picker of Macs: '' -> 'Auto: MacBook Pro 16 · M4 Pro · 24 GB'.
+        """
+        chip: str | None = HostDevice.find_apple_chip()
+        host_title: str = f'This Mac · {chip}' if chip else 'This Mac'
+        options: dict[str, str] = {'': 'Auto: this Mac'}
+        if self.catalog.list_host_macs():
+            auto: DevicePreset = self.catalog.determine_auto_device(
+                platform=FingerprintPlatform.MACOS,
+                seed=int(self.form.seed or 0),
+                table=DEVICE_TABLE,
+            )
+            auto_label: str = Formatter.mac_label(auto.label)
+            options = {'': f'Auto: {auto_label}', HOST_DEVICE: host_title}
+        other_options: dict[str, str] = {}
+        for preset in DEVICE_PRESETS_BY_PLATFORM[FingerprintPlatform.MACOS]:
+            if not preset.weight and preset.name != self.form.device:
+                continue
+
+            if self._is_chip_related(preset.gpu_renderer):
+                options[preset.name] = Formatter.mac_label(preset.label)
+            else:
+                other_options[preset.name] = Formatter.mac_label(preset.label)
+        if other_options:
+            options |= {OTHER_CHIPS_TITLE: OTHER_CHIPS_TITLE, **other_options}
+        options.setdefault(
+            self.form.device,
+            host_title if self.form.device == HOST_DEVICE else self.form.device,
+        )
+
+        return options
+
+    def _show_mac_hint(self):
+        """
+        Show what the picked Mac means, with a warning about a chip that draws in another way.
+        """
+        preset: DevicePreset | None = self.catalog.find_device(
+            platform=FingerprintPlatform.MACOS,
+            name=self.form.device,
+        )
+        text: str = ''
+        if self.form.device == HOST_DEVICE:
+            text = HOST_MAC_HINT
+        elif self.form.device:
+            text = SAME_MAC_HINT
+        elif self.catalog.list_host_macs():
+            text = AUTO_MAC_HINT
+        is_risky: bool = bool(
+            preset and not self._is_chip_related(preset.gpu_renderer),
+        )
+        if is_risky:
+            text = OTHER_CHIP_HINT.format(
+                chip=HostDevice.find_apple_chip() or 'the chip of this Mac',
+            )
+        self.mac_label.set_text(text)
+        self.mac_label.classes(replace='hint warn' if is_risky else 'hint')
+        self.mac_label.set_visibility(self.is_own_mac())
 
     def _generate_gpu_options(self, platform: FingerprintPlatform) -> dict[str, str]:
         """
@@ -170,6 +282,78 @@ class DeviceFields:
             value=self.form.screen,
         )
 
+    def _add_gpu(self, text: str) -> bool:
+        """
+        Put a pasted WebGL renderer into the form and the picker, False when it is not one.
+        """
+        renderer: str = ' '.join(text.split())
+        if not re.fullmatch(r'ANGLE \(.+, .+\)', renderer):
+            return False
+
+        self.form.gpu_renderer = renderer
+        self._update_options(self.determine_platform())
+
+        return True
+
+    def _add_screen(self, text: str) -> bool:
+        """
+        Put a typed screen into the form and the picker, False when it is not one.
+        """
+        size: tuple[int, int] | None = self._parse_screen(text)
+        if not size or min(size) < 200 or max(size) > 10000:
+            return False
+
+        self.form.screen = self._generate_screen_text(*size)
+        self._update_options(self.determine_platform())
+
+        return True
+
+    def take_typed(self):
+        """
+        Take the texts that are typed into the pickers of a PC.
+        """
+        if not self.determine_platform():
+            return
+
+        for picker in self.typed_pickers:
+            picker.take_typed()
+
+    def _update_macs(self):
+        """
+        Put the Macs into the picker with the one of the form.
+        """
+        self.device_select.set_options(
+            self._generate_mac_options(),
+            value=self.form.device,
+        )
+        self._show_mac_hint()
+
+    def _refresh_own_system(
+        self,
+        is_system_change: bool,
+        is_device_change: bool,
+    ):
+        """
+        Refill the picker of Macs, a device of another OS goes.
+        """
+        platform: FingerprintPlatform | None = (
+            FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform)
+        )
+        if (
+            is_system_change
+            and self.catalog.find_platform(self.form.device) is not platform
+        ):
+            self.form.device = ''
+
+        if not self.is_own_mac():
+            return
+
+        if is_system_change or is_device_change:
+            self.form.device_table = DEVICE_TABLE
+
+        if self.device_select:
+            self._update_macs()
+
     def _fill_from_preset(self, platform: FingerprintPlatform):
         """
         Fill the GPU, cores, memory and screen of the form from its device.
@@ -180,6 +364,14 @@ class DeviceFields:
         self.form.device_memory = preset.device_memory
         self.form.screen = self._generate_screen_text(preset.screen_width, preset.screen_height)
 
+    def _show_details(self):
+        """
+        Show the parts of a PC for another OS and the hint of the picked Mac.
+        """
+        if self.details_box:
+            self.details_box.set_visibility(bool(self.determine_platform()))
+            self.mac_label.set_visibility(self.is_own_mac())
+
     def refresh(self):
         """
         Refill the device fields after a change of the OS, the device or the seed.
@@ -188,10 +380,18 @@ class DeviceFields:
         if shown == self.shown:
             return
 
-        is_seed_change: bool = shown[:2] == self.shown[:2]
+        is_system_change: bool = shown[0] != self.shown[0]
+        is_device_change: bool = shown[1] != self.shown[1]
+        is_seed_change: bool = not is_system_change and not is_device_change
         self.shown = shown
         platform: FingerprintPlatform | None = self.determine_platform()
+        self._show_details()
         if not platform:
+            self._refresh_own_system(
+                is_system_change=is_system_change,
+                is_device_change=is_device_change,
+            )
+            self.shown = self._determine_shown()
             return
 
         chosen: DevicePreset | None = self.catalog.find_device(
@@ -206,11 +406,28 @@ class DeviceFields:
         self._update_options(platform)
         self.shown = self._determine_shown()
 
+    def show_loaded(self):
+        """
+        Show the pickers with the device that was put into the form.
+        """
+        if not self.device_select:
+            self.shown = self._determine_shown()
+            return
+
+        self.shown = self._determine_shown()
+        self._show_details()
+        platform: FingerprintPlatform | None = self.determine_platform()
+        if platform:
+            self._update_options(platform)
+        elif self.is_own_mac():
+            self._update_macs()
+
     def load(self, profile: Profile) -> dict[str, JsonValue]:
         """
         Fill the device fields from a profile and return its identity keys without them.
         """
-        self.form.device = profile.device or ''
+        self.form.device = self.determine_kept_device(profile) or ''
+        self.shown = self._determine_shown()
         platform: FingerprintPlatform | None = self.determine_platform()
         if not platform:
             return dict(profile.fingerprint_config)
@@ -223,7 +440,6 @@ class DeviceFields:
         self.form.hardware_concurrency = keys['hardware_concurrency']
         self.form.device_memory = keys['device_memory']
         self.form.screen = self._generate_screen_text(keys['screen_width'], keys['screen_height'])
-        self.shown = self._determine_shown()
 
         return {
             key: value
@@ -233,11 +449,8 @@ class DeviceFields:
 
     def generate_device_name(self) -> str | None:
         """
-        Return the device that the profile keeps: None for Auto and for the OS of this computer.
+        Return the device that the profile keeps, None for Auto.
         """
-        if not self.determine_platform():
-            return None
-
         return self.form.device or None
 
     def generate_config(self, fingerprint_config: dict[str, JsonValue]) -> dict[str, JsonValue]:
@@ -269,6 +482,56 @@ class DeviceFields:
 
         return config
 
+    def _add_details(
+        self,
+        gpu_options: dict[str, str],
+        screen_options: list[str],
+    ):
+        """
+        Add the GPU, cores, memory and screen of a PC.
+        """
+        with PropertySheet.add_row('Graphics card'):
+            self.gpu_select = ui.select(gpu_options, with_input=True)
+            self.gpu_select.bind_value(self.form, 'gpu_renderer')
+            PropertySheet.name_control(control=self.gpu_select, title='Graphics card')
+            ui.label('Pick one, or paste a WebGL renderer.').classes('hint')
+        with PropertySheet.add_row('CPU cores'):
+            cores_select: ui.select = ui.select(self._generate_number_options(
+                choices=HARDWARE_CONCURRENCY_CHOICES,
+                value=self.form.hardware_concurrency,
+            ))
+            cores_select.bind_value(self.form, 'hardware_concurrency')
+            PropertySheet.name_control(control=cores_select, title='CPU cores')
+        memory_choices: list[int] = self._generate_number_options(
+            choices=DEVICE_MEMORY_CHOICES,
+            value=self.form.device_memory,
+        )
+        memory_options: dict[int, str] = {memory: f'{memory} GB' for memory in memory_choices}
+        with PropertySheet.add_row('Memory'):
+            memory_select: ui.select = ui.select(memory_options)
+            memory_select.bind_value(self.form, 'device_memory')
+            PropertySheet.name_control(control=memory_select, title='Memory')
+        with PropertySheet.add_row('Screen'):
+            self.screen_select = ui.select(screen_options, with_input=True)
+            self.screen_select.bind_value(self.form, 'screen')
+            PropertySheet.name_control(control=self.screen_select, title='Screen')
+        self.typed_pickers = [
+            TypedPicker(
+                select=self.gpu_select,
+                form=self.form,
+                field_name='gpu_renderer',
+                wrong_text=GPU_FORMAT_ERROR,
+                add_value=self._add_gpu,
+            ),
+            TypedPicker(
+                select=self.screen_select,
+                form=self.form,
+                field_name='screen',
+                wrong_text=SCREEN_FORMAT_ERROR,
+                add_value=self._add_screen,
+            ),
+        ]
+
     def add(self):
         """
         Add the device picker and the GPU, cores, memory and screen of the device.
@@ -281,49 +544,21 @@ class DeviceFields:
             device_options = self._generate_device_options(platform)
             gpu_options = self._generate_gpu_options(platform)
             screen_options = self._generate_screen_options(platform)
-        with ui.column().classes('w-full gap-3') as device_box:
-            self.device_select = ui.select(device_options, label='Device')
+        elif self.is_own_mac():
+            device_options = self._generate_mac_options()
+        # Trap: ui.select turns a value missing from its options, 'macbook-9', into None.
+        device_options.setdefault(self.form.device, self.form.device)
+        with PropertySheet.add_row('Device'):
+            self.device_select = ui.select(device_options, with_input=True)
+            self.device_select.props[':option-disable'] = DEVICE_OPTION_DISABLE
             self.device_select.bind_value(self.form, 'device')
             self.device_select.on_value_change(self.refresh)
-            self.device_select.props('outlined').classes('w-full')
-            self.gpu_select = ui.select(
-                gpu_options,
-                label='Graphics card',
-                new_value_mode='add-unique',
+            PropertySheet.name_control(control=self.device_select, title='Device')
+            self.mac_label = ui.label()
+        self._show_mac_hint()
+        with ui.element('div').classes('sheet') as self.details_box:
+            self._add_details(
+                gpu_options=gpu_options,
+                screen_options=screen_options,
             )
-            self.gpu_select.bind_value(self.form, 'gpu_renderer')
-            self.gpu_select.props('outlined hint="Pick one or paste a WebGL renderer"')
-            self.gpu_select.classes('w-full')
-            with ui.row().classes('w-full no-wrap'):
-                cores_select: ui.select = ui.select(
-                    self._generate_number_options(
-                        choices=HARDWARE_CONCURRENCY_CHOICES,
-                        value=self.form.hardware_concurrency,
-                    ),
-                    label='CPU cores',
-                )
-                cores_select.bind_value(self.form, 'hardware_concurrency')
-                cores_select.props('outlined').classes('col')
-                memory_choices: list[int] = self._generate_number_options(
-                    choices=DEVICE_MEMORY_CHOICES,
-                    value=self.form.device_memory,
-                )
-                memory_options: dict[int, str] = {
-                    memory: f'{memory} GB'
-                    for memory in memory_choices
-                }
-                memory_select: ui.select = ui.select(memory_options, label='Memory')
-                memory_select.bind_value(self.form, 'device_memory')
-                memory_select.props('outlined').classes('col')
-                self.screen_select = ui.select(
-                    screen_options,
-                    label='Screen',
-                    new_value_mode='add-unique',
-                )
-                self.screen_select.bind_value(self.form, 'screen')
-                self.screen_select.props('outlined').classes('col')
-        device_box.bind_visibility_from(
-            self.form,
-            'fingerprint_platform',
-            backward=self.is_other_platform,
-        )
+        self._show_details()

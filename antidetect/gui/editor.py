@@ -1,732 +1,933 @@
 import dataclasses
-import json
 import zoneinfo
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Set
+from functools import partial
+from pathlib import Path
 
-from nicegui import binding, ui
-from pydantic import JsonValue
+from nicegui import ui
 
 from antidetect.browser import ChromeSetup, FingerprintConfigError
-from antidetect.constants import LANGUAGE_BY_COUNTRY
-from antidetect.gui.browser_picker import BrowserPicker
+from antidetect.constants import (
+    DEVICE_PRESETS_BY_PLATFORM,
+    DEVICE_TABLE,
+    LANGUAGE_BY_COUNTRY,
+)
+from antidetect.gui.autosave import Autosave
+from antidetect.gui.browser_field import BrowserField
+from antidetect.gui.check import CheckDialog
 from antidetect.gui.constants import (
+    DEVICE_PROBLEM_FIELDS,
     FINGERPRINT_CONFIG_HINT,
     FINGERPRINT_CONFIG_PLACEHOLDER,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+    IDENTITY_CHANGED_IP_TEXT,
+    IDENTITY_CHANGED_TEXT,
+    IDENTITY_FIELDS,
+    IDENTITY_REFUSED_PREFIX,
+    LANGUAGE_FORMAT_ERROR,
     LEAN_HINT,
-    LINKED_DATA_WARNING,
-    PROXY_FORMATS_HINT,
+    LOCATION_PROBLEM_FIELDS,
+    MORE_PROBLEM_FIELDS,
+    PROXY_FORMAT_ERROR,
+    SEED_DEVICE_HINT,
     SEED_HINT,
+    SYSTEM_HINT,
+    TIMEZONE_FORMAT_ERROR,
+    TRAFFIC_HINT_BY_LEVEL,
+    TRAFFIC_TITLE_BY_LEVEL,
+    TYPED_PROFILE_FIELDS,
     WEBRTC_TITLE_BY_POLICY,
 )
 from antidetect.gui.device import DeviceFields
-from antidetect.gui.fingerprint import (
-    FingerprintCard,
-    FingerprintSummarizer,
-    FreshStartDialog,
-)
+from antidetect.gui.fingerprint import FingerprintActions, FingerprintSummarizer
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.proxies import ProxyActions
+from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.profile_form import ProfileFormMapper
+from antidetect.gui.proxy_field import ProxyField
 from antidetect.gui.state import GuiState
+from antidetect.gui.sticky_field import SessionStateLine, StickyField
 from antidetect.gui.structures import (
     FingerprintSummary,
+    FormValues,
     ProfileForm,
-    SummaryNote,
 )
-from antidetect.proxy import ProxyFormatError
-from antidetect.store import DuplicateNameError, Store
+from antidetect.gui.widgets import (
+    Buttons,
+    ConfirmDialog,
+    FolderOpener,
+    PropertySheet,
+    SaveStatus,
+    TagsField,
+    Toast,
+    TypedPicker,
+)
+from antidetect.store import Store
 from antidetect.structures import (
     BrowserKind,
+    DevicePreset,
+    ExitReport,
+    FingerprintPlatform,
     Profile,
-    ProxyEntry,
-    generate_seed,
+    StickyExit,
+    StickyState,
+    TrafficSaving,
+    parse_language,
 )
 
 
 class ProfileEditor:
     """
-    Side panel that creates or edits one profile.
+    Side panel of a profile that saves its changes by itself, or of a new profile.
     """
 
     def __init__(
         self,
         state: GuiState,
-        on_saved: Callable[[], None],
-        on_start: Callable[[str], Awaitable[None]],
+        starter: ProfileStarter,
+        on_created: Callable[[str], None],
     ):
         self.state: GuiState = state
         self.store: Store = state.manager.store
-        self.on_saved: Callable[[], None] = on_saved
-        self.on_start: Callable[[str], Awaitable[None]] = on_start
+        self.starter: ProfileStarter = starter
+        self.on_created: Callable[[str], None] = on_created
         self.formatter: Formatter = Formatter()
-        self.proxy_actions: ProxyActions = ProxyActions(state)
         self.summarizer: FingerprintSummarizer = FingerprintSummarizer(
-            self.store,
+            state.manager,
         )
-        self.fresh_start: FreshStartDialog = FreshStartDialog(state)
-        self.form: ProfileForm = ProfileForm()
-        self.device_fields: DeviceFields = DeviceFields(self.form)
-        self.card: FingerprintCard = FingerprintCard()
-        self.profile: Profile | None = None
-        self.shown_form: tuple[object, ...] | None = None
-        self.is_reset_on_save: bool = False
+        self.actions: FingerprintActions = FingerprintActions(state)
+        self.check_dialog: CheckDialog = CheckDialog(
+            state=state,
+            open_editor=lambda _, names: self._open_problems(names),
+        )
         self.dialog: ui.dialog | None = None
-        self.proxy_select: ui.select | None = None
-        self.check_label: ui.label | None = None
-        self.check_button: ui.button | None = None
-        self.platform_select: ui.select | None = None
-        self.customize_expansion: ui.expansion | None = None
-        self.reset_box: ui.column | None = None
-        self.reset_data_button: ui.button | None = None
+        self.typed_pickers: list[TypedPicker] = []
+        self._open_form(Profile(name=''))
 
-    def _fill_form(self, profile: Profile) -> ProfileForm:
+    def _write(self, changes: dict[str, object]) -> dict[str, object]:
         """
-        Fill the form from a profile.
+        Save changed fields of the profile and return the values before.
         """
-        return ProfileForm(
-            name=profile.name,
-            browser=profile.browser,
-            proxy_id=profile.proxy_id or '',
-            tags=list(profile.tags),
-            notes=profile.notes,
-            start_urls='\n'.join(profile.start_urls),
-            timezone=profile.timezone,
-            language=profile.language,
-            geolocation=profile.geolocation,
-            webrtc=profile.webrtc,
-            seed=profile.seed,
-            device_table=profile.device_table,
-            fingerprint_platform=profile.fingerprint_platform or '',
-            custom_window=bool(profile.window_width and profile.window_height),
-            window_width=profile.window_width or 1440,
-            window_height=profile.window_height or 900,
-            extensions=profile.extensions,
-            cdp=profile.cdp,
-            lean=profile.lean,
+        stored: Profile = self.store.get_profile(self.profile.profile_id)
+        old_values: dict[str, object] = {
+            name: getattr(stored, name)
+            for name in changes
+        }
+        self.profile = self.store.update_profile(
+            profile_id=stored.profile_id,
+            changes=changes,
+        )
+        if self.store.has_browser_data(stored):
+            if not self.old_identity:
+                self.old_login = (stored.sticky_key, stored.proxy_port)
+            for name in IDENTITY_FIELDS & old_values.keys():
+                self.old_identity.setdefault(name, old_values[name])
+        self.state.forget_problem(stored.profile_id)
+        self.state.mark_changed()
+
+        return old_values
+
+    def _list_timezones(self) -> list[str]:
+        """
+        Return the time zones to pick from with the one of the form.
+        """
+        timezones: list[str] = sorted(zoneinfo.available_timezones())
+        # Trap: ui.select turns a value missing from its options, 'US/Pacific-New', into None.
+        if self.form.timezone and self.form.timezone not in timezones:
+            timezones.append(self.form.timezone)
+
+        return timezones
+
+    def _list_languages(self) -> list[str]:
+        """
+        Return the languages to pick from with the one of the form: 'fr-CA'.
+        """
+        languages: set[str] = set(LANGUAGE_BY_COUNTRY.values())
+        if self.form.language:
+            languages.add(self.form.language)
+
+        return sorted(languages)
+
+    def _add_language(self, text: str) -> bool:
+        """
+        Put a typed language into the form and the picker: 'fr_ca' -> 'fr-CA', False for a word.
+        """
+        language: str | None = parse_language(text)
+        if not language:
+            return False
+
+        self.form.language = language
+        self.language_select.set_options(
+            self._list_languages(),
+            value=self.form.language,
         )
 
-    @staticmethod
-    def _generate_config_text(fingerprint_config: dict[str, JsonValue]) -> str:
-        """
-        Generate the JSON of identity keys, empty without any.
-        """
-        if not fingerprint_config:
-            return ''
+        return True
 
-        return json.dumps(fingerprint_config, indent=2)
-
-    @staticmethod
-    def _parse_config_text(text: str) -> dict[str, JsonValue]:
+    def _load(self, names: set[str]):
         """
-        Parse the identity keys of the form: '{"fonts": "all"}' -> {'fonts': 'all'}.
+        Put saved fields of the profile into the form and its pickers.
         """
-        if not text.strip():
-            return {}
+        self.mapper.load(profile=self.profile, names=names)
+        self.timezone_select.set_options(
+            self._list_timezones(),
+            value=self.form.timezone,
+        )
+        self.language_select.set_options(
+            self._list_languages(),
+            value=self.form.language,
+        )
+        self.proxy_field.refresh()
+        self.browser_field.refresh()
 
-        config: JsonValue = json.loads(text)
-        if not isinstance(config, dict):
-            raise FingerprintConfigError('it is not a JSON object')
-
-        return ChromeSetup.parse_fingerprint_config(config)
-
-    def _parse_fingerprint_config(self) -> dict[str, JsonValue] | None:
+    def _open_form(self, profile: Profile):
         """
-        Parse the fingerprint config of the form, None after a warning when it is wrong.
+        Make the form of a profile with its own autosave.
         """
-        try:
-            return self._parse_config_text(self.form.fingerprint_config)
-
-        except ValueError as error:
-            ui.notify(f'Fingerprint keys: {error}', type='warning')
-            return None
-
-    def _generate_changes(self, fingerprint_config: dict[str, JsonValue]) -> dict:
-        """
-        Generate profile fields from the form.
-        """
-        form: ProfileForm = self.form
-        start_urls: list[str] = [
-            line.strip()
-            for line in form.start_urls.splitlines()
-            if line.strip()
-        ]
-
-        return {
-            'name': form.name.strip(),
-            'browser': form.browser,
-            'proxy_id': form.proxy_id or None,
-            'tags': form.tags,
-            'notes': form.notes.strip(),
-            'start_urls': start_urls,
-            'timezone': form.timezone or None,
-            'language': form.language or None,
-            'geolocation': form.geolocation,
-            'webrtc': form.webrtc,
-            'seed': int(form.seed) if form.seed else generate_seed(),
-            'device_table': form.device_table,
-            'fingerprint_platform': form.fingerprint_platform or None,
-            'device': self.device_fields.generate_device_name(),
-            'fingerprint_config': self.device_fields.generate_config(fingerprint_config),
-            'window_width': int(form.window_width) if form.custom_window else None,
-            'window_height': int(form.window_height) if form.custom_window else None,
-            'extensions': form.extensions,
-            'cdp': form.cdp,
-            'lean': form.lean,
-        }
+        self.profile: Profile = profile
+        self.is_draft: bool = profile.profile_id not in self.store.profile_by_id
+        self.form: ProfileForm = ProfileForm()
+        self.mapper: ProfileFormMapper = ProfileFormMapper(
+            store=self.store,
+            form=self.form,
+        )
+        self.mapper.profile_id = profile.profile_id
+        self.mapper.load(profile)
+        self.autosave: Autosave = Autosave(
+            read=self.mapper.read,
+            write=self._write,
+            load=self._load,
+            typed_fields=TYPED_PROFILE_FIELDS,
+        )
+        self.autosave.accept()
+        self.save_status: SaveStatus = SaveStatus(self.autosave)
+        self.tags_field: TagsField = TagsField(self.form)
+        self.old_identity: dict[str, object] = {}
+        self.old_login: tuple[str, int | None] = ('', None)
+        self.opened_form: tuple[object, ...] = dataclasses.astuple(self.form)
+        self.shown_key: tuple[object, ...] | None = None
 
     def _generate_form_profile(self) -> Profile:
         """
-        Generate the profile that the form saves, with the seed of the form as it is.
+        Generate the profile that the form describes now.
         """
-        fingerprint_config: dict[str, JsonValue] = self._parse_config_text(
-            self.form.fingerprint_config,
+        return self.mapper.generate_profile(self.profile)
+
+    def _keep_draft_exit(self, profile_id: str, sticky_exit: StickyExit):
+        """
+        Keep the exit that a check found for a profile that is not saved yet.
+        """
+        if self.is_draft and self.profile.profile_id == profile_id:
+            self.profile = self.profile.model_copy(update={'sticky_exit': sticky_exit})
+
+    def _merge_outside_changes(self):
+        """
+        Take the fields that another tab, a script or a start changed, except the edited ones.
+        """
+        stored: Profile = self.store.get_profile(self.profile.profile_id)
+        if stored is self.profile:
+            return
+
+        self.profile = stored
+        form_values: FormValues = self.mapper.read()
+        changed_names: set[str] = {
+            name
+            for name, value in self.autosave.saved.items()
+            if self.mapper.get_kept_value(profile=stored, name=name) != value
+            and form_values.values.get(name) == value
+        }
+        if changed_names:
+            self._load(changed_names)
+            self.autosave.accept(changed_names)
+
+    def _show_problems(self):
+        """
+        Show the reasons under the fields that are not saved.
+        """
+        problems: dict[str, str] = self.mapper.read().problems
+        self.name_input.error = problems.get('name')
+        self.seed_input.error = problems.get('seed')
+        self.window_label.set_text(problems.get('window', ''))
+        self.config_input.error = problems.get('fingerprint_config')
+
+    def _open_problems(self, names: Set[str]):
+        """
+        Open the sections with the fields that are not saved.
+        """
+        if names & DEVICE_PROBLEM_FIELDS:
+            PropertySheet.open_sheet(
+                button=self.device_toggle,
+                sheet=self.device_sheet,
+            )
+        if names & LOCATION_PROBLEM_FIELDS:
+            PropertySheet.open_sheet(
+                button=self.location_toggle,
+                sheet=self.location_sheet,
+            )
+        if names & MORE_PROBLEM_FIELDS:
+            self.more_expansion.open()
+
+    def _open_refused_keys(self):
+        """
+        Open the section with the fingerprint keys when abs refused them at the last start.
+        """
+        problem: str = self.state.find_problem(self.profile.profile_id)
+        if problem.startswith(IDENTITY_REFUSED_PREFIX):
+            self.more_expansion.open()
+
+    def _show_old_ip(self):
+        """
+        Offer a new IP under a new fingerprint while the profile still has the old one.
+        """
+        is_ip_old: bool = (
+            (self.profile.sticky_key, self.profile.proxy_port) == self.old_login
+            and self.profile.profile_id not in self.state.renewing_profile_ids
+            and self.state.manager.sticky.describe(self.profile).state
+            is StickyState.ACTIVE
         )
-        changes: dict = self._generate_changes(fingerprint_config)
-        changes['seed'] = int(self.form.seed or 0)
-        if self.profile:
-            changes['profile_id'] = self.profile.profile_id
-            changes['data_dir'] = self.profile.data_dir
-
-        return Profile.model_validate(changes)
-
-    def _describe_check(self, entry: ProxyEntry) -> str:
-        """
-        Return the result of the last check of a proxy: '✔ Working · 180 ms · checked 5 min ago'.
-        """
-        if not entry.check:
-            return 'Not checked yet: the check runs on every start.'
-
-        checked: str = f'checked {self.formatter.ago(entry.check.checked_at)}'
-        if not entry.check.is_ok:
-            return f'✖ Failed: {entry.check.error} · {checked}'
-
-        return f'✔ Working · {entry.check.latency_ms}\u00a0ms · {checked}'
-
-    def _show_check(self):
-        """
-        Show the last check of the picked proxy.
-        """
-        entry: ProxyEntry | None = self.store.proxy_by_id.get(self.form.proxy_id or '')
-        self.check_button.set_visibility(bool(entry))
-        if not self.form.proxy_id:
-            self.check_label.set_text('The browser goes out from this computer.')
-            return
-
-        if not entry:
-            self.check_label.set_text('The proxy was deleted: pick another one.')
-            return
-
-        self.check_label.set_text(self._describe_check(entry))
-
-    def _refresh_proxies(self):
-        """
-        Show the proxies and the check of the picked one again.
-        """
-        self.proxy_select.set_options(
-            self.proxy_actions.generate_options(),
-            value=self.form.proxy_id,
+        self.identity_label.set_text(
+            IDENTITY_CHANGED_IP_TEXT if is_ip_old else IDENTITY_CHANGED_TEXT,
         )
-        self._show_check()
-        self.shown_form = None
-        self.state.mark_changed()
+        self.new_ip_button.set_visibility(is_ip_old)
 
-    async def _check_proxy(self):
+    def _show_state(self):
         """
-        Check the picked proxy now.
+        Show whether the profile is saved and runs, and why its last start failed.
         """
-        self.check_button.props('loading')
-        try:
-            await self.proxy_actions.check(self.form.proxy_id)
-        finally:
-            self.check_button.props(remove='loading')
-        self._refresh_proxies()
+        profile_id: str = self.profile.profile_id
+        self.title_label.set_text(self.profile.name)
+        is_restart_needed: bool = self.state.manager.is_restart_needed(
+            self.profile,
+        )
+        old_identity: dict[str, object] = {
+            name: value
+            for name, value in self.old_identity.items()
+            if getattr(self.profile, name) != value
+        }
+        last_step: dict[str, object] = (
+            self.autosave.steps[-1] if self.autosave.steps else {}
+        )
+        self.save_status.show(
+            saved_text='Saved. Applies after a restart.'
+            if is_restart_needed
+            else 'Saved',
+            has_other_undo=bool(old_identity)
+            and last_step.keys() <= IDENTITY_FIELDS,
+        )
+        self.restart_button.set_visibility(is_restart_needed)
+        is_busy: bool = self.state.is_busy(profile_id)
+        is_stopping: bool = self.state.is_stopping(profile_id)
+        is_running: bool = (
+            is_stopping or self.state.manager.is_running(profile_id)
+        )
+        self.start_button.set_visibility(not is_busy and not is_running)
+        self.stop_button.set_visibility(is_busy or is_running)
+        stop_title: str = 'Cancel' if is_busy else 'Stop'
+        self.stop_button.set_text('Stopping' if is_stopping else stop_title)
+        self.stop_button.set_enabled(not is_stopping)
+        reason: str = self.formatter.start_error(
+            self.state.find_problem(profile_id),
+        )
+        self.reason_label.set_text(reason)
+        self.reason_label.set_visibility(bool(reason))
+        news: ExitReport | None = self.state.find_exit_news(self.profile)
+        is_old_shown: bool = is_restart_needed or bool(
+            news and news.needs_restart,
+        )
+        self.summary_title.set_text(
+            'What sites see after a restart' if is_old_shown else 'What sites see',
+        )
+        self.identity_bar.set_visibility(bool(old_identity))
+        if old_identity:
+            self._show_old_ip()
+        has_data: bool = self.store.has_browser_data(self.profile)
+        self.reset_button.set_enabled(has_data)
+        self.renew_button.set_text('New fingerprint…' if has_data else 'New fingerprint')
 
-    async def _add_proxy(self):
+    def _can_choose_mac(self) -> bool:
         """
-        Save the pasted proxy to the pool, pick it and check it.
+        Check if the abs in use can show another Mac than this one for the profile.
         """
-        if not (self.form.new_proxy or '').strip():
-            ui.notify('Paste a proxy first', type='warning')
-            return
-
-        try:
-            proxy = self.store.parser.parse(self.form.new_proxy)
-
-        except ProxyFormatError as error:
-            ui.notify(str(error), type='warning')
-            return
-
-        entry: ProxyEntry = self.store.add_proxies(proxies=[proxy], tags=[])[0]
-        self.form.new_proxy = ''
-        self.form.proxy_id = entry.proxy_id
-        self._refresh_proxies()
-        await self._check_proxy()
-
-    def _is_running(self) -> bool:
-        """
-        Check whether the browser of the edited profile runs.
-        """
-        if not self.profile:
+        if not self.mapper.device_fields.is_own_mac():
             return False
 
-        return self.state.manager.is_running(self.profile.profile_id)
-
-    def _is_fingerprint_changed(self, profile: Profile) -> bool:
-        """
-        Check if the form gives a saved profile with browser data another device or noise.
-        """
-        if not self.profile or not self.store.has_browser_data(self.profile):
-            return False
-
-        saved: Profile = self.profile
-        keys: tuple[str, ...] = ('browser', 'seed', 'fingerprint_platform', 'device')
-        is_changed: bool = any(
-            getattr(profile, key) != getattr(saved, key)
-            for key in keys
+        mac: DevicePreset = DEVICE_PRESETS_BY_PLATFORM[
+            FingerprintPlatform.MACOS
+        ][0]
+        profile: Profile = self._generate_form_profile().model_copy(
+            update={'device': mac.name, 'device_table': DEVICE_TABLE},
         )
 
-        if is_changed:
-            return True
+        return ChromeSetup(self.store.settings).is_other_mac(profile)
 
-        return profile.fingerprint_config != saved.fingerprint_config
-
-    def _refresh_card(self):
+    def _show_summary(self):
         """
-        Show what sites see after a change of the form.
+        Show what sites see after a change of the form or of the proxies.
         """
-        shown_form: tuple[object, ...] = dataclasses.astuple(self.form)
-        if shown_form == self.shown_form:
+        shown_key: tuple[object, ...] = (
+            *dataclasses.astuple(self.form),
+            self.state.version,
+        )
+        if shown_key == self.shown_key:
             return
 
-        self.shown_form = shown_form
+        self.shown_key = shown_key
         is_abs: bool = self.form.browser is BrowserKind.ABS
         is_other: bool = DeviceFields.is_other_platform(
             self.form.fingerprint_platform,
         )
-        self.platform_select.set_visibility(is_abs)
-        self.customize_expansion.set_visibility(is_abs and is_other)
-        try:
-            profile: Profile = self._generate_form_profile()
+        self.platform_row.set_visibility(is_abs)
+        self.platform_hint.set_visibility(is_other)
+        self.renew_button.set_visibility(is_abs)
+        is_device_shown: bool = is_abs and (is_other or self._can_choose_mac())
+        self.device_toggle.set_visibility(is_device_shown)
+        if not is_device_shown:
+            self.device_sheet.set_visibility(False)
+        self.seed_row.set_visibility(is_abs)
+        has_noise: bool = ChromeSetup(self.store.settings).has_canvas_noise(
+            self._generate_form_profile(),
+        )
+        self.seed_label.set_text(SEED_HINT if has_noise else SEED_DEVICE_HINT)
+        self.config_row.set_visibility(is_abs)
+        self.traffic_label.set_text(
+            TRAFFIC_HINT_BY_LEVEL[self.form.save_traffic],
+        )
+        is_risky: bool = self.form.save_traffic is not TrafficSaving.OFF
+        self.traffic_label.classes(replace='hint warn' if is_risky else 'hint')
+        self.proxy_field.refresh()
+        self.sticky_field.refresh()
+        self.browser_field.refresh()
+        summary: FingerprintSummary = self.summarizer.summarize(
+            self._generate_form_profile(),
+        )
+        self.summary_box.clear()
+        with self.summary_box:
+            with ui.element('div').classes('facts'):
+                for line in summary.lines:
+                    ui.label(line.title).classes('fact-label')
+                    ui.label(line.value).classes(f'fact-value {line.tone}')
+            for note in summary.notes:
+                ui.label(note.text).classes(f'hint {note.tone}')
 
-        except (TypeError, ValueError):
+    def _finish(self):
+        """
+        Close the panel.
+        """
+        self.timer.deactivate()
+        self.state.forget_form(self.autosave)
+        self.dialog.close()
+
+    def _refresh(self):
+        """
+        Take outside changes, save what is due and show the state of the form.
+        """
+        if not self.is_draft:
+            if self.profile.profile_id not in self.store.profile_by_id:
+                self._finish()
+                Toast.show(f'{self.profile.name} was deleted.')
+                return
+
+            self._merge_outside_changes()
+            self.autosave.save_if_due()
+            self._show_state()
+        self._show_problems()
+        self._show_summary()
+
+    def _save(self):
+        """
+        Save the last edits now.
+        """
+        if (
+            self.is_draft
+            or self.profile.profile_id not in self.store.profile_by_id
+        ):
             return
 
-        browser_path = self.store.determine_browser_path(profile)
-        summary: FingerprintSummary = self.summarizer.summarize(
-            profile=profile,
-            browser_path=browser_path,
+        self.autosave.flush()
+
+    def _take_picked(self):
+        """
+        Take the texts that are typed into the pickers of the device and the location.
+        """
+        self.mapper.device_fields.take_typed()
+        for picker in self.typed_pickers:
+            picker.take_typed()
+
+    def _save_all(self) -> bool:
+        """
+        Save the last edits with a typed tag and proxy, False when the text is not a proxy.
+        """
+        self.tags_field.take_typed()
+        self._take_picked()
+        is_typed_taken: bool = self.proxy_field.take_typed()
+        self._save()
+
+        return is_typed_taken
+
+    def _forget_tab(self):
+        """
+        Save the last edits of a closed tab.
+        """
+        if self.autosave in self.state.autosaves:
+            self._save_all()
+            self.state.forget_form(self.autosave)
+
+    def _close(self):
+        """
+        Close the panel, ask first when something in it is not saved.
+        """
+        if self.is_draft:
+            self.tags_field.take_typed()
+            self._take_picked()
+            is_typed: bool = bool(self.proxy_field.typed_text)
+            if (
+                dataclasses.astuple(self.form) == self.opened_form
+                and not is_typed
+            ):
+                self._finish()
+                return
+
+            ConfirmDialog.show(
+                title='Discard this profile?',
+                text='',
+                button_title='Discard',
+                on_confirm=self._finish,
+                cancel_title='Keep editing',
+            )
+            return
+
+        problem: str = '' if self._save_all() else PROXY_FORMAT_ERROR
+        self._show_problems()
+        problem = self.autosave.problem or problem
+        if not problem:
+            self._finish()
+            return
+
+        ConfirmDialog.show(
+            title='One change is not saved',
+            text=problem,
+            button_title='Close without it',
+            on_confirm=self._finish,
+            cancel_title='Keep editing',
+            is_danger=False,
         )
-        self.card.show(summary)
-        self.reset_box.set_visibility(self._is_fingerprint_changed(profile))
+
+    async def _create(self, is_started: bool):
+        """
+        Save the new profile and start it when it is asked.
+        """
+        if not self._save_all():
+            return
+
+        problems: dict[str, str] = self.mapper.read().problems
+        if problems:
+            self._show_problems()
+            self._open_problems(problems.keys())
+            return
+
+        profile: Profile = self.store.save_profile(
+            self.mapper.generate_profile(self.profile),
+        )
+        self._finish()
+        self.state.mark_changed()
+        self.on_created(profile.profile_id)
+        if is_started:
+            await self.starter.start(profile.profile_id)
+
+    async def _start(self):
+        """
+        Save the last edits and start the profile.
+        """
+        if not self._save_all():
+            return
+
+        await self.starter.start(self.profile.profile_id)
+        self._open_refused_keys()
+
+    async def _stop(self):
+        """
+        Close the browser of the profile, or cancel its start.
+        """
+        await self.starter.stop(self.profile.profile_id)
+
+    async def _restart(self):
+        """
+        Save the last edits and start the running profile again.
+        """
+        if not self._save_all():
+            return
+
+        await self.starter.restart(self.profile.profile_id)
+        self._open_refused_keys()
 
     def _renew_fingerprint(self):
         """
-        Draw a new seed with the Auto device of the newest table and drop the device keys.
+        Draw a new seed with the Auto device of the newest table and drop the device keys, for a
+        profile with browser data ask first.
         """
-        config: dict[str, JsonValue] = {}
-        try:
-            config = self._parse_config_text(self.form.fingerprint_config)
+        if self.store.has_browser_data(self.profile):
+            self._save()
+            self.actions.show_renew([self.profile.profile_id])
+            return
 
-        except ValueError as error:
-            ui.notify(f'Fingerprint keys stay as they are: {error}', type='warning')
-        changes: dict[str, JsonValue] = self.store.generate_fingerprint_changes(
-            fingerprint_config=config,
-            seed=generate_seed(),
+        try:
+            config = self.mapper.parse_config_text(self.form.fingerprint_config)
+
+        except FingerprintConfigError:
+            # The field keeps the text with the mistake: '{"fonts"'.
+            config = None
+        changes: dict[str, object] = self.store.generate_fingerprint_changes(
+            fingerprint_config=config or {},
+            seed=self.store.draw_seed(self.profile),
         )
-        if config:
-            self.form.fingerprint_config = self._generate_config_text(
+        if config is not None:
+            self.form.fingerprint_config = self.mapper.generate_config_text(
                 changes['fingerprint_config'],
             )
         self.form.seed = changes['seed']
         self.form.device_table = changes['device_table']
         self.form.device = ''
-        self.device_fields.refresh()
+        self.mapper.device_fields.refresh()
+        self._save()
 
-    async def _save(self) -> str | None:
+    async def _check(self):
         """
-        Validate the form, save the profile and return its id, None when it does not start.
+        Save the last edits and check what a page sees of the profile.
         """
-        width: int = self.form.window_width
-        height: int = self.form.window_height
-        if self.form.custom_window and not (width and height):
-            ui.notify('Set the width and the height of the window', type='warning')
-            return None
+        self._save()
+        await self.check_dialog.show(self.profile.profile_id)
 
-        fingerprint_config: dict[str, JsonValue] | None = self._parse_fingerprint_config()
-        if fingerprint_config is None:
-            return None
-
-        changes: dict = self._generate_changes(fingerprint_config)
-        if not changes['name']:
-            ui.notify('Give the profile a name', type='warning')
-            return None
-
-        proxy_id: str | None = changes['proxy_id']
-        if proxy_id and proxy_id not in self.store.proxy_by_id:
-            ui.notify('The proxy was deleted: pick another one', type='warning')
-            return None
-
-        is_reset: bool = self.reset_box.visible and self.is_reset_on_save
-        try:
-            if self.profile:
-                saved: Profile = self.store.update_profile(
-                    profile_id=self.profile.profile_id,
-                    changes=changes,
-                )
-            else:
-                saved = self.store.save_profile(Profile.model_validate(changes))
-
-        except DuplicateNameError as error:
-            ui.notify(str(error), type='warning')
-            return None
-
-        self.dialog.close()
-        is_data_kept: bool = False
-        if is_reset:
-            is_data_kept = not await self.fresh_start.reset(saved)
-        if is_reset and not is_data_kept:
-            ui.notify(f'Saved. Browser data of {saved.name} deleted.', type='positive')
-        elif self.state.manager.is_running(saved.profile_id):
-            ui.notify('Saved. Changes apply on the next start.', type='info')
-        self.state.mark_changed()
-        self.on_saved()
-        # Trap: sites link the new fingerprint to the old one by the cookies that stay.
-        if is_data_kept:
-            return None
-
-        return saved.profile_id
-
-    async def _save_and_start(self):
+    def _undo_identity(self):
         """
-        Save the profile and start its browser.
+        Bring every field of the fingerprint back to its value before the panel opened.
         """
-        profile_id: str | None = await self._save()
-        if profile_id:
-            await self.on_start(profile_id)
+        self._save()
+        self.autosave.restore(self.old_identity)
+        self.old_identity = {}
 
-    def _reload_profile(self):
+    def _ask_reset(self):
         """
-        Load the profile again after the dialog of a reset, with a new fingerprint when it got one.
+        Ask before deleting the browser data of the profile.
         """
-        stored: Profile = self.store.get_profile(self.profile.profile_id)
-        is_renewed: bool = stored.seed != self.profile.seed
-        self.profile = stored
-        self.reset_data_button.set_enabled(self.store.has_browser_data(stored))
-        self.shown_form = None
-        if not is_renewed:
-            return
-
-        self.form.seed = stored.seed
-        self.form.device_table = stored.device_table
-        other_keys: dict[str, JsonValue] = self.device_fields.load(stored)
-        self.form.fingerprint_config = self._generate_config_text(other_keys)
-        self.device_fields.refresh()
-
-    def _reset_browser_data(self):
-        """
-        Ask before deleting the browser data of the profile, the editor stays open.
-        """
-        FreshStartDialog(self.state).show(
+        self.actions.show_reset(
             profile_ids=[self.profile.profile_id],
-            is_reset=True,
-            on_done=self._reload_profile,
+            on_done=self.old_identity.clear,
         )
-
-    @staticmethod
-    def _add_section_title(title: str):
-        """
-        Add the title of a form section.
-        """
-        ui.label(title).classes('section-title q-mt-md')
 
     def _add_general_section(self):
         """
         Add name, tags and notes.
         """
-        name_input: ui.input = ui.input('Name').bind_value(self.form, 'name')
-        name_input.props('outlined').classes('w-full')
-        if not self.profile:
-            name_input.props('autofocus')
-            name_input.on('focus', js_handler='(event) => event.target.select()')
-        with ui.grid(columns=2).classes('w-full'):
-            tags_input: ui.input_chips = ui.input_chips('Tags', new_value_mode='add-unique')
-            tags_input.bind_value(self.form, 'tags')
-            tags_input.props('outlined dense hint="Enter adds a tag"')
-            notes_input: ui.textarea = ui.textarea('Notes').bind_value(self.form, 'notes')
-            notes_input.props('outlined dense autogrow')
+        with ui.element('div').classes('sheet'):
+            with PropertySheet.add_row('Name'):
+                self.name_input = ui.input().bind_value(self.form, 'name')
+                PropertySheet.name_control(control=self.name_input, title='Name')
+                self.name_input.on('blur', self._save)
+                self.name_input.on('keydown.enter', self._save)
+                if self.is_draft:
+                    self.name_input.props('autofocus')
+                    self.name_input.on('focus', js_handler='(event) => event.target.select()')
+            with PropertySheet.add_row('Tags'):
+                self.tags_field.render()
+            with PropertySheet.add_row('Notes'):
+                notes_input: ui.textarea = ui.textarea().bind_value(self.form, 'notes')
+                notes_input.props('autogrow rows=1').on('blur', self._save)
+                PropertySheet.name_control(control=notes_input, title='Notes')
 
     def _add_proxy_section(self):
         """
-        Add the proxy picker with its check and the input of a new proxy.
+        Add the proxy with the paste field and its last check.
         """
-        self._add_section_title('Proxy')
-        with ui.row().classes('w-full items-center no-wrap'):
-            self.proxy_select = ui.select(
-                self.proxy_actions.generate_options(),
-                label='Proxy',
-                with_input=True,
+        with ui.element('div').classes('sheet'), PropertySheet.add_row('Proxy'):
+            self.proxy_field = ProxyField(state=self.state, form=self.form)
+            state_line: SessionStateLine = SessionStateLine(
+                state=self.state,
+                get_profile=self._generate_form_profile,
+                on_draft_exit=self._keep_draft_exit,
             )
-            self.proxy_select.bind_value(self.form, 'proxy_id')
-            self.proxy_select.props('outlined options-dense').classes('col')
-            self.proxy_actions.add_picker_buttons(
-                proxy_select=self.proxy_select,
-                on_saved=self._refresh_proxies,
+            self.proxy_field.state_line = state_line
+            self.proxy_field.render()
+            self.sticky_field = StickyField(
+                state=self.state,
+                form=self.form,
+                state_line=state_line,
+                on_restart=self._restart,
             )
-        with ui.row().classes('w-full items-center no-wrap'):
-            self.check_label = ui.label().classes('col text-body2')
-            self.check_button = ui.button(
-                'Check now',
-                icon='travel_explore',
-                on_click=self._check_proxy,
-            )
-            self.check_button.props('flat dense no-caps')
-        self.proxy_select.on_value_change(self._show_check)
-        paste_expansion: ui.expansion = ui.expansion('Paste a new proxy', icon='add')
-        with paste_expansion.classes('w-full').props('dense'):
-            with ui.row().classes('w-full items-start no-wrap'):
-                new_proxy_input: ui.input = ui.input(
-                    'New proxy',
-                    placeholder='user:pass@host:port',
-                )
-                new_proxy_input.bind_value(self.form, 'new_proxy')
-                new_proxy_input.props(f'outlined dense clearable hint="{PROXY_FORMATS_HINT}"')
-                new_proxy_input.classes('col')
-                new_proxy_input.on('keydown.enter', self._add_proxy)
-                add_button: ui.button = ui.button('Add', icon='add', on_click=self._add_proxy)
-                add_button.props('outline no-caps').classes('q-mt-xs')
-        self._show_check()
-
-    def _add_location_fields(self):
-        """
-        Add the timezone, the language, the geolocation and WebRTC, collapsed.
-        """
-        timezones: list[str] = sorted(zoneinfo.available_timezones())
-        # ui.select writes None into the form for a value missing from its options: 'fr-CA'.
-        if self.form.timezone and self.form.timezone not in timezones:
-            timezones.append(self.form.timezone)
-        languages: set[str] = set(LANGUAGE_BY_COUNTRY.values())
-        if self.form.language:
-            languages.add(self.form.language)
-        location_expansion: ui.expansion = ui.expansion(
-            'Change location and WebRTC',
-            icon='place',
-        )
-        with location_expansion.classes('w-full').props('dense'):
-            with ui.grid(columns=2).classes('w-full'):
-                timezone_select: ui.select = ui.select(
-                    timezones,
-                    label='Timezone',
-                    with_input=True,
-                    clearable=True,
-                )
-                timezone_select.bind_value(self.form, 'timezone')
-                timezone_select.props('outlined dense hint="Empty: from the proxy"')
-                language_select: ui.select = ui.select(
-                    sorted(languages),
-                    label='Language',
-                    with_input=True,
-                    clearable=True,
-                    new_value_mode='add-unique',
-                )
-                language_select.bind_value(self.form, 'language')
-                language_select.props('outlined dense hint="Empty: from the proxy"')
-            geolocation_switch: ui.switch = ui.switch('Geolocation follows the proxy')
-            geolocation_switch.bind_value(self.form, 'geolocation')
-            ui.label('WebRTC').classes('text-caption text-grey-7')
-            webrtc_radio: ui.radio = ui.radio(WEBRTC_TITLE_BY_POLICY)
-            webrtc_radio.bind_value(self.form, 'webrtc').props('dense')
-
-    def _add_card(self):
-        """
-        Add the card of what sites see with the device fields and the location fields.
-        """
-        card: ui.card = ui.card().props('flat bordered')
-        with card.classes('w-full q-pa-md gap-3'):
-            ui.label('What sites see').classes('section-title')
-            with ui.column().classes('w-full gap-1') as self.reset_box:
-                FingerprintCard.add_note(SummaryNote(
-                    text=LINKED_DATA_WARNING,
-                    tone='warning',
-                ))
-                reset_checkbox: ui.checkbox = ui.checkbox('Also reset browser data on save')
-                reset_checkbox.bind_value(self, 'is_reset_on_save')
-                if self._is_running():
-                    closes_label: ui.label = ui.label('The browser closes on save.')
-                    closes_label.classes('text-caption text-grey-7 q-pl-xl')
-                    closes_label.bind_visibility_from(self, 'is_reset_on_save')
-            self.reset_box.set_visibility(False)
-            self.card.add_header(on_renew=self._renew_fingerprint)
-            self.card.add_device()
-            self.customize_expansion = ui.expansion('Customize device', icon='tune')
-            with self.customize_expansion.classes('w-full').props('dense'):
-                self.device_fields.add()
-            ui.separator()
-            self.card.add_location()
-            self._add_location_fields()
+            self.sticky_field.render()
 
     def _add_browser_section(self):
         """
-        Add the browser picker, the OS of abs and the card of what sites see.
+        Add the browser and the system that abs shows.
         """
-        self._add_section_title('Browser')
-        with ui.row().classes('w-full items-start no-wrap'):
-            with ui.column().classes('col gap-2'):
-                browser_picker: BrowserPicker = BrowserPicker(state=self.state, label='Browser')
-                browser_picker.render(model=self.form, attribute='browser')
-            self.platform_select = ui.select(
-                FINGERPRINT_PLATFORM_TITLE_BY_NAME,
-                label='Operating system',
+        with ui.element('div').classes('sheet'):
+            with PropertySheet.add_row('Browser'):
+                self.browser_field = BrowserField(
+                    state=self.state,
+                    form=self.form,
+                )
+                self.browser_field.render()
+            with PropertySheet.add_row('System') as self.platform_row:
+                platform_select: ui.select = ui.select(
+                    FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+                )
+                platform_select.bind_value(self.form, 'fingerprint_platform')
+                platform_select.on_value_change(
+                    self.mapper.device_fields.refresh,
+                )
+                PropertySheet.name_control(control=platform_select, title='System')
+                self.platform_hint = ui.label(SYSTEM_HINT).classes('hint')
+
+    def _add_location_fields(self):
+        """
+        Add the time zone, the language, the geolocation and WebRTC.
+        """
+        with PropertySheet.add_row('Time zone'):
+            self.timezone_select = ui.select(
+                self._list_timezones(),
+                with_input=True,
+                clearable=True,
             )
-            self.platform_select.bind_value(self.form, 'fingerprint_platform')
-            self.platform_select.on_value_change(self.device_fields.refresh)
-            self.platform_select.props(
-                'outlined hint="Some sites see another OS than this computer in the TCP/IP '
-                'of the connection"',
+            self.timezone_select.bind_value(self.form, 'timezone')
+            self.timezone_select.props('placeholder="From the proxy"')
+            PropertySheet.name_control(control=self.timezone_select, title='Time zone')
+        with PropertySheet.add_row('Language'):
+            self.language_select = ui.select(
+                self._list_languages(),
+                with_input=True,
+                clearable=True,
             )
-            self.platform_select.classes('col')
-        self._add_card()
+            self.language_select.bind_value(self.form, 'language')
+            self.language_select.props('placeholder="From the proxy"')
+            PropertySheet.name_control(control=self.language_select, title='Language')
+        self.typed_pickers = [
+            TypedPicker(
+                select=self.timezone_select,
+                form=self.form,
+                field_name='timezone',
+                wrong_text=TIMEZONE_FORMAT_ERROR,
+            ),
+            TypedPicker(
+                select=self.language_select,
+                form=self.form,
+                field_name='language',
+                wrong_text=LANGUAGE_FORMAT_ERROR,
+                add_value=self._add_language,
+            ),
+        ]
+        with PropertySheet.add_row('Geolocation'):
+            geolocation_switch: ui.switch = ui.switch('Follows the proxy').props('dense')
+            geolocation_switch.bind_value(self.form, 'geolocation')
+        with PropertySheet.add_row('WebRTC'):
+            webrtc_select: ui.select = ui.select(WEBRTC_TITLE_BY_POLICY)
+            webrtc_select.bind_value(self.form, 'webrtc')
+            PropertySheet.name_control(control=webrtc_select, title='WebRTC')
+
+    def _add_identity_bar(self):
+        """
+        Add the warning about old cookies under a new fingerprint.
+        """
+        with ui.element('div').classes('notice-bar') as self.identity_bar:
+            self.identity_label = ui.label(IDENTITY_CHANGED_TEXT)
+            Buttons.link('Undo', on_click=self._undo_identity)
+            self.new_ip_button = Buttons.link('New IP', on_click=self.sticky_field.renew)
+            Buttons.link('Reset browser data…', on_click=self._ask_reset)
+        self.identity_bar.set_visibility(False)
+
+    def _add_summary_section(self):
+        """
+        Add what sites see with the fields that change it.
+        """
+        with ui.element('div').classes('sheet'):
+            with ui.element('div').classes('sheet-title'):
+                self.summary_title = ui.label('What sites see').classes('section-title')
+                with ui.element('div').classes('sheet-line toggles'):
+                    if not self.is_draft:
+                        Buttons.link('Check profile…', on_click=self._check)
+                    self.renew_button = Buttons.link(
+                        'New fingerprint',
+                        on_click=self._renew_fingerprint,
+                    )
+            self.summary_box = ui.element('div').classes('w-full')
+            self._add_identity_bar()
+            with ui.element('div').classes('sheet-line toggles') as toggles:
+                pass
+            with ui.element('div').classes('sheet') as self.device_sheet:
+                self.mapper.device_fields.add()
+            with ui.element('div').classes('sheet') as self.location_sheet:
+                self._add_location_fields()
+            with toggles:
+                self.device_toggle = PropertySheet.add_toggle(
+                    title='Change device',
+                    sheet=self.device_sheet,
+                )
+                self.location_toggle = PropertySheet.add_toggle(
+                    title='Change location and WebRTC',
+                    sheet=self.location_sheet,
+                )
+
+    def _add_window_row(self):
+        """
+        Add the window size.
+        """
+        with PropertySheet.add_row('Window size'):
+            ui.switch('Fixed').bind_value(self.form, 'custom_window').props('dense')
+            with ui.element('div').classes('sheet-line') as size_line:
+                width_input: ui.number = ui.number(format='%d').classes('w-24')
+                width_input.bind_value(self.form, 'window_width')
+                PropertySheet.name_control(control=width_input, title='Window width')
+                ui.label('×').classes('muted')
+                height_input: ui.number = ui.number(format='%d').classes('w-24')
+                height_input.bind_value(self.form, 'window_height')
+                PropertySheet.name_control(control=height_input, title='Window height')
+            size_line.bind_visibility_from(self.form, 'custom_window')
+            self.window_label = ui.label().classes('hint bad')
+
+    def _add_fingerprint_rows(self):
+        """
+        Add the number and the keys of the fingerprint.
+        """
+        with PropertySheet.add_row('Fingerprint number') as self.seed_row:
+            self.seed_input = ui.number(format='%d').bind_value(self.form, 'seed')
+            self.seed_input.on_value_change(self.mapper.device_fields.refresh)
+            self.seed_input.on('blur', self._save)
+            PropertySheet.name_control(control=self.seed_input, title='Fingerprint number')
+            self.seed_label = ui.label().classes('hint')
+        with PropertySheet.add_row('Fingerprint keys') as self.config_row:
+            self.config_input = ui.textarea(
+                placeholder=FINGERPRINT_CONFIG_PLACEHOLDER,
+            )
+            self.config_input.bind_value(self.form, 'fingerprint_config')
+            self.config_input.props('autogrow rows=1').classes('mono')
+            self.config_input.on('blur', self._save)
+            PropertySheet.name_control(control=self.config_input, title='Fingerprint keys')
+            ui.label(FINGERPRINT_CONFIG_HINT).classes('hint')
 
     def _add_profile_facts(self):
         """
         Add the id, the folder and the date of a saved profile and the reset of its data.
         """
-        facts: list[str] = [
-            f'Id {self.profile.profile_id}',
-            f'Browser data {self.store.determine_browser_path(self.profile)}',
-            f'Created {self.profile.created_at.astimezone():%d %b %Y %H:%M}',
-        ]
-        if self.profile.legacy:
-            facts.append(f'Converted from 1.x, which faked: {self.profile.legacy.user_agent}')
-        for fact in facts:
-            ui.label(fact).classes('text-caption text-grey-7')
-        self.reset_data_button = ui.button(
-            'Reset browser data…',
-            icon='restart_alt',
-            on_click=self._reset_browser_data,
-        )
-        self.reset_data_button.props('outline no-caps color=negative')
-        self.reset_data_button.classes('self-start')
-        has_browser_data: bool = self.store.has_browser_data(self.profile)
-        self.reset_data_button.set_enabled(has_browser_data)
+        data_path: Path = self.store.determine_browser_path(self.profile)
+        with PropertySheet.add_row('Id'), ui.element('div').classes('sheet-line'):
+            ui.label(self.profile.profile_id).classes('mono')
+            copy_button: ui.button = Buttons.link('Copy')
+            copy_button.props['data-copy'] = self.profile.profile_id
+        with PropertySheet.add_row('Data folder'), ui.element('div').classes('sheet-line'):
+            ui.label(str(data_path)).classes('mono path')
+            if self.state.is_local:
+                Buttons.link('Open', on_click=partial(FolderOpener.open_folder, data_path))
+        with PropertySheet.add_row('Created'):
+            created: str = f'{self.profile.created_at.astimezone():%d %b %Y, %H:%M}'
+            if self.profile.legacy:
+                created += ', converted from version 1.x'
+            ui.label(created)
+        self.reset_button = Buttons.quiet('Reset browser data…', on_click=self._ask_reset)
+        self.reset_button.classes('bad self-start -ml-2')
 
-    def _add_advanced_section(self):
+    def _add_more_section(self):
         """
-        Add the seed, identity keys, window, start pages, extensions, CDP and the profile facts.
+        Add the rare settings, collapsed.
         """
-        advanced: ui.expansion = ui.expansion(
-            'Advanced',
-            icon='settings',
-            caption='Fingerprint number and keys, window, start pages, automation',
-        )
-        with advanced.classes('w-full q-mt-md'), ui.column().classes('w-full gap-3'):
-            seed_input: ui.number = ui.number('Fingerprint number', format='%d')
-            seed_input.bind_value(self.form, 'seed')
-            seed_input.on_value_change(self.device_fields.refresh)
-            seed_input.props(f'outlined hint="{SEED_HINT}"').classes('w-full')
-            seed_input.bind_visibility_from(self.form, 'browser', value=BrowserKind.ABS)
-            config_input: ui.textarea = ui.textarea(
-                'Fingerprint keys (JSON)',
-                placeholder=FINGERPRINT_CONFIG_PLACEHOLDER,
-            )
-            config_input.bind_value(self.form, 'fingerprint_config')
-            config_input.props(f'outlined autogrow hint="{FINGERPRINT_CONFIG_HINT}"')
-            config_input.classes('w-full text-mono')
-            config_input.bind_visibility_from(self.form, 'browser', value=BrowserKind.ABS)
-            ui.switch('Fixed window size').bind_value(self.form, 'custom_window')
-            with ui.row().classes('w-full no-wrap') as window_row:
-                width_input: ui.number = ui.number('Width', format='%d')
-                width_input.bind_value(self.form, 'window_width')
-                width_input.props('outlined').classes('col')
-                height_input: ui.number = ui.number('Height', format='%d')
-                height_input.bind_value(self.form, 'window_height')
-                height_input.props('outlined').classes('col')
-            window_row.bind_visibility_from(self.form, 'custom_window')
-            start_pages: ui.textarea = ui.textarea(
-                'Start pages',
-                placeholder='https://example.com',
-            )
-            start_pages.bind_value(self.form, 'start_urls').classes('w-full')
-            start_pages.props(
-                'outlined autogrow hint="One per line, opened when there are no saved tabs"',
-            )
-            ui.switch('Load unpacked extensions').bind_value(self.form, 'extensions')
-            ui.label(f'From {self.store.extensions_path}').classes('text-caption text-grey-7')
-            cdp_switch: ui.switch = ui.switch('Automation port (CDP) for Playwright, Puppeteer')
-            cdp_switch.bind_value(self.form, 'cdp')
-            ui.switch('Save memory').bind_value(self.form, 'lean')
-            ui.label(LEAN_HINT).classes('text-caption text-grey-7')
-            if self.profile:
+        self.more_expansion = ui.expansion('More settings').classes('w-full')
+        self.more_expansion.props('dense expand-icon=sym_o_expand_more header-class=section-title')
+        with self.more_expansion, ui.element('div').classes('sheet'):
+            with PropertySheet.add_row('Start pages'):
+                start_pages: ui.textarea = ui.textarea(placeholder='https://example.com')
+                start_pages.bind_value(self.form, 'start_urls')
+                start_pages.props('autogrow rows=1').on('blur', self._save)
+                PropertySheet.name_control(control=start_pages, title='Start pages')
+                ui.label('One per line, opened when there are no saved tabs.').classes('hint')
+            self._add_window_row()
+            with PropertySheet.add_row('Extensions'):
+                ui.switch('Load unpacked extensions').bind_value(
+                    self.form,
+                    'extensions',
+                ).props('dense')
+            with PropertySheet.add_row('Automation'):
+                ui.switch('Open a CDP port for Playwright and Puppeteer').bind_value(
+                    self.form,
+                    'cdp',
+                ).props('dense')
+            with PropertySheet.add_row('Memory'):
+                ui.switch('Save memory').bind_value(self.form, 'lean').props('dense')
+                ui.label(LEAN_HINT).classes('hint')
+            with PropertySheet.add_row('Proxy traffic'):
+                traffic_select: ui.select = ui.select(TRAFFIC_TITLE_BY_LEVEL)
+                traffic_select.bind_value(self.form, 'save_traffic')
+                PropertySheet.name_control(control=traffic_select, title='Proxy traffic')
+                self.traffic_label = ui.label().classes('hint')
+            self._add_fingerprint_rows()
+            if not self.is_draft:
                 self._add_profile_facts()
 
-    def _add_title(self, title: str):
+    def _add_header(self):
         """
-        Add the title of the editor with the state of a running profile.
+        Add the name with the state of the form, the start and the close buttons.
         """
-        with ui.row().classes('w-full items-center q-px-lg q-py-md'):
-            with ui.column().classes('gap-0'):
-                with ui.row().classes('items-center gap-2'):
-                    ui.label(title).classes('text-h6')
-                    if self._is_running():
-                        ui.badge('Running', color='positive').props('outline')
-                if self._is_running():
-                    ui.label('Changes apply on the next start.').classes(
-                        'text-caption text-grey-7',
-                    )
-            ui.space()
-            ui.button(icon='close', on_click=self.dialog.close).props('flat round dense')
+        with ui.element('div').classes('panel-header'):
+            with ui.element('div').classes('cut col'):
+                title: str = 'New profile' if self.is_draft else self.profile.name
+                self.title_label = ui.label(title).classes('page-title cut')
+                if not self.is_draft:
+                    with ui.element('div').classes('sheet-line hint'):
+                        self.save_status.render()
+                        self.restart_button = Buttons.link('Restart', on_click=self._restart)
+            if not self.is_draft:
+                self.start_button = Buttons.primary(
+                    'Start',
+                    on_click=self._start,
+                    icon='play_arrow',
+                )
+                self.stop_button = Buttons.default('Stop', on_click=self._stop)
+                self.stop_button.classes('btn-stopping')
+            Buttons.icon(icon='close', label='Close', on_click=self._close)
 
-    def show(self, profile_id: str | None):
+    def _add_footer(self):
         """
-        Show the editor of a profile or of a new one without an id.
+        Add the buttons that create the profile.
         """
-        self.profile = None
-        self.shown_form = None
-        self.is_reset_on_save = False
-        self.form = ProfileForm(
+        with ui.element('div').classes('panel-footer'):
+            Buttons.primary('Create and start', on_click=partial(self._create, is_started=True))
+            Buttons.default('Create', on_click=partial(self._create, is_started=False))
+
+    def show(
+        self,
+        profile_id: str | None,
+        opened_fields: Set[str] = frozenset(),
+    ):
+        """
+        Show the panel of a profile, or of a new one without an id.
+        """
+        profile: Profile = Profile(
             name=self.store.generate_name('Profile'),
-            browser=self.store.settings.default_browser,
-            seed=generate_seed(),
+            browser=self.state.determine_default_browser(),
         )
-        self.device_fields = DeviceFields(self.form)
         if profile_id:
-            self.profile = self.store.get_profile(profile_id)
-            self.form = self._fill_form(self.profile)
-            self.device_fields = DeviceFields(self.form)
-            other_keys: dict[str, JsonValue] = self.device_fields.load(self.profile)
-            self.form.fingerprint_config = self._generate_config_text(other_keys)
-        self.card = FingerprintCard()
-        title: str = f'Edit {self.profile.name}' if self.profile else 'New profile'
-        card_classes: str = 'w-[640px] max-w-[100vw] h-full q-pa-none column no-wrap'
-        self.dialog = ui.dialog().props('position=right full-height')
-        with self.dialog, ui.card().classes(card_classes) as card:
-            card.on('keydown.ctrl.s.prevent', self._save)
-            card.on('keydown.meta.s.prevent', self._save)
-            self._add_title(title)
-            ui.separator()
-            body_classes: str = 'w-full q-px-lg q-pb-lg gap-3'
-            with ui.scroll_area().classes('col'), ui.column().classes(body_classes):
+            profile = self.store.get_profile(profile_id)
+        else:
+            profile = profile.model_copy(update={'seed': self.store.draw_seed(profile)})
+        self._open_form(profile)
+        if not self.dialog:
+            self.dialog = ui.dialog().props('position=right full-height persistent')
+            self.dialog.on('shake', self._close)
+            ui.context.client.on_delete(self._forget_tab)
+        self.dialog.clear()
+        with self.dialog, ui.card().props('flat').classes('panel') as card:
+            self._add_header()
+            with ui.element('div').classes('panel-body'):
+                if not self.is_draft:
+                    self.reason_label = ui.label().classes('bad')
                 self._add_general_section()
                 self._add_proxy_section()
                 self._add_browser_section()
-                self._add_advanced_section()
-            ui.separator()
-            with ui.row().classes('w-full items-center q-px-lg q-py-md'):
-                ui.label('Ctrl+S or ⌘S saves').classes('text-caption text-grey-6')
-                ui.space()
-                ui.button('Cancel', on_click=self.dialog.close).props('flat no-caps')
-                if not self._is_running():
-                    ui.button(
-                        'Save and start',
-                        icon='play_arrow',
-                        on_click=self._save_and_start,
-                    ).props('outline no-caps')
-                ui.button('Save', icon='check', on_click=self._save).props('unelevated no-caps')
-            card_timer: ui.timer = ui.timer(0.3, self._refresh_card)
-            binding.bind_from(
-                self_obj=card_timer,
-                self_name='active',
-                other_obj=self.dialog,
-                other_name='value',
-            )
-        self._refresh_card()
+                self._add_summary_section()
+                self._add_more_section()
+            if self.is_draft:
+                self._add_footer()
+                card.on('keydown.ctrl.enter', partial(self._create, is_started=True))
+                card.on('keydown.meta.enter', partial(self._create, is_started=True))
+            self.timer = ui.timer(0.25, self._refresh)
+        if not self.is_draft:
+            self.state.autosaves.append(self.autosave)
+            self._open_refused_keys()
+            self._open_problems(opened_fields)
+        self._refresh()
         self.dialog.open()

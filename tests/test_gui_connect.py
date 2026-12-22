@@ -1,0 +1,135 @@
+"""Диалог Connect a script…: код как в examples/, свой адрес, подсказки по делу."""
+from collections.abc import Callable
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from nicegui import ui
+from nicegui.testing import user_simulation
+
+from antidetect.gui.connect import ConnectDialog
+from antidetect.gui.constants import (
+    CONNECT_HIDDEN_TEXT,
+    CONNECT_START_TEXT,
+    CONNECT_STOP_TEXT,
+    CONNECT_TOKEN_TEXT,
+    EXAMPLE_BY_CLIENT,
+    NO_WINDOW_TEXT,
+)
+from antidetect.gui.state import GuiState
+from antidetect.manager import ProfileManager
+from antidetect.structures import BrowserKind, Profile
+from tests.conftest import needs_posix
+
+EXAMPLES_PATH = Path(__file__).parents[1] / 'examples'
+FILE_BY_CLIENT = {
+    'Playwright': 'python/connect_playwright.py',
+    'Patchright': 'python/connect_patchright.py',
+    'Playwright for Node': 'node/connect_playwright.mjs',
+    'Puppeteer': 'node/connect_puppeteer.mjs',
+    'curl': 'bash/start_stop.sh',
+}
+
+
+@pytest.fixture
+def state(tmp_path: Path) -> GuiState:
+    """Состояние окна поверх пустой папки данных."""
+    return GuiState(ProfileManager(tmp_path))
+
+
+def generate_code(state: GuiState, client: str, is_headless: bool, host: str, profile_id: str) -> str:
+    """Код, который диалог показал бы для профиля."""
+    dialog = ConnectDialog(state=state, has_token=False)
+    dialog.client, dialog.is_headless, dialog.host, dialog.profile_id = client, is_headless, host, profile_id
+
+    return dialog._generate_code()
+
+
+@pytest.mark.parametrize('client', EXAMPLE_BY_CLIENT)
+def test_script_is_the_example_file(state: GuiState, client: str):
+    """Код в диалоге буква в букву файл из examples/."""
+    text = (EXAMPLES_PATH / FILE_BY_CLIENT[client]).read_text(encoding='utf-8')
+    code = generate_code(state, client=client, is_headless=True, host='127.0.0.1:8188', profile_id='shop-1')
+    assert code == text
+
+
+@pytest.mark.parametrize('client', EXAMPLE_BY_CLIENT)
+def test_script_has_own_address(state: GuiState, client: str):
+    """Адрес тот, по которому открыта панель, профиль свой, от примера ничего не осталось."""
+    code = generate_code(state, client=client, is_headless=False, host='localhost:9000', profile_id='3f9a1c2e')
+    address = 'http://localhost:9000/api/profiles/3f9a1c2e\n'
+    if client != 'curl':
+        address = "'ws://localhost:9000/cdp/3f9a1c2e?start=true&stop=true'"
+    assert address in code
+    for word in ('shop-1', '8188', 'headless', 'without a window'):
+        assert word not in code
+
+
+@needs_posix
+@pytest.mark.parametrize(
+    ('fields', 'texts', 'hidden_texts'),
+    [
+        # Другой Mac: в окне сайт видит экран этого компьютера, без окна экран нарисованного.
+        ({'browser': BrowserKind.ABS}, ['Start without a window', NO_WINDOW_TEXT], []),
+        ({'browser': BrowserKind.ABS, 'fingerprint_platform': 'windows'}, ['Start without a window'], [NO_WINDOW_TEXT]),
+        # Chrome без окна сам говорит сайту 'HeadlessChrome'.
+        ({'browser': BrowserKind.CHROME}, [], ['Start without a window', NO_WINDOW_TEXT]),
+    ],
+)
+async def test_window_switch_is_for_abs(
+    state: GuiState,
+    host_mac: Callable,
+    fields: dict,
+    texts: list[str],
+    hidden_texts: list[str],
+):
+    """Без окна предлагаем только браузер, который это скрывает, и говорим, что увидит сайт."""
+    host_mac()
+    profile = state.manager.store.save_profile(Profile(name='Shop', **fields))
+    dialog = ConnectDialog(state=state, has_token=False)
+    async with user_simulation(lambda: ui.button('Connect', on_click=lambda: dialog.show(profile.profile_id))) as user:
+        await user.open('/')
+        user.find('Connect').click()
+        await user.should_see('Connect a script to Shop')
+        for text in texts:
+            await user.should_see(text)
+        for text in hidden_texts:
+            await user.should_not_see(text)
+        if texts:
+            user.find('Start without a window').click()
+            assert '&headless=true&' in dialog._generate_code()
+
+
+@pytest.mark.parametrize(
+    ('client', 'session', 'has_token', 'texts', 'hidden_texts'),
+    [
+        ('Playwright', None, False, [CONNECT_START_TEXT, CONNECT_HIDDEN_TEXT], [CONNECT_STOP_TEXT, CONNECT_TOKEN_TEXT]),
+        ('Puppeteer', SimpleNamespace(cdp_url='ws://127.0.0.1:1'), True, [CONNECT_START_TEXT, CONNECT_TOKEN_TEXT], [CONNECT_STOP_TEXT]),
+        # Окно, открытое из панели, скрипту не даётся: у него нет порта.
+        ('Patchright', SimpleNamespace(cdp_url=None), False, [CONNECT_STOP_TEXT], [CONNECT_START_TEXT]),
+        # У curl нет адреса CDP: фразы о нём не к месту.
+        ('curl', None, False, [], [CONNECT_START_TEXT, CONNECT_STOP_TEXT, CONNECT_HIDDEN_TEXT]),
+    ],
+)
+async def test_notes_fit_the_script(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    client: str,
+    session: SimpleNamespace | None,
+    has_token: bool,
+    texts: list[str],
+    hidden_texts: list[str],
+):
+    """Фразы под кодом говорят о том, что сделает этот скрипт с этим профилем."""
+    profile = state.manager.store.save_profile(Profile(name='Shop'))
+    monkeypatch.setattr(state.manager, 'get_session', lambda profile_id: session)
+    dialog = ConnectDialog(state=state, has_token=has_token)
+    async with user_simulation(lambda: ui.button('Connect', on_click=lambda: dialog.show(profile.profile_id))) as user:
+        await user.open('/')
+        user.find('Connect').click()
+        await user.should_see('Connect a script to Shop')
+        dialog._pick_client(client)
+        for text in texts:
+            await user.should_see(text)
+        for text in hidden_texts:
+            await user.should_not_see(text)

@@ -5,6 +5,260 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-22
+
+### Added
+
+- **A new interface.** The first start asks only for the browser and a proxy. The editor of a profile
+  is a panel next to the table and saves what you change by itself, as do the settings. abs is the
+  first choice where it runs. Filters show running profiles and problems, the search finds names,
+  tags, notes, IPs and proxy logins, and a profile shows "Stopping" until its browser is gone.
+- **Proxies with their profiles under them.** One row for each address, with the exit IP of every
+  profile, "New IP" for one or all of them, and one dialog that gives a proxy to many profiles and
+  says before the click which proxies it replaces.
+- **One address opens a profile for a script.**
+  `ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true` starts the profile, connects
+  Playwright, Patchright or Puppeteer to it and closes it when the script ends or crashes. When it cannot
+  start, the error of the client says why. `/cdp?os=windows` without a name gives a new computer that is
+  gone afterwards. `examples/` has a ready script for each client and task in Python, Node and bash.
+- **A guide for scripts and agents**, `docs/agents.md`: one page with all that a working script needs.
+  The app serves it at `/llms.txt`, give that address to the agent that writes your scripts.
+- **The local API does what the window does.** `PUT /api/profiles/<name>` makes or changes a profile with
+  any field of it. Others copy it, draw another device, show what sites see, check the profile, wait
+  for a state and manage proxies. Every error has a stable `code` and says what to do. `docs/api.md`
+  starts with a script that works and has a recipe for each task.
+- A profile, the log and the library warn when a site can notice the browser, such as Google Chrome
+  without a window.
+- Library: `Profiles` finds, changes, copies, resets and deletes the saved profiles.
+- **Check…** in the menu of a profile reads what a page sees in a copy of it and links each problem to
+  the setting that fixes it: proxy, exit country, time zone, WebRTC, identity keys, extensions, equal
+  devices.
+- **Alike**, a filter next to Problems: profiles that show sites the same device, with **New devices…**
+  for the ones you pick. It does not pick profiles with browser data, **Undo** puts the old devices back.
+- **New fingerprint…** warns before it changes a profile with browser data, **Bring it back** in the same
+  dialog returns the fingerprint that sites saw before.
+- **Connect a script…** in the menu of a profile: ready code for Playwright, Patchright, Puppeteer and
+  curl.
+- **Start without a window** for one or all selected profiles on abs, the row says "Running, no window".
+- The app asks before a start that sites would see as another place or screen than the last one: your own
+  IP instead of a proxy, another country, no window after a window or the other way round. The API, the
+  command line and the library never ask.
+- **The app looks after its own updates.** Before the first start of a new release it copies all
+  profiles, proxies and settings into `backups/before-3.0.0` of the data folder, with a note how to
+  take them back. Cookies stay in their folders and are not in the copy. The app says once which
+  version runs now, with a link to its changes, and why an update did not install. From 3.0.0 on
+  **Update and restart** opens the profiles that had a window again.
+- **Logins bound to the browser** (experimental): `"bound_keys": true` in the fingerprint keys of a
+  profile lets a site bind a login to it, as Chrome does on a Mac and on Windows 11 (Device Bound
+  Session Credentials). Off by default: the cookies of such a login do not work outside the profile.
+  Needs abs 159.0.8154.113-1.
+- "What sites see" names the noise of canvas and WebGL, and the choices of the device, screen, time
+  zone and language can be typed.
+- A profile whose own identity keys abs cannot take says so. With an unknown OS in `platform`, also one
+  written into `profile.json` by hand, no abs starts: older ones showed the real computer.
+  abs 159.0.8154.113-1 does not start with a broken identity file either. The editor and the library
+  refuse such keys at once.
+- New abs profiles with a Windows or a Linux device get a PC put together part by part: the seed
+  draws the graphics card, then a processor, memory, a screen with its scale and a version of
+  Windows that PCs with this card have. Windows has over 19 000 different PCs in place of 101.
+  Profiles from before keep their device; **New fingerprint** gives them a new one.
+- Windows and Linux devices name their camera, microphone and speakers as such a PC does, and
+  Windows ones have the voices of the profile language and, on a share of the PCs, the fonts of
+  Microsoft Office. Before, a page allowed to use the camera read the names of the real devices.
+  With abs 159.0.8154.113-1 the microphone and speakers of a Windows device have their names in the
+  profile language: `Mikrofon (Realtek(R) Audio)`.
+- New macOS profiles of abs on a Mac show another Mac than yours, so sites no longer link them by
+  the same chip, cores, memory and Dock: the seed draws a chip of the same GPU generation in the
+  same model with its cores and memory, a macOS version, a Dock, a full battery and the names of the
+  camera, microphone and speakers. Headless mode gets the display of that Mac too, a window stays on
+  your own. `device='host'` shows your real Mac, a Mac model of the list now works on a Mac. Needs
+  abs 159.0.8154.113-1. Profiles from before keep your real Mac.
+- **Plain Playwright and Puppeteer no longer show up through the relay `/cdp/<profile>`.** It
+  filters their CDP commands: traps in console messages do not fire, the page has no variables of
+  the client and sees the theme of the system.
+- Library argument `restore_tabs`.
+- **One proxy for many profiles, each with its own exit IP.** A proxy with a range of ports,
+  `203.0.113.7:10000-10099:user:pass`, gives every profile a port of its own, a provider with sessions
+  a session id of its own. Nobody edits the proxy per profile. A profile keeps its port or session
+  after a restart, a copy of a profile gets another one.
+- **A new profile takes a device that your other profiles do not show yet**, also with **New
+  fingerprint**. Fingerprint Pro takes two profiles with the same Mac on one IP for one visitor.
+- **Keep one IP** (experimental): sticky sessions for a rotating proxy, also `antidetect sticky <name> on`,
+  `sticky_session=True` in the library and `/api/profiles/{reference}/sticky`. The app knows the login
+  formats of 19 providers, taken from their documentation, and takes a template for others. **New
+  IP**, `new_ip=True` and `/sticky/renew` take another session, port or rotation link, and keep the
+  old exit until the new one works.
+- A rotation link in a pasted line, `1.2.3.4:80:user:pass https://provider.example/change?key=…`, goes to
+  the proxy.
+- `antidetect reset <name> …` and `POST /api/profiles/{reference}/reset` delete the browser data of
+  profiles. `--keep-ip` and `keep_exit=true` keep the exit IP.
+- A failed proxy check says what is wrong: the server, the login, the used up traffic, too many
+  connections or this one exit.
+- **Proxy traffic** in the profile, `save_traffic='careful'` or `'maximum'` in the library, off by
+  default. Careful blocks ads with the ad filter of Chrome: eight big sites took about a fifth less.
+  It also keeps up to 1 GB of cache and no longer downloads AI models, and a new profile takes the
+  parts of the browser that other profiles have downloaded: 20-60 MB less at its first start.
+  Maximum also cuts pictures, web fonts, video and audio, except those of captchas: about half
+  less. Sites can look worse or stop working, and some bot checks can trust the browser less.
+- A warning in the GUI, the logs and the library when an extension of a profile with a proxy may
+  change the proxy, and in the library when `device` has no effect on this computer.
+
+### Changed
+
+- **Library:** a saved profile no longer opens the tabs of its last run by itself, and its script no
+  longer changes the tabs that the GUI saved. `restore_tabs=True` brings that back. `start_urls`
+  opens on every start.
+- **`antidetect gui --host 0.0.0.0` needs a token** (`--token` or `ANTIDETECT_TOKEN`): without one
+  the app does not start. In a container it only warns.
+- **A profile whose saved proxy was deleted does not start** until it gets another proxy or none.
+  Before, it started without a proxy and showed the real IP.
+- **A new profile of the local API, the relay, the command line and the library is on abs** when abs is
+  installed and Settings names no other browser. Before, it was on Google Chrome. Saved profiles keep
+  their browser. For Google Chrome say so: `Antidetect(browser='chrome')`, `{"browser": "chrome"}` in the
+  local API, `antidetect create shop --browser chrome`.
+- **Going back from 3.0 to 2.10 needs no preparation**, and 3.0 takes up its port ranges, sessions and
+  traffic settings again after it. In 2.10 all profiles of a port range go out through its first port,
+  a profile of a deleted proxy has the proxy `deleted.invalid` and does not start, logins without an
+  expiry date end at the first start, and abs profiles made by 3.0 show another computer.
+- **Behind a proxy Google no longer hears the country of your computer.** At every start Chrome asks
+  www.google.com whether AI Mode is available and names a country: it was the region of your system
+  settings, the same in every profile. Now it is the country of the exit IP. Sites never saw it.
+- **Web pages of other sites get no answer that they can use from the app.** Without a token it now also
+  refuses requests without an `Origin` header, such as pictures and frames, and their `fetch` fails as
+  on a port where nothing listens. A link to the app still opens it. A site can still find out that some
+  program listens on the port.
+- **Local API:** an unknown field or parameter is an error that names the known ones, it was ignored
+  before. The relay says why it refuses, 404 for an unknown profile and 409 for a closed one, and not a
+  bare 403. `start` of a profile that is open in another program answers 409 instead of 500.
+- A browser that a script opens through `/cdp` starts with the `start_urls` of the profile and leaves its
+  saved tabs alone. `POST /api/profiles/{reference}/start` still opens them.
+- Chrome and abs profiles, old ones too, follow the field trials that Google runs in every Chrome 157
+  to 160: a page finds `navigator.globalPrivacyControl` with `false` and no fenced frames, as in a
+  Chrome that people use.
+- abs 159.0.8154.113-1 answers `browserBoundKeyHardware` of secure payment confirmation as the computer
+  of the profile does: true on a Mac and on Windows 11. It said false everywhere.
+- Without a window a permission request that nobody answers stays open in abs 159.0.8154.113-1, and a
+  file dialog closes after 1.5 to 4 seconds, as with a person. Both ended within milliseconds, and the
+  refusal stayed in the profile. Give a script the permission with `grant_permissions`, or refuse all
+  with the switch `--deny-permission-prompts`.
+- abs adds no noise to audio by default: a page could find it with a constant signal. A profile
+  turns it on with `{"noise": true}` in its identity keys, with an older abs with
+  `{"disable_spoofing": null}`.
+- abs 159.0.8154.113-1 adds no noise to the canvas and WebGL of a profile that shows a Mac model on a
+  Mac. Profiles with the real hardware of the computer and those with a Windows or Linux device keep
+  it. The canvas of every profile changes once with this abs.
+- abs 159.0.8154.113-1 closes more traces of the computer by itself, and the app no longer starts it
+  with switches for them. An own build of abs from the settings has the abilities of its version, as
+  its `abs.app` states it.
+- **Reset browser data** and the delete of a profile take the cache of compiled shaders with them,
+  which abs 159.0.8154.113-1 keeps for each profile in the cache folder of macOS.
+- **Reset browser data takes a new exit IP too**, where the proxy has one to give: another session or
+  another port. It does not wait for the proxy. A proxy with one IP, a mobile proxy and a session id
+  of your own in the login stay as they are.
+- A new IP of a mobile proxy changes it for all its profiles, so the local API and the command line
+  refuse it while others are open and name them.
+- A rotation waits until the proxy has a new exit IP and says when it has not changed.
+- **Logins without an expiry date stay after a restart.** Many sites keep the login in a cookie that
+  Chrome deletes at its next start, so a profile was logged out there each time. A profile now goes
+  on with its last session, as with "Continue where you left off" in Chrome. On Windows and Linux
+  the first start of a profile turns that setting on.
+- **Scripts on the relay `/cdp/<profile>` run in a world of their own.** `evaluate`,
+  `add_init_script` and exposed functions see the document, but not the JavaScript variables of the
+  page, with patchright too. Console events have only text, `pageerror` events do not come,
+  `set_viewport_size` and `emulate_media` have no effect, `Debugger.enable` answers with an error.
+  `/cdp/<profile>?raw=true` is the relay of before. `cdp_url` has no filter.
+- **Dialogs wait like in a real browser.** `alert`, `confirm`, `prompt` and "Leave site?" stay open
+  in the window of a profile started from the app until you answer them. In the library and without
+  a window a dialog that no `dialog` listener takes closes after 1–3 seconds, 4–6 with a CDP port.
+  Before, each closed in a few milliseconds, which a page can measure.
+- Pages see the theme, contrast and reduced motion of the system. Before, they saw the light theme
+  on a dark system. `page.emulate_media` still changes them.
+- Library: `context.service_workers` lists only the workers of extensions, and screenshots keep the
+  text cursor unless `caret='hide'`: a page could notice both.
+
+### Fixed
+
+- The first script of a page knows the window: `outerWidth` was often 0, a sign of a browser without a
+  window. It is 0 only where Chrome has it too, such as after a reload. Needs abs 159.0.8154.113-1.
+- Popups open in the size that the page asked for. The size of the profile window went to every window:
+  a sign-in popup of 500×400 opened at 1536×930. Without a window a Mac profile has its whole screen,
+  popups were cut to a quarter of it.
+- On a Mac the first window of a new Windows or Linux profile opens at a place of its own, it was one
+  place for all of them. Without a window it opens where Chrome opens it on such a PC.
+- Without a window the first paint of a page comes together with its text, as in a window.
+- Sines and cosines of a Windows or Linux device have the last digits of such a PC and not of a Mac, in
+  `DOMMatrix`, on the canvas and in CSS. Its text is no longer hyphenated with the dictionaries of macOS.
+  Links have `hrefTranslate`, as in Google Chrome. The CSS color `SelectedItem` no longer shows the
+  highlight color of your Mac. All with abs 159.0.8154.113-1.
+- `grant_permissions` refused every permission outside its list, which a page can read. It now leaves
+  the others alone, in the library and through the relay.
+- When no other Mac is left for a new macOS profile, it repeats a model with another version of macOS or
+  another Dock.
+- An upgrade of 1.x profiles that was stopped in the middle goes on without double profiles, and two
+  programs that start at once convert them once.
+- A failed download of abs leaves no files on the disk. The app checks the free space before it
+  downloads abs, an update keeps the build that a profile runs from, and two programs no longer install
+  abs at once.
+- Docker: a profile that was open when its container was replaced did not start in the next one, and two
+  containers on one volume could open one profile at once. Now the next container opens it, a second one
+  gets an error with the name of the first, and `docker stop` closes the browsers: the last logins stay.
+- Windows: `install.ps1` asks to quit the app while it is open. Windows does not replace the files of a
+  running program.
+- On a Mac with Apple silicon `install.sh` could take a Python for Intel, such as one that Homebrew left
+  from an older Mac. Google Chrome then ran through Rosetta: it started 4 seconds later, and pages got
+  another audio value than from Google Chrome on the same Mac. Run `install.sh` again to move to the right
+  Python, the update button keeps the old one. The audio value of Google Chrome profiles changes then,
+  abs and Chromium profiles stay as they are.
+- Without a proxy a profile leaves an IPv6 address that does not answer as soon as Google Chrome does, and
+  not after 300 ms.
+- Windows devices of abs on a Mac lacked over 20 fonts of a new PC: Calibri Light, Yu Gothic Light, Sitka
+  Banner and other faces that Windows 10 and 11 install by themselves. iphey.com called such a
+  profile unreliable. Sans Serif Collection shows up from Windows 11, SimSun-ExtG only on 24H2.
+- Chrome and Chromium behind a proxy sent DNS lookups of some hosts past it, such as those of
+  WebRTC servers. abs connected to the DNS services of Google and Cloudflare past it when the
+  system uses their servers.
+- Cookies of the last 30 seconds were lost when Chromium quit by itself, as with Cmd+Q, and now and
+  then on Ctrl+C in a terminal. The app now waits until the browser has saved everything.
+- On a Mac a switch of a profile between Chromium and Chrome or abs deleted all its cookies. They
+  and saved passwords now move to the other browser.
+- Tabs opened in the last second before a stop are saved, and a window with many tabs no longer saves
+  only part of them while it closes.
+- A `data_path` or `--data` with `..` in it made abs show the real computer instead of the identity
+  of the profile.
+- Logs could hold the password of a proxy in the text of an error, and the token of the app from a
+  mistyped address. Files that 2.10 wrote into `logs/` of the data folder can still have such passwords:
+  delete them before you show them to somebody.
+- Two programs that changed the proxies or one profile at once, the GUI and a script, lost each
+  other's changes, and a proxy that a script gave to a profile was not used by the open GUI: the
+  browser started on the real IP. A broken `proxies.json` or `settings.json` is set aside with the
+  ending `.broken-…`.
+- Windows: the list of time zones in the editor was empty.
+- Delete refuses while the profile is open in another program, as Reset does. Before, it deleted the
+  data under the open browser.
+- `humanize` in a window lost the first letters after `goto`: Chrome drops keys and clicks that come
+  before the first paint of a page. It now waits for that paint.
+- `humanize` on a Mac: `fill()` of a Windows or Linux profile wrote after the old text of a field in
+  place of it.
+- The first `run.sh` after an update from 1.x stopped with `venv/bin/python3: No such file or directory`,
+  or took the old Python of macOS where a newer one is installed. `run.bat` picks a new enough one too.
+- Two starts of a profile at once and a stop: the second start opened the browser after the stop.
+- An error of a rotation link showed the link with its key.
+- Library: `new_ip=True` on a proxy that has no other IP did nothing without a word, now it warns.
+- Stop and Delete work while a profile starts, a start right after a stop waits for the old browser,
+  and a cancelled start leaves no process behind.
+- Tabs that failed to load are saved with their address, not as an error page.
+- Windows devices show the WebGL limits and extensions of Direct3D 11, the font Marlett and
+  `navigator.cpuPerformance` of their processor, and no `BarcodeDetector`. Linux ones have no
+  Web Bluetooth, `navigator.share` and AAC encoder.
+- `go_back` and `go_forward` ended with a timeout when Chrome took the page from its back/forward
+  cache.
+- The service worker of a site stops when it is idle, as without automation.
+- `monospace` is Menlo and not Courier in Chrome without a window on a Mac.
+- A CDP client can answer dialogs of a profile without a window: the app closed them first.
+- The first tab has focus without a window.
+- `humanize`: `fill` works for date, color and range fields, raises an error for a read-only one, and
+  types a line break as Shift+Enter, so a chat does not send half of the message.
+
 ## [2.10.0] - 2026-12-18
 
 ### Added

@@ -206,7 +206,7 @@ class SiteRunner:
         results_path: Path = self.out_path / 'results.json'
         results: list[dict] = []
         if only and results_path.exists():
-            results = [result for result in json.loads(results_path.read_text()) if result['id'] not in only]
+            results = [result for result in json.loads(results_path.read_text(encoding='utf-8')) if result['id'] not in only]
         if not only or 'probe' in only:
             results.append(await self.run_probe())
             print(f"[probe] {results[-1]['verdict']}", flush=True)
@@ -218,6 +218,6 @@ class SiteRunner:
             results.append(result)
             status: str = result['verdict'] if result['ok'] else f"ERROR {result.get('error')}"
             print(f'[{spec.id}] {status} ({result["duration_s"]} s)', flush=True)
-            results_path.write_text(json.dumps(results, indent=1, ensure_ascii=False))
-        results_path.write_text(json.dumps(results, indent=1, ensure_ascii=False))
+            results_path.write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding='utf-8')
+        results_path.write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding='utf-8')
         return results

@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from antidetect import install
-from antidetect.constants import UPDATED_TO_ENV, UPDATER_PATH
+from antidetect import __version__, install
+from antidetect.constants import REOPEN_ENV, UPDATED_TO_ENV, UPDATER_PATH
 from antidetect.install import Installation, ShortcutError
 from antidetect.structures import InstallKind
 from antidetect.updater import Updater
@@ -122,6 +122,30 @@ def test_macos_shortcut_is_app_bundle(monkeypatch: pytest.MonkeyPatch, tmp_path:
     assert installation.remove_shortcuts() == []
 
 
+@pytest.mark.parametrize('is_own', [True, False])
+def test_app_bundle_follows_update(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    gui_script: Path,
+    is_own: bool,
+):
+    """После обновления приложение в ~/Applications получает новую иконку и версию, чужое не трогается."""
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    installation = Installation()
+    installation.refresh_app_bundle()
+    assert not (tmp_path / 'Applications').exists()
+    script_path = gui_script if is_own else tmp_path / 'venv' / 'bin' / 'antidetect-gui'
+    contents_path = installation._write_app_bundle(script_path) / 'Contents'
+    icon_path = contents_path / 'Resources' / 'antidetect.icns'
+    icon_path.write_bytes(b'icon of 2.10')
+    (contents_path / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleShortVersionString': '2.10.0'}))
+    installation.refresh_app_bundle()
+    info = plistlib.loads((contents_path / 'Info.plist').read_bytes())
+    assert (info['CFBundleShortVersionString'] == __version__) is is_own
+    assert (icon_path.read_bytes() != b'icon of 2.10') is is_own
+
+
 def test_windows_shortcut_quotes_path(monkeypatch: pytest.MonkeyPatch, gui_script: Path):
     """Ярлыки Windows пишет PowerShell: путь в одинарных кавычках, апостроф из имени пользователя удваивается."""
     scripts = []
@@ -227,9 +251,10 @@ def test_start_argv_reopens_bundle(
     bundle_path = tmp_path / 'Applications' / 'AntidetectBrowserSolution.app'
     if has_bundle:
         bundle_path.mkdir(parents=True)
-    argv = Installation().determine_start_argv('2.2.0')
+    argv = Installation().determine_start_argv({UPDATED_TO_ENV: '2.2.0', REOPEN_ENV: '1a2b3c4d'})
     if opens_bundle:
-        assert argv == ['open', '-n', '--env', f'{UPDATED_TO_ENV}=2.2.0', str(bundle_path)]
+        environment = ['--env', f'{UPDATED_TO_ENV}=2.2.0', '--env', f'{REOPEN_ENV}=1a2b3c4d']
+        assert argv == ['open', '-n', *environment, str(bundle_path)]
     else:
         assert argv == [sys.executable, '/tools/antidetect/bin/antidetect-gui']
 
@@ -275,12 +300,13 @@ def test_update_waits_for_app_to_quit(monkeypatch: pytest.MonkeyPatch, tmp_path:
     """Помощник ждёт, пока приложение закроется: до закрытия его трубы ни обновления, ни запуска."""
     marker_path = tmp_path / 'started'
     log_path = tmp_path / 'update.log'
-    monkeypatch.setattr(Installation, 'determine_start_argv', lambda self, version: make_marker_argv(marker_path))
+    monkeypatch.setattr(Installation, 'determine_start_argv', lambda self, env: make_marker_argv(marker_path))
     installation = Installation()
     installation.start_update(
         update_argv=[sys.executable, '-c', 'print("upgraded")'],
         version='2.2.0',
         log_path=log_path,
+        profile_ids=[],
     )
     time.sleep(1.0)
     assert not log_path.exists()
@@ -315,12 +341,17 @@ def test_update_plan_is_json(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
             commands.append(command)
 
     monkeypatch.setattr(install.subprocess, 'Popen', FakePopen)
-    monkeypatch.setattr(Installation, 'determine_start_argv', lambda self, version: ['start', version])
-    Installation().start_update(update_argv=['uv', 'tool', 'upgrade', 'antidetect'], version='2.2.0', log_path=tmp_path / 'update.log')
+    monkeypatch.setattr(Installation, 'determine_start_argv', lambda self, env: ['start', env[UPDATED_TO_ENV]])
+    Installation().start_update(
+        update_argv=['uv', 'tool', 'upgrade', 'antidetect'],
+        version='2.2.0',
+        log_path=tmp_path / 'update.log',
+        profile_ids=['1a2b3c4d', '5e6f7a8b'],
+    )
     command = commands[0]
     assert command[:3] == [sys.executable, '-I', str(UPDATER_PATH)]
     plan = json.loads(command[3])
     assert plan['update'] == ['uv', 'tool', 'upgrade', 'antidetect']
     assert plan['start'] == ['start', '2.2.0']
-    assert plan['env'] == {UPDATED_TO_ENV: '2.2.0'}
+    assert plan['env'] == {UPDATED_TO_ENV: '2.2.0', REOPEN_ENV: '1a2b3c4d,5e6f7a8b'}
     assert plan['log_path'] == str(tmp_path / 'update.log')

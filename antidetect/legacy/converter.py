@@ -138,36 +138,40 @@ class LegacyConverter:
 
         return self.store.save_profile(profile)
 
-    def convert(self) -> list[Profile]:
+    def _find_converted_profiles(self) -> dict[str, Profile]:
         """
-        Convert the 1.x profiles not converted yet and return the new profiles.
+        Find the profiles made of 1.x ones by their old names, '.../user_data/work' -> 'work'.
         """
-        if not self.pickle_path.exists():
-            return []
+        return {
+            Path(profile.data_dir or profile.name).name: profile
+            for profile in self.store.profile_by_id.values()
+            if profile.legacy
+        }
 
-        # 1.x saved with pickle.dump(profiles, open('profiles.pkl', 'wb')): a crash cut the file.
-        try:
-            legacy_by_name: dict[str, object] = self._load_legacy_profiles()
-
-        except (pickle.UnpicklingError, EOFError) as error:
-            logger.error(
-                'Skipping unreadable 1.x profiles',
-                path=str(self.pickle_path),
-                error=str(error),
-            )
-            return []
-
+    def _convert_missing(
+        self,
+        legacy_by_name: dict[str, object],
+    ) -> list[Profile]:
+        """
+        Convert the 1.x profiles that no start has converted and return the new profiles.
+        """
         state: LegacyState = self._load_state()
+        profile_by_old_name: dict[
+            str,
+            Profile,
+        ] = self._find_converted_profiles()
         converted: list[Profile] = []
         for name, legacy_profile in legacy_by_name.items():
             if name in state.profile_id_by_name:
                 continue
 
+            profile: Profile | None = profile_by_old_name.get(name)
             try:
-                profile: Profile = self._convert_profile(
-                    name=name,
-                    legacy_profile=legacy_profile,
-                )
+                if not profile:
+                    profile = self._convert_profile(
+                        name=name,
+                        legacy_profile=legacy_profile,
+                    )
 
             except Exception:
                 logger.exception('Failed to convert a 1.x profile', profile=name)
@@ -192,3 +196,25 @@ class LegacyConverter:
         logger.info('Converted 1.x profiles', count=len(converted), path=str(self.pickle_path))
 
         return converted
+
+    def convert(self) -> list[Profile]:
+        """
+        Convert the 1.x profiles not converted yet and return the new profiles.
+        """
+        if not self.pickle_path.exists():
+            return []
+
+        # 1.x saved with pickle.dump(profiles, open('profiles.pkl', 'wb')): a crash cut the file.
+        try:
+            legacy_by_name: dict[str, object] = self._load_legacy_profiles()
+
+        except (pickle.UnpicklingError, EOFError) as error:
+            logger.error(
+                'Skipping unreadable 1.x profiles',
+                path=str(self.pickle_path),
+                error=str(error),
+            )
+            return []
+
+        with self.store.lock_folder():
+            return self._convert_missing(legacy_by_name)

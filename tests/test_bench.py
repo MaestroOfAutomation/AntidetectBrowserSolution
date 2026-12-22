@@ -4,6 +4,7 @@ import subprocess
 
 import pytest
 
+from bench.checks import Check, check_cdp_leaks, check_surface
 from bench.report import FAIL, GRADERS, PASS, SITE_TITLES, WARN, grade
 from bench.sites import HELPERS, SITES
 
@@ -47,3 +48,30 @@ def test_scripts_compile():
     result = subprocess.run(['node', '-'], input=program, capture_output=True, text=True, encoding='utf-8', timeout=30)
 
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(('leaks', 'is_passed'), [
+    ({'inheritedStack': 0, 'builtinGetter': 0, 'tableMs': 0.03}, True),
+    ({'inheritedStack': 1, 'builtinGetter': 0, 'tableMs': 0.03}, False),
+    ({'inheritedStack': 0, 'builtinGetter': 0, 'tableMs': 10.5}, False),
+])
+def test_cdp_leak_check(leaks: dict[str, float], is_passed: bool):
+    """Сработавшая ловушка или медленный console.table — у страницы есть клиент с Runtime.enable."""
+    checks: list[Check] = []
+    check_cdp_leaks(check_id='cdp_runtime_leak_absent', leaks=leaks, checks=checks)
+    assert [check.passed for check in checks] == [is_passed]
+
+
+@pytest.mark.parametrize(('brand', 'major', 'has_trials', 'passed'), [
+    ('Google Chrome', 159, True, [True, True, True]),
+    ('Google Chrome', 159, False, [False, False, True]),
+    ('Google Chrome', 156, False, [True, True, True]),
+    ('Chromium', 159, False, []),
+])
+def test_surface_as_in_google_chrome(brand: str, major: int, has_trials: bool, passed: list[bool]):
+    """Что живой Chrome показывает странице, зависит от его версии, а настоящий Chromium живёт без исследований Google."""
+    main = {'ua': f'Chrome/{major}.0.0.0', 'uaData': {'brands': [{'brand': brand, 'version': str(major)}]}}
+    surface = {'fence': not has_trials, 'globalPrivacyControl': has_trials, 'hrefTranslate': True}
+    checks: list[Check] = []
+    check_surface(main=main, surface=surface, checks=checks)
+    assert [check.passed for check in checks] == passed

@@ -1,0 +1,678 @@
+from collections.abc import Callable
+from functools import partial
+
+from nicegui import background_tasks, ui
+
+from antidetect.constants import OWN_EXIT_KINDS
+from antidetect.gui.autosave import Autosave
+from antidetect.gui.constants import (
+    NO_PROXY_TEXT,
+    PROXY_DELETED_TEXT,
+    PROXY_FORMAT_ERROR,
+    PROXY_LIST_ERROR,
+    PROXY_PASTE_PLACEHOLDER,
+    SINGLE_EXIT_TEXT,
+    STICKY_TEMPLATE_HINT,
+    STICKY_TEMPLATE_PLACEHOLDER,
+    TYPED_PROXY_FIELDS,
+)
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.rows import RowGenerator
+from antidetect.gui.slots import PROXY_OPTION_LABEL, PROXY_OPTION_SLOT
+from antidetect.gui.state import GuiState
+from antidetect.gui.structures import FormValues, ProfileForm, ProxyForm
+from antidetect.gui.widgets import (
+    Buttons,
+    ConfirmDialog,
+    PropertySheet,
+    SaveStatus,
+    TagsField,
+    Toast,
+)
+from antidetect.proxy import ProxyFormatError
+from antidetect.proxy_family import ProxyFamilies
+from antidetect.sticky import StickySessionError, StickyTemplateError
+from antidetect.store import ProxyNotFoundError, Store
+from antidetect.structures import (
+    Proxy,
+    ProxyCheck,
+    ProxyEntry,
+    StickyState,
+)
+
+
+class ProxyActions:
+    """
+    Check, rotation and picker texts of saved proxies for every page.
+    """
+
+    def __init__(self, state: GuiState):
+        self.state: GuiState = state
+        self.store: Store = state.manager.store
+        self.families: ProxyFamilies = state.families
+        self.rows: RowGenerator = RowGenerator(state)
+        self.formatter: Formatter = Formatter()
+
+    async def check(self, proxy_id: str) -> ProxyEntry | None:
+        """
+        Check a proxy while its row shows the spinner, None when it was deleted meanwhile.
+        """
+        self.state.checking_proxy_ids.add(proxy_id)
+        self.state.mark_changed()
+        try:
+            return await self.state.manager.check_proxy(proxy_id)
+
+        except ProxyNotFoundError:
+            return None
+
+        finally:
+            self.state.checking_proxy_ids.discard(proxy_id)
+            self.state.mark_changed()
+
+    async def _rotate(self, proxy_id: str, with_open_profiles: bool):
+        """
+        Call the rotation link of a proxy and report the new exit IP.
+        """
+        self.state.checking_proxy_ids.add(proxy_id)
+        self.state.mark_changed()
+        try:
+            entry: ProxyEntry = await self.state.manager.rotate_proxy(
+                proxy_id=proxy_id,
+                with_open_profiles=with_open_profiles,
+            )
+
+        except (StickySessionError, ProxyNotFoundError) as error:
+            Toast.error(str(error))
+            return
+
+        finally:
+            self.state.checking_proxy_ids.discard(proxy_id)
+            self.state.mark_changed()
+        Toast.show(f'New exit IP {entry.check.geo.ip}.')
+
+    async def rotate(self, proxy_id: str):
+        """
+        Change the exit IP of a proxy, after a question when browsers work through it.
+        """
+        names: list[str] = [
+            profile.name
+            for profile in self.state.manager.list_open_profiles(proxy_id)
+        ]
+        if not names:
+            await self._rotate(proxy_id=proxy_id, with_open_profiles=False)
+            return
+
+        noun: str = 'open profile' if len(names) == 1 else 'open profiles'
+        ConfirmDialog.show(
+            title='Change the IP now?',
+            text=f'{len(names)} {noun} will get the new IP: {self.formatter.names(names)}.',
+            button_title='New IP',
+            on_confirm=partial(
+                self._rotate,
+                proxy_id=proxy_id,
+                with_open_profiles=True,
+            ),
+            is_danger=False,
+        )
+
+    def generate_options(self, proxy_id: str) -> dict[str, str]:
+        """
+        Generate the proxy picker: no proxy first, a deleted proxy that is picked last.
+        """
+        options: dict[str, str] = {'': 'No proxy'}
+        entries: list[ProxyEntry] = sorted(
+            self.store.list_proxies(),
+            key=lambda entry: (
+                self.families.determine_kind(entry) not in OWN_EXIT_KINDS
+            ),
+        )
+        for entry in entries:
+            options[entry.proxy_id] = self.formatter.describe_proxy(
+                entry=entry,
+                proxy=self.store.parse_proxy(entry),
+                exits_text=self.rows.describe_exits(entry),
+            )
+        # ui.select turns a value missing from its options into None: the profile lost its proxy.
+        options.setdefault(proxy_id, 'Deleted proxy')
+
+        return options
+
+
+class ProxyEditDialog:
+    """
+    Dialog with the address, label, tags and rotation link of a proxy, saved as they change.
+    """
+
+    def __init__(
+        self,
+        state: GuiState,
+        on_changed: Callable[[], None] | None = None,
+    ):
+        self.state: GuiState = state
+        self.store: Store = state.manager.store
+        self.actions: ProxyActions = ProxyActions(state)
+        self.formatter: Formatter = Formatter()
+        self.on_changed: Callable[[], None] | None = on_changed
+        self.proxy_id: str = ''
+        self.form: ProxyForm = ProxyForm()
+        self.tags_field: TagsField = TagsField(self.form)
+        self.address: str = ''
+        self.address_input: ui.input | None = None
+        self.rotate_input: ui.input | None = None
+        self.template_input: ui.input | None = None
+        self.state_line: ProxyStateLine | None = None
+        self.exits_label: ui.label | None = None
+        self.dialog: ui.dialog | None = None
+        self.timer: ui.timer | None = None
+        self.autosave: Autosave = Autosave(
+            read=self._read,
+            write=self._write,
+            load=self._load,
+            typed_fields=TYPED_PROXY_FIELDS,
+        )
+        self.save_status: SaveStatus = SaveStatus(self.autosave)
+
+    def _find_address_problem(self) -> str:
+        """
+        Return why the entered address cannot be saved.
+        """
+        try:
+            proxy: Proxy = self.store.parser.parse(self.address)
+
+        except ProxyFormatError:
+            return PROXY_FORMAT_ERROR
+
+        is_taken: bool = any(
+            self.store.parse_proxy(entry) == proxy
+            for entry in self.store.list_proxies()
+            if entry.proxy_id != self.proxy_id
+        )
+
+        return 'Another saved proxy has this address.' if is_taken else ''
+
+    def _find_template_problem(self) -> str:
+        """
+        Return why the session template of the form cannot be saved.
+        """
+        template: str = (self.form.sticky_template or '').strip()
+        try:
+            if template:
+                self.state.manager.sticky.check_template(template)
+
+        except StickyTemplateError as error:
+            return f'{error}.'
+
+        return ''
+
+    def _read(self) -> FormValues:
+        """
+        Read the valid fields of the form and the reasons why the others are not.
+        """
+        rotate_url: str = (self.form.rotate_url or '').strip()
+        values: dict[str, object] = {
+            'label': (self.form.label or '').strip(),
+            'tags': list(self.form.tags),
+        }
+        problems: dict[str, str] = {}
+        address_problem: str = self._find_address_problem()
+        if address_problem:
+            problems['url'] = address_problem
+        else:
+            values['url'] = self.store.parser.parse(self.address).url
+        if rotate_url and not rotate_url.startswith(('http://', 'https://')):
+            problems['rotate_url'] = 'The rotation link starts with http:// or https://.'
+        else:
+            values['rotate_url'] = rotate_url or None
+        template_problem: str = self._find_template_problem()
+        if template_problem:
+            problems['sticky_template'] = template_problem
+        else:
+            values['sticky_template'] = (self.form.sticky_template or '').strip() or None
+
+        return FormValues(values=values, problems=problems)
+
+    def _write(self, changes: dict[str, object]) -> dict[str, object]:
+        """
+        Save changed fields and return the values before.
+        """
+        entry: ProxyEntry = self.store.get_proxy(self.proxy_id)
+        self.store.update_proxy(proxy_id=self.proxy_id, changes=changes)
+        self.state.mark_changed()
+        if 'url' in changes:
+            ui.timer(0.0, self.state_line.check, once=True)
+
+        return {name: getattr(entry, name) for name in changes}
+
+    def _load(self, names: set[str]):
+        """
+        Put saved fields back into the form.
+        """
+        entry: ProxyEntry = self.store.get_proxy(self.proxy_id)
+        if 'url' in names:
+            self.address = self.form.text = entry.url
+        if 'label' in names:
+            self.form.label = entry.label
+        if 'tags' in names:
+            self.form.tags = list(entry.tags)
+        if 'rotate_url' in names:
+            self.form.rotate_url = entry.rotate_url or ''
+        if 'sticky_template' in names:
+            self.form.sticky_template = entry.sticky_template or ''
+
+    def _show_problems(self):
+        """
+        Show the reasons under the fields that are not saved.
+        """
+        self.address_input.error = self.autosave.problems.get('url')
+        self.rotate_input.error = self.autosave.problems.get('rotate_url')
+        self.template_input.error = self.autosave.problems.get('sticky_template')
+        exits_text: str = self.actions.rows.describe_exits(
+            self.store.get_proxy(self.proxy_id),
+        )
+        self.exits_label.set_text(f'{exits_text or SINGLE_EXIT_TEXT}.')
+        self.save_status.show()
+
+    def _save(self):
+        """
+        Save the form now and show its state.
+        """
+        self.autosave.flush()
+        self._show_problems()
+
+    def _accept_address(self):
+        """
+        Take the typed address on Enter, blur and close.
+        """
+        self.address = self.form.text or ''
+        self._save()
+
+    def _save_if_due(self):
+        """
+        Save the form when a change is due, close when the proxy was deleted.
+        """
+        if self.proxy_id not in self.store.proxy_by_id:
+            self.dialog.close()
+            return
+
+        self.autosave.save_if_due()
+        self._show_problems()
+
+    def _finish(self):
+        """
+        Save the last edits after the dialog closes.
+        """
+        if self.dialog.value:
+            return
+
+        self.timer.cancel()
+        self.tags_field.take_typed()
+        if self.proxy_id in self.store.proxy_by_id:
+            self._accept_address()
+        self.state.forget_form(self.autosave)
+        if self.on_changed:
+            self.on_changed()
+
+    def _describe_users(self) -> str:
+        """
+        Return who uses the proxy: 'Used by Shop DE, Ads US and 3 more.'.
+        """
+        names: list[str] = [
+            profile.name
+            for profile in self.store.group_profiles_by_proxy().get(
+                self.proxy_id,
+                [],
+            )
+        ]
+
+        return f'Used by {self.formatter.names(names)}.' if names else 'No profile uses it.'
+
+    def _add_fields(self):
+        """
+        Add the fields of the proxy.
+        """
+        with PropertySheet.add_row('Address'):
+            self.address_input = ui.input().bind_value(self.form, 'text').classes('mono')
+            PropertySheet.name_control(control=self.address_input, title='Address')
+            self.address_input.on('blur', self._accept_address)
+            self.address_input.on('keydown.enter', self._accept_address)
+            self.state_line = ProxyStateLine(
+                state=self.state,
+                get_proxy_id=lambda: self.proxy_id,
+            )
+            self.state_line.render()
+            self.exits_label = ui.label().classes('hint')
+        with PropertySheet.add_row('Label'):
+            label_input: ui.input = ui.input(placeholder='Mobile DE #3')
+            label_input.bind_value(self.form, 'label')
+            PropertySheet.name_control(control=label_input, title='Label')
+        with PropertySheet.add_row('Tags'):
+            self.tags_field.render()
+        with PropertySheet.add_row('Rotation link'):
+            self.rotate_input = ui.input(placeholder='https://provider.example/rotate?key=…')
+            self.rotate_input.bind_value(self.form, 'rotate_url')
+            PropertySheet.name_control(control=self.rotate_input, title='Rotation link')
+            ui.label('A link of a mobile proxy that changes its exit IP.').classes('hint')
+
+    def _is_template_needed(self) -> bool:
+        """
+        Check if a profile of the proxy keeps one IP and the app does not know its login format.
+        """
+        if self.store.get_proxy(self.proxy_id).sticky_template:
+            return True
+
+        return any(
+            self.state.manager.sticky.describe(profile).state
+            is StickyState.UNKNOWN
+            for profile in self.store.group_profiles_by_proxy().get(
+                self.proxy_id,
+                [],
+            )
+        )
+
+    def _add_template(self, is_open: bool):
+        """
+        Add the login format of the provider for profiles that keep one IP, folded.
+        """
+        toggle_line: ui.element = ui.element('div').classes('sheet-line')
+        with ui.element('div').classes('sheet') as template_sheet:
+            with PropertySheet.add_row('Session template'):
+                self.template_input = ui.input(
+                    placeholder=STICKY_TEMPLATE_PLACEHOLDER,
+                )
+                self.template_input.bind_value(self.form, 'sticky_template').classes('mono')
+                PropertySheet.name_control(control=self.template_input, title='Session template')
+                self.template_input.on('blur', self._save)
+                ui.label(STICKY_TEMPLATE_HINT).classes('hint')
+        with toggle_line:
+            PropertySheet.add_toggle(
+                title='Session template',
+                sheet=template_sheet,
+                is_open=is_open,
+            )
+            ui.label('Experimental').classes('hint')
+
+    def show(self, proxy_id: str, is_template_open: bool = False):
+        """
+        Show the dialog of a proxy.
+        """
+        self.proxy_id = proxy_id
+        self._load({'url', 'label', 'tags', 'rotate_url', 'sticky_template'})
+        with ui.dialog() as self.dialog, ui.card().props('flat').classes('dialog'):
+            with ui.element('div').classes('sheet-line w-full'):
+                ui.label('Proxy').classes('dialog-title')
+                self.save_status.render()
+            with ui.element('div').classes('sheet'):
+                self._add_fields()
+                self._add_template(
+                    is_template_open or self._is_template_needed(),
+                )
+            ui.label(self._describe_users()).classes('hint')
+            with ui.element('div').classes('dialog-buttons'):
+                Buttons.default('Close', on_click=self.dialog.close)
+            self.timer = ui.timer(0.25, self._save_if_due)
+        self.autosave.accept()
+        self._show_problems()
+        self.state.autosaves.append(self.autosave)
+        ui.context.client.on_delete(
+            lambda: self.state.forget_form(self.autosave),
+        )
+        self.dialog.on_value_change(self._finish)
+        self.dialog.open()
+
+
+class ProxyStateLine:
+    """
+    Last check of a proxy in words with the button that checks it again.
+    """
+
+    def __init__(self, state: GuiState, get_proxy_id: Callable[[], str]):
+        self.state: GuiState = state
+        self.store: Store = state.manager.store
+        self.actions: ProxyActions = ProxyActions(state)
+        self.formatter: Formatter = Formatter()
+        self.get_proxy_id: Callable[[], str] = get_proxy_id
+        self.note: str = ''
+        self.empty_text: str = NO_PROXY_TEXT
+        self.label: ui.label | None = None
+        self.check_button: ui.button | None = None
+
+    def _show_text(self, text: str, tone: str):
+        """
+        Show a text in a tone.
+        """
+        self.label.set_text(text)
+        self.label.classes(replace=tone)
+
+    def is_checking(self) -> bool:
+        """
+        Check if the picked proxy is checked now.
+        """
+        return self.get_proxy_id() in self.state.checking_proxy_ids
+
+    def find_check(self, entry: ProxyEntry) -> ProxyCheck | None:
+        """
+        Return the last check to show.
+        """
+        return entry.check
+
+    def show(self):
+        """
+        Show the state of the picked proxy.
+        """
+        proxy_id: str = self.get_proxy_id()
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(proxy_id)
+        is_checking: bool = self.is_checking()
+        self.check_button.set_visibility(bool(entry) and not is_checking)
+        if not proxy_id:
+            self._show_text(text=self.empty_text, tone='hint')
+            return
+
+        if not entry:
+            self._show_text(text=PROXY_DELETED_TEXT, tone='bad')
+            return
+
+        if is_checking:
+            self._show_text(text='Checking…', tone='hint')
+            return
+
+        check: ProxyCheck | None = self.find_check(entry)
+        is_failed: bool = bool(check and not check.is_ok)
+        text: str = self.formatter.describe_check(check)
+        if self.note:
+            text = f'{self.note} {text}'
+        self._show_text(text=text, tone='bad' if is_failed else 'hint')
+        self.check_button.set_text('Check again' if is_failed else 'Check')
+
+    async def check(self):
+        """
+        Check the picked proxy now.
+        """
+        await self.actions.check(self.get_proxy_id())
+        self.show()
+
+    def render(self):
+        """
+        Add the line to the current container.
+        """
+        with ui.element('div').classes('sheet-line'):
+            self.label = ui.label()
+            self.check_button = Buttons.link('Check', on_click=self.check)
+        self.show()
+
+
+class ProxyField:
+    """
+    Picker of the saved proxies with the paste field and the last check.
+    """
+
+    def __init__(self, state: GuiState, form: ProfileForm):
+        self.state: GuiState = state
+        self.store: Store = state.manager.store
+        self.form: ProfileForm = form
+        self.actions: ProxyActions = ProxyActions(state)
+        self.is_pasted: bool = False
+        self.options: dict[str, str] = {}
+        self.picker_line: ui.element | None = None
+        self.select: ui.select | None = None
+        self.menu_button: ui.button | None = None
+        self.menu: ui.menu | None = None
+        self.paste_input: ui.input | None = None
+        self.state_line: ProxyStateLine = ProxyStateLine(
+            state=state,
+            get_proxy_id=lambda: self.form.proxy_id or '',
+        )
+
+    @property
+    def typed_text(self) -> str:
+        """
+        Return the text of the paste field that is not a saved proxy yet.
+        """
+        return (self.paste_input.value or '').strip()
+
+    def refresh(self):
+        """
+        Show the saved proxies and the last check again after a change of them.
+        """
+        options: dict[str, str] = self.actions.generate_options(self.form.proxy_id or '')
+        if options != self.options:
+            self.options = options
+            self.select.set_options(dict(options), value=self.form.proxy_id)
+        self.menu_button.set_visibility(
+            self.form.proxy_id in self.store.proxy_by_id,
+        )
+        self.state_line.show()
+
+    def _show_picked(self):
+        """
+        Show the check of a proxy after the pick of it.
+        """
+        self.state_line.note = ''
+        self.refresh()
+
+    def _add_pasted(self) -> bool:
+        """
+        Save the text of the paste field and pick it, False when it is not a proxy.
+        """
+        if not self.typed_text:
+            self.paste_input.error = None
+            return True
+
+        try:
+            proxy: Proxy = self.store.parser.parse(self.typed_text)
+
+        except ProxyFormatError:
+            self.paste_input.error = PROXY_FORMAT_ERROR
+            return False
+
+        known_ids: set[str] = set(self.store.proxy_by_id)
+        entry: ProxyEntry = self.store.add_proxies(proxies=[proxy], tags=[])[0]
+        self.paste_input.error = None
+        self.paste_input.set_value('')
+        self.form.proxy_id = entry.proxy_id
+        self.state.mark_changed()
+        self.refresh()
+        if entry.proxy_id in known_ids:
+            self.state_line.note = 'Already saved, picked it.'
+            self.state_line.show()
+        else:
+            background_tasks.create(self.state_line.check())
+
+        return True
+
+    def take_typed(self) -> bool:
+        """
+        Take the typed proxy before the form ends, False with the focus on a text that is not one.
+        """
+        # Trap: q-input emits 'blur' after the 'click' that took its focus.
+        is_taken: bool = self._add_pasted()
+        if not is_taken:
+            self.paste_input.run_method('focus')
+
+        return is_taken
+
+    def _mark_paste(self, line_count: int):
+        """
+        Remember that the next text of the field is a paste, refuse a list of proxies.
+        """
+        self.is_pasted = line_count == 1
+        if line_count > 1:
+            self.paste_input.error = PROXY_LIST_ERROR
+
+    def _add_after_paste(self):
+        """
+        Take a pasted proxy at once, a typed one waits for Enter or the next field.
+        """
+        if self.is_pasted:
+            self.is_pasted = False
+            self._add_pasted()
+        elif not self.paste_input.value:
+            self.paste_input.error = None
+
+    def _open_editor(self):
+        """
+        Open the dialog of the picked proxy.
+        """
+        ProxyEditDialog(state=self.state, on_changed=self.refresh).show(
+            self.form.proxy_id,
+        )
+
+    def _show_menu(self):
+        """
+        Fill the menu of the picked proxy.
+        """
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(self.form.proxy_id or '')
+        self.menu.clear()
+        if not entry:
+            return
+
+        proxy: Proxy = self.store.parse_proxy(entry)
+        with self.menu:
+            copy_item: ui.menu_item = ui.menu_item('Copy')
+            copy_item.props['data-copy'] = proxy.url
+            copy_item.props['data-copy-note'] = f'Copied {proxy.masked}'
+            ui.menu_item('Edit…', on_click=self._open_editor)
+            if entry.rotate_url:
+                ui.menu_item('New IP', on_click=partial(self.actions.rotate, entry.proxy_id))
+
+    def _add_picker(self):
+        """
+        Add the picker of the saved proxies with the menu of the picked one.
+        """
+        self.options = self.actions.generate_options(self.form.proxy_id or '')
+        with ui.element('div').classes('sheet-line') as self.picker_line:
+            self.select = ui.select(dict(self.options), with_input=True)
+            self.select.bind_value(self.form, 'proxy_id')
+            self.select.classes('col').props[':option-label'] = PROXY_OPTION_LABEL
+            self.select.add_slot('option', PROXY_OPTION_SLOT)
+            PropertySheet.name_control(control=self.select, title='Proxy')
+            self.menu_button = Buttons.icon(icon='more_vert', label='Actions of the proxy')
+            self.menu_button.on_click(self._show_menu)
+            with self.menu_button:
+                self.menu = ui.menu()
+        self.select.on_value_change(self._show_picked)
+
+    def _add_paste(self):
+        """
+        Add the field that takes a new proxy and the last check under it.
+        """
+        self.paste_input = ui.input(placeholder=PROXY_PASTE_PLACEHOLDER).classes('mono w-full')
+        PropertySheet.name_control(control=self.paste_input, title='New proxy')
+        self.paste_input.on(
+            'paste',
+            lambda event: self._mark_paste(event.args),
+            js_handler=(
+                '(event) => emit(event.clipboardData.getData("text").trim().split("\\n").length)'
+            ),
+        )
+        self.paste_input.on_value_change(self._add_after_paste)
+        self.paste_input.on('keydown.enter', self._add_pasted)
+        self.paste_input.on('blur', self._add_pasted)
+        self.state_line.render()
+
+    def render(self):
+        """
+        Add the picker, the paste field and the last check to a control cell.
+        """
+        self._add_picker()
+        self._add_paste()
+        self.refresh()

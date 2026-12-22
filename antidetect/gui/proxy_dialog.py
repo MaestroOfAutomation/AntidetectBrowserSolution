@@ -1,0 +1,402 @@
+from collections.abc import Callable
+
+from nicegui import ui
+
+from antidetect.constants import OWN_EXIT_KINDS
+from antidetect.gui.constants import (
+    NO_PORT_TEXT,
+    OWN_IP_TEXT,
+    PORTS_SHORT_TEXT,
+    REPLACED_PROXY_TEXT,
+    SHARED_IP_TEXT_BY_KIND,
+)
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.proxy_field import ProxyField
+from antidetect.gui.state import GuiState
+from antidetect.gui.structures import ProfileForm, ProxyForm
+from antidetect.gui.widgets import Buttons, PropertySheet, Toast
+from antidetect.proxy import ProxyFormatError
+from antidetect.proxy_family import ProxyFamilies
+from antidetect.store import ProxyPortsTakenError, Store
+from antidetect.structures import FamilyKind, Profile, Proxy, ProxyEntry
+
+
+class IpPreview:
+    """
+    Which IPs profiles get from the picked proxies, with the switch that gives each its own.
+    """
+
+    def __init__(self, state: GuiState):
+        self.families: ProxyFamilies = state.families
+        self.keep_one_ip: bool = True
+        self.entries: list[ProxyEntry] = []
+        self.profile_count: int = 0
+        self.left_count: int = 0
+        self.row: ui.element | None = None
+        self.switch_line: ui.element | None = None
+        self.label: ui.label | None = None
+
+    @property
+    def is_kept(self) -> bool:
+        """
+        Return if the shown switch "Keep one IP" is on.
+        """
+        return self.switch_line.visible and self.keep_one_ip
+
+    def _generate_text(self) -> str:
+        """
+        Generate which IPs the profiles get: 'All 3 profiles get the same IP.'.
+        """
+        count: int = self.profile_count
+        if self.left_count:
+            return NO_PORT_TEXT if count == 1 else PORTS_SHORT_TEXT.format(
+                left_count=self.left_count,
+                count=count,
+            )
+
+        if count < 2 or not self.entries:
+            return ''
+
+        kinds: set[FamilyKind] = {
+            self.families.determine_kind(entry)
+            for entry in self.entries
+        }
+        is_own: bool = kinds <= OWN_EXIT_KINDS
+        if is_own and (self.is_kept or FamilyKind.SESSION not in kinds):
+            return OWN_IP_TEXT
+
+        if len(self.entries) == 1:
+            return SHARED_IP_TEXT_BY_KIND[kinds.pop()].format(count=count)
+
+        if len(self.entries) >= count:
+            return 'Each profile gets a proxy of its own.'
+
+        return f'{count} profiles share {len(self.entries)} proxies.'
+
+    def _refresh(self):
+        """
+        Show the text for the present choice.
+        """
+        text: str = self._generate_text()
+        self.label.set_text(text)
+        self.label.classes(replace='text-line warn' if self.left_count else 'text-line')
+        self.row.set_visibility(bool(text))
+
+    def show(
+        self,
+        entries: list[ProxyEntry],
+        profile_count: int,
+        left_count: int,
+    ):
+        """
+        Show what so many profiles get from proxies, 'left_count' of them get no port.
+        """
+        self.entries = entries
+        self.profile_count = profile_count
+        self.left_count = left_count
+        has_sessions: bool = any(
+            self.families.determine_kind(entry) is FamilyKind.SESSION
+            for entry in entries
+        )
+        self.switch_line.set_visibility(has_sessions and profile_count > 1)
+        self._refresh()
+
+    def render(self):
+        """
+        Add the row with the switch and the text to the current sheet.
+        """
+        with PropertySheet.add_row('IP') as self.row:
+            with ui.element('div').classes('sheet-line') as self.switch_line:
+                keep_switch: ui.switch = ui.switch('Keep one IP').props('dense')
+                keep_switch.bind_value(self, 'keep_one_ip')
+                ui.label('Experimental').classes('hint')
+            self.label = ui.label().props('role=status')
+        keep_switch.on_value_change(self._refresh)
+
+
+class ProxyDialog:
+    """
+    Question which profiles use which proxies, one side is given and the other one is picked.
+    """
+
+    def __init__(
+        self,
+        state: GuiState,
+        profiles: list[Profile] | None = None,
+        proxy_ids: list[str] | None = None,
+        on_used: Callable[[], None] | None = None,
+    ):
+        self.state: GuiState = state
+        self.store: Store = state.manager.store
+        self.families: ProxyFamilies = state.families
+        self.formatter: Formatter = Formatter()
+        self.given_profiles: list[Profile] = profiles or []
+        self.given_proxy_ids: list[str] = proxy_ids or []
+        self.on_used: Callable[[], None] | None = on_used
+        self.form: ProfileForm = ProfileForm(
+            proxy_id=self._find_common_proxy_id(),
+        )
+        self.choice: ProxyForm = ProxyForm()
+        self.proxy_field: ProxyField = ProxyField(state=state, form=self.form)
+        self.preview: IpPreview = IpPreview(state)
+        self.dialog: ui.dialog | None = None
+        self.names_label: ui.label | None = None
+        self.replaced_label: ui.label | None = None
+        self.use_button: ui.button | None = None
+
+    def _find_common_proxy_id(self) -> str | None:
+        """
+        Find the proxy that all the profiles have, empty for none of them, None for several.
+        """
+        proxy_ids: set[str] = {
+            profile.proxy_id or ''
+            for profile in self.given_profiles
+        }
+
+        return proxy_ids.pop() if len(proxy_ids) == 1 else None
+
+    def _list_profiles(self) -> list[Profile]:
+        """
+        Return the given profiles that still exist, or those that fit the choice.
+        """
+        if not self.given_proxy_ids:
+            return [
+                self.store.profile_by_id[profile.profile_id]
+                for profile in self.given_profiles
+                if profile.profile_id in self.store.profile_by_id
+            ]
+
+        return [
+            profile
+            for profile in self.store.list_profiles()
+            if profile.proxy_id not in self.given_proxy_ids
+            and not (self.choice.only_free_profiles and profile.proxy_id)
+            and self.choice.profile_tag in (None, *profile.tags)
+        ]
+
+    def _list_entries(self) -> list[ProxyEntry]:
+        """
+        Return the given proxies, or the picked or typed one.
+        """
+        typed_text: str = ''
+        proxy_ids: list[str] = self.given_proxy_ids
+        if not proxy_ids:
+            typed_text = self.proxy_field.typed_text
+            proxy_ids = [self.form.proxy_id or '']
+        if not typed_text:
+            return [
+                self.store.proxy_by_id[proxy_id]
+                for proxy_id in proxy_ids
+                if proxy_id in self.store.proxy_by_id
+            ]
+
+        try:
+            proxy: Proxy = self.store.parser.parse(typed_text)
+
+        except ProxyFormatError:
+            return []
+
+        return [ProxyEntry(url=proxy.url)]
+
+    def _count_left(
+        self,
+        entries: list[ProxyEntry],
+        profiles: list[Profile],
+    ) -> int:
+        """
+        Return how many of the profiles get no port of the proxies.
+        """
+        if not entries:
+            return 0
+
+        if entries[0].proxy_id in self.store.proxy_by_id:
+            proxy_by_profile: dict[str, str] = self.families.share(
+                proxy_ids=[entry.proxy_id for entry in entries],
+                profiles=profiles,
+            )
+
+            return len(profiles) - len(proxy_by_profile)
+
+        if self.families.determine_kind(entries[0]) is not FamilyKind.PORTS:
+            return 0
+
+        # A typed proxy is not saved yet, so nobody has a port of it.
+        port_count: int = len(self.store.parse_proxy(entries[0]).ports)
+
+        return max(0, len(profiles) - port_count)
+
+    def _generate_replaced_text(
+        self,
+        entries: list[ProxyEntry],
+        profiles: list[Profile],
+    ) -> str:
+        """
+        Generate how many of several profiles lose the proxy they have.
+        """
+        picked_ids: set[str] = {entry.proxy_id for entry in entries}
+        count: int = sum(
+            profile.proxy_id not in (None, *picked_ids)
+            for profile in profiles
+        )
+        if not count or not entries or len(profiles) == 1:
+            return ''
+
+        subject: str = f'{count} of them have'
+        if count == len(profiles):
+            subject = 'All of them have'
+        elif count == 1:
+            subject = '1 of them has'
+
+        return REPLACED_PROXY_TEXT.format(subject=subject)
+
+    def _show_choice(self):
+        """
+        Show who gets which IP, a choice without a proxy, a profile or a port cannot be used.
+        """
+        entries: list[ProxyEntry] = self._list_entries()
+        profiles: list[Profile] = self._list_profiles()
+        count: int = len(profiles)
+        left_count: int = self._count_left(entries=entries, profiles=profiles)
+        if self.names_label:
+            names: str = self.formatter.names(
+                [profile.name for profile in profiles],
+            )
+            self.names_label.set_text(f'{names}.' if names else 'No other profile fits.')
+        self.replaced_label.set_text(
+            self._generate_replaced_text(entries=entries, profiles=profiles),
+        )
+        self.preview.show(
+            entries=entries,
+            profile_count=count,
+            left_count=left_count,
+        )
+        is_picked: bool = bool(entries)
+        if not self.given_proxy_ids and not entries:
+            # A typed text that is no proxy gets its reason on the click.
+            is_picked = bool(
+                self.form.proxy_id == '' or self.proxy_field.typed_text,
+            )
+        noun: str = 'profile' if count == 1 else 'profiles'
+        self.use_button.set_text(f'Use for {count} {noun}' if count else 'Use')
+        self.use_button.set_enabled(
+            is_picked and bool(count) and not left_count,
+        )
+
+    def _use(self):
+        """
+        Give the profiles the proxies.
+        """
+        if not self.given_proxy_ids and not self.proxy_field.take_typed():
+            return
+
+        self._show_choice()
+        if not self.use_button.enabled:
+            return
+
+        profiles: list[Profile] = self._list_profiles()
+        proxy_ids: list[str] = [
+            entry.proxy_id
+            for entry in self._list_entries()
+        ]
+        if proxy_ids:
+            try:
+                self.families.assign(
+                    proxy_by_profile=self.families.share(
+                        proxy_ids=proxy_ids,
+                        profiles=profiles,
+                    ),
+                    keep_one_ip=self.preview.is_kept,
+                )
+
+            except ProxyPortsTakenError as error:
+                Toast.error(str(error))
+                return
+
+        for profile in profiles:
+            if not proxy_ids:
+                self.store.update_profile(
+                    profile_id=profile.profile_id,
+                    changes={'proxy_id': None},
+                )
+            self.state.forget_problem(profile.profile_id)
+        self.dialog.close()
+        if self.on_used:
+            self.on_used()
+        self.state.mark_changed()
+
+    def _generate_title(self) -> str:
+        """
+        Generate the question: 'Proxy for Shop DE', 'Use Mobile DE for profiles'.
+        """
+        if len(self.given_profiles) == 1:
+            return f'Proxy for {self.given_profiles[0].name}'
+
+        if self.given_profiles:
+            return f'Proxy for {len(self.given_profiles)} profiles'
+
+        if len(self.given_proxy_ids) == 1:
+            entry: ProxyEntry = self.store.get_proxy(self.given_proxy_ids[0])
+            proxy: Proxy = self.store.parse_proxy(entry)
+            address: str = self.formatter.host_port(proxy)
+
+            return f'Use {entry.label or address} for profiles'
+
+        return f'Use {len(self.given_proxy_ids)} proxies for profiles'
+
+    def _add_proxy_choice(self):
+        """
+        Add the picker of the proxy.
+        """
+        with PropertySheet.add_row('Proxy'):
+            if self.form.proxy_id is None:
+                self.proxy_field.state_line.empty_text = ''
+            self.proxy_field.render()
+            self.proxy_field.select.props('placeholder="Pick a proxy"')
+            self.replaced_label = ui.label().classes('text-line warn').props('role=status')
+        self.proxy_field.select.on_value_change(self._show_choice)
+        self.proxy_field.paste_input.on_value_change(self._show_choice)
+
+    def _add_profile_choice(self):
+        """
+        Add the filter of the profiles and the names that fit it.
+        """
+        tags: list[str] = sorted({
+            tag
+            for profile in self.store.list_profiles()
+            for tag in profile.tags
+        })
+        if tags:
+            with PropertySheet.add_row('Tag'):
+                tag_select: ui.select = ui.select(
+                    tags,
+                    with_input=True,
+                    clearable=True,
+                )
+                tag_select.bind_value(self.choice, 'profile_tag')
+                tag_select.props('placeholder="Any tag"')
+                tag_select.on_value_change(self._show_choice)
+                PropertySheet.name_control(control=tag_select, title='Tag')
+        with PropertySheet.add_row('Profiles'):
+            free_switch: ui.switch = ui.switch('Only without a proxy').props('dense')
+            free_switch.bind_value(self.choice, 'only_free_profiles')
+            free_switch.on_value_change(self._show_choice)
+            self.names_label = ui.label().classes('text-line').props('role=status')
+            self.replaced_label = ui.label().classes('text-line warn').props('role=status')
+
+    def show(self):
+        """
+        Show the question.
+        """
+        with ui.dialog() as self.dialog, ui.card().props('flat').classes('dialog'):
+            ui.label(self._generate_title()).classes('dialog-title')
+            with ui.element('div').classes('sheet'):
+                if self.given_proxy_ids:
+                    self._add_profile_choice()
+                else:
+                    self._add_proxy_choice()
+                self.preview.render()
+            with ui.element('div').classes('dialog-buttons'):
+                Buttons.quiet('Cancel', on_click=self.dialog.close)
+                self.use_button = Buttons.primary('Use', on_click=self._use)
+        self._show_choice()
+        self.dialog.open()

@@ -122,6 +122,55 @@ async def launch_current(
     return LaunchedTarget(context=session.context, info=info, stop=stop, is_chromium=True)
 
 
+async def launch_relay(
+    profile_name: str,
+    browser: str | None,
+    headless: bool,
+    data_path: Path | None,
+    is_raw: bool,
+) -> LaunchedTarget:
+    """Start a profile with a CDP port and drive it with plain Playwright through the relay of the local API."""
+    import uvicorn
+    from fastapi import FastAPI
+    from playwright.async_api import async_playwright
+
+    from antidetect.gui.api import LocalApi
+    from antidetect.manager import ProfileManager
+    from antidetect.structures import BrowserKind, Profile
+
+    manager = ProfileManager(data_path)
+    store = manager.store
+    profile = store.find_profile(profile_name) or store.save_profile(Profile(name=profile_name))
+    if browser:
+        profile = store.update_profile(profile_id=profile.profile_id, changes={'browser': BrowserKind(browser)})
+    await manager.start(profile_id=profile.profile_id, headless=headless, cdp=True)
+    app = FastAPI()
+    LocalApi(manager).register(app=app, token=None)
+    # Playwright sends a page of route.fulfill in one message, uvicorn takes 16 MiB by default.
+    server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=0, log_level='error', ws_max_size=2 ** 28))
+    serving = asyncio.create_task(server.serve())
+    while not server.started:
+        await asyncio.sleep(0.05)
+    port: int = server.servers[0].sockets[0].getsockname()[1]
+    query: str = '?raw=true' if is_raw else ''
+    playwright = await async_playwright().start()
+    connected = await playwright.chromium.connect_over_cdp(f'ws://127.0.0.1:{port}/cdp/{profile.profile_id}{query}')
+
+    async def stop():
+        await playwright.stop()
+        await manager.stop(profile.profile_id)
+        server.should_exit = True
+        await serving
+
+    info: dict = {
+        'target': 'playwright-relay-raw' if is_raw else 'playwright-relay',
+        'package': f'playwright {version("playwright")}',
+        'browser': f'{profile.browser.value} {connected.version}',
+        'headless': headless,
+    }
+    return LaunchedTarget(context=connected.contexts[0], info=info, stop=stop, is_chromium=True)
+
+
 async def launch_playwright() -> LaunchedTarget:
     """Start Google Chrome through plain Playwright, as a script without any protection does."""
     from playwright.async_api import async_playwright

@@ -1,0 +1,196 @@
+import sys
+from pathlib import Path
+
+import pytest
+
+from antidetect.gui.constants import THROWAWAY_NOTE
+from antidetect.gui.rows import RowGenerator
+from antidetect.gui.state import GuiState
+from antidetect.gui.sticky_field import SessionStateLine
+from antidetect.manager import ProfileManager
+from antidetect.structures import (
+    BrowserKind,
+    FingerprintPlatform,
+    GeoInfo,
+    Profile,
+    ProxyCheck,
+    ProxyEntry,
+)
+
+PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
+TEMPLATE = '{user}-session-{session}'
+
+
+@pytest.fixture
+def state(tmp_path: Path) -> GuiState:
+    """Состояние GUI над пустым хранилищем."""
+    return GuiState(ProfileManager(tmp_path))
+
+
+@pytest.fixture
+def entry(state: GuiState) -> ProxyEntry:
+    """Прокси, для логина которого известен шаблон сессии."""
+    store = state.manager.store
+    added = store.add_proxies(proxies=[store.parser.parse(PROXY_URL)], tags=[])[0]
+
+    return store.update_proxy(proxy_id=added.proxy_id, changes={'sticky_template': TEMPLATE})
+
+
+def make_geo(ip: str, country_code: str = 'DE') -> GeoInfo:
+    """Выход прокси с заданным адресом."""
+    return GeoInfo(ip=ip, country_code=country_code, city='Berlin', timezone='Europe/Berlin')
+
+
+def add_sticky_profile(state: GuiState, entry: ProxyEntry, name: str, ip: str | None) -> Profile:
+    """Профиль со своим IP, проверенным сейчас, или ещё без проверки."""
+    sticky = state.manager.sticky
+    profile = state.manager.store.save_profile(Profile(name=name, proxy_id=entry.proxy_id, sticky_session=True))
+    if ip:
+        sticky.save_check(
+            profile_id=profile.profile_id,
+            proxy=sticky.determine_login(profile).proxy,
+            check=ProxyCheck(is_ok=True, geo=make_geo(ip)),
+        )
+
+    return state.manager.store.get_profile(profile.profile_id)
+
+
+def test_deleted_proxy_makes_problem(state: GuiState):
+    """Профиль с удалённым прокси виден в Problems до запуска."""
+    profile = state.manager.store.save_profile(Profile(name='Shop', proxy_id='gone1234'))
+    rows = RowGenerator(state)
+    row = rows.generate_profile_row(profile=profile, new_profile_id=None)
+    assert rows.is_problem(profile)
+    assert (row['location_text'], row['location_class']) == ('Deleted proxy', 'bad')
+
+
+def test_failed_proxy_keeps_its_place(state: GuiState, entry: ProxyEntry):
+    """Прокси, который не ответил, назван причиной, а его адрес и пароль в подсказку не попадают целиком."""
+    store = state.manager.store
+    store.save_proxy_check(proxy_id=entry.proxy_id, check=ProxyCheck(is_ok=False, error='Timed out'))
+    profile = store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id))
+    row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
+    assert RowGenerator(state).is_problem(profile)
+    assert row['location_text'].startswith('Failed')
+    assert 'secret' not in row['location_title'] + row['copy_note']
+
+
+def test_sticky_profile_shows_its_own_ip(state: GuiState, entry: ProxyEntry):
+    """Профиль со своим IP показывает IP своей сессии, а не проверки прокси, и упавшая проверка прокси ему не проблема."""
+    store = state.manager.store
+    store.save_proxy_check(proxy_id=entry.proxy_id, check=ProxyCheck(is_ok=False, error='Timed out'))
+    profile = add_sticky_profile(state, entry, name='Shop', ip='198.51.100.7')
+    rows = RowGenerator(state)
+    row = rows.generate_profile_row(profile=profile, new_profile_id=None)
+    assert (row['ip'], row['can_renew_ip']) == ('198.51.100.7', True)
+    assert not rows.is_problem(profile)
+
+
+@pytest.mark.parametrize(
+    ('ips', 'location_text', 'ip', 'check_text'),
+    [
+        ([None], 'One IP per profile', None, 'At each start'),
+        (['198.51.100.7'], '', '198.51.100.7', 'Works · now'),
+        (['198.51.100.7', '198.51.100.8'], '2 IPs', '', 'Works · now'),
+    ],
+)
+def test_sticky_proxy_is_not_unchecked(
+    state: GuiState,
+    entry: ProxyEntry,
+    ips: list[str | None],
+    location_text: str,
+    ip: str | None,
+    check_text: str,
+):
+    """Прокси, который живёт только в сессиях профилей, не выглядит непроверенным."""
+    profiles = [add_sticky_profile(state, entry, name=f'Shop {number}', ip=ip_text) for number, ip_text in enumerate(ips)]
+    row = RowGenerator(state).generate_proxy_row(entry=entry, profiles=profiles, children=[])
+    assert (row['location_text'], row.get('ip'), row['check_text']) == (location_text, ip, check_text)
+
+
+@pytest.mark.parametrize(
+    ('fields', 'title'),
+    [
+        ({'browser': BrowserKind.ABS}, 'abs'),
+        ({'browser': BrowserKind.ABS, 'fingerprint_platform': FingerprintPlatform.MACOS}, 'abs'),
+        ({'browser': BrowserKind.ABS, 'fingerprint_platform': FingerprintPlatform.WINDOWS}, 'abs · Windows'),
+        ({'browser': BrowserKind.CHROME, 'fingerprint_platform': FingerprintPlatform.WINDOWS}, 'Chrome'),
+    ],
+)
+def test_browser_title_names_other_system(state: GuiState, monkeypatch: pytest.MonkeyPatch, fields: dict, title: str):
+    """Система названа только у abs и только чужая."""
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    row = RowGenerator(state).generate_profile_row(profile=Profile(name='Shop', **fields), new_profile_id=None)
+    assert row['browser_title'] == title
+
+
+@pytest.mark.parametrize(('notes', 'shown_notes'), [
+    ('', THROWAWAY_NOTE),
+    ('VIP account', f'{THROWAWAY_NOTE} VIP account'),
+])
+def test_throwaway_row_says_that_it_vanishes(state: GuiState, notes: str, shown_notes: str):
+    """Одноразовый профиль предупреждает, что исчезнет, и тогда, когда человек написал в него заметку."""
+    profile = Profile(name='Throwaway 3f9a1c2e', throwaway=True, notes=notes)
+    row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
+    assert row['notes'] == shown_notes
+
+
+def test_long_tags_are_counted(state: GuiState):
+    """Восемь тегов не растягивают строку: видны два и число остальных."""
+    profile = Profile(name='Shop', tags=[f'tag{number}' for number in range(8)])
+    row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
+    assert (row['shown_tags'], row['more_tags']) == (['tag0', 'tag1'], 6)
+
+
+@pytest.mark.parametrize(
+    ('url', 'short_host', 'port'),
+    [
+        ('http://a:b@gateway.eu-central.example.com:22225', 'gateway.eu-central.example.com', ':22225'),
+        ('socks5://[2001:db8:85a3:8d3:1319:8a2e:370:7348]:1080', '[2001:db8:…:7348]', ':1080'),
+        ('http://203.0.113.7:8080', '203.0.113.7', ':8080'),
+    ],
+)
+def test_proxy_row_keeps_port(state: GuiState, url: str, short_host: str, port: str):
+    """Порт стоит отдельно: длинный адрес сжимается, а порт виден всегда."""
+    store = state.manager.store
+    entry = store.add_proxies(proxies=[store.parser.parse(url)], tags=[])[0]
+    row = RowGenerator(state).generate_proxy_row(entry=entry, profiles=[], children=[])
+    assert (row['short_host'], row['port']) == (short_host, port)
+
+
+def fail_check(state: GuiState, profile: Profile):
+    """Последняя проверка выхода профиля не прошла."""
+    state.manager.sticky.save_check(
+        profile_id=profile.profile_id,
+        proxy=state.manager.sticky.determine_login(profile).proxy,
+        check=ProxyCheck(is_ok=False, error='Connection refused'),
+    )
+
+
+@pytest.mark.parametrize('ip', ['198.51.100.7', None])
+def test_failed_session_is_problem(state: GuiState, entry: ProxyEntry, ip: str | None):
+    """Свой выход профиля не отвечает: это видно в таблице, в Problems и на панели, даже если раньше он работал."""
+    profile = add_sticky_profile(state, entry, name='Shop', ip=ip)
+    fail_check(state, profile)
+    profile = state.manager.store.get_profile(profile.profile_id)
+    rows = RowGenerator(state)
+    row = rows.generate_profile_row(profile=profile, new_profile_id=None)
+    assert row['location_text'].startswith('Failed: ')
+    assert rows.is_problem(profile)
+    line = SessionStateLine(state=state, get_profile=lambda: profile, on_draft_exit=lambda profile_id, last_exit: None)
+    check = line.find_check(entry)
+    assert (check.is_ok, check.error) == (False, 'Connection refused')
+
+
+def test_proxy_row_counts_its_profiles(state: GuiState, entry: ProxyEntry):
+    """Закрытая строка родителя говорит, сколько профилей без связи и сколько с чужим адресом, а адреса считает без повторов."""
+    ips = ['198.51.100.7', '198.51.100.8', '198.51.100.8', None, None]
+    profiles = [add_sticky_profile(state, entry, name=f'Shop {number}', ip=ip) for number, ip in enumerate(ips)]
+    fail_check(state, profiles[3])
+    children = state.families.list_children(entry.proxy_id)
+    rows = RowGenerator(state)
+    row = rows.generate_proxy_row(entry=entry, profiles=state.families.list_profiles(entry.proxy_id), children=children)
+    assert (row['location_text'], row['failed_text'], row['same_ip_text']) == ('2 IPs', '1 failed', '1 with the same IP')
+    cells = rows.generate_children_cells(entry=entry, children=children, profile_count=5)
+    assert cells['children_text'] == '5 profiles: 2 working, 1 failed, 1 with the same IP, 1 not checked'
+    assert cells['renew_count'] == 2

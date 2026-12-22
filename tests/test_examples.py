@@ -1,0 +1,145 @@
+"""Примеры и docs/agents.md не расходятся с приложением: синтаксис, пути и параметры, без сети."""
+import re
+import subprocess
+from pathlib import Path
+from urllib.parse import parse_qsl
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from patchright._impl._driver import compute_driver_executable
+
+from antidetect.gui.api import LocalApi
+from antidetect.gui.api_structures import ErrorCode, RelayOptions
+from antidetect.manager import ProfileManager
+from antidetect.structures import ProfileFields
+
+REPO_PATH = Path(__file__).parents[1]
+EXAMPLES_PATH = REPO_PATH / 'examples'
+GUIDE_PATH = REPO_PATH / 'docs' / 'agents.md'
+SERVED_GUIDE_PATH = REPO_PATH / 'antidetect' / 'gui' / 'agents.md'
+# '…, f'http://{HOST}/api/profiles/{PROFILE}/reset?new_fingerprint=true'' -> метод, путь, параметры.
+CALL_PATTERN = r'\b(GET|POST|PUT|PATCH|DELETE)\b[^\w/]*(?:f\W+)?(?:https?://)?[\w.:${}]*(/api/[\w/${}.-]*)(?:\?([\w=&]*))?'
+RELAY_PATTERN = r'/cdp(/[\w${}.-]+)?\?([\w=&]+)'
+FIRST_EXAMPLES = ['python/connect_playwright.py', 'node/connect_playwright.mjs', 'node/connect_puppeteer.mjs']
+
+
+def list_examples(*suffixes: str) -> list[str]:
+    """Имена файлов примеров: 'python/connect_playwright.py'."""
+    return sorted(
+        path.relative_to(EXAMPLES_PATH).as_posix()
+        for path in EXAMPLES_PATH.glob('*/*')
+        if path.suffix in suffixes
+    )
+
+
+def read_text(name: str) -> str:
+    """Текст примера, в bash с подставленными адресами: '$API/profiles' -> 'http://…/api/profiles'."""
+    text = (EXAMPLES_PATH / name).read_text(encoding='utf-8')
+    for variable, address in re.findall(r'^(\w+)=(http\S+)$', text, flags=re.MULTILINE):
+        text = text.replace(f'${variable}', address)
+
+    return text
+
+
+def blank_names(path: str) -> str:
+    """Убирает имена из пути: '/api/profiles/{PROFILE}/start' -> '/api/profiles/*/start'."""
+    return re.sub(r'\$?\{\w+\}|shop-\d', '*', path)
+
+
+@pytest.fixture
+def parameters_by_call(tmp_path) -> dict[tuple[str, str], set[str]]:
+    """Контракт приложения: параметры адреса по методу и пути."""
+    app = FastAPI()
+    LocalApi(ProfileManager(tmp_path)).register(app=app, token=None)
+    contract = TestClient(app, base_url='http://127.0.0.1:8188').get('/api/openapi.json').json()
+
+    return {
+        (method.upper(), blank_names(path)): {
+            parameter['name']
+            for parameter in operation.get('parameters', [])
+            if parameter['in'] == 'query'
+        }
+        for path, operations in contract['paths'].items()
+        for method, operation in operations.items()
+    }
+
+
+@pytest.mark.parametrize('name', list_examples('.py'))
+def test_python_example_compiles(name: str):
+    """Пример на Python без ошибок синтаксиса."""
+    compile(source=read_text(name), filename=name, mode='exec')
+
+
+@pytest.mark.parametrize('name', list_examples('.mjs'))
+def test_node_example_compiles(name: str):
+    """Пример на JavaScript без ошибок синтаксиса."""
+    node, _ = compute_driver_executable()
+
+    subprocess.run([node, '--check', EXAMPLES_PATH / name], check=True, timeout=30)
+
+
+@pytest.mark.parametrize('name', [*list_examples('.py', '.mjs', '.sh'), '../docs/agents.md'])
+def test_example_calls_known_paths(name: str, parameters_by_call: dict[tuple[str, str], set[str]]):
+    """Методы, пути и параметры из примера есть в контракте приложения."""
+    for method, path, query in re.findall(CALL_PATTERN, read_text(name)):
+        call = (method, blank_names(path))
+        assert call in parameters_by_call
+        assert {key for key, _ in parse_qsl(query)} <= parameters_by_call[call]
+
+
+@pytest.mark.parametrize('name', [*list_examples('.py', '.mjs', '.sh'), '../docs/agents.md'])
+def test_example_connects_with_known_parameters(name: str):
+    """Реле берёт все параметры адреса, у одноразового профиля это ещё и поля профиля."""
+    for profile, query in re.findall(RELAY_PATTERN, read_text(name)):
+        known = set(RelayOptions.model_fields)
+        if not profile:
+            known |= set(ProfileFields.model_fields)
+        assert {key for key, _ in parse_qsl(query)} <= known
+
+
+def test_readme_lists_every_example():
+    """В таблице examples/README.md есть каждый файл, и лишних в ней нет."""
+    text = (EXAMPLES_PATH / 'README.md').read_text(encoding='utf-8')
+
+    assert sorted(re.findall(r'\]\((\w+/\w+\.\w+)\)', text)) == list_examples('.py', '.mjs', '.sh')
+    assert sorted(re.findall(r'`(?:python|node|bash) examples/(\S+)`', text)) == list_examples('.py', '.mjs', '.sh')
+
+
+@pytest.mark.parametrize('name', FIRST_EXAMPLES)
+def test_guide_repeats_first_examples(name: str):
+    """Код подключения в docs/agents.md слово в слово из примера, без строки про установку."""
+    _, code = read_text(name).split('\n', maxsplit=1)
+
+    assert code in GUIDE_PATH.read_text(encoding='utf-8')
+
+
+def test_guide_python_compiles():
+    """Куски Python в docs/agents.md без ошибок синтаксиса."""
+    blocks = re.findall(r'```python\n(.*?)```', GUIDE_PATH.read_text(encoding='utf-8'), flags=re.DOTALL)
+
+    assert blocks
+    for block in blocks:
+        compile(source=block, filename='agents.md', mode='exec')
+
+
+def test_served_guide_is_same():
+    """Приложение отдаёт /llms.txt из пакета: копия равна docs/agents.md."""
+    assert SERVED_GUIDE_PATH.read_text(encoding='utf-8') == GUIDE_PATH.read_text(encoding='utf-8')
+
+
+def test_guide_names_known_errors():
+    """Все коды ошибок из таблицы docs/agents.md есть в приложении."""
+    _, section = GUIDE_PATH.read_text(encoding='utf-8').split('\n## Errors\n')
+    codes = re.findall(r'`([a-z]+_[a-z_]+)`', ''.join(re.findall(r'^\| (`.*?) \|', section, flags=re.MULTILINE)))
+
+    assert codes
+    assert set(codes) <= set(ErrorCode)
+
+
+def test_guide_has_absolute_links():
+    """Приложение отдаёт страницу как /llms.txt: относительные ссылки там никуда не ведут."""
+    links = re.findall(r'\]\((.+?)\)', GUIDE_PATH.read_text(encoding='utf-8'))
+
+    assert links
+    assert [link for link in links if not link.startswith(('#', 'https://'))] == []

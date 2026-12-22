@@ -1,12 +1,15 @@
+import re
 import secrets
+import zoneinfo
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
+from string import ascii_lowercase, digits
 from typing import Literal, NamedTuple, TypedDict
 from urllib.parse import quote
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
 
 class BrowserKind(StrEnum):
@@ -29,7 +32,7 @@ class FingerprintPlatform(StrEnum):
 
 class DevicePreset(NamedTuple):
     """
-    Device that the identity of abs claims for an OS other than the one of this computer.
+    Device that the identity of abs claims in place of this computer.
     """
     name: str
     label: str
@@ -40,6 +43,87 @@ class DevicePreset(NamedTuple):
     screen_height: int
     weight: int
     table: int
+    screen_scale: float | None = None
+    platform_version: str | None = None
+    has_panel: bool = False
+
+    @property
+    def is_laptop(self) -> bool:
+        """
+        Check the form in the label: 'Laptop · Intel Iris Xe Graphics · Core i7-1255U'.
+        """
+        return self.label.startswith('Laptop')
+
+
+class CpuShare(NamedTuple):
+    """
+    Processor that a graphics card comes with and its weight.
+    """
+    name: str
+    threads: int
+    weight: int
+
+
+class DisplayShare(NamedTuple):
+    """
+    Screen in CSS pixels with its scale and its weight.
+    """
+    width: int
+    height: int
+    scale: float
+    weight: int
+
+
+class DeviceBase(NamedTuple):
+    """
+    Graphics card with the processors, memory, screens and OS versions of the PCs that have it.
+    """
+    gpu_renderer: str
+    form: str
+    weight: int
+    cpus: tuple[CpuShare, ...]
+    memory_weights: dict[int, int]
+    displays: tuple[DisplayShare, ...]
+    version_weights: dict[str, int]
+
+
+class MacBase(NamedTuple):
+    """
+    Model of a Mac with one chip, its cores, memory and the scaled sizes of its own display.
+    """
+    gpu_renderer: str
+    model: str
+    weight: int
+    core_weights: dict[int, int]
+    memory_weights: dict[int, int]
+    panel_displays: tuple[DisplayShare, ...]
+
+
+class WindowsVoices(NamedTuple):
+    """
+    Voices that Windows installs with a display language: 'de-DE', 'German (Germany)', ['Hedda'].
+    """
+    lang: str
+    language: str
+    names: list[str]
+
+
+class MediaNames(NamedTuple):
+    """
+    Names of the cameras and of the microphone and speakers pairs of laptops or desktops.
+    """
+    audio: list[tuple[str, str]]
+    cameras: list[str]
+
+
+class FieldTrial(NamedTuple):
+    """
+    Experiment that turns features of Google Chrome on or off, up to a version not in it.
+    """
+    features: tuple[str, ...]
+    is_enabled: bool
+    first_version: tuple[int, ...]
+    end_version: tuple[int, ...]
 
 
 class AbsRelease(NamedTuple):
@@ -102,6 +186,24 @@ class WebRtcPolicy(StrEnum):
     DISABLED = 'disabled'
 
 
+class TrafficSaving(StrEnum):
+    """
+    Part of the web that a profile gives up for less proxy traffic.
+    """
+    OFF = 'off'
+    CAREFUL = 'careful'
+    MAXIMUM = 'maximum'
+
+
+class GuiTheme(StrEnum):
+    """
+    Colours of the GUI.
+    """
+    SYSTEM = 'system'
+    LIGHT = 'light'
+    DARK = 'dark'
+
+
 class ProfileStatus(StrEnum):
     """
     State of a profile in the manager.
@@ -126,6 +228,13 @@ def generate_seed() -> int:
     return secrets.randbelow(2 ** 31 - 1) + 1
 
 
+def generate_sticky_key() -> str:
+    """
+    Return the random secret that the session ids of a profile come from.
+    """
+    return secrets.token_hex(16)
+
+
 def utc_now() -> datetime:
     """
     Return the current time in UTC.
@@ -133,7 +242,30 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-class GeoInfo(BaseModel):
+def parse_language(text: str) -> str | None:
+    """
+    Parse a language code: 'fr_ca' -> 'fr-CA', 'zh-hant-tw' -> 'zh-Hant-TW', None for a word.
+    """
+    code: re.Match[str] | None = re.fullmatch(
+        pattern=r'([a-z]{2,3})(?:[-_]([a-z]{4}))?(?:[-_]([a-z]{2}|\d{3}))?',
+        string=text.strip().casefold(),
+    )
+    if not code:
+        return None
+
+    language, script, region = code.groups(default='')
+
+    return '-'.join(filter(None, (language, script.title(), region.upper())))
+
+
+class StoredModel(BaseModel):
+    """
+    Record of a file in the data folder with the fields that a newer version of the app added.
+    """
+    model_config = ConfigDict(extra='allow')
+
+
+class GeoInfo(StoredModel):
     """
     Location of an exit IP.
     """
@@ -146,8 +278,33 @@ class GeoInfo(BaseModel):
     source: str = ''
     checked_at: datetime = Field(default_factory=utc_now)
 
+    def is_moved_from(self, known_geo: 'GeoInfo') -> bool:
+        """
+        Check if an exit is in another country, two services can put one IP into two countries.
+        """
+        return (
+            self.ip != known_geo.ip
+            and self.country_code != known_geo.country_code
+        )
 
-class ProxyCheck(BaseModel):
+
+class ExitFailure(StrEnum):
+    """
+    Why the exit of a proxy cannot be used.
+    """
+    # The server of the proxy does not take a connection.
+    DOWN = 'down'
+    BAD_LOGIN = 'bad_login'
+    NO_TRAFFIC = 'no_traffic'
+    TOO_MANY = 'too_many'
+    # The proxy works, this one exit does not.
+    DEAD = 'dead'
+    TAKEN = 'taken'
+    NOT_CHANGED = 'not_changed'
+    BUSY = 'busy'
+
+
+class ProxyCheck(StoredModel):
     """
     Result of the last check of a proxy.
     """
@@ -155,10 +312,239 @@ class ProxyCheck(BaseModel):
     geo: GeoInfo | None = None
     latency_ms: int | None = None
     error: str = ''
+    failure: ExitFailure | None = None
     checked_at: datetime = Field(default_factory=utc_now)
 
 
-class ProxyEntry(BaseModel):
+class StickyState(StrEnum):
+    """
+    State of the session id in the proxy login of a profile.
+    """
+    OFF = 'off'
+    ACTIVE = 'active'
+    OWN = 'own'
+    UNKNOWN = 'unknown'
+    NO_LOGIN = 'no_login'
+    NO_PROXY = 'no_proxy'
+    FULL = 'full'
+
+
+class ExitState(StrEnum):
+    """
+    Exit IP of a sticky profile compared with the one seen before.
+    """
+    SAME = 'same'
+    CHANGED = 'changed'
+    SILENT = 'silent'
+
+
+class StickyProvider(NamedTuple):
+    """
+    Place of a session id in the logins of a proxy provider, from its documentation.
+    """
+    name: str
+    hosts: tuple[str, ...]
+    docs_url: str
+    session_mark: str
+    own_pattern: str
+    is_in_password: bool = False
+    login_pattern: str = ''
+    ports: range | None = None
+    id_length: int = 12
+    id_characters: str = ascii_lowercase + digits
+    options: tuple[tuple[str, str], ...] = ()
+    later_marks: tuple[str, ...] = ()
+    removed_pattern: str | None = None
+    first_separator: str = ''
+    separator: str = ''
+    lifetime_s: int | None = None
+    idle_limit_s: int | None = None
+
+
+class OldFingerprint(StoredModel):
+    """
+    Fingerprint that sites saw of a profile before a new one.
+    """
+    seed: int
+    device: str | None
+    device_table: int
+    fingerprint_config: dict[str, JsonValue]
+    replaced_at: datetime = Field(default_factory=utc_now)
+
+
+class StickyExit(StoredModel):
+    """
+    Last exit that a profile had with one login of its proxy.
+    """
+    login_id: str
+    geo: GeoInfo | None = None
+    changed_at: datetime | None = None
+    failed_at: datetime | None = None
+    error: str = ''
+
+
+class FamilyKind(StrEnum):
+    """
+    Way of a saved proxy to give its profiles their exits.
+    """
+    SINGLE = 'single'
+    SESSION = 'session'
+    PORTS = 'ports'
+    ROTATION = 'rotation'
+
+
+class ExitOutcome(StrEnum):
+    """
+    Effect of a reset of the browser data on the exit of a profile.
+    """
+    SESSION = 'session'
+    PORT = 'port'
+    NO_PORT = 'no_port'
+    OWN = 'own'
+    SINGLE = 'single'
+    LINK = 'link'
+    OFF = 'off'
+    KEPT = 'kept'
+    NO_PROXY = 'no_proxy'
+    PROXY_GONE = 'proxy_gone'
+
+
+class ExitChange(BaseModel):
+    """
+    Exit IP of a profile after a reset of its browser data.
+    """
+    profile_id: str
+    is_new: bool = Field(
+        description='The next start takes another exit of the proxy. Nothing has checked it yet.',
+    )
+    outcome: ExitOutcome = Field(
+        description=(
+            'session: a new session id. port: another port of the range. The IP stays with every '
+            'other value. no_port: every other port has a profile. own: the login has a session '
+            'id of its own. single: the proxy has no sessions or ports. link: only the rotation '
+            'link of the proxy changes the IP. off: "Keep one IP" is off, the provider picks the '
+            'IP. kept: the caller asked to keep it. no_proxy: the profile has no proxy. '
+            'proxy_gone: its saved proxy is deleted.'
+        ),
+    )
+    text: str = Field(description='The outcome in words, for the user.')
+
+
+class ExitForecast(NamedTuple):
+    """
+    Exit IPs of profiles after a reset, with one sentence about all of them.
+    """
+    changes: list[ExitChange]
+    new_count: int
+    text: str
+
+
+class ProxyChild(BaseModel):
+    """
+    Exit that one profile has of its proxy.
+    """
+    profile_id: str
+    profile_name: str
+    session_id: str = ''
+    port: int | None = None
+    ip: str | None = None
+    country_code: str | None = None
+    city: str | None = None
+    checked_at: datetime | None = None
+    changed_at: datetime | None = None
+    is_alive: bool | None = None
+    error: str = ''
+
+
+class ExitReport(BaseModel):
+    """
+    Exit IP of a sticky profile with its last change.
+    """
+    state: ExitState = Field(
+        description=(
+            'same: no change. changed: the provider gave another IP, during this run or since '
+            'the last one. silent: two checks in a row failed.'
+        ),
+    )
+    ip: str = Field(description='Last seen exit IP.', examples=['203.0.113.7'])
+    country_code: str = Field(examples=['DE'])
+    timezone: str = Field(examples=['Europe/Berlin'])
+    city: str | None = Field(default=None, examples=['Berlin'])
+    previous_ip: str | None = Field(
+        default=None,
+        description='Exit IP before the change.',
+        examples=['203.0.113.6'],
+    )
+    previous_country_code: str | None = Field(default=None, examples=['DE'])
+    changed_at: datetime | None = Field(default=None, description='When the app noticed it.')
+    checked_at: datetime
+    text: str = Field(description='What happened, for the user.')
+    warnings: list[str] = Field(
+        default_factory=list,
+        description='What the running browser still shows of the old exit.',
+    )
+    needs_restart: bool = Field(
+        default=False,
+        description='Only a restart of the profile repairs the warnings.',
+    )
+
+
+class StickyStatus(BaseModel):
+    """
+    Sticky session of a profile.
+    """
+    enabled: bool = Field(description='Switch of the profile.')
+    state: StickyState = Field(
+        description=(
+            'off: the switch is off. active: the app adds a session id to the proxy login. '
+            'own: the login has a session id already and stays as it is. unknown: the app does '
+            'not know the login format, the login stays as it is. no_login: the proxy has no '
+            'user name. no_proxy: the profile has no proxy. full: every port of the proxy has '
+            'another profile.'
+        ),
+    )
+    provider: str | None = Field(
+        default=None,
+        description='Recognised provider of the proxy.',
+        examples=['Oxylabs'],
+    )
+    lifetime_s: int | None = Field(
+        default=None,
+        description='Longest time of a session that the provider documents. Null: it has none.',
+        examples=[86400],
+    )
+    text: str = Field(description='The state in words, for the user.')
+    current_exit: ExitReport | None = Field(
+        default=None,
+        description='Exit IP of the running browser, else the last known one.',
+    )
+    is_pending: bool = Field(
+        default=False,
+        description='The running browser keeps its old login until its next start.',
+    )
+    next_exit: ExitReport | None = Field(
+        default=None,
+        description='Exit IP after the restart that is_pending asks for, when it is known.',
+    )
+
+
+class StickyUpdate(BaseModel):
+    """
+    Body of PATCH /api/profiles/{reference}/sticky, a missing field stays as it is.
+    """
+    enabled: bool | None = Field(default=None, description='Keep one exit IP for the profile.')
+    template: str | None = Field(
+        default=None,
+        description=(
+            'Login of a provider that the app does not know, with {user}, {password} and '
+            '{session}. It belongs to the saved proxy: every profile of the proxy gets it. '
+            'Null takes it away.'
+        ),
+        examples=['{user}-session-{session}'],
+    )
+
+
+class ProxyEntry(StoredModel):
     """
     Saved proxy that profiles use.
     """
@@ -167,11 +553,14 @@ class ProxyEntry(BaseModel):
     label: str = ''
     tags: list[str] = Field(default_factory=list)
     rotate_url: str | None = None
+    sticky_template: str | None = None
     check: ProxyCheck | None = None
+    given_port: int | None = None
+    throwaway: bool = False
     created_at: datetime = Field(default_factory=utc_now)
 
 
-class LegacyInfo(BaseModel):
+class LegacyInfo(StoredModel):
     """
     Identity a profile had in version 1.x.
     """
@@ -182,14 +571,14 @@ class LegacyInfo(BaseModel):
     converted_at: datetime = Field(default_factory=utc_now)
 
 
-class LegacyState(BaseModel):
+class LegacyState(StoredModel):
     """
     Names of 1.x profiles converted already.
     """
     profile_id_by_name: dict[str, str] = Field(default_factory=dict)
 
 
-class Profile(BaseModel):
+class Profile(StoredModel):
     """
     Browser identity with its storage, proxy and location.
     """
@@ -204,7 +593,7 @@ class Profile(BaseModel):
     seed: int = Field(default_factory=generate_seed)
     fingerprint_platform: FingerprintPlatform | None = None
     device: str | None = None
-    device_table: int = 3
+    device_table: int = 4
     fingerprint_config: dict[str, JsonValue] = Field(default_factory=dict)
     window_width: int | None = None
     window_height: int | None = None
@@ -212,25 +601,340 @@ class Profile(BaseModel):
     timezone: str | None = None
     geolocation: bool = True
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
+    sticky_session: bool = False
+    sticky_key: str = Field(default_factory=generate_sticky_key)
+    sticky_exit: StickyExit | None = None
+    proxy_port: int | None = None
     extensions: bool = True
     cdp: bool = False
     lean: bool = False
+    save_traffic: TrafficSaving = TrafficSaving.OFF
     data_dir: str | None = None
     legacy: LegacyInfo | None = None
+    throwaway: bool = False
     created_at: datetime = Field(default_factory=utc_now)
     last_started_at: datetime | None = None
+    last_started_headless: bool = False
+    old_fingerprint: OldFingerprint | None = None
 
 
-class Settings(BaseModel):
+class FindingCode(StrEnum):
+    """
+    Problem that a check of a profile finds.
+    """
+    NO_PROXY = 'no_proxy'
+    PROXY_FAILED = 'proxy_failed'
+    WEBRTC_LEAK = 'webrtc_leak'
+    EXTENSION_PROXY = 'extension_proxy'
+    TIMEZONE_DIFFERS = 'timezone_differs'
+    KEY_REFUSED = 'key_refused'
+    PAGE_DIFFERS = 'page_differs'
+    COUNTRY_CHANGED = 'country_changed'
+    SAME_DEVICE = 'same_device'
+    REAL_DEVICE = 'real_device'
+
+
+class FindingFix(StrEnum):
+    """
+    Setting of a profile that repairs a problem.
+    """
+    PROXY = 'proxy'
+    WEBRTC = 'webrtc'
+    EXTENSIONS = 'extensions'
+    TIMEZONE = 'timezone'
+    KEYS = 'keys'
+    FINGERPRINT = 'fingerprint'
+    BROWSER = 'browser'
+
+
+class ProfileFinding(BaseModel):
+    """
+    Problem of a profile with the way to repair it.
+    """
+    code: FindingCode
+    title: str = Field(examples=['The time zone is not the one of the proxy'])
+    text: str = Field(
+        examples=['A page sees Europe/Moscow, the exit IP is in America/New_York.'],
+    )
+    fix: FindingFix | None = Field(
+        default=None,
+        description='Setting of the profile that repairs it. Null: the advice names another way.',
+    )
+    advice: str = Field(
+        description='What to do, in words.',
+        examples=['Let the time zone follow the proxy.'],
+    )
+
+
+class PageValues(BaseModel):
+    """
+    Values that a page or its worker reads, null for one that an extension took away.
+    """
+    user_agent: str | None
+    platform_version: str | None
+    gpu_renderer: str | None
+    hardware_concurrency: int | None
+    device_memory: int | float | None
+    timezone: str
+    languages: list[str]
+
+
+class PageReport(BaseModel):
+    """
+    Everything that the page of a check reads.
+    """
+    page: PageValues
+    worker: PageValues
+    screen_width: int
+    screen_height: int
+    webrtc_hosts: list[str]
+
+
+class SeenDevice(BaseModel):
+    """
+    Device and place that a page saw in a check of a profile.
+    """
+    gpu_renderer: str | None = Field(
+        description='Graphics card as WebGL names it. Null: no WebGL.',
+        examples=['ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)'],
+    )
+    hardware_concurrency: int | None = Field(examples=[12])
+    device_memory: int | float | None = Field(
+        description='Memory in GB as Chrome rounds it.',
+        examples=[16],
+    )
+    screen_width: int | None = Field(
+        description='Null: a window shows the screen of this computer.',
+        examples=[2560],
+    )
+    screen_height: int | None = Field(examples=[1440])
+    timezone: str | None = Field(
+        description='Null: the exit of the proxy is not known, and the time zone comes from it.',
+        examples=['Europe/Berlin'],
+    )
+    languages: list[str] | None = Field(
+        description='Null: the exit of the proxy is not known.',
+        examples=[['de-DE', 'de', 'en-US', 'en']],
+    )
+    webrtc_ips: list[str] | None = Field(
+        description='IP addresses in WebRTC. Null: no proxy, or WebRTC goes past it.',
+        examples=[['203.0.113.7']],
+    )
+
+
+class ProfileCheck(BaseModel):
+    """
+    Check of a profile with what a page saw and what to repair.
+    """
+    profile_id: str
+    findings: list[ProfileFinding] = Field(description='Empty: no problems found.')
+    seen: SeenDevice
+    geo: GeoInfo | None = Field(
+        description='Location of the exit IP. Null: no proxy, or its exit is not known yet.',
+    )
+    is_exit_checked: bool = Field(
+        description=(
+            'The proxy gave its exit IP during this check. False: no proxy, it does not answer, '
+            'or an open browser uses it: the check leaves such a proxy alone and takes the last '
+            'known exit.'
+        ),
+    )
+    checked_at: datetime = Field(default_factory=utc_now)
+
+
+class AlikeProfiles(NamedTuple):
+    """
+    Other profiles that show sites the device of a profile, of a claimed device those on the same
+    exit IP when there are any.
+    """
+    oldest: Profile
+    count: int
+    # Devices of the same OS that nobody shows yet, 0: only another proxy parts them.
+    free_count: int
+    is_real: bool
+    # None: the exit of a proxy is not known yet.
+    is_exit_shared: bool | None
+    is_kept: bool
+
+
+class WindowSize(BaseModel):
+    """
+    Size of a browser window in pixels.
+    """
+    width: int = Field(ge=200, le=10000, examples=[1440])
+    height: int = Field(ge=200, le=10000, examples=[900])
+
+
+class ProfileFields(BaseModel):
+    """
+    Settings of a profile that a program gives, a missing one stays as it is.
+    """
+    model_config = ConfigDict(extra='forbid')
+
+    proxy: str | None = Field(
+        default=None,
+        description=(
+            'Proxy in one of the forms socks5://user:pass@host:port, http://host:port, '
+            'host:port:user:pass, user:pass@host:port, user:pass:host:port, or the proxy_id of a '
+            'saved one. A new address joins the saved proxies. Null takes the proxy away: the '
+            'browser goes out with the IP of the computer.'
+        ),
+        examples=['socks5://user:pass@203.0.113.10:1080'],
+    )
+    sticky_session: bool | None = Field(
+        default=None,
+        description='Keep one exit IP of a rotating proxy for this profile (experimental).',
+        examples=[True],
+    )
+    browser: BrowserKind | None = Field(
+        default=None,
+        description=(
+            'Browser of the profile. Without it os, device, seed and fingerprint_config choose '
+            'abs, and any other new profile gets default_browser of GET /api/info.'
+        ),
+        examples=['abs'],
+    )
+    os: FingerprintPlatform | None = Field(
+        default=None,
+        description=(
+            'OS that sites see, abs only. Another OS than that of the computer gets a device '
+            'drawn from the seed. Null: the OS of the computer.'
+        ),
+        examples=['windows'],
+    )
+    device: str | None = Field(
+        default=None,
+        description=(
+            'Name of a device from GET /api/devices, abs only. Null: the one that the seed draws. '
+            '"host" shows the real Mac on a Mac.'
+        ),
+        examples=['windows-rtx-3060'],
+    )
+    seed: int | None = Field(
+        default=None,
+        ge=1,
+        le=2**32 - 1,
+        description=(
+            'Number that the device and the noise of canvas and WebGL come from, abs only. A new '
+            'profile without it draws a device that no other profile shows.'
+        ),
+        examples=[1234567],
+    )
+    fingerprint_config: dict[str, JsonValue] | None = Field(
+        default=None,
+        description='Own identity keys of abs, they win over the device. {} takes them away.',
+        examples=[{'device_memory': 16}],
+    )
+    timezone: str | None = Field(
+        default=None,
+        description='IANA time zone of the browser. Null: the one of the exit IP.',
+        examples=['Europe/Paris'],
+    )
+    language: str | None = Field(
+        default=None,
+        description='First language of the browser. Null: the one of the country of the exit IP.',
+        examples=['fr-FR'],
+    )
+    geolocation: bool | None = Field(
+        default=None,
+        description=(
+            'A site that may read the location gets the one of the exit IP. False: the one of '
+            'the computer.'
+        ),
+        examples=[True],
+    )
+    webrtc: WebRtcPolicy | None = Field(
+        default=None,
+        description=(
+            'proxy_only: WebRTC never goes past the proxy. real: it can show the real IP. '
+            'disabled: no WebRTC addresses.'
+        ),
+        examples=['proxy_only'],
+    )
+    start_urls: list[str] | None = Field(
+        default=None,
+        description=(
+            'Pages that open with the browser. The app and POST …/start open the saved tabs '
+            'instead when the profile has them.'
+        ),
+        examples=[['https://example.com']],
+    )
+    save_traffic: TrafficSaving | None = Field(
+        default=None,
+        description=(
+            'careful: no ads, about a fifth less proxy traffic. maximum: also no pictures, web '
+            'fonts and video, about half less. Sites can look worse, and a site can see that '
+            'pictures do not load.'
+        ),
+        examples=['careful'],
+    )
+    window: WindowSize | None = Field(
+        default=None,
+        description='Size of the window. Null: a common one inside the screen of the device.',
+    )
+    lean: bool | None = Field(
+        default=None,
+        description='Less memory for each browser, for many profiles at once.',
+        examples=[True],
+    )
+    extensions: bool | None = Field(
+        default=None,
+        description='Load the unpacked extensions from the extensions folder of the app.',
+        examples=[True],
+    )
+    tags: list[str] | None = Field(default=None, examples=[['shop']])
+    notes: str | None = Field(default=None, examples=['Paid until March'])
+
+    @field_validator('timezone')
+    @classmethod
+    def check_timezone(cls, timezone: str | None) -> str | None:
+        """
+        Refuse a time zone that Chrome does not know.
+        """
+        if (
+                timezone is not None
+                and timezone not in zoneinfo.available_timezones()
+        ):
+            raise ValueError(f'No time zone "{timezone}". Write one like Europe/Berlin.')
+
+        return timezone
+
+    @field_validator('language')
+    @classmethod
+    def check_language(cls, language: str | None) -> str | None:
+        """
+        Write a language as Chrome does: 'fr_ca' -> 'fr-CA', refuse a word.
+        """
+        if language is None:
+            return None
+
+        code: str | None = parse_language(language)
+        if not code:
+            raise ValueError(f'No language code "{language}". Write one like fr-CA.')
+
+        return code
+
+
+class FolderVersion(BaseModel):
+    """
+    Newest version of the app that has opened a data folder.
+    """
+    version: str = '0'
+    is_announced: bool = True
+
+
+class Settings(StoredModel):
     """
     Settings shared by all profiles.
     """
     default_browser: BrowserKind = BrowserKind.CHROME
+    is_browser_chosen: bool = False
     chrome_path: str | None = None
     abs_path: str | None = None
     gui_port: int = 8188
     restore_tabs: bool = True
     check_updates: bool = True
+    theme: GuiTheme = GuiTheme.SYSTEM
     legacy_converted: int = 0
 
 
@@ -243,6 +947,7 @@ class Proxy(NamedTuple):
     port: int
     username: str | None = None
     password: str | None = None
+    last_port: int | None = None
 
     @property
     def has_auth(self) -> bool:
@@ -252,13 +957,23 @@ class Proxy(NamedTuple):
         return bool(self.username)
 
     @property
+    def ports(self) -> range:
+        """
+        Return the ports of the proxy, one without a range.
+        """
+        return range(self.port, (self.last_port or self.port) + 1)
+
+    @property
     def server(self) -> str:
         """
-        Return the address without credentials: socks5://1.2.3.4:1080.
+        Return the address without credentials: socks5://1.2.3.4:1080, http://1.2.3.4:10000-10099.
         """
         host: str = f'[{self.host}]' if ':' in self.host else self.host
+        port_text: str = str(self.port)
+        if self.last_port:
+            port_text = f'{self.port}-{self.last_port}'
 
-        return f'{self.scheme}://{host}:{self.port}'
+        return f'{self.scheme}://{host}:{port_text}'
 
     @property
     def url(self) -> str:
@@ -283,9 +998,41 @@ class Proxy(NamedTuple):
 
         return self.server.replace('://', f'://{self.username}:***@', 1)
 
+    def take_port(self, port: int) -> 'Proxy':
+        """
+        Return the proxy on one port of its range.
+        """
+        return self._replace(port=port, last_port=None)
+
+
+class PastedProxy(NamedTuple):
+    """
+    Line of a pasted list: a proxy and the link that changes its IP.
+    """
+    proxy: Proxy
+    rotate_url: str | None = None
+
+
+class StickyLogin(NamedTuple):
+    """
+    Proxy of a profile with the session id in its login, or with the login as it is saved.
+    """
+    state: StickyState
+    proxy: Proxy | None = None
+    session_id: str = ''
+    provider: str | None = None
+    lifetime_s: int | None = None
+    idle_limit_s: int | None = None
+    port: int | None = None
+
 
 # 'virtual' opens a window on an Xvfb screen: headless Chrome says HeadlessChrome in its User-Agent.
 HeadlessMode = bool | Literal['virtual']
+# ('ANGLE (Apple, ...)', 14, 16), then with a screen (..., 1728, 1117, 2.0) or an OS (..., '27.2').
+DeviceTraits = tuple[str | int | float, ...]
+ShownTraits = tuple[DeviceTraits, DeviceTraits, DeviceTraits]
+# ('macos', 'macbook-air-13-m1-8', 4, 1234567): OS, device, device table and seed.
+ShownDeviceKey = tuple[FingerprintPlatform, str | None, int, int]
 
 
 class LaunchPlan(NamedTuple):
@@ -307,6 +1054,7 @@ class LaunchPlan(NamedTuple):
     cdp: bool
     extension_paths: list[str]
     exit_ip: str | None = None
+    exit_country: str | None = None
     proxied_udp: bool = False
     real_focus: bool = False
 
@@ -334,6 +1082,13 @@ class LaunchOptions(TypedDict, total=False):
     ignore_default_args: list[str]
     chromium_sandbox: bool
     focus_control: bool
+    handle_sigint: bool
+    handle_sigterm: bool
+    handle_sighup: bool
+    color_scheme: str
+    reduced_motion: str
+    forced_colors: str
+    contrast: str
     channel: str
     executable_path: str
     proxy: dict[str, str]

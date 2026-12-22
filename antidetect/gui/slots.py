@@ -1,0 +1,448 @@
+# With 'virtual-scroll' the $parent of a body slot is QVirtualScroll: row events miss the table.
+TABLE_PROPS = (
+    'flat hide-selected-banner binary-state-sort :rows-per-page-options="[100]" '
+    ':table-row-class-fn="(row) => row.row_class"'
+)
+TABLE_PAGE_SIZE = 100
+
+PROFILE_COLUMNS: list[dict] = [
+    {
+        'name': 'name',
+        'label': 'Profile',
+        'field': 'name',
+        'align': 'left',
+        'sortable': True,
+        'classes': 'col-main',
+    },
+    {
+        'name': 'tags',
+        'label': 'Tags',
+        'field': 'tags',
+        'align': 'left',
+        'classes': 'col-tags',
+        'headerClasses': 'col-tags',
+        'headerStyle': 'width: 140px',
+    },
+    {
+        'name': 'location',
+        'label': 'Location',
+        'field': 'location_sort',
+        'align': 'left',
+        'sortable': True,
+        'headerStyle': 'width: 230px',
+    },
+    {
+        'name': 'notes',
+        'label': 'Notes',
+        'field': 'notes',
+        'align': 'left',
+        'classes': 'col-notes',
+        'headerClasses': 'col-notes',
+    },
+    {
+        'name': 'browser',
+        'label': 'Browser',
+        'field': 'browser_title',
+        'align': 'left',
+        'sortable': True,
+        'classes': 'col-browser',
+        'headerClasses': 'col-browser',
+        'headerStyle': 'width: 120px',
+    },
+    {
+        'name': 'last_started',
+        'label': 'Last start',
+        'field': 'last_started_sort',
+        'align': 'left',
+        'sortable': True,
+        'classes': 'col-last',
+        'headerClasses': 'col-last',
+        'headerStyle': 'width: 100px',
+    },
+    {
+        'name': 'actions',
+        'label': '',
+        'field': 'profile_id',
+        'align': 'right',
+        'headerStyle': 'width: 128px',
+    },
+]
+
+PROXY_COLUMNS: list[dict] = [
+    {
+        'name': 'location',
+        'label': 'Location',
+        'field': 'location_sort',
+        'align': 'left',
+        'sortable': True,
+        'classes': 'col-main',
+        'headerStyle': 'width: 230px',
+    },
+    {
+        'name': 'address',
+        'label': 'Address',
+        'field': 'host',
+        'align': 'left',
+        'sortable': True,
+    },
+    {
+        'name': 'tags',
+        'label': 'Label and tags',
+        'field': 'label',
+        'align': 'left',
+        'sortable': True,
+        'classes': 'col-label',
+        'headerClasses': 'col-label',
+        'headerStyle': 'width: 160px',
+    },
+    {
+        'name': 'last_check',
+        'label': 'Last check',
+        'field': 'last_check_sort',
+        'align': 'left',
+        'sortable': True,
+        'headerStyle': 'width: 120px',
+    },
+    {
+        'name': 'used_by',
+        'label': 'Used by',
+        'field': 'used_by_count',
+        'align': 'left',
+        'sortable': True,
+        'classes': 'col-used',
+        'headerClasses': 'col-used',
+        'headerStyle': 'width: 170px',
+    },
+    {
+        'name': 'actions',
+        'label': '',
+        'field': 'proxy_id',
+        'align': 'right',
+        'headerStyle': 'width: 116px',
+    },
+]
+
+TAGS_TEMPLATE = """
+    <span v-for="tag in props.row.shown_tags" :key="tag" class="tag cut" :title="tag">
+      {{ tag }}</span>
+    <span v-if="props.row.more_tags" class="hint" :title="props.row.all_tags">
+      +{{ props.row.more_tags }}
+    </span>
+"""
+
+LOCATION_TEMPLATE = """
+      <span v-if="props.row.country_code" class="code" :class="props.row.place_class">
+        {{ props.row.country_code }}</span>
+      <span v-if="props.row.city" class="cut" :class="props.row.place_class">
+        {{ props.row.city }}</span>
+      <span v-if="props.row.location_text" class="cut" :class="props.row.location_class">
+        {{ props.row.location_text }}</span>
+      <span v-else class="mono muted ip">{{ props.row.ip }}</span>
+"""
+
+PROFILE_NAME_SLOT = """
+<q-td :props="props">
+  <div class="cell">
+    <span class="state" :title="props.row.status_text">
+      <q-icon v-if="props.row.is_queued" name="sym_o_schedule" size="14px" class="muted"></q-icon>
+      <q-spinner v-else-if="props.row.is_busy || props.row.is_stopping" size="12px"></q-spinner>
+      <span v-else-if="props.row.status === 'running'" class="dot"></span>
+      <q-icon v-else-if="props.row.status === 'failed'" name="sym_o_error" size="16px" class="bad">
+      </q-icon>
+    </span>
+    <button type="button" class="text-button name cut" :title="props.row.name"
+            :data-profile="props.row.profile_id"
+            @click="() => $parent.$emit('edit', props.row)">{{ props.row.name }}</button>
+    <span v-if="props.row.match" class="hint cut match" :class="props.row.match_class"
+          :title="props.row.match_title">{{ props.row.match }}</span>
+  </div>
+  <div v-if="props.row.reason" class="row-reason" :class="props.row.reason_class"
+       :title="props.row.reason_title">
+    <span class="cut">{{ props.row.reason }}</span>
+    <button v-if="props.row.is_restart_offered" type="button" class="text-button link"
+            @click="() => $parent.$emit('restart', props.row)">Restart</button>
+  </div>
+</q-td>
+"""
+
+TAGS_SLOT = f"""
+<q-td :props="props"><div class="cell">{TAGS_TEMPLATE}</div></q-td>
+"""
+
+PROFILE_LOCATION_SLOT = f"""
+<q-td :props="props">
+  <div class="cell">
+    <button type="button" class="text-button cell-button" :title="props.row.location_title"
+            @click="() => $parent.$emit('proxy', props.row)">{LOCATION_TEMPLATE}</button>
+  </div>
+</q-td>
+"""
+
+NOTES_SLOT = """
+<q-td :props="props">
+  <div class="cell">
+    <span class="cut muted" :title="props.row.notes">{{ props.row.notes }}</span>
+  </div>
+</q-td>
+"""
+
+BROWSER_SLOT = """
+<q-td :props="props">
+  <div class="cell"><span class="cut">{{ props.row.browser_title }}</span></div>
+</q-td>
+"""
+
+LAST_STARTED_SLOT = """
+<q-td :props="props">
+  <div class="cell">
+    <span class="cut" :class="props.row.last_started_class">{{ props.row.last_started }}</span>
+  </div>
+</q-td>
+"""
+
+PROFILE_ACTIONS_SLOT = """
+<q-td :props="props">
+  <div class="cell row-actions">
+    <q-btn v-if="props.row.is_busy" flat no-caps label="Cancel"
+           class="btn-default btn-row btn-start" :aria-label="'Cancel ' + props.row.name"
+           @click="() => $parent.$emit('stop', props.row)"></q-btn>
+    <q-btn v-else-if="props.row.is_stopping" flat no-caps disable label="Stopping"
+           class="btn-row btn-start btn-stopping"
+           :aria-label="props.row.name + ' is stopping'"></q-btn>
+    <q-btn v-else-if="props.row.status === 'running'" flat no-caps icon="sym_o_stop" label="Stop"
+           class="btn-default btn-row btn-start" :aria-label="'Stop ' + props.row.name"
+           @click="() => $parent.$emit('stop', props.row)"></q-btn>
+    <q-btn v-else flat no-caps icon="sym_o_play_arrow" label="Start"
+           class="btn-default btn-row btn-start" :aria-label="'Start ' + props.row.name"
+           @click="() => $parent.$emit('start', props.row)"></q-btn>
+    <q-btn flat icon="sym_o_more_vert" class="btn-icon"
+           :aria-label="'More actions for ' + props.row.name">
+      <q-menu auto-close anchor="bottom right" self="top right">
+        <q-list style="min-width: 200px">
+          <q-item v-if="props.row.is_restart_needed || props.row.is_restart_offered" clickable
+                  @click="() => $parent.$emit('restart', props.row)">
+            <q-item-section>Restart</q-item-section>
+          </q-item>
+          <q-item clickable @click="() => $parent.$emit('edit', props.row)">
+            <q-item-section>Edit</q-item-section>
+          </q-item>
+          <q-item clickable @click="() => $parent.$emit('check', props.row)">
+            <q-item-section>Check…</q-item-section>
+          </q-item>
+          <q-item v-if="props.row.can_start_headless && props.row.status !== 'running'" clickable
+                  @click="() => $parent.$emit('start_headless', props.row)">
+            <q-item-section>Start without a window</q-item-section>
+          </q-item>
+          <q-item clickable @click="() => $parent.$emit('proxy', props.row)">
+            <q-item-section>Change proxy…</q-item-section>
+          </q-item>
+          <q-item v-if="props.row.proxy_url" clickable :data-copy="props.row.proxy_url"
+                  :data-copy-note="props.row.copy_note">
+            <q-item-section>Copy proxy</q-item-section>
+          </q-item>
+          <q-item clickable @click="() => $parent.$emit('connect', props.row)">
+            <q-item-section>Connect a script…</q-item-section>
+          </q-item>
+          <q-item v-if="props.row.can_renew_ip" clickable
+                  @click="() => $parent.$emit('renew_ip', props.row)">
+            <q-item-section>New IP</q-item-section>
+          </q-item>
+          <q-item v-if="props.row.cdp_path" clickable :data-copy="props.row.cdp_path"
+                  data-copy-origin="ws" data-copy-note="Copied the CDP address">
+            <q-item-section>Copy CDP address</q-item-section>
+          </q-item>
+          <q-separator></q-separator>
+          <q-item v-if="props.row.can_renew" clickable
+                  @click="() => $parent.$emit('fingerprint', props.row)">
+            <q-item-section>New fingerprint…</q-item-section>
+          </q-item>
+          <q-item clickable :disable="!props.row.can_reset"
+                  @click="() => $parent.$emit('reset', props.row)">
+            <q-item-section>Reset browser data…</q-item-section>
+          </q-item>
+          <q-item clickable @click="() => $parent.$emit('clone', props.row)">
+            <q-item-section>Clone</q-item-section>
+          </q-item>
+          <q-separator></q-separator>
+          <q-item clickable class="bad" @click="() => $parent.$emit('delete', props.row)">
+            <q-item-section>Delete…</q-item-section>
+          </q-item>
+        </q-list>
+      </q-menu>
+    </q-btn>
+  </div>
+</q-td>
+"""
+
+CHILD_LOCATION_TEMPLATE = LOCATION_TEMPLATE.replace('props.row', 'child')
+
+# A long list draws only the rows in sight, 36 px each.
+# Trap: a cell that spans a column hidden by theme.css makes Chrome add an empty column, and the
+# table gets narrower than the page.
+PROXY_COLUMN_WIDTH_BY_CLASS: dict[str, int] = {
+    'col-label': 1260,
+    'col-used': 1100,
+}
+HIDDEN_COLUMN_COUNT = ' + '.join(
+    f'($q.screen.width < {width})'
+    for width in PROXY_COLUMN_WIDTH_BY_CLASS.values()
+)
+PROXY_CHILDREN_TEMPLATE = f"""
+<q-tr v-if="props.row.is_expanded" class="row-children">
+  <q-td :colspan="props.cols.length + 1 - ({HIDDEN_COLUMN_COUNT})">
+    <div class="children" role="group" :aria-label="'Profiles of ' + props.row.host">
+      <div class="children-bar">
+        <span class="cut" role="status">{{{{ props.row.children_text }}}}</span>
+        <q-btn v-if="props.row.is_checking_children" flat no-caps label="Stop" class="btn-link"
+               @click="() => $parent.$emit('stop_children', props.row)"></q-btn>
+        <q-btn v-else-if="props.row.children.length" flat no-caps label="Check all"
+               class="btn-link" :disable="props.row.checking"
+               @click="() => $parent.$emit('check_children', props.row)"></q-btn>
+        <q-btn v-if="props.row.renew_count && !props.row.is_checking_children" flat no-caps
+               :label="'New IP for ' + props.row.renew_count" class="btn-link"
+               title="For the failed profiles and those with the same IP"
+               @click="() => $parent.$emit('renew_failed', props.row)"></q-btn>
+        <q-btn v-if="props.row.is_ip_shared" flat no-caps label="New IP" class="btn-link"
+               :disable="props.row.checking" @click="() => $parent.$emit('rotate', props.row)">
+        </q-btn>
+        <q-btn flat no-caps label="Use for profiles…" class="btn-link"
+               @click="() => $parent.$emit('use', props.row)"></q-btn>
+      </div>
+      <q-virtual-scroll v-if="props.row.children.length" :key="props.row.proxy_id"
+                        :items="props.row.children" :virtual-scroll-item-size="36"
+                        class="children-list" v-slot="{{ item: child }}">
+        <div class="child" :key="child.profile_id">
+          <div class="cell">
+            <span class="state" :title="child.is_running ? 'Running' : ''">
+              <span v-if="child.is_running" class="dot"></span>
+            </span>
+            <button type="button" class="text-button name cut" :title="child.name"
+                    @click="() => $parent.$emit('open_child', child)">{{{{ child.name }}}}</button>
+          </div>
+          <div class="cell" :title="child.location_title">
+            <q-spinner v-if="child.is_busy" size="12px"></q-spinner>{CHILD_LOCATION_TEMPLATE}
+          </div>
+          <span class="muted cut" :class="child.session_class">{{{{ child.session_text }}}}</span>
+          <span class="cut" :class="child.check_class">{{{{ child.check_text }}}}</span>
+          <div class="cell row-actions">
+            <q-btn v-if="props.row.has_own_exits" flat no-caps label="New IP"
+                   class="btn-default btn-row" :disable="child.is_busy" :title="child.renew_title"
+                   :aria-label="'New IP for ' + child.name"
+                   @click="() => $parent.$emit('renew_child', child)"></q-btn>
+            <q-btn v-if="props.row.has_own_exits" flat icon="sym_o_refresh" class="btn-icon"
+                   :disable="child.is_busy" :aria-label="'Check ' + child.name" title="Check"
+                   @click="() => $parent.$emit('check_child', child)"></q-btn>
+            <q-btn flat icon="sym_o_swap_horiz" class="btn-icon" title="Change proxy…"
+                   :aria-label="'Change proxy of ' + child.name"
+                   @click="() => $parent.$emit('move_child', child)"></q-btn>
+          </div>
+        </div>
+      </q-virtual-scroll>
+    </div>
+  </q-td>
+</q-tr>
+"""
+
+PROXY_BODY_SLOT = f"""
+<q-tr :props="props" :class="[props.row.row_class, {{ selected: props.selected }}]">
+  <q-td class="q-table--col-auto-width">
+    <q-checkbox v-model="props.selected" :aria-label="'Select ' + props.row.host"></q-checkbox>
+  </q-td>
+  <q-td key="location" :props="props">
+    <div class="cell" :title="props.row.location_title">
+      <button v-if="props.row.is_expandable" type="button" class="text-button state toggle"
+              :aria-expanded="props.row.is_expanded ? 'true' : 'false'"
+              :aria-label="'Profiles of ' + props.row.host" :data-expand="props.row.proxy_id"
+              @click="() => $parent.$emit('expand', props.row)">
+        <q-icon name="sym_o_chevron_right" size="18px"></q-icon></button>
+      <span v-else class="state"></span>
+      <q-spinner v-if="props.row.checking" size="12px"></q-spinner>{LOCATION_TEMPLATE}
+    </div>
+    <div v-if="props.row.exits_text" class="row-reason muted">
+      <span>{{{{ props.row.exits_text }}}}<template v-if="props.row.failed_text"> ·
+        <span class="bad">{{{{ props.row.failed_text }}}}</span></template><template
+        v-if="props.row.same_ip_text"> ·
+        <span class="warn">{{{{ props.row.same_ip_text }}}}</span></template></span>
+    </div>
+  </q-td>
+  <q-td key="address" :props="props">
+    <div class="cell">
+      <button type="button" class="text-button cell-button" :title="props.row.address"
+              :data-proxy="props.row.proxy_id" @click="() => $parent.$emit('edit', props.row)">
+        <span class="mono host"><span class="cut">{{{{ props.row.short_host }}}}</span>
+          <span>{{{{ props.row.port }}}}</span></span>
+        <span class="muted cut">{{{{ props.row.details }}}}</span>
+      </button>
+    </div>
+  </q-td>
+  <q-td key="tags" :props="props">
+    <div class="cell">
+      <span v-if="props.row.label" class="cut" :title="props.row.label">
+        {{{{ props.row.label }}}}</span>
+      {TAGS_TEMPLATE}
+    </div>
+  </q-td>
+  <q-td key="last_check" :props="props">
+    <div class="cell">
+      <span class="cut" :class="props.row.check_class">{{{{ props.row.check_text }}}}</span>
+    </div>
+  </q-td>
+  <q-td key="used_by" :props="props">
+    <div class="cell" :title="props.row.used_by">
+      <span class="cut">{{{{ props.row.first_user || '—' }}}}</span>
+      <span v-if="props.row.used_by_count > 1" class="hint">
+        +{{{{ props.row.used_by_count - 1 }}}}</span>
+    </div>
+  </q-td>
+  <q-td key="actions" :props="props">
+    <div class="cell row-actions" style="gap: 2px">
+      <q-btn flat icon="sym_o_refresh" class="btn-icon" :disable="props.row.checking"
+             :aria-label="'Check ' + props.row.host" title="Check"
+             @click="() => $parent.$emit('check', props.row)"></q-btn>
+      <q-btn flat icon="sym_o_content_copy" class="btn-icon" :data-copy="props.row.proxy_url"
+             :aria-label="'Copy ' + props.row.host" :title="props.row.copy_hint"
+             :data-copy-note="props.row.copy_note"></q-btn>
+      <q-btn flat icon="sym_o_more_vert" class="btn-icon"
+             :aria-label="'More actions for ' + props.row.host">
+        <q-menu auto-close anchor="bottom right" self="top right">
+          <q-list style="min-width: 200px">
+            <q-item clickable @click="() => $parent.$emit('edit', props.row)">
+              <q-item-section>Edit</q-item-section>
+            </q-item>
+            <q-item clickable @click="() => $parent.$emit('use', props.row)">
+              <q-item-section>Use for profiles…</q-item-section>
+            </q-item>
+            <q-item v-if="props.row.rotate_url" clickable
+                    @click="() => $parent.$emit('rotate', props.row)">
+              <q-item-section>New IP</q-item-section>
+            </q-item>
+            <q-item v-if="props.row.has_password" clickable :data-copy="props.row.address"
+                    data-copy-note="Copied without the password">
+              <q-item-section>Copy without the password</q-item-section>
+            </q-item>
+            <q-separator></q-separator>
+            <q-item clickable class="bad" @click="() => $parent.$emit('delete', props.row)">
+              <q-item-section>Delete…</q-item-section>
+            </q-item>
+          </q-list>
+        </q-menu>
+      </q-btn>
+    </div>
+  </q-td>
+</q-tr>
+{PROXY_CHILDREN_TEMPLATE}
+"""
+
+# The label of an option is 'DE  Berlin  198.51.100.1\nsocks5://user@host:1080': select.js searches
+# the whole label, the field shows its first line.
+PROXY_OPTION_LABEL = "(option) => option.label.split('\\n')[0]"
+PROXY_OPTION_SLOT = """
+<q-item v-bind="props.itemProps">
+  <q-item-section>
+    <q-item-label class="cut">{{ props.opt.label.split('\\n')[0] }}</q-item-label>
+    <q-item-label v-if="props.opt.label.includes('\\n')" class="mono muted cut">
+      {{ props.opt.label.split('\\n')[1] }}
+    </q-item-label>
+  </q-item-section>
+</q-item>
+"""

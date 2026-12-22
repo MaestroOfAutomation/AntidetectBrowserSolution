@@ -14,10 +14,13 @@ from antidetect.constants import (
     ABS_APP_DIR,
     APP_TITLE,
     BROWSERS_PATH_ENV,
+    CONTAINER_MARK_PATHS,
     GUI_LOG_FILE,
     LIBRARY_PATH_ENV,
+    LOCAL_HOSTS,
     LOGS_DIR,
     NATIVE_WINDOW_PLATFORMS,
+    OPEN_HOST_HINT,
     ORIGINAL_LIBRARY_PATH_ENV,
     TOKEN_ENV,
 )
@@ -25,17 +28,20 @@ from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
 from antidetect.proxy import ProxyFormatError
+from antidetect.sticky import StickySessionError, StickyTemplateError
 from antidetect.store import DuplicateNameError, ProfileNotFoundError, Store
 from antidetect.structures import (
     AbsBuild,
     AbsProgress,
     AbsRelease,
     BrowserKind,
+    ExitChange,
     GeoInfo,
     GoogleParts,
     Profile,
     Proxy,
     ProxyEntry,
+    StickyStatus,
 )
 
 
@@ -77,6 +83,13 @@ class Cli:
             sys.platform in NATIVE_WINDOW_PLATFORMS
             and importlib.util.find_spec('webview') is not None
         )
+
+    @staticmethod
+    def is_in_container() -> bool:
+        """
+        Check if the app runs in Docker or Podman.
+        """
+        return any(path.exists() for path in CONTAINER_MARK_PATHS)
 
     @staticmethod
     def prepare_frozen_env():
@@ -149,6 +162,11 @@ class Cli:
             help='default: the browser of new profiles in Settings',
         )
         create.add_argument('--tag', action='append', default=[])
+        create.add_argument(
+            '--sticky',
+            action='store_true',
+            help='experimental: keep one exit IP, see the sticky command',
+        )
         start = commands.add_parser(
             'start',
             help='start a profile and wait until its browser closes',
@@ -156,6 +174,12 @@ class Cli:
         start.add_argument('name')
         start.add_argument('--headless', action='store_true')
         start.add_argument('--cdp', action='store_true', help='print a CDP address for automation')
+        reset = commands.add_parser(
+            'reset',
+            help='delete the cookies, logins and tabs of profiles and take a new exit IP',
+        )
+        reset.add_argument('names', nargs='+', metavar='name')
+        reset.add_argument('--keep-ip', action='store_true', help='keep the exit IP')
         delete = commands.add_parser('delete', help='delete a profile with its browser data')
         delete.add_argument('name')
         proxies = commands.add_parser('proxies', help='list, add or check saved proxies')
@@ -166,6 +190,21 @@ class Cli:
             help='add: a file with one proxy per line, - for stdin',
         )
         proxies.add_argument('--tag', action='append', default=[])
+        sticky = commands.add_parser(
+            'sticky',
+            help='experimental: keep one exit IP for a profile of a rotating proxy',
+        )
+        sticky.add_argument('name')
+        sticky.add_argument(
+            'action',
+            choices=['status', 'on', 'off', 'new-ip'],
+            nargs='?',
+            default='status',
+        )
+        sticky.add_argument(
+            '--template',
+            help='on: login of an unknown provider, {user}-session-{session}, "" takes it away',
+        )
         browsers = commands.add_parser('browsers', help='show which browsers are installed')
         browsers.add_argument(
             '--install',
@@ -211,8 +250,12 @@ class Cli:
         for profile in profiles:
             proxy_text: str = 'no proxy'
             if profile.proxy_id:
-                entry: ProxyEntry = store.get_proxy(profile.proxy_id)
-                proxy_text = store.parse_proxy(entry).masked
+                entry: ProxyEntry | None = store.proxy_by_id.get(
+                    profile.proxy_id,
+                )
+                proxy_text = 'proxy is gone'
+                if entry:
+                    proxy_text = store.parse_proxy(entry).masked
             tags: str = ', '.join(profile.tags)
             name: str = f'{profile.name:<24}'
             browser: str = f'{profile.browser:<9}'
@@ -226,7 +269,8 @@ class Cli:
         """
         store: Store = self.manager.store
         proxy: Proxy | None = store.parser.parse_optional(arguments.proxy)
-        browser: BrowserKind = store.settings.default_browser
+        setup: ChromeSetup = ChromeSetup(store.settings)
+        browser: BrowserKind = setup.determine_default_browser()
         if arguments.browser:
             browser = BrowserKind(arguments.browser)
         profile: Profile = store.save_profile(
@@ -234,6 +278,7 @@ class Cli:
                 name=arguments.name,
                 browser=browser,
                 tags=arguments.tag,
+                sticky_session=arguments.sticky,
             ),
         )
         if proxy:
@@ -272,12 +317,37 @@ class Cli:
         finally:
             await self.manager.stop(profile.profile_id)
 
-    def _delete_profile(self, arguments: argparse.Namespace):
+    async def _reset_profiles(self, arguments: argparse.Namespace):
+        """
+        Delete the browser data of profiles and write what happened to their exit IPs.
+        """
+        profiles: list[Profile] = [
+            self.manager.store.get_profile(name)
+            for name in arguments.names
+        ]
+        is_failed: bool = False
+        for profile in profiles:
+            try:
+                exit_change: ExitChange = await self.manager.reset_browser_data(
+                    profile_id=profile.profile_id,
+                    keep_exit=arguments.keep_ip,
+                )
+
+            except (ProfileAlreadyRunningError, OSError) as error:
+                self.write_error(f'{profile.name}: {error}')
+                is_failed = True
+                continue
+
+            self.write(f'Reset {profile.name}. {exit_change.text}')
+        if is_failed:
+            raise SystemExit(1)
+
+    async def _delete_profile(self, arguments: argparse.Namespace):
         """
         Delete a profile.
         """
         profile: Profile = self.manager.store.get_profile(arguments.name)
-        self.manager.store.delete_profile(profile.profile_id)
+        await self.manager.delete_profile(profile.profile_id)
         self.write(f'Deleted {profile.name}')
 
     def _write_proxy(self, entry: ProxyEntry):
@@ -303,17 +373,17 @@ class Cli:
             if arguments.source in (None, '-'):
                 source_text: str = sys.stdin.read()
             else:
-                source_text = Path(arguments.source).read_text(encoding='utf-8')
-            proxies, bad_lines = store.parser.parse_lines(source_text)
-            entries: list[ProxyEntry] = store.add_proxies(
-                proxies=proxies,
+                source_text = Path(arguments.source).read_text(encoding='utf-8-sig')
+            pasted, bad_lines = store.parser.parse_lines(source_text)
+            entries: list[ProxyEntry] = store.add_pasted(
+                pasted=pasted,
                 tags=arguments.tag,
             )
             self.write(
                 f'Saved {len(entries)} proxies, skipped {len(bad_lines)} lines',
             )
             for bad_line in bad_lines:
-                self.write(f'  ? {bad_line}')
+                self.write(f'  ? {store.parser.mask_line(bad_line)}')
             return
 
         entries = store.list_proxies()
@@ -323,6 +393,34 @@ class Cli:
             )
         for entry in entries:
             self._write_proxy(entry)
+
+    def _write_sticky(self, status: StickyStatus):
+        """
+        Write the sticky session of a profile.
+        """
+        self.write(f'{status.state.value:<9} {status.text}')
+        if status.current_exit:
+            self.write(f'{"exit":<9} {status.current_exit.text}')
+
+    async def _run_sticky(self, arguments: argparse.Namespace):
+        """
+        Show, switch or renew the sticky session of a profile.
+        """
+        profile: Profile = self.manager.store.get_profile(arguments.name)
+        if arguments.template is not None:
+            self.manager.sticky.save_template(
+                profile=profile,
+                template=arguments.template,
+            )
+        if arguments.action in ('on', 'off'):
+            profile = self.manager.store.update_profile(
+                profile_id=profile.profile_id,
+                changes={'sticky_session': arguments.action == 'on'},
+            )
+        status: StickyStatus = self.manager.sticky.describe(profile)
+        if arguments.action == 'new-ip':
+            status = await self.manager.renew_exit(profile.profile_id)
+        self._write_sticky(status)
 
     def _list_browsers(self):
         """
@@ -482,6 +580,13 @@ class Cli:
         """
         Open the GUI.
         """
+        if arguments.host not in LOCAL_HOSTS and not arguments.token:
+            # 'docker run -p 127.0.0.1:8188:8188' needs 0.0.0.0 inside the container.
+            if not self.is_in_container():
+                self.write_error(OPEN_HOST_HINT.format(host=arguments.host))
+                raise SystemExit(1)
+
+            logger.warning('No token: publish the port on 127.0.0.1 only')
         # Workaround: NiceGUI imports for about a second, other commands skip it.
         from antidetect.gui.app import GuiServer
 
@@ -491,6 +596,8 @@ class Cli:
             format='{time:YYYY-MM-DD HH:mm:ss} {level:<7} {message} {extra}',
             rotation='5 MB',
             retention=3,
+            # Tracebacks of loguru print the values of variables, proxy passwords too.
+            diagnose=False,
         )
         GuiServer(self.manager).run(
             host=arguments.host,
@@ -512,10 +619,14 @@ class Cli:
             self._create_profile(arguments)
         elif arguments.command == 'start':
             asyncio.run(self._start_profile(arguments))
+        elif arguments.command == 'reset':
+            asyncio.run(self._reset_profiles(arguments))
         elif arguments.command == 'delete':
-            self._delete_profile(arguments)
+            asyncio.run(self._delete_profile(arguments))
         elif arguments.command == 'proxies':
             asyncio.run(self._run_proxies(arguments))
+        elif arguments.command == 'sticky':
+            asyncio.run(self._run_sticky(arguments))
         elif arguments.command == 'browsers':
             if arguments.install:
                 asyncio.run(self.manager.install_chromium())
@@ -540,7 +651,12 @@ class Cli:
         if getattr(sys, 'frozen', False):
             self.prepare_frozen_env()
         logger.remove()
-        logger.add(sys.stderr, level='INFO', format='{time:HH:mm:ss} {level:<7} {message} {extra}')
+        logger.add(
+            sys.stderr,
+            level='INFO',
+            format='{time:HH:mm:ss} {level:<7} {message} {extra}',
+            diagnose=False,
+        )
         logger.enable('antidetect')
         arguments: argparse.Namespace = self._generate_parser().parse_args(argv)
         self.manager = ProfileManager(arguments.data)
@@ -555,6 +671,8 @@ class Cli:
             DuplicateNameError,
             ProxyFormatError,
             ShortcutError,
+            StickySessionError,
+            StickyTemplateError,
             AbsInstallError,
             *LAUNCH_ERRORS,
         ) as error:

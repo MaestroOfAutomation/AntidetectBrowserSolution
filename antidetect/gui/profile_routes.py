@@ -1,0 +1,780 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request, Response
+from pydantic import JsonValue
+
+from antidetect.browser import ChromeSetup
+from antidetect.gui.api_constants import (
+    COMMON_ERROR_CODES,
+    FONT_TABLE_KEYS,
+    START_DESCRIPTION,
+    START_ERROR_CODES,
+    WRITE_ERROR_CODES,
+)
+from antidetect.gui.api_errors import ApiError, ApiRoute, ErrorTranslator
+from antidetect.gui.api_structures import (
+    CloneProfileRequest,
+    CreateProfileRequest,
+    DeletedProfile,
+    ErrorCode,
+    IdentityLine,
+    IdentityNote,
+    NewProfileName,
+    ProfileIdentity,
+    ProfileReference,
+    ProfileSettings,
+    ProfileSummary,
+    PutProfileRequest,
+    UpdateProfileRequest,
+)
+from antidetect.gui.fingerprint import FingerprintSummarizer
+from antidetect.gui.structures import FingerprintSummary
+from antidetect.launcher import BrowserSession
+from antidetect.manager import ProfileManager, RuntimeState
+from antidetect.profile_writer import ProfileWriter
+from antidetect.store import Store
+from antidetect.structures import (
+    ExitChange,
+    HeadlessMode,
+    LaunchPlan,
+    Profile,
+    ProfileCheck,
+    ProfileStatus,
+    ProxyEntry,
+    StickyStatus,
+    StickyUpdate,
+    WindowSize,
+)
+
+
+class ProfileRoutes:
+    """
+    REST routes of profiles.
+    """
+
+    def __init__(self, manager: ProfileManager):
+        self.manager: ProfileManager = manager
+        self.store: Store = manager.store
+        self.writer: ProfileWriter = manager.writer
+        self.summarizer: FingerprintSummarizer = FingerprintSummarizer(manager)
+
+    @staticmethod
+    def _generate_connect_url(request: Request, profile: Profile) -> str:
+        """
+        Generate the relay address on the host that the caller has reached.
+        """
+        scheme: str = 'wss' if request.url.scheme == 'https' else 'ws'
+
+        return f'{scheme}://{request.url.netloc}/cdp/{profile.profile_id}'
+
+    @staticmethod
+    def _generate_settings(profile: Profile) -> ProfileSettings:
+        """
+        Generate the saved settings of a profile under the names that PATCH takes.
+        """
+        window: WindowSize | None = None
+        if profile.window_width and profile.window_height:
+            window = WindowSize.model_construct(
+                width=profile.window_width,
+                height=profile.window_height,
+            )
+
+        return ProfileSettings.model_construct(
+            **profile.model_dump(include=set(ProfileSettings.model_fields)),
+            window=window,
+        )
+
+    def _find_proxy_address(self, profile: Profile) -> str | None:
+        """
+        Return the address of the proxy of a profile without its password.
+        """
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(
+            profile.proxy_id or '',
+        )
+
+        return self.store.parse_proxy(entry).masked if entry else None
+
+    def generate_summary(
+        self,
+        profile: Profile,
+        request: Request,
+    ) -> ProfileSummary:
+        """
+        Generate the API view of a profile.
+        """
+        state: RuntimeState = self.manager.determine_state(profile.profile_id)
+        session: BrowserSession | None = state.session
+        headless: HeadlessMode | None = None
+        exit_ip: str | None = None
+        cdp_url: str | None = None
+        if session:
+            headless = 'virtual' if session.display else session.plan.headless
+            cdp_url = session.cdp_url
+        if session and session.proxy_check and session.proxy_check.geo:
+            exit_ip = session.proxy_check.geo.ip
+        connect_url: str = self._generate_connect_url(
+            request=request,
+            profile=profile,
+        )
+
+        return ProfileSummary(
+            profile_id=profile.profile_id,
+            name=profile.name,
+            browser=profile.browser,
+            tags=profile.tags,
+            os=profile.fingerprint_platform,
+            device=profile.device,
+            seed=profile.seed,
+            status=state.status,
+            error=state.error or None,
+            connect_url=connect_url if cdp_url else None,
+            cdp_path=f'/cdp/{profile.profile_id}' if cdp_url else None,
+            cdp_url=cdp_url,
+            headless=headless,
+            warnings=session.warnings if session else [],
+            needs_restart=self.manager.is_restart_needed(profile),
+            exit_ip=exit_ip,
+            timezone=session.plan.timezone if session else None,
+            proxy=self._find_proxy_address(profile),
+            proxy_id=profile.proxy_id,
+            settings=self._generate_settings(profile),
+            throwaway=profile.throwaway,
+            created_at=profile.created_at,
+            last_started_at=profile.last_started_at,
+        )
+
+    async def list_profiles(
+        self,
+        request: Request,
+        status: Annotated[
+            list[ProfileStatus],
+            Query(description='Only profiles in this state, or in one of several.'),
+        ] = [],
+        tag: Annotated[
+            list[str],
+            Query(description='Only profiles with this tag, or with all of several.'),
+        ] = [],
+    ) -> list[ProfileSummary]:
+        """
+        Return all profiles, or those with a state and tags: ?status=running&tag=shop&tag=paid.
+        """
+        return [
+            self.generate_summary(profile=profile, request=request)
+            for profile in self.store.list_profiles()
+            if set(tag) <= set(profile.tags)
+            and (
+                not status
+                or self.manager.determine_status(profile.profile_id) in status
+            )
+        ]
+
+    async def create_profile(
+        self,
+        body: CreateProfileRequest,
+        request: Request,
+    ) -> ProfileSummary:
+        """
+        Create a profile. A name that is taken is an error: PUT creates a profile only once.
+        """
+        profile: Profile = self.writer.create_profile(
+            name=body.name,
+            fields=body,
+            is_throwaway=body.throwaway,
+        )
+
+        return self.generate_summary(profile=profile, request=request)
+
+    async def get_profile(
+        self,
+        reference: ProfileReference,
+        request: Request,
+    ) -> ProfileSummary:
+        """
+        Return one profile.
+        """
+        return self.generate_summary(
+            profile=self.store.get_profile(reference),
+            request=request,
+        )
+
+    async def put_profile(
+        self,
+        name: NewProfileName,
+        body: PutProfileRequest,
+        request: Request,
+        response: Response,
+    ) -> ProfileSummary:
+        """
+        Create a profile, or give an existing one the fields of the body. Repeat it as you like.
+        """
+        profile: Profile | None = (
+            self.store.profile_by_id.get(name) or self.store.find_profile(name)
+        )
+        if profile:
+            profile = self.writer.change_profile(
+                profile=profile,
+                fields=body,
+                is_kept=True,
+            )
+        else:
+            profile = self.writer.create_profile(name=name, fields=body)
+            response.status_code = 201
+
+        return self.generate_summary(profile=profile, request=request)
+
+    async def update_profile(
+        self,
+        reference: ProfileReference,
+        body: UpdateProfileRequest,
+        request: Request,
+    ) -> ProfileSummary:
+        """
+        Change the given fields of a profile.
+        """
+        profile: Profile = self.writer.change_profile(
+            profile=self.store.get_profile(reference),
+            fields=body,
+            name=body.name,
+        )
+
+        return self.generate_summary(profile=profile, request=request)
+
+    async def start_profile(
+        self,
+        reference: ProfileReference,
+        request: Request,
+        headless: Annotated[
+            HeadlessMode,
+            Query(description='true: no window. virtual: a window on Xvfb, Linux only.'),
+        ] = False,
+    ) -> ProfileSummary:
+        """
+        Start a profile with CDP on, or return it running already.
+        """
+        profile: Profile = self.store.get_profile(reference)
+        await self.manager.open_session(
+            profile_id=profile.profile_id,
+            headless=headless,
+            restore_tabs=True,
+        )
+
+        return self.generate_summary(
+            profile=self.store.get_profile(profile.profile_id),
+            request=request,
+        )
+
+    async def stop_profile(
+        self,
+        reference: ProfileReference,
+        request: Request,
+    ) -> ProfileSummary:
+        """
+        Close the browser of a profile and save its cookies. A closed one stays closed.
+        """
+        profile: Profile = self.store.get_profile(reference)
+        await self.manager.stop(profile.profile_id)
+
+        return self.generate_summary(
+            profile=self.store.profile_by_id.get(profile.profile_id, profile),
+            request=request,
+        )
+
+    async def clone_profile(
+        self,
+        reference: ProfileReference,
+        request: Request,
+        body: CloneProfileRequest = CloneProfileRequest(),
+    ) -> ProfileSummary:
+        """
+        Copy the settings of a profile without its browser data. The copy shows another device.
+        """
+        clone: Profile = self.writer.clone_profile(
+            profile=self.store.get_profile(reference),
+            name=body.name,
+        )
+
+        return self.generate_summary(profile=clone, request=request)
+
+    async def renew_fingerprint(
+        self,
+        reference: ProfileReference,
+        request: Request,
+    ) -> ProfileSummary:
+        """
+        Give an abs profile a new seed and another device. Cookies stay, the OS stays.
+        """
+        profile: Profile = self.store.get_profile(reference)
+        profile = self.store.renew_fingerprint(
+            profile_id=profile.profile_id,
+            seed=self.writer.draw_seed(profile),
+        )
+
+        return self.generate_summary(profile=profile, request=request)
+
+    async def reset_profile(
+        self,
+        reference: ProfileReference,
+        keep_exit: Annotated[
+            bool,
+            Query(description='Keep the session id or port of the proxy, and with it the IP.'),
+        ] = False,
+        new_fingerprint: Annotated[
+            bool,
+            Query(description='Give the profile a new seed and another device too, abs only.'),
+        ] = False,
+    ) -> ExitChange:
+        """
+        Close the browser of a profile, delete its data and give it a new exit.
+        """
+        profile: Profile = self.store.get_profile(reference)
+
+        return await self.manager.reset_browser_data(
+            profile_id=profile.profile_id,
+            seed=self.writer.draw_seed(profile) if new_fingerprint else None,
+            keep_exit=keep_exit,
+        )
+
+    async def wait_profile(
+        self,
+        reference: ProfileReference,
+        request: Request,
+        status: Annotated[
+            list[ProfileStatus],
+            Query(description='State to wait for, or several of them.'),
+        ] = [ProfileStatus.STOPPED, ProfileStatus.FAILED],
+        timeout_s: Annotated[
+            float,
+            Query(ge=0.0, le=3600.0, description='How long to wait, at most an hour.'),
+        ] = 60.0,
+    ) -> ProfileSummary:
+        """
+        Answer when a profile gets into a state, by default when its browser closes.
+        """
+        profile: Profile = self.store.get_profile(reference)
+        is_reached: bool = await self.manager.wait_status(
+            profile_id=profile.profile_id,
+            statuses=set(status),
+            timeout_s=timeout_s,
+        )
+        if not is_reached:
+            current: ProfileStatus = self.manager.determine_status(
+                profile.profile_id,
+            )
+            raise ApiError(
+                code=ErrorCode.WAIT_TIMEOUT,
+                detail=(
+                    f'{profile.name} is {current.value} after {timeout_s:g} seconds, not '
+                    f'{" or ".join(item.value for item in status)}'
+                ),
+            )
+
+        return self.generate_summary(
+            profile=self.store.profile_by_id.get(profile.profile_id, profile),
+            request=request,
+        )
+
+    async def get_identity(
+        self,
+        reference: ProfileReference,
+    ) -> ProfileIdentity:
+        """
+        Return what sites see at the next start of a profile.
+        """
+        profile: Profile = self.store.get_profile(reference)
+        proxy, geo = self.manager.determine_proxy(profile)
+        setup: ChromeSetup = ChromeSetup(self.store.settings)
+        plan: LaunchPlan = setup.generate_plan(
+            profile=profile,
+            user_data_dir=self.store.determine_browser_path(profile),
+            proxy=proxy,
+            browser_proxy=None,
+            geo=geo,
+            headless=False,
+            cdp=False,
+            extension_paths=[],
+        )
+        fingerprint: dict[str, JsonValue] = {}
+        if setup.is_identity_enabled(profile):
+            fingerprint = {
+                key: value
+                for key, value in setup.generate_fingerprint(plan).items()
+                if key not in FONT_TABLE_KEYS
+            }
+        summary: FingerprintSummary = self.summarizer.summarize(profile)
+
+        return ProfileIdentity(
+            fingerprint=fingerprint,
+            timezone=plan.timezone,
+            languages=plan.languages,
+            exit=geo,
+            summary=[
+                IdentityLine(title=line.title, value=line.value)
+                for line in summary.lines
+            ],
+            notes=[
+                IdentityNote(text=note.text, is_warning=note.tone == 'warn')
+                for note in summary.notes
+            ],
+        )
+
+    async def check_profile(self, reference: ProfileReference) -> ProfileCheck:
+        """
+        Check what a page sees of a profile on a copy of it without a window.
+        """
+        profile: Profile = self.store.get_profile(reference)
+
+        return await self.manager.check_profile(profile.profile_id)
+
+    async def delete_profile(
+        self,
+        reference: ProfileReference,
+    ) -> DeletedProfile:
+        """
+        Close the browser of a profile and delete the profile with its cookies and settings.
+        """
+        profile: Profile = self.store.get_profile(reference)
+        await self.manager.delete_profile(profile.profile_id)
+
+        return DeletedProfile(deleted=profile.profile_id)
+
+    async def get_sticky(self, reference: ProfileReference) -> StickyStatus:
+        """
+        Return the sticky session of a profile.
+        """
+        return self.manager.sticky.describe(self.store.get_profile(reference))
+
+    async def update_sticky(
+        self,
+        reference: ProfileReference,
+        body: StickyUpdate,
+    ) -> StickyStatus:
+        """
+        Switch the sticky session of a profile or set the session template of its proxy.
+        """
+        profile: Profile = self.store.get_profile(reference)
+        if 'template' in body.model_fields_set:
+            self.manager.sticky.save_template(
+                profile=profile,
+                template=body.template,
+            )
+        if body.enabled is not None:
+            profile = self.store.update_profile(
+                profile_id=profile.profile_id,
+                changes={'sticky_session': body.enabled},
+            )
+
+        return self.manager.sticky.describe(profile)
+
+    async def renew_sticky(self, reference: ProfileReference) -> StickyStatus:
+        """
+        Give a profile another exit of its proxy.
+        """
+        profile: Profile = self.store.get_profile(reference)
+
+        return await self.manager.renew_exit(profile.profile_id)
+
+    def _add_profile_routes(self, router: APIRouter):
+        """
+        Add the routes that read and write profiles.
+        """
+        responses = ErrorTranslator.generate_responses
+        router.add_api_route(
+            '',
+            self.list_profiles,
+            methods=['GET'],
+            summary='List profiles',
+            response_description='The profiles.',
+            operation_id='listProfiles',
+        )
+        router.add_api_route(
+            '',
+            self.create_profile,
+            methods=['POST'],
+            summary='Create a profile',
+            description=(
+                'Create a profile, a name that is taken is an error. To run a script twice use '
+                'PUT /api/profiles/{name}. With throwaway=true the profile vanishes with its '
+                'browser and needs no name.'
+            ),
+            response_description='The new profile.',
+            operation_id='createProfile',
+            responses=responses(*WRITE_ERROR_CODES),
+        )
+        router.add_api_route(
+            '/{reference}',
+            self.get_profile,
+            methods=['GET'],
+            summary='Show a profile',
+            response_description='The profile.',
+            operation_id='getProfile',
+            responses=responses(ErrorCode.PROFILE_NOT_FOUND),
+        )
+        router.add_api_route(
+            '/{name}',
+            self.put_profile,
+            methods=['PUT'],
+            summary='Create a profile or change it',
+            description=(
+                'Create the profile, or give an existing one the fields of the body and keep the '
+                'others. A script can send the same request on every run. The first line of most '
+                'scripts.'
+            ),
+            response_description='The profile was there, it has the fields of the body now.',
+            operation_id='putProfile',
+            responses={
+                201: {
+                    'model': ProfileSummary,
+                    'description': 'The new profile.',
+                },
+                **responses(ErrorCode.BAD_PROXY, ErrorCode.BAD_IDENTITY),
+            },
+        )
+        router.add_api_route(
+            '/{reference}',
+            self.update_profile,
+            methods=['PATCH'],
+            summary='Change a profile',
+            description=(
+                'Change the given fields of a profile, the others stay. Null takes proxy, os, '
+                'device, timezone, language and window back to automatic. A running browser takes '
+                'a change at its next start: needs_restart tells.'
+            ),
+            response_description='The changed profile.',
+            operation_id='updateProfile',
+            responses=responses(
+                *WRITE_ERROR_CODES,
+                ErrorCode.PROFILE_NOT_FOUND,
+            ),
+        )
+        router.add_api_route(
+            '/{reference}',
+            self.delete_profile,
+            methods=['DELETE'],
+            summary='Delete a profile',
+            description=(
+                'Close the browser of a profile and delete the profile with its cookies, logins '
+                'and settings. This cannot be undone.'
+            ),
+            response_description='Id of the deleted profile.',
+            operation_id='deleteProfile',
+            responses=responses(
+                ErrorCode.PROFILE_NOT_FOUND,
+                ErrorCode.OPEN_ELSEWHERE,
+            ),
+        )
+        router.add_api_route(
+            '/{reference}/clone',
+            self.clone_profile,
+            methods=['POST'],
+            summary='Copy a profile',
+            description=(
+                'Copy the settings of a profile without its cookies, tabs, device and own identity '
+                'keys. The copy has a seed of its own, so sites see another device. The body can '
+                'be left out.'
+            ),
+            response_description='The copy.',
+            operation_id='cloneProfile',
+            responses=responses(
+                ErrorCode.NAME_TAKEN,
+                ErrorCode.PROFILE_NOT_FOUND,
+            ),
+        )
+
+    def _add_browser_routes(self, router: APIRouter):
+        """
+        Add the routes that start and close browsers and change what they show.
+        """
+        responses = ErrorTranslator.generate_responses
+        router.add_api_route(
+            '/{reference}/start',
+            self.start_profile,
+            methods=['POST'],
+            summary='Start a profile',
+            description=START_DESCRIPTION,
+            response_description='The running profile.',
+            operation_id='startProfile',
+            responses=responses(
+                ErrorCode.PROFILE_NOT_FOUND,
+                *START_ERROR_CODES,
+            ),
+        )
+        router.add_api_route(
+            '/{reference}/stop',
+            self.stop_profile,
+            methods=['POST'],
+            summary='Stop a profile',
+            description=(
+                'Close the browser of a profile and cancel a start that still runs. Its cookies '
+                'and tabs are saved. A profile without a browser is no error.'
+            ),
+            response_description='The stopped profile.',
+            operation_id='stopProfile',
+            responses=responses(ErrorCode.PROFILE_NOT_FOUND),
+        )
+        router.add_api_route(
+            '/{reference}/wait',
+            self.wait_profile,
+            methods=['GET'],
+            summary='Wait for a state of a profile',
+            description=(
+                'Answer as soon as the profile is in one of the states, without polling. By '
+                'default it waits until the browser closes, also when a person closes the window. '
+                'Give the HTTP client a longer timeout than timeout_s.'
+            ),
+            response_description='The profile in its new state.',
+            operation_id='waitProfile',
+            responses=responses(
+                ErrorCode.PROFILE_NOT_FOUND,
+                ErrorCode.WAIT_TIMEOUT,
+            ),
+        )
+        router.add_api_route(
+            '/{reference}/identity',
+            self.get_identity,
+            methods=['GET'],
+            summary='Show what sites see',
+            description=(
+                'The device, the time zone, the languages and the exit IP that sites see at the '
+                'next start of a profile. Nothing starts: the exit is the one of the last check.'
+            ),
+            response_description='The identity of the profile.',
+            operation_id='getIdentity',
+            responses=responses(
+                ErrorCode.BAD_IDENTITY,
+                ErrorCode.PROFILE_NOT_FOUND,
+                ErrorCode.PROXY_GONE,
+                ErrorCode.PROXY_PORTS_TAKEN,
+            ),
+        )
+        router.add_api_route(
+            '/{reference}/check',
+            self.check_profile,
+            methods=['POST'],
+            summary='Check what a page sees',
+            description=(
+                'Open a page in a copy of a profile, without a window, cookies and a network, and '
+                'tell what does not fit: a dead proxy, another time zone, the real IP in WebRTC, a '
+                'device that another profile shows. A problem of the profile is a finding and no '
+                'error. The profile stays as it is, it can be open. Takes about 2 seconds, up to '
+                '25 with a silent proxy.'
+            ),
+            response_description='What the page saw, and what to repair.',
+            operation_id='checkProfile',
+            responses=responses(
+                ErrorCode.BAD_IDENTITY,
+                ErrorCode.PROFILE_NOT_FOUND,
+                ErrorCode.PROXY_GONE,
+                ErrorCode.BROWSER_MISSING,
+                ErrorCode.LAUNCH_FAILED,
+                ErrorCode.DISK_ERROR,
+            ),
+        )
+        router.add_api_route(
+            '/{reference}/fingerprint/renew',
+            self.renew_fingerprint,
+            methods=['POST'],
+            summary='Take a new fingerprint',
+            description=(
+                'Give an abs profile a new seed and a device that no other profile shows. The OS, '
+                'the cookies and the proxy stay. A running browser takes it at its next start.'
+            ),
+            response_description='The profile with its new seed.',
+            operation_id='renewFingerprint',
+            responses=responses(
+                ErrorCode.BAD_IDENTITY,
+                ErrorCode.PROFILE_NOT_FOUND,
+            ),
+        )
+        router.add_api_route(
+            '/{reference}/reset',
+            self.reset_profile,
+            methods=['POST'],
+            summary='Delete the browser data of a profile',
+            description=(
+                'Close the browser of a profile, delete its cookies, logins and tabs and give it '
+                'another session id or port of its proxy, so its next start has a new exit IP. '
+                'keep_exit=true keeps the exit. Nothing waits for the proxy: the next start '
+                'checks the new exit. The name, the settings and the fingerprint stay, '
+                'new_fingerprint=true changes the fingerprint too: a new visitor.'
+            ),
+            response_description='What happened to the exit IP.',
+            operation_id='resetProfile',
+            responses=responses(
+                ErrorCode.BAD_IDENTITY,
+                ErrorCode.PROFILE_NOT_FOUND,
+                ErrorCode.OPEN_ELSEWHERE,
+                ErrorCode.DISK_ERROR,
+            ),
+        )
+
+    def _add_sticky_routes(self, router: APIRouter):
+        """
+        Add the routes of the exit IP of a profile.
+        """
+        responses = ErrorTranslator.generate_responses
+        router.add_api_route(
+            '/{reference}/sticky',
+            self.get_sticky,
+            methods=['GET'],
+            summary='Show the sticky session (experimental)',
+            response_description='The sticky session of the profile.',
+            operation_id='getSticky',
+            responses=responses(ErrorCode.PROFILE_NOT_FOUND),
+        )
+        router.add_api_route(
+            '/{reference}/sticky',
+            self.update_sticky,
+            methods=['PATCH'],
+            summary='Change the sticky session (experimental)',
+            description=(
+                'Switch the sticky session of a profile or set the session template of its proxy. '
+                'A running browser keeps its login until its next start.'
+            ),
+            response_description='The changed sticky session.',
+            operation_id='updateSticky',
+            responses=responses(
+                ErrorCode.BAD_TEMPLATE,
+                ErrorCode.NO_OTHER_EXIT,
+                ErrorCode.PROFILE_NOT_FOUND,
+            ),
+        )
+        router.add_api_route(
+            '/{reference}/sticky/renew',
+            self.renew_sticky,
+            methods=['POST'],
+            summary='Take a new exit IP (experimental)',
+            description=(
+                'Give a profile a new session id or port and with it a new exit IP. A running '
+                'browser keeps the old one until its next start. Answers after the check of the '
+                'new exit, up to 45 seconds for a slow proxy and longer when the provider repeats '
+                'an IP. Until then and after an error the profile keeps its old exit. For a mobile '
+                'proxy the app opens its rotation link, unless other profiles are open through it.'
+            ),
+            response_description='The sticky session with its new exit IP.',
+            operation_id='renewSticky',
+            responses=responses(
+                ErrorCode.NO_OTHER_EXIT,
+                ErrorCode.PROFILE_NOT_FOUND,
+                ErrorCode.PROXY_BUSY,
+                ErrorCode.EXIT_NOT_CHANGED,
+                ErrorCode.PROXY_FAILED,
+                ErrorCode.PROXY_GONE,
+                ErrorCode.PROXY_PORTS_TAKEN,
+            ),
+        )
+
+    def generate_router(self) -> APIRouter:
+        """
+        Generate the router of the profiles with its OpenAPI metadata.
+        """
+        router: APIRouter = APIRouter(
+            prefix='/api/profiles',
+            tags=['profiles'],
+            responses=ErrorTranslator.generate_responses(*COMMON_ERROR_CODES),
+            route_class=ApiRoute,
+        )
+        self._add_profile_routes(router)
+        self._add_browser_routes(router)
+        self._add_sticky_routes(router)
+
+        return router

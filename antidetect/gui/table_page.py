@@ -1,0 +1,199 @@
+import re
+from collections.abc import Callable
+
+from nicegui import ui
+from nicegui.events import ValueChangeEventArguments
+
+from antidetect.gui.constants import REFRESH_INTERVAL_S
+from antidetect.gui.slots import TABLE_PAGE_SIZE, TABLE_PROPS
+from antidetect.gui.state import GuiState
+from antidetect.gui.widgets import Buttons, Segments
+from antidetect.store import Store
+
+
+class TablePage:
+    """
+    Page with a table, a header of filters and a bar of bulk actions in place of the header.
+    """
+
+    def __init__(self, state: GuiState, row_key: str, noun: str):
+        self.state: GuiState = state
+        self.store: Store = state.manager.store
+        self.row_key: str = row_key
+        self.noun: str = noun
+        self.search: str = ''
+        self.shown_filter: str = 'all'
+        self.seen_version: int = -1
+        self.table: ui.table | None = None
+        self.filters: Segments | None = None
+        self.search_input: ui.input | None = None
+        self.header: ui.element | None = None
+        self.bulk_bar: ui.element | None = None
+        self.count_label: ui.label | None = None
+        self.no_match_label: ui.label | None = None
+
+    def list_selected_ids(self) -> list[str]:
+        """
+        Return ids of the selected rows.
+        """
+        return [row[self.row_key] for row in self.table.selected]
+
+    @staticmethod
+    def find_word(word: str, text: str) -> re.Match[str] | None:
+        """
+        Find a word of the search at the start of a word: 'de' -> 'Shop DE', not 'the code'.
+        """
+        return re.search(
+            rf'(?:(?<![^\W_])|(?=[\W_])){re.escape(word.casefold())}',
+            text.casefold(),
+        )
+
+    def is_text_found(self, text: str) -> bool:
+        """
+        Check that a text has every word of the search.
+        """
+        return all(self.find_word(word, text) for word in self.search.split())
+
+    def show_bulk_bar(self):
+        """
+        Show the bulk actions in place of the header while rows are selected.
+        """
+        selected_count: int = len(self.table.selected)
+        self.count_label.set_text(f'{selected_count} selected')
+        self.bulk_bar.set_visibility(bool(selected_count))
+        self.header.set_visibility(not selected_count)
+
+    def clear_selection(self):
+        """
+        Unselect every row.
+        """
+        self.table.selected = []
+        self.show_bulk_bar()
+
+    def show_rows(self, rows: list[dict]):
+        """
+        Show the rows, drop the hidden ones from the selection and page only a long table.
+        """
+        shown_ids: set[str] = {row[self.row_key] for row in rows}
+        # 'Delete' of the selected rows must not reach a row that the filter hides.
+        self.table.selected = [
+            {self.row_key: row[self.row_key]}
+            for row in self.table.selected
+            if row[self.row_key] in shown_ids
+        ]
+        self.table.rows = rows
+        if len(rows) > TABLE_PAGE_SIZE:
+            self.table.props(remove='hide-pagination')
+        else:
+            self.table.props('hide-pagination')
+        reason: str = f'"{self.search.strip()}"' if self.search.strip() else 'these filters'
+        self.no_match_label.set_text(f'No {self.noun} matches {reason}.')
+        self.show_bulk_bar()
+
+    def refresh(self):
+        """
+        Redraw the page.
+        """
+        raise NotImplementedError
+
+    def _refresh_if_changed(self):
+        """
+        Redraw when the shared state changed since the last redraw.
+        """
+        if self.state.version == self.seen_version:
+            return
+
+        self.seen_version = self.state.version
+        self.refresh()
+
+    def _set_search(self, event: ValueChangeEventArguments):
+        """
+        Filter the table by the search text.
+        """
+        self.search = event.value or ''
+        self.refresh()
+
+    def _set_filter(self, value: str):
+        """
+        Filter the table by the pressed button.
+        """
+        self.shown_filter = value
+        self.refresh()
+
+    def clear_filters(self):
+        """
+        Show every row again.
+        """
+        self.shown_filter = 'all'
+        self.filters.press('all')
+        self.search_input.set_value('')
+        self.refresh()
+
+    def add_filters(self, titles: dict[str, str]):
+        """
+        Add the filter buttons with their counts.
+        """
+        self.filters = Segments(
+            titles=titles,
+            on_pick=self._set_filter,
+            label='Filter',
+            is_plain=True,
+        )
+        self.filters.render('all')
+
+    def add_search(self, placeholder: str):
+        """
+        Add the search field.
+        """
+        self.search_input = ui.input(
+            placeholder=placeholder,
+            on_change=self._set_search,
+        )
+        self.search_input.props('clearable clear-icon=sym_o_close').classes('search')
+        self.search_input.props['aria-label'] = placeholder
+        self.search_input.props['title'] = 'Shortcut: /'
+        self.search_input.add_slot('prepend', '<q-icon name="sym_o_search"></q-icon>')
+
+    def add_bulk_bar(
+        self,
+        actions: list[tuple[str, Callable[[], object]]],
+    ) -> ui.element:
+        """
+        Add the bar of bulk actions and return its place for more of them.
+        """
+        with ui.element('div').classes('page-header bulk') as self.bulk_bar:
+            self.count_label = ui.label().classes('section-title mr-2')
+            for title, handler in actions:
+                Buttons.quiet(title, on_click=handler)
+            more_place: ui.element = ui.element('div')
+            ui.element('div').classes('space')
+            Buttons.quiet('Clear', on_click=self.clear_selection).classes('bulk-clear')
+
+        return more_place
+
+    def add_table(self, columns: list[dict], slot_by_column: dict[str, str]):
+        """
+        Add the table with the templates of its cells.
+        """
+        self.table = ui.table(
+            columns=columns,
+            rows=[],
+            row_key=self.row_key,
+            selection='multiple',
+            pagination={'rowsPerPage': TABLE_PAGE_SIZE, 'sortBy': columns[0]['name']},
+            on_select=self.show_bulk_bar,
+        )
+        self.table.props(TABLE_PROPS).classes('ledger')
+        for column_name, template in slot_by_column.items():
+            self.table.add_slot(f'body-cell-{column_name}', template)
+        with self.table.add_slot('no-data'), ui.element('div').classes('empty'):
+            self.no_match_label = ui.label()
+            Buttons.default('Clear search and filters', on_click=self.clear_filters)
+
+    def start_refresh(self):
+        """
+        Redraw the page now, after every change and twice a minute for the times in it.
+        """
+        self.refresh()
+        ui.timer(REFRESH_INTERVAL_S, self._refresh_if_changed)
+        ui.timer(30.0, self.refresh)

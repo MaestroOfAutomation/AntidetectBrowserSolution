@@ -84,7 +84,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # Google builds no Chrome for Linux arm64: the image is amd64 only.
+      # patchright installs no Google Chrome on Linux arm64: the image is amd64 only.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .

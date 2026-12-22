@@ -1,0 +1,263 @@
+# Guide for scripts and agents
+
+This app keeps browser profiles. Every profile has its own cookies, proxy, location and device, and
+sites see it as a separate person. This page is enough to write a script that works on its first run.
+The app serves it at `http://127.0.0.1:8188/llms.txt`.
+
+## Choose the way in
+
+| Situation | Use |
+|---|---|
+| The app runs. Any language | Playwright, Patchright or Puppeteer over the app: [Connect](#connect) |
+| Python, and the app does not run | The library `antidetect`: [Python library](#python-library) |
+
+`GET http://127.0.0.1:8188/api/info` answers when the app runs. It names the browsers that are ready
+and the one that new profiles get. `antidetect gui --no-show` starts the app without its window.
+
+## Connect
+
+One address starts the profile, connects to it and closes it after the script. The profile has to
+exist: make it with one [PUT call](#profiles). Its answer names the `browser`. Take `headless=true` out
+of the address when that is not `abs`: Google Chrome and Chromium tell sites that they have no window.
+
+Python, `pip install playwright`. For Patchright change `playwright.sync_api` to `patchright.sync_api`:
+
+```python
+import os
+
+from playwright.sync_api import sync_playwright
+
+ADDRESS = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true'
+HEADERS = {'X-Token': os.environ.get('ANTIDETECT_TOKEN', '')}
+
+with sync_playwright() as playwright:
+    browser = playwright.chromium.connect_over_cdp(ADDRESS, headers=HEADERS, timeout=120_000)
+    page = browser.contexts[0].new_page()  # this context has the cookies of the profile
+    page.goto('https://example.com')
+    print(page.title())
+    browser.close()
+```
+
+Node, `npm install playwright`. For Patchright import `chromium` from `patchright`:
+
+```js
+import { chromium } from 'playwright';
+
+const address = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true';
+const headers = { 'X-Token': process.env.ANTIDETECT_TOKEN ?? '' };
+
+const browser = await chromium.connectOverCDP(address, { headers, timeout: 120_000 });
+const page = await browser.contexts()[0].newPage(); // this context has the cookies of the profile
+await page.goto('https://example.com');
+console.log(await page.title());
+await browser.close();
+```
+
+Node, `npm install puppeteer-core`:
+
+```js
+import puppeteer from 'puppeteer-core';
+
+const browser = await puppeteer.connect({
+  browserWSEndpoint: 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true',
+  headers: { 'X-Token': process.env.ANTIDETECT_TOKEN ?? '' },
+  defaultViewport: null, // the window size of the profile
+});
+const page = await browser.newPage();
+await page.goto('https://example.com');
+console.log(await page.title());
+await browser.disconnect();
+```
+
+| Parameter | Meaning |
+|---|---|
+| `start=true` | Start the profile when it is closed. An open one stays as it is |
+| `headless=true` | No window, for profiles on `abs`. `headless=virtual` is for the other ones on a Linux server |
+| `stop=true` | Close the browser when the script ends or crashes. With `start=true` it leaves alone a browser that was open before |
+| `raw=true` | No filter: `evaluate` sees the variables of the page, and the page can see the client |
+
+- The browser is in the app: `playwright install` is not needed.
+- End a script of Puppeteer with `disconnect()`. Its `close()` closes the browser of the profile, also a
+  window that was open before. `close()` of Playwright and Patchright only disconnects.
+- The check of a slow proxy takes up to 45 s, so the timeout is 120 s.
+- Encode a name that has spaces or other letters: `urllib.parse.quote(name, safe='')`,
+  `encodeURIComponent(name)`.
+- `/cdp` without a name makes a new profile and deletes it some seconds after the script. Its settings
+  are in the address: `ws://127.0.0.1:8188/cdp?os=windows&headless=true`.
+- Selenium does not fit, it has no way through the filter.
+
+## Profiles
+
+`PUT` makes a profile or changes the given fields of an old one. Call it first in every script, the
+second call does no harm:
+
+```bash
+curl -X PUT 127.0.0.1:8188/api/profiles/shop-1 -H 'content-type: application/json' \
+  -d '{"proxy": "socks5://user:pass@203.0.113.10:1080", "tags": ["shop"]}'
+```
+
+- The proxy is enough. The timezone, languages and location come from its exit IP, and the app draws a
+  device that no other profile has. A Mac can show from one to about ten other models, by its chip:
+  further profiles repeat a model with another version of macOS.
+- `"os": "windows"`, `"macos"` or `"linux"` shows a computer of this kind, only on `abs`.
+- `browser` is `abs`, `chrome` or `chromium`. Without it a new profile gets the one from the settings of
+  the app, else `abs` when it is installed, else Google Chrome.
+- More fields, such as `sticky_session`, `timezone` and `start_urls`:
+  [profile fields](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/api.md#profile-fields).
+- The answer is the profile: `profile_id`, `name`, `browser`, `tags`, `status`, `error`, `exit_ip` and
+  others. `status` is `stopped`, `starting`, `running` or `failed`.
+- An open browser keeps its old settings. The answer then has `"needs_restart": true`: call
+  `POST /api/profiles/shop-1/stop` before you connect.
+
+| Task | Call |
+|---|---|
+| Find profiles, the answer is a list | `GET /api/profiles?tag=shop&status=running` |
+| See one profile | `GET /api/profiles/shop-1` |
+| See what sites see | `GET /api/profiles/shop-1/identity` |
+| Copy it with its tags, without cookies | `POST /api/profiles/shop-1/clone` with `{"name": "shop-2"}` |
+| New visitor: no cookies, other IP and device | `POST /api/profiles/shop-1/reset?new_fingerprint=true` |
+| Other device, same cookies | `POST /api/profiles/shop-1/fingerprint/renew` |
+| Other IP, same cookies | `POST /api/profiles/shop-1/sticky/renew`. A rotating proxy needs `"sticky_session": true` first |
+| Delete it, an open one too | `DELETE /api/profiles/shop-1` |
+
+`identity` has `summary`, lines such as `{"title": "Screen", "value": "1920 × 1080"}`, and `fingerprint`
+with the `seed` and other values.
+
+A login, a captcha or a code from a phone is work for a person. Open a window and wait until the
+person closes it. Then connect as above, the login stays in the profile:
+
+```bash
+curl -X POST 127.0.0.1:8188/api/profiles/shop-1/start
+curl '127.0.0.1:8188/api/profiles/shop-1/wait?status=stopped&timeout_s=600'
+```
+
+In a window a macOS profile on `abs` shows the screen of the computer, without one the screen of its own
+device. For a strict site keep the window in the script too: leave `headless=true` out.
+
+## Rules
+
+Do:
+
+- Work in `browser.contexts[0]`. A context of `new_context()` has no cookies of the profile.
+- Wait for elements, not for time: `page.get_by_role('button', name='Buy').click()` waits by itself.
+- Read a page with `page.aria_snapshot(mode='ai')`: a short text where every element has a reference,
+  `- button "Buy" [ref=e4]`. Act by it: `page.locator('aria-ref=e4').click()`. Take a new snapshot
+  after each change of the page.
+- Click a field, then type key by key: `locator.click()`, `locator.press_sequentially(text, delay=80)`,
+  in Puppeteer `page.click(selector)`, `page.type(selector, text, { delay: 80 })`. Without the click a
+  window can lose the first keys: Chrome drops them until it has painted the page. `fill` sets the
+  whole text without keys.
+- Answer dialogs in a `dialog` listener. The page gets the answer 1–3 s later, as from a person. A
+  dialog without a listener closes by itself.
+- Answer permission prompts before the page asks:
+  `context.grant_permissions(['geolocation'], origin='https://example.com')`. Without a window `abs`
+  leaves a prompt open, as a window in which nobody clicks does, and the page waits on. After four
+  prompts without an answer Chrome refuses the site for a week. The location comes with the proxy: in a
+  profile without one the page waits for it even after the grant.
+- A page that loads something from `127.0.0.1` or a home network waits for such a prompt too, and `goto`
+  times out. Pass `wait_until='domcontentloaded'`, in Node `waitUntil`.
+- Open few profiles at a time, three for a start: each one is a whole browser.
+
+Do not:
+
+- Do not call `context.request`, `page.request` or `route.fetch()`. They send the request from the
+  script, past the proxy, **with the real IP of the computer**. Send it from the page:
+  `page.evaluate('url => fetch(url).then(answer => answer.text())', url)`.
+- Do not set a viewport, user agent, locale, timezone, geolocation or headers. The profile has them
+  and they fit together. The app ignores a viewport.
+- Do not add stealth plugins or scripts that change `navigator`, canvas or WebGL. Sites find such
+  changes, and the profile needs none.
+- Do not read variables of the page in `evaluate`. It runs in a world of its own that has the document
+  and no `window.dataLayer`. Read the answer of the server, `page.expect_response('**/api/items')`, or
+  connect with `raw=true` where the site may notice the script.
+- Do not click with `element.click()` in `evaluate` or send events by hand: they have
+  `isTrusted: false`. `locator.click()` is a real click. `select_option` and `set_input_files` of
+  Playwright have this mark too.
+- Do not connect to `cdp_url` of a profile, take `connect_url`. Without the filter pages see the client,
+  and `page.go_back()` of Playwright waits until its timeout.
+- Do not drive one profile with two scripts at the same time.
+
+Good to know: console events have only their text and page errors do not come, a screenshot of the
+full page resizes it for a moment, `page.route` turns the cache off.
+
+## Errors
+
+An answer that is not 2xx has `{"detail": "<what happened and what to do>", "code": "<name>"}`. Print
+all of it, `detail` of `invalid_request` is a list. The errors of `connect_over_cdp` and of
+`puppeteer.connect` have the same text and code, not always in the first line: look for the code in the
+whole message.
+
+| `code` | What to do |
+|---|---|
+| `proxy_failed` | Try again after a pause, then take another proxy |
+| `profile_not_found` | Make the profile with `PUT` |
+| `profile_not_running` | Add `start=true` |
+| `needs_restart` | The browser is open with its old proxy: stop the profile, connect again |
+| `invalid_request` | `detail` names the wrong field or parameter |
+| `bad_proxy`, `bad_identity` | Change the field that `detail` names |
+| `no_other_exit` | The proxy has one IP or no `sticky_session`: turn it on or take another proxy |
+| `open_elsewhere` | Another program has the profile open: close it there |
+| `browser_missing` | Run `antidetect abs install` or install Google Chrome |
+| `token_required` | Set `ANTIDETECT_TOKEN` to the token of the app. Puppeteer shows only `401` |
+| `start_cancelled`, `wait_timeout` | Call again |
+
+```python
+for pause_s in (0, 5, 20):
+    time.sleep(pause_s)
+    try:
+        browser = playwright.chromium.connect_over_cdp(ADDRESS, headers=HEADERS, timeout=120_000)
+        break
+
+    except Error as error:  # from playwright.sync_api import Error
+        if 'proxy_failed' not in str(error):
+            raise
+else:
+    raise SystemExit('The proxy does not work')
+```
+
+Give the client of the API time: 120 s for `start` and `check`, 360 s for `sticky/renew`.
+
+## Check your script
+
+```python
+page.goto('https://api.ipify.org')
+print(page.inner_text('body'))  # exit_ip of the profile, not the IP of the computer
+print(page.evaluate('[navigator.webdriver, Intl.DateTimeFormat().resolvedOptions().timeZone]'))
+```
+
+The last line prints `false` and the timezone of the exit IP. `POST /api/profiles/shop-1/check` opens
+a test page in a copy of the profile: its `findings` say what a site would notice, an empty list is
+good. Run the script twice: the second run finds the same profile with its cookies. Some seconds after
+it `GET /api/profiles?status=running` is empty.
+
+## Python library
+
+`pip install antidetect` opens the same profiles without the app. The browser is Google Chrome, or
+`abs` after `antidetect abs install` on a Mac with Apple silicon:
+
+```python
+from antidetect import Antidetect
+
+with Antidetect(profile='shop-1', proxy='socks5://user:pass@203.0.113.10:1080') as context:
+    page = context.new_page()
+    page.goto('https://example.com')
+    print(page.title())
+```
+
+In asyncio: `async with AsyncAntidetect(profile='shop-1') as context`. A profile that does not exist is
+made, and without `profile` everything is gone at the end. `new_ip=True` takes another exit IP.
+`os='windows'` and `device='...'` are only for `abs`. `headless=True` starts without a window, and there
+Google Chrome tells sites that it has none.
+
+`context` is a Patchright context. The rules above hold with two differences: `context.request` goes
+through the proxy, and a `dialog` listener answers at once, so wait in it for a second or two. One
+profile opens in one place at a time: in the app or in the library.
+
+## More
+
+- [Examples](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/tree/main/examples): a ready
+  script for every task and client.
+- [Local API](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/api.md). Its
+  contract: `http://127.0.0.1:8188/api/openapi.json`.
+- [Python library](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md):
+  arguments, profiles in code, content scripts, input like a person.

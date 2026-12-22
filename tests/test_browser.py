@@ -1,18 +1,38 @@
+import contextlib
+import hashlib
 import json
 import os
+import plistlib
+import re
+import socket
+import sqlite3
+import subprocess
 import sys
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import patchright
 import pytest
 
 from antidetect.abs_install import AbsInstallation
-from antidetect.browser import ChromeSetup, FingerprintConfigError
+from antidetect.browser import (
+    ChromeProcess,
+    ChromeSetup,
+    FingerprintConfigError,
+    OpenInContainerError,
+)
 from antidetect.constants import (
     ABS_MISSING_HINT,
-    DEVICE_PRESETS_BY_PLATFORM,
+    ABS_NO_BUILD_HINT,
+    CHROME_PATHS_BY_PLATFORM,
+    DEVICE_BASES_BY_PLATFORM,
     DEVICE_TABLE,
+    DRIVER_FEATURE,
+    MEDIA_NAMES_BY_FORM,
     NO_SANDBOX_ENV,
 )
+from antidetect.cookies import CC_ENCRYPT, CookieConverter
 from antidetect.device import DeviceCatalog
 from antidetect.display import VirtualDisplay
 from antidetect.structures import (
@@ -24,11 +44,17 @@ from antidetect.structures import (
     Profile,
     Proxy,
     Settings,
+    TrafficSaving,
     WebRtcPolicy,
 )
+from antidetect.windows import WindowsIdentity
 
 BERLIN = GeoInfo(ip='203.0.113.10', country_code='DE', timezone='Europe/Berlin', latitude=52.52, longitude=13.4)
-EXTENSIONS_FEATURE_SWITCH = '--disable-features=DisableDisableExtensionsExceptCommandLineSwitch'
+EXTENSIONS_FEATURE = 'DisableDisableExtensionsExceptCommandLineSwitch'
+UPTIME_FEATURE = 'BreakoutBoxPreferCaptureTimestampInVideoFrames'
+# conftest прячет версию Chrome этого компьютера от остальных тестов.
+FIND_CHROME_VERSION = ChromeSetup._find_chrome_version
+CHROME_INFO = plistlib.dumps({'CFBundleShortVersionString': '159.0.8154.110'}).decode()
 
 
 def make_plan(
@@ -38,6 +64,7 @@ def make_plan(
     settings: Settings | None = None,
     extension_paths: list[str] | None = None,
     headless: bool = False,
+    geo: GeoInfo | None = BERLIN,
 ) -> LaunchPlan:
     """План запуска профиля за прокси с выходом в Берлине."""
     return ChromeSetup(settings or Settings()).generate_plan(
@@ -45,7 +72,7 @@ def make_plan(
         user_data_dir=tmp_path,
         proxy=None,
         browser_proxy=browser_proxy,
-        geo=BERLIN,
+        geo=geo,
         headless=headless,
         cdp=False,
         extension_paths=extension_paths or [],
@@ -107,7 +134,9 @@ def test_extension_switches_by_browser(tmp_path: Path, browser: BrowserKind, has
     )
     args = ChromeSetup(Settings()).generate_args(plan)
     assert '--disable-extensions-except=/ext/a,/ext/b' in args
-    assert (EXTENSIONS_FEATURE_SWITCH in args) is has_feature_switch
+    switches = [arg for arg in args if arg.startswith('--disable-features=')]
+    assert len(switches) == 1
+    assert (EXTENSIONS_FEATURE in switches[0]) is has_feature_switch
 
 
 @pytest.mark.parametrize(
@@ -135,6 +164,281 @@ def test_lean_profile_shares_processes(tmp_path: Path):
     assert '--disable-default-apps' not in later_args
     plain_args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, Profile(name='Shop')))
     assert '--process-per-site' not in plain_args
+
+
+@pytest.mark.parametrize(
+    ('level', 'is_saving'),
+    [
+        (TrafficSaving.OFF, False),
+        (TrafficSaving.CAREFUL, True),
+        (TrafficSaving.MAXIMUM, True),
+    ],
+)
+def test_traffic_switches_by_level(tmp_path: Path, level: TrafficSaving, is_saving: bool):
+    """Экономия трафика: фильтр рекламы самого Chrome на всех сайтах, большой кэш, без загрузки моделей."""
+    plan = make_plan(tmp_path, Profile(name='Shop', save_traffic=level))
+    args = ChromeSetup(Settings()).generate_args(plan)
+    enabled_switches = [arg for arg in args if arg.startswith('--enable-features=')]
+    assert len(enabled_switches) == int(is_saving)
+    assert any('SubresourceFilter:activation_state/enabled' in arg for arg in args) is is_saving
+    assert ('--disable-optimization-guide-model-downloads-for-benchmarking' in args) is is_saving
+    assert ('--disk-cache-size=1073741824' in args) is is_saving
+    disabled_switch = next(arg for arg in args if arg.startswith('--disable-features='))
+    assert ('OptimizationGuideModelExecution' in disabled_switch) is is_saving
+
+
+def test_driver_feature_known():
+    """Chrome берёт только последний --enable-features: фича из ключа patchright должна быть и в нашем."""
+    package_path = Path(patchright.__file__).parent / 'driver' / 'package'
+    bundle = (package_path / 'lib' / 'coreBundle.js').read_text(encoding='utf-8')
+    driver_features = set(re.findall(r'"--enable-features=([^"]+)",', bundle))
+    assert driver_features == {DRIVER_FEATURE}
+
+
+def find_features(args: list[str], switch: str) -> list[str]:
+    """Имена функций из ключа Chrome. Ключ один: Chrome читает только последний."""
+    values = [arg.removeprefix(switch) for arg in args if arg.startswith(switch)]
+    assert len(values) <= 1
+
+    return [feature.split(':')[0] for value in values for feature in value.split(',')]
+
+
+@pytest.mark.parametrize('browser', [BrowserKind.CHROME, BrowserKind.ABS])
+@pytest.mark.parametrize(
+    ('version', 'has_ipv6_fallback', 'has_privacy_control', 'has_fenced_frames'),
+    [
+        ('151.0.7900.1', False, False, True),
+        ('156.0.8078.4', True, False, True),
+        ('157.0.8102.0', True, True, False),
+        ('159.0.8154.113', True, True, False),
+        ('160.0.8165.0', True, True, False),
+        ('160.0.8169.0', False, True, False),
+        ('160.0.8170.0', False, True, True),
+        ('161.0.8201.99', False, True, True),
+        ('161.0.8202.0', False, False, True),
+    ],
+)
+def test_field_trials_by_version(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
+    browser: BrowserKind,
+    version: str,
+    has_ipv6_fallback: bool,
+    has_privacy_control: bool,
+    has_fenced_frames: bool,
+):
+    """abs не получает seed Google никогда, Google Chrome — до второго запуска: что исследования меняют у живых Chrome, ставят ключи."""
+    host_mac(abs_version=f'{version}-1')
+    numbers = tuple(int(number) for number in version.split('.'))
+    monkeypatch.setattr(ChromeSetup, '_find_chrome_version', lambda _: numbers)
+    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, Profile(name='Shop', browser=browser)))
+    enabled = find_features(args, '--enable-features=')
+    assert (DRIVER_FEATURE in enabled) is bool(enabled)
+    assert ('GlobalPrivacyControlApi' in enabled) is has_privacy_control
+    assert ('IPv6FallbackBasedOnRTT' in enabled) is has_ipv6_fallback
+    assert ('FencedFrames' not in find_features(args, '--disable-features=')) is has_fenced_frames
+
+
+def has_field_trial_switches(folder: Path, browser: BrowserKind) -> bool:
+    """Есть ли среди ключей запуска исследования Google: либо все, либо ни одного."""
+    args = ChromeSetup(Settings()).generate_args(make_plan(folder, Profile(name='Shop', browser=browser)))
+    has_enabled = bool(find_features(args, '--enable-features='))
+    assert ('FencedFrames' in find_features(args, '--disable-features=')) is has_enabled
+
+    return has_enabled
+
+
+@pytest.mark.parametrize(
+    ('browser', 'seed_age_days', 'has_switches'),
+    [
+        (BrowserKind.CHROME, 0, False),
+        (BrowserKind.CHROME, 30.9, False),
+        (BrowserKind.CHROME, 31.1, True),
+        # Профиль перевели с Google Chrome на abs: чужой seed abs выбрасывает.
+        (BrowserKind.ABS, 0, True),
+    ],
+)
+def test_field_trials_until_own_seed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
+    browser: BrowserKind,
+    seed_age_days: float,
+    has_switches: bool,
+):
+    """Google Chrome со своим seed знает исследования сам, а seed старше 30 дней после обновления не берёт."""
+    host_mac(abs_version='159.0.8154.113-1')
+    monkeypatch.setattr(ChromeSetup, '_find_chrome_version', lambda _: (159, 0, 8154, 110))
+    fetched_at = datetime.now(UTC) - timedelta(days=seed_age_days)
+    fetched_us = (fetched_at - datetime(1601, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
+    (tmp_path / 'Local State').write_text(json.dumps({'variations_last_fetch_time': str(fetched_us)}))
+    assert has_field_trial_switches(folder=tmp_path, browser=browser) is has_switches
+
+
+@pytest.mark.parametrize('browser', list(BrowserKind))
+@pytest.mark.parametrize('has_seed', [False, True])
+def test_country_of_exit_ip(tmp_path: Path, host_mac: Callable, browser: BrowserKind, has_seed: bool):
+    """Chrome на старте называет Google страну: без ключа это регион компьютера, а со своим seed — страна прошлого прокси."""
+    if has_seed:
+        (tmp_path / 'Local State').write_text('{"variations_country": "fr", "variations_last_fetch_time": "13442379828708539"}')
+    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, Profile(name='Shop', browser=browser)))
+    countries = [arg for arg in args if arg.startswith('--variations-override-country=')]
+    assert countries == ['--variations-override-country=DE']
+
+
+@pytest.mark.parametrize(
+    ('language', 'browser_proxy', 'country'),
+    [
+        ('de-AT', 'socks5://127.0.0.1:1080', 'AT'),
+        ('zh-Hant-TW', 'socks5://127.0.0.1:1080', 'TW'),
+        ('de', 'socks5://127.0.0.1:1080', 'US'),
+        (None, 'socks5://127.0.0.1:1080', 'US'),
+        # Без прокси сайт и Google и так видят IP этого компьютера.
+        ('de-AT', None, None),
+    ],
+)
+@pytest.mark.parametrize('country_code', [None, ''])
+def test_country_without_location(
+    tmp_path: Path,
+    language: str | None,
+    browser_proxy: str | None,
+    country: str | None,
+    country_code: str | None,
+):
+    """Страна прокси неизвестна: Google слышит страну из языка профиля или US, но никогда не страну компьютера."""
+    geo = None if country_code is None else BERLIN.model_copy(update={'country_code': country_code})
+    profile = Profile(name='Shop', language=language)
+    plan = make_plan(tmp_path, profile, browser_proxy=browser_proxy, geo=geo)
+    assert plan.exit_country == country
+    has_switch = any('--variations-override-country' in arg for arg in ChromeSetup(Settings()).generate_args(plan))
+    assert has_switch is (country is not None)
+
+
+@pytest.mark.parametrize(
+    'local_state',
+    [
+        b'',
+        b'{"variations_last_fetch',
+        b'\xff\xfe\x00',
+        b'null',
+        b'[]',
+        b'{}',
+        b'{"variations_last_fetch_time": null}',
+        b'{"variations_last_fetch_time": "yesterday"}',
+        b'{"variations_last_fetch_time": "0"}',
+        None,
+    ],
+)
+def test_field_trials_with_bad_local_state(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
+    local_state: bytes | None,
+):
+    """Local State повреждён, без даты или не читается: запуск идёт, исследования ставят ключи."""
+    monkeypatch.setattr(ChromeSetup, '_find_chrome_version', lambda _: (159, 0, 8154, 110))
+    local_state_path = tmp_path / 'Local State'
+    if local_state is None:
+        # Папка вместо файла даёт на Windows тот же PermissionError, что и файл, занятый другим процессом.
+        local_state_path.mkdir()
+    else:
+        local_state_path.write_bytes(local_state)
+    assert has_field_trial_switches(folder=tmp_path, browser=BrowserKind.CHROME)
+
+
+@pytest.mark.parametrize(
+    ('browser', 'own_keys'),
+    [(BrowserKind.CHROMIUM, {}), (BrowserKind.ABS, {'seed': 'off'})],
+)
+def test_no_field_trials_in_chromium(tmp_path: Path, host_mac: Callable, browser: BrowserKind, own_keys: dict):
+    """Настоящий Chromium seed не получает никогда, а abs без зерна — обычный Chromium."""
+    profile = Profile(name='Shop', browser=browser, fingerprint_config=own_keys)
+    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile))
+    assert not find_features(args, '--enable-features=')
+    assert 'FencedFrames' not in find_features(args, '--disable-features=')
+
+
+def test_field_trials_next_to_traffic_saving(tmp_path: Path, host_mac: Callable):
+    """Исследования и экономия трафика делят по одному ключу: второй такой же отменил бы первый."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, save_traffic=TrafficSaving.CAREFUL)
+    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile))
+    assert {DRIVER_FEATURE, 'GlobalPrivacyControlApi', 'SubresourceFilter'} <= set(find_features(args, '--enable-features='))
+    assert {'OptimizationGuideModelExecution', 'FencedFrames'} <= set(find_features(args, '--disable-features='))
+
+
+@pytest.mark.parametrize('browser', list(BrowserKind))
+@pytest.mark.parametrize('headless', [True, False])
+def test_paint_holding_without_window(tmp_path: Path, host_mac: Callable, browser: BrowserKind, headless: bool):
+    """Без окна Chrome выключает PaintHolding: first-paint приходит раньше текста, в окне — вместе с ним."""
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), headless=headless)
+    options = ChromeSetup(Settings()).generate_options(plan)
+    assert ('PaintHolding' in find_features(options['args'], '--enable-features=')) is headless
+    assert 'PaintHolding' not in find_features(options['args'], '--disable-features=')
+    assert ChromeSetup(Settings()).determine_default_disable_features() in options['ignore_default_args']
+
+
+@pytest.mark.parametrize('browser', list(BrowserKind))
+@pytest.mark.parametrize('headless', [True, False])
+def test_early_input_without_window(tmp_path: Path, host_mac: Callable, browser: BrowserKind, headless: bool):
+    """До первой отрисовки Chrome выбрасывает клавиши и клики. В окне так и надо: там их шлёт человек."""
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), headless=headless)
+    options = ChromeSetup(Settings()).generate_options(plan)
+    assert ('--allow-pre-commit-input' in options['args']) is headless
+
+
+@pytest.mark.parametrize(
+    ('platform', 'files', 'version'),
+    [
+        ('linux', {'chrome': '#!/bin/sh\necho "Google Chrome 159.0.8154.110 "\n'}, (159, 0, 8154, 110)),
+        ('linux', {'chrome': '#!/bin/sh\nexit 1\n'}, None),
+        ('linux', {}, None),
+        ('darwin', {'chrome': '', '../Info.plist': CHROME_INFO}, (159, 0, 8154, 110)),
+        ('darwin', {'chrome': ''}, None),
+        ('win32', {'chrome': '', '159.0.8154.99/chrome.dll': '', '159.0.8154.110/chrome.dll': ''}, (159, 0, 8154, 110)),
+        ('win32', {'chrome': ''}, None),
+        ('win32', {}, None),
+    ],
+)
+def test_chrome_version_found(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    files: dict[str, str],
+    version: tuple[int, ...] | None,
+):
+    """Версию говорит сам Chrome, на macOS — его Info.plist, на Windows — папка рядом с chrome.exe: на --version он открыл бы окно."""
+    if platform != 'win32' and os.name == 'nt':
+        pytest.skip('Скрипт вместо Chrome запускается не на Windows')
+
+    application_path = tmp_path / 'Application'
+    for name, text in files.items():
+        file_path = application_path / name
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.write_text(text)
+        file_path.chmod(0o755)
+    monkeypatch.setattr(sys, 'platform', platform)
+    setup = ChromeSetup(Settings(chrome_path=str(application_path / 'chrome')))
+    assert FIND_CHROME_VERSION(setup) == version
+
+
+@pytest.mark.parametrize(
+    ('level', 'is_added'),
+    [
+        (TrafficSaving.CAREFUL, False),
+        (TrafficSaving.MAXIMUM, True),
+    ],
+)
+def test_traffic_extension_next_to_own(tmp_path: Path, level: TrafficSaving, is_added: bool):
+    """--disable-extensions-except выключает всё, чего в нём нет: наше расширение идёт рядом с расширениями юзера."""
+    plan = make_plan(
+        tmp_path,
+        Profile(name='Shop', save_traffic=level),
+        extension_paths=['/ext/a'],
+    )
+    args = ChromeSetup(Settings()).generate_args(plan)
+    paths = ['/ext/a', str(tmp_path / 'save-traffic')] if is_added else ['/ext/a']
+    assert f'--disable-extensions-except={",".join(paths)}' in args
 
 
 def test_broken_preferences_replaced(tmp_path: Path):
@@ -179,6 +483,13 @@ def test_options_keep_sandbox_switch(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert options['proxy'] == {'server': 'socks5://127.0.0.1:1080'}
     monkeypatch.setenv(NO_SANDBOX_ENV, '1')
     assert setup.generate_options(plan)['chromium_sandbox'] is False
+
+
+def test_media_follow_system(tmp_path: Path):
+    """Тему, анимацию и контраст страница берёт у системы: сам patchright сообщает светлую тему."""
+    options = ChromeSetup(Settings()).generate_options(make_plan(tmp_path, Profile(name='Shop')))
+    names = ('color_scheme', 'reduced_motion', 'forced_colors', 'contrast')
+    assert [options[name] for name in names] == ['null'] * 4
 
 
 @pytest.mark.parametrize(('headless', 'cdp', 'real_focus', 'expected'), [
@@ -235,6 +546,79 @@ def test_preferences_keep_unknown_keys(tmp_path: Path):
     assert preferences['intl']['accept_languages'] == 'de-DE,de,en-US,en'
     assert preferences['webrtc']['ip_handling_policy'] == 'disable_non_proxied_udp'
     assert preferences['profile']['exit_type'] == 'Normal'
+
+
+@pytest.mark.parametrize('browser', list(BrowserKind))
+@pytest.mark.parametrize('headless', [True, False])
+def test_first_window_size(tmp_path: Path, browser: BrowserKind, headless: bool):
+    """Ключ --window-size растягивает и popup страницы, поэтому первое окно берёт размер из Preferences."""
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser, window_width=1200, window_height=800), headless=headless)
+    ChromeSetup(Settings()).write_preferences(plan)
+    preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
+    placement = preferences['browser'].get('window_placement')
+    assert ('--window-size=1200,800' in ChromeSetup(Settings()).generate_args(plan)) is headless
+    if headless:
+        assert placement is None
+    else:
+        assert (placement['right'] - placement['left'], placement['bottom'] - placement['top']) == (1200, 800)
+
+
+@pytest.mark.parametrize(
+    ('platform', 'display', 'macos', 'origin'),
+    [
+        ('win32', '', (27, 3, 0), (10, 10)),
+        ('linux', '', (27, 3, 0), (10, 10)),
+        ('darwin', '2560x1440', (27, 3, 0), (22, 52)),
+        ('darwin', '1512x982', (27, 3, 0), (22, 55)),
+        ('darwin', '1512x982', (15, 6, 0), (22, 60)),
+    ],
+)
+def test_first_window_place(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
+    platform: str,
+    display: str,
+    macos: tuple[int, int, int],
+    origin: tuple[int, int],
+):
+    """Первое окно стоит там, где его открывает сам Chrome: 10 точек от угла, на Маке 22 под строкой меню."""
+    host_mac(macos=macos, display=display)
+    plan = make_plan(tmp_path, Profile(name='Shop', window_width=1200, window_height=800))
+    monkeypatch.setattr(sys, 'platform', platform)
+    ChromeSetup(Settings()).write_preferences(plan)
+    placement = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))['browser']['window_placement']
+    assert (placement['left'], placement['top']) == origin
+
+
+@pytest.mark.parametrize('platform', [FingerprintPlatform.WINDOWS, FingerprintPlatform.LINUX])
+def test_first_window_place_of_other_system(tmp_path: Path, host_mac: Callable, platform: FingerprintPlatform):
+    """На Маке место 10, 10 занято строкой меню: окно Windows и Linux у каждого профиля стоит по-своему."""
+    host_mac(display='1512x982')
+    places: set[tuple[int, int]] = set()
+    for seed in range(20):
+        profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, fingerprint_platform=platform, window_width=900, window_height=600)
+        plan = make_plan(tmp_path, profile)
+        left, top = ChromeSetup.determine_window_origin(plan)
+        assert (left, top) == ChromeSetup.determine_window_origin(plan)
+        assert 10 <= left <= min(plan.screen[0], 1512) - 900
+        assert 33 <= top <= min(plan.screen[1], 982) - 600
+        places.add((left, top))
+    assert len(places) > 15
+
+
+@pytest.mark.parametrize(('right', 'maximized'), [(940, False), (1240, True)])
+def test_window_of_another_size_needs_switch(tmp_path: Path, right: int, maximized: bool):
+    """Окно, которое человек сузил или развернул, Chrome вернёт таким же: размер профиля задаёт ключ."""
+    placement = {'left': 40, 'top': 60, 'right': right, 'bottom': 860, 'maximized': maximized}
+    preferences_path = tmp_path / 'Default' / 'Preferences'
+    preferences_path.parent.mkdir()
+    preferences_path.write_text(json.dumps({'browser': {'window_placement': placement}}), encoding='utf-8')
+    plan = make_plan(tmp_path, Profile(name='Shop', window_width=1200, window_height=800))
+    ChromeSetup(Settings()).write_preferences(plan)
+    preferences = json.loads(preferences_path.read_text(encoding='utf-8'))
+    assert preferences['browser']['window_placement'] == placement
+    assert '--window-size=1200,800' in ChromeSetup(Settings()).generate_args(plan)
 
 
 def test_window_size_seeded_once(tmp_path: Path):
@@ -294,13 +678,15 @@ def test_abs_without_sandbox_keeps_test_type(tmp_path: Path, monkeypatch: pytest
 
 
 def test_abs_missing_binary_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Неверный путь к abs в настройках и нескачанный abs — разные понятные подсказки, а не падение patchright."""
+    """Неверный путь к abs, нескачанный abs и система без его сборки — разные понятные подсказки."""
     missing_path = tmp_path / 'missing'
     setup = ChromeSetup(Settings(abs_path=str(missing_path)))
     assert setup.check_browser(BrowserKind.ABS) == f'No abs at {missing_path}: fix its path in Settings'
     monkeypatch.setattr('antidetect.abs_install.ABS_INSTALL_PATH', tmp_path / 'abs')
     monkeypatch.setattr('antidetect.browser.ABS_PATHS_BY_PLATFORM', {})
-    assert ChromeSetup(Settings()).check_browser(BrowserKind.ABS) == ABS_MISSING_HINT
+    for target, hint in {'macos-arm64': ABS_MISSING_HINT, None: ABS_NO_BUILD_HINT}.items():
+        monkeypatch.setattr(AbsInstallation, 'determine_target', lambda self, target=target: target)
+        assert ChromeSetup(Settings()).check_browser(BrowserKind.ABS) == hint
 
 
 def test_abs_identity_follows_exit_ip(tmp_path: Path):
@@ -310,6 +696,7 @@ def test_abs_identity_follows_exit_ip(tmp_path: Path):
     setup.write_fingerprint(make_plan(tmp_path, profile))
     assert json.loads((tmp_path / 'fingerprint.json').read_text(encoding='utf-8')) == {
         'seed': 42,
+        'disable_spoofing': 'audio',
         'timezone': 'Europe/Berlin',
         'locale': 'de-DE,de,en-US,en',
         'geolocation': '52.52,13.4',
@@ -393,7 +780,7 @@ def test_abs_other_os_window_inside_screen(tmp_path: Path, monkeypatch: pytest.M
     monkeypatch.setattr(sys, 'platform', 'darwin')
     profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, fingerprint_platform=FingerprintPlatform.WINDOWS)
     plan = make_plan(tmp_path, profile)
-    screens = {(preset.screen_width, preset.screen_height) for preset in DEVICE_PRESETS_BY_PLATFORM[FingerprintPlatform.WINDOWS]}
+    screens = {(display.width, display.height) for base in DEVICE_BASES_BY_PLATFORM[FingerprintPlatform.WINDOWS] for display in base.displays}
     assert plan.screen in screens
     assert plan.window[0] <= plan.screen[0]
     assert plan.window[1] <= plan.screen[1] - 48
@@ -433,12 +820,92 @@ def test_abs_other_os_gets_device_keys(tmp_path: Path, monkeypatch: pytest.Monke
     assert (fingerprint['device_memory'], fingerprint['screen_width'], fingerprint['screen_height']) == (32, 1920, 1080)
 
 
-def test_abs_host_os_gets_no_device_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """ОС компьютера — настоящее железо: ни видеокарты, ни ядер, ни экрана в личности нет."""
-    monkeypatch.setattr(sys, 'platform', 'darwin')
-    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=FingerprintPlatform.MACOS, device='imac-24-m1-8')
+MAC_KEYS = {
+    'gpu_renderer', 'hardware_concurrency', 'device_memory', 'platform_version', 'dock_height', 'battery', 'media_devices',
+}
+MAC_DISPLAY_KEYS = {
+    'screen_width', 'screen_height', 'menu_bar_height', 'force_device_scale_factor', 'screen_refresh_rate',
+}
+
+
+@pytest.mark.parametrize(
+    ('changes', 'abs_version', 'abs_path'),
+    [
+        ({}, '159.0.8154.59-7', None),
+        ({}, '159.0.8154.113-1', '/custom/abs'),
+        ({'device_table': 3}, '159.0.8154.113-1', None),
+        ({'device': 'host'}, '159.0.8154.113-1', None),
+    ],
+)
+@pytest.mark.parametrize('platform', [None, FingerprintPlatform.MACOS])
+def test_abs_keeps_real_mac(
+    tmp_path: Path,
+    host_mac: Callable,
+    changes: dict,
+    abs_version: str,
+    abs_path: str | None,
+    platform: FingerprintPlatform | None,
+):
+    """Старый abs, свой путь к abs, старый профиль и устройство host показывают настоящий Мак, как раньше."""
+    host_mac(abs_version=abs_version)
+    fields = {'device': 'imac-24-m1-8', 'fingerprint_platform': platform} | changes
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, **fields)
+    settings = Settings(abs_path=abs_path)
+    plan = make_plan(tmp_path, profile, settings=settings, headless=True)
+    setup = ChromeSetup(settings)
+    assert plan.screen is None
+    assert not (MAC_KEYS | MAC_DISPLAY_KEYS) & setup.generate_fingerprint(plan).keys()
+
+
+@pytest.mark.parametrize('platform', [None, FingerprintPlatform.MACOS])
+@pytest.mark.parametrize('headless', [True, False])
+def test_abs_claims_other_mac(tmp_path: Path, host_mac: Callable, platform: FingerprintPlatform | None, headless: bool):
+    """Новый профиль macOS на Маке показывает другой Мак. Экран чужой только без окна: окно стоит на настоящем."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=5, fingerprint_platform=platform)
+    plan = make_plan(tmp_path, profile, headless=headless)
+    fingerprint = ChromeSetup(Settings()).generate_fingerprint(plan)
+    assert fingerprint.keys() >= MAC_KEYS
+    assert bool(MAC_DISPLAY_KEYS & fingerprint.keys()) is headless
+    assert (plan.screen is not None) is headless
+    if headless:
+        assert fingerprint.keys() >= MAC_DISPLAY_KEYS
+        assert plan.screen == (fingerprint['screen_width'], fingerprint['screen_height'])
+
+
+def test_own_keys_win_over_other_mac(tmp_path: Path, host_mac: Callable):
+    """Ключи личности из профиля сильнее ключей чужого Мака."""
+    own_keys = {'hardware_concurrency': 10, 'dock_height': 0, 'screen_width': 1728, 'screen_height': 1117}
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_config=own_keys)
     fingerprint = ChromeSetup(Settings()).generate_fingerprint(make_plan(tmp_path, profile))
-    assert not {'gpu_renderer', 'hardware_concurrency', 'screen_width'} & fingerprint.keys()
+    assert {key: fingerprint[key] for key in own_keys} == own_keys
+
+
+def test_chosen_mac_works_on_unknown_chip(tmp_path: Path, host_mac: Callable):
+    """Выбранная модель действует и на чипе, которого нет в таблице, а Auto там — настоящий Мак."""
+    host_mac(chip='Apple M9', cores=20)
+    setup = ChromeSetup(Settings())
+    profile = Profile(name='Shop', browser=BrowserKind.ABS)
+    assert not setup.is_other_mac(profile)
+    chosen = profile.model_copy(update={'device': 'imac-24-m1-8'})
+    assert 'Apple M1' in setup.generate_fingerprint(make_plan(tmp_path, chosen))['gpu_renderer']
+
+
+@pytest.mark.parametrize(
+    ('abs_version', 'fields', 'table'),
+    [
+        ('159.0.8154.59-7', {}, 3),
+        ('159.0.8154.113-1', {}, 4),
+        ('159.0.8154.59-7', {'device_table': 1}, 1),
+        ('159.0.8154.59-7', {'fingerprint_platform': FingerprintPlatform.WINDOWS}, 4),
+        ('159.0.8154.59-7', {'browser': BrowserKind.CHROME}, 4),
+        ('159.0.8154.113-1', {'device': 'host'}, 4),
+    ],
+)
+def test_started_real_mac_stays_real(host_mac: Callable, abs_version: str, fields: dict, table: int):
+    """Профиль, который старый abs показал настоящим Маком, остаётся им и после обновления abs."""
+    host_mac(abs_version=abs_version)
+    profile = Profile(**({'name': 'Shop', 'browser': BrowserKind.ABS} | fields))
+    assert ChromeSetup(Settings()).determine_device_table(profile) == table
 
 
 def test_abs_small_screen_takes_fitting_window(tmp_path: Path):
@@ -453,22 +920,62 @@ def test_abs_small_screen_takes_fitting_window(tmp_path: Path):
     assert make_plan(tmp_path, profile).window == (1280, 720)
 
 
-def test_abs_host_os_keeps_real_screen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """ОС компьютера — не подмена: экран остаётся настоящим, окно выбирает сам Chrome."""
-    monkeypatch.setattr(sys, 'platform', 'darwin')
-    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=FingerprintPlatform.MACOS)
-    (tmp_path / 'Local State').write_text('{}', encoding='utf-8')
-    plan = make_plan(tmp_path, profile)
-    assert plan.screen is None
-    assert plan.window is None
-
-
 def test_fingerprint_config_keys_normalized():
     """Ключи конфига принимаются в любом виде ключа abs, неизвестный ключ — ошибка."""
     config = ChromeSetup.parse_fingerprint_config({'Fingerprint-Device-Memory': 8, 'webgl-extensions': ['-A']})
     assert config == {'device_memory': 8, 'webgl_extensions': ['-A']}
     with pytest.raises(FingerprintConfigError):
         ChromeSetup.parse_fingerprint_config({'user_agent': 'Mozilla/5.0'})
+
+
+def test_bound_keys_only_when_asked(tmp_path: Path):
+    """Входы привязываются к профилю, только если это включили: такие cookies не живут вне браузера."""
+    config = ChromeSetup.parse_fingerprint_config({'Bound-Keys': True})
+    bound = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_config=config)
+    default = Profile(name='Shop', browser=BrowserKind.ABS)
+    setup = ChromeSetup(Settings())
+    assert setup.generate_fingerprint(make_plan(tmp_path, bound))['bound_keys'] is True
+    assert 'bound_keys' not in setup.generate_fingerprint(make_plan(tmp_path, default))
+
+
+@pytest.mark.parametrize(
+    ('config', 'message'),
+    [
+        ({'platform': 'windws'}, 'Unknown platform "windws", use windows, macos or linux'),
+        ({'platform': False}, 'Unknown platform "False"'),
+        ({'screen_scale': float('nan')}, 'abs has no fingerprint key "screen_scale"'),
+        ({'hardware_concurrency': float('nan')}, '"hardware_concurrency" is not valid JSON'),
+        ({'media_devices': {'audioinput': ['\ud83d']}}, '"media_devices" is not valid JSON'),
+        ({'fonts': {'Arial'}}, '"fonts" is not valid JSON'),
+    ],
+)
+def test_keys_that_stop_abs_refused(config: dict, message: str):
+    """С неизвестной ОС или с файлом не в JSON новый abs не запускается: такие ключи не сохраняются."""
+    with pytest.raises(FingerprintConfigError, match=re.escape(message)):
+        ChromeSetup.parse_fingerprint_config(config)
+
+
+@pytest.mark.parametrize(
+    ('config', 'reason'),
+    [
+        ({'platform': 'windws'}, 'unknown platform "windws", use windows, macos or linux'),
+        ({'Fingerprint-Platform': 'windws', 'seed': 0}, 'unknown platform "windws"'),
+        ({'device_memory': float('nan')}, '"device_memory" is not valid JSON'),
+    ],
+)
+def test_keys_edited_by_hand_checked(config: dict, reason: str):
+    """Ключ, который вписали прямо в profile.json, не даёт запустить abs любой версии, другим браузерам он не мешает."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_config=config)
+    with pytest.raises(FingerprintConfigError, match=re.escape(f'abs did not take the identity of this profile: {reason}')):
+        ChromeSetup.check_identity(profile)
+    ChromeSetup.check_identity(profile.model_copy(update={'browser': BrowserKind.CHROME}))
+    ChromeSetup.check_identity(profile.model_copy(update={'fingerprint_config': {'device_memory': 'much'}}))
+
+
+@pytest.mark.parametrize('name', ['Windows', 'win', 'macos', 'mac', 'LINUX', 'host', '', None])
+def test_platform_names_of_abs_kept(name: str | None):
+    """Имена ОС, которые abs понимает, проходят как есть."""
+    assert ChromeSetup.parse_fingerprint_config({'platform': name}) == {'platform': name}
 
 
 def test_default_disable_features_read_from_patchright():
@@ -489,12 +996,44 @@ def test_virtual_display_numbers_skip_taken(tmp_path: Path, monkeypatch: pytest.
 def test_chrome_found_in_local_app_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Chrome, поставленный без прав администратора, лежит в LOCALAPPDATA и тоже находится."""
     monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setattr('antidetect.browser.CHROME_PATHS_BY_PLATFORM', CHROME_PATHS_BY_PLATFORM)
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'AppData'))
     # На Маке обратный слеш — обычный символ имени: путь Windows там — один файл в tmp_path.
     chrome_path = Path(f'{tmp_path / "AppData"}\\Google\\Chrome\\Application\\chrome.exe')
     chrome_path.parent.mkdir(parents=True, exist_ok=True)
     chrome_path.touch()
     assert ChromeSetup(Settings()).find_chrome_path() == str(chrome_path)
+
+
+@pytest.mark.parametrize(
+    ('settings', 'target', 'chrome_path', 'window_browser', 'script_browser'),
+    [
+        (Settings(), 'macos-arm64', '/opt/chrome', 'abs', 'chrome'),
+        (Settings(), 'macos-arm64', None, 'abs', 'chromium'),
+        (Settings(default_browser='abs'), 'macos-arm64', '/opt/chrome', 'abs', 'abs'),
+        (Settings(is_browser_chosen=True), 'macos-arm64', '/opt/chrome', 'chrome', 'chrome'),
+        (Settings(default_browser='chromium'), 'macos-arm64', '/opt/chrome', 'chromium', 'chromium'),
+        (Settings(default_browser='chromium'), 'macos-arm64', None, 'abs', 'chromium'),
+        (Settings(), None, '/opt/chrome', 'chrome', 'chrome'),
+        (Settings(), None, None, 'chromium', 'chromium'),
+        (Settings(default_browser='abs'), None, '/opt/chrome', 'chrome', 'chrome'),
+        (Settings(default_browser='abs', abs_path='/opt/abs'), None, '/opt/chrome', 'abs', 'abs'),
+    ],
+)
+def test_default_browser_without_abs(
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Settings,
+    target: str | None,
+    chrome_path: str | None,
+    window_browser: str,
+    script_browser: str,
+):
+    """abs не скачан: окно предлагает его и скачает само, скрипт получает то, что есть, выбор человека сильнее."""
+    monkeypatch.setattr(AbsInstallation, 'determine_target', lambda self: target)
+    monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda self: chrome_path)
+    setup = ChromeSetup(settings)
+    assert setup.determine_default_browser(can_download=True) == window_browser
+    assert setup.determine_default_browser() == script_browser
 
 
 @pytest.mark.parametrize(
@@ -548,3 +1087,657 @@ def test_socks_proxy_raises_no_switch_bar(tmp_path: Path, browser_proxy: str | N
     ignored = ChromeSetup(Settings()).generate_options(plan)['ignore_default_args']
     rules = [arg for arg in ignored if arg.startswith('--host-resolver-rules')]
     assert rules == ([removed] if removed else [])
+
+
+@pytest.mark.parametrize(
+    ('browser', 'browser_proxy', 'rule'),
+    [
+        (BrowserKind.CHROME, 'http://proxy.example:3128', 'MAP * ~NOTFOUND , EXCLUDE proxy.example'),
+        (BrowserKind.CHROMIUM, 'socks5://[::1]:1080', 'MAP * ~NOTFOUND , EXCLUDE [::1]'),
+        (BrowserKind.CHROME, None, None),
+        (BrowserKind.ABS, 'socks5://127.0.0.1:1080', None),
+    ],
+)
+def test_names_not_resolved_past_proxy(tmp_path: Path, browser: BrowserKind, browser_proxy: str | None, rule: str | None):
+    """WebRTC в Chrome резолвит turn:ИМЯ мимо прокси: за прокси Chrome и Chromium имён не ищут, abs и так."""
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), browser_proxy=browser_proxy)
+    args = ChromeSetup(Settings()).generate_args(plan)
+    rules = [arg for arg in args if arg.startswith('--host-resolver-rules')]
+    assert rules == ([f'--host-resolver-rules={rule}'] if rule else [])
+
+
+@pytest.mark.parametrize(
+    ('platform', 'features'),
+    [
+        (FingerprintPlatform.WINDOWS, ['BarcodeDetector']),
+        (FingerprintPlatform.LINUX, ['BarcodeDetector', 'PlatformAudioEncoder', 'WebBluetooth', 'WebShare']),
+        (FingerprintPlatform.MACOS, []),
+    ],
+)
+def test_mac_only_features_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: FingerprintPlatform, features: list[str]):
+    """BarcodeDetector и другие API, которые Chrome даёт только на macOS, выключены у личности другой ОС."""
+    monkeypatch.setattr('sys.platform', 'darwin')
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform)
+    plan = make_plan(tmp_path, profile, browser_proxy=None)
+    switches = [arg for arg in ChromeSetup(Settings()).generate_args(plan) if arg.startswith('--disable-features')]
+    assert switches == [f'--disable-features={",".join([UPTIME_FEATURE, *features])}']
+
+
+def test_abs_audio_without_noise(tmp_path: Path):
+    """Шум аудио выключен: страница ловит его по константе 0.5. Свой ключ профиля важнее."""
+    setup = ChromeSetup(Settings())
+    default_plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS))
+    own = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_config={'disable_spoofing': 'canvas'})
+    assert setup.generate_fingerprint(default_plan)['disable_spoofing'] == 'audio'
+    assert setup.generate_fingerprint(make_plan(tmp_path, own))['disable_spoofing'] == 'canvas'
+
+
+OLD_ABS = '159.0.8154.59-7'
+NEW_ABS = '159.0.8154.113-1'
+
+
+@pytest.mark.parametrize('platform', [None, *FingerprintPlatform])
+@pytest.mark.parametrize(
+    ('own_keys', 'features'),
+    [
+        ({}, ['DnsOverHttpsUpgrade', 'FencedFrames']),
+        ({'disable_spoofing': 'canvas, Clock'}, [UPTIME_FEATURE, 'DnsOverHttpsUpgrade', 'FencedFrames']),
+    ],
+)
+def test_native_identity_needs_no_switches(
+    tmp_path: Path,
+    host_mac: Callable,
+    platform: FingerprintPlatform | None,
+    own_keys: dict,
+    features: list[str],
+):
+    """Новый abs сам прячет uptime, кеш шейдеров и API macOS: лишний свитч только отличал бы его от Chrome."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform, fingerprint_config=own_keys)
+    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile))
+    assert [arg for arg in args if arg.startswith('--disable-features')] == [f'--disable-features={",".join(features)}']
+    assert not any(arg.startswith(('--blink-settings', '--disable-metal', '--disable_accelerated')) for arg in args)
+
+
+def test_no_empty_feature_switch(tmp_path: Path, host_mac: Callable):
+    """Без прокси и исследований новому abs нечего включать и выключать, и пустых ключей нет."""
+    host_mac(abs_version='162.0.8300.5-1')
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS), browser_proxy=None)
+    args = ChromeSetup(Settings()).generate_args(plan)
+    assert not any(arg.startswith(('--disable-features', '--enable-features')) for arg in args)
+
+
+@pytest.mark.parametrize(
+    ('browser', 'own_keys'),
+    [(BrowserKind.ABS, {'seed': 'off'}), (BrowserKind.CHROME, {}), (BrowserKind.CHROMIUM, {})],
+)
+def test_switches_stay_without_identity(tmp_path: Path, host_mac: Callable, browser: BrowserKind, own_keys: dict):
+    """Без зерна новый abs — обычный Chromium: uptime и общий кеш шейдеров закрывают свитчи."""
+    profile = Profile(name='Shop', browser=browser, fingerprint_config=own_keys)
+    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile, browser_proxy=None))
+    assert f'--disable-features={UPTIME_FEATURE}' in args
+    assert '--disable-metal-shader-cache' in args
+
+
+@pytest.mark.parametrize('platform', [None, FingerprintPlatform.WINDOWS, FingerprintPlatform.LINUX])
+def test_native_identity_keeps_values_of_abs(tmp_path: Path, host_mac: Callable, platform: FingerprintPlatform | None):
+    """Пределы WebGL по видеокарте, голоса и шум новый abs знает сам, ключи приложения их перебили бы."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform)
+    fingerprint = ChromeSetup(Settings()).generate_fingerprint(make_plan(tmp_path, profile))
+    assert not {'disable_spoofing', 'noise', 'voices', 'webgl_parameters', 'webgl_extensions'} & fingerprint.keys()
+
+
+@pytest.mark.parametrize(
+    ('identifier', 'version', 'is_native'),
+    [
+        ('io.github.maestroofautomation.abs', '159.0.8154.113', True),
+        ('io.github.maestroofautomation.abs', '160.0.8200.10', True),
+        ('io.github.maestroofautomation.abs', '159.0.8154.59', False),
+        ('com.google.Chrome', '160.0.8200.10', False),
+        (None, None, False),
+    ],
+)
+def test_own_abs_version_from_its_app(tmp_path: Path, host_mac: Callable, identifier: str | None, version: str | None, is_native: bool):
+    """Версию своей сборки говорит Info.plist её abs.app, без него она считается старой."""
+    binary_path = tmp_path / 'abs.app' / 'Contents' / 'MacOS' / 'abs'
+    binary_path.parent.mkdir(parents=True)
+    binary_path.touch()
+    if identifier:
+        info = plistlib.dumps({'CFBundleIdentifier': identifier, 'CFBundleShortVersionString': version})
+        (binary_path.parent.parent / 'Info.plist').write_bytes(info)
+    setup = ChromeSetup(Settings(abs_path=str(tmp_path)))
+    assert setup.is_identity_native(Profile(name='Shop', browser=BrowserKind.ABS)) is is_native
+
+
+@pytest.mark.parametrize(
+    ('abs_version', 'fields', 'has_noise'),
+    [
+        (NEW_ABS, {}, False),
+        (NEW_ABS, {'device': 'imac-24-m1-8'}, False),
+        (NEW_ABS, {'device': 'host'}, True),
+        (NEW_ABS, {'device_table': 3}, True),
+        (NEW_ABS, {'device': 'host', 'fingerprint_config': {'gpu_renderer': 'ANGLE (Apple, Apple M4, )'}}, False),
+        (NEW_ABS, {'fingerprint_platform': FingerprintPlatform.WINDOWS}, True),
+        (NEW_ABS, {'fingerprint_config': {'noise': True}}, True),
+        (NEW_ABS, {'device': 'host', 'fingerprint_config': {'noise': 'off'}}, False),
+        (NEW_ABS, {'device': 'host', 'fingerprint_config': {'disable_spoofing': 'Canvas'}}, False),
+        (NEW_ABS, {'device': 'host', 'fingerprint_config': {'seed': 0}}, False),
+        (NEW_ABS, {'browser': BrowserKind.CHROME}, False),
+        (OLD_ABS, {}, True),
+        (OLD_ABS, {'fingerprint_platform': FingerprintPlatform.LINUX}, True),
+    ],
+)
+def test_canvas_noise_by_device(host_mac: Callable, abs_version: str, fields: dict, has_noise: bool):
+    """Новый abs не шумит на холсте у профиля с моделью Мака, старый шумит у всех."""
+    host_mac(abs_version=abs_version)
+    profile = Profile(**({'name': 'Shop', 'browser': BrowserKind.ABS} | fields))
+    assert ChromeSetup(Settings()).has_canvas_noise(profile) is has_noise
+
+
+@pytest.mark.parametrize(
+    ('abs_version', 'own_keys', 'names'),
+    [(NEW_ABS, {}, []), (NEW_ABS, {'seed': 'off'}, ['Switcher']), (OLD_ABS, {}, ['Switcher'])],
+)
+def test_new_abs_ignores_proxy_of_extension(
+    tmp_path: Path,
+    host_mac: Callable,
+    abs_version: str,
+    own_keys: dict,
+    names: list[str],
+):
+    """Расширение не уводит новый abs с прокси профиля, предупреждать не о чем."""
+    host_mac(abs_version=abs_version)
+    (tmp_path / 'manifest.json').write_text('{"name": "Switcher", "permissions": ["proxy"]}')
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_config=own_keys)
+    plan = make_plan(tmp_path, profile, extension_paths=[str(tmp_path)])
+    assert ChromeSetup.list_proxy_extensions(plan) == names
+
+
+def test_proxy_extensions_found(tmp_path: Path):
+    """Расширения с правом proxy находятся в папке и среди установленных из магазина."""
+    folder_path = tmp_path / 'switcher'
+    folder_path.mkdir()
+    (folder_path / 'manifest.json').write_text('{"name": "Switcher", "permissions": ["proxy", "storage"]}')
+    store_path = tmp_path / 'Default' / 'Extensions'
+    for extension_id, manifest in {
+        'vpnid': '{"name": "__MSG_appName__", "optional_permissions": ["proxy"]}',
+        'notes': '{"name": "Notes", "permissions": ["storage"]}',
+    }.items():
+        version_path = store_path / extension_id / '1.0_0'
+        version_path.mkdir(parents=True)
+        (version_path / 'manifest.json').write_text(manifest)
+    plan = make_plan(tmp_path, Profile(name='Shop'), extension_paths=[str(folder_path)])
+    assert ChromeSetup.list_proxy_extensions(plan) == ['Switcher', 'vpnid']
+
+
+@pytest.mark.parametrize(('browser', 'headless', 'browser_proxy', 'words'), [
+    (BrowserKind.CHROME, True, None, ['no window']),
+    (BrowserKind.CHROMIUM, True, 'http://127.0.0.1:1', ['no window', 'Switcher can change the proxy']),
+    (BrowserKind.CHROME, False, None, []),
+    (BrowserKind.ABS, True, None, []),
+])
+def test_warnings_name_what_sites_notice(
+    tmp_path: Path, browser: BrowserKind, headless: bool, browser_proxy: str | None, words: list[str],
+):
+    """Chrome и Chromium без окна говорят об этом сайтам, abs нет, а расширение опасно только за прокси."""
+    (tmp_path / 'manifest.json').write_text('{"name": "Switcher", "permissions": ["proxy"]}')
+    plan = make_plan(
+        tmp_path,
+        Profile(name='Shop', browser=browser),
+        browser_proxy=browser_proxy,
+        headless=headless,
+        extension_paths=[str(tmp_path)],
+    )
+    warnings = ChromeSetup.list_warnings(plan)
+    assert len(warnings) == len(words)
+    assert all(word in warning for word, warning in zip(words, warnings, strict=True))
+
+
+def make_windows_fingerprint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, geo_language: str | None = None, **fields) -> dict:
+    """Ключи личности Windows на Маке."""
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=FingerprintPlatform.WINDOWS, language=geo_language, **fields)
+
+    return ChromeSetup(Settings()).generate_fingerprint(make_plan(tmp_path, profile))
+
+
+@pytest.mark.parametrize(
+    ('language', 'first', 'count'),
+    [
+        ('en-US', 'Microsoft David - English (United States)', 3),
+        ('de-DE', 'Microsoft Hedda - German (Germany)', 6),
+        ('de-AT', 'Microsoft Hedda - German (Germany)', 6),
+        ('uk-UA', 'Microsoft David - English (United States)', 3),
+    ],
+)
+def test_windows_voices_follow_language(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, language: str, first: str, count: int):
+    """Голоса Windows идут на языке профиля, затем английские, голос по умолчанию стоит первым."""
+    voices = make_windows_fingerprint(tmp_path, monkeypatch, geo_language=language, seed=5)['voices']
+    assert voices[0]['name'] == first
+    assert len(voices) == count
+    assert [voice['default'] for voice in voices] == [True] + [False] * (count - 1)
+
+
+@pytest.mark.parametrize(
+    ('language', 'microphone', 'speakers'),
+    [
+        ('de-AT', 'Mikrofon (High Definition Audio-Gerät)', 'Lautsprecher (High Definition Audio-Gerät)'),
+        ('ko-KR', '마이크(High Definition Audio 장치)', '스피커(High Definition Audio 장치)'),
+        ('es-MX', 'Microphone (High Definition Audio Device)', 'Speakers (High Definition Audio Device)'),
+        ('uk-UA', 'Microphone (High Definition Audio Device)', 'Speakers (High Definition Audio Device)'),
+        ('en-GB', 'Microphone (High Definition Audio Device)', 'Speakers (High Definition Audio Device)'),
+    ],
+)
+def test_windows_devices_named_in_language(
+    tmp_path: Path,
+    host_mac: Callable,
+    language: str,
+    microphone: str,
+    speakers: str,
+):
+    """Windows называет микрофон и динамики на своём языке, языка без проверенных слов это не касается."""
+    profile = Profile(
+        name='Shop',
+        browser=BrowserKind.ABS,
+        fingerprint_platform=FingerprintPlatform.WINDOWS,
+        device='windows-rtx-3060',
+        seed=find_audio_seed('Microphone (High Definition Audio Device)'),
+        language=language,
+    )
+    names = ChromeSetup(Settings()).generate_fingerprint(make_plan(tmp_path, profile))['media_devices']
+    assert (names['audioinput'], names['audiooutput']) == ([microphone], [speakers])
+    host_mac(abs_version=OLD_ABS)
+    names = ChromeSetup(Settings()).generate_fingerprint(make_plan(tmp_path, profile))['media_devices']
+    assert names['audioinput'] == ['Microphone (High Definition Audio Device)']
+
+
+def find_audio_seed(microphone: str) -> int:
+    """Зерно, которому выпадает микрофон с таким именем."""
+    catalog = DeviceCatalog()
+    for seed in range(1, 1000):
+        profile = Profile(name='Shop', seed=seed, device='windows-rtx-3060')
+        keys = catalog.generate_system_keys(profile=profile, platform=FingerprintPlatform.WINDOWS, headless=False)
+        if keys['media_devices']['audioinput'] == [microphone]:
+            return seed
+
+    raise AssertionError(f'Нет зерна для {microphone}')
+
+
+def test_every_audio_name_translated():
+    """У каждого языка есть слова для всех имён из таблицы, имя Realtek не переводится."""
+    identity = WindowsIdentity()
+    for language in identity.tables['audio_names']:
+        for names in MEDIA_NAMES_BY_FORM[FingerprintPlatform.WINDOWS].values():
+            for microphone, speakers in names.audio:
+                translated = identity.translate_media_names(
+                    media_names={'audioinput': [microphone], 'audiooutput': [speakers], 'videoinput': ['Camera']},
+                    language=language,
+                )
+                assert translated['videoinput'] == ['Camera']
+                assert 'Speakers' not in translated['audiooutput'][0]
+                assert 'Array' not in translated['audioinput'][0]
+                assert 'Device' not in translated['audioinput'][0]
+                assert ('Realtek(R) Audio)' in microphone) == ('Realtek(R) Audio)' in translated['audioinput'][0])
+
+
+def test_windows_webgl_like_d3d11(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Пределы WebGL у личности Windows — как у ANGLE на D3D11, без расширений, которых там нет."""
+    fingerprint = make_windows_fingerprint(tmp_path, monkeypatch, seed=5)
+    assert 'MAX_VERTEX_UNIFORM_VECTORS=4095' in fingerprint['webgl_parameters'].split(',')
+    assert '-WEBGL_render_shared_exponent' in fingerprint['webgl_extensions']
+
+
+@pytest.mark.parametrize(('version', 'has_fonts'), [('159.0.8154.59-6', False), ('159.0.8154.59-7', True)])
+def test_windows_fonts_only_for_abs_with_faces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str, has_fonts: bool):
+    """Список шрифтов уходит только в abs, где есть его начертания (Abs UI Sans): старая сборка потеряла бы Segoe UI."""
+    build = AbsBuild(version=version, path=tmp_path, binary_path=tmp_path / 'abs')
+    monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: build)
+    fingerprint = make_windows_fingerprint(tmp_path, monkeypatch, seed=5)
+    assert ('font_aliases' in fingerprint) == has_fonts
+    if has_fonts:
+        assert fingerprint['font_aliases']['Marlett'] == 'Skia'
+
+
+def test_office_fonts_differ_by_seed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Шрифты Office есть у части новых профилей и ни у одного старого, а Cascadia Code — только у Windows 11."""
+    build = AbsBuild(version='159.0.8154.59-7', path=tmp_path, binary_path=tmp_path / 'abs')
+    monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: build)
+    new = [make_windows_fingerprint(tmp_path, monkeypatch, seed=seed) for seed in range(1, 41)]
+    assert 0 < sum('Century Gothic' in fingerprint['font_aliases'] for fingerprint in new) < len(new)
+    assert all(('Cascadia Code' in fingerprint['font_aliases']) == (fingerprint['platform_version'] != '10.0.0') for fingerprint in new)
+    old = [make_windows_fingerprint(tmp_path, monkeypatch, seed=seed, device_table=3) for seed in range(1, 41)]
+    assert not any('Century Gothic' in fingerprint['font_aliases'] for fingerprint in old)
+
+
+@pytest.mark.parametrize(
+    ('version', 'present', 'missing'),
+    [
+        ('10.0.0', set(), {'Sans Serif Collection', 'Cascadia Code', 'SimSun-ExtG'}),
+        ('15.0.0', {'Sans Serif Collection', 'Cascadia Code'}, {'SimSun-ExtG'}),
+        ('19.0.0', {'Sans Serif Collection', 'Cascadia Code', 'SimSun-ExtG'}, set()),
+    ],
+)
+def test_windows_fonts_follow_version(version: str, present: set[str], missing: set[str]):
+    """Тонкие начертания и Sitka есть в любой Windows, новые шрифты — с той версии, что их ставит, языковых пакетов нет."""
+    profile = Profile(name='Shop', device='windows-rtx-3060', seed=5)
+    fonts = WindowsIdentity().generate_fonts(profile=profile, version=version)
+    names = {*fonts['fonts'], *fonts['font_aliases']}
+    everywhere = {'Calibri Light', 'Corbel Light', 'Microsoft YaHei Light', 'Sitka Banner', 'Yu Gothic Medium'}
+    language_packs = {'Meiryo', 'Batang', 'DengXian', 'PMingLiU', 'Noto Sans SC', 'Aldhabi'}
+    assert everywhere | present <= names
+    assert not names & (missing | language_packs)
+
+
+def test_windows_fonts_have_own_faces():
+    """У каждого семейства своё начертание, сайты считают разные. Franklin Gothic и есть Franklin Gothic Medium."""
+    names_by_target: dict[str, list[str]] = {}
+    for table, aliases in WindowsIdentity().tables.items():
+        if table.startswith('font_') and table != 'font_families':
+            for name, target in aliases.items():
+                names_by_target.setdefault(target, []).append(name)
+
+    shared = [names for names in names_by_target.values() if len(names) > 1]
+    assert shared == [['Franklin Gothic', 'Franklin Gothic Medium']]
+
+
+def test_own_identity_keys_win(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Голоса, шрифты и имена камер из ключей профиля важнее вытянутых."""
+    own = {'voices': 'none', 'fonts': 'system', 'media_devices': 'real', 'webgl_parameters': 'MAX_SAMPLES=4'}
+    fingerprint = make_windows_fingerprint(tmp_path, monkeypatch, seed=5, fingerprint_config=own)
+    assert own.items() <= fingerprint.items()
+
+
+@pytest.mark.parametrize(
+    ('profile', 'tier'),
+    [
+        (Profile(name='Shop', browser=BrowserKind.ABS, device='windows-rtx-3060'), 4),
+        (Profile(name='Shop', browser=BrowserKind.ABS, device='windows-iris-xe-i5-1135g7'), 3),
+        (Profile(name='Shop', browser=BrowserKind.ABS), None),
+        (Profile(name='Shop', browser=BrowserKind.CHROME), None),
+    ],
+)
+def test_cpu_tier_follows_device(
+    tmp_path: Path,
+    host_mac: Callable,
+    profile: Profile,
+    tier: int | None,
+):
+    """navigator.cpuPerformance считается по процессору устройства, на своём железе его ставит сам Chrome."""
+    host_mac(abs_version='159.0.8154.59-7')
+    if profile.device:
+        profile.fingerprint_platform = FingerprintPlatform.WINDOWS
+    preferences_path = tmp_path / 'Default' / 'Preferences'
+    preferences_path.parent.mkdir()
+    preferences_path.write_text('{"cpu_performance_tier_override": 2}', encoding='utf-8')
+    ChromeSetup(Settings()).write_preferences(make_plan(tmp_path, profile))
+    preferences = json.loads(preferences_path.read_text(encoding='utf-8'))
+    assert preferences.get('cpu_performance_tier_override') == tier
+
+
+@pytest.mark.parametrize('browser', list(BrowserKind))
+def test_host_traces_closed_in_every_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser: BrowserKind):
+    """Кадр камеры не несёт uptime компьютера, а кеш шейдеров macOS не общий для профилей."""
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, Profile(name='Shop', browser=browser)))
+    assert any(arg.startswith('--disable-features=') and UPTIME_FEATURE in arg for arg in args)
+    assert '--disable-metal-shader-cache' in args
+
+
+@pytest.mark.parametrize(
+    ('platform', 'behavior'),
+    [
+        (FingerprintPlatform.WINDOWS, ['--blink-settings=editingBehaviorType=1']),
+        (FingerprintPlatform.LINUX, ['--blink-settings=editingBehaviorType=2']),
+        (FingerprintPlatform.MACOS, []),
+        (None, []),
+    ],
+)
+def test_editing_follows_platform(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: FingerprintPlatform | None,
+    behavior: list[str],
+):
+    """Правый клик выделяет слово только на macOS: у личности Windows или Linux правка текста как на её ОС."""
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform)
+    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile))
+    assert [arg for arg in args if arg.startswith('--blink-settings')] == behavior
+
+
+@pytest.mark.parametrize('browser', list(BrowserKind))
+def test_session_cookies_kept_between_starts(tmp_path: Path, browser: BrowserKind):
+    """Chrome удаляет куки без срока жизни при старте, если не продолжает прошлый сеанс: вход на сайт пропадал бы."""
+    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, Profile(name='Shop', browser=browser)))
+    assert '--restore-last-session' in args
+
+
+def test_last_windows_forgotten_closed_tabs_kept(tmp_path: Path):
+    """Окна прошлого сеанса Chrome сам не открывает, вкладки открывает приложение, а «Недавно закрытые» остаются."""
+    kept_names = {'Tabs_13442360816869108', 'Apps_13442360816869108'}
+    for folder in ('Sessions', 'Sessions_Encrypted'):
+        sessions_path = tmp_path / 'Default' / folder
+        sessions_path.mkdir(parents=True)
+        for name in {*kept_names, 'Session_13442360816705340', 'Session_13442360813255506'}:
+            (sessions_path / name).write_bytes(b'SNSS')
+    ChromeSetup.forget_windows(make_plan(tmp_path, Profile(name='Shop')))
+    for folder in ('Sessions', 'Sessions_Encrypted'):
+        assert {path.name for path in (tmp_path / 'Default' / folder).iterdir()} == kept_names
+
+
+@pytest.mark.parametrize(
+    ('platform', 'headless', 'file_name', 'is_needed'),
+    [
+        ('linux', False, None, True),
+        ('win32', False, None, True),
+        ('linux', False, 'Preferences', False),
+        ('win32', False, 'Secure Preferences', False),
+        ('linux', True, None, True),
+        ('darwin', False, None, False),
+    ],
+)
+def test_startup_setting_once_for_profile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    headless: bool,
+    file_name: str | None,
+    is_needed: bool,
+):
+    """На Windows и Linux закрытое последнее окно стирает сеансовые куки, пока в Chrome не выбрано «Восстанавливать вкладки»."""
+    plan = make_plan(tmp_path, Profile(name='Shop'), headless=headless)
+    (tmp_path / 'Default').mkdir()
+    (tmp_path / 'Default' / 'Preferences').write_text('{"intl": {}}', encoding='utf-8')
+    if file_name:
+        (tmp_path / 'Default' / file_name).write_text('{"session": {"restore_on_startup": 1}}', encoding='utf-8')
+    monkeypatch.setattr(sys, 'platform', platform)
+    assert ChromeSetup.is_startup_setting_needed(plan) is is_needed
+
+
+def test_driver_leaves_signals_to_app(tmp_path: Path):
+    """Ctrl+C: драйвер и приложение закрывали Chrome вдвоём, и второе закрытие убивало его до записи кук."""
+    options = ChromeSetup(Settings()).generate_options(make_plan(tmp_path, Profile(name='Shop')))
+    assert (options['handle_sigint'], options['handle_sigterm'], options['handle_sighup']) == (False, False, False)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+async def test_exit_waited_after_lock_is_gone(tmp_path: Path):
+    """Chrome снимает SingletonLock раньше, чем дописывает куки: ждём сам процесс."""
+    lock_path = tmp_path / 'SingletonLock'
+    with subprocess.Popen([sys.executable, '-c', 'input()'], stdin=subprocess.PIPE) as chrome:
+        os.symlink(f'{socket.gethostname()}-{chrome.pid}', lock_path)
+        process = ChromeProcess(tmp_path)
+        lock_path.unlink()
+        process.exit_timeout_s = 0.1
+        await process.wait_exit()
+        assert process.is_running()
+        chrome.communicate(b'\n')
+    await process.wait_exit()
+    assert not process.is_running()
+
+
+@pytest.fixture
+def container_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Приложение в новом контейнере, а в папке профиля остались старый замок Chrome и файлы его баз."""
+    monkeypatch.setattr('antidetect.browser.CONTAINER_MARK_PATHS', (tmp_path,))
+    database_path = tmp_path / 'Default' / 'Extension State'
+    database_path.mkdir(parents=True)
+    (database_path / 'LOCK').touch()
+    lock_path = tmp_path / 'SingletonLock'
+    os.symlink('fa5f29ff77cc-42', lock_path)
+    os.utime(lock_path, (0, 0), follow_symlinks=False)
+
+    return lock_path
+
+
+@contextlib.contextmanager
+def open_databases(browser_path: Path) -> Iterator[None]:
+    """Живой Chrome другого контейнера: чужой процесс держит замок базы, как LevelDB."""
+    code = 'import fcntl; lock = open(input(), "r+b"); fcntl.lockf(lock, fcntl.LOCK_EX); print(flush=True); input()'
+    with subprocess.Popen(
+        [sys.executable, '-c', code],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as chrome:
+        chrome.stdin.write(f'{browser_path}/Default/Extension State/LOCK\n')
+        chrome.stdin.flush()
+        chrome.stdout.readline()
+        yield
+        chrome.communicate('\n')
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+def test_lock_of_removed_container_deleted(container_lock: Path):
+    """docker rm -f с открытым профилем: у нового контейнера другое имя, и Chrome выходил с кодом 21."""
+    process = ChromeProcess(container_lock.parent)
+    assert not process.is_running()
+    process.take_over_lock()
+    assert not os.path.lexists(container_lock)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+def test_folder_of_live_container_refused(container_lock: Path):
+    """Два контейнера на одном томе: пока Chrome первого жив, второй браузер в его папке не откроется."""
+    process = ChromeProcess(container_lock.parent)
+    with open_databases(container_lock.parent):
+        assert process.is_running()
+        with pytest.raises(OpenInContainerError, match='docker stop fa5f29ff77cc'):
+            process.take_over_lock()
+    assert os.path.lexists(container_lock)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+def test_starting_chrome_of_container_waited(container_lock: Path, monkeypatch: pytest.MonkeyPatch):
+    """Chrome соседа только что поставил замок, а базы открывает до 1,6 с: по свежему замку судить рано."""
+    os.utime(container_lock, follow_symlinks=False)
+    waits_s: list[float] = []
+    with contextlib.ExitStack() as stack:
+
+        def open_later(wait_s: float):
+            waits_s.append(wait_s)
+            stack.enter_context(open_databases(container_lock.parent))
+
+        monkeypatch.setattr('antidetect.browser.sleep', open_later)
+        with pytest.raises(OpenInContainerError):
+            ChromeProcess(container_lock.parent).take_over_lock()
+    assert 8 < waits_s[0] <= 10
+    assert os.path.lexists(container_lock)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+@pytest.mark.parametrize('host', ['MacBook-Pro.local', socket.gethostname()])
+def test_lock_of_other_computer_stays(container_lock: Path, host: str):
+    """Папка с другого компьютера может быть открыта там, а свой замок Chrome разбирает сам."""
+    container_lock.unlink()
+    os.symlink(f'{host}-42', container_lock)
+    ChromeProcess(container_lock.parent).take_over_lock()
+    assert os.path.lexists(container_lock)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+def test_container_lock_stays_on_host(container_lock: Path, monkeypatch: pytest.MonkeyPatch):
+    """Обычный компьютер не видит замков баз контейнера с той же папкой: чужой замок он не трогает."""
+    monkeypatch.setattr('antidetect.browser.CONTAINER_MARK_PATHS', ())
+    ChromeProcess(container_lock.parent).take_over_lock()
+    assert os.path.lexists(container_lock)
+
+
+def test_plan_path_has_no_dots(tmp_path: Path):
+    """abs не читает файл личности с «..» в пути и молча показывает настоящий компьютер."""
+    plan = ChromeSetup(Settings()).generate_plan(
+        profile=Profile(name='Shop', browser=BrowserKind.ABS),
+        user_data_dir=tmp_path / 'scripts' / '..' / 'browser',
+        proxy=None,
+        browser_proxy=None,
+        geo=None,
+        headless=True,
+        cdp=False,
+        extension_paths=[],
+    )
+    assert plan.user_data_dir == tmp_path.resolve() / 'browser'
+
+
+def encrypt_cookie(tag: str) -> bytes:
+    """Зашифровать куку так, как её хранит Chrome: sha256 домена и значение."""
+    value = hashlib.sha256(b'a.example').digest() + b'joe'
+
+    return tag.encode() + CookieConverter._crypt(operation=CC_ENCRYPT, tag=tag, payload=value)
+
+
+@pytest.mark.skipif(sys.platform != 'darwin', reason='Ключи по версиям Chrome различает только на macOS')
+@pytest.mark.parametrize(('old_tag', 'new_tag'), [('v10', 'v11'), ('v11', 'v10'), ('v11', 'v11')])
+def test_cookies_readable_after_browser_switch(tmp_path: Path, old_tag: str, new_tag: str):
+    """Chrome 158+ и Chromium 156 шифруют куки разными ключами и стирают чужие: перед запуском ключ меняется."""
+    unknown_value = b'v20' + bytes(16)
+    with contextlib.closing(sqlite3.connect(tmp_path / 'Cookies')) as connection, connection:
+        connection.execute('CREATE TABLE cookies (name TEXT, encrypted_value BLOB)')
+        connection.executemany(
+            'INSERT INTO cookies VALUES (?, ?)',
+            [('sid', encrypt_cookie(old_tag)), ('other', unknown_value), ('empty', b'')],
+        )
+    CookieConverter(tmp_path).convert(new_tag)
+    with contextlib.closing(sqlite3.connect(tmp_path / 'Cookies')) as connection:
+        value_by_name = dict(connection.execute('SELECT name, encrypted_value FROM cookies'))
+    assert value_by_name == {'sid': encrypt_cookie(new_tag), 'other': unknown_value, 'empty': b''}
+
+
+def test_broken_cookie_file_keeps_start(tmp_path: Path):
+    """Испорченная база кук не мешает запуску: с ней разберётся сам Chrome."""
+    (tmp_path / 'Cookies').write_bytes(b'not a database' * 100)
+    CookieConverter(tmp_path).convert('v11')
+    assert (tmp_path / 'Cookies').read_bytes() == b'not a database' * 100
+
+
+@pytest.mark.parametrize(
+    ('version', 'tag'),
+    [('157.0.8103.9', 'v10'), ('158.0.8127.108', 'v11'), ('159.0.8154.110', 'v11')],
+)
+def test_cookie_tag_follows_version(tmp_path: Path, version: str, tag: str):
+    """С Chrome 158 у папки профиля свой ключ, версию Chrome и abs говорит Info.plist."""
+    binary_path = tmp_path / 'Google Chrome.app' / 'Contents' / 'MacOS' / 'Google Chrome'
+    binary_path.parent.mkdir(parents=True)
+    binary_path.touch()
+    info = plistlib.dumps({'CFBundleShortVersionString': version})
+    (binary_path.parent.parent / 'Info.plist').write_bytes(info)
+    setup = ChromeSetup(Settings(chrome_path=str(binary_path)))
+    assert setup.determine_cookie_tag(BrowserKind.CHROME) == tag
+
+
+@pytest.mark.parametrize(
+    ('browser', 'browser_proxy', 'is_disabled'),
+    [
+        (BrowserKind.ABS, 'socks5://127.0.0.1:1080', True),
+        (BrowserKind.ABS, None, False),
+        (BrowserKind.CHROME, 'socks5://127.0.0.1:1080', False),
+    ],
+)
+def test_dns_probes_stay_behind_proxy(
+    tmp_path: Path,
+    browser: BrowserKind,
+    browser_proxy: str | None,
+    is_disabled: bool,
+):
+    """abs за прокси сам соединялся с dns.google мимо прокси, Chrome держит от этого правило резолвера."""
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), browser_proxy=browser_proxy)
+    features = ChromeSetup(Settings()).determine_disabled_features(plan, field_trials=[])
+    assert ('DnsOverHttpsUpgrade' in features) is is_disabled

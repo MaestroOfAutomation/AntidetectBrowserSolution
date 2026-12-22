@@ -11,10 +11,11 @@ from antidetect.structures import (
     Profile,
     ProxyEntry,
     Settings,
+    TrafficSaving,
     WebRtcPolicy,
 )
 
-__version__ = '2.10.0'
+__version__ = '3.0.0'
 
 # A library stays quiet until the app enables it: logger.enable('antidetect').
 logger.disable('antidetect')
@@ -31,6 +32,7 @@ __all__ = [
     'ProxyEntry',
     'Settings',
     'Store',
+    'TrafficSaving',
     'WebRtcPolicy',
     'add_content_script',
     'wait_for_function',

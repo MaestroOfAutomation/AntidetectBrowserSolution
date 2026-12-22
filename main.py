@@ -17,7 +17,7 @@ if (
 # 1.x asked for Python 3.10.
 if sys.version_info < (3, 11):  # noqa: UP036
     sys.exit(
-        'AntidetectBrowserSolution 2.0 needs Python 3.11 or newer: install it from '
+        'AntidetectBrowserSolution needs Python 3.11 or newer: install it from '
         'https://www.python.org/downloads/ and start run.sh or run.bat again.',
     )
 

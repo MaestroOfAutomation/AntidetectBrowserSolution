@@ -1,30 +1,38 @@
+import asyncio
+import errno
 import io
 import json
 import os
+import shutil
+import signal
 import subprocess
 import sys
 import tarfile
+from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from antidetect import abs_install
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
-from antidetect.gui import settings as settings_page
 from antidetect.gui.app import GuiServer
-from antidetect.gui.settings import SettingsPage
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
 from antidetect.structures import AbsBuild, AbsRelease, BrowserKind, Settings
 
 VERSION = '158.0.8127.108'
 FRAMEWORK = 'abs.app/Contents/Frameworks/abs Framework.framework'
+# В образе Docker нет ps.
+IS_PS_MISSING = sys.platform == 'win32' or not shutil.which('ps')
 
 
 @pytest.fixture
 def installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AbsInstallation:
     """Установка abs во временную папку, как на Маке с Apple silicon."""
+    if IS_PS_MISSING:
+        monkeypatch.setattr(AbsInstallation, '_is_running', staticmethod(lambda _: False))
     monkeypatch.setattr(abs_install.sys, 'platform', 'darwin')
     monkeypatch.setattr(abs_install.platform, 'machine', lambda: 'arm64')
     monkeypatch.setattr(abs_install, 'ABS_INSTALL_PATH', tmp_path / 'abs')
@@ -88,6 +96,11 @@ def make_build(path: Path, version: str) -> AbsBuild:
     binary.parent.mkdir(parents=True)
     binary.write_bytes(b'abs')
     return AbsBuild(version=version, path=path / version, binary_path=binary)
+
+
+def list_names(path: Path) -> list[str]:
+    """Что лежит в папке сборок, без файла блокировки: он остаётся навсегда."""
+    return sorted(child.name for child in path.iterdir() if child.name != '.install.lock')
 
 
 def make_abs_release(version: str) -> AbsRelease:
@@ -172,7 +185,7 @@ def test_archive_install_keeps_symlinks(installation: AbsInstallation, tmp_path:
     framework = build.path / FRAMEWORK
     assert os.readlink(framework / 'Versions/Current') == VERSION
     assert (framework / 'abs Framework').read_bytes() == b'framework'
-    assert sorted(path.name for path in installation.path.iterdir()) == [VERSION]
+    assert list_names(installation.path) == [VERSION]
     assert installation.find_newest_build() == build
     assert signed_apps == []
 
@@ -212,13 +225,42 @@ def test_old_builds_keep_previous(installation: AbsInstallation):
     assert [build.version for build in installation.find_builds()] == ['158.0.8127.120', '158.0.8127.108']
 
 
+@pytest.fixture
+def running_build(installation: AbsInstallation) -> Iterator[AbsBuild]:
+    """Старая сборка, из которой сейчас работает браузер."""
+    build = make_build(installation.path, '158.0.8127.100')
+    build.binary_path.write_text('#!/bin/sh\nsleep 60\n')
+    build.binary_path.chmod(0o755)
+    browser = subprocess.Popen([build.binary_path], start_new_session=True)
+    yield build
+    os.killpg(browser.pid, signal.SIGKILL)
+    browser.wait()
+
+
+@pytest.mark.skipif(IS_PS_MISSING, reason='abs builds exist for macOS only')
+def test_running_build_is_kept(installation: AbsInstallation, running_build: AbsBuild, tmp_path: Path):
+    """Профиль открыт на сборке две версии назад: её не удаляют и не ставят поверх, пока он работает."""
+    for version in ('158.0.8127.108', '158.0.8127.110', '158.0.8127.120'):
+        make_build(installation.path, version)
+    installation.remove_old_builds('158.0.8127.120')
+    versions = [build.version for build in installation.find_builds()]
+    assert versions == ['158.0.8127.120', '158.0.8127.110', running_build.version]
+    with pytest.raises(AbsInstallError, match='stop them first'):
+        installation.install_archive(
+            archive_path=make_archive(tmp_path),
+            version=running_build.version,
+            chrome_path=None,
+        )
+    assert running_build.binary_path.exists()
+
+
 def test_damaged_archive_fails_clean(installation: AbsInstallation, tmp_path: Path):
     """Битый архив — понятная ошибка, и в папке abs не остаётся недоделанной сборки."""
     archive_path = tmp_path / f'abs-{VERSION}-macos-arm64.tar.xz'
     archive_path.write_bytes(b'not xz')
     with pytest.raises(AbsInstallError):
         installation.install_archive(archive_path=archive_path, version=VERSION, chrome_path=None)
-    assert list(installation.path.iterdir()) == []
+    assert list_names(installation.path) == []
     assert installation.progress.stage == ''
 
 
@@ -247,17 +289,70 @@ async def test_download_wrong_sha_fails(installation: AbsInstallation, monkeypat
         return 'ff00'
 
     monkeypatch.setattr(installation, '_fetch_archive', fake_fetch)
-    release = AbsRelease(
-        version=VERSION,
-        asset_name=f'abs-{VERSION}-macos-arm64.tar.xz',
-        asset_url='https://github.com/o/r/releases/download/abs/x.tar.xz',
-        size_bytes=7,
-        sha256='ab12',
-        page_url='https://github.com/o/r/releases/tag/abs',
-    )
     with pytest.raises(AbsInstallError):
-        await installation.download(release)
+        await installation.download(make_abs_release(VERSION))
     assert list((installation.path / '.downloads').iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    'stop',
+    [
+        OSError(errno.ENOSPC, 'No space left on device'),
+        AbsInstallError('The download failed'),
+        asyncio.CancelledError(),
+    ],
+)
+async def test_stopped_download_leaves_nothing(
+    installation: AbsInstallation,
+    monkeypatch: pytest.MonkeyPatch,
+    stop: BaseException,
+):
+    """Диск кончился, связь оборвалась или загрузку остановили: недокачанный архив не занимает место."""
+    async def fake_fetch(release: AbsRelease, part_path: Path) -> str:
+        part_path.write_bytes(b'half')
+        raise stop
+
+    downloads_path = installation.path / '.downloads'
+    downloads_path.mkdir(parents=True)
+    (downloads_path / 'abs-158.0.1.1-macos-arm64.tar.xz.part').write_bytes(b'left by a killed app')
+    monkeypatch.setattr(installation, '_fetch_archive', fake_fetch)
+    with pytest.raises(type(stop)):
+        await installation.download(make_abs_release(VERSION))
+    assert list(downloads_path.iterdir()) == []
+
+
+async def test_second_program_waits_for_install(
+    installation: AbsInstallation,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Окно качает abs, а рядом запускают antidetect abs install: чужая загрузка остаётся цела."""
+    second = AbsInstallation()
+    second.path = installation.path
+    release = make_abs_release(VERSION)
+
+    async def fake_fetch(release: AbsRelease, part_path: Path) -> str:
+        part_path.write_bytes(b'half')
+        with pytest.raises(AbsInstallError, match='Another program installs abs now'):
+            await second.install_release(release=release, chrome_path=None)
+        with pytest.raises(AbsInstallError, match='Another program installs abs now'):
+            second.install_archive(archive_path=tmp_path / 'abs.tar.xz', version=VERSION, chrome_path=None)
+        assert part_path.read_bytes() == b'half'
+        part_path.write_bytes(make_archive(tmp_path).read_bytes())
+
+        return release.sha256
+
+    monkeypatch.setattr(installation, '_fetch_archive', fake_fetch)
+    build = await installation.install_release(release=release, chrome_path=None)
+    assert second.find_newest_build() == build
+
+
+async def test_download_needs_free_space(installation: AbsInstallation, monkeypatch: pytest.MonkeyPatch):
+    """На диске нет места для архива и распакованной abs: загрузка не начинается и говорит, сколько нужно."""
+    release = make_abs_release(VERSION)._replace(size_bytes=113_000_000)
+    monkeypatch.setattr(abs_install.shutil, 'disk_usage', lambda _: SimpleNamespace(free=400_000_000))
+    with pytest.raises(AbsInstallError, match='needs 565 MB of free disk space, the disk has 400 MB'):
+        await installation.download(release)
 
 
 def test_abs_path_order(installation: AbsInstallation, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -350,10 +445,10 @@ def test_browser_download_only_where_possible(
     can_download: bool,
 ):
     """Скачать можно Chromium и abs, если у abs есть сборка для компьютера и свой abs не указан; Google Chrome ставит сам человек."""
-    state = make_state(tmp_path)
-    state.manager.store.save_settings(Settings(abs_path=abs_path))
     monkeypatch.setattr(abs_install.sys, 'platform', system[0])
     monkeypatch.setattr(abs_install.platform, 'machine', lambda: system[1])
+    state = make_state(tmp_path)
+    state.manager.store.save_settings(Settings(abs_path=abs_path))
     assert state.can_download(browser) is can_download
 
 
@@ -389,27 +484,3 @@ async def test_abs_download_asks_github_first(
     assert build.version == '158.0.8127.120'
     assert installed == ['158.0.8127.120']
     assert not state.is_abs_installing
-
-
-def test_browser_paths_filled_and_kept_auto(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    """Поля путей заполнены найденными браузерами; найденный путь не сохраняется, свой — сохраняется."""
-    found = {'chrome': '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 'abs': '/abs/108/abs'}
-    monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda self: found['chrome'])
-    monkeypatch.setattr(ChromeSetup, 'find_abs_path', lambda self: found['abs'])
-    monkeypatch.setattr(settings_page.ui, 'notify', lambda *args, **kwargs: None)
-    monkeypatch.setattr(SettingsPage, '_show_browsers', lambda self: None)
-    monkeypatch.setattr(SettingsPage, '_show_path_hints', lambda self: None)
-    state = make_state(tmp_path)
-    page = SettingsPage(state=state, api_port=3000, api_token=None, is_local=True)
-    page._fill_auto_paths()
-    assert (page.settings.chrome_path, page.settings.abs_path) == (found['chrome'], found['abs'])
-    page._save()
-    assert (state.manager.store.settings.chrome_path, state.manager.store.settings.abs_path) == (None, None)
-    found['abs'] = '/abs/120/abs'
-    page._fill_auto_paths()
-    assert page.settings.abs_path == '/abs/120/abs'
-    page.settings.chrome_path = '/opt/chrome/chrome'
-    page.settings.abs_path = ''
-    page._save()
-    assert (state.manager.store.settings.chrome_path, state.manager.store.settings.abs_path) == ('/opt/chrome/chrome', None)
-    assert (page.settings.chrome_path, page.settings.abs_path) == ('/opt/chrome/chrome', '/abs/120/abs')

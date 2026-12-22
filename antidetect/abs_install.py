@@ -2,14 +2,19 @@ import asyncio
 import hashlib
 import json
 import lzma
+import os
 import platform
 import shutil
 import subprocess
 import sys
 import tarfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import BinaryIO
 
 import aiohttp
+from loguru import logger
 
 from antidetect.constants import (
     ABS_APP_BINARY,
@@ -19,6 +24,7 @@ from antidetect.constants import (
     ABS_DOWNLOADS_DIR,
     ABS_FRAMEWORK_PATH,
     ABS_INSTALL_PATH,
+    ABS_LOCK_FILE,
     ABS_PARTIAL_PREFIX,
     ABS_RELEASES_URL,
     ABS_TAG_PREFIX,
@@ -30,6 +36,11 @@ from antidetect.constants import (
     WIDEVINE_DIR,
 )
 from antidetect.structures import AbsBuild, AbsProgress, AbsRelease, GoogleParts
+
+if os.name == 'nt':
+    import msvcrt
+else:
+    import fcntl
 
 
 class AbsInstallError(Exception):
@@ -72,7 +83,7 @@ class AbsInstallation:
 
         # Python built for Intel reports x86_64 on Apple silicon, where sysctl answers '1'.
         completed: subprocess.CompletedProcess = subprocess.run(
-            ['sysctl', '-n', 'hw.optional.arm64'],
+            ['/usr/sbin/sysctl', '-n', 'hw.optional.arm64'],
             capture_output=True,
             text=True,
             check=False,
@@ -243,6 +254,37 @@ class AbsInstallation:
 
         return self._determine_latest_release(raw_releases=raw_releases, target=target)
 
+    @staticmethod
+    def _lock(lock_file: BinaryIO):
+        """
+        Lock a file until it is closed, raise when another program holds it.
+        """
+        if os.name == 'nt':
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    @contextmanager
+    def _hold_folder(self) -> Iterator[None]:
+        """
+        Keep the folder of the builds for one install at a time.
+        """
+        self.path.mkdir(parents=True, exist_ok=True)
+        with open(self.path / ABS_LOCK_FILE, 'a+b') as lock_file:
+            try:
+                self._lock(lock_file)
+
+            except (BlockingIOError, PermissionError) as error:
+                raise AbsInstallError(
+                    'Another program installs abs now: wait until it is ready',
+                ) from error
+
+            except OSError as error:
+                # A network folder can have no locks: `flock()` fails with ENOTSUP there.
+                logger.debug('No file locks in the folder of abs', error=str(error))
+
+            yield
+
     async def _fetch_archive(self, release: AbsRelease, part_path: Path) -> str:
         """
         Download the archive of a release into a file and return its SHA-256.
@@ -274,21 +316,42 @@ class AbsInstallation:
 
         return digest.hexdigest()
 
+    def _check_free_space(self, release: AbsRelease):
+        """
+        Raise when the disk has no room for the archive of a release and the unpacked abs.
+        """
+        # 'abs-159.0.8154.113-1-macos-arm64.tar.xz': 113 MB, unpacked 355 MB.
+        needed_bytes: int = release.size_bytes * 5
+        free_bytes: int = shutil.disk_usage(self.path).free
+        if free_bytes < needed_bytes:
+            raise AbsInstallError(
+                f'abs needs {needed_bytes / 1_000_000:.0f} MB of free disk space, '
+                f'the disk has {free_bytes / 1_000_000:.0f} MB',
+            )
+
     async def download(self, release: AbsRelease) -> Path:
         """
         Download the archive of a release into the downloads folder and check its SHA-256.
         """
         downloads_path: Path = self.path / ABS_DOWNLOADS_DIR
+        shutil.rmtree(downloads_path, ignore_errors=True)
         downloads_path.mkdir(parents=True, exist_ok=True)
+        self._check_free_space(release)
         archive_path: Path = downloads_path / release.asset_name
         part_path: Path = downloads_path / f'{release.asset_name}.part'
         self._start_stage(stage='Downloading', total_bytes=release.size_bytes)
-        sha256: str = await self._fetch_archive(release=release, part_path=part_path)
-        if release.sha256 and sha256 != release.sha256:
-            part_path.unlink()
-            raise AbsInstallError(f'{release.asset_name} came damaged: its SHA-256 differs')
+        try:
+            sha256: str = await self._fetch_archive(
+                release=release,
+                part_path=part_path,
+            )
+            if release.sha256 and sha256 != release.sha256:
+                raise AbsInstallError(f'{release.asset_name} came damaged: its SHA-256 differs')
 
-        part_path.replace(archive_path)
+            part_path.replace(archive_path)
+
+        finally:
+            part_path.unlink(missing_ok=True)
 
         return archive_path
 
@@ -400,9 +463,25 @@ class AbsInstallation:
 
         raise AbsInstallError(f'The archive has no {binary}')
 
+    @staticmethod
+    def _is_running(build_path: Path) -> bool:
+        """
+        Check if a browser of any program runs from a build.
+        """
+        # Trap: without '-ww' ps of Linux cuts each line at the width in COLUMNS.
+        completed: subprocess.CompletedProcess = subprocess.run(
+            ['ps', '-A', '-ww', '-o', 'args='],
+            capture_output=True,
+            encoding='utf-8',
+            errors='replace',
+            check=False,
+        )
+
+        return f'{build_path}/' in completed.stdout
+
     def remove_old_builds(self, version: str):
         """
-        Delete the builds except a version and the newest of the others, which may still run.
+        Delete the builds that no browser runs from, except a version and the newest of the others.
         """
         other_builds: list[AbsBuild] = [
             build
@@ -410,9 +489,10 @@ class AbsInstallation:
             if build.version != version
         ]
         for build in other_builds[1:]:
-            shutil.rmtree(build.path)
+            if not self._is_running(build.path):
+                shutil.rmtree(build.path)
 
-    def install_archive(
+    def _unpack_build(
         self,
         archive_path: Path,
         version: str,
@@ -426,7 +506,11 @@ class AbsInstallation:
 
         partial_path: Path = self.path / f'{ABS_PARTIAL_PREFIX}{version}'
         build_path: Path = self.path / version
-        shutil.rmtree(partial_path, ignore_errors=True)
+        if build_path.exists() and self._is_running(build_path):
+            raise AbsInstallError(f'Profiles run from abs {version}: stop them first')
+
+        for left_path in self.path.glob(f'{ABS_PARTIAL_PREFIX}*'):
+            shutil.rmtree(left_path, ignore_errors=True)
         partial_path.mkdir(parents=True)
         try:
             self._start_stage(stage='Unpacking')
@@ -450,22 +534,43 @@ class AbsInstallation:
             binary_path=build_path / ABS_BINARY_BY_PLATFORM[sys.platform],
         )
 
-    async def install_release(self, release: AbsRelease, chrome_path: str | None) -> AbsBuild:
+    def install_archive(
+        self,
+        archive_path: Path,
+        version: str,
+        chrome_path: str | None,
+    ) -> AbsBuild:
+        """
+        Install a build from an archive on the disk.
+        """
+        with self._hold_folder():
+            return self._unpack_build(
+                archive_path=archive_path,
+                version=version,
+                chrome_path=chrome_path,
+            )
+
+    async def install_release(
+        self,
+        release: AbsRelease,
+        chrome_path: str | None,
+    ) -> AbsBuild:
         """
         Download a release, unpack it and delete the downloaded archive.
         """
         archive_path: Path | None = None
-        try:
-            archive_path = await self.download(release)
+        with self._hold_folder():
+            try:
+                archive_path = await self.download(release)
 
-            return await asyncio.to_thread(
-                self.install_archive,
-                archive_path=archive_path,
-                version=release.version,
-                chrome_path=chrome_path,
-            )
+                return await asyncio.to_thread(
+                    self._unpack_build,
+                    archive_path=archive_path,
+                    version=release.version,
+                    chrome_path=chrome_path,
+                )
 
-        finally:
-            self._start_stage(stage='')
-            if archive_path:
-                archive_path.unlink(missing_ok=True)
+            finally:
+                self._start_stage(stage='')
+                if archive_path:
+                    archive_path.unlink(missing_ok=True)

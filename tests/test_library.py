@@ -1,10 +1,23 @@
+import warnings
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from antidetect.browser import ChromeSetup
+from antidetect.device import DeviceCatalog
 from antidetect.library import IdentityArgumentError, LibraryLaunch
 from antidetect.store import Store
-from antidetect.structures import BrowserKind, FingerprintPlatform, WebRtcPolicy
+from antidetect.structures import (
+    BrowserKind,
+    FingerprintPlatform,
+    HeadlessMode,
+    Profile,
+    Settings,
+    TrafficSaving,
+    WebRtcPolicy,
+)
+from tests.conftest import rewrite_as_2_10
 
 
 def test_saved_profile_created_and_updated_from_arguments(tmp_path: Path):
@@ -35,6 +48,24 @@ def test_saved_profile_keeps_settings_without_arguments(tmp_path: Path):
     assert target.profile.language == 'fr-FR'
 
 
+def test_new_profile_draws_seed_for_its_device(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Seed нового профиля подбирается уже под его ОС и устройство, а не под ОС компьютера, и только при создании."""
+    drafts: list[Profile] = []
+
+    def draw_seed(_, profile: Profile, others: list[Profile]) -> int:
+        drafts.append(profile)
+
+        return 77 + len(others)
+
+    monkeypatch.setattr(DeviceCatalog, 'draw_seed', draw_seed)
+    for _ in range(2):
+        profile = LibraryLaunch(profile='work', device='windows-rtx-3060', data_path=tmp_path).resolve_target().profile
+        assert profile.seed == 77
+    assert [(draft.fingerprint_platform, draft.device, draft.browser) for draft in drafts] == [
+        (FingerprintPlatform.WINDOWS, 'windows-rtx-3060', BrowserKind.ABS),
+    ]
+
+
 def test_throwaway_profile_lives_in_temp_folder():
     """Без имени профиль одноразовый: папка браузера временная и удаляется после закрытия."""
     launch = LibraryLaunch(proxy='socks5://1.2.3.4:1080', browser='chromium')
@@ -54,13 +85,29 @@ def test_throwaway_profile_uses_given_folder(tmp_path: Path):
     launch.cleanup()
 
 
-def test_new_profile_without_chrome_uses_chromium(tmp_path: Path, monkeypatch):
-    """Без установленного Google Chrome новый профиль из кода открывается в Chromium."""
+@pytest.mark.parametrize(('has_abs', 'given', 'browser'), [
+    (True, None, BrowserKind.ABS),
+    (False, None, BrowserKind.CHROME),
+    (True, 'chrome', BrowserKind.CHROME),
+])
+@pytest.mark.parametrize('headless', [True, 'virtual'])
+def test_new_profile_browser(
+    tmp_path: Path, abs_state, has_abs: bool, given: str | None, browser: BrowserKind, headless: HeadlessMode,
+):
+    """Новый профиль из кода, сохранённый и одноразовый: скачанный abs, без него Google Chrome, как в 2.10."""
+    abs_state(has_abs=has_abs)
+    options = {'browser': given, 'headless': headless}
+    saved = LibraryLaunch(profile='work', data_path=tmp_path, **options).resolve_target()
+    throwaway = LibraryLaunch(user_data_dir=tmp_path / 'browser', **options).resolve_target()
+    assert (saved.profile.browser, throwaway.profile.browser) == (browser, browser)
+
+
+def test_new_profile_without_chrome_uses_chromium(tmp_path: Path, abs_state, monkeypatch: pytest.MonkeyPatch):
+    """Без abs и Google Chrome новый профиль из кода открывается в Chromium."""
+    abs_state(has_abs=False)
     monkeypatch.setattr('antidetect.browser.ChromeSetup.find_chrome_path', lambda self: None)
-    saved = LibraryLaunch(profile='work', data_path=tmp_path).resolve_target()
-    throwaway = LibraryLaunch(user_data_dir=tmp_path / 'browser').resolve_target()
-    assert saved.profile.browser is BrowserKind.CHROMIUM
-    assert throwaway.profile.browser is BrowserKind.CHROMIUM
+    target = LibraryLaunch(user_data_dir=tmp_path / 'browser').resolve_target()
+    assert target.profile.browser is BrowserKind.CHROMIUM
 
 
 def test_proxy_dict_of_playwright_accepted(tmp_path: Path):
@@ -117,6 +164,58 @@ def test_seed_argument_pins_identity():
         launch.cleanup()
 
 
+@pytest.mark.parametrize(
+    ('restore_tabs', 'opened'),
+    [
+        (False, ['https://start.example']),
+        (True, ['https://saved.example']),
+    ],
+)
+def test_saved_tabs_only_on_request(tmp_path: Path, restore_tabs: bool, opened: list[str]):
+    """Скрипт открывает start_urls, а вкладки прошлого запуска — только с restore_tabs=True."""
+    store = Store(tmp_path)
+    store.load()
+    store.save_profile(Profile(name='work', tabs=['https://saved.example']))
+    launch = LibraryLaunch(
+        profile='work',
+        start_urls=['https://start.example'],
+        restore_tabs=restore_tabs,
+        data_path=tmp_path,
+    )
+    launch.resolve_target()
+    assert launch.determine_urls() == opened
+    launch.save_tabs(['https://script.example'])
+    store.load()
+    expected_tabs = ['https://script.example'] if restore_tabs else ['https://saved.example']
+    assert store.get_profile('work').tabs == expected_tabs
+
+
+def test_closed_tabs_named_after_2_10(tmp_path: Path):
+    """Первый скрипт после 2.10 узнаёт, что вкладки больше не открываются сами, второй раз об этом не говорят."""
+    store = Store(tmp_path)
+    store.load()
+    profile = store.save_profile(Profile(name='work', tabs=['https://saved.example']))
+    rewrite_as_2_10(tmp_path)
+    with pytest.warns(UserWarning, match='1 saved tabs of work stay closed: .* only with restore_tabs=True'):
+        LibraryLaunch(profile='work', data_path=tmp_path).resolve_target()
+    store.load()
+    store.mark_started(profile_id=profile.profile_id, device_table=1, headless=False, has_proxy=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        LibraryLaunch(profile='work', data_path=tmp_path).resolve_target()
+
+
+@pytest.mark.parametrize('level', ['careful', TrafficSaving.CAREFUL])
+def test_save_traffic_argument_saved(level: TrafficSaving | str):
+    """save_traffic= принимает уровень строкой или значением TrafficSaving, без аргумента режим выключен."""
+    launch = LibraryLaunch(save_traffic=level)
+    assert launch.resolve_target().profile.save_traffic is TrafficSaving.CAREFUL
+    launch.cleanup()
+    plain_launch = LibraryLaunch()
+    assert plain_launch.resolve_target().profile.save_traffic is TrafficSaving.OFF
+    plain_launch.cleanup()
+
+
 def test_lean_argument_saved():
     """lean= включает экономию памяти в профиле."""
     launch = LibraryLaunch(lean=True)
@@ -131,9 +230,137 @@ def test_lean_argument_saved():
         {'os': 'linux', 'device': 'windows-rtx-3060'},
         {'device': 'no-such-device'},
         {'browser': 'chrome', 'os': 'windows'},
+        {'os': 'windows', 'seed': 0},
     ],
 )
 def test_contradicting_identity_arguments_refused(arguments: dict):
     """Противоречивые аргументы личности дают понятную ошибку до запуска."""
     with pytest.raises(IdentityArgumentError):
         LibraryLaunch(**arguments)
+
+
+@pytest.mark.parametrize(
+    ('device', 'abs_version', 'is_ignored'),
+    [
+        ('macbook-air-136-m2-16', '159.0.8154.59-7', True),
+        ('macbook-air-136-m2-16', '159.0.8154.113-1', False),
+        ('windows-rtx-3060', '159.0.8154.59-7', False),
+        ('host', '159.0.8154.59-7', False),
+        (None, '159.0.8154.59-7', False),
+    ],
+)
+def test_device_of_own_os_warns(
+    tmp_path: Path,
+    host_mac: Callable,
+    device: str | None,
+    abs_version: str,
+    is_ignored: bool,
+):
+    """Старый abs не показывает на Маке выбранную модель Mac, и библиотека при запуске об этом пишет."""
+    host_mac(abs_version=abs_version)
+    launch = LibraryLaunch(device=device, browser='abs', user_data_dir=tmp_path)
+    plan = ChromeSetup(Settings()).generate_plan(
+        profile=launch.resolve_target().profile,
+        user_data_dir=tmp_path,
+        proxy=None,
+        browser_proxy=None,
+        geo=None,
+        headless=True,
+        cdp=False,
+        extension_paths=[],
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        launch._warn_about_device(plan)
+    assert any('is ignored' in str(warning.message) for warning in caught) is is_ignored
+
+
+def test_sticky_session_kept_between_runs(tmp_path: Path):
+    """sticky_session=True запоминается: логин с сессией тот же в каждом запуске, new_ip даёт другой."""
+    proxy = 'http://customer-bob:pw@pr.oxylabs.io:7777'
+    first = LibraryLaunch(profile='work', proxy=proxy, sticky_session=True, data_path=tmp_path).resolve_target()
+    again = LibraryLaunch(profile='work', data_path=tmp_path).resolve_target()
+    renewed = LibraryLaunch(profile='work', new_ip=True, data_path=tmp_path).resolve_target()
+    kept = LibraryLaunch(profile='work', data_path=tmp_path).resolve_target()
+    assert first.proxy.username.startswith('customer-bob-sessid-')
+    assert again.proxy == first.proxy
+    assert renewed.proxy != first.proxy
+    assert kept.proxy == renewed.proxy
+
+
+def test_new_ip_takes_another_port(tmp_path: Path):
+    """У диапазона портов new_ip даёт другой порт, дальше профиль держится за него."""
+    proxy = 'http://bob:pw@proxy.example:10000-10009'
+    first = LibraryLaunch(profile='work', proxy=proxy, data_path=tmp_path).resolve_target()
+    renewed = LibraryLaunch(profile='work', new_ip=True, data_path=tmp_path).resolve_target()
+    kept = LibraryLaunch(profile='work', data_path=tmp_path).resolve_target()
+    assert (first.proxy.port, renewed.proxy.port, kept.proxy.port) == (10000, 10001, 10001)
+    assert renewed.proxy.last_port is None
+
+
+@pytest.mark.parametrize(
+    ('proxy', 'text'),
+    [
+        ('http://bob:pw@proxy.example:80', 'no sessions or ports'),
+        ('http://customer-bob:pw@pr.oxylabs.io:7777', '"Keep one IP" is off'),
+        (None, 'No proxy'),
+    ],
+)
+def test_impossible_new_ip_warns(tmp_path: Path, proxy: str | None, text: str):
+    """Нового адреса у прокси нет: предупреждение с причиной без пароля, а не тихий старый адрес."""
+    launch = LibraryLaunch(profile='work', proxy=proxy, new_ip=True, data_path=tmp_path)
+    with pytest.warns(UserWarning, match=text) as caught:
+        launch.resolve_target()
+    assert 'pw' not in str(caught[0].message)
+
+
+def test_throwaway_profiles_take_different_ports(tmp_path: Path):
+    """Десять одноразовых профилей одного скрипта на десяти портах: каждый на своём."""
+    launches = [
+        LibraryLaunch(proxy='http://bob:pw@ports.example:10000-10009', user_data_dir=tmp_path / str(index))
+        for index in range(10)
+    ]
+    ports = {launch.resolve_target().proxy.port for launch in launches}
+    assert ports == set(range(10000, 10010))
+
+
+@pytest.mark.parametrize('profile', ['work', None])
+def test_sticky_template_from_argument(tmp_path: Path, profile: str | None):
+    """Строка в sticky_session — шаблон логина: он работает и у сохранённого, и у одноразового профиля."""
+    launch = LibraryLaunch(
+        profile=profile,
+        proxy='http://bob:pw@proxy.example:80',
+        sticky_session='{user}-s-{session}',
+        data_path=tmp_path,
+    )
+    assert launch.resolve_target().proxy.username.startswith('bob-s-')
+    launch.cleanup()
+
+
+@pytest.mark.parametrize('profile', ['work', None])
+def test_sticky_unknown_login_warns(tmp_path: Path, profile: str | None):
+    """Формат логина неизвестен: предупреждение, а прокси остаётся как есть."""
+    launch = LibraryLaunch(
+        profile=profile,
+        proxy='http://bob:pw@proxy.example:80',
+        sticky_session=True,
+        data_path=tmp_path,
+    )
+    with pytest.warns(UserWarning, match=r'proxy\.example'):
+        target = launch.resolve_target()
+    assert target.proxy.username == 'bob'
+    launch.cleanup()
+
+
+@pytest.mark.parametrize(('abs_version', 'table'), [('159.0.8154.59-7', 3), ('159.0.8154.113-1', 4)])
+def test_start_settles_device_table(tmp_path: Path, host_mac: Callable, abs_version: str, table: int):
+    """Первый запуск запоминает, показал ли abs настоящий Мак: после обновления abs профиль не меняет железо."""
+    host_mac(abs_version=abs_version)
+    launch = LibraryLaunch(profile='work', browser='abs', data_path=tmp_path)
+    target = launch.resolve_target()
+    launch.save_start(proxy_check=None, headless=True)
+    store = Store(tmp_path)
+    store.load()
+    assert store.get_profile('work').device_table == table
+    assert store.get_profile('work').seed == target.profile.seed
+    assert store.get_profile('work').last_started_headless

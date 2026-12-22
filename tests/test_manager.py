@@ -2,15 +2,34 @@ import asyncio
 import os
 import socket
 import sys
+from datetime import timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
+from patchright.async_api import Error as PlaywrightError
 
-from antidetect.browser import ChromeSetup
-from antidetect.launcher import BrowserSession
-from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
-from antidetect.store import ProxyNotFoundError
-from antidetect.structures import GeoInfo, Profile, ProfileStatus, ProxyCheck, ProxyEntry, Settings
+from antidetect.browser import ChromeSetup, OpenInContainerError
+from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError, Launcher
+from antidetect.manager import (
+    ProfileAlreadyRunningError,
+    ProfileManager,
+    ProfileOpenElsewhereError,
+    ProfileStartCancelledError,
+)
+from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
+from antidetect.structures import (
+    GeoInfo,
+    OldFingerprint,
+    Profile,
+    ProfileFields,
+    ProfileStatus,
+    ProxyCheck,
+    ProxyEntry,
+    Settings,
+    StickyExit,
+    utc_now,
+)
 
 
 class FakePage:
@@ -118,6 +137,45 @@ async def test_open_window_or_headless_keeps_running(
     assert manager.determine_status(profile.profile_id) is ProfileStatus.STOPPED
 
 
+async def test_stop_saves_tab_opened_last(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Вкладку открыли и сразу нажали Stop: она сохраняется, хотя секунда между проверками ещё не прошла."""
+    manager = ProfileManager(tmp_path)
+    pages = [FakePage('https://a.example/')]
+    profile, _ = await start_fake(manager, monkeypatch, tmp_path, pages=pages, headless=False)
+    manager.tab_interval_s = 60.0
+    await asyncio.sleep(0.05)
+    pages.append(FakePage('https://b.example/'))
+    await manager.stop(profile.profile_id)
+    assert manager.store.get_profile(profile.profile_id).tabs == ['https://a.example/', 'https://b.example/']
+
+
+@pytest.mark.parametrize(
+    ('left_urls', 'expected_tabs'),
+    [
+        ([], ['https://a.example/', 'https://b.example/', 'https://c.example/']),
+        (['https://a.example/', 'https://b.example/'], ['https://a.example/', 'https://b.example/']),
+    ],
+)
+async def test_half_closed_window_not_saved(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    left_urls: list[str],
+    expected_tabs: list[str],
+):
+    """Окно закрывается по одной вкладке: половина вкладок не заменяет список, а одна закрытая вкладка уходит из него."""
+    manager = ProfileManager(tmp_path)
+    manager.tab_settle_s = 0.05
+    pages = [FakePage(f'https://{name}.example/') for name in 'abc']
+    profile, _ = await start_fake(manager, monkeypatch, tmp_path, pages=pages, headless=True)
+    await asyncio.sleep(0.05)
+    pages.pop()
+    await asyncio.sleep(0.03)
+    pages[:] = [FakePage(url) for url in left_urls]
+    await asyncio.sleep(0.2)
+    await manager.stop(profile.profile_id)
+    assert manager.store.get_profile(profile.profile_id).tabs == expected_tabs
+
+
 @pytest.mark.parametrize(
     ('error', 'message'),
     [
@@ -143,6 +201,30 @@ async def test_unexpected_launch_error_marks_failed(
         await manager.start(profile.profile_id)
     assert manager.determine_status(profile.profile_id) is ProfileStatus.FAILED
     assert manager.determine_state(profile.profile_id).error == message
+
+
+@pytest.mark.parametrize('is_asked', [True, False])
+async def test_moved_exit_stops_only_a_careful_start(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    is_asked: bool,
+):
+    """Выход в другой стране останавливает запуск до браузера, только если его об этом просили: API не просит."""
+    berlin = GeoInfo(ip='198.51.100.1', country_code='DE', timezone='Europe/Berlin')
+    warsaw = GeoInfo(ip='198.51.100.2', country_code='PL', timezone='Europe/Warsaw')
+    launcher_calls = AsyncMock(side_effect=RuntimeError('went on'))
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    monkeypatch.setattr(Launcher, 'check_location', AsyncMock(return_value=ProxyCheck(is_ok=True, geo=warsaw)))
+    monkeypatch.setattr(Launcher, 'check_proxied_udp', launcher_calls)
+    manager = ProfileManager(tmp_path)
+    sticky_exit = StickyExit(login_id='', geo=berlin)
+    profile = manager.store.save_profile(Profile(name='Shop', sticky_exit=sticky_exit))
+    with pytest.raises(ExitMovedError if is_asked else RuntimeError):
+        await manager.start(profile.profile_id, known_geo=berlin if is_asked else None)
+    status = ProfileStatus.STOPPED if is_asked else ProfileStatus.FAILED
+    assert manager.determine_status(profile.profile_id) is status
+    assert launcher_calls.await_count == (0 if is_asked else 1)
+    assert manager.store.get_profile(profile.profile_id).sticky_exit == sticky_exit
 
 
 async def test_check_proxies_skips_deleted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -175,25 +257,29 @@ async def test_reset_stops_and_empties_folder(tmp_path: Path, monkeypatch: pytes
     assert manager.store.get_profile(profile.profile_id).tabs == []
 
 
-async def test_reset_waits_for_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Сброс во время запуска ждёт его конца, а потом закрывает запущенный браузер."""
+async def test_reset_does_not_wait_for_slow_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    Запуск висит на медленном прокси, за ним ждёт ещё один: сброс прерывает оба и заканчивается сразу,
+    ни один браузер после него не открывается.
+    """
     manager = ProfileManager(tmp_path)
-    profile = manager.store.save_profile(Profile(name='Shop'))
-    session = make_session(tmp_path, profile, pages=[FakePage('https://a.example/')], headless=False)
-    started = asyncio.Event()
+    profile = manager.store.save_profile(Profile(name='Shop', tabs=['https://a.example/']))
+    launch_count = 0
 
     async def launch(**_) -> BrowserSession:
-        started.set()
-        await asyncio.sleep(0.05)
-
-        return session
+        nonlocal launch_count
+        launch_count += 1
+        await asyncio.sleep(30)
 
     monkeypatch.setattr(manager, '_launch', launch)
-    start = asyncio.create_task(manager.start(profile.profile_id))
-    await started.wait()
-    await manager.reset_browser_data(profile.profile_id)
-    await start
-    assert session.context.is_closed
+    starts = [asyncio.create_task(manager.start(profile.profile_id)) for _ in range(2)]
+    await asyncio.sleep(0.01)
+    async with asyncio.timeout(5):
+        await manager.reset_browser_data(profile.profile_id)
+        errors = await asyncio.gather(*starts, return_exceptions=True)
+    assert [type(error) for error in errors] == [ProfileStartCancelledError] * 2
+    assert launch_count == 1
+    assert manager.store.get_profile(profile.profile_id).tabs == []
     assert manager.determine_status(profile.profile_id) is ProfileStatus.STOPPED
 
 
@@ -205,8 +291,9 @@ async def test_reset_waits_for_start(tmp_path: Path, monkeypatch: pytest.MonkeyP
         (2 ** 22 + 7, False),
     ],
 )
-async def test_reset_refuses_live_chrome_lock(tmp_path: Path, pid: int, is_kept: bool):
-    """Живой Chrome другой программы держит папку — сброс отказывает, а замок упавшего Chrome не мешает."""
+@pytest.mark.parametrize('action', ['reset_browser_data', 'delete_profile'])
+async def test_live_chrome_lock_keeps_data(tmp_path: Path, pid: int, is_kept: bool, action: str):
+    """Живой Chrome другой программы держит папку: сброс и удаление отказывают, замок упавшего не мешает."""
     manager = ProfileManager(tmp_path)
     profile = manager.store.save_profile(Profile(name='Shop'))
     browser_path = manager.store.determine_browser_path(profile)
@@ -214,9 +301,9 @@ async def test_reset_refuses_live_chrome_lock(tmp_path: Path, pid: int, is_kept:
     os.symlink(f'{socket.gethostname()}-{pid}', browser_path / 'SingletonLock')
     if is_kept:
         with pytest.raises(ProfileAlreadyRunningError, match='another program'):
-            await manager.reset_browser_data(profile.profile_id)
+            await getattr(manager, action)(profile.profile_id)
     else:
-        await manager.reset_browser_data(profile.profile_id)
+        await getattr(manager, action)(profile.profile_id)
     assert browser_path.exists() is is_kept
 
 
@@ -237,6 +324,55 @@ async def test_reset_failed_rename_keeps_data(tmp_path: Path, monkeypatch: pytes
     assert manager.store.get_profile(profile.profile_id).tabs == ['https://a.example/']
 
 
+async def test_start_takes_proxy_of_another_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Скрипт дал профилю прокси, пока приложение открыто: старт идёт через него, а не с настоящим адресом."""
+    manager = ProfileManager(tmp_path)
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    script_store = Store(tmp_path)
+    script_store.load()
+    proxy = script_store.parser.parse('socks5://203.0.113.5:1080')
+    entry = script_store.add_proxies(proxies=[proxy], tags=[])[0]
+    script_store.update_profile(profile_id=profile.profile_id, changes={'proxy_id': entry.proxy_id})
+    started = []
+
+    async def launch(*_, proxy, **__) -> BrowserSession:
+        started.append(proxy)
+
+        return make_session(tmp_path, profile, pages=[], headless=True)
+
+    monkeypatch.setattr(Launcher, 'launch', launch)
+    monkeypatch.setattr(Launcher, 'open_pages', AsyncMock())
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
+    await manager.start(profile.profile_id, headless=True)
+    await manager.stop(profile.profile_id)
+    assert [proxy and proxy.server for proxy in started] == ['socks5://203.0.113.5:1080']
+
+
+@pytest.mark.parametrize(('restore_tabs', 'opened_url', 'saved_url'), [
+    (True, 'https://saved.example/', 'https://open.example/'),
+    (False, 'https://start.example/', 'https://saved.example/'),
+])
+async def test_browser_of_script_leaves_saved_tabs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_tabs: bool, opened_url: str, saved_url: str,
+):
+    """Браузер для скрипта открывает начальные страницы, а вкладки прошлого запуска не грузит и не меняет."""
+    manager = ProfileManager(tmp_path)
+    manager.tab_interval_s = 0.01
+    profile = manager.store.save_profile(
+        Profile(name='Shop', tabs=['https://saved.example/'], start_urls=['https://start.example/']),
+    )
+    session = make_session(tmp_path, profile, pages=[FakePage('https://open.example/')], headless=True)
+    open_pages = AsyncMock()
+    monkeypatch.setattr(Launcher, 'launch', AsyncMock(return_value=session))
+    monkeypatch.setattr(Launcher, 'open_pages', open_pages)
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
+    await manager.start(profile.profile_id, headless=True, cdp=True, restore_tabs=restore_tabs)
+    await asyncio.sleep(0.05)
+    await manager.stop(profile.profile_id)
+    assert open_pages.await_args.kwargs['urls'] == [opened_url]
+    assert manager.store.get_profile('Shop').tabs == [saved_url]
+
+
 async def test_start_during_reset_takes_new_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Старт, который ждал конца сброса, берёт профиль уже без старых вкладок и со своим seed."""
     manager = ProfileManager(tmp_path)
@@ -253,7 +389,7 @@ async def test_start_during_reset_takes_new_profile(tmp_path: Path, monkeypatch:
     async with state.lock:
         start = asyncio.create_task(manager.start(profile.profile_id, headless=True))
         await asyncio.sleep(0)
-        manager.store.detach_browser_data(profile.profile_id)
+        manager.store.detach_browser_data(profile_id=profile.profile_id, changes={})
         manager.store.renew_fingerprint(profile_id=profile.profile_id, seed=42)
     await start
     assert (launched[0].seed, launched[0].tabs) == (42, [])
@@ -268,6 +404,21 @@ async def test_reset_with_seed_renews_fingerprint(tmp_path: Path):
     await manager.reset_browser_data(profile_id=profile.profile_id, seed=42)
     renewed = manager.store.get_profile(profile.profile_id)
     assert (renewed.seed, renewed.device, renewed.fingerprint_config) == (42, None, {'fonts': 'all'})
+
+
+@pytest.mark.parametrize('seed', [42, None])
+async def test_reset_forgets_old_fingerprint(tmp_path: Path, seed: int | None):
+    """После сброса прежний отпечаток не вернуть: по нему сайт связал бы чистый профиль со старым."""
+    manager = ProfileManager(tmp_path)
+    profile = manager.store.save_profile(
+        Profile(
+            name='Shop',
+            seed=1,
+            old_fingerprint=OldFingerprint(seed=7, device=None, device_table=1, fingerprint_config={}),
+        ),
+    )
+    await manager.reset_browser_data(profile_id=profile.profile_id, seed=seed)
+    assert manager.store.get_profile(profile.profile_id).old_fingerprint is None
 
 
 async def test_check_after_address_edit_is_dropped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -302,3 +453,311 @@ async def test_reset_survives_unreadable_folder(tmp_path: Path):
         for old_cache_path in tmp_path.glob('profiles/*/browser.old-*/Default/Cache'):
             old_cache_path.chmod(0o700)
     assert manager.store.get_profile(profile.profile_id).tabs == []
+
+
+async def test_start_waits_for_closing_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Запуск, пока старый браузер ещё закрывается, ждёт его и остаётся «запущен»."""
+    manager = ProfileManager(tmp_path)
+    profile, session = await start_fake(manager, monkeypatch, tmp_path, pages=[], headless=True)
+    is_released = asyncio.Event()
+    monkeypatch.setattr(session.context, 'close', is_released.wait)
+    stop = asyncio.create_task(manager.stop(profile.profile_id))
+    await asyncio.sleep(0.05)
+    second_session = make_session(tmp_path, profile, pages=[], headless=True)
+
+    async def launch(**_) -> BrowserSession:
+        return second_session
+
+    monkeypatch.setattr(manager, '_launch', launch)
+    start = asyncio.create_task(manager.start(profile.profile_id, headless=True))
+    await asyncio.sleep(0.05)
+    assert not start.done()
+    is_released.set()
+    await asyncio.gather(stop, start)
+    assert manager.is_running(profile.profile_id)
+    await manager.stop(profile.profile_id)
+
+
+async def test_dead_driver_still_stops_relay(tmp_path: Path):
+    """Драйвер умер от Ctrl+C: ошибка закрытия в логе, а релей прокси всё равно остановлен."""
+    session = make_session(tmp_path, Profile(name='Shop'), pages=[], headless=True)
+    stopped = []
+
+    class FakeRelay:
+        """Релей, который помнит остановку."""
+
+        async def stop(self):
+            stopped.append(True)
+
+    async def fail():
+        raise Exception('Connection closed while reading from the driver')
+
+    session.context.close = fail
+    session.playwright.stop = fail
+    session.relay = FakeRelay()
+    await Launcher.close(session)
+    assert stopped == [True]
+
+
+async def test_deleted_proxy_refuses_start(tmp_path: Path):
+    """Профиль, чей прокси удалили, не выходит напрямую: запуск падает с понятной ошибкой."""
+    manager = ProfileManager(tmp_path)
+    proxy = manager.store.parser.parse('socks5://203.0.113.5:1080')
+    proxy_id = manager.store.add_proxies(proxies=[proxy], tags=[])[0].proxy_id
+    profile = manager.store.save_profile(Profile(name='Shop', proxy_id=proxy_id))
+    manager.store.delete_proxies([proxy_id])
+    with pytest.raises(LAUNCH_ERRORS, match='pick another proxy'):
+        await manager.start(profile.profile_id)
+    assert manager.determine_status(profile.profile_id) is ProfileStatus.FAILED
+
+
+async def test_rotation_waits_for_new_ip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """После ссылки модем сначала отвечает старым адресом, потом молчит, потом даёт новый."""
+    manager = ProfileManager(tmp_path)
+    manager.rotate_interval_s = 0.01
+    pasted = manager.store.parser.parse_line('socks5://203.0.113.1:1080 http://modem.example/change?key=token')
+    proxy_id = manager.store.add_pasted(pasted=[pasted], tags=[])[0].proxy_id
+    answers = iter(['203.0.113.5', '203.0.113.5', '', '203.0.113.9'])
+
+    async def check_proxy(_proxy) -> ProxyCheck:
+        exit_ip = next(answers)
+        if not exit_ip:
+            return ProxyCheck(is_ok=False, error='timed out')
+
+        return ProxyCheck(is_ok=True, geo=GeoInfo(ip=exit_ip, country_code='DE', timezone='Europe/Berlin'))
+
+    async def open_link(_entry):
+        """Ссылка сработала сразу."""
+
+    monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    monkeypatch.setattr(manager, '_open_rotation_link', open_link)
+    entry = await manager.rotate_proxy(proxy_id)
+    assert entry.check.geo.ip == '203.0.113.9'
+
+
+@pytest.mark.parametrize('is_deleted', [False, True])
+async def test_stop_and_delete_cancel_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_deleted: bool):
+    """Остановка и удаление прерывают запуск: браузер не откроется позже, папка удалённого профиля исчезает."""
+    manager = ProfileManager(tmp_path)
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    profile_path = manager.store.determine_profile_path(profile)
+
+    async def launch(**_) -> BrowserSession:
+        (profile_path / 'browser').mkdir()
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(manager, '_launch', launch)
+    start = asyncio.create_task(manager.start(profile.profile_id))
+    await asyncio.sleep(0.05)
+    if is_deleted:
+        await manager.delete_profile(profile.profile_id)
+    else:
+        await manager.stop(profile.profile_id)
+    with pytest.raises(ProfileStartCancelledError):
+        await start
+    assert profile_path.exists() is not is_deleted
+    assert not manager.is_running(profile.profile_id)
+
+
+@pytest.mark.parametrize('is_deleted', [False, True])
+async def test_stop_cancels_start_behind_old_browser(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    is_deleted: bool,
+):
+    """Старт ждёт, пока закроется прошлый браузер, тут нажали Stop или Delete: новый браузер не откроется."""
+    manager = ProfileManager(tmp_path)
+    profile, session = await start_fake(manager, monkeypatch, tmp_path, pages=[], headless=True)
+    state = manager.determine_state(profile.profile_id)
+    is_closing = asyncio.Event()
+
+    async def close():
+        await is_closing.wait()
+
+    monkeypatch.setattr(session.context, 'close', close)
+    first_stop = asyncio.create_task(manager.stop(profile.profile_id))
+    await asyncio.sleep(0.05)
+    start = asyncio.create_task(manager.start(profile.profile_id, headless=True))
+    await asyncio.sleep(0.05)
+    action = manager.delete_profile if is_deleted else manager.stop
+    second_stop = asyncio.create_task(action(profile.profile_id))
+    await asyncio.sleep(0.05)
+    is_closing.set()
+    with pytest.raises(ProfileStartCancelledError):
+        await start
+    await asyncio.gather(first_stop, second_stop)
+    assert not state.session
+
+
+async def test_driver_stops_after_chrome_exit(tmp_path: Path):
+    """Chrome закрыли сами (Cmd+Q): драйвер убил бы его посреди записи кук, поэтому сначала ждём выхода Chrome."""
+    session = make_session(tmp_path, Profile(name='Shop'), pages=[], headless=False)
+    steps = []
+
+    async def wait_exit():
+        steps.append('chrome')
+
+    async def stop():
+        steps.append('driver')
+
+    session.process.wait_exit = wait_exit
+    session.playwright.stop = stop
+    await Launcher.close(session)
+    assert steps == ['chrome', 'driver']
+
+
+def add_throwaway(manager: ProfileManager, name: str, port: int) -> Profile:
+    """Сохраняет одноразовый профиль со своим прокси и папкой браузера."""
+    profile = manager.writer.create_profile(
+        name=name,
+        fields=ProfileFields(proxy=f'203.0.113.10:{port}'),
+        is_throwaway=True,
+    )
+    (manager.store.determine_browser_path(profile) / 'Default').mkdir(parents=True)
+
+    return profile
+
+
+async def test_leftover_throwaways_go_at_app_start(tmp_path: Path):
+    """Приложение убили: при следующем старте остатки уходят с данными и прокси, обычные профили остаются."""
+    crashed = ProfileManager(tmp_path)
+    leftover = add_throwaway(crashed, name='left', port=1080)
+    crashed.store.update_profile(
+        profile_id=leftover.profile_id,
+        changes={'created_at': leftover.created_at - timedelta(minutes=10)},
+    )
+    saved = crashed.writer.create_profile(name='saved', fields=ProfileFields(proxy='203.0.113.10:1081'))
+    manager = ProfileManager(tmp_path)
+    worker = asyncio.create_task(manager.throwaway_worker())
+    async with asyncio.timeout(2):
+        while leftover.profile_id in manager.store.profile_by_id:
+            await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
+    worker.cancel()
+    assert manager.store.list_profiles() == [saved]
+    assert [entry.proxy_id for entry in manager.store.list_proxies()] == [saved.proxy_id]
+    assert not manager.store.determine_profile_path(leftover).exists()
+
+
+async def test_unopened_throwaway_expires(tmp_path: Path):
+    """Одноразовый профиль, который никто не открыл, уходит через десять минут, открытый живёт дальше."""
+    manager = ProfileManager(tmp_path)
+    unopened = add_throwaway(manager, name='a', port=1080)
+    opened = add_throwaway(manager, name='b', port=1081)
+    manager.determine_state(opened.profile_id).status = ProfileStatus.RUNNING
+    await manager._delete_idle_throwaways()
+    assert len(manager.store.list_profiles()) == 2
+    for profile in (unopened, opened):
+        manager.determine_state(profile.profile_id).changed_at = utc_now() - timedelta(minutes=10)
+    await manager._delete_idle_throwaways()
+    assert manager.store.list_profiles() == [opened]
+    assert [entry.proxy_id for entry in manager.store.list_proxies()] == [opened.proxy_id]
+
+
+@pytest.mark.parametrize('is_stopped', [True, False])
+async def test_throwaway_vanishes_with_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_stopped: bool):
+    """Браузер одноразового профиля закрылся сам или по stop: профиля нет, новый старт отвечает «нет профиля»."""
+    manager = ProfileManager(tmp_path)
+    manager.tab_interval_s = 0.01
+    profile = add_throwaway(manager, name='once', port=1080)
+    session = make_session(tmp_path, profile, pages=[], headless=True)
+
+    async def launch(**_) -> BrowserSession:
+        return session
+
+    monkeypatch.setattr(manager, '_launch', launch)
+    await manager.start(profile.profile_id, headless=True)
+    if is_stopped:
+        await manager.stop(profile.profile_id)
+    else:
+        session.closed.set()
+    with pytest.raises(ProfileNotFoundError):
+        await manager.start(profile.profile_id, headless=True)
+    assert (manager.store.list_profiles(), manager.store.list_proxies()) == ([], [])
+    assert not manager.store.determine_profile_path(profile).exists()
+
+
+async def test_closing_browser_is_started_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Браузер только что закрыли, менеджер ещё убирает за ним: новый старт ждёт и открывает профиль."""
+    manager = ProfileManager(tmp_path)
+    profile, session = await start_fake(manager, monkeypatch, tmp_path, pages=[], headless=True)
+    next_session = make_session(tmp_path, profile, pages=[], headless=True)
+
+    async def launch(**_) -> BrowserSession:
+        return next_session
+
+    monkeypatch.setattr(manager, '_launch', launch)
+    session.closed.set()
+    assert await manager.start(profile.profile_id, headless=True) is next_session
+    assert manager.is_running(profile.profile_id)
+    await manager.stop(profile.profile_id)
+
+
+async def test_browser_of_other_program_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Профиль открыт в другой программе, и Chrome вышел сразу: ошибка говорит, что закрыть."""
+    manager = ProfileManager(tmp_path)
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    monkeypatch.setattr(Launcher, 'launch', AsyncMock(side_effect=PlaywrightError('Target closed')))
+    monkeypatch.setattr('antidetect.manager.ChromeProcess.is_running', lambda _: True)
+    with pytest.raises(ProfileOpenElsewhereError, match='close it there first'):
+        await manager.open_session(profile.profile_id, headless=True, restore_tabs=True)
+    assert manager.determine_status(profile.profile_id) is ProfileStatus.FAILED
+
+
+async def test_browser_of_other_container_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Профиль открыт в соседнем контейнере на том же томе: ошибка называет контейнер."""
+    manager = ProfileManager(tmp_path)
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    error = OpenInContainerError('The container fa5f29ff77cc has this profile open')
+    monkeypatch.setattr(Launcher, 'launch', AsyncMock(side_effect=error))
+    with pytest.raises(ProfileOpenElsewhereError, match='container fa5f29ff77cc'):
+        await manager.open_session(profile.profile_id, headless=True, restore_tabs=True)
+    assert manager.determine_status(profile.profile_id) is ProfileStatus.FAILED
+
+
+async def test_wait_ends_when_browser_closes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Ожидание закрытия отвечает, как только браузер закрылся, а не по сроку, и слушатель не остаётся."""
+    manager = ProfileManager(tmp_path)
+    profile, session = await start_fake(manager, monkeypatch, tmp_path, pages=[], headless=True)
+    waiting = asyncio.create_task(manager.wait_status(
+        profile_id=profile.profile_id,
+        statuses={ProfileStatus.STOPPED},
+        timeout_s=5.0,
+    ))
+    await asyncio.sleep(0.05)
+    assert not waiting.done()
+    session.closed.set()
+    assert await asyncio.wait_for(waiting, 1)
+    assert manager.listeners == []
+
+
+async def test_second_app_leaves_fresh_throwaway(tmp_path: Path):
+    """Второе приложение той же папки не удаляет профиль, который скрипт только что завёл в первом."""
+    first = ProfileManager(tmp_path)
+    fresh = add_throwaway(first, name='fresh', port=1080)
+    second = ProfileManager(tmp_path)
+    await second._delete_idle_throwaways()
+    assert first.store.reload_profile(fresh.profile_id) == fresh
+    assert first.store.determine_profile_path(fresh).exists()
+
+
+@pytest.mark.parametrize('is_other_app', [True, False])
+async def test_renamed_throwaway_stays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_other_app: bool):
+    """Человек дал одноразовому профилю имя, пока тот открыт: профиль остаётся со своими данными и прокси."""
+    manager = ProfileManager(tmp_path)
+    profile = add_throwaway(manager, name='once', port=1080)
+    session = make_session(tmp_path, profile, pages=[], headless=True)
+
+    async def launch(**_) -> BrowserSession:
+        return session
+
+    monkeypatch.setattr(manager, '_launch', launch)
+    await manager.start(profile.profile_id, headless=True)
+    store = ProfileManager(tmp_path).store if is_other_app else manager.store
+    store.update_profile(profile_id=profile.profile_id, changes={'name': 'My shop'})
+    await manager.stop(profile.profile_id)
+    await manager._delete_idle_throwaways()
+    kept = manager.store.get_profile('My shop')
+    assert (kept.profile_id, kept.throwaway) == (profile.profile_id, False)
+    assert manager.store.determine_browser_path(kept).exists()
+    assert manager.store.list_proxies()[0].proxy_id == kept.proxy_id

@@ -12,15 +12,12 @@
     report.errors.push('main: ' + e);
   }
 
-  let cdpLeak = false;
-  const err = new Error('probe');
-  Object.defineProperty(err, 'stack', { configurable: false, get() { cdpLeak = true; return ''; } });
-  console.debug(err);
+  const cdpLeaks = countCdpLeaks();
 
   const iframe = document.createElement('iframe');
   document.body.appendChild(iframe);
   const cleanKeys = new Set(Object.keys(iframe.contentWindow));
-  const pageGlobals = new Set(['collectCommon']);
+  const pageGlobals = new Set(['collectCommon', 'countCdpLeaks']);
   const extraGlobals = Object.keys(window).filter((k) => !/^\d+$/.test(k) && !cleanKeys.has(k) && !pageGlobals.has(k));
   iframe.remove();
 
@@ -39,7 +36,7 @@
   scrollbox.remove();
 
   report.window = {
-    cdpLeak,
+    cdpLeaks,
     knownLeaks: KNOWN_LEAKS.filter((k) => k in window),
     extraGlobals,
     plugins: navigator.plugins.length,
@@ -55,6 +52,11 @@
     scrollbarWidth,
     darkScheme: matchMedia('(prefers-color-scheme: dark)').matches,
     rtt: navigator.connection ? navigator.connection.rtt : null,
+    surface: {
+      fence: 'fence' in window,
+      globalPrivacyControl: 'globalPrivacyControl' in navigator,
+      hrefTranslate: 'hrefTranslate' in HTMLAnchorElement.prototype,
+    },
   };
 
   report.worker = await new Promise((resolve) => {

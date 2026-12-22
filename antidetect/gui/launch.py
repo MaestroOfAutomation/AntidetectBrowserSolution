@@ -1,0 +1,575 @@
+import asyncio
+from collections.abc import Set
+from functools import partial
+
+from nicegui import ui
+
+from antidetect.browser import ChromeSetup
+from antidetect.geo import GeoLookupError
+from antidetect.gui.constants import (
+    ABS_UNSUPPORTED_ERROR,
+    BROWSER_TITLE_BY_KIND,
+    BULK_START_CONCURRENCY,
+    OWN_IP_PLACE,
+    RISK_TEXT_BY_NAME,
+    RISK_TITLE_BY_NAME,
+)
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
+from antidetect.gui.structures import StartChange, StartQuestion, StartRisk
+from antidetect.gui.widgets import ConfirmDialog, Toast
+from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError
+from antidetect.manager import (
+    ProfileAlreadyRunningError,
+    ProfileStartCancelledError,
+)
+from antidetect.store import Store
+from antidetect.structures import (
+    BrowserKind,
+    GeoInfo,
+    HeadlessMode,
+    Profile,
+    ProxyCheck,
+    StickyLogin,
+    StickyState,
+)
+
+
+class ProfileStarter:
+    """
+    Start, stop and restart of profiles for the table and the editor.
+    """
+
+    def __init__(self, state: GuiState):
+        self.state: GuiState = state
+        self.store: Store = state.manager.store
+        self.semaphore: asyncio.Semaphore = asyncio.Semaphore(
+            BULK_START_CONCURRENCY,
+        )
+        self.move_by_profile: dict[str, ExitMovedError] = {}
+        self.asked_ids: set[str] = set()
+        self.questions: list[StartQuestion] = []
+        self.is_asking: bool = False
+
+    def _find_known_geo(self, profile: Profile) -> GeoInfo | None:
+        """
+        Find the exit that sites know a profile by, None when they have not seen it yet.
+        """
+        if not profile.sticky_exit or not self.store.has_browser_data(profile):
+            return None
+
+        return profile.sticky_exit.geo
+
+    def _find_screen_change(
+        self,
+        profile: Profile,
+        headless: HeadlessMode,
+    ) -> StartChange | None:
+        """
+        Find another screen than at the last start, a window has the one of this computer.
+        """
+        has_window: bool = headless is not True
+        if has_window is not profile.last_started_headless:
+            return None
+
+        setup: ChromeSetup = ChromeSetup(self.store.settings)
+        screen: tuple[int, int] | None = setup.determine_screen(
+            profile=profile,
+            headless=True,
+        )
+        if screen == setup.determine_screen(profile=profile, headless=False):
+            return None
+
+        size: str = f'{screen[0]} × {screen[1]}'
+        if has_window:
+            return StartChange(
+                risk=StartRisk.WINDOW,
+                now='The screen of this computer',
+                before=f'one of {size}',
+            )
+
+        return StartChange(
+            risk=StartRisk.NO_WINDOW,
+            now=f'A screen of {size}',
+            before='the one of this computer',
+        )
+
+    def _find_change(
+        self,
+        profile: Profile,
+        headless: HeadlessMode,
+        agreed_risks: Set[StartRisk],
+    ) -> StartChange | None:
+        """
+        Find what sites would see another than at the last start, as far as it is known before it.
+        """
+        if not self.store.has_browser_data(profile):
+            return None
+
+        known_geo: GeoInfo | None = self._find_known_geo(profile)
+        if (
+                known_geo
+                and not profile.proxy_id
+                and StartRisk.OWN_IP not in agreed_risks
+        ):
+            return StartChange(
+                risk=StartRisk.OWN_IP,
+                now=OWN_IP_PLACE,
+                before=Formatter.place(known_geo),
+            )
+
+        change: StartChange | None = self._find_screen_change(
+            profile=profile,
+            headless=headless,
+        )
+
+        return None if change and change.risk in agreed_risks else change
+
+    async def _wait_for_browser(self, profile: Profile) -> bool:
+        """
+        Download the missing browser of a profile first and return whether the start goes on.
+        """
+        if not self.state.is_download_needed(profile.browser):
+            return True
+
+        self.state.waiting_profile_ids.add(profile.profile_id)
+        self.state.mark_changed()
+        try:
+            await self.state.ensure_browser(profile.browser)
+
+        except DOWNLOAD_ERRORS as error:
+            title: str = BROWSER_TITLE_BY_KIND[profile.browser]
+            self.state.problem_by_profile[profile.profile_id] = f'{title} did not download: {error}'
+            return False
+
+        finally:
+            is_wanted: bool = (
+                profile.profile_id in self.state.waiting_profile_ids
+            )
+            self.state.waiting_profile_ids.discard(profile.profile_id)
+            self.state.mark_changed()
+
+        return is_wanted
+
+    def _save_dead_proxy(self, profile: Profile, error: GeoLookupError):
+        """
+        Save the failed check of a start, the proxy pages show it too.
+        """
+        login: StickyLogin = self.state.manager.sticky.determine_login(profile)
+        # A session that ended says nothing about the proxy of the other profiles.
+        if login.state in (StickyState.NO_PROXY, StickyState.ACTIVE):
+            return
+
+        reason: str = str(error).rsplit(' does not work: ', 1)[-1]
+        self.store.save_proxy_check(
+            proxy_id=profile.proxy_id,
+            check=ProxyCheck(is_ok=False, error=reason),
+        )
+        self.state.mark_changed()
+
+    def _determine_headless(self, profile_id: str) -> HeadlessMode:
+        """
+        Return the window mode that a restart keeps. A browser that shows sites it has no window
+        gets one: 'HeadlessChrome' in the User-Agent of Chrome.
+        """
+        session: BrowserSession | None = self.state.manager.get_session(
+            profile_id,
+        )
+        if not session:
+            return False
+
+        if session.display:
+            return 'virtual'
+
+        return (
+            session.plan.headless
+            and ChromeSetup(self.store.settings).is_identity_native(
+                self.store.get_profile(profile_id),
+            )
+        )
+
+    async def _launch(
+        self,
+        profile_id: str,
+        headless: HeadlessMode,
+        agreed_risks: Set[StartRisk],
+    ) -> BrowserSession | None:
+        """
+        Start the browser of a profile, None with the reason in its row when it does not run.
+        """
+        profile: Profile = self.store.get_profile(profile_id)
+        self.state.problem_by_profile.pop(profile_id, None)
+        if not await self._wait_for_browser(profile):
+            return None
+
+        if (
+            profile.browser is BrowserKind.ABS
+            and not self.state.is_abs_available()
+        ):
+            self.state.problem_by_profile[profile_id] = ABS_UNSUPPORTED_ERROR
+            self.state.mark_changed()
+            return None
+
+        known_geo: GeoInfo | None = None
+        if StartRisk.COUNTRY not in agreed_risks:
+            known_geo = self._find_known_geo(profile)
+        try:
+            return await self.state.manager.start(
+                profile_id=profile_id,
+                headless=headless,
+                known_geo=known_geo,
+            )
+
+        except (ProfileAlreadyRunningError, ProfileStartCancelledError):
+            return self.state.manager.get_session(profile_id)
+
+        except ExitMovedError as error:
+            self.move_by_profile[profile_id] = error
+
+        except GeoLookupError as error:
+            self._save_dead_proxy(profile=profile, error=error)
+
+        except LAUNCH_ERRORS:
+            return None
+
+        return None
+
+    def _take_moves(self, profile_ids: list[str]) -> dict[str, StartChange]:
+        """
+        Return the profiles that did not start with their exit in another country.
+        """
+        change_by_profile: dict[str, StartChange] = {}
+        for profile_id in profile_ids:
+            move: ExitMovedError | None = self.move_by_profile.pop(
+                profile_id,
+                None,
+            )
+            if move:
+                change_by_profile[profile_id] = StartChange(
+                    risk=StartRisk.COUNTRY,
+                    now=Formatter.place(move.geo),
+                    before=Formatter.place(move.known_geo),
+                )
+
+        return change_by_profile
+
+    async def _start_agreed(
+        self,
+        profile_ids: list[str],
+        headless: HeadlessMode,
+        agreed_risks: Set[StartRisk],
+    ):
+        """
+        Start the profiles of a question that are still there.
+        """
+        kept_ids: list[str] = [
+            profile_id
+            for profile_id in profile_ids
+            if profile_id in self.store.profile_by_id
+        ]
+        if len(kept_ids) == 1:
+            await self.start(
+                profile_id=kept_ids[0],
+                headless=headless,
+                agreed_risks=agreed_risks,
+            )
+            return
+
+        await self.start_many(
+            profile_ids=kept_ids,
+            headless=headless,
+            agreed_risks=agreed_risks,
+        )
+
+    def _finish_question(self, question: StartQuestion):
+        """
+        Forget an answered question and show the next one.
+        """
+        self.asked_ids.difference_update(question.profile_ids)
+        self.is_asking = False
+        self._show_question()
+
+    def _show_question(self):
+        """
+        Show the first question unless another one is open.
+        """
+        if self.is_asking or not self.questions:
+            return
+
+        self.is_asking = True
+        question: StartQuestion = self.questions.pop(0)
+        # Trap: a `ui.dialog` made inside the editor does not show once the editor is closed.
+        with ui.context.client:
+            dialog: ui.dialog = ConfirmDialog.show(
+                title=question.title,
+                text=question.text,
+                button_title='Start',
+                on_confirm=question.on_confirm,
+                is_danger=False,
+            )
+        dialog.on_value_change(partial(self._finish_question, question))
+
+    def _add_question(
+        self,
+        risk: StartRisk,
+        change_by_profile: dict[str, StartChange],
+        headless: HeadlessMode,
+        agreed_risks: Set[StartRisk],
+    ):
+        """
+        Add one question about all profiles with the same risk.
+        """
+        profile_ids: list[str] = list(change_by_profile)
+        subject: str = self.store.get_profile(profile_ids[0]).name
+        lines: list[str] = [
+            f'{change.now} now, {change.before} before.'
+            for change in change_by_profile.values()
+        ]
+        if len(lines) > 1:
+            subject = f'{len(lines)} profiles'
+            lines = [
+                f'{self.store.get_profile(profile_id).name}: {line}'
+                for profile_id, line in zip(profile_ids, lines, strict=True)
+            ]
+        if len(lines) > 3:
+            lines[3:] = [f'And {len(lines) - 3} more.']
+        self.asked_ids.update(profile_ids)
+        self.questions.append(StartQuestion(
+            profile_ids=profile_ids,
+            title=RISK_TITLE_BY_NAME[risk].format(subject=subject),
+            text='\n'.join([*lines, RISK_TEXT_BY_NAME[risk]]),
+            on_confirm=partial(
+                self._start_agreed,
+                profile_ids=profile_ids,
+                headless=headless,
+                agreed_risks=agreed_risks | {risk},
+            ),
+        ))
+
+    def _ask(
+        self,
+        change_by_profile: dict[str, StartChange],
+        headless: HeadlessMode,
+        agreed_risks: Set[StartRisk],
+    ):
+        """
+        Ask about profiles that sites would see another than before, one question for each risk.
+        """
+        for risk in StartRisk:
+            risky: dict[str, StartChange] = {
+                profile_id: change
+                for profile_id, change in change_by_profile.items()
+                if change.risk is risk
+                and profile_id not in self.asked_ids
+                and profile_id in self.store.profile_by_id
+            }
+            if risky:
+                self._add_question(
+                    risk=risk,
+                    change_by_profile=risky,
+                    headless=headless,
+                    agreed_risks=agreed_risks,
+                )
+        self._show_question()
+
+    def _can_start(self, profile_id: str) -> bool:
+        """
+        Check if a profile has no browser, no start and no question, or its browser closes now.
+        """
+        if profile_id in self.asked_ids:
+            return False
+
+        if self.state.is_stopping(profile_id):
+            return True
+
+        return (
+            not self.state.manager.is_running(profile_id)
+            and not self.state.is_busy(profile_id)
+        )
+
+    def _ask_before_start(
+        self,
+        profile_ids: list[str],
+        headless: HeadlessMode,
+        agreed_risks: Set[StartRisk],
+    ) -> list[str]:
+        """
+        Ask about the risks that are known before a start and return the profiles without them.
+        """
+        change_by_profile: dict[str, StartChange] = {}
+        for profile_id in profile_ids:
+            change: StartChange | None = self._find_change(
+                profile=self.store.get_profile(profile_id),
+                headless=headless,
+                agreed_risks=agreed_risks,
+            )
+            if change:
+                change_by_profile[profile_id] = change
+        self._ask(
+            change_by_profile=change_by_profile,
+            headless=headless,
+            agreed_risks=agreed_risks,
+        )
+
+        return [
+            profile_id
+            for profile_id in profile_ids
+            if profile_id not in change_by_profile
+        ]
+
+    async def start(
+        self,
+        profile_id: str,
+        headless: HeadlessMode = False,
+        agreed_risks: Set[StartRisk] = frozenset(),
+    ) -> bool:
+        """
+        Start a profile and return whether it runs.
+        """
+        if not self._can_start(profile_id):
+            return self.state.manager.is_running(profile_id)
+
+        is_ready: bool = bool(self._ask_before_start(
+            profile_ids=[profile_id],
+            headless=headless,
+            agreed_risks=agreed_risks,
+        ))
+        if not is_ready:
+            return False
+
+        session: BrowserSession | None = await self._launch(
+            profile_id=profile_id,
+            headless=headless,
+            agreed_risks=agreed_risks,
+        )
+        if not session:
+            self._ask(
+                change_by_profile=self._take_moves([profile_id]),
+                headless=headless,
+                agreed_risks=agreed_risks,
+            )
+            return False
+
+        for warning in session.warnings:
+            Toast.error(warning)
+
+        return True
+
+    async def stop(self, profile_id: str):
+        """
+        Close the browser of a profile, or cancel its start.
+        """
+        self.state.cancel_starts([profile_id])
+        await self.state.manager.stop(profile_id)
+
+    async def restart(self, profile_id: str):
+        """
+        Close the browser of a profile and start it again unless it is stopped meanwhile.
+        """
+        headless: HeadlessMode = self._determine_headless(profile_id)
+        self.state.restarting_profile_ids.add(profile_id)
+        self.state.mark_changed()
+        try:
+            await self.state.manager.stop(profile_id)
+
+        finally:
+            is_wanted: bool = profile_id in self.state.restarting_profile_ids
+            self.state.restarting_profile_ids.discard(profile_id)
+        if is_wanted and profile_id in self.store.profile_by_id:
+            await self.start(profile_id=profile_id, headless=headless)
+
+    async def _start_in_line(
+        self,
+        profile_id: str,
+        headless: HeadlessMode,
+        agreed_risks: Set[StartRisk],
+    ) -> bool:
+        """
+        Start a profile when fewer than three others start, unless it is stopped meanwhile.
+        """
+        async with self.semaphore:
+            if self.state.is_closing(profile_id):
+                await self.state.manager.stop(profile_id)
+            if profile_id not in self.state.queued_profile_ids:
+                return False
+
+            self.state.queued_profile_ids.discard(profile_id)
+            session: BrowserSession | None = await self._launch(
+                profile_id=profile_id,
+                headless=headless,
+                agreed_risks=agreed_risks,
+            )
+
+            return bool(session)
+
+    async def start_many(
+        self,
+        profile_ids: list[str],
+        headless: HeadlessMode = False,
+        agreed_risks: Set[StartRisk] = frozenset(),
+    ):
+        """
+        Start profiles a few at a time and report how many run.
+        """
+        stopped_ids: list[str] = self._ask_before_start(
+            profile_ids=list(filter(self._can_start, profile_ids)),
+            headless=headless,
+            agreed_risks=agreed_risks,
+        )
+        for profile_id in stopped_ids:
+            self.state.forget_problem(profile_id)
+        self.state.queued_profile_ids.update(stopped_ids)
+        self.state.mark_changed()
+        outcomes: list[bool] = await asyncio.gather(
+            *(
+                self._start_in_line(
+                    profile_id=profile_id,
+                    headless=headless,
+                    agreed_risks=agreed_risks,
+                )
+                for profile_id in stopped_ids
+            ),
+        )
+        started_count: int = outcomes.count(True)
+        failed_count: int = sum(
+            not is_started and bool(self.state.find_problem(profile_id))
+            for profile_id, is_started in zip(
+                stopped_ids,
+                outcomes,
+                strict=True,
+            )
+        )
+        change_by_profile: dict[str, StartChange] = self._take_moves(
+            stopped_ids,
+        )
+        count: int = len(stopped_ids) - len(change_by_profile)
+        canceled_count: int = count - started_count - failed_count
+        text: str = f'Started {started_count} of {count}.'
+        if canceled_count:
+            text += f' {canceled_count} canceled.'
+        if failed_count:
+            text += f' {failed_count} failed, see Problems.'
+        if count > 1:
+            Toast.show(text)
+        self._ask(
+            change_by_profile=change_by_profile,
+            headless=headless,
+            agreed_risks=agreed_risks,
+        )
+
+    async def stop_many(self, profile_ids: list[str]):
+        """
+        Close the browsers of profiles and report how many are gone.
+        """
+        running_ids: list[str] = list(
+            filter(self.state.manager.is_running, profile_ids),
+        )
+        await asyncio.gather(
+            *(self.stop(profile_id) for profile_id in profile_ids),
+        )
+        stopped_count: int = sum(
+            not self.state.manager.is_running(profile_id)
+            for profile_id in running_ids
+        )
+        if len(running_ids) > 1:
+            Toast.show(f'Stopped {stopped_count} of {len(running_ids)}.')
