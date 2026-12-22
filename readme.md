@@ -94,13 +94,13 @@ Codecs, keyboard, picked files and the other details: [docs/abs.md](https://gith
 Detectors are test pages that look for automation and faked devices, such as sannysoft, CreepJS and Fingerprint
 Pro. Protections are the bot checks that sites put in front of their pages, such as Cloudflare, Akamai and AWS WAF.
 
-| Passed | abs, macOS | abs, Windows | abs, Linux | Google Chrome | Camoufox | SeleniumBase | Playwright |
+| Passed | abs as a Mac | abs as Windows | abs as Linux | Google Chrome | Camoufox | SeleniumBase | Playwright |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Detectors, of&nbsp;14 | **14** | **14** | **14** | 14 | 10 | 8 | 1 |
 | Protections, of&nbsp;5 | **5** | **5** | **5** | 5 | 5 | 5 | 3 |
 
-<sub>December 2026, one Mac, no proxy. abs 159.0.8154.113 without a window. The others ran earlier in the month:
-Google Chrome as a profile of this app, the rest with their defaults. Every verdict, and how to run the bench:
+<sub>December 2026, all on one Mac, no proxy. abs 159.0.8154.113 without a window, with a device of each OS. The others
+ran earlier in the month: Google Chrome as a profile of this app, the rest with their defaults. Every verdict, and how to run the bench:
 [docs/benchmarks.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/benchmarks.md).</sub>
 
 As a Linux PC abs failed bot.incolumitas.com in one of five runs. The OS of your own computer is the safest choice.
