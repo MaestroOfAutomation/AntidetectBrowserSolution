@@ -1,0 +1,93 @@
+# Benchmarks
+
+Each browser on the same Mac on Apple silicon on the same day, December 2026: no proxy, a new
+profile per run, the bench of this repository. abs and Google Chrome are profiles of this app, the
+other tools run with their defaults. ✅ passes, ⚠️ a warning, ❌ caught.
+
+| Detector | abs | Google Chrome | Camoufox | SeleniumBase | Playwright |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Own probe, 37 checks | ✅ 0 fail | ✅ 0 fail | ✅ 0 of 26 fail† | ✅ 0 fail | ❌ 3 fail |
+| [bot.sannysoft.com](https://bot.sannysoft.com/) | ✅ | ✅ | ✅ | ✅ | ❌ webdriver |
+| [CreepJS](https://abrahamjuliot.github.io/creepjs/) | ✅ | ✅ | ⚠️ canvas | ✅ | ❌ 33 % headless |
+| [rebrowser bot-detector](https://bot-detector.rebrowser.net/) | ✅ | ✅ | ✅ | ❌ Runtime.enable | ❌ 4 red |
+| [BrowserScan](https://www.browserscan.net/bot-detection) | ✅ normal | ✅ normal | ✅ normal | ✅ normal | ❌ robot |
+| [Pixelscan](https://pixelscan.net/fingerprint-check) | ✅ consistent | ✅ consistent | ❌ masking | ✅ consistent | ❌ automation |
+| [deviceandbrowserinfo.com](https://deviceandbrowserinfo.com/are_you_a_bot) | ✅ human | ✅ human | ✅ human | ❌ bot | ❌ bot |
+| [Fingerprint Pro playground](https://demo.fingerprint.com/playground) | ✅ | ✅ | ✅ | ✅ | ❌ bad bot |
+| [iphey.com](https://iphey.com/) | ✅ trustworthy | ✅ trustworthy | ✅ trustworthy | ❌ unreliable | ❌ unreliable |
+| [bot.incolumitas.com](https://bot.incolumitas.com/) | ✅\* | ✅\* | ❌ 1 fail | ✅\* | ❌ 3 fail |
+| [Brotector](https://ttlns.github.io/brotector/) | ✅ | ✅ | ✅ | ❌ runtime.enabled | ❌ tab crashed |
+| [fingerprint-scan.com](https://fingerprint-scan.com/) | ✅ person, score 15 | ✅ person, score 15 | ✅ person, score 10 | ❌ bot, score 75 | ❌ bot, score 100 |
+| [BrowserScan fingerprint](https://www.browserscan.net/) | ✅ 100 % | ✅ 100 % | ❌ 90 % | ✅ 100 % | ❌ 95 %, bot |
+| [Pixelscan bot check](https://pixelscan.net/bot-check) | ✅ human | ✅ human | ✅ human | ❌ CDP | ❌ webdriver, CDP |
+| [Selenium Detector](https://hmaker.github.io/selenium-detector/) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Passed** | **14 of 14** | **14 of 14** | **10 of 14** | **8 of 14** | **1 of 14** |
+
+<sub>\* 35 of 36 tests pass. The 36th, the old fpscanner `WEBDRIVER`, checks whether
+`navigator.webdriver` exists, and every Chrome has it, also without automation. † Firefox has no
+Client Hints and no `window.chrome`: 11 checks do not apply. Passed does not count the own probe.
+abs ran on the device of the Mac. Camoufox 0.5.9 with its default
+fingerprint, which reports a GPU it does not have; SeleniumBase 4.59.2 in its Stealthy Playwright
+Mode; Playwright 1.65.3 with Google Chrome 158. The start time is the median of 7 headless starts
+of an abs profile without a proxy, from the call to the local API until abs is ready.</sub>
+
+abs and Google Chrome pass the same 14: each detector looks at one browser at a time. What only abs
+gives, a device of its own per profile, shows when a site compares profiles: see
+[abs or Google Chrome](abs.md#abs-or-google-chrome). How abs does with a device of another OS:
+[Other devices](#other-devices).
+
+## Other devices
+
+The table above has abs with the device of that Mac. abs 159.0.8154.113 without a window, on the same Mac in
+December 2026:
+
+| Detector | As a Mac | As a Windows PC | As a Linux PC |
+|---|:-:|:-:|:-:|
+| Fingerprint Pro playground | ✅ | ✅ | ✅ |
+| iphey.com | ✅ trustworthy | ✅ trustworthy | ✅ trustworthy |
+| bot.incolumitas.com | ✅ | ✅ | ✅ \* |
+| fingerprint-scan.com | ✅ person, score 15 | ✅ person, score 15 | ✅ person, score 20 |
+| The other 10 sites | ✅ | ✅ | ✅ |
+| **Passed** | **14 of 14** | **14 of 14** | **14 of 14** |
+| Bot protections, table below | 5 of 5 | 5 of 5 | 5 of 5 |
+
+<sub>\* In four of five runs. In the full run its test of the network delay, `connectionRTT`, failed too. As a Mac and
+as a Windows PC it passed five of five.</sub>
+
+Fingerprint Pro saw no tampering in six of six Windows profiles, each with another graphics card or processor.
+
+## Bot protections of sites
+
+The same Mac and connection, a new profile per run. These services judge the IP address as well as
+the browser. abs passes them with the device of the Mac and with a Windows or a Linux device.
+
+| Protection | abs | Google Chrome | Camoufox | SeleniumBase | Playwright |
+|---|:-:|:-:|:-:|:-:|:-:|
+| [Cloudflare challenge](https://www.scrapingcourse.com/cloudflare-challenge) | ✅ | ✅ | ✅ | ✅ | ❌ challenge |
+| [Cloudflare Turnstile](https://peet.ws/turnstile-test/non-interactive.html) | ✅ token | ✅ token | ✅ token | ✅ token | ✅ token |
+| [Akamai Bot Manager](https://www.fedex.com/en-us/home.html) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [HUMAN](https://www.zillow.com/) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [AWS WAF](https://www.imdb.com/) | ✅ | ✅ | ✅ | ✅ | ❌ 405 |
+
+<sub>[DataDome](https://datadome.co/) let Google Chrome and Playwright through on the first visits
+of the day and then showed its captcha to every browser on the address, Google Chrome included,
+so the bench reports it but the table leaves it out.</sub>
+
+## Run it yourself
+
+In a checkout:
+
+```bash
+python -m bench --target current --browser abs --out bench/out/abs
+python -m bench --target current --browser chrome --out bench/out/chrome
+python -m bench.report abs chrome    # markdown table of the runs
+```
+
+`bench` opens a profile, visits the detector sites of
+[bench/sites.py](../bench/sites.py),
+reads their verdicts from an isolated world the page cannot see, saves screenshots and runs its
+own probe: 38 checks that the User-Agent, Client Hints, headers, workers, WebGL and `navigator`
+agree. The bot protections above are sites of the bench too. `--target camoufox`, `seleniumbase`
+or `playwright` runs that tool with its defaults from a Python that has it installed, and
+[bench/compare.Dockerfile](../bench/compare.Dockerfile)
+runs them all in one Linux image.

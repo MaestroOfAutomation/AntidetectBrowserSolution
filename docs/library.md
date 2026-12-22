@@ -1,0 +1,350 @@
+# Python library
+
+`Antidetect` and `AsyncAntidetect` start a browser for a profile and return its
+[patchright](https://github.com/Kaliiiiiiiiii-Vinyzu/patchright-python) context, so the Playwright
+API works as is.
+
+- [First steps](#first-steps)
+- [Input like a person](#input-like-a-person)
+- [Arguments](#arguments)
+- [Profiles](#profiles)
+- [Sticky sessions](#sticky-sessions)
+- [Traces of Playwright](#traces-of-playwright)
+- [Calls that run in the page](#calls-that-run-in-the-page)
+- [Content scripts](#content-scripts)
+- [Tabs and focus](#tabs-and-focus)
+- [Dialogs](#dialogs)
+- [Permission prompts and file dialogs](#permission-prompts-and-file-dialogs)
+- [HTTP requests with the identity of the browser](#http-requests-with-the-identity-of-the-browser)
+
+## First steps
+
+```bash
+pip install antidetect
+antidetect abs install          # abs, on a Mac with Apple silicon
+antidetect browsers --install   # Chromium, only without Google Chrome
+```
+
+A saved profile on abs behind a proxy, async. It keeps its cookies, logins and device, and the app
+shows the same profile:
+
+```python
+import asyncio
+
+from antidetect import AsyncAntidetect
+
+
+async def main():
+    async with AsyncAntidetect(profile='work', browser='abs', proxy='user:pass@1.2.3.4:8080') as context:
+        page = await context.new_page()
+        await page.goto('https://www.browserscan.net')
+
+
+asyncio.run(main())
+```
+
+A Windows or Linux PC, a new one per start, or the same one again. Without `profile` everything is
+gone on exit:
+
+```python
+with Antidetect(os=['windows', 'linux'], headless=True) as context: ...
+with Antidetect(device='windows-rtx-3060', seed=1234) as context: ...
+
+launch = Antidetect(os='windows')
+with launch as context:
+    print(launch.identity)   # seed, OS, graphics card, cores, memory, screen
+```
+
+The tabs of the last run, and one exit IP of a rotating proxy:
+
+```python
+with Antidetect(profile='shop', restore_tabs=True, sticky_session=True) as context: ...
+```
+
+Google Chrome, here on a Linux server with a virtual screen:
+
+```python
+with Antidetect(browser='chrome', proxy='socks5://user:pass@1.2.3.4:1080', headless='virtual') as context: ...
+```
+
+## Input like a person
+
+After `pip install "antidetect[humanize]"`:
+
+```python
+with Antidetect(profile='shop', humanize=True) as context:
+    page = context.new_page()
+    page.goto('https://example.com')
+    page.click('#buy')         # the wheel scrolls it into view, a path, a pause, a press with a hold
+    page.fill('#q', 'Hello!')  # a click into the field, then keys with Shift and pauses
+```
+
+[myuri](https://github.com/JWriter20/Myuri) plans every move, click, wheel turn and key with the
+mouse paths that [cursory](https://github.com/Vinyzu/cursory) took from people, for the OS of the
+device and from the seed of the profile. abs gives each event the shape of a real device: moves
+faster than the screen merge into one per frame, a press has the pressure of a mouse, a wheel turn
+counts notches.
+
+In a window Chrome drops keys, clicks and wheel turns that come before the first paint of a page.
+`humanize` waits for that paint. Without it click a field before you type: `locator.click()`, then
+`locator.press_sequentially(text, delay=80)`.
+
+<p align="center">
+  <img width="640" alt="humanize on abs: a test page draws the path of the mouse, a dot per event, the clicks with their hold, the wheel and the keys" src="screenshots/humanize-demo.gif">
+</p>
+
+## Arguments
+
+`Antidetect(...)` and `AsyncAntidetect(...)` take the same ones.
+
+| Argument | Meaning |
+|---|---|
+| `profile` | Name of a saved profile, created on first use. The arguments below update it. Without `profile` the profile is thrown away on exit |
+| `proxy` | Any [proxy format](app.md#proxy-formats) or the dict of Playwright and Camoufox: `{'server': ..., 'username': ..., 'password': ...}`. The exit IP sets the timezone, languages and geolocation |
+| `sticky_session` | Experimental. `True`: keep one exit IP of a rotating proxy, see [Sticky sessions](#sticky-sessions). A string: the login of a provider that the app does not know, `'{user}-session-{session}'`. `False` turns it off for a saved profile |
+| `new_ip` | `True`: another sticky session or port of the proxy at this start, so another exit IP. A warning says when the proxy has none |
+| `headless` | `True`: no window. abs shows the screen of its device, see [Headless](abs.md#headless). Google Chrome says `HeadlessChrome` in its User-Agent and has an 800×600 screen. `'virtual'`: a normal window on an Xvfb screen (Linux, `apt install xvfb`) |
+| `browser` | `abs`, `chrome` or `chromium`. Default: abs when `os`, `device`, `seed` or `fingerprint_config` is given. Else a new saved profile takes the browser picked in the Settings of the app. When none is picked, and for a start without `profile`, it is abs if it is installed, else Google Chrome, or Chromium without it. `browser='chrome'` takes Google Chrome in any case. A saved profile keeps its browser |
+| `os` | abs: `windows`, `macos` or `linux`, the OS of its device, or a list to draw one from on every start. Default: the OS of this computer |
+| `device` | abs: a model, such as `windows-rtx-3060` or `linux-rtx-3060-ryzen-5-5600`, or a list. It sets `os` too. `'host'`: the real hardware of this computer. Default: drawn from the seed |
+| `seed` | abs: the number that draws the device and the noise of canvas and WebGL, where the device has noise. Default: a new one per throwaway profile, kept by a saved profile |
+| `timezone`, `language` | Instead of the values of the exit IP: `'Europe/Paris'`, `'fr-FR'` |
+| `webrtc` | `proxy_only` (default): no UDP past the proxy. abs sends WebRTC through a SOCKS5 proxy that carries UDP, else it shows candidates with the exit IP; Chrome shows none. `real`: as is. `disabled`: no candidates even without a proxy |
+| `fingerprint_config` | abs: keys of its identity file over the device and the proxy, `{'device_memory': 32}`. `None` drops a key |
+| `start_urls` | Pages to open at the start, `example.com` works too. A saved profile keeps them for its next starts. With `restore_tabs` only when the profile has no saved tabs |
+| `restore_tabs` | `True`: open the tabs that a saved profile had at its last stop and keep them at the exit, as the GUI does. Default: `False` |
+| `window` | Window size, `(1440, 900)`. Default: a common size, picked once per profile |
+| `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async). It has no filter: pages see a plain Playwright or Puppeteer there. The relay of the app has one, see [CDP relay](api.md#cdp-relay) |
+| `humanize` | `True`: human mouse paths, clicks, scrolling and typing, needs `antidetect[humanize]`. A dict turns channels off, pins the stream or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
+| `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window and CDP port, else off. With a window it must stay uncovered |
+| `save_traffic` | Save proxy traffic: `'careful'` blocks ads and reuses browser files, about a fifth less; `'maximum'` also cuts pictures, web fonts, video and audio, about half less. Sites can look worse or stop working, and a site can see that pictures do not load: [Less proxy traffic](app.md#less-proxy-traffic). `'off'` turns it off for a saved profile |
+| `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
+| `.identity` | After the start: the identity that abs got, `{'seed': 1234, 'platform': 'windows', ...}` |
+| `user_data_dir` | Keep the browser data of a throwaway profile in this folder |
+| `data_path` | Data folder of the profiles, by default the same as the app |
+
+A saved profile keeps its cookies, logins and device between scripts, logins without an expiry
+date too. Its tabs come back only with `restore_tabs=True`.
+
+The library logs nothing until you ask: `from loguru import logger; logger.enable('antidetect')`.
+
+## Profiles
+
+`Antidetect(profile='shop')` makes a profile on its first use. `Profiles` does the rest without a
+browser: it finds, changes, copies, resets and deletes the saved profiles, the same ones that the app
+shows.
+
+```python
+from antidetect.profiles import Profiles
+
+profiles = Profiles()   # the data folder of the app, another one: Profiles(data_path='...')
+
+# Make a profile. A second call changes only the fields that you give.
+profiles.save('shop-1', os='windows', proxy='socks5://user:pass@203.0.113.10:1080', tags=['shop'])
+profiles.save('shop-1', timezone='Europe/Paris', proxy=None)
+
+# Find one, by name or id. None: there is no such profile.
+profile = profiles.find('shop-1')
+
+# Go through all of them.
+for profile in profiles:
+    if 'shop' in profile.tags:
+        print(profile.name, profile.fingerprint_platform, profile.last_started_at)
+
+# Copy the settings: another device, no cookies.
+profiles.clone('shop-1', 'shop-2')
+
+# Another device, the cookies stay. Only for profiles on abs.
+profiles.renew_fingerprint('shop-2')
+
+# A new visitor: no cookies, another exit IP, another device.
+print(profiles.reset('shop-2', new_fingerprint=True).text)
+
+profiles.delete('shop-2')
+```
+
+- `save` takes the fields of the local API: `proxy`, `sticky_session`, `browser`, `os`, `device`, `seed`,
+  `fingerprint_config`, `timezone`, `language`, `geolocation`, `webrtc`, `start_urls`, `save_traffic`,
+  `window`, `lean`, `extensions`, `tags` and `notes`. A name that it does not know is an error. Every
+  field is described in [docs/api.md](api.md#profile-fields).
+- `reset` takes another session or port of the proxy, `keep_exit=True` keeps the IP. Its answer says in
+  `text` whether the next start has another IP.
+- A profile that is open does not reset and is not deleted: close its browser first.
+- The app reads the list of profiles when it starts. While it runs, change them over its
+  [local API](api.md), not here.
+
+Many profiles at once, three browsers at a time:
+
+```python
+async def visit(limit, name):
+    async with limit, AsyncAntidetect(profile=name) as context:
+        page = await context.new_page()
+        await page.goto('https://example.com')
+        return await page.title()
+
+
+async def main():
+    limit = asyncio.Semaphore(3)
+    names = [profile.name for profile in Profiles() if 'shop' in profile.tags]
+    print(await asyncio.gather(*(visit(limit, name) for name in names)))
+```
+
+## Sticky sessions
+
+Experimental, the arguments can still change. Residential and mobile providers change the exit IP
+with each request or after some minutes, unless the proxy login has a session id. With
+`sticky_session=True` the app adds one in the format of the provider:
+
+```python
+Antidetect(profile='shop', proxy='http://user:pass@gate.provider.com:7000', sticky_session=True)
+Antidetect(profile='shop', new_ip=True)   # a new session id, so another exit IP
+```
+
+- A saved profile keeps its session id, so the next start asks the provider for the same IP. A
+  throwaway profile gets a new one per start.
+- A proxy with a range of ports, `http://user:pass@203.0.113.7:10000-10099`, needs no
+  `sticky_session`: a saved profile gets a port of its own and keeps it, throwaway profiles of one
+  script take the ports in turn.
+- `new_ip` does not open the rotation link of a mobile proxy: its IP is one for all profiles.
+- How long an IP stays depends on the provider and on the home connection behind it.
+- Known login formats: Bright Data, Decodo, DataImpulse, Evomi, FloppyData, Geonode, Infatica,
+  IPRoyal, Massive, NetNut, NodeMaven, Oxylabs, PacketStream, Plain Proxies, Proxy-Seller, Rayobyte,
+  SOAX, Thordata and Webshare. They come from the documentation of the providers, not from tests
+  with their accounts.
+- Another provider: `sticky_session='{user}-session-{session}'`, or
+  `'{user}:{password}_session-{session}'` with the id in the password. A saved profile gives this
+  template to its saved proxy, so every profile of the proxy gets it.
+- A login with a session id of your own stays as it is. A login the app cannot change stays as it is
+  too, with a warning.
+
+The same in the GUI, on the command line and over the local API:
+[Keep one IP](app.md#keep-one-ip) and [docs/api.md](api.md#sticky-session-experimental).
+
+## Traces of Playwright
+
+The library runs patchright without the traces of Playwright that pages see, in every browser:
+
+- `evaluate` and the other scripts of Playwright give the page no user activation.
+- `wait_for_selector`, `locator.wait_for`, `locator.evaluate`, `element_handle`, `bounding_box` and
+  actions inside iframes keep the helper script of Playwright in a world the page cannot see.
+- `add_init_script` and `expose_function` leave the documents alone: the page keeps its
+  `nextHopProtocol`, its iframes and WebSockets to local addresses work. abs from 159.0.8154.59-5
+  keeps them for a document of your own `route.fulfill` too.
+- Tabs have real focus without a window, see [Tabs and focus](#tabs-and-focus).
+- Pages see the theme, contrast and reduced motion of the system. `page.emulate_media` changes them.
+- `context.service_workers` lists only the workers of extensions, and a screenshot keeps the text
+  cursor unless you pass `caret='hide'`: a page could notice both.
+- `grant_permissions` gives a site the permissions of its list. The command of Playwright takes all
+  the other ones away, such as writing to the clipboard, which Chrome allows to every site.
+
+## Calls that run in the page
+
+A few calls run in the page world by design, because they must see the objects of the page. With
+an identity of abs their first call warns with `PageWorldWarning` and names the replacement:
+
+| Instead of | Use |
+|---|---|
+| `page.wait_for_function(js)` | `antidetect.wait_for_function(page, js)`: polls in the isolated world, sees the DOM and not the JavaScript objects of the page |
+| `page.eval_on_selector(selector, js)` | `page.locator(selector).first.evaluate(js)` |
+| `add_init_script`, `expose_function`, `add_script_tag` | `antidetect.add_content_script`, below |
+
+`evaluate(..., isolated_context=False)` runs in the page world too, for when the page's own
+objects are needed.
+
+## Content scripts
+
+A content script reads the page from the inside without the page seeing it:
+
+```python
+from antidetect import AsyncAntidetect, add_content_script
+
+async with AsyncAntidetect(profile='shop') as context:
+    await add_content_script(context, """
+        new MutationObserver(() => send(document.querySelectorAll('.price').length))
+            .observe(document, {childList: true, subtree: true});
+    """, lambda message: print(message.url, message.data))
+    page = await context.new_page()
+    await page.goto('https://example.com')
+```
+
+The script runs in every document of every page from its start, in a world of its own, as the
+script of a browser extension does: it shares the DOM with the page and no JavaScript objects, so
+the page sees neither the script nor `send()`. `send(value)` passes the value through JSON to the
+callback as `message.data`, with `message.page` and the `message.url` of the document. Given a page
+instead of the context, it runs in that page alone. Frames of other sites run in a process of their
+own and do not get it. In the sync API the callback runs while the script calls the browser, for
+example during `page.wait_for_timeout`.
+
+## Tabs and focus
+
+Without a window tabs have real focus: a tab in the background is hidden and one tab has focus, with
+`blur` and `visibilitychange` as for a person. An action on a background tab brings it to the front
+first, as a person switches tabs, and keeps it there until it ends. The tabs of one browser take
+turns, so tabs driven at once all get done; an action that waits for its element keeps its turn
+meanwhile. `wait_for_function` polls by time and waits in the background. A covered or minimized
+window hides all its tabs, so with a window or a CDP port Playwright keeps every tab focused and
+visible unless `real_focus=True`.
+
+## Dialogs
+
+`alert`, `confirm`, `prompt` and "Leave site?" that no `dialog` listener takes close by themselves
+after 1–3 seconds, 4–6 with a CDP port: a page can measure how fast a dialog closes. A listener
+answers at once, wait in it as a person does. In the window of a profile started from the app a dialog
+stays open until you answer it.
+
+## Permission prompts and file dialogs
+
+Without a window abs leaves a permission prompt open, as a window in which nobody clicks does: a page
+that awaits `Notification.requestPermission()` waits on. The same goes for the location, camera,
+clipboard, fonts, MIDI and screens. Answer before the click that asks:
+
+```python
+context.grant_permissions(['geolocation', 'notifications'], origin='https://example.com')
+```
+
+The location is the one of the exit IP. In a profile without a proxy a page gets neither a location nor
+an error.
+
+To refuse one:
+
+```python
+context.new_cdp_session(page).send('Browser.setPermission', {
+    'origin': 'https://example.com',
+    'permission': {'name': 'notifications'},
+    'setting': 'denied',
+})
+```
+
+Both answers last until the script ends. Chrome counts the pages that a script leaves with an open
+prompt: after the fourth one it refuses the site for a week, as it does with a person.
+
+A public page that loads something from `127.0.0.1` or a home network asks for `local-network-access`,
+and its `load` event waits for the answer: `page.goto(url, wait_until='domcontentloaded')` goes on
+without one. To refuse it, name both `loopback-network` and `local-network`.
+
+Google Chrome without a window refuses every prompt at once, and a page can see that.
+
+A file dialog that no script answers closes by itself after 1.5–4 seconds, as if a person changed
+their mind. `page.expect_file_chooser()` and `locator.set_input_files(path)` choose a file.
+
+## HTTP requests with the identity of the browser
+
+After `pip install "antidetect[http]"`, `launch.http_identity().session()` gives a
+[curl_cffi](https://github.com/lexiforest/curl_cffi) session with the TLS of Chrome, the User-Agent,
+Client Hints and languages of the browser, its cookies and its proxy:
+
+```python
+launch = Antidetect(profile='shop', proxy='socks5://user:pass@1.2.3.4:1080')
+with launch as context:
+    page = context.new_page()
+    page.goto('https://example.com/login')  # log in, pass the check
+    session = launch.http_identity().session()
+    session.get('https://example.com/api/items')
+```
+
+`http_identity()` also gives the plain `headers`, `cookies` and `proxy` for another client, and
+`async_session()` for asyncio; in `AsyncAntidetect` it is a coroutine.
+
+In a profile with `bound_keys` a site can bind the login to the browser, as it can in Chrome. The cookies of
+such a login work outside the browser only for a few minutes: call `http_identity()` again for new ones, while
+the browser is open.
