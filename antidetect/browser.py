@@ -32,7 +32,9 @@ from antidetect.constants import (
     ABS_SOCKS5_PROXY_ENV,
     ABS_WEBRTC_IP_ENV,
     AI_MODEL_AUDIO_FEATURE,
+    AI_MODEL_AUDIO_GPU_PATTERN,
     AI_MODEL_CLASS_ARG,
+    AI_MODEL_CPU_AUDIO_FEATURE,
     AXES_TABLE,
     BROWSERS_DIR,
     BROWSERS_PATH_ENV,
@@ -1004,25 +1006,49 @@ class ChromeSetup:
 
         return profile.device_table
 
+    def _generate_shown_keys(self, profile: Profile) -> dict[str, JsonValue]:
+        """
+        Generate the device keys that an identity shows, only its own ones for this computer.
+        """
+        platform: FingerprintPlatform | None = self.determine_device_platform(
+            profile,
+        )
+        if not platform:
+            return profile.fingerprint_config
+
+        return DeviceCatalog().generate_device_keys(
+            profile=profile,
+            platform=platform,
+        )
+
     def determine_shown_memory(self, profile: Profile) -> int:
         """
         Return the navigator.deviceMemory of an identity in GB.
         """
-        keys: dict[str, JsonValue] = profile.fingerprint_config
-        platform: FingerprintPlatform | None = self.determine_device_platform(
-            profile,
-        )
-        if platform:
-            keys = DeviceCatalog().generate_device_keys(
-                profile=profile,
-                platform=platform,
-            )
+        keys: dict[str, JsonValue] = self._generate_shown_keys(profile)
         memory_gb: JsonValue = keys.get('device_memory')
         # abs goes on without a wrong value: {"device_memory": "much"}.
         if str(memory_gb).isdigit():
             return int(memory_gb)
 
         return HostDevice.round_device_memory(HostDevice.determine_memory_mb())
+
+    def has_audio_model(self, profile: Profile) -> bool:
+        """
+        Check if the language model of Chrome takes sound on the claimed device.
+        """
+        if not self.is_identity_enabled(profile):
+            return False
+
+        if self.determine_platform(profile) is FingerprintPlatform.MACOS:
+            return self.determine_shown_memory(profile) >= 16
+
+        if not self.is_identity_native(profile):
+            return False
+
+        gpu_renderer: JsonValue = self._generate_shown_keys(profile).get('gpu_renderer')
+
+        return bool(re.search(AI_MODEL_AUDIO_GPU_PATTERN, str(gpu_renderer)))
 
     def is_model_class_needed(self, profile: Profile) -> bool:
         """
@@ -1038,6 +1064,9 @@ class ChromeSetup:
         lowest_memory_mb: int = 15000
         if HostDevice.determine_memory_mb() >= lowest_memory_mb:
             return False
+
+        if self.has_audio_model(profile):
+            return True
 
         return self.determine_shown_memory(profile) * 1024 >= lowest_memory_mb
 
@@ -1301,13 +1330,11 @@ class ChromeSetup:
         ]
         if plan.headless:
             features.append(PAINT_HOLDING_FEATURE)
-        platform: FingerprintPlatform = self.determine_platform(plan.profile)
-        if (
-                self.is_model_class_needed(plan.profile)
-                and platform is FingerprintPlatform.MACOS
-                and self.determine_shown_memory(plan.profile) >= 16
-        ):
-            features.append(AI_MODEL_AUDIO_FEATURE)
+        if self.has_audio_model(plan.profile):
+            audio_feature: str = AI_MODEL_CPU_AUDIO_FEATURE
+            if self.is_model_class_needed(plan.profile):
+                audio_feature = AI_MODEL_AUDIO_FEATURE
+            features.append(audio_feature)
 
         return [DRIVER_FEATURE, *features] if features else []
 

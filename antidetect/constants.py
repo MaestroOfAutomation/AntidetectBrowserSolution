@@ -1257,6 +1257,14 @@ AI_MODEL_CLASS_ARG = '--optimization-guide-performance-class=5'
 # With {expectedInputs: [{type: 'audio'}]} Chromium asks for 6144 MB of GPU memory. abs knows of
 # none, a Mac with 16 GB has more, and Chrome says 'downloadable' there.
 AI_MODEL_AUDIO_FEATURE = 'OnDeviceModelGpuAudioInput:on_device_model_audio_input_vram_min/0'
+# The same answer on a Mac with 15000 MB of memory or more: Chromium runs the model on its CPU. The
+# class "High" would make the download 4.27 GB instead of 2.86 GB there.
+AI_MODEL_CPU_AUDIO_FEATURE = 'OnDeviceModelCpuAudioInput'
+# Separate GPUs with 8 GB of memory or more: Chrome on Windows says 'downloadable' with an RTX 4060.
+# An RTX 3060 Laptop has 6 GB.
+AI_MODEL_AUDIO_GPU_PATTERN = (
+    r'RTX (?!3060 Laptop)(30|40|50)[6-9]0|RX (6600|6650|6700|7600|7800|9060)|Arc\(TM\) B580'
+)
 # Web features that Chrome has on macOS and not on the OS of the identity.
 MAC_FEATURES_BY_PLATFORM: dict[FingerprintPlatform, tuple[str, ...]] = {
     FingerprintPlatform.WINDOWS: ('BarcodeDetector',),

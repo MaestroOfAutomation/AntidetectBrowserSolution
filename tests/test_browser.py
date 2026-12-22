@@ -1285,6 +1285,8 @@ def test_abs_audio_without_noise(tmp_path: Path):
 
 OLD_ABS = '159.0.8154.59-7'
 NEW_ABS = '159.0.8154.113-1'
+GPU_AUDIO = 'OnDeviceModelGpuAudioInput'
+CPU_AUDIO = 'OnDeviceModelCpuAudioInput'
 
 
 @pytest.mark.parametrize('platform', [None, *FingerprintPlatform])
@@ -1312,7 +1314,12 @@ def test_native_identity_needs_no_switches(
 def test_no_empty_feature_switch(tmp_path: Path, host_mac: Callable):
     """Без прокси и исследований новому abs нечего включать и выключать, и пустых ключей нет."""
     host_mac(abs_version='162.0.8300.5-1')
-    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=FingerprintPlatform.LINUX)
+    profile = Profile(
+        name='Shop',
+        browser=BrowserKind.ABS,
+        fingerprint_platform=FingerprintPlatform.LINUX,
+        device='linux-uhd-620',
+    )
     args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile, browser_proxy=None))
     assert not any(arg.startswith(('--disable-features', '--enable-features')) for arg in args)
 
@@ -1862,17 +1869,27 @@ def test_editing_follows_platform(
 
 
 @pytest.mark.parametrize(
-    ('memory_gb', 'platform', 'device', 'own_keys', 'has_class', 'has_audio'),
+    ('memory_gb', 'platform', 'device', 'own_keys', 'has_class', 'audio'),
     [
-        (8, FingerprintPlatform.MACOS, 'host', {}, True, False),
-        (8, FingerprintPlatform.MACOS, 'host', {'device_memory': 16}, True, True),
-        (8, FingerprintPlatform.MACOS, 'host', {'seed': 'off'}, False, False),
-        (48, FingerprintPlatform.MACOS, 'host', {}, True, True),
-        (48, FingerprintPlatform.MACOS, 'macbook-air-13-m1-8', {}, True, False),
-        (8, FingerprintPlatform.WINDOWS, 'windows-rtx-3060', {}, True, False),
-        (8, FingerprintPlatform.WINDOWS, 'windows-rtx-3060', {'device_memory': 8}, False, False),
-        (8, FingerprintPlatform.LINUX, None, {'device_memory': 'much'}, False, False),
-        (48, FingerprintPlatform.WINDOWS, 'windows-rtx-3060', {}, False, False),
+        (8, FingerprintPlatform.MACOS, 'host', {}, True, []),
+        (8, FingerprintPlatform.MACOS, 'host', {'device_memory': 16}, True, [GPU_AUDIO]),
+        (8, FingerprintPlatform.MACOS, 'host', {'seed': 'off'}, False, []),
+        (48, FingerprintPlatform.MACOS, 'host', {}, True, [GPU_AUDIO]),
+        (48, FingerprintPlatform.MACOS, 'macbook-air-13-m1-8', {}, True, []),
+        # У RTX 3060 12 ГБ видеопамяти, у ноутбучной 6, у RTX 4060 и RX 7600 по 8, у GTX 1650 4.
+        (8, FingerprintPlatform.WINDOWS, 'windows-rtx-3060', {}, True, [GPU_AUDIO]),
+        (8, FingerprintPlatform.WINDOWS, 'windows-rtx-3060', {'device_memory': 8}, True, [GPU_AUDIO]),
+        (48, FingerprintPlatform.WINDOWS, 'windows-rtx-3060', {}, False, [CPU_AUDIO]),
+        (48, FingerprintPlatform.WINDOWS, 'windows-rtx-4060-laptop-ryzen-7-7840hs', {}, False, [CPU_AUDIO]),
+        (48, FingerprintPlatform.WINDOWS, 'windows-rtx-3060-laptop-ryzen-7-5800h', {}, False, []),
+        (48, FingerprintPlatform.WINDOWS, 'windows-gtx-1650', {}, False, []),
+        (8, FingerprintPlatform.WINDOWS, 'windows-gtx-1650', {'device_memory': 8}, False, []),
+        # Встроенная видеокарта берёт память компьютера, с ней Chrome не измеряли.
+        (8, FingerprintPlatform.WINDOWS, 'windows-arc-140v-ultra-7-258v', {}, True, []),
+        (48, FingerprintPlatform.WINDOWS, 'windows-arc-140v-ultra-7-258v', {}, False, []),
+        (8, FingerprintPlatform.LINUX, 'linux-radeon-rx-7600-ryzen-5-5600', {}, True, [GPU_AUDIO]),
+        (48, FingerprintPlatform.LINUX, 'linux-radeon-rx-7600-ryzen-5-5600', {}, False, [CPU_AUDIO]),
+        (8, FingerprintPlatform.LINUX, 'linux-uhd-620', {'device_memory': 'much'}, False, []),
     ],
 )
 def test_language_model_follows_device(
@@ -1883,9 +1900,9 @@ def test_language_model_follows_device(
     device: str | None,
     own_keys: dict,
     has_class: bool,
-    has_audio: bool,
+    audio: list[str],
 ):
-    """LanguageModel.availability() отвечает за показанный компьютер: на Маке с 8 ГБ abs отвечал 'unavailable' за любой."""
+    """LanguageModel.availability() отвечает за показанный компьютер, а звук берёт с видеокартой от 8 ГБ."""
     host_mac(chip='Apple M1', model='MacBook Air 13', cores=8, memory_mb=memory_gb * 1024)
     profile = Profile(
         name='Shop',
@@ -1896,7 +1913,36 @@ def test_language_model_follows_device(
     )
     args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile))
     assert ('--optimization-guide-performance-class=5' in args) is has_class
-    assert ('OnDeviceModelGpuAudioInput' in find_features(args, '--enable-features=')) is has_audio
+    features = find_features(args, '--enable-features=')
+    assert [feature for feature in features if feature in (GPU_AUDIO, CPU_AUDIO)] == audio
+
+
+@pytest.mark.parametrize(
+    ('browser', 'abs_version', 'audio'),
+    [
+        (BrowserKind.ABS, NEW_ABS, [CPU_AUDIO]),
+        (BrowserKind.ABS, OLD_ABS, []),
+        (BrowserKind.CHROME, NEW_ABS, []),
+        (BrowserKind.CHROMIUM, NEW_ABS, []),
+    ],
+)
+def test_audio_model_of_new_abs_only(
+    tmp_path: Path,
+    host_mac: Callable,
+    browser: BrowserKind,
+    abs_version: str,
+    audio: list[str],
+):
+    """Звук языковой модели включает только новый abs: Chrome сам смотрит на видеокарту компьютера."""
+    host_mac(abs_version=abs_version)
+    profile = Profile(
+        name='Shop',
+        browser=browser,
+        fingerprint_platform=FingerprintPlatform.WINDOWS,
+        device='windows-rtx-3060',
+    )
+    features = find_features(ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile)), '--enable-features=')
+    assert [feature for feature in features if feature in (GPU_AUDIO, CPU_AUDIO)] == audio
 
 
 @pytest.mark.parametrize('browser', list(BrowserKind))
