@@ -1,5 +1,6 @@
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -696,8 +697,9 @@ def test_devices_fit_profiles(client):
     assert (shown['os'], shown['device']) == ('windows', devices[0]['name'])
 
 
-def test_identity_without_browser(client, manager):
+def test_identity_without_browser(client, manager, host_mac: Callable):
     """Личность закрытого профиля: ключи abs, место последней проверки прокси и строки карточки."""
+    host_mac()
     client.put('/api/profiles/shop-1', json={
         'device': 'windows-rtx-3060', 'seed': 77, 'proxy': '203.0.113.10:1080',
     })

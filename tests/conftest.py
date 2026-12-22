@@ -76,11 +76,11 @@ class NetworkGuard:
         self.attempts.append(f'{action} {host}')
         raise ConnectionRefusedError(f'A test tried to {action} {host}')
 
-    def guard_socket(self, name: str, monkeypatch: pytest.MonkeyPatch):
+    def guard_socket(self, owner: type, name: str, monkeypatch: pytest.MonkeyPatch):
         """Проверяет адрес перед методом сокета: connect, connect_ex, sendto."""
-        original = getattr(socket.socket, name)
+        original = getattr(owner, name)
 
-        def checked(sock: socket.socket, *values):
+        def checked(sock: object, *values):
             # У сокета AF_UNIX адрес — путь файла, у sendto он последний.
             address = values[-1]
             if isinstance(address, tuple) and not self.is_local(address[0]):
@@ -88,7 +88,7 @@ class NetworkGuard:
 
             return original(sock, *values)
 
-        monkeypatch.setattr(socket.socket, name, checked)
+        monkeypatch.setattr(owner, name, checked)
 
     def guard_lookup(self, name: str, monkeypatch: pytest.MonkeyPatch):
         """Не пускает имена в DNS: getaddrinfo, gethostbyname."""
@@ -108,7 +108,10 @@ def network_guard(monkeypatch: pytest.MonkeyPatch) -> Iterator[NetworkGuard]:
     """Роняет тест, который вышел в сеть, даже если код проглотил отказ: так ни один не дойдёт до провайдера."""
     guard = NetworkGuard()
     for name in ('connect', 'connect_ex', 'sendto'):
-        guard.guard_socket(name=name, monkeypatch=monkeypatch)
+        guard.guard_socket(owner=socket.socket, name=name, monkeypatch=monkeypatch)
+    if sys.platform == 'win32':
+        # asyncio в Windows соединяет сокет сам, мимо socket.connect.
+        guard.guard_socket(owner=asyncio.IocpProactor, name='connect', monkeypatch=monkeypatch)
     for name in ('getaddrinfo', 'gethostbyname', 'gethostbyname_ex', 'gethostbyaddr'):
         guard.guard_lookup(name=name, monkeypatch=monkeypatch)
     yield guard

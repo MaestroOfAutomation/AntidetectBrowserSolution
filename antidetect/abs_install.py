@@ -468,8 +468,9 @@ class AbsInstallation:
         """
         Check if a browser of any program runs from a build.
         """
+        # Trap: without '-ww' ps of Linux cuts each line at the width in COLUMNS.
         completed: subprocess.CompletedProcess = subprocess.run(
-            ['ps', '-A', '-o', 'args='],
+            ['ps', '-A', '-ww', '-o', 'args='],
             capture_output=True,
             encoding='utf-8',
             errors='replace',
