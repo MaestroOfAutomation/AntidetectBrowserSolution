@@ -543,8 +543,8 @@ DOUBLE_CLICK_SCRIPT = """
 document.addEventListener('click', (event) => {
   if (event.detail < 2) return;
   const button = event.target.closest('button, .q-item');
-  const isMain = button?.matches('.page-main-action');
-  if (!isMain && !button?.innerText.trim().endsWith('…')) return;
+  const isOnce = button?.matches('.page-main-action, .dialog-buttons button');
+  if (!isOnce && !button?.innerText.trim().endsWith('…')) return;
   event.preventDefault();
   event.stopImmediatePropagation();
 }, true);
