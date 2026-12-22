@@ -21,8 +21,8 @@ from playwright.sync_api import sync_playwright
 requests.put('http://127.0.0.1:8188/api/profiles/shop-1', json={}).raise_for_status()
 
 with sync_playwright() as playwright:
-    # Opens the profile without a window, closes it after the script. Take headless=true out when
-    # the profile is not on abs: Google Chrome and Chromium tell sites that they have no window.
+    # Opens the profile without a window, closes it after the script. On macOS and Windows take
+    # headless=true out when the profile is not on abs: sites can notice the missing window.
     browser = playwright.chromium.connect_over_cdp(
         'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true',
         timeout=120_000,
@@ -189,7 +189,7 @@ ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true
 | Parameter | Meaning |
 |---|---|
 | `start=true` | Open the profile when it is closed. An open one stays as it is. |
-| `headless=true` | Without a window. Good for profiles on `abs`: Google Chrome and Chromium tell sites that they have no window. `headless=virtual` gives them one that nobody sees, on Linux with Xvfb. The Docker image does that by itself: leave `headless` out there. |
+| `headless=true` | Without a window. Good for profiles on `abs`, on Linux for Google Chrome and Chromium too. On macOS and Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that those two have no window. `headless=virtual` opens a window that nobody sees, on Linux with Xvfb. The Docker image does that by itself: leave `headless` out there. |
 | `stop=true` | Close the browser when the script leaves, also after a crash. With `start=true` a browser that was open before stays open. |
 
 Playwright and Patchright for Node:

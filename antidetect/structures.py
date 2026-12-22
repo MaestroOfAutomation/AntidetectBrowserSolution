@@ -1371,7 +1371,7 @@ class SessionTrial(NamedTuple):
     is_refused: bool
 
 
-# 'virtual' opens a window on an Xvfb screen: headless Chrome says HeadlessChrome in its User-Agent.
+# 'virtual' opens a window on an Xvfb screen. Without one Chrome refuses permission prompts at once.
 HeadlessMode = bool | Literal['virtual']
 # ('ANGLE (Apple, ...)', '14', '16'): graphics card, cores and memory.
 DeviceTraits = tuple[str | int | float | None, ...]

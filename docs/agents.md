@@ -17,8 +17,9 @@ and the one that new profiles get. `antidetect gui --no-show` starts the app wit
 ## Connect
 
 One address starts the profile, connects to it and closes it after the script. The profile has to
-exist: make it with one [PUT call](#profiles). Its answer names the `browser`. Take `headless=true` out
-of the address when that is not `abs`: Google Chrome and Chromium tell sites that they have no window.
+exist: make it with one [PUT call](#profiles). Its answer names the `browser`. On macOS and Windows take
+`headless=true` out of the address when that is not `abs`: sites can notice Google Chrome and Chromium
+without a window there.
 
 Python, `pip install playwright`. For Patchright change `playwright.sync_api` to `patchright.sync_api`:
 
@@ -72,7 +73,7 @@ await browser.disconnect();
 | Parameter | Meaning |
 |---|---|
 | `start=true` | Start the profile when it is closed. An open one stays as it is |
-| `headless=true` | No window, for profiles on `abs`. `headless=virtual` is for the other ones on a Linux server |
+| `headless=true` | No window, for profiles on `abs`, on Linux for the other browsers too. `headless=virtual` opens a window on a Linux server that nobody sees |
 | `stop=true` | Close the browser when the script ends or crashes. With `start=true` it leaves alone a browser that was open before |
 | `raw=true` | No filter: `evaluate` sees the variables of the page, and the page can see the client |
 
@@ -248,8 +249,8 @@ with Antidetect(profile='shop-1', proxy='socks5://user:pass@203.0.113.10:1080') 
 
 In asyncio: `async with AsyncAntidetect(profile='shop-1') as context`. A profile that does not exist is
 made, and without `profile` everything is gone at the end. `new_ip=True` takes another exit IP.
-`os='windows'` and `device='...'` are only for `abs`. `headless=True` starts without a window, and there
-Google Chrome tells sites that it has none.
+`os='windows'` and `device='...'` are only for `abs`. `headless=True` starts without a window. On macOS and
+Windows sites can notice that in Google Chrome and Chromium.
 
 `context` is a Patchright context. The rules above hold with two differences: `context.request` goes
 through the proxy, and a `dialog` listener answers at once, so wait in it for a second or two. One

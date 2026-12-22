@@ -39,8 +39,9 @@ The browser comes from the app: skip `playwright install`. The scripts in `libra
 
 - `connect_*` and `start_stop.sh` open the profile `shop-1`. Make it in the app or run `keep_profile.py`
   first.
-- `headless=true` is for profiles on `abs`. Google Chrome and Chromium tell sites that they have no
-  window: take it out of the address there, or write `headless=virtual` on a Linux server.
+- `headless=true` is for profiles on `abs`, on Linux for Google Chrome and Chromium too. On macOS and
+  Windows sites can notice that those two have no window: take it out of the address there.
+  `headless=virtual` opens a window that nobody sees, on a Linux server.
 - The app has a token? Set it for the scripts: `export ANTIDETECT_TOKEN=<token>`.
 - There is no example for Selenium. It works only past the filter of the app, and its ChromeDriver adds
   variables such as `cdc_adoQpoasnfa76pfcZLmcfl_Array` to the window of every page.
