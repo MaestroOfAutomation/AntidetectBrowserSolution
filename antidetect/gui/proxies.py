@@ -6,10 +6,15 @@ from nicegui.events import GenericEventArguments
 
 from antidetect.constants import OWN_EXIT_KINDS
 from antidetect.gui.constants import (
+    MIXED_PLATFORMS,
+    MIXED_SYSTEMS,
+    NEW_SYSTEM_TITLE_BY_NAME,
     PROXY_CHILD_EVENTS,
     PROXY_LINES_PLACEHOLDER,
     PROXY_ROW_EVENTS,
+    SYSTEM_HINT,
 )
+from antidetect.gui.device import DeviceFields
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxy_children import ChildActions
@@ -31,7 +36,9 @@ from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import StickySessions
 from antidetect.store import ProxyPortsTakenError
 from antidetect.structures import (
+    BrowserKind,
     FamilyKind,
+    FingerprintPlatform,
     PastedProxy,
     Profile,
     ProxyChild,
@@ -404,6 +411,19 @@ class ProxiesPage(TablePage):
             ProxyPaste(self).render()
         self.add_dialog.open()
 
+    @staticmethod
+    def _determine_platform(
+        system: str,
+        index: int,
+    ) -> FingerprintPlatform | None:
+        """
+        Return the OS of a new profile, None for the one of this computer.
+        """
+        if system == MIXED_SYSTEMS:
+            return MIXED_PLATFORMS[index % len(MIXED_PLATFORMS)]
+
+        return FingerprintPlatform(system) if system else None
+
     def _create_profiles(
         self,
         form: ProxyForm,
@@ -420,11 +440,15 @@ class ProxiesPage(TablePage):
             for entry in preview.entries
         ] * int(form.profile_count or 1)
         proxy_by_profile: dict[str, str] = {}
-        for proxy_id in proxy_ids:
+        for index, proxy_id in enumerate(proxy_ids):
             draft: Profile = Profile(
                 name=self.store.generate_name((form.name_prefix or '').strip() or 'Profile'),
                 tags=form.tags,
                 browser=self.state.determine_default_browser(),
+                fingerprint_platform=self._determine_platform(
+                    system=form.system,
+                    index=index,
+                ),
                 proxy_id=proxy_id,
             )
             sticky: StickySessions = self.state.manager.sticky
@@ -454,11 +478,27 @@ class ProxiesPage(TablePage):
         noun: str = 'profile' if len(proxy_ids) == 1 else 'profiles'
         Toast.show(f'Created {len(proxy_ids)} {noun}.')
 
+    def _generate_system_hint(self, system: str, count: int) -> str:
+        """
+        Generate the systems of a mix and what sites can notice: '3 Windows, 2 macOS. Some …'.
+        """
+        if system != MIXED_SYSTEMS:
+            return SYSTEM_HINT if DeviceFields.is_other_platform(system) else ''
+
+        platforms: list[FingerprintPlatform | None] = [
+            self._determine_platform(system=system, index=index)
+            for index in range(count)
+        ]
+        mac_count: int = platforms.count(FingerprintPlatform.MACOS)
+
+        return f'{count - mac_count} Windows, {mac_count} macOS. {SYSTEM_HINT}'
+
     def _show_new_profiles(
         self,
         entries: list[ProxyEntry],
         form: ProxyForm,
         preview: IpPreview,
+        system_hint: ui.label,
         create_button: ui.button,
     ):
         """
@@ -481,6 +521,9 @@ class ProxiesPage(TablePage):
         noun: str = 'profile' if total == 1 else 'profiles'
         create_button.set_text(f'Create {total} {noun}')
         create_button.set_enabled(not left_count)
+        system_hint.set_text(
+            self._generate_system_hint(system=form.system, count=total),
+        )
 
     def _open_create_dialog(self):
         """
@@ -513,6 +556,20 @@ class ProxiesPage(TablePage):
                     ui.label('A number is added to each next one.').classes('hint')
                 with PropertySheet.add_row('Tags'):
                     tags_field.render()
+                with PropertySheet.add_row('System') as system_row:
+                    system_select: ui.select = ui.select(
+                        NEW_SYSTEM_TITLE_BY_NAME,
+                    )
+                    system_select.bind_value(form, 'system')
+                    PropertySheet.name_control(
+                        control=system_select,
+                        title='System',
+                    )
+                    system_hint: ui.label = ui.label().classes('hint')
+                    system_hint.props('role=status')
+                system_row.set_visibility(
+                    self.state.determine_default_browser() is BrowserKind.ABS,
+                )
                 preview.render()
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet('Cancel', on_click=dialog.close)
@@ -531,8 +588,10 @@ class ProxiesPage(TablePage):
             entries=entries,
             form=form,
             preview=preview,
+            system_hint=system_hint,
             create_button=create_button,
         )
+        system_select.on_value_change(lambda: show_profiles())
         if count_input:
             count_input.on_value_change(lambda: show_profiles())
         show_profiles()

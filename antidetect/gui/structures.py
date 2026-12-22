@@ -75,6 +75,7 @@ class ProxyForm:
     check_after_add: bool = True
     name_prefix: str = 'Profile'
     profile_count: float | None = 1
+    system: str = ''
     only_free_profiles: bool = True
     profile_tag: str | None = None
 

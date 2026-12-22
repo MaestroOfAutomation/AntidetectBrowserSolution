@@ -5,6 +5,7 @@ from antidetect.structures import (
     FamilyKind,
     FindingCode,
     FindingFix,
+    FingerprintPlatform,
     GuiTheme,
     HistoryChangeCode,
     HistoryEventKind,
@@ -148,6 +149,16 @@ ABS_UNSUPPORTED_ERROR = (
 FINGERPRINT_PLATFORM_TITLE_BY_NAME: dict[str, str] = {
     '': 'This computer',
     **PLATFORM_TITLE_BY_NAME,
+}
+MIXED_SYSTEMS = 'mix'
+MIXED_PLATFORMS: tuple[FingerprintPlatform, ...] = (
+    FingerprintPlatform.WINDOWS,
+    FingerprintPlatform.MACOS,
+    FingerprintPlatform.WINDOWS,
+)
+NEW_SYSTEM_TITLE_BY_NAME: dict[str, str] = {
+    **FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+    MIXED_SYSTEMS: 'Windows and macOS',
 }
 SYSTEM_HINT = 'Some sites can tell the real system from the network connection.'
 FINGERPRINT_CONFIG_PLACEHOLDER = '{"fonts": "all", "battery": "0.82,charging"}'

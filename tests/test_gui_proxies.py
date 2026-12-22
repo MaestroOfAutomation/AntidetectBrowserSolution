@@ -18,6 +18,7 @@ from antidetect.gui.structures import ProxyForm
 from antidetect.gui.widgets import ConfirmDialog, TagsField, Toast
 from antidetect.manager import ProfileManager
 from antidetect.structures import (
+    BrowserKind,
     GeoInfo,
     Profile,
     ProfileStatus,
@@ -398,9 +399,10 @@ async def test_create_from_parent(
     preview = IpPreview(state)
     with page.table:
         preview.render()
+        hint = ui.label()
         button = ui.button()
         dialog = ui.dialog()
-    page._show_new_profiles(entries=[entry], form=form, preview=preview, create_button=button)
+    page._show_new_profiles(entries=[entry], form=form, preview=preview, system_hint=hint, create_button=button)
     assert preview.label.text == text
     assert button.enabled is not text.startswith('No free port')
     if button.enabled:
@@ -447,3 +449,28 @@ async def test_new_profiles_with_same_exit(
     assert preview.label.text.startswith(warning or 'Each profile gets')
     preview.show(entries=entries, profile_count=0, left_count=0, owners=[])
     assert preview.label.text == ''
+
+
+@pytest.mark.parametrize(('system', 'hint', 'platforms'), [
+    ('', '', [None] * 5),
+    ('mix', '3 Windows, 2 macOS. ', ['windows', 'macos', 'windows', 'windows', 'macos']),
+])
+async def test_create_asks_for_system(state: GuiState, system: str, hint: str, platforms: list[str | None]):
+    """Система новых профилей: без выбора поле пустое, смесь говорит, сколько каких, и столько же создаёт."""
+    state.manager.store.settings.default_browser = BrowserKind.ABS
+    for index in range(5):
+        add_proxy(state, f'203.0.113.{index + 1}:8080')
+    page = ProxiesPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        page.table.selected = page.table.rows
+        with page.table:
+            page._open_create_dialog()
+        select = next(iter(user.find(kind=ui.select).elements))
+        hint_label = select.parent_slot.children[-1]
+        select.set_value(system)
+        assert hint_label.text.startswith(hint)
+        assert bool(hint_label.text) is bool(hint)
+        user.find(kind=ui.button, content='Create 5 profiles').click()
+        await asyncio.sleep(0.05)
+    assert [profile.fingerprint_platform for profile in state.manager.store.list_profiles()] == platforms
