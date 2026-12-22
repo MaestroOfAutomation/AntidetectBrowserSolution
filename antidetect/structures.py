@@ -9,7 +9,14 @@ from string import ascii_lowercase, digits
 from typing import Literal, NamedTuple, TypedDict
 from urllib.parse import quote
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    field_validator,
+    model_validator,
+)
 
 
 class BrowserKind(StrEnum):
@@ -880,6 +887,23 @@ class ProfileFields(BaseModel):
     )
     tags: list[str] | None = Field(default=None, examples=[['shop']])
     notes: str | None = Field(default=None, examples=['Paid until March'])
+
+    @model_validator(mode='before')
+    @classmethod
+    def drop_save_traffic(cls, fields: JsonValue | bytes) -> JsonValue | bytes:
+        """
+        Drop a 'save_traffic' that is off.
+        """
+        # 3.0.1 answers "save_traffic": "off" in the settings of every profile, and a script can
+        # send them back. A body without 'Content-Type: application/json' comes as bytes.
+        if not isinstance(fields, dict) or fields.get('save_traffic', '') not in ('off', None):
+            return fields
+
+        return {
+            field_name: value
+            for field_name, value in fields.items()
+            if field_name != 'save_traffic'
+        }
 
     @field_validator('timezone')
     @classmethod

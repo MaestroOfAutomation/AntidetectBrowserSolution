@@ -459,6 +459,21 @@ def test_unknown_parameter_answers_422(client, path: str, known: str):
     assert answer.json()['detail'][0]['msg'] == f'Unknown name. Known: {known}'
 
 
+@pytest.mark.parametrize(('level', 'status'), [('off', 200), (None, 200), ('careful', 422)])
+def test_settings_of_3_0_come_back(client, level: str | None, status: int):
+    """3.0.1 отдавала save_traffic в settings каждого профиля: сохранённые настройки с "off" годятся и сейчас."""
+    source = client.put('/api/profiles/shop-1', json={'language': 'fr-FR', 'notes': 'warm'}).json()
+    saved = source['settings'] | {'save_traffic': level}
+    answers = [
+        client.put('/api/profiles/shop-2', json=saved),
+        client.patch('/api/profiles/shop-1', json=saved),
+        client.post('/api/profiles', json={'name': 'shop-3'} | saved),
+    ]
+    assert [answer.status_code // 100 for answer in answers] == [status // 100] * 3
+    if status == 200:
+        assert [answer.json()['settings'] for answer in answers] == [source['settings']] * 3
+
+
 def test_clone_takes_settings(client):
     """Копия: настройки и прокси те же, seed свой, имя своё или следующее по счёту."""
     source = client.post('/api/profiles', json={'name': 'shop-1', 'os': 'windows', 'proxy': '203.0.113.10:1080'}).json()

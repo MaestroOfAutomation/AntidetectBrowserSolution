@@ -25,8 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Removed
 
 - **Proxy traffic**, the two modes that cut ads, pictures, web fonts and video: sites could see them, and
-  pages broke. Profiles that had one of them on load everything again. `save_traffic` is an error in the
-  library and in the local API now, take it out of your scripts. The app no longer uses the folder
+  pages broke. Profiles that had one of them on load everything again. Take `save_traffic` out of your
+  scripts: the library and the local API answer it with an error. The local API still takes settings that
+  3.0 saved with `"save_traffic": "off"`. The app no longer uses the folder
   `~/.antidetect-browser-solution/components`, you can delete it.
 
 ## [3.0.1] - 2026-12-22
