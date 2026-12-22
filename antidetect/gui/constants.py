@@ -66,6 +66,7 @@ STICKY_TEMPLATE_HINT = (
 )
 RENEWING_IP_TEXT = 'Taking a new IP…'
 DATA_CENTER_TEXT = 'data\u00a0center\u00a0IP'
+DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
 OLD_ABS_TEXT = 'Old abs build'
 OLD_ABS_TITLE = 'Runs on abs {old_version}, {new_version} is installed.'

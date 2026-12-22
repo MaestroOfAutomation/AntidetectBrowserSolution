@@ -2,6 +2,7 @@ from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
 from antidetect.constants import BROWSER_SHORT_TITLE_BY_KIND, OWN_EXIT_KINDS
 from antidetect.gui.constants import (
+    DEAD_PROXY_TEXT,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
     OLD_ABS_TEXT,
     OLD_ABS_TITLE,
@@ -200,6 +201,19 @@ class RowGenerator:
             'location_sort': '~',
         }
 
+    def _is_proxy_dead(self, profile: Profile) -> bool:
+        """
+        Check if the last check of the exit IP of a profile failed.
+        """
+        if self._find_session(profile):
+            return self.families.get_child(profile.profile_id).is_alive is False
+
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(
+            profile.proxy_id or '',
+        )
+
+        return bool(entry and entry.check and not entry.check.is_ok)
+
     def is_problem(self, profile: Profile) -> bool:
         """
         Check if a profile did not start, or its proxy is dead, deleted or gave it another IP.
@@ -210,18 +224,14 @@ class RowGenerator:
         if not profile.proxy_id:
             return False
 
-        entry: ProxyEntry | None = self.store.proxy_by_id.get(profile.proxy_id)
-        if not entry:
+        if profile.proxy_id not in self.store.proxy_by_id:
             return True
 
         news: ExitReport | None = self.state.find_exit_news(profile)
         if news and (news.needs_restart or news.state is ExitState.SILENT):
             return True
 
-        if self._find_session(profile):
-            return self.families.get_child(profile.profile_id).is_alive is False
-
-        return bool(entry.check and not entry.check.is_ok)
+        return self._is_proxy_dead(profile)
 
     @staticmethod
     def _generate_browser_title(profile: Profile) -> str:
@@ -264,6 +274,12 @@ class RowGenerator:
         reason: str = self.formatter.start_error(
             self.state.find_problem(profile_id),
         )
+        if (
+            self.state.manager.is_running(profile_id)
+            and self._is_proxy_dead(profile)
+            and not self.state.manager.is_proxy_changed(profile)
+        ):
+            reason = DEAD_PROXY_TEXT
 
         return {'reason': reason, 'reason_class': 'bad', 'reason_title': reason}
 

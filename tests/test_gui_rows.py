@@ -1,5 +1,6 @@
 import asyncio
 import sys
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -244,3 +245,31 @@ def test_old_abs_offers_restart(
     assert row.get('is_restart_offered', False) is bool(title)
     assert row['row_class'] == ('row-tall' if title else '')
     assert not rows.is_problem(profile)
+
+
+@pytest.mark.parametrize('sticky', [False, True])
+def test_open_profile_with_dead_proxy(state: GuiState, entry: ProxyEntry, sticky: bool):
+    """Почему страницы не открываются, сказано только у открытого профиля и только про прокси, через который он идёт."""
+    store = state.manager.store
+    profile = store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id, sticky_session=sticky))
+    proxy, _ = state.manager.determine_proxy(profile)
+    failed = ProxyCheck(is_ok=False, error='Connection refused')
+    rows = RowGenerator(state)
+
+    def get_reason() -> str:
+        saved = store.get_profile(profile.profile_id)
+
+        return rows.generate_profile_row(profile=saved, new_profile_id=None)['reason']
+
+    save_check = partial(state.manager.sticky.save_check, profile_id=profile.profile_id, proxy=proxy)
+    save_check(check=failed)
+    assert (get_reason(), rows.is_problem(profile)) == ('', True)
+    open_browser(state, profile, proxy=proxy)
+    assert get_reason().startswith('The proxy did not answer')
+    save_check(check=ProxyCheck(is_ok=True, geo=make_geo('198.51.100.7')))
+    assert get_reason() == ''
+    save_check(check=failed)
+    other = store.add_proxies(proxies=[store.parser.parse('203.0.113.9:1080')], tags=[])[0]
+    store.save_proxy_check(proxy_id=other.proxy_id, check=failed)
+    store.update_profile(profile_id=profile.profile_id, changes={'proxy_id': other.proxy_id})
+    assert get_reason() == ''

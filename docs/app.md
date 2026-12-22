@@ -227,8 +227,10 @@ host:10000-10099:user:pass        # a range of ports, one for each profile
 host:port:user:pass https://provider.example/rotate?key=...    # with a rotation link
 ```
 
-Before a start the proxy is checked through itself. A dead proxy stops the start. Google Chrome cannot
-log in to a SOCKS5 proxy, so a small local relay does it; abs logs in by itself.
+Before a start the proxy is checked through itself. When it does not answer and its place is not known yet,
+the start stops. Otherwise the browser opens with the last known place, and its row says that pages will not
+load until the proxy answers. Google Chrome cannot log in to a SOCKS5 proxy, so a small local relay does it;
+abs logs in by itself.
 
 ### One proxy for many profiles
 
