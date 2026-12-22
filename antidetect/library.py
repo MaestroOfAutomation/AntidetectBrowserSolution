@@ -63,7 +63,7 @@ from antidetect.page_world import PageWorldGuard
 from antidetect.proxy import ProxyParser
 from antidetect.relay import SocksRelay
 from antidetect.sticky import StickyLoginBuilder, StickySessions
-from antidetect.store import Store
+from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
@@ -520,7 +520,14 @@ class LibraryLaunch:
         if not self.store or not self.restore_tabs or not tabs:
             return
 
-        self.store.update_profile(profile_id=self.target.profile.profile_id, changes={'tabs': tabs})
+        try:
+            self.store.update_profile(
+                profile_id=self.target.profile.profile_id,
+                changes={'tabs': tabs},
+            )
+
+        except ProfileNotFoundError as error:
+            logger.warning('Tabs not saved', error=str(error))
 
     def attach_humanize(self, context: object):
         """

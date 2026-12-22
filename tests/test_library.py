@@ -195,6 +195,20 @@ def test_saved_tabs_only_on_request(tmp_path: Path, restore_tabs: bool, opened: 
     assert store.get_profile('work').tabs == expected_tabs
 
 
+def test_script_of_deleted_profile_ends(tmp_path: Path):
+    """Профиль удалили, пока скрипт работал: конец скрипта не падает, и профиль не возвращается."""
+    store = Store(tmp_path)
+    store.load()
+    profile = store.save_profile(Profile(name='work'))
+    launch = LibraryLaunch(profile='work', restore_tabs=True, data_path=tmp_path)
+    launch.resolve_target()
+    store.delete_profile(profile.profile_id)
+    launch.save_tabs(['https://script.example'])
+    launch.cleanup()
+    store.load()
+    assert not list((tmp_path / 'profiles').iterdir())
+
+
 def test_closed_tabs_named_after_2_10(tmp_path: Path):
     """Первый скрипт после 2.10 узнаёт, что вкладки больше не открываются сами, второй раз об этом не говорят."""
     store = Store(tmp_path)
