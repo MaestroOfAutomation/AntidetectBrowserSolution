@@ -20,7 +20,6 @@ jobs:
   # A merge that raises __version__ starts these checks twice, here and from release.yml.
   version:
     name: Version
-    if: github.event_name == 'push' && github.workflow == 'CI'
     runs-on: ubuntu-24.04
     outputs:
       is_new: ${{ steps.version.outputs.is_new }}
@@ -28,8 +27,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The condition is on the step: GitHub skips every job behind a skipped one, those of release.yml too.
       - name: Compare __version__ with the releases
         id: version
+        if: github.event_name == 'push' && github.workflow == 'CI'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -134,7 +135,7 @@ jobs:
   macos:
     name: Tests and installer on macos-15
     needs: [version, package]
-    if: ${{ !cancelled() && needs.version.outputs.is_new != 'true' }}
+    if: needs.version.outputs.is_new != 'true'
     runs-on: macos-15
     env:
       UV_FIND_LINKS: ${{ github.workspace }}/dist
