@@ -1,6 +1,7 @@
 import errno
 import json
 import os
+import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, tzinfo
@@ -501,7 +502,7 @@ def test_new_address_in_2_10_forgets_range(store: Store, tmp_path):
 
 
 def test_start_page_setting_is_optional(tmp_path):
-    """settings.json из 3.0 без настройки нового окна читается: окно открывает страницу профиля."""
+    """settings.json из 3.0.1 без настройки нового окна читается: окно открывает страницу профиля."""
     (tmp_path / 'settings.json').write_text('{"restore_tabs": false}', encoding='utf-8')
     settings = open_store(tmp_path).settings
     assert (settings.restore_tabs, settings.start_page, settings.start_urls) == (False, StartPageKind.PROFILE, [])
@@ -591,10 +592,10 @@ def make_old_folder(path: Path) -> dict[str, str]:
 
 
 def test_first_start_of_release_copies_files(tmp_path, monkeypatch: pytest.MonkeyPatch):
-    """Перед первым стартом 3.0 файлы 2.10 копируются один раз, перед стартом 3.1 — ещё раз, для 3.1.1 уже нет."""
+    """Перед первым стартом каждой новой версии файлы копируются один раз, перед возвратом на старую нет."""
     old_files = make_old_folder(tmp_path)
     (tmp_path / 'proxies.json').chmod(0o600)
-    for version in ('3.0.0', '3.0.0', '3.1.0', '3.1.1', '3.0.5'):
+    for version in ('3.0.0', '3.0.0', '3.0.2', '3.1.0', '3.0.5'):
         monkeypatch.setattr('antidetect.__version__', version)
         open_store(tmp_path)
     backup_path = tmp_path / 'backups' / 'before-3.0.0'
@@ -606,7 +607,11 @@ def test_first_start_of_release_copies_files(tmp_path, monkeypatch: pytest.Monke
     # Пароли прокси в копии открыты не шире, чем в самом файле.
     assert (backup_path / 'proxies.json').stat().st_mode == (tmp_path / 'proxies.json').stat().st_mode
     assert str(tmp_path) in (backup_path / 'README.txt').read_text(encoding='utf-8')
-    assert sorted(path.name for path in (tmp_path / 'backups').iterdir()) == ['before-3.0.0', 'before-3.1.0']
+    old_version_by_copy = {
+        path.parent.name: re.search(r'antidetect==(\S+)', path.read_text(encoding='utf-8'))[1]
+        for path in (tmp_path / 'backups').glob('*/README.txt')
+    }
+    assert old_version_by_copy == {'before-3.0.0': '2.10.0', 'before-3.0.2': '3.0.0', 'before-3.1.0': '3.0.2'}
 
 
 def test_update_is_new_until_user_knows(tmp_path, monkeypatch: pytest.MonkeyPatch):

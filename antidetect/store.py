@@ -539,7 +539,7 @@ class Store:
 
     def _load_version(self) -> FolderVersion:
         """
-        Load the newest version that has opened the folder, '0' before 3.0.
+        Load the newest version that has opened the folder, '2.10.0' before 3.0.
         """
         try:
             return FolderVersion.model_validate_json(
@@ -562,7 +562,7 @@ class Store:
             text=folder_version.model_dump_json(),
         )
 
-    def _back_up(self, records: list[Path]):
+    def _back_up(self, records: list[Path], old_version: str):
         """
         Copy the JSON files into backups/before-3.0.0 with a note how to return them.
         """
@@ -573,6 +573,7 @@ class Store:
             shutil.copy2(path, copy_path)
         readme: str = BACKUP_README.format(
             version=antidetect.__version__,
+            old_version=old_version,
             data_path=self.data_path,
         )
         (backup_path / BACKUP_README_FILE).write_text(readme, encoding='utf-8')
@@ -580,25 +581,23 @@ class Store:
 
     def _start_version(self):
         """
-        Mark the folder with a newer version, copy the JSON files first when 3.0 becomes 3.1.
+        Mark the folder with a newer version, copy the JSON files first.
         """
         current: tuple[int, ...] = self._parse_version(antidetect.__version__)
         if current <= self._parse_version(self._load_version().version):
             return
 
         with self._lock(PROFILES_LOCK_FILE):
-            saved: tuple[int, ...] = self._parse_version(
-                self._load_version().version,
-            )
-            if current <= saved:
+            saved_version: str = self._load_version().version
+            if current <= self._parse_version(saved_version):
                 return
 
             records: list[Path] = [
                 *self.data_path.glob('*.json'),
                 *self.profiles_path.glob('*/*.json'),
             ]
-            if records and current[:2] > saved[:2]:
-                self._back_up(records)
+            if records:
+                self._back_up(records=records, old_version=saved_version)
             self._save_version(is_announced=not records)
 
     def find_newer_version(self) -> str | None:

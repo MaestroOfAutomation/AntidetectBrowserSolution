@@ -105,7 +105,7 @@ wrong with the profiles after the update:
 
 1. Quit the app.
 2. Copy everything from this folder into {data_path}, over the files there.
-3. Install the version that you had, such as: uv tool install antidetect==2.10.0
+3. Install the version that you had, such as: uv tool install antidetect=={old_version}
 
 Cookies and other data of the browsers are not in this copy. They stay in their folders.
 

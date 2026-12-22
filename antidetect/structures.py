@@ -1109,7 +1109,7 @@ class FolderVersion(BaseModel):
     """
     Newest version of the app that has opened a data folder.
     """
-    version: str = '0'
+    version: str = '2.10.0'
     is_announced: bool = True
 
 
