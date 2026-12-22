@@ -6,7 +6,9 @@ from time import monotonic
 
 from loguru import logger
 from patchright.async_api import (
+    Browser,
     BrowserContext,
+    CDPSession,
     Error as PlaywrightError,
     Page,
     Playwright,
@@ -289,6 +291,44 @@ class Launcher:
 
             session.failed_url_by_page.pop(page)
 
+    async def _load_extensions(self, session: BrowserSession):
+        """
+        Load the unpacked extensions that the browser did not take from its switch.
+        """
+        if not session.plan.extension_paths:
+            return
+
+        browser: Browser = session.context.browser
+        devtools: CDPSession = await browser.new_browser_cdp_session()
+        try:
+            listed: dict = await devtools.send('Extensions.getExtensions')
+
+        except PlaywrightError as error:
+            # Google Chrome before 149 answers 'Method not available.', its switch took them all.
+            logger.warning('Extensions of the browser not listed', error=error.message)
+            return
+
+        missing_paths: list[str] = self.setup.list_missing_extensions(
+            plan=session.plan,
+            listed=listed,
+        )
+        error_by_path: dict[str, str] = {}
+        for path in missing_paths:
+            try:
+                await devtools.send('Extensions.loadUnpacked', {'path': path})
+
+            except PlaywrightError as error:
+                error_by_path[path] = error.message
+
+        await devtools.detach()
+        session.warnings += self.setup.generate_extension_warnings(
+            error_by_path,
+        )
+        session.plan = self.setup.drop_extensions(
+            plan=session.plan,
+            failed_paths=list(error_by_path),
+        )
+
     @staticmethod
     async def _stop_late_driver(start: asyncio.Task[Playwright]):
         """
@@ -476,6 +516,7 @@ class Launcher:
             proxy_check=proxy_check,
         )
         try:
+            await self._load_extensions(session)
             if plan.cdp:
                 session.cdp_url = await self.read_cdp_url(user_data_dir)
 

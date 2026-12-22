@@ -3,6 +3,7 @@ import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from patchright.async_api import Error as PlaywrightError
@@ -30,6 +31,36 @@ class FakePage:
     async def bring_to_front(self):
         """Вкладку закрыли раньше, чем она получила фокус."""
         raise PlaywrightError('Target page, context or browser has been closed')
+
+
+class FakeDevtools:
+    """DevTools браузера, который взял из ключа только папку own, а broken не грузит и командой."""
+
+    def __init__(self, own_path: Path, has_commands: bool):
+        self.own_path = own_path
+        self.has_commands = has_commands
+        self.is_detached = False
+
+    def new_browser_cdp_session(self):
+        """Сам себе браузер."""
+        return self
+
+    def send(self, method: str, parameters: dict | None = None) -> dict:
+        """Отвечает на команды про расширения, как Chrome."""
+        if not self.has_commands:
+            raise PlaywrightError(f'CDPSession.send: Protocol error ({method}): Method not available.')
+
+        if method == 'Extensions.getExtensions':
+            return {'extensions': [{'path': str(self.own_path)}]}
+
+        if parameters['path'].endswith('broken'):
+            raise PlaywrightError(f'CDPSession.send: Protocol error ({method}): Manifest is not valid JSON.')
+
+        return {'id': 'mdhk'}
+
+    def detach(self):
+        """Запоминает, что сессию закрыли."""
+        self.is_detached = True
 
 
 class FakePlaywright:
@@ -218,9 +249,59 @@ async def test_cancelled_start_stops_driver(monkeypatch: pytest.MonkeyPatch, can
     assert playwright.is_stopped
 
 
+@pytest.mark.parametrize(
+    ('has_commands', 'folder_names', 'warnings'),
+    [
+        (
+            True,
+            ['own', 'a,b'],
+            ['The extension broken did not load, fix its folder or delete it. Chrome says: Manifest is not valid JSON.'],
+        ),
+        (False, ['own', 'a,b', 'broken'], []),
+    ],
+)
+@pytest.mark.parametrize('is_async', [True, False])
+async def test_extensions_left_go_through_devtools(
+    tmp_path: Path,
+    is_async: bool,
+    has_commands: bool,
+    folder_names: list[str],
+    warnings: list[str],
+):
+    """Папки, которые ключ не загрузил, грузит DevTools. Причина отказа — в предупреждении, а Chrome без этих команд запускается как раньше."""
+    devtools = FakeDevtools(own_path=tmp_path / 'own', has_commands=has_commands)
+    plan = ChromeSetup(Settings()).generate_plan(
+        profile=Profile(name='Shop', browser=BrowserKind.CHROMIUM),
+        user_data_dir=tmp_path,
+        proxy=None,
+        browser_proxy=None,
+        geo=None,
+        headless=False,
+        cdp=False,
+        extension_paths=[str(tmp_path / name) for name in ('own', 'a,b', 'broken')],
+    )
+    caught = []
+    if is_async:
+        browser = SimpleNamespace(new_browser_cdp_session=AsyncMock(return_value=SimpleNamespace(
+            send=AsyncMock(side_effect=devtools.send),
+            detach=AsyncMock(side_effect=devtools.detach),
+        )))
+        session = SimpleNamespace(plan=plan, context=SimpleNamespace(browser=browser), warnings=caught)
+        await Launcher(Settings())._load_extensions(session)
+    else:
+        session = Antidetect(browser='chromium', user_data_dir=tmp_path)
+        session.plan, session.context = plan, SimpleNamespace(browser=devtools)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(session, '_warn_about_browser', caught.extend)
+            session._load_extensions(ChromeSetup(Settings()))
+    assert [Path(path).name for path in session.plan.extension_paths] == folder_names
+    assert caught == warnings
+    assert devtools.is_detached is has_commands
+
+
 async def test_warning_as_error_closes_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Предупреждения включены как ошибки: браузер, который уже открыт, закрывается."""
-    session = SimpleNamespace(plan=None)
+    session = SimpleNamespace(plan=None, warnings=[])
     closed = []
 
     async def launch(*_, **__):

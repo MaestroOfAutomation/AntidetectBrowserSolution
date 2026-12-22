@@ -124,26 +124,86 @@ def test_webrtc_preference_by_policy(
     assert preferences['webrtc']['ip_handling_policy'] == ip_handling_policy
 
 
+def list_extension_args(plan: LaunchPlan) -> list[str]:
+    """Ключи запуска, которые грузят папки расширений."""
+    names = ('--load-extension', '--disable-extensions-except', '--noerrdialogs')
+
+    return [arg for arg in ChromeSetup(Settings()).generate_args(plan) if arg.startswith(names)]
+
+
 @pytest.mark.parametrize(
-    ('browser', 'has_feature_switch'),
+    ('browser', 'switch', 'has_feature_switch'),
     [
-        (BrowserKind.CHROME, True),
-        (BrowserKind.CHROMIUM, False),
-        (BrowserKind.ABS, False),
+        (BrowserKind.CHROME, '--disable-extensions-except', True),
+        (BrowserKind.CHROMIUM, '--load-extension', False),
+        (BrowserKind.ABS, '--load-extension', False),
     ],
 )
-def test_extension_switches_by_browser(tmp_path: Path, browser: BrowserKind, has_feature_switch: bool):
-    """Папку расширений грузит --disable-extensions-except, Google Chrome — ещё и с выключенной фичей."""
+def test_extension_switches_by_browser(tmp_path: Path, browser: BrowserKind, switch: str, has_feature_switch: bool):
+    """Google Chrome берёт папки расширений ключом, который выключает остальные расширения, и только без своей фичи. Окно об ошибке расширения остановило бы запуск."""
     plan = make_plan(
         tmp_path,
         Profile(name='Shop', browser=browser),
         extension_paths=['/ext/a', '/ext/b'],
     )
-    args = ChromeSetup(Settings()).generate_args(plan)
-    assert '--disable-extensions-except=/ext/a,/ext/b' in args
-    switches = [arg for arg in args if arg.startswith('--disable-features=')]
+    assert list_extension_args(plan) == [f'{switch}=/ext/a,/ext/b', '--noerrdialogs']
+    switches = [arg for arg in ChromeSetup(Settings()).generate_args(plan) if arg.startswith('--disable-features=')]
     assert len(switches) == 1
     assert (EXTENSIONS_FEATURE in switches[0]) is has_feature_switch
+
+
+@pytest.mark.parametrize(
+    ('browser', 'folder', 'switch_folder'),
+    [
+        (BrowserKind.CHROME, '/ext/a,b', None),
+        (BrowserKind.CHROMIUM, '/ext/a,b', '/ext/c'),
+        (BrowserKind.ABS, '/ext/a,b', '/ext/c'),
+    ],
+)
+def test_comma_keeps_extension_out_of_switch(tmp_path: Path, browser: BrowserKind, folder: str, switch_folder: str | None):
+    """Папку с запятой в пути Chrome читает как две. Её загрузит DevTools, а у Google Chrome — и остальные: его ключ выключил бы их."""
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), extension_paths=[folder, '/ext/c'])
+    expected = [f'--load-extension={switch_folder}', '--noerrdialogs'] if switch_folder else []
+    assert list_extension_args(plan) == expected
+
+
+@pytest.mark.parametrize(
+    ('file_name', 'record', 'has_switch'),
+    [
+        ('Preferences', {'location': 1, 'creation_flags': 9}, False),
+        ('Secure Preferences', {'location': 4, 'creation_flags': 1}, False),
+        ('Secure Preferences', {'location': 4, 'creation_flags': (1 << 15) | 1}, True),
+        ('Secure Preferences', {'location': 1, 'was_installed_by_default': True}, True),
+        ('Preferences', {'location': 5}, True),
+    ],
+)
+def test_person_extensions_keep_working(tmp_path: Path, file_name: str, record: dict, has_switch: bool):
+    """В профиле есть расширения из Chrome Web Store или «Load unpacked»: ключ Google Chrome выключил бы их, поэтому папки грузит DevTools. Его прошлые расширения и поставленные самим Chrome не в счёт."""
+    write_browser_files(tmp_path, 'Local State', 'Default/Preferences')
+    preferences = {'extensions': {'settings': {'mdhk': record}}}
+    (tmp_path / 'Default' / file_name).write_text(json.dumps(preferences), encoding='utf-8')
+    plan = make_plan(tmp_path, Profile(name='Shop'), extension_paths=['/ext/a'])
+    assert bool(list_extension_args(plan)) is has_switch
+
+
+def test_old_chrome_takes_switch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """В Google Chrome до 149 DevTools не грузит расширения, остаётся только ключ."""
+    monkeypatch.setattr(ChromeSetup, '_find_chrome_version', lambda _: (148, 0, 7778, 96))
+    plan = make_plan(tmp_path, Profile(name='Shop'), extension_paths=['/ext/a,b', '/ext/c'])
+    assert list_extension_args(plan) == ['--disable-extensions-except=/ext/c', '--noerrdialogs']
+
+
+def test_missing_extensions_reported(tmp_path: Path):
+    """В плане остаются только загруженные папки, а о незагруженной сказано, почему и что делать."""
+    plan = make_plan(tmp_path, Profile(name='Shop'), extension_paths=[str(tmp_path / 'own'), str(tmp_path / 'broken')])
+    listed = {'extensions': [{'name': 'Own', 'path': str(tmp_path / 'other' / '..' / 'own'), 'enabled': True}]}
+    missing_paths = ChromeSetup.list_missing_extensions(plan=plan, listed=listed)
+    assert missing_paths == [str(tmp_path / 'broken')]
+    assert ChromeSetup.drop_extensions(plan=plan, failed_paths=missing_paths).extension_paths == [str(tmp_path / 'own')]
+    error_text = 'CDPSession.send: Protocol error (Extensions.loadUnpacked): Manifest file is missing or unreadable'
+    assert ChromeSetup.generate_extension_warnings({missing_paths[0]: error_text}) == [
+        'The extension broken did not load, fix its folder or delete it. Chrome says: Manifest file is missing or unreadable',
+    ]
 
 
 @pytest.mark.parametrize(

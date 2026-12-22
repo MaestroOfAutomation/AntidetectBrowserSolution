@@ -1014,6 +1014,22 @@ EXTENSION_WARNING_BY_PERMISSION: dict[str, str] = {
         'Remove it or start without extensions'
     ),
 }
+EXTENSION_FAILED_WARNING = (
+    'The extension {name} did not load, fix its folder or delete it. Chrome says: {reason}'
+)
+# Google Chrome ignores --load-extension. Its switch turns off all other extensions: those of the
+# Chrome Web Store and those of DevTools.
+EXTENSION_SWITCH_BY_BROWSER: dict[BrowserKind, str] = {
+    BrowserKind.CHROME: '--disable-extensions-except',
+    BrowserKind.CHROMIUM: '--load-extension',
+    BrowserKind.ABS: '--load-extension',
+}
+# An older Google Chrome answers 'Method not available.' to Extensions.loadUnpacked.
+EXTENSION_COMMANDS_VERSION: tuple[int, ...] = (149,)
+# "location" of an extension in the files of Chrome: 1 of the Chrome Web Store, 4 'Load unpacked'.
+PERSON_EXTENSION_LOCATIONS: frozenset[int] = frozenset({1, 4})
+# "creation_flags" of an extension that came with Extensions.loadUnpacked, its "location" is 4 too.
+DEVTOOLS_EXTENSION_FLAG: int = 1 << 15
 EXTENSIONS_EXCEPT_FEATURE = 'DisableDisableExtensionsExceptCommandLineSwitch'
 # With this feature VideoFrame.timestamp of a camera or a WebRTC track is the uptime of the
 # computer, in microseconds: every profile gives a site the same time of the last boot.

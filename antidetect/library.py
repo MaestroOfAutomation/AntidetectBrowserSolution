@@ -15,8 +15,10 @@ from typing import ClassVar, NamedTuple
 from loguru import logger
 from patchright.async_api import BrowserContext, Page
 from patchright.sync_api import (
+    Browser as SyncBrowser,
     BrowserContext as SyncBrowserContext,
     BrowserType as SyncBrowserType,
+    CDPSession as SyncCDPSession,
     Error as SyncPlaywrightError,
     Page as SyncPage,
     Playwright as SyncPlaywright,
@@ -234,11 +236,11 @@ class LibraryLaunch:
         return platform
 
     @staticmethod
-    def _warn_about_browser(plan: LaunchPlan):
+    def _warn_about_browser(browser_warnings: list[str]):
         """
-        Warn about what sites can notice about the browser.
+        Warn about what sites can notice about the browser and extensions that did not load.
         """
-        for warning in ChromeSetup.list_warnings(plan):
+        for warning in browser_warnings:
             warnings.warn(warning, stacklevel=4)
 
     @staticmethod
@@ -583,7 +585,7 @@ class AsyncAntidetect(LibraryLaunch):
 
         self.plan = self.session.plan
         try:
-            self._warn_about_browser(self.plan)
+            self._warn_about_browser(self.session.warnings)
             self._warn_about_device(self.plan)
             self.attach_humanize(self.session.context)
             self.save_start(
@@ -738,10 +740,48 @@ class Antidetect(LibraryLaunch):
             proxied_udp=proxied_udp,
             real_focus=self.real_focus,
         )
-        self._warn_about_browser(plan)
+        self._warn_about_browser(setup.list_warnings(plan))
         self._warn_about_device(plan)
 
         return plan
+
+    def _load_extensions(self, setup: ChromeSetup):
+        """
+        Load the unpacked extensions that the browser did not take from its switch.
+        """
+        if not self.plan.extension_paths:
+            return
+
+        browser: SyncBrowser = self.context.browser
+        devtools: SyncCDPSession = browser.new_browser_cdp_session()
+        try:
+            listed: dict = devtools.send('Extensions.getExtensions')
+
+        except SyncPlaywrightError as error:
+            # Google Chrome before 149 answers 'Method not available.', its switch took them all.
+            logger.warning('Extensions of the browser not listed', error=error.message)
+            return
+
+        missing_paths: list[str] = setup.list_missing_extensions(
+            plan=self.plan,
+            listed=listed,
+        )
+        error_by_path: dict[str, str] = {}
+        for path in missing_paths:
+            try:
+                devtools.send('Extensions.loadUnpacked', {'path': path})
+
+            except SyncPlaywrightError as error:
+                error_by_path[path] = error.message
+
+        devtools.detach()
+        self._warn_about_browser(
+            setup.generate_extension_warnings(error_by_path),
+        )
+        self.plan = setup.drop_extensions(
+            plan=self.plan,
+            failed_paths=list(error_by_path),
+        )
 
     def _keep_session_cookies(self):
         """
@@ -848,6 +888,7 @@ class Antidetect(LibraryLaunch):
             raise
 
         try:
+            self._load_extensions(setup)
             self.attach_humanize(self.context)
             chrome_version: str = self.context.browser.version
             self.save_start(

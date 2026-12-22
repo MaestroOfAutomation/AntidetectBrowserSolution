@@ -44,10 +44,14 @@ from antidetect.constants import (
     COUNTRY_ARG,
     CPU_TIER_PREFERENCE,
     DATABASE_LOCKS_PATTERN,
+    DEVTOOLS_EXTENSION_FLAG,
     DNS_UPGRADE_FEATURE,
     DRIVER_FEATURE,
     EDITING_ARG_BY_PLATFORM,
+    EXTENSION_COMMANDS_VERSION,
+    EXTENSION_FAILED_WARNING,
     EXTENSION_PROXY_PERMISSION,
+    EXTENSION_SWITCH_BY_BROWSER,
     EXTENSION_WARNING_BY_PERMISSION,
     EXTENSIONS_EXCEPT_FEATURE,
     FIELD_TRIALS,
@@ -73,6 +77,7 @@ from antidetect.constants import (
     PAINT_HOLDING_FEATURE,
     PATCHRIGHT_FEATURES_END,
     PATCHRIGHT_FEATURES_START,
+    PERSON_EXTENSION_LOCATIONS,
     PLATFORM_TITLE_BY_NAME,
     REMOVED_DEFAULT_ARGS,
     RESOLVER_RULES_ARG,
@@ -1198,8 +1203,7 @@ class ChromeSetup:
         # brings the real one back.
         if not is_native or 'clock' in str(own_surfaces).lower():
             features.append(UPTIME_FEATURE)
-        # Google Chrome 158 ignores --load-extension. --disable-extensions-except loads the folders
-        # once this feature is off.
+        # Google Chrome loads the folders of --disable-extensions-except once this feature is off.
         if plan.extension_paths and plan.profile.browser is BrowserKind.CHROME:
             features.append(EXTENSIONS_EXCEPT_FEATURE)
         if plan.browser_proxy and plan.profile.browser is BrowserKind.ABS:
@@ -1238,6 +1242,98 @@ class ChromeSetup:
 
         return (width, height) == plan.window
 
+    @staticmethod
+    def _has_person_extensions(user_data_dir: Path) -> bool:
+        """
+        Check if a person added extensions to a profile inside its browser.
+        """
+        records: list[dict] = []
+        # Chrome on Linux keeps them in Preferences, on macOS and Windows in the signed file.
+        for file_name in ('Preferences', 'Secure Preferences'):
+            path: Path = user_data_dir / 'Default' / file_name
+            try:
+                preferences: dict = json.loads(path.read_text(encoding='utf-8'))
+
+            except (OSError, ValueError):
+                continue
+
+            # {"location": 1, "creation_flags": 9, "was_installed_by_default": false, ...} by id.
+            records += preferences.get('extensions', {}).get('settings', {}).values()
+
+        return any(
+            record.get('location') in PERSON_EXTENSION_LOCATIONS
+            and not record.get('creation_flags', 0) & DEVTOOLS_EXTENSION_FLAG
+            and not record.get('was_installed_by_default')
+            for record in records
+        )
+
+    def _list_switch_extensions(self, plan: LaunchPlan) -> list[str]:
+        """
+        Return the folders of unpacked extensions that go into a switch, DevTools loads the others.
+        """
+        # Chrome reads '/ext/a,b' as two folders.
+        paths: list[str] = [path for path in plan.extension_paths if ',' not in path]
+        if not paths or plan.profile.browser is not BrowserKind.CHROME:
+            return paths
+
+        version: tuple[int, ...] | None = self._find_chrome_version()
+        if version and version < EXTENSION_COMMANDS_VERSION:
+            return paths
+
+        is_alone: bool = (
+            paths == plan.extension_paths
+            and not self._has_person_extensions(plan.user_data_dir)
+        )
+
+        return paths if is_alone else []
+
+    @staticmethod
+    def list_missing_extensions(plan: LaunchPlan, listed: dict) -> list[str]:
+        """
+        Return the folders of unpacked extensions that DevTools does not list.
+        """
+        # {"extensions": [{"name": "Own", "path": "/ext/a", "enabled": true, ...}]}
+        loaded_paths: set[Path] = {
+            Path(extension['path']).resolve()
+            for extension in listed['extensions']
+        }
+
+        return [
+            path
+            for path in plan.extension_paths
+            if Path(path).resolve() not in loaded_paths
+        ]
+
+    @staticmethod
+    def drop_extensions(
+        plan: LaunchPlan,
+        failed_paths: list[str],
+    ) -> LaunchPlan:
+        """
+        Return the plan without the folders of extensions that did not load.
+        """
+        loaded_paths: list[str] = [
+            path
+            for path in plan.extension_paths
+            if path not in failed_paths
+        ]
+
+        return plan._replace(extension_paths=loaded_paths)
+
+    @staticmethod
+    def generate_extension_warnings(error_by_path: dict[str, str]) -> list[str]:
+        """
+        Generate the warnings about extensions that did not load.
+        """
+        # 'CDPSession.send: Protocol error (Extensions.loadUnpacked): Manifest is not valid JSON.'
+        return [
+            EXTENSION_FAILED_WARNING.format(
+                name=Path(path).name,
+                reason=error_text.rpartition('(Extensions.loadUnpacked): ')[2],
+            )
+            for path, error_text in error_by_path.items()
+        ]
+
     def generate_args(self, plan: LaunchPlan) -> list[str]:
         """
         Generate Chrome switches of a launch.
@@ -1262,12 +1358,12 @@ class ChromeSetup:
         # --disable-blink-features=AutomationControlled and --no-sandbox, both raise it.
         if self.is_test_type_needed(plan):
             args.append('--test-type')
-        if plan.extension_paths:
-            joined_paths: str = ','.join(plan.extension_paths)
-            args += [
-                f'--disable-extensions-except={joined_paths}',
-                f'--load-extension={joined_paths}',
-            ]
+        switch_paths: list[str] = self._list_switch_extensions(plan)
+        if switch_paths:
+            switch: str = EXTENSION_SWITCH_BY_BROWSER[plan.profile.browser]
+            args.append(f'{switch}={",".join(switch_paths)}')
+            # Chrome waits at its start until a person closes 'Extension error' about a folder.
+            args.append('--noerrdialogs')
         field_trials: list[FieldTrial] = self._list_field_trials(plan)
         enabled_features: list[str] = self.determine_enabled_features(
             plan=plan,
