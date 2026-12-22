@@ -646,6 +646,8 @@ class GuiServer:
         )
         # Workaround: the window of pywebview drops every file that a page saves.
         app.native.settings['ALLOW_DOWNLOADS'] = True
+        # Workaround: pywebview turns the selection of text off: 'body {user-select: none}'.
+        app.native.window_args['text_select'] = True
         ui.run(
             host=host,
             port=self.api_port,

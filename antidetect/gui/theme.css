@@ -342,6 +342,8 @@ tr:hover .tag { background: var(--bg); }
 .nicegui-code .nicegui-code-copy { top: 0; right: 4px; opacity: 1; color: var(--text-2); background: transparent; }
 .nicegui-code { width: 100%; background: var(--bg-side); border: 1px solid var(--line); box-shadow: none;
                 border-radius: 6px; font-size: 12px; }
+.copy-line { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 0 4px 0 12px;
+             background: var(--bg-side); border: 1px solid var(--line); border-radius: 6px; }
 .nicegui-log, .nicegui-log * { white-space: pre-wrap; overflow-wrap: anywhere; }
 .nicegui-log { flex: 1 1 0; height: auto; margin: 0 16px 16px; width: calc(100% - 32px); background: var(--bg-side); outline: none; }
 .q-tab-panel > .notice-bar { flex: none; margin: 0 16px 8px; width: calc(100% - 32px); }

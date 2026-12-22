@@ -3,11 +3,11 @@ Open a profile whose proxy can be down: try again with pauses, then take the nex
 
 pip install playwright requests
 """
+import asyncio
 import os
-import time
 
 import requests
-from playwright.sync_api import Browser, Error, Playwright, sync_playwright
+from playwright.async_api import Browser, Error, Playwright, async_playwright
 
 HOST = '127.0.0.1:8188'
 HEADERS = {'X-Token': os.environ.get('ANTIDETECT_TOKEN', '')}
@@ -33,7 +33,7 @@ def call(method: str, path: str, **options) -> dict:
     return answer.json()
 
 
-def open_profile(playwright: Playwright) -> Browser:
+async def open_profile(playwright: Playwright) -> Browser:
     """
     Return the browser behind the first proxy that works.
     """
@@ -42,9 +42,9 @@ def open_profile(playwright: Playwright) -> Browser:
         if profile['needs_restart']:  # an open browser keeps its old proxy
             call('POST', f'/api/profiles/{PROFILE}/stop')
         for pause_s in PAUSES_S:
-            time.sleep(pause_s)
+            await asyncio.sleep(pause_s)
             try:
-                return playwright.chromium.connect_over_cdp(
+                return await playwright.chromium.connect_over_cdp(
                     f'ws://{HOST}/cdp/{PROFILE}?start=true&headless=true&stop=true',
                     headers=HEADERS,
                     timeout=120_000,
@@ -60,9 +60,16 @@ def open_profile(playwright: Playwright) -> Browser:
     raise SystemExit('No proxy of the list works')
 
 
-with sync_playwright() as playwright:
-    browser = open_profile(playwright)
-    page = browser.contexts[0].new_page()
-    page.goto('https://example.com')
-    print(page.title())
-    browser.close()
+async def main():
+    """
+    Open a page behind a proxy that works.
+    """
+    async with async_playwright() as playwright:
+        browser = await open_profile(playwright)
+        page = await browser.contexts[0].new_page()
+        await page.goto('https://example.com')
+        print(await page.title())
+        await browser.close()
+
+
+asyncio.run(main())

@@ -288,16 +288,13 @@ USED_DEVICES_TEXT = (
 )
 FEW_DEVICES_TEXT = 'This computer has new devices for {count} of these profiles.'
 CHROME_LEFT_TEXT = 'Not in the list: {count} on Chrome or Chromium, they always show this computer.'
-CONNECT_START_TEXT = (
-    'The script starts the profile and closes it at the end. A profile that is open already stays '
-    'open.'
+CDP_ADDRESS = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true'
+CDP_ADDRESS_HINT = (
+    'The profile opens when a script connects and closes when it leaves. One that was open before '
+    'stays open. Pages do not see the script, with the debugging port of Chrome they do.'
 )
-CONNECT_STOP_TEXT = 'The profile is open now without a CDP port. Stop it before you run the script.'
+CONNECT_STOP_TEXT = 'The profile is open now without a CDP port. Stop it before you connect.'
 CONNECT_TOKEN_TEXT = 'This app has a token: set ANTIDETECT_TOKEN before you run the script.'
-CONNECT_HIDDEN_TEXT = (
-    'This address hides from pages that a script is connected. The debugging port of Chrome does '
-    'not.'
-)
 NO_WINDOW_TEXT = (
     "In a window sites see the screen of this computer, without one the profile's own. Use one way "
     'for one account.'
@@ -314,38 +311,27 @@ EXAMPLE_BY_CLIENT: dict[str, ScriptExample] = {
         language='python',
         code="""\
 # pip install playwright
+import asyncio
 import os
 
-from playwright.sync_api import sync_playwright
+from playwright.async_api import async_playwright
 
 ADDRESS = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true'
 HEADERS = {'X-Token': os.environ.get('ANTIDETECT_TOKEN', '')}
 
-with sync_playwright() as playwright:
-    browser = playwright.chromium.connect_over_cdp(ADDRESS, headers=HEADERS, timeout=120_000)
-    page = browser.contexts[0].new_page()  # this context has the cookies of the profile
-    page.goto('https://example.com')
-    print(page.title())
-    browser.close()
-""",
-    ),
-    'Patchright': ScriptExample(
-        language='python',
-        code="""\
-# pip install patchright
-import os
 
-from patchright.sync_api import sync_playwright
+async def main():
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.connect_over_cdp(
+            ADDRESS, headers=HEADERS, timeout=120_000,
+        )
+        page = await browser.contexts[0].new_page()  # this context has the cookies of the profile
+        await page.goto('https://example.com')
+        print(await page.title())
+        await browser.close()
 
-ADDRESS = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true'
-HEADERS = {'X-Token': os.environ.get('ANTIDETECT_TOKEN', '')}
 
-with sync_playwright() as playwright:
-    browser = playwright.chromium.connect_over_cdp(ADDRESS, headers=HEADERS, timeout=120_000)
-    page = browser.contexts[0].new_page()  # this context has the cookies of the profile
-    page.goto('https://example.com')
-    print(page.title())
-    browser.close()
+asyncio.run(main())
 """,
     ),
     'Playwright for Node': ScriptExample(

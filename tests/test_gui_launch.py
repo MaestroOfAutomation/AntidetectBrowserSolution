@@ -826,14 +826,17 @@ def test_answers_are_closed_to_foreign_sites(tmp_path: Path, monkeypatch: pytest
     assert fake_ui.run.call_args.kwargs['headers'] == [('Cross-Origin-Resource-Policy', 'same-site')]
 
 
-def test_window_of_app_saves_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Окно pywebview без этой настройки молча бросает файл: кнопка Download ничего бы не сохраняла."""
+def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Окно pywebview само по себе молча бросает файл от Download и не даёт выделить текст: код не скопировать частью."""
     settings: dict[str, bool] = {}
+    window_args: dict[str, bool] = {}
     fake_app = MagicMock()
     fake_app.native.settings = settings
+    fake_app.native.window_args = window_args
     monkeypatch.setattr('antidetect.gui.app.app', fake_app)
     for name in ('ui', 'LocalApi'):
         monkeypatch.setattr(f'antidetect.gui.app.{name}', MagicMock())
     server = GuiServer(ProfileManager(tmp_path))
     server.run(host='127.0.0.1', port=1, native=True, show=False, token=None)
     assert settings == {'ALLOW_DOWNLOADS': True}
+    assert window_args == {'text_select': True}

@@ -248,13 +248,13 @@ it: sites can ask to log in again. The API, the command line and the library nev
 
 ### Connect a script
 
-**Connect a script…** in the menu of a profile shows the code that opens it from Playwright, Patchright,
-Puppeteer or curl, with the address of the app and the id of the profile. More in [the local API](api.md).
+**Connect a script…** in the menu of a profile shows its CDP address and the code that opens it from Playwright,
+Puppeteer or curl. More in [the local API](api.md).
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-connect-dark.png">
-  <img alt="The code for Playwright that starts a profile, opens a page and closes the profile" src="screenshots/gui-connect-light.png">
+  <img alt="The CDP address of a profile, and the code for Playwright that starts it, opens a page and closes it" src="screenshots/gui-connect-light.png">
 </picture>
 </p>
 

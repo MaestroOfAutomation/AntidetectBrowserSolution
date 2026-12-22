@@ -136,8 +136,8 @@ This needs [a range of ports or a login with sessions](https://github.com/Maestr
 
 ## Playwright and Puppeteer
 
-One address opens a profile of the app, connects the Playwright, Patchright or Puppeteer that you have, and
-closes the profile after the script:
+One address opens a profile of the app, connects the Playwright or Puppeteer that you have, and closes
+the profile after the script:
 
 ```python
 browser = await playwright.chromium.connect_over_cdp('ws://localhost:8188/cdp/shop-2?start=true&stop=true')

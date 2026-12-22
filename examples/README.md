@@ -7,8 +7,8 @@ The scripts drive the profiles of the running app, so start it first, `antidetec
 `antidetect gui --no-show`. Then install the client that a script needs:
 
 ```bash
-pip install playwright patchright requests
-npm install playwright patchright puppeteer-core
+pip install playwright requests
+npm install playwright puppeteer-core
 ```
 
 The browser comes from the app: skip `playwright install`. The scripts in `library/` need no app, only
@@ -17,9 +17,7 @@ The browser comes from the app: skip `playwright install`. The scripts in `libra
 | Task | File | Command |
 |---|---|---|
 | Connect with Playwright, Python | [connect_playwright.py](python/connect_playwright.py) | `python examples/python/connect_playwright.py` |
-| Connect with Patchright, Python | [connect_patchright.py](python/connect_patchright.py) | `python examples/python/connect_patchright.py` |
 | Connect with Playwright, Node | [connect_playwright.mjs](node/connect_playwright.mjs) | `node examples/node/connect_playwright.mjs` |
-| Connect with Patchright, Node | [connect_patchright.mjs](node/connect_patchright.mjs) | `node examples/node/connect_patchright.mjs` |
 | Connect with Puppeteer | [connect_puppeteer.mjs](node/connect_puppeteer.mjs) | `node examples/node/connect_puppeteer.mjs` |
 | Start and stop a profile with curl | [start_stop.sh](bash/start_stop.sh) | `bash examples/bash/start_stop.sh` |
 | Create a profile once, use it again on every run | [keep_profile.py](python/keep_profile.py) | `python examples/python/keep_profile.py` |

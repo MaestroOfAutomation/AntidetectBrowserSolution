@@ -9,8 +9,7 @@ from nicegui.testing import user_simulation
 
 from antidetect.gui.connect import ConnectDialog
 from antidetect.gui.constants import (
-    CONNECT_HIDDEN_TEXT,
-    CONNECT_START_TEXT,
+    CDP_ADDRESS_HINT,
     CONNECT_STOP_TEXT,
     CONNECT_TOKEN_TEXT,
     EXAMPLE_BY_CLIENT,
@@ -24,7 +23,6 @@ from tests.conftest import needs_posix
 EXAMPLES_PATH = Path(__file__).parents[1] / 'examples'
 FILE_BY_CLIENT = {
     'Playwright': 'python/connect_playwright.py',
-    'Patchright': 'python/connect_patchright.py',
     'Playwright for Node': 'node/connect_playwright.mjs',
     'Puppeteer': 'node/connect_puppeteer.mjs',
     'curl': 'bash/start_stop.sh',
@@ -40,9 +38,9 @@ def state(tmp_path: Path) -> GuiState:
 def generate_code(state: GuiState, client: str, is_headless: bool, host: str, profile_id: str) -> str:
     """Код, который диалог показал бы для профиля."""
     dialog = ConnectDialog(state=state, has_token=False)
-    dialog.client, dialog.is_headless, dialog.host, dialog.profile_id = client, is_headless, host, profile_id
+    dialog.is_headless, dialog.host, dialog.profile_id = is_headless, host, profile_id
 
-    return dialog._generate_code()
+    return dialog._fill_example(EXAMPLE_BY_CLIENT[client].code)
 
 
 @pytest.mark.parametrize('client', EXAMPLE_BY_CLIENT)
@@ -103,21 +101,21 @@ async def test_window_switch_is_for_hidden_browsers(
             await user.should_not_see(text)
         if texts:
             user.find('Start without a window').click()
-            assert '&headless=true&' in dialog._generate_code()
+            assert '&headless=true&' in dialog.address_label.text
+            assert dialog.copy_button.props['data-copy'] == dialog.address_label.text
 
 
 @pytest.mark.parametrize(
-    ('client', 'session', 'has_token', 'texts', 'hidden_texts'),
+    ('session', 'has_token', 'texts', 'hidden_texts'),
     [
-        ('Playwright', None, False, [CONNECT_START_TEXT, CONNECT_HIDDEN_TEXT], [CONNECT_STOP_TEXT, CONNECT_TOKEN_TEXT]),
-        ('Puppeteer', SimpleNamespace(cdp_url='ws://127.0.0.1:1'), True, [CONNECT_START_TEXT, CONNECT_TOKEN_TEXT], [CONNECT_STOP_TEXT]),
+        (None, False, [], [CONNECT_STOP_TEXT, CONNECT_TOKEN_TEXT]),
+        (SimpleNamespace(cdp_url='ws://127.0.0.1:1'), True, [CONNECT_TOKEN_TEXT], [CONNECT_STOP_TEXT]),
         # Окно, открытое из панели, скрипту не даётся: у него нет порта.
-        ('Patchright', SimpleNamespace(cdp_url=None), False, [CONNECT_STOP_TEXT], [CONNECT_START_TEXT]),
-        # У curl нет адреса CDP: фразы о нём не к месту.
-        ('curl', None, False, [], [CONNECT_START_TEXT, CONNECT_STOP_TEXT, CONNECT_HIDDEN_TEXT]),
+        (SimpleNamespace(cdp_url=None), False, [CONNECT_STOP_TEXT], [CONNECT_TOKEN_TEXT]),
     ],
 )
-async def test_notes_fit_the_script(
+@pytest.mark.parametrize('client', EXAMPLE_BY_CLIENT)
+async def test_address_stays_on_top(
     state: GuiState,
     monkeypatch: pytest.MonkeyPatch,
     client: str,
@@ -126,7 +124,7 @@ async def test_notes_fit_the_script(
     texts: list[str],
     hidden_texts: list[str],
 ):
-    """Фразы под кодом говорят о том, что сделает этот скрипт с этим профилем."""
+    """Адрес CDP с кнопкой копирования виден при любом клиенте, в коде тот же адрес."""
     profile = state.manager.store.save_profile(Profile(name='Shop'))
     monkeypatch.setattr(state.manager, 'get_session', lambda profile_id: session)
     dialog = ConnectDialog(state=state, has_token=has_token)
@@ -135,7 +133,11 @@ async def test_notes_fit_the_script(
         user.find('Connect').click()
         await user.should_see('Connect a script to Shop')
         dialog._pick_client(client)
-        for text in texts:
+        address = f'ws://{dialog.host}/cdp/{profile.profile_id}?start=true&stop=true'
+        assert dialog.copy_button.props['data-copy'] == address
+        for text in (address, CDP_ADDRESS_HINT, *texts):
             await user.should_see(text)
         for text in hidden_texts:
             await user.should_not_see(text)
+        if client != 'curl':
+            await user.should_see(f"'{address}'")

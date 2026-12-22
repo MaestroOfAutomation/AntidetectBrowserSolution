@@ -8,7 +8,7 @@ The app serves it at `http://127.0.0.1:8188/llms.txt`.
 
 | Situation | Use |
 |---|---|
-| The app runs. Any language | Playwright, Patchright or Puppeteer over the app: [Connect](#connect) |
+| The app runs. Any language | Playwright or Puppeteer over the app: [Connect](#connect) |
 | Python, and the app does not run | The library `antidetect`: [Python library](#python-library) |
 
 `GET http://127.0.0.1:8188/api/info` answers when the app runs. It names the browsers that are ready
@@ -21,25 +21,33 @@ exist: make it with one [PUT call](#profiles). Its answer names the `browser`. O
 `headless=true` out of the address when that is not `abs`: sites can notice Google Chrome and Chromium
 without a window there.
 
-Python, `pip install playwright`. For Patchright change `playwright.sync_api` to `patchright.sync_api`:
+Python, `pip install playwright`:
 
 ```python
+import asyncio
 import os
 
-from playwright.sync_api import sync_playwright
+from playwright.async_api import async_playwright
 
 ADDRESS = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true'
 HEADERS = {'X-Token': os.environ.get('ANTIDETECT_TOKEN', '')}
 
-with sync_playwright() as playwright:
-    browser = playwright.chromium.connect_over_cdp(ADDRESS, headers=HEADERS, timeout=120_000)
-    page = browser.contexts[0].new_page()  # this context has the cookies of the profile
-    page.goto('https://example.com')
-    print(page.title())
-    browser.close()
+
+async def main():
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.connect_over_cdp(
+            ADDRESS, headers=HEADERS, timeout=120_000,
+        )
+        page = await browser.contexts[0].new_page()  # this context has the cookies of the profile
+        await page.goto('https://example.com')
+        print(await page.title())
+        await browser.close()
+
+
+asyncio.run(main())
 ```
 
-Node, `npm install playwright`. For Patchright import `chromium` from `patchright`:
+Node, `npm install playwright`:
 
 ```js
 import { chromium } from 'playwright';
@@ -79,7 +87,7 @@ await browser.disconnect();
 
 - The browser is in the app: `playwright install` is not needed.
 - End a script of Puppeteer with `disconnect()`. Its `close()` closes the browser of the profile, also a
-  window that was open before. `close()` of Playwright and Patchright only disconnects.
+  window that was open before. `close()` of Playwright only disconnects.
 - The check of a slow proxy takes up to 45 s, so the timeout is 120 s.
 - Encode a name that has spaces or other letters: `urllib.parse.quote(name, safe='')`,
   `encodeURIComponent(name)`.
@@ -205,16 +213,23 @@ whole message.
 | `start_cancelled`, `wait_timeout` | Call again |
 
 ```python
-for pause_s in (0, 5, 20):
-    time.sleep(pause_s)
-    try:
-        browser = playwright.chromium.connect_over_cdp(ADDRESS, headers=HEADERS, timeout=120_000)
-        break
+import asyncio
 
-    except Error as error:  # from playwright.sync_api import Error
-        if 'proxy_failed' not in str(error):
-            raise
-else:
+from playwright.async_api import Error
+
+
+async def connect(playwright):
+    for pause_s in (0, 5, 20):
+        await asyncio.sleep(pause_s)
+        try:
+            return await playwright.chromium.connect_over_cdp(
+                ADDRESS, headers=HEADERS, timeout=120_000,
+            )
+
+        except Error as error:
+            if 'proxy_failed' not in str(error):
+                raise
+
     raise SystemExit('The proxy does not work')
 ```
 
@@ -223,9 +238,9 @@ Give the client of the API time: 120 s for `start` and `check`, 360 s for `stick
 ## Check your script
 
 ```python
-page.goto('https://api.ipify.org')
-print(page.inner_text('body'))  # exit_ip of the profile, not the IP of the computer
-print(page.evaluate('[navigator.webdriver, Intl.DateTimeFormat().resolvedOptions().timeZone]'))
+await page.goto('https://api.ipify.org')
+print(await page.inner_text('body'))  # exit_ip of the profile, not the IP of the computer
+print(await page.evaluate('[navigator.webdriver, Intl.DateTimeFormat().resolvedOptions().timeZone]'))
 ```
 
 The last line prints `false` and the timezone of the exit IP. `POST /api/profiles/shop-1/check` opens

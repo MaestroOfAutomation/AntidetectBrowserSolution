@@ -14,23 +14,29 @@ Scripts in any language make, open and drive the profiles of the app. It answers
 4. Run this:
 
 ```python
+import asyncio
+
 import requests
-from playwright.sync_api import sync_playwright
+from playwright.async_api import async_playwright
+
+
+async def main():
+    async with async_playwright() as playwright:
+        # Opens the profile without a window, closes it after the script. On macOS and Windows take
+        # headless=true out when the profile is not on abs: sites can notice the missing window.
+        browser = await playwright.chromium.connect_over_cdp(
+            'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true',
+            timeout=120_000,
+        )
+        page = await browser.contexts[0].new_page()
+        await page.goto('https://example.com')
+        print(await page.title())  # Example Domain
+        await browser.close()
+
 
 # Makes the profile on the first run, finds it on the next ones.
 requests.put('http://127.0.0.1:8188/api/profiles/shop-1', json={}).raise_for_status()
-
-with sync_playwright() as playwright:
-    # Opens the profile without a window, closes it after the script. On macOS and Windows take
-    # headless=true out when the profile is not on abs: sites can notice the missing window.
-    browser = playwright.chromium.connect_over_cdp(
-        'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true',
-        timeout=120_000,
-    )
-    page = browser.contexts[0].new_page()
-    page.goto('https://example.com')
-    print(page.title())  # Example Domain
-    browser.close()
+asyncio.run(main())
 ```
 
 The profile keeps its cookies and logins for the next run. To give it a proxy and a Windows
@@ -192,7 +198,7 @@ ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true
 | `headless=true` | Without a window. Good for profiles on `abs`, on Linux for Google Chrome and Chromium too. On macOS and Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that those two have no window. `headless=virtual` opens a window that nobody sees, on Linux with Xvfb. The Docker image does that by itself: leave `headless` out there. |
 | `stop=true` | Close the browser when the script leaves, also after a crash. With `start=true` a browser that was open before stays open. |
 
-Playwright and Patchright for Node:
+Playwright for Node:
 
 ```js
 import { chromium } from 'playwright';
@@ -264,23 +270,30 @@ for profile in call('GET', '/profiles', params={'tag': 'old'}):
 the script leaves or crashes, and so does a proxy that only it had:
 
 ```python
+import asyncio
 from urllib.parse import urlencode
 
-from playwright.sync_api import sync_playwright
+from playwright.async_api import async_playwright
 
-fields = urlencode({
+FIELDS = urlencode({
     'os': 'windows',
     'proxy': 'socks5://user:pass@203.0.113.10:1080',
     'headless': 'true',
 })
-with sync_playwright() as playwright:
-    browser = playwright.chromium.connect_over_cdp(
-        f'ws://{HOST}/cdp?{fields}', headers=HEADERS, timeout=120_000,
-    )
-    page = browser.contexts[0].new_page()
-    page.goto('https://example.com')
-    page.screenshot(path='example.png')
-    browser.close()
+
+
+async def main():
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.connect_over_cdp(
+            f'ws://{HOST}/cdp?{FIELDS}', headers=HEADERS, timeout=120_000,
+        )
+        page = await browser.contexts[0].new_page()
+        await page.goto('https://example.com')
+        await page.screenshot(path='example.png')
+        await browser.close()
+
+
+asyncio.run(main())
 ```
 
 The address takes the [fields](#profile-fields) of a profile, except `window` and
@@ -294,24 +307,32 @@ A login, a captcha or a code from a phone is work for a person. Open the page in
 the person closes it, then go on without a window:
 
 ```python
-from playwright.sync_api import sync_playwright
+import asyncio
 
-with sync_playwright() as playwright:
-    browser = playwright.chromium.connect_over_cdp(
-        f'ws://{HOST}/cdp/shop-1?start=true', headers=HEADERS, timeout=120_000,
-    )
-    browser.contexts[0].new_page().goto('https://example.com')
-    browser.close()  # only disconnects, the window stays
-    print('Sign in and close the window')
-    call('GET', '/profiles/shop-1/wait?status=stopped&timeout_s=600', timeout=660)
+from playwright.async_api import async_playwright
 
-    browser = playwright.chromium.connect_over_cdp(
-        f'ws://{HOST}/cdp/shop-1?start=true&headless=true&stop=true',
-        headers=HEADERS,
-        timeout=120_000,
-    )
-    print(browser.contexts[0].cookies('https://example.com'))
-    browser.close()
+
+async def main():
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.connect_over_cdp(
+            f'ws://{HOST}/cdp/shop-1?start=true', headers=HEADERS, timeout=120_000,
+        )
+        page = await browser.contexts[0].new_page()
+        await page.goto('https://example.com')
+        await browser.close()  # only disconnects, the window stays
+        print('Sign in and close the window')
+        call('GET', '/profiles/shop-1/wait?status=stopped&timeout_s=600', timeout=660)
+
+        browser = await playwright.chromium.connect_over_cdp(
+            f'ws://{HOST}/cdp/shop-1?start=true&headless=true&stop=true',
+            headers=HEADERS,
+            timeout=120_000,
+        )
+        print(await browser.contexts[0].cookies('https://example.com'))
+        await browser.close()
+
+
+asyncio.run(main())
 ```
 
 `wait` answers as soon as the profile has one of the states, `?status=running&status=failed` for a
@@ -600,11 +621,11 @@ for cookie in saved['skipped']:
 A short text where each element has a reference. An agent reads it and acts by the references:
 
 ```python
-print(page.aria_snapshot(mode='ai'))
+print(await page.aria_snapshot(mode='ai'))
 # - textbox "Email" [ref=e3]
 # - button "Send" [ref=e4]
-page.locator('aria-ref=e3').fill('user@example.com')
-page.locator('aria-ref=e4').click()
+await page.locator('aria-ref=e3').fill('user@example.com')
+await page.locator('aria-ref=e4').click()
 ```
 
 Take a new snapshot after each change of the page.
@@ -612,17 +633,17 @@ Take a new snapshot after each change of the page.
 ### Try again after an error
 
 ```python
-import time
+import asyncio
 
-from playwright.sync_api import Error, sync_playwright
+from playwright.async_api import Error, async_playwright
 
 
-def connect(playwright, name):
+async def connect(playwright, name):
     """Open a profile, wait and try again while its proxy is down."""
     for pause_s in (0, 5, 20):
-        time.sleep(pause_s)
+        await asyncio.sleep(pause_s)
         try:
-            return playwright.chromium.connect_over_cdp(
+            return await playwright.chromium.connect_over_cdp(
                 f'ws://{HOST}/cdp/{name}?start=true&headless=true&stop=true',
                 headers=HEADERS,
                 timeout=120_000,
@@ -637,10 +658,14 @@ def connect(playwright, name):
     raise SystemExit(f'The proxy of {name} does not work')
 
 
-with sync_playwright() as playwright:
-    browser = connect(playwright, 'shop-1')
-    print(browser.version)
-    browser.close()
+async def main():
+    async with async_playwright() as playwright:
+        browser = await connect(playwright, 'shop-1')
+        print(browser.version)
+        await browser.close()
+
+
+asyncio.run(main())
 ```
 
 The error of `connect_over_cdp` has the same text and [code](#errors) as an answer of the API:
@@ -813,8 +838,8 @@ Every key is always there.
 
 `ws://127.0.0.1:8188/cdp/{reference}` passes CDP between a client and the browser of a profile. It
 takes `start`, `headless` and `stop` from [above](#open-a-profile), and `raw`. Without `start=true` the
-profile has to be open. Playwright, Patchright, Puppeteer and other tools that take a CDP address
-connect as they are.
+profile has to be open. Playwright, Puppeteer and other tools that take a CDP address connect as
+they are.
 
 Clients switch on commands that a page can notice, such as `Runtime.enable`. The relay does their work
 another way, so a page sees no client. This changes some things for a script:
