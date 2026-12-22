@@ -46,7 +46,7 @@ from antidetect.sticky import (
     StickySessionError,
     StickySessions,
 )
-from antidetect.store import ProxyNotFoundError, Store
+from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
     ExitChange,
@@ -1177,7 +1177,7 @@ class ProfileManager:
                     is_cleanup=True,
                 )
 
-            except ProfileOpenElsewhereError as error:
+            except (ProfileNotFoundError, ProfileOpenElsewhereError) as error:
                 logger.warning('Throwaway profile not deleted', error=str(error))
                 continue
 

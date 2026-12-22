@@ -813,6 +813,12 @@ class Store:
                 saved_profile: Profile = self._read_profile(profile_file)
                 fields |= saved_profile.model_dump(exclude_unset=True)
 
+            except FileNotFoundError as error:
+                self.profile_by_id.pop(profile.profile_id)
+                raise ProfileNotFoundError(
+                    f'No profile {profile.name}: another program deleted it',
+                ) from error
+
             except (OSError, ValueError) as error:
                 logger.warning(
                     'Profile file not read, it is written again',

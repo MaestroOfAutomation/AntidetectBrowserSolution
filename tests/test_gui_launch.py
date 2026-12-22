@@ -25,7 +25,7 @@ from antidetect.gui.structures import StartRisk
 from antidetect.gui.widgets import Toast
 from antidetect.launcher import ExitMovedError
 from antidetect.manager import ProfileManager
-from antidetect.store import Store
+from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
     GeoInfo,
@@ -521,6 +521,15 @@ async def test_dead_start_marks_proxy(
     check = store.get_proxy(entry.proxy_id).check
     assert check.is_ok is is_proxy_ok
     assert is_proxy_ok or check.error == 'Timed out'
+
+
+async def test_start_of_profile_deleted_elsewhere(state: GuiState, ready_abs: None, monkeypatch: pytest.MonkeyPatch):
+    """Профиль удалила другая программа: запуск говорит об этом."""
+    errors: list[str] = []
+    monkeypatch.setattr(Toast, 'error', errors.append)
+    state.manager.start_error = ProfileNotFoundError('No profile Shop: another program deleted it')
+    assert not await ProfileStarter(state).start(add_profile(state).profile_id)
+    assert errors == ['No profile Shop: another program deleted it']
 
 
 def add_seen_profile(state: GuiState, name: str, **fields) -> Profile:

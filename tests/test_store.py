@@ -104,6 +104,20 @@ def test_broken_profile_file_skipped(store: Store, tmp_path):
     assert [profile.name for profile in reloaded.list_profiles()] == ['Good']
 
 
+def test_profile_deleted_elsewhere_stays_deleted(store: Store, tmp_path):
+    """Профиль удалила другая программа: сохранение вкладок не заводит его заново, а битый файл пишется опять."""
+    profile = store.save_profile(Profile(name='Shop', notes='warm'))
+    profile_file = store.determine_profile_path(profile) / 'profile.json'
+    profile_file.write_text('{not json', encoding='utf-8')
+    store.update_profile(profile_id=profile.profile_id, changes={'tabs': ['https://a.example']})
+    assert open_store(tmp_path).get_profile('Shop').notes == 'warm'
+    open_store(tmp_path).delete_profile(profile.profile_id)
+    with pytest.raises(ProfileNotFoundError, match='No profile Shop: another program deleted it'):
+        store.update_profile(profile_id=profile.profile_id, changes={'tabs': []})
+    assert not profile_file.parent.exists()
+    assert store.list_profiles() == []
+
+
 def test_add_proxies_keeps_one_entry_per_address(store: Store):
     """Тот же прокси, вставленный дважды и в другом формате, остаётся одной записью."""
     first_id = add_proxy(store, 'http://u:p@1.2.3.4:8080')

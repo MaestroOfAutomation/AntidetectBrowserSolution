@@ -23,7 +23,7 @@ from antidetect.manager import (
     ProfileAlreadyRunningError,
     ProfileStartCancelledError,
 )
-from antidetect.store import Store
+from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
     GeoInfo,
@@ -231,6 +231,9 @@ class ProfileStarter:
 
         except GeoLookupError as error:
             self._save_dead_proxy(profile=profile, error=error)
+
+        except ProfileNotFoundError as error:
+            Toast.error(str(error))
 
         except LAUNCH_ERRORS:
             return None

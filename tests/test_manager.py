@@ -859,6 +859,19 @@ async def test_second_app_leaves_fresh_throwaway(tmp_path: Path):
     assert first.store.determine_profile_path(fresh).exists()
 
 
+async def test_throwaway_deleted_elsewhere_stops_nothing(tmp_path: Path):
+    """Один одноразовый профиль уже удалило другое приложение: остальные всё равно уходят."""
+    first = ProfileManager(tmp_path)
+    profiles = [add_throwaway(first, name=name, port=port) for name, port in (('a', 1080), ('b', 1081))]
+    second = ProfileManager(tmp_path)
+    await first.delete_profile(profiles[0].profile_id)
+    for profile in profiles:
+        second.determine_state(profile.profile_id).changed_at = utc_now() - timedelta(minutes=10)
+    await second._delete_idle_throwaways()
+    assert second.store.list_profiles() == []
+    assert not list((tmp_path / 'profiles').iterdir())
+
+
 @pytest.mark.parametrize('is_other_app', [True, False])
 async def test_renamed_throwaway_stays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_other_app: bool):
     """Человек дал одноразовому профилю имя, пока тот открыт: профиль остаётся со своими данными и прокси."""
