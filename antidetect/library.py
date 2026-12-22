@@ -7,6 +7,7 @@ import tempfile
 import threading
 import warnings
 from collections.abc import Coroutine
+from datetime import datetime
 from itertools import count
 from pathlib import Path
 from typing import ClassVar, NamedTuple
@@ -44,6 +45,7 @@ from antidetect.driver import DriverPatcher
 from antidetect.exit_renewal import ExitRenewal
 from antidetect.focus import FocusGuard
 from antidetect.geo import GeoLocator
+from antidetect.history import ProfileHistory
 from antidetect.http_identity import (
     HttpIdentity,
     read_identity_values,
@@ -73,6 +75,7 @@ from antidetect.structures import (
     StickyLogin,
     StickyState,
     WebRtcPolicy,
+    utc_now,
 )
 
 
@@ -206,6 +209,7 @@ class LibraryLaunch:
             self.user_data_dir = Path(user_data_dir)
         self.data_path: Path | None = Path(data_path) if data_path else None
         self.store: Store | None = None
+        self.started_at: datetime | None = None
         self.temp_path: Path | None = None
         self.target: LaunchTarget | None = None
         self.plan: LaunchPlan | None = None
@@ -469,7 +473,12 @@ class LibraryLaunch:
 
         return tabs or profile.start_urls
 
-    def save_start(self, proxy_check: ProxyCheck | None, headless: bool):
+    def save_start(
+        self,
+        proxy_check: ProxyCheck | None,
+        headless: bool,
+        browser_version: str,
+    ):
         """
         Save the start and the proxy check of a saved profile.
         """
@@ -491,6 +500,13 @@ class LibraryLaunch:
             ),
             headless=headless,
             has_proxy=bool(self.target.proxy),
+        )
+        self.started_at = utc_now()
+        ProfileHistory(self.store).add_start(
+            plan=self.plan,
+            proxy_check=proxy_check,
+            browser_version=browser_version,
+            started_at=self.started_at,
         )
 
     def save_tabs(self, tabs: list[str]):
@@ -519,8 +535,14 @@ class LibraryLaunch:
 
     def cleanup(self):
         """
-        Delete the temporary folder of a throwaway profile.
+        Save the stop of a saved profile, delete the temporary folder of a throwaway one.
         """
+        if self.started_at:
+            ProfileHistory(self.store).add_stop(
+                profile_id=self.target.profile.profile_id,
+                started_at=self.started_at,
+            )
+            self.started_at = None
         if self.temp_path:
             MetalCache(self.temp_path).delete()
             shutil.rmtree(self.temp_path, ignore_errors=True)
@@ -567,6 +589,7 @@ class AsyncAntidetect(LibraryLaunch):
             self.save_start(
                 proxy_check=self.session.proxy_check,
                 headless=self.plan.headless,
+                browser_version=self.session.browser_version,
             )
             if not self.temp_path:
                 await launcher.keep_session_cookies(self.session)
@@ -826,9 +849,11 @@ class Antidetect(LibraryLaunch):
 
         try:
             self.attach_humanize(self.context)
+            chrome_version: str = self.context.browser.version
             self.save_start(
                 proxy_check=self.proxy_check,
                 headless=self.plan.headless,
+                browser_version=self.plan.abs_build or chrome_version,
             )
             is_saved_profile: bool = not self.temp_path
             if is_saved_profile and setup.is_startup_setting_needed(self.plan):

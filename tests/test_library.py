@@ -6,12 +6,18 @@ import pytest
 
 from antidetect.browser import ChromeSetup
 from antidetect.device import DeviceCatalog
-from antidetect.library import IdentityArgumentError, LibraryLaunch
+from antidetect.history import ProfileHistory
+from antidetect.library import (
+    IdentityArgumentError,
+    LaunchTarget,
+    LibraryLaunch,
+)
 from antidetect.store import Store
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
     HeadlessMode,
+    LaunchPlan,
     Profile,
     Settings,
     WebRtcPolicy,
@@ -340,13 +346,44 @@ def test_sticky_unknown_login_warns(tmp_path: Path, profile: str | None):
     launch.cleanup()
 
 
+def make_plan(target: LaunchTarget) -> LaunchPlan:
+    """План запуска без прокси и без окна."""
+    return ChromeSetup(Settings()).generate_plan(
+        profile=target.profile,
+        user_data_dir=target.user_data_dir,
+        proxy=None,
+        browser_proxy=None,
+        geo=None,
+        headless=True,
+        cdp=False,
+        extension_paths=[],
+    )
+
+
+def test_run_goes_into_history(tmp_path: Path):
+    """Скрипт пишет запуск сохранённого профиля в ту же историю, что и приложение, конец ставится один раз."""
+    launch = LibraryLaunch(profile='work', data_path=tmp_path)
+    launch.plan = make_plan(launch.resolve_target())
+    launch.save_start(proxy_check=None, headless=True, browser_version='159.0.8154.113')
+    history = ProfileHistory(launch.store)
+    profile_id = launch.target.profile.profile_id
+    assert history.list_events(profile_id)[0].stopped_at is None
+    launch.cleanup()
+    stopped = history.list_events(profile_id)
+    assert (len(stopped), stopped[0].browser_version) == (1, '159.0.8154.113')
+    assert stopped[0].stopped_at
+    launch.cleanup()
+    assert history.list_events(profile_id) == stopped
+
+
 @pytest.mark.parametrize(('abs_version', 'table'), [('159.0.8154.59-7', 3), ('159.0.8154.113-1', 4)])
 def test_start_settles_device_table(tmp_path: Path, host_mac: Callable, abs_version: str, table: int):
     """Первый запуск запоминает, показал ли abs настоящий Мак: после обновления abs профиль не меняет железо."""
     host_mac(abs_version=abs_version)
     launch = LibraryLaunch(profile='work', browser='abs', data_path=tmp_path)
     target = launch.resolve_target()
-    launch.save_start(proxy_check=None, headless=True)
+    launch.plan = make_plan(target)
+    launch.save_start(proxy_check=None, headless=True, browser_version=abs_version)
     store = Store(tmp_path)
     store.load()
     assert store.get_profile('work').device_table == table
