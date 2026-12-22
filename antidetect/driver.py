@@ -23,7 +23,9 @@ A copy of the driver of patchright without the traces of automation that pages c
   tab of Chrome until the timeout;
 - headless Chrome keeps its own fonts: the driver sets Courier for monospace, Chrome has Menlo;
 - go_back and go_forward end when Chrome takes the page from its back/forward cache: such a page
-  has no load event, and the driver waited for it until the timeout.
+  has no load event, and the driver waited for it until the timeout;
+- a driver for Intel starts the Chrome of Apple silicon on Apple silicon: macOS gives a child of a
+  process on Rosetta its Intel half, where each new script of a page waits for the translation.
 
 Each change replaces an exact text a known number of times. When the driver of an installed
 patchright has other text, the original driver runs and the log says so.
@@ -132,6 +134,16 @@ FIRST_PAGE = (
     '          const { args } = this._browser.options.originalLaunchOptions || {};\n'
     '          if (args?.includes("--no-startup-window")) this.doCreateNewPage().catch(() => {});\n'
 )
+# '-arm64 -x86_64' is the order in which arch tries the halves: an old Chrome has the second only.
+SPAWN = 'const spawnedProcess = childProcess.spawn(options.command, options.args || [], '
+SPAWN_NATIVE = (
+    'const isOnRosetta = process.platform === "darwin" && process.arch === "x64" && '
+    'childProcess.spawnSync("/usr/sbin/sysctl", ["-n", "hw.optional.arm64"], '
+    '{ encoding: "utf8" }).stdout === "1\\n";\n'
+    '  const [command, ...args] = [...isOnRosetta ? ["/usr/bin/arch", "-arm64", "-x86_64"] : [], '
+    'options.command, ...options.args || []];\n'
+    '  const spawnedProcess = childProcess.spawn(command, args, '
+)
 
 
 class DriverPatch(NamedTuple):
@@ -196,6 +208,7 @@ PATCHES: tuple[DriverPatch, ...] = (
         count=1,
     ),
     DriverPatch(old=GRANT, new=GRANT_ONE_BY_ONE, count=1),
+    DriverPatch(old=SPAWN, new=SPAWN_NATIVE, count=1),
     DriverPatch(
         old='options.caret !== "initial",',
         new='options.caret === "hide",',

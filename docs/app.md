@@ -391,7 +391,5 @@ the zone of the server, or give profiles a proxy.
   components of Google, as in a Chrome without the app. abs downloads none.
 - On macOS Chrome keeps the system UI language for `Intl`. `navigator.languages` and
   `Accept-Language` follow the proxy.
-- On a Mac with Apple silicon, run the app on an arm64 Python, as the install script does. Google
-  Chrome started from an Intel Python runs under Rosetta, and heavy pages time out. **Update and
-  restart** moves an app that uv installed to an arm64 Python. Sites then get another audio value from
-  Google Chrome profiles, the one that this Mac gives without Rosetta.
+- On a Mac with Apple silicon, run the app on an arm64 Python, as the install script does. On a Python for Intel
+  the app starts its browsers slower. **Update and restart** moves an app that uv installed to an arm64 Python.
