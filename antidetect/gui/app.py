@@ -4,6 +4,7 @@ import multiprocessing
 import os
 import re
 import socket
+import sys
 import webbrowser
 from collections.abc import Callable
 from functools import partial
@@ -18,6 +19,7 @@ from antidetect import __version__
 from antidetect.abs_install import AbsInstallError
 from antidetect.constants import (
     APP_TITLE,
+    ICONS_PATH,
     LOCAL_HOSTS,
     REOPEN_ENV,
     UPDATED_TO_ENV,
@@ -648,11 +650,16 @@ class GuiServer:
         app.native.settings['ALLOW_DOWNLOADS'] = True
         # Workaround: pywebview turns the selection of text off: 'body {user-select: none}'.
         app.native.window_args['text_select'] = True
+        favicon_path: Path = Path(__file__).with_name('favicon.svg')
+        if native and sys.platform == 'win32':
+            # Workaround: a window takes no .svg: 'Could not set native window icon'.
+            favicon_path = ICONS_PATH / 'antidetect.ico'
+
         ui.run(
             host=host,
             port=self.api_port,
             title=APP_TITLE,
-            favicon=Path(__file__).with_name('favicon.svg'),
+            favicon=favicon_path,
             native=native,
             window_size=NATIVE_WINDOW_SIZE if native else None,
             show=show,

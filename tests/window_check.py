@@ -661,9 +661,10 @@ class AppWindow:
         debug_port = find_free_port()
         debug_url = f'http://127.0.0.1:{debug_port}'
         script = OPEN_WINDOW_FOR_DEBUGGER.replace('PORT\n', f'{debug_port}\n')
+        log_path = self.out_path / f'{who}.log'
         app = App(
             data_path=self.data_path,
-            log_path=self.out_path / f'{who}.log',
+            log_path=log_path,
             command=['-c', script, 'gui', '--native'],
         )
         try:
@@ -680,9 +681,13 @@ class AppWindow:
                 selected = await page.evaluate('getSelection().toString().trim()')
                 self.journal.expect(who, 'text can be selected', selected == 'Profiles', selected)
                 Desktop().take_screenshot(self.out_path / f'{who}.png')
+                # 'Could not set native window icon (unsupported format?)' пишет NiceGUI.
+                log_text = log_path.read_text(encoding='utf-8', errors='replace')
+                has_icon = 'Could not set native' not in log_text
+                self.journal.expect(who, 'the window has the icon of the app', has_icon, log_text)
 
         except Exception as error:
-            log_text = (self.out_path / f'{who}.log').read_text(encoding='utf-8', errors='replace')
+            log_text = log_path.read_text(encoding='utf-8', errors='replace')
             self.journal.fail(who, 'runs to its end', f'{error!r}; {log_text[-400:]}')
             Desktop().take_screenshot(self.out_path / f'{who}-failed.png')
 

@@ -840,3 +840,28 @@ def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.Mon
     server.run(host='127.0.0.1', port=1, native=True, show=False, token=None)
     assert settings == {'ALLOW_DOWNLOADS': True}
     assert window_args == {'text_select': True}
+
+
+@pytest.mark.parametrize(('platform', 'native', 'file_name'), [
+    ('win32', True, 'antidetect.ico'),
+    ('win32', False, 'favicon.svg'),
+    ('darwin', True, 'favicon.svg'),
+])
+def test_icon_of_app_window(
+    platform: str,
+    native: bool,
+    file_name: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Окно Windows берёт значок только из .ico: с .svg в заголовке и на панели задач стоит значок Python."""
+    fake_ui = MagicMock()
+    monkeypatch.setattr('antidetect.gui.app.ui', fake_ui)
+    for name in ('app', 'LocalApi'):
+        monkeypatch.setattr(f'antidetect.gui.app.{name}', MagicMock())
+    server = GuiServer(ProfileManager(tmp_path))
+    monkeypatch.setattr('sys.platform', platform)
+    server.run(host='127.0.0.1', port=1, native=native, show=False, token=None)
+    favicon_path: Path = fake_ui.run.call_args.kwargs['favicon']
+    assert favicon_path.name == file_name
+    assert favicon_path.is_file()
