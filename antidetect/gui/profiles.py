@@ -22,6 +22,7 @@ from antidetect.gui.constants import (
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.fingerprint import FingerprintActions
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.history import HistoryDialog
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.proxy_field import ProxyField
@@ -206,6 +207,7 @@ class ProfilesPage(TablePage):
             state=state,
             open_editor=self.editor.show,
         )
+        self.history_dialog: HistoryDialog = HistoryDialog(state)
         self.first_run: FirstRun = FirstRun(
             state=state,
             starter=self.starter,
@@ -606,6 +608,8 @@ class ProfilesPage(TablePage):
             self.editor.show(profile_id)
         elif event_name == 'check':
             await self.check_dialog.show(profile_id)
+        elif event_name == 'history':
+            self.history_dialog.show(profile_id)
         elif event_name == 'proxy':
             self._open_proxy_dialog([profile_id])
         elif event_name == 'connect':
@@ -759,6 +763,7 @@ class ProfilesPage(TablePage):
             'restart',
             'edit',
             'check',
+            'history',
             'proxy',
             'connect',
             'renew_ip',

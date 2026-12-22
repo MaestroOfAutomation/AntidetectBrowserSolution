@@ -122,6 +122,43 @@ PROXY_COLUMNS: list[dict] = [
     },
 ]
 
+HISTORY_COLUMNS: list[dict] = [
+    {
+        'name': 'time',
+        'label': 'Time',
+        'field': 'time',
+        'align': 'left',
+        'headerStyle': 'width: 72px',
+    },
+    {
+        'name': 'length',
+        'label': 'Open for',
+        'field': 'length',
+        'align': 'left',
+        'headerStyle': 'width: 96px',
+    },
+    {
+        'name': 'exit',
+        'label': 'Exit IP',
+        'field': 'ip',
+        'align': 'left',
+        'headerStyle': 'width: 250px',
+    },
+    {
+        'name': 'device',
+        'label': 'Device',
+        'field': 'device',
+        'align': 'left',
+    },
+    {
+        'name': 'browser',
+        'label': 'Browser',
+        'field': 'browser',
+        'align': 'left',
+        'headerStyle': 'width: 190px',
+    },
+]
+
 TAGS_TEMPLATE = """
     <span v-for="tag in props.row.shown_tags" :key="tag" class="tag cut" :title="tag">
       {{ tag }}</span>
@@ -228,6 +265,9 @@ PROFILE_ACTIONS_SLOT = """
           </q-item>
           <q-item clickable @click="() => $parent.$emit('check', props.row)">
             <q-item-section>Check…</q-item-section>
+          </q-item>
+          <q-item clickable @click="() => $parent.$emit('history', props.row)">
+            <q-item-section>History…</q-item-section>
           </q-item>
           <q-item v-if="props.row.can_start_headless && props.row.status !== 'running'" clickable
                   @click="() => $parent.$emit('start_headless', props.row)">
@@ -448,4 +488,43 @@ PROXY_OPTION_SLOT = """
     </q-item-label>
   </q-item-section>
 </q-item>
+"""
+
+HISTORY_ROW_SLOT = """
+<q-tr v-if="props.row.day" class="day">
+  <q-td colspan="5">{{ props.row.day }}</q-td>
+</q-tr>
+<q-tr>
+  <q-td>{{ props.row.time }}</q-td>
+  <q-td :class="props.row.length_class" :title="props.row.length_title">
+    {{ props.row.length }}
+  </q-td>
+  <q-td v-if="props.row.ip || props.row.exit_text">
+    <div v-if="props.row.ip" class="event-exit">
+      <span class="mono">{{ props.row.country_code }}</span>
+      <span class="cut" :title="props.row.city">{{ props.row.city }}</span>
+      <span class="mono muted" :title="props.row.full_ip">{{ props.row.ip }}</span>
+    </div>
+    <div v-else :class="props.row.exit_class">{{ props.row.exit_text }}</div>
+    <div v-for="text in props.row.exit_changes" class="hint warn">{{ text }}</div>
+  </q-td>
+  <q-td v-if="props.row.text" class="muted" :colspan="props.row.ip ? 2 : 3">
+    {{ props.row.text }}
+  </q-td>
+  <template v-else>
+    <q-td>
+      <div>{{ props.row.device }}</div>
+      <div v-for="text in props.row.device_changes" class="hint warn">{{ text }}</div>
+    </q-td>
+    <q-td>
+      <div>{{ props.row.browser }}</div>
+      <div v-if="props.row.mode" class="hint">{{ props.row.mode }}</div>
+      <div v-for="text in props.row.browser_changes" class="hint warn">{{ text }}</div>
+      <template v-if="props.row.extension_changes">
+        <div class="hint">{{ props.row.extensions }}</div>
+        <div v-for="text in props.row.extension_changes" class="hint warn">{{ text }}</div>
+      </template>
+    </q-td>
+  </template>
+</q-tr>
 """

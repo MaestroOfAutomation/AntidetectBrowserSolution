@@ -1,5 +1,5 @@
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from antidetect.gui.constants import (
     IDENTITY_REFUSED_PREFIX,
@@ -56,13 +56,30 @@ class Formatter:
         return f'{age} ago' if age.endswith((' min', ' h')) else age
 
     @staticmethod
-    def uptime(started_at: datetime) -> str:
+    def day(moment: datetime) -> str:
         """
-        Return how long a browser runs: '5 min', '2 h 10 min'.
+        Return the day of a moment: 'Today', 'Yesterday', '18 November', '18 November 2025'.
         """
-        minutes: int = int((utc_now() - started_at).total_seconds() // 60)
+        local_day: date = moment.astimezone().date()
+        today: date = utc_now().astimezone().date()
+        if local_day == today:
+            return 'Today'
+
+        if local_day == today - timedelta(days=1):
+            return 'Yesterday'
+
+        year: str = f' {local_day.year}' if local_day.year != today.year else ''
+
+        return f'{local_day.day} {local_day:%B}{year}'
+
+    @staticmethod
+    def duration(length: timedelta) -> str:
+        """
+        Return a length of time: 'Under 1 min', '5 min', '2 h 10 min', '3 d 4 h'.
+        """
+        minutes: int = int(length.total_seconds() // 60)
         if minutes < 1:
-            return 'Just now'
+            return 'Under 1 min'
 
         if minutes < 60:
             return f'{minutes} min'
@@ -74,6 +91,16 @@ class Formatter:
         days, hours = divmod(hours, 24)
 
         return f'{days} d {hours} h'
+
+    def uptime(self, started_at: datetime) -> str:
+        """
+        Return how long a browser runs: 'Just now', '5 min', '2 h 10 min'.
+        """
+        length: timedelta = utc_now() - started_at
+        if length < timedelta(minutes=1):
+            return 'Just now'
+
+        return self.duration(length)
 
     @staticmethod
     def place(geo: GeoInfo) -> str:

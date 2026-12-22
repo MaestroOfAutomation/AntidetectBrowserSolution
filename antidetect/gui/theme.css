@@ -175,6 +175,24 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .dialog .dialog-text { white-space: pre-line; overflow-wrap: anywhere; }
 .dialog.wide { width: 560px; }
 .dialog.connect { width: 780px; }
+.dialog.history { width: 980px; }
+.events.q-table__container { width: 100%; background: transparent; border-radius: 0; }
+.events .q-table__middle { max-height: 60vh; border-block: 1px solid var(--line); }
+.events .q-table { table-layout: fixed; font-size: 13px; line-height: 20px;
+                   font-variant-numeric: tabular-nums; }
+.events .q-table thead tr { height: 32px; }
+.events .q-table thead th { position: sticky; top: 0; z-index: 2; height: 32px; padding: 0 8px;
+                            font-size: 12px; font-weight: 400; color: var(--text-2);
+                            background: var(--surface); border-bottom: 1px solid var(--line); }
+.events .q-table tbody td { height: auto; padding: 8px; font-size: 13px; vertical-align: top;
+                            white-space: normal; overflow-wrap: anywhere; border: 0; }
+.events .q-table tbody td::before { display: none; }
+.events .q-table tbody tr + tr:not(.day) td { border-top: 1px solid var(--line); }
+.events .q-table tbody tr.day td { padding: 12px 8px 4px; font-weight: 600; }
+.events .q-table tbody tr.day + tr td { border-top: 0; }
+.event-exit { display: flex; gap: 8px; }
+.event-exit > * { flex: none; }
+.event-exit > .cut { flex: 0 1 auto; }
 .dialog-line { display: flex; align-items: center; gap: 8px; }
 .findings { width: 100%; border-bottom: 1px solid var(--line); }
 .finding { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start;

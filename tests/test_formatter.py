@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -17,7 +17,15 @@ from antidetect.structures import GeoInfo, Proxy, ProxyCheck, ProxyEntry, utc_no
 )
 def test_uptime_by_elapsed_time(elapsed: timedelta, text: str):
     """Сколько работает браузер — в строке профиля: минуты, часы, дни."""
-    assert Formatter.uptime(utc_now() - elapsed) == text
+    assert Formatter().uptime(utc_now() - elapsed) == text
+
+
+def test_day_by_local_midnight():
+    """Дни в истории профиля считаются по местной полуночи, год виден только у прошлых лет."""
+    midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    evening = midnight - timedelta(seconds=1)
+    assert [Formatter.day(moment.astimezone()) for moment in (midnight, evening)] == ['Today', 'Yesterday']
+    assert Formatter.day(datetime(2024, 11, 18).astimezone()) == '18 November 2024'
 
 
 @pytest.mark.parametrize(

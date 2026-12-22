@@ -6,6 +6,8 @@ from antidetect.structures import (
     FindingCode,
     FindingFix,
     GuiTheme,
+    HistoryChangeCode,
+    HistoryEventKind,
     WebRtcPolicy,
 )
 
@@ -393,7 +395,7 @@ RENEW_MAC_TEXT = (
     'another model in the profile.'
 )
 RESET_TEXT = (
-    'Cookies, logins, history and saved tabs are deleted. Settings, proxy and tags stay.'
+    'Cookies, logins, visited pages and saved tabs are deleted. Settings, proxy and tags stay.'
 )
 DELETE_TEXT = 'Their cookies and logins are deleted from this computer. There is no undo.'
 DELETE_ONE_TEXT = 'Its cookies and logins are deleted from this computer. There is no undo.'
@@ -547,3 +549,20 @@ document.addEventListener('keydown', (event) => {
 });
 </script>
 """
+HISTORY_HINT = 'What sites saw at each start. After a change they often ask to confirm a login.'
+HISTORY_EMPTY_TEXT = 'The history begins with the next start of this profile.'
+HISTORY_NO_END_TITLE = 'The app or the script quit before the browser closed.'
+HISTORY_TEXT_BY_EVENT: dict[HistoryEventKind, str] = {
+    HistoryEventKind.EXIT_CHANGED: 'The IP changed while the browser was open',
+    HistoryEventKind.RESET: 'Browser data deleted: cookies, logins and tabs',
+}
+HISTORY_CELL_BY_CODE: dict[HistoryChangeCode, str] = {
+    HistoryChangeCode.COUNTRY: 'exit_changes',
+    HistoryChangeCode.OWN_IP: 'exit_changes',
+    HistoryChangeCode.PROXY: 'exit_changes',
+    HistoryChangeCode.DEVICE: 'device_changes',
+    HistoryChangeCode.FINGERPRINT: 'device_changes',
+    HistoryChangeCode.BROWSER: 'browser_changes',
+    HistoryChangeCode.WINDOW: 'browser_changes',
+    HistoryChangeCode.EXTENSIONS: 'extension_changes',
+}
