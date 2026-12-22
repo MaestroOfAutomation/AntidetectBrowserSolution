@@ -1308,6 +1308,31 @@ def test_native_identity_keeps_values_of_abs(tmp_path: Path, host_mac: Callable,
 
 
 @pytest.mark.parametrize(
+    ('platform', 'abs_version', 'own_keys', 'expected'),
+    [
+        (FingerprintPlatform.LINUX, '159.0.8154.113-2', {}, '159.0.8154.112'),
+        (FingerprintPlatform.LINUX, '159.0.8154.113', {'brand_version': '159.0.8154.107'}, '159.0.8154.107'),
+        (FingerprintPlatform.LINUX, '160.0.8195.45-1', {}, None),
+        (FingerprintPlatform.WINDOWS, '159.0.8154.113-2', {}, None),
+        (None, '159.0.8154.113-2', {}, None),
+    ],
+)
+def test_chrome_version_of_linux(
+    tmp_path: Path,
+    host_mac: Callable,
+    platform: FingerprintPlatform | None,
+    abs_version: str,
+    own_keys: dict,
+    expected: str | None,
+):
+    """159.0.8154.113 для Linux Google не выпускала, профиль называет .112. Своя версия профиля важнее."""
+    host_mac(abs_version=abs_version)
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform, fingerprint_config=own_keys)
+    fingerprint = ChromeSetup(Settings()).generate_fingerprint(make_plan(tmp_path, profile))
+    assert fingerprint.get('brand_version') == expected
+
+
+@pytest.mark.parametrize(
     ('identifier', 'version', 'is_native'),
     [
         ('io.github.maestroofautomation.abs', '159.0.8154.113', True),

@@ -68,6 +68,7 @@ from antidetect.constants import (
     INSTALLATION_MARKER_FILE,
     LEAN_ARGS,
     LEAN_FIRST_START_ARGS,
+    LINUX_VERSION_BY_ABS_VERSION,
     MAC_FEATURES_BY_PLATFORM,
     MAC_SHADER_CACHE_ARG,
     MAC_WINDOW_OFFSET,
@@ -1447,6 +1448,16 @@ class ChromeSetup:
 
         return keys
 
+    def _find_linux_version(self, profile: Profile) -> str | None:
+        """
+        Find the version of Chrome for Linux that a Linux identity names, None for that of abs.
+        """
+        if self.determine_platform(profile) is not FingerprintPlatform.LINUX:
+            return None
+        abs_version: tuple[int, ...] = self._find_abs_version() or ()
+
+        return LINUX_VERSION_BY_ABS_VERSION.get(abs_version[:4])
+
     def generate_fingerprint(self, plan: LaunchPlan) -> dict[str, JsonValue]:
         """
         Generate the identity of abs: seed, OS and device of the profile, location of the exit IP,
@@ -1495,6 +1506,9 @@ class ChromeSetup:
             fingerprint['geolocation'] = 'real'
         if plan.webrtc_ip:
             fingerprint['webrtc_ip'] = plan.webrtc_ip
+        linux_version: str | None = self._find_linux_version(plan.profile)
+        if linux_version:
+            fingerprint['brand_version'] = linux_version
         # abs skips a null key: {"webrtc_ip": null} leaves WebRTC without candidates again.
         fingerprint.update(plan.profile.fingerprint_config)
 

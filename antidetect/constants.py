@@ -1351,6 +1351,11 @@ ABS_FONTS_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 7)
 # From this build abs has the behaviour of the identity's OS by itself and shows another Mac on a
 # Mac. Without the number of the build, 159.0.8154.113-1: the Info.plist of an own abs has none.
 ABS_IDENTITY_VERSION: tuple[int, ...] = (159, 0, 8154, 113)
+# Google does not release every build for every system: the stable Chrome for Linux stayed
+# 159.0.8154.112 when Windows and macOS got 159.0.8154.113.
+LINUX_VERSION_BY_ABS_VERSION: dict[tuple[int, ...], str] = {
+    (159, 0, 8154, 113): '159.0.8154.112',
+}
 OFFICE_FONTS_PERCENT = 75
 THAI_FONTS_PERCENT = 42
 # What Chrome on D3D11 reports on every Windows GPU. 0x82F9 and 0x82FA are the clip and cull
