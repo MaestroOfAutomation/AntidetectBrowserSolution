@@ -67,6 +67,8 @@ STICKY_TEMPLATE_HINT = (
 RENEWING_IP_TEXT = 'Taking a new IP…'
 DATA_CENTER_TEXT = 'data\u00a0center\u00a0IP'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
+OLD_ABS_TEXT = 'Old abs build'
+OLD_ABS_TITLE = 'Runs on abs {old_version}, {new_version} is installed.'
 RISK_TITLE_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: 'Start {subject} without a proxy?',
     StartRisk.COUNTRY: 'Start {subject} from another country?',

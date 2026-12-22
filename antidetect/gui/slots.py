@@ -197,7 +197,8 @@ PROFILE_NAME_SLOT = """
        :title="props.row.reason_title">
     <span class="cut">{{ props.row.reason }}</span>
     <button v-if="props.row.is_restart_offered" type="button" class="text-button link"
-            @click="() => $parent.$emit('restart', props.row)">Restart</button>
+            @click="() => $parent.$emit('restart', props.row)">
+      {{ props.row.restart_title || 'Restart' }}</button>
   </div>
 </q-td>
 """

@@ -1,6 +1,10 @@
+from antidetect.abs_install import AbsInstallation
+from antidetect.browser import ChromeSetup
 from antidetect.constants import BROWSER_SHORT_TITLE_BY_KIND, OWN_EXIT_KINDS
 from antidetect.gui.constants import (
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+    OLD_ABS_TEXT,
+    OLD_ABS_TITLE,
     RENEWING_IP_TEXT,
     RUNNING_HEADLESS_TEXT,
     THROWAWAY_NOTE,
@@ -294,6 +298,39 @@ class RowGenerator:
             'reason_title': text,
         }
 
+    def _generate_update_cells(self, profile_id: str) -> dict:
+        """
+        Generate the second line of a row about an open abs that is older than the installed one.
+        """
+        session: BrowserSession | None = self.state.manager.get_session(
+            profile_id,
+        )
+        if not session or not session.plan.abs_build:
+            return {}
+
+        setup: ChromeSetup = ChromeSetup(self.store.settings)
+        old_version: str = session.plan.abs_build
+        new_version: str = setup.find_browser_version(BrowserKind.ABS) or ''
+        old_numbers: tuple[int, ...] | None = AbsInstallation.parse_version(
+            old_version,
+        )
+        new_numbers: tuple[int, ...] | None = AbsInstallation.parse_version(
+            new_version,
+        )
+        if not old_numbers or not new_numbers or new_numbers <= old_numbers:
+            return {}
+
+        return {
+            'reason': OLD_ABS_TEXT,
+            'reason_class': 'muted',
+            'reason_title': OLD_ABS_TITLE.format(
+                old_version=old_version,
+                new_version=new_version,
+            ),
+            'is_restart_offered': True,
+            'restart_title': 'Restart to update',
+        }
+
     def _generate_busy_text(self, profile_id: str) -> str:
         """
         Generate the step of a start: 'Waiting', 'Restarting' or 'Starting'.
@@ -377,6 +414,8 @@ class RowGenerator:
         }
         if alike and not row['reason']:
             row |= self._generate_alike_cells(alike)
+        if not row['reason']:
+            row |= self._generate_update_cells(profile.profile_id)
         if row['status_text'] == RUNNING_HEADLESS_TEXT and not row['reason']:
             row |= {'reason': RUNNING_HEADLESS_TEXT, 'reason_class': 'muted'}
         row_classes: list[str] = []

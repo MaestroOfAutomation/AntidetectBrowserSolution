@@ -87,7 +87,8 @@ A switch in Settings → Behaviour turns it off.
 - A new profile starts on abs where it has a build. Google Chrome and Chromium are one click away, for
   one profile or for all new ones in Settings.
 - Every change saves itself. When a running browser has to start again for it, the editor offers
-  **Restart**.
+  **Restart**. A profile that runs on an older abs than the installed one offers **Restart to update**
+  in its row.
 - The bar of selected profiles has **Start**, **Stop**, **Proxy…** and **Tag…**, and under **More**
   **Start without a window**, **New fingerprint…**, **Reset browser data…** and **Delete…**.
 - **Save memory** is a switch per profile: tabs of one site share a process and a new profile skips the

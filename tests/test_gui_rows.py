@@ -1,8 +1,11 @@
+import asyncio
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from antidetect.browser import ChromeSetup
 from antidetect.gui.constants import THROWAWAY_NOTE
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
@@ -13,8 +16,11 @@ from antidetect.structures import (
     FingerprintPlatform,
     GeoInfo,
     Profile,
+    ProfileStatus,
+    Proxy,
     ProxyCheck,
     ProxyEntry,
+    utc_now,
 )
 
 PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
@@ -53,6 +59,20 @@ def add_sticky_profile(state: GuiState, entry: ProxyEntry, name: str, ip: str | 
         )
 
     return state.manager.store.get_profile(profile.profile_id)
+
+
+def open_browser(state: GuiState, profile: Profile, proxy: Proxy | None = None, abs_build: str | None = None):
+    """Работающий браузер профиля."""
+    runtime = state.manager.determine_state(profile.profile_id)
+    runtime.status = ProfileStatus.RUNNING
+    runtime.session = SimpleNamespace(
+        profile=profile,
+        plan=SimpleNamespace(proxy=proxy, headless=False, abs_build=abs_build),
+        closed=asyncio.Event(),
+        started_at=utc_now(),
+        cdp_url=None,
+        display=None,
+    )
 
 
 def test_deleted_proxy_makes_problem(state: GuiState):
@@ -195,3 +215,32 @@ def test_proxy_row_counts_its_profiles(state: GuiState, entry: ProxyEntry):
     cells = rows.generate_children_cells(entry=entry, children=children, profile_count=5)
     assert cells['children_text'] == '5 profiles: 2 working, 1 failed, 1 with the same IP, 1 not checked'
     assert cells['renew_count'] == 2
+
+
+@pytest.mark.parametrize(('running', 'installed', 'title'), [
+    ('159.0.8154.113-1', '159.0.8154.113-2', 'Runs on abs 159.0.8154.113-1, 159.0.8154.113-2 is installed.'),
+    ('159.0.8154.113-9', '159.0.8154.113-10', 'Runs on abs 159.0.8154.113-9, 159.0.8154.113-10 is installed.'),
+    ('159.0.8154.113-2', '159.0.8154.113-2', ''),
+    # Своя сборка из настроек не говорит номер после дефиса.
+    ('159.0.8154.113-1', '159.0.8154.113', ''),
+    ('159.0.8154.113-1', None, ''),
+    (None, '159.0.8154.113-2', ''),
+])
+def test_old_abs_offers_restart(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    running: str | None,
+    installed: str | None,
+    title: str,
+):
+    """Перезапуск ради новой сборки предлагают только открытому профилю, чья сборка старше установленной."""
+    monkeypatch.setattr(ChromeSetup, 'find_browser_version', lambda self, browser: installed)
+    profile = state.manager.store.save_profile(Profile(name='Shop'))
+    rows = RowGenerator(state)
+    assert not rows.generate_profile_row(profile=profile, new_profile_id=None)['reason']
+    open_browser(state, profile, abs_build=running)
+    row = rows.generate_profile_row(profile=profile, new_profile_id=None)
+    assert row['reason_title'] == title
+    assert row.get('is_restart_offered', False) is bool(title)
+    assert row['row_class'] == ('row-tall' if title else '')
+    assert not rows.is_problem(profile)

@@ -173,7 +173,7 @@ def open_browser(state: GuiState, profile: Profile, exit_s: float = 0.05, headle
         started_at=utc_now(),
         cdp_url=None,
         profile=profile,
-        plan=SimpleNamespace(proxy=None, headless=headless is True),
+        plan=SimpleNamespace(proxy=None, headless=headless is True, abs_build=None),
         display=object() if headless == 'virtual' else None,
     )
 
