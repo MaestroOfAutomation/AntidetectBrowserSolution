@@ -33,9 +33,13 @@ from antidetect.constants import (
     HUMANIZE_FRAME_ORIGIN_JS,
     HUMANIZE_MAX_PENDING_MOVES,
     HUMANIZE_MISSING_HINT,
+    HUMANIZE_PAINT_POLLING_MS,
+    HUMANIZE_PAINTED_JS,
+    HUMANIZE_PICKER_TYPES,
     HUMANIZE_VIEWPORT_JS,
 )
 from antidetect.focus import front
+from antidetect.page_world import wait_for_function_async
 
 Flow = Generator[Any, Any, Any]
 HumanizeSetting = bool | dict[str, Any] | None
@@ -110,6 +114,19 @@ class PageHost:
         self.keyboard: Any = self.page.keyboard
         self.timeout: float | None = None
         self.pending: list[asyncio.Future] = []
+
+    async def wait_for_paint(self):
+        """
+        Wait until a new page shows something, nobody clicks on an empty screen.
+        """
+        await wait_for_function_async(
+            target=self.page,
+            expression=HUMANIZE_PAINTED_JS,
+            arg=None,
+            timeout=0.0,
+            interval=HUMANIZE_PAINT_POLLING_MS,
+            deadline=None,
+        )
 
     async def drain(self):
         """
@@ -278,6 +295,7 @@ class PageHumanizer:
         from myuri import run_async
 
         async with front(self.host.page):
+            await self.host.wait_for_paint()
             try:
                 return await run_async(flow)
 
@@ -342,6 +360,30 @@ class PageHumanizer:
 
         return None
 
+    def _is_typed(self, target: Any, text: str, timeout: float) -> Flow:
+        """
+        Check if keys can fill a field that is no date or color and not read-only.
+        """
+        if not (yield target.is_editable(timeout=timeout)):
+            return False
+
+        field_type: str = yield target.evaluate('e => e.type || ""', timeout=timeout)
+        # Enter in an <input> sends its form, `fill()` drops the line break there.
+        if '\n' in text and field_type not in ('', 'textarea'):
+            return False
+
+        return field_type not in HUMANIZE_PICKER_TYPES
+
+    def _type_lines(self, text: str) -> Flow:
+        """
+        Type a text with Shift+Enter between its lines, Enter alone sends a chat message.
+        """
+        for index, line in enumerate(text.replace('\r\n', '\n').split('\n')):
+            if index:
+                yield from self.actions.key('Shift+Enter')
+            if line:
+                yield from self.actions.type(line)
+
     def keys_flow(
         self,
         target: Any,
@@ -358,6 +400,9 @@ class PageHumanizer:
 
         if self.drives('scroll') and kind != 'press':
             yield from self.actions.into_view(target)
+        if kind == 'fill' and not (yield from self._is_typed(target, text, timeout)):
+            return (yield original())
+
         if kind == 'fill' and self.drives('mouse'):
             is_focused: bool = yield target.evaluate(
                 'e => e.ownerDocument.activeElement === e',
@@ -375,6 +420,10 @@ class PageHumanizer:
         if kind == 'fill':
             # Typing replaces what the field held, as fill() does.
             yield from self.actions.key(f'{primary_modifier(self.actions.os)}+a')
+            # Workaround: abs before 159.0.8154.113 on a Mac ignores Ctrl+A of a Windows or Linux
+            # identity, and the text lands after the old one.
+            yield target.select_text(force=params.get('force'), timeout=timeout)
+            return (yield from self._type_lines(text))
 
         return (yield from self.actions.type(text))
 

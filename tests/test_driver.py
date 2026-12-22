@@ -1,3 +1,6 @@
+import json
+import re
+import subprocess
 from pathlib import Path
 
 import patchright._impl._transport as transport
@@ -33,6 +36,51 @@ def test_installed_driver_takes_every_patch(bundle_text: str):
     for patch in PATCHES:
         assert patched.count(patch.old) == 0
         assert patched.count(patch.new) >= patch.count
+
+
+def grant_permissions(bundle_text: str, names: list[str]) -> list[list]:
+    """Команды, которые драйвер после правки шлёт Chrome на grant_permissions, или текст его ошибки."""
+    patched = DriverPatcher.patch_bundle(bundle_text)
+    start = patched.index('async doGrantPermissions(origin, permissions) {')
+    script = f"""
+        const commands = [];
+        const context = {{
+          _browser: {{ _session: {{ send: async (...command) => commands.push(command) }} }},
+          {patched[start:patched.index('async doClearPermissions()', start)]}
+        }};
+        context.doGrantPermissions('https://example.com', {json.dumps(names)})
+          .then(() => console.log(JSON.stringify(commands)), error => console.log(JSON.stringify(error.message)));
+    """
+    node, _ = compute_driver_executable()
+
+    return json.loads(subprocess.run([node, '--eval', script], capture_output=True, check=True, timeout=30).stdout)
+
+
+def test_grant_leaves_other_permissions(bundle_text: str):
+    """Своя команда драйвера запретила бы странице всё, чего нет в списке, поэтому разрешения идут по одному."""
+    assert grant_permissions(bundle_text, ['geolocation', 'midi-sysex']) == [
+        ['Browser.setPermission', {'origin': 'https://example.com', 'permission': permission, 'setting': 'granted'}]
+        for permission in ({'name': 'geolocation'}, {'name': 'midi', 'sysex': True})
+    ]
+
+
+def test_grant_knows_every_permission(bundle_text: str):
+    """У каждого разрешения, которое знает драйвер, есть имя для Browser.setPermission."""
+    start = bundle_text.index('const webPermissionToProtocol')
+    names = re.findall(r'\["([a-z-]+)", ', bundle_text[start:bundle_text.index(']);', start)])
+    commands = grant_permissions(bundle_text, names)
+    assert len(names) > 10
+    assert len(commands) >= len(names)
+    assert all(parameters['permission']['name'] for _, parameters in commands)
+
+
+@pytest.mark.parametrize(('names', 'expected'), [
+    ([], [['Browser.grantPermissions', {'origin': 'https://example.com', 'permissions': []}]]),
+    (['no-such'], 'Unknown permission: no-such'),
+])
+def test_grant_of_nothing_and_of_unknown(bundle_text: str, names: list[str], expected: list | str):
+    """Пустой список по-прежнему запрещает всё, незнакомое имя даёт прежнюю ошибку."""
+    assert grant_permissions(bundle_text, names) == expected
 
 
 def test_installed_driver_leaves_inject_route_inert(bundle_text: str):

@@ -1,0 +1,438 @@
+import asyncio
+import json
+import subprocess
+from typing import Any
+
+import pytest
+from patchright._impl._driver import compute_driver_executable
+
+from antidetect import cdp_filter
+from antidetect.cdp_filter import CdpFilter
+from antidetect.constants import (
+    CDP_ANSWERED_METHODS,
+    CDP_EARLY_BINDING_SCRIPT,
+    CDP_PAGE_WORLD,
+    CDP_REFUSED_METHODS,
+)
+
+SESSION = '91CD1C443C49461420391A118D76830D'
+WORKER_SESSION = 'DE183D68A646862B0926F75CC2275ADF'
+ROOT = 'C9DC8B83FBB35AC8DBA819F3122AC725'
+CHILD = '81255C5B9E6B4D0DA7A5FA0F4AD1B1E2'
+UTILITY = '__playwright_utility_world_page@1'
+
+
+class FakeChrome:
+    """Chrome по записанным ответам: мир с тем же именем в том же документе — тот же контекст."""
+
+    def __init__(self):
+        self.client: list[dict[str, Any]] = []
+        self.browser: list[dict[str, Any]] = []
+        self.answered: int = 0
+        self.message_id: int = 0
+        self.contexts: dict[tuple[str, str, int], int] = {}
+        self.documents: dict[str, int] = {ROOT: 0}
+        self.filter: CdpFilter = CdpFilter(
+            send_to_client=lambda text: self.client.append(json.loads(text)),
+            send_to_browser=lambda text: self.browser.append(json.loads(text)),
+        )
+
+    def generate_result(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if method == 'Page.getFrameTree':
+            return {'frameTree': {'frame': {'id': ROOT, 'url': 'about:blank'}}}
+
+        if method == 'Page.createIsolatedWorld':
+            key = (params['frameId'], params['worldName'], self.documents.get(params['frameId'], 0))
+            return {'executionContextId': self.contexts.setdefault(key, len(self.contexts) + 4)}
+
+        if method == 'Runtime.evaluate':
+            return {'result': {'type': 'object', 'objectId': '8552507705991755397.1.1'}}
+
+        return {}
+
+    def answer(self):
+        while self.answered < len(self.browser):
+            command = self.browser[self.answered]
+            self.answered += 1
+            result = self.generate_result(command['method'], command.get('params', {}))
+            self.filter.receive_from_browser(json.dumps(
+                {'id': command['id'], 'result': result, 'sessionId': command.get('sessionId')},
+            ))
+
+    def attach(self, session_id: str = SESSION, target_type: str = 'page'):
+        info = {'targetId': ROOT, 'type': target_type, 'title': '', 'url': '', 'attached': True}
+        params = {'sessionId': session_id, 'targetInfo': info, 'waitingForDebugger': True}
+        self.filter.receive_from_browser(json.dumps({'method': 'Target.attachedToTarget', 'params': params}))
+
+    def send(self, method: str, params: dict[str, Any] | None = None, session_id: str = SESSION) -> int:
+        """Команда клиента, вслед за ней Chrome отвечает на всё, что до него дошло."""
+        self.message_id += 1
+        self.filter.receive_from_client(json.dumps(
+            {'id': self.message_id, 'method': method, 'params': params or {}, 'sessionId': session_id},
+        ))
+        self.answer()
+
+        return self.message_id
+
+    def emit(self, method: str, params: dict[str, Any], session_id: str = SESSION):
+        self.filter.receive_from_browser(json.dumps({'method': method, 'params': params, 'sessionId': session_id}))
+        self.answer()
+
+    def navigate(self, frame_id: str = ROOT, navigation_type: str = 'Navigation'):
+        self.documents[frame_id] = self.documents.get(frame_id, 0) + 1
+        frame = {'id': frame_id, 'loaderId': '34F36A5788C04685D802DA54A64A3111', 'url': 'http://127.0.0.1/'}
+        if frame_id != ROOT:
+            frame['parentId'] = ROOT
+        self.emit('Page.frameNavigated', {'frame': frame, 'type': navigation_type})
+
+    def list_sent(self, method: str) -> list[dict[str, Any]]:
+        """Параметры команд, которые дошли до Chrome."""
+        return [message['params'] for message in self.browser if message['method'] == method]
+
+    def list_events(self, method: str) -> list[dict[str, Any]]:
+        """Параметры событий, которые получил клиент."""
+        return [message['params'] for message in self.client if message.get('method') == method]
+
+    def find_answer(self, message_id: int) -> dict[str, Any]:
+        return next(message for message in self.client if message.get('id') == message_id)
+
+    def list_worlds(self) -> list[tuple[str, str]]:
+        """Имена и кадры контекстов, о которых клиент знает сейчас."""
+        gone = {event['executionContextId'] for event in self.list_events('Runtime.executionContextDestroyed')}
+        contexts = [event['context'] for event in self.list_events('Runtime.executionContextCreated')]
+
+        return [
+            (context['name'], context['auxData']['frameId'])
+            for context in contexts
+            if context['id'] not in gone
+        ]
+
+
+@pytest.fixture
+def chrome() -> FakeChrome:
+    """Клиент, подключённый к одной странице."""
+    fake = FakeChrome()
+    fake.attach()
+
+    return fake
+
+
+def test_runtime_enable_stays_off(chrome: FakeChrome):
+    """Runtime.enable до Chrome не доходит, клиент получает контекст страницы и потом ответ."""
+    message_id = chrome.send('Runtime.enable')
+    assert chrome.list_sent('Runtime.enable') == []
+    context = chrome.list_events('Runtime.executionContextCreated')[0]['context']
+    assert context['auxData'] == {'isDefault': True, 'type': 'default', 'frameId': ROOT}
+    assert context['name'] == ''
+    assert chrome.client[-1] == {'id': message_id, 'result': {}, 'sessionId': SESSION}
+
+
+def test_worlds_follow_navigation(chrome: FakeChrome):
+    """В новом документе и в новом кадре у клиента снова мир страницы и свой мир, старые закрыты."""
+    chrome.send('Page.addScriptToEvaluateOnNewDocument', {'source': '', 'worldName': UTILITY})
+    chrome.send('Runtime.enable')
+    assert sorted(chrome.list_worlds()) == [('', ROOT), (UTILITY, ROOT)]
+    chrome.navigate()
+    chrome.emit('Page.frameAttached', {'frameId': CHILD, 'parentFrameId': ROOT})
+    chrome.navigate(frame_id=CHILD)
+    assert sorted(chrome.list_worlds()) == [('', CHILD), ('', ROOT), (UTILITY, CHILD), (UTILITY, ROOT)]
+    chrome.navigate()
+    assert sorted(chrome.list_worlds()) == [('', ROOT), (UTILITY, ROOT)]
+
+
+def test_late_world_of_old_document_dropped(chrome: FakeChrome):
+    """Ответ о мире, пришедший после перехода, к новому документу не относится."""
+    chrome.send('Runtime.enable')
+    chrome.filter.receive_from_client(json.dumps({
+        'id': 90, 'method': 'Page.createIsolatedWorld', 'params': {'frameId': ROOT, 'worldName': 'own'}, 'sessionId': SESSION,
+    }))
+    chrome.answered = len(chrome.browser)
+    chrome.navigate()
+    chrome.filter.receive_from_browser(json.dumps({'id': 90, 'result': {'executionContextId': 77}, 'sessionId': SESSION}))
+    assert chrome.list_worlds() == [('', ROOT)]
+    assert chrome.find_answer(90)['result'] == {'executionContextId': 77}
+
+
+def test_world_reported_before_its_answer(chrome: FakeChrome):
+    """Созданный клиентом мир приходит событием раньше ответа, как у Runtime."""
+    chrome.send('Runtime.enable')
+    message_id = chrome.send('Page.createIsolatedWorld', {'frameId': ROOT, 'worldName': 'own'})
+    assert chrome.client[-1]['id'] == message_id
+    assert chrome.client[-2]['params']['context']['name'] == 'own'
+
+
+def test_binding_skips_page_and_survives_navigation(chrome: FakeChrome):
+    """Привязка идёт в миры клиента по id: без id её получила бы страница."""
+    chrome.send('Runtime.enable')
+    chrome.send('Runtime.addBinding', {'name': '__playwright__binding__'})
+    chrome.navigate()
+    sent = chrome.list_sent('Runtime.addBinding')
+    assert [params['name'] for params in sent] == ['__playwright__binding__'] * 2
+    assert [params['executionContextId'] for params in sent] == list(chrome.contexts.values())
+    chrome.send('Runtime.removeBinding', {'name': '__playwright__binding__'})
+    chrome.navigate()
+    assert len(chrome.list_sent('Runtime.addBinding')) == 2
+
+
+def test_binding_has_place_in_new_document(chrome: FakeChrome):
+    """Скрипт, который держит место привязки, уходит один раз и только в мир клиента."""
+    for _ in range(2):
+        chrome.send('Runtime.addBinding', {'name': '__playwright__binding__'})
+    chrome.send('Page.addScriptToEvaluateOnNewDocument', {'source': 'window.a = 1'})
+    early, own = chrome.list_sent('Page.addScriptToEvaluateOnNewDocument')
+    assert early == {
+        'source': f'({CDP_EARLY_BINDING_SCRIPT})("__playwright__binding__")',
+        'worldName': CDP_PAGE_WORLD,
+    }
+    assert own['source'] == 'window.a = 1'
+
+
+@pytest.mark.parametrize('client', [
+    'const call = text => report(text);',
+    'const first = report; const call = text => first(text);',
+    'const first = report; report = text => first(text); const call = text => report(text);',
+], ids=['Playwright и Puppeteer', 'Playwright 1.52', 'Patchright'])
+def test_early_call_reaches_binding(client: str):
+    """Вызов из первого скрипта документа доходит до привязки, которую Chrome добавил позже."""
+    script = f"""
+        ({CDP_EARLY_BINDING_SCRIPT})('report');
+        {client}
+        call('early');
+        const calls = [];
+        report = ((...payloads) => calls.push(payloads)).bind(null);
+        queueMicrotask(() => {{ call('late'); console.log(JSON.stringify(calls)); }});
+    """
+    node, _ = compute_driver_executable()
+    completed = subprocess.run([node, '--eval', script], capture_output=True, text=True, check=True, timeout=30)
+    assert json.loads(completed.stdout) == [['early'], ['late']]
+
+
+def test_binding_of_named_world(chrome: FakeChrome):
+    """Привязка с именем мира не попадает в мир страницы."""
+    chrome.send('Page.addScriptToEvaluateOnNewDocument', {'source': '', 'worldName': UTILITY})
+    chrome.send('Runtime.enable')
+    chrome.send('Runtime.addBinding', {'name': 'own', 'executionContextName': UTILITY})
+    chrome.navigate()
+    expected = [context_id for (_, name, _), context_id in chrome.contexts.items() if name == UTILITY]
+    assert [params['executionContextId'] for params in chrome.list_sent('Runtime.addBinding')] == expected
+
+
+def test_init_script_leaves_page_world(chrome: FakeChrome):
+    """Скрипт для новых документов получает мир клиента, мир с именем остаётся прежним."""
+    chrome.send('Page.addScriptToEvaluateOnNewDocument', {'source': 'window.a = 1'})
+    chrome.send('Page.addScriptToEvaluateOnNewDocument', {'source': '', 'worldName': UTILITY})
+    sent = chrome.list_sent('Page.addScriptToEvaluateOnNewDocument')
+    assert [params['worldName'] for params in sent] == [CDP_PAGE_WORLD, UTILITY]
+
+
+@pytest.mark.parametrize('is_runtime_on', [True, False])
+@pytest.mark.parametrize(('method', 'parameter'), [
+    ('Runtime.evaluate', 'contextId'),
+    ('Runtime.compileScript', 'executionContextId'),
+    ('DOM.resolveNode', 'executionContextId'),
+])
+def test_script_without_context_leaves_page_world(
+    chrome: FakeChrome, is_runtime_on: bool, method: str, parameter: str,
+):
+    """Команда без контекста работает в мире клиента, даже когда он не включал Runtime."""
+    if is_runtime_on:
+        chrome.send('Runtime.enable')
+    chrome.send(method, {'expression': '1'})
+    assert chrome.list_sent(method)[-1][parameter] == chrome.contexts[ROOT, CDP_PAGE_WORLD, 0]
+
+
+@pytest.mark.parametrize(
+    ('error_line', 'is_explained'),
+    [
+        ('ReferenceError: dataLayer is not defined', True),
+        ('TypeError: window.grecaptcha.execute is not a function', True),
+        ("TypeError: Cannot read properties of undefined (reading 'push')", True),
+        ("TypeError: Cannot read properties of null (reading 'click')", False),
+        ('Error: dataLayer is not defined yet', False),
+    ],
+)
+def test_missing_page_variable_explained(chrome: FakeChrome, error_line: str, is_explained: bool):
+    """Скрипт из 2.x не нашёл переменную страницы: ошибка сама говорит про ?raw=true, прочие не меняются."""
+    stack = '    at eval (eval at evaluate (:291:30), <anonymous>:1:1)'
+    details = {'text': 'Uncaught', 'exception': {'type': 'object', 'description': f'{error_line}\n{stack}'}}
+    answer = {'id': 7, 'result': {'exceptionDetails': details}, 'sessionId': SESSION}
+    chrome.filter.receive_from_browser(json.dumps(answer))
+    shown = chrome.find_answer(7)['result']['exceptionDetails']
+    first_line, last_line = shown['exception']['description'].split('\n')
+    assert first_line.startswith(error_line)
+    assert ('?raw=true' in first_line) is is_explained
+    assert last_line == stack
+    # Стек, который отрезает Puppeteer, от подсказки не меняется.
+    assert len(shown['stackTrace']['callFrames']) == 1
+
+
+def test_unique_context_id_goes_back(chrome: FakeChrome):
+    """uniqueId придуман фильтром: Chrome получает обычный номер контекста."""
+    chrome.send('Runtime.enable')
+    context = chrome.list_events('Runtime.executionContextCreated')[0]['context']
+    chrome.send('Runtime.evaluate', {'expression': '1', 'uniqueContextId': context['uniqueId']})
+    assert chrome.list_sent('Runtime.evaluate') == [{'expression': '1', 'contextId': context['id']}]
+
+
+def test_user_gesture_removed(chrome: FakeChrome):
+    """userGesture включает странице navigator.userActivation без ввода."""
+    params = {'functionDeclaration': '() => 1', 'objectId': '1.4.1', 'userGesture': True}
+    chrome.send('Runtime.callFunctionOn', params)
+    assert chrome.list_sent('Runtime.callFunctionOn') == [{'functionDeclaration': '() => 1', 'objectId': '1.4.1'}]
+
+
+@pytest.mark.parametrize(('method', 'source_name', 'context'), [
+    ('Runtime.evaluate', 'expression', {'contextId': 5}),
+    ('Runtime.callFunctionOn', 'functionDeclaration', {'objectId': '1.5.1'}),
+])
+def test_screenshot_leaves_inputs_alone(chrome: FakeChrome, method: str, source_name: str, context: dict):
+    """Скрипт скриншота Playwright не меняет style полей ввода."""
+    source = '(function inPagePrepareForScreenshots(style, hideCaret) { if (hideCaret) { hide(); } })(null, true)'
+    chrome.send(method, {source_name: source, **context})
+    assert 'if (false) { hide(); }' in chrome.list_sent(method)[0][source_name]
+
+
+def test_patchright_screenshot_leaves_inputs_alone(chrome: FakeChrome):
+    """patchright передаёт скрипт скриншота аргументом: style полей ввода остаётся прежним и у него."""
+    source = '(function inPagePrepareForScreenshots(style, hideCaret) { if (hideCaret) { hide(); } })(null, true)'
+    arguments = [{'objectId': '1.5.2'}, {'value': False}, {'value': source}]
+    chrome.send('Runtime.callFunctionOn', {
+        'functionDeclaration': '(script, ...values) => script.evaluate(...values)',
+        'objectId': '1.5.1',
+        'arguments': arguments,
+    })
+    sent = chrome.list_sent('Runtime.callFunctionOn')[0]['arguments']
+    assert sent == [*arguments[:2], {'value': source.replace('if (hideCaret)', 'if (false)')}]
+
+
+@pytest.mark.parametrize(('description', 'frames'), [
+    (
+        'TypeError: mine\n    at inner (pptr:evaluate;file%3A%2F%2Fa.mjs:1:35)\n    at Array.map (<anonymous>)\n    at a.js:3:7',
+        [('inner', 'pptr:evaluate;file%3A%2F%2Fa.mjs', 0, 34), ('Array.map', '<anonymous>', 0, 0), ('', 'a.js', 2, 6)],
+    ),
+    ('Error: no stack', []),
+])
+def test_error_of_script_has_stack(chrome: FakeChrome, description: str, frames: list[tuple]):
+    """Без Runtime.enable Chrome не шлёт стек отдельно, и Puppeteer оставлял его строки в тексте ошибки."""
+    exception = {'type': 'object', 'subtype': 'error', 'className': 'TypeError', 'description': description}
+    details = {'exceptionId': 1, 'text': 'Uncaught', 'lineNumber': 0, 'columnNumber': 28, 'exception': exception}
+    chrome.filter.receive_from_browser(json.dumps(
+        {'id': 7, 'result': {'result': exception, 'exceptionDetails': details}, 'sessionId': SESSION},
+    ))
+    stack = chrome.find_answer(7)['result']['exceptionDetails']['stackTrace']['callFrames']
+    assert [(frame['functionName'], frame['url'], frame['lineNumber'], frame['columnNumber']) for frame in stack] == frames
+
+
+def test_thrown_text_has_no_stack(chrome: FakeChrome):
+    """У throw 'text' нет описания с кадрами."""
+    details = {'exceptionId': 1, 'text': 'Uncaught', 'exception': {'type': 'string', 'value': 'text'}}
+    chrome.filter.receive_from_browser(json.dumps({'id': 7, 'result': {'exceptionDetails': details}, 'sessionId': SESSION}))
+    assert chrome.find_answer(7)['result']['exceptionDetails']['stackTrace'] == {'callFrames': []}
+
+
+@pytest.mark.parametrize('method', sorted(CDP_ANSWERED_METHODS))
+def test_emulation_answered_without_chrome(chrome: FakeChrome, method: str):
+    """Эмуляцию, которую клиенты включают сами, Chrome не получает."""
+    message_id = chrome.send(method, {'enabled': True})
+    assert chrome.browser == []
+    assert chrome.find_answer(message_id)['result'] == {}
+
+
+def test_grant_leaves_other_permissions(chrome: FakeChrome):
+    """Browser.grantPermissions запретил бы сайту всё остальное, поэтому разрешения идут по одному."""
+    message_id = chrome.send('Browser.grantPermissions', {
+        'origin': 'https://example.com', 'permissions': ['geolocation', 'midiSysex'],
+    })
+    assert chrome.list_sent('Browser.grantPermissions') == []
+    assert chrome.list_sent('Browser.setPermission') == [
+        {'origin': 'https://example.com', 'permission': permission, 'setting': 'granted'}
+        for permission in ({'name': 'geolocation'}, {'name': 'midi', 'sysex': True})
+    ]
+    assert [answer['id'] for answer in chrome.client if 'id' in answer] == [message_id]
+
+
+@pytest.mark.parametrize('permissions', [[], ['geolocation', 'handTracking']])
+def test_grant_without_own_name_passes(chrome: FakeChrome, permissions: list[str]):
+    """Пустой список запрещает всё, а у части разрешений нет имени для Browser.setPermission."""
+    chrome.send('Browser.grantPermissions', {'permissions': permissions})
+    assert chrome.list_sent('Browser.grantPermissions') == [{'permissions': permissions}]
+    assert chrome.list_sent('Browser.setPermission') == []
+
+
+@pytest.mark.parametrize('method', sorted(CDP_REFUSED_METHODS))
+def test_visible_command_refused(chrome: FakeChrome, method: str):
+    """Заметную странице команду фильтр отклоняет и говорит, как подключиться без него."""
+    message_id = chrome.send(method)
+    assert chrome.browser == []
+    assert '?raw=true' in chrome.find_answer(message_id)['error']['message']
+
+
+@pytest.mark.parametrize(('params', 'expected'), [
+    ({}, [{'type': 'browser', 'exclude': True}, {'type': 'tab', 'exclude': True}, {}]),
+    ({'filter': [{'type': 'page', 'exclude': True}, {}]}, [{'type': 'page', 'exclude': True}, {}]),
+])
+def test_auto_attach_skips_service_workers(chrome: FakeChrome, params: dict, expected: list[dict]):
+    """Service worker с DevTools не засыпает: в автоподключение он не попадает."""
+    chrome.send('Target.setAutoAttach', {'autoAttach': True, **params})
+    sent = chrome.list_sent('Target.setAutoAttach')[0]
+    assert sent['filter'] == [{'type': 'service_worker', 'exclude': True}, *expected]
+
+
+def test_console_entry_becomes_console_call(chrome: FakeChrome):
+    """Запись консоли приходит клиенту как Runtime.consoleAPICalled, запись до мира страницы ждёт его."""
+    entry = {'source': 'console-api', 'level': 'log', 'text': 'hello', 'url': 'http://127.0.0.1/a.js', 'line': 2, 'column': 29}
+    chrome.send('Runtime.enable')
+    chrome.documents[ROOT] = 1
+    chrome.filter.receive_from_browser(json.dumps({
+        'method': 'Page.frameNavigated',
+        'params': {'frame': {'id': ROOT, 'loaderId': '1', 'url': ''}, 'type': 'Navigation'},
+        'sessionId': SESSION,
+    }))
+    chrome.filter.receive_from_browser(json.dumps({
+        'method': 'Console.messageAdded', 'params': {'message': entry}, 'sessionId': SESSION,
+    }))
+    assert chrome.list_events('Runtime.consoleAPICalled') == []
+    chrome.answer()
+    call = chrome.list_events('Runtime.consoleAPICalled')[0]
+    assert call['args'] == [{'type': 'string', 'value': 'hello'}]
+    assert call['executionContextId'] == chrome.contexts[ROOT, CDP_PAGE_WORLD, 1]
+    assert call['stackTrace']['callFrames'][0]['lineNumber'] == 1
+    assert chrome.list_events('Console.messageAdded') == []
+
+
+def test_restored_page_gets_load(chrome: FakeChrome):
+    """Для страницы из bfcache Chrome не шлёт load, и go_back ждал бы его до таймаута."""
+    chrome.navigate(navigation_type='BackForwardCacheRestore')
+    assert [event['name'] for event in chrome.list_events('Page.lifecycleEvent')] == ['DOMContentLoaded', 'load']
+
+
+def test_worker_context_without_runtime(chrome: FakeChrome):
+    """Контекст воркера клиент получает из id объекта, без Runtime.enable."""
+    chrome.attach(session_id=WORKER_SESSION, target_type='worker')
+    chrome.send('Runtime.enable', session_id=WORKER_SESSION)
+    context = chrome.list_events('Runtime.executionContextCreated')[0]['context']
+    assert (context['id'], context['auxData']['isDefault']) == (1, True)
+    assert chrome.list_sent('Runtime.enable') == []
+
+
+async def test_dialog_answered_at_human_pace(chrome: FakeChrome, monkeypatch: pytest.MonkeyPatch):
+    """Ответ клиента на confirm() ждёт столько, сколько человек читает."""
+    monkeypatch.setattr(cdp_filter, 'DIALOG_ANSWER_MIN_S', 0.05)
+    monkeypatch.setattr(cdp_filter, 'DIALOG_ANSWER_MAX_S', 0.05)
+    chrome.emit('Page.javascriptDialogOpening', {'message': 'sure?', 'type': 'confirm'})
+    chrome.send('Page.handleJavaScriptDialog', {'accept': True})
+    assert chrome.browser == []
+    await asyncio.sleep(0.1)
+    assert chrome.list_sent('Page.handleJavaScriptDialog') == [{'accept': True}]
+
+
+@pytest.mark.parametrize('command', [
+    {'id': 1, 'method': 'Page.captureScreenshot', 'params': {'format': 'png'}, 'sessionId': SESSION},
+    {'id': 2, 'method': 'Browser.getVersion'},
+    {'id': 3, 'method': 'Runtime.addBinding', 'params': {}, 'sessionId': SESSION},
+    {'id': 4, 'method': 'Runtime.enable', 'params': {}, 'sessionId': 'closed'},
+])
+def test_other_commands_pass(chrome: FakeChrome, command: dict[str, Any]):
+    """Остальное идёт в Chrome как есть, и об ошибке в команде тоже говорит он."""
+    chrome.filter.receive_from_client(json.dumps(command))
+    assert chrome.browser == [command]

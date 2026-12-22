@@ -1,0 +1,240 @@
+import asyncio
+import re
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from patchright.async_api import Error as PlaywrightError
+
+from antidetect import Antidetect, AsyncAntidetect
+from antidetect.browser import (
+    ChromeProcess,
+    ChromeSetup,
+    FingerprintConfigError,
+    OpenInContainerError,
+)
+from antidetect.display import VirtualDisplay
+from antidetect.driver import DriverPatcher
+from antidetect.launcher import LAUNCH_ERRORS, Launcher
+from antidetect.store import Store
+from antidetect.structures import BrowserKind, Profile, Settings
+
+
+class FakePage:
+    """Вкладка с адресом."""
+
+    def __init__(self, url: str):
+        self.url = url
+
+    async def bring_to_front(self):
+        """Вкладку закрыли раньше, чем она получила фокус."""
+        raise PlaywrightError('Target page, context or browser has been closed')
+
+
+class FakePlaywright:
+    """patchright, который запускает готовый контекст и помнит, что его остановили."""
+
+    def __init__(self):
+        self.pages = [FakePage('about:blank')]
+        self.chromium = self
+        self.is_stopped = False
+        self.start_s = 0.0
+
+    async def start(self):
+        """Сам себе драйвер."""
+        await asyncio.sleep(self.start_s)
+
+        return self
+
+    async def launch_persistent_context(self, **_):
+        """Сам себе контекст."""
+        return self
+
+    async def stop(self):
+        """Запоминает остановку."""
+        self.is_stopped = True
+
+
+def test_failed_tab_keeps_wanted_address():
+    """Сайт не открылся: сохраняется адрес, который просили, а не chrome-error://."""
+    failed_page = FakePage('chrome-error://chromewebdata/')
+    pages = [FakePage('https://a.example/'), failed_page, FakePage('chrome://settings/')]
+    tabs = Launcher.list_tabs(pages=pages, failed_url_by_page={failed_page: 'https://b.example/'})
+    assert tabs == ['https://a.example/', 'https://b.example/']
+
+
+@pytest.mark.parametrize(
+    ('url', 'expected'),
+    [
+        ('example.com/login', 'https://example.com/login'),
+        ('localhost:3000', 'http://localhost:3000'),
+        ('http://example.com', 'http://example.com'),
+        ('about:blank', 'about:blank'),
+        ('data:text/html,hi', 'data:text/html,hi'),
+    ],
+)
+def test_address_without_scheme_completed(url: str, expected: str):
+    """Стартовая страница example.com открывается по https, локальный сервер — по http."""
+    assert Launcher.complete_url(url) == expected
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='abs здесь — скрипт sh')
+@pytest.mark.parametrize(
+    ('output', 'error_type', 'message'),
+    [
+        (
+            'abs does not start without its identity: "/p/fingerprint.json" is not a JSON object',
+            FingerprintConfigError,
+            'abs did not take the identity of this profile: "/p/fingerprint.json" is not a JSON object. '
+            'Fix the identity keys of the profile',
+        ),
+        ('Trace/BPT trap: 5', PlaywrightError, 'Trace/BPT trap: 5'),
+    ],
+)
+async def test_refused_identity_explained(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    output: str,
+    error_type: type[Exception],
+    message: str,
+):
+    """abs без личности выходит с кодом 78 и строкой в stderr, пользователь видит причину, а не журнал patchright."""
+    monkeypatch.setattr(DriverPatcher, 'install', lambda _: None)
+    abs_path = tmp_path / 'abs'
+    abs_path.write_text(f"#!/bin/sh\necho '{output}' >&2\nexit 78\n", encoding='utf-8')
+    abs_path.chmod(0o755)
+    launcher = Launcher(Settings(abs_path=str(abs_path)))
+    with pytest.raises(error_type, match=re.escape(message)):
+        await launcher.launch(
+            profile=Profile(name='Shop', browser=BrowserKind.ABS),
+            user_data_dir=tmp_path / 'profile',
+            proxy=None,
+            last_geo=None,
+            headless=True,
+            cdp=False,
+            extension_paths=[],
+        )
+    assert issubclass(error_type, LAUNCH_ERRORS)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='abs здесь — скрипт sh')
+async def test_wrong_platform_refused_before_start(tmp_path: Path):
+    """Старый abs с неизвестной ОС показал бы сам компьютер, поэтому браузер не запускается вообще."""
+    started_path = tmp_path / 'started'
+    abs_path = tmp_path / 'abs'
+    abs_path.write_text(f'#!/bin/sh\ntouch "{started_path}"\n', encoding='utf-8')
+    abs_path.chmod(0o755)
+    store = Store(tmp_path / 'data')
+    store.save_settings(Settings(abs_path=str(abs_path)))
+    store.save_profile(
+        Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_config={'platform': 'windws'}),
+    )
+    with pytest.raises(FingerprintConfigError, match='unknown platform "windws"'):
+        async with AsyncAntidetect('Shop', data_path=tmp_path / 'data', headless=True):
+            pass
+    with pytest.raises(FingerprintConfigError, match='unknown platform "windws"'):
+        await asyncio.to_thread(Antidetect('Shop', data_path=tmp_path / 'data', headless=True).__enter__)
+    assert not started_path.exists()
+
+
+async def test_virtual_screen_has_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """На экране Xvfb окно настоящее: ключа, который пропускает ввод до первой отрисовки, у него нет."""
+    launched = []
+
+    async def start(display: VirtualDisplay):
+        display.name = ':100'
+
+    async def launch_context(_: Launcher, options: dict):
+        launched.append(options)
+        raise PlaywrightError('Browser closed')
+
+    monkeypatch.setattr(VirtualDisplay, 'start', start)
+    monkeypatch.setattr(Launcher, '_launch_context', launch_context)
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
+    with pytest.raises(PlaywrightError):
+        await Launcher(Settings()).launch(
+            profile=Profile(name='Shop', browser=BrowserKind.CHROMIUM),
+            user_data_dir=tmp_path,
+            proxy=None,
+            last_geo=None,
+            headless='virtual',
+            cdp=False,
+            extension_paths=[],
+        )
+    assert launched[0]['env']['DISPLAY'] == ':100'
+    assert not launched[0]['headless']
+    assert '--allow-pre-commit-input' not in launched[0]['args']
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='abs здесь — скрипт sh')
+async def test_folder_of_live_container_untouched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Профиль открыт в соседнем контейнере: его Chrome ещё пишет в папку, и мы не пишем туда ни файла."""
+
+    def refuse(process: ChromeProcess):
+        raise OpenInContainerError(str(process.browser_path))
+
+    monkeypatch.setattr(ChromeProcess, 'take_over_lock', refuse)
+    abs_path = tmp_path / 'abs'
+    abs_path.write_text('#!/bin/sh\n', encoding='utf-8')
+    abs_path.chmod(0o755)
+    store = Store(tmp_path / 'data')
+    store.save_settings(Settings(abs_path=str(abs_path)))
+    profile = store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS))
+    browser_path = store.determine_browser_path(profile)
+    with pytest.raises(OpenInContainerError, match=re.escape(str(browser_path))):
+        async with AsyncAntidetect('Shop', data_path=tmp_path / 'data', headless=True):
+            pass
+    with pytest.raises(OpenInContainerError, match=re.escape(str(browser_path))):
+        await asyncio.to_thread(Antidetect('Shop', data_path=tmp_path / 'data', headless=True).__enter__)
+    assert not list(browser_path.glob('**/*'))
+
+
+async def test_lost_first_tab_stops_driver(monkeypatch: pytest.MonkeyPatch):
+    """Браузер запустился, а первая вкладка умерла: драйвер с браузером не остаётся работать."""
+    playwright = FakePlaywright()
+    monkeypatch.setattr(DriverPatcher, 'install', lambda _: None)
+    monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: playwright)
+    monkeypatch.setattr('antidetect.launcher.FocusGuard.attach', lambda _: None)
+    with pytest.raises(PlaywrightError):
+        await Launcher(Settings())._launch_context({'focus_control': True})
+    assert playwright.is_stopped
+
+
+@pytest.mark.parametrize('cancels', [1, 2])
+async def test_cancelled_start_stops_driver(monkeypatch: pytest.MonkeyPatch, cancels: int):
+    """Stop нажали (или нажали дважды), пока поднимался драйвер: node не остаётся работать."""
+    playwright = FakePlaywright()
+    playwright.start_s = 0.1
+    monkeypatch.setattr(DriverPatcher, 'install', lambda _: None)
+    monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: playwright)
+    launch = asyncio.create_task(Launcher(Settings())._launch_context({}))
+    for _ in range(cancels):
+        await asyncio.sleep(0.03)
+        launch.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await launch
+    await asyncio.sleep(0.1)
+    assert playwright.is_stopped
+
+
+async def test_warning_as_error_closes_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Предупреждения включены как ошибки: браузер, который уже открыт, закрывается."""
+    session = SimpleNamespace(plan=None)
+    closed = []
+
+    async def launch(*_, **__):
+        return session
+
+    async def close(closed_session):
+        closed.append(closed_session)
+
+    def warn(*_):
+        raise UserWarning('Device is ignored')
+
+    monkeypatch.setattr(Launcher, 'launch', launch)
+    monkeypatch.setattr(Launcher, 'close', close)
+    monkeypatch.setattr(AsyncAntidetect, '_warn_about_browser', warn)
+    with pytest.raises(UserWarning):
+        await AsyncAntidetect(browser='chromium', user_data_dir=tmp_path).__aenter__()
+    assert closed == [session]

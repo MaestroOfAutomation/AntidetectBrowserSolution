@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import aiohttp
+from loguru import logger
 
 from antidetect import __version__
 from antidetect.constants import (
@@ -22,6 +23,7 @@ from antidetect.constants import (
     INSTALL_KIND_BY_MARKER_FILE,
     PACKAGE_NAME,
     PYPI_JSON_URL,
+    REOPEN_ENV,
     ROOT_PATH,
     UPDATE_COMMAND_BY_INSTALL_KIND,
     UPDATED_TO_ENV,
@@ -162,33 +164,42 @@ class Installation:
 
         return None
 
-    def determine_start_argv(self, version: str) -> list[str]:
+    def determine_start_argv(self, env: dict[str, str]) -> list[str]:
         """
         Return the command that starts the GUI again the way it runs now.
         """
         # macOS gives an app it starts its bundle id: '__CFBundleIdentifier=com.apple.Terminal'.
         is_bundle: bool = os.environ.get('__CFBundleIdentifier') == APP_BUNDLE_ID
         if sys.platform == 'darwin' and is_bundle and self.app_bundle_path.exists():
-            return [
-                'open',
-                '-n',
-                '--env',
-                f'{UPDATED_TO_ENV}={version}',
-                str(self.app_bundle_path),
+            env_options: list[str] = [
+                option
+                for name, value in env.items()
+                for option in ('--env', f'{name}={value}')
             ]
+
+            return ['open', '-n', *env_options, str(self.app_bundle_path)]
 
         return [sys.executable, *sys.orig_argv[1:]]
 
-    def start_update(self, update_argv: list[str], version: str, log_path: Path):
+    def start_update(
+        self,
+        update_argv: list[str],
+        version: str,
+        log_path: Path,
+        profile_ids: list[str],
+    ):
         """
         Start the updater that waits for the app to quit, updates it and starts it again.
         """
+        env: dict[str, str] = {UPDATED_TO_ENV: version}
+        if profile_ids:
+            env[REOPEN_ENV] = ','.join(profile_ids)
         plan: UpdatePlan = UpdatePlan(
             update=update_argv,
-            start=self.determine_start_argv(version),
+            start=self.determine_start_argv(env),
             cwd=os.getcwd(),
             log_path=str(log_path),
-            env={UPDATED_TO_ENV: version},
+            env=env,
         )
         # The updater reads its standard input to the end: the pipe closes when this process quits.
         self.update_process = subprocess.Popen(
@@ -338,6 +349,22 @@ class Installation:
         shutil.copyfile(ICONS_PATH / 'antidetect.icns', resources_path / 'antidetect.icns')
 
         return self.app_bundle_path
+
+    def refresh_app_bundle(self):
+        """
+        Write the icon and the version of an update into the app bundle of this installation.
+        """
+        launcher_path: Path = self.app_bundle_path / 'Contents' / 'MacOS' / APP_TITLE
+        if sys.platform != 'darwin' or not launcher_path.exists():
+            return
+
+        script_path: Path = Path(sys.executable).parent / GUI_SCRIPT
+        try:
+            if shlex.quote(str(script_path)) in launcher_path.read_text(encoding='utf-8'):
+                self._write_app_bundle(script_path)
+
+        except OSError as error:
+            logger.warning('App bundle not updated', error=str(error))
 
     def create_shortcuts(self) -> list[Path]:
         """

@@ -8,7 +8,16 @@ A copy of the driver of patchright without the traces of automation that pages c
 - wait_for_selector, element_handle, bounding_box and the other calls that return an element keep
   it in the isolated world, and so does the element of an iframe that an action inside the iframe
   checks: the InjectedScript of Playwright no longer starts in the main world of the page, where
-  its listeners and observers show up in the stacks of page hooks.
+  its listeners and observers show up in the stacks of page hooks;
+- the driver leaves the service workers of sites alone: one with DevTools attached never stops when
+  idle, a real one stops after 30 seconds. Service workers of extensions stay attached;
+- a screenshot leaves the inputs of the page alone without caret='hide': by default Playwright sets
+  caret-color in the style of each input, and a MutationObserver of the page sees it;
+- grant_permissions leaves the other permissions as they are: the command of the driver denies them
+  all, and a page reads 'denied' for clipboard-write, which Chrome grants to every site;
+- headless Chrome keeps its own fonts: the driver sets Courier for monospace, Chrome has Menlo;
+- go_back and go_forward end when Chrome takes the page from its back/forward cache: such a page
+  has no load event, and the driver waited for it until the timeout.
 
 Each change replaces an exact text a known number of times. When the driver of an installed
 patchright has other text, the original driver runs and the log says so.
@@ -21,6 +30,7 @@ document for a public one and blocks its requests to local addresses. Chrome run
 in every frame on its own, so the route is dropped while the driver keeps the list empty.
 """
 import hashlib
+import json
 import os
 import shutil
 import tempfile
@@ -37,6 +47,7 @@ from patchright._repo_version import version as patchright_version
 
 from antidetect.constants import (
     BROWSERS_PATH_ENV,
+    CDP_DESCRIPTOR_BY_PERMISSION,
     DRIVER_DIR,
     DRIVER_LOCAL_BROWSERS,
     DRIVER_PATCHED_MARKER,
@@ -49,6 +60,31 @@ INJECTION_LIST_USES = (
     'this._evaluateOnNewDocumentScripts = [];',
     'this._evaluateOnNewDocumentScripts = this._evaluateOnNewDocumentScripts.filter(',
     '[...pageDelegate._mainFrameSession._evaluateOnNewDocumentScripts]',
+)
+AUTO_ATTACH = '{ autoAttach: true, waitForDebuggerOnStart: true, flatten: true }'
+AUTO_ATTACH_FILTERED = (
+    '{ autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: ['
+    '{ type: "service_worker", exclude: true }, { type: "browser", exclude: true }, '
+    '{ type: "tab", exclude: true }, {}] }'
+)
+GRANT_TARGET = 'origin: origin === "*" ? void 0 : origin'
+GRANT = (
+    'await this._browser._session.send("Browser.grantPermissions", {\n'
+    f'            {GRANT_TARGET},\n'
+    '            browserContextId: this._browserContextId,\n'
+    '            permissions: filtered\n'
+    '          });'
+)
+# Without permissions Playwright asks to deny all of them.
+GRANT_ONE_BY_ONE = (
+    f'const target = {{ {GRANT_TARGET}, browserContextId: this._browserContextId }};\n'
+    f'          const descriptors = {json.dumps(CDP_DESCRIPTOR_BY_PERMISSION)};\n'
+    '          for (const type of filtered)\n'
+    '            await this._browser._session.send("Browser.setPermission", '
+    '{ ...target, permission: descriptors[type], setting: "granted" });\n'
+    '          if (!filtered.length)\n'
+    '            await this._browser._session.send("Browser.grantPermissions", '
+    '{ ...target, permissions: [] });'
 )
 
 
@@ -81,6 +117,55 @@ PATCHES: tuple[DriverPatch, ...] = (
     DriverPatch(
         old='_adoptBackendNodeId(backendNodeId, await parent.mainContext());',
         new='_adoptBackendNodeId(backendNodeId, await parent.utilityContext());',
+        count=1,
+    ),
+    DriverPatch(
+        old=f'this._client.send("Target.setAutoAttach", {AUTO_ATTACH})',
+        new=f'this._client.send("Target.setAutoAttach", {AUTO_ATTACH_FILTERED})',
+        count=1,
+    ),
+    DriverPatch(
+        old=f'session._sendMayFail("Target.setAutoAttach", {AUTO_ATTACH})',
+        new=f'session._sendMayFail("Target.setAutoAttach", {AUTO_ATTACH_FILTERED})',
+        count=1,
+    ),
+    DriverPatch(
+        old='if (targetInfo.type === "service_worker") {\n          const serviceWorker',
+        new=(
+            'if (targetInfo.type === "service_worker" && '
+            'targetInfo.url.startsWith("chrome-extension://")) {\n          const serviceWorker'
+        ),
+        count=1,
+    ),
+    DriverPatch(old=GRANT, new=GRANT_ONE_BY_ONE, count=1),
+    DriverPatch(
+        old='options.caret !== "initial",',
+        new='options.caret === "hide",',
+        count=2,
+    ),
+    DriverPatch(
+        old=(
+            'if (!browserOptions.headful) '
+            'promises2.push(this._setDefaultFontFamilies(this._client));'
+        ),
+        new='',
+        count=1,
+    ),
+    DriverPatch(
+        old=(
+            '"Page.frameNavigated",\n'
+            '              (event) => this._onFrameNavigated(event.frame, false)\n'
+        ),
+        new=(
+            '"Page.frameNavigated",\n'
+            '              (event) => {\n'
+            '                this._onFrameNavigated(event.frame, false);\n'
+            '                if (event.type === "BackForwardCacheRestore")\n'
+            '                  for (const name of ["domcontentloaded", "load"])\n'
+            '                    this._page.frameManager.frameLifecycleEvent('
+            'event.frame.id, name);\n'
+            '              }\n'
+        ),
         count=1,
     ),
 )

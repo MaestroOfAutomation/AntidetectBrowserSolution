@@ -1,10 +1,151 @@
 import asyncio
+import json
+import platform
+import socket
 import struct
+import sys
+from collections.abc import AsyncIterator, Callable, Iterator
+from ipaddress import ip_address
+from pathlib import Path
 
 import pytest
 
+from antidetect.abs_install import AbsInstallation
+from antidetect.browser import ChromeSetup
+from antidetect.constants import CHROME_PATHS_BY_PLATFORM, FIELDS_OF_2_10_BY_FILE
+from antidetect.device import HostDevice
 from antidetect.relay import SocksRelay
 from antidetect.store import Store
+from antidetect.structures import AbsBuild
+from tests.provider_proxy import ProviderProxy
+
+# NiceGUI на старте заводит пул процессов, и multiprocessing под подменённой darwin ищет _posixsubprocess, которого на Windows нет.
+needs_posix = pytest.mark.skipif(sys.platform == 'win32', reason='the faked macOS host breaks the process pool of NiceGUI on Windows')
+
+
+def rewrite_as_2_10(path: Path):
+    """Переписывает файлы папки так, как это делает 2.10: без полей, которых она не знает."""
+    for file_path in path.rglob('*.json'):
+        known_fields = FIELDS_OF_2_10_BY_FILE.get(file_path.name)
+        if not known_fields:
+            continue
+
+        saved = json.loads(file_path.read_text(encoding='utf-8'))
+        records = saved if isinstance(saved, list) else [saved]
+        kept = [{name: value for name, value in record.items() if name in known_fields} for record in records]
+        file_path.write_text(json.dumps(kept if isinstance(saved, list) else kept[0]), encoding='utf-8')
+
+
+class NetworkGuard:
+    """
+    Сеть теста: соединения и поиск имён только внутри этого компьютера, остальное запрещено и записано.
+    """
+
+    def __init__(self):
+        self.attempts: list[str] = []
+
+    @staticmethod
+    def is_local(host: str | bytes | None) -> bool:
+        """Проверяет, что адрес не выводит за пределы компьютера."""
+        if isinstance(host, bytes):
+            host = host.decode()
+        if not host or host == 'localhost':
+            return True
+
+        try:
+            address = ip_address(host.partition('%')[0])
+
+        except ValueError:
+            return False
+
+        return address.is_loopback or address.is_unspecified
+
+    @staticmethod
+    def is_address(host: str | bytes | None) -> bool:
+        """Проверяет, что это готовый адрес: его не ищут в DNS."""
+        try:
+            ip_address((host.decode() if isinstance(host, bytes) else host).partition('%')[0])
+
+        except ValueError:
+            return False
+
+        return True
+
+    def refuse(self, action: str, host: object):
+        """Записывает попытку и не пускает её в сеть."""
+        self.attempts.append(f'{action} {host}')
+        raise ConnectionRefusedError(f'A test tried to {action} {host}')
+
+    def guard_socket(self, name: str, monkeypatch: pytest.MonkeyPatch):
+        """Проверяет адрес перед методом сокета: connect, connect_ex, sendto."""
+        original = getattr(socket.socket, name)
+
+        def checked(sock: socket.socket, *values):
+            # У сокета AF_UNIX адрес — путь файла, у sendto он последний.
+            address = values[-1]
+            if isinstance(address, tuple) and not self.is_local(address[0]):
+                self.refuse(action='reach', host=address[0])
+
+            return original(sock, *values)
+
+        monkeypatch.setattr(socket.socket, name, checked)
+
+    def guard_lookup(self, name: str, monkeypatch: pytest.MonkeyPatch):
+        """Не пускает имена в DNS: getaddrinfo, gethostbyname."""
+        original = getattr(socket, name)
+
+        def checked(host, *values, **options):
+            if not self.is_local(host) and not self.is_address(host):
+                self.refuse(action='look up', host=host)
+
+            return original(host, *values, **options)
+
+        monkeypatch.setattr(socket, name, checked)
+
+
+@pytest.fixture(autouse=True)
+def network_guard(monkeypatch: pytest.MonkeyPatch) -> Iterator[NetworkGuard]:
+    """Роняет тест, который вышел в сеть, даже если код проглотил отказ: так ни один не дойдёт до провайдера."""
+    guard = NetworkGuard()
+    for name in ('connect', 'connect_ex', 'sendto'):
+        guard.guard_socket(name=name, monkeypatch=monkeypatch)
+    for name in ('getaddrinfo', 'gethostbyname', 'gethostbyname_ex', 'gethostbyaddr'):
+        guard.guard_lookup(name=name, monkeypatch=monkeypatch)
+    yield guard
+    assert not guard.attempts, f'The test left this computer: {guard.attempts}'
+
+
+@pytest.fixture(autouse=True)
+def no_installed_abs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Прячет сборки abs этого компьютера: от их версии зависят ключи и свитчи."""
+    monkeypatch.setattr('antidetect.abs_install.ABS_INSTALL_PATH', tmp_path / 'no-abs')
+    monkeypatch.setattr('antidetect.browser.ABS_PATHS_BY_PLATFORM', {})
+
+
+@pytest.fixture(autouse=True)
+def installed_chrome(monkeypatch: pytest.MonkeyPatch):
+    """Google Chrome найден на любой машине: без него новые профили получают Chromium."""
+    paths_by_platform = dict.fromkeys(CHROME_PATHS_BY_PLATFORM, (sys.executable,))
+    monkeypatch.setattr('antidetect.browser.CHROME_PATHS_BY_PLATFORM', paths_by_platform)
+
+
+@pytest.fixture(autouse=True)
+def no_chrome_version(monkeypatch: pytest.MonkeyPatch):
+    """Прячет версию Google Chrome этого компьютера: от неё зависят свитчи."""
+    monkeypatch.setattr(ChromeSetup, '_find_chrome_version', lambda _: None)
+
+
+@pytest.fixture
+def abs_state(monkeypatch: pytest.MonkeyPatch) -> Callable[[bool], None]:
+    """Мак с Apple silicon и Google Chrome, на котором abs скачан или ещё нет."""
+
+    def set_state(has_abs: bool):
+        build = AbsBuild(version='159.0.8154.113-1', path=Path('/abs'), binary_path=Path(sys.executable))
+        monkeypatch.setattr(AbsInstallation, 'determine_target', lambda _: 'macos-arm64')
+        monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: build if has_abs else None)
+        monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda _: '/opt/chrome')
+
+    return set_state
 
 
 @pytest.fixture
@@ -14,6 +155,49 @@ def store(tmp_path) -> Store:
     data_store.load()
 
     return data_store
+
+
+@pytest.fixture
+async def provider(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[ProviderProxy]:
+    """
+    Провайдер прокси на 127.0.0.1. Как в жизни, первый сервис места идёт через CONNECT и показывает
+    отказ прокси, но TLS провайдер не умеет, и место даёт второй, по http.
+    """
+    urls = {'ipinfo.io': 'https://ipinfo.io/json', 'ipwho.is': 'http://ipwho.is/'}
+    monkeypatch.setattr('antidetect.geo.GEO_SOURCE_URL_BY_NAME', urls)
+    proxy = ProviderProxy(r'-s-([a-z0-9]{12}):secret$')
+    await proxy.start()
+    yield proxy
+    proxy.stop()
+
+
+@pytest.fixture
+def host_mac(monkeypatch: pytest.MonkeyPatch) -> Callable:
+    """Подменяет Мак, на котором идёт тест, и версию установленного abs."""
+
+    def set_host(
+        chip: str | None = 'Apple M4 Pro',
+        model: str | None = 'MacBook Pro 16',
+        cores: int = 14,
+        memory_mb: int = 48 * 1024,
+        macos: tuple[int, int, int] = (27, 3, 0),
+        abs_version: str = '159.0.8154.113-1',
+        display: str = '1728x1117',
+    ):
+        build = AbsBuild(version=abs_version, path=Path('/abs'), binary_path=Path('/abs/abs'))
+        monkeypatch.setattr(sys, 'platform', 'darwin')
+        monkeypatch.setattr(platform, 'machine', lambda: 'arm64')
+        monkeypatch.setattr(HostDevice, 'find_apple_chip', lambda: chip)
+        monkeypatch.setattr(HostDevice, 'find_mac_model', lambda: model)
+        monkeypatch.setattr(HostDevice, 'determine_cores', lambda: cores)
+        monkeypatch.setattr(HostDevice, 'determine_memory_mb', lambda: memory_mb)
+        monkeypatch.setattr(HostDevice, 'determine_macos_version', lambda: macos)
+        monkeypatch.setattr(HostDevice, 'determine_main_display', lambda: display)
+        monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: build)
+
+    set_host()
+
+    return set_host
 
 
 async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
