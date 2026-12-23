@@ -151,5 +151,6 @@ force-wrap-aliases = true
 combine-as-imports = true
 
 [lint.per-file-ignores]
+"examples/python/ai_task.py" = ["D103"]
 "examples/python/connect_playwright.py" = ["D103"]
 "tests/*.py" = ["D", "E501"]
