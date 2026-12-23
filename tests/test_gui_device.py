@@ -1,3 +1,4 @@
+import sys
 from collections.abc import Callable
 
 import pytest
@@ -5,6 +6,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from antidetect.constants import DEVICE_TABLE
 from antidetect.device import DeviceCatalog
+from antidetect.gui.constants import NEW_SYSTEM_TITLE_BY_NAME
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.structures import ProfileForm
 from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
@@ -129,3 +131,17 @@ def test_device_picker_hides_retired_devices():
     assert 'windows-rtx-3060' in options
     fields.form.device = 'windows-uhd-620'
     assert 'windows-uhd-620' in fields._generate_device_options(FingerprintPlatform.WINDOWS)
+
+
+@pytest.mark.parametrize(
+    ('system', 'current', 'names'),
+    [
+        ('win32', '', ['', 'windows']),
+        ('win32', 'macos', ['', 'windows', 'macos']),
+        ('darwin', '', ['', 'windows', 'macos', 'linux', 'mix']),
+    ],
+)
+def test_visible_systems_not_offered(monkeypatch: pytest.MonkeyPatch, system: str, current: str, names: list[str]):
+    """На Windows сайты сразу видят чужую macOS и Linux: их не предлагаем, но выбранную раньше показываем."""
+    monkeypatch.setattr(sys, 'platform', system)
+    assert list(DeviceFields.list_system_titles(titles=NEW_SYSTEM_TITLE_BY_NAME, current=current)) == names

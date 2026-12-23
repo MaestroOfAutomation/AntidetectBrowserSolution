@@ -557,6 +557,7 @@ async def test_create_asks_for_system(
 ):
     """Система новых профилей: без выбора поле пустое, смесь говорит, сколько каких, и столько же создаёт."""
     monkeypatch.setattr(AbsInstallation, 'determine_target', lambda _: 'macos-arm64')
+    monkeypatch.setattr('antidetect.gui.device.VISIBLE_PLATFORMS_BY_SYSTEM', {})
     for index in range(5):
         add_proxy(state, f'203.0.113.{index + 1}:8080')
     page = ProxiesPage(state)

@@ -14,6 +14,7 @@ from antidetect.constants import (
     HARDWARE_CONCURRENCY_CHOICES,
     HOST_DEVICE,
     MAC_GPU_FAMILIES,
+    VISIBLE_PLATFORMS_BY_SYSTEM,
 )
 from antidetect.device import DeviceCatalog, HostDevice
 from antidetect.gui.constants import (
@@ -21,6 +22,8 @@ from antidetect.gui.constants import (
     DEVICE_OPTION_DISABLE,
     GPU_FORMAT_ERROR,
     HOST_MAC_HINT,
+    MIXED_PLATFORMS,
+    MIXED_SYSTEMS,
     OTHER_CHIP_HINT,
     OTHER_CHIPS_TITLE,
     SAME_MAC_HINT,
@@ -95,6 +98,27 @@ class DeviceFields:
             return False
 
         return FingerprintPlatform(name) is not FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform)
+
+    @staticmethod
+    def list_system_titles(titles: dict[str, str], current: str = '') -> dict[str, str]:
+        """
+        List the systems that sites do not see through on this computer, and the current one.
+        """
+        visible_platforms: frozenset[FingerprintPlatform] = (
+            VISIBLE_PLATFORMS_BY_SYSTEM.get(sys.platform, frozenset())
+        )
+        hidden_names: set[str] = {
+            platform.value
+            for platform in visible_platforms
+        }
+        if hidden_names.intersection(MIXED_PLATFORMS):
+            hidden_names.add(MIXED_SYSTEMS)
+
+        return {
+            name: title
+            for name, title in titles.items()
+            if name == current or name not in hidden_names
+        }
 
     def is_own_mac(self) -> bool:
         """

@@ -1922,6 +1922,14 @@ PLATFORM_TITLE_BY_NAME: dict[FingerprintPlatform, str] = {
     FingerprintPlatform.MACOS: 'macOS',
     FingerprintPlatform.LINUX: 'Linux',
 }
+# Sites see at once that abs claims another OS here. On Windows a macOS profile has no WebGPU and
+# the audio sums of Windows, a Linux one has Segoe UI and no Liberation Sans.
+VISIBLE_PLATFORMS_BY_SYSTEM: dict[str, frozenset[FingerprintPlatform]] = {
+    'win32': frozenset({FingerprintPlatform.MACOS, FingerprintPlatform.LINUX}),
+}
+VISIBLE_PLATFORM_WARNING = (
+    'Sites can tell that this profile does not run on {title}: give it the system of this computer'
+)
 
 # Lean profiles: tabs of one site share one renderer (-18 % memory with two tabs per site), and
 # a new profile skips the In-App Payments app (-112 MB idle), which sites cannot reach. Pages see

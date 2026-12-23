@@ -55,6 +55,7 @@ from antidetect.gui.constants import (
     VALUE_KIND_TITLES,
     WINDOWLESS_PROFILES_TEXT,
 )
+from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.number_panel import NumberPanel
 from antidetect.gui.plan_fields import PlanFields
@@ -715,9 +716,13 @@ class PlaceFields:
             browser_select.props('outlined dense options-dense')
             PropertySheet.name_control(browser_select, 'Browser')
             if plan.browser is BrowserKind.ABS:
+                system_name: str = plan.platform.value if plan.platform else ''
                 system_select: ui.select = ui.select(
-                    FINGERPRINT_PLATFORM_TITLE_BY_NAME,
-                    value=plan.platform.value if plan.platform else '',
+                    DeviceFields.list_system_titles(
+                        titles=FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+                        current=system_name,
+                    ),
+                    value=system_name,
                     on_change=lambda event: self._change({
                         'platform': FingerprintPlatform(event.value) if event.value else None,
                     }),

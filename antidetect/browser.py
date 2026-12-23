@@ -98,6 +98,8 @@ from antidetect.constants import (
     SOCKS_RESOLVER_RULES_ARG,
     TASKBAR_HEIGHT_BY_PLATFORM,
     UPTIME_FEATURE,
+    VISIBLE_PLATFORM_WARNING,
+    VISIBLE_PLATFORMS_BY_SYSTEM,
     WEBRTC_PROXY_ONLY_POLICY,
     WINDOW_OFFSET,
     WINDOW_SIZES,
@@ -587,6 +589,14 @@ class ChromeSetup:
         headless_warning: str | None = self._find_headless_warning(plan)
         if headless_warning:
             warnings.append(headless_warning)
+        platform: FingerprintPlatform | None = plan.profile.fingerprint_platform
+        visible_platforms: frozenset[FingerprintPlatform] = (
+            VISIBLE_PLATFORMS_BY_SYSTEM.get(sys.platform, frozenset())
+        )
+        is_visible: bool = platform in visible_platforms
+        if is_visible and self.is_identity_enabled(plan.profile):
+            title: str = PLATFORM_TITLE_BY_NAME[platform]
+            warnings.append(VISIBLE_PLATFORM_WARNING.format(title=title))
         if not plan.browser_proxy:
             return warnings
 

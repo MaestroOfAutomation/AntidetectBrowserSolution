@@ -2237,3 +2237,16 @@ def test_time_query_is_off_behind_proxy(tmp_path: Path, browser: BrowserKind, br
     plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), browser_proxy=browser_proxy)
     features = ChromeSetup(Settings()).determine_disabled_features(plan, field_trials=[])
     assert ('NetworkTimeServiceQuerying' in features) is bool(browser_proxy)
+
+
+@pytest.mark.parametrize(
+    ('system', 'platform', 'seed_off', 'is_warned'),
+    [('win32', 'macos', False, True), ('win32', 'linux', False, True), ('win32', 'windows', False, False), ('win32', None, False, False), ('win32', 'macos', True, False), ('darwin', 'windows', False, False)],
+)
+def test_warning_about_visible_system(tmp_path: Path, set_windowless: Callable, system: str, platform: str | None, seed_off: bool, is_warned: bool):
+    """На Windows профиль macOS или Linux виден сайтам сразу, о нём предупреждаем."""
+    set_windowless(system)
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform, fingerprint_config={'seed': None} if seed_off else {})
+    plan = make_plan(tmp_path, profile, browser_proxy=None)
+    warnings = ChromeSetup(Settings()).list_warnings(plan)
+    assert any('does not run on' in warning for warning in warnings) is is_warned

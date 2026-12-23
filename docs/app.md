@@ -578,7 +578,8 @@ IP behind it stays, the provider decides.
 - **Proxy…** on the Profiles page asks the same for the selected profiles.
 - **Create profiles…** makes one profile per selected proxy, or as many as you ask for from one proxy.
   It warns when several of the proxies lead to one exit IP. On abs you choose their system: this
-  computer, Windows, macOS, Linux, or Windows and macOS together.
+  computer, Windows, macOS, Linux, or Windows and macOS together. On a Windows PC only Windows is
+  offered: sites see there that a macOS or Linux profile is not what it says.
 
 ### New IP
 

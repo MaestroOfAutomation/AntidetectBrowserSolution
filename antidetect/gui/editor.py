@@ -705,7 +705,10 @@ class ProfileEditor:
                 self.browser_field.render()
             with PropertySheet.add_row('System') as self.platform_row:
                 platform_select: ui.select = ui.select(
-                    FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+                    DeviceFields.list_system_titles(
+                        titles=FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+                        current=self.form.fingerprint_platform,
+                    ),
                 )
                 platform_select.bind_value(self.form, 'fingerprint_platform')
                 platform_select.on_value_change(
