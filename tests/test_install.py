@@ -18,7 +18,7 @@ from antidetect.device import HostDevice
 from antidetect.install import Installation, ShortcutError
 from antidetect.structures import InstallKind
 from antidetect.updater import Updater
-from tests.conftest import start_server
+from tests.conftest import needs_windows, start_server
 
 
 @pytest.fixture
@@ -274,6 +274,31 @@ def test_windows_shortcut_quotes_path(monkeypatch: pytest.MonkeyPatch, gui_scrip
     target = str(gui_script.with_name('antidetect-gui.exe')).replace("'", "''")
     assert f"$link.TargetPath = '{target}'" in scripts[0]
     assert "O''Brien" in scripts[0]
+
+
+@needs_windows
+@pytest.mark.parametrize(('answer', 'is_warned'), [('1', True), ('0', False), ('2', False), ("throw 'No value'", False)])
+def test_installer_warns_of_app_control(tmp_path: Path, answer: str, is_warned: bool):
+    """install.ps1 до uv предупреждает о Smart App Control и идёт дальше, даже когда реестр не прочитался."""
+    script = Path('install.ps1').read_text(encoding='ascii')
+    start, rest = script.split('if (-not (Get-Command uv', maxsplit=1)
+    assert 'uv tool dir' in rest
+    script_path = tmp_path / 'start.ps1'
+    script_path.write_text('\n'.join([
+        "$ErrorActionPreference = 'Stop'",
+        'Set-StrictMode -Version Latest',
+        f'function Get-ItemPropertyValue {{ {answer} }}',
+        start,
+        "Write-Host 'goes on'",
+    ]), encoding='ascii')
+    completed = subprocess.run(
+        ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(script_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert ('Smart App Control of Windows is on' in completed.stdout) is is_warned
+    assert completed.stdout.rstrip().endswith('goes on')
 
 
 def test_uvx_gets_no_shortcut(monkeypatch: pytest.MonkeyPatch, gui_script: Path):

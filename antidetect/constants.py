@@ -1236,6 +1236,12 @@ ABS_TARGET_BY_SYSTEM: dict[tuple[str, str], str] = {
     ('win32', 'AMD64'): 'windows-x64',
 }
 WINDOWS_11_BUILD = 22000
+APP_CONTROL_KEY = r'SYSTEM\CurrentControlSet\Control\CI\Policy'
+APP_CONTROL_VALUE = 'VerifiedAndReputablePolicyState'
+APP_CONTROL_WARNING = (
+    'Smart App Control of Windows is on. It can block abs, which has no signature. If abs does not '
+    'start, use Google Chrome.'
+)
 ABS_BINARY_BY_PLATFORM: dict[str, str] = {
     'darwin': 'abs.app/Contents/MacOS/abs',
     'win32': 'chrome.exe',

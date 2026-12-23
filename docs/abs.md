@@ -46,6 +46,15 @@ On Windows the archive is `abs-<version>-windows-x64.tar.xz`, and the binary is 
 the command rather than by unpacking: the app lets the sandboxes of the browser read the folder, as the installer
 of Chrome does. Without that a page finds no PlayReady, which Chrome on Windows 11 has.
 
+abs has no signature. With
+[Smart App Control](https://learn.microsoft.com/windows/apps/develop/smart-app-control/overview) on, Windows 11 can
+refuse to start such a program and has no exception for a single one. `antidetect abs install` and Settings say when
+it is on. Google Chrome has a signature: pick it for the profiles there.
+
+The app has no signature either, nor do the Python that uv installs for it and most of its libraries, so Windows can
+block it too: `install.ps1` warns before it installs anything. We have not tried the app or abs with Smart App Control
+on.
+
 ### Widevine
 
 Google does not let others share its Widevine module and on-device AI library, so abs copies them

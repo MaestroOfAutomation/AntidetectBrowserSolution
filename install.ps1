@@ -13,6 +13,17 @@ function Invoke-Checked {
     }
 }
 
+# Smart App Control is on at 1. A Windows without it has no such value, and the installation goes on either way.
+$appControl = 0
+try {
+    $policyPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy'
+    $appControl = Get-ItemPropertyValue -Path $policyPath -Name VerifiedAndReputablePolicyState -ErrorAction Stop
+} catch { }
+if ($appControl -eq 1) {
+    Write-Host 'Warning: Smart App Control of Windows is on. It can block AntidetectBrowserSolution and abs,'
+    Write-Host 'which have no signature. The installation goes on, but they may not start.'
+}
+
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     Write-Host 'Installing uv, the Python package manager of Astral...'
     Invoke-Checked powershell @('-NoProfile', '-ExecutionPolicy', 'ByPass', '-Command', 'irm https://astral.sh/uv/install.ps1 | iex')

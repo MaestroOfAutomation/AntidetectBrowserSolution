@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -11,9 +12,12 @@ from loguru import logger
 
 from antidetect import __version__
 from antidetect.__main__ import main_gui
+from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
 from antidetect.cli import Cli
+from antidetect.constants import APP_CONTROL_WARNING
 from antidetect.manager import ProfileManager
+from antidetect.structures import AbsBuild, GoogleParts
 from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
 
 # Команда start, у которой браузер подменён, а через 0,1 с после запуска или во время него приходит SIGTERM.
@@ -430,3 +434,54 @@ def test_replace_deletes_old_cookies_of_site(monkeypatch, tmp_path: Path, browse
     run_cookies(monkeypatch, tmp_path, 'import', 'shop-1', '-', '--replace', stdin=json.dumps([make_cookie('sid')]).encode())
     exported = json.loads(run_cookies(monkeypatch, tmp_path, 'export', 'shop-1', '-'))
     assert {cookie['name'] for cookie in exported} == {'sid', 'other'}
+
+
+@pytest.fixture
+def no_google_parts(monkeypatch: pytest.MonkeyPatch):
+    """abs без частей Google Chrome: его папки на диске нет."""
+    parts = GoogleParts(widevine_version=None, has_model_library=False)
+    monkeypatch.setattr(AbsInstallation, 'determine_google_parts', lambda *_: parts)
+
+
+@pytest.mark.usefixtures('no_google_parts')
+@pytest.mark.parametrize('app_control', [1, 2])
+def test_abs_status_names_app_control(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    abs_state: Callable,
+    app_control: int,
+):
+    """Команда abs предупреждает о Smart App Control, только когда он блокирует программы без подписи."""
+
+    async def find_no_release(_: AbsInstallation) -> None:
+        return None
+
+    abs_state(has_abs=True)
+    monkeypatch.setattr(AbsInstallation, 'fetch_latest_release', find_no_release)
+    monkeypatch.setattr(AbsInstallation, 'find_app_control_state', lambda _: app_control)
+    assert (APP_CONTROL_WARNING in run_cli(monkeypatch, tmp_path, 'abs')) is (app_control == 1)
+
+
+@pytest.mark.usefixtures('no_google_parts')
+@pytest.mark.parametrize('app_control', [1, 2])
+def test_app_control_is_named_before_install(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    abs_state: Callable,
+    app_control: int,
+):
+    """Предупреждение стоит до установки: после неё человек уже скачал то, что Windows не запустит."""
+
+    def install_archive(installation: AbsInstallation, **_: object) -> AbsBuild:
+        print('unpacks')
+
+        return installation.find_newest_build()
+
+    abs_state(has_abs=True)
+    monkeypatch.setattr(AbsInstallation, 'install_archive', install_archive)
+    monkeypatch.setattr(AbsInstallation, 'find_app_control_state', lambda _: app_control)
+    archive_path = tmp_path / 'abs-159.0.8154.113-1-macos-arm64.tar.xz'
+    archive_path.touch()
+    before, after = run_cli(monkeypatch, tmp_path, 'abs', 'install', str(archive_path)).split('unpacks')
+    assert (APP_CONTROL_WARNING in before) is (app_control == 1)
+    assert APP_CONTROL_WARNING not in after

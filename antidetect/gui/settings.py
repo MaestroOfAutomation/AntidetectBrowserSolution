@@ -10,6 +10,7 @@ from nicegui import ui
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
+from antidetect.constants import APP_CONTROL_WARNING
 from antidetect.gui.ai_settings import AiSettings
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.browser_field import BrowserDownload
@@ -352,6 +353,8 @@ class SettingsPage:
                     BrowserDownload(state=self.state, browser=browser).render()
             hint: str = DeviceFields.generate_browser_hint(browser)
             ui.label(hint).classes('hint browser-hint')
+            if is_abs and self.installation.is_app_control_on():
+                ui.label(APP_CONTROL_WARNING).classes('hint warn browser-hint')
             if build and sys.platform == 'darwin' and not self.store.settings.abs_path:
                 with ui.element('div').classes('browser-hint'):
                     self._add_missing_parts(build)
@@ -365,6 +368,7 @@ class SettingsPage:
             *(setup.check_browser(kind) for kind in BrowserKind),
             self.store.settings.abs_path,
             self.installation.find_newest_build(),
+            self.installation.is_app_control_on(),
             self.state.abs_release,
             self.state.abs_checked_at,
             self.form.default_browser,

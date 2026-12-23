@@ -20,6 +20,7 @@ from antidetect.gui.app import GuiServer
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
 from antidetect.structures import AbsBuild, AbsRelease, BrowserKind, Settings
+from tests.conftest import needs_posix, needs_windows
 
 VERSION = '158.0.8127.108'
 FRAMEWORK = 'abs.app/Contents/Frameworks/abs Framework.framework'
@@ -596,3 +597,28 @@ async def test_abs_download_asks_github_first(
     assert build.version == '158.0.8127.120'
     assert installed == ['158.0.8127.120']
     assert not state.is_abs_installing
+
+
+@needs_windows
+@pytest.mark.parametrize('state', [0, 1, 2, None])
+def test_app_control_state_is_read(monkeypatch: pytest.MonkeyPatch, state: int | None):
+    """Состояние Smart App Control берётся из реестра, а Windows без этой защиты ошибки не даёт."""
+    asked = []
+
+    def read_value(key: object, name: str) -> tuple[int, int]:
+        asked.append(name)
+        if state is None:
+            raise FileNotFoundError(2, 'No value')
+
+        return state, 4
+
+    monkeypatch.setattr(abs_install.winreg, 'QueryValueEx', read_value)
+    assert AbsInstallation.find_app_control_state() == state
+    assert AbsInstallation().is_app_control_on() is (state == 1)
+    assert set(asked) == {'VerifiedAndReputablePolicyState'}
+
+
+@needs_posix
+def test_other_systems_have_no_app_control():
+    """На Маке и Linux о Smart App Control не спрашивают."""
+    assert not AbsInstallation().is_app_control_on()

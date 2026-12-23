@@ -7,9 +7,11 @@ from nicegui.testing import UserInteraction, user_simulation
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
-from antidetect.constants import GUI_LOG_FILE
+from antidetect.constants import APP_CONTROL_WARNING, GUI_LOG_FILE
+from antidetect.gui.browser_field import BrowserField
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
+from antidetect.gui.structures import ProfileForm
 from antidetect.manager import ProfileManager
 from antidetect.structures import BrowserKind, Settings, StartPageKind
 
@@ -186,3 +188,24 @@ async def test_no_old_logs_no_offer(state: GuiState):
     async with user_simulation(LogsPage(state).render) as user:
         await user.open('/')
         await user.should_not_see('Old logs can hold proxy passwords.')
+
+
+@pytest.mark.parametrize(('app_control', 'is_warned'), [(None, False), (0, False), (1, True), (2, False)])
+async def test_app_control_warns_next_to_abs(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    app_control: int | None,
+    is_warned: bool,
+):
+    """Включённый Smart App Control виден в настройках и там, где abs предлагают скачать. Пробный режим ничего не блокирует."""
+    monkeypatch.setattr(AbsInstallation, 'find_app_control_state', lambda _: app_control)
+    page = SettingsPage(state=state, api_port=3000, api_token=None)
+    field = BrowserField(state=state, form=ProfileForm(browser=BrowserKind.ABS))
+    for render in (page.render, field.render):
+        async with user_simulation(render) as user:
+            await user.open('/')
+            await user.should_see('abs')
+            if is_warned:
+                await user.should_see(APP_CONTROL_WARNING)
+            else:
+                await user.should_not_see(APP_CONTROL_WARNING, retries=1)

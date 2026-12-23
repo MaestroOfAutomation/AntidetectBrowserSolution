@@ -15,6 +15,7 @@ from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
 from antidetect.constants import (
+    APP_CONTROL_WARNING,
     APP_TITLE,
     BOUND_LOGINS_TEXT,
     BROWSERS_PATH_ENV,
@@ -642,6 +643,13 @@ class Cli:
                 written = line
             await asyncio.sleep(0.5)
 
+    def _write_app_control(self, installation: AbsInstallation):
+        """
+        Warn that Windows can refuse to start abs.
+        """
+        if installation.is_app_control_on():
+            self.write(f'{"warning":<10} {APP_CONTROL_WARNING}')
+
     def _write_abs_build(self, installation: AbsInstallation, build: AbsBuild):
         """
         Write a build of abs with the parts of Google Chrome it has.
@@ -722,6 +730,7 @@ class Cli:
         Install abs with its progress and write the build.
         """
         installation: AbsInstallation = AbsInstallation()
+        self._write_app_control(installation)
         chrome_path: str | None = ChromeSetup(self.manager.store.settings).find_chrome_path()
         progress_task: asyncio.Task = asyncio.create_task(self._write_abs_progress(installation))
         try:
@@ -743,6 +752,7 @@ class Cli:
         installation: AbsInstallation = AbsInstallation()
         abs_path: str | None = ChromeSetup(self.manager.store.settings).find_abs_path()
         self.write(f'{"in use":<10} {abs_path or "none: run antidetect abs install"}')
+        self._write_app_control(installation)
         build: AbsBuild | None = installation.find_newest_build()
         if build:
             self._write_abs_build(installation=installation, build=build)

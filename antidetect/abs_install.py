@@ -30,6 +30,8 @@ from antidetect.constants import (
     ABS_RELEASES_URL,
     ABS_TAG_PREFIX,
     ABS_TARGET_BY_SYSTEM,
+    APP_CONTROL_KEY,
+    APP_CONTROL_VALUE,
     CHROME_FRAMEWORK_PATH,
     GITHUB_API_HEADERS,
     MODEL_LIBRARY_FILE,
@@ -42,6 +44,7 @@ from antidetect.structures import AbsBuild, AbsProgress, AbsRelease, GoogleParts
 
 if os.name == 'nt':
     import msvcrt
+    import winreg
 else:
     import fcntl
 
@@ -104,6 +107,33 @@ class AbsInstallation:
         return ABS_TARGET_BY_SYSTEM.get(
             (sys.platform, self.determine_machine()),
         )
+
+    @staticmethod
+    def find_app_control_state() -> int | None:
+        """
+        Find the state of Smart App Control, 1 when it blocks programs without a signature.
+        """
+        if os.name != 'nt':
+            return None
+
+        # 'VerifiedAndReputablePolicyState' is 0 for off, 1 for on, 2 for a trial without blocks:
+        # https://learn.microsoft.com/windows/apps/develop/smart-app-control/test-your-app-with-smart-app-control
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                APP_CONTROL_KEY,
+            ) as policy_key:
+                return winreg.QueryValueEx(policy_key, APP_CONTROL_VALUE)[0]
+
+        except OSError:
+            # A Windows without Smart App Control has no 'VerifiedAndReputablePolicyState'.
+            return None
+
+    def is_app_control_on(self) -> bool:
+        """
+        Check if Windows can refuse to start abs, which has no signature.
+        """
+        return self.find_app_control_state() == 1
 
     @staticmethod
     def find_binary(path: Path) -> Path | None:
