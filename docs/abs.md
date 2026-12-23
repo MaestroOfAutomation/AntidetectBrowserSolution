@@ -109,8 +109,10 @@ On the OS of your computer:
 - On Windows and Linux a profile with the OS of your computer shows the real hardware, and profiles
   differ by their noise.
 - On Windows `device='windows-rtx-3060'` puts the graphics card, cores and memory of another PC in place of
-  yours, with noise of its own. The fonts, voices and version of Windows stay real. Take a card of the vendor of
+  yours, with noise of its own. The fonts and version of Windows stay real. Take a card of the vendor of
   yours and not a newer one: video codecs that your card does not have cannot be added.
+- When the language of a profile is not that of your Windows, sites get the voices and the names of the
+  microphone and speakers of a Windows in that language. An installed voice speaks for them.
 
 ## What a Windows profile answers
 

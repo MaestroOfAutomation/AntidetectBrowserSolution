@@ -344,6 +344,43 @@ def test_device_on_windows_reaches_abs(tmp_path: Path, host_pc: Callable, headle
     assert keys['media_devices']['audiooutput'][0].startswith(('Динамики', 'Наушники'))
 
 
+@pytest.mark.parametrize('device', [None, 'windows-gtx-1650'])
+@pytest.mark.parametrize(
+    ('language', 'voice', 'microphone'),
+    [
+        ('de-DE', 'Microsoft Hedda - German (Germany)', 'Mikrofon ('),
+        ('de-AT', 'Microsoft Hedda - German (Germany)', 'Mikrofon ('),
+        ('en-US', 'Microsoft David - English (United States)', 'Microphone ('),
+        ('ru-RU', None, None),
+        ('ru-KZ', None, None),
+    ],
+)
+def test_foreign_language_on_windows_changes_voices(
+    tmp_path: Path, host_pc: Callable, device: str | None, language: str, voice: str | None, microphone: str | None,
+):
+    """Голоса и имена звука идут за языком профиля, а с языком самой Windows остаются настоящими."""
+    launch = LibraryLaunch(device=device, language=language, browser='abs', user_data_dir=tmp_path)
+    plan = generate_device_plan(launch=launch, path=tmp_path, headless=False)
+    keys = ChromeSetup(Settings()).generate_fingerprint(plan)
+    if not voice:
+        assert 'voices' not in keys
+        assert ('media_devices' in keys) is bool(device)
+        return
+
+    assert keys['voices'][0] == {'name': voice, 'lang': 'de-DE' if 'German' in voice else 'en-US', 'default': True}
+    assert keys['media_devices']['audioinput'][0].startswith(microphone)
+    # Имя камеры у своего ПК настоящее: языка в нём нет.
+    assert ('videoinput' in keys['media_devices']) is bool(device)
+
+
+def test_old_abs_on_windows_keeps_voices(tmp_path: Path, host_pc: Callable):
+    """Сборка до 159.0.8154.113 чужую личность на Windows не показывает, голоса остаются настоящими."""
+    host_pc(abs_version='159.0.8154.59-7')
+    launch = LibraryLaunch(language='de-DE', browser='abs', user_data_dir=tmp_path)
+    keys = ChromeSetup(Settings()).generate_fingerprint(generate_device_plan(launch=launch, path=tmp_path, headless=False))
+    assert not {'voices', 'media_devices'} & set(keys)
+
+
 def test_auto_device_on_windows_is_this_pc(tmp_path: Path, host_pc: Callable):
     """Без выбора устройства abs на Windows показывает этот ПК, с выбранным — другой, шум на картинках есть у обоих."""
     setup = ChromeSetup(Settings())

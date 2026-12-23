@@ -1630,12 +1630,18 @@ class ChromeSetup:
         """
         identity: WindowsIdentity = WindowsIdentity()
         if self.is_other_pc(plan.profile):
-            return {
+            foreign_language: str | None = self._find_foreign_language(plan)
+            display_language: str = HostDevice.determine_display_language()
+            pc_keys: dict[str, JsonValue] = {
                 'media_devices': identity.translate_media_names(
                     media_names=media_names,
-                    language=HostDevice.determine_display_language(),
+                    language=foreign_language or display_language,
                 ),
             }
+            if foreign_language:
+                pc_keys['voices'] = identity.generate_voices(foreign_language)
+
+            return pc_keys
 
         language: str = plan.languages[0] if plan.languages else 'en-US'
         keys: dict[str, JsonValue] = {}
@@ -1661,6 +1667,47 @@ class ChromeSetup:
             )
 
         return keys
+
+    def _find_foreign_language(self, plan: LaunchPlan) -> str | None:
+        """
+        Find the language of a profile that this Windows does not speak, None for its own one.
+        """
+        if not plan.languages:
+            return None
+
+        language: str = plan.languages[0]
+        # Voices and words are the same in 'de-AT' and 'de-DE'.
+        prefixes: set[str] = {
+            tag.split('-', maxsplit=1)[0].lower()
+            for tag in (language, HostDevice.determine_display_language())
+        }
+
+        return language if len(prefixes) > 1 else None
+
+    def _generate_own_pc_keys(self, plan: LaunchPlan) -> dict[str, JsonValue]:
+        """
+        Generate the voices and the names of the microphone and speakers of this Windows PC in the
+        language of a profile, nothing when Windows has the same one.
+        """
+        platform: FingerprintPlatform = self.determine_platform(plan.profile)
+        is_own_pc: bool = DeviceCatalog.is_own_pc(platform)
+        if not is_own_pc or not self.is_identity_native(plan.profile):
+            return {}
+
+        language: str | None = self._find_foreign_language(plan)
+        if not language:
+            return {}
+
+        identity: WindowsIdentity = WindowsIdentity()
+        catalog: DeviceCatalog = DeviceCatalog()
+
+        return {
+            'voices': identity.generate_voices(language),
+            'media_devices': identity.translate_media_names(
+                media_names=catalog.generate_audio_names(plan.profile.seed),
+                language=language,
+            ),
+        }
 
     def _find_linux_version(self, profile: Profile) -> str | None:
         """
@@ -1708,6 +1755,8 @@ class ChromeSetup:
                 media_names=system_keys['media_devices'],
             )
             fingerprint.update(windows_keys)
+        if not platform:
+            fingerprint.update(self._generate_own_pc_keys(plan))
         if plan.screen:
             fingerprint['screen_width'] = plan.screen[0]
             fingerprint['screen_height'] = plan.screen[1]

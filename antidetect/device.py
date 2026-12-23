@@ -1208,14 +1208,14 @@ class DeviceCatalog:
 
     def _generate_media_names(
         self,
-        preset: DevicePreset,
+        is_laptop: bool,
         platform: FingerprintPlatform,
         seed: int,
     ) -> dict[str, JsonValue]:
         """
         Generate the names of the camera, microphone and speakers of a PC.
         """
-        form: str = 'laptop' if preset.is_laptop else 'desktop'
+        form: str = 'laptop' if is_laptop else 'desktop'
         names: MediaNames = MEDIA_NAMES_BY_FORM[platform][form]
         audio_point: int = self._mix(seed=seed, salt=AUDIO_SALT)
         microphone, speakers = names.audio[audio_point % len(names.audio)]
@@ -1227,6 +1227,19 @@ class DeviceCatalog:
             'audiooutput': [speakers],
             'videoinput': [camera],
         }
+
+    def generate_audio_names(self, seed: int) -> dict[str, JsonValue]:
+        """
+        Generate the names of a microphone and speakers for this Windows PC, its camera keeps its
+        own name.
+        """
+        names: dict[str, JsonValue] = self._generate_media_names(
+            is_laptop=HostDevice.is_laptop(),
+            platform=FingerprintPlatform.WINDOWS,
+            seed=seed,
+        )
+
+        return {kind: names[kind] for kind in ('audioinput', 'audiooutput')}
 
     def _generate_mac_media_names(
         self,
@@ -1326,7 +1339,7 @@ class DeviceCatalog:
         # use them: 'MacBook Pro Microphone (Built-in)' on a Windows PC.
         if platform in MEDIA_NAMES_BY_FORM:
             keys['media_devices'] = self._generate_media_names(
-                preset=preset,
+                is_laptop=preset.is_laptop,
                 platform=platform,
                 seed=profile.seed,
             )
