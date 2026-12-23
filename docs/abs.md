@@ -21,7 +21,7 @@ abs itself is free for any use, [see the license](../readme.md#license).
 
 ## Get abs
 
-abs runs on macOS with Apple silicon. Builds for Windows and Linux are planned.
+abs runs on macOS with Apple silicon and on Windows 11 with an x64 processor. A build for Linux is planned.
 
 The app offers abs first and downloads it with the first profile. From a terminal:
 
@@ -41,6 +41,10 @@ the previous build.
 unpacked by a double click keeps the download mark of macOS, and macOS refuses to start abs until
 you allow it in System Settings → Privacy & Security. For a copy of abs in another place,
 Settings → **Use another binary** takes abs.app, its folder or its binary.
+
+On Windows the archive is `abs-<version>-windows-x64.tar.xz`, and the binary is its `chrome.exe`. Install it with
+the command rather than by unpacking: the app lets the sandboxes of the browser read the folder, as the installer
+of Chrome does. Without that a page finds no PlayReady, which Chrome on Windows 11 has.
 
 ### Widevine
 
@@ -104,6 +108,9 @@ On the OS of your computer:
   MacBook Neo and Intel Macs have no such double, abs shows them as they are.
 - On Windows and Linux a profile with the OS of your computer shows the real hardware, and profiles
   differ by their noise.
+- On Windows `device='windows-rtx-3060'` puts the graphics card, cores and memory of another PC in place of
+  yours, with noise of its own. The fonts, voices and version of Windows stay real. Take a card of the vendor of
+  yours and not a newer one: video codecs that your card does not have cannot be added.
 
 ## What a Windows profile answers
 
@@ -209,7 +216,12 @@ with this key. abs does not answer such an offer, and the server of the site can
 Windows 10 and Linux devices stay silent: many Windows 10 PCs have no chip for such keys, and Chrome on Linux
 has no bound logins. It needs abs 159.0.8154.113-1.
 
-It is off by default, because a bound login belongs to its profile:
+On Windows a profile that shows your own PC, or a `device` in place of it, binds logins without this key, as
+Chrome does: the key lies in the TPM of the PC. Such a login does not leave the PC. Neither do the cookies in the
+profile folder, Windows encrypts them for its user. To take a login to another PC, export the cookies, and sign in
+again on the sites that the app names as tied to the profile.
+
+On a Mac and for a device of another system it is off by default, because a bound login belongs to its profile:
 
 - Its cookies work outside the profile only until the short one ends, for a few minutes. That goes for
   exported cookies and for [`http_identity()`](library.md#http-requests-with-the-identity-of-the-browser).
@@ -275,7 +287,7 @@ session over SSH, it shows the display of a Mac with the chip of yours.
 | **Device that sites see** | Another Mac, a Windows or a Linux PC per profile, or your computer with noise of its own | Your computer as it is |
 | **Operating system** | The one of your computer, or Windows, macOS or Linux per profile | The one of your computer |
 | **IP, timezone, language, geolocation, WebRTC** | Follow the proxy, set inside the browser | Follow the proxy of the profile |
-| **Runs on** | macOS on Apple silicon, for now | Windows, macOS and Linux |
+| **Runs on** | macOS on Apple silicon, Windows 11 on x64 | Windows, macOS and Linux |
 
 Only abs gives a profile a device of its own. Google Chrome cannot report another graphics card,
 canvas or audio, and a script that changes them in the page can be
@@ -283,7 +295,7 @@ detected itself. Profiles on Google Chrome draw the canvas, audio and WebGL of y
 keeps device fingerprints can link them as one computer.
 
 Google Chrome with this app still makes sense: on the device of your computer it passes the same
-14 detectors as abs. Take it on Windows, Linux and servers, where abs has no build yet. A third
+14 detectors as abs. Take it on Linux and servers, where abs has no build yet. A third
 browser, Chromium of patchright, is there for servers.
 
 ## Limits
