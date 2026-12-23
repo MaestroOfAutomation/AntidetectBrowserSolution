@@ -386,6 +386,13 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
   `09:00–21:00`;
 - **Every day** and **On chosen days**, at one time or at several, such as `09:00, 18:30`.
 
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-schedule-dark.png">
+  <img alt="A task that starts every 45 minutes from Monday to Friday between 09:00 and 21:00, each time up to 10 minutes later. Its next start is today at 16:21" src="screenshots/gui-ai-schedule-light.png">
+</picture>
+</p>
+
 *Up to 20 min later* adds a random delay to each start, so it does not come at the same minute every time. The list on
 the left shows the next start.
 
