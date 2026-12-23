@@ -103,6 +103,21 @@ class HumanizeOptions:
         return setting is True or isinstance(setting, dict)
 
 
+class FrameTarget:
+    """
+    Element of a frame with the evaluate() of a locator.
+    """
+
+    def __init__(self, handle: Any):
+        self.handle: Any = handle
+
+    async def evaluate(self, fn: str, arg: Any, timeout: float | None) -> Any:
+        """
+        Run a page function on the element, in the isolated world.
+        """
+        return await self.handle.evaluate(fn, arg)
+
+
 class PageHost:
     """
     The host myuri drives on one page: every event goes through the patchright page.
@@ -204,6 +219,19 @@ class PageHost:
             return None
 
         return box['x'] - origin[0], box['y'] - origin[1]
+
+    async def frames(self, target: Any) -> list[FrameTarget]:
+        """
+        Return the frame elements around an element, the innermost first.
+        """
+        handle: Any = await target.element_handle(timeout=self.timeout)
+        frame: Any = await handle.owner_frame()
+        elements: list[FrameTarget] = []
+        while frame and frame.parent_frame:
+            elements.append(FrameTarget(await frame.frame_element()))
+            frame = frame.parent_frame
+
+        return elements
 
     async def viewport(self) -> list[float]:
         """
