@@ -3,6 +3,12 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The list of proxies in the form of an AI task joined the name of a proxy and its address into one word.
+
 ## [4.1.0] - 2026-12-23
 
 ### Added
