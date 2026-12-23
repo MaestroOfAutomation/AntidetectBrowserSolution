@@ -3,6 +3,26 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.1.0] - 2026-12-23
+
+### Added
+
+- **Share an AI automation.** **Share…** gives a task to another person as a text for a messenger or as a file, and
+  **Import automation…** adds it there. It takes the experience of the task along: your rules, what the AI remembers
+  about the task and its sites, and the steps of the last good run. Your keys, proxies, profiles and runs stay with you,
+  lists and typed values go only when you turn that on, and the window shows every text before it goes out.
+- **Export of the results of AI tasks.** Pick the runs, the fields and their order, and get a file for tables (CSV or
+  Excel), for scripts (JSON) or a line for each run, such as `email:password`. Copying works without a file. The task
+  remembers your choice.
+- **Move to another computer.** **Settings → Another computer** exports the settings, the AIs, the proxies, the AI tasks,
+  the lists and the extensions into one file and imports it in the app there. Profiles and runs stay. The file has your
+  passwords and keys in plain text.
+- A task that has not started yet can be deleted from its form.
+
+### Changed
+
+- **Export…** has replaced **Save as CSV** in the results of AI tasks.
+
 ## [4.0.0] - 2026-12-23
 
 ### Added

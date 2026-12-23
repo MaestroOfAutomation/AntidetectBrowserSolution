@@ -7,11 +7,12 @@
 - [AI automation](#ai-automation), [connect an AI](#connect-an-ai), [write a task](#write-a-task),
   [values for many runs](#values-for-many-runs), [schedule](#start-by-a-schedule),
   [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer),
-  [results](#compare-the-results), [what it learns](#what-it-learns), [codes by SMS](#codes-by-sms),
-  [what the AI gets](#what-the-ai-gets)
+  [results](#compare-the-results), [what it learns](#what-it-learns), [share an automation](#share-an-automation),
+  [codes by SMS](#codes-by-sms), [what the AI gets](#what-the-ai-gets)
 - [Proxies](#proxies), [proxy formats](#proxy-formats)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
 - [Start over with a profile](#start-over-with-a-profile)
+- [Move to another computer](#move-to-another-computer)
 - [Command line](#command-line)
 - [Docker](#docker)
 - [Good to know](#good-to-know)
@@ -459,8 +460,20 @@ that the runs have made, in place of new ones. **Repeat 3 unsuccessful…** take
 
 **Results** holds all runs with the money that they cost, and says of each what it has found, why it did not succeed or
 what it asks. Pick one task, and its table has a column for each thing that its text asks to write down, the same for
-all runs. The buttons above pick the runs that need you, work or have failed. **Save as CSV** writes the runs that you
-see, with the values that they used. Passwords are dots in the app, a button beside them shows or copies one.
+all runs. The buttons above pick the runs that need you, work or have failed. Passwords are dots in the app, a button
+beside them shows or copies one.
+
+**Export…** writes the runs that you see, or only those that you have selected in the table. Press the fields that you
+need, the number on a field is its place. CSV and Excel are for tables, JSON is for scripts, and **Lines** gives a line
+for each run, such as `ann@mail.example:Kq7-secret`. **Copy** takes the same text without a file. The task remembers
+the fields and the format. Passwords in the file are in plain text.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-export-dark.png">
+  <img alt="Export of two selected runs: the fields profile, city, price, delivery cost and first delivery day with their places, the formats CSV, Excel, JSON and Lines, and the first lines of the file" src="screenshots/gui-ai-export-light.png">
+</picture>
+</p>
 
 ### What it learns
 
@@ -469,6 +482,26 @@ pages are the same, which is faster and cheaper, and asks the AI where they are 
 its steps no longer works, or after three failures in a row. The AI also writes short notes
 about the task and about each site. **Experience** shows the notes of sites, and you can correct or delete them.
 **Rules for all tasks** there go into every task, such as *Never subscribe to newsletters*.
+
+### Share an automation
+
+**Share…** above the runs of a task, or below its form, gives the task to another person: **Copy** makes a text for a
+messenger, **Download** makes a file. The other person presses **Import automation…**, pastes the text or drops the file
+there and has the same task with its experience: your rules for all tasks, the notes about the task and its sites, and
+the steps of the last good run.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-share-dark.png">
+  <img alt="A task before it goes to another person: a switch for its experience, all texts that go out and what the other person chooses" src="screenshots/gui-ai-share-light.png">
+</picture>
+</p>
+
+Your keys, proxies, profiles and runs stay with you, and the window shows every text that goes out. Lists and typed
+values go only with **With its values and lists**, the accounts and passwords in them too. The other person chooses the
+rest, such as the profiles, a proxy or the operator at 5sim, and nothing starts before that.
+
+Import only from a person that you trust: the AI does what the text says, with your values.
 
 ### Codes by SMS
 
@@ -509,10 +542,11 @@ a copy of the 5sim API with its real prices, not with a paid number.
   name them.
 - The provider sees everything else on the page, such as your name or an order. For private accounts take a model on
   this computer.
-- Runs stay in `ai/` of the data folder, for your user only. These files and the CSV have the passwords in plain
-  text. **Delete this run** and **Delete the task…** delete them with the screenshots, deleting a profile does not.
+- Runs stay in `ai/` of the data folder, for your user only. These files and the exports have the passwords in
+  plain text. **Delete this run** and **Delete the task…** delete them with the screenshots, deleting a profile does not.
 - The keys of the AI and of 5sim are in `settings.json` in the data folder, for your user only, and in its copies in
-  `backups/`. They are in no log, run or CSV.
+  `backups/`. They are in no log and no run, and in no file but the one for
+  [another computer](#move-to-another-computer).
 
 An AI makes mistakes, and a page can try to mislead it. Do not give a task more than it needs, and look at the first
 runs before you start many. Follow the rules of the sites that you use it on.
@@ -644,6 +678,21 @@ formats come from the documentation of the providers, not from tests with their 
 
 Both dialogs say when a profile gets no new IP: its proxy has one IP or a rotation link, the login has a session id
 of your own, every port is taken, or **Keep one IP** is off.
+
+## Move to another computer
+
+**Settings → Another computer → Export** writes one file with the settings, the AIs, the proxies, the AI tasks with all
+that they have learned, the lists and the extensions. **Import…** in the app of the other computer adds it there. The
+file has your passwords and keys in plain text: delete it after the import.
+
+- The settings of the file replace those there, the rest is added. A proxy or a key that is there already does not come
+  twice.
+- A second import from the same computer brings the changes since the first one.
+- Profiles, runs and the paths of the browsers stay on the old computer. After the import the app names the tasks that
+  need other profiles.
+- A task with a schedule does not start there by itself, unless you turn it on before the import: else both computers
+  would do it.
+- What was there before is in `backups/before-import-….json` of the data folder, and you can import it too.
 
 ## Command line
 
