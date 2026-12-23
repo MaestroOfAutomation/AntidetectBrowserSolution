@@ -69,13 +69,14 @@ class FormTab:
         return SimpleNamespace(evaluate=evaluate)
 
     async def send(self, method: str, params: dict | None = None) -> dict:
-        """Размер окна и его снимок."""
+        """Размер окна, его снимок и заголовок вкладки."""
         output = io.BytesIO()
         Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
 
         return {
             'cssVisualViewport': {'clientWidth': 1000, 'clientHeight': 800},
             'data': base64.b64encode(output.getvalue()).decode(),
+            'targetInfo': {'title': 'Registration', 'url': self.url},
         }
 
     async def detach(self):
@@ -90,6 +91,7 @@ async def test_refused_field_says_so():
     reader.settle_interval_s = 0.0
     view, _ = await reader.read()
     lines = view.text.splitlines()
+    assert lines[:2] == [f'Address: {tab.url}', 'Title: Registration']
     assert '[1] textbox "Email" = "ines@mail.example" (REFUSED: Please match the requested format. Without spaces)' in lines
     assert '[2] textbox "Arrival" (cannot be typed into, click it)' in lines
     assert '[3] checkbox "I agree" (not checked)' in lines

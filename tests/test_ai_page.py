@@ -4,7 +4,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from patchright.async_api import Error as PlaywrightError
@@ -692,6 +692,21 @@ def test_number_stands_beside_its_check_box(others: list, place: tuple[int, int]
     assert not any(200 < x < 214 and 200 < y < 214 for x, y in pink)
     left, top = min(x for x, _ in pink), min(y for _, y in pink)
     assert (left < 200, top < 200) == (place[0] < 0, place[1] < 0)
+
+
+@pytest.mark.parametrize(('title', 'line'), [
+    ('Example Domain', 'Title: Example Domain\n'),
+    ('Kq7-violet is your password', 'Title: {pw} is your password\n'),
+    # Вкладка без заголовка, Chrome подставляет адрес.
+    ('shop.example/item/3', ''),
+    ('', ''),
+])
+async def test_title_of_tab_is_shown(title: str, line: str):
+    """«Скажи заголовок страницы»: он есть у вкладки, а в тексте страницы его может не быть."""
+    book = ValueBook({'pw': 'Kq7-violet'}, secret_names=['pw'])
+    reader = PageReader(context=None, page=SnapshotPage(), book=book)
+    target = {'targetInfo': {'title': title, 'url': 'https://shop.example/item/3'}}
+    assert await reader._read_title(SimpleNamespace(send=AsyncMock(return_value=target))) == line
 
 
 async def test_password_on_a_page_is_covered():
