@@ -661,11 +661,40 @@ class StartPlan(StoredModel):
     """
     week_days: list[int] = Field(default_factory=list)
     clock_times: list[time] = Field(default_factory=lambda: [time(hour=9)])
+    # 45 is '09:00, 09:45, 10:30' from the first to the last time, 0 is the times above.
+    interval_min: int = 0
+    first_time: time = time()
+    last_time: time = time(hour=23, minute=59)
     max_delay_min: int = 0
 
-    def find_next(self, after: datetime) -> datetime | None:
+    @property
+    def is_over_midnight(self) -> bool:
         """
-        Return the first time of the plan after a moment, by the clock of the computer.
+        Check if the hours of the plan end on the next day: '22:00–06:00'.
+        """
+        return self.first_time > self.last_time
+
+    def is_open(self, moment: datetime) -> bool:
+        """
+        Check if a moment is on a day and within the hours of the plan.
+        """
+        local_moment: datetime = moment.astimezone()
+        clock_time: time = local_moment.time().replace(second=0, microsecond=0)
+        if local_moment.weekday() not in self.week_days:
+            return False
+
+        if self.is_over_midnight:
+            return clock_time >= self.first_time or clock_time <= self.last_time
+
+        return self.first_time <= clock_time <= self.last_time
+
+    def _find_clock_time(
+        self,
+        after: datetime,
+        clock_times: list[time],
+    ) -> datetime | None:
+        """
+        Return the first moment with one of the times on a day of the plan.
         """
         first_day: datetime = after.astimezone()
         moments: list[datetime] = []
@@ -677,18 +706,36 @@ class StartPlan(StoredModel):
             # Trap: 24 hours later is another time of the clock on '2027-03-28' in Berlin.
             moments += [
                 datetime.combine(day.date(), clock_time).astimezone()
-                for clock_time in self.clock_times
+                for clock_time in clock_times
             ]
-        next_at: datetime | None = min(
+
+        return min(
             (moment for moment in moments if moment > after),
             default=None,
         )
-        if not next_at:
-            return None
 
+    def find_next(self, after: datetime) -> datetime | None:
+        """
+        Return the first time of the plan after a moment, by the clock of the computer.
+        """
         delay_min: float = random.uniform(0, self.max_delay_min)
+        delay: timedelta = timedelta(minutes=delay_min)
+        clock_times: list[time] = self.clock_times
+        if self.interval_min:
+            clock_times = [self.first_time]
+            if self.is_over_midnight:
+                clock_times.append(time())
+            if self.is_open(after):
+                after += timedelta(minutes=self.interval_min)
+                if self.is_open(after + delay):
+                    return after + delay
 
-        return next_at + timedelta(minutes=delay_min)
+        next_at: datetime | None = self._find_clock_time(
+            after=after,
+            clock_times=clock_times,
+        )
+
+        return next_at + delay if next_at else None
 
 
 class PlannedStart(StoredModel):

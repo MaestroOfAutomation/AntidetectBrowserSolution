@@ -118,19 +118,22 @@ The editor shows what sites see of a profile:
 
 ### The first tab
 
-A window without saved tabs opens with the page of its profile: the way through the proxy to the exit IP and
-its place, the local time, the device that sites see, the number of cookies and what changed since the last
-start.
+A window without saved tabs opens with the page of its profile. The first line says that the profile is ready
+to use, or what is wrong and what to do: a proxy that does not work, another IP or country than last time, an
+IP of a data center, a time zone that does not fit the IP. Below it is what sites see: the place, the IP, the
+local time, the language and the device. Beside it are the proxy, the saved cookies, the last start and your
+notes about the profile.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-start-dark.png">
-  <img alt="The first tab of a profile: from this Mac through a proxy to New York, the local time there, a Windows desktop, 48 cookies, and that sites see the same as at the last start" src="screenshots/gui-start-light.png">
+  <img alt="The first tab of a profile: it is ready to use, sites see New York, its local time and a Windows desktop, the proxy works, 48 cookies are saved" src="screenshots/gui-start-light.png">
 </picture>
 </p>
 
 The app draws it in the blank tab, writes nothing of it to the disk and loads nothing from the network. Sites
-and usual extensions cannot read it. An extension with the `debugger` permission can, as it reads any tab.
+and usual extensions cannot read it. An extension with the `debugger` permission can, as it reads any tab. Two
+links open browserleaks.com, where a site tells what it sees.
 **Settings → Behaviour → New window** opens the new tab page or your own pages instead.
 
 ### Check a profile
@@ -380,13 +383,27 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
 
 ### Start by a schedule
 
-**Schedule** in the form starts a task by itself: every day or on the days that you choose, at one time or at several,
-such as `09:00, 18:30`. *Up to 20 min later* adds a random delay to each start, so it does not come at the same minute
-every day. The list on the left shows the next start.
+**Schedule** in the form starts a task by itself:
 
-- The app has to be open, and the computer awake. When it was not, the page says which task has missed its time, with
-  **Start now**: nothing starts hours later by itself.
-- A start is left out while the runs of the one before still work or wait for your answer. The page says so.
+- **Every N minutes** and **Every N hours**, on the days that you tick, all day or only within some hours, such as
+  `09:00–21:00`;
+- **Every day** and **On chosen days**, at one time or at several, such as `09:00, 18:30`.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-schedule-dark.png">
+  <img alt="A task that starts every 45 minutes from Monday to Friday between 09:00 and 21:00, each time up to 10 minutes later. Its next start is today at 16:21" src="screenshots/gui-ai-schedule-light.png">
+</picture>
+</p>
+
+*Up to 20 min later* adds a random delay to each start, so it does not come at the same minute every time. The list on
+the left shows the next start.
+
+- The app has to be open, and the computer awake. When it was not, a task with times of the day waits for you: the page
+  says which one has missed its time, with **Start now**. A task with an interval starts once, as soon as the app is open
+  again.
+- A start is left out while the runs of the one before still work or wait for your answer. A task with an interval tries
+  again at its next time.
 - When a list has run out of lines or a proxy is gone, the page says why the task did not start. The form shows the same
   before: *It could not start now*.
 

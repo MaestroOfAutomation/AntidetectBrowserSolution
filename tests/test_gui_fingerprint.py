@@ -164,7 +164,8 @@ def test_summary_warns_about_missing_noise(manager: ProfileManager, host_mac: Ca
         fingerprint_config={'noise': False},
     ))
     assert find_value(summary, 'Canvas, WebGL') == CANVAS_HOST_TEXT
-    assert (REAL_HARDWARE_NOTE.format(browser='abs'), 'warn') in summary.notes
+    tone_by_text = {note.text: note.tone for note in summary.notes}
+    assert tone_by_text[REAL_HARDWARE_NOTE.format(browser='abs')] == 'warn'
 
 
 @pytest.mark.parametrize(

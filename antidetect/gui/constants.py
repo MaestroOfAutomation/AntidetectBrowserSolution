@@ -16,6 +16,7 @@ from antidetect.gui.structures import (
     NumberRow,
     ScriptExample,
     StartRisk,
+    SummaryNote,
     TaskExample,
 )
 from antidetect.structures import (
@@ -199,10 +200,22 @@ AFTER_RUN_HINT = 'A window that was open before the run, or has a tab of yours, 
 AT_ONCE_HINT = 'For all tasks together. A run that waits for you gives its place to the next one.'
 PLAN_TITLES: dict[str, str] = {
     'never': 'Only when I press Start',
+    'minutes': 'Every N minutes',
+    'hours': 'Every N hours',
     'daily': 'Every day',
     'days': 'On chosen days',
 }
+WEEK_DAYS_BY_PLAN: dict[str, tuple[int, ...]] = {
+    'never': (),
+    'minutes': (0, 1, 2, 3, 4, 5, 6),
+    'hours': (0, 1, 2, 3, 4, 5, 6),
+    'daily': (0, 1, 2, 3, 4, 5, 6),
+    'days': (0, 1, 2, 3, 4),
+}
+INTERVAL_MIN_BY_PLAN: dict[str, int] = {'minutes': 30, 'hours': 2 * 60}
 PLAN_TIMES_PROBLEM = 'Write 09:00 or 09:00, 18:30'
+PLAN_HOURS_PROBLEM = 'Write 09:00–21:00 or leave it empty'
+WHOLE_DAY_TEXT = '00:00–23:59'
 WEEK_DAY_TITLES: tuple[str, ...] = ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
 NEAR_DAY_TITLE_BY_SHIFT: dict[int, str] = {
     -1: 'yesterday',
@@ -566,7 +579,9 @@ NO_GPU_NOTE = 'Without a graphics card, as in Docker or on a VPS, sites see no W
 SEED_OFF_NOTE = 'The key seed turns the fingerprint off: sites see the real device.'
 OWN_PLACE_TEXT = 'Your own IP, time zone and language, as in your usual browser.'
 UNCHECKED_PLACE_NOTE = 'Place, time zone and language: known after the first proxy check.'
-TIMEZONE_DIFFERS_NOTE = 'The time zone is not the one of the proxy, {timezone}.'
+TIMEZONE_DIFFERS_NOTE = (
+    'Sites see {timezone}, the proxy is in {proxy_timezone}. Let the time zone follow the proxy.'
+)
 CHECK_TEXT = (
     'A copy of the profile starts without a window. It opens no site and has no cookies, logins '
     'or Web Store extensions.'
@@ -994,23 +1009,88 @@ START_PAGE_HINT_BY_KIND: dict[StartPageKind, str] = {
     StartPageKind.ADDRESSES: 'One address on each line. Without one the profile page opens.',
 }
 START_PAGE_ORDER_HINT = 'Saved tabs and the start pages of a profile come first.'
-START_CHANGE_TEXT_BY_CODE: dict[HistoryChangeCode, str] = {
-    HistoryChangeCode.COUNTRY: 'Another country than at the last start: {before} before.',
-    HistoryChangeCode.OWN_IP: 'Sites see your own IP now, {before} at the last start.',
-    HistoryChangeCode.PROXY: 'Sites see the IP of the proxy now, your own IP at the last start.',
-    HistoryChangeCode.DEVICE: 'Another device than at the last start: {before} before.',
-    HistoryChangeCode.FINGERPRINT: 'Another fingerprint than at the last start.',
-    HistoryChangeCode.BROWSER: 'Another browser than at the last start: {before} before.',
-    HistoryChangeCode.WINDOW: 'The screen of this computer, {before} at the last start.',
-    HistoryChangeCode.EXTENSIONS: 'Other extensions than at the last start: {before} before.',
-}
 START_NOTE_TONES: tuple[str, ...] = ('bad', 'warn', 'ok', 'hint')
-START_SAME_TEXT = 'Sites see the same as at the last start.'
-START_FIRST_TEXT = 'First start of this profile.'
-START_DATA_CENTER_TEXT = 'The IP is from a data center: some sites trust it less than a home one.'
-START_IP_CHANGES_TEXT = 'The proxy gives another IP with each request: sites end logins for that.'
-START_STOPPED_TEXT = 'Take the new IP in the app: the button is in the row of this profile.'
-START_REAL_WEBRTC_TEXT = 'WebRTC can show your real IP to a site.'
+START_READY_TITLE = 'Ready to use'
+START_READY_TEXT = 'The proxy works.'
+START_SAME_TEXT = 'Sites see the same IP, place and device as last time.'
+START_FIRST_TEXT = 'This is the first start of this profile.'
+START_OWN_NOTE = SummaryNote(
+    title='Ready to use, without a proxy',
+    text='Sites see your real IP and place, as in your usual browser.',
+)
+START_DEAD_NOTE = SummaryNote(
+    title='The proxy does not work',
+    text='Pages will not load until it does. Check it or pick another proxy in the ABS app.',
+    tone='bad',
+)
+START_SILENT_NOTE = SummaryNote(
+    title='The proxy stopped answering',
+    text='Pages do not load now. Wait for it or check it in the ABS app.',
+    tone='bad',
+)
+START_STOPPED_NOTE = SummaryNote(
+    title='New IP, the pages are stopped',
+    text='Take the new IP in the ABS app: the button is in the row of this profile.',
+    tone='bad',
+)
+START_WEBRTC_NOTE = SummaryNote(
+    title='Sites can see your real IP',
+    text=(
+        'WebRTC (video calls) goes past the proxy. Pick “Only through the proxy” in the ABS app, '
+        'then start the profile again.'
+    ),
+    tone='bad',
+)
+START_IP_CHANGES_NOTE = SummaryNote(
+    title='The IP changes all the time',
+    text='The proxy gives another IP with each request. Sites end logins for that.',
+    tone='warn',
+)
+START_DATA_CENTER_NOTE = SummaryNote(
+    title='Data center IP',
+    text='Some sites trust it less than a home IP.',
+    tone='warn',
+)
+START_EXIT_TEXT = 'Last time {place}, {ip}. Sites may ask you to confirm the login.'
+START_OPEN_EXIT_TEXT = 'At the start {place}, {ip}. Sites may ask you to confirm the login.'
+START_RESTART_TEXT = 'Start the profile again to fix this.'
+START_CHANGE_NOTE_BY_CODE: dict[HistoryChangeCode, SummaryNote] = {
+    HistoryChangeCode.OWN_IP: SummaryNote(
+        title='No proxy this time',
+        text='Sites see your real IP. Last time {place}, {ip}.',
+        tone='warn',
+    ),
+    HistoryChangeCode.PROXY: SummaryNote(
+        title='With a proxy now',
+        text='Last time sites saw your real IP.',
+        tone='warn',
+    ),
+    HistoryChangeCode.DEVICE: SummaryNote(
+        title='Another device',
+        text='Last time {before}. Sites may ask you to confirm the login.',
+        tone='warn',
+    ),
+    HistoryChangeCode.FINGERPRINT: SummaryNote(
+        title='New fingerprint',
+        text='Sites may take this profile for a new visitor and ask you to confirm the login.',
+        tone='warn',
+    ),
+    HistoryChangeCode.BROWSER: SummaryNote(
+        title='Another browser',
+        text='Last time {before}.',
+        tone='warn',
+    ),
+    HistoryChangeCode.WINDOW: SummaryNote(
+        title='Another screen',
+        text='Sites see the screen of this computer. Last time the browser had no window.',
+        tone='warn',
+    ),
+    HistoryChangeCode.EXTENSIONS: SummaryNote(
+        title='Other extensions',
+        text='Last time {before}.',
+        tone='warn',
+    ),
+}
 COOKIES_READ_TEXT = (
     'The browser starts for a moment without a window. It opens no site and sends nothing to the '
     'network.'

@@ -85,7 +85,7 @@ address in London. More tasks to start from:
 - *Find a table for two on Friday at 19:00 near {address} and ask me before you book it.*
 
 **Many at once.** A board shows the last page of every run, and the ones that wait for you come first. Paste the values
-from Excel, try one run before the others, and let the task start every morning by a schedule.
+from Excel, try one run before the others, and let the task start every morning or every 30 minutes by itself.
 
 <p>
 <picture>

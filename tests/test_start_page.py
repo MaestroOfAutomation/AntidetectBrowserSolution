@@ -1,6 +1,7 @@
 import asyncio
 import re
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -11,9 +12,9 @@ from patchright.async_api import Error as PlaywrightError
 from antidetect.browser import ChromeSetup
 from antidetect.cookie_jar import CookieJar
 from antidetect.gui import start_page
-from antidetect.gui.constants import START_STOPPED_TEXT
+from antidetect.gui.start_facts import StartFactsGenerator
 from antidetect.gui.start_page import StartPage
-from antidetect.gui.structures import StartFacts
+from antidetect.gui.structures import StartFacts, StartLine
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.manager import ProfileManager
 from antidetect.proxy import ProxyParser
@@ -28,6 +29,8 @@ from antidetect.structures import (
     Settings,
     SiteCookie,
     StartPageKind,
+    WebRtcPolicy,
+    utc_now,
 )
 from tests.conftest import wait_until
 
@@ -40,6 +43,10 @@ BERLIN = GeoInfo(
     asn=24940,
     network='<i>Hetzner</i>',
 )
+HOME = BERLIN.model_copy(update={'asn': 64500, 'network': 'Example Fiber'})
+ALIVE = ProxyCheck(is_ok=True, geo=HOME, latency_ms=241)
+DEAD = ProxyCheck(is_ok=False, geo=HOME, error='timeout')
+KNOWN_TEXT = 'Last time {place}, 198.51.100.24. Sites may ask you to confirm the login.'
 COOKIE = SiteCookie(name='session', value='cookie-value', domain='pay.shop.example')
 
 
@@ -156,9 +163,10 @@ def make_session(
     urls: tuple[str, ...] = ('about:blank',),
     headless: HeadlessMode = False,
     check: ProxyCheck | None = None,
+    clock_shift: timedelta = timedelta(),
     **fields: object,
 ) -> BrowserSession:
-    """Запущенный профиль Shop без браузера, с check за прокси."""
+    """Запущенный профиль Shop без браузера, с check за прокси. Часы компьютера сдвинуты на clock_shift."""
     store = manager.store
     profile = store.save_profile(Profile(profile_id='shop', name='Shop', **fields))
     plan = ChromeSetup(store.settings).generate_plan(
@@ -179,6 +187,8 @@ def make_session(
         display=None,
         proxy_check=check,
     )
+    # Часы Windows стоят по 15 мс: два запуска подряд иначе начались бы одновременно.
+    session.started_at += clock_shift + timedelta(seconds=len(manager.history.list_events('shop')))
     manager.history.add_start(
         plan=plan,
         proxy_check=check,
@@ -189,9 +199,43 @@ def make_session(
     return session
 
 
-def list_notes(facts: StartFacts) -> list[str]:
-    """Предложения страницы сверху вниз."""
-    return [note['text'] for note in facts['notes']]
+def make_facts(manager: ProfileManager, session: BrowserSession) -> StartFacts:
+    """Данные страницы запущенного профиля без кук."""
+    return StartFactsGenerator(manager=manager, session=session).generate([])
+
+
+def list_titles(facts: StartFacts) -> list[str]:
+    """Что страница говорит первым делом, сверху вниз."""
+    return [alert['title'] for alert in facts['alerts']]
+
+
+def find_line(facts: StartFacts, title: str) -> StartLine:
+    """Строка страницы по её названию."""
+    lines = [
+        *(line for group in facts['groups'] for line in group['lines']),
+        *facts['more_lines'],
+        *facts['own_lines'],
+    ]
+
+    return next((line for line in lines if line['title'] == title), {})
+
+
+def move(**fields: object) -> ProxyCheck:
+    """Проверка прокси, у которого выход отличается от прежнего этими полями."""
+    return ALIVE.model_copy(update={'geo': HOME.model_copy(update=fields)})
+
+
+def watch(
+    manager: ProfileManager,
+    geo: GeoInfo = HOME,
+    checked_at: datetime = HOME.checked_at,
+    state: ExitState = ExitState.SAME,
+    pages_stopped: bool = False,
+    warnings: tuple[str, ...] = (),
+):
+    """Подменяет слежение приложения за IP открытого браузера."""
+    report = SimpleNamespace(state=state, checked_at=checked_at, warnings=list(warnings))
+    manager.sticky.watcher_by_id['shop'] = SimpleNamespace(geo=geo, pages_stopped=pages_stopped, report=report)
 
 
 async def open_window(page: StartPage, session: BrowserSession) -> list[FakePage]:
@@ -291,10 +335,11 @@ async def test_blank_page_of_site_gets_nothing(manager: ProfileManager, page: St
 
 async def test_failed_page_stops_no_start(manager: ProfileManager, page: StartPage, monkeypatch: pytest.MonkeyPatch):
     """Данные страницы не собрались: запуск этого не видит, вкладка остаётся пустой."""
-    monkeypatch.setattr(page, 'generate_facts', Mock(side_effect=KeyError('Graphics')))
+    generate = Mock(side_effect=KeyError('Graphics'))
+    monkeypatch.setattr(StartFactsGenerator, 'generate', generate)
     [tab] = await open_window(page=page, session=make_session(manager))
     assert tab.shown == []
-    page.generate_facts.assert_called_once()
+    generate.assert_called_once()
 
 
 async def test_silent_chrome_holds_no_start(manager: ProfileManager, page: StartPage, monkeypatch: pytest.MonkeyPatch):
@@ -336,18 +381,13 @@ async def test_cancel_with_answer_ends_updates(manager: ProfileManager, page: St
 
 async def test_stopped_pages_are_explained(manager: ProfileManager, page: StartPage):
     """IP сменился, и страницы не грузятся: поверх них открывается страница профиля и говорит почему."""
-    session = make_session(manager, urls=('https://shop.example/',), check=ProxyCheck(is_ok=True, geo=BERLIN))
-    watcher = SimpleNamespace(
-        geo=BERLIN,
-        pages_stopped=True,
-        report=SimpleNamespace(text='The provider gave another IP.', state=ExitState.CHANGED),
-    )
-    manager.sticky.watcher_by_id['shop'] = watcher
+    session = make_session(manager, urls=('https://shop.example/',), check=ALIVE)
+    watch(manager, geo=move(ip='198.51.100.99').geo, state=ExitState.CHANGED, pages_stopped=True)
     new_tab = FakePage('about:blank')
     session.context.new_page = AsyncMock(return_value=new_tab)
     page.show_stop(session)
     await wait_until(lambda: new_tab.shown, 'the page is not shown')
-    assert new_tab.shown[0]['notes'][0] == {'text': f'The provider gave another IP. {START_STOPPED_TEXT}', 'tone': 'bad'}
+    assert list_titles(new_tab.shown[0])[0] == 'New IP, the pages are stopped'
     assert session.context.pages[0].shown == []
     session.closed.set()
 
@@ -357,7 +397,7 @@ async def test_closed_window_gets_no_stop_tab(
 ):
     """Окно закрыли, пока IP менялся: вкладку открыть негде, это строка лога, а не упавшая задача."""
     monkeypatch.setattr(start_page.logger, 'warning', Mock())
-    session = make_session(manager, check=ProxyCheck(is_ok=True, geo=BERLIN))
+    session = make_session(manager, check=ALIVE)
     session.context.new_page = AsyncMock(side_effect=PlaywrightError('Target page, context or browser has been closed'))
     page.show_stop(session)
     await wait_until(lambda: start_page.logger.warning.called, 'no line in the log')
@@ -366,13 +406,14 @@ async def test_closed_window_gets_no_stop_tab(
 
 async def test_page_has_no_secrets(manager: ProfileManager, page: StartPage):
     """На странице нет логина и пароля прокси и ни одной куки, есть только их число."""
-    session = make_session(manager, check=ProxyCheck(is_ok=True, geo=BERLIN))
+    session = make_session(manager, check=ALIVE.model_copy(update={'geo': BERLIN}))
     [tab] = await open_window(page=page, session=session)
     [facts] = tab.shown
     for secret in ('secret', 'shop-login', 'cookie-value', 'pay.shop.example'):
         assert secret not in str(facts)
-    assert facts['columns'][2]['value'] == '1 cookie'
-    assert [stop['value'] for stop in facts['route']][1:] == ['203.0.113.7:1080', 'Berlin']
+    assert find_line(facts, 'Saved')['value'] == '1 cookie from 1 site'
+    assert find_line(facts, 'Proxy')['value'] == '203.0.113.7:1080'
+    assert facts['groups'][0]['city'] == 'Berlin'
 
 
 def test_page_inserts_names_as_text():
@@ -382,51 +423,220 @@ def test_page_inserts_names_as_text():
     assert re.findall(r'innerHTML.*', script) == ['innerHTML = markup;']
     for unsafe in ('outerHTML', 'insertAdjacentHTML', 'document.write', 'fetch(', '//'):
         assert unsafe not in script
-    assert 'url(' not in folder.joinpath('start_page.html').read_text(encoding='utf-8')
+
+
+def test_page_loads_nothing():
+    """Страница ничего не берёт из сети: адреса есть только в ссылках, а сайт за ними не узнаёт, откуда пришли."""
+    markup = Path(start_page.__file__).with_name('start_page.html').read_text(encoding='utf-8')
+    for loader in ('url(', 'src=', '@import', '<script', '<link'):
+        assert loader not in markup
+    links = re.findall(r'<a [^>]+>', markup)
+    assert len(links) == markup.count('//')
+    assert all('target="_blank" rel="noopener noreferrer"' in link for link in links)
 
 
 def test_dead_proxy_is_told_first(manager: ProfileManager):
-    """Прокси не ответил: это первое предложение, и страница не обещает, что всё как в прошлый раз."""
-    alive = ProxyCheck(is_ok=True, geo=BERLIN)
-    make_session(manager, check=alive)
-    session = make_session(manager, check=ProxyCheck(is_ok=False, geo=BERLIN, error='timeout'))
-    facts = StartPage(manager).generate_facts(session=session, cookies=[])
-    assert 'proxy' in list_notes(facts)[0].lower()
-    assert facts['notes'][0]['tone'] == 'bad'
-    assert 'Sites see the same as at the last start.' not in list_notes(facts)
-    assert facts['route'][-1]['title'] == 'Sites saw last'
+    """Прокси не ответил: это первое предложение, страница не обещает, что всё готово, а место на ней прошлое."""
+    make_session(manager, check=ALIVE)
+    facts = make_facts(manager=manager, session=make_session(manager, check=DEAD))
+    assert facts['alerts'][0]['tone'] == 'bad'
+    assert list_titles(facts) == ['The proxy does not work', 'Your real device']
+    assert (facts['seen_title'], facts['has_links']) == ('What sites saw last', False)
+    assert facts['groups'][0]['title'].startswith('Last known place, ')
+    assert find_line(facts, 'Proxy')['state'].endswith(': timeout')
+
+
+def test_checked_proxy_is_dead_no_more(manager: ProfileManager):
+    """При запуске прокси молчал, а потом человек проверил его в приложении: страница показывает новую проверку."""
+    [entry] = manager.store.add_proxies(proxies=[ProxyParser().parse(PROXY_URL)], tags=[])
+    session = make_session(manager, check=DEAD, proxy_id=entry.proxy_id)
+    assert list_titles(make_facts(manager=manager, session=session))[0] == 'The proxy does not work'
+    manager.store.save_proxy_check(proxy_id=entry.proxy_id, check=ALIVE)
+    facts = make_facts(manager=manager, session=session)
+    assert list_titles(facts)[0] == 'Ready to use'
+    assert find_line(facts, 'Proxy')['state'] == 'Works, answers in 241 ms'
 
 
 @pytest.mark.parametrize(
-    ('changes', 'expected'),
+    ('changes', 'sticky_session'),
     [
-        ({}, 'Sites see the same as at the last start.'),
-        ({'browser': BrowserKind.CHROMIUM}, 'Another browser than at the last start'),
+        ({'url': PROXY_URL.replace('1080', '1081')}, False),
+        ({'sticky_template': '{user}-session-{session}'}, True),
     ],
 )
-def test_change_since_last_start(manager: ProfileManager, changes: dict, expected: str):
-    """Страница говорит, что изменилось с прошлого запуска, или что всё прежнее."""
-    check = ProxyCheck(is_ok=True, geo=BERLIN)
-    make_session(manager, check=check)
-    session = make_session(manager, check=check, **changes)
-    notes = list_notes(StartPage(manager).generate_facts(session=session, cookies=[]))
-    assert any(expected in note for note in notes)
+def test_check_of_other_login_says_nothing(manager: ProfileManager, changes: dict, sticky_session: bool):
+    """После мёртвого запуска проверили другой порт или вход без сессии профиля: открытый браузер ходит не через них."""
+    [entry] = manager.store.add_proxies(proxies=[ProxyParser().parse(PROXY_URL)], tags=[])
+    session = make_session(manager, check=DEAD, proxy_id=entry.proxy_id, sticky_session=sticky_session)
+    manager.store.update_proxy(proxy_id=entry.proxy_id, changes=changes)
+    if sticky_session:
+        login = manager.sticky.determine_login(session.profile)
+        session.plan = session.plan._replace(proxy=login.proxy)
+    manager.store.save_proxy_check(proxy_id=entry.proxy_id, check=ALIVE)
+    assert list_titles(make_facts(manager=manager, session=session))[0] == 'The proxy does not work'
+
+
+def test_kept_ip_answers_again(manager: ProfileManager):
+    """IP, который профиль держит, приложение проверяет само: он ответил после мёртвого запуска, и страница это видит."""
+    session = make_session(manager, check=DEAD)
+    watch(manager)
+    assert list_titles(make_facts(manager=manager, session=session))[0] == 'The proxy does not work'
+    watch(manager, checked_at=utc_now())
+    assert list_titles(make_facts(manager=manager, session=session))[0] == 'Ready to use'
+
+
+@pytest.mark.parametrize(
+    ('check', 'title', 'text'),
+    [
+        (ALIVE, 'Ready to use', 'The proxy works. Sites see the same IP, place and device as last time.'),
+        (move(city='Potsdam'), 'Ready to use', 'The proxy works. Sites see the same IP, place and device as last time.'),
+        (move(ip='2001:db8::24'), 'Ready to use', 'The proxy works.'),
+        (move(ip='198.51.100.99'), 'New IP', KNOWN_TEXT),
+        (move(ip='198.51.100.99', city=None), 'New IP', KNOWN_TEXT),
+        (move(ip='198.51.100.99', city='Munich'), 'New IP and city', KNOWN_TEXT),
+        (move(ip='198.51.100.99', country_code='PL'), 'Another country', KNOWN_TEXT),
+        (move(ip='2001:db8::24', country_code='PL'), 'Another country', KNOWN_TEXT),
+        (None, 'No proxy this time', 'Sites see your real IP. Last time {place}, 198.51.100.24.'),
+    ],
+)
+def test_exit_since_last_start(manager: ProfileManager, check: ProxyCheck | None, title: str, text: str):
+    """Страница сравнивает IP и место с прошлыми. Один дом отвечает то по IPv4, то по IPv6: это не новый IP."""
+    make_session(manager, check=ALIVE)
+    # Мёртвый запуск не открыл ни одной страницы, сайты помнят тот, что был до него.
+    make_session(manager, check=DEAD)
+    facts = make_facts(manager=manager, session=make_session(manager, check=check))
+    assert (facts['alerts'][0]['title'], facts['alerts'][0]['text']) == (title, text)
+    assert (facts['known_city'], facts['known_country_code']) == ('Berlin', 'DE')
+
+
+@pytest.mark.parametrize(
+    ('check', 'place_mark', 'ip_mark'),
+    [
+        (ALIVE, '', ''),
+        (move(ip='198.51.100.99'), '', 'New'),
+        (move(ip='198.51.100.99', city='Munich'), 'New', 'New'),
+        (move(ip='198.51.100.99', city='Munich').model_copy(update={'is_ok': False}), '', ''),
+    ],
+)
+def test_new_exit_is_marked(manager: ProfileManager, check: ProxyCheck, place_mark: str, ip_mark: str):
+    """Рядом с новым местом и новым IP стоит пометка, а через мёртвый прокси сайты ничего нового не видят."""
+    make_session(manager, check=ALIVE)
+    facts = make_facts(manager=manager, session=make_session(manager, check=check))
+    assert (facts['groups'][0]['mark'], find_line(facts, 'IP address')['mark']) == (place_mark, ip_mark)
+
+
+def test_exit_changes_in_open_browser(manager: ProfileManager):
+    """IP сменился, пока браузер открыт: страница показывает новый, помнит тот, что был при запуске, и говорит, что не сходится."""
+    session = make_session(manager, check=ALIVE)
+    warning = 'WebRTC still shows the old IP 198.51.100.24.'
+    watch(manager, geo=move(ip='2001:db8::99').geo, state=ExitState.CHANGED, warnings=(warning,))
+    facts = make_facts(manager=manager, session=session)
+    assert list_titles(facts)[0] == 'The IP changed while the browser is open'
+    assert facts['alerts'][0]['text'].startswith('At the start {place}, 198.51.100.24.')
+    assert facts['alerts'][0]['text'].endswith(f'{warning} Start the profile again to fix this.')
+    assert find_line(facts, 'IP address')['value'] == '2001:db8::99'
+
+
+def test_silent_exit_is_told(manager: ProfileManager):
+    """Прокси замолчал, пока браузер открыт: страница говорит об этом сверху и в строке прокси."""
+    session = make_session(manager, check=ALIVE)
+    watch(manager, state=ExitState.SILENT)
+    facts = make_facts(manager=manager, session=session)
+    assert list_titles(facts)[0] == 'The proxy stopped answering'
+    assert find_line(facts, 'Proxy')['state'] == 'Does not answer'
+
+
+@pytest.mark.parametrize(
+    ('fields', 'title'),
+    [
+        ({'browser': BrowserKind.CHROMIUM}, 'Another browser'),
+        ({'timezone': 'Asia/Tokyo'}, 'The time zone does not fit the IP'),
+        ({'geolocation': False}, 'Your real position'),
+        ({'webrtc': WebRtcPolicy.REAL}, 'Sites can see your real IP'),
+    ],
+)
+def test_ready_is_said_without_trouble_only(manager: ProfileManager, fields: dict, title: str):
+    """Есть о чём предупредить: страница начинает с этого и не говорит, что всё готово."""
+    make_session(manager, check=ALIVE)
+    facts = make_facts(manager=manager, session=make_session(manager, check=ALIVE, **fields))
+    assert list_titles(facts) == [title, 'Your real device']
+
+
+@pytest.mark.parametrize('clock_shift', [timedelta(hours=-1), timedelta(hours=1)])
+def test_clock_is_set(manager: ProfileManager, clock_shift: timedelta):
+    """Часы компьютера перевели между запусками: прошлый запуск остаётся прошлым."""
+    make_session(manager, check=ALIVE)
+    session = make_session(manager, check=move(ip='198.51.100.99'), clock_shift=clock_shift)
+    assert list_titles(make_facts(manager=manager, session=session))[0] == 'New IP'
 
 
 def test_first_start_is_told(manager: ProfileManager):
     """У нового профиля сравнивать не с чем."""
-    facts = StartPage(manager).generate_facts(session=make_session(manager), cookies=[])
-    assert 'First start of this profile.' in list_notes(facts)
-    assert facts['route'][-1]['value'] == 'Your own IP'
+    facts = make_facts(manager=manager, session=make_session(manager, check=ALIVE))
+    assert facts['alerts'][0]['text'] == 'The proxy works. This is the first start of this profile.'
+    assert find_line(facts, 'Last start')['value'] == 'This is the first one'
+    assert find_line(facts, 'Saved')['value'] == 'Nothing yet'
+
+
+def test_own_ip_is_not_shown(manager: ProfileManager):
+    """Без прокси приложение не узнаёт IP компьютера: страница говорит, что он настоящий, и цифр на ней нет."""
+    facts = make_facts(manager=manager, session=make_session(manager))
+    assert list_titles(facts) == ['Ready to use, without a proxy', 'Your real device']
+    assert find_line(facts, 'IP address')['value'] == 'Your real IP'
+    assert find_line(facts, 'Proxy')['value'] == 'None'
+
+
+def test_deleted_proxy_leaves_page(manager: ProfileManager):
+    """Прокси удалили в приложении, пока браузер открыт: страница остаётся и называет его адрес вместо имени."""
+    [entry] = manager.store.add_proxies(proxies=[ProxyParser().parse(PROXY_URL)], tags=[])
+    manager.store.update_proxy(proxy_id=entry.proxy_id, changes={'label': 'Berlin home'})
+    session = make_session(manager, check=ALIVE, proxy_id=entry.proxy_id)
+    line = find_line(make_facts(manager=manager, session=session), 'Proxy')
+    assert (line['value'], line['hint']) == ('Berlin home', '203.0.113.7:1080, SOCKS5')
+    manager.store.delete_proxies([entry.proxy_id])
+    line = find_line(make_facts(manager=manager, session=session), 'Proxy')
+    assert (line['value'], line['hint']) == ('203.0.113.7:1080', 'SOCKS5')
+
+
+@pytest.mark.parametrize(('is_kept', 'expected'), [(True, 'On'), (False, 'Off')])
+def test_keep_one_ip_is_told(manager: ProfileManager, is_kept: bool, expected: str):
+    """Держит ли профиль один IP, страница говорит только там, где это можно выбрать."""
+    [entry] = manager.store.add_proxies(proxies=[ProxyParser().parse(PROXY_URL)], tags=[])
+    session = make_session(manager, check=ALIVE, proxy_id=entry.proxy_id, sticky_session=is_kept)
+    assert not find_line(make_facts(manager=manager, session=session), 'Keep one IP')
+    template = {'sticky_template': '{user}-session-{session}'}
+    manager.store.update_proxy(proxy_id=entry.proxy_id, changes=template)
+    assert find_line(make_facts(manager=manager, session=session), 'Keep one IP')['value'] == expected
+
+
+@pytest.mark.parametrize(
+    ('title', 'expected'),
+    [
+        ('Windows · Laptop · Core i7-13650HX', 'Windows laptop'),
+        ('Linux · Desktop · Mesa Intel UHD Graphics 770 (ADL-S GT1) · Core i7-12700', 'Linux desktop'),
+        ('MacBook Pro 16″ · M3 Pro', 'MacBook Pro 16″, M3 Pro'),
+        ('macOS · Mac mini · M4 · 16 GB · 2560 × 1440 display', 'Mac mini, M4'),
+        ('This computer', 'This computer'),
+    ],
+)
+def test_device_has_short_name(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch, title: str, expected: str):
+    """Крупно на странице стоит короткое имя устройства, остальное — в строках под ним."""
+    monkeypatch.setattr(ChromeSetup, 'generate_device_title', lambda *_: title)
+    facts = make_facts(manager=manager, session=make_session(manager))
+    assert facts['groups'][1]['value'] == expected
 
 
 def test_abs_shows_its_device(manager: ProfileManager, host_mac: Callable):
-    """На abs страница показывает устройство облика и его номер, на Chrome — этот компьютер."""
+    """На abs страница показывает устройство облика, на Chrome — этот компьютер."""
     host_mac('Apple M4 Pro')
     fields = {'browser': BrowserKind.ABS, 'fingerprint_platform': FingerprintPlatform.WINDOWS, 'seed': 48213377}
-    page = StartPage(manager)
-    abs_column = page.generate_facts(session=make_session(manager, **fields), cookies=[])['columns'][0]
-    chrome_column = page.generate_facts(session=make_session(manager), cookies=[])['columns'][0]
-    assert abs_column['value'].startswith('Windows')
-    assert abs_column['lines'][-1] == 'Fingerprint number 48213377'
-    assert not any('Fingerprint number' in line for line in chrome_column['lines'])
+    abs_facts = make_facts(manager=manager, session=make_session(manager, **fields))
+    chrome_facts = make_facts(manager=manager, session=make_session(manager))
+    assert abs_facts['groups'][1]['value'].startswith('Windows ')
+    assert 'Apple' not in find_line(abs_facts, 'Graphics')['value']
+    assert chrome_facts['groups'][1]['value'] == 'This Mac'
+    assert [find_line(chrome_facts, title)['value'] for title in ('Graphics', 'Processor', 'Memory')] == [
+        'Apple M4 Pro',
+        '14 cores',
+        '32 GB',
+    ]

@@ -38,6 +38,7 @@ OPENROUTER = 'https://openrouter.ai/api/v1'
 TECHNICAL_FIELDS = frozenset({
     'kind', 'version', 'ai_url', 'model', 'do', 'browser', 'platform', 'after_run', 'page_key', 'hash_by_name', 'proxy',
     'product', 'country', 'prefix', 'symbols', 'separator', 'file_format', 'updated_at', 'clock_times',
+    'first_time', 'last_time',
 })
 SECRETS = ('sk-ann', 'Kq7-pass', 'ann@mail.example', 'proxy-pass', 'typed-text', 'bank.example', 'profile-of-ann')
 
@@ -234,7 +235,7 @@ def test_task_does_nothing_by_itself(ann: GuiState, bob: GuiState):
         'a proxy for the new profiles',
         'a list for {email}',
         'a number of 5sim for {phone}',
-        'the days when it starts by itself',
+        'when it starts by itself',
     ]
 
 

@@ -194,7 +194,7 @@ class ProfileHistory:
         )
 
     @staticmethod
-    def _find_last_start(events: list[HistoryEvent]) -> HistoryEvent | None:
+    def find_last_start(events: list[HistoryEvent]) -> HistoryEvent | None:
         """
         Find the last start among events.
         """
@@ -205,7 +205,7 @@ class ProfileHistory:
         return None
 
     @staticmethod
-    def _find_last_exit(events: list[HistoryEvent]) -> HistoryEvent | None:
+    def find_last_exit(events: list[HistoryEvent]) -> HistoryEvent | None:
         """
         Find the last event that says which IP sites saw, a dead proxy opens no pages.
         """
@@ -224,10 +224,10 @@ class ProfileHistory:
         Find what sites see changed since the events before.
         """
         changes: list[HistoryChange | None] = []
-        last_exit: HistoryEvent | None = self._find_last_exit(events)
+        last_exit: HistoryEvent | None = self.find_last_exit(events)
         if last_exit:
             changes.append(self._find_exit_change(event=event, last=last_exit))
-        last_start: HistoryEvent | None = self._find_last_start(events)
+        last_start: HistoryEvent | None = self.find_last_start(events)
         if last_start and event.event is HistoryEventKind.STARTED:
             changes += [
                 self._find_device_change(event=event, last=last_start)
@@ -290,8 +290,8 @@ class ProfileHistory:
         """
         Drop old events and those above the limit, but not what the next start is compared with.
         """
-        last_start: HistoryEvent | None = self._find_last_start(events)
-        last_exit: HistoryEvent | None = self._find_last_exit(events)
+        last_start: HistoryEvent | None = self.find_last_start(events)
+        last_exit: HistoryEvent | None = self.find_last_exit(events)
         last_places: set[int] = {
             place
             for place, event in enumerate(events)

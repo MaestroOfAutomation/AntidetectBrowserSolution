@@ -8,9 +8,13 @@ from nicegui.events import ValueChangeEventArguments
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import AiTask, StartPlan
 from antidetect.gui.constants import (
+    INTERVAL_MIN_BY_PLAN,
+    PLAN_HOURS_PROBLEM,
     PLAN_TIMES_PROBLEM,
     PLAN_TITLES,
     WEEK_DAY_TITLES,
+    WEEK_DAYS_BY_PLAN,
+    WHOLE_DAY_TEXT,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.widgets import PropertySheet
@@ -25,9 +29,12 @@ class PlanFields:
     def __init__(self, service: AiService):
         self.service: AiService = service
         self.task: AiTask = AiTask()
+        self.choice: str = 'never'
         self.time_input: ui.input | None = None
+        self.interval_input: ui.number | None = None
         self.delay_input: ui.number | None = None
         self.days_box: ui.element | None = None
+        self.hours_input: ui.input | None = None
         self.next_label: ui.label | None = None
         self.problem_label: ui.label | None = None
 
@@ -46,18 +53,29 @@ class PlanFields:
 
         return ''
 
+    def _find_saved_start(self) -> datetime | None:
+        """
+        Return the next start of a saved plan with an interval, it is counted from the last one.
+        """
+        saved: AiTask | None = self.service.task_by_id.get(self.task.task_id)
+        if not self.task.plan.interval_min or not saved:
+            return None
+
+        return saved.planned.next_at if saved.plan == self.task.plan else None
+
     def _generate_next_text(self) -> str:
         """
         Generate the next start: 'Next start: tomorrow at 09:00, up to 20 min later.'.
         """
-        plan: StartPlan = self.task.plan.model_copy(update={'max_delay_min': 0})
-        next_at: datetime | None = plan.find_next(utc_now())
+        next_at: datetime | None = self._find_saved_start()
+        delay: str = ''
+        if not next_at:
+            plan: StartPlan = self.task.plan.model_copy(update={'max_delay_min': 0})
+            next_at = plan.find_next(utc_now())
+            if self.task.plan.max_delay_min:
+                delay = f' or up to {self.task.plan.max_delay_min} min later'
         if not next_at:
             return 'Choose a day.'
-
-        delay: str = ''
-        if self.task.plan.max_delay_min:
-            delay = f' or up to {self.task.plan.max_delay_min} min later'
 
         return f'Next start: {Formatter.at(next_at)}{delay}. ABS has to be open then.'
 
@@ -65,9 +83,13 @@ class PlanFields:
         """
         Show when the task starts by itself and what would stop it.
         """
-        has_plan: bool = bool(self.task.plan.week_days) or self.days_box.visible
-        self.time_input.set_visibility(has_plan)
+        has_plan: bool = self.choice != 'never'
+        has_interval: bool = self.choice in INTERVAL_MIN_BY_PLAN
+        self.time_input.set_visibility(has_plan and not has_interval)
+        self.interval_input.set_visibility(has_interval)
         self.delay_input.set_visibility(has_plan)
+        self.days_box.set_visibility(has_interval or self.choice == 'days')
+        self.hours_input.set_visibility(has_interval)
         self.next_label.set_text(self._generate_next_text() if has_plan else '')
         self.problem_label.set_text(self._find_problem() if has_plan else '')
 
@@ -117,6 +139,57 @@ class PlanFields:
             ', '.join(f'{clock_time:%H:%M}' for clock_time in self.task.plan.clock_times),
         )
 
+    def _set_interval(self, event: ValueChangeEventArguments):
+        """
+        Remember how many minutes or hours are between two starts.
+        """
+        if event.value is not None and 1 <= event.value <= 999:
+            unit_min: int = 60 if self.choice == 'hours' else 1
+            self._change({'interval_min': int(event.value) * unit_min})
+
+    @staticmethod
+    def _parse_hours(text: str) -> tuple[time, time]:
+        """
+        Parse the hours of a day: '9:00-24:00' -> (time(9, 0), time(23, 59)), '' is all of it.
+        """
+        text = text.strip().replace('.', ':').replace('24:00', '23:59')
+        first_text, last_text = re.split(r'\s*[-–—]\s*', text or WHOLE_DAY_TEXT)
+
+        return (
+            datetime.strptime(first_text, '%H:%M').time(),
+            datetime.strptime(last_text, '%H:%M').time(),
+        )
+
+    def _find_hours_problem(self, text: str | None) -> str | None:
+        """
+        Return why a text is no pair of times.
+        """
+        try:
+            self._parse_hours(text or '')
+
+        except ValueError:
+            return PLAN_HOURS_PROBLEM
+
+        return None
+
+    def _set_hours(self, event: ValueChangeEventArguments):
+        """
+        Remember the hours of a day for the starts, half typed ones change nothing.
+        """
+        if self._find_hours_problem(event.value):
+            return
+
+        first_time, last_time = self._parse_hours(event.value or '')
+        self._change({'first_time': first_time, 'last_time': last_time})
+
+    def _show_hours(self):
+        """
+        Show the hours that count once the person has typed them.
+        """
+        plan: StartPlan = self.task.plan
+        text: str = f'{plan.first_time:%H:%M}–{plan.last_time:%H:%M}'
+        self.hours_input.set_value('' if text == WHOLE_DAY_TEXT else text)
+
     def _set_delay(self, event: ValueChangeEventArguments):
         """
         Remember how much later than its time a start can come.
@@ -146,32 +219,51 @@ class PlanFields:
                     on_change=partial(self._set_day, week_day),
                 ).props('dense')
 
+    def _show_interval(self):
+        """
+        Show the interval in minutes or in hours.
+        """
+        minutes: int = self.task.plan.interval_min
+        is_in_hours: bool = self.choice == 'hours'
+        self.interval_input.props(f'suffix={"h" if is_in_hours else "min"}')
+        self.interval_input.set_value(minutes // 60 if is_in_hours else minutes)
+
     def _pick_plan(self, event: ValueChangeEventArguments):
         """
-        Start the task by hand only, every day or on some days.
+        Start the task by hand only, after an interval, every day or on some days.
         """
-        week_days_by_choice: dict[str, list[int]] = {
-            'never': [],
-            'daily': list(range(7)),
-            'days': list(range(5)),
-        }
-        self._change({'week_days': week_days_by_choice[event.value]})
-        self.days_box.set_visibility(event.value == 'days')
+        self.choice = event.value
+        self._change({
+            'week_days': list(WEEK_DAYS_BY_PLAN[self.choice]),
+            'interval_min': INTERVAL_MIN_BY_PLAN.get(self.choice, 0),
+        })
+        self._show_interval()
         self._show_days()
+
+    @staticmethod
+    def _determine_choice(plan: StartPlan) -> str:
+        """
+        Return the kind of a plan: 90 minutes are 'minutes', 120 are 'hours'.
+        """
+        if not plan.week_days:
+            return 'never'
+
+        if plan.interval_min:
+            return 'minutes' if plan.interval_min % 60 else 'hours'
+
+        return 'daily' if len(plan.week_days) == 7 else 'days'
 
     def render(self, task: AiTask):
         """
         Add the row of the plan to the current sheet.
         """
         self.task = task
-        choice: str = 'never'
-        if task.plan.week_days:
-            choice = 'daily' if len(task.plan.week_days) == 7 else 'days'
+        self.choice = self._determine_choice(task.plan)
         with PropertySheet.add_row('Schedule'):
             with ui.element('div').classes('typed-line plan-line'):
                 plan_select: ui.select = ui.select(
                     PLAN_TITLES,
-                    value=choice,
+                    value=self.choice,
                     on_change=self._pick_plan,
                 )
                 PropertySheet.name_control(plan_select, 'When the task starts')
@@ -183,6 +275,15 @@ class PlanFields:
                 self.time_input.props('outlined dense autocomplete=off')
                 PropertySheet.name_control(self.time_input, 'Times of the day')
                 self.time_input.on('blur', self._show_times)
+                self.interval_input = ui.number(
+                    min=1,
+                    max=999,
+                    format='%d',
+                    prefix='every',
+                    on_change=self._set_interval,
+                )
+                self.interval_input.props('outlined dense').classes('plan-interval')
+                PropertySheet.name_control(self.interval_input, 'Time between the starts')
                 self.delay_input = ui.number(
                     value=task.plan.max_delay_min,
                     min=0,
@@ -194,10 +295,20 @@ class PlanFields:
                 )
                 self.delay_input.props('outlined dense').classes('plan-delay')
                 PropertySheet.name_control(self.delay_input, 'Random delay in minutes')
-            self.days_box = ui.element('div').classes('sheet-line toggles')
-            self.days_box.set_visibility(choice == 'days')
+            with ui.element('div').classes('plan-days'):
+                self.days_box = ui.element('div').classes('sheet-line toggles')
+                self.hours_input = ui.input(
+                    placeholder='All day, or 09:00–21:00',
+                    validation=self._find_hours_problem,
+                    on_change=self._set_hours,
+                )
+                self.hours_input.props('outlined dense autocomplete=off')
+                PropertySheet.name_control(self.hours_input, 'Hours of the day')
+                self.hours_input.on('blur', self._show_hours)
             self.next_label = ui.label().classes('hint')
             self.problem_label = ui.label().classes('hint warn')
         self._show_days()
         self._show_times()
+        self._show_interval()
+        self._show_hours()
         self.show()

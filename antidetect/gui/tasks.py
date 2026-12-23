@@ -514,6 +514,7 @@ class TasksPage:
         self.refresh_tab()
         self.task_list.show(self.task_id)
         if self.is_form_open:
+            self.form.plan.show()
             return
 
         self.run_select.set_options(

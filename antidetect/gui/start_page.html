@@ -1,73 +1,120 @@
 <style>
 /* The colours of theme.css. */
-:root { color-scheme: light; --bg: #ffffff; --line: #dfe3e5; --line-strong: #87929a; --chip: #f2f5f5;
-        --text: #16191b; --text-2: #566067; --accent: #0f5c7a; --ok: #1a7f37; --bad: #b42318;
-        --warn: #8a5a00; --on-sign: #ffffff;
+:root { color-scheme: light; --bg: #ffffff; --panel: #edf4f7; --line: #dfe3e5; --line-strong: #87929a;
+        --chip: #f2f5f5; --text: #16191b; --text-2: #566067; --accent: #0f5c7a; --on-accent: #ffffff;
+        --ok: #1a7f37; --bad: #b42318; --warn: #8a5a00; --on-sign: #ffffff;
         --font-text: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI",
                      system-ui, "Noto Sans", sans-serif;
         --font-mono: ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, monospace; }
-:root[data-theme="dark"] { color-scheme: dark; --bg: #141718; --line: #2b3134; --line-strong: #6b767b;
-        --chip: #1f2426; --text: #e7ebec; --text-2: #a3adb2; --accent: #7cc0da; --ok: #4cc26b;
-        --bad: #ff8a7a; --warn: #e3b341; --on-sign: #141718; }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #141718; --panel: #1a272d; --line: #2b3134;
+        --line-strong: #6b767b; --chip: #1f2426; --text: #e7ebec; --text-2: #a3adb2; --accent: #7cc0da;
+        --on-accent: #0e1417; --ok: #4cc26b; --bad: #ff8a7a; --warn: #e3b341; --on-sign: #141718; }
 *, ::before, ::after { box-sizing: border-box; }
 * { margin: 0; padding: 0; }
 body { background: var(--bg); color: var(--text); font: 400 14px/20px var(--font-text);
        overflow-wrap: anywhere; }
-main { max-width: 1120px; margin: 0 auto; padding: 56px 40px 48px; }
-ul, ol { list-style: none; }
+main { max-width: 1240px; margin: 0 auto; padding: 24px 40px 32px; }
+ul { list-style: none; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+[hidden] { display: none !important; }
 
-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 40px; }
-h1 { font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -0.01em;
+.about { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+.about svg { flex: none; width: 20px; height: 20px; }
+.about b { font-weight: 700; letter-spacing: 0.06em; color: var(--text); }
+.plate { fill: var(--accent); }
+.letter { fill: var(--on-accent); }
+
+header, .sheet { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: 12px 40px;
+                 margin-top: 20px; }
+h1 { font-size: 30px; line-height: 36px; font-weight: 600; letter-spacing: -0.01em;
      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .tags li { padding: 1px 8px; border-radius: 4px; background: var(--chip); font-size: 13px;
            max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.clock { text-align: right; }
-.time { font-size: 32px; line-height: 40px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.muted { color: var(--text-2); }
+.notes h2, .label, dt { font-size: 13px; line-height: 20px; font-weight: 400; color: var(--text-2); }
+.notes p { white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical;
+           -webkit-line-clamp: 4; overflow: hidden; }
 
-.route { display: grid; margin-top: 48px; }
-.route.long { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.8fr); }
-.route.short { grid-template-columns: minmax(0, 1fr) minmax(0, 3.2fr); }
-.stop { position: relative; padding: 28px 24px 0 0; }
-.stop::before { content: ''; position: absolute; left: 0; top: 0; width: 12px; height: 12px;
-                border-radius: 6px; border: 2px solid var(--line-strong); background: var(--bg); }
-.stop:not(:last-child)::after { content: ''; position: absolute; left: 16px; right: 4px; top: 5px;
-                                border-top: 2px solid var(--line-strong); }
-.stop:last-child::before { background: var(--accent); border-color: var(--accent); }
-.stop.bad:last-child::before { background: var(--bg); border-color: var(--line-strong); }
-.stop.bad:not(:last-child)::before { border-color: var(--bad); }
-.stop.bad::after { border-top: 2px dashed var(--bad); }
-.stop h2 { font-size: 13px; line-height: 16px; font-weight: 400; color: var(--text-2); }
-.stop .value { margin-top: 4px; font-size: 16px; line-height: 24px; font-weight: 500; }
-.stop:last-child .value { font-size: 24px; line-height: 32px; font-weight: 600; margin-top: 0; }
-.stop li { color: var(--text-2); }
-.stop:last-child li:first-child { color: var(--text); }
-.stop.bad:not(:last-child) li:last-child { color: var(--bad); }
-.address { font-family: var(--font-mono); font-size: 0.95em; }
-
-.notes { margin-top: 32px; padding: 16px 0; border-top: 1px solid var(--line);
-         border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
-.notes li { display: grid; grid-template-columns: 28px minmax(0, 1fr); }
-.sign { width: 16px; height: 16px; margin-top: 2px; border-radius: 8px; font-size: 11px; line-height: 16px;
-        font-weight: 700; text-align: center; color: var(--on-sign); background: var(--line-strong); }
+.alerts { display: grid; gap: 8px; margin-top: 20px; }
+.alerts:has(.warn) { padding: 12px 16px; border-radius: 8px;
+                     background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.alerts:has(.bad) { padding: 12px 16px; border-radius: 8px;
+                    background: color-mix(in srgb, var(--bad) 9%, transparent); }
+.alerts li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 12px; }
+.alerts p { line-height: 24px; }
+.alerts b { margin-right: 6px; font-size: 16px; font-weight: 600; }
+.sign { width: 20px; height: 20px; margin-top: 2px; border-radius: 10px; font-size: 13px;
+        line-height: 20px; font-weight: 700; text-align: center; color: var(--on-sign);
+        background: var(--line-strong); }
 .ok .sign { background: var(--ok); }
 .warn .sign { background: var(--warn); }
 .bad .sign { background: var(--bad); }
 
-.columns { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
-           gap: 32px; margin-top: 28px; }
-.columns h2 { font-size: 13px; line-height: 16px; font-weight: 400; color: var(--text-2); }
-.columns .value { margin: 4px 0 8px; font-size: 16px; line-height: 24px; font-weight: 600; }
-.columns li { line-height: 24px; }
-@media (max-width: 859px) {
-  main { padding: 32px 24px; }
-  h1, .time { font-size: 26px; line-height: 32px; }
-  .route { margin-top: 32px; }
-  .columns { gap: 24px; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); }
+.sheet { align-items: start; }
+.seen { padding: 16px 24px; border-radius: 8px; background: var(--panel); }
+.sheet h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
+.seen h2 { display: flex; align-items: center; gap: 8px; color: var(--accent); }
+.seen h2 svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor;
+               stroke-width: 1.75; }
+.groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 40px;
+          margin-top: 10px; }
+.head { font-size: 20px; line-height: 28px; font-weight: 600; }
+.old .head, .old .address { color: var(--text-2); }
+dl { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px 12px; margin-top: 8px; }
+.address, .code { font-family: var(--font-mono); user-select: all; }
+.address { font-size: 15px; font-weight: 600; }
+.code { font-size: 13px; }
+.sub { display: block; font-size: 13px; color: var(--text-2); }
+.sub.ok { color: var(--ok); }
+.sub.bad { color: var(--bad); }
+.head, .value { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.mark { flex: none; padding: 0 6px; border-radius: 4px; font: 500 12px/18px var(--font-text);
+        color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
+.copy { flex: none; border: 0; background: none; color: var(--accent);
+        font: 400 13px/20px var(--font-text); }
+.copy:hover { text-decoration: underline; }
+
+.foot { position: relative; margin-top: 14px; padding-top: 12px; font-size: 13px;
+        border-top: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); }
+summary { width: fit-content; color: var(--accent); }
+.links { position: absolute; top: 12px; right: 0; color: var(--text-2); }
+.links a { margin-left: 12px; }
+.own { padding-top: 16px; }
+.own dl { grid-template-columns: 80px minmax(0, 1fr); gap: 10px 12px; margin-top: 10px; }
+
+@media (max-width: 959px) {
+  header, .sheet { grid-template-columns: minmax(0, 1fr); row-gap: 16px; }
+  .own { padding: 0 24px; }
 }
-@media (max-width: 599px) {
-  .columns { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 699px) {
+  main { padding: 20px 20px 28px; }
+  .seen { padding: 16px; }
+  .own { padding: 0 16px; }
+  .groups { grid-template-columns: minmax(0, 1fr); }
+  .links { position: static; margin-top: 8px; }
+  .own dl { grid-template-columns: 112px minmax(0, 1fr); }
 }
 </style>
-<main></main>
+<main>
+  <p class="about">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><path class="plate" d="M14 0H50A14 14 0 0 1 64 14V50A14 14 0 0 1 50 64H14A14 14 0 0 1 0 50V14A14 14 0 0 1 14 0Z"/><path class="letter" fill-rule="evenodd" d="M22 12H52V52H44V48H22A10 10 0 0 1 12 38V22A10 10 0 0 1 22 12ZM22 20A2 2 0 0 0 20 22V38A2 2 0 0 0 22 40H44V20Z"/></svg>
+    <span><b>ABS</b>&ensp;This page is about your profile. Sites cannot read it.</span>
+  </p>
+  <header></header>
+  <ul class="alerts" aria-live="polite"></ul>
+  <div class="sheet">
+    <section class="seen">
+      <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12C4 8 7.6 5.5 12 5.5S20 8 22 12C20 16 16.4 18.5 12 18.5S4 16 2 12Z"/><circle cx="12" cy="12" r="3.2"/></svg><span></span></h2>
+      <div class="groups"></div>
+      <div class="foot">
+        <details class="more"><summary>More values</summary><dl></dl></details>
+        <p class="links">Check on browserleaks.com:
+          <a href="https://browserleaks.com/ip" target="_blank" rel="noopener noreferrer">IP and place</a>
+          <a href="https://browserleaks.com/javascript" target="_blank" rel="noopener noreferrer">Device</a></p>
+      </div>
+    </section>
+    <section class="own"><h2>This profile</h2><dl></dl></section>
+  </div>
+</main>

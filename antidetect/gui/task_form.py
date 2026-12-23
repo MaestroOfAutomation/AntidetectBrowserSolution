@@ -61,6 +61,7 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.number_panel import NumberPanel
 from antidetect.gui.plan_fields import PlanFields
 from antidetect.gui.proxy_field import ProxyActions
+from antidetect.gui.slots import PROXY_OPTION_LABEL, PROXY_OPTION_SLOT
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
 from antidetect.gui.structures import TaskExample
 from antidetect.gui.value_table import ValueTable
@@ -786,6 +787,8 @@ class PlaceFields:
                 on_change=lambda event: self._change({'proxy': event.value or ''}),
             )
             proxy_select.props('outlined dense options-dense')
+            proxy_select.props[':option-label'] = PROXY_OPTION_LABEL
+            proxy_select.add_slot('option', PROXY_OPTION_SLOT)
             PropertySheet.name_control(proxy_select, 'Proxy of the new profiles')
 
     def _add_own(self):
