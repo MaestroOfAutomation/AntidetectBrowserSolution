@@ -633,7 +633,9 @@ class ProxiesPage(TablePage):
                     tags_field.render()
                 with PropertySheet.add_row('System') as system_row:
                     system_select: ui.select = ui.select(
-                        NEW_SYSTEM_TITLE_BY_NAME,
+                        DeviceFields.list_system_titles(
+                            NEW_SYSTEM_TITLE_BY_NAME,
+                        ),
                     )
                     system_select.bind_value(form, 'system')
                     PropertySheet.name_control(

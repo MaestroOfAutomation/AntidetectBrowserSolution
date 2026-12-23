@@ -144,6 +144,32 @@ class SessionText:
 
         return ExitNotice(text=text, has_new_ip=True)
 
+    def can_renew(self, profile: Profile) -> bool:
+        """
+        Check if a profile keeps an exit IP that the app can change.
+        """
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(
+            profile.proxy_id or '',
+        )
+        if not entry:
+            return False
+
+        state: StickyState = self.sticky.determine_login(profile).state
+        if state in {StickyState.ACTIVE, StickyState.OWN}:
+            return True
+
+        kind: FamilyKind = self.families.determine_kind(entry)
+        if kind is FamilyKind.ROTATION:
+            return True
+
+        # 'user-session-abc123' keeps its IP with the switch off too.
+        is_given: bool = (
+            kind is FamilyKind.SESSION
+            and not self.families.has_choice(entry)
+        )
+
+        return is_given and state is StickyState.OFF
+
     def describe_profile(
         self,
         profile: Profile,

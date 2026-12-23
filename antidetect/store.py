@@ -803,14 +803,27 @@ class Store:
         if namesake and namesake.profile_id != profile_id:
             raise DuplicateNameError(f'Profile {name} exists already')
 
+    def complete_fingerprint(self, profile: Profile) -> Profile:
+        """
+        Give a new profile the seed, and on Windows the PC, that it does not have yet.
+        """
+        if 'seed' not in profile.model_fields_set:
+            profile = profile.model_copy(update={'seed': self.draw_seed(profile)})
+        drawn_pc: str | None = None
+        if 'device' not in profile.model_fields_set:
+            drawn_pc = self.catalog.find_drawn_pc(profile)
+        if not drawn_pc:
+            return profile
+
+        return profile.model_copy(update={'device': drawn_pc})
+
     def save_profile(self, profile: Profile) -> Profile:
         """
-        Save a new or changed profile, a new one without a seed gets a free device.
+        Save a new or changed profile, a new one without a device gets a free one.
         """
         self.check_name(name=profile.name, profile_id=profile.profile_id)
-        is_new: bool = profile.profile_id not in self.profile_by_id
-        if is_new and 'seed' not in profile.model_fields_set:
-            profile = profile.model_copy(update={'seed': self.draw_seed(profile)})
+        if profile.profile_id not in self.profile_by_id:
+            profile = self.complete_fingerprint(profile)
         profile_file: Path = self.determine_profile_path(profile) / PROFILE_FILE
         self._save_extra(
             path=profile_file,
@@ -975,34 +988,36 @@ class Store:
 
         return self.save_profile(clone)
 
-    @staticmethod
     def generate_fingerprint_changes(
-        fingerprint_config: dict[str, JsonValue],
+        self,
+        profile: Profile,
         seed: int,
     ) -> dict[str, JsonValue]:
         """
-        Generate the fields of a new fingerprint with the Auto device of the newest table.
+        Generate the fields of a new fingerprint with the PC of the seed on Windows, else with the
+        Auto device of the newest table.
         """
         kept_config: dict[str, JsonValue] = {
             key: value
-            for key, value in fingerprint_config.items()
+            for key, value in profile.fingerprint_config.items()
             if key not in DEVICE_BOUND_KEYS
         }
+        renewed: Profile = profile.model_copy(update={'seed': seed})
 
         return {
             'seed': seed,
-            'device': None,
+            'device': self.catalog.find_drawn_pc(renewed),
             'device_table': DEVICE_TABLE,
             'fingerprint_config': kept_config,
         }
 
     def renew_fingerprint(self, profile_id: str, seed: int) -> Profile:
         """
-        Give a profile a new seed and the Auto device of the newest table, keep the old one.
+        Give a profile a new seed and the device that it draws, keep the old one.
         """
         profile: Profile = self.get_profile(profile_id)
         changes: dict[str, object] = self.generate_fingerprint_changes(
-            fingerprint_config=profile.fingerprint_config,
+            profile=profile,
             seed=seed,
         )
         if self.is_fingerprint_seen(profile):

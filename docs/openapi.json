@@ -7,7 +7,7 @@
       "name": "GitHub issues",
       "url": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/issues"
     },
-    "version": "3.3.0"
+    "version": "4.0.0"
   },
   "servers": [
     {
@@ -8593,7 +8593,7 @@
               }
             ],
             "title": "Device",
-            "description": "Chosen device of abs. Null: the one that the seed draws.",
+            "description": "Device of abs. Null: the one that the seed draws, or the real PC for Windows on Windows.",
             "examples": [
               "windows-rtx-3060"
             ]

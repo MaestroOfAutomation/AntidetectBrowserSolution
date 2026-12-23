@@ -146,9 +146,9 @@ def test_time_on_coarse_clock(history: ProfileHistory, history_path: Path, monke
 
 def test_file_has_no_secrets(history: ProfileHistory, history_path: Path):
     """В файле нет логина и адреса прокси, адресов вкладок и заметок."""
-    start(history, tabs=['https://bank.example/account'], notes='pin 1234')
+    start(history, tabs=['https://bank.example/account'], notes='pin of the card')
     text = history_path.read_text(encoding='utf-8')
-    for secret in ('bob', 'secret', '203.0.113.7', 'bank.example', '1234'):
+    for secret in ('bob', 'secret', '203.0.113.7', 'bank.example', 'pin of'):
         assert secret not in text
 
 

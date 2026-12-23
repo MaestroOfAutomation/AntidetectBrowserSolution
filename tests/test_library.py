@@ -1,11 +1,12 @@
 import warnings
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from antidetect.browser import ChromeSetup
-from antidetect.constants import REROUTE_S_BY_HOST
+from antidetect.constants import DEVICE_TABLE, HOST_DEVICE, PC_PARTS_TABLE, REROUTE_S_BY_HOST
 from antidetect.device import DeviceCatalog
 from antidetect.history import ProfileHistory
 from antidetect.library import (
@@ -283,6 +284,181 @@ def test_device_of_own_os_warns(
         warnings.simplefilter('always')
         launch._warn_about_device(plan)
     assert any('is ignored' in str(warning.message) for warning in caught) is is_ignored
+
+
+def generate_device_plan(launch: LibraryLaunch, path: Path, headless: bool) -> LaunchPlan:
+    """План запуска abs с выбранным устройством, без прокси и расширений."""
+    return ChromeSetup(Settings()).generate_plan(
+        profile=launch.resolve_target().profile,
+        user_data_dir=path,
+        proxy=None,
+        browser_proxy=None,
+        geo=None,
+        headless=headless,
+        cdp=False,
+        extension_paths=[],
+    )
+
+
+@pytest.mark.parametrize(
+    ('device', 'vendor', 'abs_version', 'warning'),
+    [
+        ('windows-rtx-3060', 'NVIDIA', '159.0.8154.113-1', None),
+        ('windows-rtx-3060', 'AMD', '159.0.8154.113-1', 'another vendor'),
+        ('windows-rtx-5070-i5-14600k', 'NVIDIA', '159.0.8154.113-1', 'can have a video codec'),
+        ('windows-rtx-3060', 'NVIDIA', '159.0.8154.59-7', 'is ignored'),
+        ('host', 'AMD', '159.0.8154.113-1', None),
+        (None, 'AMD', '159.0.8154.113-1', None),
+    ],
+)
+def test_device_on_windows_warns(
+    tmp_path: Path,
+    host_pc: Callable,
+    device: str | None,
+    vendor: str,
+    abs_version: str,
+    warning: str | None,
+):
+    """Чужая видеокарта рисует по-своему, а у новой есть лишние кодеки: библиотека предупреждает."""
+    host_pc(vendor=vendor, abs_version=abs_version)
+    launch = LibraryLaunch(device=device, browser='abs', user_data_dir=tmp_path)
+    plan = generate_device_plan(launch=launch, path=tmp_path, headless=True)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        launch._warn_about_device(plan)
+    texts = [str(item.message) for item in caught]
+    assert len(texts) == int(bool(warning))
+    assert warning is None or warning in texts[0]
+
+
+@pytest.mark.parametrize('headless', [False, True])
+def test_device_on_windows_reaches_abs(tmp_path: Path, host_pc: Callable, headless: bool):
+    """На Windows выбранный ПК меняет карту, ядра и память, а шрифты, голоса и версия Windows остаются настоящими."""
+    launch = LibraryLaunch(device='windows-gtx-1650', browser='abs', user_data_dir=tmp_path)
+    plan = generate_device_plan(launch=launch, path=tmp_path, headless=headless)
+    keys = ChromeSetup(Settings()).generate_fingerprint(plan)
+    assert 'GTX 1650' in keys['gpu_renderer']
+    assert (keys['hardware_concurrency'], keys['device_memory']) == (8, 16)
+    assert not {'fonts', 'font_aliases', 'voices', 'platform_version', 'webgl_parameters'} & set(keys)
+    # Экран настоящий и без окна: у профиля он один и тот же в обоих видах запуска.
+    assert not {'screen_width', 'screen_height'} & set(keys)
+    assert keys['media_devices']['audiooutput'][0].startswith(('Динамики', 'Наушники'))
+
+
+@pytest.mark.parametrize('device', [HOST_DEVICE, 'windows-gtx-1650'])
+@pytest.mark.parametrize(
+    ('language', 'voice', 'microphone'),
+    [
+        ('de-DE', 'Microsoft Hedda - German (Germany)', 'Mikrofon ('),
+        ('de-AT', 'Microsoft Hedda - German (Germany)', 'Mikrofon ('),
+        ('en-US', 'Microsoft David - English (United States)', 'Microphone ('),
+        ('ru-RU', None, None),
+        ('ru-KZ', None, None),
+    ],
+)
+def test_foreign_language_on_windows_changes_voices(
+    tmp_path: Path, host_pc: Callable, device: str, language: str, voice: str | None, microphone: str | None,
+):
+    """Голоса и имена звука идут за языком профиля, а с языком самой Windows остаются настоящими."""
+    launch = LibraryLaunch(device=device, language=language, browser='abs', user_data_dir=tmp_path)
+    plan = generate_device_plan(launch=launch, path=tmp_path, headless=False)
+    keys = ChromeSetup(Settings()).generate_fingerprint(plan)
+    if not voice:
+        assert 'voices' not in keys
+        assert ('media_devices' in keys) is (device != HOST_DEVICE)
+        return
+
+    assert keys['voices'][0] == {'name': voice, 'lang': 'de-DE' if 'German' in voice else 'en-US', 'default': True}
+    assert keys['media_devices']['audioinput'][0].startswith(microphone)
+    # Имя камеры у своего ПК настоящее: языка в нём нет.
+    assert ('videoinput' in keys['media_devices']) is (device != HOST_DEVICE)
+
+
+def test_old_abs_on_windows_keeps_voices(tmp_path: Path, host_pc: Callable):
+    """Сборка до 159.0.8154.113 чужую личность на Windows не показывает, голоса остаются настоящими."""
+    host_pc(abs_version='159.0.8154.59-7')
+    launch = LibraryLaunch(language='de-DE', browser='abs', user_data_dir=tmp_path)
+    keys = ChromeSetup(Settings()).generate_fingerprint(generate_device_plan(launch=launch, path=tmp_path, headless=False))
+    assert not {'voices', 'media_devices'} & set(keys)
+
+
+def test_auto_device_on_windows_is_this_pc(tmp_path: Path, host_pc: Callable):
+    """Без выбора устройства abs на Windows показывает этот ПК, с выбранным — другой, шум на картинках есть у обоих."""
+    setup = ChromeSetup(Settings())
+    profile = Profile(name='Shop', browser=BrowserKind.ABS)
+    assert setup.determine_device_platform(profile) is None
+    assert setup.has_canvas_noise(profile)
+    other = profile.model_copy(update={'device': 'windows-rtx-3060'})
+    assert setup.is_other_pc(other)
+    assert setup.has_canvas_noise(other)
+    assert 'RTX 3060' in DeviceCatalog().determine_traits(other).hardware[0]
+
+
+@pytest.mark.parametrize(
+    ('card_id', 'cores', 'memory_mb', 'expected'),
+    [
+        # Строка таблицы с той же картой, RTX 4060 для настольного ПК.
+        ('2882', 16, 32618, {(12, 16), (12, 32), (16, 16), (16, 32)}),
+        ('2882', 12, 16234, {(12, 16)}),
+        # Карты нет в таблице: пары берутся из настольных ПК, ядер не больше настоящих.
+        ('FFFF', 8, 16234, {(8, 16), (4, 16)}),
+        # С памятью меньше 8 ГБ страница видит меньший предел кучи V8, другой ПК это выдал бы.
+        ('2882', 16, 8100, {(12, 8), (16, 8)}),
+        # Ни одного ПК с таким малым числом ядер: остаются настоящие.
+        ('2882', 2, 16234, {(2, 16)}),
+    ],
+)
+def test_pc_parts_fit_this_pc(
+    tmp_path: Path,
+    host_pc: Callable,
+    card_id: str,
+    cores: int,
+    memory_mb: int,
+    expected: set[tuple[int, int]],
+):
+    """Auto с другими ядрами и памятью не показывает больше, чем есть, а карту и экран оставляет настоящими."""
+    host_pc(card_id=card_id, cores=cores, memory_mb=memory_mb)
+    setup = ChromeSetup(Settings())
+    seen = set()
+    for seed in range(1, 400):
+        profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, device_table=PC_PARTS_TABLE)
+        keys = DeviceCatalog().generate_device_keys(profile=profile, platform=FingerprintPlatform.WINDOWS)
+        assert set(keys) == {'hardware_concurrency', 'device_memory'}
+        seen.add((keys['hardware_concurrency'], keys['device_memory']))
+    assert seen == expected
+    assert setup.determine_screen(profile=profile, headless=True) is None
+    assert setup.has_canvas_noise(profile)
+
+
+@pytest.mark.parametrize(
+    ('changes', 'is_varied'),
+    [
+        ({}, True),
+        ({'device_table': DEVICE_TABLE}, False),
+        ({'device': 'host'}, False),
+        ({'device': 'windows-rtx-3060'}, False),
+        ({'fingerprint_platform': FingerprintPlatform.LINUX}, False),
+        ({'fingerprint_config': {'seed': None}}, False),
+    ],
+)
+def test_pc_parts_are_off(host_pc: Callable, changes: dict, is_varied: bool):
+    """Новые профили показывают этот ПК как есть: другие ядра и память включит номер таблицы."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=7, device_table=PC_PARTS_TABLE).model_copy(update=changes)
+    assert DeviceCatalog().is_pc_varied(profile) is is_varied
+
+
+def test_pc_parts_reach_abs(tmp_path: Path, host_pc: Callable):
+    """В файле личности с другими ядрами нет ни видеокарты, ни экрана."""
+    launch = LibraryLaunch(browser='abs', user_data_dir=tmp_path)
+    target = launch.resolve_target()
+    profile = target.profile.model_copy(update={'device_table': PC_PARTS_TABLE, 'device': None, 'seed': 7})
+    setup = ChromeSetup(Settings())
+    plan = generate_device_plan(launch=SimpleNamespace(resolve_target=lambda: SimpleNamespace(profile=profile)), path=tmp_path, headless=True)
+    keys = setup.generate_fingerprint(plan)
+    assert not {'gpu_renderer', 'screen_width', 'screen_height', 'platform_version', 'fonts'} & set(keys)
+    assert keys['hardware_concurrency'] in {12, 16}
+    assert keys['media_devices']['videoinput']
+    assert setup.generate_device_title(profile).startswith('Windows · Desktop · ')
 
 
 def test_sticky_session_kept_between_runs(tmp_path: Path):

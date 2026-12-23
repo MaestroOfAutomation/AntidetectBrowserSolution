@@ -57,8 +57,8 @@ The app on Windows, in PowerShell:
 powershell -ExecutionPolicy ByPass -c "irm https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases/latest/download/install.ps1 | iex"
 ```
 
-abs runs on macOS with Apple silicon today; builds for Windows and Linux are planned. Until then the app and
-the library start Google Chrome or Chromium there, and sites see your real hardware.
+abs runs on macOS with Apple silicon and on Windows 11 with an x64 processor. A build for Linux is planned. On
+other systems the app and the library start Google Chrome or Chromium, and sites see your real hardware.
 
 ## AI automation
 
@@ -144,7 +144,7 @@ New profiles for a task, lists of emails, codes by SMS and costs:
 
 ```bash
 pip install antidetect
-antidetect abs install   # about 110 MB
+antidetect abs install   # 116 MB on a Mac, 149 MB on Windows
 ```
 
 ```python
@@ -155,7 +155,7 @@ with Antidetect(os='windows', proxy='user:pass@host:port') as context:
     page.goto('https://example.com')
 ```
 
-Each start draws a new Windows PC, with the time zone and language of the proxy. `seed=1234` brings the same
+Each start draws a Windows PC, with the time zone and language of the proxy. `seed=1234` brings the same
 PC back, `profile='shop'` also keeps its cookies and logins. `os` needs abs. `context` comes from
 [patchright](https://github.com/Kaliiiiiiiiii-Vinyzu/patchright-python), so the Playwright API works as is.
 
@@ -165,7 +165,7 @@ All arguments: [docs/library.md](https://github.com/MaestroOfAutomation/Antidete
 
 ## What a page reads
 
-| | With `os='windows'` |
+| | With `os='windows'` on a Mac |
 |---|---|
 | **Graphics card, cores, memory, screen** | One of over 19 000 PCs, none older than seven years: a graphics card with a processor, memory, screen and Windows version that PCs with this card have |
 | **WebGL and WebGPU** | The limits and extensions that Chrome on Windows has with this card, and shader source in HLSL |
@@ -179,6 +179,10 @@ All arguments: [docs/library.md](https://github.com/MaestroOfAutomation/Antidete
 There are over 700 Linux PCs too. A macOS profile shows another Mac: chip, cores, memory and macOS version.
 The chip is yours or one of the same GPU generation, because your GPU draws the pixels. The canvas has no noise:
 real Macs with one chip draw the same picture, and a hash that nobody else has would mark the profile.
+
+On Windows 11 a profile shows another Windows PC close to yours: a graphics card of the same vendor and not a newer
+one, another processor and memory. On a PC with an RTX 4060 there are 17 of them. The screen, fonts and version of
+Windows stay yours. macOS and Linux profiles are for a Mac: on Windows sites see through them.
 
 Codecs, keyboard, picked files and the other details: [docs/abs.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md).
 
@@ -197,6 +201,9 @@ ran earlier in the month: Google Chrome as a profile of this app, the rest with 
 [docs/benchmarks.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/benchmarks.md).</sub>
 
 As a Linux PC abs failed bot.incolumitas.com in one of five runs. The OS of your own computer is the safest choice.
+
+On a Windows 11 PC with an RTX 4060, abs as this PC, abs as a PC with an RTX 3060 and Google Chrome got the same
+verdicts from 21 detectors and protections, one visit each: [docs/benchmarks.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/benchmarks.md#on-windows).
 
 Google Chrome passes all 14 too: a detector looks at one browser at a time. To a site that compares profiles,
 ten Chrome profiles are one computer.
@@ -273,10 +280,11 @@ text. `?raw=true` turns it off. All differences and recipes:
 - Bot protections judge the IP address too. abs does not repair a bad proxy.
 - Without a proxy, a device of another OS shows in the TCP/IP of the connection. Behind one, sites see the TCP/IP of
   the proxy server.
-- On one IP Fingerprint Pro usually takes macOS profiles with the same number of CPU cores for one visitor. New
+- On one IP Fingerprint Pro usually takes profiles with the same number of CPU cores for one visitor. New
   profiles take another number first, but a MacBook with M1, M2 or M5 has only one: choose Windows or Linux
-  devices there.
-- In a window all macOS profiles share your real display.
+  devices there. A PC with an RTX 4060 has five. For more profiles give each one a proxy of its own.
+- The app and abs have no signature. Windows 11 with Smart App Control on can refuse to start them.
+- In a window all macOS profiles share your real display, and on Windows all profiles do.
 - Protected video needs the Widevine module of your own Google Chrome.
 - A profile on Google Chrome or Chromium shows your real hardware.
 

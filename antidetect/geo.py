@@ -284,6 +284,7 @@ class GeoLocator:
                     return str(ip_address(raw_ip.strip()))
 
                 except (
+                    *PROXY_DOWN_ERRORS,
                     aiohttp.ClientError,
                     ProxyError,
                     TimeoutError,
@@ -344,7 +345,7 @@ class GeoLocator:
 
             return ip_address(exit_ip.strip()).version == 6
 
-        except TimeoutError:
+        except (*PROXY_DOWN_ERRORS, TimeoutError):
             # A slow home of ProxyEmpire says nothing in time and can still have an IPv6.
             return True
 

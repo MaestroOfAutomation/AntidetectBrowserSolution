@@ -1,8 +1,17 @@
 import asyncio
+import re
 
-from antidetect.ai.structures import NewProfiles
+from antidetect.ai.structures import (
+    AiRun,
+    AiTask,
+    NewProfiles,
+    ValueKind,
+    ValueSource,
+)
+from antidetect.ai.value_book import PLACEHOLDER_PATTERN, ValueBook
 from antidetect.manager import ProfileManager
 from antidetect.proxy_family import ProxyFamilies
+from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import BrowserKind, Profile, ProxyEntry
 
 
@@ -20,6 +29,87 @@ class ProfileMaker:
     def __init__(self, manager: ProfileManager):
         self.manager: ProfileManager = manager
         self.families: ProxyFamilies = ProxyFamilies(manager)
+
+    @staticmethod
+    def fill_name(template: str, text_by_name: dict[str, str]) -> str:
+        """
+        Put the values that are known into a name: 'Shop {city} {phone}' -> 'Shop Berlin'.
+        """
+        filled: str = ValueBook(text_by_name).fill(template)
+        known: str = PLACEHOLDER_PATTERN.sub('', filled)
+        name: str = ' '.join(known.split())
+        if known != filled:
+            name = name.strip(' -_.,:/|')
+
+        return name[:80].rstrip() or 'Profile'
+
+    @staticmethod
+    def list_name_values(task: AiTask) -> list[str]:
+        """
+        Return the values that the name of a profile can show, passwords and codes stay out of it.
+        """
+        return [
+            name
+            for name in ValueBook.list_names(task.prompt)
+            if not ValueBook.is_secret_name(name)
+            and task.source_by_name.get(name, ValueSource()).kind
+            not in (ValueKind.PASSWORD, ValueKind.CODE)
+        ]
+
+    def find_name_problem(self, task: AiTask) -> str | None:
+        """
+        Find a value that the name of the new profiles cannot show.
+        """
+        shown_names: list[str] = self.list_name_values(task)
+        for name in ValueBook.list_names(task.new_profiles.name):
+            if name in shown_names:
+                continue
+
+            if name in ValueBook.list_names(task.prompt):
+                return (
+                    f'{{{name}}} cannot be in the name of a profile: '
+                    'passwords and codes stay out of it'
+                )
+
+            return (
+                f'The name of the profiles has {{{name}}}, the text of the '
+                'task does not'
+            )
+
+        return None
+
+    def rename(self, run: AiRun):
+        """
+        Name the new profile of a run by its values, a name that the person has given stays.
+        """
+        if not run.name_template:
+            return
+
+        store: Store = self.manager.store
+        profile: Profile | None = store.profile_by_id.get(run.profile_id)
+        if not profile or profile.name != run.profile_name:
+            return
+
+        name: str = self.fill_name(
+            template=run.name_template,
+            text_by_name=run.text_by_name,
+        )
+        # 'Shop Berlin 2' is the second one in Berlin.
+        if re.fullmatch(rf'{re.escape(name)}( \d+)?', profile.name):
+            return
+
+        asked_names: list[str] = ValueBook.list_names(run.name_template)
+        if not run.text_by_name.keys() & set(asked_names):
+            name = store.generate_name(name)
+        elif store.find_profile(name):
+            name = store.generate_name(base=name, first_index=2)
+        try:
+            store.update_profile(profile_id=run.profile_id, changes={'name': name})
+
+        except ProfileNotFoundError:
+            return
+
+        run.profile_name = name
 
     def pick_proxies(self, plan: NewProfiles) -> list[str]:
         """
@@ -46,7 +136,7 @@ class ProfileMaker:
         """
         Create a profile with a device that no other one shows.
         """
-        name: str = plan.name.strip() or 'Profile'
+        name: str = self.fill_name(template=plan.name, text_by_name={})
         draft: Profile = Profile(
             name=name,
             browser=plan.browser,

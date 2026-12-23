@@ -216,10 +216,11 @@ checked ones load in this profile. **Add extension…** takes a `.zip`, a `.crx`
 
 ### Profiles with the same device
 
-On one IP Fingerprint Pro usually takes macOS profiles with the same number of cores for one visitor, see
+On one IP Fingerprint Pro usually takes macOS or Windows profiles with the same number of cores for one visitor, see
 [Links between profiles](abs.md#links-between-profiles). New profiles take a device that no other profile shows,
-older ones can share one: on a Mac, macOS profiles from before 3.0.0 all show your real Mac. The filter **Alike**
-lists the profiles with one device while this computer has other devices to give.
+on Windows first of all another number of cores than the profiles on the same IP have. Older ones can share one:
+on a Mac, macOS profiles from before 3.0.0 all show your real Mac, and on Windows the profiles with **This PC** all
+show your PC. The filter **Alike** lists the profiles with one device while this computer has other devices to give.
 
 <p>
 <picture>
@@ -247,8 +248,9 @@ without a window.
 </p>
 
 A profile that shows another Mac has the screen of this computer in a window and the screen of that Mac without
-one, and Google Chrome and Chromium get a screen of their own without a window: use one way for one account. On
-macOS and Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that Google Chrome
+one. One that shows another PC on Windows has the screen of this computer in both. Google Chrome and Chromium
+get a screen of their own without a window. Where the screen changes, use one way for one account. On macOS and
+Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that Google Chrome
 and Chromium have no window, so there they always get one.
 
 ### Questions before a start
@@ -341,6 +343,8 @@ value that the AI has copied by hand with a slip is not typed at all.
 
 **My profiles** runs the task once in each profile that you pick. **New profiles** makes them for the task: how many,
 the browser, the system that sites see and a proxy. A range of ports or a login with a session id gives each its own IP.
+The name can have values of the task: `Shop {email}` becomes *Shop ann@mail.example* as soon as the run has its email.
+Passwords and codes stay out of it.
 
 **At once** is how many run at the same time, for all tasks together. A run that waits for you gives its place to the
 next one. A profile does one task at a time: the run of another task in it waits and says for which one.
@@ -578,13 +582,16 @@ IP behind it stays, the provider decides.
 - **Proxy…** on the Profiles page asks the same for the selected profiles.
 - **Create profiles…** makes one profile per selected proxy, or as many as you ask for from one proxy.
   It warns when several of the proxies lead to one exit IP. On abs you choose their system: this
-  computer, Windows, macOS, Linux, or Windows and macOS together.
+  computer, Windows, macOS, Linux, or Windows and macOS together. On a Windows PC only Windows is
+  offered: sites see there that a macOS or Linux profile is not what it says.
 
 ### New IP
 
-**New IP** next to a profile takes another port or session id. The old exit stays until the new one works.
-The app does not take an IP that another profile of the proxy has. A running browser gets the new IP after a
-restart. When profiles have failed or share an IP, **New IP for 2** above the list takes new ones for them.
+The arrows beside the IP of a profile, or **New IP** in its menu, take another port or session id. The old exit
+stays until the new one works. The app does not take an IP that another profile of the proxy has. A running
+browser gets the new IP after a restart: the row names the new IP and has the button for it. On the **Proxies**
+page **New IP** stands next to each profile of a proxy, and when some have failed or share an IP, **New IP for 2**
+above the list takes new ones for them. For a proxy without ports, session ids and a link the app says what to add.
 
 On a mobile proxy **New IP** opens the rotation link. That changes the IP of all its profiles, so the app names
 the open ones and asks first.
@@ -643,7 +650,7 @@ of your own, every port is taken, or **Keep one IP** is off.
 ```bash
 antidetect                                   # GUI, same as: antidetect gui
 antidetect gui --port 8188 --native          # own window, needs: antidetect[native]
-antidetect abs install                       # download abs (macOS on Apple silicon)
+antidetect abs install                       # download abs (Apple silicon, Windows 11)
 antidetect browsers                          # which browsers are ready
 antidetect proxies add proxies.txt --tag mobile
 antidetect proxies check                     # exit IP, country, timezone of every proxy

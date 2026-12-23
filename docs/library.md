@@ -23,7 +23,7 @@ API works as is.
 
 ```bash
 pip install antidetect
-antidetect abs install          # abs, on a Mac with Apple silicon
+antidetect abs install          # abs, on a Mac with Apple silicon or Windows 11
 antidetect browsers --install   # Chromium, only without Google Chrome
 ```
 
@@ -109,7 +109,7 @@ Without `humanize` type key by key too: `locator.press_sequentially(text, delay=
 | `headless` | `True`: no window. abs shows the screen of its device, see [Headless](abs.md#headless), Google Chrome and Chromium look [almost as with a window](#google-chrome-and-chromium-without-a-window). `'virtual'`: a normal window on an Xvfb screen (Linux, `apt install xvfb`) |
 | `browser` | `abs`, `chrome` or `chromium`. Default: abs when `os`, `device`, `seed` or `fingerprint_config` is given. Else a new saved profile takes the browser picked in the Settings of the app. When none is picked, and for a start without `profile`, it is abs if it is installed, else Google Chrome, or Chromium without it. `browser='chrome'` takes Google Chrome in any case. A saved profile keeps its browser |
 | `os` | abs: `windows`, `macos` or `linux`, the OS of its device, or a list to draw one from on every start. Default: the OS of this computer |
-| `device` | abs: a model, such as `windows-rtx-3060` or `linux-rtx-3060-ryzen-5-5600`, or a list. It sets `os` too. `'host'`: the real hardware of this computer. Default: drawn from the seed |
+| `device` | abs: a model, such as `windows-rtx-3060` or `linux-rtx-3060-ryzen-5-5600`, or a list. It sets `os` too. On Windows take a PC with a card of the vendor of yours and not a newer one, see [Devices](abs.md#devices). `'host'`: the real hardware of this computer. Default: drawn from the seed, a saved profile on Windows keeps the PC that it got first |
 | `seed` | abs: the number that draws the device and the noise of canvas and WebGL, where the device has noise. Default: a new one per throwaway profile, kept by a saved profile |
 | `timezone`, `language` | Instead of the values of the exit IP: `'Europe/Paris'`, `'fr-FR'` |
 | `webrtc` | `proxy_only` (default): no UDP past the proxy. abs sends WebRTC through a SOCKS5 proxy that carries UDP, else it shows candidates with the exit IP; Chrome shows none. `real`: as is. `disabled`: no candidates even without a proxy |

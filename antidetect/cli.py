@@ -15,7 +15,7 @@ from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
 from antidetect.constants import (
-    ABS_APP_DIR,
+    APP_CONTROL_WARNING,
     APP_TITLE,
     BOUND_LOGINS_TEXT,
     BROWSERS_PATH_ENV,
@@ -344,23 +344,24 @@ class Cli:
         browser: BrowserKind = setup.determine_default_browser()
         if arguments.browser:
             browser = BrowserKind(arguments.browser)
-        profile: Profile = store.save_profile(
-            Profile(
-                name=arguments.name,
-                browser=browser,
-                tags=arguments.tag,
-                sticky_session=arguments.sticky,
-            ),
-        )
+        store.check_name(name=arguments.name, profile_id='')
+        proxy_id: str | None = None
         if proxy:
             entries: list[ProxyEntry] = store.add_proxies(
                 proxies=[proxy],
                 tags=[],
             )
-            profile = store.update_profile(
-                profile_id=profile.profile_id,
-                changes={'proxy_id': entries[0].proxy_id},
-            )
+            proxy_id = entries[0].proxy_id
+        # The device of a new profile is one that is free on its proxy.
+        profile: Profile = store.save_profile(
+            Profile(
+                name=arguments.name,
+                browser=browser,
+                tags=arguments.tag,
+                proxy_id=proxy_id,
+                sticky_session=arguments.sticky,
+            ),
+        )
         self.write(f'Created {profile.name} ({profile.profile_id})')
 
     async def _start_profile(self, arguments: argparse.Namespace):
@@ -642,17 +643,26 @@ class Cli:
                 written = line
             await asyncio.sleep(0.5)
 
+    def _write_app_control(self, installation: AbsInstallation):
+        """
+        Warn that Windows can refuse to start abs.
+        """
+        if installation.is_app_control_on():
+            self.write(f'{"warning":<10} {APP_CONTROL_WARNING}')
+
     def _write_abs_build(self, installation: AbsInstallation, build: AbsBuild):
         """
         Write a build of abs with the parts of Google Chrome it has.
         """
         self.write(f'{"abs":<10} {build.version}  {build.binary_path}')
+        parts: GoogleParts = installation.determine_google_parts(
+            installation.determine_app_path(build.path),
+        )
+        widevine: str = parts.widevine_version or 'missing: install Google Chrome, run abs install'
+        self.write(f'{"widevine":<10} {widevine}')
         if sys.platform != 'darwin':
             return
 
-        parts: GoogleParts = installation.determine_google_parts(build.path / ABS_APP_DIR)
-        widevine: str = parts.widevine_version or 'missing: install Google Chrome, run abs install'
-        self.write(f'{"widevine":<10} {widevine}')
         model_library: str = 'from Google Chrome' if parts.has_model_library else 'missing'
         self.write(f'{"ai library":<10} {model_library}')
 
@@ -665,12 +675,13 @@ class Cli:
         """
         Copy the parts of Google Chrome that a build misses.
         """
-        app_path: Path = build.path / ABS_APP_DIR
-        if sys.platform != 'darwin' or not chrome_path:
+        app_path: Path = installation.determine_app_path(build.path)
+        if not chrome_path:
             return
 
         parts: GoogleParts = installation.determine_google_parts(app_path)
-        if parts.widevine_version and parts.has_model_library:
+        has_library: bool = parts.has_model_library or sys.platform != 'darwin'
+        if parts.widevine_version and has_library:
             return
 
         await asyncio.to_thread(
@@ -719,6 +730,7 @@ class Cli:
         Install abs with its progress and write the build.
         """
         installation: AbsInstallation = AbsInstallation()
+        self._write_app_control(installation)
         chrome_path: str | None = ChromeSetup(self.manager.store.settings).find_chrome_path()
         progress_task: asyncio.Task = asyncio.create_task(self._write_abs_progress(installation))
         try:
@@ -740,6 +752,7 @@ class Cli:
         installation: AbsInstallation = AbsInstallation()
         abs_path: str | None = ChromeSetup(self.manager.store.settings).find_abs_path()
         self.write(f'{"in use":<10} {abs_path or "none: run antidetect abs install"}')
+        self._write_app_control(installation)
         build: AbsBuild | None = installation.find_newest_build()
         if build:
             self._write_abs_build(installation=installation, build=build)

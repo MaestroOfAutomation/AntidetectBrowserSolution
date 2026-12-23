@@ -21,7 +21,7 @@ abs itself is free for any use, [see the license](../readme.md#license).
 
 ## Get abs
 
-abs runs on macOS with Apple silicon. Builds for Windows and Linux are planned.
+abs runs on macOS with Apple silicon and on Windows 11 with an x64 processor. A build for Linux is planned.
 
 The app offers abs first and downloads it with the first profile. From a terminal:
 
@@ -41,6 +41,19 @@ the previous build.
 unpacked by a double click keeps the download mark of macOS, and macOS refuses to start abs until
 you allow it in System Settings → Privacy & Security. For a copy of abs in another place,
 Settings → **Use another binary** takes abs.app, its folder or its binary.
+
+On Windows the archive is `abs-<version>-windows-x64.tar.xz`, and the binary is its `chrome.exe`. Install it with
+the command rather than by unpacking: the app lets the sandboxes of the browser read the folder, as the installer
+of Chrome does. Without that a page finds no PlayReady, which Chrome on Windows 11 has.
+
+abs has no signature. With
+[Smart App Control](https://learn.microsoft.com/windows/apps/develop/smart-app-control/overview) on, Windows 11 can
+refuse to start such a program and has no exception for a single one. `antidetect abs install` and Settings say when
+it is on. Google Chrome has a signature: pick it for the profiles there.
+
+The app has no signature either, nor do the Python that uv installs for it and most of its libraries, so Windows can
+block it too: `install.ps1` warns before it installs anything. We have not tried the app or abs with Smart App Control
+on.
 
 ### Widevine
 
@@ -102,8 +115,19 @@ On the OS of your computer:
   another Dock. How many there are depends on your Mac, see [Links between profiles](#links-between-profiles).
 - `device='host'` shows your real Mac with noise of its own per profile on canvas and WebGL. The M3 Ultra, the
   MacBook Neo and Intel Macs have no such double, abs shows them as they are.
-- On Windows and Linux a profile with the OS of your computer shows the real hardware, and profiles
-  differ by their noise.
+- On Windows a new profile shows another PC in place of yours: its graphics card, cores and memory, with noise
+  of its own. The screen, fonts and version of Windows stay real, with a window and without one. The app takes only
+  PCs close enough to yours: a card of the same vendor and not a newer one, because video codecs that
+  your card does not have cannot be added, and a laptop only on a laptop. When the app does not know your card or
+  has no such PC, a new profile shows yours.
+- A new Windows profile takes a number of cores that the fewest of your profiles on its IP show, and of these PCs
+  one that the fewest profiles show. It keeps this PC, also when you change the graphics card or the list changes.
+  **Change device** picks another one from the same list, or **This PC**: your real PC with noise of its own.
+- `device='windows-rtx-3060'` does the same in a script and takes any PC. When a site can tell it from yours, the
+  library warns, and the app shows the reason under the device and at each start. `device='host'` shows your real PC.
+- On Linux a new profile with the OS of your computer shows the real hardware, and profiles differ by their noise.
+- When the language of a profile is not that of your Windows, sites get the voices and the names of the
+  microphone and speakers of a Windows in that language. An installed voice speaks for them.
 
 ## What a Windows profile answers
 
@@ -164,8 +188,13 @@ number first, and your Mac decides how many there are:
 | MacBook Air, M3 or M4 | 3 | 2 |
 | MacBook Air, M1, M2 or M5 | 1 | 1 |
 
-- For more profiles on one IP take Windows and Linux devices. They have 4 to 32 threads, and their other parts
-  differ too.
+- On a Mac, for more profiles on one IP take Windows and Linux devices. They have 4 to 32 threads, and their other
+  parts differ too.
+- On Windows the PCs that stand in for yours have a few numbers of threads too. On a PC with an RTX 4060 there are
+  17 of them with 12, 16, 20, 24 or 32 threads. In 14 visits from one IP an RTX 4070 and the real RTX 4060, both with
+  16 threads, were one visitor, and PCs with 12, 16 and 20 threads were three. So one IP gives at most as many
+  visitors as there are numbers of threads in the list, here five. Profiles with the same number need different
+  proxies, and your usual Chrome takes the number of your PC on your own IP.
 - Better, give each profile an exit IP of its own, see
   [One proxy for many profiles](app.md#one-proxy-for-many-profiles).
 - Profiles on Google Chrome and Chromium all show this computer.
@@ -209,7 +238,12 @@ with this key. abs does not answer such an offer, and the server of the site can
 Windows 10 and Linux devices stay silent: many Windows 10 PCs have no chip for such keys, and Chrome on Linux
 has no bound logins. It needs abs 159.0.8154.113-1.
 
-It is off by default, because a bound login belongs to its profile:
+On Windows a profile that shows your own PC, or a `device` in place of it, binds logins without this key, as
+Chrome does: the key lies in the TPM of the PC. Such a login does not leave the PC. Neither do the cookies in the
+profile folder, Windows encrypts them for its user. To take a login to another PC, export the cookies, and sign in
+again on the sites that the app names as tied to the profile.
+
+On a Mac and for a device of another system it is off by default, because a bound login belongs to its profile:
 
 - Its cookies work outside the profile only until the short one ends, for a few minutes. That goes for
   exported cookies and for [`http_identity()`](library.md#http-requests-with-the-identity-of-the-browser).
@@ -265,7 +299,8 @@ the wait at once. A popup opens in the size that the page asked for. A script gi
 `grant_permissions`, see [docs/library.md](library.md#permission-prompts-and-file-dialogs).
 
 The real device of your Mac shows the displays of your Mac. On a Mac without a display, such as a
-session over SSH, it shows the display of a Mac with the chip of yours.
+session over SSH, it shows the display of a Mac with the chip of yours. On Windows a profile with the OS of your
+computer shows the displays of your PC, also when it shows another PC.
 
 ## abs or Google Chrome
 
@@ -275,7 +310,7 @@ session over SSH, it shows the display of a Mac with the chip of yours.
 | **Device that sites see** | Another Mac, a Windows or a Linux PC per profile, or your computer with noise of its own | Your computer as it is |
 | **Operating system** | The one of your computer, or Windows, macOS or Linux per profile | The one of your computer |
 | **IP, timezone, language, geolocation, WebRTC** | Follow the proxy, set inside the browser | Follow the proxy of the profile |
-| **Runs on** | macOS on Apple silicon, for now | Windows, macOS and Linux |
+| **Runs on** | macOS on Apple silicon, Windows 11 on x64 | Windows, macOS and Linux |
 
 Only abs gives a profile a device of its own. Google Chrome cannot report another graphics card,
 canvas or audio, and a script that changes them in the page can be
@@ -283,13 +318,19 @@ detected itself. Profiles on Google Chrome draw the canvas, audio and WebGL of y
 keeps device fingerprints can link them as one computer.
 
 Google Chrome with this app still makes sense: on the device of your computer it passes the same
-14 detectors as abs. Take it on Windows, Linux and servers, where abs has no build yet. A third
+14 detectors as abs. Take it on Linux and servers, where abs has no build yet. A third
 browser, Chromium of patchright, is there for servers.
 
 ## Limits
 
 - The OS of your computer is the safest choice. abs passes all 14 [detector sites](benchmarks.md) as a Mac, as a
-  Windows PC and as a Linux PC on a Mac. As a Linux PC bot.incolumitas.com failed it in one of five runs.
+  Windows PC and as a Linux PC on a Mac. As a Linux PC bot.incolumitas.com failed it in one of five runs. On
+  Windows 11 it got the [verdicts of Google Chrome](benchmarks.md#on-windows).
+- On Windows take only Windows devices. Sites see through a macOS or a Linux one there: a macOS profile has no WebGPU
+  and the audio sums of Windows, a Linux one has the font Segoe UI. The app does not offer them, a script gets a warning.
+- On Windows your graphics card draws for the one that the profile names. A site that measures the speed of the card, or
+  how many workers run at once, can find less than an RTX 4090 with 32 threads has.
+- On Windows abs was checked on one desktop PC with an NVIDIA card. AMD and Intel cards and laptops were not.
 - Another OS than yours also shows to some sites in the TCP/IP of the connection. Behind a proxy, sites
   see the TCP/IP of the proxy server.
 - macOS draws the text of a Windows profile, so its canvas picture is not the one of a Windows PC. The box of a letter
@@ -298,23 +339,27 @@ browser, Chromium of patchright, is there for servers.
 - A Windows or Linux profile still runs on the processor of your Mac: a function can call itself 12 to 25 % fewer times
   than in Chrome on a PC, and a few colors of a canvas differ by one step.
 - Bot protections judge the IP address as well as the browser: abs does not repair a bad proxy.
-- On one IP Fingerprint Pro usually takes macOS profiles with the same number of cores for one visitor. A Mac has
-  one to four numbers to show: take Windows or Linux devices for more, or an exit IP for each profile, see
-  [Links between profiles](#links-between-profiles).
+- On one IP Fingerprint Pro usually takes profiles with the same number of cores for one visitor. A Mac has one to
+  four numbers to show, take Windows or Linux devices there for more. A Windows PC with an RTX 4060 has five. An exit
+  IP for each profile helps on both, see [Links between profiles](#links-between-profiles).
 - Pages run as fast as in Chrome: Speedometer 3.1 gives 55 in a Windows profile and 54 in Chrome. Only WebAssembly
   with relaxed SIMD dot products takes a third to a half longer in a Windows or Linux profile: abs computes them as
   an x86 processor does.
-- In a window all macOS profiles share your real display.
+- Extensions that programs of the computer add to Google Chrome do not get into a new abs profile. Add yours with
+  **Add extension…** in the editor of the profile or from the Chrome Web Store.
+- In a window all macOS profiles share your real display. On Windows all profiles do, also without a window.
 - A window of a Windows or Linux profile is never larger than the screen of the profile: on a bigger monitor the
   green button and stretching by hand stop there. Full screen fills the monitor, and a page sees the size of the
   monitor then. When the screen of the profile is larger than your monitor, a popup stops at the edge of the
   monitor.
-- A site can offer to bind a login to the browser. abs answers only with
+- A site can offer to bind a login to the browser. On a Mac abs answers only with
   [`bound_keys`](#logins-bound-to-the-browser-experimental), and the key then lies unencrypted in the
-  profile folder.
-- The component updater, which brings Widevine and certificate lists, tells the update server of Google that it
+  profile folder. On Windows it lies in the TPM of the PC, and the login stays on that PC.
+- On a Mac the component updater, which brings Widevine and certificate lists, tells the update server of Google that it
   runs on a Mac with an Apple processor, also in a Windows or Linux profile: the server picks the files by that.
   The memory and the version of macOS in the request are those of the profile. Sites do not see this request.
+- Google can tell abs from Google Chrome. Chrome adds five headers, such as `x-browser-validation`, to its requests to
+  the sites of Google, reCAPTCHA among them, and abs does not. The other sites of our check got them from neither.
 - Speech recognition gives no text: the service of Google serves only Google Chrome.
 - A Google voice starts a long text later than in Google Chrome: abs makes the whole speech first.
 - After a click a page can start the download of the language model of Chrome, 3 to 4 GB through the proxy of the

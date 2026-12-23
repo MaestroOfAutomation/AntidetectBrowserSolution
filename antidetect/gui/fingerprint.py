@@ -20,12 +20,14 @@ from antidetect.gui.constants import (
     MEMORY_LIMIT_NOTE,
     NO_GPU_NOTE,
     OLD_FINGERPRINT_TEXT,
+    OTHER_PC_NOTE,
     OWN_PLACE_TEXT,
     REAL_HARDWARE_NOTE,
     RENEW_DELETED_TEXT,
     RENEW_MAC_TEXT,
     RENEW_NOISE_TEXT,
     RENEW_NOTHING_TEXT,
+    RENEW_PC_TEXT,
     RENEW_RUNNING_TEXT,
     RENEW_TEXT,
     RENEW_USED_TEXT,
@@ -139,8 +141,12 @@ class FingerprintSummarizer:
         elif not is_claimed:
             browser: str = BROWSER_SHORT_TITLE_BY_KIND[profile.browser]
             has_warning: bool = is_abs and not setup.has_canvas_noise(profile)
+            text: str = REAL_HARDWARE_NOTE.format(browser=browser)
+            is_replaceable: bool = setup.is_pc_replaceable(profile)
+            if is_replaceable and self.catalog.list_other_pcs():
+                text += f' {OTHER_PC_NOTE}'
             notes.append(SummaryNote(
-                text=REAL_HARDWARE_NOTE.format(browser=browser),
+                text=text,
                 tone='warn' if has_warning else 'hint',
             ))
         if not is_claimed and sys.platform == 'linux':
@@ -497,7 +503,7 @@ class FingerprintActions:
         setup: ChromeSetup = ChromeSetup(self.store.settings)
         renewed_profiles: list[Profile] = [
             profile.model_copy(update=self.store.generate_fingerprint_changes(
-                fingerprint_config=profile.fingerprint_config,
+                profile=profile,
                 seed=generate_seed(),
             ))
             for profile in profiles
@@ -505,6 +511,8 @@ class FingerprintActions:
         text: str = RENEW_NOTHING_TEXT
         if any(map(setup.is_other_mac, renewed_profiles)):
             text = RENEW_MAC_TEXT
+        elif any(map(setup.find_other_pc, renewed_profiles)):
+            text = RENEW_PC_TEXT
         elif any(map(setup.determine_device_platform, renewed_profiles)):
             text = RENEW_TEXT
         elif any(map(setup.has_canvas_noise, renewed_profiles)):
@@ -555,7 +563,10 @@ class FingerprintActions:
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
             subject: str = self._generate_subject(profiles)
             ui.label(f'New fingerprint for {subject}?').classes('dialog-title')
-            if is_used and text.startswith((RENEW_TEXT, RENEW_MAC_TEXT)):
+            is_moved: bool = text.startswith(
+                (RENEW_TEXT, RENEW_MAC_TEXT, RENEW_PC_TEXT),
+            )
+            if is_used and is_moved:
                 ui.label(RENEW_USED_TEXT)
             ui.label(text)
             if len(profiles) == 1 and profiles[0].old_fingerprint:

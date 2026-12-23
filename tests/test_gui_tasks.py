@@ -36,6 +36,7 @@ from antidetect.ai.structures import (
     NewProfiles,
     NumberChoice,
     OperatorOffer,
+    RentedNumber,
     ResultNames,
     RunEntry,
     RunStatus,
@@ -65,7 +66,7 @@ from antidetect.gui.run_results import RunResults
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import TaskExample
 from antidetect.gui.tasks import TasksPage
-from antidetect.gui.widgets import FolderOpener
+from antidetect.gui.widgets import FolderOpener, Toast
 from antidetect.manager import (
     ProfileManager,
     ProfileOpenElsewhereError,
@@ -1128,6 +1129,94 @@ async def test_runs_of_start_keep_order_on_slow_clock(state: GuiState, monkeypat
     for service in (state.ai, AiService(state.manager)):
         [batch] = service.list_batches(runs[0].task_id)
         assert [run.profile_name for run in batch] == names
+
+
+async def test_name_of_new_profile_in_form(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Поля текста предлагаются для имени профиля, пароль нет. Опечатка в поле видна сразу, и с ней ничего не начинается."""
+    connect(state)
+    toasts: list[str] = []
+    monkeypatch.setattr(Toast, 'error', toasts.append)
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    monkeypatch.setattr(state.ai, '_work', AsyncMock())
+    state.ai.save_task(make_task(prompt='', uses_new_profiles=True, new_profiles=NewProfiles(name='testreg')))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        await user.should_not_see('Add to the name:')
+        user.find(kind=ui.textarea).type('Sign up with {email} and {password}')
+        await user.should_see('Add to the name:')
+        assert {link.text for link in user.find(content='{').elements if isinstance(link, ui.button)} == {'{email}'}
+        user.find(kind=ui.button, content='{email}').click()
+        assert page.form.task.new_profiles.name == 'testreg {email}'
+        await user.should_not_see('Add to the name:')
+        page.form.places.name_input.set_value('testreg {mail}')
+        await user.should_see('The name of the profiles has {mail}, the text of the task does not')
+        for name, text in {'email': 'ann@mail.example', 'password': 'k7-plum-river'}.items():
+            page.form.task.set_typed_text(row_id='new-1', name=name, text=text)
+        user.find(kind=ui.button, content='Start').click()
+        await wait_until(lambda: toasts, 'отказа нет')
+        assert not state.ai.run_by_id
+        page.form.places.name_input.set_value('testreg {email}')
+        await user.should_not_see('the text of the task does not')
+        user.find(kind=ui.button, content='Start').click()
+        await wait_until(lambda: page.run_id, 'прогон не открылся')
+        run = state.ai.run_by_id[page.run_id]
+        assert run.profile_name == state.manager.store.get_profile(run.profile_id).name == 'testreg ann@mail.example'
+        assert page.form.generate_task().new_profiles.name == 'testreg'
+    assert toasts == ['The name of the profiles has {mail}, the text of the task does not']
+
+
+async def test_line_of_list_names_profile(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Почта из списка известна только в очереди прогона: браузер открывается уже с ней в имени профиля."""
+    connect(state)
+    state.ai.lists.save('emails', ['ann@mail.example'])
+    opened_names: list[str] = []
+
+    async def start(profile_id: str, **_: object):
+        opened_names.append(state.manager.store.get_profile(profile_id).name)
+        raise BrowserUnavailableError('No browser')
+
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    monkeypatch.setattr(state.manager, 'start', start)
+    [run] = await state.ai.start(make_task(
+        uses_new_profiles=True,
+        new_profiles=NewProfiles(name='testreg {email}'),
+        source_by_name={'email': ValueSource(kind=ValueKind.LIST, list_name='emails')},
+    ))
+    assert run.profile_name == 'testreg 2'
+    await asyncio.wait([state.ai.job_by_run_id[run.run_id]])
+    assert opened_names == ['testreg ann@mail.example']
+    assert state.ai.lists.read('emails') == ['ann@mail.example']
+    [saved_run] = AiService(state.manager).run_by_id.values()
+    assert saved_run.profile_name == state.manager.store.get_profile(run.profile_id).name == 'testreg 3'
+
+
+@pytest.mark.parametrize('has_message', [False, True])
+def test_rented_number_names_profile(state: GuiState, has_message: bool):
+    """Номер 5sim встаёт в имя, когда арендован, и уходит из него, если сообщение не пришло."""
+    task = make_task(
+        prompt='Sign up with {phone}',
+        uses_new_profiles=True,
+        source_by_name={'phone': ValueSource(kind=ValueKind.NUMBER)},
+    )
+    state.ai.save_task(task)
+    state.manager.store.update_profile(profile_id='p1', changes={'name': 'testreg 1'})
+    run = AiRun(
+        task_id=task.task_id,
+        profile_id='p1',
+        profile_name='testreg 1',
+        name_template='testreg {phone}',
+        model='dear',
+        source_by_name=task.source_by_name,
+        entries=[RunEntry(kind=EntryKind.PERSON, text=task.prompt)],
+    )
+    number = RentedNumber(order_id=1, phone='+447700900123', product='x', country='england', price=0.1)
+    state.ai._keep_number(run=run, number=number)
+    assert run.profile_name == 'testreg +447700900123'
+    number = number.model_copy(update={'is_open': False, 'has_message': has_message})
+    state.ai._keep_number(run=run, number=number)
+    assert run.profile_name == ('testreg +447700900123' if has_message else 'testreg 2')
+    assert state.manager.store.get_profile('p1').name == run.profile_name
 
 
 @pytest.mark.parametrize('error', ['', 'GitHub has no build of abs'])

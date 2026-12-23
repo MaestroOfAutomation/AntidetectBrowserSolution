@@ -8,6 +8,7 @@ from antidetect.gui.constants import (
     AI_WORKS_TEXT,
     DEAD_PROXY_TEXT,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+    NEXT_IP_TEXT,
     OLD_ABS_TEXT,
     OLD_ABS_TITLE,
     RENEWING_IP_TEXT,
@@ -270,6 +271,20 @@ class RowGenerator:
         if profile_id in self.state.renewing_profile_ids:
             return {'reason': RENEWING_IP_TEXT, 'reason_class': 'muted'}
 
+        is_running: bool = self.state.manager.is_running(profile_id)
+        status: StickyStatus | None = None
+        if is_running:
+            status = self._find_session(profile)
+        if status and status.next_exit:
+            text: str = NEXT_IP_TEXT.format(ip=status.next_exit.ip)
+
+            return {
+                'reason': text,
+                'reason_class': 'warn',
+                'reason_title': text,
+                'is_restart_offered': True,
+            }
+
         is_proxy_changed: bool = self.state.manager.is_proxy_changed(profile)
         news: ExitReport | None = self.state.find_exit_news(profile)
         if news:
@@ -285,17 +300,13 @@ class RowGenerator:
                     and is_proxy_changed
                 ),
                 'is_new_ip_offered': news.pages_stopped and not is_proxy_changed,
-                'is_renew_offered': is_silent and bool(self._find_session(profile)),
+                'is_renew_offered': is_silent and bool(status),
             }
 
         reason: str = self.formatter.start_error(
             self.state.find_problem(profile_id),
         )
-        if (
-            self.state.manager.is_running(profile_id)
-            and self._is_proxy_dead(profile)
-            and not is_proxy_changed
-        ):
+        if is_running and self._is_proxy_dead(profile) and not is_proxy_changed:
             reason = DEAD_PROXY_TEXT
 
         return {'reason': reason, 'reason_class': 'bad', 'reason_title': reason}
@@ -399,7 +410,11 @@ class RowGenerator:
             'is_stopping': is_stopping,
             'is_queued': profile_id in self.state.queued_profile_ids,
             'is_restart_needed': self.state.manager.is_restart_needed(profile),
-            'can_renew_ip': bool(self._find_session(profile)),
+            'can_renew_ip': self.texts.can_renew(profile),
+            'is_ip_busy': (
+                profile_id in self.state.renewing_profile_ids
+                or profile.proxy_id in self.state.checking_proxy_ids
+            ),
             'can_reset': self.store.has_saved_data(profile) and not is_busy,
             'last_started': self.formatter.ago(profile.last_started_at),
             'last_started_class': '' if profile.last_started_at else 'muted',

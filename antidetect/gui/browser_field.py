@@ -5,15 +5,18 @@ from typing import Protocol
 from nicegui import ui
 
 from antidetect.browser import ChromeSetup
-from antidetect.constants import BROWSER_SHORT_TITLE_BY_KIND
+from antidetect.constants import (
+    APP_CONTROL_WARNING,
+    BROWSER_SHORT_TITLE_BY_KIND,
+)
 from antidetect.gui.constants import (
     ABS_UNSUPPORTED_ERROR,
     ABS_UNSUPPORTED_HINT,
-    BROWSER_HINT_BY_KIND,
     BROWSER_TITLE_BY_KIND,
     CHROME_DOWNLOAD_URL,
     SYSTEM_TITLE_BY_PLATFORM,
 )
+from antidetect.gui.device import DeviceFields
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
 from antidetect.gui.widgets import Buttons, Segments
 from antidetect.structures import AbsProgress, BrowserKind
@@ -155,7 +158,10 @@ class BrowserField:
         Add why the browser cannot start and the way to get it.
         """
         if self.state.can_download(browser):
-            ui.label(BROWSER_HINT_BY_KIND[browser]).classes('hint')
+            ui.label(DeviceFields.generate_browser_hint(browser)).classes('hint')
+            is_abs: bool = browser is BrowserKind.ABS
+            if is_abs and self.state.abs_installation.is_app_control_on():
+                ui.label(APP_CONTROL_WARNING).classes('hint warn')
             with ui.element('div').classes('sheet-line'):
                 ui.label(f'{BROWSER_TITLE_BY_KIND[browser]} is not downloaded.')
                 BrowserDownload(
@@ -195,7 +201,7 @@ class BrowserField:
                 self._add_missing(browser=browser, missing=missing)
                 return
 
-            ui.label(BROWSER_HINT_BY_KIND[browser]).classes('hint')
+            ui.label(DeviceFields.generate_browser_hint(browser)).classes('hint')
 
     def _pick(self, value: str):
         """

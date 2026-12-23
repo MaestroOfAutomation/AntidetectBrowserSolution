@@ -98,6 +98,8 @@ from antidetect.constants import (
     SOCKS_RESOLVER_RULES_ARG,
     TASKBAR_HEIGHT_BY_PLATFORM,
     UPTIME_FEATURE,
+    VISIBLE_PLATFORM_WARNING,
+    VISIBLE_PLATFORMS_BY_SYSTEM,
     WEBRTC_PROXY_ONLY_POLICY,
     WINDOW_OFFSET,
     WINDOW_SIZES,
@@ -408,11 +410,28 @@ class ChromeSetup:
 
         return plistlib.loads(info_path.read_bytes())
 
+    @staticmethod
+    def _find_manifest_version(binary_path: Path) -> str | None:
+        """
+        Find the version of an abs on Windows in the name of the file beside its chrome.exe:
+        '159.0.8154.113.manifest'.
+        """
+        versions: list[str] = [
+            path.stem
+            for path in binary_path.parent.glob('*.manifest')
+            if AbsInstallation.parse_version(path.stem)
+        ]
+
+        return max(versions, key=AbsInstallation.parse_version, default=None)
+
     def _find_app_version(self, binary_path: Path) -> tuple[int, ...] | None:
         """
         Find the version of an abs.app that the app did not unpack itself, None for a binary or a
         script outside an abs.app.
         """
+        if sys.platform == 'win32':
+            return AbsInstallation.parse_version(self._find_manifest_version(binary_path) or '')
+
         try:
             app_info: dict[str, JsonValue] = self._read_app_info(binary_path)
 
@@ -451,6 +470,13 @@ class ChromeSetup:
         build: AbsBuild | None = AbsInstallation().find_newest_build()
         if build and not self.settings.abs_path:
             return build.version
+
+        if sys.platform == 'win32':
+            abs_path: str | None = self.find_abs_path()
+            if not abs_path:
+                return None
+
+            return self._find_manifest_version(Path(abs_path))
 
         try:
             return str(
@@ -563,6 +589,18 @@ class ChromeSetup:
         headless_warning: str | None = self._find_headless_warning(plan)
         if headless_warning:
             warnings.append(headless_warning)
+        platform: FingerprintPlatform | None = plan.profile.fingerprint_platform
+        visible_platforms: frozenset[FingerprintPlatform] = (
+            VISIBLE_PLATFORMS_BY_SYSTEM.get(sys.platform, frozenset())
+        )
+        is_visible: bool = platform in visible_platforms
+        if is_visible and self.is_identity_enabled(plan.profile):
+            title: str = PLATFORM_TITLE_BY_NAME[platform]
+            warnings.append(VISIBLE_PLATFORM_WARNING.format(title=title))
+        other_pc: DevicePreset | None = self.find_other_pc(plan.profile)
+        pc_warning: str = DeviceCatalog().find_pc_problem(other_pc) if other_pc else ''
+        if pc_warning:
+            warnings.append(pc_warning)
         if not plan.browser_proxy:
             return warnings
 
@@ -958,6 +996,42 @@ class ChromeSetup:
 
         return bool(device or DeviceCatalog().list_host_macs())
 
+    def is_pc_replaceable(self, profile: Profile) -> bool:
+        """
+        Check if abs on Windows can show another PC in place of this one in a profile.
+        """
+        platform: FingerprintPlatform = self.determine_platform(profile)
+
+        return (
+            DeviceCatalog.is_own_pc(platform)
+            and self.is_identity_native(profile)
+        )
+
+    def find_other_pc(self, profile: Profile) -> DevicePreset | None:
+        """
+        Find the chosen PC that abs on Windows shows in place of this one.
+        """
+        if not self.is_pc_replaceable(profile):
+            return None
+
+        return DeviceCatalog.find_device(
+            platform=FingerprintPlatform.WINDOWS,
+            name=profile.device or '',
+        )
+
+    def is_other_pc(self, profile: Profile) -> bool:
+        """
+        Check if abs on Windows shows a chosen PC in place of this one, or this one with other
+        cores and memory.
+        """
+        if not self.is_pc_replaceable(profile):
+            return False
+
+        return (
+            bool(self.find_other_pc(profile))
+            or DeviceCatalog().is_pc_varied(profile)
+        )
+
     def determine_device_platform(
         self,
         profile: Profile,
@@ -967,6 +1041,9 @@ class ChromeSetup:
         """
         if self.is_other_mac(profile):
             return FingerprintPlatform.MACOS
+
+        if self.is_other_pc(profile):
+            return FingerprintPlatform.WINDOWS
 
         return self.determine_foreign_platform(profile)
 
@@ -987,6 +1064,12 @@ class ChromeSetup:
 
         is_foreign: bool = bool(self.determine_foreign_platform(profile))
         if is_foreign or not self.is_identity_native(profile):
+            return True
+
+        platform: FingerprintPlatform = self.determine_platform(profile)
+        # The picture of a PC comes from its card and driver, no site knows it by the model.
+        is_own_pc: bool = DeviceCatalog.is_own_pc(platform)
+        if is_own_pc:
             return True
 
         # A site can know the pictures of a Mac model: noise on them gives the claimed one away.
@@ -1088,9 +1171,11 @@ class ChromeSetup:
             profile,
         )
         # Chrome in fullscreen has the outerWidth of the real display: 2560 on a claimed screen of
-        # 1728. A window of a claimed Mac keeps the real one.
+        # 1728. A window of a claimed Mac keeps the real one. A PC claimed on Windows has it without
+        # a window too: abs shows the displays of this computer there, and the screen of a profile
+        # stays the same in both.
         is_real: bool = self.is_other_mac(profile) and not headless
-        if not platform or is_real:
+        if not platform or is_real or self.is_other_pc(profile):
             return None
         device: DevicePreset = DeviceCatalog().determine_device(profile=profile, platform=platform)
 
@@ -1119,7 +1204,10 @@ class ChromeSetup:
             profile=profile,
             platform=platform,
         )
-        parts: list[str] = device.label.split(' · ')
+        label: str = device.label
+        if self.is_other_pc(profile):
+            label = catalog.generate_pc_label(device)
+        parts: list[str] = label.split(' · ')
         if self.is_other_mac(profile):
             # A site sees 18 GB as 16, and a window has the real display.
             model: str = re.sub(r' (\d+)$', r' \1″', parts[0])
@@ -1569,9 +1657,24 @@ class ChromeSetup:
         media_names: dict[str, JsonValue],
     ) -> dict[str, JsonValue]:
         """
-        Generate the WebGL limits, voices, device names and fonts of Chrome on Windows.
+        Generate the WebGL limits, voices, device names and fonts of Chrome on Windows, on Windows
+        itself only the names.
         """
         identity: WindowsIdentity = WindowsIdentity()
+        if self.is_other_pc(plan.profile):
+            foreign_language: str | None = self._find_foreign_language(plan)
+            display_language: str = HostDevice.determine_display_language()
+            pc_keys: dict[str, JsonValue] = {
+                'media_devices': identity.translate_media_names(
+                    media_names=media_names,
+                    language=foreign_language or display_language,
+                ),
+            }
+            if foreign_language:
+                pc_keys['voices'] = identity.generate_voices(foreign_language)
+
+            return pc_keys
+
         language: str = plan.languages[0] if plan.languages else 'en-US'
         keys: dict[str, JsonValue] = {}
         # Workaround: abs before 159.0.8154.113 drops a name like 'Głośniki (…)' and shows the
@@ -1596,6 +1699,47 @@ class ChromeSetup:
             )
 
         return keys
+
+    def _find_foreign_language(self, plan: LaunchPlan) -> str | None:
+        """
+        Find the language of a profile that this Windows does not speak, None for its own one.
+        """
+        if not plan.languages:
+            return None
+
+        language: str = plan.languages[0]
+        # Voices and words are the same in 'de-AT' and 'de-DE'.
+        prefixes: set[str] = {
+            tag.split('-', maxsplit=1)[0].lower()
+            for tag in (language, HostDevice.determine_display_language())
+        }
+
+        return language if len(prefixes) > 1 else None
+
+    def _generate_own_pc_keys(self, plan: LaunchPlan) -> dict[str, JsonValue]:
+        """
+        Generate the voices and the names of the microphone and speakers of this Windows PC in the
+        language of a profile, nothing when Windows has the same one.
+        """
+        platform: FingerprintPlatform = self.determine_platform(plan.profile)
+        is_own_pc: bool = DeviceCatalog.is_own_pc(platform)
+        if not is_own_pc or not self.is_identity_native(plan.profile):
+            return {}
+
+        language: str | None = self._find_foreign_language(plan)
+        if not language:
+            return {}
+
+        identity: WindowsIdentity = WindowsIdentity()
+        catalog: DeviceCatalog = DeviceCatalog()
+
+        return {
+            'voices': identity.generate_voices(language),
+            'media_devices': identity.translate_media_names(
+                media_names=catalog.generate_audio_names(plan.profile.seed),
+                language=language,
+            ),
+        }
 
     def _find_linux_version(self, profile: Profile) -> str | None:
         """
@@ -1634,7 +1778,8 @@ class ChromeSetup:
                 headless=plan.headless,
             )
             if not plan.screen:
-                del device_keys['screen_width'], device_keys['screen_height']
+                device_keys.pop('screen_width', None)
+                device_keys.pop('screen_height', None)
             fingerprint.update(device_keys | system_keys)
         if platform is FingerprintPlatform.WINDOWS:
             windows_keys: dict[str, JsonValue] = self._generate_windows_keys(
@@ -1642,6 +1787,8 @@ class ChromeSetup:
                 media_names=system_keys['media_devices'],
             )
             fingerprint.update(windows_keys)
+        if not platform:
+            fingerprint.update(self._generate_own_pc_keys(plan))
         if plan.screen:
             fingerprint['screen_width'] = plan.screen[0]
             fingerprint['screen_height'] = plan.screen[1]
@@ -1778,6 +1925,10 @@ class ChromeSetup:
             except ValueError:
                 # Chrome itself starts over with defaults when its Preferences file is broken.
                 logger.warning('Broken Chrome preferences replaced', path=str(preferences_path))
+        elif plan.profile.browser is BrowserKind.ABS:
+            # Programs add extensions to each profile in 'Software\Google\Chrome\Extensions'. In a
+            # used profile this setting makes Chromium delete them, with those that a person took.
+            preferences['extensions'] = {'block_external_extensions': True}
         if plan.languages:
             intl_preferences: dict = preferences.setdefault('intl', {})
             intl_preferences['accept_languages'] = ','.join(plan.languages)

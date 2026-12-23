@@ -14,27 +14,42 @@ from antidetect.constants import (
     HARDWARE_CONCURRENCY_CHOICES,
     HOST_DEVICE,
     MAC_GPU_FAMILIES,
+    VISIBLE_PLATFORMS_BY_SYSTEM,
 )
 from antidetect.device import DeviceCatalog, HostDevice
 from antidetect.gui.constants import (
+    ABS_OWN_PC_HINT,
     AUTO_MAC_HINT,
+    BROWSER_HINT_BY_KIND,
     DEVICE_OPTION_DISABLE,
     GPU_FORMAT_ERROR,
     HOST_MAC_HINT,
+    MIXED_PLATFORMS,
+    MIXED_SYSTEMS,
+    NO_FIT_PC_HINT,
+    NO_OTHER_PC_HINT,
     OTHER_CHIP_HINT,
     OTHER_CHIPS_TITLE,
+    OTHER_PC_HINT,
     SAME_MAC_HINT,
     SCREEN_FORMAT_ERROR,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.structures import ProfileForm
 from antidetect.gui.widgets import PropertySheet, TypedPicker
-from antidetect.structures import DevicePreset, FingerprintPlatform, Profile
+from antidetect.structures import (
+    BrowserKind,
+    DevicePreset,
+    DisplayCard,
+    FingerprintPlatform,
+    Profile,
+)
 
 
 class DeviceFields:
     """
-    Fields of the PC, or of the other Mac on a Mac, that the identity of abs claims.
+    Fields of the PC, or of the other Mac on a Mac and the other PC on Windows, that the identity
+    of abs claims.
     """
 
     def __init__(self, form: ProfileForm):
@@ -45,6 +60,7 @@ class DeviceFields:
         self.screen_select: ui.select | None = None
         self.details_box: ui.element | None = None
         self.mac_label: ui.label | None = None
+        self.pc_label: ui.label | None = None
         self.typed_pickers: list[TypedPicker] = []
         self.shown: tuple[str, str, int] = self._determine_shown()
 
@@ -96,6 +112,27 @@ class DeviceFields:
 
         return FingerprintPlatform(name) is not FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform)
 
+    @staticmethod
+    def list_system_titles(titles: dict[str, str], current: str = '') -> dict[str, str]:
+        """
+        List the systems that sites do not see through on this computer, and the current one.
+        """
+        visible_platforms: frozenset[FingerprintPlatform] = (
+            VISIBLE_PLATFORMS_BY_SYSTEM.get(sys.platform, frozenset())
+        )
+        hidden_names: set[str] = {
+            platform.value
+            for platform in visible_platforms
+        }
+        if hidden_names.intersection(MIXED_PLATFORMS):
+            hidden_names.add(MIXED_SYSTEMS)
+
+        return {
+            name: title
+            for name, title in titles.items()
+            if name == current or name not in hidden_names
+        }
+
     def is_own_mac(self) -> bool:
         """
         Check if the form asks for macOS on a Mac.
@@ -103,6 +140,14 @@ class DeviceFields:
         is_mac_asked: bool = self.form.fingerprint_platform in ('', FingerprintPlatform.MACOS)
 
         return sys.platform == 'darwin' and is_mac_asked
+
+    def is_own_pc(self) -> bool:
+        """
+        Check if the form asks for Windows on Windows.
+        """
+        is_pc_asked: bool = self.form.fingerprint_platform in ('', FingerprintPlatform.WINDOWS)
+
+        return sys.platform == 'win32' and is_pc_asked
 
     @classmethod
     def determine_kept_device(cls, profile: Profile) -> str | None:
@@ -231,6 +276,62 @@ class DeviceFields:
         self.mac_label.classes(replace='hint warn' if is_risky else 'hint')
         self.mac_label.set_visibility(self.is_own_mac())
 
+    def _find_picked_pc(self) -> DevicePreset | None:
+        """
+        Find the PC of the form.
+        """
+        return self.catalog.find_device(
+            platform=FingerprintPlatform.WINDOWS,
+            name=self.form.device,
+        )
+
+    def _generate_pc_options(self) -> dict[str, str]:
+        """
+        Generate the picker of PCs on Windows: '' -> 'This PC · NVIDIA GeForce RTX 4060'.
+        """
+        card: DisplayCard | None = HostDevice.find_main_card()
+        host_title: str = f'This PC · {card.name}' if card else 'This PC'
+        # A saved profile with `"device": null` shows this PC, a new one with it gets another PC.
+        host_name: str = HOST_DEVICE if self.form.device else ''
+        options: dict[str, str] = {host_name: host_title}
+        for preset in self.catalog.list_other_pcs():
+            options[preset.name] = self.catalog.generate_pc_label(preset)
+        picked: DevicePreset | None = self._find_picked_pc()
+        if picked:
+            picked_label: str = self.catalog.generate_pc_label(picked)
+            options.setdefault(picked.name, picked_label)
+        options.setdefault(self.form.device, self.form.device)
+
+        return options
+
+    def _show_pc_hint(self):
+        """
+        Show what the picked PC means, with a warning about one that this PC cannot show well.
+        """
+        picked: DevicePreset | None = self._find_picked_pc()
+        problem: str = self.catalog.find_pc_problem(picked) if picked else ''
+        text: str = HOST_MAC_HINT
+        if picked:
+            text = problem or OTHER_PC_HINT
+        elif self.catalog.determine_host_generation() is None:
+            text = f'{HOST_MAC_HINT} {NO_OTHER_PC_HINT}'
+        elif not self.catalog.list_other_pcs():
+            text = f'{HOST_MAC_HINT} {NO_FIT_PC_HINT}'
+        self.pc_label.set_text(text)
+        self.pc_label.classes(replace='hint warn' if problem else 'hint')
+        self.pc_label.set_visibility(self.is_own_pc())
+
+    @staticmethod
+    def generate_browser_hint(browser: BrowserKind) -> str:
+        """
+        Generate what a browser is good for, without other devices on a PC that shows only itself.
+        """
+        is_pc: bool = browser is BrowserKind.ABS and sys.platform == 'win32'
+        if is_pc and not DeviceCatalog().list_other_pcs():
+            return ABS_OWN_PC_HINT
+
+        return BROWSER_HINT_BY_KIND[browser]
+
     def _generate_gpu_options(self, platform: FingerprintPlatform) -> dict[str, str]:
         """
         Generate the GPU picker: the GPUs of the devices of an OS and the one of the form.
@@ -328,13 +429,31 @@ class DeviceFields:
         )
         self._show_mac_hint()
 
+    def _update_pcs(self):
+        """
+        Put the PCs into the picker on Windows with the one of the form.
+        """
+        self.device_select.set_options(
+            self._generate_pc_options(),
+            value=self.form.device,
+        )
+        self._show_pc_hint()
+
+    def _find_drawn_pc(self, seed: int | str) -> str:
+        """
+        Find the PC that a seed draws on Windows, '' for none.
+        """
+        draft: Profile = Profile(name='', seed=int(seed or 0))
+
+        return self.catalog.find_drawn_pc(draft) or ''
+
     def _refresh_own_system(
         self,
         is_system_change: bool,
         is_device_change: bool,
     ):
         """
-        Refill the picker of Macs, a device of another OS goes.
+        Refill the picker of Macs or PCs, a device of another OS goes.
         """
         platform: FingerprintPlatform | None = (
             FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform)
@@ -343,8 +462,10 @@ class DeviceFields:
             is_system_change
             and self.catalog.find_platform(self.form.device) is not platform
         ):
-            self.form.device = ''
+            self.form.device = self._find_drawn_pc(self.form.seed)
 
+        if self.is_own_pc() and self.pc_label:
+            self._update_pcs()
         if not self.is_own_mac():
             return
 
@@ -366,11 +487,13 @@ class DeviceFields:
 
     def _show_details(self):
         """
-        Show the parts of a PC for another OS and the hint of the picked Mac.
+        Show the parts of a PC for another OS and the hint of the picked Mac or PC.
         """
         if self.details_box:
             self.details_box.set_visibility(bool(self.determine_platform()))
             self.mac_label.set_visibility(self.is_own_mac())
+        if self.pc_label:
+            self.pc_label.set_visibility(self.is_own_pc())
 
     def refresh(self):
         """
@@ -383,9 +506,12 @@ class DeviceFields:
         is_system_change: bool = shown[0] != self.shown[0]
         is_device_change: bool = shown[1] != self.shown[1]
         is_seed_change: bool = not is_system_change and not is_device_change
+        old_seed: int = self.shown[2]
         self.shown = shown
         platform: FingerprintPlatform | None = self.determine_platform()
         self._show_details()
+        if is_seed_change and self.form.device == self._find_drawn_pc(old_seed):
+            self.form.device = self._find_drawn_pc(self.form.seed)
         if not platform:
             self._refresh_own_system(
                 is_system_change=is_system_change,
@@ -421,6 +547,8 @@ class DeviceFields:
             self._update_options(platform)
         elif self.is_own_mac():
             self._update_macs()
+        elif self.is_own_pc() and self.pc_label:
+            self._update_pcs()
 
     def load(self, profile: Profile) -> dict[str, JsonValue]:
         """
@@ -546,6 +674,8 @@ class DeviceFields:
             screen_options = self._generate_screen_options(platform)
         elif self.is_own_mac():
             device_options = self._generate_mac_options()
+        elif self.is_own_pc():
+            device_options = self._generate_pc_options()
         # Trap: ui.select turns a value missing from its options, 'macbook-9', into None.
         device_options.setdefault(self.form.device, self.form.device)
         with PropertySheet.add_row('Device'):
@@ -555,6 +685,9 @@ class DeviceFields:
             self.device_select.on_value_change(self.refresh)
             PropertySheet.name_control(control=self.device_select, title='Device')
             self.mac_label = ui.label()
+            if sys.platform == 'win32':
+                self.pc_label = ui.label()
+                self._show_pc_hint()
         self._show_mac_hint()
         with ui.element('div').classes('sheet') as self.details_box:
             self._add_details(

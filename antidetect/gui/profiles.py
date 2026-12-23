@@ -56,7 +56,12 @@ from antidetect.gui.widgets import (
 )
 from antidetect.manager import ProfileAlreadyRunningError
 from antidetect.store import ProfileNotFoundError, Store
-from antidetect.structures import AlikeProfiles, BrowserKind, Profile
+from antidetect.structures import (
+    AlikeProfiles,
+    BrowserKind,
+    Profile,
+    StickyStatus,
+)
 
 
 class FirstRun:
@@ -547,6 +552,15 @@ class ProfilesPage(TablePage):
             ],
         ).show()
 
+    async def _renew_ip(self, profile: Profile):
+        """
+        Give a profile another exit IP and say when it applies.
+        """
+        actions: StickyActions = self.sticky_actions
+        status: StickyStatus | None = await actions.take_new_ip(profile)
+        if status:
+            Toast.show(f'{profile.name}: {actions.describe_new_ip(status)}')
+
     def _add_tag(self, tag_input: ui.input, dialog: ui.dialog):
         """
         Add a tag to the selected profiles.
@@ -657,9 +671,7 @@ class ProfilesPage(TablePage):
                 profile=self.store.get_profile(profile_id),
             ).show()
         elif event_name == 'renew_ip':
-            await self.sticky_actions.renew_many(
-                [self.store.get_profile(profile_id)],
-            )
+            await self._renew_ip(self.store.get_profile(profile_id))
         elif event_name == 'fingerprint':
             self.fingerprint.show_renew([profile_id])
         elif event_name == 'reset':

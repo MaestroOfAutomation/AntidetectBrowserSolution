@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 import uvicorn
@@ -20,11 +21,22 @@ from antidetect.constants import CHROME_PATHS_BY_PLATFORM, FIELDS_OF_2_10_BY_FIL
 from antidetect.device import HostDevice
 from antidetect.relay import SocksRelay
 from antidetect.store import Store
-from antidetect.structures import AbsBuild, Profile
+from antidetect.structures import AbsBuild, DisplayCard, Profile
 from tests.provider_proxy import ProviderProxy
 
 # NiceGUI на старте заводит пул процессов, и multiprocessing под подменённой darwin ищет _posixsubprocess, которого на Windows нет.
 needs_posix = pytest.mark.skipif(sys.platform == 'win32', reason='the faked macOS host breaks the process pool of NiceGUI on Windows')
+needs_windows = pytest.mark.skipif(sys.platform != 'win32', reason='the faked Windows host breaks the process pool of NiceGUI elsewhere')
+
+
+class WindowsVersion(NamedTuple):
+    """Ответ sys.getwindowsversion(): platform в Python 3.11 читает его и по именам, и срезами."""
+
+    major: int = 10
+    minor: int = 0
+    build: int = 26100
+    service_pack_major: int = 0
+    platform_version: tuple[int, int, int] = (10, 0, 26100)
 
 
 def rewrite_as_2_10(path: Path):
@@ -141,6 +153,12 @@ def no_installed_abs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
+def no_own_card(monkeypatch: pytest.MonkeyPatch):
+    """Прячет видеокарту этого ПК: от неё на Windows зависят компьютеры новых профилей."""
+    monkeypatch.setattr(HostDevice, 'find_main_card', lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def installed_chrome(monkeypatch: pytest.MonkeyPatch):
     """Google Chrome найден на любой машине: без него новые профили получают Chromium."""
     paths_by_platform = dict.fromkeys(CHROME_PATHS_BY_PLATFORM, (sys.executable,))
@@ -218,6 +236,40 @@ def host_mac(monkeypatch: pytest.MonkeyPatch) -> Callable:
         monkeypatch.setattr(HostDevice, 'determine_memory_mb', lambda: memory_mb)
         monkeypatch.setattr(HostDevice, 'determine_macos_version', lambda: macos)
         monkeypatch.setattr(HostDevice, 'determine_main_display', lambda: display)
+        monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: build)
+
+    set_host()
+
+    return set_host
+
+
+@pytest.fixture
+def host_pc(monkeypatch: pytest.MonkeyPatch) -> Callable:
+    """Компьютер с Windows, его видеокарта, язык системы и версия установленного abs."""
+
+    def set_host(
+        vendor: str = 'NVIDIA',
+        language: str = 'ru-RU',
+        abs_version: str = '159.0.8154.113-1',
+        card_id: str = '2882',
+        cores: int = 16,
+        memory_mb: int = 32 * 1024 - 150,
+        card_name: str = 'NVIDIA GeForce RTX 4060',
+        is_laptop: bool = False,
+    ):
+        card = DisplayCard(vendor=vendor, card_id=card_id, name=card_name)
+        build = AbsBuild(version=abs_version, path=Path('/abs'), binary_path=Path('/abs/chrome.exe'))
+        monkeypatch.setattr(sys, 'platform', 'win32')
+        # Вне Windows в sys нет этой функции.
+        monkeypatch.setattr(sys, 'getwindowsversion', WindowsVersion, raising=False)
+        # Настоящий Мак запомнил бы свой чип до подмены.
+        monkeypatch.setattr(HostDevice, 'find_apple_chip', lambda: None)
+        monkeypatch.setattr(HostDevice, 'determine_cores', lambda: cores)
+        monkeypatch.setattr(HostDevice, 'determine_memory_mb', lambda: memory_mb)
+        monkeypatch.setattr(HostDevice, 'find_display_cards', lambda: frozenset({(vendor, card_id)}))
+        monkeypatch.setattr(HostDevice, 'find_main_card', lambda: card if card_id else None)
+        monkeypatch.setattr(HostDevice, 'is_laptop', lambda: is_laptop)
+        monkeypatch.setattr(HostDevice, 'determine_display_language', lambda: language)
         monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: build)
 
     set_host()

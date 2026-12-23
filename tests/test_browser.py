@@ -54,6 +54,7 @@ from antidetect.structures import (
     WebRtcPolicy,
 )
 from antidetect.windows import WindowsIdentity
+from tests.conftest import WindowsVersion
 
 BERLIN = GeoInfo(ip='203.0.113.10', country_code='DE', timezone='Europe/Berlin', latitude=52.52, longitude=13.4)
 EXTENSIONS_FEATURE = 'DisableDisableExtensionsExceptCommandLineSwitch'
@@ -649,6 +650,36 @@ def test_preferences_keep_unknown_keys(tmp_path: Path):
     assert preferences['intl']['accept_languages'] == 'de-DE,de,en-US,en'
     assert preferences['webrtc']['ip_handling_policy'] == 'disable_non_proxied_udp'
     assert preferences['profile']['exit_type'] == 'Normal'
+
+
+@pytest.mark.parametrize(
+    ('browser', 'saved', 'extensions'),
+    [
+        (BrowserKind.ABS, None, {'block_external_extensions': True}),
+        (BrowserKind.ABS, {}, None),
+        (BrowserKind.ABS, {'extensions': {'alerts': {'initialized': True}}}, {'alerts': {'initialized': True}}),
+        (BrowserKind.CHROME, None, None),
+        (BrowserKind.CHROMIUM, None, None),
+    ],
+)
+def test_new_abs_profile_blocks_extensions_of_programs(
+    tmp_path: Path,
+    browser: BrowserKind,
+    saved: dict | None,
+    extensions: dict | None,
+):
+    """
+    Расширения, которые программы прописали для Google Chrome, не попадают в новый профиль abs. В уже
+    запускавшемся Chromium удалил бы и то, что человек включил сам.
+    """
+    preferences_path = tmp_path / 'Default' / 'Preferences'
+    if saved is not None:
+        preferences_path.parent.mkdir()
+        preferences_path.write_text(json.dumps(saved), encoding='utf-8')
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser))
+    for _ in range(2):
+        ChromeSetup(Settings()).write_preferences(plan)
+        assert json.loads(preferences_path.read_text(encoding='utf-8')).get('extensions') == extensions
 
 
 def write_placement(plan: LaunchPlan, saved: dict | None = None) -> dict | None:
@@ -1501,6 +1532,8 @@ def set_windowless(monkeypatch: pytest.MonkeyPatch) -> Callable:
         monkeypatch.setattr(ClientHintsReader, 'find', lambda _: client_hints)
         monkeypatch.setattr(DisplayPicker, '_determine_taskbar_height', lambda _: 48)
         monkeypatch.setattr(HostDevice, 'determine_macos_version', lambda: (27, 3, 0))
+        # Вне Windows в sys нет этой функции.
+        monkeypatch.setattr(sys, 'getwindowsversion', WindowsVersion, raising=False)
         # На Windows нет os.geteuid.
         monkeypatch.setattr(os, 'geteuid', lambda: 1000, raising=False)
 
@@ -2234,3 +2267,16 @@ def test_time_query_is_off_behind_proxy(tmp_path: Path, browser: BrowserKind, br
     plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), browser_proxy=browser_proxy)
     features = ChromeSetup(Settings()).determine_disabled_features(plan, field_trials=[])
     assert ('NetworkTimeServiceQuerying' in features) is bool(browser_proxy)
+
+
+@pytest.mark.parametrize(
+    ('system', 'platform', 'seed_off', 'is_warned'),
+    [('win32', 'macos', False, True), ('win32', 'linux', False, True), ('win32', 'windows', False, False), ('win32', None, False, False), ('win32', 'macos', True, False), ('darwin', 'windows', False, False)],
+)
+def test_warning_about_visible_system(tmp_path: Path, set_windowless: Callable, system: str, platform: str | None, seed_off: bool, is_warned: bool):
+    """На Windows профиль macOS или Linux виден сайтам сразу, о нём предупреждаем."""
+    set_windowless(system)
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform, fingerprint_config={'seed': None} if seed_off else {})
+    plan = make_plan(tmp_path, profile, browser_proxy=None)
+    warnings = ChromeSetup(Settings()).list_warnings(plan)
+    assert any('does not run on' in warning for warning in warnings) is is_warned

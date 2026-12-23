@@ -10,14 +10,13 @@ from nicegui import ui
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
-from antidetect.constants import ABS_APP_DIR
+from antidetect.constants import APP_CONTROL_WARNING
 from antidetect.gui.ai_settings import AiSettings
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.browser_field import BrowserDownload
 from antidetect.gui.constants import (
     ABS_UNSUPPORTED_HINT,
     API_GUIDE_URL,
-    BROWSER_HINT_BY_KIND,
     BROWSER_PATH_FIELDS,
     BROWSER_TITLE_BY_KIND,
     CHROME_DOWNLOAD_URL,
@@ -35,6 +34,7 @@ from antidetect.gui.constants import (
     TYPED_SETTINGS_FIELDS,
     WIDEVINE_MISSING_TEXT,
 )
+from antidetect.gui.device import DeviceFields
 from antidetect.gui.extensions import ExtensionList
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import FormValues, SettingsForm
@@ -270,7 +270,7 @@ class SettingsPage:
         try:
             await asyncio.to_thread(
                 self.installation.add_google_parts,
-                app_path=build.path / ABS_APP_DIR,
+                app_path=self.installation.determine_app_path(build.path),
                 chrome_path=chrome_path,
             )
 
@@ -284,12 +284,13 @@ class SettingsPage:
         Add what abs misses without the parts of Google Chrome.
         """
         parts: GoogleParts = self.installation.determine_google_parts(
-            build.path / ABS_APP_DIR,
+            self.installation.determine_app_path(build.path),
         )
         texts: list[str] = []
         if not parts.widevine_version:
             texts.append(WIDEVINE_MISSING_TEXT)
-        if not parts.has_model_library:
+        # The model library of Google Chrome fits abs on macOS only.
+        if not parts.has_model_library and sys.platform == 'darwin':
             major: str = build.version.split('.', maxsplit=1)[0]
             texts.append(MODEL_MISSING_TEXT.format(major=major))
         if not texts:
@@ -350,7 +351,10 @@ class SettingsPage:
                     self._add_abs_action(build)
                 elif missing and browser is BrowserKind.CHROMIUM:
                     BrowserDownload(state=self.state, browser=browser).render()
-            ui.label(BROWSER_HINT_BY_KIND[browser]).classes('hint browser-hint')
+            hint: str = DeviceFields.generate_browser_hint(browser)
+            ui.label(hint).classes('hint browser-hint')
+            if is_abs and self.installation.is_app_control_on():
+                ui.label(APP_CONTROL_WARNING).classes('hint warn browser-hint')
             if build and sys.platform == 'darwin' and not self.store.settings.abs_path:
                 with ui.element('div').classes('browser-hint'):
                     self._add_missing_parts(build)
@@ -364,6 +368,7 @@ class SettingsPage:
             *(setup.check_browser(kind) for kind in BrowserKind),
             self.store.settings.abs_path,
             self.installation.find_newest_build(),
+            self.installation.is_app_control_on(),
             self.state.abs_release,
             self.state.abs_checked_at,
             self.form.default_browser,

@@ -101,7 +101,7 @@ class CheckDialog:
         )
 
         return changes | self.store.generate_fingerprint_changes(
-            fingerprint_config=profile.fingerprint_config,
+            profile=draft,
             seed=free_seed or self.store.draw_seed(draft),
         )
 

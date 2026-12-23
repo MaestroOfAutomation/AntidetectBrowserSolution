@@ -278,6 +278,7 @@ class AiService:
                 run.text_by_name[name] = number.phone
             elif run.text_by_name.get(name) == number.phone:
                 del run.text_by_name[name]
+        self.profile_maker.rename(run)
         self._save_run(run)
 
     def _trust_host(self, task_id: str, host: str, question: str):
@@ -1122,6 +1123,8 @@ class AiService:
             # A run that has done nothing yet has given its lines back to the lists.
             if not run.has_steps:
                 await self._prepare_values(run=run, model=model)
+                self.profile_maker.rename(run)
+                self._save_run(run)
             await model.wait()
             session: BrowserSession = await self._open_known_browser(
                 run=run,
@@ -1225,6 +1228,7 @@ class AiService:
         # A run that was stopped in the queue is no failure.
         run.verdict = None if status is RunStatus.STOPPED else Verdict.FAILED
         self._forget_unused_values(run)
+        self.profile_maker.rename(run)
         self.put_lines_back(run)
 
     def _write_stop(self, run: AiRun):
@@ -1433,6 +1437,10 @@ class AiService:
             except NewProfilesError as error:
                 raise AiUnavailableError(str(error)) from error
 
+            problem: str | None = self.profile_maker.find_name_problem(task)
+            if problem:
+                raise AiUnavailableError(problem)
+
         elif not self.manager.store.profile_by_id.keys() >= set(row_ids):
             raise AiUnavailableError('A profile of this task is deleted: choose the profiles again')
 
@@ -1577,6 +1585,7 @@ class AiService:
                 task_id=task.task_id,
                 profile_id=profile_id,
                 profile_name=self.manager.store.get_profile(profile_id).name,
+                name_template=task.new_profiles.name if task.uses_new_profiles else '',
                 row_id=row_id,
                 batch_id=batch_id,
                 waiting_row_ids=list(waiting_row_ids),
@@ -1593,6 +1602,7 @@ class AiService:
                 # The clock of Windows stands still for 16 ms at a time in Python 3.11.
                 created_at=task.used_at + timedelta(microseconds=len(runs)),
             )
+            self.profile_maker.rename(run)
             self._start_job(
                 run=run,
                 limit=task.parallel,

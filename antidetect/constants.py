@@ -1233,9 +1233,18 @@ ABS_TAG_PREFIX = 'abs-'
 ABS_ARCHIVE_SUFFIX = '.tar.xz'
 ABS_TARGET_BY_SYSTEM: dict[tuple[str, str], str] = {
     ('darwin', 'arm64'): 'macos-arm64',
+    ('win32', 'AMD64'): 'windows-x64',
 }
+WINDOWS_11_BUILD = 22000
+APP_CONTROL_KEY = r'SYSTEM\CurrentControlSet\Control\CI\Policy'
+APP_CONTROL_VALUE = 'VerifiedAndReputablePolicyState'
+APP_CONTROL_WARNING = (
+    'Smart App Control of Windows is on. It can block abs, which has no signature. If abs does not '
+    'start, use Google Chrome.'
+)
 ABS_BINARY_BY_PLATFORM: dict[str, str] = {
     'darwin': 'abs.app/Contents/MacOS/abs',
+    'win32': 'chrome.exe',
 }
 ABS_APP_DIR = 'abs.app'
 ABS_APP_BINARY = 'Contents/MacOS/abs'
@@ -1243,6 +1252,15 @@ ABS_FRAMEWORK_PATH = 'Contents/Frameworks/abs Framework.framework'
 CHROME_FRAMEWORK_PATH = 'Contents/Frameworks/Google Chrome Framework.framework'
 WIDEVINE_DIR = 'WidevineCdm'
 MODEL_LIBRARY_FILE = 'liboptimization_guide_internal.dylib'
+# The rights that the installer of Chrome gives its folder on Windows: chromeInstallFiles and
+# lpacChromeInstallFiles. The process of protected video runs in a sandbox that reads nothing else,
+# without them a page finds no PlayReady, which Chrome on Windows 11 has.
+SANDBOX_SIDS: tuple[str, ...] = (
+    'S-1-15-3-1024-3424233489-972189580-2057154623-747635277-1604371224-316187997-3786583170-'
+    '1043257646',
+    'S-1-15-3-1024-2302894289-466761758-1166120688-1039016420-2430351297-4240214049-4028510897-'
+    '3317428798',
+)
 GITHUB_API_HEADERS: dict[str, str] = {
     'Accept': 'application/vnd.github+json',
     'User-Agent': PACKAGE_NAME,
@@ -1562,8 +1580,83 @@ MAC_GPU_FAMILIES: tuple[frozenset[str], ...] = (
 MAC_GPU_RENDERER = 'ANGLE (Apple, ANGLE Metal Renderer: {chip}, Unspecified Version)'
 MAC_PANEL_LABEL = 'Built-in Retina Display'
 HOST_DEVICE = 'host'
+# 'PCI\VEN_10DE&DEV_2882' -> 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) ...'
+GPU_VENDOR_BY_ID: dict[str, str] = {
+    '10DE': 'NVIDIA',
+    '1002': 'AMD',
+    '8086': 'Intel',
+}
+# 'PCI\VEN_10DE&DEV_2882' starts with '28', the longest start wins. Generations go from the oldest
+# to the newest. src/dawn/gpu_info.json of Dawn names them to WebGPU, but takes '15E7' for RDNA 2
+# and '1506' for RDNA 3. Their video codecs differ, and a site can ask for them.
+GPU_GENERATIONS_BY_VENDOR: dict[str, dict[str, tuple[str, ...]]] = {
+    'NVIDIA': {
+        'Kepler': ('0F', '10', '11', '12'),
+        'Maxwell': ('13', '14', '16', '17'),
+        'Pascal': ('15', '1B', '1C', '1D'),
+        'Turing': ('1E', '1F', '21'),
+        'Ampere': ('20', '22', '24', '25'),
+        'Lovelace': ('26', '27', '28'),
+        'Blackwell': ('2B', '2C', '2D', '2F'),
+    },
+    'AMD': {
+        # 'RX 6400' and 'RX 6500 XT' are RDNA 2 without a video encoder. Most older cards have one.
+        'Navi 24': ('742', '743'),
+        'GCN 1': (
+            '130', '131', '660', '661', '666', '679', '680', '681', '682', '683',
+        ),
+        'GCN 2': ('664', '665', '67A', '67B', '983', '985'),
+        'GCN 3': ('690', '692', '693', '730', '987', '98E'),
+        'GCN 4': ('67C', '67D', '67E', '67F', '694', '698', '699', '6FD', '992'),
+        'GCN 5': (
+            '66A', '686', '687', '69A', '15D', '15E7', '1636', '1638', '164C',
+        ),
+        'RDNA 1': ('731', '734', '736'),
+        'RDNA 2': (
+            '73A', '73B', '73D', '73E', '73F', '740', '143', '15E', '163F', '164',
+            '168', '13C', '13F', '1506',
+        ),
+        'RDNA 3': (
+            '744', '745', '747', '748', '150', '15B', '15C', '190', '158', '111',
+        ),
+        'RDNA 4': ('755', '759'),
+    },
+    'Intel': {
+        'Gen 7': ('01', '04', '0A', '0C', '0D', '0F'),
+        'Gen 8': ('16', '22'),
+        'Gen 9': ('19', '31', '3E', '5A', '59', '87', '9B'),
+        'Gen 11': ('8A', '45', '4E', '98'),
+        'Gen 12 LP': ('46', '4C', '49', '9A', 'A7'),
+        'Gen 12 HP': ('4F', '56'),
+        'Xe LPG': ('7D', 'B6'),
+        'Xe 2': ('64', 'E2'),
+        'Xe 3': ('B0', 'FD'),
+    },
+}
+# What a site can notice about a PC in place of this one.
+PC_VENDOR_WARNING = (
+    '{device} has a graphics card of another vendor: canvas and WebGL draw like the {card} of this '
+    'computer, and a site can tell.'
+)
+PC_CODEC_WARNING = (
+    '{device} can have a video codec that the {card} of this computer does not have, and a site '
+    'can ask for it.'
+)
+PC_FORM_WARNING = (
+    '{device} and this computer are not both laptops or both desktops: the screen and the battery '
+    'can tell a site.'
+)
+PC_UNKNOWN_WARNING = (
+    'The generation of the graphics card of this computer is not known, so {device} can have a '
+    'video codec that it does not have.'
+)
 DEVICE_TABLE: int = 4
 AXES_TABLE: int = 4
+# DEVICE_TABLE is lower: 'device_table' of a profile does not reach it yet.
+PC_PARTS_TABLE: int = 5
+# A page with less than the largest heap of V8 fails on heavy sites: a PC with more memory than this
+# keeps the claimed one above it.
+FULL_HEAP_MEMORY_MB: int = 8192
 # Chromium of abs draws a Mac with this salt and takes the salts 1 to 7.
 DEVICE_SALT = 6
 CPU_SALT = 101
@@ -1899,6 +1992,14 @@ PLATFORM_TITLE_BY_NAME: dict[FingerprintPlatform, str] = {
     FingerprintPlatform.MACOS: 'macOS',
     FingerprintPlatform.LINUX: 'Linux',
 }
+# Sites see at once that abs claims another OS here. On Windows a macOS profile has no WebGPU and
+# the audio sums of Windows, a Linux one has Segoe UI and no Liberation Sans.
+VISIBLE_PLATFORMS_BY_SYSTEM: dict[str, frozenset[FingerprintPlatform]] = {
+    'win32': frozenset({FingerprintPlatform.MACOS, FingerprintPlatform.LINUX}),
+}
+VISIBLE_PLATFORM_WARNING = (
+    'Sites can tell that this profile does not run on {title}: give it the system of this computer'
+)
 
 # Lean profiles: tabs of one site share one renderer (-18 % memory with two tabs per site), and
 # a new profile skips the In-App Payments app (-112 MB idle), which sites cannot reach. Pages see

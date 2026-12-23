@@ -1310,7 +1310,7 @@ class ProfileManager:
             changes: dict[str, object] = {}
             if seed is not None:
                 changes = self.store.generate_fingerprint_changes(
-                    fingerprint_config=profile.fingerprint_config,
+                    profile=profile,
                     seed=seed,
                 )
             with self.exit_renewal.hold_change(

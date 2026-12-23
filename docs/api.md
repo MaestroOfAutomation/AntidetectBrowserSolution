@@ -7,8 +7,8 @@ Scripts in any language make, open and drive the profiles of the app. It answers
 
 1. [Install the app](../readme.md#install) and start it: `antidetect gui`, or
    `antidetect gui --no-show` without its window, or the [Docker image](app.md#docker).
-2. On a Mac with Apple silicon run `antidetect abs install` once. New profiles are then on `abs`, the
-   browser of this project. Without it, and on Windows and Linux, they are on your Google Chrome.
+2. On a Mac with Apple silicon or on Windows 11 run `antidetect abs install` once. New profiles are then on
+   `abs`, the browser of this project. Without it, and on Linux, they are on your Google Chrome.
 3. Install a client: `pip install playwright requests`. Skip `playwright install`, the browser comes
    from the app.
 4. Run this:
@@ -49,7 +49,8 @@ json={'proxy': 'socks5://user:pass@203.0.113.10:1080', 'os': 'windows'}
 The time zone, languages and location then follow the exit IP of the proxy, and the app draws a
 device that no other profile has, as long as there is one: a Mac has from one to about ten other
 models to show, by its chip. After them a model comes again with another version of macOS or another
-Dock. `os` needs `abs`, which runs on a Mac with Apple silicon today.
+Dock. `os` needs `abs`, which runs on a Mac with Apple silicon and on Windows 11. On Windows take `windows`: sites
+see through the other two there.
 
 An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: the running app serves a
 [short guide](agents.md) there. Ready scripts for each task, in Python, Node and bash, are in
@@ -817,8 +818,8 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
 | `sticky_session` | `true` keeps one exit IP of a rotating proxy, see [below](#sticky-session-experimental) | `false` |
 | `browser` | `abs`, `chrome`, `chromium` | `abs` when `os`, `device`, `seed` or `fingerprint_config` is given, else [`default_browser`](#choose-the-device) |
 | `os` | `windows`, `macos`, `linux`. `abs` only | The OS of the computer |
-| `device` | A name from `GET /api/devices`, or `host` for the real Mac. `abs` only | Drawn from the seed |
-| `seed` | 1 to 4294967295: the device and the noise of canvas and WebGL come from it. `abs` only | One whose device no other profile has, as long as there is one |
+| `device` | A name from `GET /api/devices`, or `host` for the real Mac or Windows PC. `abs` only | Drawn from the seed. On Windows the answer names the PC |
+| `seed` | 1 to 4294967295: the device and the noise of canvas and WebGL come from it. `abs` only | One whose device no other profile has, as long as there is one. For Windows on Windows one whose number of cores the fewest profiles on the same proxy have |
 | `fingerprint_config` | Own [identity keys](abs.md) of `abs`, they win over the device | `{}` |
 | `timezone` | `Europe/Berlin` | The one of the exit IP |
 | `language` | `de-DE` | The one of the country of the exit IP |
@@ -1144,7 +1145,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `proxy_gone` | 500 | The saved proxy of the profile was deleted. Give it another one. |
 | `proxy_ports_taken` | 500 | Every port of the proxy has another profile. |
 | `exit_not_changed` | 500 | The provider gave no other working IP. The profile keeps its old one. |
-| `browser_missing` | 500 | The browser of the profile is not on the computer: run `antidetect abs install` on a Mac with Apple silicon, install Google Chrome, or give the profile another `browser`. |
+| `browser_missing` | 500 | The browser of the profile is not on the computer: run `antidetect abs install` on a Mac with Apple silicon or on Windows 11, install Google Chrome, or give the profile another `browser`. |
 | `launch_failed` | 500 | The browser did not start. `detail` has its reason. |
 | `disk_error` | 500 | The app could not write or delete its files. |
 

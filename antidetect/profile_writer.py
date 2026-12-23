@@ -110,6 +110,10 @@ class ProfileWriter:
         shown_platform: FingerprintPlatform | None = platform or own_platform
         if device and DeviceCatalog.find_platform(device) is not shown_platform:
             device = None
+        is_seed_new: bool = fields.seed not in (None, profile.seed)
+        catalog: DeviceCatalog = self.store.catalog
+        if is_seed_new and 'device' not in given_names and catalog.is_pc_drawn(profile):
+            device = None
         changes: dict[str, object] = {
             'fingerprint_platform': platform,
             'device': device,
@@ -117,7 +121,6 @@ class ProfileWriter:
         old_platform: FingerprintPlatform | None = (
             profile.fingerprint_platform or own_platform
         )
-        is_seed_new: bool = fields.seed not in (None, profile.seed)
         is_device_new: bool = (
             (shown_platform, device) != (old_platform, profile.device)
             or (is_seed_new and not device)
@@ -126,6 +129,10 @@ class ProfileWriter:
             changes['device_table'] = DEVICE_TABLE
         if fields.seed is not None:
             changes['seed'] = fields.seed
+        if is_device_new and not device:
+            changes['device'] = catalog.find_drawn_pc(
+                profile.model_copy(update=changes),
+            )
         config: dict[str, JsonValue] = profile.fingerprint_config
         if fields.fingerprint_config is not None:
             config = ChromeSetup.parse_fingerprint_config(

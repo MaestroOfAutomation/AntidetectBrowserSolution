@@ -547,6 +547,8 @@ class AiRun(StoredModel):
     task_id: str
     profile_id: str
     profile_name: str
+    # 'Shop {email}' of a new profile, a line of a list is known only when the run has its turn.
+    name_template: str = ''
     row_id: str = ''
     batch_id: str = ''
     # Rows of the same start that wait until the person has seen this run: ['new-2', 'new-3'].
