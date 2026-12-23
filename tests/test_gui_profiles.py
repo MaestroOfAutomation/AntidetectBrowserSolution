@@ -1,5 +1,7 @@
+import re
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from nicegui.testing import user_simulation
@@ -11,8 +13,20 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
 from antidetect.proxy import ProxyParser
-from antidetect.structures import BrowserKind, HeadlessMode, Profile
+from antidetect.structures import (
+    BrowserKind,
+    FamilyKind,
+    HeadlessMode,
+    Profile,
+)
 from tests.conftest import needs_posix
+from tests.family_tools import (
+    add_children,
+    add_parent,
+    make_families,
+    make_parent,
+)
+from tests.provider_proxy import ProviderProxy
 
 
 @pytest.mark.parametrize(
@@ -142,3 +156,63 @@ async def test_clone_tries_own_session(tmp_path: Path, monkeypatch: pytest.Monke
     assert tried_ids == [clone.profile_id]
     logins = [manager.sticky.determine_login(profile).proxy for profile in (source, clone)]
     assert logins[0].username == 'bob-session-mine1234' != logins[1].username
+
+
+@pytest.mark.parametrize(
+    ('kind', 'toast'),
+    [
+        (FamilyKind.SESSION, r'Shop 1: New IP 203\.0\.113\.\d+ \(DE\)\.'),
+        (FamilyKind.PORTS, r'Shop 1: New IP 203\.0\.113\.\d+ \(DE\)\.'),
+        (FamilyKind.ROTATION, r'New exit IP 203\.0\.113\.\d+\.'),
+        (FamilyKind.SINGLE, r'The app cannot change the IP of .+: add the link that changes it.+'),
+    ],
+)
+async def test_new_ip_in_row(
+    tmp_path: Path,
+    provider: ProviderProxy,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: FamilyKind,
+    toast: str,
+):
+    """«New IP» в строке профиля меняет адрес у прокси любого вида, а где не может, говорит, чего не хватает."""
+    toasts: list[str] = []
+    monkeypatch.setattr(Toast, 'show', toasts.append)
+    monkeypatch.setattr(Toast, 'error', toasts.append)
+    provider.session_pattern = r'-s-([a-z0-9]+):secret$'
+    families = make_families(tmp_path)
+    entry = await make_parent(families, provider, kind)
+    profile = add_children(families, entry, count=1)[0]
+    page = ProfilesPage(
+        state=GuiState(families.manager),
+        open_proxies=lambda: None,
+        connect_script=lambda profile_id: None,
+        open_run=print,
+    )
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            await page._handle_row_event('renew_ip', SimpleNamespace(args={'profile_id': profile.profile_id}))
+    assert len(toasts) == 1
+    assert re.fullmatch(toast, toasts[0])
+
+
+async def test_new_ip_replaces_pasted_id(tmp_path: Path, provider: ProviderProxy, monkeypatch: pytest.MonkeyPatch):
+    """Id сессии пришёл во вставленном логине: «New IP» в строке меняет его у профиля, прокси остаётся прежним."""
+    toasts: list[str] = []
+    monkeypatch.setattr(Toast, 'show', toasts.append)
+    provider.session_pattern = r'-session-([a-z0-9]+):secret$'
+    families = make_families(tmp_path)
+    entry = add_parent(families, f'http://bob-session-mine1234:secret@127.0.0.1:{provider.port}')
+    profile = add_children(families, entry, count=1)[0]
+    page = ProfilesPage(
+        state=GuiState(families.manager),
+        open_proxies=lambda: None,
+        connect_script=lambda profile_id: None,
+        open_run=print,
+    )
+    await page._handle_row_event('renew_ip', SimpleNamespace(args={'profile_id': profile.profile_id}))
+    saved = families.store.get_profile(profile.profile_id)
+    assert saved.proxy_id == entry.proxy_id
+    assert 'mine1234' not in families.manager.determine_proxy(saved)[0].username
+    assert families.store.get_proxy(entry.proxy_id).url == entry.url
+    assert [text.split(' New IP ')[0] for text in toasts] == ['Shop 1:']

@@ -585,9 +585,11 @@ IP behind it stays, the provider decides.
 
 ### New IP
 
-**New IP** next to a profile takes another port or session id. The old exit stays until the new one works.
-The app does not take an IP that another profile of the proxy has. A running browser gets the new IP after a
-restart. When profiles have failed or share an IP, **New IP for 2** above the list takes new ones for them.
+The arrows beside the IP of a profile, or **New IP** in its menu, take another port or session id. The old exit
+stays until the new one works. The app does not take an IP that another profile of the proxy has. A running
+browser gets the new IP after a restart: the row names the new IP and has the button for it. On the **Proxies**
+page **New IP** stands next to each profile of a proxy, and when some have failed or share an IP, **New IP for 2**
+above the list takes new ones for them. For a proxy without ports, session ids and a link the app says what to add.
 
 On a mobile proxy **New IP** opens the rotation link. That changes the IP of all its profiles, so the app names
 the open ones and asks first.

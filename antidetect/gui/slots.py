@@ -367,6 +367,9 @@ PROFILE_LOCATION_SLOT = f"""
   <div class="cell">
     <button type="button" class="text-button cell-button" :title="props.row.location_title"
             @click="() => $parent.$emit('proxy', props.row)">{LOCATION_TEMPLATE}</button>
+    <q-btn v-if="props.row.can_renew_ip" flat icon="sym_o_autorenew" class="btn-icon" title="New IP"
+           :disable="props.row.is_ip_busy" :aria-label="'New IP for ' + props.row.name"
+           @click="() => $parent.$emit('renew_ip', props.row)"></q-btn>
   </div>
 </q-td>
 """
@@ -436,6 +439,10 @@ PROFILE_ACTIONS_SLOT = """
           <q-item clickable @click="() => $parent.$emit('proxy', props.row)">
             <q-item-section>Change proxy…</q-item-section>
           </q-item>
+          <q-item v-if="props.row.proxy_url" clickable
+                  @click="() => $parent.$emit('renew_ip', props.row)">
+            <q-item-section>New IP</q-item-section>
+          </q-item>
           <q-item v-if="props.row.proxy_url" clickable :data-copy="props.row.proxy_url"
                   :data-copy-note="props.row.copy_note">
             <q-item-section>Copy proxy</q-item-section>
@@ -445,10 +452,6 @@ PROFILE_ACTIONS_SLOT = """
           </q-item>
           <q-item clickable @click="() => $parent.$emit('cookies', props.row)">
             <q-item-section>Cookies…</q-item-section>
-          </q-item>
-          <q-item v-if="props.row.can_renew_ip" clickable
-                  @click="() => $parent.$emit('renew_ip', props.row)">
-            <q-item-section>New IP</q-item-section>
           </q-item>
           <q-item v-if="props.row.cdp_path" clickable :data-copy="props.row.cdp_path"
                   data-copy-origin="ws" data-copy-note="Copied the CDP address">

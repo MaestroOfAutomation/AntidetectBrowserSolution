@@ -383,6 +383,7 @@ STICKY_TEMPLATE_HINT = (
     'For a provider that the app does not know. {session} becomes a different id for each profile.'
 )
 RENEWING_IP_TEXT = 'Taking a new IP…'
+NEXT_IP_TEXT = 'New IP {ip} after a restart.'
 DATA_CENTER_TEXT = 'data\u00a0center\u00a0IP'
 DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
 RUNNING_HEADLESS_TEXT = 'Running, no window'

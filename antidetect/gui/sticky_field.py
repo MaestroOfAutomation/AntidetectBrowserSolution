@@ -33,6 +33,7 @@ class StickyActions:
 
     def __init__(self, state: GuiState):
         self.state: GuiState = state
+        self.proxy_actions: ProxyActions = ProxyActions(state)
 
     @staticmethod
     def describe_new_ip(status: StickyStatus) -> str:
@@ -74,6 +75,20 @@ class StickyActions:
         finally:
             self.state.renewing_profile_ids.discard(profile_id)
             self.state.mark_changed()
+
+    async def take_new_ip(self, profile: Profile) -> StickyStatus | None:
+        """
+        Take another session id or port for a profile, or open the rotation link of its proxy.
+        """
+        entry: ProxyEntry = self.state.manager.store.get_proxy(profile.proxy_id)
+        if self.state.families.determine_kind(entry) is FamilyKind.ROTATION:
+            await self.proxy_actions.rotate(entry.proxy_id)
+            return None
+
+        return await self.renew(
+            profile_id=profile.profile_id,
+            keep_one_ip=True,
+        )
 
     async def renew_many(self, profiles: list[Profile]):
         """
@@ -302,7 +317,6 @@ class StickyField:
         self.state_line: SessionStateLine = state_line
         self.on_restart: Callable[[], Awaitable[None]] = on_restart
         self.actions: StickyActions = StickyActions(state)
-        self.proxy_actions: ProxyActions = ProxyActions(state)
         self.line: SessionLine = SessionLine(state=state, state_line=state_line)
         self.box: ui.element | None = None
         self.switch: ui.switch | None = None
@@ -385,15 +399,7 @@ class StickyField:
         """
         Take a new exit IP for the profile and say when it applies.
         """
-        profile: Profile = self.state_line.get_profile()
-        entry: ProxyEntry = self.store.get_proxy(profile.proxy_id)
-        if self.state.families.determine_kind(entry) is FamilyKind.ROTATION:
-            await self.proxy_actions.rotate(entry.proxy_id)
-        else:
-            await self.actions.renew(
-                profile_id=profile.profile_id,
-                keep_one_ip=True,
-            )
+        await self.actions.take_new_ip(self.state_line.get_profile())
         self.refresh()
 
     def render(self):

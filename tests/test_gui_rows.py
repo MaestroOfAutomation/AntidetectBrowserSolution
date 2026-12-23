@@ -303,6 +303,47 @@ def test_exit_news_offers_way_out(
     assert (row['reason'], row['reason_class'], rows.is_problem(profile)) == ('News about the IP.', row_class, is_problem)
 
 
+@pytest.mark.parametrize(('url', 'changes', 'sticky', 'is_offered'), [
+    (PROXY_URL, {'sticky_template': TEMPLATE}, True, True),
+    (PROXY_URL, {'sticky_template': TEMPLATE}, False, False),
+    ('http://bob-session-mine1234:secret@203.0.113.7:8080', {}, True, True),
+    ('http://bob-session-mine1234:secret@203.0.113.7:8080', {}, False, True),
+    (PROXY_URL, {'rotate_url': 'http://modem.example/change?key=token'}, False, True),
+    (PROXY_URL, {}, False, False),
+])
+def test_new_ip_beside_kept_ip(state: GuiState, url: str, changes: dict, sticky: bool, is_offered: bool):
+    """Кнопка у адреса есть у каждого профиля, который держит IP, и там, где id сессии пришёл во вставленном логине."""
+    store = state.manager.store
+    entry = store.add_proxies(proxies=[store.parser.parse(url)], tags=[])[0]
+    store.update_proxy(proxy_id=entry.proxy_id, changes=changes)
+    profile = store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id, sticky_session=sticky))
+    row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
+    assert row['can_renew_ip'] is is_offered
+
+
+def test_row_says_that_new_ip_waits(state: GuiState, entry: ProxyEntry):
+    """Новый IP уже взят, а браузер ещё на старом: строка называет новый и предлагает перезапуск."""
+    profile = add_sticky_profile(state, entry, name='Shop', ip='198.51.100.7')
+    proxy, geo = state.manager.determine_proxy(profile)
+    open_browser(state, profile, proxy=proxy)
+    report = ExitReport(state='same', ip=geo.ip, country_code='DE', timezone=geo.timezone, checked_at=utc_now(), text='')
+    state.manager.sticky.watcher_by_id[profile.profile_id] = SimpleNamespace(report=report, plan=SimpleNamespace(proxy=proxy))
+    rows = RowGenerator(state)
+    assert not rows.generate_profile_row(profile=profile, new_profile_id=None)['reason']
+    profile = state.manager.store.update_profile(profile_id=profile.profile_id, changes={'sticky_key': 'b' * 32})
+    state.manager.sticky.save_check(
+        profile_id=profile.profile_id,
+        proxy=state.manager.determine_proxy(profile)[0],
+        check=ProxyCheck(is_ok=True, geo=make_geo('198.51.100.8')),
+    )
+    row = rows.generate_profile_row(
+        profile=state.manager.store.get_profile(profile.profile_id),
+        new_profile_id=None,
+    )
+    assert (row['ip'], row['reason']) == ('198.51.100.7', 'New IP 198.51.100.8 after a restart.')
+    assert row['is_restart_offered']
+
+
 @pytest.mark.parametrize('sticky', [False, True])
 def test_open_profile_with_dead_proxy(state: GuiState, entry: ProxyEntry, sticky: bool):
     """Почему страницы не открываются, сказано только у открытого профиля и только про прокси, через который он идёт."""
