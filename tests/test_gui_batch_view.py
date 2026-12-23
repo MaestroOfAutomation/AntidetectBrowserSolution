@@ -53,6 +53,8 @@ def make_run(state: GuiState, name: str, status: RunStatus = RunStatus.RUNNING, 
             RunEntry(kind=EntryKind.PERSON, text='Buy bread'),
             RunEntry(kind=EntryKind.STEP, text='open shop.example', seen=f'{name} sees the shop', picture='001.jpg'),
         ],
+        # Часы Windows в Python 3.11 стоят по 16 мс, а порядок прогонов видно по времени.
+        'created_at': utc_now() + timedelta(microseconds=len(state.ai.run_by_id)),
     }
     run = AiRun(**(fields | changes))
     state.ai._save_run(run)

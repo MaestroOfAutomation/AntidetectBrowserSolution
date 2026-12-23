@@ -1577,6 +1577,8 @@ class AiService:
                 number=task.number,
                 text_by_name=self._list_typed_values(task=task, row_id=row_id),
                 entries=[RunEntry(kind=EntryKind.PERSON, text=task.prompt)],
+                # The clock of Windows stands still for 16 ms at a time in Python 3.11.
+                created_at=task.used_at + timedelta(microseconds=len(runs)),
             )
             self._start_job(
                 run=run,

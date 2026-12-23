@@ -72,7 +72,7 @@ from antidetect.manager import (
     ProfileStartCancelledError,
 )
 from antidetect.store import ProfileNotFoundError
-from antidetect.structures import AiSource, BrowserKind, GeoInfo, Profile
+from antidetect.structures import AiSource, BrowserKind, GeoInfo, Profile, utc_now
 from tests.conftest import wait_until
 
 VENICE_URL = 'https://api.venice.ai/api/v1'
@@ -161,6 +161,8 @@ def save_run(state: GuiState, status: RunStatus, **changes) -> AiRun:
             RunEntry(kind=EntryKind.PERSON, text=task.prompt),
             RunEntry(kind=EntryKind.STEP, text='click button "Log in"', seen='A login form', outcome='ok'),
         ],
+        # Часы Windows в Python 3.11 стоят по 16 мс, а порядок прогонов видно по времени.
+        'created_at': utc_now() + timedelta(microseconds=len(state.ai.run_by_id)),
     }
     run = AiRun(**(fields | changes))
     state.ai._save_run(run)
@@ -1111,6 +1113,21 @@ async def test_runs_of_one_start_are_seen_together(state: GuiState):
             page.task_list.show(task_id)
         assert (page.stop_button.visible, page.repeat_button.text) == (False, 'Repeat 2 unsuccessful…')
         await user.should_see('1 success · 1 failed · 1 stopped · Just now')
+
+
+async def test_runs_of_start_keep_order_on_slow_clock(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Часы стоят на месте, как в Windows: прогоны одного запуска идут в своём порядке и после перезапуска."""
+    connect(state)
+    names = ['c', 'a', 'd', 'b']
+    for name in names:
+        state.manager.store.save_profile(Profile(profile_id=name, name=name))
+    monkeypatch.setattr('antidetect.ai.service.utc_now', lambda: datetime(2026, 12, 23, tzinfo=UTC))
+    monkeypatch.setattr(state.ai, '_work', AsyncMock())
+    runs = await state.ai.start(make_task(prompt='Log in', profile_ids=names))
+    await asyncio.gather(*state.ai.job_by_run_id.values())
+    for service in (state.ai, AiService(state.manager)):
+        [batch] = service.list_batches(runs[0].task_id)
+        assert [run.profile_name for run in batch] == names
 
 
 @pytest.mark.parametrize('error', ['', 'GitHub has no build of abs'])
