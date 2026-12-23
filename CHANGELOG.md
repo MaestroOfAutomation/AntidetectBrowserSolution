@@ -11,8 +11,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   every 45 minutes from 09:00 to 21:00 on working days. After the app was closed such a task starts once, as soon as the
   app is open again.
 
+### Changed
+
+- **The page of a profile in the first tab starts with the answer**: ready to use, or what is wrong and what to do.
+  Below it is what sites see, the place, the IP, the local time and the device, and beside it the proxy, the saved
+  cookies, the last start and your notes about the profile.
+
 ### Fixed
 
+- The page of a profile said that sites see the same as last time when the IP was another one in the same country.
 - The list of proxies in the form of an AI task joined the name of a proxy and its address into one word.
 - In a narrow window the fields of the schedule covered each other.
 

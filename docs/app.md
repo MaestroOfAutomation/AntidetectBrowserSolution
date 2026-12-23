@@ -118,19 +118,22 @@ The editor shows what sites see of a profile:
 
 ### The first tab
 
-A window without saved tabs opens with the page of its profile: the way through the proxy to the exit IP and
-its place, the local time, the device that sites see, the number of cookies and what changed since the last
-start.
+A window without saved tabs opens with the page of its profile. The first line says that the profile is ready
+to use, or what is wrong and what to do: a proxy that does not work, another IP or country than last time, an
+IP of a data center, a time zone that does not fit the IP. Below it is what sites see: the place, the IP, the
+local time, the language and the device. Beside it are the proxy, the saved cookies, the last start and your
+notes about the profile.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-start-dark.png">
-  <img alt="The first tab of a profile: from this Mac through a proxy to New York, the local time there, a Windows desktop, 48 cookies, and that sites see the same as at the last start" src="screenshots/gui-start-light.png">
+  <img alt="The first tab of a profile: it is ready to use, sites see New York, its local time and a Windows desktop, the proxy works, 48 cookies are saved" src="screenshots/gui-start-light.png">
 </picture>
 </p>
 
 The app draws it in the blank tab, writes nothing of it to the disk and loads nothing from the network. Sites
-and usual extensions cannot read it. An extension with the `debugger` permission can, as it reads any tab.
+and usual extensions cannot read it. An extension with the `debugger` permission can, as it reads any tab. Two
+links open browserleaks.com, where a site tells what it sees.
 **Settings → Behaviour → New window** opens the new tab page or your own pages instead.
 
 ### Check a profile

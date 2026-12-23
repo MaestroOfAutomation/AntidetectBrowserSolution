@@ -181,39 +181,54 @@ class SummaryNote(NamedTuple):
     """
     text: str
     tone: str = 'hint'
+    title: str = ''
 
 
-class RouteStop(NamedTuple):
+class StartLine(TypedDict, total=False):
     """
-    Stop on the way from this computer to a site: 'Sites see', 'Berlin', ['198.51.100.24'].
-    """
-    title: str
-    value: str
-    lines: list[str] = []
-    tone: str = ''
-    country_code: str | None = None
-
-
-class StartColumn(NamedTuple):
-    """
-    Column on the page of a profile, the page puts its own value in place of 'timezone'.
+    Line on the page of a profile: 'IP address', '198.51.100.24'. The page fills a value that
+    'read' names: 'timezone'.
     """
     title: str
     value: str
-    lines: list[str]
+    read: str
+    look: str
+    mark: str
+    hint: str
+    state: str
+    tone: str
+
+
+class StartGroup(TypedDict, total=False):
+    """
+    Place or device that sites see on the page of a profile.
+    """
+    title: str
+    value: str
+    city: str | None
+    country_code: str
+    mark: str
+    is_old: bool
+    lines: list[StartLine]
 
 
 class StartFacts(TypedDict):
     """
-    Texts on the page of a profile.
+    What the page of a profile shows.
     """
     name: str
     tags: list[str]
+    notes: str
     theme: str
     computer_offset_min: int
-    route: list[dict[str, object]]
-    notes: list[dict[str, str]]
-    columns: list[dict[str, object]]
+    alerts: list[dict[str, str]]
+    known_city: str | None
+    known_country_code: str | None
+    seen_title: str
+    groups: list[StartGroup]
+    more_lines: list[StartLine]
+    own_lines: list[StartLine]
+    has_links: bool
 
 
 class FingerprintSummary(NamedTuple):

@@ -128,16 +128,20 @@ class FingerprintSummarizer:
             ),
         ]
 
-    def _generate_device_notes(self, profile: Profile) -> list[SummaryNote]:
+    def generate_device_notes(self, profile: Profile) -> list[SummaryNote]:
         """
-        Generate the sentences about real hardware, missing noise and a missing graphics card.
+        Generate the sentences about real hardware and missing noise.
         """
         notes: list[SummaryNote] = []
         setup: ChromeSetup = ChromeSetup(self.store.settings)
         is_claimed: bool = bool(setup.determine_device_platform(profile))
         is_abs: bool = profile.browser is BrowserKind.ABS
         if is_abs and not ChromeSetup.is_identity_enabled(profile):
-            notes.append(SummaryNote(text=SEED_OFF_NOTE, tone='warn'))
+            notes.append(SummaryNote(
+                title='Your real device',
+                text=SEED_OFF_NOTE,
+                tone='warn',
+            ))
         elif not is_claimed:
             browser: str = BROWSER_SHORT_TITLE_BY_KIND[profile.browser]
             has_warning: bool = is_abs and not setup.has_canvas_noise(profile)
@@ -146,11 +150,10 @@ class FingerprintSummarizer:
             if is_replaceable and self.catalog.list_other_pcs():
                 text += f' {OTHER_PC_NOTE}'
             notes.append(SummaryNote(
+                title='Your real device',
                 text=text,
                 tone='warn' if has_warning else 'hint',
             ))
-        if not is_claimed and sys.platform == 'linux':
-            notes.append(SummaryNote(text=NO_GPU_NOTE, tone='warn'))
 
         return notes
 
@@ -201,7 +204,7 @@ class FingerprintSummarizer:
         return lines
 
     @staticmethod
-    def _generate_place_notes(
+    def generate_place_notes(
         plan: LaunchPlan,
         geo: GeoInfo | None,
     ) -> list[SummaryNote]:
@@ -213,10 +216,18 @@ class FingerprintSummarizer:
         if plan.proxy and not geo:
             notes.append(SummaryNote(text=UNCHECKED_PLACE_NOTE))
         if geo and profile.timezone and profile.timezone != geo.timezone:
-            text: str = TIMEZONE_DIFFERS_NOTE.format(timezone=geo.timezone)
-            notes.append(SummaryNote(text=text, tone='warn'))
+            text: str = TIMEZONE_DIFFERS_NOTE.format(
+                timezone=profile.timezone,
+                proxy_timezone=geo.timezone,
+            )
+            notes.append(SummaryNote(
+                title='The time zone does not fit the IP',
+                text=text,
+                tone='warn',
+            ))
         if plan.proxy and not profile.geolocation:
             notes.append(SummaryNote(
+                title='Your real position',
                 text='A site that you allow to see your location gets the one of this computer.',
                 tone='warn',
             ))
@@ -254,7 +265,10 @@ class FingerprintSummarizer:
                 plan=plan,
                 fingerprint=setup.generate_fingerprint(plan),
             )
-        notes: list[SummaryNote] = self._generate_device_notes(profile)
+        notes: list[SummaryNote] = self.generate_device_notes(profile)
+        is_claimed: bool = bool(setup.determine_device_platform(profile))
+        if not is_claimed and sys.platform == 'linux':
+            notes.append(SummaryNote(text=NO_GPU_NOTE, tone='warn'))
         if is_proxy_deleted:
             return FingerprintSummary(lines=lines, notes=notes)
 
@@ -264,7 +278,7 @@ class FingerprintSummarizer:
         else:
             lines += self._generate_place_lines(plan=plan, geo=geo)
             lines.append(self.generate_webrtc_line(plan=plan, geo=geo))
-        notes += self._generate_place_notes(plan=plan, geo=geo)
+        notes += self.generate_place_notes(plan=plan, geo=geo)
 
         return FingerprintSummary(lines=lines, notes=notes)
 
