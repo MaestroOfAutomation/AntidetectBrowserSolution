@@ -84,20 +84,30 @@ address in London. More tasks to start from:
 - *Log in at {site} with {email} and {password}, open the last invoice and write down its number, date and total.*
 - *Find a table for two on Friday at 19:00 near {address} and ask me before you book it.*
 
+**Many at once.** A board shows the last page of every run, and the ones that wait for you come first. Paste the values
+from Excel, try one run before the others, and let the task start every morning by a schedule.
+
+<p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-ai-screenshots-dark.png">
-  <img align="right" width="420" alt="The screenshots of one run with what the AI saw on each page, and its verdict: success" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-ai-screenshots-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-ai-board-dark.png">
+  <img width="760" alt="Six runs of one task side by side with their last pages. New York asks: green is sold out, which colour to take instead? The answer goes into the field below. Others are a success with their price, delivery cost and first day" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-ai-board-light.png">
 </picture>
+</p>
 
 **Your AI, not ours.** OpenRouter, Venice, a model on your own computer with Ollama or LM Studio, or any provider with
-the chat API of OpenAI. Connect several and pick one for each task.
+the chat API of OpenAI. Connect several and pick one for each task. When the money of one runs out, its runs wait until
+you add some or choose another.
 
-**It learns.** A repeat follows the last good run and asks the AI only where the page is new: 5 answers in place of 11
-on our test shop. What it learns about a site helps your other tasks there, and you can read and correct it.
+**It learns.** A repeat follows the last good run and asks the AI only where the page is new. What it learns about a
+site helps your other tasks there, and you can read and correct it.
 
 **You stay in charge.** It asks you at a captcha, before a payment that the task does not name, and when a run
-costs more than you allow. Answer, or tell it what to do next, and it goes on. Every step keeps its screenshot and
-its words, and a second look decides: success, failed or unclear.
+costs more than you allow. Answer, or tell it what to do next, and it goes on.
+
+**It checks itself.** After a run a second look compares each thing that you asked for with what was typed, chosen and
+pressed, and says success, failed or unclear with the reason. Every step keeps its screenshot and its words. We ran
+22 test tasks with forms, calendars, shops and lists twice each: 43 of 44 runs ended right, and no failure was called a
+success. A small Qwen model did it for $0.001 a run.
 
 **Passwords stay with you.** The AI gets the name of `{password}`, and the browser types the value, only on the site
 that your task names. The rest of the page goes to the provider that you chose, and to nobody with a model on your

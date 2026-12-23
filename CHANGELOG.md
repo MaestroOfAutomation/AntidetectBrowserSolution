@@ -3,7 +3,67 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [3.2.0] - 2026-12-23
+
+### Added
+
+- **A board of the runs.** A start in several profiles shows a card for each run with its last page and the last words of
+  the AI. The runs that wait for you come first, and you answer right in the card. Above the cards are the outcomes, the
+  money, the time that is left and **Stop all**.
+- **Try one first** starts one run alone. When it has ended, its page has the button for the others with their price and
+  time.
+- **A table of values**: a line for each run. Copy cells in Excel or Google Sheets and paste them, or open a CSV file.
+- **A schedule**: a task starts by itself every day or on the days that you choose, with a random delay if you want one.
+  A start that was missed, as the computer slept, waits for your click.
+- **Messages** when a run needs you, its AI needs money or another key, a start has ended or did not happen at its time.
+  The title of the tab counts the questions: *(2) ABS*.
+- **Runs wait for their AI.** When a provider has no money, refuses the key, sets a limit or does not answer, its runs
+  stop where they are. Add money and press **Go on**, or choose another AI for them.
+- Runs that were broken off when the app closed go on after a click.
+- The first task goes in three steps, its examples fill in the text and the values. Tasks can have names, and a long list
+  of them has a search. **Start** downloads a missing browser.
+- A repeat can run in the profiles that the runs have made before.
+- Files that a site gives in a run stay in the folder of the run, and its steps name them.
+- The app looks for a new version every four hours, **Check now** in the settings does it at once.
+
+### Changed
+
+- **One table for one task.** The columns come from the text of the task, so all runs write under the same names:
+  *price*, *delivery cost*, *first delivery day*. What a task has to find is written down as soon as a page shows it, not
+  at the end.
+- **The check of a result** compares each thing that the task asks for with what was typed, chosen and pressed, and names
+  what is wrong or missing. The same order sent twice is not called a success.
+- An email, a phone number or the password of an existing account is never made up: the AI asks you.
+- The AI works in tabs of its own. It neither reads nor closes yours, and a window that you had open stays open.
+- A run asks before it starts from another country than the last time or without its proxy, and before it goes on with
+  a new IP.
+- **At once** counts the runs of all tasks together. A run whose profile is busy waits for it.
+- A run keeps the values and the phone number choice that it was started with, also when you change the task meanwhile.
+- Enter sends an answer, Shift+Enter starts a new line, and an answer that you have not sent yet stays with its run.
+- The page of profiles shows where the AI works or waits, and **Stop** there asks first.
+- Passwords are dots in the results, a button shows or copies one. The form shows the next password of a list only by its
+  ends.
+- **Results** add up the money and say of each run why it did not succeed or what it asks.
+
+### Fixed
+
+- AI: a slow site got the same order twice. It is sent once now, and its answer is waited for.
+- AI: lists that a page draws itself, questions for a file, fields inside frames and a field that a site refuses without a
+  word.
+- AI: words far down a long page are found without many scrolls. Tiny and covered buttons are clicked at once, not after
+  ten seconds.
+- AI: a code by SMS goes into several fields in parts, and two messages at once are both read. Two runs that buy a
+  number at the same moment never share one.
+- AI: **Stop** ends a run also in the middle of an action that hangs. A number that is being bought then is given back.
+- AI: **No** to more money ends the run, and the question comes after each limit.
+- AI: India is not British Indian Ocean Territory: an option of a list is found by its whole words.
+- AI: runs of one start no longer get the same made-up value, and a password field is known in any language.
+- AI: notes that you correct while a run works stay as you wrote them. The remembered way of a task stays when a run
+  fails because of its account.
+- AI: a browser that was closed in the middle of a run is named, and **Go on** opens it again.
+- AI: **Repeat 3 unsuccessful…** no longer takes the other profiles out of the task.
+- AI: a deleted profile no longer keeps a task from opening, and *Shop 10* stands after *Shop 2*.
+- `humanize=True` scrolls to an element in a frame below the window and clicks it.
 
 ## [3.1.2] - 2026-12-23
 

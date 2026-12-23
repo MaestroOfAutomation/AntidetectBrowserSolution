@@ -5,8 +5,9 @@
   [extensions](#extensions), [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
   [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
 - [AI automation](#ai-automation), [connect an AI](#connect-an-ai), [write a task](#write-a-task),
-  [watch and answer](#watch-and-answer), [results](#compare-the-results), [what it learns](#what-it-learns),
-  [codes by SMS](#codes-by-sms), [what the AI gets](#what-the-ai-gets)
+  [values for many runs](#values-for-many-runs), [schedule](#start-by-a-schedule), [watch and answer](#watch-and-answer),
+  [results](#compare-the-results), [what it learns](#what-it-learns), [codes by SMS](#codes-by-sms),
+  [what the AI gets](#what-the-ai-gets)
 - [Proxies](#proxies), [proxy formats](#proxy-formats)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
 - [Start over with a profile](#start-over-with-a-profile)
@@ -50,7 +51,8 @@ installed app, move them to `~/.antidetect-browser-solution/` and
 
 ### Updates
 
-Once a day the app asks PyPI for a new version and then shows **Update to** in its sidebar.
+Every four hours the app asks PyPI for a new version and then shows **Update to** in its sidebar,
+**Settings → Check now** asks at once.
 **Update and restart** there quits the app, updates it and opens it again with the profiles that had a
 window; the output goes to `logs/update.log` of the data folder. Or quit the app and run the install
 script again, or the command of your install:
@@ -322,9 +324,10 @@ tasks of our tests cost $0.001 to $0.01 a run with small models.
 </picture>
 </p>
 
-Say what to do and what to write down. A word in {braces} is a value, and you choose where it comes from:
+The page leads you through the first task in three steps, and its examples fill in the text and the values with one
+click. Say what to do and what to write down. A word in {braces} is a value, and you choose where it comes from:
 
-- **you type it**, for each profile or for all;
+- **you type it**, for each run in a [table](#values-for-many-runs) or in one field for a single run;
 - **a list**, one line for each run. A line that a run takes leaves the list, so no email is used twice. A list can
   hold `email:password`, and each value takes its part of the line. **Put back into the list** in the run returns it;
 - **the AI makes it up** from your words, such as *a random home address in London*, another one for each run;
@@ -338,9 +341,48 @@ value that the AI has copied by hand with a slip is not typed at all.
 **My profiles** runs the task once in each profile that you pick. **New profiles** makes them for the task: how many,
 the browser, the system that sites see and a proxy. A range of ports or a login with a session id gives each its own IP.
 
-**At once** is how many run together. A run that waits for you gives its place to the next one. **Work without a
-window** hides the browsers. Where sites can notice it, the form names the profiles: start them with a window. With a
-window you choose what stays open after the run, for example only the ones without success.
+**At once** is how many run at the same time, for all tasks together. A run that waits for you gives its place to the
+next one. A profile does one task at a time: the run of another task in it waits and says for which one.
+
+**Work without a window** hides the browsers. Where sites can notice it, the form names the profiles: start them with a
+window. With a window you choose what stays open after the run, for example only the ones without success. A window
+that was open before the run, or has a tab of yours, stays open in any case.
+
+**Try one first** starts the first run alone. When it has ended, its page has the button for the others with the money
+and the time that they need, such as *Start the other 29: about $0.03, 4 min*.
+
+The list on the left keeps every task, also one that you have not started yet. A name makes a task easy to find there,
+and a list of more than seven tasks has a search.
+
+### Values for many runs
+
+A task with several runs shows a table under the profiles: a line for each run, a column for each value that you type.
+Copy cells in Excel or Google Sheets and paste them into a cell of the table: they fill it down and to the right.
+**open a CSV…** takes a whole file.
+
+| profile | email | city |
+| --- | --- | --- |
+| Shop DE | ann@mail.example | Berlin |
+| Shop PL | bob@mail.example | Warsaw |
+
+- A first line with the names of the values finds the columns by them, in any order.
+- A column `profile` picks the profiles by their names. In **New profiles** the task makes as many as there are lines,
+  up to 500.
+- A run does not start with an empty cell, and the table marks such cells. The app names the columns and the profiles
+  that it has not found, and **Undo** brings the values back.
+- The app does not guess the letters of a file from another computer: it asks you to save it as «CSV UTF-8».
+
+### Start by a schedule
+
+**Schedule** in the form starts a task by itself: every day or on the days that you choose, at one time or at several,
+such as `09:00, 18:30`. *Up to 20 min later* adds a random delay to each start, so it does not come at the same minute
+every day. The list on the left shows the next start.
+
+- The app has to be open, and the computer awake. When it was not, the page says which task has missed its time, with
+  **Start now**: nothing starts hours later by itself.
+- A start is left out while the runs of the one before still work or wait for your answer. The page says so.
+- When a list has run out of lines or a proxy is gone, the page says why the task did not start. The form shows the same
+  before: *It could not start now*.
 
 ### Watch and answer
 
@@ -351,23 +393,69 @@ window you choose what stays open after the run, for example only the ones witho
 </picture>
 </p>
 
-**Steps** shows what the AI saw and did, **Screenshots** each page, **Details** the values, the exit IP, the model and
-the cost, and **AI talk** every question to the AI with its answer. The AI asks you for a code from a letter, a captcha,
-a choice that costs money, and before a payment, unless the task itself says to pay. Type the answer below. After the
-end the same field takes what to do next, in the same browser if it is still open.
+**Steps** shows what the AI saw and did beside its last page, **Screenshots** each page, **Details** the values, the
+exit IP, the model and the cost, and **AI talk** every question to the AI with its answer. The AI asks you for a code
+from a letter, a captcha, a choice that costs money, and before a payment, unless the task itself says to pay. Type
+the answer below, Enter sends it. After the end the same field takes what to do next, in the same browser if it is
+still open. A file that a site gives stays in the folder of the run: **Open the folder** under the steps shows it.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-screenshots-dark.png">
+  <img alt="The screenshots of one run with what the AI saw on each page, and its verdict: success" src="screenshots/gui-ai-screenshots-light.png">
+</picture>
+</p>
+
+A run asks before it shows sites another IP: at the start, when the proxy comes out in another country than the last time
+or the profile has lost its proxy, and in the middle of the work, when the IP of a profile that
+[keeps one IP](#keep-one-ip) changes. Its pages stop until your answer.
+
+A start in several profiles opens a board: a card for each run with its last page and the last words of the AI. The runs
+that wait for you come first, and you answer right in the card. Above the cards are the outcomes so far, the money, the
+time that is left and **Stop all**.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-board-dark.png">
+  <img alt="Six runs of one task side by side with their last pages. New York asks which colour to take, as green is sold out. The others are a success" src="screenshots/gui-ai-board-light.png">
+</picture>
+</p>
+
+You need not watch. The title of the tab counts what waits for you, such as *(2) ABS*, and so does the menu. After a
+start the app offers messages: a run asks something, its AI needs money or another key, a start has ended or did not
+happen at its time. A click on a message of the browser opens the run. The app window on macOS and Linux shows messages
+of the system. When you open the app of another computer by plain `http`, the browser shows no messages of it, the
+title still counts.
+
+The page of profiles marks the ones where the AI works, and **Stop** there asks first. When the app was closed in the
+middle of runs, it offers to go on with them once it is open again.
+
+An AI can stop to answer: its money is spent, it does not take the key any more, it has a limit or the connection is
+gone. Its runs then stand where they are with their pages open, and a line above the tasks says why and how many wait:
+
+- **Go on** asks the AI again once you have added the money, **Change the key…** takes another key;
+- after a limit or a lost connection the app tries again by itself, the line shows when, and **Try now** does not wait;
+- **Choose another AI…** lets these runs go on with another one. The task keeps its own AI, unless you turn on *Also for
+  the next starts of the task*.
 
 When the AI says that it is done, a second question checks the last page against the task: **Success**, **Failed** or
-**Unclear**, with the reason. It can be wrong: click another outcome and yours stays.
+**Unclear**, with the reason. It can be wrong: **Mark as…** sets another outcome, and yours stays.
+
+**Repeat…** opens the task again, to change it or to start it as it is. **Run in them again** there takes the profiles
+that the runs have made, in place of new ones. **Repeat 3 unsuccessful…** takes only the runs without success.
 
 ### Compare the results
 
-**Results** holds all runs. Pick one task, and what its runs have found gets columns of its own to sort by.
-**Save as CSV** writes the runs that you see, with the values that they used.
+**Results** holds all runs with the money that they cost, and says of each what it has found, why it did not succeed or
+what it asks. Pick one task, and its table has a column for each thing that its text asks to write down, the same for
+all runs. The buttons above pick the runs that need you, work or have failed. **Save as CSV** writes the runs that you
+see, with the values that they used. Passwords are dots in the app, a button beside them shows or copies one.
 
 ### What it learns
 
 After a success the app remembers the way. The next run of the task follows it without the AI as long as the
-pages are the same, which is faster and cheaper, and asks the AI where they are not. The AI also writes short notes
+pages are the same, which is faster and cheaper, and asks the AI where they are not. It forgets the way when one of
+its steps no longer works, or after three failures in a row. The AI also writes short notes
 about the task and about each site. **Experience** shows the notes of sites, and you can correct or delete them.
 **Rules for all tasks** there go into every task, such as *Never subscribe to newsletters*.
 
@@ -410,7 +498,7 @@ a copy of the 5sim API with its real prices, not with a paid number.
   name them.
 - The provider sees everything else on the page, such as your name or an order. For private accounts take a model on
   this computer.
-- Runs stay in `ai/` of the data folder, for your user only. Their results, the CSV too, have the passwords in plain
+- Runs stay in `ai/` of the data folder, for your user only. These files and the CSV have the passwords in plain
   text. **Delete this run** and **Delete the task…** delete them with the screenshots, deleting a profile does not.
 - The keys of the AI and of 5sim are in `settings.json` in the data folder, for your user only, and in its copies in
   `backups/`. They are in no log, run or CSV.
@@ -501,8 +589,8 @@ proxy login has a session id. Paste the address as the provider shows it: the ap
 host and adds an id of its own for each profile. The switch **Keep one IP** under the proxy is on then, turn
 it off for a new IP with each request. A profile from a script or a terminal needs it turned on. While the
 browser runs, the app checks the exit IP and says when the provider has changed it. The pages of a window that
-you opened stop then, until you press **Go on with the new IP** in the row of the profile. A switch in
-**Settings** turns the stop off. An IP whose home connection has gone offline does not answer: wait for it or press
+you opened, and of a run of AI automation, stop then, until you press **Go on with the new IP** in the row of
+the profile. A switch in **Settings** turns the stop off. An IP whose home connection has gone offline does not answer: wait for it or press
 **New IP**.
 
 - **An address with a session id in it**, `user-session-abc123`, works with any provider. The first profile
