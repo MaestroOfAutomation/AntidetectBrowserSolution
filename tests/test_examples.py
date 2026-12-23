@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from patchright._impl._driver import compute_driver_executable
 
+from antidetect.ai.service import AiService
 from antidetect.gui.api import LocalApi
 from antidetect.gui.api_structures import ErrorCode, RelayOptions
 from antidetect.manager import ProfileManager
@@ -22,7 +23,12 @@ SERVED_GUIDE_PATH = REPO_PATH / 'antidetect' / 'gui' / 'agents.md'
 # '…, f'http://{HOST}/api/profiles/{PROFILE}/reset?new_fingerprint=true'' -> метод, путь, параметры.
 CALL_PATTERN = r'\b(GET|POST|PUT|PATCH|DELETE)\b[^\w/]*(?:f\W+)?(?:https?://)?[\w.:${}]*(/api/[\w/${}.-]*)(?:\?([\w=&]*))?'
 RELAY_PATTERN = r'/cdp(/[\w${}.-]+)?\?([\w=&]+)'
-FIRST_EXAMPLES = ['python/connect_playwright.py', 'node/connect_playwright.mjs', 'node/connect_puppeteer.mjs']
+FIRST_EXAMPLES = [
+    'python/connect_playwright.py',
+    'node/connect_playwright.mjs',
+    'node/connect_puppeteer.mjs',
+    'python/ai_task.py',
+]
 
 
 def list_examples(*suffixes: str) -> list[str]:
@@ -52,7 +58,8 @@ def blank_names(path: str) -> str:
 def parameters_by_call(tmp_path) -> dict[tuple[str, str], set[str]]:
     """Контракт приложения: параметры адреса по методу и пути."""
     app = FastAPI()
-    LocalApi(ProfileManager(tmp_path)).register(app=app, token=None)
+    manager = ProfileManager(tmp_path)
+    LocalApi(manager=manager, ai=AiService(manager)).register(app=app, token=None)
     contract = TestClient(app, base_url='http://127.0.0.1:8188').get('/api/openapi.json').json()
 
     return {

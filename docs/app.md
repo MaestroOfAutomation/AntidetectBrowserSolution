@@ -5,7 +5,8 @@
   [extensions](#extensions), [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
   [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
 - [AI automation](#ai-automation), [connect an AI](#connect-an-ai), [write a task](#write-a-task),
-  [values for many runs](#values-for-many-runs), [schedule](#start-by-a-schedule), [watch and answer](#watch-and-answer),
+  [values for many runs](#values-for-many-runs), [schedule](#start-by-a-schedule),
+  [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer),
   [results](#compare-the-results), [what it learns](#what-it-learns), [codes by SMS](#codes-by-sms),
   [what the AI gets](#what-the-ai-gets)
 - [Proxies](#proxies), [proxy formats](#proxy-formats)
@@ -383,6 +384,13 @@ every day. The list on the left shows the next start.
 - A start is left out while the runs of the one before still work or wait for your answer. The page says so.
 - When a list has run out of lines or a proxy is gone, the page says why the task did not start. The form shows the same
   before: *It could not start now*.
+
+### Start from a script
+
+The button **Start from a script** `</>` above the runs of a task shows the code that starts it, for Python and curl. A
+script can also give a task of its own, wait for the result and answer the questions:
+[Python library](library.md#ai-tasks), [API](api.md#let-an-ai-do-a-task). The app has to be open, and such runs show up
+in it as all others do. A script never changes the profiles, the values and the schedule of a task that you have made.
 
 ### Watch and answer
 

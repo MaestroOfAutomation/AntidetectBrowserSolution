@@ -113,6 +113,23 @@ success. A small Qwen model did it for $0.001 a run.
 that your task names. The rest of the page goes to the provider that you chose, and to nobody with a model on your
 computer. Paying by card is [not safe yet](#limits).
 
+**From your scripts too.** Playwright does what never changes, the AI does the rest in the same profile:
+
+```python
+from antidetect import AiTasks
+
+async with AiTasks() as ai:  # the open app, any language can call its API
+    run = await ai.run(
+        profile='shop-1',
+        prompt='Open https://shop.example and tell the price of {product}',
+        values={'product': 'desk lamp'},
+    )
+    print(run.status, run.result)  # success {'price': '24.90 €'}
+```
+
+How to start many, answer questions and get files:
+[docs/library.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md#ai-tasks).
+
 New profiles for a task, lists of emails, codes by SMS and costs:
 [docs/app.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#ai-automation).
 
