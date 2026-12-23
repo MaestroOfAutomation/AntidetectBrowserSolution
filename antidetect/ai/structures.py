@@ -551,6 +551,7 @@ class AiRun(StoredModel):
     batch_id: str = ''
     # Rows of the same start that wait until the person has seen this run: ['new-2', 'new-3'].
     waiting_row_ids: list[str] = Field(default_factory=list)
+    is_from_script: bool = False
     # The person can change the task while its browser is open.
     is_headless: bool = False
     after_run: AfterRun = AfterRun.KEEP_UNSUCCESSFUL

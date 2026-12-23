@@ -60,6 +60,7 @@ An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: th
 [change, copy, delete](#find-change-copy-delete) · [visit once](#visit-once-as-a-new-computer) ·
 [let a person sign in](#let-a-person-sign-in) · [new IP](#take-a-new-ip) ·
 [new visitor](#become-a-new-visitor) · [many at once](#open-many-profiles) ·
+[give a task to an AI](#let-an-ai-do-a-task) ·
 [proxies](#add-and-check-proxies) · [what sites see](#see-what-sites-see) ·
 [what sites saw](#see-what-sites-saw) · [cookies](#move-cookies) ·
 [read a page as text](#read-a-page-as-text) · [try again](#try-again-after-an-error) ·
@@ -433,6 +434,49 @@ asyncio.run(main())
 Every open profile is a whole browser. Start with three at a time and add more while the computer has
 memory. `"lean": true` in the fields of a profile takes less of it.
 
+### Let an AI do a task
+
+The app has [AI automation](app.md#ai-automation): an AI reads the page, clicks and types in the browser of a profile. A
+person connects the AI once in **Settings → AI**. Then a script gives it tasks in plain words:
+
+```python
+runs = call('POST', '/runs', json={
+    'prompt': 'Open https://shop.example and tell the price of {product}',
+    'profiles': ['shop-1', 'shop-2'],
+    'values': {'product': 'desk lamp'},
+})
+for run in runs:
+    run = call('GET', f'/runs/{run["run_id"]}/wait', params={'timeout_s': 600}, timeout=620)
+    print(run['profile'], run['status'], run['result'] or run['reason'])
+```
+
+`wait` answers when the run has ended or needs somebody:
+
+| `status` | Meaning | What to do |
+|---|---|---|
+| `success` | The app has checked the result against the task | Take `result` and `files` |
+| `failed`, `unclear` | The task is not done, or the app cannot tell | Read `reason`, then `GET /api/runs/{run_id}/steps` |
+| `stopped` | Somebody stopped it | |
+| `asking` | `question` has a text, sometimes with ready answers | `POST /api/runs/{run_id}/answer` with the `number` of the question, then wait again |
+| `paused` | The AI has no money or refuses its key, `reason` says which | A person helps the AI, then `POST /api/runs/{run_id}/continue` or **Go on** in the window |
+| `waiting`, `running` | It goes on by itself | Wait |
+
+- **Put what changes into `values`,** also for one profile: `values_by_profile` has them for each. The same `prompt` is
+  one task in the window, and its next runs repeat the way of the last good one. That is faster and costs less.
+- **Call a secret by its name:** `{password}`, `{token}`, `{api_key}`. The AI gets this name, the app types the value,
+  only on the site that the prompt names.
+- **Start a task of the window** with `{"task": "Check the balance"}`, the name or the `task_id`. It brings its profiles,
+  values, lists and phone numbers. Other `profiles` or `values` count for this start only.
+- `POST /api/runs/{run_id}/continue` with `{"text": "Now open the last order"}` gives an ended run its next words.
+  Start it with `"after_run": "keep"`, and the browser stays open between the two.
+- `GET /api/runs/{run_id}/values` gives what the run has typed, with the passwords that the app has made.
+- An answer to a question about money spends the money: a phone number for several profiles, a run that costs more than
+  **Ask me after** in Settings. Let a person decide.
+- `parallel` is how many work at once, for all starts together. `headless` starts them
+  [without a window](app.md#start-without-a-window).
+
+The same from asyncio, without `requests`: [the Python library](library.md#ai-tasks).
+
 ### Add and check proxies
 
 ```python
@@ -735,6 +779,20 @@ address. More about it: [access](#access).
 | `POST /api/proxies/check` | Check all proxies, or `{"proxy_ids": ["…"]}`. |
 | `POST /api/proxies/{proxy_id}/check` | Check one. |
 | `POST /api/proxies/{proxy_id}/rotate` | Change the IP with its link. |
+| `POST /api/runs` | [Start a task](#let-an-ai-do-a-task) of AI automation: `{"prompt": "…", "profiles": ["…"]}`. |
+| `GET /api/runs` | List its runs. `?task=`, `?batch_id=`, `?status=`, `?limit=100`. |
+| `GET /api/runs/{run_id}` | Show a run with its result. |
+| `GET /api/runs/{run_id}/wait` | Wait until it has ended or needs a person. `?timeout_s=60`. |
+| `POST /api/runs/{run_id}/answer` | Answer its question: `{"text": "Yes", "number": 1}`. |
+| `POST /api/runs/{run_id}/continue` | Go on with an ended or paused run: `{"text": "…"}`. |
+| `POST /api/runs/{run_id}/stop` | Stop it. An ended one is no error. |
+| `DELETE /api/runs/{run_id}` | Delete it with its screenshots and files. |
+| `GET /api/runs/{run_id}/steps` | What it has done, with screenshots. |
+| `GET /api/runs/{run_id}/values` | What it has typed, with passwords. |
+| `GET /api/runs/{run_id}/files/{name}` | A file that it has downloaded. |
+| `GET /api/tasks` | List the tasks of AI automation. |
+| `DELETE /api/tasks/{reference}` | Delete a task with its runs, by its `task_id` or name. |
+| `GET /api/ai` | Connected AIs, why their runs stand. |
 | `GET /api/info` | Version of the app, browsers that are ready. |
 | `GET /api/devices` | Devices of `abs`. `?os=windows`. |
 | `GET /api/extensions` | Unpacked extensions of the app and the profiles that load them. |
@@ -1064,6 +1122,9 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `not_local` | 403 | Without a token only programs of the same computer get in, no web page and no link of one. |
 | `profile_not_found` | 404 | No profile with this id or name: make it with `PUT`. |
 | `proxy_not_found` | 404 | No saved proxy with this id. |
+| `task_not_found` | 404 | No task with this id or name: `GET /api/tasks` lists them. |
+| `run_not_found` | 404 | No run with this id, or it is deleted. |
+| `file_not_found` | 404 | The run has no file with this name, `files` of the run has them. |
 | `path_not_found` | 404 | The API has no such path. |
 | `method_not_allowed` | 405 | The path takes another method. `detail` names it. |
 | `wait_timeout` | 408 | The state did not come in time. Call again. |
@@ -1072,6 +1133,9 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `needs_restart` | 409 | The browser is open with its old proxy: stop the profile, then connect again. |
 | `open_elsewhere` | 409 | Another program has this profile open, such as the library or a second app. Close it there. |
 | `start_cancelled` | 409 | Somebody stopped or deleted the profile while it started. |
+| `task_not_ready` | 409 | The task lacks an AI, a model, a browser, a value or a line of a list. `detail` names it. |
+| `run_not_asking` | 409 | The run asks nothing now, or something else than before: show it again. |
+| `run_not_ended` | 409 | The run still works or asks: wait for it or stop it. |
 | `cookies_unreadable` | 409 | The browser cannot read the cookies that the profile has, an import would delete them. Start the profile once, then import again. |
 | `proxy_busy` | 409 | Other profiles are open through this mobile proxy. Stop those that `detail` names. |
 | `proxy_in_use` | 409 | Profiles have this proxy. Give them another one before you delete it. |

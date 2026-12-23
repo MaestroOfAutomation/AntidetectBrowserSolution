@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from antidetect import __version__
+from antidetect.ai.service import AiService
+from antidetect.ai.structures import AiRun, AiTask
 from antidetect.browser import BrowserUnavailableError
 from antidetect.constants import HEADLESS_ABS_WARNING
 from antidetect.gui.api import LocalApi
@@ -57,10 +59,16 @@ def browser(monkeypatch: pytest.MonkeyPatch) -> FakeBrowser:
 
 
 @pytest.fixture
-def client(manager) -> TestClient:
+def ai(manager) -> AiService:
+    """Задачи AI automation того же приложения."""
+    return AiService(manager)
+
+
+@pytest.fixture
+def client(manager, ai) -> TestClient:
     """API без токена на адресе 127.0.0.1."""
     app = FastAPI()
-    LocalApi(manager).register(app=app, token=None)
+    LocalApi(manager=manager, ai=ai).register(app=app, token=None)
 
     return TestClient(app, base_url='http://127.0.0.1:8188')
 
@@ -541,7 +549,7 @@ def test_wrong_address_explained(client, method: str, path: str, status: int, co
     assert text in answer.json()['detail']
 
 
-def test_no_get_changes_anything(client, manager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+def test_no_get_changes_anything(client, manager, ai, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """
     Картинка с адресом API на чужом сайте приходит без Origin и проходит охрану, поэтому ни один GET
     ничего не создаёт, не запускает и не пишет на диск.
@@ -549,9 +557,21 @@ def test_no_get_changes_anything(client, manager, monkeypatch: pytest.MonkeyPatc
     client.put('/api/profiles/shop-1', json={'os': 'windows', 'proxy': '203.0.113.10:1080:bob:pw'})
     monkeypatch.setattr(manager, 'start', None)
     monkeypatch.setattr(manager, 'stop', None)
+    task = AiTask(prompt='Log in')
+    run = AiRun(task_id=task.task_id, profile_id='p1', profile_name='shop-1', model='m', status='done', files=['bill.pdf'])
+    ai.save_task(task)
+    ai._save_run(run)
+    ai.get_files_folder(run).mkdir()
+    (ai.get_files_folder(run) / 'bill.pdf').write_bytes(b'%PDF')
+    name_by_place = {
+        '{reference}': 'shop-1',
+        '{proxy_id}': manager.store.list_proxies()[0].proxy_id,
+        '{run_id}': run.run_id,
+        '{name}': 'bill.pdf',
+    }
     before = {path: path.read_bytes() for path in tmp_path.rglob('*') if path.is_file()}
     paths = [
-        path.replace('{reference}', 'shop-1').replace('{proxy_id}', manager.store.list_proxies()[0].proxy_id)
+        re.sub(r'{\w+}', lambda place: name_by_place[place.group()], path)
         for path, operations in client.get('/api/openapi.json').json()['paths'].items()
         if 'get' in operations
     ]
@@ -815,7 +835,7 @@ def test_wait_answers(client, query: str, status: int):
 
 def test_guide_has_address_of_app(manager, tmp_path: Path):
     """/llms.txt отдаёт гайд обычным текстом с тем адресом, по которому приложение открыли."""
-    api = LocalApi(manager)
+    api = LocalApi(manager=manager, ai=AiService(manager))
     api.guide_path = tmp_path / 'agents.md'
     api.guide_path.write_text('# Guide — start\nhttp://127.0.0.1:8188/api/info\n', encoding='utf-8')
     app = FastAPI()

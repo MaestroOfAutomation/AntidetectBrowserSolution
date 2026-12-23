@@ -134,6 +134,7 @@ async def launch_relay(
     from fastapi import FastAPI
     from playwright.async_api import async_playwright
 
+    from antidetect.ai.service import AiService
     from antidetect.gui.api import LocalApi
     from antidetect.manager import ProfileManager
     from antidetect.structures import BrowserKind, Profile
@@ -145,7 +146,7 @@ async def launch_relay(
         profile = store.update_profile(profile_id=profile.profile_id, changes={'browser': BrowserKind(browser)})
     await manager.start(profile_id=profile.profile_id, headless=headless, cdp=True)
     app = FastAPI()
-    LocalApi(manager).register(app=app, token=None)
+    LocalApi(manager=manager, ai=AiService(manager)).register(app=app, token=None)
     # Playwright sends a page of route.fulfill in one message, uvicorn takes 16 MiB by default.
     server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=0, log_level='error', ws_max_size=2 ** 28))
     serving = asyncio.create_task(server.serve())

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AntidetectBrowserSolution local API",
-    "description": "Profiles of AntidetectBrowserSolution over HTTP and their browsers over CDP.\n\nThe API listens on the GUI port, by default http://127.0.0.1:8188. Without a token it serves only requests addressed to localhost and refuses web pages of other sites. With `--token` or `ANTIDETECT_TOKEN` every request needs the token.\n\n**The browser of a profile is a websocket**, which OpenAPI does not describe:\n\n- `ws://127.0.0.1:8188/cdp/{reference}?start=true&headless=true&stop=true` starts the profile, connects to it and closes it when the client leaves. `start`, `headless` (`true`, `false` or `virtual`), `stop` and `raw` are `false` by default, without `start` the profile has to run already. `headless=true` is for profiles on abs, on Linux for Google Chrome and Chromium too: on macOS and Windows sites can notice that those have no window.\n- `ws://127.0.0.1:8188/cdp?os=windows&headless=true` makes a throwaway profile, which vanishes with its data when the client leaves. It takes the fields of a profile as parameters, except `window` and `fingerprint_config`.\n\nGive both to `connect_over_cdp` of Playwright with `timeout=120_000`: the check of a slow proxy takes up to 45 seconds. The relay hides Playwright and Puppeteer from pages, `raw=true` turns that off. A refused handshake answers with the status and the body of an error of this API.\n\nAn error answer is `{\"detail\": \"<text for a person>\", \"code\": \"<stable name>\"}`. A 422 answer has a list of wrong fields in `detail`. An unknown field or parameter is a 422 too. No GET changes anything.",
+    "description": "Profiles of AntidetectBrowserSolution over HTTP and their browsers over CDP.\n\nThe API listens on the GUI port, by default http://127.0.0.1:8188. Without a token it serves only requests addressed to localhost and refuses web pages of other sites. With `--token` or `ANTIDETECT_TOKEN` every request needs the token.\n\n**The browser of a profile is a websocket**, which OpenAPI does not describe:\n\n- `ws://127.0.0.1:8188/cdp/{reference}?start=true&headless=true&stop=true` starts the profile, connects to it and closes it when the client leaves. `start`, `headless` (`true`, `false` or `virtual`), `stop` and `raw` are `false` by default, without `start` the profile has to run already. `headless=true` is for profiles on abs, on Linux for Google Chrome and Chromium too: on macOS and Windows sites can notice that those have no window.\n- `ws://127.0.0.1:8188/cdp?os=windows&headless=true` makes a throwaway profile, which vanishes with its data when the client leaves. It takes the fields of a profile as parameters, except `window` and `fingerprint_config`.\n\nGive both to `connect_over_cdp` of Playwright with `timeout=120_000`: the check of a slow proxy takes up to 45 seconds. The relay hides Playwright and Puppeteer from pages, `raw=true` turns that off. A refused handshake answers with the status and the body of an error of this API.\n\n**AI automation** does a task in plain words: `POST /api/runs` starts it, `GET /api/runs/{run_id}/wait` answers when it has ended or asks something.\n\nAn error answer is `{\"detail\": \"<text for a person>\", \"code\": \"<stable name>\"}`. A 422 answer has a list of wrong fields in `detail`. An unknown field or parameter is a 422 too. No GET changes anything.",
     "contact": {
       "name": "GitHub issues",
       "url": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/issues"
@@ -1532,12 +1532,12 @@
             }
           },
           "408": {
-            "description": "`wait_timeout`: The profile did not get into the state in time. Ask again.",
+            "description": "`wait_timeout`: The profile or the run did not get into the state in time. Ask again.",
             "content": {
               "application/json": {
                 "examples": {
                   "wait_timeout": {
-                    "summary": "The profile did not get into the state in time. Ask again.",
+                    "summary": "The profile or the run did not get into the state in time. Ask again.",
                     "value": {
                       "detail": "shop-1 is running after 60 seconds, not stopped or failed",
                       "code": "wait_timeout"
@@ -4355,6 +4355,1868 @@
         }
       }
     },
+    "/api/runs": {
+      "post": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Start a task",
+        "description": "An AI does the task in the browser of each profile, as **AI automation** in the window does: it reads the page, clicks, types and downloads, then checks the result. The answer comes at once with a run for each profile, wait for them with GET /api/runs/{run_id}/wait.\n\nThe same prompt is the same task: it shows up once in the window, and its next runs repeat the way of the last good one for less money. So put what changes into values, not into the text. Lists, passwords that the app makes and phone numbers come from a task of the window: start it by its name.",
+        "operationId": "startRuns",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRunsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new runs, one for each profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TaskRun"
+                  },
+                  "title": "Response Startruns"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`profile_not_found`: No profile has this id or name.\n\n`task_not_found`: AI automation has no task with this id or name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_not_found": {
+                    "summary": "No profile has this id or name.",
+                    "value": {
+                      "detail": "No profile shop-9: GET /api/profiles lists all, PUT /api/profiles/<name> makes one",
+                      "code": "profile_not_found"
+                    }
+                  },
+                  "task_not_found": {
+                    "summary": "AI automation has no task with this id or name.",
+                    "value": {
+                      "detail": "No task Check the balance: GET /api/tasks lists all",
+                      "code": "task_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`task_not_ready`: The task cannot start or go on: it lacks an AI, a model, a browser, a value or a line of a list. The text says which.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "task_not_ready": {
+                    "summary": "The task cannot start or go on: it lacks an AI, a model, a browser, a value or a line of a list. The text says which.",
+                    "value": {
+                      "detail": "{product} has no value in 1 of 2 runs",
+                      "code": "task_not_ready"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "List runs",
+        "description": "The runs from the window and from scripts, the newest first.",
+        "operationId": "listRuns",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only runs of this task, by its id or name.",
+              "title": "Task"
+            },
+            "description": "Only runs of this task, by its id or name."
+          },
+          {
+            "name": "batch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only runs of this start.",
+              "title": "Batch Id"
+            },
+            "description": "Only runs of this start."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/RunState"
+              },
+              "description": "Only runs in this state, or in one of several.",
+              "default": [],
+              "title": "Status"
+            },
+            "description": "Only runs in this state, or in one of several."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "description": "The newest ones.",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "The newest ones."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TaskRun"
+                  },
+                  "title": "Response Listruns"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`task_not_found`: AI automation has no task with this id or name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "task_not_found": {
+                    "summary": "AI automation has no task with this id or name.",
+                    "value": {
+                      "detail": "No task Check the balance: GET /api/tasks lists all",
+                      "code": "task_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Show a run",
+        "description": "Return one run.",
+        "operationId": "getRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id of the run.",
+              "examples": [
+                "1f3c9a7e"
+              ],
+              "title": "Run Id"
+            },
+            "description": "Id of the run."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`run_not_found`: No run has this id, or it is deleted.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "run_not_found": {
+                    "summary": "No run has this id, or it is deleted.",
+                    "value": {
+                      "detail": "No run 1f3c9a7e: GET /api/runs lists all",
+                      "code": "run_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Delete a run",
+        "description": "Stops the run and deletes it with its screenshots and files. The task keeps what it has learned.",
+        "operationId": "deleteRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id of the run.",
+              "examples": [
+                "1f3c9a7e"
+              ],
+              "title": "Run Id"
+            },
+            "description": "Id of the run."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The id of the deleted run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`run_not_found`: No run has this id, or it is deleted.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "run_not_found": {
+                    "summary": "No run has this id, or it is deleted.",
+                    "value": {
+                      "detail": "No run 1f3c9a7e: GET /api/runs lists all",
+                      "code": "run_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/wait": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Wait for a run",
+        "description": "Answers when the run has ended, asks something or stands because its AI answers nobody. After timeout_s seconds it is a 408: ask again.",
+        "operationId": "waitRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id of the run.",
+              "examples": [
+                "1f3c9a7e"
+              ],
+              "title": "Run Id"
+            },
+            "description": "Id of the run."
+          },
+          {
+            "name": "timeout_s",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 3600.0,
+              "minimum": 0.0,
+              "description": "How long to wait, at most an hour.",
+              "default": 60.0,
+              "title": "Timeout S"
+            },
+            "description": "How long to wait, at most an hour."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`run_not_found`: No run has this id, or it is deleted.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "run_not_found": {
+                    "summary": "No run has this id, or it is deleted.",
+                    "value": {
+                      "detail": "No run 1f3c9a7e: GET /api/runs lists all",
+                      "code": "run_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "`wait_timeout`: The profile or the run did not get into the state in time. Ask again.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "wait_timeout": {
+                    "summary": "The profile or the run did not get into the state in time. Ask again.",
+                    "value": {
+                      "detail": "shop-1 is running after 60 seconds, not stopped or failed",
+                      "code": "wait_timeout"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/answer": {
+      "post": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Answer a question",
+        "description": "A run asks for a code from an email, before it types a password on a site that the task does not name, before it rents a number for several profiles and when it has cost more than Settings allow. An answer to a question about money spends the money: let a person decide.",
+        "operationId": "answerRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id of the run.",
+              "examples": [
+                "1f3c9a7e"
+              ],
+              "title": "Run Id"
+            },
+            "description": "Id of the run."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The run, it goes on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`run_not_found`: No run has this id, or it is deleted.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "run_not_found": {
+                    "summary": "No run has this id, or it is deleted.",
+                    "value": {
+                      "detail": "No run 1f3c9a7e: GET /api/runs lists all",
+                      "code": "run_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`run_not_asking`: The run asks nothing now, or something else than before.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "run_not_asking": {
+                    "summary": "The run asks nothing now, or something else than before.",
+                    "value": {
+                      "detail": "The run 1f3c9a7e asks nothing now",
+                      "code": "run_not_asking"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/continue": {
+      "post": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Go on with a run",
+        "description": "Gives an ended run the next words: it goes on in its profile and knows what it has done. A paused one asks its AI again. Start the task with after_run=keep and the browser stays open between the two.",
+        "operationId": "continueRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id of the run.",
+              "examples": [
+                "1f3c9a7e"
+              ],
+              "title": "Run Id"
+            },
+            "description": "Id of the run."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ContinueRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The run, it works again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`run_not_found`: No run has this id, or it is deleted.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "run_not_found": {
+                    "summary": "No run has this id, or it is deleted.",
+                    "value": {
+                      "detail": "No run 1f3c9a7e: GET /api/runs lists all",
+                      "code": "run_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`run_not_ended`: The run still works or asks, only an ended one goes on with new words.\n\n`task_not_ready`: The task cannot start or go on: it lacks an AI, a model, a browser, a value or a line of a list. The text says which.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "run_not_ended": {
+                    "summary": "The run still works or asks, only an ended one goes on with new words.",
+                    "value": {
+                      "detail": "The run 1f3c9a7e has not ended: it is running",
+                      "code": "run_not_ended"
+                    }
+                  },
+                  "task_not_ready": {
+                    "summary": "The task cannot start or go on: it lacks an AI, a model, a browser, a value or a line of a list. The text says which.",
+                    "value": {
+                      "detail": "{product} has no value in 1 of 2 runs",
+                      "code": "task_not_ready"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/stop": {
+      "post": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Stop a run",
+        "description": "Stop a run, an ended one stays as it is.",
+        "operationId": "stopRun",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id of the run.",
+              "examples": [
+                "1f3c9a7e"
+              ],
+              "title": "Run Id"
+            },
+            "description": "Id of the run."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`run_not_found`: No run has this id, or it is deleted.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "run_not_found": {
+                    "summary": "No run has this id, or it is deleted.",
+                    "value": {
+                      "detail": "No run 1f3c9a7e: GET /api/runs lists all",
+                      "code": "run_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/steps": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "See what a run has done",
+        "description": "Each action with its outcome and screenshot, to see why it failed.",
+        "operationId": "listSteps",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id of the run.",
+              "examples": [
+                "1f3c9a7e"
+              ],
+              "title": "Run Id"
+            },
+            "description": "Id of the run."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lines of the run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RunStep"
+                  },
+                  "title": "Response Liststeps"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`run_not_found`: No run has this id, or it is deleted.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "run_not_found": {
+                    "summary": "No run has this id, or it is deleted.",
+                    "value": {
+                      "detail": "No run 1f3c9a7e: GET /api/runs lists all",
+                      "code": "run_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/values": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Read the values of a run",
+        "description": "What the run has typed for the names in braces: given values, a line of a list, a password that the app has made, a phone number. Passwords are in plain text.",
+        "operationId": "readValues",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id of the run.",
+              "examples": [
+                "1f3c9a7e"
+              ],
+              "title": "Run Id"
+            },
+            "description": "Id of the run."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The values by their names.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Readvalues"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`run_not_found`: No run has this id, or it is deleted.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "run_not_found": {
+                    "summary": "No run has this id, or it is deleted.",
+                    "value": {
+                      "detail": "No run 1f3c9a7e: GET /api/runs lists all",
+                      "code": "run_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/files/{name}": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Get a file of a run",
+        "description": "A file that the run has downloaded, as it is.",
+        "operationId": "getFile",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id of the run.",
+              "examples": [
+                "1f3c9a7e"
+              ],
+              "title": "Run Id"
+            },
+            "description": "Id of the run."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Name from files of the run.",
+              "examples": [
+                "invoice.pdf"
+              ],
+              "title": "Name"
+            },
+            "description": "Name from files of the run."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file."
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`run_not_found`: No run has this id, or it is deleted.\n\n`file_not_found`: The run has not downloaded a file with this name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "run_not_found": {
+                    "summary": "No run has this id, or it is deleted.",
+                    "value": {
+                      "detail": "No run 1f3c9a7e: GET /api/runs lists all",
+                      "code": "run_not_found"
+                    }
+                  },
+                  "file_not_found": {
+                    "summary": "The run has not downloaded a file with this name.",
+                    "value": {
+                      "detail": "The run 1f3c9a7e has no file report.pdf. It has: invoice.pdf",
+                      "code": "file_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "List tasks",
+        "description": "The tasks from the window and from scripts, the last used first.",
+        "operationId": "listTasks",
+        "responses": {
+          "200": {
+            "description": "The tasks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TaskSummary"
+                  },
+                  "type": "array",
+                  "title": "Response Listtasks"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                },
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{reference}": {
+      "delete": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Delete a task",
+        "description": "Stops its runs and deletes them too, with their results and files.",
+        "operationId": "deleteTask",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the task.",
+              "examples": [
+                "Check the balance"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the task."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The id of the deleted task.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedTask"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`task_not_found`: AI automation has no task with this id or name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "task_not_found": {
+                    "summary": "AI automation has no task with this id or name.",
+                    "value": {
+                      "detail": "No task Check the balance: GET /api/tasks lists all",
+                      "code": "task_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "List the connected AIs",
+        "description": "A person connects an AI in the window, its key never leaves the app.",
+        "operationId": "listAis",
+        "responses": {
+          "200": {
+            "description": "The AIs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiSummary"
+                  },
+                  "type": "array",
+                  "title": "Response Listais"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                },
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/info": {
       "get": {
         "tags": [
@@ -4716,6 +6578,96 @@
         "title": "AddedProxies",
         "description": "Answer of POST /api/proxies."
       },
+      "AfterRun": {
+        "type": "string",
+        "enum": [
+          "close",
+          "keep_unsuccessful",
+          "keep"
+        ],
+        "title": "AfterRun",
+        "description": "What becomes of a browser with a window that a run has started."
+      },
+      "AiSummary": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "OpenRouter"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "Its usual model."
+          },
+          "is_ready": {
+            "type": "boolean",
+            "title": "Is Ready",
+            "description": "It has a key and a model."
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why the runs of this AI stand now.",
+            "examples": [
+              "OpenRouter has no money left. Add money and press Go on."
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "model",
+          "is_ready",
+          "problem"
+        ],
+        "title": "AiSummary",
+        "description": "Connected AI, without its key."
+      },
+      "AnswerRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Text",
+            "description": "One of the ready answers, or own words.",
+            "examples": [
+              "Yes, go on"
+            ]
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number",
+            "description": "Number of the question. The answer to an earlier one is refused.",
+            "examples": [
+              1
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "AnswerRequest",
+        "description": "Body of POST /api/runs/{run_id}/answer."
+      },
       "AppInfo": {
         "properties": {
           "version": {
@@ -4887,6 +6839,24 @@
         "type": "object",
         "title": "CloneProfileRequest",
         "description": "Body of POST /api/profiles/{reference}/clone."
+      },
+      "ContinueRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Text",
+            "description": "What to do next, the AI knows what the run has done before.",
+            "default": "Go on",
+            "examples": [
+              "Now open the last order and tell its number"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ContinueRequest",
+        "description": "Body of POST /api/runs/{run_id}/continue."
       },
       "CookieFormat": {
         "type": "string",
@@ -5258,6 +7228,42 @@
         "title": "DeletedProxy",
         "description": "Answer of DELETE /api/proxies/{proxy_id}."
       },
+      "DeletedRun": {
+        "properties": {
+          "deleted": {
+            "type": "string",
+            "title": "Deleted",
+            "description": "Id of the deleted run.",
+            "examples": [
+              "1f3c9a7e"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "deleted"
+        ],
+        "title": "DeletedRun",
+        "description": "Answer of DELETE /api/runs/{run_id}."
+      },
+      "DeletedTask": {
+        "properties": {
+          "deleted": {
+            "type": "string",
+            "title": "Deleted",
+            "description": "Id of the deleted task.",
+            "examples": [
+              "c81e728d"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "deleted"
+        ],
+        "title": "DeletedTask",
+        "description": "Answer of DELETE /api/tasks/{reference}."
+      },
       "DeviceSummary": {
         "properties": {
           "name": {
@@ -5328,6 +7334,18 @@
         "title": "DeviceSummary",
         "description": "Device that a profile of abs can show."
       },
+      "EntryKind": {
+        "type": "string",
+        "enum": [
+          "person",
+          "step",
+          "note",
+          "question",
+          "result"
+        ],
+        "title": "EntryKind",
+        "description": "Who wrote a line of a run."
+      },
       "ErrorBody": {
         "properties": {
           "detail": {
@@ -5366,6 +7384,9 @@
           "not_local",
           "profile_not_found",
           "proxy_not_found",
+          "task_not_found",
+          "run_not_found",
+          "file_not_found",
           "path_not_found",
           "method_not_allowed",
           "profile_not_running",
@@ -5374,6 +7395,9 @@
           "open_elsewhere",
           "start_cancelled",
           "cookies_unreadable",
+          "task_not_ready",
+          "run_not_asking",
+          "run_not_ended",
           "wait_timeout",
           "proxy_busy",
           "proxy_in_use",
@@ -7363,6 +9387,118 @@
           }
         ]
       },
+      "RunQuestion": {
+        "properties": {
+          "number": {
+            "type": "integer",
+            "title": "Number",
+            "description": "Send it with the answer: the run can ask something else by then.",
+            "examples": [
+              1
+            ]
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "examples": [
+              "The site has sent a code by email. What is it?"
+            ]
+          },
+          "answers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Answers",
+            "description": "Ready answers of the window. Without them the AI reads any words.",
+            "examples": [
+              [
+                "Yes, go on",
+                "No"
+              ]
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "number",
+          "text",
+          "answers"
+        ],
+        "title": "RunQuestion",
+        "description": "Question that a run asks before it goes on."
+      },
+      "RunState": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "running",
+          "asking",
+          "paused",
+          "success",
+          "failed",
+          "unclear",
+          "stopped"
+        ],
+        "title": "RunState",
+        "description": "State of a run now, or its end."
+      },
+      "RunStep": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/EntryKind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "examples": [
+              "Click “Sign in”"
+            ]
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome",
+            "description": "What came out of an action."
+          },
+          "screenshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot",
+            "description": "Path of the picture in the app.",
+            "examples": [
+              "/run-pictures/1f3c9a7e/004.jpg"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "text",
+          "outcome",
+          "screenshot",
+          "created_at"
+        ],
+        "title": "RunStep",
+        "description": "Line of a run, with a screenshot when it is an action."
+      },
       "SaveCookiesRequest": {
         "properties": {
           "cookies": {
@@ -7660,6 +9796,158 @@
         "title": "SkippedCookie",
         "description": "Given cookie that is not in the profile."
       },
+      "StartRunsRequest": {
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "title": "Prompt",
+            "description": "What to do, in plain words, with the address of the site. A changing part goes in as {product} and into values: the same prompt is the same task, and its next runs take the way of the last good one.",
+            "default": "",
+            "examples": [
+              "Open https://shop.example and tell the price of {product}"
+            ]
+          },
+          "task": {
+            "type": "string",
+            "title": "Task",
+            "description": "Id or name of a task from the window, in place of prompt. It brings its profiles, values, lists and numbers, and a start from a script changes none of them.",
+            "default": "",
+            "examples": [
+              "Check the balance"
+            ]
+          },
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Profiles",
+            "description": "Names or ids of the profiles, a run for each. Without them the profiles of values_by_profile or of the task.",
+            "examples": [
+              [
+                "shop-1",
+                "shop-2"
+              ]
+            ]
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Values",
+            "description": "Values for the names in braces, the same in every profile. The AI gets one that is called password, token or key only by its name.",
+            "examples": [
+              {
+                "product": "desk lamp"
+              }
+            ]
+          },
+          "values_by_profile": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Values By Profile",
+            "description": "Values of single profiles, they go before values.",
+            "examples": [
+              {
+                "shop-1": {
+                  "product": "desk lamp"
+                },
+                "shop-2": {
+                  "product": "chair"
+                }
+              }
+            ]
+          },
+          "headless": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headless",
+            "description": "No window, for profiles on abs, on Linux for the other browsers too. Null: a window, or what the task says."
+          },
+          "ai": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai",
+            "description": "Name of an AI from GET /api/ai. Null: the one of the task, for a new prompt the last used one.",
+            "examples": [
+              "OpenRouter"
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "Model of the AI. Null: its usual one."
+          },
+          "parallel": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 50.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parallel",
+            "description": "Runs that work at once, the others wait. Null: 3, or what the task says."
+          },
+          "after_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AfterRun"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What becomes of a browser with a window that the run has started: close, keep_unsuccessful to look at a failure, keep to go on in the same tab. Null: close, or what the task says."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "StartRunsRequest",
+        "description": "Body of POST /api/runs.",
+        "examples": [
+          {
+            "profiles": [
+              "shop-1"
+            ],
+            "prompt": "Open https://shop.example and tell the price of {product}",
+            "values": {
+              "product": "desk lamp"
+            }
+          },
+          {
+            "task": "Check the balance"
+          }
+        ]
+      },
       "StateCookie": {
         "properties": {
           "name": {
@@ -7940,6 +10228,260 @@
         ],
         "title": "StorageState",
         "description": "Cookies of a profile, a script can give them to storage_state of Playwright."
+      },
+      "TaskRun": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id",
+            "examples": [
+              "1f3c9a7e"
+            ]
+          },
+          "batch_id": {
+            "type": "string",
+            "title": "Batch Id",
+            "description": "The runs of one start share it.",
+            "examples": [
+              "5b0d2c44"
+            ]
+          },
+          "task_id": {
+            "type": "string",
+            "title": "Task Id",
+            "examples": [
+              "c81e728d"
+            ]
+          },
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id",
+            "examples": [
+              "7d3a51c2"
+            ]
+          },
+          "profile": {
+            "type": "string",
+            "title": "Profile",
+            "description": "Name of the profile.",
+            "examples": [
+              "shop-1"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunState",
+            "description": "waiting and running go on by themselves. asking needs an answer. paused: the AI answers nobody until a person adds money or a key. success, failed, unclear and stopped are the end: the app has checked the result, unclear means that it cannot tell."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Why the run has ended so, or what it waits for.",
+            "examples": [
+              "The page of the product shows the price"
+            ]
+          },
+          "result": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Result",
+            "description": "What the task has asked for, by its name.",
+            "examples": [
+              {
+                "price": "24.90 €"
+              }
+            ]
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only with the status asking."
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Files",
+            "description": "Names of the files that the run has downloaded.",
+            "examples": [
+              [
+                "invoice.pdf"
+              ]
+            ]
+          },
+          "ai": {
+            "type": "string",
+            "title": "Ai",
+            "examples": [
+              "OpenRouter"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "exit_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Ip",
+            "examples": [
+              "203.0.113.7"
+            ]
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd",
+            "description": "Price of the AI, 0 for one that does not tell it.",
+            "examples": [
+              0.0012
+            ]
+          },
+          "duration_s": {
+            "type": "number",
+            "title": "Duration S",
+            "description": "Working time, without the waiting for an answer.",
+            "examples": [
+              23.4
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "batch_id",
+          "task_id",
+          "profile_id",
+          "profile",
+          "status",
+          "reason",
+          "result",
+          "question",
+          "files",
+          "ai",
+          "model",
+          "exit_ip",
+          "cost_usd",
+          "duration_s",
+          "created_at"
+        ],
+        "title": "TaskRun",
+        "description": "Run of a task in one profile."
+      },
+      "TaskSummary": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id",
+            "examples": [
+              "c81e728d"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Empty for a task without a name.",
+            "examples": [
+              "Check the balance"
+            ]
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt",
+            "examples": [
+              "Open https://shop.example and tell the price of {product}"
+            ]
+          },
+          "value_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Value Names",
+            "description": "Names in braces of the prompt.",
+            "examples": [
+              [
+                "product"
+              ]
+            ]
+          },
+          "profile_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Profile Ids",
+            "description": "Profiles of the task, empty for one that makes new profiles.",
+            "examples": [
+              [
+                "7d3a51c2"
+              ]
+            ]
+          },
+          "ai": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai",
+            "description": "Null: the AI is deleted.",
+            "examples": [
+              "OpenRouter"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "used_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Used At",
+            "description": "The last start."
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "name",
+          "prompt",
+          "value_names",
+          "profile_ids",
+          "ai",
+          "model",
+          "used_at"
+        ],
+        "title": "TaskSummary",
+        "description": "Task of AI automation, from the window or from a script."
       },
       "UpdateProfileRequest": {
         "properties": {
@@ -8414,6 +10956,10 @@
     {
       "name": "proxies",
       "description": "Add, check, rotate and delete saved proxies."
+    },
+    {
+      "name": "ai",
+      "description": "Give a task in plain words to an AI and read what it has found."
     },
     {
       "name": "app",

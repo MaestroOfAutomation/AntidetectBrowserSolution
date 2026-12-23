@@ -696,7 +696,8 @@ class GuiServer:
 
         # 'http://127.0.0.1:8188/cpd?proxy=http://user:pass@… not found' for a wrong path.
         logging.getLogger('nicegui').addFilter(self.cut_parameters)
-        LocalApi(self.manager).register(app=app, token=token)
+        api: LocalApi = LocalApi(manager=self.manager, ai=self.state.ai)
+        api.register(app=app, token=token)
         RunPictures(self.state.ai).register(app)
         app.on_shutdown(self.state.save_forms)
         app.on_shutdown(

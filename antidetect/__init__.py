@@ -1,5 +1,6 @@
 from loguru import logger
 
+from antidetect.ai.client import AiTaskError, AiTasks
 from antidetect.content import ContentMessage, add_content_script
 from antidetect.http_identity import HttpIdentity
 from antidetect.library import Antidetect, AsyncAntidetect
@@ -20,6 +21,8 @@ __version__ = '3.2.0'
 logger.disable('antidetect')
 
 __all__ = [
+    'AiTaskError',
+    'AiTasks',
     'Antidetect',
     'AsyncAntidetect',
     'BrowserKind',
