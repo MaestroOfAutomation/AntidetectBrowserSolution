@@ -29,7 +29,7 @@ PROFILE_COLUMNS: list[dict] = [
         'field': 'location_sort',
         'align': 'left',
         'sortable': True,
-        'headerStyle': 'width: 230px',
+        'headerStyle': 'width: 266px',
     },
     {
         'name': 'notes',
