@@ -24,6 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Changed
 
+- Extensions that programs of the computer add to Google Chrome do not get into new abs profiles. Profiles that you have
+  used before keep theirs.
 - On Windows the app offers no macOS and Linux devices: sites see through them there. A script that takes one gets a
   warning.
 - `antidetect create --proxy` and the library save the proxy before a new profile, so its device is one that is free on

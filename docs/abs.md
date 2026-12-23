@@ -352,12 +352,14 @@ browser, Chromium of patchright, is there for servers.
   green button and stretching by hand stop there. Full screen fills the monitor, and a page sees the size of the
   monitor then. When the screen of the profile is larger than your monitor, a popup stops at the edge of the
   monitor.
-- A site can offer to bind a login to the browser. abs answers only with
+- A site can offer to bind a login to the browser. On a Mac abs answers only with
   [`bound_keys`](#logins-bound-to-the-browser-experimental), and the key then lies unencrypted in the
-  profile folder.
+  profile folder. On Windows it lies in the TPM of the PC, and the login stays on that PC.
 - On a Mac the component updater, which brings Widevine and certificate lists, tells the update server of Google that it
   runs on a Mac with an Apple processor, also in a Windows or Linux profile: the server picks the files by that.
   The memory and the version of macOS in the request are those of the profile. Sites do not see this request.
+- Google can tell abs from Google Chrome. Chrome adds five headers, such as `x-browser-validation`, to its requests to
+  the sites of Google, reCAPTCHA among them, and abs does not. The other sites of our check got them from neither.
 - Speech recognition gives no text: the service of Google serves only Google Chrome.
 - A Google voice starts a long text later than in Google Chrome: abs makes the whole speech first.
 - After a click a page can start the download of the language model of Chrome, 3 to 4 GB through the proxy of the
