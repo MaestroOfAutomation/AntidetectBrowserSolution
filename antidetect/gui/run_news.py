@@ -80,16 +80,16 @@ class RunNews:
 
         return ids_by_batch
 
-    def _generate_question(self, runs: list[AiRun]) -> RunNotice:
+    def _generate_question(self, new_runs: list[AiRun], asking_count: int) -> RunNotice:
         """
         Generate the message about the newest question.
         """
         newest_run: AiRun = max(
-            runs,
+            new_runs,
             key=lambda run: run.entries[-1].created_at,
         )
         question: str = self.words.generate_text(newest_run)
-        if len(runs) == 1:
+        if asking_count == 1:
             return RunNotice(
                 title=f'{newest_run.profile_name} asks',
                 text=question,
@@ -98,7 +98,7 @@ class RunNews:
             )
 
         return RunNotice(
-            title=f'{len(runs)} runs need you',
+            title=f'{asking_count} runs need you',
             text=f'{newest_run.profile_name}: {question}',
             tag='asking',
             run_id=newest_run.run_id,
@@ -162,8 +162,17 @@ class RunNews:
         """
         notices: list[RunNotice] = []
         asking_runs: dict[str, AiRun] = self._list_asking()
-        if asking_runs.keys() - self.asking_ids:
-            notices.append(self._generate_question(list(asking_runs.values())))
+        new_runs: list[AiRun] = [
+            run
+            for key, run in asking_runs.items()
+            if key not in self.asking_ids
+        ]
+        if new_runs:
+            question: RunNotice = self._generate_question(
+                new_runs=new_runs,
+                asking_count=len(asking_runs),
+            )
+            notices.append(question)
         self.asking_ids = set(asking_runs)
 
         pause_by_key: dict[tuple[str, str], SourcePause] = self._list_pauses()

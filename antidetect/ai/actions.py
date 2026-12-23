@@ -990,7 +990,7 @@ class ActionRunner:
                     f'the whole page has no {action.text!r}: try other or fewer words',
                 )
 
-            if monotonic() > deadline:
+            if monotonic() >= deadline:
                 raise ActionError(
                     f'no {action.text!r} so far and the page goes on: find it once more to look '
                     'further down',
