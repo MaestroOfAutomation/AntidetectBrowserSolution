@@ -10,7 +10,6 @@ from nicegui import ui
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
-from antidetect.constants import ABS_APP_DIR
 from antidetect.gui.ai_settings import AiSettings
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.browser_field import BrowserDownload
@@ -270,7 +269,7 @@ class SettingsPage:
         try:
             await asyncio.to_thread(
                 self.installation.add_google_parts,
-                app_path=build.path / ABS_APP_DIR,
+                app_path=self.installation.determine_app_path(build.path),
                 chrome_path=chrome_path,
             )
 
@@ -284,12 +283,13 @@ class SettingsPage:
         Add what abs misses without the parts of Google Chrome.
         """
         parts: GoogleParts = self.installation.determine_google_parts(
-            build.path / ABS_APP_DIR,
+            self.installation.determine_app_path(build.path),
         )
         texts: list[str] = []
         if not parts.widevine_version:
             texts.append(WIDEVINE_MISSING_TEXT)
-        if not parts.has_model_library:
+        # The model library of Google Chrome fits abs on macOS only.
+        if not parts.has_model_library and sys.platform == 'darwin':
             major: str = build.version.split('.', maxsplit=1)[0]
             texts.append(MODEL_MISSING_TEXT.format(major=major))
         if not texts:

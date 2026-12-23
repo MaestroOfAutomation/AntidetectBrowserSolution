@@ -4,6 +4,7 @@ import json
 import lzma
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,7 @@ from antidetect.constants import (
     GITHUB_API_HEADERS,
     MODEL_LIBRARY_FILE,
     PACKAGE_NAME,
+    SANDBOX_SIDS,
     WIDEVINE_DIR,
 )
 from antidetect.structures import AbsBuild, AbsProgress, AbsRelease, GoogleParts
@@ -119,6 +121,13 @@ class AbsInstallation:
                 return candidate
 
         return None
+
+    @staticmethod
+    def determine_app_path(build_path: Path) -> Path:
+        """
+        Return the app of a build: its abs.app on macOS, the folder with chrome.exe on Windows.
+        """
+        return build_path / ABS_APP_DIR if sys.platform == 'darwin' else build_path
 
     def find_builds(self) -> list[AbsBuild]:
         """
@@ -360,8 +369,12 @@ class AbsInstallation:
     @staticmethod
     def _determine_libraries_path(app_path: Path) -> Path:
         """
-        Return the Libraries folder of the current version of the abs framework.
+        Return the folder with the parts of Google Chrome, 'Libraries' of the abs framework on macOS
+        and the app itself on Windows.
         """
+        if sys.platform != 'darwin':
+            return app_path
+
         framework_path: Path = app_path / ABS_FRAMEWORK_PATH
         version: str = (framework_path / 'Versions/Current').readlink().name
 
@@ -369,7 +382,7 @@ class AbsInstallation:
 
     def determine_google_parts(self, app_path: Path) -> GoogleParts:
         """
-        Return which parts of Google Chrome an abs.app has.
+        Return which parts of Google Chrome an app of abs has.
         """
         libraries_path: Path = self._determine_libraries_path(app_path)
         manifest_path: Path = libraries_path / WIDEVINE_DIR / 'manifest.json'
@@ -402,10 +415,77 @@ class AbsInstallation:
             if completed.returncode:
                 raise AbsInstallError(f'codesign failed on abs: {completed.stderr.strip()}')
 
+    @staticmethod
+    def _find_windows_widevine(chrome_path: str) -> Path | None:
+        """
+        Return the Widevine folder of the newest Google Chrome beside its chrome.exe on Windows.
+        """
+        # An update of Chrome adds a second folder: 'Application/159.0.8154.110/WidevineCdm'.
+        paths: list[Path] = [
+            path
+            for path in Path(chrome_path).parent.iterdir()
+            if re.fullmatch(r'\d+(\.\d+){3}', path.name)
+            and (path / WIDEVINE_DIR / 'manifest.json').is_file()
+        ]
+        if not paths:
+            return None
+
+        newest_path: Path = max(
+            paths,
+            key=lambda path: tuple(int(number) for number in path.name.split('.')),
+        )
+
+        return newest_path / WIDEVINE_DIR
+
+    def _add_windows_parts(
+        self,
+        app_path: Path,
+        chrome_path: str,
+    ) -> GoogleParts:
+        """
+        Copy Widevine of Google Chrome beside the chrome.exe of abs.
+        """
+        widevine_path: Path | None = self._find_windows_widevine(chrome_path)
+        if widevine_path:
+            shutil.copytree(
+                widevine_path,
+                app_path / WIDEVINE_DIR,
+                dirs_exist_ok=True,
+            )
+
+        return self.determine_google_parts(app_path)
+
+    @staticmethod
+    def _open_to_sandbox(app_path: Path):
+        """
+        Let the sandboxes of Chrome on Windows read the folder of abs, as its installer does.
+        """
+        rights: list[str] = [f'*{sid}:(OI)(CI)(RX)' for sid in SANDBOX_SIDS]
+        completed: subprocess.CompletedProcess = subprocess.run(
+            ['icacls', str(app_path), '/grant', *rights],
+            capture_output=True,
+            check=False,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+        )
+        if completed.returncode:
+            # A disk with FAT has no rights to give: abs runs from it, a site finds no PlayReady.
+            logger.warning(
+                'The sandbox got no rights on the folder of abs',
+                path=str(app_path),
+                code=completed.returncode,
+            )
+
     def add_google_parts(self, app_path: Path, chrome_path: str) -> GoogleParts:
         """
-        Copy Widevine and the on-device model library of Google Chrome into abs.app and sign it.
+        Copy Widevine of Google Chrome into abs, on macOS also copy the on-device model library and
+        sign abs.app.
         """
+        if sys.platform == 'win32':
+            return self._add_windows_parts(
+                app_path=app_path,
+                chrome_path=chrome_path,
+            )
+
         libraries_path: Path = self._determine_libraries_path(app_path)
         chrome_framework_path: Path = Path(chrome_path).parents[2] / CHROME_FRAMEWORK_PATH
         if not chrome_framework_path.is_dir():
@@ -468,10 +548,19 @@ class AbsInstallation:
     @staticmethod
     def is_in_use(folder_path: Path) -> bool:
         """
-        Check if a process runs from a folder, always False on Windows and True without ps.
+        Check if a process runs from a folder, True without ps.
         """
         if sys.platform == 'win32':
-            return False
+            # Windows does not open a running 'chrome.exe' for writing.
+            try:
+                with open(folder_path / ABS_BINARY_BY_PLATFORM['win32'], 'r+b'):
+                    return False
+
+            except FileNotFoundError:
+                return False
+
+            except OSError:
+                return True
 
         try:
             # Trap: without '-ww' ps of Linux cuts each line at the width in COLUMNS.
@@ -531,9 +620,15 @@ class AbsInstallation:
             self._start_stage(stage='Unpacking')
             self._extract(archive_path=archive_path, partial_path=partial_path)
             content_path: Path = self._find_content(partial_path)
-            if sys.platform == 'darwin' and chrome_path:
+            app_path: Path = self.determine_app_path(content_path)
+            if chrome_path:
                 self._start_stage(stage='Adding Widevine from Google Chrome')
-                self.add_google_parts(app_path=content_path / ABS_APP_DIR, chrome_path=chrome_path)
+                self.add_google_parts(
+                    app_path=app_path,
+                    chrome_path=chrome_path,
+                )
+            if sys.platform == 'win32':
+                self._open_to_sandbox(app_path)
             shutil.rmtree(build_path, ignore_errors=True)
             content_path.rename(build_path)
 

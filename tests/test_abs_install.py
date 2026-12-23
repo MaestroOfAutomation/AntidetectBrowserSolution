@@ -214,6 +214,110 @@ def test_google_parts_other_major_skip_model(installation: AbsInstallation, tmp_
     assert not parts.has_model_library
 
 
+@pytest.fixture
+def windows_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AbsInstallation:
+    """Установка abs во временную папку, как на ПК с Windows."""
+    monkeypatch.setattr(abs_install.sys, 'platform', 'win32')
+    monkeypatch.setattr(abs_install.platform, 'machine', lambda: 'AMD64')
+    monkeypatch.setattr(abs_install, 'ABS_INSTALL_PATH', tmp_path / 'abs')
+
+    return AbsInstallation()
+
+
+@pytest.fixture
+def opened_folders(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Права для песочницы подменены: icacls есть только на Windows."""
+    opened: list[Path] = []
+    monkeypatch.setattr(AbsInstallation, '_open_to_sandbox', staticmethod(opened.append))
+
+    return opened
+
+
+def make_windows_archive(path: Path) -> Path:
+    """Архив для Windows: chrome.exe и его файлы в верхней папке."""
+    top = f'abs-{VERSION}-windows-x64'
+    archive_path = path / f'{top}.tar.xz'
+    with tarfile.open(archive_path, mode='w:xz') as archive:
+        add_file(archive, f'{top}/chrome.exe', b'abs')
+        add_file(archive, f'{top}/{VERSION}.manifest')
+        add_file(archive, f'{top}/locales/en-US.pak')
+
+    return archive_path
+
+
+def make_windows_chrome(path: Path, versions: tuple[str, ...]) -> str:
+    """Google Chrome для Windows: папка на каждую версию, после обновления их две."""
+    folder = path / 'Google/Chrome/Application'
+    for version in versions:
+        widevine = folder / version / 'WidevineCdm'
+        widevine.mkdir(parents=True)
+        (widevine / 'manifest.json').write_text(json.dumps({'version': f'4.{version}'}))
+    (folder / 'chrome.exe').write_bytes(b'chrome')
+
+    return str(folder / 'chrome.exe')
+
+
+def test_windows_install_adds_widevine(
+    windows_installation: AbsInstallation,
+    tmp_path: Path,
+    opened_folders: list[Path],
+):
+    """На Windows Widevine берётся из новейшей версии Chrome и ложится рядом с chrome.exe, папка открыта песочнице."""
+    archive_path = make_windows_archive(tmp_path)
+    build = windows_installation.install_archive(
+        archive_path=archive_path,
+        version=windows_installation.determine_archive_version(archive_path),
+        chrome_path=make_windows_chrome(tmp_path, versions=('159.0.8154.99', '159.0.8154.110')),
+    )
+    assert build.binary_path == build.path / 'chrome.exe'
+    assert (build.path / 'locales/en-US.pak').is_file()
+    parts = windows_installation.determine_google_parts(windows_installation.determine_app_path(build.path))
+    assert parts.widevine_version == '4.159.0.8154.110'
+    assert len(opened_folders) == 1
+
+
+def test_windows_install_without_chrome(
+    windows_installation: AbsInstallation,
+    tmp_path: Path,
+    opened_folders: list[Path],
+):
+    """Без Google Chrome abs ставится без Widevine, права песочнице всё равно нужны."""
+    build = windows_installation.install_archive(
+        archive_path=make_windows_archive(tmp_path),
+        version=VERSION,
+        chrome_path=None,
+    )
+    parts = windows_installation.determine_google_parts(windows_installation.determine_app_path(build.path))
+    assert parts.widevine_version is None
+    assert len(opened_folders) == 1
+
+
+def test_windows_own_abs_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Версию abs из папки в настройках говорит файл рядом с chrome.exe: Info.plist на Windows нет."""
+    monkeypatch.setattr(abs_install.sys, 'platform', 'win32')
+    monkeypatch.setattr(abs_install, 'ABS_INSTALL_PATH', tmp_path / 'abs')
+    (tmp_path / 'own').mkdir()
+    (tmp_path / 'own/chrome.exe').write_bytes(b'abs')
+    setup = ChromeSetup(Settings(abs_path=str(tmp_path / 'own')))
+    assert setup.find_browser_version(BrowserKind.ABS) is None
+    (tmp_path / 'own/159.0.8154.113.manifest').touch()
+    assert setup.find_browser_version(BrowserKind.ABS) == '159.0.8154.113'
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows keeps the file of a running program')
+def test_windows_running_build(tmp_path: Path):
+    """Файл работающей программы Windows не даёт открыть на запись: такую сборку не трогают."""
+    binary_path = tmp_path / 'chrome.exe'
+    shutil.copy2(Path(os.environ['SYSTEMROOT']) / 'System32/timeout.exe', binary_path)
+    assert not AbsInstallation.is_in_use(tmp_path)
+    with subprocess.Popen([binary_path, '/T', '30'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as process:
+        try:
+            assert process.poll() is not None or AbsInstallation.is_in_use(tmp_path)
+        finally:
+            process.kill()
+    assert not AbsInstallation.is_in_use(tmp_path / 'missing')
+
+
 def test_old_builds_keep_previous(installation: AbsInstallation):
     """После установки остаются новая сборка и прошлая, которая ещё может работать в открытом профиле."""
     for version in ('158.0.8127.100', '158.0.8127.108', '158.0.8127.120'):

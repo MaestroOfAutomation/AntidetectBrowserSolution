@@ -15,7 +15,6 @@ from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
 from antidetect.constants import (
-    ABS_APP_DIR,
     APP_TITLE,
     BOUND_LOGINS_TEXT,
     BROWSERS_PATH_ENV,
@@ -647,12 +646,14 @@ class Cli:
         Write a build of abs with the parts of Google Chrome it has.
         """
         self.write(f'{"abs":<10} {build.version}  {build.binary_path}')
+        parts: GoogleParts = installation.determine_google_parts(
+            installation.determine_app_path(build.path),
+        )
+        widevine: str = parts.widevine_version or 'missing: install Google Chrome, run abs install'
+        self.write(f'{"widevine":<10} {widevine}')
         if sys.platform != 'darwin':
             return
 
-        parts: GoogleParts = installation.determine_google_parts(build.path / ABS_APP_DIR)
-        widevine: str = parts.widevine_version or 'missing: install Google Chrome, run abs install'
-        self.write(f'{"widevine":<10} {widevine}')
         model_library: str = 'from Google Chrome' if parts.has_model_library else 'missing'
         self.write(f'{"ai library":<10} {model_library}')
 
@@ -665,12 +666,13 @@ class Cli:
         """
         Copy the parts of Google Chrome that a build misses.
         """
-        app_path: Path = build.path / ABS_APP_DIR
-        if sys.platform != 'darwin' or not chrome_path:
+        app_path: Path = installation.determine_app_path(build.path)
+        if not chrome_path:
             return
 
         parts: GoogleParts = installation.determine_google_parts(app_path)
-        if parts.widevine_version and parts.has_model_library:
+        has_library: bool = parts.has_model_library or sys.platform != 'darwin'
+        if parts.widevine_version and has_library:
             return
 
         await asyncio.to_thread(

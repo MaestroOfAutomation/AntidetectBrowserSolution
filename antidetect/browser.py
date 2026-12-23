@@ -408,11 +408,28 @@ class ChromeSetup:
 
         return plistlib.loads(info_path.read_bytes())
 
+    @staticmethod
+    def _find_manifest_version(binary_path: Path) -> str | None:
+        """
+        Find the version of an abs on Windows in the name of the file beside its chrome.exe:
+        '159.0.8154.113.manifest'.
+        """
+        versions: list[str] = [
+            path.stem
+            for path in binary_path.parent.glob('*.manifest')
+            if AbsInstallation.parse_version(path.stem)
+        ]
+
+        return max(versions, key=AbsInstallation.parse_version, default=None)
+
     def _find_app_version(self, binary_path: Path) -> tuple[int, ...] | None:
         """
         Find the version of an abs.app that the app did not unpack itself, None for a binary or a
         script outside an abs.app.
         """
+        if sys.platform == 'win32':
+            return AbsInstallation.parse_version(self._find_manifest_version(binary_path) or '')
+
         try:
             app_info: dict[str, JsonValue] = self._read_app_info(binary_path)
 
@@ -451,6 +468,13 @@ class ChromeSetup:
         build: AbsBuild | None = AbsInstallation().find_newest_build()
         if build and not self.settings.abs_path:
             return build.version
+
+        if sys.platform == 'win32':
+            abs_path: str | None = self.find_abs_path()
+            if not abs_path:
+                return None
+
+            return self._find_manifest_version(Path(abs_path))
 
         try:
             return str(

@@ -1233,9 +1233,11 @@ ABS_TAG_PREFIX = 'abs-'
 ABS_ARCHIVE_SUFFIX = '.tar.xz'
 ABS_TARGET_BY_SYSTEM: dict[tuple[str, str], str] = {
     ('darwin', 'arm64'): 'macos-arm64',
+    ('win32', 'AMD64'): 'windows-x64',
 }
 ABS_BINARY_BY_PLATFORM: dict[str, str] = {
     'darwin': 'abs.app/Contents/MacOS/abs',
+    'win32': 'chrome.exe',
 }
 ABS_APP_DIR = 'abs.app'
 ABS_APP_BINARY = 'Contents/MacOS/abs'
@@ -1243,6 +1245,15 @@ ABS_FRAMEWORK_PATH = 'Contents/Frameworks/abs Framework.framework'
 CHROME_FRAMEWORK_PATH = 'Contents/Frameworks/Google Chrome Framework.framework'
 WIDEVINE_DIR = 'WidevineCdm'
 MODEL_LIBRARY_FILE = 'liboptimization_guide_internal.dylib'
+# The rights that the installer of Chrome gives its folder on Windows: chromeInstallFiles and
+# lpacChromeInstallFiles. The process of protected video runs in a sandbox that reads nothing else,
+# without them a page finds no PlayReady, which Chrome on Windows 11 has.
+SANDBOX_SIDS: tuple[str, ...] = (
+    'S-1-15-3-1024-3424233489-972189580-2057154623-747635277-1604371224-316187997-3786583170-'
+    '1043257646',
+    'S-1-15-3-1024-2302894289-466761758-1166120688-1039016420-2430351297-4240214049-4028510897-'
+    '3317428798',
+)
 GITHUB_API_HEADERS: dict[str, str] = {
     'Accept': 'application/vnd.github+json',
     'User-Agent': PACKAGE_NAME,
