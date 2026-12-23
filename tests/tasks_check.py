@@ -182,12 +182,14 @@ class TasksCheck:
 
         return [line for line in lines if '--type=' not in line and '--user-data-dir=' in line]
 
+    def list_profiles(self, field_name: str) -> list[str]:
+        """Спрашивает у приложения одно поле всех профилей."""
+        with urllib.request.urlopen(f'{self.app.url}/api/profiles', timeout=5.0) as response:
+            return [profile[field_name] for profile in json.load(response)]
+
     def is_closed(self) -> bool:
         """Говорит, что оба профиля закрыты: и по словам приложения, и по процессам."""
-        with urllib.request.urlopen(f'{self.app.url}/api/profiles', timeout=5.0) as response:
-            statuses = [profile['status'] for profile in json.load(response)]
-
-        return statuses == ['stopped'] * 2 and not self.find_browsers()
+        return self.list_profiles('status') == ['stopped'] * 2 and not self.find_browsers()
 
     @staticmethod
     async def pick(page: Page, title: str, option: str):
@@ -230,6 +232,8 @@ class TasksCheck:
             await page.get_by_label(f'List for {name}').wait_for()
             # Форма ещё полсекунды рисует поля заново, щелчок по прежним пропал бы.
             await page.wait_for_timeout(1_000)
+        await page.get_by_label('Name of the profiles').fill('Shop')
+        await page.get_by_role('button', name='{email}', exact=True).click()
         await page.get_by_label('photo, New 1', exact=True).fill(str(self.photo_path))
         await page.get_by_role('button', name='Put the first photo into all rows').click()
         await self.pick(page, title='Browser', option=BROWSER_TITLES[self.browser])
@@ -312,6 +316,8 @@ class TasksCheck:
         # Приложение закрывает браузер после успеха само.
         await self.wait_until('both browsers are closed', self.is_closed)
         self.check_logins()
+        names = sorted(self.list_profiles('name'))
+        self.expect('emails in the names', names == [f'Shop {email}' for email in PASSWORD_BY_EMAIL], names)
         self.check_pictures()
         await self.check_results(page)
 

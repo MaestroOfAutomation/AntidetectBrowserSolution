@@ -9,6 +9,7 @@ from antidetect.ai.cells import CellReader
 from antidetect.ai.constants import NEW_PROFILE_LIMIT
 from antidetect.ai.five_sim import FiveSimError
 from antidetect.ai.model import ModelError
+from antidetect.ai.profile_maker import ProfileMaker
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import (
     AfterRun,
@@ -80,10 +81,12 @@ class ValueFields:
         list_row_ids: Callable[[], list[str]],
         on_new_list: Callable[[], object],
         on_cells: Callable[[], object],
+        on_kind: Callable[[], object],
     ):
         self.service: AiService = service
         self.list_row_ids: Callable[[], list[str]] = list_row_ids
         self.on_new_list: Callable[[], object] = on_new_list
+        self.on_kind: Callable[[], object] = on_kind
         self.number_panel: NumberPanel = NumberPanel(service=service, on_choose=self._take_number)
         self.table: ValueTable = ValueTable(
             store=store,
@@ -153,6 +156,7 @@ class ValueFields:
         elif kind is ValueKind.CODE:
             self._pair_value(kind=ValueKind.NUMBER, name_pattern=PHONE_NAME_PATTERN)
         self.refresh()
+        self.on_kind()
         if kind is ValueKind.NUMBER and not self.task.number.is_complete:
             self._open_panel()
 
@@ -566,6 +570,7 @@ class PlaceFields:
     def __init__(self, state: GuiState, on_change: Callable[[], object]):
         self.state: GuiState = state
         self.store: Store = state.manager.store
+        self.maker: ProfileMaker = state.ai.profile_maker
         self.on_change: Callable[[], object] = on_change
         self.proxy_actions: ProxyActions = ProxyActions(state)
         self.task: AiTask = AiTask()
@@ -577,6 +582,9 @@ class PlaceFields:
         )
         self.shown_state: tuple[object, ...] = ()
         self.box: ui.element | None = None
+        self.name_input: ui.input | None = None
+        self.names_box: ui.element | None = None
+        self.name_label: ui.label | None = None
 
     def _change(self, changes: dict[str, object]):
         """
@@ -591,6 +599,44 @@ class PlaceFields:
         """
         if event.value and 1 <= event.value <= NEW_PROFILE_LIMIT:
             self._change({'count': int(event.value)})
+
+    def _add_to_name(self, name: str):
+        """
+        Put a value of the task at the end of the name.
+        """
+        template: str = self.task.new_profiles.name.rstrip()
+        self.name_input.set_value(f'{template} {{{name}}}'.lstrip())
+
+    def show_names(self):
+        """
+        Offer the values of the task for the name of the new profiles and show a wrong one.
+        """
+        if not self.task.uses_new_profiles:
+            return
+
+        problem: str | None = self.maker.find_name_problem(self.task)
+        self.name_label.set_text(problem or '')
+        names: list[str] = [
+            name
+            for name in self.maker.list_name_values(self.task)
+            if f'{{{name}}}' not in self.task.new_profiles.name
+        ]
+        self.names_box.clear()
+        self.names_box.set_visibility(bool(names))
+        with self.names_box:
+            ui.label('Add to the name:').classes('hint')
+            for name in names:
+                Buttons.link(
+                    f'{{{name}}}',
+                    on_click=partial(self._add_to_name, name),
+                )
+
+    def _set_name(self, event: ValueChangeEventArguments):
+        """
+        Remember how the new profiles are called.
+        """
+        self._change({'name': event.value or ''})
+        self.show_names()
 
     def _set_profiles(self, event: ValueChangeEventArguments):
         """
@@ -695,12 +741,15 @@ class PlaceFields:
                 )
                 count_input.props('outlined dense').classes('ai-number')
                 PropertySheet.name_control(count_input, 'How many profiles')
-                name_input: ui.input = ui.input(
+                self.name_input = ui.input(
                     value=plan.name,
-                    on_change=lambda event: self._change({'name': event.value or ''}),
+                    on_change=self._set_name,
                 )
-                name_input.props('outlined dense prefix=Name')
-                PropertySheet.name_control(name_input, 'Name of the profiles')
+                self.name_input.props('outlined dense prefix=Name')
+                PropertySheet.name_control(self.name_input, 'Name of the profiles')
+            self.name_label = ui.label().classes('hint warn')
+            self.names_box = ui.element('div').classes('sheet-line tag-links')
+            self.show_names()
             ui.label(NEW_PROFILES_HINT).classes('hint')
             self._add_past_profiles()
         with PropertySheet.add_row('Browser'), ui.element('div').classes('typed-line'):
@@ -847,14 +896,18 @@ class TaskForm:
             service=state.ai,
             on_change=self._set_ai,
         )
+        self.places: PlaceFields = PlaceFields(
+            state=state,
+            on_change=self._show_runs,
+        )
         self.values: ValueFields = ValueFields(
             service=state.ai,
             store=self.store,
             list_row_ids=self.list_row_ids,
             on_new_list=on_new_list,
             on_cells=self._take_cells,
+            on_kind=self.places.show_names,
         )
-        self.places: PlaceFields = PlaceFields(state=state, on_change=self._show_runs)
         self.plan: PlanFields = PlanFields(state.ai)
         self.task: AiTask = AiTask()
         self.left_out_ids: Sequence[str] = ()
@@ -890,6 +943,13 @@ class TaskForm:
         """
         tasks: list[AiTask] = self.service.list_tasks()
         if tasks:
+            plan: NewProfiles = tasks[0].new_profiles
+            # The text of the new task has no '{email}' yet.
+            name: str = ProfileMaker.fill_name(
+                template=plan.name,
+                text_by_name={},
+            )
+
             return AiTask(
                 number=tasks[0].number.model_copy(),
                 source_id=tasks[0].source_id,
@@ -898,7 +958,7 @@ class TaskForm:
                 is_headless=tasks[0].is_headless,
                 after_run=tasks[0].after_run,
                 uses_new_profiles=tasks[0].uses_new_profiles,
-                new_profiles=tasks[0].new_profiles.model_copy(update={'count': 1}),
+                new_profiles=plan.model_copy(update={'count': 1, 'name': name}),
             )
 
         return AiTask(
@@ -1095,6 +1155,7 @@ class TaskForm:
         """
         self.task.prompt = event.value or ''
         self.values.refresh()
+        self.places.show_names()
         self._show_prompt_hints()
 
     def _take_example(self, example: TaskExample):

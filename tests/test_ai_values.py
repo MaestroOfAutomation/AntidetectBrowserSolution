@@ -28,7 +28,12 @@ from antidetect.ai.value_maker import PasswordMaker, ValueMaker
 from antidetect.browser import ChromeSetup
 from antidetect.manager import ProfileManager
 from antidetect.proxy_family import ProxyFamilies
-from antidetect.structures import AiSource, BrowserKind, FingerprintPlatform
+from antidetect.structures import (
+    AiSource,
+    BrowserKind,
+    FingerprintPlatform,
+    Profile,
+)
 from tests.family_tools import add_children, add_parent
 
 WHOLE = LineFormat(separator='', part_count=1)
@@ -357,6 +362,93 @@ async def test_new_profiles_get_own_ports(tmp_path: Path):
     with pytest.raises(NewProfilesError, match='0 free ports for 2'):
         await maker.make(plan)
     assert len(store.profile_by_id) == 3
+
+
+@pytest.mark.parametrize(('template', 'text_by_name', 'name'), [
+    ('testreg {email}', {'email': 'ann@mail.example'}, 'testreg ann@mail.example'),
+    ('testreg-{email}', {}, 'testreg'),
+    ('{city} / {phone}', {'city': 'Berlin'}, 'Berlin'),
+    ('{city}', {}, 'Profile'),
+    ('  Shop  (test). ', {'city': 'Berlin'}, 'Shop (test).'),
+    ('{address}', {'address': '7 New Lane\nLondon'}, '7 New Lane London'),
+    ('{story}', {'story': 'word ' * 40}, ('word ' * 16).strip()),
+])
+def test_name_takes_known_values(template: str, text_by_name: dict[str, str], name: str):
+    """Значения встают в имя профиля, вместо неизвестных не остаётся ни скобок, ни висячего дефиса."""
+    assert ProfileMaker.fill_name(template=template, text_by_name=text_by_name) == name
+
+
+@pytest.mark.parametrize(('template', 'problem'), [
+    ('Shop', None),
+    ('testreg {email} {phone}', None),
+    ('testreg {mail}', 'The name of the profiles has {mail}, the text of the task does not'),
+    ('testreg {password}', '{password} cannot be in the name'),
+    ('testreg {pin}', '{pin} cannot be in the name'),
+    ('testreg {code}', '{code} cannot be in the name'),
+])
+def test_name_shows_no_secret(service: AiService, template: str, problem: str | None):
+    """Пароля, PIN и кода из сообщения в имени профиля не бывает: имя видно в таблице и в журнале."""
+    task = AiTask(
+        prompt='Sign up with {email}, {phone}, {code}, {password} and {pin}',
+        source_by_name={
+            'phone': ValueSource(kind=ValueKind.NUMBER),
+            'code': ValueSource(kind=ValueKind.CODE),
+            'password': ValueSource(kind=ValueKind.PASSWORD),
+        },
+        new_profiles=NewProfiles(name=template),
+    )
+    assert service.profile_maker.list_name_values(task) == ['email', 'phone']
+    found = service.profile_maker.find_name_problem(task)
+    assert found == problem if problem is None else problem in found
+
+
+async def test_new_profile_is_named_by_values(service: AiService):
+    """До своей очереди имя короткое, потом с почтой. Прогон ничего не сделал: почта ушла и из имени."""
+    store = service.manager.store
+    plan = NewProfiles(count=3, name='testreg {email}', browser=BrowserKind.CHROMIUM)
+    task = AiTask(prompt='Sign up with {email}', uses_new_profiles=True, new_profiles=plan)
+    service.save_task(task)
+    runs = [
+        AiRun(
+            task_id=task.task_id,
+            profile_id=profile_id,
+            profile_name=store.get_profile(profile_id).name,
+            name_template=plan.name,
+            model='m',
+            source_by_name={'email': ValueSource(kind=ValueKind.LIST, list_name='emails')},
+            entries=[RunEntry(kind=EntryKind.PERSON, text=task.prompt)],
+        )
+        for profile_id in await service.profile_maker.make(plan)
+    ]
+
+    def list_names() -> list[str]:
+        assert all(run.profile_name == store.get_profile(run.profile_id).name for run in runs[:2])
+
+        return [store.get_profile(run.profile_id).name for run in runs]
+
+    assert list_names() == ['testreg 1', 'testreg 2', 'testreg 3']
+    store.update_profile(profile_id=runs[2].profile_id, changes={'name': 'Mine'})
+    for _ in range(2):
+        for run in runs:
+            run.text_by_name = {'email': 'ann@mail.example'}
+            service.profile_maker.rename(run)
+        assert list_names() == ['testreg ann@mail.example', 'testreg ann@mail.example 2', 'Mine']
+    service._fail(run=runs[0], status=RunStatus.FAILED, text='The proxy does not work')
+    assert list_names() == ['testreg 4', 'testreg ann@mail.example 2', 'Mine']
+
+
+def test_own_profile_keeps_its_name(service: AiService):
+    """Прогон в профиле человека не трогает его имя, прогоны прошлых версий тоже."""
+    profile = service.manager.store.save_profile(Profile(name='ann'))
+    run = AiRun(
+        task_id='t',
+        profile_id=profile.profile_id,
+        profile_name='ann',
+        model='m',
+        text_by_name={'email': 'ann@mail.example'},
+    )
+    service.profile_maker.rename(run)
+    assert service.manager.store.get_profile(profile.profile_id).name == run.profile_name == 'ann'
 
 
 @pytest.mark.parametrize(('browser', 'reason'), [

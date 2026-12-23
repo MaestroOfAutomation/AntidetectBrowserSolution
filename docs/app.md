@@ -343,6 +343,8 @@ value that the AI has copied by hand with a slip is not typed at all.
 
 **My profiles** runs the task once in each profile that you pick. **New profiles** makes them for the task: how many,
 the browser, the system that sites see and a proxy. A range of ports or a login with a session id gives each its own IP.
+The name can have values of the task: `Shop {email}` becomes *Shop ann@mail.example* as soon as the run has its email.
+Passwords and codes stay out of it.
 
 **At once** is how many run at the same time, for all tasks together. A run that waits for you gives its place to the
 next one. A profile does one task at a time: the run of another task in it waits and says for which one.

@@ -16,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Voices, microphone and speakers of a Windows profile follow its language on Windows too.
 - **New IP** beside the IP in the table of profiles, for each profile whose proxy can change it. An open profile takes the
   new IP after a restart, its row has the button for it.
+- **Values of a task in the names of its new profiles.** `Shop {email}` gives *Shop ann@mail.example*, any text and any value
+  of the task but passwords and codes. The form offers them under the name.
 - A warning when a site can tell the chosen device from your PC, in the profile and at each start.
 - A warning when Smart App Control of Windows is on, in `install.ps1`, in **Settings** and in `antidetect abs install`. It can
   block the app and abs, they have no signature.
