@@ -116,15 +116,22 @@ computer. Paying by card is [not safe yet](#limits).
 **From your scripts too.** Playwright does what never changes, the AI does the rest in the same profile:
 
 ```python
+import asyncio
+
 from antidetect import AiTasks
 
-async with AiTasks() as ai:  # the open app, any language can call its API
-    run = await ai.run(
-        profile='shop-1',
-        prompt='Open https://shop.example and tell the price of {product}',
-        values={'product': 'desk lamp'},
-    )
-    print(run.status, run.result)  # success {'price': '24.90 €'}
+
+async def main():
+    async with AiTasks() as ai:  # the open app, any language can call its API
+        run = await ai.run(
+            profile='shop-1',
+            prompt='Open https://shop.example and tell the price of {product}',
+            values={'product': 'desk lamp'},
+        )
+        print(run.status, run.result)  # success {'price': '24.90 €'}
+
+
+asyncio.run(main())
 ```
 
 How to start many, answer questions and get files:
