@@ -2047,7 +2047,7 @@ SOCKS_ADDRESS_DOMAIN = 3
 SOCKS_ADDRESS_IPV6 = 4
 HTTPS_PORT = 443
 TLS_HANDSHAKE = 22
-# Change of cipher, alert, handshake, data.
+# A record of TLS begins with b'\x14', b'\x15', b'\x16' or b'\x17'.
 TLS_RECORD_TYPES: frozenset[int] = frozenset({20, 21, 22, 23})
 # ProxyEmpire gives a tunnel to another home when the first one has not opened it for 2 seconds. A
 # part of them goes for the way to the gateway.

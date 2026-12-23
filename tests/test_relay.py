@@ -346,7 +346,7 @@ async def ask_sites(relay: SocksRelay, count: int, port: int = 443) -> list[asyn
     # Прокси без сессии открывает всё сразу.
     (False, False, 443, [100]),
 ])
-async def test_session_opens_sites_in_turn(keeps_ip: bool, is_slow: bool, port: int, waves: list[int]):
+async def test_session_opens_sites_by_queue(keeps_ip: bool, is_slow: bool, port: int, waves: list[int]):
     """Страница просит много сайтов разом: сколько из них одновременно ждут ответа через один дом."""
     home = FakeHome()
     relay = await home.start(keeps_ip=keeps_ip)

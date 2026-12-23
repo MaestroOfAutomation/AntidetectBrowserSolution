@@ -487,7 +487,7 @@ class StartPage:
 
     def show_stop(self, session: BrowserSession):
         """
-        Tell the person at the window why the pages do not load.
+        Show the person at the window why the pages do not load.
         """
         asyncio.create_task(self._open_stop_tab(session))
 

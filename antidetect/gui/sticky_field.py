@@ -377,7 +377,8 @@ class StickyField:
         """
         Let the stopped pages go on with the new IP.
         """
-        await self.state.manager.accept_exit(self.state_line.get_profile().profile_id)
+        profile: Profile = self.state_line.get_profile()
+        await self.state.manager.accept_exit(profile.profile_id)
         self.refresh()
 
     async def renew(self):

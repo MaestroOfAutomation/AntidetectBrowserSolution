@@ -3,7 +3,6 @@ import hashlib
 import re
 import time
 from collections.abc import Callable
-from contextlib import suppress
 from fnmatch import fnmatch
 from functools import lru_cache, partial
 from ipaddress import ip_address
@@ -955,9 +954,12 @@ class ExitWatcher:
         if age_s > self.stale_s and not self.failure_count:
             self.is_exit_known.clear()
         if not self.pages_stopped:
-            with suppress(TimeoutError):
+            try:
                 async with asyncio.timeout(self.hold_s):
                     await self.is_exit_known.wait()
+
+            except TimeoutError:
+                logger.debug('Exit IP not known in time', profile=self.plan.profile.name)
 
         return not self.pages_stopped
 
@@ -982,9 +984,13 @@ class ExitWatcher:
         """
         interval_s: float = min(self.interval_s, self.first_interval_s)
         while not self.session.closed.is_set():
-            with suppress(TimeoutError):
+            try:
                 async with asyncio.timeout(interval_s):
                     await self.is_look_wanted.wait()
+
+            except TimeoutError:
+                pass
+
             interval_s = self.interval_s
             try:
                 if await self.check():
