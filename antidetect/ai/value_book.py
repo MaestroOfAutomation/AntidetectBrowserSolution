@@ -120,6 +120,9 @@ class ValueBook:
             if letters.isdigit():
                 # A PIN is no part of a price or of the number of an order.
                 pattern = rf'(?<!\d){pattern}(?!\d)'
+            elif len(letters) < 8 and letters.isalpha():
+                # The password 'test' is no part of 'latest'.
+                pattern = rf'(?<!\w){pattern}(?!\w)'
             shown_name: str = f'{{{name}}}'.replace('\\', r'\\')
             text = re.sub(pattern, shown_name, text)
             # A form with method="get" puts 'K7&q!' into the address as 'K7%26q%21', the

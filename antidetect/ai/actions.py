@@ -1,14 +1,17 @@
 import asyncio
 import random
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
+from time import monotonic
 from urllib.parse import urlsplit
 
 from patchright.async_api import (
     Dialog,
     Error as PlaywrightError,
-    FileChooser,
+    FloatRect,
     Locator,
     Page,
     TimeoutError as PlaywrightTimeoutError,
@@ -22,17 +25,25 @@ from antidetect.ai.constants import (
     FIELD_STATE_JS,
     FIELD_TRAITS_JS,
     FILE_ANSWERS,
+    KEY_BY_WORD,
+    LINE_ROLES,
     PICTURE_SIDE,
     POPUP_ROLES,
+    SCROLL_STATE_JS,
     SECRET_ANSWERS,
+    TEXT_LENGTH,
+    WINDOW_JS,
 )
 from antidetect.ai.five_sim import FiveSimError
+from antidetect.ai.origin_check import OriginCheck
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.phone_line import PhoneLine, PhoneLineError
+from antidetect.ai.press_book import Press, PressBook, PressKey
 from antidetect.ai.secret_guard import SecretGuard
 from antidetect.ai.structures import (
     ActionKind,
     AgentAction,
+    ClickPoint,
     FieldState,
     FieldTraits,
     PageElement,
@@ -70,6 +81,7 @@ class ActionRunner:
         guard: SecretGuard,
         phone: PhoneLine | None,
         ask_person: Callable[..., Awaitable[str]],
+        find_given_text: Callable[[], str],
     ):
         self.task_text: str = task_text
         self.is_allowed_by_place: dict[str, bool] = {}
@@ -78,13 +90,28 @@ class ActionRunner:
         self.guard: SecretGuard = guard
         self.phone: PhoneLine | None = phone
         self.ask_person: Callable[..., Awaitable[str]] = ask_person
+        self.presses: PressBook = PressBook(reader)
+        self.origin: OriginCheck = OriginCheck(
+            book=reader.book,
+            find_given_text=find_given_text,
+        )
         self.stalled: asyncio.Task[str] | None = None
+        self.used_secrets: set[str] = set()
         self.doubted_texts: set[tuple[str, str]] = set()
+        self.doubted_presses: set[PressKey] = set()
+        self.scroll_count: int = 0
+        self.typed_refs: set[str] = set()
         self.action_timeout_ms: float = 10000.0
-        self.drawn_timeout_ms: float = 3000.0
+        self.reach_timeout_ms: float = 2500.0
+        self.min_target_px: float = 8.0
         self.read_timeout_ms: float = 1000.0
         self.load_timeout_ms: float = 45000.0
         self.max_wait_s: float = 30.0
+        self.max_find_s: float = 25.0
+        self.found_line_count: int = 4
+        self.line_interval_s: float = 0.25
+        self.line_polls: int = 8
+        self.chooser_polls: int = 20
         self.dialog_poll_s: float = 0.1
 
     @staticmethod
@@ -97,6 +124,12 @@ class ActionRunner:
             raise ActionError(f'the page has no [{action.on}]')
 
         return element
+
+    def _is_tiny(self, element: PageElement) -> bool:
+        """
+        Check if the mouse of humanize misses an element: '<input>' of 2 pixels in a drawn list.
+        """
+        return min(element.box[2:]) < self.min_target_px
 
     @staticmethod
     def _is_same(element: PageElement, other: PageElement) -> bool:
@@ -112,7 +145,7 @@ class ActionRunner:
     @staticmethod
     def describe(action: AgentAction, view: PageView) -> str:
         """
-        Return an action in words: 'type {email} into textbox "Email"'.
+        Return an action in words: 'click button "Add to cart" near: Lamp, $9.99'.
         """
         target: str = ''
         if action.do is ActionKind.TAB:
@@ -121,7 +154,9 @@ class ActionRunner:
             element: PageElement | None = view.element_by_number.get(action.on)
             target = f'[{action.on}]'
             if element:
-                target = f'{element.role} "{element.name}"' if element.name else element.role
+                target = element.title[:TEXT_LENGTH]
+            if element and element.nearby:
+                target += f' near: {element.nearby}'
         elif action.x is not None:
             target = f'the point {action.x:g}, {action.y or 0:g}'
         parts: list[str] = [action.do.value.replace('_', ' ')]
@@ -190,35 +225,163 @@ class ActionRunner:
 
         return page.locator(f'aria-ref={matches[0].ref}')
 
-    async def _click_drawn(self, page: Page, target: Locator):
+    async def _read_host(self, page: Page, target: Locator) -> str:
         """
-        Click a control that a page draws, a layer of its own can lie on top.
+        Return the site of an element, a frame with a payment or an ad has its own.
+        """
+        # 'about:blank' has no host, a site can fill such a frame by itself.
+        host: str = await target.evaluate(
+            '() => location.hostname',
+            timeout=self.action_timeout_ms,
+        )
+
+        return host or urlsplit(page.url).hostname or ''
+
+    @asynccontextmanager
+    async def _follow_press(
+        self,
+        action: AgentAction,
+        view: PageView,
+        host: str,
+    ) -> AsyncIterator[None]:
+        """
+        Stop a press that would send the same order twice, remember one that has worked.
+        """
+        press: Press = self.presses.generate_press(
+            step=self.describe(action=action, view=view),
+            element=view.element_by_number.get(action.on),
+            view=view,
+        )
+        if self.presses.is_unanswered(press):
+            raise ActionError(
+                'nothing is pressed: the site has not answered to the last press yet, a second one '
+                'could send it twice. Wait',
+            )
+
+        is_doubted: bool = press.key in self.doubted_presses
+        if self.presses.is_repeated(press) and not is_doubted:
+            self.doubted_presses.add(press.key)
+            raise ActionError(
+                'nothing is pressed: the same press with the same fields was done before and the '
+                'site went on after it, so an order or a form would be sent twice. When the task '
+                'asks for a second one, press it once more',
+            )
+
+        self.reader.watch.start_press(host)
+        yield
+        self.presses.add(press)
+
+    async def _move_to_middle(self, page: Page, target: Locator) -> bool:
+        """
+        Scroll an element away from a banner at an edge of the window, return if it has moved.
+        """
+        box: FloatRect | None = await target.bounding_box(
+            timeout=self.read_timeout_ms,
+        )
+        if not box:
+            return False
+
+        height: float = await page.evaluate('window.innerHeight')
+        distance: float = box['y'] + box['height'] / 2 - height * 0.4
+        if abs(distance) < 60.0:
+            return False
+
+        await page.mouse.wheel(0, distance)
+        await asyncio.sleep(0.4)
+
+        return True
+
+    async def _reach(
+        self,
+        page: Page,
+        target: Locator,
+        act: Callable[[], Awaitable[None]],
+    ):
+        """
+        Click or fill an element, once more from the middle of the window when something covers it.
         """
         try:
-            await target.click(timeout=self.drawn_timeout_ms)
+            await act()
 
         except PlaywrightTimeoutError:
-            point: list[float] | None = await target.evaluate(
+            if not await self._move_to_middle(page=page, target=target):
+                raise
+
+            await act()
+
+    async def _find_point(
+        self,
+        page: Page,
+        target: Locator,
+    ) -> ClickPoint | None:
+        """
+        Find where a click reaches a control that a page draws itself.
+        """
+        await target.scroll_into_view_if_needed(timeout=self.reach_timeout_ms)
+        point: list | None = await target.evaluate(
+            CLICK_POINT_JS,
+            timeout=self.read_timeout_ms,
+        )
+        if not point and await self._move_to_middle(page=page, target=target):
+            point = await target.evaluate(
                 CLICK_POINT_JS,
                 timeout=self.read_timeout_ms,
             )
-            if not point:
-                raise
 
-            await page.mouse.click(*point)
+        return ClickPoint(*point) if point else None
 
-    async def _click(self, page: Page, action: AgentAction, view: PageView):
+    async def _click_element(
+        self,
+        page: Page,
+        target: Locator,
+        element: PageElement,
+    ):
         """
-        Click an element, or a place of the screenshot.
+        Click an element, one that is tiny or drawn by the page through its own layer or its label.
         """
-        if action.on is not None:
-            target: Locator = await self._locate(page=page, action=action, view=view)
-            if self._get_element(action=action, view=view).role in DRAWN_ROLES:
-                await self._click_drawn(page=page, target=target)
-            else:
-                await target.click(timeout=self.action_timeout_ms)
-            return
+        if self._is_tiny(element) or element.role in DRAWN_ROLES:
+            point: ClickPoint | None = await self._find_point(
+                page=page,
+                target=target,
+            )
+            if point and (self._is_tiny(element) or not point.is_direct):
+                await page.mouse.click(point.x, point.y)
+                return
 
+        click: Callable[[], Awaitable[None]] = partial(
+            target.click,
+            timeout=self.reach_timeout_ms,
+        )
+        await self._reach(page=page, target=target, act=click)
+
+    async def _click_number(
+        self,
+        page: Page,
+        action: AgentAction,
+        view: PageView,
+    ):
+        """
+        Click the element that an action names by its number.
+        """
+        target: Locator = await self._locate(
+            page=page,
+            action=action,
+            view=view,
+        )
+        host: str = await self._read_host(page=page, target=target)
+        element: PageElement = self._get_element(action=action, view=view)
+        async with self._follow_press(action=action, view=view, host=host):
+            await self._click_element(page=page, target=target, element=element)
+
+    async def _click_place(
+        self,
+        page: Page,
+        action: AgentAction,
+        view: PageView,
+    ):
+        """
+        Click a place of the screenshot.
+        """
         if action.x is None or action.y is None:
             raise ActionError('click needs "on" or "x" and "y"')
 
@@ -226,7 +389,29 @@ class ActionRunner:
             '({width: window.innerWidth, height: window.innerHeight})',
         )
         scale: float = max(size['width'], size['height']) / PICTURE_SIDE
-        await page.mouse.click(action.x * scale, action.y * scale)
+        host: str = urlsplit(page.url).hostname or ''
+        async with self._follow_press(action=action, view=view, host=host):
+            await page.mouse.click(action.x * scale, action.y * scale)
+
+    async def _click(
+        self,
+        page: Page,
+        action: AgentAction,
+        view: PageView,
+    ) -> str:
+        """
+        Click an element or a place, return if the site asks for a file after it.
+        """
+        if action.on is None:
+            await self._click_place(page=page, action=action, view=view)
+        else:
+            await self._click_number(page=page, action=action, view=view)
+        # Chrome tells that a site asks for a file 1-2 ms after the click.
+        await asyncio.sleep(0.05)
+        if self.reader.chooser:
+            return 'ok, the site asks for a file here: give it with upload on the same thing'
+
+        return 'ok'
 
     async def _ask_secret(self, text: str, host: str):
         """
@@ -257,6 +442,28 @@ class ActionRunner:
             self.doubted_texts.add(doubt)
             raise ActionError(question)
 
+    def _check_names(self, action: AgentAction, view: PageView):
+        """
+        Stop a name in braces that the task does not have: '+49{mobile}' would go to the site.
+        """
+        names: set[str] = {
+            *self.book.text_by_name,
+            *(self.phone.names if self.phone else ()),
+        }
+        shown: str = ', '.join(f'{{{name}}}' for name in sorted(names)) or 'no names in braces'
+        for name in self.book.list_names(action.text):
+            if name in names:
+                continue
+
+            self._doubt(
+                action=action,
+                view=view,
+                question=(
+                    f'nothing is typed: the task has {shown}, not {{{name}}}. Type plain words. '
+                    'Are the braces a part of the text, give it once more'
+                ),
+            )
+
     def _check_copy(self, action: AgentAction, view: PageView):
         """
         Stop a value that the model has copied by hand with a slip: '770900123' of '7700900123'.
@@ -278,8 +485,19 @@ class ActionRunner:
                 ),
             )
 
+    async def _read_traits(self, target: Locator) -> FieldTraits:
+        """
+        Return what a field says about the text that it takes.
+        """
+        traits: list = await target.evaluate(
+            FIELD_TRAITS_JS,
+            timeout=self.action_timeout_ms,
+        )
+
+        return FieldTraits(*traits)
+
     @staticmethod
-    def _fit(text: str, traits: FieldTraits) -> str:
+    def _fit(text: str, traits: FieldTraits, is_secret: bool) -> str:
         """
         Return a text as its field takes it, a phone without signs where they have no place.
         """
@@ -287,9 +505,11 @@ class ActionRunner:
         if TypingCheck.is_phone(text) and (traits.kind == 'number' or not has_room):
             text = re.sub(r'\D', '', text)
         if 0 <= traits.max_length < len(text):
+            part: str = '' if is_secret else f', this one "{text[:traits.max_length]}"'
             raise ActionError(
                 f'nothing is typed: the field takes {traits.max_length} characters, the text has '
-                f'{len(text)}. Type it in a shorter form, such as a phone number without the code '
+                f'{len(text)}. When several fields in a row are for this text, type its part into '
+                f'each{part}. Else type a shorter form, such as a phone number without the code '
                 'of its country',
             )
 
@@ -321,15 +541,20 @@ class ActionRunner:
         """
         Type a text in place of what a field holds, return what it holds instead.
         """
+        fill: Callable[[], Awaitable[None]] = partial(
+            field.fill,
+            text,
+            timeout=self.reach_timeout_ms,
+        )
         try:
-            await field.fill(text, timeout=self.action_timeout_ms)
+            await self._reach(page=page, target=field, act=fill)
 
         except PlaywrightError as error:
             # An editor that a page draws by itself is no field for Playwright.
             if 'Element is not an' not in str(error):
                 raise
 
-            await field.click(timeout=self.action_timeout_ms)
+            await field.click(timeout=self.reach_timeout_ms)
             await page.keyboard.type(text)
             return None
 
@@ -349,7 +574,11 @@ class ActionRunner:
         """
         Type a code that has a field for each digit: the page moves the focus by itself.
         """
-        await field.click(timeout=self.action_timeout_ms)
+        click: Callable[[], Awaitable[None]] = partial(
+            field.click,
+            timeout=self.reach_timeout_ms,
+        )
+        await self._reach(page=page, target=field, act=click)
         await page.keyboard.type(text)
 
         return await self._find_loss(field=field, text=text)
@@ -380,70 +609,252 @@ class ActionRunner:
             'form'
         )
 
-    async def _type(self, page: Page, action: AgentAction, view: PageView) -> str:
+    async def _type_text(
+        self,
+        page: Page,
+        action: AgentAction,
+        view: PageView,
+        traits: FieldTraits,
+    ):
         """
-        Type a text in place of what a field holds, a number and a code come to it by themselves.
+        Type the text of an action into its field and look what the field holds after it.
         """
-        self._check_copy(action=action, view=view)
+        # A site can draw its form again in the minutes until a message or an answer comes.
         field: Locator = await self._locate(page=page, action=action, view=view)
-        if self.guard.list_secrets(action.text):
-            # The form of a payment or of an ad is a frame of another site. about:blank has no host.
-            frame_host: str = await field.evaluate('() => location.hostname')
-            await self._ask_secret(
-                text=action.text,
-                host=frame_host or urlsplit(page.url).hostname or '',
-            )
-            field = await self._locate(page=page, action=action, view=view)
-        news: str = ''
-        if self.phone:
-            news = await self.phone.prepare(text=action.text, ask_person=self.ask_person)
-            # A page can draw its form again in the minutes until a message comes.
-            field = await self._locate(page=page, action=action, view=view)
+        element: PageElement = self._get_element(action=action, view=view)
         text: str = self.book.fill(action.text)
-        traits: FieldTraits = FieldTraits(
-            *await field.evaluate(FIELD_TRAITS_JS, timeout=self.action_timeout_ms),
+        refusal: str | None = self.origin.find_refusal(
+            text=text,
+            element=element,
+            traits=traits,
         )
+        if refusal:
+            raise ActionError(refusal)
+
+        if self._is_tiny(element):
+            await self._click_element(page=page, target=field, element=element)
         state: FieldState | None
         if traits.max_length == 1 and len(text) > 1:
             state = await self._type_digits(page=page, field=field, text=text)
         else:
+            fitted_text: str = self._fit(
+                text=text,
+                traits=traits,
+                is_secret=bool(self.guard.list_secrets(action.text)),
+            )
             state = await self._fill_surely(
                 page=page,
                 field=field,
-                text=self._fit(text=text, traits=traits),
+                text=fitted_text,
             )
+        self.origin.keep(text)
         if self.phone:
             self.phone.mark_typed(text)
         await self.reader.wait_suggestions()
         if state:
-            loss: str = self._generate_loss(action=action, text=text, state=state)
             self._doubt(
                 action=action,
                 view=view,
-                question=f'{news}, but {loss}' if news else loss,
+                question=self._generate_loss(
+                    action=action,
+                    text=text,
+                    state=state,
+                ),
             )
 
-        return f'ok, {news}' if news else 'ok'
+    async def _type(self, page: Page, action: AgentAction, view: PageView) -> str:
+        """
+        Type a text in place of what a field holds, a number and a code come to it by themselves.
+        """
+        element: PageElement = self._get_element(action=action, view=view)
+        if element.role in ('button', 'link'):
+            raise ActionError(
+                f'nothing is typed: {element.role} "{element.name}" takes no text. Click it first '
+                'if it opens a field',
+            )
+
+        self._check_names(action=action, view=view)
+        self._check_copy(action=action, view=view)
+        field: Locator = await self._locate(page=page, action=action, view=view)
+        traits: FieldTraits = await self._read_traits(field)
+        if traits.is_locked:
+            raise ActionError(
+                'nothing is typed: this field takes no typing. Click it, a list or a calendar can '
+                'open',
+            )
+
+        if self.guard.list_secrets(action.text):
+            self.used_secrets.update(self.guard.list_secrets(action.text))
+            await self._ask_secret(
+                text=action.text,
+                host=await self._read_host(page=page, target=field),
+            )
+        news: str = ''
+        if self.phone:
+            news = await self.phone.prepare(text=action.text, ask_person=self.ask_person)
+        try:
+            await self._type_text(
+                page=page,
+                action=action,
+                view=view,
+                traits=traits,
+            )
+
+        except (ActionError, PlaywrightError) as error:
+            if not news:
+                raise
+
+            # Trap: a message has lines of its own, 'Your code is 528797.\nNever share it'.
+            reason: str = str(error).splitlines()[0]
+            raise ActionError(f'{" ".join(news.split())}, but {reason}') from error
+
+        if news:
+            return f'ok, {news}'
+
+        # Many sites check a field when the focus leaves it.
+        is_corrected: bool = element.ref in self.typed_refs
+        self.typed_refs.add(element.ref)
+        # A list with suggestions takes 'Maths' and then 'Physics': that corrects nothing.
+        if is_corrected and element.role != 'combobox':
+            return (
+                'ok, but an old error can stay until you leave the field: click an empty place '
+                'and look again'
+            )
+
+        return 'ok'
+
+    def _find_option(self, options: tuple[str, ...], text: str) -> int | None:
+        """
+        Return the option that a text means: 'India' -> 'India (+91)', not 'British Indian Ocean'.
+        """
+        wanted: str = re.escape(' '.join(self.book.fill(text).split()))
+        for pattern in (wanted, rf'{wanted}\b.*', rf'.*\b{wanted}\b.*', rf'.*{wanted}.*'):
+            indexes: list[int] = [
+                index
+                for index, option in enumerate(options)
+                if re.fullmatch(pattern, ' '.join(option.split()), re.IGNORECASE)
+            ]
+            if len(indexes) == 1 or (indexes and pattern == wanted):
+                return indexes[0]
+
+            if indexes:
+                shown: str = ' | '.join(options[index] for index in indexes[:12])
+                raise ActionError(f'several options have {text!r}, give all words of one: {shown}')
+
+        return None
+
+    def _find_line(
+        self,
+        elements: list[PageElement],
+        text: str,
+    ) -> PageElement | None:
+        """
+        Return the line of an opened list that a text means.
+        """
+        lines: list[PageElement] = [
+            element
+            for element in elements
+            if element.number is not None and element.name
+        ]
+        # Many sites draw a list of plain blocks without a role.
+        options: list[PageElement] = [
+            line
+            for line in lines
+            if line.role in LINE_ROLES
+        ] or lines
+        index: int | None = self._find_option(
+            options=tuple(option.name for option in options),
+            text=text,
+        )
+
+        return None if index is None else options[index]
+
+    async def _wait_line(
+        self,
+        known: set[tuple[str, str]],
+        text: str,
+    ) -> PageElement | None:
+        """
+        Wait until a page shows a new line that a text means.
+        """
+        for _ in range(self.line_polls):
+            await asyncio.sleep(self.line_interval_s)
+            elements: list[PageElement] = [
+                element
+                for element in await self.reader.read_elements()
+                if (element.role, element.name) not in known
+            ]
+            line: PageElement | None = self._find_line(
+                elements=elements,
+                text=text,
+            )
+            if line:
+                return line
+
+        return None
+
+    async def _select_drawn(
+        self,
+        page: Page,
+        action: AgentAction,
+        view: PageView,
+    ):
+        """
+        Open a list that a page draws itself and click its line, a field with a list gets the words.
+        """
+        elements: list[PageElement] = await self.reader.read_elements()
+        known: set[tuple[str, str]] = {
+            (element.role, element.name)
+            for element in elements
+        }
+        # A site closes its open list at a second click.
+        line: PageElement | None = self._find_line(
+            elements=[
+                element
+                for element in elements
+                if element.role in LINE_ROLES
+            ],
+            text=action.text,
+        )
+        if not line:
+            await self._click_number(page=page, action=action, view=view)
+            line = await self._wait_line(known=known, text=action.text)
+        if not line:
+            words_field: Locator = await self._locate(
+                page=page,
+                action=action,
+                view=view,
+            )
+            traits: FieldTraits = await self._read_traits(words_field)
+            if traits.kind in ('text', 'search') and not traits.is_locked:
+                await self._type(page=page, action=action, view=view)
+                line = await self._wait_line(known=known, text=action.text)
+        if not line:
+            raise ActionError(f'no line of the list has {action.text!r}, look at what it shows now')
+
+        target: Locator = page.locator(f'aria-ref={line.ref}')
+        await self._click_element(page=page, target=target, element=line)
 
     async def _select(self, page: Page, action: AgentAction, view: PageView):
         """
-        Choose an option of a <select> by its words.
+        Choose a line of a list by its words.
         """
+        if not action.text.strip():
+            raise ActionError('select needs the words of a line in "text"')
+
         element: PageElement = self._get_element(action=action, view=view)
         if not element.options:
-            raise ActionError('this list has no options yet: click it, then click an option')
+            await self._select_drawn(page=page, action=action, view=view)
+            return
 
-        wanted: str = ' '.join(self.book.fill(action.text).split()).casefold()
-        matches: list[str] = [
-            option
-            for option in element.options
-            if option.casefold() == wanted
-        ] or [option for option in element.options if wanted in option.casefold()]
-        if not matches:
+        index: int | None = self._find_option(
+            options=element.options,
+            text=action.text,
+        )
+        if index is None:
             raise ActionError(f'the list has no {action.text!r}')
 
         field: Locator = await self._locate(page=page, action=action, view=view)
-        index: int = element.options.index(matches[0])
         await field.select_option(index=index, timeout=self.action_timeout_ms)
 
     async def _upload(self, page: Page, action: AgentAction, view: PageView):
@@ -458,7 +869,8 @@ class ActionRunner:
             raise ActionError(f'the person has given no file {action.text}')
 
         # A page can ask for any file of this computer.
-        if path_text == name and (len(name) < 4 or name not in self.task_text):
+        is_value: bool = path_text in self.book.text_by_name.values()
+        if not is_value and (len(name) < 4 or name not in self.task_text):
             host: str = urlsplit(page.url).hostname or ''
             await self._ask_leave(
                 place=f'{path} for {host}',
@@ -467,28 +879,165 @@ class ActionRunner:
                 refusal=f'the person does not give {path}',
             )
         button: Locator = await self._locate(page=page, action=action, view=view)
-        async with page.expect_file_chooser(timeout=self.action_timeout_ms) as chooser_info:
-            await button.click(timeout=self.action_timeout_ms)
-        chooser: FileChooser = await chooser_info.value
-        await chooser.set_files(path)
+        element: PageElement = self._get_element(action=action, view=view)
+        await self._click_element(page=page, target=button, element=element)
+        for _ in range(self.chooser_polls):
+            if self.reader.chooser:
+                break
 
-    async def _scroll(self, page: Page, action: AgentAction, view: PageView):
+            await asyncio.sleep(0.1)
+        else:
+            raise ActionError(
+                'this does not ask for a file: upload with the number of the button that does',
+            )
+
+        await self.reader.chooser.set_files(path)
+
+    @staticmethod
+    def _parse_keys(text: str) -> str:
+        """
+        Parse the keys that people name in their own way: 'ctrl + page down' -> 'Control+PageDown'.
+        """
+        if not text.strip():
+            raise ActionError('press needs the name of a key in "text", such as Enter')
+
+        return '+'.join(
+            KEY_BY_WORD.get(''.join(word.split()).casefold(), word.strip())
+            for word in text.split('+')
+        )
+
+    async def _take_wheel(self, page: Page) -> float:
+        """
+        Return the height of the window, with the mouse over the lines that the wheel has to move.
+        """
+        width, height, page_height = await page.evaluate(WINDOW_JS)
+        # Such a site scrolls a box inside the page, the mouse can stand on the menu beside it.
+        if page_height <= height:
+            shift: float = random.uniform(-0.1, 0.1)
+            await page.mouse.move(width * (0.5 + shift), height * (0.5 - shift))
+
+        return height
+
+    def _list_indexes(
+        self,
+        elements: list[PageElement],
+        words: str,
+    ) -> list[int]:
+        """
+        Return the lines that have the words, else the places where a few lines share them.
+        """
+        lines: list[str] = [
+            ' '.join(element.name.split()).casefold()
+            for element in elements
+        ]
+        indexes: list[int] = [
+            index
+            for index, line in enumerate(lines)
+            if words in line
+        ]
+        if indexes:
+            return indexes
+
+        # A post has two lines for them: 'Ann Lee 2 h ago', 'I ran my first marathon today!'.
+        parts: list[str] = [word.strip('.,:;!?"\'()') for word in words.split()]
+        starts: set[int] = set()
+        for index in range(len(lines)):
+            text: str = ' '.join(lines[index:index + self.found_line_count])
+            if all(part in text for part in parts):
+                starts.add(index)
+
+        return sorted(index for index in starts if index + 1 not in starts)
+
+    async def _scroll(
+        self,
+        page: Page,
+        action: AgentAction,
+        view: PageView,
+    ) -> str:
         """
         Turn the wheel for most of the window, or until an element is on the screen.
         """
         if action.on is not None:
             target: Locator = await self._locate(page=page, action=action, view=view)
             await target.scroll_into_view_if_needed(timeout=self.action_timeout_ms)
+            return 'ok'
+
+        height: float = await self._take_wheel(page)
+        await page.mouse.wheel(0, height * (-0.8 if action.text == 'up' else 0.8))
+        self.scroll_count += 1
+        if self.scroll_count == 1:
+            return 'ok'
+
+        return 'ok, but to look for words use find: one find goes over the whole page'
+
+    async def _find(self, page: Page, action: AgentAction) -> str:
+        """
+        Go to words anywhere on a page, one that loads more on the way is scrolled to its end.
+        """
+        words: str = ' '.join(self.book.fill(action.text).split()).casefold()
+        if not words:
+            raise ActionError('find needs the words in "text"')
+
+        height: float = await self._take_wheel(page)
+        deadline: float = monotonic() + self.max_find_s
+        last_state: float | None = None
+        last_names: set[str] = set()
+        elements: list[PageElement] = await self.reader.read_elements()
+        while not self._list_indexes(elements=elements, words=words):
+            state: float = await page.evaluate(SCROLL_STATE_JS)
+            if state == last_state:
+                raise ActionError(
+                    f'the whole page has no {action.text!r}: try other or fewer words',
+                )
+
+            if monotonic() > deadline:
+                raise ActionError(
+                    f'no {action.text!r} so far and the page goes on: find it once more to look '
+                    'further down',
+                )
+
+            # A site can keep only the rows around the window: a big step jumps over some.
+            names: set[str] = {element.name for element in elements}
+            is_whole: bool = bool(last_names) and last_names <= names
+            await page.mouse.wheel(0, height * (3.0 if is_whole else 0.9))
+            last_state, last_names = state, names
+            elements = await self.reader.settle()
+        indexes: list[int] = self._list_indexes(elements=elements, words=words)
+        target: PageElement = elements[indexes[0]]
+        if target.ref:
+            await page.locator(f'aria-ref={target.ref}').scroll_into_view_if_needed(
+                timeout=self.action_timeout_ms,
+            )
+        else:
+            await page.mouse.wheel(0, target.box[1] - height / 2)
+        places: list[str] = [
+            ', '.join(
+                element.name[:60]
+                for element in elements[index:index + self.found_line_count]
+            )
+            for index in indexes[:3]
+        ]
+
+        return f'ok, found {len(indexes)}: {" / ".join(places)}'
+
+    async def _press(self, page: Page, action: AgentAction, view: PageView):
+        """
+        Press a key, Enter sends the form of its field.
+        """
+        keys: str = self._parse_keys(action.text)
+        if keys != 'Enter':
+            await page.keyboard.press(keys)
             return
 
-        height: float = await page.evaluate('window.innerHeight')
-        await page.mouse.wheel(0, height * (-0.8 if action.text == 'up' else 0.8))
+        host: str = urlsplit(page.url).hostname or ''
+        async with self._follow_press(action=action, view=view, host=host):
+            await page.keyboard.press(keys)
 
     def _switch_tab(self, action: AgentAction) -> Page:
         """
         Return the tab with the number of an action.
         """
-        pages: list[Page] = self.reader.context.pages
+        pages: list[Page] = self.reader.list_pages()
         if action.on is None or not 0 < action.on <= len(pages):
             raise ActionError(f'there are {len(pages)} tabs')
 
@@ -525,7 +1074,34 @@ class ActionRunner:
         except ValueError:
             raise ActionError(f'{text!r} is no number of seconds') from None
 
-    async def _open(self, page: Page, action: AgentAction):
+    def _list_awaited_codes(self) -> list[str]:
+        """
+        Return the codes of the rented number that have not come yet.
+        """
+        if not self.phone:
+            return []
+
+        return [
+            name
+            for name in self.phone.code_names
+            if name not in self.book.text_by_name
+        ]
+
+    async def _wait(self, text: str) -> str:
+        """
+        Wait some seconds and say how a code comes if there is one to wait for.
+        """
+        await asyncio.sleep(self._parse_number(text))
+        codes: list[str] = self._list_awaited_codes()
+        if not codes or not self.phone.is_number_typed:
+            return 'ok'
+
+        return (
+            f'ok, but no pause brings the message: type {{{codes[0]}}} into its field and the '
+            'browser waits for it'
+        )
+
+    async def _open(self, page: Page, action: AgentAction) -> str:
         """
         Open an address, one of this computer or its network only when the person agrees.
         """
@@ -549,17 +1125,62 @@ class ActionRunner:
                 answers=ADDRESS_ANSWERS,
                 refusal=f'the person does not open {place}',
             )
-        await page.goto(url, wait_until='domcontentloaded', timeout=self.load_timeout_ms)
+        try:
+            await page.goto(
+                url,
+                wait_until='domcontentloaded',
+                timeout=self.load_timeout_ms,
+            )
+
+        except PlaywrightError as error:
+            # Page.goto fails with 'Download is starting' when the site gives a file.
+            if 'Download is starting' not in error.message:
+                raise
+
+            return 'ok, the site gives a file at this address, not a page'
+
+        return 'ok'
+
+    async def _ask(self, text: str) -> str:
+        """
+        Ask the person, but not for a password of the task or a code that comes to its number.
+        """
+        words: set[str] = set(re.findall(r'\w+', text.casefold()))
+        kept_names: set[str] = {
+            *self._list_awaited_codes(),
+            *filter(self.book.is_secret, self.book.text_by_name),
+        }
+        for name in sorted(kept_names - self.used_secrets):
+            if not set(re.findall(r'\w+', name.casefold())) <= words:
+                continue
+
+            self.used_secrets.add(name)
+            raise ActionError(
+                f'the person is not asked: the browser keeps {{{name}}}. Write {{{name}}} into its '
+                'field and the browser types it',
+            )
+
+        answer: str = await self.ask_person(text)
+        self.origin.hear()
+
+        return f'the person says: {answer}'
 
     async def _run(self, action: AgentAction, view: PageView) -> str:
         """
         Run one action and return its outcome in words.
         """
         page: Page = await self.reader.get_page()
-        if action.do is ActionKind.OPEN:
-            await self._open(page=page, action=action)
+        self.reader.chooser = None
+        if action.do not in (ActionKind.SCROLL, ActionKind.WAIT):
+            self.scroll_count = 0
+        if action.do in (ActionKind.CLICK, ActionKind.OPEN, ActionKind.PRESS):
+            self.typed_refs.clear()
+        if action.do is ActionKind.BACK:
+            await page.go_back(wait_until='domcontentloaded', timeout=self.load_timeout_ms)
+        elif action.do is ActionKind.OPEN:
+            return await self._open(page=page, action=action)
         elif action.do is ActionKind.CLICK:
-            await self._click(page=page, action=action, view=view)
+            return await self._click(page=page, action=action, view=view)
         elif action.do is ActionKind.TYPE:
             return await self._type(page=page, action=action, view=view)
         elif action.do is ActionKind.SELECT:
@@ -567,13 +1188,13 @@ class ActionRunner:
         elif action.do is ActionKind.UPLOAD:
             await self._upload(page=page, action=action, view=view)
         elif action.do is ActionKind.PRESS:
-            await page.keyboard.press(action.text)
+            await self._press(page=page, action=action, view=view)
         elif action.do is ActionKind.SCROLL:
-            await self._scroll(page=page, action=action, view=view)
+            return await self._scroll(page=page, action=action, view=view)
+        elif action.do is ActionKind.FIND:
+            return await self._find(page=page, action=action)
         elif action.do is ActionKind.WAIT:
-            await asyncio.sleep(self._parse_number(action.text))
-        elif action.do is ActionKind.BACK:
-            await page.go_back(wait_until='domcontentloaded', timeout=self.load_timeout_ms)
+            return await self._wait(action.text)
         elif action.do is ActionKind.TAB:
             self.reader.page = self._switch_tab(action)
             await self.reader.page.bring_to_front()
@@ -585,9 +1206,7 @@ class ActionRunner:
 
             return await self.phone.take_another()
         elif action.do is ActionKind.ASK:
-            answer: str = await self.ask_person(action.text)
-
-            return f'the person says: {answer}'
+            return await self._ask(action.text)
 
         return 'ok'
 
@@ -595,6 +1214,8 @@ class ActionRunner:
         """
         Run one action, stop waiting for it when the browser shows a window over the page.
         """
+        self.presses.follow(view)
+        self.origin.follow(view)
         task: asyncio.Task[str] = asyncio.create_task(
             self._run(action=action, view=view),
         )
@@ -647,6 +1268,7 @@ class ActionRunner:
         if last_action.do is ActionKind.ASK:
             return 'they depend on this answer'
 
+        await self.reader.watch.wait_answer()
         page: Page = await self.reader.get_page()
         if self.reader.dialog:
             return 'the browser shows a window'

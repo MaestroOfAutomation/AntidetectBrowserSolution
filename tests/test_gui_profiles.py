@@ -47,10 +47,31 @@ async def test_refused_delete_does_not_stop_others(
 
     monkeypatch.setattr(manager, 'delete_profile', delete)
     monkeypatch.setattr(Toast, 'error', toasts.append)
-    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None)
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
     await page._delete_profiles([profile.profile_id for profile in profiles] + ['gone1234'])
     assert [profile.name for profile in manager.store.list_profiles()] == refused_names
     assert toasts == texts
+
+
+async def test_new_profile_is_on_its_page(tmp_path: Path):
+    """«Shop 9» стоит перед «Shop 10» на первой странице таблицы, а не после «Shop 89» на второй."""
+    store = ProfileManager(tmp_path).store
+    for index in range(1, 121):
+        store.save_profile(Profile(profile_id=f'p{index}', name=f'Shop {index}'))
+    page = ProfilesPage(
+        state=GuiState(ProfileManager(tmp_path)),
+        open_proxies=lambda: None,
+        connect_script=lambda profile_id: None,
+        open_run=print,
+    )
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._show_created('p9')
+        sort_field = page.table.columns[0]['field']
+        names = [row['name'] for row in sorted(page.table.rows, key=lambda row: row[sort_field])]
+        assert names[8:10] == ['Shop 9', 'Shop 10']
+        assert page.table.pagination['page'] == 1
 
 
 @needs_posix
@@ -89,7 +110,7 @@ async def test_headless_start_is_for_hidden_browsers(
     async def start_many(profile_ids: list[str], headless: HeadlessMode = False):
         starts.append(({state.manager.store.get_profile(profile_id).name for profile_id in profile_ids}, headless))
 
-    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None)
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
     monkeypatch.setattr(page.starter, 'start_many', start_many)
     monkeypatch.setattr(Toast, 'show', toasts.append)
     async with user_simulation(page.render) as user:
@@ -112,7 +133,7 @@ async def test_clone_tries_own_session(tmp_path: Path, monkeypatch: pytest.Monke
     url = 'http://bob-session-mine1234:secret@proxy.example:8080'
     entry = manager.store.add_proxies([ProxyParser().parse(url)], tags=[])[0]
     source = manager.store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id))
-    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None)
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:

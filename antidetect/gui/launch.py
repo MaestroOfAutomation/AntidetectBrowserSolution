@@ -1,9 +1,10 @@
 import asyncio
-from collections.abc import Set
+from collections.abc import Awaitable, Callable, Set
 from functools import partial
 
 from nicegui import ui
 
+from antidetect.ai.structures import AiRun
 from antidetect.browser import ChromeSetup
 from antidetect.geo import GeoLookupError
 from antidetect.gui.constants import (
@@ -13,6 +14,8 @@ from antidetect.gui.constants import (
     OWN_IP_PLACE,
     RISK_TEXT_BY_NAME,
     RISK_TITLE_BY_NAME,
+    STOP_RUN_TEXT,
+    STOP_RUNS_TEXT,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.start_page import StartPage
@@ -52,15 +55,6 @@ class ProfileStarter:
         self.asked_ids: set[str] = set()
         self.questions: list[StartQuestion] = []
         self.is_asking: bool = False
-
-    def _find_known_geo(self, profile: Profile) -> GeoInfo | None:
-        """
-        Find the exit that sites know a profile by, None when they have not seen it yet.
-        """
-        if not profile.sticky_exit or not self.store.has_browser_data(profile):
-            return None
-
-        return profile.sticky_exit.geo
 
     def _find_screen_change(
         self,
@@ -110,7 +104,7 @@ class ProfileStarter:
         if not self.store.has_browser_data(profile):
             return None
 
-        known_geo: GeoInfo | None = self._find_known_geo(profile)
+        known_geo: GeoInfo | None = self.state.manager.find_known_geo(profile)
         if (
                 known_geo
                 and not profile.proxy_id
@@ -215,7 +209,7 @@ class ProfileStarter:
 
         known_geo: GeoInfo | None = None
         if StartRisk.COUNTRY not in agreed_risks:
-            known_geo = self._find_known_geo(profile)
+            known_geo = self.state.manager.find_known_geo(profile)
         try:
             session: BrowserSession = await self.state.manager.start(
                 profile_id=profile_id,
@@ -478,14 +472,62 @@ class ProfileStarter:
 
         return True
 
-    async def stop(self, profile_id: str):
+    async def _stop_runs(
+        self,
+        runs: list[AiRun],
+        go_on: Callable[[], Awaitable[object]],
+    ):
+        """
+        Stop the work of the AI, then do what the person has wanted.
+        """
+        await asyncio.gather(*map(self.state.ai.stop, runs))
+        await go_on()
+
+    async def _agree_with_runs(
+        self,
+        profile_ids: list[str],
+        button_title: str,
+        go_on: Callable[[], Awaitable[object]],
+    ):
+        """
+        Do what closes the browsers of profiles, after a question when the AI works in them.
+        """
+        runs: list[AiRun] = [
+            run
+            for run in self.state.ai.list_working_runs()
+            if run.profile_id in profile_ids
+        ]
+        if not runs:
+            await go_on()
+            return
+
+        is_single: bool = len(runs) == 1
+        place: str = runs[0].profile_name if is_single else f'{len(runs)} profiles'
+        ConfirmDialog.show(
+            title=f'The AI works in {place}',
+            text=STOP_RUN_TEXT if is_single else STOP_RUNS_TEXT,
+            button_title=button_title,
+            on_confirm=partial(self._stop_runs, runs, go_on),
+        )
+
+    async def _close(self, profile_id: str):
         """
         Close the browser of a profile, or cancel its start.
         """
         self.state.cancel_starts([profile_id])
         await self.state.manager.stop(profile_id)
 
-    async def restart(self, profile_id: str):
+    async def stop(self, profile_id: str):
+        """
+        Close the browser of a profile, or cancel its start.
+        """
+        await self._agree_with_runs(
+            profile_ids=[profile_id],
+            button_title='Stop',
+            go_on=partial(self._close, profile_id),
+        )
+
+    async def _restart(self, profile_id: str):
         """
         Close the browser of a profile and start it again unless it is stopped meanwhile.
         """
@@ -500,6 +542,16 @@ class ProfileStarter:
             self.state.restarting_profile_ids.discard(profile_id)
         if is_wanted and profile_id in self.store.profile_by_id:
             await self.start(profile_id=profile_id, headless=headless)
+
+    async def restart(self, profile_id: str):
+        """
+        Close the browser of a profile and start it again.
+        """
+        await self._agree_with_runs(
+            profile_ids=[profile_id],
+            button_title='Restart',
+            go_on=partial(self._restart, profile_id),
+        )
 
     async def _start_in_line(
         self,
@@ -580,7 +632,7 @@ class ProfileStarter:
             agreed_risks=agreed_risks,
         )
 
-    async def stop_many(self, profile_ids: list[str]):
+    async def _close_many(self, profile_ids: list[str]):
         """
         Close the browsers of profiles and report how many are gone.
         """
@@ -588,7 +640,7 @@ class ProfileStarter:
             filter(self.state.manager.is_running, profile_ids),
         )
         await asyncio.gather(
-            *(self.stop(profile_id) for profile_id in profile_ids),
+            *map(self._close, profile_ids),
         )
         stopped_count: int = sum(
             not self.state.manager.is_running(profile_id)
@@ -596,3 +648,13 @@ class ProfileStarter:
         )
         if len(running_ids) > 1:
             Toast.show(f'Stopped {stopped_count} of {len(running_ids)}.')
+
+    async def stop_many(self, profile_ids: list[str]):
+        """
+        Close the browsers of profiles, or cancel their starts.
+        """
+        await self._agree_with_runs(
+            profile_ids=profile_ids,
+            button_title='Stop',
+            go_on=partial(self._close_many, profile_ids),
+        )

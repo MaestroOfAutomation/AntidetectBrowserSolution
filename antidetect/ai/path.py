@@ -22,6 +22,7 @@ KNOWN_ACTIONS: frozenset[ActionKind] = frozenset({
     ActionKind.SCROLL,
     ActionKind.WAIT,
 })
+CHOICE_ROLES: frozenset[str] = frozenset({'menuitemradio', 'option', 'radio'})
 
 
 class PathBook:
@@ -36,8 +37,10 @@ class PathBook:
             name: self._generate_hash(text)
             for name, text in book.text_by_name.items()
         }
+        self.has_new_values: bool = path.hash_by_name != self.hash_by_name
         self.known_turns: list[PathTurn] = path.turns if self._is_usable(path) else []
         self.next_index: int = 0
+        self.has_failed: bool = False
         self.turns: list[PathTurn] = []
 
     @staticmethod
@@ -98,6 +101,10 @@ class PathBook:
             return not PLACEHOLDER_PATTERN.sub('', action.text).strip()
 
         if action.do is ActionKind.CLICK:
+            # 'Ms' was right for 'Ann Lee', the model chooses again for 'Bob Stone'.
+            if self.has_new_values and action.role in CHOICE_ROLES:
+                return False
+
             return bool(action.role) and not self.book.shares_word(action.name)
 
         return True
@@ -134,7 +141,10 @@ class PathBook:
         Return the actions of the last run for this page, None when the model has to decide.
         """
         turn: PathTurn | None = self._find_turn(view)
-        if not turn or not all(self._is_known_action(action) for action in turn.actions):
+        if not turn or turn.has_found:
+            return None
+
+        if not all(self._is_known_action(action) for action in turn.actions):
             return None
 
         actions: list[AgentAction] = []
@@ -162,7 +172,12 @@ class PathBook:
         """
         self.known_turns = []
 
-    def remember(self, view: PageView, actions: list[AgentAction]):
+    def remember(
+        self,
+        view: PageView,
+        actions: list[AgentAction],
+        has_found: bool,
+    ):
         """
         Add the actions that have worked on a page.
         """
@@ -184,7 +199,11 @@ class PathBook:
 
         if path_actions:
             self.turns.append(
-                PathTurn(page_key=self._generate_key(view), actions=path_actions),
+                PathTurn(
+                    page_key=self._generate_key(view),
+                    actions=path_actions,
+                    has_found=has_found,
+                ),
             )
 
     def generate_path(self, run_id: str) -> TaskPath:
@@ -197,3 +216,10 @@ class PathBook:
             hash_by_name=self.hash_by_name,
             turns=self.turns,
         )
+
+    def break_off(self):
+        """
+        Stop a repeat whose actions do not work any more.
+        """
+        self.has_failed = True
+        self.forget()

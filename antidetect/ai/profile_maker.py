@@ -1,7 +1,6 @@
 import asyncio
 
 from antidetect.ai.structures import NewProfiles
-from antidetect.browser import ChromeSetup
 from antidetect.manager import ProfileManager
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.structures import BrowserKind, Profile, ProxyEntry
@@ -42,16 +41,6 @@ class ProfileMaker:
                 )
 
         return [entry.proxy_id] * plan.count
-
-    def check(self, plan: NewProfiles):
-        """
-        Check that the profiles can be created and started.
-        """
-        self.pick_proxies(plan)
-        setup: ChromeSetup = ChromeSetup(self.manager.store.settings)
-        problem: str | None = setup.check_browser(plan.browser)
-        if problem:
-            raise NewProfilesError(problem)
 
     async def _make_one(self, plan: NewProfiles, proxy_id: str) -> Profile:
         """

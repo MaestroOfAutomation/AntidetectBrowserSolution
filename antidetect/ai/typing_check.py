@@ -7,6 +7,7 @@ from antidetect.ai.constants import (
     AMOUNT_PATTERN,
     COUNTRY_CODE_PATTERN,
     DATE_PATTERN,
+    NUMBER_PATTERN,
     PHONE_PATTERN,
 )
 from antidetect.ai.structures import FieldState
@@ -88,6 +89,16 @@ class TypingCheck:
         is_tail: bool = typed in whole and len(typed) < 8
 
         return is_tail or typed in forms or typed.endswith(forms[1])
+
+    @classmethod
+    def is_in_words(cls, text: str, words: str) -> bool:
+        """
+        Check if a number stands in a text, with or without the code of its country.
+        """
+        return any(
+            cls._is_part(text=text, value=number)
+            for number in re.findall(NUMBER_PATTERN, words)
+        )
 
     @classmethod
     def _is_slip(cls, text: str, value: str) -> bool:

@@ -4,12 +4,13 @@ from pathlib import Path
 
 from antidetect.ai.constants import DEVICE_NAMES, LINE_SEPARATORS, LIST_NAME_PATTERN
 from antidetect.ai.structures import LineFormat
+from antidetect.ai.text_decoder import TextDecoder
 from antidetect.store import Store
 
 
 class ValueListError(RuntimeError):
     """
-    A list has no lines left or a name that is no file name.
+    A list has no lines left, letters that cannot be read or a name that is no file name.
     """
 
 
@@ -64,22 +65,41 @@ class ValueLists:
 
         return self.folder / f'{list_name}.txt'
 
+    def _read_text(self, list_name: str) -> str | None:
+        """
+        Return the text of a list, None for one in the letters of another computer.
+        """
+        path: Path = self._get_path(list_name)
+        if not path.is_file():
+            return ''
+
+        return TextDecoder.decode(path.read_bytes())
+
+    def find_problem(self, list_name: str) -> str | None:
+        """
+        Find why the file of a list cannot be used.
+        """
+        if self._read_text(list_name) is not None:
+            return None
+
+        return f'The letters of the list {list_name} cannot be read: save its file as UTF-8'
+
     def read(self, list_name: str) -> list[str]:
         """
         Return the lines of a list without the empty ones, the file is read again each time.
         """
-        path: Path = self._get_path(list_name)
-        if not path.is_file():
-            return []
-
-        lines: list[str] = path.read_text(encoding='utf-8-sig').splitlines()
+        lines: list[str] = (self._read_text(list_name) or '').splitlines()
 
         return [line.strip() for line in lines if line.strip()]
 
     def save(self, list_name: str, lines: list[str]):
         """
-        Save the lines of a list.
+        Save the lines of a list, a file that cannot be read stays as it is.
         """
+        problem: str | None = self.find_problem(list_name)
+        if problem:
+            raise ValueListError(problem)
+
         Store.write_atomic(path=self._get_path(list_name), text='\n'.join([*lines, '']))
 
     def delete(self, list_name: str):

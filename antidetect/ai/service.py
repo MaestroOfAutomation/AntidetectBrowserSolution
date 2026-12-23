@@ -1,34 +1,59 @@
 import asyncio
+import contextlib
 import json
 import random
 import shutil
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Sequence
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 from time import monotonic
 
 from loguru import logger
-from patchright.async_api import BrowserContext, Page
+from patchright.async_api import (
+    BrowserContext,
+    Error as PlaywrightError,
+    Page,
+)
 from pydantic import ValidationError
 
 from antidetect.ai.actions import ActionError
-from antidetect.ai.agent import Agent, RunSlot
+from antidetect.ai.agent import Agent, RefusedError
 from antidetect.ai.catalog import ModelCatalog, ModelExam
 from antidetect.ai.constants import (
     ACTIVE_STATUSES,
     AI_DIR,
     AI_LISTS_DIR,
+    BROKEN_OFF_TEXT,
+    CLOSED_BROWSER_TEXT,
+    EXIT_ANSWERS,
+    EXIT_DONE_TEXT,
+    EXIT_TEXT,
+    MOVED_EXIT_TEXT,
+    NO_PROXY_TEXT,
     RUN_FILE,
+    RUN_FILES_DIR,
     SECRET_ANSWERS,
     SITES_FILE,
+    START_ANSWERS,
     TALK_FILE,
     TASK_FILE,
 )
-from antidetect.ai.five_sim import FiveSimClient, FiveSimError, FiveSimSilentError
-from antidetect.ai.model import ModelClient, ModelError
+from antidetect.ai.five_sim import (
+    FiveSimAccessError,
+    FiveSimClient,
+    FiveSimError,
+    FiveSimSilentError,
+)
+from antidetect.ai.model import ModelClient, ModelError, ProviderError
 from antidetect.ai.page_reader import PageReader
+from antidetect.ai.pause_book import PauseBook, SourcePause
 from antidetect.ai.phone_line import PhoneLine
 from antidetect.ai.profile_maker import NewProfilesError, ProfileMaker
+from antidetect.ai.run_files import RunFiles
+from antidetect.ai.run_model import RunModel
+from antidetect.ai.run_queue import RunQueue, RunSlot
 from antidetect.ai.secret_guard import SecretGuard
 from antidetect.ai.site_book import SiteBook
 from antidetect.ai.structures import (
@@ -40,11 +65,15 @@ from antidetect.ai.structures import (
     LineFormat,
     ModelCheck,
     ModelInfo,
+    NumberChoice,
+    PlannedStart,
     RentedNumber,
+    ResultNames,
     RunEntry,
     RunStatus,
     TalkEntry,
     TaskPath,
+    TroubleKind,
     ValueKind,
     ValueSource,
     Verdict,
@@ -53,12 +82,19 @@ from antidetect.ai.value_book import ValueBook
 from antidetect.ai.value_lists import ValueListError, ValueLists
 from antidetect.ai.value_maker import PasswordMaker, ValueMaker
 from antidetect.browser import ChromeSetup
-from antidetect.constants import NEW_PROFILE_ID
 from antidetect.humanize import attach_humanize
-from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
-from antidetect.manager import ProfileManager
+from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError
+from antidetect.manager import (
+    ProfileAlreadyRunningError,
+    ProfileEvent,
+    ProfileManager,
+    ProfileStartCancelledError,
+)
+from antidetect.sticky import ExitWatcher
+from antidetect.store import ProfileNotFoundError
 from antidetect.structures import (
     AiSource,
+    BrowserKind,
     GeoInfo,
     Profile,
     Settings,
@@ -69,7 +105,7 @@ from antidetect.structures import (
 
 class AiUnavailableError(RuntimeError):
     """
-    A task cannot start: no model, no values, or the profile is busy.
+    A task has no model, no values or no profile to start with.
     """
 
 
@@ -83,9 +119,23 @@ class AiService:
         self.folder: Path = manager.store.data_path / AI_DIR
         self.task_by_id: dict[str, AiTask] = {}
         self.run_by_id: dict[str, AiRun] = {}
+        self.lost_runs: list[AiRun] = []
         self.agent_by_run_id: dict[str, Agent] = {}
         self.job_by_run_id: dict[str, asyncio.Task[None]] = {}
+        self.start_answer_by_run_id: dict[str, asyncio.Future[str]] = {}
+        self.rent_lock: asyncio.Lock = asyncio.Lock()
+        self.names_lock_by_task_id: defaultdict[str, asyncio.Lock] = defaultdict(
+            asyncio.Lock,
+        )
         self.stopping_ids: set[str] = set()
+        self.is_closing: bool = False
+        self.pauses: PauseBook = PauseBook(
+            try_model=self._try_model,
+            on_change=self._pass_places,
+        )
+        self.queue: RunQueue = RunQueue(
+            is_paused=lambda run: self.pauses.find(run) is not None,
+        )
         self.catalog: ModelCatalog = ModelCatalog()
         self.profile_maker: ProfileMaker = ProfileMaker(manager)
         self.models_by_access: dict[tuple[str, str], list[ModelInfo]] = {}
@@ -94,12 +144,26 @@ class AiService:
         self.version: int = 0
         self.max_start_delay_s: float = 4.0
         self._load()
+        manager.subscribe(self._hear_profile)
 
     def mark_changed(self):
         """
         Make the open tabs of the GUI redraw the runs.
         """
         self.version += 1
+
+    def _drop_unused_pauses(self):
+        """
+        Forget the pauses of the AIs that no run asks any more.
+        """
+        self.pauses.drop_unused([slot.run for slot in self.queue.slots])
+
+    def _pass_places(self):
+        """
+        Let the runs go on whose AI answers again.
+        """
+        self.queue.give_places()
+        self.mark_changed()
 
     def _get_task_folder(self, task_id: str) -> Path:
         """
@@ -112,6 +176,12 @@ class AiService:
         Return the folder of a run with its screenshots.
         """
         return self._get_task_folder(run.task_id) / run.run_id
+
+    def get_files_folder(self, run: AiRun) -> Path:
+        """
+        Return the folder with the files that a run has downloaded.
+        """
+        return self.get_run_folder(run) / RUN_FILES_DIR
 
     def _load(self):
         """
@@ -137,9 +207,24 @@ class AiService:
             # The app was closed or killed in the middle of the run.
             if run.status in ACTIVE_STATUSES:
                 run.status = RunStatus.STOPPED
+                # 3.1 left 'running' in the files of such runs, some of them are weeks old.
+                worked_at: datetime = max([
+                    run.created_at,
+                    *(entry.created_at for entry in run.entries),
+                ])
+                run.is_broken_off = utc_now() - worked_at < timedelta(days=1)
             if not run.verdict and run.has_steps:
                 run.verdict = Verdict.UNCLEAR
-                run.verdict_reason = 'The app was closed before the run ended'
+                run.verdict_reason = BROKEN_OFF_TEXT
+
+            if run.task_id not in self.task_by_id:
+                self.lost_runs.append(run)
+                continue
+
+            # A run of 3.1 has no sources of its own.
+            if 'source_by_name' not in run.model_fields_set:
+                run.source_by_name = self.task_by_id[run.task_id].source_by_name
+                run.number = self.task_by_id[run.task_id].number
             self.run_by_id[run.run_id] = run
 
     def save_task(self, task: AiTask):
@@ -157,7 +242,8 @@ class AiService:
         """
         Save a run with all its lines.
         """
-        self.run_by_id[run.run_id] = run
+        if run.task_id in self.task_by_id:
+            self.run_by_id[run.run_id] = run
         # Screenshots and the talk hold addresses and phones: other users of the computer see none.
         self.get_run_folder(run).mkdir(mode=0o700, parents=True, exist_ok=True)
         self.manager.store.write_atomic(
@@ -170,16 +256,10 @@ class AiService:
         """
         Return the values of a run that come from one place.
         """
-        # A task with a broken file is not loaded, its runs are.
-        if run.task_id not in self.task_by_id:
-            return []
-
-        source_by_name: dict[str, ValueSource] = self.task_by_id[run.task_id].source_by_name
-
         return [
             name
             for name in ValueBook.list_names(run.entries[0].text)
-            if source_by_name.get(name, ValueSource()).kind is kind
+            if run.source_by_name.get(name, ValueSource()).kind is kind
         ]
 
     def _keep_number(self, run: AiRun, number: RentedNumber):
@@ -217,7 +297,11 @@ class AiService:
         """
         Close the numbers that runs before this start of the app have left open.
         """
-        runs: list[AiRun] = [run for run in self.run_by_id.values() if run.open_order_ids]
+        runs: list[AiRun] = [
+            run
+            for run in [*self.run_by_id.values(), *self.lost_runs]
+            if run.open_order_ids
+        ]
         if not runs or not self.manager.store.settings.five_sim_key:
             return
 
@@ -227,7 +311,7 @@ class AiService:
                     try:
                         await sms.give_back(number.order_id)
 
-                    except FiveSimSilentError as error:
+                    except (FiveSimAccessError, FiveSimSilentError) as error:
                         logger.warning(
                             'Number not given back yet',
                             order_id=number.order_id,
@@ -261,20 +345,55 @@ class AiService:
 
         return sorted(runs, key=lambda run: run.created_at, reverse=True)
 
-    @staticmethod
-    def list_result_names(runs: list[AiRun]) -> list[str]:
+    def list_result_names(self, runs: list[AiRun]) -> list[str]:
         """
-        Return the names of what runs have found, the usual ones first.
+        Return the names of what runs have found, those of their tasks before the usual ones.
         """
         counts: Counter[str] = Counter(name for run in runs for name in run.result_by_name)
+        asked_names: list[str] = [
+            name
+            for task_id in dict.fromkeys(run.task_id for run in runs)
+            # A task with a broken 'task.json' is not loaded, its runs are.
+            if task_id in self.task_by_id
+            for name in self.task_by_id[task_id].result_names.names
+            if name in counts
+        ]
+        usual_names: list[str] = [name for name, _ in counts.most_common()]
 
-        return [name for name, _ in counts.most_common()]
+        return list(dict.fromkeys(asked_names + usual_names))
 
     def _find_result_names(self, task_id: str) -> list[str]:
         """
         Return the names that the runs of a task have given to what they found.
         """
         return self.list_result_names(self.list_runs(task_id))
+
+    def list_batches(self, task_id: str) -> list[list[AiRun]]:
+        """
+        Return the runs of a task by their starts, the newest start first.
+        """
+        runs_by_batch: dict[str, list[AiRun]] = {}
+        for run in self.list_runs(task_id):
+            runs_by_batch.setdefault(run.batch_id, []).append(run)
+
+        return [runs[::-1] for runs in runs_by_batch.values()]
+
+    def group_last_runs(self) -> dict[str, list[AiRun]]:
+        """
+        Return the runs of the last start of each task, the newest first.
+        """
+        newest_runs: list[AiRun] = sorted(
+            self.run_by_id.values(),
+            key=lambda run: run.created_at,
+            reverse=True,
+        )
+        runs_by_task: dict[str, list[AiRun]] = {}
+        for run in newest_runs:
+            runs: list[AiRun] = runs_by_task.setdefault(run.task_id, [])
+            if not runs or runs[0].batch_id == run.batch_id:
+                runs.append(run)
+
+        return runs_by_task
 
     def list_batch(self, run: AiRun) -> list[AiRun]:
         """
@@ -290,7 +409,21 @@ class AiService:
         """
         Generate the client of 5sim with the key of the person.
         """
-        return FiveSimClient(self.manager.store.settings.five_sim_key)
+        return FiveSimClient(
+            key=self.manager.store.settings.five_sim_key,
+            rent_lock=self.rent_lock,
+        )
+
+    def _renew_choice(self, run: AiRun) -> NumberChoice:
+        """
+        Return the operator that the person has chosen in the task since the start of a run.
+        """
+        choice: NumberChoice = self.task_by_id[run.task_id].number
+        # The task can be about another site by now.
+        if choice.product == run.number.product:
+            run.number = choice
+
+        return run.number
 
     def _generate_phone_line(
         self,
@@ -305,14 +438,17 @@ class AiService:
         if not number_names:
             return None
 
+        batch_count: int = len(self.list_batch(run)) + len(run.waiting_row_ids)
+
         return PhoneLine(
             sms=sms,
             book=book,
             number_names=number_names,
             code_names=self._list_kind_names(run=run, kind=ValueKind.CODE),
-            find_choice=lambda: self.task_by_id[run.task_id].number,
+            find_choice=lambda: run.number,
+            renew_choice=partial(self._renew_choice, run),
             # Several runs of one start would buy a number for each account without a word.
-            asks_always=len(self.list_batch(run)) > 1,
+            asks_always=batch_count > 1,
             on_number=partial(self._keep_number, run),
         )
 
@@ -336,15 +472,15 @@ class AiService:
         """
         return sum(self.is_busy(run) for run in self.run_by_id.values())
 
-    def find_active_run(self, profile_id: str) -> AiRun | None:
+    def list_working_runs(self) -> list[AiRun]:
         """
-        Return the run that works in a profile now.
+        Return the runs whose browsers are open or opening.
         """
-        for run in self.run_by_id.values():
-            if run.profile_id == profile_id and self.is_busy(run):
-                return run
-
-        return None
+        return [
+            run
+            for run in self.run_by_id.values()
+            if self.is_busy(run) and not run.is_queued
+        ]
 
     def find_source(self, source_id: str) -> AiSource | None:
         """
@@ -373,6 +509,121 @@ class AiService:
         """
         return ModelClient(url=source.url, key=source.key, model=model)
 
+    def _raise_if_no_access(self, source: AiSource, model: str):
+        """
+        Check that a model can be asked.
+        """
+        if not self.generate_model(source, model=model).is_ready:
+            raise AiUnavailableError(
+                'Choose a model first, and give this AI its key in Settings',
+            )
+
+    def _get_run_source(self, source_id: str, source_name: str) -> AiSource:
+        """
+        Return the AI of a run, one that the person has deleted stops its runs.
+        """
+        source: AiSource | None = self.find_source(source_id)
+        if not source:
+            raise ProviderError(
+                kind=TroubleKind.DELETED,
+                name=source_name,
+                reason='it is deleted in Settings',
+            )
+
+        return source
+
+    def _generate_run_model(self, run: AiRun, slot: RunSlot) -> RunModel:
+        """
+        Generate the client of the model that a run asks.
+        """
+        return RunModel(
+            run=run,
+            slot=slot,
+            pauses=self.pauses,
+            get_source=self._get_run_source,
+            on_change=self.mark_changed,
+        )
+
+    async def _try_model(self, pause: SourcePause):
+        """
+        Ask a paused model for one word to see if its AI answers again.
+        """
+        source: AiSource = self._get_run_source(
+            pause.source_id,
+            pause.source_name,
+        )
+        async with self.generate_model(source, model=pause.model) as model:
+            model.retry_pauses_s = ()
+            await model.ask(prompt='Answer with one word', text='Are you there?')
+
+    def find_pause(self, run: AiRun) -> SourcePause | None:
+        """
+        Return the pause of a run that stands, None while it works or asks the person.
+        """
+        if run.status in (RunStatus.RUNNING, RunStatus.ASKING):
+            return None
+
+        if not self.is_busy(run):
+            return None
+
+        return self.pauses.find(run)
+
+    def list_pauses(self) -> list[SourcePause]:
+        """
+        Return the pauses of all AIs, the ones that need the person first.
+        """
+        return sorted(
+            self.pauses.pause_by_key.values(),
+            key=lambda pause: not pause.needs_person,
+        )
+
+    def list_paused_runs(self, pause: SourcePause) -> list[AiRun]:
+        """
+        Return the runs that stand in a pause, the ones in the queue too.
+        """
+        return [
+            run
+            for run in self.run_by_id.values()
+            if self.find_pause(run) is pause
+        ]
+
+    def list_ai_runs(self, pause: SourcePause) -> list[AiRun]:
+        """
+        Return the runs with the AI of a pause, those that still work come to it next.
+        """
+        return [
+            run
+            for run in self.run_by_id.values()
+            if self.is_busy(run)
+            and (run.source_id, run.model) == pause.key
+        ]
+
+    def retry_source(self, source_id: str):
+        """
+        Ask an AI again now, its runs go on when it answers.
+        """
+        self.pauses.retry(source_id)
+
+    def find_blocking_run(self, run: AiRun) -> AiRun | None:
+        """
+        Return the run that uses the profile of a waiting one.
+        """
+        return self.queue.find_blocking_run(run)
+
+    def change_ai(self, runs: list[AiRun], source_id: str, model: str):
+        """
+        Let working and waiting runs go on with another AI.
+        """
+        source: AiSource = self._get_source(source_id)
+        self._raise_if_no_access(source=source, model=model)
+        for run in runs:
+            run.source_id = source.source_id
+            run.source_name = source.name
+            run.model = model
+            self._save_run(run)
+        self._drop_unused_pauses()
+        self._pass_places()
+
     def save_source(self, source: AiSource):
         """
         Add a connected AI or change it.
@@ -386,6 +637,7 @@ class AiService:
         self.manager.store.save_settings(
             settings.model_copy(update={'ai_sources': list(source_by_id.values())}),
         )
+        self.retry_source(source.source_id)
         self.mark_changed()
 
     def delete_source(self, source_id: str):
@@ -399,15 +651,90 @@ class AiService:
             if source.source_id != source_id
         ]
         self.manager.store.save_settings(settings.model_copy(update={'ai_sources': sources}))
+        self.retry_source(source_id)
         self.mark_changed()
 
-    async def _open_browser(self, profile_id: str, headless: bool) -> BrowserSession:
+    @staticmethod
+    def _describe_exit(geo: GeoInfo) -> str:
+        """
+        Return an exit in words: '203.0.113.7 (DE)'.
+        """
+        return f'{geo.ip} ({geo.country_code})'
+
+    async def _ask_before_start(
+        self,
+        run: AiRun,
+        slot: RunSlot,
+        question: str,
+    ) -> str:
+        """
+        Ask the person about a run that has no browser yet and wait for the answer.
+        """
+        answer: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        self.start_answer_by_run_id[run.run_id] = answer
+        run.status = RunStatus.ASKING
+        run.is_opening = False
+        run.entries.append(
+            RunEntry(
+                kind=EntryKind.QUESTION,
+                text=question,
+                answers=START_ANSWERS,
+            ),
+        )
+        self._save_run(run)
+        slot.release()
+        try:
+            text: str = await answer
+
+        finally:
+            del self.start_answer_by_run_id[run.run_id]
+            run.status = RunStatus.WAITING
+        run.entries.append(RunEntry(kind=EntryKind.PERSON, text=text))
+        self._save_run(run)
+        await slot.acquire()
+        run.is_opening = True
+        self.mark_changed()
+
+        return text
+
+    async def _agree_exit(self, run: AiRun, slot: RunSlot, question: str):
+        """
+        Ask the person until a yes to another IP of a profile, a no ends the run.
+        """
+        answer: str = ''
+        while not SecretGuard.is_yes(answer):
+            answer = await self._ask_before_start(
+                run=run,
+                slot=slot,
+                question=question,
+            )
+            if SecretGuard.is_no(answer):
+                raise RefusedError(
+                    f'{run.profile_name} was not started with another IP',
+                )
+
+    async def _open_browser(
+        self,
+        run: AiRun,
+        known_geo: GeoInfo | None,
+    ) -> BrowserSession:
         """
         Return the running browser of a profile, or start it, with the input of a person.
         """
-        session: BrowserSession | None = self.manager.get_session(profile_id)
+        session: BrowserSession | None = self.manager.get_session(run.profile_id)
         if not session:
-            session = await self.manager.start(profile_id=profile_id, headless=headless)
+            session = await self.manager.start(
+                profile_id=run.profile_id,
+                headless=run.is_headless,
+                opens_pages=False,
+                known_geo=known_geo,
+            )
+            session.run_id = run.run_id
+            if self.manager.store.settings.stops_on_new_ip:
+                self.manager.sticky.guard_pages(
+                    session=session,
+                    on_stop=self.mark_changed,
+                )
         attach_humanize(
             context=session.context,
             setting=True,
@@ -417,29 +744,93 @@ class AiService:
 
         return session
 
-    @staticmethod
-    async def _choose_page(context: BrowserContext, is_continued: bool) -> Page:
+    async def _open_known_browser(
+        self,
+        run: AiRun,
+        slot: RunSlot,
+    ) -> BrowserSession:
         """
-        Return the last tab for a run that goes on, an empty or a new one for a new run.
+        Open the browser of a run, in another country or without its proxy only after a yes.
         """
-        pages: list[Page] = context.pages
-        if is_continued and pages:
-            return pages[-1]
+        profile: Profile = self.manager.store.get_profile(run.profile_id)
+        known_geo: GeoInfo | None = self.manager.find_known_geo(profile)
+        is_open: bool = self.manager.get_session(run.profile_id) is not None
+        if known_geo and not profile.proxy_id and not is_open:
+            await self._agree_exit(
+                run=run,
+                slot=slot,
+                question=NO_PROXY_TEXT.format(
+                    name=run.profile_name,
+                    before=self._describe_exit(known_geo),
+                ),
+            )
+        while True:
+            try:
+                return await self._open_browser(run=run, known_geo=known_geo)
 
-        for page in pages:
+            except ExitMovedError as error:
+                await self._agree_exit(
+                    run=run,
+                    slot=slot,
+                    question=MOVED_EXIT_TEXT.format(
+                        name=run.profile_name,
+                        before=self._describe_exit(error.known_geo),
+                        after=self._describe_exit(error.geo),
+                    ),
+                )
+                known_geo = error.geo
+
+    @staticmethod
+    async def _choose_page(context: BrowserContext) -> Page:
+        """
+        Return an empty tab or a new one.
+        """
+        for page in context.pages:
             if page.url == 'about:blank':
                 return page
 
         return await context.new_page()
 
+    async def _open_reader(
+        self,
+        run: AiRun,
+        session: BrowserSession,
+        book: ValueBook,
+    ) -> PageReader:
+        """
+        Return the eyes of a run in its own tabs, in one with its last address when they are gone.
+        """
+        pages: list[Page] = [
+            page
+            for page in session.pages_by_run_id.get(run.run_id, [])
+            if not page.is_closed()
+        ]
+        if not pages:
+            pages = [await self._choose_page(session.context)]
+            if run.last_url:
+                with contextlib.suppress(PlaywrightError):
+                    await pages[0].goto(book.fill(run.last_url), wait_until='domcontentloaded')
+        reader: PageReader = PageReader(
+            context=session.context,
+            page=pages[-1],
+            book=book,
+        )
+        reader.own_pages = pages
+        session.pages_by_run_id[run.run_id] = pages
+
+        return reader
+
     @staticmethod
-    def _group_list_sources(task: AiTask, prompt: str) -> dict[str, dict[str, ValueSource]]:
+    def _group_list_sources(
+        prompt: str,
+        source_by_name: dict[str, ValueSource],
+    ) -> dict[str, dict[str, ValueSource]]:
         """
         Return the values of each list: an email and its password come from one line.
         """
         sources_by_list: dict[str, dict[str, ValueSource]] = {}
         for name in ValueBook.list_names(prompt):
-            source: ValueSource = task.source_by_name.get(name, ValueSource())
+            source: ValueSource = source_by_name.get(name, ValueSource())
             if source.kind is ValueKind.LIST:
                 sources_by_list.setdefault(source.list_name, {})[name] = source
 
@@ -449,7 +840,10 @@ class AiService:
         """
         Count the lines of a list that a task can take.
         """
-        sources: dict[str, ValueSource] = self._group_list_sources(task, task.prompt)[list_name]
+        sources: dict[str, ValueSource] = self._group_list_sources(
+            prompt=task.prompt,
+            source_by_name=task.source_by_name,
+        )[list_name]
 
         return len(
             self.lists.list_usable(
@@ -459,18 +853,26 @@ class AiService:
             ),
         )
 
-    def _take_lines(self, run: AiRun, task: AiTask) -> dict[str, str]:
+    def _take_lines(self, run: AiRun) -> dict[str, str]:
         """
-        Take one line out of each list of a task and return the values that are in them.
+        Take one line out of each list of a run and return the values that are in them.
         """
         text_by_name: dict[str, str] = {}
-        for list_name, sources in self._group_list_sources(task, run.entries[0].text).items():
-            line_format: LineFormat = next(iter(sources.values())).line_format
-            run.line_by_list[list_name] = self.lists.take(
-                list_name=list_name,
-                parts=[source.part for source in sources.values()],
-                line_format=line_format,
+        sources_by_list: dict[str, dict[str, ValueSource]] = (
+            self._group_list_sources(
+                prompt=run.entries[0].text,
+                source_by_name=run.source_by_name,
             )
+        )
+        for list_name, sources in sources_by_list.items():
+            line_format: LineFormat = next(iter(sources.values())).line_format
+            # A model can refuse in its first answer: the run that goes on has its line still.
+            if list_name not in run.line_by_list:
+                run.line_by_list[list_name] = self.lists.take(
+                    list_name=list_name,
+                    parts=[source.part for source in sources.values()],
+                    line_format=line_format,
+                )
             for name, source in sources.items():
                 text_by_name[name] = self.lists.get_part(
                     line=run.line_by_list[list_name],
@@ -480,36 +882,30 @@ class AiService:
 
         return text_by_name
 
-    def _list_used_texts(self, task: AiTask) -> list[str]:
+    def _list_used_texts(self, task_id: str) -> list[str]:
         """
         Return the made values that the runs of a task had, the newest first.
         """
-        names: set[str] = {
-            name
-            for name, source in task.source_by_name.items()
-            if source.kind is ValueKind.MADE
-        }
-
         return [
-            text
-            for run in self.list_runs(task.task_id)
-            for name, text in run.text_by_name.items()
-            if name in names
+            run.text_by_name[name]
+            for run in self.list_runs(task_id)
+            for name in self._list_kind_names(run=run, kind=ValueKind.MADE)
+            if name in run.text_by_name
         ]
 
-    async def _prepare_values(self, run: AiRun, task: AiTask, model: ModelClient):
+    async def _prepare_values(self, run: AiRun, model: ModelClient):
         """
         Add the values from the lists, the generator and the model to the typed ones.
         """
         wish_by_name: dict[str, str] = {}
         run.secret_names = self._list_kind_names(run=run, kind=ValueKind.PASSWORD)
         for name in ValueBook.list_names(run.entries[0].text):
-            source: ValueSource = task.source_by_name.get(name, ValueSource())
+            source: ValueSource = run.source_by_name.get(name, ValueSource())
             if source.kind is ValueKind.PASSWORD:
                 run.text_by_name[name] = PasswordMaker.make(source)
             elif source.kind is ValueKind.MADE:
                 wish_by_name[name] = source.wish or name
-        run.text_by_name |= self._take_lines(run=run, task=task)
+        run.text_by_name |= self._take_lines(run)
         self._save_run(run)
         if not wish_by_name:
             return
@@ -519,8 +915,12 @@ class AiService:
             run.text_by_name |= await maker.make(
                 wish_by_name=wish_by_name,
                 book=ValueBook(run.text_by_name, secret_names=run.secret_names),
-                used_texts=self._list_used_texts(task),
+                list_used_texts=partial(self._list_used_texts, run.task_id),
             )
+
+        except ModelError as error:
+            run.cost_usd += error.cost_usd
+            raise
 
         finally:
             for entry in maker.talk:
@@ -538,7 +938,7 @@ class AiService:
             made_by_name: dict[str, str] = await ValueMaker(model).make(
                 wish_by_name={name: task.source_by_name[name].wish or name},
                 book=ValueBook({}),
-                used_texts=self._list_used_texts(task),
+                list_used_texts=partial(self._list_used_texts, task.task_id),
             )
 
         return made_by_name[name]
@@ -564,6 +964,31 @@ class AiService:
             self.save_task(task)
         self._save_run(run)
 
+    def _is_task_rewritten(self, run: AiRun) -> bool:
+        """
+        Check if the person has given the task another text since the start of a run.
+        """
+        return self.task_by_id[run.task_id].prompt != run.entries[0].text
+
+    def _keep_path(self, run: AiRun, agent: Agent, is_new: bool):
+        """
+        Keep the way of a good run for the next ones, forget one that has led to a failure.
+        """
+        if self._is_task_rewritten(run):
+            return
+
+        task: AiTask = self.task_by_id[run.task_id]
+        if run.verdict is Verdict.SUCCESS:
+            # Words in the middle of a run are not in the prompt: a repeat must not do them.
+            if is_new and not agent.is_led:
+                task.path = agent.path.generate_path(run.run_id)
+        elif run.verdict is Verdict.FAILED and run.recalled_count:
+            # 'Wrong password' is about the account, three failures in a row are about the way.
+            task.path.failure_count += 1
+            if agent.path.has_failed or task.path.failure_count == 3:
+                task.path = TaskPath()
+        self.save_task(task)
+
     async def _learn(self, run: AiRun, agent: Agent, is_new: bool):
         """
         Check a finished run and keep what the next ones can use.
@@ -574,31 +999,115 @@ class AiService:
             run.verdict = Verdict.FAILED
             run.verdict_reason = run.entries[-1].text
         self._save_run(run)
+        self._keep_path(run=run, agent=agent, is_new=is_new)
+        agent.notes = self.task_by_id[run.task_id].notes
+        text_by_host: dict[str, str] = {
+            host: self.sites.find_text(host)
+            for host in run.hosts
+        }
         learned: LearnedNotes | None = await agent.learn()
-        # The person can have changed the task while the run worked.
+        if not learned:
+            return
+
         task: AiTask = self.task_by_id[run.task_id]
-        if run.verdict is Verdict.SUCCESS:
-            # Words in the middle of a run are not in the prompt: a repeat must not do them.
-            if is_new and not agent.is_led:
-                task.path = agent.path.generate_path(run.run_id)
-        elif run.verdict is Verdict.FAILED and run.recalled_count:
-            task.path = TaskPath()
-        if learned:
+        if task.notes == agent.notes and not self._is_task_rewritten(run):
             task.notes = learned.task
-            for host, text in learned.sites.items():
+            self.save_task(task)
+        for host, text in learned.sites.items():
+            if self.sites.find_text(host) == text_by_host[host]:
                 self.sites.save(host=host, text=text)
-        self.save_task(task)
 
     @staticmethod
-    def _describe_browser(run: AiRun, session: BrowserSession):
+    def _keep_exit(run: AiRun, geo: GeoInfo):
+        """
+        Write into a run which IP the sites see.
+        """
+        run.exit_ip = geo.ip
+        run.exit_place = f'{geo.country_code} {geo.city or ""}'.strip()
+
+    def _describe_browser(self, run: AiRun, session: BrowserSession):
         """
         Write into a run which browser and which exit it has.
         """
         run.browser = f'{session.profile.browser.value} {session.browser_version}'
-        geo: GeoInfo | None = session.proxy_check.geo if session.proxy_check else None
-        if geo:
-            run.exit_ip = geo.ip
-            run.exit_place = f'{geo.country_code} {geo.city or ""}'.strip()
+        if session.proxy_check and session.proxy_check.geo:
+            self._keep_exit(run=run, geo=session.proxy_check.geo)
+
+    async def _check_exit(self, run: AiRun):
+        """
+        Ask the person before a run goes on with a new IP of its profile.
+        """
+        while True:
+            watcher: ExitWatcher | None = self.manager.sticky.watcher_by_id.get(
+                run.profile_id,
+            )
+            if not watcher or not watcher.pages_stopped:
+                return
+
+            change_text: str = EXIT_TEXT.format(
+                name=run.profile_name,
+                before=self._describe_exit(watcher.known_geo),
+                after=self._describe_exit(watcher.geo),
+            )
+            answer: str = await self.agent_by_run_id[run.run_id].ask_person(
+                question=' '.join([
+                    change_text,
+                    *watcher.report.warnings,
+                    'Go on with the new one?',
+                ]),
+                answers=EXIT_ANSWERS,
+            )
+            if SecretGuard.is_no(answer):
+                raise RefusedError(f'The IP of {run.profile_name} has changed')
+
+            if SecretGuard.is_yes(answer):
+                await self.manager.accept_exit(run.profile_id)
+
+    def _hear_profile(self, event: ProfileEvent):
+        """
+        End the question about a new IP that is taken on the page of profiles or gone again.
+        """
+        watcher: ExitWatcher | None = self.manager.sticky.watcher_by_id.get(
+            event.profile_id,
+        )
+        if not watcher or watcher.pages_stopped:
+            return
+
+        for agent in self.agent_by_run_id.values():
+            if agent.run.profile_id != event.profile_id:
+                continue
+
+            self._keep_exit(run=agent.run, geo=watcher.geo)
+            is_asked: bool = agent.run.entries[-1].answers == EXIT_ANSWERS
+            if is_asked and agent.answer and not agent.answer.done():
+                agent.answer.set_result(EXIT_DONE_TEXT)
+
+    async def _find_asked_names(self, run: AiRun, agent: Agent) -> list[str]:
+        """
+        Return the names for what a task asks to write down, one run makes them for the others.
+        """
+        prompt: str = run.entries[0].text
+        async with self.names_lock_by_task_id[run.task_id]:
+            result_names: ResultNames = self.task_by_id[run.task_id].result_names
+            if result_names.prompt == prompt:
+                return result_names.names
+
+            try:
+                names: list[str] = await agent.name_results()
+
+            except (ModelError, ValueError) as error:
+                logger.warning(
+                    'Results not named',
+                    run_id=run.run_id,
+                    error=str(error)[:300],
+                )
+                return []
+
+            task: AiTask = self.task_by_id[run.task_id]
+            task.result_names = ResultNames(prompt=prompt, names=names)
+            self.save_task(task)
+
+            return names
 
     async def _work(self, run: AiRun, slot: RunSlot, is_continued: bool):
         """
@@ -607,15 +1116,16 @@ class AiService:
         settings: Settings = self.manager.store.settings
         task: AiTask = self.task_by_id[run.task_id]
         async with (
-            self.generate_model(self._get_source(run.source_id), model=run.model) as model,
+            self._generate_run_model(run=run, slot=slot) as model,
             self.generate_sms_client() as sms,
         ):
             # A run that has done nothing yet has given its lines back to the lists.
             if not run.has_steps:
-                await self._prepare_values(run=run, task=task, model=model)
-            session: BrowserSession = await self._open_browser(
-                profile_id=run.profile_id,
-                headless=run.is_headless,
+                await self._prepare_values(run=run, model=model)
+            await model.wait()
+            session: BrowserSession = await self._open_known_browser(
+                run=run,
+                slot=slot,
             )
             self._describe_browser(run=run, session=session)
             book: ValueBook = ValueBook(
@@ -626,9 +1136,9 @@ class AiService:
                     *self._list_kind_names(run=run, kind=ValueKind.CODE),
                 ],
             )
-            reader: PageReader = PageReader(
-                context=session.context,
-                page=await self._choose_page(context=session.context, is_continued=is_continued),
+            reader: PageReader = await self._open_reader(
+                run=run,
+                session=session,
                 book=book,
             )
             guard: SecretGuard = SecretGuard(
@@ -650,16 +1160,33 @@ class AiService:
                 find_result_names=partial(self._find_result_names, run.task_id),
                 run_folder=self.get_run_folder(run),
                 slot=slot,
+                check_exit=partial(self._check_exit, run),
                 on_change=partial(self._save_run, run),
             )
             self.agent_by_run_id[run.run_id] = agent
+            files: RunFiles = RunFiles(
+                run=run,
+                reader=reader,
+                folder=self.get_files_folder(run),
+                on_change=partial(self._save_run, run),
+            )
+            files.attach()
             reader.attach()
+            model.paused_s = 0.0
             started_at: float = monotonic()
             try:
+                agent.asked_names = await self._find_asked_names(
+                    run=run,
+                    agent=agent,
+                )
+                run.is_opening = False
                 await agent.work()
+                await files.wait()
 
             finally:
-                run.duration_s += monotonic() - started_at - agent.waited_s
+                run.duration_s += monotonic() - started_at
+                run.duration_s -= agent.waited_s + model.paused_s
+                files.detach()
                 reader.detach()
                 del self.agent_by_run_id[run.run_id]
                 if phone:
@@ -671,11 +1198,10 @@ class AiService:
         """
         Leave only the typed values in a run that has done nothing.
         """
-        source_by_name: dict[str, ValueSource] = self.task_by_id[run.task_id].source_by_name
         run.text_by_name = {
             name: text
             for name, text in run.text_by_name.items()
-            if source_by_name.get(name, ValueSource()).kind is ValueKind.OWN
+            if run.source_by_name.get(name, ValueSource()).kind is ValueKind.OWN
         }
 
     def _fail(self, run: AiRun, status: RunStatus, text: str):
@@ -701,49 +1227,93 @@ class AiService:
         self._forget_unused_values(run)
         self.put_lines_back(run)
 
+    def _write_stop(self, run: AiRun):
+        """
+        Write that the person has stopped a run, or that the end of the app has broken it off.
+        """
+        run.is_broken_off = self.is_closing and run.status in ACTIVE_STATUSES
+        self._fail(
+            run=run,
+            status=RunStatus.STOPPED,
+            text=BROKEN_OFF_TEXT if run.is_broken_off else 'Stopped',
+        )
+
     @staticmethod
-    def _is_browser_closed(run: AiRun) -> bool:
+    def _generate_error_text(run: AiRun, error: Exception) -> str:
         """
-        Check if the browser of an ended run closes, nobody sees one without a window.
+        Generate why a run has ended: 'The browser of Shop DE was closed'.
         """
-        if run.is_headless or run.after_run is AfterRun.CLOSE:
+        if CLOSED_BROWSER_TEXT in str(error):
+            return f'The browser of {run.profile_name} was closed'
+
+        if isinstance(error, ProfileNotFoundError):
+            return f'The profile {run.profile_name} is deleted'
+
+        return str(error).splitlines()[0]
+
+    def _is_browser_closed(self, run: AiRun) -> bool:
+        """
+        Check if an ended run closes a browser, only the one that it has opened itself.
+        """
+        session: BrowserSession | None = self.manager.get_session(run.profile_id)
+        if not session or session.run_id != run.run_id:
+            return False
+
+        # Nobody sees a browser without a window.
+        if run.is_headless:
             return True
 
-        return run.after_run is AfterRun.KEEP_UNSUCCESSFUL and run.verdict is Verdict.SUCCESS
+        # A tab of the person keeps the window open.
+        if session.list_tabs():
+            return False
+
+        return run.after_run is AfterRun.CLOSE or (
+            run.after_run is AfterRun.KEEP_UNSUCCESSFUL
+            and run.verdict is Verdict.SUCCESS
+        )
 
     async def _run_job(
         self,
         run: AiRun,
-        semaphore: asyncio.Semaphore,
+        limit: int,
         is_continued: bool,
         start_delay_s: float,
     ):
         """
         Run a task once it has a place, then close a browser that it has started.
         """
-        slot: RunSlot = RunSlot(semaphore)
-        was_running: bool = True
+        slot: RunSlot = self.queue.join(
+            run=run,
+            limit=limit,
+            is_continued=is_continued,
+        )
         try:
             await slot.acquire()
-            was_running = self.manager.is_running(run.profile_id)
+            run.is_opening = True
+            self.mark_changed()
             await asyncio.sleep(start_delay_s)
             await self._work(run=run, slot=slot, is_continued=is_continued)
 
         except asyncio.CancelledError:
-            self._fail(run=run, status=RunStatus.STOPPED, text='Stopped')
+            self._write_stop(run)
             raise
+
+        except (ProfileStartCancelledError, RefusedError) as error:
+            self._fail(run=run, status=RunStatus.STOPPED, text=str(error))
 
         except (
             ActionError,
             AiUnavailableError,
             ModelError,
+            ProfileAlreadyRunningError,
+            ProfileNotFoundError,
             ValueListError,
             *LAUNCH_ERRORS,
         ) as error:
             self._fail(
                 run=run,
                 status=RunStatus.FAILED,
-                text=str(error).splitlines()[0],
+                text=self._generate_error_text(run=run, error=error),
             )
 
         except Exception as error:
@@ -753,16 +1323,17 @@ class AiService:
         finally:
             try:
                 self._save_run(run)
-                if not was_running and self._is_browser_closed(run):
+                if self._is_browser_closed(run):
                     await self.manager.stop(run.profile_id)
 
             finally:
-                slot.release()
+                slot.leave()
+                self._drop_unused_pauses()
 
     def _start_job(
         self,
         run: AiRun,
-        semaphore: asyncio.Semaphore,
+        limit: int,
         is_continued: bool,
         start_delay_s: float,
     ) -> asyncio.Task[None]:
@@ -773,11 +1344,13 @@ class AiService:
         run.is_headless = task.is_headless
         run.after_run = task.after_run
         run.status = RunStatus.WAITING
+        run.is_opening = False
+        run.is_broken_off = False
         self._save_run(run)
         job: asyncio.Task[None] = asyncio.create_task(
             self._run_job(
                 run=run,
-                semaphore=semaphore,
+                limit=limit,
                 is_continued=is_continued,
                 start_delay_s=start_delay_s,
             ),
@@ -785,33 +1358,6 @@ class AiService:
         self.job_by_run_id[run.run_id] = job
 
         return job
-
-    def _raise_if_unready(self, task: AiTask):
-        """
-        Check that a task has a model, its values and free profiles.
-        """
-        if not self.generate_model(self._get_source(task.source_id), model=task.model).is_ready:
-            raise AiUnavailableError('Choose a model first, and give this AI its key in Settings')
-
-        if not task.prompt.strip():
-            raise AiUnavailableError('Write what to do first')
-
-        if task.uses_new_profiles:
-            try:
-                self.profile_maker.check(task.new_profiles)
-
-            except NewProfilesError as error:
-                raise AiUnavailableError(str(error)) from error
-
-        elif not task.profile_ids:
-            raise AiUnavailableError('Choose a profile first')
-
-        for name in ValueBook.list_names(task.prompt):
-            self._raise_if_empty(task=task, name=name)
-        for profile_id in [] if task.uses_new_profiles else task.profile_ids:
-            if self.find_active_run(profile_id):
-                profile: Profile = self.manager.store.get_profile(profile_id)
-                raise AiUnavailableError(f'{profile.name} works on a task already')
 
     def _raise_if_no_number(self, task: AiTask, name: str):
         """
@@ -832,20 +1378,24 @@ class AiService:
         if not self.manager.store.settings.five_sim_key:
             raise AiUnavailableError(f'{{{name}}}: add the key of your 5sim account first')
 
-    def _raise_if_empty(self, task: AiTask, name: str):
+    def _raise_if_empty(self, task: AiTask, name: str, row_ids: list[str]):
         """
-        Check that every profile gets a value for a name.
+        Check that every row has a value for a name.
         """
         source: ValueSource = task.source_by_name.get(name, ValueSource())
         if source.kind is ValueKind.LIST:
             if not source.list_name:
                 raise AiUnavailableError(f'Choose a list for {{{name}}}')
 
+            problem: str | None = self.lists.find_problem(source.list_name)
+            if problem:
+                raise AiUnavailableError(problem)
+
             count: int = self.count_usable_lines(task=task, list_name=source.list_name)
-            if count < task.run_count:
+            if count < len(row_ids):
                 raise AiUnavailableError(
                     f'{{{name}}}: the list {source.list_name} has {count} fitting lines for '
-                    f'{task.run_count} runs',
+                    f'{len(row_ids)} runs',
                 )
 
             return
@@ -855,19 +1405,72 @@ class AiService:
         if source.kind is not ValueKind.OWN:
             return
 
-        for profile_id in task.typed_ids:
-            if not task.text_by_name_by_profile.get(profile_id, {}).get(name):
-                raise AiUnavailableError(f'{{{name}}} has no value')
+        empty_count: int = sum(
+            not task.get_typed_text(row_id=row_id, name=name)
+            for row_id in row_ids
+        )
+        if empty_count:
+            place: str = f' in {empty_count} of {len(row_ids)} runs' if len(row_ids) > 1 else ''
+            raise AiUnavailableError(f'{{{name}}} has no value{place}')
 
-    def _list_typed_values(self, task: AiTask, profile_id: str) -> dict[str, str]:
+    def raise_if_unready(self, task: AiTask, row_ids: list[str]):
         """
-        Return the values that the person has typed for a profile.
+        Check that a task has a model, the profiles and the values of the rows.
         """
-        typed_id: str = NEW_PROFILE_ID if task.uses_new_profiles else profile_id
-        typed: dict[str, str] = task.text_by_name_by_profile.get(typed_id, {})
+        self._raise_if_no_access(
+            source=self._get_source(task.source_id),
+            model=task.model,
+        )
+        if not task.prompt.strip():
+            raise AiUnavailableError('Write what to do first')
 
+        if not row_ids:
+            raise AiUnavailableError('Choose a profile first')
+
+        if task.uses_new_profiles:
+            try:
+                self.profile_maker.pick_proxies(
+                    task.new_profiles.model_copy(update={'count': len(row_ids)}),
+                )
+
+            except NewProfilesError as error:
+                raise AiUnavailableError(str(error)) from error
+
+        elif not self.manager.store.profile_by_id.keys() >= set(row_ids):
+            raise AiUnavailableError('A profile of this task is deleted: choose the profiles again')
+
+        for name in ValueBook.list_names(task.prompt):
+            self._raise_if_empty(task=task, name=name, row_ids=row_ids)
+
+    def list_browsers(self, task: AiTask, row_ids: list[str]) -> list[BrowserKind]:
+        """
+        Return the browsers that rows of a task start.
+        """
+        if task.uses_new_profiles:
+            return [task.new_profiles.browser]
+
+        return sorted({
+            self.manager.store.get_profile(profile_id).browser
+            for profile_id in row_ids
+        })
+
+    def _raise_if_no_browser(self, task: AiTask, row_ids: list[str]):
+        """
+        Check that the browsers of the rows are on this computer.
+        """
+        setup: ChromeSetup = ChromeSetup(self.manager.store.settings)
+        for browser in self.list_browsers(task=task, row_ids=row_ids):
+            problem: str | None = setup.check_browser(browser)
+            if problem:
+                raise AiUnavailableError(problem)
+
+    @staticmethod
+    def _list_typed_values(task: AiTask, row_id: str) -> dict[str, str]:
+        """
+        Return the values that the person has typed for a row.
+        """
         return {
-            name: typed[name]
+            name: task.get_typed_text(row_id=row_id, name=name)
             for name in ValueBook.list_names(task.prompt)
             if task.source_by_name.get(name, ValueSource()).kind is ValueKind.OWN
         }
@@ -882,49 +1485,118 @@ class AiService:
             learned = {
                 'notes': saved.notes,
                 'path': saved.path,
+                'result_names': saved.result_names,
                 'trusted_hosts': saved.trusted_hosts,
+                'planned': saved.planned,
                 'used_at': saved.used_at,
             }
         changed: AiTask = task.model_copy(update=learned, deep=True)
+        if not saved or changed.plan != saved.plan:
+            changed.planned = PlannedStart(
+                next_at=changed.plan.find_next(utc_now()),
+            )
         if changed != saved:
             self.save_task(changed)
 
-    async def start(self, task: AiTask) -> list[AiRun]:
+    def list_waiting_rows(self, run: AiRun) -> list[str]:
         """
-        Start a task in its profiles, a few of them at once.
+        Return the rows that wait for a run and are still in its task.
         """
-        self._raise_if_unready(task)
-        profile_ids: list[str] = task.profile_ids
+        # A task with a broken 'task.json' is not loaded, its runs are.
+        if not run.waiting_row_ids or run.task_id not in self.task_by_id:
+            return []
+
+        task: AiTask = self.task_by_id[run.task_id]
+        known_ids: set[str] = set(task.row_ids)
+        if not task.uses_new_profiles:
+            known_ids &= self.manager.store.profile_by_id.keys()
+
+        return [row_id for row_id in run.waiting_row_ids if row_id in known_ids]
+
+    def _forget_waiting(self, task_id: str, row_ids: list[str]):
+        """
+        Take rows that start now away from the earlier runs that they waited for.
+        """
+        for run in self.list_runs(task_id):
+            left_ids: list[str] = [
+                row_id
+                for row_id in run.waiting_row_ids
+                if row_id not in row_ids
+            ]
+            if left_ids != run.waiting_row_ids:
+                run.waiting_row_ids = left_ids
+                self._save_run(run)
+
+    def _choose_start_delay(self, is_first: bool) -> float:
+        """
+        Choose how long a run waits after the one before it, the first one starts at once.
+        """
+        return 0.0 if is_first else random.uniform(0.5, self.max_start_delay_s)
+
+    async def start(
+        self,
+        task: AiTask,
+        row_ids: list[str] | None = None,
+        waiting_row_ids: Sequence[str] = (),
+        batch_id: str = '',
+    ) -> list[AiRun]:
+        """
+        Start all rows of a task or some of them, a few runs at once.
+        """
+        started_ids: list[str] = task.row_ids if row_ids is None else row_ids
+        self.raise_if_unready(task=task, row_ids=started_ids)
+        self._raise_if_no_browser(task=task, row_ids=started_ids)
+        profile_ids: list[str] = started_ids
         if task.uses_new_profiles:
-            profile_ids = await self.profile_maker.make(task.new_profiles)
+            profile_ids = await self.profile_maker.make(
+                task.new_profiles.model_copy(update={'count': len(started_ids)}),
+            )
         self.save_form(task)
         task = self.task_by_id[task.task_id]
         task.used_at = utc_now()
+        task.planned = PlannedStart(next_at=task.planned.next_at)
         self.save_task(task)
-        semaphore: asyncio.Semaphore = asyncio.Semaphore(task.parallel)
-        batch_id: str = generate_short_id()
+        self._forget_waiting(
+            task_id=task.task_id,
+            row_ids=[*started_ids, *waiting_row_ids],
+        )
+        batch_id = batch_id or generate_short_id()
         runs: list[AiRun] = []
-        for index, profile_id in enumerate(profile_ids):
+        for row_id, profile_id in zip(started_ids, profile_ids, strict=True):
             run: AiRun = AiRun(
                 task_id=task.task_id,
                 profile_id=profile_id,
                 profile_name=self.manager.store.get_profile(profile_id).name,
+                row_id=row_id,
                 batch_id=batch_id,
+                waiting_row_ids=list(waiting_row_ids),
                 source_id=task.source_id,
                 source_name=self._get_source(task.source_id).name,
                 model=task.model,
-                text_by_name=self._list_typed_values(task=task, profile_id=profile_id),
+                source_by_name=task.source_by_name,
+                number=task.number,
+                text_by_name=self._list_typed_values(task=task, row_id=row_id),
                 entries=[RunEntry(kind=EntryKind.PERSON, text=task.prompt)],
             )
             self._start_job(
                 run=run,
-                semaphore=semaphore,
+                limit=task.parallel,
                 is_continued=False,
-                start_delay_s=random.uniform(0.5, self.max_start_delay_s) if index else 0.0,
+                start_delay_s=self._choose_start_delay(is_first=not runs),
             )
             runs.append(run)
 
         return runs
+
+    async def start_waiting(self, run: AiRun) -> list[AiRun]:
+        """
+        Start the rows that wait for a run, together with it they are one start.
+        """
+        return await self.start(
+            task=self.task_by_id[run.task_id],
+            row_ids=self.list_waiting_rows(run),
+            batch_id=run.batch_id,
+        )
 
     def say(
         self,
@@ -932,10 +1604,15 @@ class AiService:
         text: str,
         source_id: str,
         model: str,
+        start_delay_s: float = 0.0,
     ):
         """
         Answer a question of a run, add words to a working one or go on with an ended one.
         """
+        if run.run_id in self.start_answer_by_run_id:
+            self.start_answer_by_run_id[run.run_id].set_result(text)
+            return
+
         agent: Agent | None = self.agent_by_run_id.get(run.run_id)
         if agent and agent.answer:
             agent.answer.set_result(text)
@@ -945,8 +1622,13 @@ class AiService:
             agent.hear(text)
             return
 
-        if self.find_active_run(run.profile_id):
-            raise AiUnavailableError(f'{run.profile_name} works on a task already')
+        if run.profile_id not in self.manager.store.profile_by_id:
+            raise AiUnavailableError(
+                f'The profile {run.profile_name} is deleted: start the task in another one',
+            )
+
+        if self.is_busy(run):
+            raise AiUnavailableError('This run ends just now: wait for its check or stop it first')
 
         source: AiSource = self._get_source(source_id)
         run.source_id = source.source_id
@@ -958,10 +1640,54 @@ class AiService:
         run.entries.append(RunEntry(kind=EntryKind.PERSON, text=text))
         self._start_job(
             run=run,
-            semaphore=asyncio.Semaphore(1),
+            limit=self.task_by_id[run.task_id].parallel,
             is_continued=True,
-            start_delay_s=0.0,
+            start_delay_s=start_delay_s,
         )
+
+    def list_broken_off(self) -> list[AiRun]:
+        """
+        Return the runs that the end of the app has broken off, the oldest first.
+        """
+        return sorted(
+            (
+                run
+                for run in self.run_by_id.values()
+                if run.is_broken_off and run.task_id in self.task_by_id
+            ),
+            key=lambda run: run.created_at,
+        )
+
+    def go_on(self, runs: list[AiRun]) -> list[str]:
+        """
+        Go on with ended runs, as many at once as their tasks say, and return why some do not.
+        """
+        problems: list[str] = []
+        for run in runs:
+            start_delay_s: float = self._choose_start_delay(
+                is_first=run is runs[0],
+            )
+            try:
+                self.say(
+                    run=run,
+                    text='Go on',
+                    source_id=run.source_id,
+                    model=run.model,
+                    start_delay_s=start_delay_s,
+                )
+
+            except AiUnavailableError as error:
+                problems.append(str(error))
+
+        return problems
+
+    def leave(self, runs: list[AiRun]):
+        """
+        Leave broken off runs as they have ended.
+        """
+        for run in runs:
+            run.is_broken_off = False
+            self._save_run(run)
 
     async def stop(self, run: AiRun):
         """
@@ -974,21 +1700,21 @@ class AiService:
         # Trap: a second click on Stop must not break off the closing of the browser.
         if run.run_id not in self.stopping_ids:
             self.stopping_ids.add(run.run_id)
+            job.add_done_callback(
+                lambda _: self.stopping_ids.discard(run.run_id),
+            )
             job.cancel()
-        try:
-            await asyncio.wait([job])
-
-        finally:
-            self.stopping_ids.discard(run.run_id)
+        await asyncio.wait([job])
         # A job cancelled before its first step never reaches its own handler.
         if run.status in ACTIVE_STATUSES:
-            self._fail(run=run, status=RunStatus.STOPPED, text='Stopped')
+            self._write_stop(run)
             self._save_run(run)
 
     async def stop_all(self):
         """
-        Stop every run.
+        Break off every run before the app ends.
         """
+        self.is_closing = True
         await asyncio.gather(*(self.stop(run) for run in list(self.run_by_id.values())))
 
     async def stop_batch(self, run: AiRun):

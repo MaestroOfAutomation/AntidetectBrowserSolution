@@ -1,15 +1,18 @@
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import partial
 
 from nicegui import background_tasks, ui
-from nicegui.events import ValueChangeEventArguments
+from nicegui.events import GenericEventArguments, ValueChangeEventArguments
 
+from antidetect.ai.cells import CellReader
+from antidetect.ai.constants import NEW_PROFILE_LIMIT
 from antidetect.ai.five_sim import FiveSimError
 from antidetect.ai.model import ModelError
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import (
     AfterRun,
+    AiRun,
     AiTask,
     LineFormat,
     NewProfiles,
@@ -22,33 +25,46 @@ from antidetect.ai.value_book import ValueBook
 from antidetect.ai.value_maker import PasswordMaker
 from antidetect.browser import ChromeSetup
 from antidetect.constants import HEADLESS_TRACE_WARNING, NEW_PROFILE_ID
-from antidetect.gui.ai_settings import ModelField, SourceDialog
+from antidetect.gui.ai_settings import SourceField
 from antidetect.gui.constants import (
+    AFTER_RUN_HINT,
     AFTER_RUN_TITLES,
+    AI_STEP_TEXT,
+    AT_ONCE_HINT,
     BROWSER_TITLE_BY_KIND,
     CARD_WARNING,
     CODE_HINT,
     CODE_NAME_PATTERN,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
     LIST_PART_TITLES,
+    MADE_UP_SITE_PATTERN,
+    MADE_UP_SITE_TEXT,
     NEW_PROFILES_HINT,
     NUMBER_RUNS_HINT,
     OWN_PROFILES_HINT,
     PASSWORD_HINT,
+    PASTED_LINES_HANDLER,
     PHONE_NAME_PATTERN,
     PLACE_TITLES,
+    SECRET_DOTS,
+    TASK_EXAMPLES,
     TASK_PLACEHOLDER,
     TASK_VALUES_HINT,
+    TASKS_TEXT,
+    TRIAL_HINT,
     VALUE_KIND_TITLES,
     WINDOWLESS_PROFILES_TEXT,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.number_panel import NumberPanel
+from antidetect.gui.plan_fields import PlanFields
 from antidetect.gui.proxy_field import ProxyActions
-from antidetect.gui.state import GuiState
-from antidetect.gui.widgets import Buttons, PropertySheet, Segments
+from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
+from antidetect.gui.structures import TaskExample
+from antidetect.gui.value_table import ValueTable
+from antidetect.gui.widgets import Buttons, PropertySheet, Segments, Toast
 from antidetect.store import Store
-from antidetect.structures import AiSource, BrowserKind, FingerprintPlatform, Profile
+from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
 
 
 class ValueFields:
@@ -56,13 +72,27 @@ class ValueFields:
     Values of a task: typed, from a list, made by the AI, random passwords or from 5sim.
     """
 
-    def __init__(self, service: AiService, store: Store, on_new_list: Callable[[], object]):
+    def __init__(
+        self,
+        service: AiService,
+        store: Store,
+        list_row_ids: Callable[[], list[str]],
+        on_new_list: Callable[[], object],
+        on_cells: Callable[[], object],
+    ):
         self.service: AiService = service
-        self.store: Store = store
+        self.list_row_ids: Callable[[], list[str]] = list_row_ids
         self.on_new_list: Callable[[], object] = on_new_list
         self.number_panel: NumberPanel = NumberPanel(service=service, on_choose=self._take_number)
+        self.table: ValueTable = ValueTable(
+            store=store,
+            list_names=partial(self.list_kind_names, ValueKind.OWN),
+            list_row_ids=list_row_ids,
+            on_change=on_cells,
+        )
         self.task: AiTask = AiTask()
         self.shown_state: tuple[object, ...] = ()
+        self.lines_label_by_name: dict[str, ui.label] = {}
         self.box: ui.element | None = None
 
     def _get_source(self, name: str) -> ValueSource:
@@ -77,7 +107,7 @@ class ValueFields:
         """
         self.task.source_by_name[name] = self._get_source(name).model_copy(update=changes)
 
-    def _list_kind_names(self, kind: ValueKind) -> list[str]:
+    def list_kind_names(self, kind: ValueKind) -> list[str]:
         """
         Return the values that come from one place.
         """
@@ -91,10 +121,10 @@ class ValueFields:
         """
         Take the code from 5sim too when its number comes from there, or the number of a code.
         """
-        if self._list_kind_names(kind):
+        if self.list_kind_names(kind):
             return
 
-        for name in self._list_kind_names(ValueKind.OWN):
+        for name in self.list_kind_names(ValueKind.OWN):
             is_typed: bool = any(
                 texts.get(name)
                 for texts in self.task.text_by_name_by_profile.values()
@@ -132,39 +162,63 @@ class ValueFields:
         self.task.number = choice
         self.refresh()
 
-    def _set_text(self, profile_id: str, name: str, event: ValueChangeEventArguments):
+    def _set_text(
+        self,
+        row_id: str,
+        name: str,
+        event: ValueChangeEventArguments,
+    ):
         """
         Remember a typed value.
         """
-        self.task.text_by_name_by_profile.setdefault(profile_id, {})[name] = event.value or ''
+        self.task.set_typed_text(row_id=row_id, name=name, text=(event.value or '').strip())
+
+    def _paste_lines(self, name: str, event: GenericEventArguments):
+        """
+        Take cells that are pasted into the field of one run, lines alone only after a question.
+        """
+        lines: list[list[str]] = CellReader.parse_pasted(event.args)
+        if '\t' in event.args:
+            self.table.take_cells(lines=lines, name=name)
+            return
+
+        Toast.show_button(
+            text=f'{len(lines)} lines are pasted into {name}.',
+            button_title='A run for each line',
+            on_click=partial(self.table.take_cells, lines=lines, name=name),
+        )
 
     def _add_typed(self, name: str):
         """
-        Add a field for each profile that a value is typed for.
+        Add the field of a single run, several runs have their values in the table.
         """
-        profile_ids: list[str] = self.task.typed_ids
-        if not profile_ids:
-            ui.label('Choose the profiles below, each gets its own field.').classes('hint line')
+        row_ids: list[str] = self.list_row_ids()
+        if len(row_ids) != 1:
+            place: str = 'In the table below.' if row_ids else 'Choose the profiles below first.'
+            ui.label(place).classes('hint line')
+            return
 
-        for profile_id in profile_ids:
-            with ui.element('div').classes('typed-line'):
-                if len(profile_ids) > 1:
-                    ui.label(self.store.get_profile(profile_id).name).classes('hint cut')
-                texts: dict[str, str] = self.task.text_by_name_by_profile.get(profile_id, {})
-                text_input: ui.input = ui.input(
-                    value=texts.get(name, ''),
-                    on_change=partial(self._set_text, profile_id, name),
+        is_secret: bool = ValueBook.is_secret_name(name)
+        with ui.element('div').classes('typed-line'):
+            text_input: ui.input = ui.input(
+                value=self.task.get_typed_text(row_id=row_ids[0], name=name),
+                password=is_secret,
+                password_toggle_button=is_secret,
+                on_change=partial(self._set_text, row_ids[0], name),
+            )
+            text_input.props('outlined dense autocomplete=off spellcheck=false')
+            text_input.on(
+                'paste',
+                partial(self._paste_lines, name),
+                js_handler=PASTED_LINES_HANDLER,
+            )
+            PropertySheet.name_control(text_input, name)
+            if is_secret and not ValueBook.is_card_name(name):
+                Buttons.icon(
+                    icon='casino',
+                    label='Generate a password',
+                    on_click=partial(self._fill_password, name, text_input),
                 )
-                text_input.props('outlined dense autocomplete=off spellcheck=false')
-                PropertySheet.name_control(text_input, name)
-                if ValueBook.is_secret_name(name) and not ValueBook.is_card_name(name):
-                    Buttons.icon(
-                        icon='casino',
-                        label='Generate a password',
-                        on_click=partial(self._fill_password, name, text_input),
-                    )
-        if self.task.uses_new_profiles and self.task.new_profiles.count > 1:
-            ui.label('The same for all new profiles.').classes('hint')
 
     def _fill_password(self, name: str, text_input: ui.input):
         """
@@ -177,18 +231,13 @@ class ValueFields:
         Add the choice of a list and of the part of its lines.
         """
         list_names: list[str] = self.service.lists.list_names()
-        if self._get_source(name).list_name not in list_names:
-            self._fit_list(name=name, list_name=list_names[0] if list_names else '')
-        # The list was empty when it was chosen: its lines show only now that they have parts.
-        elif not self._get_source(name).line_format.separator:
-            self._fit_list(name=name, list_name=self._get_source(name).list_name)
-        source: ValueSource = self._get_source(name)
         if not list_names:
             with ui.element('div').classes('sheet-line'):
                 Buttons.default('New list…', on_click=self.on_new_list)
                 ui.label('No lists yet.').classes('hint')
             return
 
+        source: ValueSource = self._get_source(name)
         with ui.element('div').classes('typed-line'):
             list_select: ui.select = ui.select(
                 list_names,
@@ -204,27 +253,44 @@ class ValueFields:
             )
             part_select.props('outlined dense options-dense')
             PropertySheet.name_control(part_select, f'Part of the line for {name}')
-        self._add_list_state(source)
+        self.lines_label_by_name[name] = ui.label()
 
-    def _add_list_state(self, source: ValueSource):
+    @staticmethod
+    def _hide_middle(text: str) -> str:
         """
-        Add how many lines are left and what the next run gets: '6 left, next: ann@mail.example'.
+        Return a password that only its owner knows again: 'first-1' -> 'f••••••••1'.
         """
-        lines: list[str] = self.service.lists.list_usable(
-            list_name=source.list_name,
-            parts=[source.part],
-            line_format=source.line_format,
-        )
-        if len(lines) < self.task.run_count:
-            ui.label(f'{len(lines)} left, {self.task.run_count} needed.').classes('hint bad')
-            return
+        if len(text) < 5:
+            return SECRET_DOTS
 
-        text: str = self.service.lists.get_part(
-            line=lines[0],
-            part=source.part,
-            line_format=source.line_format,
-        )
-        ui.label(f'{len(lines)} left, next: {text}').classes('hint cut')
+        return f'{text[0]}{SECRET_DOTS}{text[-1]}'
+
+    def _show_lines_left(self):
+        """
+        Show how many lines are left and what the next run gets: '6 left, next: ann@mail.example'.
+        """
+        needed_count: int = max(len(self.list_row_ids()), 1)
+        for name, lines_label in self.lines_label_by_name.items():
+            source: ValueSource = self._get_source(name)
+            lines: list[str] = self.service.lists.list_usable(
+                list_name=source.list_name,
+                parts=[source.part],
+                line_format=source.line_format,
+            )
+            if len(lines) < needed_count:
+                lines_label.set_text(f'{len(lines)} left, {needed_count} needed.')
+                lines_label.classes(replace='hint bad')
+                continue
+
+            text: str = self.service.lists.get_part(
+                line=lines[0],
+                part=source.part,
+                line_format=source.line_format,
+            )
+            if ValueBook.is_secret_name(name):
+                text = self._hide_middle(text)
+            lines_label.set_text(f'{len(lines)} left, next: {text}')
+            lines_label.classes(replace='hint cut')
 
     def _fit_list(self, name: str, list_name: str):
         """
@@ -239,6 +305,19 @@ class ValueFields:
             name=name,
             changes={'list_name': list_name, 'line_format': line_format, 'part': part},
         )
+
+    def _fit_lists(self):
+        """
+        Choose a list for the values that have none, and a part once their lines have parts.
+        """
+        list_names: list[str] = self.service.lists.list_names()
+        for name in self.list_kind_names(ValueKind.LIST):
+            source: ValueSource = self._get_source(name)
+            if source.list_name not in list_names:
+                self._fit_list(name=name, list_name=list_names[0] if list_names else '')
+            # The list was empty when it was chosen, its lines have parts: 'ann@mail.example:pw'.
+            elif not source.line_format.separator:
+                self._fit_list(name=name, list_name=source.list_name)
 
     def _pick_list(self, name: str, event: ValueChangeEventArguments):
         """
@@ -375,26 +454,27 @@ class ValueFields:
         Add the number that 5sim rents and the button that opens its panel.
         """
         choice: NumberChoice = self.task.number
+        title: str = choice.title if choice.is_complete else 'Choose a number…'
         with ui.element('div').classes('typed-line'):
             number_button: ui.button = Buttons.default(
-                choice.title if choice.is_complete else 'Choose a number…',
+                title,
                 on_click=self._open_panel,
                 icon='sim_card',
             )
-            PropertySheet.name_control(number_button, f'Number for {name}: {choice.title}')
+            PropertySheet.name_control(number_button, f'Number for {name}: {title}')
         if not choice.is_complete:
             return
 
         price_label: ui.label = ui.label().classes('hint')
         background_tasks.create(self._show_price(price_label))
-        if self.task.run_count > 1:
+        if len(self.list_row_ids()) > 1:
             ui.label(NUMBER_RUNS_HINT).classes('hint')
 
     def _add_code(self, name: str):
         """
         Add which number a code comes to.
         """
-        number_names: list[str] = self._list_kind_names(ValueKind.NUMBER)
+        number_names: list[str] = self.list_kind_names(ValueKind.NUMBER)
         if number_names:
             ui.label(CODE_HINT.format(number=number_names[0])).classes('hint line')
         else:
@@ -402,14 +482,14 @@ class ValueFields:
 
     def _generate_state(self) -> tuple[object, ...]:
         """
-        Return everything that the fields show.
+        Return what the fields depend on, the lines of a list change under the hands of a person.
         """
         names: list[str] = ValueBook.list_names(self.task.prompt)
+        row_ids: list[str] = self.list_row_ids()
 
         return (
             names,
-            list(self.task.typed_ids),
-            self.task.run_count,
+            row_ids if len(row_ids) == 1 else len(row_ids),
             [
                 (
                     self._get_source(name).kind,
@@ -419,21 +499,16 @@ class ValueFields:
                 for name in names
             ],
             self.task.number,
-            {
-                list_name: self.service.lists.read(list_name)
-                for list_name in self.service.lists.list_names()
-            },
+            self.service.lists.list_names(),
         )
 
-    def refresh(self):
+    def show(self):
         """
-        Show the fields of the values when something that they depend on has changed.
+        Show the fields of the values.
         """
-        # Typing goes on in the prompt: the fields change only with their names.
-        if self._generate_state() == self.shown_state:
-            return
-
+        self._fit_lists()
         self.box.clear()
+        self.lines_label_by_name = {}
         add_by_kind: dict[ValueKind, Callable[[str], None]] = {
             ValueKind.OWN: self._add_typed,
             ValueKind.LIST: self._add_list,
@@ -456,17 +531,30 @@ class ValueFields:
                         add_by_kind[self._get_source(name).kind](name)
                         if ValueBook.is_card_name(name):
                             ui.label(CARD_WARNING).classes('hint warn')
-        # A list that was just chosen gets its part while its fields are drawn.
+        self._show_lines_left()
         self.shown_state = self._generate_state()
+
+    def refresh(self):
+        """
+        Show the fields and the table when something that they depend on has changed.
+        """
+        self._fit_lists()
+        # Chrome takes the cursor out of a field that is drawn again while the person types.
+        if self._generate_state() == self.shown_state:
+            self._show_lines_left()
+        else:
+            self.show()
+        is_table_drawn: bool = self.table.task is self.task
+        if is_table_drawn:
+            self.table.refresh()
 
     def render(self, task: AiTask):
         """
         Add the values of a task to the current container.
         """
         self.task = task
-        self.shown_state = ()
         self.box = ui.element('div').classes('sheet')
-        self.refresh()
+        self.show()
 
 
 class PlaceFields:
@@ -480,6 +568,13 @@ class PlaceFields:
         self.on_change: Callable[[], object] = on_change
         self.proxy_actions: ProxyActions = ProxyActions(state)
         self.task: AiTask = AiTask()
+        self.past_runs: Sequence[AiRun] = ()
+        self.segments: Segments = Segments(
+            titles=PLACE_TITLES,
+            on_pick=self._pick_place,
+            label='Where to run',
+        )
+        self.shown_state: tuple[object, ...] = ()
         self.box: ui.element | None = None
 
     def _change(self, changes: dict[str, object]):
@@ -493,7 +588,7 @@ class PlaceFields:
         """
         Remember how many profiles a start creates.
         """
-        if event.value and 1 <= event.value <= 500:
+        if event.value and 1 <= event.value <= NEW_PROFILE_LIMIT:
             self._change({'count': int(event.value)})
 
     def _set_profiles(self, event: ValueChangeEventArguments):
@@ -503,20 +598,85 @@ class PlaceFields:
         self.task.profile_ids = list(event.value)
         self.on_change()
 
+    def list_profiles(self) -> list[Profile]:
+        """
+        Return the profiles by their names.
+        """
+        return sorted(
+            self.store.profile_by_id.values(),
+            key=lambda profile: Formatter.sort_name(profile.name),
+        )
+
     def _pick_place(self, place: str):
         """
         Run in new profiles or in own ones.
         """
         self.task.uses_new_profiles = place == NEW_PROFILE_ID
-        self._show()
+        self.show()
         self.on_change()
+
+    def show_own(self):
+        """
+        Choose the own profiles for a task that makes no sense in new ones.
+        """
+        self.segments.press('own')
+        self._pick_place('own')
+
+    def _list_past_runs(self) -> list[AiRun]:
+        """
+        Return the runs that are repeated and whose profiles are still there.
+        """
+        return [
+            run
+            for run in self.past_runs
+            if run.profile_id in self.store.profile_by_id
+        ]
+
+    def _take_past_profiles(self):
+        """
+        Run in the profiles that the shown runs have made, with the values typed for them.
+        """
+        runs: list[AiRun] = self._list_past_runs()
+        self.task.uses_new_profiles = False
+        self.task.profile_ids = [run.profile_id for run in runs]
+        source_by_name: dict[str, ValueSource] = self.task.source_by_name
+        own_names: list[str] = [
+            name
+            for name in ValueBook.list_names(self.task.prompt)
+            if source_by_name.get(name, ValueSource()).kind is ValueKind.OWN
+        ]
+        for run in runs:
+            for name in own_names:
+                self.task.set_typed_text(
+                    row_id=run.profile_id,
+                    name=name,
+                    text=run.text_by_name.get(name, ''),
+                )
+        self.show_own()
+
+    def _add_past_profiles(self):
+        """
+        Offer to repeat runs in the profiles that they have made.
+        """
+        count: int = len(self._list_past_runs())
+        if not count:
+            return
+
+        text: str = f'The {count} profiles of these runs are still there.'
+        title: str = 'Run in them again'
+        if count == 1:
+            text = 'The profile of this run is still there.'
+            title = 'Run in it again'
+        with ui.element('div').classes('sheet-line tag-links'):
+            ui.label(text).classes('hint')
+            Buttons.link(title, on_click=self._take_past_profiles)
 
     def _pick_browser(self, event: ValueChangeEventArguments):
         """
         Take another browser, only abs shows another system.
         """
         self._change({'browser': BrowserKind(event.value)})
-        self._show()
+        self.show()
 
     def _add_new(self):
         """
@@ -528,7 +688,7 @@ class PlaceFields:
                 count_input: ui.number = ui.number(
                     value=plan.count,
                     min=1,
-                    max=500,
+                    max=NEW_PROFILE_LIMIT,
                     format='%d',
                     on_change=self._set_count,
                 )
@@ -541,6 +701,7 @@ class PlaceFields:
                 name_input.props('outlined dense prefix=Name')
                 PropertySheet.name_control(name_input, 'Name of the profiles')
             ui.label(NEW_PROFILES_HINT).classes('hint')
+            self._add_past_profiles()
         with PropertySheet.add_row('Browser'), ui.element('div').classes('typed-line'):
             browser_select: ui.select = ui.select(
                 {
@@ -578,14 +739,9 @@ class PlaceFields:
         Add the choice of the profiles that are there.
         """
         name_by_id: dict[str, str] = {
-            profile_id: profile.name
-            for profile_id, profile in self.store.profile_by_id.items()
+            profile.profile_id: profile.name
+            for profile in self.list_profiles()
         }
-        self.task.profile_ids = [
-            profile_id
-            for profile_id in self.task.profile_ids
-            if profile_id in name_by_id
-        ]
         with PropertySheet.add_row('Profiles'):
             profile_select: ui.select = ui.select(
                 name_by_id,
@@ -603,12 +759,24 @@ class PlaceFields:
         """
         Add links that choose all profiles or those with a tag.
         """
-        ids_by_title: dict[str, list[str]] = {'All': list(self.store.profile_by_id)}
-        for profile_id, profile in self.store.profile_by_id.items():
-            for tag in profile.tags:
-                ids_by_title.setdefault(tag, []).append(profile_id)
-        if len(ids_by_title['All']) < 2:
+        profiles: list[Profile] = self.list_profiles()
+        if len(profiles) < 2:
             return
+
+        ids_by_title: dict[str, list[str]] = {
+            'All': [profile.profile_id for profile in profiles],
+        }
+        tags: set[str] = {
+            tag
+            for profile in profiles
+            for tag in profile.tags
+        }
+        for tag in sorted(tags):
+            ids_by_title[tag] = [
+                profile.profile_id
+                for profile in profiles
+                if tag in profile.tags
+            ]
 
         with ui.element('div').classes('sheet-line tag-links'):
             for title, profile_ids in ids_by_title.items():
@@ -618,7 +786,19 @@ class PlaceFields:
                 )
             Buttons.link('None', on_click=partial(profile_select.set_value, []))
 
-    def _show(self):
+    def _generate_state(self) -> tuple[object, ...]:
+        """
+        Return what the other pages can change in the fields.
+        """
+        return (
+            [
+                (profile.profile_id, profile.name, profile.tags)
+                for profile in self.list_profiles()
+            ],
+            self.proxy_actions.generate_options(self.task.new_profiles.proxy),
+        )
+
+    def show(self):
         """
         Show the fields of the picked place.
         """
@@ -628,20 +808,25 @@ class PlaceFields:
                 self._add_new()
             else:
                 self._add_own()
+        self.shown_state = self._generate_state()
 
-    def render(self, task: AiTask):
+    def refresh(self):
+        """
+        Show the fields again when the profiles or the proxies have changed on their pages.
+        """
+        if self._generate_state() != self.shown_state:
+            self.show()
+
+    def render(self, task: AiTask, past_runs: Sequence[AiRun]):
         """
         Add the fields to the current container.
         """
         self.task = task
+        self.past_runs = past_runs
         with PropertySheet.add_row('Run in'):
-            Segments(
-                titles=PLACE_TITLES,
-                on_pick=self._pick_place,
-                label='Where to run',
-            ).render(NEW_PROFILE_ID if task.uses_new_profiles else 'own')
+            self.segments.render(NEW_PROFILE_ID if task.uses_new_profiles else 'own')
         self.box = ui.element('div').classes('sheet')
-        self._show()
+        self.show()
 
 
 class TaskForm:
@@ -653,25 +838,46 @@ class TaskForm:
         self.state: GuiState = state
         self.service: AiService = state.ai
         self.store: Store = state.manager.store
-        self.model_field: ModelField = ModelField(service=state.ai, on_pick=self._set_model)
-        self.source_dialog: SourceDialog = SourceDialog(
+        self.source_field: SourceField = SourceField(
             service=state.ai,
-            on_save=self._take_source,
+            on_change=self._set_ai,
         )
         self.values: ValueFields = ValueFields(
             service=state.ai,
             store=self.store,
+            list_row_ids=self.list_row_ids,
             on_new_list=on_new_list,
+            on_cells=self._take_cells,
         )
         self.places: PlaceFields = PlaceFields(state=state, on_change=self._show_runs)
+        self.plan: PlanFields = PlanFields(state.ai)
         self.task: AiTask = AiTask()
+        self.left_out_ids: Sequence[str] = ()
+        self.awaited_browser: BrowserKind | None = None
         self.kept_text: str = ''
+        self.has_steps: bool = False
+        self.prompt_input: ui.textarea | None = None
+        self.example_box: ui.element | None = None
+        self.site_label: ui.label | None = None
         self.window_label: ui.label | None = None
         self.after_row: ui.element | None = None
-        self.source_select: ui.select | None = None
-        self.model_box: ui.element | None = None
         self.parallel_row: ui.element | None = None
         self.start_button: ui.button | None = None
+        self.trial_button: ui.button | None = None
+        self.left_out_box: ui.element | None = None
+        self.left_out_label: ui.label | None = None
+        self.download_box: ui.element | None = None
+        self.download_label: ui.label | None = None
+
+    def list_row_ids(self) -> list[str]:
+        """
+        Return the rows that the next start runs.
+        """
+        return [
+            row_id
+            for row_id in self.task.row_ids
+            if row_id not in self.left_out_ids
+        ]
 
     def generate_task(self) -> AiTask:
         """
@@ -695,45 +901,21 @@ class TaskForm:
             new_profiles=NewProfiles(browser=self.state.determine_default_browser()),
         )
 
-    def _set_model(self, model: str):
+    def _set_ai(self, source_id: str, model: str):
         """
-        Remember the model of the task.
+        Remember the AI and the model of the task.
         """
+        self.task.source_id = source_id
         self.task.model = model
-
-    async def _take_source(self, source: AiSource):
-        """
-        Choose the AI that was just connected.
-        """
-        self.task.source_id = source.source_id
-        self.task.model = source.model
-        await self.show_sources()
-
-    async def _pick_source(self, event: ValueChangeEventArguments):
-        """
-        Take another AI with its usual model.
-        """
-        source: AiSource | None = self.service.find_source(event.value or '')
-        if source and source.source_id != self.task.source_id:
-            await self._take_source(source)
 
     async def show_sources(self):
         """
-        Show the connected AIs, the first one is chosen when nothing is.
+        Show the connected AIs with the one of the task.
         """
-        sources: list[AiSource] = self.store.settings.ai_sources
-        source: AiSource | None = self.service.find_source(self.task.source_id)
-        if not source and sources:
-            source = sources[0]
-            self.task.source_id = source.source_id
-            self.task.model = source.model
-        self.source_select.set_options(
-            {source.source_id: source.name for source in sources},
-            value=source.source_id if source else None,
+        await self.source_field.show(
+            source_id=self.task.source_id,
+            model=self.task.model,
         )
-        self.source_select.set_visibility(bool(sources))
-        self.model_box.set_visibility(bool(sources))
-        await self.model_field.show(source=source, model=self.task.model)
 
     def _generate_window_text(self) -> str:
         """
@@ -743,9 +925,8 @@ class TaskForm:
             return ''
 
         profiles: list[Profile] = [
-            profile
-            for profile_id, profile in self.store.profile_by_id.items()
-            if profile_id in self.task.profile_ids
+            self.store.profile_by_id[profile_id]
+            for profile_id in self.task.profile_ids
         ]
         if self.task.uses_new_profiles:
             profiles = [Profile(name='', browser=self.task.new_profiles.browser)]
@@ -772,6 +953,42 @@ class TaskForm:
         self.window_label.set_visibility(bool(text))
         self.after_row.set_visibility(not self.task.is_headless)
 
+    def _sort_profiles(self):
+        """
+        Order the profiles of the task by their names, without those that are deleted.
+        """
+        chosen_ids: set[str] = set(self.task.profile_ids)
+        self.task.profile_ids = [
+            profile.profile_id
+            for profile in self.places.list_profiles()
+            if profile.profile_id in chosen_ids
+        ]
+
+    def _list_missing_browsers(self) -> list[BrowserKind]:
+        """
+        Return the browsers that the start has to download first.
+        """
+        browsers: list[BrowserKind] = self.service.list_browsers(
+            task=self.task,
+            row_ids=self.list_row_ids(),
+        )
+
+        return list(filter(self.state.is_download_needed, browsers))
+
+    def _generate_start_title(self) -> str:
+        """
+        Generate what the button does: 'Start', 'Download abs and start 10 runs'.
+        """
+        count: int = len(self.list_row_ids())
+        title: str = f'Start {count} runs' if count > 1 else 'Start'
+        browsers: list[BrowserKind] = self._list_missing_browsers()
+        if not browsers:
+            return title
+
+        names: str = ' and '.join(BROWSER_TITLE_BY_KIND[browser] for browser in browsers)
+
+        return f'Download {names}, then {title.lower()}'
+
     def _show_runs(self):
         """
         Show what the start does after a change of the profiles.
@@ -780,11 +997,92 @@ class TaskForm:
         if not self.start_button:
             return
 
+        self._sort_profiles()
         self.values.refresh()
+        self.plan.show()
         self._show_window()
-        count: int = self.task.run_count
+        count: int = len(self.list_row_ids())
         self.parallel_row.set_visibility(count > 1)
-        self.start_button.set_text(f'Start {count} runs' if count > 1 else 'Start')
+        self.start_button.set_text(self._generate_start_title())
+        self.trial_button.set_visibility(count > 1)
+        total: int = len(self.task.row_ids)
+        self.left_out_box.set_visibility(count < total)
+        self.left_out_label.set_text(f'Left out: {total - count} of {total}.')
+
+    def _take_cells(self):
+        """
+        Show the values and the profiles that the cells of a spreadsheet have brought.
+        """
+        self._sort_profiles()
+        self.places.show()
+        self.values.show()
+        self._show_runs()
+
+    def _include_all(self):
+        """
+        Let the start run every row of the task.
+        """
+        self.left_out_ids = ()
+        self._show_runs()
+
+    def show_download(self):
+        """
+        Show how far the browser is that the start waits for.
+        """
+        self.download_box.set_visibility(self.awaited_browser is not None)
+        if self.awaited_browser:
+            self.download_label.set_text(
+                self.state.generate_download_text(self.awaited_browser),
+            )
+
+    async def download_browsers(self):
+        """
+        Download the missing browsers of the start.
+        """
+        for browser in self._list_missing_browsers():
+            self.awaited_browser = browser
+            self.show_download()
+            try:
+                await self.state.ensure_browser(browser)
+
+            except DOWNLOAD_ERRORS as error:
+                title: str = BROWSER_TITLE_BY_KIND[browser]
+                raise AiUnavailableError(f'{title} did not download: {error}') from error
+
+            finally:
+                self.awaited_browser = None
+                self.show_download()
+
+    def _stop_download(self):
+        """
+        Stop the download that the start waits for.
+        """
+        if self.awaited_browser:
+            self.state.cancel_download(self.awaited_browser)
+
+    def refresh(self):
+        """
+        Show the lists, the profiles and the proxies that runs and other pages have changed.
+        """
+        self._sort_profiles()
+        self.places.refresh()
+        self._show_runs()
+
+    def _show_prompt_hints(self):
+        """
+        Show the examples until the person writes, and the made up address that an example leaves.
+        """
+        prompt: str = self.task.prompt.strip()
+        prompts: set[str] = {'', *(example.prompt for example in TASK_EXAMPLES)}
+        self.example_box.set_visibility(prompt in prompts)
+        site: re.Match[str] | None = re.search(MADE_UP_SITE_PATTERN, prompt)
+        self.site_label.set_text(MADE_UP_SITE_TEXT.format(site=site.group()) if site else '')
+
+    def _set_name(self, event: ValueChangeEventArguments):
+        """
+        Remember the name of the task.
+        """
+        self.task.name = (event.value or '').strip()
 
     def _set_prompt(self, event: ValueChangeEventArguments):
         """
@@ -792,21 +1090,64 @@ class TaskForm:
         """
         self.task.prompt = event.value or ''
         self.values.refresh()
+        self._show_prompt_hints()
 
-    def _add_ai_rows(self):
+    def _take_example(self, example: TaskExample):
         """
-        Add the choice of the AI and then of its model.
+        Put the text and the values of an example into the task.
         """
-        with PropertySheet.add_row('AI'), ui.element('div').classes('typed-line'):
-            self.source_select = ui.select({}, on_change=self._pick_source)
-            self.source_select.props('outlined dense options-dense')
-            PropertySheet.name_control(self.source_select, 'AI')
-            Buttons.default(
-                'Connect an AI…',
-                on_click=partial(self.source_dialog.show, None),
+        if example.needs_own_profiles:
+            self.places.show_own()
+        for name in ValueBook.list_names(example.prompt):
+            kind: ValueKind = example.kind_by_name.get(name, ValueKind.OWN)
+            self.task.source_by_name[name] = ValueSource(kind=kind)
+            # The example before this one can have left 'ann@mail.example' here.
+            for row_id in self.task.row_ids:
+                self.task.set_typed_text(
+                    row_id=row_id,
+                    name=name,
+                    text=example.text_by_name.get(name, ''),
+                )
+        self.prompt_input.set_value(example.prompt)
+
+    def _add_prompt(self):
+        """
+        Add the field for the request with examples and the values of its text.
+        """
+        with ui.element('div').classes('prompt'):
+            if self.has_steps:
+                PropertySheet.add_title('2. Say what to do')
+            else:
+                name_input: ui.input = ui.input(
+                    value=self.task.name,
+                    placeholder='Name (optional)',
+                    on_change=self._set_name,
+                )
+                name_input.props('outlined dense maxlength=80')
+                PropertySheet.name_control(name_input, 'Name of the task')
+            self.prompt_input = ui.textarea(
+                value=self.task.prompt,
+                placeholder=TASK_PLACEHOLDER,
+                on_change=self._set_prompt,
             )
-        with PropertySheet.add_row('Model') as self.model_box:
-            self.model_field.render()
+            self.prompt_input.props('outlined dense autogrow input-style="min-height: 100px"')
+            self.prompt_input.classes('w-full')
+            PropertySheet.name_control(self.prompt_input, 'What to do')
+            self.site_label = ui.label().classes('hint warn')
+            with ui.element('div').classes('sheet-line tag-links') as self.example_box:
+                ui.label('Examples:').classes('hint')
+                has_profiles: bool = bool(self.store.profile_by_id)
+                for example in TASK_EXAMPLES:
+                    if example.needs_own_profiles and not has_profiles:
+                        continue
+
+                    Buttons.link(
+                        example.title,
+                        on_click=partial(self._take_example, example),
+                    )
+            ui.label(TASK_VALUES_HINT).classes('hint')
+        self.values.render(self.task)
+        self._show_prompt_hints()
 
     def _set_parallel(self, event: ValueChangeEventArguments):
         """
@@ -852,7 +1193,7 @@ class TaskForm:
             )
             parallel_input.props('outlined dense').classes('ai-number')
             PropertySheet.name_control(parallel_input, 'Runs at once')
-            ui.label('A run that waits for you gives its place to the next one.').classes('hint')
+            ui.label(AT_ONCE_HINT).classes('hint')
         with PropertySheet.add_row('Window'):
             ui.switch(
                 'Work without a window',
@@ -868,32 +1209,85 @@ class TaskForm:
             )
             after_select.props('outlined dense options-dense')
             PropertySheet.name_control(after_select, 'What happens to the browser after the run')
+            ui.label(AFTER_RUN_HINT).classes('hint')
+        self.plan.render(self.task)
 
-    def render(self, task: AiTask, on_start: Callable[[], object]):
+    def show_starting(self, pressed_button: ui.button | None):
         """
-        Add the fields of a task to the current container.
+        Show that a start goes on, a second click would start the task twice.
+        """
+        for button in (self.start_button, self.trial_button):
+            button.set_enabled(pressed_button is None)
+            if button is pressed_button:
+                button.props('loading')
+            else:
+                button.props(remove='loading')
+
+    def _add_ai_step(self):
+        """
+        Add what the page does and the connection of an AI as the first step.
+        """
+        ui.label(TASKS_TEXT)
+        with ui.element('div'):
+            PropertySheet.add_title('1. Connect an AI')
+            ui.label(AI_STEP_TEXT).classes('hint')
+        with ui.element('div').classes('sheet'):
+            self.source_field.render()
+
+    def render(
+        self,
+        task: AiTask,
+        left_out_ids: Sequence[str],
+        past_runs: Sequence[AiRun],
+    ):
+        """
+        Add the fields of a task to the current container, in three steps before the first run.
         """
         # A task from another computer can ask for abs, which has no build for this one.
         if task.new_profiles.browser is BrowserKind.ABS and not self.state.is_abs_available():
             task.new_profiles.browser = self.state.determine_default_browser()
         self.task = task
+        self.left_out_ids = left_out_ids
+        self.awaited_browser = None
+        self._sort_profiles()
         self.kept_text = task.model_dump_json()
         self.start_button = None
-        prompt_input: ui.textarea = ui.textarea(
-            value=task.prompt,
-            placeholder=TASK_PLACEHOLDER,
-            on_change=self._set_prompt,
-        )
-        prompt_input.props('outlined dense autogrow input-style="min-height: 100px"')
-        prompt_input.classes('w-full')
-        PropertySheet.name_control(prompt_input, 'What to do')
-        ui.label(TASK_VALUES_HINT).classes('hint')
-        self.values.render(task)
+        has_ai: bool = bool(self.store.settings.ai_sources)
+        self.has_steps = not (has_ai and self.service.run_by_id)
+        if self.has_steps:
+            self._add_ai_step()
+        self._add_prompt()
         with ui.element('div').classes('sheet'):
-            self.places.render(task)
+            if self.has_steps:
+                PropertySheet.add_title('3. Start')
+            self.places.render(task=task, past_runs=past_runs)
+        self.values.table.render(task)
         with ui.element('div').classes('sheet'):
-            self._add_ai_rows()
+            if not self.has_steps:
+                self.source_field.render()
             self._add_run_rows()
-        self.start_button = Buttons.primary('Start', on_click=on_start, icon='play_arrow')
+
+    def render_start(self, on_start: Callable[..., object]):
+        """
+        Add the bar that starts the task, with what the start leaves out or waits for.
+        """
+        with ui.element('div').classes('start-bar'):
+            self.start_button = Buttons.primary(
+                'Start',
+                on_click=partial(on_start, is_trial=False),
+                icon='play_arrow',
+            )
+            self.trial_button = Buttons.default(
+                'Try one first',
+                on_click=partial(on_start, is_trial=True),
+            )
+            self.trial_button.props['title'] = TRIAL_HINT
+            with ui.element('div').classes('sheet-line hint') as self.left_out_box:
+                self.left_out_label = ui.label()
+                Buttons.link('Include them', on_click=self._include_all)
+            with ui.element('div').classes('sheet-line hint') as self.download_box:
+                self.download_label = ui.label().props('role=status')
+                Buttons.link('Stop', on_click=self._stop_download)
         self._show_runs()
+        self.show_download()
         background_tasks.create(self.show_sources())

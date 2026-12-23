@@ -665,6 +665,22 @@ class ProfileManager:
             update={'current_exit': ExitWatcher.describe_exit(entry.check.geo)},
         )
 
+    def _emit_exit_news(self, profile_id: str, text: str):
+        """
+        Emit news about the exit IP of a running profile.
+        """
+        report: ExitReport = self.sticky.watcher_by_id[profile_id].report
+        if report.state is ExitState.CHANGED and not report.pages_stopped:
+            self.history.add_exit(
+                profile_id=profile_id,
+                geo=self.sticky.watcher_by_id[profile_id].geo,
+            )
+        self._emit(
+            profile_id=profile_id,
+            status=ProfileStatus.RUNNING,
+            message=text,
+        )
+
     async def accept_exit(self, profile_id: str):
         """
         Let the stopped pages of a running profile go on with its new exit IP.
@@ -739,6 +755,7 @@ class ProfileManager:
         headless: HeadlessMode,
         cdp: bool,
         restore_tabs: bool,
+        opens_pages: bool,
         known_geo: GeoInfo | None,
     ) -> BrowserSession:
         """
@@ -804,12 +821,16 @@ class ProfileManager:
         tabs: list[str] = []
         if restore_tabs and self.store.settings.restore_tabs:
             tabs = profile.tabs
+        urls: list[str] = tabs or profile.start_urls
+        if not opens_pages:
+            session.left_tabs = profile.tabs
+            urls = []
         try:
             self._save_session_facts(session)
             await launcher.keep_session_cookies(session)
             await launcher.open_pages(
                 session=session,
-                urls=tabs or profile.start_urls,
+                urls=urls,
             )
 
         except BaseException:
@@ -822,6 +843,21 @@ class ProfileManager:
 
         return session
 
+    @staticmethod
+    def _find_tabs(session: BrowserSession) -> list[str] | None:
+        """
+        Return the tabs for the next start, None for a closed window.
+        """
+        tabs: list[str] = session.list_tabs()
+        if session.left_tabs is None:
+            return tabs or None
+
+        # The tab of a task stays when the person closes the last one of their own.
+        if not session.context.pages:
+            return None
+
+        return session.left_tabs + [url for url in tabs if url not in session.left_tabs]
+
     async def _save_tabs(
         self,
         session: BrowserSession,
@@ -830,37 +866,21 @@ class ProfileManager:
         """
         Save open tabs when they changed and return them.
         """
-        tabs: list[str] = session.list_tabs()
+        tabs: list[str] | None = self._find_tabs(session)
         # Chrome closes a window tab by tab: 25 tabs are gone after 0.1 s.
-        while tabs and len(tabs) < len(saved_tabs):
+        while tabs is not None and len(tabs) < len(saved_tabs):
             await asyncio.sleep(self.tab_settle_s)
-            settled_tabs: list[str] = session.list_tabs()
+            settled_tabs: list[str] | None = self._find_tabs(session)
             if settled_tabs == tabs:
                 break
 
             tabs = settled_tabs
-        if not tabs or tabs == saved_tabs:
+        if tabs is None or tabs == saved_tabs:
             return saved_tabs
 
         self.store.update_profile(profile_id=session.profile.profile_id, changes={'tabs': tabs})
 
         return tabs
-
-    def _emit_exit_news(self, profile_id: str, text: str):
-        """
-        Emit news about the exit IP of a running profile.
-        """
-        report: ExitReport = self.sticky.watcher_by_id[profile_id].report
-        if report.state is ExitState.CHANGED and not report.pages_stopped:
-            self.history.add_exit(
-                profile_id=profile_id,
-                geo=self.sticky.watcher_by_id[profile_id].geo,
-            )
-        self._emit(
-            profile_id=profile_id,
-            status=ProfileStatus.RUNNING,
-            message=text,
-        )
 
     async def _delete_files(self, profile: Profile):
         """
@@ -954,12 +974,22 @@ class ProfileManager:
                 f'Profile {profile.name} was stopped before it started',
             )
 
+    def find_known_geo(self, profile: Profile) -> GeoInfo | None:
+        """
+        Find the exit that sites know a profile by, None when they have not seen it yet.
+        """
+        if not profile.sticky_exit or not self.store.has_browser_data(profile):
+            return None
+
+        return profile.sticky_exit.geo
+
     async def start(
         self,
         profile_id: str,
         headless: HeadlessMode = False,
         cdp: bool = False,
         restore_tabs: bool = True,
+        opens_pages: bool = True,
         known_geo: GeoInfo | None = None,
     ) -> BrowserSession:
         """
@@ -998,6 +1028,7 @@ class ProfileManager:
                     headless=headless,
                     cdp=cdp,
                     restore_tabs=restore_tabs,
+                    opens_pages=opens_pages,
                     known_geo=known_geo,
                 ),
             )

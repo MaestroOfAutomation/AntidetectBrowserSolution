@@ -34,7 +34,13 @@ class ValueListsView:
             if line.strip()
         ]
         fresh: list[str] = [line for line in dict.fromkeys(pasted) if line not in set(lines)]
-        self.lists.save(list_name=self.list_name, lines=[*lines, *fresh])
+        try:
+            self.lists.save(list_name=self.list_name, lines=[*lines, *fresh])
+
+        except ValueListError as error:
+            Toast.error(str(error))
+            return
+
         text_input.set_value('')
         repeated: str = f', {len(pasted) - len(fresh)} repeated' if len(pasted) > len(fresh) else ''
         Toast.show(f'{len(fresh)} added{repeated}.')
@@ -121,11 +127,12 @@ class ValueListsView:
             if count_by_name:
                 Buttons.quiet('New list…', on_click=self.show_new, icon='add')
 
-    def _show_lines(self, lines: list[str]):
+    def _show_lines(self, lines: list[str], problem: str | None):
         """
-        Show the lines in the order in which runs take them.
+        Show the lines in the order in which runs take them, or why there are none.
         """
-        self.count_label.set_text(f'{len(lines)} left, the top one goes first')
+        self.count_label.set_text(problem or f'{len(lines)} left, the top one goes first')
+        self.count_label.classes(replace='hint bad' if problem else 'hint')
         self.lines_box.clear()
         with self.lines_box:
             for line in lines[:SHOWN_LINE_COUNT]:
@@ -147,15 +154,24 @@ class ValueListsView:
             list_name: len(self.lists.read(list_name))
             for list_name in self.lists.list_names()
         }
-        lines: list[str] = self.lists.read(self.list_name) if self.list_name else []
-        state: tuple[object, ...] = (self.list_name, count_by_name, lines)
+        lines: list[str] = []
+        problem: str | None = None
+        if self.list_name:
+            lines = self.lists.read(self.list_name)
+            problem = self.lists.find_problem(self.list_name)
+        state: tuple[object, ...] = (
+            self.list_name,
+            count_by_name,
+            lines,
+            problem,
+        )
         if state == self.shown_state:
             return
 
         self.shown_state = state
         self._show_names(count_by_name)
         if self.list_name:
-            self._show_lines(lines)
+            self._show_lines(lines=lines, problem=problem)
 
     def open_list(self, list_name: str | None):
         """

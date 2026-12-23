@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from antidetect.ai.structures import AiRun, RunStatus
 from antidetect.browser import ChromeSetup
 from antidetect.gui.constants import THROWAWAY_NOTE
 from antidetect.gui.rows import RowGenerator
@@ -84,6 +85,24 @@ def test_deleted_proxy_makes_problem(state: GuiState):
     row = rows.generate_profile_row(profile=profile, new_profile_id=None)
     assert rows.is_problem(profile)
     assert (row['location_text'], row['location_class']) == ('Deleted proxy', 'bad')
+
+
+@pytest.mark.parametrize(
+    ('status', 'headless', 'reason', 'title'),
+    [
+        (RunStatus.RUNNING, False, 'AI works here', 'Show'),
+        (RunStatus.RUNNING, True, 'AI works here, no window', 'Show'),
+        (RunStatus.ASKING, False, 'The AI asks you something', 'Answer'),
+    ],
+)
+def test_row_of_profile_where_ai_works(state: GuiState, status: RunStatus, headless: bool, reason: str, title: str):
+    """Под именем профиля видно, что в нём работает нейросеть, и кнопка к прогону."""
+    profile = state.manager.store.save_profile(Profile(name='Shop'))
+    open_browser(state, profile)
+    state.manager.get_session(profile.profile_id).plan.headless = headless
+    run = AiRun(task_id='t1', profile_id=profile.profile_id, profile_name='Shop', model='m', status=status)
+    row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None, run=run)
+    assert (row['reason'], row['run_title'], row['row_class']) == (reason, title, 'row-tall')
 
 
 def test_failed_proxy_keeps_its_place(state: GuiState, entry: ProxyEntry):

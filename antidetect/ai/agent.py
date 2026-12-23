@@ -1,22 +1,36 @@
 import asyncio
 import json
+import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from time import monotonic
 
 from loguru import logger
+from patchright.async_api import Page
 from pydantic import ValidationError
+from pydantic_core import ErrorDetails
 
 from antidetect.ai.actions import ACTION_ERRORS, ActionError, ActionRunner
 from antidetect.ai.constants import (
     AGENT_PROMPT,
     ASK_NUMBER_PROMPT,
+    ASKED_NAMES_TEXT,
+    EXIT_ANSWERS,
+    FIGURE_PATTERN,
+    FOUND_EXAMPLE,
+    LIMIT_ANSWERS,
     LINK_WORDS,
+    NAME_FILLERS,
+    NAMES_PROMPT,
     NOTES_LANGUAGE,
     NOTES_PROMPT,
     NUMBER_PROMPT,
+    SITE_PATTERN,
+    START_ANSWERS,
     TALK_FILE,
+    URL_PATTERN,
+    VALUES_RULE,
     VERDICT_LANGUAGE,
     VERDICT_PROMPT,
 )
@@ -25,6 +39,7 @@ from antidetect.ai.page_reader import PageReader
 from antidetect.ai.path import PathBook
 from antidetect.ai.phone_line import PhoneLine
 from antidetect.ai.picture import PagePicture
+from antidetect.ai.run_queue import RunSlot
 from antidetect.ai.secret_guard import SecretGuard
 from antidetect.ai.site_book import SiteBook
 from antidetect.ai.structures import (
@@ -36,7 +51,9 @@ from antidetect.ai.structures import (
     EntryKind,
     LearnedNotes,
     ModelReply,
+    PageElement,
     PageView,
+    ResultNames,
     RunEntry,
     RunStatus,
     TalkEntry,
@@ -49,29 +66,10 @@ from antidetect.ai.value_book import PLACEHOLDER_PATTERN, ValueBook
 FINAL_ACTIONS: frozenset[ActionKind] = frozenset({ActionKind.DONE, ActionKind.FAIL})
 
 
-class RunSlot:
+class RefusedError(RuntimeError):
     """
-    Place of a run among those that work at once.
+    The person does not want a run to go on.
     """
-
-    def __init__(self, semaphore: asyncio.Semaphore):
-        self.semaphore: asyncio.Semaphore = semaphore
-        self.is_held: bool = False
-
-    async def acquire(self):
-        """
-        Wait for a place.
-        """
-        await self.semaphore.acquire()
-        self.is_held = True
-
-    def release(self):
-        """
-        Give the place to another run, a second time changes nothing.
-        """
-        if self.is_held:
-            self.is_held = False
-            self.semaphore.release()
 
 
 class Agent:
@@ -93,6 +91,7 @@ class Agent:
         find_result_names: Callable[[], list[str]],
         run_folder: Path,
         slot: RunSlot,
+        check_exit: Callable[[], Awaitable[None]],
         on_change: Callable[[], None],
     ):
         self.run: AiRun = run
@@ -106,7 +105,10 @@ class Agent:
             guard=guard,
             phone=phone,
             ask_person=self.ask_person,
+            find_given_text=self._find_given_text,
         )
+        # A run that goes on has given the site a login of its own before.
+        self.actions.origin.typed_texts.update(run.result_by_name.values())
         self.path: PathBook = PathBook(
             path=task.path,
             prompt=run.entries[0].text,
@@ -116,20 +118,30 @@ class Agent:
         self.waited_s: float = 0.0
         self.max_cost_usd: float = max_cost_usd
         self.max_turns: int = 60
+        self.max_names: int = 8
+        # A run that the person goes on with has spent its money and its turns before.
+        self.cost_limit_usd: float = run.cost_usd + max_cost_usd
+        self.turn_limit: int = run.turn_count + self.max_turns
         self.rules: str = rules
         self.sites: SiteBook = sites
         self.find_result_names: Callable[[], list[str]] = find_result_names
+        self.asked_names: list[str] = []
         self.run_folder: Path = run_folder
         self.slot: RunSlot = slot
+        self.check_exit: Callable[[], Awaitable[None]] = check_exit
         self.last_seen: str = ''
         self.last_picture_name: str | None = None
         self.last_view: PageView | None = None
         self.last_picture: PagePicture | None = None
+        self.place_by_name: dict[str, str] = {}
+        self.shown_lines: list[str] = []
         self.on_change: Callable[[], None] = on_change
         self.count_by_turn: Counter[str] = Counter()
         self.is_led: bool = False
         self.max_bad_answers: int = 3
         self.max_same_turns: int = 6
+        self.max_shown_pages: int = 8
+        self.max_shown_length: int = 1500
 
     def add_entry(self, entry: RunEntry):
         """
@@ -158,11 +170,13 @@ class Agent:
         self.last_seen = ''
         self.last_picture_name = None
         self.slot.release()
+        self.reader.release_choosers()
         try:
             text: str = await self.answer
 
         finally:
             self.answer = None
+            self.reader.catch_choosers()
             self.run.status = RunStatus.WAITING
         self.on_change()
         await self.slot.acquire()
@@ -190,20 +204,38 @@ class Agent:
             if entry.kind is EntryKind.PERSON
         )
 
+    def _find_given_text(self) -> str:
+        """
+        Return all words of the person in this run and the rules for all tasks.
+        """
+        return f'{self._list_orders()}\n{self.rules}'
+
     def _generate_prompt(self) -> str:
         """
-        Generate the rules for the model, with the rented number when the task has one.
+        Generate the rules for the model, with the values and the rented number of the task.
         """
         sms_actions: str = NUMBER_PROMPT if self.actions.phone else ASK_NUMBER_PROMPT
+        prompt: str = AGENT_PROMPT.replace('{sms_actions}', sms_actions)
+        names: list[str] = [
+            *self.book.text_by_name,
+            *(self.actions.phone.number_names if self.actions.phone else ()),
+        ]
+        if not names:
+            return prompt
 
-        return AGENT_PROMPT.replace('{sms_actions}', sms_actions)
+        return prompt + VALUES_RULE.replace('{example}', f'{{{names[0]}}}')
 
     def _generate_values(self) -> str:
         """
         Generate the values of the task, only the names of the secret ones.
         """
+        # 'is secret' reads as 'nobody has given it': models made up a password of their own.
         lines: list[str] = [
-            f'{{{name}}} is secret' if self.book.is_secret(name) else f'{{{name}}} = {text}'
+            (
+                f'{{{name}}}: the browser keeps it, write {{{name}}} and it is typed'
+                if self.book.is_secret(name)
+                else f'{{{name}}} = {text}'
+            )
             for name, text in self.book.text_by_name.items()
         ]
         if self.actions.phone:
@@ -223,6 +255,9 @@ class Agent:
             if entry.kind is EntryKind.STEP:
                 number += 1
                 lines.append(f'{number}. {entry.text} -> {entry.outcome}')
+            elif entry.answers in (EXIT_ANSWERS, START_ANSWERS):
+                # 'The IP of ann has changed: 203.0.113.7 → …' is not for the provider.
+                continue
             elif entry.kind is EntryKind.QUESTION:
                 lines.append(f'You asked: {entry.text}')
             elif entry.kind is EntryKind.PERSON:
@@ -233,6 +268,12 @@ class Agent:
                 lines.append(entry.text)
 
         return '\n'.join(lines)
+
+    def _generate_found(self) -> str:
+        """
+        Generate what the run has written down for the person.
+        """
+        return '\n'.join(f'{name}: {text}' for name, text in self.run.result_by_name.items())
 
     def _generate_question(self, view: PageView) -> str:
         """
@@ -253,12 +294,16 @@ class Agent:
                 f'actions of a whole page in one answer:\n{self.notes}',
             )
         result_names: list[str] = self.find_result_names()
-        if result_names:
+        if self.asked_names:
+            parts.append(ASKED_NAMES_TEXT.format(names=', '.join(self.asked_names)))
+        elif result_names:
             parts.append(
-                'NAMES THAT OTHER RUNS OF THIS TASK HAVE IN "values", use the same ones:\n'
+                'NAMES THAT OTHER RUNS OF THIS TASK HAVE IN "found", use the same ones:\n'
                 f'{", ".join(result_names[:12])}',
             )
         parts.append(f'DONE SO FAR:\n{self.generate_log() or "nothing"}')
+        if self.run.result_by_name:
+            parts.append(f'WRITTEN DOWN ALREADY:\n{self._generate_found()}')
         parts.append(f'THE PAGE NOW:\n{view.text}')
 
         return '\n\n'.join(parts)
@@ -284,11 +329,17 @@ class Agent:
         Ask the model without the secret values and keep the talk.
         """
         question = self.book.hide(question)
-        reply: ModelReply = await self.model.ask(
-            prompt=prompt,
-            text=question,
-            picture=picture.generate_square() if picture else None,
-        )
+        try:
+            reply: ModelReply = await self.model.ask(
+                prompt=prompt,
+                text=question,
+                picture=picture.generate_square() if picture else None,
+            )
+
+        except ModelError as error:
+            self.run.cost_usd += error.cost_usd
+            raise
+
         self.write_talk(
             run=self.run,
             folder=self.run_folder,
@@ -350,8 +401,12 @@ class Agent:
             try:
                 return self.parse_turn(answer)
 
-            except (ValidationError, ValueError) as error:
-                reason: str = str(error).splitlines()[-1].strip()
+            except ValueError as error:
+                reason: str = str(error)
+                if isinstance(error, ValidationError):
+                    # The last line of its text is a link to errors.pydantic.dev.
+                    first: ErrorDetails = error.errors()[0]
+                    reason = f'{".".join(map(str, first["loc"]))}: {first["msg"]}'
                 logger.warning(
                     'Model answered in a wrong form',
                     answer=self.book.hide(answer)[:300],
@@ -415,7 +470,9 @@ class Agent:
                 )
 
             except ACTION_ERRORS as error:
-                entry.outcome = f'did not work: {str(error).splitlines()[0][:300]}'
+                entry.outcome = f'did not work: {str(error).splitlines()[0][:600]}'
+                if action.do is ActionKind.ASK:
+                    self.run.entries.append(entry)
                 self.on_change()
                 break
 
@@ -441,21 +498,43 @@ class Agent:
         """
         Ask the person before a run goes over its money or its turns.
         """
-        is_costly: bool = self.run.cost_usd >= self.max_cost_usd
-        if not is_costly and self.run.turn_count < self.max_turns:
+        is_costly: bool = self.run.cost_usd >= self.cost_limit_usd
+        if not is_costly and self.run.turn_count < self.turn_limit:
             return
 
-        await self.ask_person(
+        answer: str = await self.ask_person(
             f'{self.run.turn_count} turns and ${self.run.cost_usd:.2f} so far. Go on?',
+            LIMIT_ANSWERS,
         )
-        self.max_cost_usd = self.run.cost_usd + self.max_cost_usd
-        self.max_turns += 60
+        if SecretGuard.is_no(answer):
+            raise RefusedError(f'Stopped by you after ${self.run.cost_usd:.2f}')
+
+        self.cost_limit_usd = self.run.cost_usd + self.max_cost_usd
+        self.turn_limit = self.run.turn_count + self.max_turns
 
     def _count_same(self, turn: AgentTurn, view: PageView) -> int:
         """
         Count how often the model did the same on the same page.
         """
-        key: str = view.text + turn.model_dump_json(include={'actions'})
+        steps: list[str] = [
+            self.actions.describe(action=action, view=view)
+            for action in turn.actions
+        ]
+        targets: list[PageElement] = [
+            view.element_by_number[action.on]
+            for action in turn.actions
+            if action.on in view.element_by_number
+        ]
+        state: list[str] = [view.text]
+        if targets:
+            # An ad of another site in a frame is a new one every time.
+            is_framed: bool = any(target.is_framed for target in targets)
+            state = [
+                f'{element.title} {element.value} {element.marks}'
+                for element in view.elements
+                if is_framed or not element.is_framed
+            ]
+        key: str = '\n'.join((view.url, *steps, *state))
         self.count_by_turn[key] += 1
 
         return self.count_by_turn[key]
@@ -474,18 +553,138 @@ class Agent:
 
         return name
 
-    def _finish(self, action: AgentAction, seen: str, picture_name: str | None):
+    @staticmethod
+    def _list_name_words(name: str) -> list[str]:
+        """
+        Return the words of a name in one order: 'cost of delivery', 'Delivery cost' -> the same.
+        """
+        words: list[str] = [
+            word
+            for word in re.split(r'[\s_:,.-]+', name.casefold())
+            if word
+        ]
+        told_words: set[str] = set(words) - NAME_FILLERS
+        # 'Train from Paris to Berlin' is not 'train from Berlin to Paris'.
+        if told_words & LINK_WORDS:
+            return words
+
+        return sorted(told_words)
+
+    def _find_same_name(self, name: str) -> str:
+        """
+        Return the name that this or another run has given to the same thing.
+        """
+        words: list[str] = self._list_name_words(name)
+        known_names: tuple[str, ...] = (
+            *self.run.result_by_name,
+            *self.asked_names,
+            *self.find_result_names(),
+        )
+        for known_name in known_names:
+            if self._list_name_words(known_name) == words:
+                return known_name
+
+        return name
+
+    @staticmethod
+    def _generate_place(texts: list[str], index: int) -> str:
+        """
+        Generate the words before a value without the row above: 'Valencia, 3–5 days, $41.20'.
+        """
+        shapes: list[str] = [
+            re.sub(r'\d[\d.,]*', '0', text)
+            for text in texts[:index + 1]
+        ]
+        first_index: int = max(index - 4, 0)
+        for near_index in range(first_index, index):
+            if shapes[near_index] == shapes[index]:
+                first_index = near_index + 1
+
+        return ', '.join(text[:60] for text in texts[first_index:index + 1] if text)
+
+    def _find_place(self, text: str, view: PageView) -> str:
+        """
+        Return where a found value stands on a page, '' for no clear place.
+        """
+        texts: list[str] = [
+            element.value or element.name
+            for element in view.elements
+        ]
+        pattern: str = rf'(?<![\w.,]){re.escape(text)}(?!\w|[.,]\d)'
+        places: list[str] = [
+            self._generate_place(texts=texts, index=index)
+            for index, found_text in enumerate(texts)
+            if re.search(pattern, found_text, re.IGNORECASE)
+        ]
+        # Two lines can have the same price: 'Paris, $7.40' and 'Berlin, 3 days, $7.40'.
+        words: set[str] = set(re.findall(r'\w{4,}', self.run.entries[0].text.casefold()))
+        named_places: list[str] = [
+            place
+            for place in places
+            if words & set(re.findall(r'\w{4,}', place.casefold()))
+        ]
+        if len(places) > 1:
+            places = named_places
+
+        return places[0] if len(places) == 1 else ''
+
+    def _keep_found(self, text_by_name: dict[str, str], view: PageView):
+        """
+        Keep what the model has found on a page.
+        """
+        kept_names: set[str] = set()
+        for raw_name, text in text_by_name.items():
+            # A model lists the values of the task too: {"password": "{password}"}.
+            is_value: bool = bool(PLACEHOLDER_PATTERN.fullmatch(text))
+            # Trap: a model copies 'a thing that the task asks to write down' out of the format.
+            if is_value or raw_name == FOUND_EXAMPLE:
+                continue
+
+            name: str = self._generalize_name(raw_name)
+            same_name: str = self._find_same_name(name)
+            # One answer: {"first day, last price": "1", "last day, first price": "2"}.
+            if same_name not in kept_names:
+                name = same_name
+            kept_names.add(name)
+            place: str = self._find_place(text=text, view=view)
+            # Models repeat a value in later turns, where the site does not show it any more.
+            if place or self.run.result_by_name.get(name) != text:
+                self.place_by_name[name] = place
+            self.run.result_by_name[name] = text
+
+    def _keep_shown(self, seen: str, view: PageView):
+        """
+        Keep the lines of a page with the numbers that the model has seen there: '$588' of a sofa.
+        """
+        texts: list[str] = [
+            element.value or element.name
+            for element in view.elements
+        ]
+        figures: set[str] = set(re.findall(FIGURE_PATTERN, seen))
+        shown_indexes: set[int] = set()
+        for index, text in enumerate(texts):
+            if figures & set(re.findall(FIGURE_PATTERN, text)):
+                first_index: int = max(index - 2, 0)
+                last_index: int = min(index + 2, len(texts) - 1)
+                shown_indexes.update(range(first_index, last_index + 1))
+        shown: str = ' | '.join(texts[index][:60] for index in sorted(shown_indexes))
+        line: str = f'{view.url}: {shown[:self.max_shown_length]}'
+        if shown and line not in self.shown_lines:
+            self.shown_lines.append(line)
+
+    def _finish(
+        self,
+        action: AgentAction,
+        view: PageView,
+        seen: str,
+        picture_name: str | None,
+    ):
         """
         Write the end of the task.
         """
         is_done: bool = action.do is ActionKind.DONE
         self.run.status = RunStatus.DONE if is_done else RunStatus.FAILED
-        # A model lists the values of the task too: {"password": "{password}"}.
-        self.run.result_by_name |= {
-            self._generalize_name(name): text
-            for name, text in action.values.items()
-            if not PLACEHOLDER_PATTERN.fullmatch(text)
-        }
+        self._keep_found(text_by_name=action.values, view=view)
         self.add_entry(
             RunEntry(
                 kind=EntryKind.RESULT,
@@ -495,14 +694,69 @@ class Agent:
             ),
         )
 
+    def _find_start_address(self) -> str:
+        """
+        Return the only address of a task, '' when it names another site too.
+        """
+        task_text: str = self.run.entries[0].text
+        urls: set[str] = {url.rstrip('.,:;!?') for url in re.findall(URL_PATTERN, task_text)}
+        rest: str = re.sub(URL_PATTERN, ' ', task_text)
+
+        return urls.pop() if len(urls) == 1 and not re.search(SITE_PATTERN, rest) else ''
+
+    async def _open_start_address(self):
+        """
+        Open the address of a task in an empty tab.
+        """
+        page: Page = await self.reader.get_page()
+        address: str = self._find_start_address()
+        if self.run.has_steps or page.url != 'about:blank' or not address:
+            return
+
+        await self._run_actions(
+            turn=AgentTurn(
+                actions=[
+                    AgentAction(do=ActionKind.OPEN, text=address),
+                ],
+            ),
+            view=PageView(url=page.url, text='', elements=[]),
+            picture_name=None,
+            is_recalled=False,
+        )
+
+    async def name_results(self) -> list[str]:
+        """
+        Let the model name what the task asks to write down.
+        """
+        question: str = f'TASK:\n{self.run.entries[0].text}'
+        used_names: list[str] = self.find_result_names()
+        if used_names:
+            question += f'\n\nNAMES IN USE:\n{", ".join(used_names[:12])}'
+        answer: str = await self._ask(
+            kind=TalkKind.NAMES,
+            prompt=NAMES_PROMPT,
+            question=question,
+        )
+        made: ResultNames = ResultNames.model_validate(self.parse_json(answer))
+        names: list[str] = [
+            name
+            for name in dict.fromkeys(map(str.strip, made.names))
+            if name
+        ]
+
+        return names[:self.max_names]
+
     async def work(self):
         """
         Work on the task until it is done or cannot be done.
         """
         self.run.status = RunStatus.RUNNING
         self.on_change()
+        await self.check_exit()
+        await self._open_start_address()
         while True:
             await self._check_limits()
+            await self.check_exit()
             view, picture = await self.reader.read()
             if not self.actions.is_open_address(view.url):
                 raise ActionError(f'{view.url} is not open to tasks')
@@ -510,17 +764,29 @@ class Agent:
             self.last_view = view
             self.last_picture = picture
             host: str = SiteBook.determine_host(view.url)
+            if host:
+                self.run.last_url = self.book.hide(view.url)
             if host and host not in self.run.hosts:
                 self.run.hosts.append(host)
             picture_name: str | None = self._save_picture(picture)
             recalled: AgentTurn | None = self.path.recall(view)
             turn: AgentTurn = recalled or await self._ask_model(view=view, picture=picture)
+            self._keep_found(text_by_name=turn.found, view=view)
             first: AgentAction = turn.actions[0]
             if first.do in FINAL_ACTIONS:
-                self._finish(action=first, seen=turn.seen, picture_name=picture_name)
+                self._finish(
+                    action=first,
+                    view=view,
+                    seen=turn.seen,
+                    picture_name=picture_name,
+                )
                 return
 
-            same_count: int = self._count_same(turn=turn, view=view)
+            self._keep_shown(seen=turn.seen, view=view)
+            same_count: int = 0
+            # A slow site can need more than one pause of the same length.
+            if not self.reader.watch.is_unanswered():
+                same_count = self._count_same(turn=turn, view=view)
             if same_count >= self.max_same_turns:
                 raise ActionError('the model does the same again and again')
 
@@ -530,39 +796,106 @@ class Agent:
                 picture_name=picture_name,
                 is_recalled=bool(recalled),
             )
-            self.path.remember(view=view, actions=good_actions)
+            self.path.remember(
+                view=view,
+                actions=good_actions,
+                has_found=bool(turn.found),
+            )
+            # What the last run did next was right for another answer of the person.
+            if any(action.do is ActionKind.ASK for action in good_actions):
+                self.path.forget()
             if recalled:
                 self.run.recalled_count += 1
                 if len(good_actions) < len(recalled.actions):
-                    self.path.forget()
+                    self.path.break_off()
             if same_count >= 3:
                 text: str = f'You did the same {same_count} times and nothing changed: do otherwise'
                 self.add_entry(RunEntry(kind=EntryKind.NOTE, text=text))
 
+    def _generate_proof(self) -> str:
+        """
+        Generate what the run has done, for the check of it.
+        """
+        found_lines: list[str] = []
+        for name, text in self.run.result_by_name.items():
+            place: str = self.place_by_name.get(name, '')
+            found_lines.append(f'{name}: {text}{f" (its page: {place})" if place else ""}')
+        shown_lines: list[str] = self.shown_lines[-self.max_shown_pages:]
+        missing_names: list[str] = [
+            name
+            for name in self.asked_names
+            if name not in self.run.result_by_name
+        ]
+        if missing_names:
+            found_lines.append(f'Nothing under these names: {", ".join(missing_names)}')
+
+        return '\n\n'.join((
+            f'TASK:\n{self._list_orders()}',
+            f'VALUES:\n{self._generate_values() or "none"}',
+            f'STEPS:\n{self.generate_log()}',
+            f'WHAT WAS PRESSED:\n{self.actions.presses.generate_proof() or "nothing to add"}',
+            f'WRITTEN DOWN:\n{chr(10).join(found_lines) or "nothing"}',
+            f'EARLIER PAGES:\n{chr(10).join(shown_lines) or "nothing to add"}',
+            f'THE LAST PAGE:\n{self.last_view.text if self.last_view else "none"}',
+            VERDICT_LANGUAGE,
+        ))
+
+    async def _ask_verdict(self) -> VerdictAnswer:
+        """
+        Ask the model to check the run, a second time when its answer has a wrong form.
+        """
+        question: str = self._generate_proof()
+        for _ in range(2):
+            answer: str = await self._ask(
+                kind=TalkKind.VERDICT,
+                prompt=VERDICT_PROMPT,
+                question=question,
+                picture=self.last_picture,
+            )
+            try:
+                return VerdictAnswer.model_validate(self.parse_json(answer))
+
+            except (ValidationError, ValueError):
+                logger.warning('Check in a wrong form', answer=self.book.hide(answer)[:300])
+
+        return VerdictAnswer(verdict=Verdict.UNCLEAR, reason='The check gave no answer')
+
+    def _keep_forgotten(self, text_by_name: dict[str, str]) -> bool:
+        """
+        Keep what a run has said at its end and has not written down, return if there was any.
+        """
+        ending: str = f'{self.run.entries[-1].text}\n{self.last_view.text}'
+        written: str = '\n'.join(self.run.result_by_name.values())
+        forgotten: dict[str, str] = {
+            name: text
+            for name, text in text_by_name.items()
+            if text in ending and text not in written
+        }
+        self._keep_found(text_by_name=forgotten, view=self.last_view)
+
+        return bool(forgotten)
+
     async def judge(self):
         """
-        Let the model check from the last page whether the task is really done.
+        Let the model compare all that the task asks for with what the run has done.
         """
-        page_text: str = self.last_view.text if self.last_view else 'none'
-        answer: str = await self._ask(
-            kind=TalkKind.VERDICT,
-            prompt=VERDICT_PROMPT,
-            question=(
-                f'TASK:\n{self._list_orders()}\n\nVALUES:\n{self._generate_values()}\n\n'
-                f'WHAT WAS DONE:\n{self.generate_log()}\n\n'
-                f'FOUND:\n{json.dumps(self.run.result_by_name, ensure_ascii=False)}\n\n'
-                f'THE LAST PAGE:\n{page_text}\n\n{VERDICT_LANGUAGE}'
-            ),
-            picture=self.last_picture,
-        )
-        try:
-            verdict: VerdictAnswer = VerdictAnswer.model_validate(self.parse_json(answer))
-
-        except (ValidationError, ValueError):
-            verdict = VerdictAnswer(verdict=Verdict.UNCLEAR, reason='The check gave no answer')
-
-        self.run.verdict = verdict.verdict
-        self.run.verdict_reason = self.book.hide(verdict.reason)
+        answer: VerdictAnswer = await self._ask_verdict()
+        is_success: bool = answer.verdict is Verdict.SUCCESS
+        # Trap: a model adds a value to "found" by itself and fails the run without it.
+        has_news: bool = self._keep_forgotten(answer.found)
+        if has_news and (answer.mistakes or not is_success):
+            answer = await self._ask_verdict()
+        reason: str = answer.reason
+        # A model writes "success" also under a list with a wrong line.
+        if answer.mistakes and answer.verdict is Verdict.SUCCESS:
+            reason = answer.mistakes
+        self.run.verdict = Verdict.FAILED if answer.mistakes else answer.verdict
+        self.actions.presses.follow(self.last_view)
+        double_step: str = self.actions.presses.double_step
+        if double_step and self.run.verdict is Verdict.SUCCESS:
+            self.run.verdict = Verdict.UNCLEAR
+            reason = f'Sent twice: {double_step}. Look if the site has two orders'
+        self.run.verdict_reason = self.book.hide(reason)
 
     async def learn(self) -> LearnedNotes | None:
         """

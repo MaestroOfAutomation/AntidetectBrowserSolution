@@ -24,7 +24,7 @@ from antidetect.gui.number_panel import SimAccount
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, ConfirmDialog, PropertySheet, Segments
 from antidetect.store import Store
-from antidetect.structures import AiSource
+from antidetect.structures import AiSource, Settings
 
 
 class ModelField:
@@ -264,6 +264,7 @@ class SourceDialog:
         Show the address and the key that a provider needs.
         """
         is_local: bool = provider_name == 'local'
+        provider: AiProvider | None = AI_PROVIDER_BY_NAME.get(provider_name)
         self.access_box.clear()
         with self.access_box:
             if is_local or provider_name == 'other':
@@ -291,11 +292,13 @@ class SourceDialog:
                 )
                 key_input.props('outlined dense debounce=500 type=password autocomplete=off')
                 PropertySheet.name_control(key_input, 'API key')
-                with ui.element('div').classes('sheet-line hint'):
-                    provider: AiProvider | None = AI_PROVIDER_BY_NAME.get(provider_name)
-                    if provider:
-                        ui.link(f'Create a key at {provider.title}', provider.key_url, new_tab=True)
-                    ui.label(AI_KEY_HINT)
+                if provider:
+                    ui.link(
+                        f'Create a key at {provider.title}',
+                        provider.key_url,
+                        new_tab=True,
+                    )
+                ui.label(AI_KEY_HINT).classes('hint')
 
     async def _check(self, button: ui.button):
         """
@@ -391,6 +394,87 @@ class SourceDialog:
                 partial(self.model_field.show, source=self.source, model=self.source.model),
                 once=True,
             )
+
+
+class SourceField:
+    """
+    Choice of a connected AI and then of its model.
+    """
+
+    def __init__(
+        self,
+        service: AiService,
+        on_change: Callable[[str, str], object],
+    ):
+        self.service: AiService = service
+        self.on_change: Callable[[str, str], object] = on_change
+        self.source_id: str = ''
+        self.source_dialog: SourceDialog = SourceDialog(
+            service=service,
+            on_save=self.take,
+        )
+        self.model_field: ModelField = ModelField(
+            service=service,
+            on_pick=self._take_model,
+        )
+        self.select: ui.select | None = None
+        self.model_box: ui.element | None = None
+
+    def _take_model(self, model: str):
+        """
+        Report another model of the same AI.
+        """
+        self.on_change(self.source_id, model)
+
+    async def show(self, source_id: str, model: str):
+        """
+        Show the connected AIs, the first one is chosen when nothing is.
+        """
+        settings: Settings = self.service.manager.store.settings
+        sources: list[AiSource] = settings.ai_sources
+        source: AiSource | None = self.service.find_source(source_id)
+        if not source and sources:
+            source = sources[0]
+            model = source.model
+            self.on_change(source.source_id, model)
+        self.source_id = source.source_id if source else ''
+        self.select.set_options(
+            {source.source_id: source.name for source in sources},
+            value=self.source_id or None,
+        )
+        self.select.set_visibility(bool(sources))
+        self.model_box.set_visibility(bool(sources))
+        await self.model_field.show(source=source, model=model)
+
+    async def take(self, source: AiSource):
+        """
+        Choose an AI with its usual model.
+        """
+        self.on_change(source.source_id, source.model)
+        await self.show(source_id=source.source_id, model=source.model)
+
+    async def _pick(self, event: ValueChangeEventArguments):
+        """
+        Choose another AI of the list.
+        """
+        source: AiSource | None = self.service.find_source(event.value or '')
+        if source and source.source_id != self.source_id:
+            await self.take(source)
+
+    def render(self):
+        """
+        Add the rows of the AI and of its model to the current sheet.
+        """
+        with PropertySheet.add_row('AI'), ui.element('div').classes('typed-line'):
+            self.select = ui.select({}, on_change=self._pick)
+            self.select.props('outlined dense options-dense')
+            PropertySheet.name_control(self.select, 'AI')
+            Buttons.default(
+                'Connect an AI…',
+                on_click=partial(self.source_dialog.show, None),
+            )
+        with PropertySheet.add_row('Model') as self.model_box:
+            self.model_field.render()
 
 
 class AiSettings:

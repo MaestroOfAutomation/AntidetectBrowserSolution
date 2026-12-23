@@ -1,19 +1,236 @@
+from collections.abc import Callable, Collection
 from functools import partial
 from pathlib import Path
 
 from nicegui import ui
+from nicegui.events import ValueChangeEventArguments
 
 from antidetect.ai.constants import ACTIVE_STATUSES
-from antidetect.ai.service import AiService
-from antidetect.ai.structures import AiRun, EntryKind, RunEntry, RunStatus, TalkEntry
+from antidetect.ai.forecast import RunForecast
+from antidetect.ai.service import AiService, AiUnavailableError
+from antidetect.ai.structures import (
+    AiRun,
+    EntryKind,
+    RunEntry,
+    RunStatus,
+    TalkEntry,
+    Verdict,
+)
+from antidetect.ai.value_book import ValueBook
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.constants import (
     RUN_VIEW_TITLES,
+    SECRET_DOTS,
+    SEND_HINT,
+    SEND_KEY_HANDLER,
     TALK_TITLE_BY_KIND,
+    TRIAL_FAILED_TEXT,
     VERDICT_LOOK_BY_VALUE,
     VERDICT_TITLES,
 )
-from antidetect.gui.widgets import Buttons, PropertySheet, Segments, Toast
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.run_pictures import RunPictures
+from antidetect.gui.run_results import RunResults
+from antidetect.gui.state import GuiState
+from antidetect.gui.widgets import (
+    Buttons,
+    FolderOpener,
+    PropertySheet,
+    Segments,
+    Toast,
+)
+from antidetect.structures import AiSource
+
+
+class MessageField:
+    """
+    Field for the words of the person to a run.
+    """
+
+    def __init__(self, state: GuiState, run: AiRun):
+        self.state: GuiState = state
+        self.service: AiService = state.ai
+        self.run: AiRun = run
+        self.source_select: ui.select | None = None
+
+    def _keep_draft(self, event: ValueChangeEventArguments):
+        """
+        Keep the words that are not sent yet while the person looks at other runs.
+        """
+        self.state.draft_by_run[self.run.run_id] = event.value or ''
+
+    def say(self, text: str) -> bool:
+        """
+        Send words to the run, an ended one goes on with the chosen AI.
+        """
+        source_id: str = self.run.source_id
+        if self.source_select:
+            source_id = self.source_select.value or ''
+        model: str = self.run.model
+        source: AiSource | None = self.service.find_source(source_id)
+        if source and source_id != self.run.source_id:
+            model = source.model
+        try:
+            self.service.say(
+                run=self.run,
+                text=text,
+                source_id=source_id,
+                model=model,
+            )
+
+        except AiUnavailableError as error:
+            Toast.error(str(error))
+            return False
+
+        return True
+
+    def _send(self, text_input: ui.textarea):
+        """
+        Send the words of the field.
+        """
+        text: str = (text_input.value or '').strip()
+        if text and self.say(text):
+            text_input.set_value('')
+
+    def _add_input(self, placeholder: str) -> ui.textarea:
+        """
+        Add the field, Enter sends its words.
+        """
+        text_input: ui.textarea = ui.textarea(
+            value=self.state.draft_by_run.get(self.run.run_id, ''),
+            placeholder=placeholder,
+            on_change=self._keep_draft,
+        )
+        text_input.props('outlined dense autogrow')
+        text_input.on(
+            'keydown.enter',
+            partial(self._send, text_input),
+            js_handler=SEND_KEY_HANDLER,
+        )
+        PropertySheet.name_control(text_input, 'Message to the AI')
+
+        return text_input
+
+    def refresh(self):
+        """
+        Show the choice of the AI under an ended run when there is a choice.
+        """
+        source_ids: set[str] = {
+            source.source_id
+            for source in self.state.manager.store.settings.ai_sources
+        }
+        is_ended: bool = self.run.status not in ACTIVE_STATUSES
+        has_choice: bool = bool(source_ids - {self.run.source_id})
+        self.source_select.set_visibility(is_ended and has_choice)
+
+    def render_short(self):
+        """
+        Add the field for the answer to a question to the current container.
+        """
+        with ui.element('div').classes('typed-line'):
+            text_input: ui.textarea = self._add_input('Answer')
+            Buttons.icon(icon='send', label='Send', on_click=partial(self._send, text_input))
+
+    def render(self):
+        """
+        Add the field to the current container, an ended run can go on with another AI.
+        """
+        source_titles: dict[str, str] = {
+            source.source_id: source.name
+            for source in self.state.manager.store.settings.ai_sources
+        }
+        source_id: str | None = next(iter(source_titles), None)
+        if self.run.source_id in source_titles:
+            source_id = self.run.source_id
+        with ui.element('div').classes('run-say'):
+            text_input: ui.textarea = self._add_input('Answer, or say what to do next')
+            self.source_select = ui.select(source_titles, value=source_id)
+            self.source_select.props('outlined dense options-dense').classes('say-source')
+            PropertySheet.name_control(self.source_select, 'AI that goes on')
+            send_button: ui.button = Buttons.primary(
+                'Send',
+                on_click=partial(self._send, text_input),
+            )
+            send_button.props['title'] = SEND_HINT
+
+
+class TrialOffer:
+    """
+    Offer to start the other runs of a start once the first one has ended.
+    """
+
+    def __init__(self, service: AiService, on_start: Callable[[], object]):
+        self.service: AiService = service
+        self.on_start: Callable[[], object] = on_start
+        self.formatter: Formatter = Formatter()
+        self.shown_texts: tuple[str, str] | None = None
+        self.box: ui.element | None = None
+        self.start_button: ui.button | None = None
+
+    def _generate_title(self, run: AiRun, count: int) -> str:
+        """
+        Generate the title of the button: 'Start the other 29: about $0.03, 4 min'.
+        """
+        title: str = f'Start the other {count}'
+        forecast: RunForecast = RunForecast([run])
+        if not forecast.is_known:
+            return title
+
+        parallel: int = self.service.task_by_id[run.task_id].parallel
+        length: str = self.formatter.about(
+            forecast.calculate_time(count=count, parallel=parallel),
+        )
+        cost_usd: float = forecast.calculate_cost(count)
+        if not cost_usd:
+            return f'{title}: {length}'
+
+        return f'{title}: about {ModelField.format_cost(cost_usd)}, {length.removeprefix("about ")}'
+
+    @staticmethod
+    def _generate_text(run: AiRun) -> str:
+        """
+        Generate what the first run has shown: 'It works: 23 s, $0.001.'.
+        """
+        is_checked: bool = bool(run.verdict) or run.status is not RunStatus.DONE
+        if run.status in ACTIVE_STATUSES or not is_checked:
+            return 'The others wait for this run.'
+
+        if run.verdict is not Verdict.SUCCESS:
+            return TRIAL_FAILED_TEXT
+
+        parts: list[str] = [f'{run.duration_s:.0f} s']
+        if run.cost_usd:
+            parts.append(ModelField.format_cost(run.cost_usd))
+
+        return f'It works: {", ".join(parts)}.'
+
+    def show(self, run: AiRun):
+        """
+        Show the offer while rows wait for the run.
+        """
+        count: int = len(self.service.list_waiting_rows(run))
+        text: str = self._generate_text(run)
+        title: str = self._generate_title(run=run, count=count)
+        self.box.set_visibility(bool(count))
+        # Trap: the click on a button that is drawn again between 'mousedown' and 'mouseup' is lost.
+        if (text, title) == self.shown_texts:
+            return
+
+        self.shown_texts = (text, title)
+        self.box.clear()
+        add_button: Callable[..., ui.button] = Buttons.default
+        if run.verdict is Verdict.SUCCESS:
+            add_button = Buttons.primary
+        with self.box:
+            ui.label(text).classes('space')
+            self.start_button = add_button(title, on_click=self.on_start)
+
+    def render(self):
+        """
+        Add the offer to the current container.
+        """
+        self.shown_texts = None
+        self.box = ui.element('div').classes('run-offer')
 
 
 class PictureDialog:
@@ -21,8 +238,8 @@ class PictureDialog:
     Screenshots of a run in full size, one after another.
     """
 
-    def __init__(self, pictures: list[tuple[Path, str]]):
-        self.pictures: list[tuple[Path, str]] = pictures
+    def __init__(self, pictures: list[tuple[str, str]]):
+        self.pictures: list[tuple[str, str]] = pictures
         self.index: int = 0
         self.image: ui.image | None = None
         self.count_label: ui.label | None = None
@@ -32,8 +249,8 @@ class PictureDialog:
         """
         Show the screenshot of the current index.
         """
-        path, text = self.pictures[self.index]
-        self.image.set_source(path)
+        url, text = self.pictures[self.index]
+        self.image.set_source(url)
         self.count_label.set_text(f'{self.index + 1} of {len(self.pictures)}')
         self.text_label.set_text(text)
 
@@ -69,20 +286,24 @@ class RunView:
     One run: its steps, its screenshots, all it has used and its talk with the AI.
     """
 
-    def __init__(self, service: AiService):
+    def __init__(self, service: AiService, on_say: Callable[[str], object]):
         self.service: AiService = service
+        self.on_say: Callable[[str], object] = on_say
         self.run: AiRun | None = None
         self.view: str = 'steps'
         self.shown_text: str = ''
         self.shown_talk_count: int = 0
+        self.revealed_names: set[str] = set()
         self.lines_box: ui.element | None = None
         self.verdict_box: ui.element | None = None
+        self.page_box: ui.element | None = None
+        self.page_image: ui.image | None = None
+        self.page_label: ui.label | None = None
 
-    def _list_pictures(self) -> list[tuple[Path, str]]:
+    def _list_pictures(self) -> dict[str, str]:
         """
-        Return the screenshots with what the AI saw and did there.
+        Return the names of the screenshots with what the AI saw and did there.
         """
-        folder: Path = self.service.get_run_folder(self.run)
         text_by_picture: dict[str, str] = {}
         shown_picture: str = ''
         for entry in self.run.entries:
@@ -94,15 +315,18 @@ class RunView:
             text: str = text_by_picture.get(shown_picture, '')
             text_by_picture[shown_picture] = f'{text}\n{words}'.strip()
 
-        return [(folder / name, text) for name, text in text_by_picture.items()]
+        return text_by_picture
 
     def _open_picture(self, name: str):
         """
         Open a screenshot in full size.
         """
-        pictures: list[tuple[Path, str]] = self._list_pictures()
-        names: list[str] = [path.name for path, _ in pictures]
-        PictureDialog(pictures).show(names.index(name))
+        text_by_picture: dict[str, str] = self._list_pictures()
+        pictures: list[tuple[str, str]] = [
+            (RunPictures.generate_url(run=self.run, name=picture), text)
+            for picture, text in text_by_picture.items()
+        ]
+        PictureDialog(pictures).show(list(text_by_picture).index(name))
 
     def _add_seen(self, entry: RunEntry):
         """
@@ -122,16 +346,7 @@ class RunView:
 
         with ui.element('div').classes('sheet-line'):
             for answer in entry.answers:
-                Buttons.default(
-                    answer,
-                    on_click=partial(
-                        self.service.say,
-                        run=self.run,
-                        text=answer,
-                        source_id=self.run.source_id,
-                        model=self.run.model,
-                    ),
-                )
+                Buttons.default(answer, on_click=partial(self.on_say, answer))
 
     def _add_entry(self, entry: RunEntry):
         """
@@ -151,8 +366,38 @@ class RunView:
             outcome: str = '' if entry.outcome in ('', 'ok') else f' — {entry.outcome}'
             ui.label(f'{entry.text}{outcome}')
 
-    @staticmethod
-    def _add_facts(title: str, text_by_name: dict[str, str]):
+    def _switch_secret(self, name: str, label: ui.label):
+        """
+        Show a password in place of its dots, or the dots again.
+        """
+        self.revealed_names ^= {name}
+        text: str = SECRET_DOTS
+        if name in self.revealed_names:
+            text = self.run.text_by_name[name]
+        label.set_text(text)
+
+    def _add_secret(self, name: str, text: str):
+        """
+        Add a password as dots with the buttons that show and copy it.
+        """
+        is_revealed: bool = name in self.revealed_names
+        with ui.element('div').classes('fact-secret'):
+            label: ui.label = ui.label(text if is_revealed else SECRET_DOTS)
+            label.classes('fact-value')
+            Buttons.icon(
+                icon='visibility',
+                label=f'Show or hide {name}',
+                on_click=partial(self._switch_secret, name, label),
+            )
+            copy_button: ui.button = Buttons.icon(icon='content_copy', label=f'Copy {name}')
+            copy_button.props['data-copy'] = text
+
+    def _add_facts(
+        self,
+        title: str,
+        text_by_name: dict[str, str],
+        secret_names: Collection[str] = (),
+    ):
         """
         Add a group of names with their values.
         """
@@ -163,7 +408,31 @@ class RunView:
         with ui.element('div').classes('facts'):
             for name, text in text_by_name.items():
                 ui.label(name).classes('fact-label')
-                ui.label(text).classes('fact-value')
+                if name in secret_names:
+                    self._add_secret(name=name, text=text)
+                else:
+                    ui.label(text).classes('fact-value')
+
+    def _add_found(self):
+        """
+        Add what the run has found and the files that it has downloaded.
+        """
+        run: AiRun = self.run
+        self._add_facts(title='Found', text_by_name=run.result_by_name)
+        if not run.files:
+            return
+
+        book: ValueBook = RunResults.generate_book(run)
+        self._add_facts(
+            title='Files',
+            text_by_name={'Downloaded': book.hide('\n'.join(run.files))},
+        )
+        folder: Path = self.service.get_files_folder(run)
+        with ui.element('div').classes('sheet-line'):
+            Buttons.default(
+                'Open the folder',
+                on_click=partial(FolderOpener.open_folder, folder),
+            )
 
     def _show_steps(self):
         """
@@ -171,25 +440,31 @@ class RunView:
         """
         for entry in self.run.entries:
             self._add_entry(entry)
-        self._add_facts(title='Found', text_by_name=self.run.result_by_name)
-        if self.run.status is RunStatus.FAILED:
-            ui.label('Say what to do next, or repeat it with another model.').classes('hint')
+        self._add_found()
+        if self.run.status in (RunStatus.FAILED, RunStatus.STOPPED):
+            with ui.element('div').classes('sheet-line'):
+                Buttons.default('Go on', on_click=partial(self.on_say, 'Go on'))
+                ui.label(
+                    'Go on from here, say what to do next, or repeat it with another model.',
+                ).classes('hint')
 
     def _show_pictures(self):
         """
         Show the screenshots side by side.
         """
-        pictures: list[tuple[Path, str]] = self._list_pictures()
-        if not pictures:
+        text_by_picture: dict[str, str] = self._list_pictures()
+        if not text_by_picture:
             ui.label('No screenshots yet.').classes('muted')
             return
 
         with ui.element('div').classes('picture-grid'):
-            for index, (path, text) in enumerate(pictures):
+            for index, (name, text) in enumerate(text_by_picture.items()):
                 tile: ui.element = ui.element('button').classes('picture-tile')
-                tile.on('click', partial(self._open_picture, path.name))
+                tile.on('click', partial(self._open_picture, name))
+                url: str = RunPictures.generate_url(run=self.run, name=name)
                 with tile:
-                    ui.image(path).props('loading=lazy ratio=1.6 fit=contain')
+                    image: ui.image = ui.image(url)
+                    image.props('loading=lazy ratio=1.6 fit=contain')
                     ui.label(f'{index + 1}. {text}').classes('hint picture-words')
 
     def _put_lines_back(self):
@@ -204,10 +479,21 @@ class RunView:
         Show everything that the run has used and what came out of it.
         """
         run: AiRun = self.run
-        self._add_facts(title='Found', text_by_name=run.result_by_name)
-        self._add_facts(title='Values', text_by_name=run.text_by_name)
+        book: ValueBook = RunResults.generate_book(run)
+        self._add_found()
+        self._add_facts(
+            title='Values',
+            text_by_name=run.text_by_name,
+            secret_names=list(filter(book.is_secret, run.text_by_name)),
+        )
         if run.line_by_list:
-            self._add_facts(title='Taken from lists', text_by_name=run.line_by_list)
+            self._add_facts(
+                title='Taken from lists',
+                text_by_name={
+                    list_name: book.hide(line)
+                    for list_name, line in run.line_by_list.items()
+                },
+            )
             if not self.service.is_busy(run):
                 with ui.element('div').classes('sheet-line'):
                     Buttons.default('Put back into the list', on_click=self._put_lines_back)
@@ -277,14 +563,40 @@ class RunView:
                 ui.label('The AI checks its work…').classes('muted')
                 return
 
-            Segments(
-                titles=VERDICT_TITLES,
-                on_pick=lambda value: self.service.set_verdict(run=run, verdict=value),
-                label='Outcome',
-            ).render(run.verdict or '')
             if run.verdict:
-                who: str = 'You said so' if run.is_verdict_by_person else run.verdict_reason
-                ui.label(who).classes(f'verdict-reason {VERDICT_LOOK_BY_VALUE[run.verdict]}')
+                reason: str = 'Marked by you' if run.is_verdict_by_person else run.verdict_reason
+                ui.label(reason).classes(f'verdict-reason {VERDICT_LOOK_BY_VALUE[run.verdict]}')
+            with Buttons.default('Mark as…'), ui.menu():
+                for verdict in Verdict:
+                    if verdict is run.verdict:
+                        continue
+
+                    on_click: Callable[[], object] = partial(
+                        self.service.set_verdict,
+                        run=run,
+                        verdict=verdict,
+                    )
+                    ui.menu_item(VERDICT_TITLES[verdict], on_click=on_click)
+
+    def _show_page(self):
+        """
+        Show the last screenshot beside the steps.
+        """
+        name: str | None = RunPictures.find_last(self.run)
+        self.page_box.set_visibility(self.view == 'steps' and bool(name))
+        if not name:
+            return
+
+        url: str = RunPictures.generate_url(run=self.run, name=name)
+        self.page_image.set_source(url)
+        is_active: bool = self.run.status in ACTIVE_STATUSES
+        self.page_label.set_text('The page now' if is_active else 'The last page')
+
+    def _open_page(self):
+        """
+        Open the last screenshot in full size.
+        """
+        self._open_picture(RunPictures.find_last(self.run))
 
     def show(self, run: AiRun):
         """
@@ -296,9 +608,11 @@ class RunView:
 
         if self.run is not run:
             self.shown_talk_count = 0
+            self.revealed_names = set()
         self.run = run
         self.shown_text = shown_text
         self._show_verdict()
+        self._show_page()
         if self.view == 'talk':
             self._show_talk()
             return
@@ -338,4 +652,10 @@ class RunView:
                 label='What to show',
             ).render(self.view)
             self.verdict_box = ui.element('div').classes('verdict')
-        self.lines_box = ui.element('div').classes('run-lines')
+        with ui.element('div').classes('run-body'):
+            self.lines_box = ui.element('div').classes('run-lines')
+            self.page_box = ui.element('button').classes('picture-tile run-page')
+            self.page_box.on('click', self._open_page)
+            with self.page_box:
+                self.page_image = ui.image()
+                self.page_label = ui.label().classes('hint')

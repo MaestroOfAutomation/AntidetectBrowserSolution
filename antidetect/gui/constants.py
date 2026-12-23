@@ -5,7 +5,12 @@ from antidetect.constants import (
     NEW_PROFILE_ID,
     PLATFORM_TITLE_BY_NAME,
 )
-from antidetect.gui.structures import NumberRow, ScriptExample, StartRisk
+from antidetect.gui.structures import (
+    NumberRow,
+    ScriptExample,
+    StartRisk,
+    TaskExample,
+)
 from antidetect.structures import (
     BrowserKind,
     CookieFormat,
@@ -49,11 +54,82 @@ TASK_PLACEHOLDER = (
     'What to do, in your words. For example: open nordhaus.example and find the Arno two-seat sofa '
     'in green. Write down its price, the cost of delivery to {city} and the first delivery day.'
 )
+TASKS_TEXT = (
+    'Say in your words what to do on a site. The AI does it in one profile or in many at once: it '
+    'opens the pages, fills in the forms and writes down what it finds.'
+)
+AI_STEP_TEXT = (
+    'It looks at the pages and decides what to press. Take a key from Venice or OpenRouter and '
+    'put a few dollars on the account there: the list of models shows what a task costs, often '
+    'less than a cent. A model on this computer needs no key.'
+)
+TASK_EXAMPLES: tuple[TaskExample, ...] = (
+    TaskExample(
+        title='Read a page',
+        prompt='Open example.com. Write down its heading and the address that its link opens.',
+        kind_by_name={},
+        text_by_name={},
+    ),
+    TaskExample(
+        title='Compare prices',
+        prompt=(
+            'Find {product} in these shops: first-shop.example, second-shop.example and '
+            'third-shop.example. Write down the price and the delivery time in each shop and '
+            'which one is the cheapest.'
+        ),
+        kind_by_name={},
+        text_by_name={'product': 'Arno two-seat sofa, green'},
+    ),
+    TaskExample(
+        title='Create an account',
+        prompt=(
+            'Open shop.example and create an account with {email} and {password}. Make up the '
+            'name, accept the terms, refuse the newsletter. When the site sends a code to the '
+            'email, ask me for it. Write down the name of the account.'
+        ),
+        kind_by_name={'password': ValueKind.PASSWORD},
+        text_by_name={},
+    ),
+    TaskExample(
+        title='Fill in a form',
+        prompt=(
+            'Open shop.example/contact and send the form there with {name}, {email} and '
+            '{question}. Write down the number of the request.'
+        ),
+        kind_by_name={},
+        text_by_name={
+            'name': 'Ann Berg',
+            'email': 'ann@mail.example',
+            'question': 'When will the green sofa be in stock?',
+        },
+    ),
+    TaskExample(
+        title='Check logins',
+        prompt=(
+            'Open shop.example and look if this profile is still logged in. If it is, write down '
+            'the name of the account. If the site asks for a login, do not log in: the task has '
+            'failed.'
+        ),
+        kind_by_name={},
+        text_by_name={},
+        needs_own_profiles=True,
+    ),
+)
+# '.example' is reserved for documents, no site has it: 'Open shop.example and find …'.
+MADE_UP_SITE_PATTERN = r'(?<![@\w.-])(?:[\w-]+\.)+example\b'
+MADE_UP_SITE_TEXT = '{site} is made up: write the address of a real site.'
 TASK_VALUES_HINT = (
     'Words in {braces} are values: type them, take them from a list, let the AI make them up or '
     'rent a phone number at 5sim. Passwords stay on this computer, the AI does not get them. '
     'Paying by card is not safe yet: leave card numbers out.'
 )
+# In Japanese and Chinese input Enter also ends the choice of a word: 'isComposing' is true then.
+SEND_KEY_HANDLER = """(event) => {
+  if (event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  emit();
+}"""
+SEND_HINT = 'Enter sends, Shift+Enter starts a new line'
 CARD_WARNING = (
     'Not safe yet: the number can be typed wrong or reach the AI. Pay by hand.'
 )
@@ -76,6 +152,23 @@ VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.NUMBER.value: '5sim number',
     ValueKind.CODE.value: '5sim code',
 }
+CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
+ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
+NO_RUN_CELLS_HINT = 'A file with a column «profile» chooses the profiles and fills the values:'
+CELLS_FILE_SIZE_LIMIT = 5_000_000
+CELLS_FILE_ERROR = 'Save the sheet as a CSV file, or copy its cells and paste them here.'
+# A cell that is copied alone ends with a line break too: 'Berlin\r\n'.
+PASTED_LINES_HANDLER = """(event) => {
+  const text = event.clipboardData.getData('text/plain');
+  if (text.includes('\\t')) event.preventDefault();
+  else if (!text.trim().includes('\\n')) return;
+  emit(text);
+}"""
+EMPTY_CELL_HANDLER = """() => {
+  const cell = getElement(TABLE_ID).$el.querySelector('input:placeholder-shown');
+  cell?.focus({preventScroll: true});
+  cell?.scrollIntoView({block: 'center', behavior: 'smooth'});
+}"""
 LIST_PART_TITLES: dict[int, str] = {
     0: 'Whole line',
     1: 'Part 1',
@@ -94,6 +187,20 @@ AFTER_RUN_TITLES: dict[str, str] = {
     AfterRun.CLOSE.value: 'Always close it',
     AfterRun.KEEP.value: 'Leave it open',
 }
+AFTER_RUN_HINT = 'A window that was open before the run, or has a tab of yours, stays open.'
+AT_ONCE_HINT = 'For all tasks together. A run that waits for you gives its place to the next one.'
+PLAN_TITLES: dict[str, str] = {
+    'never': 'Only when I press Start',
+    'daily': 'Every day',
+    'days': 'On chosen days',
+}
+PLAN_TIMES_PROBLEM = 'Write 09:00 or 09:00, 18:30'
+WEEK_DAY_TITLES: tuple[str, ...] = ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
+NEAR_DAY_TITLE_BY_SHIFT: dict[int, str] = {
+    -1: 'yesterday',
+    0: 'today',
+    1: 'tomorrow',
+}
 RUN_VIEW_TITLES: dict[str, str] = {
     'steps': 'Steps',
     'pictures': 'Screenshots',
@@ -102,6 +209,7 @@ RUN_VIEW_TITLES: dict[str, str] = {
 }
 TALK_TITLE_BY_KIND: dict[TalkKind, str] = {
     TalkKind.VALUES: 'Make up the values',
+    TalkKind.NAMES: 'Name the results',
     TalkKind.STEP: 'What to do on the page',
     TalkKind.VERDICT: 'Check the result',
     TalkKind.NOTES: 'Write down the experience',
@@ -140,7 +248,7 @@ RUN_TITLE_BY_STATUS: dict[RunStatus, str] = {
     RunStatus.WAITING: 'Waiting',
     RunStatus.RUNNING: 'Working',
     RunStatus.ASKING: 'Needs you',
-    RunStatus.DONE: 'Done',
+    RunStatus.DONE: 'Checking',
     RunStatus.FAILED: 'Failed',
     RunStatus.STOPPED: 'Stopped',
 }
@@ -148,9 +256,31 @@ RUN_LOOK_BY_STATUS: dict[RunStatus, str] = {
     RunStatus.WAITING: 'muted',
     RunStatus.RUNNING: 'muted',
     RunStatus.ASKING: 'warn',
-    RunStatus.DONE: 'ok',
+    RunStatus.DONE: 'muted',
     RunStatus.FAILED: 'bad',
     RunStatus.STOPPED: 'muted',
+}
+OPENING_RUN_TITLE = 'Opening the browser'
+SECRET_DOTS = '••••••••'
+TRIAL_HINT = 'Starts the first run alone, the others wait until you have seen how it goes'
+TRIAL_FAILED_TEXT = (
+    'The first run did not succeed. Change the task with «Repeat…», or start the others as it is.'
+)
+RUN_GROUP_TITLES: dict[str, str] = {
+    'all': 'All',
+    'asking': 'Needs you',
+    'working': 'Working',
+    'waiting': 'Waiting',
+    **VERDICT_TITLES,
+    'stopped': 'Stopped',
+}
+RUN_GROUP_BY_STATUS: dict[RunStatus, str] = {
+    RunStatus.WAITING: 'waiting',
+    RunStatus.RUNNING: 'working',
+    RunStatus.ASKING: 'asking',
+    RunStatus.DONE: 'working',
+    RunStatus.FAILED: 'failed',
+    RunStatus.STOPPED: 'stopped',
 }
 AI_KEY_HINT = 'It stays on this computer and goes only to this provider.'
 AI_LOCAL_TEXT = 'Ollama or LM Studio with a model that sees pictures. Pages stay on this computer.'
@@ -255,6 +385,14 @@ RENEWING_IP_TEXT = 'Taking a new IP…'
 DATA_CENTER_TEXT = 'data\u00a0center\u00a0IP'
 DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
+AI_WORKS_TEXT = 'AI works here'
+AI_ASKS_TEXT = 'The AI asks you something'
+STOP_RUN_TEXT = (
+    'Its run stops with the browser. You can go on with it later on the AI automation page.'
+)
+STOP_RUNS_TEXT = (
+    'Their runs stop with the browsers. You can go on with them later on the AI automation page.'
+)
 OLD_ABS_TEXT = 'Old abs build'
 OLD_ABS_TITLE = 'Runs on abs {old_version}, {new_version} is installed.'
 RISK_TITLE_BY_NAME: dict[StartRisk, str] = {
@@ -732,6 +870,50 @@ document.addEventListener('click', (event) => {
 }, true);
 </script>
 """
+
+# WKWebView of the app window has no window.Notification, and a page that comes by http from another
+# computer gets 'denied' without a question.
+NOTICE_SCRIPT = """
+<script>
+function showNotice(notice) {
+  if (document.visibilityState === 'visible' && document.hasFocus()) return;
+  if (window.Notification?.permission === 'granted') {
+    const message = new Notification(notice.title, {body: notice.text, tag: notice.tag});
+    message.onclick = () => {
+      window.focus();
+      message.close();
+      emitEvent('open_notice', notice.run_id);
+    };
+  } else if (window.pywebview) {
+    emitEvent('system_notice', notice);
+  }
+}
+
+function offerNotices() {
+  if (window.Notification?.permission !== 'default' || localStorage.getItem('notices')) return;
+  Quasar.Notify.create({
+    message: 'Get a message when a run needs you or all of them have ended?',
+    position: 'bottom-left',
+    timeout: 20000,
+    group: 'notices',
+    actions: [
+      {label: 'Turn on', noCaps: true, handler: () => Notification.requestPermission()},
+      {label: 'No', noCaps: true, handler: () => localStorage.setItem('notices', 'no')},
+    ],
+  });
+}
+</script>
+"""
+NOTICE_COMMAND_BY_PLATFORM: dict[str, tuple[str, ...]] = {
+    'darwin': (
+        'osascript',
+        '-e', 'on run argv',
+        '-e', 'display notification (item 2 of argv) with title (item 1 of argv)',
+        '-e', 'end run',
+        '--',
+    ),
+    'linux': ('notify-send', '--app-name=ABS', '--'),
+}
 
 # event.key depends on the keyboard layout, event.code finds "/" and "N" in any of them.
 SHORTCUTS_SCRIPT = """

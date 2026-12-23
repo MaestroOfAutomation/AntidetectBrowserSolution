@@ -1,27 +1,34 @@
 import asyncio
 import base64
+import contextlib
 from time import monotonic
 
 from loguru import logger
+from patchright._impl._page import Page as PageImpl
 from patchright.async_api import (
     BrowserContext,
     CDPSession,
     Dialog,
     Error as PlaywrightError,
+    FileChooser,
     Page,
-    Request,
 )
 
 from antidetect.ai.constants import (
     ABOVE_LINES_LIMIT,
     BELOW_LINES_LIMIT,
     ERROR_PAGE_URL,
-    LOADING_TYPES,
+    FIELD_NOTE_JS,
+    FIELD_ROLES,
+    FORM_ROLES,
     OPTIONS_LIMIT,
     SCREEN_LINES_LIMIT,
+    SWITCH_ROLES,
+    TEXT_LENGTH,
     VALUE_LENGTH,
 )
 from antidetect.ai.picture import PagePicture
+from antidetect.ai.site_watch import SiteWatch
 from antidetect.ai.snapshot import SnapshotParser
 from antidetect.ai.structures import Box, PageElement, PageView
 from antidetect.ai.value_book import ValueBook
@@ -35,49 +42,95 @@ class PageReader:
     def __init__(self, context: BrowserContext, page: Page, book: ValueBook):
         self.context: BrowserContext = context
         self.page: Page = page
+        self.own_pages: list[Page] = [page]
+        self.opened_page: Page | None = None
         self.book: ValueBook = book
+        self.watch: SiteWatch = SiteWatch(context=context, is_own=self._is_own)
+        self.elements: list[PageElement] = []
         self.secret_boxes: list[Box] = []
+        self.password_refs: set[str] = set()
+        self.unsure_refs: set[str] = set()
+        self.open_fields: set[tuple[str, str]] = set()
         self.dialog: Dialog | None = None
+        self.chooser: FileChooser | None = None
         self.snapshot_timeout_ms: float = 15000.0
-        self.started_at_by_request: dict[Request, float] = {}
+        self.note_timeout_ms: float = 1000.0
         self.settle_timeout_s: float = 8.0
         self.settle_interval_s: float = 0.35
-        self.max_request_s: float = 5.0
         self.suggestion_pause_s: float = 0.55
+        self.type_timeout_ms: float = 1000.0
+        self.picture_timeout_s: float = 15.0
+        self.detach_timeout_s: float = 2.0
+
+    def _is_own(self, page: Page) -> bool:
+        """
+        Check if a tab is of the task: its first one or one that a site has opened from there.
+        """
+        # The events of a tab come to plain functions, and page.opener() is a coroutine.
+        opener: PageImpl | None = page._impl_obj._opener
+
+        return page in self.own_pages or opener in [
+            own_page._impl_obj
+            for own_page in self.own_pages
+        ]
+
+    def list_pages(self) -> list[Page]:
+        """
+        Return the open tabs of the task, the ones of the person are not among them.
+        """
+        return [page for page in self.own_pages if not page.is_closed()]
+
+    def _receive_chooser(self, chooser: FileChooser):
+        """
+        Keep the question of a site for a file.
+        """
+        self.chooser = chooser
+
+    def catch_choosers(self):
+        """
+        Take the questions of the sites for a file.
+        """
+        # Without a listener Chrome opens the window of the system, and nobody is there to close it.
+        for page in self.list_pages():
+            page.on('filechooser', self._receive_chooser)
+
+    def release_choosers(self):
+        """
+        Let the person choose files in the tabs of the task.
+        """
+        for page in self.list_pages():
+            page.remove_listener('filechooser', self._receive_chooser)
+
+    def _take(self, page: Page):
+        """
+        Go on in a tab, it is one of the task from now on.
+        """
+        if page not in self.own_pages:
+            self.own_pages.append(page)
+            page.on('filechooser', self._receive_chooser)
+        self.page = page
 
     def _follow(self, page: Page):
         """
         Go on in a tab that the site has opened.
         """
-        self.page = page
+        # Trap: window.open() and window.close() in one click leave a tab that nobody has opened,
+        # as Ctrl+T of the person does: that one begins with 'chrome://new-tab-page/'.
+        is_left_alone: bool = (
+            page._impl_obj._opener is None
+            and self.page.is_closed()
+            and not page.url.startswith('chrome')
+        )
+        if is_left_alone or self._is_own(page):
+            self._take(page)
+            self.opened_page = page
 
     def _receive_dialog(self, dialog: Dialog):
         """
-        Keep an alert() or confirm() until the model answers it.
+        Keep an alert() or confirm() of the task until the model answers it.
         """
-        self.dialog = dialog
-
-    def _add_request(self, request: Request):
-        """
-        Remember a request that can change the page.
-        """
-        if request.resource_type in LOADING_TYPES:
-            self.started_at_by_request[request] = monotonic()
-
-    def _drop_request(self, request: Request):
-        """
-        Forget a request that has ended.
-        """
-        self.started_at_by_request.pop(request, None)
-
-    def _is_loading(self) -> bool:
-        """
-        Check if the page waits for its server, a request of a chat stays open for minutes.
-        """
-        return any(
-            monotonic() - started_at < self.max_request_s
-            for started_at in self.started_at_by_request.values()
-        )
+        if not dialog.page or self._is_own(dialog.page):
+            self.dialog = dialog
 
     def attach(self):
         """
@@ -85,9 +138,8 @@ class PageReader:
         """
         self.context.on('page', self._follow)
         self.context.on('dialog', self._receive_dialog)
-        self.context.on('request', self._add_request)
-        self.context.on('requestfinished', self._drop_request)
-        self.context.on('requestfailed', self._drop_request)
+        self.catch_choosers()
+        self.watch.attach()
 
     def detach(self):
         """
@@ -95,19 +147,58 @@ class PageReader:
         """
         self.context.remove_listener('page', self._follow)
         self.context.remove_listener('dialog', self._receive_dialog)
-        self.context.remove_listener('request', self._add_request)
-        self.context.remove_listener('requestfinished', self._drop_request)
-        self.context.remove_listener('requestfailed', self._drop_request)
+        self.release_choosers()
+        self.watch.detach()
 
     async def get_page(self) -> Page:
         """
-        Return the tab of the task, the last open one when it was closed.
+        Return the tab of the task, its last open one when it was closed.
         """
         if self.page.is_closed():
-            pages: list[Page] = self.context.pages
-            self.page = pages[-1] if pages else await self.context.new_page()
+            pages: list[Page] = self.list_pages()
+            self._take(pages[-1] if pages else await self.context.new_page())
 
         return self.page
+
+    async def _find_passwords(self, page: Page, elements: list[PageElement]):
+        """
+        Find the filled fields for a password: only its type tells what 'Contraseña' is.
+        """
+        fields: list[PageElement] = [
+            element
+            for element in elements
+            if element.role == 'textbox' and element.value
+            and element.ref not in self.password_refs
+            and (element.ref, element.value) not in self.open_fields
+        ]
+        self.unsure_refs = {element.ref for element in fields}
+        for element in fields:
+            try:
+                field_type: str = await page.locator(f'aria-ref={element.ref}').evaluate(
+                    'e => e.type',
+                    timeout=self.type_timeout_ms,
+                )
+
+            except PlaywrightError as error:
+                # The page has drawn its form again: every old field would take the whole timeout.
+                logger.debug('Fields not known yet', error=str(error))
+                return
+
+            self.unsure_refs.remove(element.ref)
+            # The eye of a field turns it into type="text", it stays a password.
+            if field_type == 'password':
+                self.password_refs.add(element.ref)
+            else:
+                self.open_fields.add((element.ref, element.value))
+
+    def is_secret_field(self, element: PageElement) -> bool:
+        """
+        Check if a field is for a password by its type or its label.
+        """
+        return element.ref in self.password_refs | self.unsure_refs or (
+            self.book.is_secret_field(element.name)
+            and not element.options
+        )
 
     async def read_elements(self) -> list[PageElement]:
         """
@@ -128,13 +219,15 @@ class PageReader:
 
         parser: SnapshotParser = SnapshotParser(snapshot=snapshot, book=self.book)
         elements: list[PageElement] = parser.parse()
+        await self._find_passwords(page=page, elements=elements)
         # A field for a password can hold one that the person has typed.
         fields: list[Box] = [
             element.box
             for element in elements
-            if element.value and self.book.is_secret_field(element.name) and not element.options
+            if element.value and self.is_secret_field(element)
         ]
         self.secret_boxes = parser.secret_boxes + fields
+        self.elements = elements
 
         return elements
 
@@ -151,32 +244,71 @@ class PageReader:
         """
         # Sites ask for suggestions 300-500 ms after the last key.
         await asyncio.sleep(self.suggestion_pause_s)
-        if self._is_loading():
+        if self.watch.is_loading():
             await self.settle()
+
+    def _is_empty_tab(self) -> bool:
+        """
+        Check if the tab waits for an address, one that a site has opened gets its page by itself.
+        """
+        return self.page.url == 'about:blank' and self.page is not self.opened_page
 
     async def settle(self) -> list[PageElement]:
         """
         Wait until the page stops to change and return its elements.
         """
-        deadline: float = monotonic() + self.settle_timeout_s
+        started_at: float = monotonic()
         elements: list[PageElement] = []
         while not self.dialog:
             previous: list[PageElement] = elements
             elements = await self.read_elements()
             is_same: bool = self._generate_key(elements) == self._generate_key(previous)
-            is_still: bool = bool(elements) and is_same and not self._is_loading()
-            if is_still or monotonic() > deadline:
+            is_still: bool = is_same and not self.watch.is_loading()
+            # The answer of a slow site brings a new page, which needs its own time.
+            waited_s: float = monotonic() - max(
+                started_at,
+                self.watch.answered_at,
+            )
+            if (elements and is_still) or self._is_empty_tab():
+                break
+
+            if waited_s > self.settle_timeout_s and not self.watch.is_sending():
                 break
 
             await asyncio.sleep(self.settle_interval_s)
 
         return elements
 
+    async def _mark_field(
+        self,
+        page: Page,
+        element: PageElement,
+    ) -> PageElement:
+        """
+        Add to a field what its lines do not say: 'cannot be typed into, click it'.
+        """
+        if element.number is None or element.role not in FORM_ROLES:
+            return element
+
+        try:
+            note: str = await page.locator(f'aria-ref={element.ref}').evaluate(
+                FIELD_NOTE_JS,
+                timeout=self.note_timeout_ms,
+            )
+
+        except PlaywrightError:
+            return element
+
+        if not note:
+            return element
+
+        return element._replace(marks=(*element.marks, note))
+
     def _hide_value(self, element: PageElement) -> str:
         """
         Return what a field holds without a password that a person has typed.
         """
-        is_secret: bool = self.book.is_secret_field(element.name) and not element.options
+        is_secret: bool = self.is_secret_field(element)
         is_known: bool = any(
             name in self.book.text_by_name
             for name in self.book.list_names(element.value)
@@ -190,11 +322,11 @@ class PageReader:
         """
         Generate the line of an element: '[7] textbox "Email" = "ann@mail.example"'.
         """
-        line: str = element.role
+        line: str = element._replace(name=element.name[:TEXT_LENGTH]).title
+        if len(element.name) > TEXT_LENGTH:
+            line += f' and {len(element.name) - TEXT_LENGTH} characters more'
         if element.number is not None:
             line = f'[{element.number}] {line}'
-        if element.name:
-            line += f' "{element.name}"'
         value: str = self._hide_value(element)
         if value:
             line += f' = "{value}"'
@@ -210,6 +342,14 @@ class PageReader:
 
         return line
 
+    def describe_field(self, element: PageElement) -> str:
+        """
+        Return a field with what it holds: 'textbox "Email" = "ann@mail.example"'.
+        """
+        return self.book.hide(
+            self._generate_line(element._replace(number=None, options=())),
+        )
+
     def _generate_text(self, elements: list[PageElement], height: float) -> str:
         """
         Generate the lines of a page: what is on the screen, above and below it.
@@ -219,8 +359,10 @@ class PageReader:
         below: list[str] = []
         for element in elements:
             x, y, width, box_height = element.box
-            # Sites keep texts for screen readers far to the left: x = -9988.
-            if x + width <= 0 or box_height <= 1:
+            # Sites keep texts for screen readers far to the left: x = -9988. Of a check box that
+            # is hidden so they draw a square of their own.
+            is_hidden: bool = x + width <= 0 or box_height <= 1
+            if is_hidden and element.role not in SWITCH_ROLES:
                 continue
 
             line: str = self._generate_line(element)
@@ -244,9 +386,9 @@ class PageReader:
 
     def _list_tabs(self) -> str:
         """
-        Return the open tabs in a line when there are several.
+        Return the open tabs of the task in a line when there are several.
         """
-        pages: list[Page] = self.context.pages
+        pages: list[Page] = self.list_pages()
         if len(pages) < 2:
             return ''
 
@@ -271,6 +413,14 @@ class PageReader:
             height=viewport['clientHeight'],
         )
 
+    async def _leave(self, session: CDPSession):
+        """
+        Detach from a tab, a crashed one and one with a window of the site never answer.
+        """
+        with contextlib.suppress(PlaywrightError, TimeoutError):
+            async with asyncio.timeout(self.detach_timeout_s):
+                await session.detach()
+
     @staticmethod
     def _mark_picture(
         picture: PagePicture,
@@ -285,7 +435,9 @@ class PageReader:
         icons: list[PageElement] = [
             element
             for element in elements
-            if element.number is not None and element.role == 'icon'
+            if element.number is not None
+            and element.role not in FIELD_ROLES
+            and (element.role == 'icon' or not element.name)
         ]
         for icon in icons:
             others: list[Box] = [other.box for other in icons if other is not icon]
@@ -309,12 +461,26 @@ class PageReader:
             return PageView(url=page.url, text=text, elements=[]), None
 
         secret_boxes: list[Box] = self.secret_boxes
+        elements = await asyncio.gather(
+            *(
+                self._mark_field(page=page, element=element)
+                for element in elements
+            ),
+        )
         session: CDPSession = await self.context.new_cdp_session(page)
         try:
-            picture: PagePicture = await self._take_picture(session)
+            async with asyncio.timeout(self.picture_timeout_s):
+                picture: PagePicture = await self._take_picture(session)
+
+        except TimeoutError as error:
+            # confirm() can open between the lines of a page and its picture.
+            if self.dialog:
+                return await self.read()
+
+            raise PlaywrightError('The tab does not answer, it has crashed') from error
 
         finally:
-            await session.detach()
+            await self._leave(session)
 
         # A page can show a password between its lines and its picture.
         await self.read_elements()
@@ -325,6 +491,8 @@ class PageReader:
         )
         height: float = picture.size[1] / picture.scale
         text = self._generate_text(elements=elements, height=height)
+        if self.watch.is_unanswered():
+            text = f'The page still waits for the answer of its server.\n{text}'
         view: PageView = PageView(
             url=page.url,
             text=f'{self._list_tabs()}Address: {page.url}\n{text}',

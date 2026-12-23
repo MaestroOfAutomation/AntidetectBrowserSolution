@@ -1,13 +1,17 @@
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
+from time import monotonic, time
+from unittest.mock import AsyncMock
 
 import pytest
 from aiohttp import web
 
 from antidetect.ai.catalog import ModelCatalog, ModelExam
 from antidetect.ai.constants import OPENROUTER_HOST, VENICE_HOST
-from antidetect.ai.model import ModelClient, ModelError
+from antidetect.ai.model import ModelClient, ModelError, ProviderError
 from antidetect.ai.structures import ModelInfo
+from antidetect.network import NetworkCatalog
 
 PNG_HEAD = b'\xff\xd8'
 
@@ -17,7 +21,9 @@ class FakeProvider:
 
     def __init__(self):
         self.answers: list[tuple[int, dict]] = []
+        self.failures: list[Callable[[web.Request], web.Response]] = []
         self.bodies: list[dict] = []
+        self.asked_at: list[float] = []
         self.url: str = ''
 
     def add_text(self, text: str, **extra):
@@ -25,8 +31,12 @@ class FakeProvider:
         self.answers.append((200, {'choices': [{'message': {'content': text}}], **extra}))
 
     async def handle(self, request: web.Request) -> web.Response:
-        """Отдаёт следующий ответ."""
+        """Отдаёт следующий сбой, а когда они кончились, ответ."""
         self.bodies.append(await request.json())
+        self.asked_at.append(monotonic())
+        if self.failures:
+            return self.failures.pop(0)(request)
+
         status, payload = self.answers.pop(0)
 
         return web.json_response(payload, status=status)
@@ -152,15 +162,35 @@ async def test_exam(provider_api: FakeProvider, answer: str, can_see: bool, can_
     assert (check.can_see, check.can_act) == (can_see, can_act)
 
 
-async def test_model_without_pictures(provider_api: FakeProvider):
-    """Модель отказалась от картинки: тот же вопрос уходит текстом."""
-    provider_api.answers.append((404, {'error': {'message': 'No endpoints found that support image input'}}))
+@pytest.mark.parametrize(('status', 'message', 'has_next_picture'), [
+    (404, 'No endpoints found that support image input', False),
+    (500, 'image input is not supported - hint: you may need to provide the mmproj', False),
+    (400, 'Model does not support images. Please use a model that does.', False),
+    (400, 'image_url is only supported by certain models', False),
+    (400, 'qwen2 is not a multimodal model', False),
+    (400, 'messages[1]: unknown variant `image_url`, expected `text`', False),
+    (400, "'messages.1.content' must be a string", False),
+    (500, 'this model is missing data required for image input', False),
+    (422, 'Image dimensions exceed the maximum allowed.', True),
+    (413, 'The request payload is too large.', True),
+    (429, 'gemini-2.5-flash-image is rate-limited upstream', True),
+    (502, 'Image generation is down', True),
+])
+async def test_model_without_pictures(provider_api: FakeProvider, status: int, message: str, has_next_picture: bool):
+    """
+    Модель не принимает картинки: вопрос уходит текстом, и дальше картинок нет.
+
+    Не подошла одна картинка или слово «image» стоит в имени модели: следующий вопрос снова с картинкой.
+    """
+    provider_api.answers.append((status, {'error': {'message': message}}))
+    provider_api.add_text('ok')
     provider_api.add_text('ok')
     async with ModelClient(url=provider_api.url, key='', model='any') as model:
-        assert (await model.ask(prompt='p', text='t', picture=PNG_HEAD)).text == 'ok'
-    contents = [body['messages'][1]['content'] for body in provider_api.bodies]
-    assert isinstance(contents[0], list)
-    assert contents[1] == 't'
+        model.retry_pauses_s = (0.0,)
+        for _ in range(2):
+            assert (await model.ask(prompt='p', text='t', picture=PNG_HEAD)).text == 'ok'
+    pictures = [isinstance(body['messages'][1]['content'], list) for body in provider_api.bodies]
+    assert pictures == [True, status in (429, 502), has_next_picture]
 
 
 @pytest.mark.parametrize(('extra', 'cost_usd'), [
@@ -175,12 +205,142 @@ async def test_price_of_an_answer(provider_api: FakeProvider, extra: dict, cost_
         assert (await model.ask(prompt='p', text='t')).cost_usd == cost_usd
 
 
-async def test_wrong_model_key(provider_api: FakeProvider):
-    """Неверный ключ называется прямо и без повторов."""
-    provider_api.answers.append((401, {'error': 'Authentication failed'}))
-    async with ModelClient(url=provider_api.url, key='bad', model='any') as model:
-        with pytest.raises(ModelError, match='does not accept the API key'):
+async def test_empty_answers_are_paid_too(provider_api: FakeProvider):
+    """Модель дважды подумала и ничего не сказала: деньги за эти ответы входят в цену."""
+    for _ in range(2):
+        provider_api.add_text('', usage={'cost': 0.02})
+    provider_api.add_text('ok', usage={'cost': 0.001})
+    async with ModelClient(url=provider_api.url, key='', model='any') as model:
+        model.retry_pauses_s = (0.0, 0.0)
+        assert (await model.ask(prompt='p', text='t')).cost_usd == pytest.approx(0.041)
+        for _ in range(3):
+            provider_api.add_text('', usage={'cost': 0.02})
+        with pytest.raises(ModelError, match='an empty answer') as caught:
             await model.ask(prompt='p', text='t')
+    assert caught.value.cost_usd == pytest.approx(0.06)
+
+
+def drop_connection(request: web.Request) -> web.Response:
+    """Рвёт соединение, как шлюз при перезапуске."""
+    request.transport.close()
+
+    return web.Response()
+
+
+@pytest.mark.parametrize('fail', [
+    lambda request: web.Response(status=502, text='<html>Bad gateway</html>', content_type='text/html'),
+    lambda request: web.Response(status=429, text='Too Many Requests'),
+    drop_connection,
+])
+async def test_short_failure_is_waited_out(provider_api: FakeProvider, fail: Callable):
+    """Шлюз раз ответил страницей 502, текстом 429 или оборвал связь: запрос повторяется, прогон жив."""
+    provider_api.failures = [fail]
+    provider_api.add_text('ok')
+    async with ModelClient(url=provider_api.url, key='', model='any') as model:
+        model.retry_pauses_s = (0.0, 0.0)
+        assert (await model.ask(prompt='p', text='t')).text == 'ok'
+
+
+async def test_model_is_asked_when_its_provider_says(provider_api: FakeProvider):
+    """429 с Retry-After: следующий запрос идёт не раньше названного срока, а сутки прогон с местом не ждёт."""
+    for pause in ('1', '86400'):
+        provider_api.failures.append(
+            lambda request, pause=pause: web.json_response(
+                {'error': 'busy'},
+                status=429,
+                headers={'Retry-After': pause},
+            ),
+        )
+    async with ModelClient(url=provider_api.url, key='', model='any') as model:
+        model.retry_pauses_s = (0.0, 0.0)
+        with pytest.raises(ProviderError) as caught:
+            await model.ask(prompt='p', text='t')
+    first_at, second_at = provider_api.asked_at
+    assert second_at - first_at >= 0.95
+    assert (caught.value.kind, caught.value.pause_s) == ('limit', 86400.0)
+
+
+@pytest.mark.parametrize(('status', 'payload', 'headers', 'kind'), [
+    (402, {'error': {'message': 'Insufficient credits. Add more', 'code': 402}}, {}, 'money'),
+    (429, {'error': {'message': 'Check your billing', 'type': 'insufficient_quota'}}, {}, 'money'),
+    (429, {'error': {'message': 'Limit', 'code': 'api_key_spend_limit_exceeded'}}, {}, 'money'),
+    (400, {'error': {'message': 'Your credit balance is too low to access the API'}}, {}, 'money'),
+    (402, {'error': {'message': 'Too many requests in flight'}}, {'Retry-After': '3600'}, 'limit'),
+    (429, {'error': {'message': 'free-models-per-day. Add 10 credits to unlock 1000'}}, {}, 'limit'),
+    (401, {'error': 'Authentication failed'}, {}, 'key'),
+    (403, {'error': {'message': 'Key limit exceeded (total limit)', 'code': 403}}, {}, 'key'),
+    (503, {'error': {'message': 'server_is_overloaded'}}, {}, 'network'),
+    (200, {'error': {'message': 'Provider returned error', 'code': 502}}, {}, 'network'),
+    (200, {'choices': [{'message': {'content': '{"se'}, 'error': {'code': 502, 'message': 'x'}}]}, {}, 'network'),
+])
+async def test_provider_that_answers_nobody(provider_api, status: int, payload: dict, headers: dict, kind: str):
+    """Деньги, ключ, лимит и связь: все прогоны этого ИИ ждут, у каждого поставщика свои слова."""
+    provider_api.failures = [lambda request: web.json_response(payload, status=status, headers=headers)]
+    async with ModelClient(url=provider_api.url, key='', model='any') as model:
+        model.retry_pauses_s = ()
+        with pytest.raises(ProviderError) as caught:
+            await model.ask(prompt='p', text='t')
+    assert caught.value.kind == kind
+
+
+@pytest.mark.parametrize(('status', 'payload', 'reason'), [
+    (403, {'message': 'Input was flagged. No credits were charged', 'metadata': {'flagged_input': 'a'}}, 'flagged'),
+    (400, {'message': 'maximum context length is 8192 tokens'}, 'context length'),
+    (429, {'message': 'Request too large for m on tokens per minute (TPM): Limit 6000'}, 'too large'),
+    (404, {'message': 'No endpoints found for model'}, 'No endpoints'),
+])
+async def test_provider_that_refuses_one_question(provider_api, status: int, payload: dict, reason: str):
+    """Не понравилась одна страница или модель: другие прогоны этого ИИ ждать не должны."""
+    provider_api.answers.append((status, {'error': payload}))
+    async with ModelClient(url=provider_api.url, key='', model='any') as model:
+        with pytest.raises(ModelError, match=reason) as caught:
+            await model.ask(prompt='p', text='t')
+    assert not isinstance(caught.value, ProviderError)
+
+
+async def test_daily_limit_has_its_end(provider_api: FakeProvider):
+    """Бесплатные модели OpenRouter кончились до завтра: срок стоит в миллисекундах от 1970 года."""
+    reset_ms = int((time() + 7200) * 1000)
+    provider_api.failures = [
+        lambda request: web.json_response({'error': 'limit'}, status=429, headers={'X-RateLimit-Reset': str(reset_ms)}),
+    ]
+    async with ModelClient(url=provider_api.url, key='', model='any') as model:
+        with pytest.raises(ProviderError) as caught:
+            await model.ask(prompt='p', text='t')
+    assert caught.value.pause_s == pytest.approx(7200, abs=30)
+
+
+@pytest.mark.parametrize(('is_local', 'reason'), [
+    (True, 'no program runs at http://127.0.0.1:{port}/v1, start it'),
+    (False, 'no connection'),
+])
+async def test_closed_model_program(unused_tcp_port: int, monkeypatch, is_local: bool, reason: str):
+    """Ollama не открыта: об этом сказано сразу и словами, а обрыв связи с облаком сначала пережидается."""
+    monkeypatch.setattr(NetworkCatalog, 'is_local_host', lambda host: is_local)
+    monkeypatch.setattr(asyncio, 'sleep', AsyncMock())
+    async with ModelClient(url=f'http://127.0.0.1:{unused_tcp_port}/v1', key='', model='any') as model:
+        with pytest.raises(ProviderError) as caught:
+            await model.ask(prompt='p', text='t')
+    assert (caught.value.kind, caught.value.reason) == ('network', reason.format(port=unused_tcp_port))
+    assert asyncio.sleep.await_count == (0 if is_local else 2)
+
+
+async def test_page_in_place_of_api(provider_api: FakeProvider):
+    """Адрес ведёт на сайт, а не на API: об этом сказано сразу, без повторов."""
+    provider_api.failures = [lambda request: web.Response(text='<html>Welcome</html>', content_type='text/html')]
+    async with ModelClient(url=provider_api.url, key='', model='any') as model:
+        with pytest.raises(ModelError, match='has no chat API at this address'):
+            await model.ask(prompt='p', text='t')
+    assert len(provider_api.bodies) == 1
+
+
+async def test_wrong_model_key(provider_api: FakeProvider):
+    """Неверный ключ называется прямо и без повторов, а сам он из слов поставщика вырезан."""
+    provider_api.answers.append((401, {'error': 'Incorrect API key provided: sk-1234'}))
+    async with ModelClient(url=provider_api.url, key='sk-1234', model='any') as model:
+        with pytest.raises(ModelError) as caught:
+            await model.ask(prompt='p', text='t')
+    assert str(caught.value) == '127.0.0.1 does not accept the API key: Incorrect API key provided: ***'
     assert len(provider_api.bodies) == 1
 
 

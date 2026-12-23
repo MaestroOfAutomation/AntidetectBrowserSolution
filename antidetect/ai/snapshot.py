@@ -7,8 +7,10 @@ from antidetect.ai.constants import (
     FIELD_ROLES,
     NAME_LENGTH,
     NEARBY_LENGTH,
+    PLACEHOLDER_LENGTH,
     SHOWN_MARKS,
     SWITCH_ROLES,
+    TITLE_LENGTH,
 )
 from antidetect.ai.structures import Box, PageElement
 from antidetect.ai.value_book import ValueBook
@@ -46,6 +48,9 @@ class SnapshotParser:
         self.secret_boxes: list[Box] = []
         self.nodes: list[SnapshotNode] = []
         self.url_by_index: dict[int, str] = {}
+        self.placeholder_by_index: dict[int, str] = {}
+        self.max_label_px: tuple[float, float] = (400.0, 80.0)
+        self.label_reach: int = 5
         self._parse_nodes(snapshot)
         self.texts: list[list[str]] = self._generate_texts()
         self.control_indexes: list[int] = [
@@ -99,9 +104,22 @@ class SnapshotParser:
 
         return x, y, width, height
 
+    def _find_label(self, parent: int | None) -> SnapshotNode | None:
+        """
+        Return the small block that a page shows in place of a check box without a size.
+        """
+        if parent is None or 'ref' not in self.nodes[parent].mark_by_name:
+            return None
+
+        width, height = self.nodes[parent].box[2:]
+        max_width, max_height = self.max_label_px
+        is_small: bool = width <= max_width and height <= max_height
+
+        return self.nodes[parent] if is_small else None
+
     def _parse_nodes(self, snapshot: str):
         """
-        Parse the lines into nodes with their parents and keep the addresses of links.
+        Parse the lines into nodes, keep the addresses of links and the placeholders of fields.
         """
         open_nodes: list[tuple[int, int]] = []
         for line in snapshot.splitlines():
@@ -113,12 +131,24 @@ class SnapshotParser:
                 self.url_by_index[parent] = self.book.hide(body.removeprefix('/url: '))
                 continue
 
+            if body.startswith('/placeholder: ') and parent is not None:
+                # Playwright has no such line for a field without a label: there it is the name.
+                placeholder: str = self._clean_text(body.removeprefix('/placeholder: '))
+                self.placeholder_by_index[parent] = self.book.hide(placeholder)
+                continue
+
             node_match: re.Match | None = NODE_PATTERN.match(body)
             if not node_match:
                 continue
 
             mark_by_name: dict[str, str] = dict(MARK_PATTERN.findall(node_match['marks']))
             box: Box = self._determine_box(raw_box=mark_by_name.get('box'), parent=parent)
+            # '- checkbox "Night mode" [checked] [box=147,251,0,0]' of a switch in its label.
+            if node_match['role'] in SWITCH_ROLES and 'ref' not in mark_by_name:
+                label: SnapshotNode | None = self._find_label(parent)
+                if label:
+                    mark_by_name['ref'] = label.mark_by_name['ref']
+                    box = label.box
             name: str = self._clean_text(node_match['name'] or '')
             text: str = self._clean_text(node_match['text'] or '')
             # A line shows only the start of a long text: a cut password is not found any more.
@@ -135,6 +165,16 @@ class SnapshotParser:
                 ),
             )
             open_nodes.append((depth, len(self.nodes) - 1))
+
+    def _is_framed(self, index: int) -> bool:
+        """
+        Check if a node lies in a frame of the page.
+        """
+        parent: int | None = self.nodes[index].parent
+        while parent is not None and self.nodes[parent].role != 'iframe':
+            parent = self.nodes[parent].parent
+
+        return parent is not None
 
     def _is_inside_field(self, index: int) -> bool:
         """
@@ -242,19 +282,41 @@ class SnapshotParser:
 
         return counter
 
+    def _list_words(self, index: int, name: str) -> list[str]:
+        """
+        Return the texts of a block that tell it from others, without the days of a calendar.
+        """
+        return [
+            text
+            for text in self.texts[index]
+            if text != name and not (len(text) < 3 and text.isalnum())
+        ]
+
     def _generate_nearby(self, index: int, name: str, counter: Counter[int]) -> str:
         """
-        Generate the text around a control, up to the block that has no other control of this name.
+        Generate the text around a control and the title of the block that has it alone.
         """
         nearby: str = ''
+        title: str = ''
         ancestor: int | None = self.nodes[index].parent
         while ancestor is not None and counter[ancestor] == 1:
-            block_text: str = ', '.join(text for text in self.texts[ancestor] if text != name)
-            if nearby and len(block_text) > NEARBY_LENGTH:
-                break
-
-            nearby = block_text
+            words: list[str] = self._list_words(index=ancestor, name=name)
+            block_text: str = ', '.join(words)
+            if not nearby or len(block_text) <= NEARBY_LENGTH:
+                nearby = block_text
+            title = words[0] if words else title
             ancestor = self.nodes[ancestor].parent
+        # The title of a site says nothing about its only button without a name.
+        if ancestor is None:
+            return nearby[:NEARBY_LENGTH]
+
+        if not name and not nearby:
+            # Both arrows of a calendar stand around the name of its month: '< March 2027 >'.
+            block_text = ', '.join(self._list_words(index=ancestor, name=name))
+            return block_text if len(block_text) <= NEARBY_LENGTH else ''
+
+        if not nearby.startswith(title):
+            nearby = f'{title[:TITLE_LENGTH]}, {nearby}'
 
         return nearby[:NEARBY_LENGTH]
 
@@ -331,16 +393,34 @@ class SnapshotParser:
                     if child.role == 'option' and child.box[2] == 0.0
                 ),
                 box=node.box,
+                placeholder=self.placeholder_by_index.get(index, '')[:PLACEHOLDER_LENGTH],
             )
 
         return control_by_index
 
-    def _is_shown_by_control(self, index: int, names: set[str]) -> bool:
+    def _is_shown_by_control(
+        self,
+        index: int,
+        control_by_index: dict[int, PageElement],
+    ) -> bool:
         """
         Check if a control says the text of a node already.
         """
         text: str = self.nodes[index].name or self.nodes[index].text
-        if text in names or self._is_inside_field(index) or self._is_closed_option(index):
+        # Trap: the button '2' of a calendar does not show the '2' between '−' and '+' below it.
+        near_indexes: range = range(
+            index - self.label_reach,
+            index + self.label_reach + 1,
+        )
+        is_label: bool = any(
+            control_by_index[near].name == text
+            for near in near_indexes
+            if near in control_by_index
+        )
+        if is_label or self._is_inside_field(index):
+            return True
+
+        if self._is_closed_option(index):
             return True
 
         control: int | None = self._find_control_above(index)
@@ -352,13 +432,19 @@ class SnapshotParser:
         Return the controls and the texts of the page in the order of the page.
         """
         control_by_index: dict[int, PageElement] = self._list_controls()
-        names: set[str] = {control.name for control in control_by_index.values()}
         elements: list[PageElement] = []
         for index, node in enumerate(self.nodes):
             element: PageElement | None = control_by_index.get(index)
             text: str = node.name or node.text
-            has_words: bool = any(letter.isalnum() for letter in text)
-            if not element and has_words and not self._is_shown_by_control(index, names):
+            has_words: bool = not element and any(
+                letter.isalnum()
+                for letter in text
+            )
+            is_shown: bool = has_words and self._is_shown_by_control(
+                index=index,
+                control_by_index=control_by_index,
+            )
+            if has_words and not is_shown:
                 element = PageElement(
                     number=None,
                     ref=node.mark_by_name.get('ref', ''),
@@ -366,7 +452,11 @@ class SnapshotParser:
                     name=text,
                     value='',
                     nearby='',
-                    marks=(),
+                    marks=(
+                        self._list_marks(node)
+                        if node.role in SWITCH_ROLES
+                        else ()
+                    ),
                     options=(),
                     box=node.box,
                 )
@@ -376,6 +466,6 @@ class SnapshotParser:
             # A block with one child has no cursor in the snapshot: a suggestion looks like a text.
             if element.ref:
                 element = element._replace(number=len(elements) + 1)
-            elements.append(element)
+            elements.append(element._replace(is_framed=self._is_framed(index)))
 
         return elements

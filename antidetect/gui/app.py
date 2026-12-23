@@ -18,6 +18,7 @@ from nicegui.events import GenericEventArguments
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallError
+from antidetect.ai.structures import AiRun
 from antidetect.constants import (
     ICONS_PATH,
     LOCAL_HOSTS,
@@ -42,6 +43,7 @@ from antidetect.gui.constants import (
     LIGHT_OK_COLOR,
     LIGHT_WARN_COLOR,
     NATIVE_WINDOW_SIZE,
+    NOTICE_SCRIPT,
     OLD_LOGS_TEXT,
     REFRESH_INTERVAL_S,
     RELEASES_URL,
@@ -51,6 +53,8 @@ from antidetect.gui.constants import (
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
+from antidetect.gui.run_news import RunNews, SystemNotice
+from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
 from antidetect.gui.tasks import TasksPage
@@ -110,6 +114,8 @@ class GuiShell:
         )
         self.logs_page: LogsPage = LogsPage(state)
         self.item_by_page: dict[str, SideItem] = {}
+        self.run_news: RunNews = RunNews(state)
+        self.shown_asking_count: int = 0
         self.running_label: ui.label | None = None
         self.asking_label: ui.label | None = None
         self.update_item: SideItem | None = None
@@ -351,12 +357,16 @@ class GuiShell:
 
     def _show_state(self):
         """
-        Show the number of running profiles and the new version.
+        Show the number of running profiles, the runs that need the person and the new version.
         """
         running_count: int = self._count_running()
         self.running_label.set_text(f'{running_count} running' if running_count else '')
-        asking_count: int = self.state.ai.count_asking()
-        self.asking_label.set_text(f'{asking_count} ask' if asking_count else '')
+        asking_count: int = self.run_news.count()
+        self.asking_label.set_text(str(asking_count) if asking_count else '')
+        if asking_count != self.shown_asking_count:
+            self.shown_asking_count = asking_count
+            ui.page_title(f'({asking_count}) {BRAND_NAME}' if asking_count else BRAND_NAME)
+        self.run_news.show()
         self.update_item.set_visibility(bool(self.state.latest_version))
         self.update_item.show_title(f'Update to {self.state.latest_version}')
 
@@ -423,7 +433,7 @@ class GuiShell:
                 self.running_label = ui.label().classes('side-count')
             with self.item_by_page['tasks']:
                 self.asking_label = ui.label().classes('side-count warn')
-                self.asking_label.props('title="Runs that wait for your answer"')
+                self.asking_label.props('title="What waits for you"')
             ui.element('div').classes('space')
             self.update_item = SideItem(
                 title='Update',
@@ -452,6 +462,13 @@ class GuiShell:
                     on_click=self._confirm_quit,
                 )
 
+    def _open_run(self, run: AiRun):
+        """
+        Show a run of the AI from its profile.
+        """
+        self._open_page('tasks')
+        self.tasks_page.show_run(run)
+
     def _add_pages(self):
         """
         Add the pages, one shown at a time.
@@ -465,6 +482,7 @@ class GuiShell:
                     state=self.state,
                     open_proxies=self._open_proxy_list,
                     connect_script=self.connect_dialog.show,
+                    open_run=self._open_run,
                 ).render()
             with ui.tab_panel('proxies').props('tabindex=-1'):
                 self.proxies_page.render()
@@ -474,6 +492,22 @@ class GuiShell:
                 self.settings_page.render()
             with ui.tab_panel('logs').props('tabindex=-1'):
                 self.logs_page.render()
+
+    def _open_notice(self, event: GenericEventArguments):
+        """
+        Show the page of a message that the person has clicked, with its run if it has one.
+        """
+        self._open_page('tasks')
+        run: AiRun | None = self.state.ai.run_by_id.get(event.args)
+        if run:
+            self.tasks_page.open_start(run)
+
+    @staticmethod
+    async def _show_system_notice(event: GenericEventArguments):
+        """
+        Show a message with the means of the system.
+        """
+        await SystemNotice.show(title=event.args['title'], text=event.args['text'])
 
     @staticmethod
     def _report_copy(event: GenericEventArguments):
@@ -500,6 +534,8 @@ class GuiShell:
         )
         ui.page_title(BRAND_NAME)
         ui.on('clipboard', self._report_copy)
+        ui.on('open_notice', self._open_notice)
+        ui.on('system_notice', self._show_system_notice)
         with ui.element('div').classes('shell'):
             self._add_sidebar()
             self._add_pages()
@@ -525,7 +561,7 @@ class GuiServer:
         self.state: GuiState = GuiState(manager)
         self.api_port: int = manager.store.settings.gui_port
         self.api_token: str | None = None
-        self.update_interval_s: float = 60 * 60 * 24  # 1 day
+        self.update_interval_s: float = 60 * 60 * 4  # 4 hours
 
     def _render_index(self):
         """
@@ -536,14 +572,6 @@ class GuiServer:
             api_port=self.api_port,
             api_token=self.api_token,
         ).render()
-
-    async def _check_version(self):
-        """
-        Remember the version on PyPI when it is newer than the running one.
-        """
-        version: str = await self.state.installation.fetch_latest_version()
-        if self.state.installation.is_newer(version):
-            self.state.latest_version = version
 
     async def _update_abs(self):
         """
@@ -559,12 +587,12 @@ class GuiServer:
 
     async def update_worker(self):
         """
-        Ask PyPI and GitHub once a day for a new version of the app and download a new build of abs.
+        Ask PyPI and GitHub for a new version of the app and download a new build of abs.
         """
         while True:
             if self.manager.store.settings.check_updates:
                 try:
-                    await self._check_version()
+                    await self.state.check_version()
 
                 except (aiohttp.ClientError, TimeoutError) as error:
                     logger.warning('Failed to check for a new version', error=str(error))
@@ -669,6 +697,7 @@ class GuiServer:
         # 'http://127.0.0.1:8188/cpd?proxy=http://user:pass@… not found' for a wrong path.
         logging.getLogger('nicegui').addFilter(self.cut_parameters)
         LocalApi(self.manager).register(app=app, token=token)
+        RunPictures(self.state.ai).register(app)
         app.on_shutdown(self.state.save_forms)
         app.on_shutdown(
             lambda: self.state.cancel_starts(self.manager.store.profile_by_id),
@@ -679,6 +708,7 @@ class GuiServer:
         app.on_startup(self.update_worker)
         app.on_startup(self.manager.throwaway_worker)
         app.on_startup(self.state.ai.close_left_numbers)
+        app.on_startup(self.state.planner.start_worker)
         app.on_startup(
             partial(asyncio.to_thread, self.manager.leftovers.delete_all),
         )
@@ -687,6 +717,7 @@ class GuiServer:
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)
         ui.add_body_html(DOUBLE_CLICK_SCRIPT, shared=True)
         ui.add_body_html(COPY_SCRIPT, shared=True)
+        ui.add_body_html(NOTICE_SCRIPT, shared=True)
         ui.page('/')(self._render_index)
         logger.info(
             'GUI started',

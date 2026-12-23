@@ -1,0 +1,239 @@
+import asyncio
+import json
+import shutil
+import sys
+from asyncio.subprocess import DEVNULL, Process
+from datetime import datetime
+
+from nicegui import ui
+
+from antidetect.ai.pause_book import SourcePause
+from antidetect.ai.service import AiService
+from antidetect.ai.start_planner import StartPlanner
+from antidetect.ai.structures import AiRun, AiTask, RunStatus
+from antidetect.gui.constants import NOTICE_COMMAND_BY_PLATFORM
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.run_words import RunWords
+from antidetect.gui.state import GuiState
+from antidetect.gui.structures import RunNotice
+
+
+class RunNews:
+    """
+    Messages of the system about runs and planned starts that have changed since the last look.
+    """
+
+    def __init__(self, state: GuiState):
+        self.service: AiService = state.ai
+        self.planner: StartPlanner = state.planner
+        self.words: RunWords = RunWords(state.ai)
+        self.asking_ids: set[str] = set(self._list_asking())
+        self.pause_keys: set[tuple[str, str]] = set(self._list_pauses())
+        self.missed_keys: set[tuple[str, datetime]] = set(self._list_missed())
+        self.busy_ids_by_batch: dict[str, set[str]] = self._list_busy()
+
+    def _list_asking(self) -> dict[str, AiRun]:
+        """
+        Return the runs that wait for the person by their questions.
+        """
+        return {
+            f'{run.run_id} {len(run.entries)}': run
+            for run in self.service.run_by_id.values()
+            if run.status is RunStatus.ASKING
+        }
+
+    def _list_pauses(self) -> dict[tuple[str, str], SourcePause]:
+        """
+        Return the pauses with standing runs that only the person can end.
+        """
+        return {
+            pause.key: pause
+            for pause in self.service.list_pauses()
+            if pause.needs_person and self.service.list_paused_runs(pause)
+        }
+
+    def _list_missed(self) -> dict[tuple[str, datetime], AiTask]:
+        """
+        Return the tasks that did not start by their plans, by the task and its time.
+        """
+        return {
+            (task.task_id, task.planned.missed_at): task
+            for task in self.planner.list_missed()
+        }
+
+    def count(self) -> int:
+        """
+        Count the questions, the pauses and the missed starts that wait for the person.
+        """
+        stopped_count: int = len(self._list_pauses()) + len(self._list_missed())
+
+        return self.service.count_asking() + stopped_count
+
+    def _list_busy(self) -> dict[str, set[str]]:
+        """
+        Return the runs that work by their starts.
+        """
+        ids_by_batch: dict[str, set[str]] = {}
+        for run in self.service.run_by_id.values():
+            if self.service.is_busy(run):
+                ids_by_batch.setdefault(run.batch_id, set()).add(run.run_id)
+
+        return ids_by_batch
+
+    def _generate_question(self, runs: list[AiRun]) -> RunNotice:
+        """
+        Generate the message about the newest question.
+        """
+        newest_run: AiRun = max(
+            runs,
+            key=lambda run: run.entries[-1].created_at,
+        )
+        question: str = self.words.generate_text(newest_run)
+        if len(runs) == 1:
+            return RunNotice(
+                title=f'{newest_run.profile_name} asks',
+                text=question,
+                tag='asking',
+                run_id=newest_run.run_id,
+            )
+
+        return RunNotice(
+            title=f'{len(runs)} runs need you',
+            text=f'{newest_run.profile_name}: {question}',
+            tag='asking',
+            run_id=newest_run.run_id,
+        )
+
+    def _generate_stop(self, pause: SourcePause) -> RunNotice:
+        """
+        Generate the message about the runs that stand until the person does something.
+        """
+        runs: list[AiRun] = self.service.list_paused_runs(pause)
+
+        return RunNotice(
+            title='1 run waits for you' if len(runs) == 1 else f'{len(runs)} runs wait for you',
+            text=pause.text,
+            tag=f'pause {pause.source_id}',
+            run_id=runs[0].run_id,
+        )
+
+    @staticmethod
+    def _generate_missed(task: AiTask) -> RunNotice:
+        """
+        Generate the message about a task that did not start by its plan.
+        """
+        moment: str = Formatter.at(task.planned.missed_at)
+
+        return RunNotice(
+            title=f'{Formatter.cut(text=task.title, limit=60)} did not start',
+            text=f'{moment[0].upper()}{moment[1:]}: {task.planned.problem}.',
+            tag=f'missed {task.task_id}',
+            run_id='',
+        )
+
+    def _generate_end(self, runs: list[AiRun]) -> RunNotice:
+        """
+        Generate the message about a start that has ended.
+        """
+        run: AiRun = runs[0]
+        if len(runs) > 1:
+            return RunNotice(
+                title=f'{len(runs)} runs have ended',
+                text=self.words.generate_counts(runs),
+                tag=run.batch_id,
+                run_id=run.run_id,
+            )
+
+        text: str = self.words.generate_text(run)
+        waiting_count: int = len(self.service.list_waiting_rows(run))
+        if waiting_count:
+            text = f'{waiting_count} more wait. {text}'
+
+        return RunNotice(
+            title=f'{run.profile_name}: {self.words.describe(run)[0]}',
+            text=text,
+            tag=run.run_id,
+            run_id=run.run_id,
+        )
+
+    def take(self) -> list[RunNotice]:
+        """
+        Return the messages about what has happened since the last call.
+        """
+        notices: list[RunNotice] = []
+        asking_runs: dict[str, AiRun] = self._list_asking()
+        if asking_runs.keys() - self.asking_ids:
+            notices.append(self._generate_question(list(asking_runs.values())))
+        self.asking_ids = set(asking_runs)
+
+        pause_by_key: dict[tuple[str, str], SourcePause] = self._list_pauses()
+        notices += [
+            self._generate_stop(pause)
+            for key, pause in pause_by_key.items()
+            if key not in self.pause_keys
+        ]
+        self.pause_keys = set(pause_by_key)
+
+        missed_by_key: dict[tuple[str, datetime], AiTask] = self._list_missed()
+        notices += [
+            self._generate_missed(task)
+            for key, task in missed_by_key.items()
+            if key not in self.missed_keys
+        ]
+        self.missed_keys = set(missed_by_key)
+
+        busy_ids_by_batch: dict[str, set[str]] = self._list_busy()
+        for batch_id, run_ids in self.busy_ids_by_batch.items():
+            if batch_id in busy_ids_by_batch:
+                busy_ids_by_batch[batch_id] |= run_ids
+                continue
+
+            runs: list[AiRun] = [
+                self.service.run_by_id[run_id]
+                for run_id in run_ids
+                if run_id in self.service.run_by_id
+            ]
+            is_ended_by_person: bool = all(
+                run.status is RunStatus.STOPPED
+                for run in runs
+            )
+            if not is_ended_by_person:
+                notices.append(self._generate_end(runs))
+        self.busy_ids_by_batch = busy_ids_by_batch
+
+        return notices
+
+    def show(self):
+        """
+        Show the messages unless the person looks at the page.
+        """
+        for notice in self.take():
+            ui.run_javascript(f'showNotice({json.dumps(notice._asdict())})')
+
+
+class SystemNotice:
+    """
+    Message of the system in place of a notification of the browser.
+    """
+
+    @staticmethod
+    async def show(title: str, text: str):
+        """
+        Show a message with the program of the system, if it has one.
+        """
+        if sys.platform not in NOTICE_COMMAND_BY_PLATFORM:
+            return
+
+        command: tuple[str, ...] = NOTICE_COMMAND_BY_PLATFORM[sys.platform]
+        if not shutil.which(command[0]):
+            return
+
+        process: Process = await asyncio.create_subprocess_exec(
+            *command,
+            title,
+            text,
+            stdin=DEVNULL,
+            stdout=DEVNULL,
+            stderr=DEVNULL,
+        )
+        await process.wait()

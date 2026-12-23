@@ -1,12 +1,14 @@
+import asyncio
 import json
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
 from antidetect.abs_install import AbsInstallation
 from antidetect.ai.model import ModelError
 from antidetect.ai.profile_maker import NewProfilesError, ProfileMaker
-from antidetect.ai.service import AiService
+from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import (
     AiRun,
     AiTask,
@@ -26,7 +28,7 @@ from antidetect.ai.value_maker import PasswordMaker, ValueMaker
 from antidetect.browser import ChromeSetup
 from antidetect.manager import ProfileManager
 from antidetect.proxy_family import ProxyFamilies
-from antidetect.structures import BrowserKind, FingerprintPlatform
+from antidetect.structures import AiSource, BrowserKind, FingerprintPlatform
 from tests.family_tools import add_children, add_parent
 
 WHOLE = LineFormat(separator='', part_count=1)
@@ -92,6 +94,30 @@ def test_list_of_another_program_is_found(tmp_path: Path, file_name: str, name: 
     assert lists.read(lists.find_name(name)) == lists.read(name) == ['ann@mail.example']
     assert lists.take(name, parts=[0], line_format=WHOLE) == 'ann@mail.example'
     assert [path.name for path in tmp_path.iterdir()] == [file_name]
+
+
+@pytest.mark.parametrize('encoding', ['utf-8', 'utf-8-sig', 'utf-16', 'cp1251'])
+def test_list_of_windows_notepad(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, encoding: str):
+    """Блокнот сохранил список в ANSI, в «Юникоде» или с меткой: строки читаются такими, какие они есть."""
+    monkeypatch.setattr('locale.getencoding', lambda: 'cp1251')
+    lists = ValueLists(tmp_path)
+    (tmp_path / 'names.txt').write_bytes('Анна\r\nБорис\r\n'.encode(encoding))
+    assert lists.find_problem('names') is None
+    assert lists.take('names', parts=[0], line_format=WHOLE) == 'Анна'
+    assert (tmp_path / 'names.txt').read_text(encoding='utf-8') == 'Борис\n'
+
+
+def test_list_in_foreign_letters_stays_as_it_is(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Файл из Windows на Маке: букв не угадать, поэтому строк нет, а сам файл не затирается."""
+    monkeypatch.setattr('locale.getencoding', lambda: 'utf-8')
+    lists = ValueLists(tmp_path)
+    content = 'Анна\r\n'.encode('cp1251')
+    (tmp_path / 'names.txt').write_bytes(content)
+    assert lists.read('names') == []
+    assert lists.find_problem('names') == 'The letters of the list names cannot be read: save its file as UTF-8'
+    with pytest.raises(ValueListError, match='save its file as UTF-8'):
+        lists.save('names', ['Ann'])
+    assert (tmp_path / 'names.txt').read_bytes() == content
 
 
 @pytest.mark.parametrize(('lines', 'line_format'), [
@@ -197,12 +223,19 @@ async def test_used_value_is_not_made_again():
     made = await maker.make(
         wish_by_name={'address': 'A home in London'},
         book=ValueBook({'name': 'Ann Lee', 'password': 'Kq7-violet'}),
-        used_texts=['1 Old Road'],
+        list_used_texts=lambda: ['1 Old Road'],
     )
     assert made == {'address': '7 New Lane'}
     assert len(maker.talk) == 3
     assert 'Ann Lee' in model.questions[0]
     assert 'Kq7-violet' not in ''.join(model.questions)
+
+
+async def test_made_number_is_value():
+    """Модель придумала возраст числом, а не строкой: прогон с ним начинается."""
+    model = StubModel([json.dumps({'sets': [{'age': 25}, {'age': 31}]})])
+    made = await ValueMaker(model).make({'age': 'an age from 20 to 40'}, book=ValueBook({}), list_used_texts=list)
+    assert made['age'] in ('25', '31')
 
 
 async def test_wish_with_few_values_goes_on():
@@ -211,7 +244,7 @@ async def test_wish_with_few_values_goes_on():
     made = await ValueMaker(StubModel([answer] * 3)).make(
         wish_by_name={'address': 'London or Leeds'},
         book=ValueBook({}),
-        used_texts=['London', 'Leeds', 'London'],
+        list_used_texts=lambda: ['London', 'Leeds', 'London'],
     )
     assert made == {'address': 'Leeds'}
 
@@ -219,7 +252,49 @@ async def test_wish_with_few_values_goes_on():
 async def test_model_without_values():
     """Модель так и не дала значения: прогон не начинается с пустым полем."""
     with pytest.raises(ModelError, match='made no values for address'):
-        await ValueMaker(StubModel(['sorry'] * 3)).make({'address': 'x'}, ValueBook({}), [])
+        await ValueMaker(StubModel(['sorry'] * 3)).make({'address': 'x'}, ValueBook({}), list)
+
+
+async def test_money_of_values_that_were_not_made(service: AiService, monkeypatch: pytest.MonkeyPatch):
+    """Модель думала над адресом и промолчала: прогон не начался, а потраченное в нём видно."""
+    task = AiTask(prompt='{address}', source_by_name={'address': ValueSource(kind=ValueKind.MADE)})
+    service.save_task(task)
+    run = AiRun(
+        task_id=task.task_id,
+        profile_id='p',
+        profile_name='ann',
+        model='m',
+        source_by_name=task.source_by_name,
+        entries=[RunEntry(kind=EntryKind.PERSON, text=task.prompt)],
+    )
+    model = StubModel([])
+    monkeypatch.setattr(model, 'ask', AsyncMock(side_effect=ModelError('m: an empty answer', cost_usd=0.02)))
+    with pytest.raises(ModelError):
+        await service._prepare_values(run=run, model=model)
+    assert run.cost_usd == 0.02
+
+
+async def test_runs_of_one_start_get_own_values(service: AiService):
+    """Два прогона спросили адрес разом и получили один и тот же: занят он у первого, второй спрашивает ещё раз."""
+    task = AiTask(prompt='{address}', source_by_name={'address': ValueSource(kind=ValueKind.MADE)})
+    service.save_task(task)
+    runs = [
+        AiRun(
+            task_id=task.task_id,
+            profile_id=profile_id,
+            profile_name=profile_id,
+            model='m',
+            source_by_name=task.source_by_name,
+            entries=[RunEntry(kind=EntryKind.PERSON, text=task.prompt)],
+        )
+        for profile_id in ('p1', 'p2')
+    ]
+    models = [StubModel([make_answer('1 Old Road'), make_answer('7 New Lane')]) for _ in runs]
+    await asyncio.gather(*(
+        service._prepare_values(run=run, model=model)
+        for run, model in zip(runs, models, strict=True)
+    ))
+    assert [run.text_by_name['address'] for run in runs] == ['1 Old Road', '7 New Lane']
 
 
 async def test_values_come_from_their_sources(service: AiService):
@@ -241,10 +316,11 @@ async def test_values_come_from_their_sources(service: AiService):
         profile_id='p',
         profile_name='ann',
         model='m',
+        source_by_name=task.source_by_name,
         text_by_name={'city': 'London'},
         entries=[RunEntry(kind=EntryKind.PERSON, text=task.prompt)],
     )
-    await service._prepare_values(run=run, task=task, model=StubModel([make_answer('7 New Lane')]))
+    await service._prepare_values(run=run, model=StubModel([make_answer('7 New Lane')]))
     assert len(run.text_by_name.pop('password')) == 20
     assert run.text_by_name == {
         'city': 'London',
@@ -288,14 +364,25 @@ async def test_new_profiles_get_own_ports(tmp_path: Path):
     (BrowserKind.CHROMIUM, 'Chromium is not downloaded'),
     (BrowserKind.ABS, 'abs has no build for this computer'),
 ])
-def test_new_profiles_need_their_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser: BrowserKind, reason: str):
+async def test_new_profiles_need_their_browser(tmp_path: Path, monkeypatch, browser: BrowserKind, reason: str):
     """Браузера новых профилей на компьютере нет: сказано до их создания и про него, а не всегда про abs."""
     monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda self: None)
     monkeypatch.setattr(ChromeSetup, 'is_chromium_ready', lambda self: False)
     monkeypatch.setattr(ChromeSetup, 'find_abs_path', lambda self: None)
     monkeypatch.setattr(AbsInstallation, 'determine_target', lambda self: None)
-    with pytest.raises(NewProfilesError, match=reason):
-        ProfileMaker(ProfileManager(tmp_path)).check(NewProfiles(browser=browser))
+    manager = ProfileManager(tmp_path)
+    service = AiService(manager)
+    service.save_source(AiSource(source_id='s1', name='Home', url='http://127.0.0.1:1234/v1', model='m'))
+    task = AiTask(
+        prompt='Log in',
+        source_id='s1',
+        model='m',
+        uses_new_profiles=True,
+        new_profiles=NewProfiles(browser=browser),
+    )
+    with pytest.raises(AiUnavailableError, match=reason):
+        await service.start(task)
+    assert not manager.store.profile_by_id
 
 
 PEOPLE_VALUES = {

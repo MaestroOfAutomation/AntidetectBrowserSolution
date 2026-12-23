@@ -1,4 +1,6 @@
 import asyncio
+import contextlib
+import re
 from collections.abc import Awaitable, Callable
 from time import monotonic
 
@@ -36,6 +38,7 @@ class PhoneLine:
         number_names: list[str],
         code_names: list[str],
         find_choice: Callable[[], NumberChoice],
+        renew_choice: Callable[[], NumberChoice],
         asks_always: bool,
         on_number: Callable[[RentedNumber], None],
     ):
@@ -44,14 +47,17 @@ class PhoneLine:
         self.number_names: list[str] = number_names
         self.code_names: list[str] = code_names
         self.find_choice: Callable[[], NumberChoice] = find_choice
+        self.renew_choice: Callable[[], NumberChoice] = renew_choice
         self.asks_always: bool = asks_always
         self.on_number: Callable[[RentedNumber], None] = on_number
         self.order: SmsOrder | None = None
+        self.purchase: asyncio.Task[SmsOrder] | None = None
         self.rent_count: int = 0
         self.is_refused: bool = False
         self.is_number_typed: bool = False
         self.seen_sms_count: int = 0
         self.untyped_code: str = ''
+        self.typed_text: str = ''
         self.wait_deadline: float | None = None
         self.is_resend_asked: bool = False
         self.expiry_guard: asyncio.Task[None] | None = None
@@ -67,6 +73,15 @@ class PhoneLine:
         Check if the run knows its number.
         """
         return any(name in self.book.text_by_name for name in self.number_names)
+
+    @property
+    def names(self) -> set[str]:
+        """
+        Return the values that come with a number: 'mobile', 'mobile_local', 'code'.
+        """
+        local_names: list[str] = [f'{name}_local' for name in self.number_names]
+
+        return {*self.number_names, *local_names, *self.code_names}
 
     def _keep_text(self, name: str, phone: str):
         """
@@ -151,6 +166,11 @@ class PhoneLine:
         """
         Close the order of the rented number, without a message its money comes back.
         """
+        # Trap: a run stopped in the middle of a purchase has its number paid a second later.
+        if self.purchase:
+            with contextlib.suppress(FiveSimError):
+                self.order = await self.purchase
+            self.purchase = None
         if not self.order:
             return
 
@@ -215,7 +235,7 @@ class PhoneLine:
                 self.is_refused = True
                 raise PhoneLineError('5sim has no such numbers now')
 
-            choice = self.find_choice()
+            choice = self.renew_choice()
             offer = await self.sms.find_offer(choice)
         question: str = self._generate_question(choice=choice, price=offer.price)
         if question:
@@ -225,10 +245,14 @@ class PhoneLine:
 
             if self.rent_count >= choice.max_numbers:
                 self.rent_count = 0
-        self.order = await self.sms.rent(
-            choice=choice,
-            max_price=max(offer.price, choice.max_price),
+        self.purchase = asyncio.create_task(
+            self.sms.rent(
+                choice=choice,
+                max_price=max(offer.price, choice.max_price),
+            ),
         )
+        self.order = await asyncio.shield(self.purchase)
+        self.purchase = None
         self.rent_count += 1
         self.is_number_typed = False
         self.seen_sms_count = 0
@@ -243,11 +267,13 @@ class PhoneLine:
 
         return f'rented {self.order.phone} for ${self.order.price:g}'
 
-    def _read_message(self, message: SmsMessage) -> str:
+    def _read_messages(self, messages: list[SmsMessage]) -> str:
         """
-        Keep the code of a message and return the message in words.
+        Keep the code of the last message and return this message in words.
         """
-        self.seen_sms_count += 1
+        # A site that sends its code twice takes only the last one.
+        message: SmsMessage = messages[-1]
+        self.seen_sms_count = len(messages)
         # The next message of the same number gets the whole time again.
         self.wait_deadline = None
         self.is_resend_asked = False
@@ -272,7 +298,7 @@ class PhoneLine:
 
         order: SmsOrder = await self.sms.cancel(order_id)
         if order.messages:
-            return self._read_message(order.messages[-1])
+            return self._read_messages(order.messages)
 
         logger.info('Number cancelled without a message', order_id=order_id)
         self._forget_number(is_open=False)
@@ -308,13 +334,13 @@ class PhoneLine:
             not self.is_resend_asked
             and 0.0 < choice.resend_s < timeout_s
         )
-        message: SmsMessage | None = await self.sms.wait_message(
+        messages: list[SmsMessage] = await self.sms.wait_messages(
             order_id=order_id,
             seen_count=self.seen_sms_count,
             timeout_s=choice.resend_s if is_resend_ahead else timeout_s,
         )
-        if message:
-            return self._read_message(message)
+        if messages:
+            return self._read_messages(messages)
 
         if is_resend_ahead:
             self.is_resend_asked = True
@@ -345,10 +371,13 @@ class PhoneLine:
         """
         Remember that the site has got the number or the code.
         """
-        digits: str = ''.join(letter for letter in text if letter.isdigit())
-        if self.order and len(digits) > 5 and self.order.phone.endswith(digits.lstrip('0')):
+        # A site can have two fields of three for a code, and fields of 3, 3 and 4 for a number.
+        self.typed_text += text
+        typed_digits: str = re.sub(r'\D', '', self.typed_text)
+        if self.order and typed_digits.endswith(self.order.phone[-7:]):
             self.is_number_typed = True
-        elif self.untyped_code and self.untyped_code in text:
+            self.typed_text = ''
+        elif self.untyped_code and self.untyped_code in self.typed_text:
             self.untyped_code = ''
 
     async def take_another(self) -> str:

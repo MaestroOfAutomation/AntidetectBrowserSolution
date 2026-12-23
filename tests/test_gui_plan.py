@@ -1,0 +1,188 @@
+from datetime import datetime, time, timedelta
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+from nicegui import ui
+from nicegui.testing import user_simulation
+
+from antidetect.ai.catalog import ModelCatalog
+from antidetect.ai.service import AiService, AiUnavailableError
+from antidetect.ai.structures import AiTask, ModelInfo, PlannedStart, StartPlan
+from antidetect.gui.constants import PLAN_TIMES_PROBLEM
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.state import GuiState
+from antidetect.gui.tasks import TasksPage
+from antidetect.manager import ProfileManager
+from antidetect.structures import AiSource, Profile
+
+NOON = datetime(2027, 3, 9, 12).astimezone()
+
+
+@pytest.fixture
+def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GuiState:
+    """Полдень вторника, один профиль и подключённый ИИ."""
+    async def fetch(self: ModelCatalog, url: str, key: str) -> list[ModelInfo]:
+        return [ModelInfo('cheap', 'Cheap', task_cost_usd=0.001, can_see=True, is_private=True)]
+
+    monkeypatch.setattr(ModelCatalog, 'fetch', fetch)
+    for module in ('ai.service', 'ai.start_planner', 'gui.formatter', 'gui.plan_fields'):
+        monkeypatch.setattr(f'antidetect.{module}.utc_now', lambda: NOON)
+    state = GuiState(ProfileManager(tmp_path / 'data'))
+    state.manager.store.save_profile(Profile(profile_id='p1', name='ann'))
+    state.ai.save_source(AiSource(source_id='s1', name='AI', url='http://ai.example/v1', key='k', model='cheap'))
+
+    return state
+
+
+def save_task(state: GuiState, **changes) -> AiTask:
+    """Задача в одном профиле."""
+    fields = {'name': 'Check prices', 'prompt': 'Open shop.example', 'source_id': 's1', 'model': 'cheap', 'profile_ids': ['p1']}
+    task = AiTask(**(fields | changes))
+    state.ai.save_task(task)
+
+    return task
+
+
+@pytest.mark.parametrize(('shift', 'text'), [
+    (timedelta(hours=6, minutes=30), 'today at 18:30'),
+    (timedelta(hours=21), 'tomorrow at 09:00'),
+    (timedelta(hours=-27), 'yesterday at 09:00'),
+    (timedelta(days=6), 'Mon at 12:00'),
+    (timedelta(days=7), '16 Mar at 12:00'),
+    (timedelta(days=-3), '6 Mar at 12:00'),
+])
+def test_moment_in_words(state: GuiState, shift: timedelta, text: str):
+    """Ближние дни словами, неделя вперёд днём недели, дальше числом."""
+    assert Formatter.at(NOON + shift) == text
+
+
+async def test_schedule_in_form(state: GuiState):
+    """Расписание выбрано в форме: сразу видно, когда запуск, он записан без Start и стоит в списке слева."""
+    task = save_task(state)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+        plan = page.form.plan
+        assert (plan.time_input.visible, plan.next_label.text) == (False, '')
+        user.find(kind=ui.select, content='Only when I press Start').click()
+        user.find('Every day').click()
+        assert plan.next_label.text == 'Next start: tomorrow at 09:00. ABS has to be open then.'
+        plan.time_input.set_value('18.30, 9:00')
+        plan.delay_input.set_value(20)
+        with user:
+            plan._show_times()
+        assert plan.time_input.value == '09:00, 18:30'
+        assert plan.next_label.text == 'Next start: today at 18:30 or up to 20 min later. ABS has to be open then.'
+        with user:
+            page._refresh()
+        saved = state.ai.task_by_id[task.task_id]
+        assert saved.plan == StartPlan(week_days=list(range(7)), clock_times=[time(9), time(18, 30)], max_delay_min=20)
+        assert page.task_list.lines[0].plan_text.startswith('Starts today at 18:')
+        await user.should_see('Starts today at 18:')
+
+
+async def test_chosen_days(state: GuiState):
+    """Выбор дней: сначала будни, без единого дня форма просит день, а задача сама не идёт."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(save_task(state, plan=StartPlan(week_days=[2])))
+        plan = page.form.plan
+        assert plan.days_box.visible
+        assert [day.value for day in plan.days_box.default_slot.children] == [index == 2 for index in range(7)]
+        user.find('Wed').click()
+        assert (plan.task.plan.week_days, plan.next_label.text) == ([], 'Choose a day.')
+        assert plan.time_input.visible
+        user.find('Mon').click()
+        user.find('Sat').click()
+        assert (plan.task.plan.week_days, plan.next_label.text[:27]) == ([0, 5], 'Next start: Sat at 09:00. A')
+
+
+@pytest.mark.parametrize('text', ['', '9', '25:00', 'at noon', '09:00, 7'])
+async def test_wrong_time_changes_nothing(state: GuiState, text: str):
+    """Недописанное или неверное время названо, а расписание остаётся прежним."""
+    task = save_task(state, plan=StartPlan(week_days=[0], clock_times=[time(7)]))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+            page.form.plan.time_input.set_value(text)
+        assert page.form.plan.time_input.error == PLAN_TIMES_PROBLEM
+        assert page.form.task.plan == task.plan
+
+
+async def test_form_says_why_start_fails(state: GuiState):
+    """Значения нет: о том, что ночью задача не запустится, сказано сейчас, а не утром."""
+    task = save_task(state, prompt='Log in with {email}', plan=StartPlan(week_days=[0]))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+        await user.should_see('It could not start now: {email} has no value.')
+
+
+async def test_start_that_fails_opens_form(state: GuiState):
+    """Значения всё ещё нет: Start now говорит, чего не хватает, и открывает форму, где это вписывают."""
+    task = save_task(state, name='', prompt='Log in to the shop of the client and check the orders for {email}')
+    task.planned = PlannedStart(missed_at=NOON - timedelta(hours=3), problem='{email} has no value')
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        await user.should_see(
+            '“Log in to the shop of the client and check the orders for {…” did not start today at 09:00: '
+            '{email} has no value.',
+        )
+        with user:
+            page._open_tab('results')
+        user.find('Start now').click()
+        await user.should_see(f'{task.prompt[:80]}: {{email}} has no value')
+        assert (page.tabs.value, page.form.task.task_id) == ('tasks', task.task_id)
+        assert page.notices.missed_starts.bar.visible
+
+
+async def test_start_by_hand_covers_missed_one(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Человек вписал, чего не хватало, и нажал обычный Start: о пропущенном больше не говорят, следующий запуск остался."""
+    monkeypatch.setattr(AiService, '_raise_if_no_browser', Mock())
+    monkeypatch.setattr(AiService, '_start_job', Mock())
+    next_at = NOON + timedelta(days=6)
+    problem = '{email} has no value'
+    task = save_task(state, planned=PlannedStart(next_at=next_at, missed_at=NOON - timedelta(hours=3), problem=problem))
+    await state.ai.start(task.model_copy(deep=True))
+    assert state.planner.list_missed() == []
+    assert state.ai.task_by_id[task.task_id].planned == PlannedStart(next_at=next_at)
+
+
+async def test_missed_start_is_offered(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Пропущенный запуск: полоса говорит, какая задача и почему, Start now запускает, Skip убирает."""
+    started = []
+
+    async def start(self: AiService, task: AiTask):
+        if task.name == 'Broken':
+            raise AiUnavailableError('Choose a model first')
+
+        started.append(task.name)
+        task.planned = PlannedStart()
+
+    monkeypatch.setattr(AiService, 'start', start)
+    changes = {'missed_at': NOON - timedelta(hours=3), 'problem': 'ABS was closed or the computer slept'}
+    for name in ('Check prices', 'Broken'):
+        task = save_task(state, name=name, plan=StartPlan(week_days=[0]))
+        task.planned = task.planned.model_copy(update=changes)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        await user.should_see('2 tasks did not start by their schedule:')
+        assert page.task_list.lines[0].plan_text == 'Did not start today at 09:00'
+        user.find('Start now').click()
+        await user.should_see('Broken: Choose a model first')
+        assert started == ['Check prices']
+        await user.should_see('“Broken” did not start today at 09:00: ABS was closed or the computer slept.')
+        user.find('Skip').click()
+        assert not page.notices.missed_starts.bar.visible
+        assert state.planner.list_missed() == []
