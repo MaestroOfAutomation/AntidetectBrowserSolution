@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from pathlib import Path
-from types import SimpleNamespace
+from typing import NamedTuple
 
 import pytest
 import uvicorn
@@ -27,6 +27,16 @@ from tests.provider_proxy import ProviderProxy
 # NiceGUI на старте заводит пул процессов, и multiprocessing под подменённой darwin ищет _posixsubprocess, которого на Windows нет.
 needs_posix = pytest.mark.skipif(sys.platform == 'win32', reason='the faked macOS host breaks the process pool of NiceGUI on Windows')
 needs_windows = pytest.mark.skipif(sys.platform != 'win32', reason='the faked Windows host breaks the process pool of NiceGUI elsewhere')
+
+
+class WindowsVersion(NamedTuple):
+    """Ответ sys.getwindowsversion(): platform в Python 3.11 читает его и по именам, и срезами."""
+
+    major: int = 10
+    minor: int = 0
+    build: int = 26100
+    service_pack_major: int = 0
+    platform_version: tuple[int, int, int] = (10, 0, 26100)
 
 
 def rewrite_as_2_10(path: Path):
@@ -251,7 +261,7 @@ def host_pc(monkeypatch: pytest.MonkeyPatch) -> Callable:
         build = AbsBuild(version=abs_version, path=Path('/abs'), binary_path=Path('/abs/chrome.exe'))
         monkeypatch.setattr(sys, 'platform', 'win32')
         # Вне Windows в sys нет этой функции.
-        monkeypatch.setattr(sys, 'getwindowsversion', lambda: SimpleNamespace(build=26100), raising=False)
+        monkeypatch.setattr(sys, 'getwindowsversion', WindowsVersion, raising=False)
         # Настоящий Мак запомнил бы свой чип до подмены.
         monkeypatch.setattr(HostDevice, 'find_apple_chip', lambda: None)
         monkeypatch.setattr(HostDevice, 'determine_cores', lambda: cores)

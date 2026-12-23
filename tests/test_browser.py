@@ -13,7 +13,6 @@ import sys
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import patchright
@@ -55,6 +54,7 @@ from antidetect.structures import (
     WebRtcPolicy,
 )
 from antidetect.windows import WindowsIdentity
+from tests.conftest import WindowsVersion
 
 BERLIN = GeoInfo(ip='203.0.113.10', country_code='DE', timezone='Europe/Berlin', latitude=52.52, longitude=13.4)
 EXTENSIONS_FEATURE = 'DisableDisableExtensionsExceptCommandLineSwitch'
@@ -1503,7 +1503,7 @@ def set_windowless(monkeypatch: pytest.MonkeyPatch) -> Callable:
         monkeypatch.setattr(DisplayPicker, '_determine_taskbar_height', lambda _: 48)
         monkeypatch.setattr(HostDevice, 'determine_macos_version', lambda: (27, 3, 0))
         # Вне Windows в sys нет этой функции.
-        monkeypatch.setattr(sys, 'getwindowsversion', lambda: SimpleNamespace(build=26100), raising=False)
+        monkeypatch.setattr(sys, 'getwindowsversion', WindowsVersion, raising=False)
         # На Windows нет os.geteuid.
         monkeypatch.setattr(os, 'geteuid', lambda: 1000, raising=False)
 

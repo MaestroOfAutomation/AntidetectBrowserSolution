@@ -20,7 +20,7 @@ from antidetect.gui.app import GuiServer
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
 from antidetect.structures import AbsBuild, AbsRelease, BrowserKind, Settings
-from tests.conftest import needs_posix, needs_windows
+from tests.conftest import WindowsVersion, needs_posix, needs_windows
 
 VERSION = '158.0.8127.108'
 FRAMEWORK = 'abs.app/Contents/Frameworks/abs Framework.framework'
@@ -219,7 +219,7 @@ def test_google_parts_other_major_skip_model(installation: AbsInstallation, tmp_
 def windows_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AbsInstallation:
     """Установка abs во временную папку, как на ПК с Windows."""
     monkeypatch.setattr(abs_install.sys, 'platform', 'win32')
-    monkeypatch.setattr(abs_install.sys, 'getwindowsversion', lambda: SimpleNamespace(build=26100), raising=False)
+    monkeypatch.setattr(abs_install.sys, 'getwindowsversion', WindowsVersion, raising=False)
     monkeypatch.setattr(abs_install.platform, 'machine', lambda: 'AMD64')
     monkeypatch.setattr(abs_install, 'ABS_INSTALL_PATH', tmp_path / 'abs')
 
@@ -493,7 +493,7 @@ def test_target_apple_silicon_under_rosetta(monkeypatch: pytest.MonkeyPatch):
 def test_target_windows_11_only(monkeypatch: pytest.MonkeyPatch, build: int, target: str | None):
     """На Windows 10 сборку abs никто не проверял, поэтому приложение её там не предлагает."""
     monkeypatch.setattr(abs_install.sys, 'platform', 'win32')
-    monkeypatch.setattr(abs_install.sys, 'getwindowsversion', lambda: SimpleNamespace(build=build), raising=False)
+    monkeypatch.setattr(abs_install.sys, 'getwindowsversion', lambda: WindowsVersion(build=build), raising=False)
     monkeypatch.setattr(abs_install.platform, 'machine', lambda: 'AMD64')
     assert AbsInstallation().determine_target() == target
 
