@@ -279,7 +279,7 @@ def test_windows_shortcut_quotes_path(monkeypatch: pytest.MonkeyPatch, gui_scrip
 def test_uvx_gets_no_shortcut(monkeypatch: pytest.MonkeyPatch, gui_script: Path):
     """Из uvx ярлык не делается: uv может удалить свой кэш, и ярлык перестанет работать."""
     monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: InstallKind.UVX))
-    with pytest.raises(ShortcutError, match='uv tool install antidetect'):
+    with pytest.raises(ShortcutError, match=r'uv tool install "antidetect\[native\]"'):
         Installation().create_shortcuts()
 
 

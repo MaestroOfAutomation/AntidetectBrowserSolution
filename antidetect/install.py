@@ -282,7 +282,8 @@ class Installation:
         """
         if self.kind is InstallKind.UVX:
             raise ShortcutError(
-                f'uvx runs the app from its cache: install it with uv tool install {PACKAGE_NAME}',
+                'uvx runs the app from its cache: '
+                f'install it with uv tool install "{PACKAGE_NAME}[native]"',
             )
 
         script_name: str = f'{GUI_SCRIPT}.exe' if sys.platform == 'win32' else GUI_SCRIPT
@@ -290,7 +291,7 @@ class Installation:
         if not script_path.exists():
             raise ShortcutError(
                 f'{script_name} is not next to {sys.executable}: '
-                f'install the app with uv tool install {PACKAGE_NAME}',
+                f'install the app with uv tool install "{PACKAGE_NAME}[native]"',
             )
 
         return script_path
