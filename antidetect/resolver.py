@@ -7,7 +7,11 @@ import aiohttp
 from aiohttp_socks import ProxyConnector, ProxyError
 from loguru import logger
 
-from antidetect.constants import DNS_IPV4_RECORD, DNS_URLS
+from antidetect.constants import (
+    DNS_IPV4_RECORD,
+    DNS_URLS,
+    PROXY_DOWN_ERRORS,
+)
 from antidetect.structures import Proxy
 
 
@@ -107,6 +111,7 @@ class IPv4Resolver:
                     payload: dict = await answer.json(content_type=None)
 
             except (
+                *PROXY_DOWN_ERRORS,
                 aiohttp.ClientError,
                 ProxyError,
                 TimeoutError,

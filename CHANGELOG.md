@@ -31,6 +31,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - `antidetect create --proxy` and the library save the proxy before a new profile, so its device is one that is free on
   this proxy.
 
+### Fixed
+
+- The start of a profile could end with an error of a library when a SOCKS5 proxy refused one connection.
+
 ### Limits
 
 - On Windows abs was checked on one desktop PC with an NVIDIA card, not on AMD and Intel cards, not on laptops and not with

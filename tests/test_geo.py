@@ -9,7 +9,8 @@ from loguru import logger
 
 from antidetect.constants import GEO_SOURCE_URL_BY_NAME
 from antidetect.geo import GeoLocator, GeoLookupError
-from antidetect.structures import GeoInfo, Proxy
+from antidetect.resolver import IPv4Resolver, ResolveError
+from antidetect.structures import ExitFailure, GeoInfo, Proxy
 from tests.conftest import start_empty_http_server, start_fake_http_proxy, start_fake_socks5
 
 
@@ -38,6 +39,18 @@ async def test_dead_proxy_fails_at_once(scheme: str):
     with pytest.raises(GeoLookupError) as failure:
         await GeoLocator().get_geo(proxy)
     assert str(failure.value) == 'cannot connect to the proxy'
+
+
+@pytest.mark.parametrize('scheme', ['http', 'socks5'])
+async def test_dead_proxy_fails_other_lookups(scheme: str):
+    """Прокси отвалился между проверкой места и следующей: понятный отказ, а запуск профиля идёт дальше."""
+    proxy = Proxy(scheme=scheme, host='127.0.0.1', port=find_free_port())
+    with pytest.raises(GeoLookupError, match='^cannot connect to the proxy$') as failure:
+        await GeoLocator().get_exit_ip(proxy)
+    assert failure.value.failure is ExitFailure.DOWN
+    assert await GeoLocator().has_ipv6(proxy)
+    with pytest.raises(ResolveError):
+        await IPv4Resolver(proxy).resolve('shop.example')
 
 
 async def test_refusing_proxy_named_in_error():
