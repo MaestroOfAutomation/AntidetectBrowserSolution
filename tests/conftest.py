@@ -226,6 +226,24 @@ def host_mac(monkeypatch: pytest.MonkeyPatch) -> Callable:
 
 
 @pytest.fixture
+def host_pc(monkeypatch: pytest.MonkeyPatch) -> Callable:
+    """Компьютер с Windows, его видеокарта, язык системы и версия установленного abs."""
+
+    def set_host(vendor: str = 'NVIDIA', language: str = 'ru-RU', abs_version: str = '159.0.8154.113-1'):
+        build = AbsBuild(version=abs_version, path=Path('/abs'), binary_path=Path('/abs/chrome.exe'))
+        monkeypatch.setattr(sys, 'platform', 'win32')
+        monkeypatch.setattr(HostDevice, 'determine_cores', lambda: 16)
+        monkeypatch.setattr(HostDevice, 'determine_memory_mb', lambda: 32 * 1024)
+        monkeypatch.setattr(HostDevice, 'find_display_vendors', lambda: frozenset({vendor}))
+        monkeypatch.setattr(HostDevice, 'determine_display_language', lambda: language)
+        monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: build)
+
+    set_host()
+
+    return set_host
+
+
+@pytest.fixture
 def host_linux(monkeypatch: pytest.MonkeyPatch) -> Callable[[tuple[int, ...]], None]:
     """Компьютер с Linux и версия его Google Chrome."""
 

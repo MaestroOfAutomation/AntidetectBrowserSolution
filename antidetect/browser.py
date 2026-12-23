@@ -982,6 +982,17 @@ class ChromeSetup:
 
         return bool(device or DeviceCatalog().list_host_macs())
 
+    def is_other_pc(self, profile: Profile) -> bool:
+        """
+        Check if abs on Windows shows a chosen PC in place of this one.
+        """
+        platform: FingerprintPlatform = self.determine_platform(profile)
+        is_own_pc: bool = DeviceCatalog.is_own_pc(platform)
+        if not is_own_pc or not self.is_identity_native(profile):
+            return False
+
+        return bool(DeviceCatalog.find_device(platform=platform, name=profile.device or ''))
+
     def determine_device_platform(
         self,
         profile: Profile,
@@ -991,6 +1002,9 @@ class ChromeSetup:
         """
         if self.is_other_mac(profile):
             return FingerprintPlatform.MACOS
+
+        if self.is_other_pc(profile):
+            return FingerprintPlatform.WINDOWS
 
         return self.determine_foreign_platform(profile)
 
@@ -1011,6 +1025,12 @@ class ChromeSetup:
 
         is_foreign: bool = bool(self.determine_foreign_platform(profile))
         if is_foreign or not self.is_identity_native(profile):
+            return True
+
+        platform: FingerprintPlatform = self.determine_platform(profile)
+        # The picture of a PC comes from its card and driver, no site knows it by the model.
+        is_own_pc: bool = DeviceCatalog.is_own_pc(platform)
+        if is_own_pc:
             return True
 
         # A site can know the pictures of a Mac model: noise on them gives the claimed one away.
@@ -1112,8 +1132,12 @@ class ChromeSetup:
             profile,
         )
         # Chrome in fullscreen has the outerWidth of the real display: 2560 on a claimed screen of
-        # 1728. A window of a claimed Mac keeps the real one.
-        is_real: bool = self.is_other_mac(profile) and not headless
+        # 1728. A window of a claimed Mac or of a PC claimed on Windows keeps the real one.
+        is_own_os: bool = (
+            self.is_other_mac(profile)
+            or self.is_other_pc(profile)
+        )
+        is_real: bool = is_own_os and not headless
         if not platform or is_real:
             return None
         device: DevicePreset = DeviceCatalog().determine_device(profile=profile, platform=platform)
@@ -1593,9 +1617,18 @@ class ChromeSetup:
         media_names: dict[str, JsonValue],
     ) -> dict[str, JsonValue]:
         """
-        Generate the WebGL limits, voices, device names and fonts of Chrome on Windows.
+        Generate the WebGL limits, voices, device names and fonts of Chrome on Windows, on Windows
+        itself only the names.
         """
         identity: WindowsIdentity = WindowsIdentity()
+        if self.is_other_pc(plan.profile):
+            return {
+                'media_devices': identity.translate_media_names(
+                    media_names=media_names,
+                    language=HostDevice.determine_display_language(),
+                ),
+            }
+
         language: str = plan.languages[0] if plan.languages else 'en-US'
         keys: dict[str, JsonValue] = {}
         # Workaround: abs before 159.0.8154.113 drops a name like 'Głośniki (…)' and shows the

@@ -43,7 +43,7 @@ from antidetect.constants import (
     STARTUP_SETTING_SCRIPT,
     STARTUP_SETTING_URL,
 )
-from antidetect.device import DeviceCatalog
+from antidetect.device import DeviceCatalog, HostDevice
 from antidetect.dialog import DialogGuard
 from antidetect.display import VirtualDisplay
 from antidetect.driver import DriverPatcher
@@ -69,6 +69,7 @@ from antidetect.sticky import SteadySearch, StickyLoginBuilder, StickySessions
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
+    DevicePreset,
     FingerprintPlatform,
     GeoInfo,
     HeadlessMode,
@@ -300,6 +301,23 @@ class LibraryLaunch:
             warnings.warn(
                 f'Device {self.device} is ignored: abs shows the real hardware on the OS '
                 'of the computer',
+                stacklevel=4,
+            )
+            return
+
+        vendors: frozenset[str] = HostDevice.find_display_vendors()
+        if not setup.is_other_pc(plan.profile) or not vendors:
+            return
+
+        device: DevicePreset = DeviceCatalog().determine_device(
+            profile=plan.profile,
+            platform=FingerprintPlatform.WINDOWS,
+        )
+        if not any(f'ANGLE ({vendor},' in device.gpu_renderer for vendor in vendors):
+            warnings.warn(
+                f'Device {self.device} has a graphics card of another vendor: canvas and WebGL '
+                f'draw like the {" or ".join(sorted(vendors))} card of this computer, and a site '
+                'can tell',
                 stacklevel=4,
             )
 

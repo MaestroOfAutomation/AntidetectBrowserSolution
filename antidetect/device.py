@@ -1,5 +1,6 @@
 import ctypes
 import functools
+import locale
 import os
 import re
 import subprocess
@@ -26,6 +27,7 @@ from antidetect.constants import (
     DISPLAY_SALT,
     DOCK_SALT,
     FINGERPRINT_PLATFORM_BY_SYSTEM,
+    GPU_VENDOR_BY_ID,
     HOST_DEVICE,
     MAC_BASES,
     MAC_DOCK_WEIGHTS,
@@ -83,6 +85,20 @@ class DisplayRect(ctypes.Structure):
         ('y', ctypes.c_double),
         ('width', ctypes.c_double),
         ('height', ctypes.c_double),
+    ]
+
+
+class DisplayAdapter(ctypes.Structure):
+    """
+    DISPLAY_DEVICEW of EnumDisplayDevicesW on Windows.
+    """
+    _fields_ = [
+        ('cb', ctypes.c_uint32),
+        ('DeviceName', ctypes.c_wchar * 32),
+        ('DeviceString', ctypes.c_wchar * 128),
+        ('StateFlags', ctypes.c_uint32),
+        ('DeviceID', ctypes.c_wchar * 128),
+        ('DeviceKey', ctypes.c_wchar * 128),
     ]
 
 
@@ -205,6 +221,43 @@ class HostDevice:
         major, minor, bugfix = [*numbers, 0, 0][:3]
 
         return major, minor, bugfix
+
+    @staticmethod
+    @functools.cache
+    def find_display_vendors() -> frozenset[str]:
+        """
+        Find the vendors of the graphics cards with a display on Windows: {'NVIDIA', 'Intel'}.
+        """
+        if sys.platform != 'win32':
+            return frozenset()
+
+        vendors: set[str] = set()
+        adapter: DisplayAdapter = DisplayAdapter()
+        adapter.cb = ctypes.sizeof(DisplayAdapter)
+        index: int = 0
+        while ctypes.windll.user32.EnumDisplayDevicesW(
+            None,
+            index,
+            ctypes.byref(adapter),
+            0,
+        ):
+            # 'PCI\VEN_10DE&DEV_2882&SUBSYS_...': DISPLAY_DEVICE_ATTACHED_TO_DESKTOP is 1.
+            vendor_id: str = adapter.DeviceID.upper().partition('VEN_')[2][:4]
+            if adapter.StateFlags & 1 and vendor_id in GPU_VENDOR_BY_ID:
+                vendors.add(GPU_VENDOR_BY_ID[vendor_id])
+            index += 1
+
+        return frozenset(vendors)
+
+    @staticmethod
+    @functools.cache
+    def determine_display_language() -> str:
+        """
+        Return the display language of Windows, which names its sound devices: 'ru-RU'.
+        """
+        language_id: int = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+
+        return locale.windows_locale.get(language_id, 'en_US').replace('_', '-')
 
     @staticmethod
     def determine_main_display() -> str:
@@ -387,6 +440,13 @@ class DeviceCatalog:
         Check if a device is a Mac claimed on a Mac.
         """
         return platform is FingerprintPlatform.MACOS and sys.platform == 'darwin'
+
+    @staticmethod
+    def is_own_pc(platform: FingerprintPlatform) -> bool:
+        """
+        Check if a device is a Windows PC claimed on Windows.
+        """
+        return platform is FingerprintPlatform.WINDOWS and sys.platform == 'win32'
 
     @staticmethod
     def _list_other_memory(base: MacBase) -> dict[int, int]:
@@ -743,6 +803,9 @@ class DeviceCatalog:
         if not self.is_identity_enabled(profile):
             return True
 
+        if self.is_own_pc(platform):
+            return not self.find_device(platform=platform, name=profile.device or '')
+
         if not self._is_own_mac(platform):
             return platform is FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform)
 
@@ -814,6 +877,8 @@ class DeviceCatalog:
                 self._draw_macos_version(profile.seed),
                 round(self._draw_dock_height(profile.seed), -1),
             )
+        elif self.is_own_pc(platform):
+            look = ()
 
         return ShownTraits(
             hardware=hardware,
@@ -1105,10 +1170,10 @@ class DeviceCatalog:
                 platform=platform,
                 seed=profile.seed,
             )
-        version: str | None = self.find_version(
-            profile=profile,
-            platform=platform,
-        )
+        # A site sees the fonts, the taskbar and the version of this Windows under a claimed PC.
+        version: str | None = None
+        if not self.is_own_pc(platform):
+            version = self.find_version(profile=profile, platform=platform)
         if version:
             keys['platform_version'] = version
         # In a window Chrome draws text for the claimed scale, and the real display blurs it.

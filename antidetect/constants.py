@@ -1573,6 +1573,12 @@ MAC_GPU_FAMILIES: tuple[frozenset[str], ...] = (
 MAC_GPU_RENDERER = 'ANGLE (Apple, ANGLE Metal Renderer: {chip}, Unspecified Version)'
 MAC_PANEL_LABEL = 'Built-in Retina Display'
 HOST_DEVICE = 'host'
+# 'PCI\VEN_10DE&DEV_2882' -> 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) ...'
+GPU_VENDOR_BY_ID: dict[str, str] = {
+    '10DE': 'NVIDIA',
+    '1002': 'AMD',
+    '8086': 'Intel',
+}
 DEVICE_TABLE: int = 4
 AXES_TABLE: int = 4
 # Chromium of abs draws a Mac with this salt and takes the salts 1 to 7.

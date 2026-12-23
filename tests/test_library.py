@@ -285,6 +285,76 @@ def test_device_of_own_os_warns(
     assert any('is ignored' in str(warning.message) for warning in caught) is is_ignored
 
 
+def generate_device_plan(launch: LibraryLaunch, path: Path, headless: bool) -> LaunchPlan:
+    """План запуска abs с выбранным устройством, без прокси и расширений."""
+    return ChromeSetup(Settings()).generate_plan(
+        profile=launch.resolve_target().profile,
+        user_data_dir=path,
+        proxy=None,
+        browser_proxy=None,
+        geo=None,
+        headless=headless,
+        cdp=False,
+        extension_paths=[],
+    )
+
+
+@pytest.mark.parametrize(
+    ('device', 'vendor', 'abs_version', 'warning'),
+    [
+        ('windows-rtx-3060', 'NVIDIA', '159.0.8154.113-1', None),
+        ('windows-rtx-3060', 'AMD', '159.0.8154.113-1', 'another vendor'),
+        ('windows-rtx-3060', 'NVIDIA', '159.0.8154.59-7', 'is ignored'),
+        ('host', 'AMD', '159.0.8154.113-1', None),
+        (None, 'AMD', '159.0.8154.113-1', None),
+    ],
+)
+def test_device_on_windows_warns(
+    tmp_path: Path,
+    host_pc: Callable,
+    device: str | None,
+    vendor: str,
+    abs_version: str,
+    warning: str | None,
+):
+    """Чужая видеокарта рисует по-своему: о карте другого производителя библиотека предупреждает."""
+    host_pc(vendor=vendor, abs_version=abs_version)
+    launch = LibraryLaunch(device=device, browser='abs', user_data_dir=tmp_path)
+    plan = generate_device_plan(launch=launch, path=tmp_path, headless=True)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        launch._warn_about_device(plan)
+    texts = [str(item.message) for item in caught]
+    assert len(texts) == int(bool(warning))
+    assert warning is None or warning in texts[0]
+
+
+@pytest.mark.parametrize('headless', [False, True])
+def test_device_on_windows_reaches_abs(tmp_path: Path, host_pc: Callable, headless: bool):
+    """На Windows выбранный ПК меняет карту, ядра и память, а шрифты, голоса и версия Windows остаются настоящими."""
+    launch = LibraryLaunch(device='windows-gtx-1650', browser='abs', user_data_dir=tmp_path)
+    plan = generate_device_plan(launch=launch, path=tmp_path, headless=headless)
+    keys = ChromeSetup(Settings()).generate_fingerprint(plan)
+    assert 'GTX 1650' in keys['gpu_renderer']
+    assert (keys['hardware_concurrency'], keys['device_memory']) == (8, 16)
+    assert not {'fonts', 'font_aliases', 'voices', 'platform_version', 'webgl_parameters'} & set(keys)
+    # Окно остаётся на настоящем экране: развёрнутое оно шире заявленного.
+    assert ('screen_width' in keys) is headless
+    assert keys['media_devices']['audiooutput'][0].startswith(('Динамики', 'Наушники'))
+
+
+def test_auto_device_on_windows_is_this_pc(tmp_path: Path, host_pc: Callable):
+    """Без выбора устройства abs на Windows показывает этот ПК, с выбранным — другой, шум на картинках есть у обоих."""
+    setup = ChromeSetup(Settings())
+    profile = Profile(name='Shop', browser=BrowserKind.ABS)
+    assert setup.determine_device_platform(profile) is None
+    assert setup.has_canvas_noise(profile)
+    other = profile.model_copy(update={'device': 'windows-rtx-3060'})
+    assert setup.is_other_pc(other)
+    assert setup.has_canvas_noise(other)
+    assert 'RTX 3060' in DeviceCatalog().determine_traits(other).hardware[0]
+
+
 def test_sticky_session_kept_between_runs(tmp_path: Path):
     """sticky_session=True запоминается: логин с сессией тот же в каждом запуске, new_ip даёт другой."""
     proxy = 'http://customer-bob:pw@pr.oxylabs.io:7777'
