@@ -1,10 +1,12 @@
 import random
 from datetime import datetime, time, timedelta
 from enum import StrEnum
-from typing import Annotated, NamedTuple
+from pathlib import Path
+from typing import Annotated, Literal, NamedTuple
 
 from pydantic import (
     AliasChoices,
+    Base64Bytes,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -20,6 +22,8 @@ from antidetect.constants import NEW_PROFILE_ID
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
+    ProxyEntry,
+    Settings,
     StoredModel,
     generate_short_id,
     utc_now,
@@ -696,6 +700,25 @@ class PlannedStart(StoredModel):
     problem: str = ''
 
 
+class ResultFormat(StrEnum):
+    """
+    File that the results of runs go into, by its suffix.
+    """
+    CSV = 'csv'
+    EXCEL = 'xlsx'
+    JSON = 'json'
+    LINES = 'txt'
+
+
+class ResultChoice(StoredModel):
+    """
+    Columns that a person has exported last, in their order in the file.
+    """
+    columns: list[str] = Field(default_factory=list)
+    file_format: ResultFormat = ResultFormat.CSV
+    separator: str = ':'
+
+
 class AiTask(StoredModel):
     """
     Request of a person with the notes that its runs have left.
@@ -716,6 +739,7 @@ class AiTask(StoredModel):
     notes: str = ''
     path: TaskPath = Field(default_factory=TaskPath)
     result_names: ResultNames = Field(default_factory=ResultNames)
+    result_choice: ResultChoice = Field(default_factory=ResultChoice)
     # Sites that may get the passwords and cards of the task besides those in its text.
     trusted_hosts: list[str] = Field(default_factory=list)
     number: NumberChoice = Field(default_factory=NumberChoice)
@@ -777,6 +801,65 @@ class AiTask(StoredModel):
             self.text_by_name_by_profile.get(row_id, {}).pop(name, None)
             row_id = NEW_PROFILE_ID
         self.text_by_name_by_profile.setdefault(row_id, {})[name] = text
+
+
+class ConfigExtension(BaseModel):
+    """
+    Extension of the app with its files as a .zip.
+    """
+    title: str
+    is_shared: bool
+    archive: Base64Bytes = Field(repr=False)
+
+
+class FileHead(BaseModel):
+    """
+    First fields of an exported file: {"kind": "abs-config", "version": "4.1.0"}.
+    """
+    kind: str
+    version: str
+
+
+class ConfigFile(FileHead):
+    """
+    Settings, AIs, proxies, tasks and extensions that go to another computer.
+    """
+    kind: Literal['abs-config'] = 'abs-config'
+    created_at: datetime = Field(default_factory=utc_now)
+    settings: Settings
+    proxies: list[ProxyEntry]
+    tasks: list[AiTask]
+    lines_by_list: dict[str, list[str]]
+    site_notes: list[SiteNotes]
+    extensions: list[ConfigExtension]
+
+
+class ConfigExport(NamedTuple):
+    """
+    Text of a file for another computer, with what could not go into it.
+    """
+    text: str
+    problems: list[str]
+
+
+class ConfigImport(NamedTuple):
+    """
+    Problems of an import, with the file of what the app had before.
+    """
+    problems: list[str]
+    backup_path: Path
+
+
+class SharedTask(FileHead):
+    """
+    Task for another person with what the AI has learned in its runs.
+    """
+    kind: Literal['abs-automation'] = 'abs-automation'
+    task: AiTask
+    ai_url: str = ''
+    rules: str = ''
+    site_notes: list[SiteNotes] = Field(default_factory=list)
+    lines_by_list: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class CellReport(NamedTuple):

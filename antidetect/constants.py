@@ -102,6 +102,13 @@ PROXIES_LOCK_FILE = 'proxies.lock'
 SETTINGS_FILE = 'settings.json'
 EXTRA_FILE_SUFFIX = '-extra.json'
 VERSION_FILE = 'version.json'
+LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
+    'chrome_path',
+    'abs_path',
+    'gui_port',
+    'legacy_converted',
+    'is_chromium_automatic',
+})
 BACKUPS_DIR = 'backups'
 BACKUP_README_FILE = 'README.txt'
 BACKUP_PATTERNS: tuple[str, ...] = (

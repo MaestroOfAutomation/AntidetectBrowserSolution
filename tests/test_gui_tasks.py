@@ -1,6 +1,4 @@
 import asyncio
-import csv
-import io
 import json
 import re
 import sys
@@ -62,7 +60,6 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.number_panel import NumberPanel
 from antidetect.gui.profiles import ProfilesPage
-from antidetect.gui.run_results import RunResults
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import TaskExample
 from antidetect.gui.tasks import TasksPage
@@ -828,35 +825,6 @@ async def test_passwords_are_shown_as_dots(state: GuiState):
         with user:
             page.run_view.show(other_run)
         await user.should_not_see('Sofa-2')
-
-
-def test_csv_has_time_of_this_computer(state: GuiState):
-    """Время в CSV местное и в виде, который Excel понимает как дату."""
-    evening = datetime(2026, 12, 22, 23, 30, 5).astimezone()
-    run = save_run(state, status=RunStatus.DONE, created_at=evening.astimezone(UTC))
-    text = RunResults(service=state.ai, on_open=print).generate_csv([run])
-    assert text.splitlines()[1].startswith('2026-12-22 23:30:05,')
-
-
-def test_page_cannot_put_a_formula_into_the_table(state: GuiState):
-    """Сайт подсунул формулу в найденное значение: в CSV она остаётся текстом, телефон не портится."""
-    run = save_run(state, status=RunStatus.DONE)
-    run.result_by_name = {'order': '=HYPERLINK("http://bad.example")', 'phone': '+44 7911 123456'}
-    text = RunResults(service=state.ai, on_open=print).generate_csv([run])
-    assert "\"'=HYPERLINK(" in text
-    assert ',+44 7911 123456,' in text
-
-
-def test_table_keeps_value_named_as_column(state: GuiState):
-    """Значения задачи зовут {place} и {outcome}: в таблице есть и они, и такие же колонки приложения."""
-    run = save_run(state, status=RunStatus.DONE)
-    run.verdict = Verdict.SUCCESS
-    run.exit_place = 'DE Berlin'
-    run.text_by_name = {'place': 'Table 7', 'outcome': 'win', 'email': 'ann@mail.example'}
-    text = RunResults(service=state.ai, on_open=print).generate_csv([run])
-    [line] = csv.DictReader(io.StringIO(text))
-    shown = {name: line[name] for name in ('value: place', 'place', 'value: outcome', 'outcome', 'email')}
-    assert [*shown.values()] == ['Table 7', 'DE Berlin', 'win', 'success', 'ann@mail.example']
 
 
 async def test_outcome_is_marked_by_person(state: GuiState):

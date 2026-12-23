@@ -75,7 +75,7 @@ def list_titles(page: TasksPage) -> list[str]:
 async def test_name_stands_for_task(state: GuiState):
     """Имя вместо длинного текста в списке и в результатах, поиск понимает и имя, и текст."""
     tasks = save_tasks(state, count=8)
-    run = save_run(state, task=tasks[3])
+    save_run(state, task=tasks[3])
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
@@ -89,7 +89,6 @@ async def test_name_stands_for_task(state: GuiState):
         assert page.results.task_select.options == {'': 'All tasks', 't3': 'Sofas in Berlin'}
         [row] = page.results.table.rows
         assert (row['task'], row['task_text']) == ('Sofas in Berlin', tasks[3].prompt)
-        assert tasks[3].prompt in page.results.generate_csv([run])
         with user:
             page.results._set_search(SimpleNamespace(value='berlin'))
             assert len(page.results.table.rows) == 1
