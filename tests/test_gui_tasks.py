@@ -1127,6 +1127,7 @@ async def test_start_downloads_browser(state: GuiState, monkeypatch: pytest.Monk
         loaded_browsers.append(BrowserKind.ABS)
 
     monkeypatch.setattr(GuiState, 'install_latest_abs', download)
+    monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: True)
     monkeypatch.setattr(GuiState, 'can_download', lambda self, browser: True)
     monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: '' if loaded_browsers else 'abs is not downloaded')
     monkeypatch.setattr(state.ai, '_work', AsyncMock())
