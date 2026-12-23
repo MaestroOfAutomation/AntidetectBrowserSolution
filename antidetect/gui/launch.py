@@ -222,6 +222,11 @@ class ProfileStarter:
                 headless=headless,
                 known_geo=known_geo,
             )
+            if headless is False and self.store.settings.stops_on_new_ip:
+                self.state.manager.sticky.guard_pages(
+                    session=session,
+                    on_stop=partial(self.start_page.show_stop, session),
+                )
             await self.start_page.open_first_tab(session)
 
             return session

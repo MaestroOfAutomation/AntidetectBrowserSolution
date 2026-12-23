@@ -1,7 +1,9 @@
 import asyncio
 import base64
 import socket
+from unittest.mock import AsyncMock, MagicMock
 
+import aiohttp
 import pytest
 from loguru import logger
 
@@ -195,6 +197,62 @@ async def test_ipv4_exit_goes_first(monkeypatch: pytest.MonkeyPatch, has_ipv4: b
     monkeypatch.setattr(GeoLocator, '_fetch_payload', answer)
     geo = await GeoLocator().get_geo(Proxy(scheme='http', host='127.0.0.1', port=1))
     assert (geo.source, geo.ip) == (source, ip)
+
+
+@pytest.mark.parametrize(
+    ('failure', 'has_ipv6'),
+    [
+        # Медленный дом не успел ответить: сайт с IPv6 всё равно может увидеть другой адрес.
+        (TimeoutError(), True),
+        (aiohttp.ClientConnectionError('No route'), False),
+    ],
+)
+async def test_slow_exit_can_have_ipv6(monkeypatch: pytest.MonkeyPatch, failure: Exception, has_ipv6: bool):
+    """Выход без IPv6 отвечает отказом, а молчание ничего не доказывает."""
+    client = MagicMock()
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = False
+    client.get.side_effect = failure
+    monkeypatch.setattr(GeoLocator, '_generate_session', lambda self, proxy: client)
+    assert await GeoLocator().has_ipv6(Proxy(scheme='http', host='203.0.113.7', port=80)) is has_ipv6
+
+
+@pytest.mark.parametrize(
+    ('answers', 'ips', 'missing_count'),
+    [
+        (['203.0.113.1'] * 6, {'203.0.113.1'}, 0),
+        (['203.0.113.1'] * 5 + ['203.0.113.2'], {'203.0.113.1', '203.0.113.2'}, 0),
+        # Дом открывает соединения по одному: последние ждут дольше срока шлюза.
+        (['203.0.113.1'] * 4 + [None] * 2, {'203.0.113.1'}, 2),
+        (['203.0.113.1'] * 5 + [GeoLookupError('no answer')], {'203.0.113.1'}, 1),
+        ([None] * 6, set(), 6),
+    ],
+)
+async def test_probe_counts_ips_and_slow_answers(
+    monkeypatch: pytest.MonkeyPatch, answers: list, ips: set[str], missing_count: int,
+):
+    """Шесть соединений разом: какие адреса пришли в срок и скольких ответов нет."""
+    left = iter(answers)
+
+    async def answer(self: GeoLocator, proxy: Proxy) -> str:
+        found = next(left)
+        if found is None:
+            await asyncio.sleep(60)
+        if isinstance(found, Exception):
+            raise found
+
+        return found
+
+    monkeypatch.setattr(GeoLocator, 'get_exit_ip', answer)
+    probe = await GeoLocator().probe_exit(Proxy(scheme='http', host='203.0.113.7', port=80), timeout_s=0.05)
+    assert (probe.ips, probe.missing_count) == (ips, missing_count)
+
+
+async def test_probe_names_refusal_of_proxy(monkeypatch: pytest.MonkeyPatch):
+    """Прокси отказал всем шести соединениям: причина уходит вверх, а не считается медленным домом."""
+    monkeypatch.setattr(GeoLocator, 'get_exit_ip', AsyncMock(side_effect=GeoLookupError('no money')))
+    with pytest.raises(GeoLookupError, match='no money'):
+        await GeoLocator().probe_exit(Proxy(scheme='http', host='203.0.113.7', port=80), timeout_s=5)
 
 
 async def test_http_proxy_gets_password_as_is():

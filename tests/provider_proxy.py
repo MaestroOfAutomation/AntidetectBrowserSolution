@@ -51,6 +51,8 @@ class ProviderProxy:
         self.networks: list[str] = ['203.0.113']
         self.exit_by_session: dict[str, Exit] = {}
         self.dead_sessions: set[str] = set()
+        self.moving_count: int = 0  # столько первых сессий получают новый адрес на каждом запросе
+        self.moving_sessions: set[str] = set()
         self.address_count: int = 0
         self.requests: list[SeenRequest] = []
         self.byte_count: int = 0
@@ -135,6 +137,11 @@ class ProviderProxy:
 
         if session in self.dead_sessions:
             return None
+
+        if session not in self.exit_by_session and len(self.moving_sessions) < self.moving_count:
+            self.moving_sessions.add(session)
+        if session in self.moving_sessions:
+            return self.make_exit().ip
 
         current = self.exit_by_session.get(session)
         is_over = bool(

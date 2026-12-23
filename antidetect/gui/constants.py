@@ -798,6 +798,7 @@ START_SAME_TEXT = 'Sites see the same as at the last start.'
 START_FIRST_TEXT = 'First start of this profile.'
 START_DATA_CENTER_TEXT = 'The IP is from a data center: some sites trust it less than a home one.'
 START_IP_CHANGES_TEXT = 'The proxy gives another IP with each request: sites end logins for that.'
+START_STOPPED_TEXT = 'Take the new IP in the app: the button is in the row of this profile.'
 START_REAL_WEBRTC_TEXT = 'WebRTC can show your real IP to a site.'
 COOKIES_READ_TEXT = (
     'The browser starts for a moment without a window. It opens no site and sends nothing to the '

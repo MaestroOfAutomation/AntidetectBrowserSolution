@@ -1,7 +1,9 @@
 import asyncio
 import hashlib
 import re
+import time
 from collections.abc import Callable
+from contextlib import suppress
 from fnmatch import fnmatch
 from functools import lru_cache, partial
 from ipaddress import ip_address
@@ -26,10 +28,12 @@ from antidetect.constants import (
 )
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.launcher import BrowserSession
+from antidetect.relay import SocksRelay
 from antidetect.store import FreePorts, ProxyPortsTakenError, Store
 from antidetect.structures import (
     BrowserKind,
     ExitFailure,
+    ExitProbe,
     ExitReport,
     ExitState,
     FamilyKind,
@@ -181,8 +185,12 @@ class StickyLoginBuilder:
                     provider=provider,
                     proxy=proxy,
             ):
-                mark: str = re.escape(provider.session_mark)
-                provider_by_pattern[GIVEN_MARK_PATTERN % mark] = provider
+                marks: str = '|'.join([
+                    re.escape(self._make_strict(provider).session_mark),
+                    re.escape(provider.session_mark),
+                    provider.weak_mark_pattern,
+                ])
+                provider_by_pattern[GIVEN_MARK_PATTERN % marks] = provider
         session_by_place: dict[tuple[str, int], GivenSession] = {}
         for pattern, provider in provider_by_pattern.items():
             for field_name, text in text_by_field.items():
@@ -199,6 +207,40 @@ class StickyLoginBuilder:
             return None
 
         return session_by_place.popitem()[1]
+
+    @staticmethod
+    def _make_strict(provider: StickyProvider) -> StickyProvider:
+        """
+        Return a provider with the login that never gets another IP.
+        """
+        options: dict[str, str] = dict(provider.options)
+
+        return provider._replace(
+            session_mark=provider.strict.session_mark or provider.session_mark,
+            options=tuple((options | dict(provider.strict.options)).items()),
+            ending=provider.strict.ending,
+        )
+
+    def _find_form(
+        self,
+        provider: StickyProvider,
+        login_text: str,
+        session_id: str,
+    ) -> StickyProvider | None:
+        """
+        Find which form of a session a login has: '-sessid-a1b2' or '-sessid_oneip-a1b2'.
+        """
+        strict_provider: StickyProvider = self._make_strict(provider)
+        if (
+                strict_provider.session_mark != provider.session_mark
+                and f'{strict_provider.session_mark}{session_id}' in login_text
+        ):
+            return strict_provider
+
+        if f'{provider.session_mark}{session_id}' in login_text:
+            return provider
+
+        return None
 
     @staticmethod
     def _is_login_known(provider: StickyProvider, proxy: Proxy) -> bool:
@@ -218,7 +260,27 @@ class StickyLoginBuilder:
         return bool(re.search(provider.login_pattern, login_text))
 
     @staticmethod
+    def _extend_session(
+        provider: StickyProvider,
+        login_text: str,
+        session_id: str,
+    ) -> str:
+        """
+        Ask for the longest session: 'user-sid-a1b2-ttl-30m' -> 'user-sid-a1b2'.
+        """
+        text: str = re.sub(provider.removed_pattern, '', login_text)
+        options: str = ''.join(
+            f'{mark}{value}'
+            for mark, value in provider.options
+            if mark not in text
+        )
+        session: str = f'{provider.session_mark}{session_id}'
+        text = text.replace(session, f'{session}{options}', 1)
+
+        return f'{text.removesuffix(provider.ending)}{provider.ending}'
+
     def _insert_session(
+        self,
         provider: StickyProvider,
         login_text: str,
         session_id: str,
@@ -229,17 +291,11 @@ class StickyLoginBuilder:
         text: str = login_text
         if not text.startswith(provider.login_prefix):
             text = f'{provider.login_prefix}{text}'
-        if provider.removed_pattern:
-            text = re.sub(provider.removed_pattern, '', text)
+        text = re.sub(provider.removed_pattern, '', text)
         first_separator: str = provider.first_separator
         if first_separator in text:
             first_separator = provider.separator
-        added: str = f'{first_separator}{provider.session_mark}{session_id}'
-        added += ''.join(
-            f'{mark}{value}'
-            for mark, value in provider.options
-            if mark not in text
-        )
+        session: str = f'{first_separator}{provider.session_mark}{session_id}'
         next_marks: list[str] = [
             *provider.later_marks,
             *(mark for mark, _ in provider.options),
@@ -249,7 +305,68 @@ class StickyLoginBuilder:
             default=len(text),
         )
 
-        return f'{text[:index]}{added}{text[index:]}'
+        return self._extend_session(
+            provider=provider,
+            login_text=f'{text[:index]}{session}{text[index:]}',
+            session_id=session_id,
+        )
+
+    def _keep_longest(
+        self,
+        login: StickyLogin,
+        session_id: str,
+        is_strict: bool,
+    ) -> StickyLogin:
+        """
+        Ask the provider of a complete login for its longest session.
+        """
+        for provider in self._find_host_providers(login.proxy):
+            field_name: str = 'password' if provider.is_in_password else 'username'
+            given_text: str = getattr(login.proxy, field_name) or ''
+            login_text: str = re.sub(
+                pattern=provider.weak_mark_pattern,
+                repl=provider.session_mark,
+                string=given_text,
+            )
+            form: StickyProvider | None = self._find_form(
+                provider=provider,
+                login_text=login_text,
+                session_id=session_id,
+            )
+            if not form or not self._is_login_known(
+                    provider=provider,
+                    proxy=login.proxy,
+            ):
+                continue
+
+            is_timed: bool = login_text != given_text or bool(
+                re.search(provider.removed_pattern, given_text),
+            )
+            # Another form of a pasted login can be another session with another IP.
+            if login.state is StickyState.OWN and not is_timed:
+                return login
+
+            new_form: StickyProvider = form
+            if is_strict:
+                new_form = self._make_strict(provider)
+            changed_text: str = self._extend_session(
+                provider=new_form,
+                login_text=login_text.replace(
+                    f'{form.session_mark}{session_id}',
+                    f'{new_form.session_mark}{session_id}',
+                    1,
+                ),
+                session_id=session_id,
+            )
+
+            return login._replace(
+                proxy=login.proxy._replace(**{field_name: changed_text}),
+                provider=provider.name,
+                lifetime_s=provider.lifetime_s,
+                idle_limit_s=provider.idle_limit_s,
+            )
+
+        return login
 
     def _fill_template(
         self,
@@ -284,6 +401,7 @@ class StickyLoginBuilder:
         proxy: Proxy,
         template: str,
         key: str,
+        is_strict: bool,
     ) -> StickyLogin:
         """
         Build a login from the session template of a proxy.
@@ -300,10 +418,14 @@ class StickyLoginBuilder:
             session_id=session_id,
         )
 
-        return StickyLogin(
-            state=StickyState.ACTIVE,
-            proxy=filled_proxy,
+        return self._keep_longest(
+            login=StickyLogin(
+                state=StickyState.ACTIVE,
+                proxy=filled_proxy,
+                session_id=session_id,
+            ),
             session_id=session_id,
+            is_strict=is_strict,
         )
 
     def _build_from_provider(
@@ -311,6 +433,7 @@ class StickyLoginBuilder:
         proxy: Proxy,
         provider: StickyProvider,
         key: str,
+        is_strict: bool,
     ) -> StickyLogin:
         """
         Build a login in the format of a provider.
@@ -327,7 +450,7 @@ class StickyLoginBuilder:
             field_name = 'password'
             login_text = proxy.password or ''
         changed_text: str = self._insert_session(
-            provider=provider,
+            provider=self._make_strict(provider) if is_strict else provider,
             login_text=login_text,
             session_id=session_id,
         )
@@ -346,6 +469,7 @@ class StickyLoginBuilder:
         proxy: Proxy,
         given_session: GivenSession,
         key: str,
+        is_strict: bool,
     ) -> StickyLogin:
         """
         Build a login with another id in place of the given one, the rest of it stays.
@@ -371,12 +495,16 @@ class StickyLoginBuilder:
             + login_text[given_session.end:]
         )
 
-        return StickyLogin(
-            state=StickyState.ACTIVE,
-            proxy=proxy._replace(**{given_session.field_name: changed_text}),
+        return self._keep_longest(
+            login=StickyLogin(
+                state=StickyState.ACTIVE,
+                proxy=proxy._replace(**{given_session.field_name: changed_text}),
+                session_id=session_id,
+                provider=provider.name if provider else None,
+                idle_limit_s=provider.idle_limit_s if provider else None,
+            ),
             session_id=session_id,
-            provider=provider.name if provider else None,
-            idle_limit_s=provider.idle_limit_s if provider else None,
+            is_strict=is_strict,
         )
 
     @staticmethod
@@ -398,6 +526,7 @@ class StickyLoginBuilder:
         template: str | None,
         key: str,
         replaces_session: bool = False,
+        is_strict: bool = True,
     ) -> StickyLogin:
         """
         Build the login of a proxy with the session id that the key gives.
@@ -410,6 +539,7 @@ class StickyLoginBuilder:
                 proxy=proxy,
                 template=template,
                 key=key,
+                is_strict=is_strict,
             )
 
         given_session: GivenSession | None = self.find_given_session(proxy)
@@ -418,16 +548,25 @@ class StickyLoginBuilder:
                 proxy=proxy,
                 given_session=given_session,
                 key=key,
+                is_strict=is_strict,
             )
 
         providers: list[StickyProvider] = self._find_host_providers(proxy)
         for provider in providers:
             if self._has_own_session(provider=provider, proxy=proxy):
-                return StickyLogin(
+                own_login: StickyLogin = StickyLogin(
                     state=StickyState.OWN,
                     proxy=proxy,
                     provider=provider.name,
                     idle_limit_s=provider.idle_limit_s,
+                )
+                if not given_session:
+                    return own_login
+
+                return self._keep_longest(
+                    login=own_login,
+                    session_id=given_session.session_id,
+                    is_strict=False,
                 )
 
             if self._is_login_known(provider=provider, proxy=proxy):
@@ -435,6 +574,7 @@ class StickyLoginBuilder:
                     proxy=proxy,
                     provider=provider,
                     key=key,
+                    is_strict=is_strict,
                 )
 
         return StickyLogin(
@@ -540,6 +680,7 @@ class ExitWatcher:
     ):
         self.session: BrowserSession = session
         self.locator: GeoLocator = locator
+        self.is_replaceable: bool = login.state is StickyState.ACTIVE
         self.interval_s: float = 120.0
         if login.idle_limit_s:
             self.interval_s = min(self.interval_s, login.idle_limit_s * 2 / 3)
@@ -547,7 +688,20 @@ class ExitWatcher:
         self.retry_interval_s: float = 30.0
         self.silent_after: int = 2
         self.failure_count: int = 0
+        self.confirm_pauses_s: tuple[float, ...] = (0.5, 2.0)
+        self.fresh_s: float = 20.0
+        self.stale_s: float = 45.0
+        self.doubt_s: float = 5.0
+        self.hold_s: float = 10.0
+        # The monotonic clock of macOS stands still while the computer sleeps.
+        self.looked_at: float = time.time()
+        self.is_look_wanted: asyncio.Event = asyncio.Event()
+        self.is_exit_known: asyncio.Event = asyncio.Event()
+        self.is_exit_known.set()
+        self.on_stop: Callable[[], None] | None = None
+        self.new_ip: str = ''
         self.geo: GeoInfo = session.proxy_check.geo
+        self.known_geo: GeoInfo = self.geo
         version: int = ip_address(self.geo.ip).version
         self.ip_by_version: dict[int, str] = {version: self.geo.ip}
         self.last_report: ExitReport = self._generate_report(
@@ -562,14 +716,23 @@ class ExitWatcher:
         return self.session.plan
 
     @property
+    def pages_stopped(self) -> bool:
+        """
+        Check if the pages wait until a person takes the new IP.
+        """
+        return bool(self.new_ip)
+
+    @property
     def report(self) -> ExitReport:
         """
         Return the report about the exit, silent after failed checks in a row.
         """
-        if self.failure_count < self.silent_after:
+        if self.pages_stopped or self.failure_count < self.silent_after:
             return self.last_report
 
         text: str = f'The exit {self.geo.ip} does not answer.'
+        if self.is_replaceable:
+            text += ' Wait for it or take a new IP.'
 
         return self.last_report.model_copy(
             update={'state': ExitState.SILENT, 'text': text},
@@ -629,6 +792,7 @@ class ExitWatcher:
             return report
 
         warnings: list[str] = self._generate_warnings()
+        stop_text: str = ' Pages are stopped.' if self.pages_stopped else ''
         changes: dict[str, object] = {
             'state': ExitState.CHANGED,
             'previous_ip': previous_geo.ip,
@@ -636,10 +800,11 @@ class ExitWatcher:
             'changed_at': utc_now(),
             'text': (
                 f'The exit IP changed: {previous_geo.ip} ({previous_geo.country_code}) → '
-                f'{self.geo.ip} ({self.geo.country_code}).'
+                f'{self.geo.ip} ({self.geo.country_code}).{stop_text}'
             ),
             'warnings': warnings,
             'needs_restart': bool(warnings),
+            'pages_stopped': self.pages_stopped,
         }
 
         return report.model_copy(update=changes)
@@ -672,17 +837,86 @@ class ExitWatcher:
                 error=str(error),
             )
 
-    async def _update_geo(self) -> bool:
+    async def _request_exit_ip(self) -> str:
         """
-        Find the place of a new exit IP and return True when it is another exit.
+        Fetch the exit IP in turn with the pages, which can keep a slow home busy.
         """
-        previous_geo: GeoInfo = self.geo
-        self.geo = await self.locator.get_geo(self.plan.proxy)
-        if self.geo.ip == previous_geo.ip:
-            return False
+        relay: SocksRelay | None = self.session.relay
+        if not relay or not relay.queue:
+            return await self.locator.get_exit_ip(self.plan.proxy)
 
+        async with relay.queue.places:
+            return await self.locator.get_exit_ip(self.plan.proxy)
+
+    def _is_known(self, exit_ip: str) -> bool:
+        """
+        Check if an IP is the one that pages use.
+        """
+        # An exit with both shows its IPv4 to one site and its IPv6 to another.
+        version: int = ip_address(exit_ip).version
+
+        return self.ip_by_version.setdefault(version, exit_ip) == exit_ip
+
+    async def _is_moved(self) -> bool:
+        """
+        Check with more looks that the exit is another one.
+        """
+        # A gateway sends single connections of a busy home through another home.
+        for pause_s in self.confirm_pauses_s:
+            await asyncio.sleep(pause_s)
+            if self._is_known(await self._request_exit_ip()):
+                return False
+
+        return True
+
+    async def _use_exit(self, exit_ip: str):
+        """
+        Give the pages a new exit.
+        """
+        previous_geo: GeoInfo = self.known_geo
+        self.new_ip = ''
+        self.known_geo = self.geo
+        self.ip_by_version = {ip_address(exit_ip).version: exit_ip}
         self.last_report = self._generate_report(previous_geo)
         await self._move_position()
+
+    async def accept_exit(self):
+        """
+        Let the pages go on with the new exit IP.
+        """
+        if self.pages_stopped:
+            await self._use_exit(self.new_ip)
+
+    async def _compare_exit(self, exit_ip: str) -> bool:
+        """
+        Compare an exit IP with the known one and return True when there is news.
+        """
+        if self._is_known(exit_ip):
+            is_back: bool = self.pages_stopped
+            if is_back:
+                self.new_ip = ''
+                self.geo = self.known_geo
+                self.last_report = self.describe_exit(self.geo)
+
+            return is_back
+
+        self.is_exit_known.clear()
+        if exit_ip == self.new_ip or not await self._is_moved():
+            return False
+
+        geo: GeoInfo = await self.locator.get_geo(self.plan.proxy)
+        if geo.ip == self.known_geo.ip:
+            return False
+
+        self.geo = geo
+        if not self.on_stop:
+            await self._use_exit(exit_ip)
+            return True
+
+        self.new_ip = exit_ip
+        self.last_report = self._generate_report(self.known_geo)
+        self.session.relay.close_tunnels()
+        self.on_stop()
 
         return True
 
@@ -692,17 +926,17 @@ class ExitWatcher:
         """
         was_silent: bool = self.failure_count >= self.silent_after
         try:
-            exit_ip: str = await self.locator.get_exit_ip(self.plan.proxy)
-            # An exit with both shows its IPv4 to one site and its IPv6 to another.
-            version: int = ip_address(exit_ip).version
-            is_changed: bool = False
-            if self.ip_by_version.setdefault(version, exit_ip) != exit_ip:
-                is_changed = await self._update_geo()
-                self.ip_by_version = {version: exit_ip}
+            exit_ip: str = await self._request_exit_ip()
+            is_changed: bool = await self._compare_exit(exit_ip)
 
         except GeoLookupError:
             self.failure_count += 1
             return self.failure_count == self.silent_after
+
+        finally:
+            self.looked_at = time.time()
+            self.is_look_wanted.clear()
+            self.is_exit_known.set()
 
         self.failure_count = 0
         self.last_report = self.last_report.model_copy(
@@ -711,13 +945,46 @@ class ExitWatcher:
 
         return is_changed or was_silent
 
+    async def _allow_tunnel(self) -> bool:
+        """
+        Check that a new connection of the browser goes out through the known exit.
+        """
+        age_s: float = time.time() - self.looked_at
+        if age_s > self.fresh_s:
+            self.is_look_wanted.set()
+        if age_s > self.stale_s and not self.failure_count:
+            self.is_exit_known.clear()
+        if not self.pages_stopped:
+            with suppress(TimeoutError):
+                async with asyncio.timeout(self.hold_s):
+                    await self.is_exit_known.wait()
+
+        return not self.pages_stopped
+
+    def _raise_doubt(self):
+        """
+        Look at the exit soon after the proxy has refused a connection of the browser.
+        """
+        if time.time() - self.looked_at > self.doubt_s:
+            self.is_look_wanted.set()
+
+    def guard_pages(self, on_stop: Callable[[], None]):
+        """
+        Stop the pages when the provider gives another IP, until a person takes it.
+        """
+        self.on_stop = on_stop
+        self.session.relay.allow_tunnel = self._allow_tunnel
+        self.session.relay.on_doubt = self._raise_doubt
+
     async def watch_worker(self, on_news: Callable[['ExitWatcher'], None]):
         """
         Check the exit IP until the browser closes.
         """
         interval_s: float = min(self.interval_s, self.first_interval_s)
         while not self.session.closed.is_set():
-            await asyncio.sleep(interval_s)
+            with suppress(TimeoutError):
+                async with asyncio.timeout(interval_s):
+                    await self.is_look_wanted.wait()
             interval_s = self.interval_s
             try:
                 if await self.check():
@@ -727,8 +994,76 @@ class ExitWatcher:
                 logger.exception('Exit IP check failed', profile=self.plan.profile.name)
                 continue
 
-            if self.failure_count:
+            if self.failure_count or self.pages_stopped:
                 interval_s = min(self.interval_s, self.retry_interval_s)
+
+
+class SteadySearch:
+    """
+    Search for a session whose home opens several connections before its gateway gives them away.
+    """
+
+    def __init__(self, locator: GeoLocator):
+        self.locator: GeoLocator = locator
+        self.max_probed: int = 5
+        self.found_logins: set[Proxy] = set()
+
+    async def _count_flaws(
+        self,
+        login: Proxy,
+        timeout_s: float,
+        is_taken: Callable[[str], bool],
+    ) -> tuple[int, int]:
+        """
+        Count the other and the taken exit IPs of a session, then its slow connections.
+        """
+        probe: ExitProbe = await self.locator.probe_exit(
+            proxy=login,
+            timeout_s=timeout_s,
+        )
+        taken_count: int = sum(map(is_taken, probe.ips))
+
+        return abs(len(probe.ips) - 1) + taken_count, probe.missing_count
+
+    async def find_key(
+        self,
+        sticky_key: str,
+        draw_key: Callable[[], str],
+        generate_login: Callable[[str], Proxy],
+        is_taken: Callable[[str], bool],
+    ) -> str:
+        """
+        Return the first key without flaws, else the best one of five.
+        """
+        login: Proxy = generate_login(sticky_key)
+        reroute_after_s: float | None = SocksRelay.find_reroute_time(login.host)
+        if not reroute_after_s or login in self.found_logins:
+            return sticky_key
+
+        key_by_flaws: dict[tuple[int, int], str] = {}
+        drawn_key: str = sticky_key
+        for _ in range(self.max_probed):
+            try:
+                flaws: tuple[int, int] = await self._count_flaws(
+                    login=generate_login(drawn_key),
+                    timeout_s=reroute_after_s,
+                    is_taken=is_taken,
+                )
+
+            except GeoLookupError as error:
+                logger.debug('New session not probed', error=str(error))
+                return sticky_key
+
+            key_by_flaws.setdefault(flaws, drawn_key)
+            if not any(flaws):
+                break
+
+            drawn_key = draw_key()
+
+        best_key: str = key_by_flaws[min(key_by_flaws)]
+        self.found_logins.add(generate_login(best_key))
+
+        return best_key
 
 
 class StickySessions:
@@ -742,6 +1077,7 @@ class StickySessions:
         self.builder: StickyLoginBuilder = StickyLoginBuilder()
         self.watcher_by_id: dict[str, ExitWatcher] = {}
         self.task_by_id: dict[str, asyncio.Task] = {}
+        self.search: SteadySearch = SteadySearch(locator)
 
     def check_template(self, template: str):
         """
@@ -863,6 +1199,17 @@ class StickySessions:
         if not profile.sticky_session:
             return StickyLogin(state=StickyState.OFF, proxy=proxy)
 
+        login: StickyLogin = self.builder.build(
+            proxy=proxy,
+            template=entry.sticky_template,
+            key=profile.sticky_key,
+            replaces_session=profile.replaces_session,
+            is_strict=False,
+        )
+        # Another form of a login can be another session: the profile keeps the one with its IP.
+        if self.find_exit(profile=profile, login=login):
+            return login
+
         return self.builder.build(
             proxy=proxy,
             template=entry.sticky_template,
@@ -898,11 +1245,8 @@ class StickySessions:
         """
         Check if another profile goes out with the login of the proxy as it is saved.
         """
-        entry: ProxyEntry = self.store.get_proxy(profile.proxy_id)
-        proxy: Proxy = self.store.parse_proxy(entry)
-
         return any(
-            self.determine_login(other).proxy == proxy
+            self.determine_login(other).state is not StickyState.ACTIVE
             for other in self._list_neighbours(profile)
         )
 
@@ -1178,6 +1522,40 @@ class StickySessions:
             profile.model_copy(update={'sticky_key': self.draw_key(profile)}),
         )
 
+    def is_new_session(self, profile: Profile) -> bool:
+        """
+        Check that a profile has a session id of the app and has not seen its exit yet.
+        """
+        login: StickyLogin = self.determine_login(profile)
+
+        return (
+            login.state is StickyState.ACTIVE
+            and login.port is None
+            and not self.find_exit(profile=profile, login=login)
+        )
+
+    async def find_steady_session(self, profile: Profile) -> Profile:
+        """
+        Return a profile whose new session has a home that is faster than the gateway.
+        """
+        if not self.is_new_session(profile):
+            return profile
+
+        sticky_key: str = await self.search.find_key(
+            sticky_key=profile.sticky_key,
+            draw_key=partial(self.draw_key, profile),
+            generate_login=lambda key: self.determine_login(
+                profile.model_copy(update={'sticky_key': key}),
+            ).proxy,
+            is_taken=lambda exit_ip: bool(
+                self.find_holder(profile=profile, exit_ip=exit_ip),
+            ),
+        )
+        if sticky_key == profile.sticky_key:
+            return profile
+
+        return profile.model_copy(update={'sticky_key': sticky_key})
+
     def generate_exit(
         self,
         profile: Profile,
@@ -1268,6 +1646,21 @@ class StickySessions:
 
         return True
 
+    async def claim_steady_session(self, profile: Profile) -> Profile:
+        """
+        Save a profile with a session of its own, a new one after a probe of its home.
+        """
+        profile = self.claim_session(profile)
+        draft: Profile = await self.find_steady_session(profile)
+        if draft is not profile:
+            self._save_trial(
+                profile=profile,
+                login=self.determine_login(profile),
+                changes={'sticky_key': draft.sticky_key},
+            )
+
+        return self.store.profile_by_id.get(profile.profile_id, draft)
+
     async def check(self, profile: Profile) -> ProxyCheck:
         """
         Check the proxy through the login of a profile and save the result of a saved one.
@@ -1278,7 +1671,9 @@ class StickySessions:
         )
         if saved_profile and self.determine_login(saved_profile) == login:
             try:
-                login = self.determine_login(self.claim_session(saved_profile))
+                login = self.determine_login(
+                    await self.claim_steady_session(saved_profile),
+                )
 
             except ProxyPortsTakenError as error:
                 return ProxyCheck(is_ok=False, error=str(error))
@@ -1300,6 +1695,17 @@ class StickySessions:
         Check a login with a session id, then the pasted one when the provider refuses it.
         """
         is_saved: bool = profile.profile_id in self.store.profile_by_id
+        changes: dict[str, object] = {}
+        steady: Profile = await self.find_steady_session(profile)
+        if steady is not profile:
+            changes = {'sticky_key': steady.sticky_key}
+            if is_saved and not self._save_trial(
+                    profile=profile,
+                    login=self.determine_login(profile),
+                    changes=changes,
+            ):
+                steady, changes = profile, {}
+        profile = steady
         first_login: StickyLogin = self.determine_login(profile)
         check: ProxyCheck = await self.check(profile)
         is_session: bool = (
@@ -1307,7 +1713,14 @@ class StickySessions:
             and first_login.port is None
         )
         if not is_session or check.failure not in SESSION_REFUSALS:
-            return SessionTrial(check=check, changes={}, is_refused=False)
+            if changes:
+                changes['sticky_exit'] = self.generate_exit(
+                    profile=profile,
+                    login=first_login,
+                    check=check,
+                )
+
+            return SessionTrial(check=check, changes=changes, is_refused=False)
 
         plain_switches: dict[str, bool] = {
             'sticky_session': not self.takes_session(
@@ -1319,13 +1732,14 @@ class StickySessions:
         # ProxyEmpire: a wrong id and a session whose device is gone give the same SOCKS error.
         if check.failure is ExitFailure.DEAD:
             drafts.insert(0, {'sticky_key': self.draw_key(profile)})
-        for changes in drafts:
-            draft: Profile = profile.model_copy(update=changes)
+        for draft_changes in drafts:
+            draft: Profile = profile.model_copy(update=draft_changes)
             login: StickyLogin = self.determine_login(draft)
             next_check: ProxyCheck = await self.locator.watch_proxy(login.proxy)
             if not next_check.is_ok:
                 continue
 
+            changes |= draft_changes
             changes['sticky_exit'] = self.generate_exit(
                 profile=draft,
                 login=login,
@@ -1387,7 +1801,7 @@ class StickySessions:
         profile: Profile = watcher.plan.profile
         report: ExitReport = watcher.report
         logger.warning('Exit IP news', profile=profile.name, news=report.text)
-        if report.state is not ExitState.SILENT:
+        if report.state is not ExitState.SILENT and not report.pages_stopped:
             self.save_check(
                 profile_id=profile.profile_id,
                 proxy=watcher.plan.proxy,
@@ -1435,6 +1849,24 @@ class StickySessions:
         self.task_by_id[profile.profile_id] = asyncio.create_task(
             watcher.watch_worker(partial(self._tell_news, on_news)),
         )
+
+    def guard_pages(self, session: BrowserSession, on_stop: Callable[[], None]):
+        """
+        Stop the pages of a profile that keeps one IP when the provider changes it.
+        """
+        profile: Profile = session.profile
+        is_own: bool = profile.sticky_session or bool(profile.proxy_port)
+        if is_own and session.relay and self.keeps_ip(profile):
+            self.watcher_by_id[profile.profile_id].guard_pages(on_stop)
+
+    async def accept_exit(self, profile_id: str, on_news: Callable[[str, str], None]):
+        """
+        Let the stopped pages of a running profile go on with its new exit IP.
+        """
+        watcher: ExitWatcher | None = self.watcher_by_id.get(profile_id)
+        if watcher and watcher.pages_stopped:
+            await watcher.accept_exit()
+            self._tell_news(on_news=on_news, watcher=watcher)
 
     def stop_watch(self, profile_id: str):
         """

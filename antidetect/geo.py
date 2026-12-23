@@ -20,7 +20,7 @@ from antidetect.constants import (
     PROXY_REFUSAL_ERRORS,
     PROXY_REFUSAL_STATUSES,
 )
-from antidetect.structures import ExitFailure, GeoInfo, Proxy, ProxyCheck
+from antidetect.structures import ExitFailure, ExitProbe, GeoInfo, Proxy, ProxyCheck
 
 
 class GeoLookupError(ConnectionError):
@@ -42,6 +42,7 @@ class GeoLocator:
         self.timeout_s: float = 15.0
         self.connect_timeout_s: float = 10.0
         self.ipv6_timeout_s: float = 5.0
+        self.probe_size: int = 6
 
     @staticmethod
     def determine_languages(
@@ -291,6 +292,38 @@ class GeoLocator:
 
         raise GeoLookupError('; '.join(dict.fromkeys(failures)), failure=failure_kind)
 
+    async def probe_exit(self, proxy: Proxy, timeout_s: float) -> ExitProbe:
+        """
+        Fetch the exit IP on several connections at once, as a browser opens a page.
+        """
+        lookups: list[asyncio.Task[str]] = [
+            asyncio.create_task(self.get_exit_ip(proxy))
+            for _ in range(self.probe_size)
+        ]
+        try:
+            answered, _ = await asyncio.wait(lookups, timeout=timeout_s)
+
+        finally:
+            for lookup in lookups:
+                lookup.cancel()
+            await asyncio.gather(*lookups, return_exceptions=True)
+        failures: list[BaseException] = [
+            lookup.exception()
+            for lookup in answered
+            if lookup.exception()
+        ]
+        if len(failures) == self.probe_size:
+            raise failures[0]
+
+        return ExitProbe(
+            ips=frozenset(
+                lookup.result()
+                for lookup in answered
+                if not lookup.exception()
+            ),
+            missing_count=self.probe_size - len(answered) + len(failures),
+        )
+
     async def has_ipv6(self, proxy: Proxy) -> bool:
         """
         Check if the exit of a proxy opens sites by IPv6.
@@ -305,7 +338,11 @@ class GeoLocator:
 
             return ip_address(exit_ip.strip()).version == 6
 
-        except (aiohttp.ClientError, ProxyError, TimeoutError, ValueError):
+        # A slow home says nothing in time and can still have an IPv6.
+        except TimeoutError:
+            return True
+
+        except (aiohttp.ClientError, ProxyError, ValueError):
             return False
 
     async def get_geo(self, proxy: Proxy) -> GeoInfo:

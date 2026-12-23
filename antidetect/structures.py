@@ -350,6 +350,15 @@ class ExitState(StrEnum):
     SILENT = 'silent'
 
 
+class StrictSession(NamedTuple):
+    """
+    Parts of a login that ask for an error, not for another IP, when its device is gone.
+    """
+    session_mark: str = ''
+    options: tuple[tuple[str, str], ...] = ()
+    ending: str = ''
+
+
 class StickyProvider(NamedTuple):
     """
     Place of a session id in the logins of a proxy provider, from its documentation.
@@ -367,7 +376,11 @@ class StickyProvider(NamedTuple):
     id_characters: str = ascii_lowercase + digits
     options: tuple[tuple[str, str], ...] = ()
     later_marks: tuple[str, ...] = ()
-    removed_pattern: str | None = None
+    ending: str = ''
+    # '(?!)' matches no text.
+    removed_pattern: str = '(?!)'
+    weak_mark_pattern: str = '(?!)'
+    strict: StrictSession = StrictSession()
     first_separator: str = ''
     separator: str = ''
     lifetime_s: int | None = None
@@ -512,6 +525,13 @@ class ExitReport(BaseModel):
         default=False,
         description='Only a restart of the profile repairs the warnings.',
     )
+    pages_stopped: bool = Field(
+        default=False,
+        description=(
+            'The pages of a window that a person opened get no connection until the person takes '
+            'the new IP in the app.'
+        ),
+    )
 
 
 class StickyStatus(BaseModel):
@@ -522,7 +542,7 @@ class StickyStatus(BaseModel):
     state: StickyState = Field(
         description=(
             'off: the switch is off. active: the app adds a session id to the proxy login. '
-            'own: the login has a session id already and stays as it is. unknown: the app does '
+            'own: the login has a session id already, the app keeps it. unknown: the app does '
             'not know the login format, the login stays as it is. no_login: the proxy has no '
             'user name. no_proxy: the profile has no proxy. full: every port of the proxy has '
             'another profile.'
@@ -1141,6 +1161,7 @@ class Settings(StoredModel):
     theme: GuiTheme = GuiTheme.SYSTEM
     renew_deletes_data: bool = False
     renew_takes_ip: bool = True
+    stops_on_new_ip: bool = True
     legacy_converted: int = 0
     ai_sources: list[AiSource] = Field(default_factory=list)
     ai_rules: str = ''
@@ -1417,6 +1438,14 @@ class StickyLogin(NamedTuple):
     lifetime_s: int | None = None
     idle_limit_s: int | None = None
     port: int | None = None
+
+
+class ExitProbe(NamedTuple):
+    """
+    Exit IPs that several connections at once got in time, with the count of the others.
+    """
+    ips: frozenset[str]
+    missing_count: int
 
 
 class SessionTrial(NamedTuple):

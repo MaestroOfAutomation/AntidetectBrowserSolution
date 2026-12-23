@@ -1,4 +1,6 @@
+import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from nicegui.testing.user_simulation import user_simulation
@@ -12,10 +14,19 @@ from antidetect.gui.rows import RowGenerator
 from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
-from antidetect.structures import GeoInfo, Profile, ProxyCheck, ProxyEntry
+from antidetect.structures import (
+    ExitReport,
+    GeoInfo,
+    Profile,
+    ProfileStatus,
+    ProxyCheck,
+    ProxyEntry,
+    utc_now,
+)
 from tests.provider_proxy import ProviderProxy
 
 KNOWN_LINE = 'http://bob-country-us:secret@v2.proxyempire.io:5000'
+TIMER_LINE = 'http://bob-country-us-ttl-30m:secret@v2.proxyempire.io:5000'
 LIMITED_LINE = 'http://td-customer-bob:secret@abc.na.thordata.net:9999'
 GIVEN_LINE = 'http://bob-session-mine1234:secret@proxy.example:8080'
 PORTS_LINE = '203.0.113.7:10000-10099:bob:secret'
@@ -66,6 +77,7 @@ def save_exit(state: GuiState, profile: Profile, ip: str, ip_changes: bool | Non
         (KNOWN_LINE, True, ['ProxyEmpire keeps the IP of this profile.'] * 2),
         (KNOWN_LINE, False, ['ProxyEmpire changes the IP by itself.'] * 2),
         (LIMITED_LINE, True, ['Thordata keeps the IP of this profile for up to 90 minutes.'] * 2),
+        (TIMER_LINE, True, ['ProxyEmpire keeps the IP of this profile.'] * 2),
         (GIVEN_LINE, True, ['This profile keeps the IP that came with the address.', 'This profile has an IP of its own.']),
         (PORTS_LINE, True, ['Port 10000 belongs to this profile.', 'Port 10001 belongs to this profile.']),
         (MODEM_LINE, True, ['The link of this proxy changes the IP for all its profiles.'] * 2),
@@ -168,6 +180,44 @@ async def test_switch_shown_with_choice(state: GuiState, line: str, is_switch_sh
     async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
         await user.open('/')
         assert editor.sticky_field.switch.visible is is_switch_shown
+
+
+@pytest.mark.parametrize('has_new_login', [False, True])
+async def test_panel_lets_pages_go_on(state: GuiState, monkeypatch: pytest.MonkeyPatch, has_new_login: bool):
+    """Страницы стоят из-за нового IP: в панели одна кнопка, продолжить с ним или перейти на уже взятый другой."""
+    profile = add_profiles(state, add_proxy(state, KNOWN_LINE), count=1)[0]
+    proxy = state.manager.sticky.determine_login(profile).proxy
+    report = ExitReport(
+        ip='198.51.100.9', country_code='DE', timezone='Europe/Berlin', checked_at=utc_now(), state='changed',
+        text='The exit IP changed.', pages_stopped=True,
+    )
+    watcher = SimpleNamespace(report=report, plan=SimpleNamespace(proxy=proxy, headless=False))
+    state.manager.sticky.watcher_by_id[profile.profile_id] = watcher
+    runtime = state.manager.determine_state(profile.profile_id)
+    runtime.status = ProfileStatus.RUNNING
+    runtime.session = SimpleNamespace(
+        profile=profile, plan=watcher.plan, closed=asyncio.Event(), started_at=utc_now(), cdp_url=None, display=None,
+    )
+    accepted: list[str] = []
+
+    async def accept(profile_id: str):
+        """Страницы идут дальше."""
+        accepted.append(profile_id)
+        watcher.report = report.model_copy(update={'pages_stopped': False})
+
+    monkeypatch.setattr(state.manager, 'accept_exit', accept)
+    if has_new_login:
+        state.manager.store.update_profile(profile_id=profile.profile_id, changes={'sticky_key': 'b' * 32})
+        save_exit(state, state.manager.store.get_profile(profile.profile_id), '203.0.113.8')
+    editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
+    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+        await user.open('/')
+        field = editor.sticky_field
+        assert (field.accept_button.visible, field.restart_button.visible) == (not has_new_login, has_new_login)
+        if not has_new_login:
+            user.find('Go on with the new IP').click()
+            await user.should_not_see('Go on with the new IP')
+    assert accepted == ([] if has_new_login else [profile.profile_id])
 
 
 @pytest.mark.parametrize('was_on', [True, False])

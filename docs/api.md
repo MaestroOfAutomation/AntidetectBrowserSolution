@@ -983,7 +983,8 @@ The fields can still change.
     "checked_at": "2026-12-22T10:00:00Z",
     "text": "Exit IP 203.0.113.7 (DE).",
     "warnings": [],
-    "needs_restart": false
+    "needs_restart": false,
+    "pages_stopped": false
   },
   "is_pending": false,
   "next_exit": null
@@ -994,7 +995,7 @@ The fields can still change.
 |---|---|
 | `off` | The switch is off. |
 | `active` | The app adds a session id to the login when the browser starts. |
-| `own` | The saved login has a session id already. It stays as it is. In the window of the app the next profiles of such a proxy get their own id in its place, their `state` is `active`. |
+| `own` | The saved login has a session id already, the app keeps it. In the window of the app the next profiles of such a proxy get their own id in its place, their `state` is `active`. |
 | `unknown` | The app does not know the form of the login. It stays as it is: set `template`. |
 | `no_login` | The proxy has no user name. |
 | `no_proxy` | The profile has no proxy. |

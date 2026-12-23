@@ -20,6 +20,14 @@ from antidetect.proxy import ProxyFormatError, ProxyParser
         ('user:pass:1.2.3.4:8080', 'http://user:pass@1.2.3.4:8080'),
         ('user:pass@1.2.3.4:8080', 'http://user:pass@1.2.3.4:8080'),
         ('socks5:1.2.3.4:1080:user:pass', 'socks5://user:pass@1.2.3.4:1080'),
+        ('socks5:[2001:db8::1]:1080:user:pass', 'socks5://user:pass@[2001:db8::1]:1080'),
+        # Так отдаёт адреса панель Evomi.
+        ('socks5://gw.example:1002:user:pass_country-DE', 'socks5://user:pass_country-DE@gw.example:1002'),
+        ('http://user:pass:1.2.3.4:8080', 'http://user:pass@1.2.3.4:8080'),
+        ('https://[2001:db8::1]:8080:user:pass', 'http://user:pass@[2001:db8::1]:8080'),
+        ('socks5://gw.example:1002:user:p@s/s[1', 'socks5://user:p%40s%2Fs%5B1@gw.example:1002'),
+        ('gw.example:1002:user:p@ss', 'http://user:p%40ss@gw.example:1002'),
+        ('http://user:p:ss@gw.example:1002', 'http://user:p%3Ass@gw.example:1002'),
         ('  http://u%40mail:p%3Ass@host.example:80  ', 'http://u%40mail:p%3Ass@host.example:80'),
     ],
 )
@@ -30,12 +38,46 @@ def test_parse_known_forms(text: str, url: str):
 
 @pytest.mark.parametrize(
     'text',
-    ['not a proxy', '[2001:db8::1]', 'ftp://1.2.3.4:21', '1.2.3.4', '1.2.3.4:99999', 'socks5://1.2.3.4'],
+    [
+        'not a proxy',
+        '[2001:db8::1]',
+        'ftp://1.2.3.4:21',
+        '1.2.3.4',
+        '1.2.3.4:99999',
+        'socks5://1.2.3.4',
+        'socks5://2001:db8::1:1080',
+    ],
 )
 def test_parse_rejects_unknown_forms(text: str):
     """Строка без хоста, порта или с чужой схемой — ошибка формата."""
     with pytest.raises(ProxyFormatError):
         ProxyParser().parse(text)
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'socks5://gw.example:80a:user:S3cret',
+        'socks5://gw.example:1080:user:S3cret:more',
+        'http://user:S3cret@gw.example',
+        'http://user@gw.example:S3cret',
+        'http://user:S3cret[x@gw.example:80',
+        'gw.example:80a:user:S3cret',
+        'gw.example:80:S3cret',
+        'user:S3cret@gw.example:80a',
+        'user:S3cret@:80',
+        '[2001:db8::1]:80a:user:S3cret',
+        '[2001:db8::1:user:S3cret',
+        'user:200-100:gw.example:S3cret',
+        'socks5:gw.example:80a:user:S3cret',
+        'S3cret:77777:gw.example:80a',
+    ],
+)
+def test_error_repeats_no_password(text: str):
+    """Ошибка о формате попадает в вывод скрипта: пароля в ней нет, где бы он ни стоял."""
+    with pytest.raises(ProxyFormatError) as failure:
+        ProxyParser().parse(text)
+    assert not any(secret in str(failure.value) for secret in ('S3cret:', ':S3cret', 'S3cret@', '77777'))
 
 
 def test_socks4_rejected_with_reason():

@@ -228,7 +228,11 @@ class RowGenerator:
             return True
 
         news: ExitReport | None = self.state.find_exit_news(profile)
-        if news and (news.needs_restart or news.state is ExitState.SILENT):
+        if news and (
+                news.needs_restart
+                or news.pages_stopped
+                or news.state is ExitState.SILENT
+        ):
             return True
 
         return self._is_proxy_dead(profile)
@@ -262,13 +266,22 @@ class RowGenerator:
         if profile_id in self.state.renewing_profile_ids:
             return {'reason': RENEWING_IP_TEXT, 'reason_class': 'muted'}
 
+        is_proxy_changed: bool = self.state.manager.is_proxy_changed(profile)
         news: ExitReport | None = self.state.find_exit_news(profile)
         if news:
+            is_silent: bool = news.state is ExitState.SILENT
+            is_stuck: bool = is_silent or news.pages_stopped
+
             return {
                 'reason': news.text,
-                'reason_class': 'warn',
+                'reason_class': 'bad' if is_stuck else 'warn',
                 'reason_title': ' '.join([news.text, *news.warnings]),
-                'is_restart_offered': news.needs_restart,
+                'is_restart_offered': news.needs_restart or (
+                    is_stuck
+                    and is_proxy_changed
+                ),
+                'is_new_ip_offered': news.pages_stopped and not is_proxy_changed,
+                'is_renew_offered': is_silent and bool(self._find_session(profile)),
             }
 
         reason: str = self.formatter.start_error(
@@ -277,7 +290,7 @@ class RowGenerator:
         if (
             self.state.manager.is_running(profile_id)
             and self._is_proxy_dead(profile)
-            and not self.state.manager.is_proxy_changed(profile)
+            and not is_proxy_changed
         ):
             reason = DEAD_PROXY_TEXT
 

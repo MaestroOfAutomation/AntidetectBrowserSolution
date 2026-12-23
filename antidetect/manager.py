@@ -54,6 +54,7 @@ from antidetect.structures import (
     BrowserKind,
     ExitChange,
     ExitFailure,
+    ExitReport,
     ExitState,
     FamilyKind,
     GeoInfo,
@@ -664,6 +665,15 @@ class ProfileManager:
             update={'current_exit': ExitWatcher.describe_exit(entry.check.geo)},
         )
 
+    async def accept_exit(self, profile_id: str):
+        """
+        Let the stopped pages of a running profile go on with its new exit IP.
+        """
+        await self.sticky.accept_exit(
+            profile_id=profile_id,
+            on_news=self._emit_exit_news,
+        )
+
     async def renew_exit(
         self,
         profile_id: str,
@@ -734,7 +744,7 @@ class ProfileManager:
         """
         Start the browser of a profile and open its tabs or its start pages.
         """
-        profile = self.sticky.claim_session(
+        profile = await self.sticky.claim_steady_session(
             self.store.reload_profile(profile.profile_id),
         )
         proxy, last_geo = self.determine_proxy(profile)
@@ -840,9 +850,12 @@ class ProfileManager:
         """
         Emit news about the exit IP of a running profile.
         """
-        watcher: ExitWatcher = self.sticky.watcher_by_id[profile_id]
-        if watcher.report.state is not ExitState.SILENT:
-            self.history.add_exit(profile_id=profile_id, geo=watcher.geo)
+        report: ExitReport = self.sticky.watcher_by_id[profile_id].report
+        if report.state is ExitState.CHANGED and not report.pages_stopped:
+            self.history.add_exit(
+                profile_id=profile_id,
+                geo=self.sticky.watcher_by_id[profile_id].geo,
+            )
         self._emit(
             profile_id=profile_id,
             status=ProfileStatus.RUNNING,

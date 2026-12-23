@@ -13,6 +13,7 @@ import pytest
 from patchright.async_api import Error as PlaywrightError
 
 from antidetect.browser import ChromeSetup, OpenInContainerError
+from antidetect.constants import REROUTE_S_BY_HOST
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError, Launcher
 from antidetect.manager import (
@@ -39,6 +40,7 @@ from antidetect.structures import (
     StickyExit,
     utc_now,
 )
+from tests.provider_proxy import ProviderProxy
 
 
 class FakePage:
@@ -411,6 +413,36 @@ async def test_start_takes_proxy_of_another_program(tmp_path: Path, monkeypatch:
     assert [proxy and proxy.server for proxy in started] == ['socks5://203.0.113.5:1080']
 
 
+async def test_first_start_takes_steady_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: ProviderProxy,
+):
+    """Первый запуск идёт через найденную сессию, второй через неё же."""
+    monkeypatch.setitem(REROUTE_S_BY_HOST, '127.0.0.1', 1.7)
+    # Первый дом меняет адрес между соединениями, второй держит один.
+    provider.moving_count = 1
+    manager = ProfileManager(tmp_path)
+    proxy = manager.store.parser.parse(f'http://bob:secret@127.0.0.1:{provider.port}')
+    proxy_id = manager.store.add_proxies(proxies=[proxy], tags=[])[0].proxy_id
+    manager.store.update_proxy(proxy_id=proxy_id, changes={'sticky_template': '{user}-s-{session}'})
+    profile = manager.store.save_profile(Profile(name='Shop', proxy_id=proxy_id, sticky_session=True))
+    started = []
+
+    async def launch(*_, profile: Profile, proxy: Proxy, **__) -> BrowserSession:
+        started.append((profile.sticky_key, proxy.username))
+
+        return make_session(tmp_path, profile, pages=[], headless=True)
+
+    monkeypatch.setattr(Launcher, 'launch', launch)
+    monkeypatch.setattr(Launcher, 'open_pages', AsyncMock())
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
+    for _ in range(2):
+        await manager.start(profile.profile_id, headless=True)
+        await manager.stop(profile.profile_id)
+    steady = manager.store.get_profile(profile.profile_id)
+    assert steady.sticky_key != profile.sticky_key
+    assert started == [(steady.sticky_key, manager.sticky.determine_login(steady).proxy.username)] * 2
+
+
 @pytest.mark.parametrize(('restore_tabs', 'opened_url', 'saved_url'), [
     (True, 'https://saved.example/', 'https://open.example/'),
     (False, 'https://start.example/', 'https://saved.example/'),
@@ -465,16 +497,17 @@ async def test_start_that_failed_late_has_end(tmp_path: Path, monkeypatch: pytes
     assert [bool(event.stopped_at) for event in manager.history.list_events(profile.profile_id)] == [True]
 
 
-@pytest.mark.parametrize(('state', 'ips'), [
-    (ExitState.SILENT, []),
-    (ExitState.CHANGED, ['198.51.100.9']),
+@pytest.mark.parametrize(('state', 'pages_stopped', 'ips'), [
+    (ExitState.SILENT, False, []),
+    (ExitState.CHANGED, True, []),
+    (ExitState.CHANGED, False, ['198.51.100.9']),
 ])
-def test_silent_exit_is_no_new_ip(tmp_path: Path, state: ExitState, ips: list[str]):
-    """Прокси замолчал: новость об этом есть, а нового IP сайты не видели."""
+def test_unseen_exit_is_no_new_ip(tmp_path: Path, state: ExitState, pages_stopped: bool, ips: list[str]):
+    """Прокси замолчал или страницы остановлены: новость об этом есть, а нового IP сайты не видели."""
     manager = ProfileManager(tmp_path)
     profile = manager.store.save_profile(Profile(name='Shop'))
     manager.sticky.watcher_by_id[profile.profile_id] = SimpleNamespace(
-        report=SimpleNamespace(state=state),
+        report=SimpleNamespace(state=state, pages_stopped=pages_stopped),
         geo=GeoInfo(ip='198.51.100.9', country_code='DE', timezone='Europe/Berlin'),
     )
     manager._emit_exit_news(profile_id=profile.profile_id, text='')

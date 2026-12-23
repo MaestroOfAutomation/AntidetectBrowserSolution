@@ -6,6 +6,7 @@ from time import monotonic
 import pytest
 from loguru import logger
 
+from antidetect.constants import REROUTE_S_BY_HOST
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import ExitUnavailableError, StickySessionError
 from antidetect.store import ProxyPortsTakenError, Store
@@ -84,6 +85,19 @@ async def test_new_ip_for_one_child(families: ProxyFamilies, provider: ProviderP
     assert list_ips(families, entry) == [child.ip, *old_ips[1:]]
 
 
+async def test_new_ip_comes_from_steady_home(
+    families: ProxyFamilies, provider: ProviderProxy, monkeypatch: pytest.MonkeyPatch, log_lines: list[str],
+):
+    """Шлюз, который отдаёт сессии чужим домам: «Новый IP» сначала ищет дом и берёт его с первой попытки."""
+    entry, (profile, _) = await make_family(families, provider, FamilyKind.SESSION, count=2)
+    monkeypatch.setitem(REROUTE_S_BY_HOST, '127.0.0.1', 1.7)
+    provider.address_count = 0
+    provider.stock = [list_ips(families, entry)[1], '203.0.113.200', '203.0.113.201']
+    child = await families.renew(profile.profile_id)
+    assert child.ip == '203.0.113.200'
+    assert not any('New exit does not fit' in line for line in log_lines)
+
+
 @pytest.mark.parametrize('kind', OWN_KINDS)
 async def test_new_ips_at_once_differ(families: ProxyFamilies, provider: ProviderProxy, kind: FamilyKind):
     """Три «Новых IP» одновременно: три разных новых адреса, а не один на двоих."""
@@ -104,6 +118,8 @@ async def test_new_ips_at_once_differ(families: ProxyFamilies, provider: Provide
         ((502, {'x-brd-err-code': 'client_10100'}), ExitFailure.NO_TRAFFIC, 'traffic', 1),
         ((429, {}), ExitFailure.TOO_MANY, 'fewer profiles', 5),
         ((502, {}), ExitFailure.DEAD, 'does not answer', 3),
+        # Evomi и IPRoyal: устройство сессии ушло. Massive — 472 и 475. SOAX: id занят минуту назад.
+        *(((status, {}), ExitFailure.DEAD, 'does not answer', 3) for status in (409, 410, 472, 475)),
     ],
 )
 async def test_failed_new_ip_keeps_old_one(

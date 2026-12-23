@@ -182,7 +182,6 @@ class ProfileWriter:
             pasted: PastedProxy = self.store.parser.parse_line(text)
 
         except ProxyFormatError as error:
-            # The texts of the parser repeat the proxy with its password.
             raise ProxyFormatError(PROXY_FORMATS_TEXT) from error
 
         if pasted.proxy.password == '***':

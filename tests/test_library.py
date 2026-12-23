@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from antidetect.browser import ChromeSetup
+from antidetect.constants import REROUTE_S_BY_HOST
 from antidetect.device import DeviceCatalog
 from antidetect.history import ProfileHistory
 from antidetect.library import (
@@ -23,6 +24,7 @@ from antidetect.structures import (
     WebRtcPolicy,
 )
 from tests.conftest import rewrite_as_2_10
+from tests.provider_proxy import ProviderProxy
 
 
 def test_saved_profile_created_and_updated_from_arguments(tmp_path: Path):
@@ -290,7 +292,7 @@ def test_sticky_session_kept_between_runs(tmp_path: Path):
     again = LibraryLaunch(profile='work', data_path=tmp_path).resolve_target()
     renewed = LibraryLaunch(profile='work', new_ip=True, data_path=tmp_path).resolve_target()
     kept = LibraryLaunch(profile='work', data_path=tmp_path).resolve_target()
-    assert first.proxy.username.startswith('customer-bob-sessid-')
+    assert first.proxy.username.startswith('customer-bob-sessid_oneip-')
     assert again.proxy == first.proxy
     assert renewed.proxy != first.proxy
     assert kept.proxy == renewed.proxy
@@ -343,6 +345,70 @@ def test_sticky_template_from_argument(tmp_path: Path, profile: str | None):
     )
     assert launch.resolve_target().proxy.username.startswith('bob-s-')
     launch.cleanup()
+
+
+@pytest.mark.parametrize('profile', ['work', None])
+@pytest.mark.parametrize(
+    ('login', 'sticky_session', 'keeps_ip'),
+    [
+        # Свой id в логине: IP держит провайдер, и без sticky_session сайты открываются бережно.
+        ('customer-bob-sessid-mine1234', False, True),
+        ('customer-bob-sessid-mine1234', True, True),
+        ('customer-bob', True, True),
+        ('customer-bob', False, False),
+    ],
+)
+def test_script_with_one_ip(tmp_path: Path, profile: str | None, login: str, sticky_session: bool, keeps_ip: bool):
+    """Запуск знает, что прокси держит один IP, а логин без sticky_session уходит таким, каким его дал скрипт."""
+    launch = LibraryLaunch(
+        profile=profile,
+        proxy=f'http://{login}:pw@pr.oxylabs.io:7777',
+        sticky_session=sticky_session,
+        data_path=tmp_path,
+    )
+    target = launch.resolve_target()
+    assert target.keeps_ip is keeps_ip
+    assert (target.proxy.username == login) is ('sessid' in login or not sticky_session)
+    launch.cleanup()
+
+
+@pytest.mark.parametrize('profile', ['work', None])
+@pytest.mark.parametrize(
+    ('login', 'sticky_session', 'is_probed'),
+    [
+        ('bob', '{user}-s-{session}', True),
+        # Свой id в логине: другого дома скрипт не просил.
+        ('bob-session-mine12345678', False, False),
+        ('bob-session-mine12345678', True, False),
+        ('bob', False, False),
+    ],
+)
+async def test_script_takes_steady_home(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: ProviderProxy,
+    profile: str | None,
+    login: str,
+    sticky_session: str | bool,
+    is_probed: bool,
+):
+    """Скрипт с новой сессией ищет дом до браузера и помнит его, готовый логин идёт как есть и без проб."""
+    monkeypatch.setitem(REROUTE_S_BY_HOST, '127.0.0.1', 1.7)
+    provider.moving_count = 1
+    options = {
+        'profile': profile,
+        'proxy': f'http://{login}:secret@127.0.0.1:{provider.port}',
+        'sticky_session': sticky_session,
+        'data_path': tmp_path,
+    }
+    launch = LibraryLaunch(**options)
+    first = launch.resolve_target()
+    settled = await launch.settle_session()
+    launch.cleanup()
+    assert (settled.proxy != first.proxy) is is_probed
+    assert bool(provider.requests) is is_probed
+    if profile:
+        assert LibraryLaunch(**options).resolve_target().proxy == settled.proxy
 
 
 @pytest.mark.parametrize('profile', ['work', None])

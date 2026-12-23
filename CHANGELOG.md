@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.1.2] - 2026-12-23
+
+### Fixed
+
+- Fixes of stability. Update and restart the app.
+
 ## [3.1.1] - 2026-12-23
 
 ### Added

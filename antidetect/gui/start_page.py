@@ -26,6 +26,7 @@ from antidetect.gui.constants import (
     START_NOTE_TONES,
     START_REAL_WEBRTC_TEXT,
     START_SAME_TEXT,
+    START_STOPPED_TEXT,
 )
 from antidetect.gui.fingerprint import FingerprintSummarizer
 from antidetect.gui.formatter import Formatter
@@ -217,10 +218,13 @@ class StartPage:
         if check and not check.is_ok:
             notes.append(SummaryNote(text=DEAD_PROXY_TEXT, tone='bad'))
         watcher: ExitWatcher | None = self._find_watcher(session)
-        if watcher and watcher.report.state is ExitState.SILENT:
+        if watcher and watcher.pages_stopped:
+            text: str = f'{watcher.report.text} {START_STOPPED_TEXT}'
+            notes.append(SummaryNote(text=text, tone='bad'))
+        elif watcher and watcher.report.state is ExitState.SILENT:
             notes.append(SummaryNote(text=watcher.report.text, tone='bad'))
         elif watcher and watcher.report.state is ExitState.CHANGED:
-            text: str = ' '.join([watcher.report.text, *watcher.report.warnings])
+            text = ' '.join([watcher.report.text, *watcher.report.warnings])
             notes.append(SummaryNote(text=text, tone='warn'))
         policy: WebRtcPolicy = session.profile.webrtc
         if session.plan.proxy and policy is WebRtcPolicy.REAL:
@@ -463,6 +467,29 @@ class StartPage:
             asyncio.create_task(
                 self._update_worker(session=session, tab=tab),
             )
+
+    async def _open_stop_tab(self, session: BrowserSession):
+        """
+        Open the page of a profile over the pages that do not load any more.
+        """
+        try:
+            page: Page = await session.context.new_page()
+
+        except PlaywrightError as error:
+            logger.warning(
+                'Tab about the new IP not opened',
+                profile=session.profile.name,
+                error=error.message,
+            )
+            return
+
+        await self._update_worker(session=session, tab=StartTab(page))
+
+    def show_stop(self, session: BrowserSession):
+        """
+        Tell the person at the window why the pages do not load.
+        """
+        asyncio.create_task(self._open_stop_tab(session))
 
     async def open_first_tab(self, session: BrowserSession):
         """

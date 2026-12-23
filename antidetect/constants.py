@@ -24,6 +24,7 @@ from antidetect.structures import (
     Proxy,
     StickyProvider,
     StickyState,
+    StrictSession,
 )
 
 APP_TITLE = 'AntidetectBrowserSolution'
@@ -370,14 +371,19 @@ PROXY_REFUSAL_ERRORS: tuple[type[Exception], ...] = (
 )
 # The proxy of Webshare: 402 out of bandwidth, 429 too many connections. Geonode: 466 and 467 for
 # the traffic of the plan and of the session, 465 no exit in the country. Oxylabs: 525 no exit.
-# Decodo answers 407 to a wrong login and to used up traffic.
+# Decodo answers 407 to a wrong login and to used up traffic. The device of a session is gone:
+# 410 of Evomi and IPRoyal, 472 and 475 of Massive. SOAX: 409 for an id in use a minute ago.
 EXIT_FAILURE_BY_STATUS: dict[int, ExitFailure] = {
     402: ExitFailure.NO_TRAFFIC,
     408: ExitFailure.DEAD,
+    409: ExitFailure.DEAD,
+    410: ExitFailure.DEAD,
     429: ExitFailure.TOO_MANY,
     465: ExitFailure.DEAD,
     466: ExitFailure.NO_TRAFFIC,
     467: ExitFailure.NO_TRAFFIC,
+    472: ExitFailure.DEAD,
+    475: ExitFailure.DEAD,
 }
 # An HTTP proxy answers a plain http:// request with a page of its own. A 429 may be of ip-api.com.
 PROXY_REFUSAL_STATUSES: frozenset[int] = frozenset({402, 407, 465, 466, 467})
@@ -494,20 +500,18 @@ STICKY_TEMPLATE_FIELDS: frozenset[str] = frozenset({
 })
 STICKY_TEMPLATE_ID_LENGTH = 12
 # 'stateful-shop' of SOAX, 'zone-ip-203.0.113.5' of Bright Data: these take no other id.
-PINNED_LOGIN_PATTERN = (
-    r'^stateful-|(^|[-_;])(g?ip|nnid|dip)-|_iplock-|sessid_(similar_ip|oneip)-'
-)
+PINNED_LOGIN_PATTERN = r'^stateful-|(^|[-_;])(g?ip|nnid|dip)-|sessid_similar_ip-'
 GIVEN_SESSION_PATTERN = (
-    r'(?:^|(?<=[-_;.]))(?:hardsession|sessionid|session|sessid|ssid|sid)[-_.=]'
+    r'(?:^|(?<=[-_;.]))(?:lockedsession|hardsession|sessionid|session|sessid|ssid|sid)[-_.=]'
     r'(?P<session_id>(?=[A-Za-z0-9]*\d|[A-Za-z0-9]{8})[A-Za-z0-9]{4,64})(?=$|[-_;.,])'
 )
-GIVEN_MARK_PATTERN = r'%s(?P<session_id>[A-Za-z0-9]{2,64})(?=$|[-_;.,])'
+GIVEN_MARK_PATTERN = r'(?:%s)(?P<session_id>[A-Za-z0-9]{2,64})(?=$|[-_;.,])'
 STICKY_TEXT_BY_STATE: dict[StickyState, str] = {
     StickyState.OFF: 'The provider decides when the exit IP changes.',
     StickyState.ACTIVE: '{provider} keeps one exit IP for this profile{lifetime}.',
     StickyState.OWN: (
-        'The proxy login has its own session id, the app leaves it as it is. All profiles of '
-        'this proxy share its IP.'
+        'The proxy login has its own session id, the app keeps it. All profiles of this proxy '
+        'share its IP.'
     ),
     StickyState.UNKNOWN: (
         'The app does not know how {host} takes a session id, the login stays as it is. Set a '
@@ -530,12 +534,13 @@ STICKY_BAD_LOGIN_TEXT = (
 STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
     StickyProvider(
         name='Bright Data',
-        hosts=('brd.superproxy.io',),
+        hosts=('brd.superproxy.io', 'servercountry-*.brd.superproxy.io'),
         docs_url='https://docs.brightdata.com/api-reference/proxy/rotate_ips',
         login_pattern='^brd-customer-.+-zone-',
         session_mark='-session-',
         own_pattern=r'-(session-|g?ip-[\da-f.:]{4})',
         later_marks=('-const',),
+        strict=StrictSession(options=(('-const', ''),)),
         idle_limit_s=60,  # 1 min, 5 min in residential zones
     ),
     StickyProvider(
@@ -548,6 +553,8 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='-sessid-',
         own_pattern='-sessid(_oneip|_similar_ip)?-',
         options=(('-sesstime-', '1440'),),
+        removed_pattern=r'-sesstime-\d+',
+        strict=StrictSession(session_mark='-sessid_oneip-'),
         lifetime_s=60 * 60 * 24,  # 1 day
     ),
     StickyProvider(
@@ -558,18 +565,27 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='-session-',
         own_pattern='-session(_iplock)?-',
         options=(('-sessionduration-', '1440'),),
+        removed_pattern=r'-sessionduration-\d+',
+        strict=StrictSession(session_mark='-session_iplock-'),
         lifetime_s=60 * 60 * 24,  # 1 day
         idle_limit_s=60,
     ),
     StickyProvider(
         name='IPRoyal',
-        hosts=('geo.iproyal.com', '*.xpt9k2wq.com'),
+        hosts=(
+            'geo.iproyal.com',
+            'proxy.iproyal.com',
+            '*.proxy.iproyal.com',
+            '*.xpt9k2wq.com',
+        ),
         docs_url='https://docs.iproyal.com/proxies/residential/proxy/rotation',
         is_in_password=True,
         session_mark='_session-',
         own_pattern='_session-',
         id_length=8,
         options=(('_lifetime-', '7d'),),
+        removed_pattern=r'_lifetime-\d+[smhd]|_killswitch-0',
+        strict=StrictSession(options=(('_killswitch-', '1'),)),
         lifetime_s=60 * 60 * 24 * 7,  # 7 days
     ),
     StickyProvider(
@@ -580,6 +596,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='-sessionid-',
         own_pattern='-sessionid-',
         options=(('-sessionlength-', '3600'),),
+        removed_pattern=r'-sessionlength-\d+',
         lifetime_s=60 * 60,  # 1 hour
     ),
     StickyProvider(
@@ -588,11 +605,15 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         docs_url='https://developers.soax.com/proxies/residential',
         session_mark='-session-',
         own_pattern='^stateful-|(^|-)(session|s)-',
+        removed_pattern=(
+            r'-rotate-(timed|requests)_\w+|-(onerror|oe)-replace|-prefer-lookalike'
+        ),
+        strict=StrictSession(options=(('-bind-node', ''),)),
         idle_limit_s=60,
     ),
     StickyProvider(
         name='NetNut',
-        hosts=('gw.netnut.net', 'gw-cs.netnut.net'),
+        hosts=('gw.netnut.net', 'gw-cs.netnut.net', 'gw-dip.netnut.net'),
         docs_url=(
             'https://help.netnut.io/netnut-documentation/netnut-proxies/residential-proxies/'
             'curl-request-parameters'
@@ -621,6 +642,8 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='-session-',
         own_pattern='-(hard)?session-',
         options=(('-duration-', '120'),),
+        removed_pattern=r'-duration-\d+',
+        strict=StrictSession(session_mark='-hardsession-'),
         lifetime_s=60 * 60 * 2,  # 2 hours
     ),
     StickyProvider(
@@ -632,6 +655,8 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         own_pattern='-(hard)?session-',
         id_length=8,
         options=(('-duration-', '60'),),
+        removed_pattern=r'-duration-\d+',
+        strict=StrictSession(session_mark='-hardsession-'),
         lifetime_s=60 * 60,  # 1 hour
     ),
     StickyProvider(
@@ -646,12 +671,14 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
     ),
     StickyProvider(
         name='NodeMaven',
-        hosts=('gate.nodemaven.com',),
+        hosts=('gate.nodemaven.com', 'gate-*.nodemaven.com'),
         docs_url='https://docs.nodemaven.com/en/articles/9618865-session-control',
         session_mark='-sid-',
         own_pattern='-sid-',
         id_length=13,
-        later_marks=('-ttl-', '-filter-', '-speed-', '-norotate-'),
+        later_marks=('-filter-', '-speed-', '-norotate-'),
+        removed_pattern=r'-ttl-\w+',
+        strict=StrictSession(ending='-norotate-true'),
         lifetime_s=60 * 60 * 24,  # 1 day
     ),
     StickyProvider(
@@ -662,16 +689,23 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         ),
         session_mark='_s_',
         own_pattern='_s_',
-        later_marks=('_ttl_',),
+        removed_pattern=r'_ttl_\d+[smh]?',
         idle_limit_s=60 * 60,  # 1 hour
     ),
     StickyProvider(
         name='Infatica',
-        hosts=('pool.infatica.io',),
+        hosts=(
+            'pool.infatica.io',
+            'poolus.infatica.io',
+            'pooleu.infatica.io',
+            'poolasia.infatica.io',
+        ),
         docs_url='https://infatica.io/documentation/api-tool/',
         session_mark='_s_',
         own_pattern='_s_',
-        later_marks=('_ttl_', '_rotm_'),
+        later_marks=('_rotm_',),
+        removed_pattern=r'_ttl_\d+[smh]?|_rotm_[01]',
+        strict=StrictSession(options=(('_rotm_', '2'),)),
         idle_limit_s=60 * 60,  # 1 hour
     ),
     StickyProvider(
@@ -683,23 +717,42 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         own_pattern='_session-',
         idle_limit_s=60 * 60,  # 1 hour
     ),
-    # Evomi changes the IP of a 'session' after 'lifetime', the IP of a 'hardsession' only when its
-    # device goes. 'hardsession' does not work with 'lifetime'.
+    # Evomi: a 'session' gets another IP on a timer, a 'hardsession' when its device goes, a
+    # 'lockedsession' never. One id gives the same device in all three.
     StickyProvider(
         name='Evomi',
-        hosts=('rp.evomi.com', 'rp.evomi-proxy.com', 'mp.evomi.com', 'dcp.evomi.com'),
+        hosts=(
+            'rp.evomi.com',
+            'mp.evomi.com',
+            'dcp.evomi.com',
+            'udp.evomi.com',
+            'core-residential.evomi.com',
+            'premium-residential.evomi.com',
+            'rp.evomi-proxy.com',
+            'mp.evomi-proxy.com',
+            'dcp.evomi-proxy.com',
+            'core-residential.evomi-proxy.com',
+            'premium-residential.evomi-proxy.com',
+        ),
         docs_url=(
             'https://docs.evomi.com/proxy-instructions/residential-proxies/proxy-sessions/'
         ),
         is_in_password=True,
-        session_mark='_hardsession-',
+        session_mark='_lockedsession-',
         own_pattern='_(hard|locked)?session-',
         id_length=10,
         removed_pattern=r'_lifetime-\d+',
+        weak_mark_pattern='_(hard)?session-',
     ),
     StickyProvider(
         name='Geonode',
-        hosts=('proxy.geonode.io',),
+        hosts=(
+            'proxy.geonode.io',
+            '*.proxy.geonode.io',
+            'prod-proxy.geonode.io',
+            'premium-residential.geonode.com',
+            '*.premium-residential.geonode.com',
+        ),
         docs_url=(
             'https://docs.geonode.com/docs/proxies/api-reference/sticky-session/'
             'get-sticky-session/get-proxy-session'
@@ -708,6 +761,8 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='-session-',
         own_pattern='-session-',
         options=(('-lifetime-', '1440'),),
+        removed_pattern=r'-lifetime-\d+|-unstick-(wait|fast)',
+        strict=StrictSession(options=(('-unstick-', 'err'),)),
         lifetime_s=60 * 60 * 24,  # 1 day
     ),
     StickyProvider(
@@ -719,9 +774,9 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         own_pattern='-session-',
         options=(('-rotation-', '0'),),
         later_marks=('-udp-',),
-        removed_pattern='-rotation--1',
+        removed_pattern=r'-rotation-(-1|\d+)',
     ),
-    # Massive ends a session after any error of a site unless the login has 'sessionmode-flex'.
+    # Massive ends a session after an error of a site without a 'sessionmode' in the login.
     StickyProvider(
         name='Massive',
         hosts=('network.joinmassive.com',),
@@ -729,6 +784,8 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='-session-',
         own_pattern='-session-',
         options=(('-sessionttl-', '1440'), ('-sessionmode-', 'flex')),
+        removed_pattern=r'-sessionttl-\d+|-sessionmode-(strict|flex)|-sessionerr-\d+',
+        strict=StrictSession(options=(('-sessionmode-', 'norotate'),)),
         lifetime_s=60 * 60 * 24,  # 1 day
     ),
     StickyProvider(
@@ -746,22 +803,28 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='-sessid-',
         own_pattern='-sessid-',
         options=(('-sesstime-', '90'),),
+        removed_pattern=r'-sesstime-\d+',
         lifetime_s=60 * 90,  # 90 minutes
         idle_limit_s=60,
     ),
     StickyProvider(
         name='Plain Proxies',
-        hosts=('res.plainproxies.com', 'res-v2.pr.plainproxies.com'),
+        hosts=(
+            'res.plainproxies.com',
+            'res-v2.pr.plainproxies.com',
+            'v6.*-pr.plainproxies.com',
+        ),
         docs_url='https://docs.plainproxies.com/concepts/sessions',
         session_mark='-session-',
         own_pattern='-session-',
         id_length=6,
         id_characters=STICKY_DIGITS,
         options=(('-ttl-', '86400'),),
+        removed_pattern=r'-ttl-\d+',
         lifetime_s=60 * 60 * 24,  # 1 day
     ),
-    # ProxyEmpire keeps the IP of a 'sid' until its device goes offline, with 'ttl' for 120 minutes
-    # at most.
+    # ProxyEmpire keeps the IP of a 'sid' until its device goes offline. 'ttl' changes it on a timer
+    # even while the device is there.
     StickyProvider(
         name='ProxyEmpire',
         hosts=('v2.proxyempire.io', 'unlimited.proxyempire.io'),
@@ -769,7 +832,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='-sid-',
         own_pattern='-sid-',
         id_length=8,
-        later_marks=('-ttl-',),
+        removed_pattern=r'-ttl-\d+[smhd]?',
     ),
     StickyProvider(
         name='ProxyEmpire',
@@ -779,7 +842,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         own_pattern='-sid-',
         id_length=8,
         id_characters=STICKY_DIGITS,
-        later_marks=('-ttl-',),
+        removed_pattern=r'-ttl-\d+[smhd]?',
     ),
     StickyProvider(
         name='2Captcha',
@@ -791,12 +854,13 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='-session-',
         own_pattern='-session-',
         options=(('-sessTime-', '120'),),
+        removed_pattern=r'-sessTime-\d+',
         lifetime_s=60 * 60 * 2,  # 2 hours
     ),
     # Workaround: port 30000 of 711Proxy is for static residential proxies, they take no session.
     StickyProvider(
         name='711Proxy',
-        hosts=('*.711proxy.com',),
+        hosts=('*.711proxy.com', '*.711proxy.net'),
         docs_url='https://docs.711proxy.com/proxies/proxy-configuration-parameters/session-types',
         login_pattern='-zone-',
         ports=(range(10000, 30000),),
@@ -805,6 +869,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         id_length=8,
         id_characters=STICKY_DIGITS,
         options=(('-sessTime-', '180'),),
+        removed_pattern=r'-sessTime-\d+|-sessAuto-\d',
         lifetime_s=60 * 60 * 3,  # 3 hours
     ),
     StickyProvider(
@@ -813,20 +878,32 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         docs_url='https://documentation.byteful.com/general/generating-residential-proxies',
         session_mark='_s_',
         own_pattern='_s_',
-        later_marks=('_ttl_',),
+        removed_pattern=r'_ttl_\d+[mhd]?|_smartpath',
     ),
     StickyProvider(
         name='Cliproxy',
-        hosts=('*.cliproxy.io',),
+        hosts=('*.cliproxy.io', '*.cliproxy.net'),
         docs_url='https://help.cliproxy.com/faq/traffic-api',
         login_pattern='-region-',
         session_mark='-sid-',
         own_pattern='-sid-',
         id_length=8,
         options=(('-t-', '120'),),
+        removed_pattern=r'-t-\d+',
         lifetime_s=60 * 60 * 2,  # 2 hours
     ),
-    # Workaround: '-ttl-1440' of IPFoxy does not work with a state or a city in the login.
+    # IPFoxy takes '-ttl-1440' only for a login with a country and without a state or a city.
+    StickyProvider(
+        name='IPFoxy',
+        hosts=('*.ipfoxy.io',),
+        docs_url='https://www.ipfoxy.com/help/docs/session-time',
+        login_pattern=r'^customer-.+-cc-[A-Za-z]{2}(-sessid-\w+)?(-ttl-\d+)?$',
+        session_mark='-sessid-',
+        own_pattern='-sessid-',
+        options=(('-ttl-', '1440'),),
+        removed_pattern=r'-ttl-\d+',
+        lifetime_s=60 * 60 * 24,  # 1 day
+    ),
     StickyProvider(
         name='IPFoxy',
         hosts=('*.ipfoxy.io',),
@@ -835,17 +912,23 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='-sessid-',
         own_pattern='-sessid-',
         options=(('-ttl-', '120'),),
+        removed_pattern=r'-ttl-\d+',
         lifetime_s=60 * 60 * 2,  # 2 hours
     ),
     # Kookeey knows a session id by its place after a country: 'password-US-71261427'.
     StickyProvider(
         name='Kookeey',
-        hosts=('gate.kookeey.info', 'gate-*.kookeey.info'),
+        hosts=(
+            'gate.kookeey.info',
+            'gate-*.kookeey.info',
+            'mobile.kookeey.info',
+            'mobile-*.kookeey.info',
+        ),
         docs_url='https://www.kookeey.com/apidoc',
         is_in_password=True,
-        login_pattern='-([A-Z]{2}|global)$',
+        login_pattern=r'-([A-Z]{2}(_\w+)?|global)$',
         session_mark='-',
-        own_pattern=r'-([A-Z]{2}|global)-\d+(-\d+[mh])?$',
+        own_pattern=r'-([A-Z]{2}(_\w+)?|global)-(\d+|\w{8})(-\d+[mh])?$',
         id_length=8,
         id_characters=STICKY_DIGITS,
     ),
@@ -861,6 +944,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         own_pattern='_session-',
         id_length=8,
         options=(('_lifetime-', '7d'),),
+        removed_pattern=r'_lifetime-\d+[smhd]',
         lifetime_s=60 * 60 * 24 * 7,  # 7 days
     ),
     StickyProvider(
@@ -870,6 +954,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='_session-',
         own_pattern='_session-',
         options=(('_life-', '120'),),
+        removed_pattern=r'_life-\d+',
         lifetime_s=60 * 60 * 2,  # 2 hours
     ),
     StickyProvider(
@@ -883,7 +968,37 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
     ),
     StickyProvider(
         name='Novada',
-        hosts=('super.novada.pro', '*.na.novada.pro'),
+        hosts=('*.novada.pro',),
+        docs_url=(
+            'https://developer.novada.com/novada/proxies/rotating-residential-proxy/session-type'
+        ),
+        login_pattern='-zone-(res|mob)',
+        session_mark='-session-',
+        own_pattern='-session-',
+        options=(('-sessTime-', '120'),),
+        removed_pattern=r'-sessTime-\d+',
+        strict=StrictSession(session_mark='-keep-true-session-'),
+        lifetime_s=60 * 60 * 2,  # 2 hours
+        idle_limit_s=60,
+    ),
+    StickyProvider(
+        name='Novada',
+        hosts=('*.novada.pro',),
+        docs_url=(
+            'https://developer.novada.com/novada/proxies/rotating-residential-proxy/session-type'
+        ),
+        login_pattern='-zone-isp',
+        session_mark='-session-',
+        own_pattern='-session-',
+        options=(('-sessTime-', '360'),),
+        removed_pattern=r'-sessTime-\d+',
+        strict=StrictSession(session_mark='-keep-true-session-'),
+        lifetime_s=60 * 60 * 6,  # 6 hours
+        idle_limit_s=60,
+    ),
+    StickyProvider(
+        name='Novada',
+        hosts=('*.novada.pro',),
         docs_url=(
             'https://developer.novada.com/novada/proxies/rotating-residential-proxy/session-type'
         ),
@@ -891,6 +1006,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='-session-',
         own_pattern='-session-',
         options=(('-sessTime-', '120'),),
+        removed_pattern=r'-sessTime-\d+',
         lifetime_s=60 * 60 * 2,  # 2 hours
         idle_limit_s=60,
     ),
@@ -916,7 +1032,21 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         ),
         ports=(range(10000, 65536),),
         session_mark=';session=',
-        own_pattern=';session=',
+        own_pattern='[;-]session[=-]',
+        options=((';refreshMinutes=', '300'),),
+        removed_pattern=r'[;-]refresh(Minutes|Seconds)[=-]\d+|[;-]autoReplace[=-]\w+',
+        strict=StrictSession(options=((';autoReplace=', 'none'),)),
+        lifetime_s=60 * 60 * 5,  # 5 hours
+    ),
+    # Mobile proxies of ProxyScrape have '-odds-5+100' in the login and keep an IP for 3 minutes.
+    StickyProvider(
+        name='ProxyScrape',
+        hosts=('rp.scrapegw.com',),
+        docs_url='https://docs.proxyscrape.com/proxies/mobile/rotation-and-sticky-sessions',
+        login_pattern='-odds-',
+        session_mark='-session-',
+        own_pattern='-session-',
+        lifetime_s=60 * 3,  # 3 minutes
     ),
     StickyProvider(
         name='ProxyScrape',
@@ -925,6 +1055,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='-session-',
         own_pattern='-session-',
         options=(('-lifetime-', '1440'),),
+        removed_pattern=r'-lifetime-\d+',
         lifetime_s=60 * 60 * 24,  # 1 day
     ),
     StickyProvider(
@@ -961,6 +1092,7 @@ STICKY_PROVIDERS: tuple[StickyProvider, ...] = (
         session_mark='-sid-',
         own_pattern='-sid-',
         options=(('-ttl-', '86400'),),
+        removed_pattern=r'-ttl-\d+',
         lifetime_s=60 * 60 * 24,  # 1 day
     ),
 )
@@ -1132,6 +1264,7 @@ RESOLVER_RULES_ARG = '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE {host}'
 # chrome.cloudflare-dns.com by itself, past the proxy. The resolver rule above stops it, but abs
 # starts without the rule.
 DNS_UPGRADE_FEATURE = 'DnsOverHttpsUpgrade'
+NETWORK_TIME_FEATURE = 'NetworkTimeServiceQuerying'
 # Chromium runs with its field trials for tests, Google Chrome does not. On Windows they put the
 # network service into a container, which cannot read the folder of Playwright: "Sandbox cannot
 # access executable ...\ms-playwright\chromium-1248\...\chrome.exe ... Access is denied. (0x5)".
@@ -1912,6 +2045,15 @@ SOCKS_METHOD_REFUSED = 0xFF
 SOCKS_ADDRESS_IPV4 = 1
 SOCKS_ADDRESS_DOMAIN = 3
 SOCKS_ADDRESS_IPV6 = 4
+HTTPS_PORT = 443
+TLS_HANDSHAKE = 22
+# Change of cipher, alert, handshake, data.
+TLS_RECORD_TYPES: frozenset[int] = frozenset({20, 21, 22, 23})
+# ProxyEmpire gives a tunnel to another home when the first one has not opened it for 2 seconds. A
+# part of them goes for the way to the gateway.
+REROUTE_S_BY_HOST: dict[str, float] = {
+    '*.proxyempire.io': 1.7,
+}
 
 LEGACY_MODULE_PREFIXES: tuple[str, ...] = (
     'profile_manager',
