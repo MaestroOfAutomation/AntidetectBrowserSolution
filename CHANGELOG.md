@@ -5,9 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+
+- **A schedule of every N minutes or hours** for AI tasks, on the days and within the hours that you choose, such as
+  every 45 minutes from 09:00 to 21:00 on working days. After the app was closed such a task starts once, as soon as the
+  app is open again.
+
 ### Fixed
 
 - The list of proxies in the form of an AI task joined the name of a proxy and its address into one word.
+- In a narrow window the fields of the schedule covered each other.
 
 ## [4.1.0] - 2026-12-23
 

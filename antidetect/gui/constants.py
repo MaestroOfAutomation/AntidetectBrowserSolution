@@ -199,10 +199,22 @@ AFTER_RUN_HINT = 'A window that was open before the run, or has a tab of yours, 
 AT_ONCE_HINT = 'For all tasks together. A run that waits for you gives its place to the next one.'
 PLAN_TITLES: dict[str, str] = {
     'never': 'Only when I press Start',
+    'minutes': 'Every N minutes',
+    'hours': 'Every N hours',
     'daily': 'Every day',
     'days': 'On chosen days',
 }
+WEEK_DAYS_BY_PLAN: dict[str, tuple[int, ...]] = {
+    'never': (),
+    'minutes': (0, 1, 2, 3, 4, 5, 6),
+    'hours': (0, 1, 2, 3, 4, 5, 6),
+    'daily': (0, 1, 2, 3, 4, 5, 6),
+    'days': (0, 1, 2, 3, 4),
+}
+INTERVAL_MIN_BY_PLAN: dict[str, int] = {'minutes': 30, 'hours': 2 * 60}
 PLAN_TIMES_PROBLEM = 'Write 09:00 or 09:00, 18:30'
+PLAN_HOURS_PROBLEM = 'Write 09:00–21:00 or leave it empty'
+WHOLE_DAY_TEXT = '00:00–23:59'
 WEEK_DAY_TITLES: tuple[str, ...] = ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
 NEAR_DAY_TITLE_BY_SHIFT: dict[int, str] = {
     -1: 'yesterday',

@@ -380,13 +380,20 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
 
 ### Start by a schedule
 
-**Schedule** in the form starts a task by itself: every day or on the days that you choose, at one time or at several,
-such as `09:00, 18:30`. *Up to 20 min later* adds a random delay to each start, so it does not come at the same minute
-every day. The list on the left shows the next start.
+**Schedule** in the form starts a task by itself:
 
-- The app has to be open, and the computer awake. When it was not, the page says which task has missed its time, with
-  **Start now**: nothing starts hours later by itself.
-- A start is left out while the runs of the one before still work or wait for your answer. The page says so.
+- **Every N minutes** and **Every N hours**, on the days that you tick, all day or only within some hours, such as
+  `09:00–21:00`;
+- **Every day** and **On chosen days**, at one time or at several, such as `09:00, 18:30`.
+
+*Up to 20 min later* adds a random delay to each start, so it does not come at the same minute every time. The list on
+the left shows the next start.
+
+- The app has to be open, and the computer awake. When it was not, a task with times of the day waits for you: the page
+  says which one has missed its time, with **Start now**. A task with an interval starts once, as soon as the app is open
+  again.
+- A start is left out while the runs of the one before still work or wait for your answer. A task with an interval tries
+  again at its next time.
 - When a list has run out of lines or a proxy is gone, the page says why the task did not start. The form shows the same
   before: *It could not start now*.
 

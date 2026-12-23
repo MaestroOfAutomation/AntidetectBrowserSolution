@@ -421,9 +421,15 @@ tr:hover .tag { background: var(--bg); }
 .typed-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .typed-line > .q-field { flex: 1 1 0; min-width: 0; }
 .typed-line > .ai-number { flex: 0 0 120px; }
-.typed-line > .plan-delay { flex: 0 0 164px; }
-.typed-line.plan-line { align-items: flex-start; }
-.plan-delay .q-field__suffix { padding: 0 0 0 4px; line-height: 32px; color: var(--text-2); }
+.typed-line.plan-line { flex-wrap: wrap; align-items: flex-start; }
+.plan-line > .q-field { flex: 1 1 160px; }
+.plan-line > .plan-interval { flex: 0 0 132px; }
+.plan-line > .plan-delay { flex: 0 0 164px; }
+.plan-delay .q-field__suffix, .plan-interval .q-field__suffix { padding: 0 0 0 4px; line-height: 32px;
+                                                                color: var(--text-2); }
+.plan-days { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.plan-days > .toggles { flex-wrap: wrap; gap: 4px 16px; }
+.plan-days > .q-field { flex: 1 1 176px; }
 .typed-line > .q-btn { flex: none; }
 .source-list { width: 100%; display: flex; flex-direction: column; }
 .source-row { display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--line); }

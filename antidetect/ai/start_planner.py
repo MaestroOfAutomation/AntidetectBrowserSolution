@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from loguru import logger
 
 from antidetect.ai.service import AiService, AiUnavailableError
-from antidetect.ai.structures import AiRun, AiTask
+from antidetect.ai.structures import AiRun, AiTask, StartPlan
 from antidetect.structures import utc_now
 
 
@@ -33,8 +33,12 @@ class StartPlanner:
         """
         runs: list[AiRun] = self.service.list_runs(task.task_id)
         if any(self.service.is_busy(run) for run in runs):
+            if task.plan.interval_min:
+                return ''
+
             return 'the runs of its last start still work'
 
+        logger.info('Task starts by its plan', task=task.title[:80])
         try:
             await self.service.start(task)
 
@@ -43,9 +47,33 @@ class StartPlanner:
 
         return ''
 
+    async def _start_late(self, task: AiTask, now: datetime) -> str:
+        """
+        Start a task whose time is long past, one with times of the clock waits for the person.
+        """
+        if not task.plan.interval_min:
+            return 'ABS was closed or the computer slept'
+
+        return await self._start(task) if task.plan.is_open(now) else ''
+
+    @staticmethod
+    def _find_next(
+        plan: StartPlan,
+        due_at: datetime,
+        now: datetime,
+    ) -> datetime | None:
+        """
+        Return the start after this one, starts that were missed do not pile up.
+        """
+        next_at: datetime | None = plan.find_next(due_at)
+        if next_at and next_at <= now:
+            return plan.find_next(now)
+
+        return next_at
+
     async def start_due(self):
         """
-        Start the tasks whose time has come, one that is long past waits for the person.
+        Start the tasks whose time has come.
         """
         now: datetime = utc_now()
         for task in self.service.list_tasks():
@@ -53,18 +81,21 @@ class StartPlanner:
             if not due_at or due_at > now:
                 continue
 
-            self._save(
-                task=task,
-                changes={
-                    'next_at': task.plan.find_next(now),
-                    'missed_at': None,
-                    'problem': '',
-                },
+            next_at: datetime | None = self._find_next(
+                plan=task.plan,
+                due_at=due_at,
+                now=now,
             )
-            problem: str = 'ABS was closed or the computer slept'
+            old_problem: str = task.planned.problem
+            self._save(task=task, changes={'next_at': next_at})
             if now - due_at <= self.late_limit:
-                logger.info('Task starts by its plan', task=task.title[:80])
-                problem = await self._start(task)
+                problem: str = await self._start(task)
+            else:
+                problem = await self._start_late(task=task, now=now)
+            # An interval of 10 minutes tells 'the list emails has 0 fitting lines' once.
+            if task.plan.interval_min and problem == old_problem:
+                continue
+
             if problem:
                 logger.warning(
                     'Task did not start by its plan',

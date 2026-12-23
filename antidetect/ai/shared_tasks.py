@@ -351,7 +351,7 @@ class TaskSharing:
             if text:
                 missing.append(text)
         if task.plan.week_days:
-            missing.append('the days when it starts by itself')
+            missing.append('when it starts by itself')
 
         return missing
 

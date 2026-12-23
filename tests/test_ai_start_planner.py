@@ -69,6 +69,42 @@ def test_next_start(week_days: list[int], clock_times: list[time], days: int, cl
     assert next_at.astimezone().replace(tzinfo=None) == datetime.combine(NOON + timedelta(days=days), clock_time)
 
 
+@pytest.mark.parametrize(('after', 'interval_min', 'hours', 'week_days', 'expected'), [
+    (NOON, 30, None, EVERY_DAY, NOON + timedelta(minutes=30)),
+    (NOON, 2 * 60, (time(9), time(21)), EVERY_DAY, datetime(2027, 3, 9, 14)),
+    (NOON, 2 * 60, (time(9), time(13, 30)), EVERY_DAY, datetime(2027, 3, 10, 9)),
+    (NOON, 2 * 60, (time(9), time(14)), EVERY_DAY, datetime(2027, 3, 9, 14)),
+    (NOON, 2 * 60, (time(12, 40), time(21)), EVERY_DAY, datetime(2027, 3, 9, 12, 40)),
+    (NOON, 30, None, [0, 4], datetime(2027, 3, 12)),
+    (NOON, 36 * 60, None, [1], datetime(2027, 3, 16)),
+    (NOON, 30, (time(22), time(6)), EVERY_DAY, datetime(2027, 3, 9, 22)),
+    (datetime(2027, 3, 9, 23, 50), 30, (time(22), time(6)), EVERY_DAY, datetime(2027, 3, 10, 0, 20)),
+    (datetime(2027, 3, 9, 5, 50), 30, (time(22), time(6)), EVERY_DAY, datetime(2027, 3, 9, 22)),
+    (datetime(2027, 3, 9, 23, 50), 30, (time(22), time(6)), [1, 3], datetime(2027, 3, 11)),
+])
+def test_next_start_after_interval(
+    after: datetime,
+    interval_min: int,
+    hours: tuple[time, time] | None,
+    week_days: list[int],
+    expected: datetime,
+):
+    """Через столько минут, а вне дней и часов расписания с начала ближайших. Часы бывают и через полночь."""
+    plan = StartPlan(week_days=week_days, interval_min=interval_min)
+    if hours:
+        plan.first_time, plan.last_time = hours
+    next_at = plan.find_next(after.astimezone())
+    assert next_at.astimezone().replace(tzinfo=None) == expected
+
+
+def test_delay_makes_each_interval_longer():
+    """Каждые 30 минут и до 10 позже: между запусками от 30 до 40 минут, каждый раз по-разному."""
+    plan = StartPlan(week_days=EVERY_DAY, interval_min=30, max_delay_min=10)
+    gaps = [(plan.find_next(NOON.astimezone()) - NOON.astimezone()).total_seconds() for _ in range(200)]
+    assert 30 * 60 <= min(gaps) < max(gaps) <= 40 * 60
+    assert max(gaps) - min(gaps) > 60
+
+
 def test_task_without_days_never_starts():
     """Без дней недели задача сама не запускается."""
     assert StartPlan(clock_times=[time(9)]).find_next(utc_now()) is None
@@ -147,6 +183,70 @@ async def test_task_does_not_start_over_itself(service: AiService, monkeypatch: 
     await StartPlanner(service).start_due()
     assert service.started == []
     assert task.planned.problem == 'the runs of its last start still work'
+
+
+def make_interval(**changes) -> StartPlan:
+    """Каждые полчаса, круглые сутки."""
+    return StartPlan(**({'week_days': EVERY_DAY, 'interval_min': 30} | changes))
+
+
+async def test_interval_does_not_drift(service: AiService):
+    """Следующий запуск считается от назначенного времени: опоздания на секунды не складываются."""
+    task = save_task(service, minutes_ago=0.05, plan=make_interval())
+    due_at = task.planned.next_at
+    await StartPlanner(service).start_due()
+    assert service.started == [task.task_id]
+    assert service.task_by_id[task.task_id].planned == PlannedStart(next_at=due_at + timedelta(minutes=30))
+
+
+async def test_interval_after_closed_app(service: AiService):
+    """Приложение было закрыто всю ночь: задача запускается один раз и сразу, пропущенные запуски не копятся и не жалуются."""
+    task = save_task(service, minutes_ago=600, plan=make_interval())
+    planner = StartPlanner(service)
+    await planner.start_due()
+    await planner.start_due()
+    assert service.started == [task.task_id]
+    assert planner.list_missed() == []
+    left = task.planned.next_at - utc_now()
+    assert timedelta(minutes=29) < left <= timedelta(minutes=30)
+
+
+async def test_interval_waits_for_its_hours(service: AiService):
+    """Приложение открыли, когда часы расписания уже прошли: задача молча ждёт следующих."""
+    now = utc_now().astimezone()
+    hours = {'first_time': (now + timedelta(hours=2)).time(), 'last_time': (now + timedelta(hours=3)).time()}
+    task = save_task(service, minutes_ago=600, plan=make_interval(**hours))
+    planner = StartPlanner(service)
+    await planner.start_due()
+    assert (service.started, planner.list_missed()) == ([], [])
+    assert timedelta(minutes=119) < task.planned.next_at - utc_now() <= timedelta(minutes=120)
+
+
+async def test_interval_shorter_than_runs(service: AiService, monkeypatch: pytest.MonkeyPatch):
+    """Прогоны идут дольше перерыва: запуск пропускается без жалобы, следующий назначен."""
+    task = save_task(service, minutes_ago=1, plan=make_interval())
+    run = AiRun(task_id=task.task_id, profile_id='p1', profile_name='ann', model='m', status=RunStatus.RUNNING)
+    service.run_by_id[run.run_id] = run
+    monkeypatch.setattr(AiService, 'is_busy', lambda self, run: True)
+    planner = StartPlanner(service)
+    await planner.start_due()
+    assert (service.started, planner.list_missed()) == ([], [])
+    assert task.planned.next_at > utc_now()
+
+
+async def test_same_trouble_is_told_once(service: AiService):
+    """Список кончился, а задача пробует каждые полчаса: беда названа один раз, другая заново, после удачи её нет."""
+    task = save_task(service, minutes_ago=1, plan=make_interval())
+    planner = StartPlanner(service)
+    missed_ats = []
+    for minutes_ago, problem in ((4, 'no lines'), (3, 'no lines'), (2, 'no proxy'), (1, '')):
+        service.refusal = problem
+        task.planned.next_at = utc_now() - timedelta(minutes=minutes_ago)
+        await planner.start_due()
+        assert task.planned.problem == problem
+        missed_ats.append(task.planned.missed_at)
+    assert missed_ats[0] == missed_ats[1] < missed_ats[2]
+    assert missed_ats[3] is None
 
 
 def test_form_keeps_next_start(service: AiService):
