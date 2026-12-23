@@ -730,7 +730,7 @@ class AiService:
                 known_geo=known_geo,
             )
             session.run_id = run.run_id
-            if self.manager.store.settings.stops_on_new_ip:
+            if self.manager.store.settings.stops_pages_on_new_ip:
                 self.manager.sticky.guard_pages(
                     session=session,
                     on_stop=self.mark_changed,

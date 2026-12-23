@@ -133,7 +133,7 @@ class SettingsPage:
                 for line in self.form.start_urls.splitlines()
                 if line.strip()
             ],
-            'stops_on_new_ip': self.form.stops_on_new_ip,
+            'stops_pages_on_new_ip': self.form.stops_pages_on_new_ip,
             'check_updates': self.form.check_updates,
         }
         problems: dict[str, str] = {}
@@ -505,7 +505,7 @@ class SettingsPage:
             ip_switch: ui.switch = ui.switch(
                 'Stop the pages of a profile that keeps one IP when the IP changes',
             )
-            ip_switch.bind_value(self.form, 'stops_on_new_ip').props('dense')
+            ip_switch.bind_value(self.form, 'stops_pages_on_new_ip').props('dense')
             with ui.element('div').classes('sheet-line'):
                 updates_switch: ui.switch = ui.switch(
                     'Check for updates and download new builds of abs',

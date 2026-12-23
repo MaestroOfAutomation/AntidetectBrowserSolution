@@ -453,7 +453,7 @@ async def test_ip_taken_in_row_of_profile(stand: Stand):
     assert run.entries[2].text == 'The pages load again'
 
 
-@pytest.mark.parametrize(('is_opened_by_person', 'stops_on_new_ip', 'is_guarded'), [
+@pytest.mark.parametrize(('is_opened_by_person', 'stops_pages_on_new_ip', 'is_guarded'), [
     (False, True, True),
     (False, False, False),
     # Своё окно человек открыл из списка профилей, там остановку включает оно само.
@@ -463,13 +463,13 @@ async def test_own_browser_stops_on_new_ip(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     is_opened_by_person: bool,
-    stops_on_new_ip: bool,
+    stops_pages_on_new_ip: bool,
     is_guarded: bool,
 ):
-    """В браузере, который прогон открыл сам, IP тоже не меняется молча, если это не выключено в Settings."""
+    """Настройка останавливает и страницы браузера, который прогон открыл сам."""
     service = Stand(tmp_path / 'data').service
     store = service.manager.store
-    store.save_settings(store.settings.model_copy(update={'stops_on_new_ip': stops_on_new_ip}))
+    store.save_settings(store.settings.model_copy(update={'stops_pages_on_new_ip': stops_pages_on_new_ip}))
     session = SimpleNamespace(profile=store.get_profile('p1'), context=None, run_id=None)
     guard_pages = Mock()
     monkeypatch.setattr('antidetect.ai.service.attach_humanize', Mock())

@@ -115,7 +115,7 @@ class SettingsForm:
     restore_tabs: bool = True
     start_page: StartPageKind = StartPageKind.PROFILE
     start_urls: str = ''
-    stops_on_new_ip: bool = True
+    stops_pages_on_new_ip: bool = False
     check_updates: bool = True
 
 

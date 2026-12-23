@@ -501,6 +501,13 @@ def test_new_address_in_2_10_forgets_range(store: Store, tmp_path):
     assert open_store(tmp_path).get_proxy(proxy_id).url == 'http://203.0.113.8:8080'
 
 
+def test_pages_go_on_after_update_from_3_2(tmp_path: Path):
+    """В 3.1.2 и 3.2.0 остановка страниц при новом IP включалась у всех сама: после обновления её нет."""
+    (tmp_path / 'settings.json').write_text('{"restore_tabs": false, "stops_on_new_ip": true}', encoding='utf-8')
+    settings = open_store(tmp_path).settings
+    assert (settings.restore_tabs, settings.stops_pages_on_new_ip) == (False, False)
+
+
 def test_start_page_setting_is_optional(tmp_path):
     """settings.json из 3.0.1 без настройки нового окна читается: окно открывает страницу профиля."""
     (tmp_path / 'settings.json').write_text('{"restore_tabs": false}', encoding='utf-8')

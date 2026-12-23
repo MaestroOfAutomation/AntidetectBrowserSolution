@@ -119,19 +119,19 @@ def replace_download(state: GuiState, monkeypatch: pytest.MonkeyPatch, error: Ex
 
 
 @pytest.mark.parametrize(
-    ('headless', 'stops_on_new_ip', 'is_guarded'),
+    ('headless', 'stops_pages_on_new_ip', 'is_guarded'),
     [(False, True, True), (False, False, False), (True, True, False), ('virtual', True, False)],
 )
 async def test_window_stops_on_new_ip(
     state: GuiState,
     monkeypatch: pytest.MonkeyPatch,
     headless: HeadlessMode,
-    stops_on_new_ip: bool,
+    stops_pages_on_new_ip: bool,
     is_guarded: bool,
 ):
     """Страницы останавливает только окно, у которого сидит человек, и только при включённой настройке."""
     store = state.manager.store
-    store.save_settings(store.settings.model_copy(update={'stops_on_new_ip': stops_on_new_ip}))
+    store.save_settings(store.settings.model_copy(update={'stops_pages_on_new_ip': stops_pages_on_new_ip}))
     guarded = []
     monkeypatch.setattr(state.manager.sticky, 'guard_pages', lambda session, on_stop: guarded.append(session.profile.name))
     starter = ProfileStarter(state)
