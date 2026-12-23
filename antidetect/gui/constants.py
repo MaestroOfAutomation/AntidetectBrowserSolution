@@ -28,6 +28,7 @@ from antidetect.structures import (
 REPOSITORY_URL = 'https://github.com/MaestroOfAutomation/AntidetectBrowserSolution'
 GUIDE_URL = f'{REPOSITORY_URL}#readme'
 API_GUIDE_URL = f'{REPOSITORY_URL}/blob/main/docs/api.md'
+AI_TASKS_GUIDE_URL = f'{REPOSITORY_URL}/blob/main/docs/library.md#ai-tasks'
 EXAMPLES_URL = f'{REPOSITORY_URL}/tree/main/examples'
 RELEASES_URL = f'{REPOSITORY_URL}/releases'
 COMMUNITY_URL = 'https://t.me/maestroofautomation'
@@ -1090,3 +1091,42 @@ SHARED_EXTENSION_HINT = (
     'Each profile without a choice of its own loads it. A site that sees the same extension in two '
     'profiles can link them.'
 )
+EXAMPLE_TASK_ID = 'c81e728d'
+EXAMPLE_TASK_TITLE = 'Check the balance'
+TASK_SCRIPT_HINT = (
+    'It starts the task with its own profiles and values. Give others with profiles and values: '
+    'the task here stays as it is.'
+)
+TASK_SCRIPT_BY_CLIENT: dict[str, ScriptExample] = {
+    'Python': ScriptExample(
+        language='python',
+        code="""\
+# pip install antidetect
+import asyncio
+
+from antidetect import AiTasks
+
+
+async def main():
+    async with AiTasks('http://127.0.0.1:8188') as ai:
+        # Check the balance
+        for run in await ai.start(task='c81e728d'):
+            run = await ai.wait(run)
+            print(run.profile, run.status, run.result)
+
+
+asyncio.run(main())
+""",
+    ),
+    'curl': ScriptExample(
+        language='bash',
+        code="""\
+# Check the balance
+curl -X POST http://127.0.0.1:8188/api/runs -H "X-Token: $ANTIDETECT_TOKEN" \\
+  -H 'content-type: application/json' -d '{"task": "c81e728d"}'
+# Take a run_id from the answer, wait for its end and see the result.
+curl -H "X-Token: $ANTIDETECT_TOKEN" \\
+  'http://127.0.0.1:8188/api/runs/<run_id>/wait?timeout_s=600'
+""",
+    ),
+}
