@@ -220,6 +220,18 @@ async def test_empty_answers_are_paid_too(provider_api: FakeProvider):
     assert caught.value.cost_usd == pytest.approx(0.06)
 
 
+async def test_answer_among_thoughts_is_taken(provider_api: FakeProvider):
+    """Сервер OpenRouter кладёт весь ответ в reasoning, а content пуст. Настоящие мысли ответом не считаются."""
+    answer = '{"seen": "Three products", "actions": [{"do": "click", "on": 4}]}'
+    for thoughts in ('I should click the chair.', f'\n{answer}'):
+        message = {'content': None, 'reasoning': thoughts}
+        provider_api.answers.append((200, {'choices': [{'message': message, 'finish_reason': 'stop'}]}))
+    async with ModelClient(url=provider_api.url, key='', model='any') as model:
+        model.retry_pauses_s = (0.0,)
+        assert (await model.ask(prompt='p', text='t')).text == answer
+    assert provider_api.answers == []
+
+
 def drop_connection(request: web.Request) -> web.Response:
     """Рвёт соединение, как шлюз при перезапуске."""
     request.transport.close()
