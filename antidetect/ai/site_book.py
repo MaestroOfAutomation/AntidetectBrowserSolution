@@ -47,13 +47,10 @@ class SiteBook:
         except (OSError, ValueError, ValidationError):
             logger.exception('Notes about sites not loaded', path=str(self.path))
 
-    def save(self, host: str, text: str):
+    def _write(self):
         """
-        Save the notes about a site, an empty text deletes them.
+        Write the notes of all sites.
         """
-        self.notes_by_host.pop(host, None)
-        if text.strip():
-            self.notes_by_host[host] = SiteNotes(host=host, text=text.strip())
         raw_notes: list[dict] = [
             notes.model_dump(mode='json')
             for notes in self.notes_by_host.values()
@@ -62,6 +59,25 @@ class SiteBook:
             path=self.path,
             text=json.dumps(raw_notes, ensure_ascii=False, indent=2),
         )
+
+    def save(self, host: str, text: str):
+        """
+        Save the notes about a site, an empty text deletes them.
+        """
+        self.notes_by_host.pop(host, None)
+        if text.strip():
+            self.notes_by_host[host] = SiteNotes(host=host, text=text.strip())
+        self._write()
+
+    def take(self, notes: list[SiteNotes]):
+        """
+        Add the notes of another computer, of two about one site the later ones stay.
+        """
+        for new in notes:
+            known: SiteNotes | None = self.notes_by_host.get(new.host)
+            if not known or known.updated_at < new.updated_at:
+                self.notes_by_host[new.host] = new
+        self._write()
 
     def find_text(self, host: str) -> str:
         """

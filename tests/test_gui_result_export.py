@@ -1,0 +1,241 @@
+"""Окно «Export the results»: какие прогоны и поля попадают в файл и что запоминается до следующего раза."""
+
+import json
+from pathlib import Path
+
+import pytest
+from nicegui import ui
+from nicegui.testing import User, UserInteraction, user_simulation
+
+from antidetect.ai.catalog import ModelCatalog
+from antidetect.ai.constants import TASK_FILE
+from antidetect.ai.structures import (
+    AiRun,
+    AiTask,
+    EntryKind,
+    ModelInfo,
+    ResultChoice,
+    ResultFormat,
+    RunEntry,
+    RunStatus,
+    Verdict,
+)
+from antidetect.gui.constants import RESULT_SECRET_TEXT
+from antidetect.gui.result_export import ResultExport
+from antidetect.gui.state import GuiState
+from antidetect.gui.tasks import TasksPage
+from antidetect.manager import ProfileManager
+from tests.test_gui_cookies import find_button
+
+NAMES = ('ann', 'bob', 'kim')
+
+
+@pytest.fixture
+def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GuiState:
+    """Приложение с задачей, которая завела три учётки."""
+    async def fetch(self: ModelCatalog, url: str, key: str) -> list[ModelInfo]:
+        return []
+
+    monkeypatch.setattr(ModelCatalog, 'fetch', fetch)
+    state = GuiState(ProfileManager(tmp_path / 'data'))
+    state.ai.save_task(AiTask(task_id='0000000a', prompt='Sign up with {email}', name='Shop: Berlin'))
+    for name in NAMES:
+        save_run(state, name=name)
+
+    return state
+
+
+def save_run(state: GuiState, name: str, task_id: str = '0000000a', **found: str) -> AiRun:
+    """Удачный прогон с почтой, паролем и номером учётки."""
+    run = AiRun(
+        run_id=name,
+        task_id=task_id,
+        profile_id=name,
+        profile_name=f'Shop {name}',
+        model='small',
+        status=RunStatus.DONE,
+        verdict=Verdict.SUCCESS,
+        text_by_name={'email': f'{name}@mail.example', 'password': f'Kq7-{name}'},
+        result_by_name=found or {'account': f'A-{name}'},
+        entries=[RunEntry(kind=EntryKind.PERSON, text='Sign up with {email}')],
+    )
+    state.ai._save_run(run)
+
+    return run
+
+
+def select(page: TasksPage, *names: str):
+    """Отметить прогоны в таблице, как это делают галочки."""
+    page.results.table.selected = [{'run_id': name} for name in names]
+    page.results._show_selection()
+
+
+def press(user: User, title: str):
+    """Нажать поле с этой надписью."""
+    [button] = [button for button in user.find(ui.button).elements if button.text == title and 'field-pick' in button.classes]
+    UserInteraction(user=user, elements={button}, target=None).click()
+
+
+def list_pressed(user: User) -> dict[str, str]:
+    """Номер каждого нажатого поля, по порядку в файле."""
+    numbers = {
+        button.text: next(label.text for label in button.descendants() if isinstance(label, ui.label))
+        for button in user.find(ui.button).elements
+        if {'field-pick', 'pressed'} <= set(button.classes)
+    }
+
+    return dict(sorted(numbers.items(), key=lambda line: int(line[1])))
+
+
+async def open_results(user: User, page: TasksPage):
+    """Открыть вкладку Results."""
+    await user.open('/')
+    with user:
+        page._open_tab('results')
+
+
+async def test_selected_runs_and_fields_go_into_file(state: GuiState):
+    """Отмечены два прогона из трёх и нажаты два поля: в файле две строки, поля в порядке нажатия."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        assert find_button(user, 'Export…').enabled
+        select(page, 'ann', 'kim')
+        user.find('Export 2…').click()
+        await user.should_see('Export the results')
+        assert list_pressed(user) == {'profile': '1', 'email': '2', 'password': '3', 'account': '4'}
+        user.find('No fields').click()
+        assert not find_button(user, 'Download').enabled
+        assert not find_button(user, 'Copy').enabled
+        press(user, 'account')
+        press(user, 'email')
+        user.find('Lines').click()
+        assert list_pressed(user) == {'account': '1', 'email': '2'}
+        assert find_button(user, 'Copy').props['data-copy-note'] == 'Copied 2 runs'
+        user.find('Download').click()
+        saved = await user.download.next()
+    assert set(saved.text.splitlines()) == {'A-ann:ann@mail.example', 'A-kim:kim@mail.example'}
+
+
+async def test_all_runs_instead_of_selected(state: GuiState):
+    """В окне можно передумать и взять все прогоны, нажатые поля при этом не сбиваются."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        select(page, 'ann')
+        user.find('Export 1…').click()
+        await user.should_see('1 selected')
+        press(user, 'password')
+        user.find('All 3 shown').click()
+        assert list_pressed(user) == {'profile': '1', 'email': '2', 'account': '3'}
+        assert len(find_button(user, 'Copy').props['data-copy'].splitlines()) == 4
+
+
+async def test_password_is_hidden_until_download(state: GuiState):
+    """В окне вместо пароля точки и предупреждение, сам пароль уходит только в файл и в буфер."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        user.find('Export…').click()
+        await user.should_see(RESULT_SECRET_TEXT)
+        await user.should_not_see('Kq7-ann')
+        assert 'Kq7-ann' in find_button(user, 'Copy').props['data-copy']
+        press(user, 'password')
+        await user.should_not_see(RESULT_SECRET_TEXT)
+        assert 'Kq7-ann' not in find_button(user, 'Copy').props['data-copy']
+
+
+async def test_choice_stays_for_task(state: GuiState):
+    """Поля, формат и разделитель прошлой выгрузки уже стоят в следующей, и после перезапуска тоже."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        user.find('Export…').click()
+        await user.should_see('Export the results')
+        press(user, 'profile')
+        user.find('Lines').click()
+        user.find(';').click()
+        user.find('Copy').click()
+    task_path = next(state.manager.store.data_path.rglob(f'0000000a/{TASK_FILE}'))
+    saved = AiTask.model_validate_json(task_path.read_text(encoding='utf-8')).result_choice
+    assert saved == ResultChoice(columns=['email', 'password', 'found: account'], file_format=ResultFormat.LINES, separator=';')
+    export = ResultExport(service=state.ai, runs=[*state.ai.run_by_id.values()], selected_runs=[])
+    assert export.choice == saved
+
+
+def test_field_that_runs_lack_is_not_forgotten(state: GuiState):
+    """Прогон без номера учётки не вычёркивает этот номер из выбора задачи, а новый ответ сам входит в обычный набор."""
+    task = state.ai.task_by_id['0000000a']
+    task.result_choice.columns = ['email', 'found: account']
+    export = ResultExport(service=state.ai, runs=[save_run(state, name='eve', city='Oslo')], selected_runs=[])
+    assert export.choice.columns == ['email']
+    export._remember()
+    assert task.result_choice.columns == ['email', 'found: account']
+    task.result_choice.columns = []
+    export = ResultExport(service=state.ai, runs=[*state.ai.run_by_id.values()], selected_runs=[])
+    assert set(export.choice.columns) == {'profile', 'email', 'password', 'found: account', 'found: city'}
+    export._remember()
+    assert task.result_choice.columns == []
+
+
+async def test_hidden_run_does_not_stay_selected(state: GuiState):
+    """Прогон, который скрыл поиск, больше не отмечен: он не попадёт в файл незаметно."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        select(page, 'ann', 'kim')
+        user.find(kind=ui.input, content='Search').type('kim@')
+        await user.should_see('Export 1…')
+        assert [row['run_id'] for row in page.results.table.selected] == ['kim']
+        with user:
+            page._refresh()
+        assert [row['run_id'] for row in page.results.table.selected] == ['kim']
+
+
+async def test_runs_of_several_tasks(state: GuiState):
+    """Прогоны двух задач: в файле поля обеих, выбор ни одной не запоминается."""
+    state.ai.save_task(AiTask(task_id='0000000b', prompt='Find the price'))
+    save_run(state, name='eve', task_id='0000000b', price='749 €')
+    export = ResultExport(service=state.ai, runs=[*state.ai.run_by_id.values()], selected_runs=[])
+    assert export.choice.columns[-2:] == ['found: account', 'found: price']
+    assert export._generate_file_name() == 'ai-automation.csv'
+    export.choice.columns = ['email']
+    export._remember()
+    assert not any(task.result_choice.columns for task in state.ai.task_by_id.values())
+
+
+@pytest.mark.parametrize(('name', 'file_format', 'file_name'), [
+    ('Sofas in Berlin', ResultFormat.EXCEL, 'sofas-in-berlin.xlsx'),
+    ('../<b>Кафе</b> №1', ResultFormat.JSON, 'b-кафе-b-1.json'),
+    ('', ResultFormat.CSV, 'ai-automation.csv'),
+    ('№', ResultFormat.LINES, 'ai-automation.txt'),
+])
+def test_name_of_file(state: GuiState, name: str, file_format: ResultFormat, file_name: str):
+    """Файл назван по задаче, и такое имя годится для любой системы."""
+    state.ai.task_by_id['0000000a'].name = name
+    export = ResultExport(service=state.ai, runs=[*state.ai.run_by_id.values()], selected_runs=[])
+    export.choice.file_format = file_format
+    assert export._generate_file_name() == file_name
+
+
+async def test_no_runs_no_export(state: GuiState):
+    """Когда показывать нечего, кнопка выключена."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        user.find(kind=ui.input, content='Search').type('nobody')
+        await user.should_see('No runs here yet.')
+        assert not find_button(user, 'Export…').enabled
+
+
+async def test_preview_shows_first_runs(state: GuiState):
+    """Под полями видно начало файла: первые три прогона, без паролей."""
+    save_run(state, name='eve')
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        user.find('Export…').click()
+        await user.should_see('Export the results')
+        user.find('JSON').click()
+        [preview] = [label for label in user.find(ui.label).elements if 'export-preview' in label.classes]
+    assert [record['password'] for record in json.loads(preview.text)] == ['••••••••'] * 3

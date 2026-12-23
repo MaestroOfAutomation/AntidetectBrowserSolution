@@ -1333,11 +1333,11 @@ class TaskForm:
                 self.source_field.render()
             self._add_run_rows()
 
-    def render_start(self, on_start: Callable[..., object]):
+    def render_start(self, on_start: Callable[..., object]) -> ui.element:
         """
         Add the bar that starts the task, with what the start leaves out or waits for.
         """
-        with ui.element('div').classes('start-bar'):
+        with ui.element('div').classes('start-bar') as bar:
             self.start_button = Buttons.primary(
                 'Start',
                 on_click=partial(on_start, is_trial=False),
@@ -1357,3 +1357,5 @@ class TaskForm:
         self._show_runs()
         self.show_download()
         background_tasks.create(self.show_sources())
+
+        return bar

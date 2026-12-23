@@ -113,6 +113,9 @@ success. A small Qwen model did it for $0.001 a run.
 that your task names. The rest of the page goes to the provider that you chose, and to nobody with a model on your
 computer. Paying by card is [not safe yet](#limits).
 
+**Share it.** One button gives a task to a colleague with all that it has learned, without your keys, proxies and
+accounts. The results go into Excel, CSV or JSON with the fields that you pick.
+
 **From your scripts too.** Playwright does what never changes, the AI does the rest in the same profile:
 
 ```python

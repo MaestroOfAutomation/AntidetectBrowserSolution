@@ -25,6 +25,7 @@ from antidetect.gui.task_form import TaskForm
 from antidetect.gui.task_list import TaskList
 from antidetect.gui.task_notices import TaskNotices
 from antidetect.gui.task_script import TaskScriptDialog
+from antidetect.gui.task_sharing import ShareDialog, ShareImportDialog
 from antidetect.gui.value_lists import ValueListsView
 from antidetect.gui.widgets import Buttons, ConfirmDialog, PropertySheet, Segments, Toast
 
@@ -55,6 +56,10 @@ class TasksPage:
         )
         self.message_field: MessageField | None = None
         self.script_dialog: TaskScriptDialog = TaskScriptDialog()
+        self.import_dialog: ShareImportDialog = ShareImportDialog(
+            service=self.service,
+            on_import=self.show_form,
+        )
         self.results: RunResults = RunResults(
             service=self.service,
             on_open=self.show_run,
@@ -216,6 +221,28 @@ class TasksPage:
         if self.form.task.task_id in self.service.task_by_id:
             self.task_id = self.form.task.task_id
 
+    def _share(self):
+        """
+        Ask what goes to another person with the shown task.
+        """
+        self._save_form()
+        task: AiTask = self.service.task_by_id[self.task_id]
+        ShareDialog(service=self.service, task=task).show()
+
+    def _add_form_buttons(self, start_bar: ui.element):
+        """
+        Add the buttons that share or delete a saved task, one without runs has no other place.
+        """
+        task: AiTask = self.service.task_by_id[self.task_id]
+        with start_bar:
+            ui.element('div').classes('space')
+            Buttons.default('Share…', on_click=self._share)
+            Buttons.icon(
+                icon='delete',
+                label='Delete the task…',
+                on_click=partial(self._ask_delete, task),
+            )
+
     def open_form(
         self,
         task: AiTask,
@@ -241,7 +268,9 @@ class TasksPage:
                     )
                 if task.notes:
                     self._add_notes(task)
-            self.form.render_start(self._start)
+            start_bar: ui.element = self.form.render_start(self._start)
+            if is_repeat:
+                self._add_form_buttons(start_bar)
         self.task_list.show(self.task_id)
 
     async def _show_new_ai(self):
@@ -284,10 +313,11 @@ class TasksPage:
             ui.menu_item(title, on_click=on_delete)
             ui.menu_item('Delete the task…', on_click=partial(self._ask_delete, task))
 
-    def _add_script_button(self):
+    def _add_task_buttons(self):
         """
-        Add the button that shows how a script starts the task.
+        Add the buttons that share the task and show how a script starts it.
         """
+        Buttons.default('Share…', on_click=self._share)
         Buttons.icon(
             icon='code',
             label='Start from a script',
@@ -504,7 +534,7 @@ class TasksPage:
             self.stop_button = Buttons.default('Stop all', on_click=self._stop_all)
             self.repeat_button = Buttons.default('', on_click=self._repeat_unsuccessful)
             Buttons.default('Repeat…', on_click=self._open_repeat)
-            self._add_script_button()
+            self._add_task_buttons()
             self._add_delete_menu(title='Delete these runs…', on_delete=self._ask_delete_batch)
 
     def _open_batch(self, batch_id: str):
@@ -557,7 +587,7 @@ class TasksPage:
             self._add_run_select()
             self.stop_button = Buttons.default('Stop', on_click=self._stop)
             Buttons.default('Repeat…', on_click=self._open_repeat)
-            self._add_script_button()
+            self._add_task_buttons()
             self._add_delete_menu(title='Delete this run', on_delete=self._delete_run)
 
     def _open_run(self, run_id: str):
@@ -685,6 +715,7 @@ class TasksPage:
             ui.label('AI automation').classes('page-title')
             self.tabs.render('tasks')
             ui.element('div').classes('space')
+            Buttons.default('Import automation…', on_click=self.import_dialog.show)
             Buttons.default('New task', on_click=self._open_new, icon='add')
         with ui.element('div').classes('tasks') as self.box_by_tab['tasks']:
             self.task_list.render()

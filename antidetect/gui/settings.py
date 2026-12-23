@@ -14,6 +14,7 @@ from antidetect.constants import APP_CONTROL_WARNING
 from antidetect.gui.ai_settings import AiSettings
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.browser_field import BrowserDownload
+from antidetect.gui.config_files import ConfigSection
 from antidetect.gui.constants import (
     ABS_UNSUPPORTED_HINT,
     API_GUIDE_URL,
@@ -67,6 +68,7 @@ class SettingsPage:
     def __init__(self, state: GuiState, api_port: int, api_token: str | None):
         self.state: GuiState = state
         self.ai_settings: AiSettings = AiSettings(state)
+        self.config_section: ConfigSection = ConfigSection(state)
         self.store: Store = state.manager.store
         self.installation: AbsInstallation = state.abs_installation
         self.api_port: int = api_port
@@ -599,6 +601,7 @@ class SettingsPage:
                 self._add_path_rows()
             self._add_behaviour_section()
             self.ai_settings.render()
+            self.config_section.render()
             self._add_api_section()
             self._add_folders_section()
             self._add_about_section()

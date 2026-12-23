@@ -159,7 +159,13 @@ class UpgradeCheck:
             for name in wheel.namelist():
                 content = wheel.read(name)
                 if '.dist-info/' in name or name == 'antidetect/__init__.py':
-                    content = content.replace(self.version.encode(), version.encode())
+                    # Requires-Dist: nicegui==4.1.0 — чужой номер, хоть он и бывает таким же.
+                    content = b''.join(
+                        line
+                        if line.startswith(b'Requires-Dist:')
+                        else line.replace(self.version.encode(), version.encode())
+                        for line in content.splitlines(keepends=True)
+                    )
                 copy.writestr(name.replace(self.version, version), content)
 
         return wheel_path

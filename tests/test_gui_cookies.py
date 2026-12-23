@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
-from nicegui.testing import User
+from nicegui.testing import User, UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 from patchright.async_api import Error as PlaywrightError
 
@@ -130,6 +130,11 @@ def find_button(user: User, title: str) -> ui.button:
     [button] = [element for element in user.find(ui.button).elements if element.text == title]
 
     return button
+
+
+def press_button(user: User, title: str):
+    """Нажать кнопку с этой надписью, а не первый элемент, где есть это слово."""
+    UserInteraction(user=user, elements={find_button(user, title)}, target=None).click()
 
 
 async def give_file(user: User, content: bytes):

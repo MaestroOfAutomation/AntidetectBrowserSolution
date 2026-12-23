@@ -1491,6 +1491,7 @@ class AiService:
                 'notes': saved.notes,
                 'path': saved.path,
                 'result_names': saved.result_names,
+                'result_choice': saved.result_choice,
                 'trusted_hosts': saved.trusted_hosts,
                 'planned': saved.planned,
                 'used_at': saved.used_at,

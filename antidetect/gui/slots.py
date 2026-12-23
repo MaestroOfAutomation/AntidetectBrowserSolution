@@ -657,8 +657,12 @@ PROXY_OPTION_SLOT = """
 """
 
 RESULT_BODY_SLOT = """
-<q-tr :props="props" class="result-row" tabindex="0" @click="() => $parent.$emit('open', props.row)"
+<q-tr :props="props" class="result-row" :class="{selected: props.selected}" tabindex="0"
+      @click="() => $parent.$emit('open', props.row)"
       @keydown.enter="() => $parent.$emit('open', props.row)">
+  <q-td class="q-table--col-auto-width" @click.stop @keydown.enter.stop>
+    <q-checkbox v-model="props.selected" :aria-label="'Select ' + props.row.profile"></q-checkbox>
+  </q-td>
   <q-td key="outcome" :props="props">
     <span :class="props.row.look" :title="props.row.reason">{{ props.row.outcome }}</span>
   </q-td>

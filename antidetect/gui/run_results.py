@@ -1,6 +1,3 @@
-import csv
-import io
-import re
 from collections.abc import Callable
 
 from nicegui import ui
@@ -17,12 +14,10 @@ from antidetect.gui.constants import (
     SECRET_DOTS,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.result_export import ResultExport
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.slots import RESULT_BODY_SLOT, RESULT_COLUMNS
 from antidetect.gui.widgets import Buttons, Segments
-
-# A page can put '=HYPERLINK(...)' into a result: a spreadsheet would run it. '+44 7911' is fine.
-FORMULA_PATTERN: re.Pattern = re.compile(r'[=@\t\r]|[+-](?![\d\s().-]*$)')
 
 
 class RunFilter:
@@ -93,6 +88,7 @@ class RunResults:
         self.cost_label: ui.label | None = None
         self.task_select: ui.select | None = None
         self.table: ui.table | None = None
+        self.export_button: ui.button | None = None
         self.empty_label: ui.label | None = None
 
     def _find_task_name(self, run: AiRun) -> str:
@@ -238,7 +234,14 @@ class RunResults:
         cost_usd: float = sum(run.cost_usd for run in shown_runs)
         cost_text: str = f'{ModelField.format_cost(cost_usd)} for the AI' if cost_usd else ''
         self.cost_label.set_text(cost_text)
-        self.table.update_rows(rows)
+        shown_ids: set[str] = {run.run_id for run in shown_runs}
+        self.table.selected = [
+            {'run_id': row['run_id']}
+            for row in self.table.selected
+            if row['run_id'] in shown_ids
+        ]
+        self.table.rows = rows
+        self._show_selection()
         self.table.set_visibility(bool(rows))
         self.empty_label.set_visibility(not rows)
 
@@ -280,77 +283,31 @@ class RunResults:
         if run:
             self.on_open(run)
 
-    @staticmethod
-    def _escape(text: str) -> str:
+    def _list_selected(self) -> list[AiRun]:
         """
-        Keep a text from being a formula: '=1+1' -> "'=1+1".
+        Return the runs of the selected rows.
         """
-        return f"'{text}" if FORMULA_PATTERN.match(text) else text
+        selected_ids: set[str] = {row['run_id'] for row in self.table.selected}
 
-    @staticmethod
-    def _generate_csv_line(run: AiRun) -> dict[str, str]:
-        """
-        Generate the cells of a run by their columns.
-        """
-        outcome: dict[str, str] = {
-            'started': f'{run.created_at.astimezone():%Y-%m-%d %H:%M:%S}',
-            'outcome': run.verdict or run.status,
-            'reason': run.verdict_reason,
-            'task': run.entries[0].text,
-            'profile': run.profile_name,
-        }
-        about: dict[str, str] = {
-            'phone numbers': ', '.join(number.phone for number in run.numbers),
-            'ip': run.exit_ip,
-            'place': run.exit_place,
-            'browser': run.browser,
-            'ai': f'{run.source_name} {run.model}',
-            'cost': f'{run.cost_usd:.4f}',
-            'seconds': f'{run.duration_s:.0f}',
-        }
-        # Trap: a value of a task can have the name of a column, '{cost}'.
-        text_by_column: dict[str, str] = {
-            f'value: {name}' if name in outcome | about else name: text
-            for name, text in run.text_by_name.items()
-        }
+        return [run for run in self._list_shown() if run.run_id in selected_ids]
 
-        return (
-            outcome
-            | text_by_column
-            | {f'found: {name}': text for name, text in run.result_by_name.items()}
-            | about
-        )
+    def _show_selection(self):
+        """
+        Show on the button how many runs it exports.
+        """
+        count: int = len(self.table.selected)
+        self.export_button.set_text(f'Export {count}…' if count else 'Export…')
+        self.export_button.set_enabled(bool(self.table.rows))
 
-    def generate_csv(self, runs: list[AiRun]) -> str:
+    def _export(self):
         """
-        Generate a table with a column for each value and each thing found.
+        Ask which fields of the runs go into a file.
         """
-        lines: list[dict[str, str]] = [
-            self._generate_csv_line(run)
-            for run in runs
-        ]
-        names: list[str] = [name for line in lines for name in line]
-        columns: list[str] = list(dict.fromkeys(names))
-        output: io.StringIO = io.StringIO()
-        writer: csv.DictWriter = csv.DictWriter(output, fieldnames=columns, restval='')
-        writer.writeheader()
-        writer.writerows(
-            {name: self._escape(text) for name, text in line.items()}
-            for line in lines
-        )
-
-        return output.getvalue()
-
-    def _download(self):
-        """
-        Give the shown runs to the person as a table.
-        """
-        # Excel reads UTF-8 only with this mark.
-        ui.download.content(
-            f'\ufeff{self.generate_csv(self._list_shown())}',
-            filename='ai-automation.csv',
-            media_type='text/csv',
-        )
+        ResultExport(
+            service=self.service,
+            runs=self._list_shown(),
+            selected_runs=self._list_selected(),
+        ).show()
 
     def render(self):
         """
@@ -374,15 +331,17 @@ class RunResults:
                 )
                 search_input.props('outlined dense clearable debounce=300').classes('search')
                 search_input.props['aria-label'] = 'Search the results'
-                save_button: ui.button = Buttons.default('Save as CSV', on_click=self._download)
-                save_button.props['title'] = 'The file has the passwords in plain text'
+                self.export_button = Buttons.default('Export…', on_click=self._export)
         self.table = ui.table(
             columns=RESULT_COLUMNS,
             rows=[],
             row_key='run_id',
+            selection='multiple',
+            on_select=self._show_selection,
             pagination={'rowsPerPage': 0, 'sortBy': 'started', 'descending': True},
         )
-        self.table.props('flat hide-bottom binary-state-sort').classes('ledger results')
+        self.table.props('flat hide-bottom hide-selected-banner binary-state-sort')
+        self.table.classes('ledger results')
         self.table.add_slot('body', RESULT_BODY_SLOT)
         self.table.on('open', self._open, args=['run_id'])
         self.empty_label = ui.label('No runs here yet.').classes('empty muted')

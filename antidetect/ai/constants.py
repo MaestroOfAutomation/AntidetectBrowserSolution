@@ -562,6 +562,8 @@ CLOSED_BROWSER_TEXT = 'Target page, context or browser has been closed'
 AI_LISTS_DIR = 'lists'
 SITES_FILE = 'sites.json'
 TALK_FILE = 'talk.jsonl'
+# Trap: a task has a folder with its id as the name, '../x' would leave the data folder.
+TASK_ID_PATTERN: re.Pattern = re.compile(r'[0-9a-f]{8}')
 # A list is a file: its name must work on every system.
 LIST_NAME_PATTERN: re.Pattern = re.compile(r'\w(?:[\w \-]{0,58}[\w\-])?')
 # Windows opens a device in place of a file with such a name, 'con.txt' too.
@@ -580,4 +582,72 @@ NEW_PROFILE_LIMIT = 500
 PASTED_CELL_PATTERN: re.Pattern = re.compile(
     r'(?:"(?P<quoted>(?:[^"]|"")*)"(?=[\t\r\n]|$)|(?P<plain>[^\t\r\n]*))'
     r'(?P<end>\t|\r\n|\r|\n|$)',
+)
+
+# Fields of a task that mean the same to another person: no profiles, trusted sites or typed texts.
+SHARED_TASK_FIELDS: frozenset[str] = frozenset({
+    'name',
+    'prompt',
+    'uses_new_profiles',
+    'new_profiles',
+    'source_by_name',
+    'model',
+    'parallel',
+    'is_headless',
+    'after_run',
+    'notes',
+    'path',
+    'result_names',
+    'result_choice',
+    'number',
+    'plan',
+})
+SHARED_TASK_PREFIX = 'abs-automation:'
+# No proxy has this id: a start asks the other person for one and does not use their own IP.
+SHARED_PROXY_ID = 'of-another-person'
+
+VALUE_COLUMN_PREFIX = 'value: '
+FOUND_COLUMN_PREFIX = 'found: '
+EXCEL_PART_BY_NAME: dict[str, str] = {
+    '[Content_Types].xml': (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" '
+        'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/'
+        'vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/'
+        'vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        '</Types>'
+    ),
+    '_rels/.rels': (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Target="xl/workbook.xml" Type="http://schemas.openxmlformats.org/'
+        'officeDocument/2006/relationships/officeDocument"/>'
+        '</Relationships>'
+    ),
+    'xl/workbook.xml': (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<sheets><sheet name="Results" sheetId="1" r:id="rId1"/></sheets>'
+        '</workbook>'
+    ),
+    'xl/_rels/workbook.xml.rels': (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Target="worksheets/sheet1.xml" Type="http://'
+        'schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"/>'
+        '</Relationships>'
+    ),
+}
+EXCEL_SHEET = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    '<sheetViews><sheetView workbookViewId="0">'
+    '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
+    '</sheetView></sheetViews>'
+    '<cols>{widths}</cols><sheetData>{lines}</sheetData>'
+    '</worksheet>'
 )

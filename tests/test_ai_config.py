@@ -1,0 +1,273 @@
+"""Перенос настроек на другой компьютер: что уходит в файл, что он меняет на новом месте и что ничего не стирает."""
+
+import json
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+import antidetect
+from antidetect.ai.config_files import ConfigFiles, ConfigFormatError
+from antidetect.ai.structures import (
+    AiRun,
+    AiTask,
+    EntryKind,
+    NewProfiles,
+    RunEntry,
+    RunStatus,
+    StartPlan,
+    ValueKind,
+    ValueSource,
+)
+from antidetect.gui.state import GuiState
+from antidetect.manager import ProfileManager
+from antidetect.structures import AiSource, BrowserKind, Profile, ProxyEntry, utc_now
+from tests.test_extensions import MANIFEST, open_wallet
+
+SECRET = 'Kq7-secret'
+PROXY_URL = f'socks5://ann:{SECRET}@203.0.113.7:1080'
+
+
+def make_app(folder: Path) -> GuiState:
+    """Приложение с пустой папкой данных."""
+    return GuiState(ProfileManager(folder))
+
+
+@pytest.fixture
+def old(tmp_path: Path) -> GuiState:
+    """Приложение, которое переезжает: ключи, прокси, задача с расписанием, список, заметки и расширение."""
+    state = make_app(tmp_path / 'old')
+    store = state.manager.store
+    store.save_settings(store.settings.model_copy(update={
+        'ai_rules': 'Never subscribe',
+        'five_sim_key': 'sim-key',
+        'chrome_path': '/opt/chrome',
+        'restore_tabs': False,
+    }))
+    store.take_proxies([ProxyEntry(proxy_id='proxy-old', url=PROXY_URL, tags=['shop'])])
+    store.save_profile(Profile(profile_id='p1', name='Private name'))
+    state.ai.save_source(AiSource(source_id='ai-old', name='OpenRouter', url='https://ai.example/v1', key='sk-old', model='small'))
+    state.ai.save_form(AiTask(
+        task_id='0000000a',
+        prompt='Sign up with {email}',
+        source_id='ai-old',
+        model='small',
+        uses_new_profiles=True,
+        new_profiles=NewProfiles(count=2, proxy='proxy-old'),
+        source_by_name={'email': ValueSource(kind=ValueKind.LIST, list_name='emails')},
+        plan=StartPlan(week_days=[0, 1, 2, 3, 4, 5, 6]),
+    ))
+    state.ai._save_run(make_run(task_id='0000000a', result_by_name={'account': 'Private result'}))
+    state.ai.lists.save(list_name='emails', lines=['ann@mail.example', 'bob@mail.example'])
+    state.ai.sites.save(host='shop.example', text='Close the cookie window first')
+    ConfigFiles(state.ai).catalog.install(package=open_wallet(), is_shared=True)
+
+    return state
+
+
+@pytest.fixture
+def new(tmp_path: Path) -> GuiState:
+    """Приложение на новом компьютере."""
+    return make_app(tmp_path / 'new')
+
+
+def make_run(**changes) -> AiRun:
+    """Прогон, который закончился."""
+    fields = {
+        'task_id': '0000000b',
+        'profile_id': 'p1',
+        'profile_name': 'Private name',
+        'model': 'small',
+        'status': RunStatus.DONE,
+        'entries': [RunEntry(kind=EntryKind.PERSON, text='Sign up with {email}')],
+    }
+
+    return AiRun(**(fields | changes))
+
+
+async def export(state: GuiState) -> bytes:
+    """Файл, который сохранил человек."""
+    exported = await ConfigFiles(state.ai).export()
+    assert exported.problems == []
+
+    return exported.text.encode()
+
+
+async def move(content: bytes, state: GuiState, keeps_plans: bool = False) -> Path:
+    """Импорт файла, ответ: где лежит копия прежнего."""
+    files = ConfigFiles(state.ai)
+    imported = await files.take(config=files.parse(content), keeps_plans=keeps_plans)
+    assert imported.problems == []
+
+    return imported.backup_path
+
+
+async def test_everything_comes_to_new_computer(old: GuiState, new: GuiState):
+    """На новом компьютере те же настройки, ключи, прокси, задача, список, заметки и расширение, и после перезапуска тоже."""
+    await move(await export(old), new)
+    state = make_app(new.manager.store.data_path)
+    settings = state.manager.store.settings
+    assert (settings.ai_rules, settings.five_sim_key, settings.restore_tabs) == ('Never subscribe', 'sim-key', False)
+    [source] = settings.ai_sources
+    assert (source.name, source.key) == ('OpenRouter', 'sk-old')
+    [entry] = state.manager.store.list_proxies()
+    assert (entry.url, entry.tags) == (PROXY_URL, ['shop'])
+    [task] = state.ai.list_tasks()
+    assert (task.prompt, task.source_id, task.new_profiles.proxy) == ('Sign up with {email}', source.source_id, entry.proxy_id)
+    assert state.ai.lists.read('emails') == ['ann@mail.example', 'bob@mail.example']
+    assert state.ai.sites.find_text('shop.example') == 'Close the cookie window first'
+    [extension] = ConfigFiles(state.ai).catalog.list_extensions()
+    assert (extension.title, extension.is_shared) == (MANIFEST['name'], True)
+
+
+async def test_profiles_and_runs_stay(old: GuiState, new: GuiState):
+    """Профили, прогоны и пути этого компьютера в файл не попадают."""
+    content = await export(old)
+    assert b'Private' not in content
+    assert b'/opt/chrome' not in content
+    await move(content, new)
+    assert not new.manager.store.profile_by_id
+    assert not new.ai.run_by_id
+
+
+@pytest.mark.parametrize('is_chosen', [True, False])
+async def test_browser_goes_only_when_chosen(old: GuiState, new: GuiState, is_chosen: bool):
+    """Браузер для новых профилей переезжает, только если его выбрал человек, а не приложение."""
+    for state, browser, was_chosen in ((old, BrowserKind.CHROMIUM, is_chosen), (new, BrowserKind.ABS, True)):
+        store = state.manager.store
+        store.save_settings(store.settings.model_copy(update={'default_browser': browser, 'is_browser_chosen': was_chosen}))
+    await move(await export(old), new)
+    settings = new.manager.store.settings
+    assert settings.default_browser is (BrowserKind.CHROMIUM if is_chosen else BrowserKind.ABS)
+    assert settings.is_browser_chosen
+
+
+async def test_import_deletes_nothing(old: GuiState, new: GuiState):
+    """Свои прокси, ключи, задачи, строки и заметки нового компьютера остаются, пустые поля файла их не стирают."""
+    store = old.manager.store
+    store.save_settings(store.settings.model_copy(update={'five_sim_key': '', 'ai_rules': ''}))
+    store = new.manager.store
+    store.save_settings(store.settings.model_copy(update={'five_sim_key': 'my-key', 'ai_rules': 'My rule'}))
+    store.take_proxies([ProxyEntry(proxy_id='mine', url='socks5://203.0.113.8:1080')])
+    new.ai.save_source(AiSource(source_id='my-ai', name='Mine', url='https://my.example/v1', key='sk-my', model='big'))
+    new.ai.save_task(AiTask(task_id='0000000c', prompt='My task'))
+    new.ai.lists.save(list_name='emails', lines=['my@mail.example', 'ann@mail.example'])
+    await move(await export(old), new)
+    assert (store.settings.five_sim_key, store.settings.ai_rules) == ('my-key', 'My rule')
+    assert {entry.proxy_id for entry in store.list_proxies()} == {'mine', 'proxy-old'}
+    assert {source.name for source in store.settings.ai_sources} == {'Mine', 'OpenRouter'}
+    assert {task.prompt for task in new.ai.list_tasks()} == {'My task', 'Sign up with {email}'}
+    assert new.ai.lists.read('emails') == ['my@mail.example', 'ann@mail.example', 'bob@mail.example']
+
+
+async def test_known_proxy_and_ai_are_not_doubled(old: GuiState, new: GuiState):
+    """Тот же прокси и тот же ключ уже есть под другими id: второй копии нет, задача смотрит на здешние."""
+    new.manager.store.take_proxies([ProxyEntry(proxy_id='mine', url=PROXY_URL, throwaway=True)])
+    new.ai.save_source(AiSource(source_id='my-ai', name='Mine', url='https://ai.example/v1', key='sk-old', model='big'))
+    await move(await export(old), new)
+    [entry] = new.manager.store.list_proxies()
+    assert (entry.proxy_id, entry.throwaway) == ('mine', False)
+    [source] = new.manager.store.settings.ai_sources
+    assert (source.source_id, source.model) == ('my-ai', 'big')
+    [task] = new.ai.list_tasks()
+    assert (task.new_profiles.proxy, task.source_id) == ('mine', 'my-ai')
+
+
+async def test_second_import_brings_changes(old: GuiState, new: GuiState):
+    """Импорт того же компьютера ещё раз: двойников нет, правка задачи и заметок пришла."""
+    await move(await export(old), new)
+    task = old.ai.task_by_id['0000000a']
+    task.prompt = 'Sign up with {email} again'
+    old.ai.save_task(task)
+    old.ai.sites.save(host='shop.example', text='No cookie window any more')
+    await move(await export(old), new)
+    assert [task.prompt for task in new.ai.list_tasks()] == ['Sign up with {email} again']
+    assert new.ai.sites.find_text('shop.example') == 'No cookie window any more'
+    assert len(new.manager.store.list_proxies()) == 1
+    assert len(ConfigFiles(new.ai).catalog.list_extensions()) == 1
+
+
+async def test_later_notes_of_this_computer_stay(old: GuiState, new: GuiState):
+    """Заметки о сайте, записанные здесь позже, файл не заменяет старыми."""
+    content = await export(old)
+    new.ai.sites.save(host='shop.example', text='Fresh')
+    new.ai.sites.notes_by_host['shop.example'].updated_at = utc_now() + timedelta(minutes=1)
+    await move(content, new)
+    assert new.ai.sites.find_text('shop.example') == 'Fresh'
+
+
+async def test_used_lines_do_not_come_back(old: GuiState, new: GuiState):
+    """Почту, с которой здесь уже прошёл прогон, повторный импорт в список не возвращает."""
+    content = await export(old)
+    await move(content, new)
+    new.ai._save_run(make_run(task_id='0000000a', line_by_list={'emails': 'ann@mail.example'}))
+    new.ai.lists.save(list_name='emails', lines=['bob@mail.example'])
+    await move(content, new)
+    assert new.ai.lists.read('emails') == ['bob@mail.example']
+
+
+@pytest.mark.parametrize('keeps_plans', [True, False])
+async def test_schedule_only_when_asked(old: GuiState, new: GuiState, keeps_plans: bool):
+    """Задача по расписанию не стартует на двух компьютерах сразу, пока человек не попросит."""
+    await move(await export(old), new, keeps_plans=keeps_plans)
+    [task] = new.ai.list_tasks()
+    assert bool(task.plan.week_days) is keeps_plans
+    assert (task.planned.next_at is not None) is keeps_plans
+
+
+async def test_backup_brings_old_settings_back(old: GuiState, new: GuiState):
+    """До импорта прежнее ложится в копию, и импорт копии возвращает настройки."""
+    store = new.manager.store
+    store.save_settings(store.settings.model_copy(update={'ai_rules': 'My rule'}))
+    backup_path = await move(await export(old), new)
+    assert store.settings.ai_rules == 'Never subscribe'
+    assert backup_path.parent == store.data_path / 'backups'
+    await move(backup_path.read_bytes(), new)
+    assert store.settings.ai_rules == 'My rule'
+
+
+async def test_broken_extension_and_list_are_named(old: GuiState):
+    """Что не прочиталось, названо человеку, остальное в файле есть."""
+    files = ConfigFiles(old.ai)
+    [extension] = files.catalog.list_extensions()
+    (extension.path / 'manifest.json').write_text('{', encoding='utf-8')
+    (old.ai.lists.folder / 'old.txt').write_bytes(b'\xff\xfe\xfd')
+    exported = await files.export()
+    assert any('old' in problem for problem in exported.problems)
+    assert files.parse(exported.text.encode()).tasks
+
+
+def change_file(content: bytes, **changes) -> bytes:
+    """Файл с другими полями."""
+    return json.dumps(json.loads(content) | changes).encode()
+
+
+@pytest.mark.parametrize(('changes', 'reason'), [
+    ({'kind': 'other'}, 'not a file of Settings'),
+    ({'kind': 'abs-automation'}, 'one automation'),
+    ({'version': '99.0.0'}, 'from version 99.0.0: update the app'),
+    ({'proxies': [{'url': f'nonsense {SECRET}'}]}, 'damaged'),
+    ({'tasks': [{'task_id': '../../x', 'prompt': 'Hi'}]}, 'damaged'),
+    ({'settings': {'ai_sources': SECRET}}, 'damaged'),
+])
+async def test_wrong_file_changes_nothing(old: GuiState, new: GuiState, changes: dict, reason: str):
+    """Чужой, новый или битый файл назван словами до любых изменений, паролей в ответе нет."""
+    content = change_file(await export(old), **changes)
+    with pytest.raises(ConfigFormatError, match=reason) as caught:
+        ConfigFiles(new.ai).parse(content)
+    assert SECRET not in str(caught.value)
+    assert caught.value.__cause__ is None
+    assert not new.ai.list_tasks()
+
+
+@pytest.mark.parametrize('content', [b'', b'\xff\xfe', b'[]', b'name,email\r\n'])
+def test_file_that_is_no_export(new: GuiState, content: bytes):
+    """Любой другой файл отвечает одной понятной фразой."""
+    with pytest.raises(ConfigFormatError, match='not a file of Settings'):
+        ConfigFiles(new.ai).parse(content)
+
+
+async def test_file_says_its_version(old: GuiState):
+    """В файле есть вид и версия: по ним его узнают следующие версии."""
+    head = json.loads(await export(old))
+    assert (head['kind'], head['version']) == ('abs-config', antidetect.__version__)

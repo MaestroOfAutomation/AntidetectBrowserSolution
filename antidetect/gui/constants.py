@@ -1,4 +1,11 @@
-from antidetect.ai.structures import AfterRun, RunStatus, TalkKind, ValueKind, Verdict
+from antidetect.ai.structures import (
+    AfterRun,
+    ResultFormat,
+    RunStatus,
+    TalkKind,
+    ValueKind,
+    Verdict,
+)
 from antidetect.constants import (
     EXTENSION_PROXY_PERMISSION,
     EXTENSION_WEBRTC_PERMISSION,
@@ -1071,6 +1078,72 @@ FILE_DROP_HANDLER = """(event) => {
 }"""
 FILE_PICK_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.pickFiles()'
 
+CONFIG_TEXT = (
+    'Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it '
+    'in the app on another computer. The profiles and the runs of the tasks stay here.'
+)
+CONFIG_SECRET_TEXT = (
+    'The file has your passwords and keys in plain text: delete it after the import.'
+)
+CONFIG_FILE_SIZE_LIMIT = 500_000_000
+CONFIG_FILE_SIZE_ERROR = 'The file is over 500 MB: this is no export of the app.'
+CONFIG_IMPORT_TEXT = (
+    'Import only a file that you have exported yourself. Its settings replace those here, the rest '
+    'is added. Proxies and tasks that you have imported from the same computer before are replaced.'
+)
+CONFIG_PLANS_TITLE = 'Start the tasks by their schedule on this computer too'
+CONFIG_PROFILES_TEXT = 'Choose profiles of this computer in these tasks: {titles}.'
+CONFIG_BACKUP_TEXT = 'What was here before is in {path}, you can import it too.'
+SHARE_TEXT = (
+    'Another person adds it with «Import automation…» and gets the same task. Your keys, proxies '
+    'and profiles stay here.'
+)
+SHARE_EXPERIENCE_HINT = (
+    'Your rules for all tasks, what the AI remembers about the task and its sites, and the steps '
+    'of the last good run.'
+)
+SHARE_VALUES_TITLE = 'With its values and lists: {names}'
+SHARE_VALUES_WARNING = 'Accounts and passwords in them go to the other person too.'
+SHARE_PREVIEW_TEXT = 'This is what the other person reads:'
+SHARE_LONG_CODE_TEXT = (
+    'Download the file and send it: this one has {count} letters, many messengers cut such a text.'
+)
+# Trap: Telegram splits a text over 4096 letters into two messages, 'abs-aut…' and '…x4Kz'.
+SHARE_CODE_LIMIT = 4000
+SHARED_TASK_PLACEHOLDER = 'Paste the automation here: abs-automation:…'
+SHARED_TASK_WARNING = (
+    'Import it only from a person you trust: the AI does what this text says, with your values.'
+)
+SHARED_TASK_SIZE_LIMIT = 20_000_000
+SHARED_TASK_SIZE_ERROR = 'The file is over 20 MB: this is no automation.'
+RESULT_FORMAT_TITLES: dict[ResultFormat, str] = {
+    ResultFormat.CSV: 'CSV',
+    ResultFormat.EXCEL: 'Excel',
+    ResultFormat.JSON: 'JSON',
+    ResultFormat.LINES: 'Lines',
+}
+RESULT_FORMAT_HINT_BY_NAME: dict[ResultFormat, str] = {
+    ResultFormat.CSV: 'A table for any program, with commas between the cells.',
+    ResultFormat.EXCEL: 'For Excel, Numbers and Google Sheets. Long numbers stay as they are.',
+    ResultFormat.JSON: 'For a script, one object per run.',
+    ResultFormat.LINES: 'One run per line without titles, such as email:password.',
+}
+RESULT_MEDIA_TYPE_BY_FORMAT: dict[ResultFormat, str] = {
+    ResultFormat.CSV: 'text/csv',
+    ResultFormat.EXCEL: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ResultFormat.JSON: 'application/json',
+    ResultFormat.LINES: 'text/plain',
+}
+RESULT_SEPARATOR_TITLES: dict[str, str] = {
+    ':': ':',
+    ';': ';',
+    ',': ',',
+    '|': '|',
+    '\t': 'Tab',
+}
+RESULT_FIELDS_HINT = 'They go into the file in the order in which you press them.'
+RESULT_ROWS_HINT = 'Select runs in the table to export only these.'
+RESULT_SECRET_TEXT = 'The file has the passwords in plain text.'
 EXTENSION_FILE_SIZE_LIMIT = 100_000_000
 EXTENSION_FILE_SIZE_ERROR = 'The file is over 100 MB. Unpack it and write the path of its folder.'
 EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: write its path or drop a .zip of it.'

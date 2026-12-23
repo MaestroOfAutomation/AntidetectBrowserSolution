@@ -280,11 +280,14 @@ class TasksCheck:
         await page.get_by_role('button', name='Results', exact=True).click()
         await order_cell.wait_for()
         await page.screenshot(path=self.out_path / 'results.png')
+        await page.get_by_role('button', name='Export…').click()
+        await page.get_by_role('button', name='All fields', exact=True).click()
         async with page.expect_download() as download_info:
-            await page.get_by_role('button', name='Save as CSV').click()
+            await page.get_by_role('button', name='Download', exact=True).click()
         download = await download_info.value
         csv_path = self.out_path / 'ai-automation.csv'
         await download.save_as(csv_path)
+        await page.get_by_role('button', name='Close', exact=True).click()
         with csv_path.open(encoding='utf-8-sig', newline='') as csv_file:
             rows = list(csv.DictReader(csv_file))
         order_by_email = {row['email']: row['found: order number'] for row in rows}

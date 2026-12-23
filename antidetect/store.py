@@ -602,14 +602,22 @@ class Store:
                 self._back_up(records=records, old_version=saved_version)
             self._save_version(is_announced=not records)
 
+    @classmethod
+    def is_newer(cls, version: str) -> bool:
+        """
+        Check if a version of the app is newer than the running one.
+        """
+        current: tuple[int, ...] = cls._parse_version(antidetect.__version__)
+
+        return cls._parse_version(version) > current
+
     def find_newer_version(self) -> str | None:
         """
         Return the version that has opened the folder when it is newer than the running one.
         """
         version: str = self._load_version().version
-        current: tuple[int, ...] = self._parse_version(antidetect.__version__)
 
-        return version if self._parse_version(version) > current else None
+        return version if self.is_newer(version) else None
 
     def is_updated(self) -> bool:
         """
@@ -1259,6 +1267,29 @@ class Store:
             pasted=[PastedProxy(proxy) for proxy in proxies],
             tags=tags,
         )
+
+    def take_proxies(self, entries: list[ProxyEntry]) -> dict[str, str]:
+        """
+        Save the proxies of another computer and return the id that each has here.
+        """
+        id_by_id: dict[str, str] = {}
+        with self._change_proxies():
+            id_by_proxy: dict[Proxy, str] = {
+                self.parse_proxy(entry): entry.proxy_id
+                for entry in self.proxy_by_id.values()
+            }
+            for entry in entries:
+                known_id: str = id_by_proxy.setdefault(
+                    self.parse_proxy(entry),
+                    entry.proxy_id,
+                )
+                id_by_id[entry.proxy_id] = known_id
+                if known_id == entry.proxy_id:
+                    self.proxy_by_id[known_id] = entry
+                else:
+                    self.proxy_by_id[known_id].throwaway = False
+
+        return id_by_id
 
     def update_proxy(self, proxy_id: str, changes: dict) -> ProxyEntry:
         """
