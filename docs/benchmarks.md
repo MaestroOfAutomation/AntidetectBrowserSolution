@@ -36,6 +36,28 @@ gives, a device of its own per profile, shows when a site compares profiles: see
 [abs or Google Chrome](abs.md#abs-or-google-chrome). How abs does with a device of another OS:
 [Other devices](#other-devices).
 
+## On Windows
+
+A desktop PC with Windows 11 and an RTX 4060, abs 159.0.8154.113-3 and Google Chrome from one IP without a proxy, one
+visit to each site, December 2026. abs ran twice, with this PC and with the device `windows-rtx-3060`:
+
+| Site | Google Chrome, abs as this PC, abs as a PC with an RTX 3060 |
+|---|---|
+| bot.sannysoft.com, Brotector, Selenium Detector | ✅ 0 fail |
+| CreepJS | ✅ 0 % headless, 0 % stealth |
+| rebrowser bot-detector | ✅ 0 red |
+| BrowserScan, Pixelscan | ✅ normal, consistent and human; 90 % in the fingerprint of BrowserScan |
+| deviceandbrowserinfo.com, iphey.com | ✅ human, trustworthy |
+| bot.incolumitas.com | ✅ 35 of 36 |
+| fingerprint-scan.com | ✅ person, score 16 |
+| Cloudflare, DataDome, Akamai, HUMAN, AWS WAF | ✅ passed |
+
+Fingerprint Pro found no bot, no tampering and no antidetect browser in 14 visits, and gave Google Chrome and abs the
+same suspect score. It told PCs apart by the number of threads, not by the graphics card, see
+[Links between profiles](abs.md#links-between-profiles).
+
+Not measured: AMD and Intel graphics cards, laptops, other Windows PCs.
+
 ## Other devices
 
 The table above has abs with the device of that Mac. abs 159.0.8154.113 without a window, on the same Mac in
@@ -54,7 +76,7 @@ December 2026:
 <sub>\* In four of five runs. In the full run its test of the network delay, `connectionRTT`, failed too. As a Mac and
 as a Windows PC it passed five of five.</sub>
 
-Fingerprint Pro usually sees no tampering: in five of six Windows profiles made by the app and in the Linux one. We picked
+On a Mac Fingerprint Pro usually sees no tampering: in five of six Windows profiles made by the app and in the Linux one. We picked
 the sixth because it scored high before. It was flagged with canvas noise and passed without it.
 The picture comes with the fingerprint, so **New fingerprint** gives another one.
 

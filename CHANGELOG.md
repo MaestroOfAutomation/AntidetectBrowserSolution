@@ -3,6 +3,37 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [4.0.0] - 2026-12-23
+
+### Added
+
+- **abs on Windows 11.** The app downloads it with the first profile, for PCs with an x64 processor. It needs abs
+  159.0.8154.113-3. Without a choice of your own in **Settings** new profiles start on it. Profiles on Google Chrome or
+  Chromium stay there.
+- **Another PC for each profile on Windows.** A new profile shows a PC close to yours: a graphics card of the same vendor and
+  not a newer one, other cores and memory. On one IP it takes another number of cores first. **Change device** picks
+  another PC or your own.
+- Voices, microphone and speakers of a Windows profile follow its language on Windows too.
+- **New IP** beside the IP in the table of profiles, for each profile whose proxy can change it. An open profile takes the
+  new IP after a restart, its row has the button for it.
+- A warning when a site can tell the chosen device from your PC, in the profile and at each start.
+- A warning when Smart App Control of Windows is on, in `install.ps1`, in **Settings** and in `antidetect abs install`. It can
+  block the app and abs, they have no signature.
+
+### Changed
+
+- On Windows the app offers no macOS and Linux devices: sites see through them there. A script that takes one gets a
+  warning.
+- `antidetect create --proxy` and the library save the proxy before a new profile, so its device is one that is free on
+  this proxy.
+
+### Limits
+
+- On Windows abs was checked on one desktop PC with an NVIDIA card, not on AMD and Intel cards, not on laptops and not with
+  Smart App Control on.
+- A PC has few numbers of cores to show, five with an RTX 4060. On one IP Fingerprint Pro usually takes profiles with
+  the same number for one visitor: give more profiles a proxy each.
+
 ## [3.3.0] - 2026-12-23
 
 ### Added

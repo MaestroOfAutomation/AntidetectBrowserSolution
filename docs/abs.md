@@ -324,7 +324,13 @@ browser, Chromium of patchright, is there for servers.
 ## Limits
 
 - The OS of your computer is the safest choice. abs passes all 14 [detector sites](benchmarks.md) as a Mac, as a
-  Windows PC and as a Linux PC on a Mac. As a Linux PC bot.incolumitas.com failed it in one of five runs.
+  Windows PC and as a Linux PC on a Mac. As a Linux PC bot.incolumitas.com failed it in one of five runs. On
+  Windows 11 it got the [verdicts of Google Chrome](benchmarks.md#on-windows).
+- On Windows take only Windows devices. Sites see through a macOS or a Linux one there: a macOS profile has no WebGPU
+  and the audio sums of Windows, a Linux one has the font Segoe UI. The app does not offer them, a script gets a warning.
+- On Windows your graphics card draws for the one that the profile names. A site that measures the speed of the card, or
+  how many workers run at once, can find less than an RTX 4090 with 32 threads has.
+- On Windows abs was checked on one desktop PC with an NVIDIA card. AMD and Intel cards and laptops were not.
 - Another OS than yours also shows to some sites in the TCP/IP of the connection. Behind a proxy, sites
   see the TCP/IP of the proxy server.
 - macOS draws the text of a Windows profile, so its canvas picture is not the one of a Windows PC. The box of a letter
@@ -333,13 +339,13 @@ browser, Chromium of patchright, is there for servers.
 - A Windows or Linux profile still runs on the processor of your Mac: a function can call itself 12 to 25 % fewer times
   than in Chrome on a PC, and a few colors of a canvas differ by one step.
 - Bot protections judge the IP address as well as the browser: abs does not repair a bad proxy.
-- On one IP Fingerprint Pro usually takes macOS profiles with the same number of cores for one visitor. A Mac has
-  one to four numbers to show: take Windows or Linux devices for more, or an exit IP for each profile, see
-  [Links between profiles](#links-between-profiles).
+- On one IP Fingerprint Pro usually takes profiles with the same number of cores for one visitor. A Mac has one to
+  four numbers to show, take Windows or Linux devices there for more. A Windows PC with an RTX 4060 has five. An exit
+  IP for each profile helps on both, see [Links between profiles](#links-between-profiles).
 - Pages run as fast as in Chrome: Speedometer 3.1 gives 55 in a Windows profile and 54 in Chrome. Only WebAssembly
   with relaxed SIMD dot products takes a third to a half longer in a Windows or Linux profile: abs computes them as
   an x86 processor does.
-- In a window all macOS profiles share your real display.
+- In a window all macOS profiles share your real display. On Windows all profiles do, also without a window.
 - A window of a Windows or Linux profile is never larger than the screen of the profile: on a bigger monitor the
   green button and stretching by hand stop there. Full screen fills the monitor, and a page sees the size of the
   monitor then. When the screen of the profile is larger than your monitor, a popup stops at the edge of the
@@ -347,7 +353,7 @@ browser, Chromium of patchright, is there for servers.
 - A site can offer to bind a login to the browser. abs answers only with
   [`bound_keys`](#logins-bound-to-the-browser-experimental), and the key then lies unencrypted in the
   profile folder.
-- The component updater, which brings Widevine and certificate lists, tells the update server of Google that it
+- On a Mac the component updater, which brings Widevine and certificate lists, tells the update server of Google that it
   runs on a Mac with an Apple processor, also in a Windows or Linux profile: the server picks the files by that.
   The memory and the version of macOS in the request are those of the profile. Sites do not see this request.
 - Speech recognition gives no text: the service of Google serves only Google Chrome.

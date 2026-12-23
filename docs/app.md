@@ -648,7 +648,7 @@ of your own, every port is taken, or **Keep one IP** is off.
 ```bash
 antidetect                                   # GUI, same as: antidetect gui
 antidetect gui --port 8188 --native          # own window, needs: antidetect[native]
-antidetect abs install                       # download abs (macOS on Apple silicon)
+antidetect abs install                       # download abs (Apple silicon, Windows 11)
 antidetect browsers                          # which browsers are ready
 antidetect proxies add proxies.txt --tag mobile
 antidetect proxies check                     # exit IP, country, timezone of every proxy

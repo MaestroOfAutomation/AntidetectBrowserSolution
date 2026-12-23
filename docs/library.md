@@ -23,7 +23,7 @@ API works as is.
 
 ```bash
 pip install antidetect
-antidetect abs install          # abs, on a Mac with Apple silicon
+antidetect abs install          # abs, on a Mac with Apple silicon or Windows 11
 antidetect browsers --install   # Chromium, only without Google Chrome
 ```
 
