@@ -79,6 +79,7 @@ from antidetect.constants import (
     MAC_WINDOW_OFFSET,
     MISSING_EXECUTABLE_TEXT,
     NETWORK_SANDBOX_FEATURE,
+    NETWORK_TIME_FEATURE,
     NO_SANDBOX_ENV,
     OPEN_IN_CONTAINER_TEXT,
     OPEN_ON_COMPUTER_TEXT,
@@ -1359,6 +1360,10 @@ class ChromeSetup:
             features.append(NETWORK_SANDBOX_FEATURE)
         if plan.browser_proxy and plan.profile.browser is BrowserKind.ABS:
             features.append(DNS_UPGRADE_FEATURE)
+        # A second after its start Chrome gets the time from http://clients2.google.com/time/1/current
+        # and opens all connections without a TLS answer again: a slow home proxy drops them.
+        if plan.browser_proxy:
+            features.append(NETWORK_TIME_FEATURE)
         for trial in field_trials:
             if not trial.is_enabled:
                 features += trial.features

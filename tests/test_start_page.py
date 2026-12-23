@@ -11,6 +11,7 @@ from patchright.async_api import Error as PlaywrightError
 from antidetect.browser import ChromeSetup
 from antidetect.cookie_jar import CookieJar
 from antidetect.gui import start_page
+from antidetect.gui.constants import START_STOPPED_TEXT
 from antidetect.gui.start_page import StartPage
 from antidetect.gui.structures import StartFacts
 from antidetect.launcher import BrowserSession, Launcher
@@ -18,6 +19,7 @@ from antidetect.manager import ProfileManager
 from antidetect.proxy import ProxyParser
 from antidetect.structures import (
     BrowserKind,
+    ExitState,
     FingerprintPlatform,
     GeoInfo,
     HeadlessMode,
@@ -330,6 +332,36 @@ async def test_cancel_with_answer_ends_updates(manager: ProfileManager, page: St
 
     finally:
         session.closed.set()
+
+
+async def test_stopped_pages_are_explained(manager: ProfileManager, page: StartPage):
+    """IP сменился, и страницы не грузятся: поверх них открывается страница профиля и говорит почему."""
+    session = make_session(manager, urls=('https://shop.example/',), check=ProxyCheck(is_ok=True, geo=BERLIN))
+    watcher = SimpleNamespace(
+        geo=BERLIN,
+        pages_stopped=True,
+        report=SimpleNamespace(text='The provider gave another IP.', state=ExitState.CHANGED),
+    )
+    manager.sticky.watcher_by_id['shop'] = watcher
+    new_tab = FakePage('about:blank')
+    session.context.new_page = AsyncMock(return_value=new_tab)
+    page.show_stop(session)
+    await wait_until(lambda: new_tab.shown, 'the page is not shown')
+    assert new_tab.shown[0]['notes'][0] == {'text': f'The provider gave another IP. {START_STOPPED_TEXT}', 'tone': 'bad'}
+    assert session.context.pages[0].shown == []
+    session.closed.set()
+
+
+async def test_closed_window_gets_no_stop_tab(
+    manager: ProfileManager, page: StartPage, monkeypatch: pytest.MonkeyPatch,
+):
+    """Окно закрыли, пока IP менялся: вкладку открыть негде, это строка лога, а не упавшая задача."""
+    monkeypatch.setattr(start_page.logger, 'warning', Mock())
+    session = make_session(manager, check=ProxyCheck(is_ok=True, geo=BERLIN))
+    session.context.new_page = AsyncMock(side_effect=PlaywrightError('Target page, context or browser has been closed'))
+    page.show_stop(session)
+    await wait_until(lambda: start_page.logger.warning.called, 'no line in the log')
+    start_page.logger.warning.assert_called_once()
 
 
 async def test_page_has_no_secrets(manager: ProfileManager, page: StartPage):

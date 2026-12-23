@@ -65,7 +65,7 @@ from antidetect.page_world import PageWorldGuard
 from antidetect.proxy import ProxyParser
 from antidetect.relay import SocksRelay
 from antidetect.resolver import IPv4Resolver
-from antidetect.sticky import StickyLoginBuilder, StickySessions
+from antidetect.sticky import SteadySearch, StickyLoginBuilder, StickySessions
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
@@ -82,6 +82,7 @@ from antidetect.structures import (
     StickyLogin,
     StickyState,
     WebRtcPolicy,
+    generate_sticky_key,
     utc_now,
 )
 
@@ -431,6 +432,16 @@ class LibraryLaunch:
             keeps_ip=self.sticky.keeps_ip(profile),
         )
 
+    def _build_own_login(self, sticky_key: str) -> StickyLogin:
+        """
+        Build the login of a throwaway profile with the session of a key.
+        """
+        return StickyLoginBuilder().build(
+            proxy=self.proxy,
+            template=self.sticky_template,
+            key=sticky_key,
+        )
+
     def _resolve_throwaway(self) -> LaunchTarget:
         """
         Create a profile that lives in user_data_dir or a temporary folder.
@@ -456,15 +467,13 @@ class LibraryLaunch:
         if proxy and proxy.last_port:
             proxy = proxy.take_port(self._draw_port(proxy))
             keeps_ip = True
-        elif proxy and profile.sticky_session:
-            login: StickyLogin = StickyLoginBuilder().build(
-                proxy=proxy,
-                template=self.sticky_template,
-                key=profile.sticky_key,
-            )
-            self._warn_about_sticky(login)
-            proxy = login.proxy
-            keeps_ip = login.state in {StickyState.ACTIVE, StickyState.OWN}
+        elif proxy:
+            login: StickyLogin = self._build_own_login(profile.sticky_key)
+            keeps_ip = login.state is StickyState.OWN
+            if profile.sticky_session:
+                self._warn_about_sticky(login)
+                proxy = login.proxy
+                keeps_ip = keeps_ip or login.state is StickyState.ACTIVE
 
         return LaunchTarget(
             profile=profile,
@@ -483,6 +492,49 @@ class LibraryLaunch:
             self.target = self._resolve_saved(self.profile_reference)
         else:
             self.target = self._resolve_throwaway()
+
+        return self.target
+
+    async def _settle_own_login(self, profile: Profile) -> Proxy | None:
+        """
+        Return the login of a throwaway profile, a new session has a home faster than its gateway.
+        """
+        is_new: bool = (
+            profile.sticky_session
+            and self.target.keeps_ip
+            and not self.proxy.last_port
+            and self._build_own_login(profile.sticky_key).state is StickyState.ACTIVE
+        )
+        if not is_new:
+            return self.target.proxy
+
+        sticky_key: str = await SteadySearch(GeoLocator()).find_key(
+            sticky_key=profile.sticky_key,
+            draw_key=generate_sticky_key,
+            generate_login=lambda key: self._build_own_login(key).proxy,
+            is_taken=lambda exit_ip: False,
+        )
+
+        return self._build_own_login(sticky_key).proxy
+
+    async def settle_session(self) -> LaunchTarget:
+        """
+        Return the target, a new session goes with a home that is faster than its gateway.
+        """
+        profile: Profile = self.target.profile
+        if not self.store:
+            self.target = self.target._replace(
+                proxy=await self._settle_own_login(profile),
+            )
+            return self.target
+
+        profile = await self.sticky.claim_steady_session(profile)
+        proxy, last_geo = self.sticky.determine_proxy(profile)
+        self.target = self.target._replace(
+            profile=profile,
+            proxy=proxy,
+            last_geo=last_geo,
+        )
 
         return self.target
 
@@ -594,9 +646,10 @@ class AsyncAntidetect(LibraryLaunch):
         return self.session.cdp_url if self.session else None
 
     async def __aenter__(self) -> BrowserContext:
-        target: LaunchTarget = self.resolve_target()
+        self.resolve_target()
         launcher: Launcher = Launcher(self.settings)
         try:
+            target: LaunchTarget = await self.settle_session()
             self.session = await launcher.launch(
                 profile=target.profile,
                 user_data_dir=target.user_data_dir,
@@ -761,8 +814,13 @@ class Antidetect(LibraryLaunch):
             target.proxy,
             target.profile.browser,
         )
-        if resolver or needs_relay:
-            self.relay = SocksRelay(target.proxy, resolver=resolver)
+        is_kept: bool = target.keeps_ip and not proxied_udp
+        if resolver or is_kept or needs_relay:
+            self.relay = SocksRelay(
+                target.proxy,
+                resolver=resolver,
+                keeps_ip=target.keeps_ip,
+            )
             browser_proxy = self.loop_thread.run(self.relay.start())
         if self.headless == 'virtual':
             self.display = VirtualDisplay()
@@ -998,6 +1056,7 @@ class Antidetect(LibraryLaunch):
         self.loop_thread = LoopThread()
         self.loop_thread.start()
         try:
+            target = self.loop_thread.run(self.settle_session())
             self.plan = self._prepare_plan(setup=setup, target=target)
             ChromeProcess(self.plan.user_data_dir).take_over_lock()
             setup.write_preferences(self.plan)

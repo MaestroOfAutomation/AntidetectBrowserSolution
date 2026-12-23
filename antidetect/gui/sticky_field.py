@@ -310,6 +310,7 @@ class StickyField:
         self.news_line: ui.element | None = None
         self.news_label: ui.label | None = None
         self.restart_button: ui.button | None = None
+        self.accept_button: ui.button | None = None
 
     def _generate_news(self, status: StickyStatus) -> tuple[str, bool]:
         """
@@ -353,6 +354,11 @@ class StickyField:
         self.news_line.set_visibility(bool(news) and not is_renewing)
         self.news_label.set_text(news)
         self.restart_button.set_visibility(is_restart_offered)
+        self.accept_button.set_visibility(
+            status.current_exit is not None
+            and status.current_exit.pages_stopped
+            and not status.is_pending,
+        )
 
     async def _check_session(self):
         """
@@ -366,6 +372,13 @@ class StickyField:
         if self.sticky.determine_login(profile).state is StickyState.ACTIVE:
             await self.state_line.try_session()
             self.refresh()
+
+    async def _accept_exit(self):
+        """
+        Let the stopped pages go on with the new IP.
+        """
+        await self.state.manager.accept_exit(self.state_line.get_profile().profile_id)
+        self.refresh()
 
     async def renew(self):
         """
@@ -395,5 +408,9 @@ class StickyField:
             with ui.element('div').classes('text-line') as self.news_line:
                 self.news_label = ui.label().classes('hint warn').props('role=status')
                 self.restart_button = Buttons.link('Restart', on_click=self.on_restart)
+                self.accept_button = Buttons.link(
+                    'Go on with the new IP',
+                    on_click=self._accept_exit,
+                )
         self.switch.on_value_change(self._check_session)
         self.refresh()

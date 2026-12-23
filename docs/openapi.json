@@ -7,7 +7,7 @@
       "name": "GitHub issues",
       "url": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/issues"
     },
-    "version": "3.1.1"
+    "version": "3.1.2"
   },
   "servers": [
     {
@@ -5545,6 +5545,12 @@
             "title": "Needs Restart",
             "description": "Only a restart of the profile repairs the warnings.",
             "default": false
+          },
+          "pages_stopped": {
+            "type": "boolean",
+            "title": "Pages Stopped",
+            "description": "The pages of a window that a person opened get no connection until the person takes the new IP in the app.",
+            "default": false
           }
         },
         "type": "object",
@@ -7780,7 +7786,7 @@
           },
           "state": {
             "$ref": "#/components/schemas/StickyState",
-            "description": "off: the switch is off. active: the app adds a session id to the proxy login. own: the login has a session id already and stays as it is. unknown: the app does not know the login format, the login stays as it is. no_login: the proxy has no user name. no_proxy: the profile has no proxy. full: every port of the proxy has another profile."
+            "description": "off: the switch is off. active: the app adds a session id to the proxy login. own: the login has a session id already, the app keeps it. unknown: the app does not know the login format, the login stays as it is. no_login: the proxy has no user name. no_proxy: the profile has no proxy. full: every port of the proxy has another profile."
           },
           "provider": {
             "anyOf": [

@@ -19,12 +19,16 @@ from antidetect.browser import (
 from antidetect.display import VirtualDisplay
 from antidetect.driver import DriverPatcher
 from antidetect.launcher import LAUNCH_ERRORS, Launcher
+from antidetect.library import LaunchTarget, LoopThread
+from antidetect.relay import RelayError
 from antidetect.store import Store
 from antidetect.structures import (
     BrowserKind,
     HeadlessDisplay,
     LaunchPlan,
     Profile,
+    Proxy,
+    ProxyCheck,
     Settings,
 )
 
@@ -227,6 +231,65 @@ async def test_virtual_screen_has_window(tmp_path: Path, monkeypatch: pytest.Mon
     assert launched[0]['env']['DISPLAY'] == ':100'
     assert not launched[0]['headless']
     assert '--allow-pre-commit-input' not in launched[0]['args']
+
+
+@pytest.mark.parametrize('is_async', [True, False])
+@pytest.mark.parametrize(('browser', 'keeps_ip', 'has_udp', 'has_relay'), [
+    (BrowserKind.CHROMIUM, True, False, True),
+    (BrowserKind.CHROMIUM, False, False, True),
+    # abs сам входит в SOCKS5 с паролем: ретранслятор ему нужен только ради одного IP.
+    (BrowserKind.ABS, True, False, True),
+    (BrowserKind.ABS, False, False, False),
+    # UDP через прокси умеет только сам abs: ретранслятор его отнял бы.
+    (BrowserKind.ABS, True, True, False),
+])
+async def test_relay_serves_profile_with_one_ip(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    is_async: bool,
+    browser: BrowserKind,
+    keeps_ip: bool,
+    has_udp: bool,
+    has_relay: bool,
+):
+    """Приложение и библиотека говорят ретранслятору про сессию: сайты такого профиля он открывает по очереди."""
+    seen: list[bool] = []
+
+    def make_relay(_: Proxy, resolver: None, keeps_ip: bool):
+        seen.append(keeps_ip)
+        raise RelayError('The relay is not needed further')
+
+    def stop_without_relay(*_: object, **__: object):
+        raise RelayError('The browser goes to the proxy by itself')
+
+    monkeypatch.setattr(ChromeSetup, 'generate_plan', stop_without_relay)
+    monkeypatch.setattr(ChromeSetup, 'is_proxy_native', lambda self, browser, proxy: browser is BrowserKind.ABS)
+    monkeypatch.setattr('antidetect.launcher.SocksRelay', make_relay)
+    monkeypatch.setattr('antidetect.library.SocksRelay', make_relay)
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
+    monkeypatch.setattr(Launcher, 'check_location', AsyncMock(return_value=ProxyCheck(is_ok=True)))
+    monkeypatch.setattr(Launcher, 'find_resolver', AsyncMock(return_value=None))
+    monkeypatch.setattr(Launcher, 'check_proxied_udp', AsyncMock(return_value=has_udp))
+    target = LaunchTarget(
+        profile=Profile(name='Shop', browser=browser),
+        user_data_dir=tmp_path,
+        proxy=Proxy(scheme='socks5', host='203.0.113.7', port=1080, username='bob', password='pw'),
+        last_geo=None,
+        extension_paths=[],
+        keeps_ip=keeps_ip,
+    )
+    if is_async:
+        launch = Launcher(Settings()).launch(**target._asdict(), headless=True, cdp=False)
+    else:
+        session = Antidetect(browser='chromium', user_data_dir=tmp_path)
+        session.loop_thread = LoopThread()
+        session.loop_thread.start()
+        launch = asyncio.to_thread(session._prepare_plan, setup=ChromeSetup(Settings()), target=target)
+    with pytest.raises(RelayError):
+        await launch
+    assert seen == ([keeps_ip] if has_relay else [])
+    if not is_async:
+        session.loop_thread.stop()
 
 
 @pytest.mark.parametrize('is_async', [True, False])

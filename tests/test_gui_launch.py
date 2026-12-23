@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from nicegui import app, ui
@@ -69,7 +69,12 @@ class FakeManager(ProfileManager):
         if self.start_error:
             raise self.start_error
 
-        return SimpleNamespace(warnings=self.warnings, plan=SimpleNamespace(headless=True))
+        return SimpleNamespace(
+            warnings=self.warnings,
+            plan=SimpleNamespace(headless=True),
+            profile=self.store.get_profile(profile_id),
+            relay=None,
+        )
 
     async def stop(self, profile_id: str):
         self.calls.append('stop')
@@ -111,6 +116,31 @@ def replace_download(state: GuiState, monkeypatch: pytest.MonkeyPatch, error: Ex
     monkeypatch.setattr(state, 'install_latest_abs', install)
 
     return downloads
+
+
+@pytest.mark.parametrize(
+    ('headless', 'stops_on_new_ip', 'is_guarded'),
+    [(False, True, True), (False, False, False), (True, True, False), ('virtual', True, False)],
+)
+async def test_window_stops_on_new_ip(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    headless: HeadlessMode,
+    stops_on_new_ip: bool,
+    is_guarded: bool,
+):
+    """Страницы останавливает только окно, у которого сидит человек, и только при включённой настройке."""
+    store = state.manager.store
+    store.save_settings(store.settings.model_copy(update={'stops_on_new_ip': stops_on_new_ip}))
+    guarded = []
+    monkeypatch.setattr(state.manager.sticky, 'guard_pages', lambda session, on_stop: guarded.append(session.profile.name))
+    starter = ProfileStarter(state)
+    monkeypatch.setattr(starter.start_page, 'open_first_tab', AsyncMock())
+    profile = add_profile(state, browser=BrowserKind.CHROMIUM)
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    await starter.start(profile.profile_id, headless=headless)
+    assert state.manager.modes == [headless]
+    assert guarded == (['Shop'] if is_guarded else [])
 
 
 async def test_start_downloads_abs_first(state: GuiState, monkeypatch: pytest.MonkeyPatch):

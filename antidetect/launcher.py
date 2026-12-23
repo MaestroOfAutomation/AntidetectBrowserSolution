@@ -650,8 +650,13 @@ class Launcher:
             proxy=proxy,
         )
         relay: SocksRelay | None = None
-        if resolver or self.need_relay(proxy, profile.browser):
-            relay = SocksRelay(proxy, resolver=resolver)
+        is_kept: bool = keeps_ip and not proxied_udp
+        if resolver or is_kept or self.need_relay(proxy, profile.browser):
+            relay = SocksRelay(
+                proxy,
+                resolver=resolver,
+                keeps_ip=keeps_ip,
+            )
         browser_proxy: str | None = proxy.server if proxy else None
         if relay:
             browser_proxy = await relay.start()

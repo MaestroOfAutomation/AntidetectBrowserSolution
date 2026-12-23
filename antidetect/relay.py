@@ -1,12 +1,18 @@
 import asyncio
 import base64
 import ipaddress
+import math
 import struct
 import sys
+from collections.abc import Awaitable, Callable
+from fnmatch import fnmatch
+from time import monotonic
 
 from loguru import logger
 
 from antidetect.constants import (
+    HTTPS_PORT,
+    REROUTE_S_BY_HOST,
     SOCKS_ADDRESS_DOMAIN,
     SOCKS_ADDRESS_IPV4,
     SOCKS_ADDRESS_IPV6,
@@ -19,6 +25,8 @@ from antidetect.constants import (
     SOCKS_REPLY_FAILURE,
     SOCKS_REPLY_SUCCEEDED,
     SOCKS_VERSION,
+    TLS_HANDSHAKE,
+    TLS_RECORD_TYPES,
 )
 from antidetect.resolver import IPv4Resolver
 from antidetect.structures import Proxy
@@ -35,6 +43,72 @@ class RelayError(ConnectionError):
     """
 
 
+class TunnelQueue:
+    """
+    Queue of new tunnels for a home connection that answers only a few of them at once.
+    """
+
+    def __init__(self):
+        self.size: int = 8
+        self.min_size: int = 4
+        # Chrome opens at most 32 connections through one proxy.
+        self.max_size: int = 32
+        self.max_delay_s: float = 0.5
+        self.slow_answer_s: float = 1.0
+        self.best_answer_s: float = math.inf
+        self.places: asyncio.Semaphore = asyncio.Semaphore(self.size)
+
+    def take_answer(self, answer_s: float):
+        """
+        Free the place of a tunnel, one more after a fast answer and none after a slow one.
+        """
+        # A home that answers two tunnels fast can still be slow with ten.
+        is_full: bool = self.places.locked()
+        self.best_answer_s = min(self.best_answer_s, answer_s)
+        is_fast: bool = answer_s <= self.best_answer_s + self.max_delay_s
+        # A site on another continent answers after 0.7 s through a good home too.
+        is_slow: bool = not is_fast and answer_s > self.slow_answer_s
+        if is_slow and self.size > self.min_size:
+            self.size -= 1
+            return
+
+        self.places.release()
+        if is_full and is_fast and self.size < self.max_size:
+            self.size += 1
+            self.places.release()
+
+
+class TunnelPlace:
+    """
+    Place of a tunnel in the queue until the first bytes of its site.
+    """
+
+    def __init__(self, queue: TunnelQueue):
+        self.queue: TunnelQueue = queue
+        self.opened_at: float = 0.0
+        self.is_free: bool = False
+
+    def leave(self):
+        """
+        Free the place of a tunnel without an answer.
+        """
+        if self.is_free:
+            return
+
+        self.is_free = True
+        self.queue.places.release()
+
+    def take_answer(self):
+        """
+        Free the place with the first bytes of the site.
+        """
+        if self.is_free:
+            return
+
+        self.is_free = True
+        self.queue.take_answer(monotonic() - self.opened_at)
+
+
 class SocksRelay:
     """
     SOCKS5 server on 127.0.0.1 that tunnels every CONNECT through one upstream proxy.
@@ -43,12 +117,30 @@ class SocksRelay:
     every request in the Fetch domain: the browser gets this relay without a password instead.
     """
 
-    def __init__(self, upstream: Proxy, resolver: IPv4Resolver | None = None):
+    def __init__(
+        self,
+        upstream: Proxy,
+        resolver: IPv4Resolver | None = None,
+        keeps_ip: bool = False,
+    ):
         self.upstream: Proxy = upstream
         self.resolver: IPv4Resolver | None = resolver
+        # A slow home connection opens about five tunnels in a second: one page shows several exit
+        # IPs, as ProxyEmpire gives those that wait for 2 seconds to other homes.
+        self.queue: TunnelQueue | None = TunnelQueue() if keeps_ip else None
+        self.answer_timeout_s: float = 3.0
+        self.reroute_after_s: float | None = self.find_reroute_time(upstream.host)
+        self.max_reopened: int = 2
+        self.connect_timeout_s: float = 30.0
+        # ProxyEmpire accepts a tunnel in 0.4 s. When its home is silent it asks again after 5 s and
+        # takes another home after 10 s: together these are shorter.
+        self.accept_timeouts_s: tuple[float, ...] = (3.0, 3.0, 3.0)
+        self.closed_check_s: float = 0.25
+        # Asked before each tunnel, False stops the pages. The other one hears of a refused tunnel.
+        self.allow_tunnel: Callable[[], Awaitable[bool]] | None = None
+        self.on_doubt: Callable[[], None] | None = None
         self.server: asyncio.Server | None = None
         self.tunnels: set[asyncio.Task] = set()
-        self.connect_timeout_s: float = 30.0
         self.udp_check_timeout_s: float = 10.0
         self.file_limit: int = 10240
 
@@ -60,6 +152,17 @@ class SocksRelay:
         port: int = self.server.sockets[0].getsockname()[1]
 
         return f'socks5://127.0.0.1:{port}'
+
+    @staticmethod
+    def find_reroute_time(host: str) -> float | None:
+        """
+        Find the seconds after which a gateway takes another home for a tunnel that waits.
+        """
+        for pattern, reroute_s in REROUTE_S_BY_HOST.items():
+            if fnmatch(host.lower(), pattern):
+                return reroute_s
+
+        return None
 
     @staticmethod
     def _generate_address(host: str) -> bytes:
@@ -266,13 +369,173 @@ class SocksRelay:
 
         return reader, writer
 
+    def _drop_late_tunnel(self, opening: asyncio.Task[StreamPair]):
+        """
+        Close a tunnel that its gateway has accepted after another one took its place.
+        """
+        self.tunnels.discard(opening)
+        if not opening.cancelled() and not opening.exception():
+            _, writer = opening.result()
+            writer.transport.abort()
+
+    async def _reach_site(self, host: str, port: int) -> StreamPair:
+        """
+        Open a tunnel, another one beside it while a gateway with many homes accepts none.
+        """
+        timeouts_s: tuple[float, ...] = (self.connect_timeout_s,)
+        if self.queue and self.reroute_after_s:
+            timeouts_s = self.accept_timeouts_s
+        openings: list[asyncio.Task[StreamPair]] = []
+        try:
+            for timeout_s in timeouts_s:
+                openings.append(
+                    asyncio.create_task(self._open_upstream(host=host, port=port)),
+                )
+                accepted, _ = await asyncio.wait(
+                    openings,
+                    timeout=timeout_s,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if accepted:
+                    opening: asyncio.Task[StreamPair] = accepted.pop()
+                    openings.remove(opening)
+                    return opening.result()
+
+            raise TimeoutError(f'No tunnel to {host}:{port} in {sum(timeouts_s):g} s')
+
+        except asyncio.CancelledError:
+            for opening in openings:
+                opening.cancel()
+            raise
+
+        finally:
+            for opening in openings:
+                self.tunnels.add(opening)
+                opening.add_done_callback(self._drop_late_tunnel)
+
     @staticmethod
-    async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+    async def _read_hello(client_reader: asyncio.StreamReader) -> bytes:
+        """
+        Read the whole TLS ClientHello of the browser, b'GET /' of a page without TLS.
+        """
+        head: bytes = await client_reader.readexactly(5)
+        if head[0] != TLS_HANDSHAKE:
+            return head
+
+        # b'\x16\x03\x01\x07\x5e': the type, the version and the length.
+        return head + await client_reader.readexactly(int.from_bytes(head[3:]))
+
+    def _determine_deadline(self, opened_at: float) -> float:
+        """
+        Return the time until which a tunnel can wait for its site, infinity without a limit.
+        """
+        is_far: bool = (
+            not self.reroute_after_s
+            or self.queue.best_answer_s > self.reroute_after_s / 2
+        )
+
+        return math.inf if is_far else opened_at + self.reroute_after_s
+
+    async def _wait_answer(
+        self,
+        client_reader: asyncio.StreamReader,
+        upstream_reader: asyncio.StreamReader,
+        deadline: float,
+    ) -> bytes:
+        """
+        Return the first bytes of a site, none when the site or the browser closed the tunnel.
+        """
+        while not client_reader.at_eof():
+            wait_s: float = min(self.closed_check_s, deadline - monotonic())
+            try:
+                async with asyncio.timeout(wait_s):
+                    return await upstream_reader.read(65536)
+
+            except TimeoutError:
+                if monotonic() >= deadline:
+                    raise
+
+        return b''
+
+    def _check_answer(self, answer: bytes, host: str):
+        """
+        Raise for a text in place of TLS: the gateway has no home behind it.
+        """
+        if answer and answer[0] in TLS_RECORD_TYPES:
+            return
+
+        if self.on_doubt:
+            self.on_doubt()
+        if answer:
+            # Evomi says yes to a CONNECT, then sends 'HTTP/1.1 502 Bad Gateway' in place of TLS.
+            raise RelayError(f'Upstream proxy answered {answer[:60]!r} for {host}')
+
+    async def _exchange_hello(
+        self,
+        client: StreamPair,
+        upstream: StreamPair,
+        host: str,
+        port: int,
+        place: TunnelPlace,
+    ) -> StreamPair:
+        """
+        Return the tunnel through which a site has answered the first bytes of the browser.
+        """
+        client_reader, client_writer = client
+        upstream_reader, upstream_writer = upstream
+        opened_at: float = place.opened_at
+        try:
+            hello: bytes = await self._read_hello(client_reader)
+            if hello[0] != TLS_HANDSHAKE:
+                upstream_writer.write(hello)
+                return upstream
+
+            for reopened in range(self.max_reopened + 1):
+                upstream_writer.write(hello)
+                try:
+                    answer: bytes = await self._wait_answer(
+                        client_reader=client_reader,
+                        upstream_reader=upstream_reader,
+                        deadline=self._determine_deadline(opened_at),
+                    )
+                    break
+
+                except TimeoutError:
+                    upstream_writer.transport.abort()
+                    # A site that never answers: a gateway that waits longer moves the session.
+                    if reopened == self.max_reopened:
+                        raise
+
+                    upstream_reader, upstream_writer = await self._reach_site(
+                        host=host,
+                        port=port,
+                    )
+                    opened_at = monotonic()
+
+            self._check_answer(answer=answer, host=host)
+            place.take_answer()
+            client_writer.write(answer)
+            await client_writer.drain()
+
+        except BaseException:
+            upstream_writer.transport.abort()
+            raise
+
+        return upstream_reader, upstream_writer
+
+    @staticmethod
+    async def _pipe(
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        place: TunnelPlace | None = None,
+    ):
         """
         Copy bytes from one side to the other until either closes.
         """
         try:
             while chunk := await reader.read(65536):
+                if place:
+                    place.take_answer()
                 writer.write(chunk)
                 await writer.drain()
 
@@ -281,6 +544,88 @@ class SocksRelay:
 
         finally:
             writer.close()
+
+    async def _tunnel(
+        self,
+        client: StreamPair,
+        host: str,
+        port: int,
+        place: TunnelPlace | None = None,
+    ):
+        """
+        Open a tunnel to a site and copy its bytes until either side closes.
+        """
+        client_reader, client_writer = client
+        try:
+            upstream_reader, upstream_writer = await self._reach_site(
+                host=host,
+                port=port,
+            )
+
+        except (
+            TimeoutError,
+            OSError,
+            RelayError,
+            asyncio.IncompleteReadError,
+        ) as error:
+            logger.warning(
+                'Relay failed to reach a host',
+                host=host,
+                port=port,
+                proxy=self.upstream.masked,
+                error=repr(error),
+            )
+            client_writer.write(self._generate_reply(SOCKS_REPLY_FAILURE))
+            if self.on_doubt:
+                self.on_doubt()
+            return
+
+        if place:
+            place.opened_at = monotonic()
+        try:
+            client_writer.write(self._generate_reply(SOCKS_REPLY_SUCCEEDED))
+            await client_writer.drain()
+            if place and port == HTTPS_PORT:
+                upstream_reader, upstream_writer = await self._exchange_hello(
+                    client=client,
+                    upstream=(upstream_reader, upstream_writer),
+                    host=host,
+                    port=port,
+                    place=place,
+                )
+            await asyncio.gather(
+                self._pipe(reader=client_reader, writer=upstream_writer),
+                self._pipe(
+                    reader=upstream_reader,
+                    writer=client_writer,
+                    place=place,
+                ),
+            )
+
+        except BaseException:
+            # Data that the proxy does not take keeps a closed socket open.
+            upstream_writer.transport.abort()
+            raise
+
+    async def _tunnel_in_turn(self, client: StreamPair, host: str, port: int):
+        """
+        Open a tunnel when few others wait for their sites, none for a browser that has left.
+        """
+        client_reader, client_writer = client
+        await self.queue.places.acquire()
+        place: TunnelPlace = TunnelPlace(self.queue)
+        asyncio.get_running_loop().call_later(
+            self.answer_timeout_s,
+            place.leave,
+        )
+        try:
+            if client_reader.at_eof() or client_writer.is_closing():
+                return
+
+            await self._tunnel(client=client, host=host, port=port, place=place)
+
+        finally:
+            place.leave()
 
     async def _handle_client(
         self,
@@ -305,42 +650,13 @@ class SocksRelay:
             )
             return
 
-        try:
-            # 'asyncio.wait_for' of Python 3.11 loses a cancel that comes with the proxy answer.
-            async with asyncio.timeout(self.connect_timeout_s):
-                upstream_reader, upstream_writer = await self._open_upstream(
-                    host=host,
-                    port=port,
-                )
-
-        except (
-            TimeoutError,
-            OSError,
-            RelayError,
-            asyncio.IncompleteReadError,
-        ) as error:
-            logger.warning(
-                'Relay failed to reach a host',
-                host=host,
-                port=port,
-                proxy=self.upstream.masked,
-                error=repr(error),
-            )
+        if self.allow_tunnel and not await self.allow_tunnel():
             client_writer.write(self._generate_reply(SOCKS_REPLY_FAILURE))
             return
 
-        try:
-            client_writer.write(self._generate_reply(SOCKS_REPLY_SUCCEEDED))
-            await client_writer.drain()
-            await asyncio.gather(
-                self._pipe(reader=client_reader, writer=upstream_writer),
-                self._pipe(reader=upstream_reader, writer=client_writer),
-            )
-
-        except BaseException:
-            # Data that the proxy does not take keeps a closed socket open.
-            upstream_writer.transport.abort()
-            raise
+        client: StreamPair = (client_reader, client_writer)
+        tunnel = self._tunnel_in_turn if self.queue else self._tunnel
+        await tunnel(client=client, host=host, port=port)
 
     async def _serve_client(
         self,
@@ -359,7 +675,7 @@ class SocksRelay:
             )
 
         except (
-            ConnectionError,
+            OSError,
             asyncio.IncompleteReadError,
             RelayError,
             # b'xn--zz'.decode('idna') of a SOCKS domain: UnicodeDecodeError, a ValueError.
@@ -371,6 +687,13 @@ class SocksRelay:
         finally:
             self.tunnels.discard(tunnel)
             client_writer.close()
+
+    def close_tunnels(self):
+        """
+        Close the open tunnels, the browser can open new ones.
+        """
+        for tunnel in self.tunnels:
+            tunnel.cancel()
 
     def _raise_file_limit(self):
         """
@@ -406,8 +729,7 @@ class SocksRelay:
 
         self.server.close()
         # A tunnel to a site that does not answer lives for 'connect_timeout_s' after the browser.
-        for tunnel in self.tunnels:
-            tunnel.cancel()
+        self.close_tunnels()
         if self.tunnels:
             await asyncio.wait(self.tunnels)
         if self.resolver:

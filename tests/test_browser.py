@@ -1293,8 +1293,11 @@ CPU_AUDIO = 'OnDeviceModelCpuAudioInput'
 @pytest.mark.parametrize(
     ('own_keys', 'features'),
     [
-        ({}, ['DnsOverHttpsUpgrade', 'FencedFrames']),
-        ({'disable_spoofing': 'canvas, Clock'}, [UPTIME_FEATURE, 'DnsOverHttpsUpgrade', 'FencedFrames']),
+        ({}, ['DnsOverHttpsUpgrade', 'NetworkTimeServiceQuerying', 'FencedFrames']),
+        (
+            {'disable_spoofing': 'canvas, Clock'},
+            [UPTIME_FEATURE, 'DnsOverHttpsUpgrade', 'NetworkTimeServiceQuerying', 'FencedFrames'],
+        ),
     ],
 )
 def test_native_identity_needs_no_switches(
@@ -2222,3 +2225,12 @@ def test_dns_probes_stay_behind_proxy(
     plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), browser_proxy=browser_proxy)
     features = ChromeSetup(Settings()).determine_disabled_features(plan, field_trials=[])
     assert ('DnsOverHttpsUpgrade' in features) is is_disabled
+
+
+@pytest.mark.parametrize('browser', list(BrowserKind))
+@pytest.mark.parametrize('browser_proxy', ['socks5://127.0.0.1:1080', None])
+def test_time_query_is_off_behind_proxy(tmp_path: Path, browser: BrowserKind, browser_proxy: str | None):
+    """Через секунду после старта Chrome спрашивает время и открывает заново все соединения, которые ещё ждут медленный прокси."""
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), browser_proxy=browser_proxy)
+    features = ChromeSetup(Settings()).determine_disabled_features(plan, field_trials=[])
+    assert ('NetworkTimeServiceQuerying' in features) is bool(browser_proxy)

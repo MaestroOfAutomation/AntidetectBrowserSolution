@@ -132,6 +132,7 @@ class SettingsPage:
                 for line in self.form.start_urls.splitlines()
                 if line.strip()
             ],
+            'stops_on_new_ip': self.form.stops_on_new_ip,
             'check_updates': self.form.check_updates,
         }
         problems: dict[str, str] = {}
@@ -482,6 +483,10 @@ class SettingsPage:
             self._add_start_page_row()
             tabs_switch: ui.switch = ui.switch('Reopen the tabs of the last session')
             tabs_switch.bind_value(self.form, 'restore_tabs').props('dense')
+            ip_switch: ui.switch = ui.switch(
+                'Stop the pages of a profile that keeps one IP when the IP changes',
+            )
+            ip_switch.bind_value(self.form, 'stops_on_new_ip').props('dense')
             updates_switch: ui.switch = ui.switch(
                 'Check for updates once a day and download new builds of abs',
             )

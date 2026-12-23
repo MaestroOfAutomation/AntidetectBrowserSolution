@@ -68,8 +68,6 @@ def test_given_id_is_replaced_in_place(url: str, login: tuple[str, str, int, str
         'http://stateful-session-mine1234:pw@proxy.soax.com:1337',
         'http://c-us-ci-new_york-s-job1:pw@proxy.soax.com:1337',
         'http://customer-bob-sessid_similar_ip-mine1234:pw@pr.oxylabs.io:7777',
-        'http://customer-bob-sessid_oneip-mine1234:pw@pr.oxylabs.io:7777',
-        'http://user-bob-session_iplock-mine1234:pw@gate.decodo.com:7000',
         'http://brd-customer-c1-zone-z1-ip-203.0.113.5:pw@brd.superproxy.io:33335',
         'http://bob-us-3:pw@p.webshare.io:80',
         'http://bob-session-manager:pw@proxy.example:80',

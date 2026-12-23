@@ -351,6 +351,7 @@ class ExitRenewal:
             if not draft:
                 raise error
 
+            draft = await self.sticky.find_steady_session(draft)
             login: StickyLogin = self.sticky.determine_login(draft)
             spent_ports.add(login.port or 0)
             check: ProxyCheck = await self.sticky.locator.check_proxy(

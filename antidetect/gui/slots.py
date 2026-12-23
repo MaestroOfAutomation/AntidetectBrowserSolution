@@ -340,6 +340,10 @@ PROFILE_NAME_SLOT = """
     <button v-if="props.row.is_restart_offered" type="button" class="text-button link"
             @click="() => $parent.$emit('restart', props.row)">
       {{ props.row.restart_title || 'Restart' }}</button>
+    <button v-else-if="props.row.is_new_ip_offered" type="button" class="text-button link"
+            @click="() => $parent.$emit('go_on', props.row)">Go on with the new IP</button>
+    <button v-else-if="props.row.is_renew_offered" type="button" class="text-button link"
+            @click="() => $parent.$emit('renew_ip', props.row)">New IP</button>
   </div>
 </q-td>
 """
@@ -401,6 +405,10 @@ PROFILE_ACTIONS_SLOT = """
           <q-item v-if="props.row.is_restart_needed || props.row.is_restart_offered" clickable
                   @click="() => $parent.$emit('restart', props.row)">
             <q-item-section>Restart</q-item-section>
+          </q-item>
+          <q-item v-if="props.row.is_new_ip_offered" clickable
+                  @click="() => $parent.$emit('go_on', props.row)">
+            <q-item-section>Go on with the new IP</q-item-section>
           </q-item>
           <q-item clickable @click="() => $parent.$emit('edit', props.row)">
             <q-item-section>Edit</q-item-section>

@@ -123,12 +123,25 @@ async function readSound() {
 }
 
 // Windows loads its voices after the first request for the list, the Google voices are in it before them.
-async function readVoices() {
+async function readVoices(speech) {
   let changedMs = performance.now();
-  speechSynthesis.onvoiceschanged = () => { changedMs = performance.now(); };
-  speechSynthesis.getVoices();
+  speech.onvoiceschanged = () => { changedMs = performance.now(); };
+  speech.getVoices();
   while (performance.now() - changedMs < 2500) await new Promise((resolve) => { setTimeout(resolve, 100); });
-  return speechSynthesis.getVoices().map((voice) => voice.name);
+  return speech.getVoices().map((voice) => voice.name);
+}
+
+// A new profile of Google Chrome gets the Google voices a moment after its start, and a document that has asked
+// for the list before that never sees them. A document that asks later does.
+async function readLateVoices(names) {
+  const isChrome = navigator.userAgentData.brands.some(({ brand }) => brand === 'Google Chrome');
+  for (let turn = 0; turn < 3 && isChrome && !names.some((name) => name.startsWith('Google')); turn += 1) {
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    names = await readVoices(frame.contentWindow.speechSynthesis);
+    frame.remove();
+  }
+  return names;
 }
 
 async function readPermissions() {
@@ -140,7 +153,7 @@ async function readPermissions() {
 }
 
 async function readWindow() {
-  const voices = readVoices();
+  const voices = readVoices(speechSynthesis);
   const contexts = { page: await describeContext() };
   for (const [name, read] of Object.entries({ frame: readFrame, worker: readWorker, shared: readShared, service: readService })) {
     contexts[name] = await limit(read(), 8000);
@@ -164,7 +177,7 @@ async function readWindow() {
     adapter: await limit(readAdapter(), 4000),
     picture: await readPicture(),
     sound: await readSound(),
-    voices: await voices,
+    voices: await readLateVoices(await voices),
     permissions: await readPermissions(),
     notification: Notification.permission,
     media: readAll(MEDIA, (name) => matchMedia(name).matches),

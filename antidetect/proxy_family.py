@@ -309,13 +309,7 @@ class ProxyFamilies:
             if not profile:
                 continue
 
-            login: StickyLogin = self.sticky.determine_login(profile)
-            is_new: bool = (
-                login.state is StickyState.ACTIVE
-                and login.port is None
-                and not self.sticky.find_exit(profile=profile, login=login)
-            )
-            if is_new:
+            if self.sticky.is_new_session(profile):
                 new_profiles: list[Profile] = profiles_by_proxy.setdefault(
                     profile.proxy_id,
                     [],

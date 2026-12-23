@@ -14,6 +14,7 @@ from antidetect.gui.sticky_field import SessionStateLine
 from antidetect.manager import ProfileManager
 from antidetect.structures import (
     BrowserKind,
+    ExitReport,
     FingerprintPlatform,
     GeoInfo,
     Profile,
@@ -245,6 +246,42 @@ def test_old_abs_offers_restart(
     assert row.get('is_restart_offered', False) is bool(title)
     assert row['row_class'] == ('row-tall' if title else '')
     assert not rows.is_problem(profile)
+
+
+@pytest.mark.parametrize(('news', 'has_new_login', 'offer', 'row_class', 'is_problem'), [
+    ({'state': 'changed'}, False, None, 'warn', False),
+    ({'state': 'changed', 'needs_restart': True}, False, 'is_restart_offered', 'warn', True),
+    ({'state': 'changed', 'pages_stopped': True}, False, 'is_new_ip_offered', 'bad', True),
+    ({'state': 'silent'}, False, 'is_renew_offered', 'bad', True),
+    # Новый IP уже взят, а браузер ещё на старом: дальше помогает только перезапуск.
+    ({'state': 'changed', 'pages_stopped': True}, True, 'is_restart_offered', 'bad', True),
+    ({'state': 'silent'}, True, 'is_restart_offered', 'bad', True),
+])
+def test_exit_news_offers_way_out(
+    state: GuiState,
+    entry: ProxyEntry,
+    news: dict,
+    has_new_login: bool,
+    offer: str | None,
+    row_class: str,
+    is_problem: bool,
+):
+    """У IP, который сменился или пропал, в строке одна кнопка: продолжить с новым, взять другой или перезапустить."""
+    profile = add_sticky_profile(state, entry, name='Shop', ip='198.51.100.7')
+    proxy, _ = state.manager.determine_proxy(profile)
+    open_browser(state, profile, proxy=proxy)
+    report = ExitReport(
+        ip='198.51.100.9', country_code='DE', timezone='Europe/Berlin', checked_at=utc_now(), text='News about the IP.', **news,
+    )
+    plan = SimpleNamespace(proxy=proxy)
+    state.manager.sticky.watcher_by_id[profile.profile_id] = SimpleNamespace(report=report, plan=plan)
+    if has_new_login:
+        profile = state.manager.store.update_profile(profile_id=profile.profile_id, changes={'sticky_key': 'b' * 32})
+    rows = RowGenerator(state)
+    row = rows.generate_profile_row(profile=profile, new_profile_id=None)
+    offers = ('is_restart_offered', 'is_new_ip_offered', 'is_renew_offered')
+    assert next((name for name in offers if row[name]), None) == offer
+    assert (row['reason'], row['reason_class'], rows.is_problem(profile)) == ('News about the IP.', row_class, is_problem)
 
 
 @pytest.mark.parametrize('sticky', [False, True])
