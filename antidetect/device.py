@@ -582,6 +582,18 @@ class DeviceCatalog:
             if preset.weight and not self.find_pc_problem(preset)
         ]
 
+    def _draw_pc(self, pcs: list[DevicePreset], seed: int) -> DevicePreset:
+        """
+        Return the PC that a seed draws from a list.
+        """
+        pc_index: int = self._draw_index(
+            weights=[pc.weight for pc in pcs],
+            seed=seed,
+            salt=DEVICE_SALT,
+        )
+
+        return pcs[pc_index]
+
     @staticmethod
     def _list_own_pc_memory(base: DeviceBase) -> dict[int, int]:
         """
@@ -800,6 +812,12 @@ class DeviceCatalog:
                 for memory_gb in base.memory_weights
             }
 
+        if self.is_own_pc(platform):
+            return {
+                (pc.gpu_renderer, pc.hardware_concurrency, pc.device_memory)
+                for pc in self.list_other_pcs()
+            }
+
         if platform is FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform):
             return set()
 
@@ -979,6 +997,26 @@ class DeviceCatalog:
             sys.platform,
             FingerprintPlatform.WINDOWS,
         )
+
+    def find_drawn_pc(self, profile: Profile) -> str | None:
+        """
+        Find the PC that the seed of a new profile draws on Windows: 'windows-rtx-3060'.
+        """
+        platform: FingerprintPlatform = self.determine_platform(profile)
+        pcs: list[DevicePreset] = self.list_other_pcs()
+        if not pcs or not self.is_own_pc(platform):
+            return None
+
+        return self._draw_pc(pcs=pcs, seed=profile.seed).name
+
+    def is_pc_drawn(self, profile: Profile) -> bool:
+        """
+        Check if the PC of a profile is the one that its seed draws.
+        """
+        if not profile.device:
+            return False
+
+        return profile.device == self.find_drawn_pc(profile)
 
     def is_pc_varied(self, profile: Profile) -> bool:
         """
@@ -1182,14 +1220,107 @@ class DeviceCatalog:
             look=(),
         )
 
-    def draw_seed(self, profile: Profile, others: list[Profile]) -> int:
+    def _rank_pcs(
+        self,
+        profile: Profile,
+        pcs: list[DevicePreset],
+        counts: Counter[DeviceTraits],
+        old_visitor: DeviceTraits | None,
+        needs_free_pc: bool,
+    ) -> dict[str, tuple[int, ...]]:
         """
-        Draw a seed whose device the fewest other profiles show.
+        Rank the PCs that a profile can get, the lowest rank is the best one.
         """
+        host_cores: int = HostDevice.determine_cores()
+        host_visitor: DeviceTraits | None = None
+        if not profile.proxy_id:
+            # The usual Chrome of the user shows this PC on the same IP.
+            host_visitor = self._generate_visitor(
+                profile=profile,
+                platform=FingerprintPlatform.WINDOWS,
+                cores=str(host_cores),
+            )
+        rank_by_name: dict[str, tuple[int, ...]] = {}
+        for pc in pcs:
+            draft: Profile = profile.model_copy(update={
+                'browser': BrowserKind.ABS,
+                'seed': 1,
+                'device': pc.name,
+                'fingerprint_config': {},
+            })
+            traits: ShownTraits = self.determine_traits(draft)
+            shown_count: int = counts[traits.hardware]
+            rank_by_name[pc.name] = (
+                int(pc.name == profile.device),
+                int(needs_free_pc and shown_count > 0),
+                # 'RTX 4060' and 'RTX 4070' with 16 threads are one visitor of Fingerprint Pro.
+                int(traits.visitor == old_visitor),
+                counts[traits.visitor] + int(traits.visitor == host_visitor),
+                shown_count,
+                # A site can measure how many workers run at once.
+                int(pc.hardware_concurrency > host_cores),
+            )
+
+        return rank_by_name
+
+    def _draw_pc_seed(
+        self,
+        profile: Profile,
+        pcs: list[DevicePreset],
+        others: list[Profile],
+        needs_free_pc: bool,
+    ) -> int:
+        """
+        Draw a seed of one of the best PCs for a profile, common PCs come more often.
+        """
+        counts: Counter[DeviceTraits] = Counter()
+        old_visitor: DeviceTraits | None = None
+        for other in others:
+            traits: ShownTraits = self.determine_traits(other)
+            counts.update(traits)
+            if other.profile_id == profile.profile_id:
+                old_visitor = traits.visitor
+        rank_by_name: dict[str, tuple[int, ...]] = self._rank_pcs(
+            profile=profile,
+            pcs=pcs,
+            counts=counts,
+            old_visitor=old_visitor,
+            needs_free_pc=needs_free_pc,
+        )
+        best_rank: tuple[int, ...] = min(rank_by_name.values())
+        seed: int = generate_seed()
+        for _ in range(2000):
+            drawn: DevicePreset = self._draw_pc(pcs=pcs, seed=seed)
+            if rank_by_name[drawn.name] == best_rank:
+                break
+
+            seed = generate_seed()
+
+        return seed
+
+    def draw_seed(
+        self,
+        profile: Profile,
+        others: list[Profile],
+        needs_free_pc: bool = False,
+    ) -> int:
+        """
+        Draw a seed whose device the fewest other profiles show, on Windows the threads of a PC go
+        before the PC unless a free one is needed.
+        """
+        platform: FingerprintPlatform = self.determine_platform(profile)
+        pcs: list[DevicePreset] = self.list_other_pcs()
+        if pcs and self.is_own_pc(platform):
+            return self._draw_pc_seed(
+                profile=profile,
+                pcs=pcs,
+                others=others,
+                needs_free_pc=needs_free_pc,
+            )
+
         counts: Counter[DeviceTraits] = Counter()
         for other in others:
             counts.update(self.determine_traits(other))
-        platform: FingerprintPlatform = self.determine_platform(profile)
         ranks: list[tuple[int, int, int]] = []
         for hardware in self.list_hardware(platform):
             visitor: DeviceTraits = self._generate_visitor(

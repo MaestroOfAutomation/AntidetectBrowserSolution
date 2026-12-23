@@ -143,6 +143,12 @@ def no_installed_abs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
+def no_own_card(monkeypatch: pytest.MonkeyPatch):
+    """Прячет видеокарту этого ПК: от неё на Windows зависят компьютеры новых профилей."""
+    monkeypatch.setattr(HostDevice, 'find_main_card', lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def installed_chrome(monkeypatch: pytest.MonkeyPatch):
     """Google Chrome найден на любой машине: без него новые профили получают Chromium."""
     paths_by_platform = dict.fromkeys(CHROME_PATHS_BY_PLATFORM, (sys.executable,))

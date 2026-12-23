@@ -236,9 +236,17 @@ def test_summary_says_what_abs_shows(
     assert any(OTHER_PC_NOTE in note.text for note in summary.notes) is has_note
 
 
-@pytest.mark.parametrize(('device', 'text'), [('windows-rtx-3060', RENEW_PC_TEXT), (None, RENEW_NOISE_TEXT)])
-def test_renew_says_this_pc_comes_back(manager: ProfileManager, device: str | None, text: str):
-    """Новый отпечаток на Windows возвращает этот ПК: диалог говорит это тому, у кого выбран другой."""
+@pytest.mark.parametrize('device', ['windows-rtx-3060', None])
+@pytest.mark.parametrize(('card_id', 'text'), [('2882', RENEW_PC_TEXT), ('9999', RENEW_NOISE_TEXT)])
+def test_renew_says_what_changes(
+    manager: ProfileManager,
+    host_pc: Callable,
+    device: str | None,
+    card_id: str,
+    text: str,
+):
+    """Диалог обещает другой ПК, а с незнакомой картой только новый шум."""
+    host_pc(card_id=card_id)
     actions = FingerprintActions(GuiState(manager))
     assert actions._generate_renew_text(profiles=[make_profile(device)], other_count=0) == text
 

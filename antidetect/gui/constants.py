@@ -747,8 +747,8 @@ RENEW_NOISE_TEXT = (
     'link the two.'
 )
 RENEW_PC_TEXT = (
-    'Sites see this computer again, with new noise of canvas and WebGL. Pick another PC in the '
-    'profile after that.'
+    'Picks a PC close to yours. If it has as many CPU cores as the one before, sites can link the '
+    'two on one IP: pick another one in the profile.'
 )
 RENEW_MAC_TEXT = (
     'Picks a Mac close to yours. If it is the same model as before, sites can link the two: pick '

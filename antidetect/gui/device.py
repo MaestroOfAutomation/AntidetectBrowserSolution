@@ -291,7 +291,8 @@ class DeviceFields:
         """
         card: DisplayCard | None = HostDevice.find_main_card()
         host_title: str = f'This PC · {card.name}' if card else 'This PC'
-        host_name: str = HOST_DEVICE if self.form.device == HOST_DEVICE else ''
+        # A saved profile with `"device": null` shows this PC, a new one with it gets another PC.
+        host_name: str = HOST_DEVICE if self.form.device else ''
         options: dict[str, str] = {host_name: host_title}
         for preset in self.catalog.list_other_pcs():
             options[preset.name] = self.catalog.generate_pc_label(preset)
@@ -438,6 +439,14 @@ class DeviceFields:
         )
         self._show_pc_hint()
 
+    def _find_drawn_pc(self, seed: int | str) -> str:
+        """
+        Find the PC that a seed draws on Windows, '' for none.
+        """
+        draft: Profile = Profile(name='', seed=int(seed or 0))
+
+        return self.catalog.find_drawn_pc(draft) or ''
+
     def _refresh_own_system(
         self,
         is_system_change: bool,
@@ -453,7 +462,7 @@ class DeviceFields:
             is_system_change
             and self.catalog.find_platform(self.form.device) is not platform
         ):
-            self.form.device = ''
+            self.form.device = self._find_drawn_pc(self.form.seed)
 
         if self.is_own_pc() and self.pc_label:
             self._update_pcs()
@@ -497,9 +506,12 @@ class DeviceFields:
         is_system_change: bool = shown[0] != self.shown[0]
         is_device_change: bool = shown[1] != self.shown[1]
         is_seed_change: bool = not is_system_change and not is_device_change
+        old_seed: int = self.shown[2]
         self.shown = shown
         platform: FingerprintPlatform | None = self.determine_platform()
         self._show_details()
+        if is_seed_change and self.form.device == self._find_drawn_pc(old_seed):
+            self.form.device = self._find_drawn_pc(self.form.seed)
         if not platform:
             self._refresh_own_system(
                 is_system_change=is_system_change,

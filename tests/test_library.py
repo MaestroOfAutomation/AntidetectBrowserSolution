@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from antidetect.browser import ChromeSetup
-from antidetect.constants import DEVICE_TABLE, PC_PARTS_TABLE, REROUTE_S_BY_HOST
+from antidetect.constants import DEVICE_TABLE, HOST_DEVICE, PC_PARTS_TABLE, REROUTE_S_BY_HOST
 from antidetect.device import DeviceCatalog
 from antidetect.history import ProfileHistory
 from antidetect.library import (
@@ -345,7 +345,7 @@ def test_device_on_windows_reaches_abs(tmp_path: Path, host_pc: Callable, headle
     assert keys['media_devices']['audiooutput'][0].startswith(('Динамики', 'Наушники'))
 
 
-@pytest.mark.parametrize('device', [None, 'windows-gtx-1650'])
+@pytest.mark.parametrize('device', [HOST_DEVICE, 'windows-gtx-1650'])
 @pytest.mark.parametrize(
     ('language', 'voice', 'microphone'),
     [
@@ -357,7 +357,7 @@ def test_device_on_windows_reaches_abs(tmp_path: Path, host_pc: Callable, headle
     ],
 )
 def test_foreign_language_on_windows_changes_voices(
-    tmp_path: Path, host_pc: Callable, device: str | None, language: str, voice: str | None, microphone: str | None,
+    tmp_path: Path, host_pc: Callable, device: str, language: str, voice: str | None, microphone: str | None,
 ):
     """Голоса и имена звука идут за языком профиля, а с языком самой Windows остаются настоящими."""
     launch = LibraryLaunch(device=device, language=language, browser='abs', user_data_dir=tmp_path)
@@ -365,13 +365,13 @@ def test_foreign_language_on_windows_changes_voices(
     keys = ChromeSetup(Settings()).generate_fingerprint(plan)
     if not voice:
         assert 'voices' not in keys
-        assert ('media_devices' in keys) is bool(device)
+        assert ('media_devices' in keys) is (device != HOST_DEVICE)
         return
 
     assert keys['voices'][0] == {'name': voice, 'lang': 'de-DE' if 'German' in voice else 'en-US', 'default': True}
     assert keys['media_devices']['audioinput'][0].startswith(microphone)
     # Имя камеры у своего ПК настоящее: языка в нём нет.
-    assert ('videoinput' in keys['media_devices']) is bool(device)
+    assert ('videoinput' in keys['media_devices']) is (device != HOST_DEVICE)
 
 
 def test_old_abs_on_windows_keeps_voices(tmp_path: Path, host_pc: Callable):
@@ -451,7 +451,7 @@ def test_pc_parts_reach_abs(tmp_path: Path, host_pc: Callable):
     """В файле личности с другими ядрами нет ни видеокарты, ни экрана."""
     launch = LibraryLaunch(browser='abs', user_data_dir=tmp_path)
     target = launch.resolve_target()
-    profile = target.profile.model_copy(update={'device_table': PC_PARTS_TABLE, 'seed': 7})
+    profile = target.profile.model_copy(update={'device_table': PC_PARTS_TABLE, 'device': None, 'seed': 7})
     setup = ChromeSetup(Settings())
     plan = generate_device_plan(launch=SimpleNamespace(resolve_target=lambda: SimpleNamespace(profile=profile)), path=tmp_path, headless=True)
     keys = setup.generate_fingerprint(plan)

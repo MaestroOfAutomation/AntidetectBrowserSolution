@@ -393,11 +393,17 @@ class ProfileEditor:
             return
 
         profile: Profile = self._generate_form_profile()
-        if profile.device or profile.fingerprint_config:
+        is_chosen: bool = (
+            bool(profile.device)
+            and not self.store.catalog.is_pc_drawn(profile)
+        )
+        if is_chosen or profile.fingerprint_config:
             return
 
         if place not in self.seed_by_place:
-            self.seed_by_place[place] = self.store.draw_seed(profile)
+            self.seed_by_place[place] = self.store.draw_seed(
+                profile.model_copy(update={'device': None}),
+            )
         self.drawn_seed = self.form.seed = self.seed_by_place[place]
         self.mapper.device_fields.refresh()
 
@@ -600,8 +606,8 @@ class ProfileEditor:
 
     def _renew_fingerprint(self):
         """
-        Draw a new seed with the Auto device of the newest table and drop the device keys, for a
-        profile with browser data ask first.
+        Draw a new seed with its device and drop the device keys, for a profile with browser data
+        ask first.
         """
         if self.store.has_browser_data(self.profile):
             self._save()
@@ -614,9 +620,12 @@ class ProfileEditor:
         except FingerprintConfigError:
             # The field keeps the text with the mistake: '{"fonts"'.
             config = None
+        profile: Profile = self._generate_form_profile()
         changes: dict[str, object] = self.store.generate_fingerprint_changes(
-            fingerprint_config=config or {},
-            seed=self.store.draw_seed(self._generate_form_profile()),
+            profile=profile.model_copy(
+                update={'fingerprint_config': config or {}},
+            ),
+            seed=self.store.draw_seed(profile),
         )
         if config is not None:
             self.form.fingerprint_config = self.mapper.generate_config_text(
@@ -624,7 +633,7 @@ class ProfileEditor:
             )
         self.form.seed = changes['seed']
         self.form.device_table = changes['device_table']
-        self.form.device = ''
+        self.form.device = changes['device'] or ''
         self.mapper.device_fields.refresh()
         if self.is_draft:
             self.seed_by_place = {self._determine_place(): self.form.seed}
@@ -946,7 +955,7 @@ class ProfileEditor:
         if profile_id:
             profile = self.store.get_profile(profile_id)
         else:
-            profile = profile.model_copy(update={'seed': self.store.draw_seed(profile)})
+            profile = self.store.complete_fingerprint(profile)
         self._open_form(profile)
         if not self.dialog:
             self.dialog = ui.dialog().props('position=right full-height persistent')

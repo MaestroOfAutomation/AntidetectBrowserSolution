@@ -216,10 +216,11 @@ checked ones load in this profile. **Add extension…** takes a `.zip`, a `.crx`
 
 ### Profiles with the same device
 
-On one IP Fingerprint Pro usually takes macOS profiles with the same number of cores for one visitor, see
+On one IP Fingerprint Pro usually takes macOS or Windows profiles with the same number of cores for one visitor, see
 [Links between profiles](abs.md#links-between-profiles). New profiles take a device that no other profile shows,
-older ones can share one: on a Mac, macOS profiles from before 3.0.0 all show your real Mac. The filter **Alike**
-lists the profiles with one device while this computer has other devices to give.
+on Windows first of all another number of cores than the profiles on the same IP have. Older ones can share one:
+on a Mac, macOS profiles from before 3.0.0 all show your real Mac, and on Windows the profiles with **This PC** all
+show your PC. The filter **Alike** lists the profiles with one device while this computer has other devices to give.
 
 <p>
 <picture>

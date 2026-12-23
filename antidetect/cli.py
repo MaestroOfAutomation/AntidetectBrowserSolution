@@ -343,23 +343,24 @@ class Cli:
         browser: BrowserKind = setup.determine_default_browser()
         if arguments.browser:
             browser = BrowserKind(arguments.browser)
-        profile: Profile = store.save_profile(
-            Profile(
-                name=arguments.name,
-                browser=browser,
-                tags=arguments.tag,
-                sticky_session=arguments.sticky,
-            ),
-        )
+        store.check_name(name=arguments.name, profile_id='')
+        proxy_id: str | None = None
         if proxy:
             entries: list[ProxyEntry] = store.add_proxies(
                 proxies=[proxy],
                 tags=[],
             )
-            profile = store.update_profile(
-                profile_id=profile.profile_id,
-                changes={'proxy_id': entries[0].proxy_id},
-            )
+            proxy_id = entries[0].proxy_id
+        # The device of a new profile is one that is free on its proxy.
+        profile: Profile = store.save_profile(
+            Profile(
+                name=arguments.name,
+                browser=browser,
+                tags=arguments.tag,
+                proxy_id=proxy_id,
+                sticky_session=arguments.sticky,
+            ),
+        )
         self.write(f'Created {profile.name} ({profile.profile_id})')
 
     async def _start_profile(self, arguments: argparse.Namespace):

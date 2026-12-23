@@ -503,7 +503,7 @@ class FingerprintActions:
         setup: ChromeSetup = ChromeSetup(self.store.settings)
         renewed_profiles: list[Profile] = [
             profile.model_copy(update=self.store.generate_fingerprint_changes(
-                fingerprint_config=profile.fingerprint_config,
+                profile=profile,
                 seed=generate_seed(),
             ))
             for profile in profiles
@@ -511,7 +511,7 @@ class FingerprintActions:
         text: str = RENEW_NOTHING_TEXT
         if any(map(setup.is_other_mac, renewed_profiles)):
             text = RENEW_MAC_TEXT
-        elif any(map(setup.find_other_pc, profiles)):
+        elif any(map(setup.find_other_pc, renewed_profiles)):
             text = RENEW_PC_TEXT
         elif any(map(setup.determine_device_platform, renewed_profiles)):
             text = RENEW_TEXT
@@ -563,7 +563,10 @@ class FingerprintActions:
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
             subject: str = self._generate_subject(profiles)
             ui.label(f'New fingerprint for {subject}?').classes('dialog-title')
-            if is_used and text.startswith((RENEW_TEXT, RENEW_MAC_TEXT)):
+            is_moved: bool = text.startswith(
+                (RENEW_TEXT, RENEW_MAC_TEXT, RENEW_PC_TEXT),
+            )
+            if is_used and is_moved:
                 ui.label(RENEW_USED_TEXT)
             ui.label(text)
             if len(profiles) == 1 and profiles[0].old_fingerprint:

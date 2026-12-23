@@ -106,15 +106,17 @@ On the OS of your computer:
   another Dock. How many there are depends on your Mac, see [Links between profiles](#links-between-profiles).
 - `device='host'` shows your real Mac with noise of its own per profile on canvas and WebGL. The M3 Ultra, the
   MacBook Neo and Intel Macs have no such double, abs shows them as they are.
-- On Windows and Linux a new profile with the OS of your computer shows the real hardware, and profiles
-  differ by their noise.
-- On Windows **Change device** puts another PC in place of yours: its graphics card, cores and memory, with noise
-  of its own. The screen, fonts and version of Windows stay real, with a window and without one. The list has only
+- On Windows a new profile shows another PC in place of yours: its graphics card, cores and memory, with noise
+  of its own. The screen, fonts and version of Windows stay real, with a window and without one. The app takes only
   PCs close enough to yours: a card of the same vendor and not a newer one, because video codecs that
   your card does not have cannot be added, and a laptop only on a laptop. When the app does not know your card or
-  has no such PC, the list has only **This PC**.
+  has no such PC, a new profile shows yours.
+- A new Windows profile takes a number of cores that the fewest of your profiles on its IP show, and of these PCs
+  one that the fewest profiles show. It keeps this PC, also when you change the graphics card or the list changes.
+  **Change device** picks another one from the same list, or **This PC**: your real PC with noise of its own.
 - `device='windows-rtx-3060'` does the same in a script and takes any PC. When a site can tell it from yours, the
-  library warns, and the app shows the reason under the device and at each start.
+  library warns, and the app shows the reason under the device and at each start. `device='host'` shows your real PC.
+- On Linux a new profile with the OS of your computer shows the real hardware, and profiles differ by their noise.
 - When the language of a profile is not that of your Windows, sites get the voices and the names of the
   microphone and speakers of a Windows in that language. An installed voice speaks for them.
 
@@ -177,8 +179,13 @@ number first, and your Mac decides how many there are:
 | MacBook Air, M3 or M4 | 3 | 2 |
 | MacBook Air, M1, M2 or M5 | 1 | 1 |
 
-- For more profiles on one IP take Windows and Linux devices. They have 4 to 32 threads, and their other parts
-  differ too.
+- On a Mac, for more profiles on one IP take Windows and Linux devices. They have 4 to 32 threads, and their other
+  parts differ too.
+- On Windows the PCs that stand in for yours have a few numbers of threads too. On a PC with an RTX 4060 there are
+  17 of them with 12, 16, 20, 24 or 32 threads. In 14 visits from one IP an RTX 4070 and the real RTX 4060, both with
+  16 threads, were one visitor, and PCs with 12, 16 and 20 threads were three. So one IP gives at most as many
+  visitors as there are numbers of threads in the list, here five. Profiles with the same number need different
+  proxies, and your usual Chrome takes the number of your PC on your own IP.
 - Better, give each profile an exit IP of its own, see
   [One proxy for many profiles](app.md#one-proxy-for-many-profiles).
 - Profiles on Google Chrome and Chromium all show this computer.

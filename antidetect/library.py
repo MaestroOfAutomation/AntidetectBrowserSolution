@@ -384,6 +384,22 @@ class LibraryLaunch:
 
         return proxy.ports[next(counter) % len(proxy.ports)]
 
+    def _find_new_pc(self, profile: Profile, changes: dict) -> str | None:
+        """
+        Find the PC that another seed draws for a saved profile on Windows, None to keep the device.
+        """
+        catalog: DeviceCatalog = self.store.catalog
+        is_seed_new: bool = self.seed not in (None, profile.seed)
+        if self.device or not is_seed_new:
+            return None
+
+        if profile.device and not catalog.is_pc_drawn(profile):
+            return None
+
+        changed: Profile = profile.model_copy(update=changes)
+
+        return catalog.find_drawn_pc(changed)
+
     def _resolve_saved(self, reference: str) -> LaunchTarget:
         """
         Load or create a saved profile and save the given arguments to it.
@@ -397,8 +413,21 @@ class LibraryLaunch:
         changes: dict = self._generate_changes()
         if self.extension_names is not None:
             changes |= ExtensionCatalog(self.store).choose(self.extension_names)
+        # A new profile gets a device that is free on its proxy, so the proxy goes first.
+        if self.proxy:
+            entries: list[ProxyEntry] = self.store.add_proxies(
+                proxies=[self.proxy],
+                tags=[],
+            )
+            changes['proxy_id'] = entries[0].proxy_id
         if profile:
             self._warn_about_tabs(profile)
+            new_pc: str | None = self._find_new_pc(
+                profile=profile,
+                changes=changes,
+            )
+            if new_pc:
+                changes['device'] = new_pc
         else:
             new_fields: dict = {
                 'name': reference,
@@ -407,12 +436,6 @@ class LibraryLaunch:
             profile = self.store.save_profile(
                 Profile.model_validate(new_fields | changes),
             )
-        if self.proxy:
-            entries: list[ProxyEntry] = self.store.add_proxies(
-                proxies=[self.proxy],
-                tags=[],
-            )
-            changes['proxy_id'] = entries[0].proxy_id
         if changes:
             profile = self.store.update_profile(
                 profile_id=profile.profile_id,
@@ -462,6 +485,9 @@ class LibraryLaunch:
             browser=ChromeSetup(self.settings).determine_default_browser(),
         )
         profile = profile.model_copy(update=self._generate_changes())
+        if not profile.device:
+            drawn_pc: str | None = DeviceCatalog().find_drawn_pc(profile)
+            profile = profile.model_copy(update={'device': drawn_pc})
         extension_paths: list[str] = []
         if self.extension_names:
             store: Store = Store(self.data_path or Store.determine_data_path())

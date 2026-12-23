@@ -817,8 +817,8 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
 | `sticky_session` | `true` keeps one exit IP of a rotating proxy, see [below](#sticky-session-experimental) | `false` |
 | `browser` | `abs`, `chrome`, `chromium` | `abs` when `os`, `device`, `seed` or `fingerprint_config` is given, else [`default_browser`](#choose-the-device) |
 | `os` | `windows`, `macos`, `linux`. `abs` only | The OS of the computer |
-| `device` | A name from `GET /api/devices`, or `host` for the real Mac. `abs` only | Drawn from the seed |
-| `seed` | 1 to 4294967295: the device and the noise of canvas and WebGL come from it. `abs` only | One whose device no other profile has, as long as there is one |
+| `device` | A name from `GET /api/devices`, or `host` for the real Mac or Windows PC. `abs` only | Drawn from the seed. On Windows the answer names the PC |
+| `seed` | 1 to 4294967295: the device and the noise of canvas and WebGL come from it. `abs` only | One whose device no other profile has, as long as there is one. For Windows on Windows one whose number of cores the fewest profiles on the same proxy have |
 | `fingerprint_config` | Own [identity keys](abs.md) of `abs`, they win over the device | `{}` |
 | `timezone` | `Europe/Berlin` | The one of the exit IP |
 | `language` | `de-DE` | The one of the country of the exit IP |

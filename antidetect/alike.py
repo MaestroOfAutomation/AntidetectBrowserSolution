@@ -196,10 +196,14 @@ class AlikeFinder:
             for other in self.store.list_profiles()
         }
         taken_devices.add(self.store.catalog.determine_host_hardware())
-        seed: int = self.store.draw_seed(profile)
+        seed: int = self.store.catalog.draw_seed(
+            profile=profile,
+            others=self.store.list_profiles(),
+            needs_free_pc=True,
+        )
         draft: Profile = profile.model_copy(
             update=self.store.generate_fingerprint_changes(
-                fingerprint_config=profile.fingerprint_config,
+                profile=profile,
                 seed=seed,
             ),
         )

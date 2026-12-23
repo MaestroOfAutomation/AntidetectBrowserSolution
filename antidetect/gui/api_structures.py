@@ -320,7 +320,10 @@ class ProfileSummary(BaseModel):
         examples=['windows'],
     )
     device: str | None = Field(
-        description='Chosen device of abs. Null: the one that the seed draws.',
+        description=(
+            'Device of abs. Null: the one that the seed draws, or the real PC for Windows on '
+            'Windows.'
+        ),
         examples=['windows-rtx-3060'],
     )
     seed: int = Field(examples=[1234567])
