@@ -4,6 +4,7 @@ import pytest
 from nicegui import ui
 from nicegui.testing import UserInteraction, user_simulation
 
+from antidetect import __version__
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
 from antidetect.constants import GUI_LOG_FILE
@@ -47,6 +48,36 @@ def test_picked_browser_stays_picked(state: GuiState, page: SettingsPage):
     assert state.determine_default_browser() is BrowserKind.CHROME
     page.autosave.undo()
     assert state.determine_default_browser() is page.form.default_browser is BrowserKind.ABS
+
+
+@pytest.mark.parametrize(
+    ('newest_version', 'latest_version', 'shown_text'),
+    [
+        ('99.0.0', '99.0.0', '99.0.0 is out: press «Update to 99.0.0» in the menu on the left.'),
+        (__version__, None, f'{__version__} is the newest version.'),
+        ('', None, 'PyPI does not answer: TimeoutError.'),
+    ],
+)
+async def test_version_is_checked_by_button(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    newest_version: str,
+    latest_version: str | None,
+    shown_text: str,
+):
+    """«Check now» спрашивает PyPI сразу и говорит, что вышло: новая версия, свежее нет или нет ответа."""
+    async def fake_fetch() -> str:
+        if not newest_version:
+            raise TimeoutError
+
+        return newest_version
+
+    monkeypatch.setattr(state.installation, 'fetch_latest_version', fake_fetch)
+    async with user_simulation(SettingsPage(state=state, api_port=3000, api_token=None).render) as user:
+        await user.open('/')
+        user.find('Check now').click()
+        await user.should_see(shown_text)
+    assert state.latest_version == latest_version
 
 
 def test_opened_settings_save_nothing(state: GuiState, page: SettingsPage):

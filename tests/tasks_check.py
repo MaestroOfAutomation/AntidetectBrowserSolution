@@ -65,6 +65,9 @@ class Computer(ThreadingHTTPServer):
         if '"verdict"' in prompt:
             return {'verdict': 'success', 'reason': 'The page shows the order number'}
 
+        if '"names"' in prompt:
+            return {'names': ['order number']}
+
         if '"sites"' in prompt:
             return {'task': 'Log in on the first page', 'sites': {}}
 
@@ -227,7 +230,8 @@ class TasksCheck:
             await page.get_by_label(f'List for {name}').wait_for()
             # Форма ещё полсекунды рисует поля заново, щелчок по прежним пропал бы.
             await page.wait_for_timeout(1_000)
-        await page.get_by_label('photo', exact=True).fill(str(self.photo_path))
+        await page.get_by_label('photo, New 1', exact=True).fill(str(self.photo_path))
+        await page.get_by_role('button', name='Put the first photo into all rows').click()
         await self.pick(page, title='Browser', option=BROWSER_TITLES[self.browser])
         await page.screenshot(path=self.out_path / 'form.png', full_page=True)
         await start_button.click()
@@ -268,8 +272,9 @@ class TasksCheck:
 
     async def check_results(self, page: Page):
         """Сверяет таблицу приложения, CSV, который из неё сохраняет человек, и снимки прогона."""
+        order_cell = page.get_by_role('cell', name='A-102', exact=True)
         await page.get_by_role('button', name='Results', exact=True).click()
-        await page.get_by_text('A-102').wait_for()
+        await order_cell.wait_for()
         await page.screenshot(path=self.out_path / 'results.png')
         async with page.expect_download() as download_info:
             await page.get_by_role('button', name='Save as CSV').click()
@@ -284,7 +289,7 @@ class TasksCheck:
         self.expect('photo', {row['photo'] for row in rows} == {str(self.photo_path)}, rows)
         browsers = [row['browser'].split()[0] for row in rows]
         self.expect('browser', browsers == [self.browser] * 2, browsers)
-        await page.get_by_text('A-102').click()
+        await order_cell.click()
         await page.get_by_role('button', name='Screenshots', exact=True).click()
         # Картинка, которую приложение не отдало, здесь бросает EncodingError.
         await page.locator('.picture-tile img').first.evaluate('(image) => image.decode()')

@@ -1,7 +1,11 @@
 from antidetect.abs_install import AbsInstallation
+from antidetect.ai.pause_book import SourcePause
+from antidetect.ai.structures import AiRun, RunStatus
 from antidetect.browser import ChromeSetup
 from antidetect.constants import BROWSER_SHORT_TITLE_BY_KIND, OWN_EXIT_KINDS
 from antidetect.gui.constants import (
+    AI_ASKS_TEXT,
+    AI_WORKS_TEXT,
     DEAD_PROXY_TEXT,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
     OLD_ABS_TEXT,
@@ -419,11 +423,40 @@ class RowGenerator:
 
         return cells
 
+    def generate_run_text(self, run: AiRun) -> str:
+        """
+        Generate what the AI does in a profile: 'AI works here', 'OpenRouter has no money left. …'.
+        """
+        if run.status is RunStatus.ASKING:
+            return AI_ASKS_TEXT
+
+        pause: SourcePause | None = self.state.ai.find_pause(run)
+
+        return pause.text if pause else AI_WORKS_TEXT
+
+    def _generate_run_cells(self, run: AiRun, is_windowless: bool) -> dict:
+        """
+        Generate the second line of a profile where the AI works, with the button that shows it.
+        """
+        text: str = self.generate_run_text(run)
+        if text == AI_WORKS_TEXT and is_windowless:
+            text = f'{text}, no window'
+        is_asking: bool = run.status is RunStatus.ASKING
+        pause: SourcePause | None = self.state.ai.find_pause(run)
+        needs_person: bool = is_asking or bool(pause and pause.needs_person)
+
+        return {
+            'reason': text,
+            'reason_class': 'warn' if needs_person else 'muted',
+            'run_title': 'Answer' if is_asking else 'Show',
+        }
+
     def generate_profile_row(
         self,
         profile: Profile,
         new_profile_id: str | None,
         alike: AlikeProfiles | None = None,
+        run: AiRun | None = None,
     ) -> dict:
         """
         Generate a table row of a profile, with whose device it shows when there is no other news.
@@ -434,6 +467,7 @@ class RowGenerator:
         row: dict = {
             'profile_id': profile.profile_id,
             'name': profile.name,
+            'name_sort': self.formatter.sort_name(profile.name),
             'notes': notes,
             'browser_title': self._generate_browser_title(profile),
             'can_renew': profile.browser is BrowserKind.ABS,
@@ -441,11 +475,17 @@ class RowGenerator:
             **self._generate_location_cells(profile),
             **self._generate_state_cells(profile),
         }
+        is_windowless: bool = row['status_text'] == RUNNING_HEADLESS_TEXT
         if alike and not row['reason']:
             row |= self._generate_alike_cells(alike)
+        if run and not row['reason']:
+            row |= self._generate_run_cells(
+                run=run,
+                is_windowless=is_windowless,
+            )
         if not row['reason']:
             row |= self._generate_update_cells(profile.profile_id)
-        if row['status_text'] == RUNNING_HEADLESS_TEXT and not row['reason']:
+        if is_windowless and not row['reason']:
             row |= {'reason': RUNNING_HEADLESS_TEXT, 'reason_class': 'muted'}
         row_classes: list[str] = []
         if row['reason']:

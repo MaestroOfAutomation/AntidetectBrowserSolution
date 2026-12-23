@@ -20,7 +20,13 @@ from antidetect.constants import (
     PROXY_REFUSAL_ERRORS,
     PROXY_REFUSAL_STATUSES,
 )
-from antidetect.structures import ExitFailure, ExitProbe, GeoInfo, Proxy, ProxyCheck
+from antidetect.structures import (
+    ExitFailure,
+    ExitProbe,
+    GeoInfo,
+    Proxy,
+    ProxyCheck,
+)
 
 
 class GeoLookupError(ConnectionError):
@@ -338,8 +344,8 @@ class GeoLocator:
 
             return ip_address(exit_ip.strip()).version == 6
 
-        # A slow home says nothing in time and can still have an IPv6.
         except TimeoutError:
+            # A slow home of ProxyEmpire says nothing in time and can still have an IPv6.
             return True
 
         except (aiohttp.ClientError, ProxyError, ValueError):

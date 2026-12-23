@@ -6,6 +6,7 @@ from antidetect.gui.constants import (
     DATA_CENTER_TEXT,
     IDENTITY_REFUSED_PREFIX,
     IDENTITY_REFUSED_TEXT,
+    NEAR_DAY_TITLE_BY_SHIFT,
     PROXY_DELETED_TEXT,
     PROXY_FAILED_TEXT,
     SESSION_LOGIN_REFUSED_TEXT,
@@ -77,6 +78,21 @@ class Formatter:
         return f'{local_day.day} {local_day:%B}{year}'
 
     @staticmethod
+    def at(moment: datetime) -> str:
+        """
+        Return the day and the time of a moment: 'today at 09:00', 'Mon at 09:00', '3 Jan at 09:00'.
+        """
+        local_moment: datetime = moment.astimezone()
+        days: int = (local_moment.date() - utc_now().astimezone().date()).days
+        day: str = f'{local_moment.day} {local_moment:%b}'
+        if days in NEAR_DAY_TITLE_BY_SHIFT:
+            day = NEAR_DAY_TITLE_BY_SHIFT[days]
+        elif 1 < days < 7:
+            day = f'{local_moment:%a}'
+
+        return f'{day} at {local_moment:%H:%M}'
+
+    @staticmethod
     def duration(length: timedelta) -> str:
         """
         Return a length of time: 'Under 1 min', '5 min', '2 h 10 min', '3 d 4 h'.
@@ -95,6 +111,16 @@ class Formatter:
         days, hours = divmod(hours, 24)
 
         return f'{days} d {hours} h'
+
+    def about(self, seconds: float) -> str:
+        """
+        Return about how long something takes: 'under 1 min', 'about 5 min'.
+        """
+        text: str = self.duration(timedelta(seconds=seconds))
+        if text.startswith('Under'):
+            return text.lower()
+
+        return f'about {text}'
 
     def uptime(self, started_at: datetime) -> str:
         """
@@ -124,6 +150,24 @@ class Formatter:
         rest: str = f' and {len(names) - 3} more' if len(names) > 3 else ''
 
         return f'{", ".join(names[:3])}{rest}'
+
+    @staticmethod
+    def cut(text: str, limit: int) -> str:
+        """
+        Return the beginning of a text in one line: 'Open shop.example and find the ch…'.
+        """
+        line: str = ' '.join(text.split())
+        if len(line) <= limit:
+            return line
+
+        return f'{line[:limit - 1].rstrip()}…'
+
+    @staticmethod
+    def sort_name(name: str) -> str:
+        """
+        Return a name whose numbers sort by their size: 'Shop 10' -> 'shop 00000010'.
+        """
+        return re.sub(r'\d+', lambda number: number[0].zfill(8), name.casefold())
 
     @staticmethod
     def host_port(proxy: Proxy) -> str:

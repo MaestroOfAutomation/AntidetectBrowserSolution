@@ -195,7 +195,7 @@ async def test_stop_during_restart_wins(state: GuiState, monkeypatch: pytest.Mon
     assert state.manager.calls == calls
 
 
-def open_browser(state: GuiState, profile: Profile, exit_s: float = 0.05, headless: HeadlessMode = False):
+def open_browser(state: GuiState, profile: Profile, exit_s: float = 0.25, headless: HeadlessMode = False):
     """Работающий браузер профиля, который после команды закрыться ещё пишет куки."""
     runtime = state.manager.determine_state(profile.profile_id)
     runtime.status = ProfileStatus.RUNNING

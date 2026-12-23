@@ -1,0 +1,131 @@
+from collections import Counter
+
+from antidetect.ai.pause_book import SourcePause
+from antidetect.ai.service import AiService
+from antidetect.ai.structures import AiRun, AiTask, EntryKind, RunStatus
+from antidetect.gui.constants import (
+    OPENING_RUN_TITLE,
+    RUN_GROUP_BY_STATUS,
+    RUN_GROUP_TITLES,
+    RUN_LOOK_BY_STATUS,
+    RUN_TITLE_BY_STATUS,
+    VERDICT_LOOK_BY_VALUE,
+    VERDICT_TITLES,
+)
+from antidetect.gui.formatter import Formatter
+
+
+class RunWords:
+    """
+    Words and colours for the state of a run, the same on every page.
+    """
+
+    def __init__(self, service: AiService):
+        self.service: AiService = service
+
+    def generate_wait(self, run: AiRun) -> str:
+        """
+        Generate what a run waits for: 'Waits for OpenRouter', empty for one that works.
+        """
+        if run.verdict:
+            return ''
+
+        pause: SourcePause | None = self.service.find_pause(run)
+        if pause:
+            return f'Waits for {pause.source_name}'
+
+        if run.status is not RunStatus.WAITING or run.is_opening:
+            return ''
+
+        blocking_run: AiRun | None = self.service.find_blocking_run(run)
+        if not blocking_run:
+            return 'Waits for its turn'
+
+        if blocking_run.task_id == run.task_id:
+            return 'Waits for an earlier run in the same profile'
+
+        task: AiTask = self.service.task_by_id[blocking_run.task_id]
+        title: str = Formatter.cut(text=task.title, limit=50)
+
+        return f'Waits for “{title}” in the same profile'
+
+    def describe(self, run: AiRun) -> tuple[str, str]:
+        """
+        Return the outcome of a run, or its state while it works, and the colour of it.
+        """
+        if run.verdict:
+            return (
+                VERDICT_TITLES[run.verdict],
+                VERDICT_LOOK_BY_VALUE[run.verdict],
+            )
+
+        pause: SourcePause | None = self.service.find_pause(run)
+        if pause:
+            look: str = 'warn' if pause.needs_person else 'muted'
+            return RUN_TITLE_BY_STATUS[RunStatus.WAITING], look
+
+        if run.is_opening:
+            return OPENING_RUN_TITLE, 'muted'
+
+        return RUN_TITLE_BY_STATUS[run.status], RUN_LOOK_BY_STATUS[run.status]
+
+    def generate_text(self, run: AiRun) -> str:
+        """
+        Generate the last words of a run: 'price: 749 €', 'The site has sent a code. What is it?'.
+        """
+        if run.status is RunStatus.ASKING:
+            return run.entries[-1].text
+
+        if run.verdict:
+            found: str = ', '.join(f'{name}: {text}' for name, text in run.result_by_name.items())
+            return found or run.verdict_reason
+
+        wait: str = self.generate_wait(run)
+        if wait:
+            return wait
+
+        for entry in reversed(run.entries):
+            if entry.kind is not EntryKind.PERSON:
+                return entry.seen or entry.text
+
+        return ''
+
+    def determine_group(self, run: AiRun) -> str:
+        """
+        Return the state of a run among the buttons that pick the shown ones.
+        """
+        if run.verdict:
+            return run.verdict
+
+        if self.service.find_pause(run):
+            return 'waiting'
+
+        return 'working' if run.is_opening else RUN_GROUP_BY_STATUS[run.status]
+
+    def count(self, runs: list[AiRun]) -> dict[str, int]:
+        """
+        Count the runs in each state.
+        """
+        counts: Counter[str] = Counter(map(self.determine_group, runs))
+
+        return {group: counts[group] for group in RUN_GROUP_TITLES} | {'all': len(runs)}
+
+    def generate_counts(self, runs: list[AiRun]) -> str:
+        """
+        Generate how the runs of a start go: '2 need you · 5 of 30 done', '25 success · 5 failed'.
+        """
+        count_by_group: dict[str, int] = self.count(runs)
+        asking_count: int = count_by_group['asking']
+        active_count: int = asking_count + count_by_group['working'] + count_by_group['waiting']
+        if not active_count:
+            return ' · '.join(
+                f'{count} {RUN_GROUP_TITLES[group].lower()}'
+                for group, count in count_by_group.items()
+                if count and group != 'all'
+            )
+
+        progress: str = f'{len(runs) - active_count} of {len(runs)} done'
+        if not asking_count:
+            return progress
+
+        return f'{asking_count} {"needs" if asking_count == 1 else "need"} you · {progress}'

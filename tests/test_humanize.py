@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, call
 
 import pytest
 
-from antidetect.humanize import HumanizeOptions, PageHumanizer, _to_impl_params
+from antidetect.humanize import HumanizeOptions, PageHost, PageHumanizer, _to_impl_params
 from antidetect.library import LibraryLaunch
 
 
@@ -42,6 +42,25 @@ def test_public_arguments_become_impl_arguments():
         'clickCount': 2,
         'noWaitAfter': True,
     }
+
+
+async def test_frames_around_element():
+    """Кнопка во фрейме, а тот в другом: myuri крутит до них страницу. У кнопки самой страницы фреймов нет."""
+    page = SimpleNamespace(parent_frame=None)
+    outer = SimpleNamespace(parent_frame=page, frame_element=AsyncMock())
+    inner = SimpleNamespace(parent_frame=outer, frame_element=AsyncMock())
+    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock()))
+    target = AsyncMock()
+    target.element_handle.return_value.owner_frame.return_value = page
+    assert not await host.frames(target)
+    target.element_handle.return_value.owner_frame.return_value = inner
+    elements = await host.frames(target)
+    assert [element.handle for element in elements] == [
+        inner.frame_element.return_value,
+        outer.frame_element.return_value,
+    ]
+    await host.evaluate(elements[0], 'e => e', {'x': 1.0})
+    inner.frame_element.return_value.evaluate.assert_awaited_once_with('e => e', {'x': 1.0})
 
 
 def make_keyboard_humanizer(events: AsyncMock, settings: dict | None = None) -> PageHumanizer:

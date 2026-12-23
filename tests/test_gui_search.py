@@ -54,7 +54,7 @@ def test_hidden_match_is_explained(tmp_path: Path, search: str, reason: str | No
     store.save_proxy_check(proxy_id=entry.proxy_id, check=ProxyCheck(is_ok=True, geo=geo))
     store.update_proxy(proxy_id=entry.proxy_id, changes={'label': 'office line'})
     profile = store.save_profile(Profile(name='Shop', notes='Warm up until 28 Dec', proxy_id=entry.proxy_id))
-    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None)
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
     page.search = search
     assert page._is_shown(profile)
     assert page._generate_row(profile).get('match') == reason

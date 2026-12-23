@@ -1,14 +1,31 @@
+import asyncio
 import io
+from collections.abc import Callable
+from functools import partial
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
+from patchright.async_api import Error as PlaywrightError
 from PIL import Image
 
+from antidetect.ai.actions import ActionRunner
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.path import PathBook
 from antidetect.ai.picture import PagePicture
+from antidetect.ai.service import AiService
 from antidetect.ai.snapshot import SnapshotParser
-from antidetect.ai.structures import ActionKind, AgentAction, PageElement, PageView, TaskPath
+from antidetect.ai.structures import (
+    ActionKind,
+    AgentAction,
+    AiRun,
+    PageElement,
+    PageView,
+    TaskPath,
+)
 from antidetect.ai.value_book import ValueBook
+from antidetect.manager import ProfileManager
 
 # Снимок настоящей страницы из Chromium: page.aria_snapshot(mode='ai', boxes=True).
 SNAPSHOT = """\
@@ -54,9 +71,129 @@ def test_label_of_a_field_is_not_repeated():
     assert names.count('Email') == names.count('Agree') == 1
 
 
+COUNTER = """
+- button "Check-in" [ref=e2] [box=10,10,200,30]
+- generic [ref=e3] [box=10,50,400,200]:
+  - button "1" [ref=e4] [box=10,50,40,30]
+  - button "2" [ref=e5] [box=50,50,40,30]
+  - button "3" [ref=e6] [box=90,50,40,30]
+  - button "4" [ref=e7] [box=130,50,40,30]
+  - button "5" [ref=e8] [box=170,50,40,30]
+- generic [ref=e9] [box=10,300,400,30]:
+  - text: Adults
+  - button "−" [ref=e10] [box=100,300,30,30]
+  - generic [ref=e11] [box=140,300,20,30]: "2"
+  - button "+" [ref=e12] [box=170,300,30,30]
+""".strip()
+
+
+def test_text_of_far_button_is_shown():
+    """В календаре есть кнопка «2», а под ним «Adults − 2 +»: число гостей из текста страницы не пропадает."""
+    names = [element.name for element in SnapshotParser(COUNTER, ValueBook({})).parse()]
+    assert names[-4:] == ['Adults', '−', '2', '+']
+
+
+SWITCHES = """
+- generic [ref=e1] [box=8,8,916,50]:
+  - text: Dark theme
+  - generic [ref=e2] [box=856,16,60,34]:
+    - checkbox [checked] [box=860,30,0,0]
+- generic [ref=e3] [box=8,58,916,50]:
+  - checkbox "Sound" [box=8,58,0,0]
+""".strip()
+
+
+def test_switch_without_size_is_shown():
+    """Сайт прячет галочку и рисует свой переключатель: модель видит, включён ли он, и нажимает его подпись."""
+    theme, sound = [
+        element
+        for element in SnapshotParser(SWITCHES, ValueBook({})).parse()
+        if element.role == 'checkbox'
+    ]
+    assert (theme.ref, theme.marks, theme.nearby, theme.box) == ('e2', ('checked',), 'Dark theme', (856.0, 16.0, 60.0, 34.0))
+    # Вокруг целая строка страницы: щелчок в её середину ничего не переключит.
+    assert (sound.number, sound.marks) == (None, ('not checked',))
+
+
+CALENDAR = """
+- generic [ref=e1]:
+  - generic [ref=e2]:
+    - button [ref=e3]
+    - text: December 2026
+    - button [ref=e4]
+  - table [ref=e5]:
+    - caption [ref=e6]: December 2026
+    - row [ref=e7]: Mo Tu
+    - row [ref=e8]:
+      - button "1" [ref=e9]
+      - button "2" [ref=e10]
+  - table [ref=e11]:
+    - caption [ref=e12]: January 2027
+    - row [ref=e13]:
+      - button "1" [ref=e14]
+      - button "2" [ref=e15]
+""".strip()
+SHOP = f"""
+- generic [ref=e1]:
+  - article [ref=e2]:
+    - link "Desk lamp" [ref=e3]
+    - paragraph [ref=e4]: {'It gives a warm light. ' * 6}
+    - generic [ref=e5]:
+      - text: $29.99
+      - button "Add to cart" [ref=e6]
+  - article [ref=e7]:
+    - link "Floor lamp" [ref=e8]
+    - generic [ref=e9]:
+      - text: $9.99
+      - button "Add to cart" [ref=e10]
+""".strip()
+SEARCH = """
+- main [ref=e1]:
+  - heading "Shop" [ref=e2]
+  - generic [ref=e3]:
+    - text: Search
+    - button [ref=e4]
+""".strip()
+
+
+@pytest.mark.parametrize(('snapshot', 'nearby_by_ref'), [
+    (CALENDAR, {'e3': 'December 2026', 'e4': 'December 2026', 'e9': 'December 2026, Mo Tu', 'e14': 'January 2027', 'e15': 'January 2027'}),
+    # Описание длинное, но название товара у кнопки есть.
+    (SHOP, {'e6': 'Desk lamp, $29.99', 'e10': 'Floor lamp, $9.99'}),
+    (SEARCH, {'e4': 'Shop, Search'}),
+])
+def test_words_around_repeated_control(snapshot: str, nearby_by_ref: dict[str, str]):
+    """Одинаковых кнопок много: рядом с каждой стоит то, чем она отличается, месяц или товар с ценой."""
+    elements = SnapshotParser(snapshot, ValueBook({})).parse()
+    nearby = {element.ref: element.nearby for element in elements if element.ref in nearby_by_ref}
+    assert nearby == nearby_by_ref
+
+
 def test_frame_moves_its_controls(element_by_name: dict[str, PageElement]):
     """Координаты внутри фрейма считаются от угла страницы."""
     assert element_by_name['Inside'].box[:2] == (16.0, 146.0)
+
+
+PLACEHOLDER_SNAPSHOT = """
+- generic [ref=e1] [box=0,0,1000,800]:
+  - textbox "Date of birth" [ref=e2] [box=10,20,200,30]:
+    - /placeholder: DD/MM/YYYY
+    - text: 07/03/1991
+  - textbox "Time" [ref=e3] [box=10,60,200,30]:
+    - /placeholder: "e.g. 10:00 \\"am\\", not Kq7-violet"
+""".strip()
+
+
+def test_format_inside_field_is_shown():
+    """Серая подсказка внутри поля доходит до модели и в строке страницы, и в журнале шагов, пароль в ней скрыт."""
+    book = ValueBook({'password': 'Kq7-violet'})
+    elements = SnapshotParser(PLACEHOLDER_SNAPSHOT, book).parse()
+    text = PageReader(context=None, page=None, book=book)._generate_text(elements=elements, height=800.0)
+    assert '[1] textbox "Date of birth" (DD/MM/YYYY) = "07/03/1991"' in text
+    assert '[2] textbox "Time" (e.g. 10:00 "am", not {password})' in text
+    action = AgentAction(do=ActionKind.TYPE, on=1, text='07/03/1991')
+    step = ActionRunner.describe(action=action, view=PageView(url='', text='', elements=elements))
+    assert step == 'type 07/03/1991 in textbox "Date of birth" (DD/MM/YYYY)'
 
 
 def make_view(email: str = '', button: str = 'Continue', url: str = 'https://shop.example/signup') -> PageView:
@@ -72,7 +209,7 @@ def make_view(email: str = '', button: str = 'Continue', url: str = 'https://sho
 def make_path(actions: list[AgentAction], view: PageView, values: dict[str, str] = ANN) -> TaskPath:
     """Путь удачного прогона с одной страницей."""
     book = PathBook(path=TaskPath(), prompt=PROMPT, book=ValueBook(values))
-    book.remember(view=view, actions=actions)
+    book.remember(view=view, actions=actions, has_found=False)
 
     return book.generate_path('r')
 
@@ -118,6 +255,17 @@ def test_click_by_a_value_is_not_repeated():
     assert PathBook(path=path, prompt=PROMPT, book=ValueBook(BOB)).recall(view) is None
 
 
+@pytest.mark.parametrize('role', ['radio', 'option', 'menuitemradio'])
+@pytest.mark.parametrize(('values', 'is_repeated'), [(ANN, True), (BOB, False)])
+def test_choice_is_repeated_for_same_person(role: str, values: dict[str, str], is_repeated: bool):
+    """Почту печатают, а «Ms» или «Mr» выбирают по ней: для Боба выбор прошлого прогона не повторяется."""
+    view = make_view()
+    view.elements[1] = view.elements[1]._replace(role=role, name='Ms')
+    path = make_path(actions=SIGN_UP, view=view)
+    turn = PathBook(path=path, prompt=PROMPT, book=ValueBook(values)).recall(view)
+    assert bool(turn) is is_repeated
+
+
 def test_path_holds_no_values():
     """В памяти пути нет ни почты, ни пароля."""
     saved = make_path(actions=SIGN_UP, view=make_view(email='ann@mail.example')).model_dump_json()
@@ -136,6 +284,16 @@ def test_card_with_spaces_is_hidden():
     assert book.hide('Ann Lee, 4000 0012 3456 7899') == 'Ann Lee, {card}'
 
 
+@pytest.mark.parametrize(('text', 'hidden'), [
+    ('The latest offers, protest songs', 'The latest offers, protest songs'),
+    ('Your password is test.', 'Your password is {password}.'),
+    ('https://shop.example/?p=test&q=1', 'https://shop.example/?p={password}&q=1'),
+])
+def test_short_password_inside_word(text: str, hidden: str):
+    """Пароль «test» не вырезается из слов страницы: иначе «la{password}» выдаёт его и портит текст."""
+    assert ValueBook({'password': 'test'}).hide(text) == hidden
+
+
 SECRET_SNAPSHOT = """\
 - generic [ref=e1] [box=0,0,1000,800]:
   - paragraph [ref=e2] [box=10,20,400,30]: "Your new password is Kq7-violet"
@@ -149,17 +307,368 @@ SECRET_SNAPSHOT = """\
 
 
 class SnapshotPage:
-    """Вкладка с готовым снимком и серым экраном 1000 на 800."""
+    """Вкладка с готовым снимком, её открыл сайт другой вкладки или человек."""
 
-    url = 'https://shop.example/'
+    def __init__(self, snapshot: str = '', url: str = 'https://shop.example/', opener: 'SnapshotPage | None' = None):
+        self.snapshot: str = snapshot
+        self.url: str = url
+        self.is_gone: bool = False
+        self.is_drawn_again: bool = False
+        self.type_by_ref: dict[str, str] = {}
+        self.asked_refs: list[str] = []
+        self.handler_by_event: dict[str, Callable] = {}
+        self._impl_obj: SnapshotPage = self
+        # Вкладку, которая уже закрылась, patchright открывшей не называет.
+        self._opener: SnapshotPage | None = opener if opener and not opener.is_gone else None
 
     def is_closed(self) -> bool:
-        """Вкладка открыта."""
-        return False
+        """Закрыта ли вкладка."""
+        return self.is_gone
+
+    def on(self, event: str, handler: Callable):
+        """Подписывает на событие."""
+        self.handler_by_event[event] = handler
+
+    def remove_listener(self, event: str, handler: Callable):
+        """Отписывает от события."""
+        del self.handler_by_event[event]
 
     async def aria_snapshot(self, mode: str, boxes: bool, timeout: float) -> str:
         """Строки страницы."""
-        return SECRET_SNAPSHOT
+        return self.snapshot
+
+    def locator(self, selector: str) -> SimpleNamespace:
+        """Элемент по номеру из снимка."""
+        return SimpleNamespace(evaluate=partial(self.read_type, selector.removeprefix('aria-ref=')))
+
+    async def read_type(self, ref: str, script: str, timeout: float) -> str:
+        """Вид поля, о каждом вопросе помнит."""
+        self.asked_refs.append(ref)
+        if self.is_drawn_again:
+            raise PlaywrightError('Locator.evaluate: Timeout 1000ms exceeded.')
+
+        return self.type_by_ref.get(ref, 'text')
+
+
+@pytest.mark.parametrize('label', ['Contraseña', 'Mot de passe', 'Kennwort', 'Hasło', '密码', ''])
+async def test_password_field_in_any_language(label: str):
+    """Пароль ввёл человек или Chrome: по-испански и без подписи он модели тоже не виден, а остальное видно."""
+    name = f' "{label}"' if label else ''
+    page = SnapshotPage(
+        f'- textbox{name} [ref=e1] [box=1,1,90,20]: Geheim-123\n'
+        '- textbox "Email" [ref=e2] [box=1,40,90,20]: ann@mail.example',
+    )
+    page.type_by_ref = {'e1': 'password'}
+    reader = PageReader(context=None, page=page, book=ValueBook({}))
+    for _ in range(3):
+        text = reader._generate_text(elements=await reader.read_elements(), height=900.0)
+        assert 'Geheim-123' not in text
+        assert '= "ann@mail.example"' in text
+        # Глаз рядом с полем показал пароль человеку, модели он по-прежнему не виден.
+        page.type_by_ref = {'e1': 'text'}
+    assert [box[1] for box in reader.secret_boxes] == [1.0]
+    assert page.asked_refs == ['e1', 'e2']
+
+
+async def test_form_drawn_again_hides_its_values():
+    """Форму перерисовали между снимком и вопросом о полях: значения один раз скрыты, а не показаны наугад."""
+    page = SnapshotPage(
+        '- textbox "Kennwort" [ref=e1] [box=1,1,90,20]: Geheim-123\n'
+        '- textbox "Email" [ref=e2] [box=1,40,90,20]: ann@mail.example',
+    )
+    page.type_by_ref = {'e1': 'password'}
+    page.is_drawn_again = True
+    reader = PageReader(context=None, page=page, book=ValueBook({}))
+    text = reader._generate_text(elements=await reader.read_elements(), height=900.0)
+    assert 'textbox "Kennwort" = "filled"' in text
+    assert 'textbox "Email" = "filled"' in text
+    assert page.asked_refs == ['e1']
+    page.is_drawn_again = False
+    text = reader._generate_text(elements=await reader.read_elements(), height=900.0)
+    assert 'textbox "Kennwort" = "filled"' in text
+    assert 'textbox "Email" = "ann@mail.example"' in text
+
+
+async def test_hidden_check_box_is_shown():
+    """Галочку сайт прячет и рисует свою: модель видит, стоит ли она. Поле-ловушку для роботов она не видит."""
+    page = SnapshotPage(
+        '- checkbox "I agree" [checked] [ref=e1] [box=-9988,40,13,13]\n'
+        '- checkbox "Send me offers" [ref=e2] [box=40,80,1,1]\n'
+        '- textbox "Leave this empty" [ref=e3] [box=-9988,120,90,20]',
+    )
+    reader = make_reader(page)
+    text = reader._generate_text(elements=await reader.read_elements(), height=900.0)
+    assert 'checkbox "I agree" (checked)' in text
+    assert 'checkbox "Send me offers" (not checked)' in text
+    assert 'Leave this empty' not in text
+
+
+@pytest.mark.parametrize(('name', 'is_marked'), [('', True), (' "Next month"', False)])
+async def test_button_without_words_has_number(name: str, is_marked: bool):
+    """Кнопка-стрелка без подписи: на снимке у неё есть номер, а подписанную видно в строках."""
+    reader = make_reader(SnapshotPage(f'- button{name} [ref=e1] [box=200,200,30,30]'))
+    output = io.BytesIO()
+    Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
+    picture = PagePicture(screenshot=output.getvalue(), width=1000.0, height=800.0)
+    reader._mark_picture(picture=picture, elements=await reader.read_elements(), secret_boxes=[])
+    is_white = picture.image.getextrema() == ((255, 255), (255, 255), (255, 255))
+    assert is_white is not is_marked
+
+
+def test_huge_text_of_page_is_cut():
+    """Страница с журналом на 400 тысяч знаков: модель получает начало и длину, а не запрос на доллар."""
+    log = PageElement(None, '', 'text', 'line of a log ' * 30_000, '', '', (), (), (0.0, 0.0, 900.0, 600.0))
+    text = make_reader(SnapshotPage())._generate_text(elements=[log], height=900.0)
+    assert len(text) < 5000
+    assert text.endswith('and 416000 characters more')
+    view = PageView(url='', text=text, elements=[log._replace(number=1)])
+    assert len(ActionRunner.describe(action=AgentAction(do='click', on=1), view=view)) < 5000
+
+
+class StuckSession:
+    """Упавшая вкладка («Aw, Snap!»): ни снимок, ни отключение не отвечают никогда."""
+
+    async def send(self, method: str, params: dict | None = None):
+        """Не отвечает."""
+        await asyncio.Event().wait()
+
+    async def detach(self):
+        """Не отвечает."""
+        await asyncio.Event().wait()
+
+
+class FakeContext:
+    """Браузер, который сообщает о вкладках, окнах сайта и запросах."""
+
+    def __init__(self, *pages: SnapshotPage):
+        self.pages: list[SnapshotPage] = list(pages)
+        self.handler_by_event: dict[str, Callable] = {}
+
+    def on(self, event: str, handler: Callable):
+        """Подписывает на событие."""
+        self.handler_by_event[event] = handler
+
+    def remove_listener(self, event: str, handler: Callable):
+        """Отписывает от события."""
+        del self.handler_by_event[event]
+
+    def open(self, page: SnapshotPage) -> SnapshotPage:
+        """Открывает вкладку."""
+        self.pages.append(page)
+        self.handler_by_event['page'](page)
+
+        return page
+
+    async def new_cdp_session(self, page: SnapshotPage) -> 'StuckSession':
+        """Соединяет с упавшей вкладкой."""
+        return StuckSession()
+
+    async def new_page(self) -> SnapshotPage:
+        """Открывает пустую вкладку по просьбе прогона."""
+        return self.open(SnapshotPage(url='about:blank'))
+
+
+def make_reader(*pages: SnapshotPage) -> PageReader:
+    """Глаза прогона, который начал в первой вкладке окна."""
+    reader = PageReader(context=FakeContext(*pages), page=pages[0], book=ValueBook({}))
+    reader.attach()
+
+    return reader
+
+
+async def test_empty_tab_is_not_waited_for():
+    """В пустую вкладку прогона ничего само не придёт, а вкладку, которую открыл сайт, он ещё заполнит."""
+    own = SnapshotPage(url='about:blank')
+    reader = make_reader(own)
+    reader.settle_interval_s = 0.01
+    assert not await asyncio.wait_for(reader.settle(), timeout=1.0)
+    offer = reader.context.open(SnapshotPage(url='about:blank', opener=own))
+    settling = asyncio.create_task(reader.settle())
+    await asyncio.sleep(0.05)
+    assert not settling.done()
+    offer.snapshot = '- button "Buy" [ref=e1] [box=1,1,9,9]'
+    assert [element.name for element in await asyncio.wait_for(settling, timeout=1.0)] == ['Buy']
+
+
+@pytest.mark.parametrize('url', ['https://mail.example/inbox', 'chrome://new-tab-page/'])
+async def test_tab_of_person_is_left_alone(url: str):
+    """Человек открыл почту или пустую вкладку: прогон остаётся в своей и чужой не видит."""
+    own = SnapshotPage()
+    reader = make_reader(own, SnapshotPage(url='https://bank.example/'))
+    person_page = reader.context.open(SnapshotPage(url=url))
+    assert await reader.get_page() is own
+    assert reader.list_pages() == [own]
+    assert not reader._list_tabs()
+    reader.context.handler_by_event['dialog'](SimpleNamespace(page=person_page))
+    assert not reader.dialog
+
+
+async def test_tab_of_site_is_followed():
+    """Ссылка открыла вкладку, та открыла ещё одну и закрыла себя, как при оплате: прогон идёт за ними."""
+    own = SnapshotPage()
+    reader = make_reader(own)
+    offer = reader.context.open(SnapshotPage(url='https://shop.example/offer', opener=own))
+    assert await reader.get_page() is offer
+    offer.is_gone = True
+    payment = reader.context.open(SnapshotPage(url='https://pay.example/', opener=offer))
+    assert await reader.get_page() is payment
+    payment.is_gone = True
+    assert await reader.get_page() is own
+
+
+async def test_files_are_asked_from_run():
+    """Вопрос сайта о файле идёт прогону, системное окно не открывается. Человек в своей вкладке и при вопросе к нему выбирает сам."""
+    own, mailbox = SnapshotPage(), SnapshotPage(url='https://mail.example/')
+    reader = make_reader(own, mailbox)
+    offer = reader.context.open(SnapshotPage(url='https://shop.example/offer', opener=own))
+    own.handler_by_event['filechooser']('passport')
+    assert reader.chooser == 'passport'
+    assert [bool(page.handler_by_event) for page in (own, offer, mailbox)] == [True, True, False]
+    reader.release_choosers()
+    assert not own.handler_by_event
+    assert not offer.handler_by_event
+    offer.is_gone = True
+    reader.catch_choosers()
+    assert own.handler_by_event
+    assert not offer.handler_by_event
+    reader.detach()
+    assert not own.handler_by_event
+
+
+async def test_closed_tab_gets_new_one():
+    """Человек закрыл вкладку прогона и открыл себе другую: прогон открывает новую и чужих не берёт."""
+    own = SnapshotPage()
+    mailbox = SnapshotPage(url='https://mail.example/')
+    reader = make_reader(own, mailbox)
+    own.is_gone = True
+    empty = reader.context.open(SnapshotPage(url='chrome://new-tab-page/'))
+    letter = reader.context.open(SnapshotPage(url='https://mail.example/1', opener=mailbox))
+    page = await reader.get_page()
+    assert page not in (mailbox, empty, letter)
+    assert reader.list_pages() == [page]
+
+
+async def is_ended(task: asyncio.Task, timeout_s: float) -> bool:
+    """Ждёт задачу недолго, а зависшую добивает: второй отказ она уже не удержит."""
+    done, _ = await asyncio.wait([task], timeout=timeout_s)
+    while not task.done():
+        task.cancel()
+        await asyncio.sleep(0.01)
+
+    return bool(done)
+
+
+@pytest.mark.parametrize('is_stopped', [False, True])
+async def test_crashed_tab_does_not_hold_run(is_stopped: bool):
+    """Вкладка упала во время снимка: прогон узнаёт об этом сам, а Stop и выход из приложения не ждут её вечно."""
+    reader = make_reader(SnapshotPage('- button "Buy" [ref=e1] [box=1,1,9,9]'))
+    reader.settle_interval_s = 0.0
+    reader.detach_timeout_s = 0.1
+    reader.picture_timeout_s = 60.0 if is_stopped else 0.1
+    reading = asyncio.create_task(reader.read())
+    await asyncio.sleep(0.05)
+    if is_stopped:
+        reading.cancel()
+    assert await is_ended(reading, timeout_s=2.0)
+    if not is_stopped:
+        with pytest.raises(PlaywrightError, match='has crashed'):
+            reading.result()
+
+
+async def test_window_of_site_during_picture():
+    """confirm() открылся, пока снимали страницу: снимок не придёт, а модель видит окно и отвечает."""
+    page = SnapshotPage('- button "Buy" [ref=e1] [box=1,1,9,9]')
+    reader = make_reader(page)
+    reader.settle_interval_s = 0.0
+    reader.detach_timeout_s = reader.picture_timeout_s = 0.1
+    reading = asyncio.create_task(reader.read())
+    await asyncio.sleep(0.05)
+    reader.context.handler_by_event['dialog'](SimpleNamespace(page=page, type='confirm', message='Leave the page?'))
+    assert await is_ended(reading, timeout_s=2.0)
+    view, picture = reading.result()
+    assert (view.text, picture) == ('The page shows a confirm window: Leave the page?', None)
+
+
+async def test_continued_run_takes_its_own_tab(tmp_path: Path):
+    """Человек открыл почту и велел идти дальше: прогон берёт свою вкладку, а если её нет, свой адрес."""
+    opened: list[str] = []
+
+    async def goto(url: str, wait_until: str):
+        opened.append(url)
+
+    own = SnapshotPage(url='https://shop.example/cart')
+    session = SimpleNamespace(
+        context=FakeContext(own, SnapshotPage(url='https://mail.example/')),
+        pages_by_run_id={'r1': [own]},
+    )
+    service = AiService(ProfileManager(tmp_path))
+    run = AiRun(
+        run_id='r1',
+        task_id='t1',
+        profile_id='p1',
+        profile_name='ann',
+        model='m',
+        last_url='https://shop.example/cart?user={email}',
+    )
+    book = ValueBook({'email': 'ann@mail.example'})
+    reader = await service._open_reader(run=run, session=session, book=book)
+    assert reader.page is own
+    own.is_gone = True
+    empty = SnapshotPage(url='about:blank')
+    empty.goto = goto
+    session.context.pages.append(empty)
+    reader = await service._open_reader(run=run, session=session, book=book)
+    assert reader.page is empty
+    assert opened == ['https://shop.example/cart?user=ann@mail.example']
+    assert session.pages_by_run_id['r1'] == [empty]
+
+
+class NewTabRequest:
+    """Первый запрос новой вкладки: фрейма у него ещё нет."""
+
+    url = 'https://shop.example/invoice'
+    method = 'GET'
+    resource_type = 'document'
+
+    @property
+    def frame(self) -> None:
+        raise PlaywrightError('Frame for this navigation request is not available')
+
+
+async def test_mail_of_person_does_not_hold_run():
+    """Почта в соседней вкладке без конца опрашивает сервер: ход прогона и ответ на его нажатие её не ждут."""
+    own = SnapshotPage('- button "Send" [ref=e1] [box=0,0,90,30]', url='https://mail.example/new')
+    mail = SnapshotPage(url='https://mail.example/')
+    reader = make_reader(own, mail)
+    reader.settle_interval_s = 0.02
+    reader.watch.poll_s = 0.01
+    add_request = reader.context.handler_by_event['request']
+
+    def ask(page: SnapshotPage):
+        frame = SimpleNamespace(page=page, parent_frame=None)
+        add_request(Mock(url='https://mail.example/sync', method='POST', resource_type='fetch', frame=frame))
+
+    async def poll():
+        while True:
+            ask(mail)
+            await asyncio.sleep(0.01)
+
+    polling = asyncio.create_task(poll())
+    reader.watch.start_press('mail.example')
+    await asyncio.sleep(0.05)
+    await asyncio.wait_for(reader.settle(), timeout=1.0)
+    await asyncio.wait_for(reader.watch.wait_answer(), timeout=1.0)
+    assert not reader.watch.is_loading()
+    ask(own)
+    assert reader.watch.is_sending()
+    polling.cancel()
+
+
+def test_first_request_of_new_tab_is_awaited():
+    """Ссылка открывает вкладку: у первого её запроса фрейма ещё нет, но он от задачи."""
+    reader = make_reader(SnapshotPage())
+    reader.context.handler_by_event['request'](NewTabRequest())
+    assert reader.watch.is_loading()
 
 
 @pytest.mark.parametrize(('others', 'place'), [
@@ -188,7 +697,7 @@ def test_number_stands_beside_its_check_box(others: list, place: tuple[int, int]
 async def test_password_on_a_page_is_covered():
     """Пароль в тексте, кнопке и поле не виден модели ни в строках, ни на снимке, остальное видно."""
     book = ValueBook({'pw': 'Kq7-violet', 'name': 'Ann'}, secret_names=['pw'])
-    reader = PageReader(context=None, page=SnapshotPage(), book=book)
+    reader = PageReader(context=None, page=SnapshotPage(SECRET_SNAPSHOT), book=book)
     elements = await reader.read_elements()
     text = reader._generate_text(elements=elements, height=800.0)
     assert 'Kq7' not in text

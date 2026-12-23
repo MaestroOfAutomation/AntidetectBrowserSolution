@@ -3,19 +3,28 @@ import contextlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from patchright.async_api import (
     Error as PlaywrightError,
-    TimeoutError as PlaywrightTimeoutError,
 )
 
 from antidetect.ai.actions import ActionError, ActionRunner
-from antidetect.ai.agent import Agent, RunSlot
-from antidetect.ai.constants import ERROR_PAGE_URL, FIELD_STATE_JS, FIELD_TRAITS_JS
+from antidetect.ai.agent import Agent, RefusedError
+from antidetect.ai.constants import (
+    ERROR_PAGE_URL,
+    EXIT_ANSWERS,
+    FIELD_STATE_JS,
+    FIELD_TRAITS_JS,
+    START_ANSWERS,
+)
 from antidetect.ai.model import ModelError
+from antidetect.ai.press_book import Press
+from antidetect.ai.run_queue import RunQueue
 from antidetect.ai.secret_guard import SecretGuard
 from antidetect.ai.site_book import SiteBook
+from antidetect.ai.site_watch import SiteWatch
 from antidetect.ai.structures import (
     AgentAction,
     AiRun,
@@ -48,8 +57,9 @@ DONE = {'seen': 'Logged in', 'actions': [{'do': 'done', 'text': 'Logged in', 'va
 
 def make_view(names: tuple[str, ...], url: str = 'https://shop.example/', text: str = '') -> PageView:
     """Страница из полей и кнопок с этими именами."""
+    role_by_name = {'Email': 'textbox', 'Password': 'textbox'}
     elements = [
-        PageElement(number, f'e{number}', 'button', name, '', '', (), (), (0.0, 0.0, 9.0, 9.0))
+        PageElement(number, f'e{number}', role_by_name.get(name, 'button'), name, '', '', (), (), (0.0, 0.0, 9.0, 9.0))
         for number, name in enumerate(names, start=1)
     ]
 
@@ -66,7 +76,11 @@ class StubReader:
     def __init__(self, views: list[PageView]):
         self.views: list[PageView] = views
         self.book: ValueBook = ValueBook(VALUES)
+        self.watch: SiteWatch = SiteWatch(context=None, is_own=lambda page: True)
+        self.elements: list[PageElement] = []
         self.dialog = None
+        self.chooser = None
+        self.catches_files: bool = True
         self.shown: PageView = views[0]
 
     async def read(self) -> tuple[PageView, None]:
@@ -82,6 +96,14 @@ class StubReader:
     async def read_elements(self) -> list[PageElement]:
         """Пока действия идут, страница не меняется."""
         return self.shown.elements
+
+    def catch_choosers(self):
+        """Вопросы сайта о файле идут прогону."""
+        self.catches_files = True
+
+    def release_choosers(self):
+        """Файлы выбирает человек."""
+        self.catches_files = False
 
 
 class StubModel:
@@ -124,20 +146,23 @@ def make_agent(
     model: StubModel,
     task: AiTask | None = None,
     sites: SiteBook | None = None,
-    slot: RunSlot | None = None,
+    queue: RunQueue | None = None,
+    run: AiRun | None = None,
 ) -> Agent:
     """Агент с этими страницами и ответами."""
     task = task or AiTask(prompt=PROMPT)
     reader = StubReader(views)
+    run = run or AiRun(
+        task_id=task.task_id,
+        profile_id='p',
+        profile_name='ann',
+        model='stub',
+        entries=[RunEntry(kind=EntryKind.PERSON, text=PROMPT)],
+    )
+    queue = queue or RunQueue(is_paused=lambda run: False)
 
     return Agent(
-        run=AiRun(
-            task_id=task.task_id,
-            profile_id='p',
-            profile_name='ann',
-            model='stub',
-            entries=[RunEntry(kind=EntryKind.PERSON, text=PROMPT)],
-        ),
+        run=run,
         task=task,
         model=model,
         reader=reader,
@@ -148,9 +173,18 @@ def make_agent(
         sites=sites or SiteBook(tmp_path / 'sites.json'),
         find_result_names=lambda: ['price'],
         run_folder=tmp_path / 'run',
-        slot=slot or RunSlot(asyncio.Semaphore(1)),
+        slot=queue.join(run=run, limit=1, is_continued=False),
+        check_exit=AsyncMock(),
         on_change=lambda: None,
     )
+
+
+async def work_with_answer(agent: Agent, answer: str):
+    """Прогон до конца, на первый же вопрос человек отвечает так."""
+    work = asyncio.create_task(agent.work())
+    await wait_until(lambda: agent.run.status is RunStatus.ASKING, 'вопроса нет')
+    agent.answer.set_result(answer)
+    await asyncio.wait_for(work, timeout=5.0)
 
 
 def make_actions(
@@ -172,6 +206,7 @@ def make_actions(
         ),
         phone=None,
         ask_person=ask_person,
+        find_given_text=lambda: task_text,
     )
 
 
@@ -182,6 +217,32 @@ async def test_task_ends_with_its_values(tmp_path: Path, done_actions: list[Agen
     assert agent.run.status is RunStatus.DONE
     assert agent.run.result_by_name == {'user': 'Ann'}
     assert [action.do for action in done_actions] == ['type', 'type', 'click']
+
+
+@pytest.mark.parametrize(('prompt', 'address'), [
+    ('At https://shop.example/signup, sign up as ann.lee@mail.example for $5.99.', 'https://shop.example/signup'),
+    ('Read about the car (https://wiki.example/Jaguar_(car)).', 'https://wiki.example/Jaguar_(car)'),
+    ('Order at https://shop.example/?key={token}', 'https://shop.example/?key={token}'),
+    ('Register at shop.example, my site is https://ann.example', ''),
+    ('Compare https://shop.example and https://store.example', ''),
+])
+async def test_only_address_of_task_opens_at_once(tmp_path: Path, done_actions, prompt: str, address: str):
+    """В пустой вкладке выбирать нечего: единственный адрес открывается без модели, из нескольких выбирает она."""
+    run = AiRun(
+        task_id='t',
+        profile_id='p',
+        profile_name='ann',
+        model='stub',
+        entries=[RunEntry(kind=EntryKind.PERSON, text=prompt)],
+    )
+    empty = make_view((), url='about:blank', text='An empty tab')
+    await make_agent(tmp_path, views=[empty], model=StubModel([DONE]), run=run).work()
+    assert [(action.do, action.text) for action in done_actions] == ([('open', address)] if address else [])
+    # Прогон идёт дальше, его вкладку человек закрыл: с начала он задачу не повторяет.
+    run.entries.append(RunEntry(kind=EntryKind.STEP, text='open the shop'))
+    done_actions.clear()
+    await make_agent(tmp_path, views=[empty], model=StubModel([DONE]), run=run).work()
+    assert not done_actions
 
 
 async def test_password_never_reaches_the_model(tmp_path: Path, done_actions: list[AgentAction]):
@@ -208,6 +269,48 @@ async def test_repeat_asks_the_model_less(tmp_path: Path, done_actions: list[Age
     assert done_actions[:3] == done_actions[3:]
 
 
+async def test_format_of_answer_is_no_value(tmp_path: Path, done_actions: list[AgentAction]):
+    """Модель переписала в найденное имя из образца ответа и пароль задачи: в итоги идёт только номер заказа."""
+    found = {
+        'a thing that the task asks to write down': 'Settings page with toggles',
+        'password': '{password}',
+        'order': 'A-17',
+    }
+    model = StubModel([LOG_IN | {'found': found}, DONE])
+    agent = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=model)
+    await agent.work()
+    assert agent.run.result_by_name == {'order': 'A-17', 'user': 'Ann'}
+
+
+async def test_value_is_written_down_at_once(tmp_path: Path, done_actions: list[AgentAction]):
+    """Сумма видна только до кнопки заказа: модель пишет её сразу и дальше видит, что она уже записана."""
+    task = AiTask(prompt=PROMPT)
+    model = StubModel([LOG_IN | {'found': {'total with tax': '$19.42'}}, DONE])
+    agent = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=model, task=task)
+    await agent.work()
+    assert agent.run.result_by_name == {'total with tax': '$19.42', 'user': 'Ann'}
+    assert 'WRITTEN DOWN ALREADY:\ntotal with tax: $19.42' in model.questions[1]
+    # Повтор: страницу с суммой снова читает модель, вслепую она бы пропала.
+    task.path = agent.path.generate_path('r')
+    model = StubModel([LOG_IN | {'found': {'total with tax': '$21.00'}}, DONE])
+    second = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=model, task=task)
+    await second.work()
+    assert second.run.recalled_count == 0
+    assert second.run.result_by_name['total with tax'] == '$21.00'
+
+
+@pytest.mark.parametrize(('answer', 'found'), [
+    ({'found': {'price': 9.5, 'names': ['Dune', 'Emma'], 'in stock': True, 'size': None, 'note': ' '}}, {'price': '9.5', 'names': 'Dune; Emma', 'in stock': 'yes'}),
+    ({'found': []}, {}),
+    ({'found': None}, {}),
+    ({}, {}),
+])
+def test_found_values_come_in_any_form(answer: dict, found: dict[str, str]):
+    """Числа, списки и пустые значения в found не портят ответ, у конца задачи они бывают в самом действии."""
+    assert Agent.parse_turn(json.dumps(answer | {'actions': [{'do': 'press', 'text': 'Enter'}]})).found == found
+    assert Agent.parse_turn(json.dumps(answer | {'do': 'done'})).actions[0].values == found
+
+
 async def test_words_in_the_middle_of_a_run(tmp_path: Path, done_actions: list[AgentAction]):
     """Слова человека отменяют повтор по памяти и попадают в следующий вопрос."""
     task = AiTask(prompt=PROMPT)
@@ -223,25 +326,70 @@ async def test_words_in_the_middle_of_a_run(tmp_path: Path, done_actions: list[A
     assert second.is_led
 
 
+async def test_no_of_person_stops_repeat(tmp_path: Path, done_actions: list[AgentAction]):
+    """В прошлый раз человек согласился на заказ, теперь отказал: заказ по памяти не нажимается."""
+    checkout_view = make_view(('Place order',), url='https://shop.example/checkout')
+    asks = {'seen': 'A checkout', 'actions': [{'do': 'ask', 'text': 'Order the sofa for £679?'}]}
+    orders = {'seen': 'A checkout', 'actions': [{'do': 'click', 'on': 1}]}
+    fails = {'seen': 'A checkout', 'actions': [{'do': 'fail', 'text': 'The person did not agree'}]}
+    task = AiTask(prompt=PROMPT)
+    first = make_agent(
+        tmp_path,
+        views=[checkout_view, checkout_view, HOME_VIEW],
+        model=StubModel([asks, orders, DONE]),
+        task=task,
+    )
+    await work_with_answer(first, 'Yes')
+    task.path = first.path.generate_path('r')
+    done_actions.clear()
+    second = make_agent(tmp_path, views=[checkout_view], model=StubModel([asks, fails]), task=task)
+    await work_with_answer(second, 'No')
+    assert [action.do for action in done_actions] == ['ask']
+
+
 async def test_question_waits_for_the_person(tmp_path: Path, done_actions: list[AgentAction]):
     """Вопрос модели останавливает прогон до ответа."""
     question = {'seen': 'A captcha', 'actions': [{'do': 'ask', 'text': 'Solve the captcha, please'}]}
     agent = make_agent(tmp_path, views=[HOME_VIEW], model=StubModel([question, DONE]))
-    work = asyncio.create_task(agent.work())
-    await wait_until(lambda: agent.run.status is RunStatus.ASKING, 'no question')
-    agent.answer.set_result('Solved')
-    await asyncio.wait_for(work, timeout=5.0)
+    await work_with_answer(agent, 'Solved')
     assert [entry.text for entry in agent.run.entries if entry.kind is EntryKind.PERSON] == [PROMPT, 'Solved']
     assert agent.run.status is RunStatus.DONE
 
 
-async def test_dear_run_asks_first(tmp_path: Path, done_actions: list[AgentAction]):
-    """Прогон дороже лимита сам дальше не идёт."""
-    agent = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=StubModel([LOG_IN, DONE], cost_usd=0.6))
-    work = asyncio.create_task(agent.work())
-    await wait_until(lambda: agent.run.status is RunStatus.ASKING, 'no question')
-    assert agent.run.turn_count == 1
-    work.cancel()
+@pytest.mark.parametrize('answer', ['No', 'нет, хватит', 'Stop it'])
+async def test_dear_run_ends_after_no(tmp_path: Path, done_actions: list[AgentAction], answer: str):
+    """Прогон дороже предела сам дальше не идёт, а после отказа больше не ходит к модели."""
+    model = StubModel([LOG_IN, DONE], cost_usd=0.6)
+    agent = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=model)
+    with pytest.raises(RefusedError, match='Stopped by you after \\$0.60'):
+        await work_with_answer(agent, answer)
+    assert len(model.questions) == 1
+
+
+async def test_limit_comes_again_after_same_money(tmp_path: Path, done_actions: list[AgentAction]):
+    """Предел 0.5 $, ответ стоит 0.3 $: прогон спрашивает каждые полдоллара, а не на 0.6, 1.2 и 2.4 $."""
+    waits = [{'seen': 's', 'actions': [{'do': 'wait', 'text': str(turn)}]} for turn in range(10)]
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=StubModel([*waits, DONE], cost_usd=0.3))
+    costs: list[float] = []
+
+    async def ask_person(question: str, answers: tuple[str, ...]) -> str:
+        assert answers == ('Yes, go on', 'No')
+        costs.append(round(agent.run.cost_usd, 1))
+
+        return answers[0]
+
+    agent.ask_person = ask_person
+    await asyncio.wait_for(agent.work(), timeout=5.0)
+    assert costs == [0.6, 1.2, 1.8, 2.4, 3.0]
+
+
+async def test_continued_run_is_not_asked_at_once(tmp_path: Path, done_actions: list[AgentAction]):
+    """Человек сам продолжил длинный прогон: «130 turns and $4.00 so far. Go on?» первым делом не спрашивают."""
+    run = AiRun(task_id='t', profile_id='p', profile_name='ann', model='stub', turn_count=130, cost_usd=4.0)
+    run.entries = [RunEntry(kind=EntryKind.PERSON, text=PROMPT)]
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=StubModel([DONE]), run=run)
+    await asyncio.wait_for(agent.work(), timeout=2.0)
+    assert run.status is RunStatus.DONE
 
 
 async def test_refusal_is_shown_as_it_is(tmp_path: Path):
@@ -249,6 +397,26 @@ async def test_refusal_is_shown_as_it_is(tmp_path: Path):
     agent = make_agent(tmp_path, views=[HOME_VIEW], model=StubModel(['I cannot help with that.'] * 3))
     with pytest.raises(ModelError, match='stub gave no actions: I cannot help with that'):
         await agent.work()
+
+
+async def test_bad_answer_is_explained_to_model(tmp_path: Path, done_actions: list[AgentAction]):
+    """Ответ неверного вида: модель слышит, какое поле исправить, а не ссылку на сайт pydantic."""
+    model = StubModel([{'seen': 'A form', 'actions': [{'do': 'fill', 'on': 1}]}, 'Sure, one moment', DONE])
+    await make_agent(tmp_path, views=[HOME_VIEW], model=model).work()
+    hints = [question.partition('Your last answer was ')[2] for question in model.questions]
+    assert hints[0] == ''
+    assert hints[1].startswith("no valid JSON with actions: actions.0.do: Input should be 'open', 'click'")
+    assert hints[2] == 'no valid JSON with actions: no JSON object'
+
+
+async def test_money_of_unanswered_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Модель трижды подумала и промолчала: прогон упал, а потраченное на это в нём видно."""
+    model = StubModel([])
+    monkeypatch.setattr(model, 'ask', AsyncMock(side_effect=ModelError('stub: an empty answer', cost_usd=0.06)))
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=model)
+    with pytest.raises(ModelError):
+        await agent.work()
+    assert agent.run.cost_usd == 0.06
 
 
 async def test_answer_in_a_block_of_code():
@@ -317,13 +485,32 @@ async def test_file_of_the_computer_never_opens():
             await actions.run(action=AgentAction(do='open', text=url), view=HOME_VIEW)
 
 
+@pytest.mark.parametrize(('reason', 'outcome'), [
+    ('Download is starting', 'ok, the site gives a file at this address, not a page'),
+    ('net::ERR_NAME_NOT_RESOLVED at https://shop.example/report.pdf', None),
+])
+async def test_address_that_gives_file(monkeypatch: pytest.MonkeyPatch, reason: str, outcome: str | None):
+    """По адресу файл, а не страница: Playwright говорит об ошибке, хотя файл уже идёт в папку прогона."""
+    field = StubField(url='https://shop.example/')
+    reader = StubReader([HOME_VIEW])
+    reader.get_page = lambda: asyncio.sleep(0, result=field)
+
+    async def refuse(url: str, **_):
+        raise PlaywrightError(f'Page.goto: {reason}\nCall log:\n  - navigating to "{url}"')
+
+    monkeypatch.setattr(field, 'goto', refuse)
+    action = AgentAction(do='open', text='https://shop.example/report.pdf')
+    with contextlib.nullcontext() if outcome else pytest.raises(PlaywrightError, match='NOT_RESOLVED'):
+        assert await make_actions(reader).run(action=action, view=HOME_VIEW) == outcome
+
+
 async def test_changed_page_stops_the_plan(tmp_path: Path, done_actions: list[AgentAction], monkeypatch):
     """Посреди пачки страница сменилась: остаток плана не нажимается вслепую."""
     agent = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=StubModel([LOG_IN, DONE]))
     monkeypatch.setattr(agent.reader, 'read_elements', lambda: asyncio.sleep(0, result=HOME_VIEW.elements))
     await agent.work()
     assert [action.do for action in done_actions] == ['type']
-    assert '2 planned actions left out: the page has no button "Password" any more' in [
+    assert '2 planned actions left out: the page has no textbox "Password" any more' in [
         entry.text
         for entry in agent.run.entries
     ]
@@ -340,6 +527,8 @@ async def test_action_on_a_missing_number(tmp_path: Path, done_actions: list[Age
 
 @pytest.mark.parametrize(('text', 'answers', 'is_open'), [
     ('{photo}', [], True),
+    # Модель пишет вместо имени сам путь: он стоит в списке значений.
+    ('photo', [], True),
     ('named', [], True),
     ('{named}', [], True),
     ('secret', ['No, not secret.png'], False),
@@ -367,15 +556,11 @@ async def test_only_named_files_leave_the_computer(tmp_path: Path, text: str, an
 
         async def click(self, timeout: float):
             """Открывает окно выбора."""
+            reader.chooser = self
 
         async def set_files(self, path: Path):
             """Получает файл."""
             given.append(path)
-
-        @contextlib.asynccontextmanager
-        async def expect_file_chooser(self, timeout: float):
-            """Ждёт окно выбора."""
-            yield SimpleNamespace(value=asyncio.sleep(0, result=self))
 
     page = Page()
     name = text.strip('{}')
@@ -401,20 +586,113 @@ async def test_talk_is_kept_without_the_password(tmp_path: Path, done_actions: l
     assert agent.run.cost_usd == pytest.approx(0.002)
 
 
-@pytest.mark.parametrize(('answer', 'verdict'), [
-    ({'verdict': 'success', 'reason': 'The page says Hello Ann'}, Verdict.SUCCESS),
-    ({'verdict': 'failed', 'reason': 'An error is shown'}, Verdict.FAILED),
-    ('I am not sure', Verdict.UNCLEAR),
-    ({'verdict': 'maybe'}, Verdict.UNCLEAR),
+RIGHT = {'wanted': 'log in', 'got': 'the page has "Log out"', 'is_right': True}
+WRONG = {'wanted': 'no newsletter', 'got': None, 'is_right': 'no'}
+
+
+@pytest.mark.parametrize(('answers', 'verdict', 'reason'), [
+    ([{'verdict': 'success', 'reason': 'The page says Hello Ann'}], Verdict.SUCCESS, 'The page says Hello Ann'),
+    ([{'verdict': 'failed', 'reason': 'An error is shown'}], Verdict.FAILED, 'An error is shown'),
+    # Список решает вместо слова под ним: сайт сказал «спасибо», а рассылка осталась включена.
+    ([{'checks': [RIGHT, WRONG], 'verdict': 'success', 'reason': 'Thank you'}], Verdict.FAILED, 'no newsletter: not done'),
+    ([{'checks': [RIGHT, WRONG], 'verdict': 'failed', 'reason': 'The newsletter is on'}], Verdict.FAILED, 'The newsletter is on'),
+    # Чего страница не показала, то не ошибка.
+    ([{'checks': [RIGHT, WRONG | {'is_right': 'unknown'}], 'verdict': 'success'}], Verdict.SUCCESS, ''),
+    ([{'checks': ['all is right'], 'verdict': 'success'}], Verdict.SUCCESS, ''),
+    ([{'checks': None, 'verdict': 'success', 'reason': None}], Verdict.SUCCESS, ''),
+    (['I am not sure', {'verdict': 'success', 'reason': 'Hello Ann'}], Verdict.SUCCESS, 'Hello Ann'),
+    (['I am not sure', {'verdict': 'maybe'}], Verdict.UNCLEAR, 'The check gave no answer'),
 ])
-async def test_result_is_checked(tmp_path: Path, done_actions, answer: dict | str, verdict: Verdict):
-    """«Готово» от модели проверяется отдельным вопросом по последней странице."""
-    model = StubModel([LOG_IN, DONE, answer])
+async def test_result_is_checked(tmp_path: Path, done_actions, answers: list, verdict: Verdict, reason: str):
+    """«Готово» от модели проверяется отдельным вопросом: что просили и что сделано, по пунктам."""
+    model = StubModel([LOG_IN, DONE, *answers])
     agent = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=model)
     await agent.work()
     await agent.judge()
-    assert agent.run.verdict is verdict
+    assert (agent.run.verdict, agent.run.verdict_reason) == (verdict, reason)
     assert 'THE LAST PAGE' in model.questions[-1]
+
+
+async def test_forgotten_value_comes_from_check(tmp_path: Path, done_actions):
+    """Код возврата модель назвала в последних словах, но не записала: проверка дописывает его и ничего не выдумывает."""
+    done = {'actions': [{'do': 'done', 'text': 'The return of N-48213 is taken, the code is RC-7750'}], 'found': {'order': 'N-48213'}}
+    found = {'return code': 'RC-7750', 'number of the order': 'N-48213', 'order number': 'A-17'}
+    model = StubModel([done, {'verdict': 'success', 'found': found}])
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=model)
+    await agent.work()
+    await agent.judge()
+    assert agent.run.result_by_name == {'order': 'N-48213', 'return code': 'RC-7750'}
+
+
+@pytest.mark.parametrize(('found', 'verdict'), [
+    ({'return code': 'RC-7750'}, Verdict.SUCCESS),
+    # Этого кода модель не называла и страница не показывает: решает первый ответ.
+    ({'return code': 'RC-1111'}, Verdict.FAILED),
+])
+async def test_forgotten_value_is_no_failure(tmp_path: Path, done_actions, found: dict[str, str], verdict: Verdict):
+    """Проверка сама дописала забытый код и из-за него же назвала прогон неудачей: её спрашивают ещё раз."""
+    done = {'actions': [{'do': 'done', 'text': 'The return is taken, the code is RC-7750'}]}
+    check = {'wanted': 'write down the code', 'got': 'not written down', 'is_right': False}
+    model = StubModel([done, {'checks': [check], 'verdict': 'failed', 'found': found}, {'verdict': 'success'}])
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=model)
+    await agent.work()
+    await agent.judge()
+    assert agent.run.verdict is verdict
+    assert ('return code: RC-7750' in model.questions[-1]) is (verdict is Verdict.SUCCESS)
+
+
+async def test_check_sees_earlier_pages(tmp_path: Path, done_actions):
+    """Цены стояли на первой странице, а конец на второй: проверка получает их строки со страницы, а не слова модели."""
+    first = make_view(('Menu', 'Help', 'Lund', '$588', 'In stock', 'About us', 'Terms'), url='https://shop.example/?page=1')
+    reading = {'seen': 'Page 1 has Lund for $588, Holt for $612', 'actions': [{'do': 'click', 'on': 1}]}
+    model = StubModel([reading, DONE, {'verdict': 'success'}])
+    agent = make_agent(tmp_path, views=[first, HOME_VIEW], model=model)
+    await agent.work()
+    await agent.judge()
+    assert 'EARLIER PAGES:\nhttps://shop.example/?page=1: Help | Lund | $588 | In stock | About us\n\n' in model.questions[-1]
+
+
+async def test_order_sent_twice_is_no_success(tmp_path: Path, done_actions):
+    """Заказ ушёл дважды, а страница «Спасибо» одна: человек узнаёт о втором вместо «Готово»."""
+    model = StubModel([DONE, {'verdict': 'success', 'reason': 'The order is taken'}])
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=model)
+    await agent.work()
+    checkout = HOME_VIEW._replace(url='https://shop.example/checkout')
+    press = Press(step='click button "Order"', element=None, view=checkout, fields=(), has_password=False)
+    agent.actions.presses.sent_keys.add(press.key)
+    agent.actions.presses.add(press)
+    agent.reader.watch.has_sent = True
+    await agent.judge()
+    assert agent.run.verdict is Verdict.UNCLEAR
+    assert agent.run.verdict_reason == 'Sent twice: click button "Order". Look if the site has two orders'
+
+
+@pytest.mark.parametrize(('names', 'price', 'place'), [
+    # Записана цена соседнего города.
+    (('Valencia', '$41.20', 'Valparaíso', '$34.90'), '$41.20', ' (its page: Valencia, $41.20)'),
+    # Одна цена у двух городов: верная та, что рядом со словом задачи.
+    (('Vienna', '$34.90', 'Ask us', 'A', 'B', 'Valparaíso', '$34.90'), '$34.90', ' (its page: Ask us, A, B, Valparaíso, $34.90)'),
+    # Строка таблицы над нужной: с её ценой проверка видела у города две цены.
+    (('2–4 days', '$1,027.60', 'Valparaíso', '3–5 days', '$34.90'), '$34.90', ' (its page: Valparaíso, 3–5 days, $34.90)'),
+    (('Vienna', '$34.90', 'Valencia', '$34.90'), '$34.90', ''),
+    (('Valencia', '$341.20'), '$41.20', ''),
+])
+async def test_found_value_is_checked_with_its_place(tmp_path: Path, done_actions, names, price: str, place: str):
+    """Проверка видит, рядом с чем стояла записанная цена: на последней странице её уже нет."""
+    reading = {'found': {'price': price}, 'actions': [{'do': 'click', 'on': 1}]}
+    # В конце модель повторяет найденное.
+    model = StubModel([reading, {**DONE, 'found': {'price': price}}, {'verdict': 'success'}])
+    run = AiRun(
+        task_id='t',
+        profile_id='p',
+        profile_name='ann',
+        model='stub',
+        entries=[RunEntry(kind=EntryKind.PERSON, text='Find the price for Valparaíso')],
+    )
+    agent = make_agent(tmp_path, views=[make_view(names), HOME_VIEW], model=model, run=run)
+    await agent.work()
+    await agent.judge()
+    assert f'WRITTEN DOWN:\nprice: {price}{place}\nuser: Ann' in model.questions[-1]
 
 
 async def test_experience_helps_other_tasks(tmp_path: Path, done_actions: list[AgentAction]):
@@ -443,25 +721,63 @@ async def test_experience_helps_other_tasks(tmp_path: Path, done_actions: list[A
     assert 'A banner opens first' in model.questions[0]
 
 
+async def test_page_waits_for_answer_about_ip(tmp_path: Path, done_actions: list[AgentAction]):
+    """IP сменился, страницы стоят: до ответа человека ни адрес не открывают, ни модель не спрашивают, «нет» кончает прогон."""
+    model = StubModel([DONE])
+    empty = make_view((), url='about:blank', text='An empty tab')
+    agent = make_agent(tmp_path, views=[empty], model=model)
+    agent.run.entries = [RunEntry(kind=EntryKind.PERSON, text='Register at https://shop.example')]
+    agent.check_exit = AsyncMock(side_effect=RefusedError('The IP of ann has changed'))
+    with pytest.raises(RefusedError):
+        await agent.work()
+    assert not done_actions
+    assert not model.questions
+
+
+async def test_repeat_ends_at_action_that_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Кнопка из памяти больше не нажимается: дальше решает модель, а путь отмечен как негодный."""
+    task = AiTask(prompt=PROMPT)
+    first = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=StubModel([LOG_IN, DONE]), task=task)
+    monkeypatch.setattr(ActionRunner, 'run', AsyncMock(return_value='ok'))
+    await first.work()
+    task.path = first.path.generate_path('r')
+    monkeypatch.setattr(ActionRunner, 'run', AsyncMock(side_effect=ActionError('the button is covered')))
+    model = StubModel([DONE])
+    second = make_agent(tmp_path, views=[LOGIN_VIEW, LOGIN_VIEW], model=model, task=task)
+    await second.work()
+    assert (second.run.recalled_count, len(model.questions)) == (1, 1)
+    assert (first.path.has_failed, second.path.has_failed) == (False, True)
+
+
+@pytest.mark.parametrize('answers', [EXIT_ANSWERS, START_ANSWERS])
+async def test_address_of_profile_stays_here(tmp_path: Path, answers: tuple[str, ...]):
+    """Вопрос о новом IP задаёт приложение: адрес и имя профиля к поставщику модели не уходят, ответ человека уходит."""
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=StubModel([DONE]))
+    agent.add_entry(RunEntry(kind=EntryKind.QUESTION, text='The IP of ann has changed: 203.0.113.7', answers=answers))
+    agent.add_entry(RunEntry(kind=EntryKind.PERSON, text=answers[0]))
+    assert agent.generate_log() == f'The person: {answers[0]}'
+
+
 async def test_question_shows_its_page_and_frees_the_place(tmp_path: Path, done_actions: list[AgentAction]):
     """Капча: у вопроса есть описание страницы, а пока человек думает, работает другой прогон."""
-    semaphore = asyncio.Semaphore(1)
-    slot = RunSlot(semaphore)
-    await slot.acquire()
+    queue = RunQueue(is_paused=lambda run: False)
     question = {'seen': 'A captcha', 'actions': [{'do': 'ask', 'text': 'Solve the captcha, please'}]}
-    agent = make_agent(tmp_path, views=[HOME_VIEW], model=StubModel([question, DONE]), slot=slot)
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=StubModel([question, DONE]), queue=queue)
+    await agent.slot.acquire()
+    other = AiRun(task_id='t', profile_id='other', profile_name='bob', model='stub')
+    other_slot = queue.join(run=other, limit=1, is_continued=False)
+    other_work = asyncio.create_task(other_slot.acquire())
     work = asyncio.create_task(agent.work())
     await wait_until(lambda: agent.run.status is RunStatus.ASKING, 'no question')
     assert (agent.run.entries[-1].kind, agent.run.entries[-1].seen) == (EntryKind.QUESTION, 'A captcha')
-    await asyncio.wait_for(semaphore.acquire(), timeout=1.0)
+    assert not agent.reader.catches_files
+    await asyncio.wait_for(other_work, timeout=1.0)
     agent.answer.set_result('Solved')
     await wait_until(lambda: agent.run.status is RunStatus.WAITING, 'the run took a place that is not free')
-    semaphore.release()
+    other_slot.leave()
     await asyncio.wait_for(work, timeout=5.0)
-    assert slot.is_held
-    slot.release()
-    slot.release()
-    assert semaphore._value == 1
+    assert agent.slot.is_held
+    assert agent.reader.catches_files
 
 
 async def test_page_that_did_not_open_is_no_end(tmp_path: Path, done_actions: list[AgentAction]):
@@ -495,6 +811,57 @@ def test_names_of_what_is_found_fit_all_profiles(tmp_path: Path, name: str, gene
     agent = make_agent(tmp_path, views=[HOME_VIEW], model=StubModel([]))
     agent.book.text_by_name['city'] = 'Berlin'
     assert agent._generalize_name(name) == general_name
+
+
+@pytest.mark.parametrize(('known_names', 'found', 'result_by_name'), [
+    # Два прогона одного старта: 'delivery cost' у первого, 'cost of delivery' у второго.
+    (['delivery cost'], [{'cost of the delivery': '149 zł'}], {'delivery cost': '149 zł'}),
+    (['price'], [{'Price': '1'}, {'delivery-day': '2'}, {'Delivery day': '3'}], {'price': '1', 'delivery-day': '3'}),
+    ([], [{'train from Paris to Berlin': '1'}, {'train from Berlin to Paris': '2'}],
+     {'train from Paris to Berlin': '1', 'train from Berlin to Paris': '2'}),
+    ([], [{'first day last price': '1', 'last day first price': '2'}], {'first day last price': '1', 'last day first price': '2'}),
+    ([], [{'price €': '1'}, {'price $': '2'}], {'price €': '1', 'price $': '2'}),
+])
+def test_same_thing_has_one_name(
+    tmp_path: Path,
+    known_names: list[str],
+    found: list[dict[str, str]],
+    result_by_name: dict[str, str],
+):
+    """Одну находку разные прогоны называют по-разному: в таблице это одна колонка, а разные вещи не сливаются."""
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=StubModel([]))
+    agent.find_result_names = lambda: known_names
+    for text_by_name in found:
+        agent._keep_found(text_by_name=text_by_name, view=HOME_VIEW)
+    assert agent.run.result_by_name == result_by_name
+
+
+async def test_results_named_by_text(tmp_path: Path, done_actions: list[AgentAction]):
+    """Имена итогов взяты из текста задачи: модель пишет под ними, а проверка видит, под каким именем пусто."""
+    names = {'names': ['price', ' delivery cost ', 'price', '']}
+    found = {'Cost of delivery': '49 €'}
+    model = StubModel([names, LOG_IN | {'found': found}, DONE, {'verdict': 'success', 'reason': 'ok'}])
+    agent = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=model)
+    agent.find_result_names = lambda: ['delivery to Berlin']
+    agent.asked_names = await agent.name_results()
+    assert agent.asked_names == ['price', 'delivery cost']
+    await agent.work()
+    await agent.judge()
+    naming, first_step, _, verdict = model.questions
+    assert naming == f'TASK:\n{PROMPT}\n\nNAMES IN USE:\ndelivery to Berlin'
+    assert 'one table for all runs of this task:\nprice, delivery cost\n' in first_step
+    assert 'OTHER RUNS' not in first_step
+    assert agent.run.result_by_name == {'delivery cost': '49 €', 'user': 'Ann'}
+    assert 'delivery cost: 49 €\nuser: Ann\nNothing under these names: price\n' in verdict
+
+
+def test_name_of_run_stays(tmp_path: Path):
+    """Соседний прогон назвал находку иначе, когда у этого имя уже было: второй колонки у него не будет."""
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=StubModel([]))
+    agent.run.result_by_name = {'delivery cost': '149 zł'}
+    agent.find_result_names = lambda: ['cost of delivery', 'delivery cost']
+    agent._keep_found(text_by_name={'Cost of delivery': '159 zł'}, view=HOME_VIEW)
+    assert agent.run.result_by_name == {'delivery cost': '159 zł'}
 
 
 class StubField:
@@ -603,6 +970,47 @@ async def test_code_with_a_field_for_each_digit(max_length: int, given: list[str
     assert field.given == given
 
 
+COUNTRIES = (
+    'Choose a country',
+    'British Indian Ocean Territory (+246)',
+    'Equatorial Guinea (+240)',
+    'Guinea (+224)',
+    'Guinea-Bissau (+245)',
+    'India (+91)',
+)
+
+
+@pytest.mark.parametrize(('options', 'text', 'outcome'), [
+    (COUNTRIES, 'India', 'India (+91)'),
+    (COUNTRIES, '{country}', 'India (+91)'),
+    (COUNTRIES, '  guinea  (+224) ', 'Guinea (+224)'),
+    (COUNTRIES, '+240', 'Equatorial Guinea (+240)'),
+    (COUNTRIES, 'Ocean', 'British Indian Ocean Territory (+246)'),
+    (COUNTRIES, 'Guin', "several options have 'Guin', give all words of one: Equatorial Guinea (+240) | Guinea (+224) | Guinea-Bissau (+245)"),
+    (COUNTRIES, 'Spain', "the list has no 'Spain'"),
+    (('Female (F)', 'Male (M)'), 'Male', 'Male (M)'),
+    (('Size', 'C++', 'C++'), 'c++', 'C++'),
+])
+async def test_option_is_found_by_whole_words(options: tuple[str, ...], text: str, outcome: str):
+    """Нужное слово стоит внутри других строк списка: выбирается та, где оно целое, а спорное решает модель."""
+    field = StubField(url='https://shop.example/')
+    field.select_option = AsyncMock()
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    actions.book.text_by_name['country'] = 'India'
+    element = PageElement(1, 'e1', 'combobox', 'Country', '', '', (), options, (0.0, 0.0, 9.0, 9.0))
+    view = PageView(url='https://shop.example/', text='', elements=[element])
+    action = AgentAction(do='select', on=1, text=text)
+    if outcome in options:
+        await actions.run(action=action, view=view)
+        assert options[field.select_option.await_args.kwargs['index']] == outcome
+        return
+
+    with pytest.raises(ActionError) as caught:
+        await actions.run(action=action, view=view)
+    assert str(caught.value) == outcome
+    assert not field.select_option.await_count
+
+
 async def test_copied_value_with_a_slip_is_stopped():
     """Модель вписала номер цифрами и потеряла одну: в поле ничего не ушло, а повтор значит, что так и надо."""
     field = StubField(url='https://shop.example/')
@@ -614,6 +1022,47 @@ async def test_copied_value_with_a_slip_is_stopped():
     assert not field.given
     await actions.run(action, view=LOGIN_VIEW)
     assert field.given == ['770900123']
+
+
+@pytest.mark.parametrize('role', ['button', 'link'])
+async def test_text_for_button_is_not_typed(role: str):
+    """Модель ошиблась номером и печатает в кнопку покупки: кнопка не нажимается, модель узнаёт об ошибке."""
+    field = StubField(url='https://shop.example/')
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    element = PageElement(1, 'e1', role, 'Buy now', '', '', (), (), (0.0, 0.0, 9.0, 9.0))
+    view = PageView(url='https://shop.example/', text='', elements=[element])
+    with pytest.raises(ActionError, match=f'nothing is typed: {role} "Buy now" takes no text'):
+        await actions.run(action=AgentAction(do='type', on=1, text='sofa'), view=view)
+    assert not field.given
+
+
+@pytest.mark.parametrize(('text', 'keys'), [
+    ('Enter', 'Enter'),
+    ('esc', 'Escape'),
+    (' Page Down ', 'PageDown'),
+    ('Arrow Down', 'ArrowDown'),
+    ('Ctrl+A', 'Control+A'),
+    ('shift + tab', 'Shift+Tab'),
+    ('Control++', 'Control++'),
+    ('/', '/'),
+])
+async def test_key_has_names_of_people(text: str, keys: str):
+    """Модели пишут «esc» и «Page Down», а patchright знает только «Escape» и «PageDown»."""
+    field = StubField(url='https://shop.example/')
+    field.keyboard = SimpleNamespace(press=AsyncMock())
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    assert await actions.run(action=AgentAction(do='press', text=text), view=LOGIN_VIEW) == 'ok'
+    field.keyboard.press.assert_awaited_once_with(keys)
+
+
+async def test_press_without_key():
+    """Модель не назвала клавишу: она узнаёт, чего не хватает."""
+    field = StubField(url='https://shop.example/')
+    field.keyboard = SimpleNamespace(press=AsyncMock())
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    with pytest.raises(ActionError, match='needs the name of a key'):
+        await actions.run(action=AgentAction(do='press', on=1), view=LOGIN_VIEW)
+    assert not field.keyboard.press.await_count
 
 
 async def test_field_that_loses_a_digit():
@@ -634,7 +1083,7 @@ async def test_page_that_takes_the_text_out(text: str, kept: str, has_focus: boo
     """Терминал, метки через запятую, код по цифре: второй ввод удвоил бы текст, решает модель."""
     field = StubField(url='https://shop.example/')
     field.show, field.has_focus = lambda given: kept, has_focus
-    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text=f'Type {text}')
     with pytest.raises(ActionError, match=question):
         await actions.run(AgentAction(do='type', on=1, text=text), view=LOGIN_VIEW)
     assert field.given == [text]
@@ -650,6 +1099,29 @@ async def test_digits_of_a_code_are_counted(max_length: int, row_text: str, is_w
     with contextlib.nullcontext() if is_whole else pytest.raises(ActionError, match='one character a field'):
         await actions.run(AgentAction(do='type', on=1, text='52797'), view=LOGIN_VIEW)
     assert field.given == (['click', 'keys 52797'] if max_length == 1 else ['52797'])
+
+
+async def test_stop_leaves_action_that_never_ends(monkeypatch: pytest.MonkeyPatch):
+    """Страница зависла, и после отмены ввод всё ещё ждёт её ответа: Stop его не ждёт."""
+    field = StubField(url='https://shop.example/')
+    is_answered = asyncio.Event()
+
+    async def fill(text: str, timeout: float):
+        field.given.append(text)
+        try:
+            await is_answered.wait()
+
+        finally:
+            await is_answered.wait()
+
+    monkeypatch.setattr(field, 'fill', fill)
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    typing = asyncio.create_task(actions.run(action=AgentAction(do='type', on=1, text='Ann'), view=LOGIN_VIEW))
+    await wait_until(lambda: field.given, 'ввода не было')
+    typing.cancel()
+    done, _ = await asyncio.wait([typing], timeout=1.0)
+    is_answered.set()
+    assert done
 
 
 async def test_drawn_editor_gets_the_text_once():
@@ -705,39 +1177,13 @@ async def test_text_longer_than_its_field(text: str, length: int):
     assert not field.given
 
 
-@pytest.mark.parametrize(('role', 'point', 'is_clicked'), [
-    ('icon', [17.0, 22.0], True),
-    ('checkbox', [17.0, 22.0], True),
-    ('checkbox', None, False),
-    ('button', [17.0, 22.0], False),
-])
-async def test_layer_over_a_drawn_check_box(role: str, point: list[float] | None, is_clicked: bool):
-    """Галочку закрывает её же слой: щелчок идёт в него. Под чужим баннером и на кнопке вслепую не жмут."""
-    points: list[tuple[float, float]] = []
-
-    async def refuse(timeout: float):
-        raise PlaywrightTimeoutError('element is covered')
-
-    async def click(x: float, y: float):
-        points.append((x, y))
-
-    target = SimpleNamespace(
-        click=refuse,
-        evaluate=lambda script, timeout: asyncio.sleep(0, result=point),
-    )
-    page = SimpleNamespace(mouse=SimpleNamespace(click=click))
-    view = PageView(
-        url='https://shop.example/',
-        text='',
-        elements=[PageElement(1, 'e1', role, '', '', '', (), (), (10.0, 20.0, 14.0, 4.0))],
-    )
-    reader = StubReader([view])
-    reader.get_page = lambda: asyncio.sleep(0, result=page)
-    actions = make_actions(reader)
-    actions._locate = lambda **_: asyncio.sleep(0, result=target)
-    with contextlib.nullcontext() if is_clicked else pytest.raises(PlaywrightTimeoutError):
-        await actions.run(AgentAction(do='click', on=1), view=view)
-    assert points == ([(17.0, 22.0)] if is_clicked else [])
+async def test_password_longer_than_its_field():
+    """Пароль в поле не влезает: модель узнаёт длину, а самого пароля и его начала не видит."""
+    field = StubField(url='https://shop.example/', max_length=4)
+    actions = make_field_actions(field, answers=[], trusted_hosts=['shop.example'], task_text='')
+    with pytest.raises(ActionError, match='the field takes 4 characters, the text has 10') as error:
+        await actions.run(AgentAction(do='type', on=2, text='{password}'), view=LOGIN_VIEW)
+    assert VALUES['password'][:4] not in str(error.value)
 
 
 async def test_code_comes_while_the_page_waits():
@@ -752,7 +1198,7 @@ async def test_code_comes_while_the_page_waits():
 
         return 'the message: 52797 is your code'
 
-    actions.phone = SimpleNamespace(prepare=prepare, mark_typed=typed.append)
+    actions.phone = SimpleNamespace(prepare=prepare, mark_typed=typed.append, names={'code'})
     outcome = await actions.run(AgentAction(do='type', on=1, text='{code}'), view=LOGIN_VIEW)
     assert outcome == 'ok, the message: 52797 is your code'
     assert ([field.given for field in fields], typed) == ([[], ['52797']], ['52797'])
@@ -770,7 +1216,7 @@ async def test_doubted_number_is_with_the_site():
 
         return 'rented 7700900123 for $0.07'
 
-    actions.phone = SimpleNamespace(prepare=prepare, mark_typed=typed.append)
+    actions.phone = SimpleNamespace(prepare=prepare, mark_typed=typed.append, names={'mobile'})
     with pytest.raises(ActionError, match=r'^rented 7700900123 for \$0\.07, but the field holds "770090012"'):
         await actions.run(AgentAction(do='type', on=1, text='{mobile}'), view=LOGIN_VIEW)
     assert typed == ['7700900123']
@@ -853,3 +1299,14 @@ def test_password_in_the_address_of_a_form_is_hidden():
     book = ValueBook({'password': 'K7&q /ю'})
     for coded in ('K7%26q%20%2F%D1%8E', 'K7%26q+%2F%D1%8E'):
         assert book.hide(f'https://shop.example/?p={coded}') == 'https://shop.example/?p={password}'
+
+
+@pytest.mark.parametrize(('url', 'host'), [
+    ('https://www.Shop.example/cart', 'shop.example'),
+    ('https://ann:Kq7-violet@shop.example:8443/', 'shop.example:8443'),
+    ('http://[::1]:8080/', '[::1]:8080'),
+    ('chrome-error://chromewebdata/', ''),
+])
+def test_site_has_no_login_in_its_name(url: str, host: str):
+    """Логин и пароль из адреса не попадают ни в «сайты» прогона, ни в sites.json."""
+    assert SiteBook.determine_host(url) == host

@@ -110,6 +110,9 @@ class BrowserSession:
         self.browser_version: str = plan.abs_build or context.browser.version
         self.closed: asyncio.Event = asyncio.Event()
         self.failed_url_by_page: dict[Page, str] = {}
+        self.run_id: str | None = None
+        self.pages_by_run_id: dict[str, list[Page]] = {}
+        self.left_tabs: list[str] | None = None
         context.on('close', lambda _: self.closed.set())
 
     @property
@@ -128,10 +131,16 @@ class BrowserSession:
 
     def list_tabs(self) -> list[str]:
         """
-        Return the addresses of open tabs, for a tab that did not load the address it was given.
+        Return the addresses of the tabs of a person, for one that did not load the given address.
         """
+        run_pages: set[Page] = {
+            page
+            for pages in self.pages_by_run_id.values()
+            for page in pages
+        }
+
         return Launcher.list_tabs(
-            pages=self.context.pages,
+            pages=[page for page in self.context.pages if page not in run_pages],
             failed_url_by_page=self.failed_url_by_page,
         )
 

@@ -499,13 +499,12 @@ class LibraryLaunch:
         """
         Return the login of a throwaway profile, a new session has a home faster than its gateway.
         """
-        is_new: bool = (
-            profile.sticky_session
-            and self.target.keeps_ip
-            and not self.proxy.last_port
-            and self._build_own_login(profile.sticky_key).state is StickyState.ACTIVE
-        )
-        if not is_new:
+        has_session: bool = profile.sticky_session and self.target.keeps_ip
+        if not has_session or self.proxy.last_port:
+            return self.target.proxy
+
+        login: StickyLogin = self._build_own_login(profile.sticky_key)
+        if login.state is not StickyState.ACTIVE:
             return self.target.proxy
 
         sticky_key: str = await SteadySearch(GeoLocator()).find_key(

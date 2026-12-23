@@ -1,0 +1,245 @@
+from datetime import timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from nicegui import ui
+from nicegui.testing import UserInteraction, user_simulation
+
+from antidetect.ai.forecast import RunForecast
+from antidetect.ai.service import AiService
+from antidetect.ai.structures import (
+    AiRun,
+    AiTask,
+    EntryKind,
+    NewProfiles,
+    RunEntry,
+    RunStatus,
+    Verdict,
+)
+from antidetect.gui.batch_view import BatchView, RunCard
+from antidetect.gui.run_pictures import RunPictures
+from antidetect.gui.state import GuiState
+from antidetect.gui.tasks import TasksPage
+from antidetect.manager import ProfileManager
+from antidetect.structures import Profile, utc_now
+from tests.conftest import wait_until
+
+
+@pytest.fixture
+def state(tmp_path: Path) -> GuiState:
+    """Общее состояние приложения с одним профилем."""
+    state = GuiState(ProfileManager(tmp_path / 'data'))
+    state.manager.store.save_profile(Profile(profile_id='p1', name='ann'))
+
+    return state
+
+
+def make_run(state: GuiState, name: str, status: RunStatus = RunStatus.RUNNING, **changes) -> AiRun:
+    """Прогон одного запуска с шагом и снимком."""
+    if 't1' not in state.ai.task_by_id:
+        state.ai.save_task(AiTask(task_id='t1', prompt='Buy bread', parallel=2, profile_ids=['p1']))
+    fields = {
+        'run_id': name,
+        'task_id': 't1',
+        'profile_id': 'p1',
+        'profile_name': name,
+        'batch_id': 'b1',
+        'model': 'cheap',
+        'status': status,
+        'entries': [
+            RunEntry(kind=EntryKind.PERSON, text='Buy bread'),
+            RunEntry(kind=EntryKind.STEP, text='open shop.example', seen=f'{name} sees the shop', picture='001.jpg'),
+        ],
+        # Часы Windows в Python 3.11 стоят по 16 мс, а порядок прогонов видно по времени.
+        'created_at': utc_now() + timedelta(microseconds=len(state.ai.run_by_id)),
+    }
+    run = AiRun(**(fields | changes))
+    state.ai._save_run(run)
+
+    return run
+
+
+def ask(run: AiRun, text: str, answers: tuple[str, ...] = (), minutes_ago: float = 0.0):
+    """Прогон задал вопрос."""
+    run.status = RunStatus.ASKING
+    run.entries.append(RunEntry(
+        kind=EntryKind.QUESTION,
+        text=text,
+        seen='The page asks',
+        answers=answers,
+        created_at=utc_now() - timedelta(minutes=minutes_ago),
+    ))
+
+
+def list_names(view: BatchView) -> list[str]:
+    """Имена карточек в том порядке, в каком они стоят на странице."""
+    name_by_box = {card.box: card.run.profile_name for card in view.card_by_run_id.values()}
+
+    return [name_by_box[box] for box in view.grid.default_slot.children]
+
+
+async def test_runs_that_wait_for_person_stand_first(state: GuiState):
+    """Пять прогонов: сначала вопросы, старший первым, очередь одной строкой, ответ уходит прямо с карточки."""
+    said: list[tuple[str, str]] = []
+    state.ai.say = lambda run, text, source_id, model: said.append((run.profile_name, text))
+    runs = [make_run(state, name) for name in ('Shop 1', 'Shop 2', 'Shop 3')]
+    make_run(state, 'Shop 4', status=RunStatus.WAITING, entries=[RunEntry(kind=EntryKind.PERSON, text='Buy bread')])
+    make_run(state, 'Shop 5', status=RunStatus.DONE, verdict=Verdict.SUCCESS, result_by_name={'price': '3 EUR'})
+    ask(runs[1], text='Which code?', minutes_ago=1.0)
+    ask(runs[2], text='Rent it?', answers=('Yes', 'No'), minutes_ago=5.0)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task('t1')
+        assert list_names(page.batch_view) == ['Shop 3', 'Shop 2', 'Shop 1', 'Shop 5']
+        for text in ('Which code?', 'Shop 1 sees the shop', 'price: 3 EUR', 'Waits for its turn: Shop 4'):
+            await user.should_see(text)
+        user.find(kind=ui.button, content='Yes').click()
+        field = page.batch_view.card_by_run_id['Shop 2'].answer_box.descendants()
+        [text_input] = [element for element in field if isinstance(element, ui.textarea)]
+        with user:
+            text_input.set_value('482913')
+            page.batch_view.card_by_run_id['Shop 2'].message_field._send(text_input)
+        assert said == [('Shop 3', 'Yes'), ('Shop 2', '482913')]
+        with user:
+            page.batch_view.filter.segments._pick('asking')
+        assert list_names(page.batch_view) == ['Shop 3', 'Shop 2']
+
+
+async def test_answer_in_card_is_not_disturbed(state: GuiState):
+    """Человек набирает ответ, а соседние прогоны идут дальше: его поле и слова остаются теми же."""
+    runs = [make_run(state, name) for name in ('Shop 1', 'Shop 2', 'Shop 3')]
+    ask(runs[1], text='Which code?', minutes_ago=1.0)
+    ask(runs[2], text='Which city?')
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task('t1')
+        card: RunCard = page.batch_view.card_by_run_id['Shop 3']
+        [text_input] = [element for element in card.answer_box.descendants() if isinstance(element, ui.textarea)]
+        with user:
+            text_input.set_value('Ber')
+            runs[1].status = RunStatus.RUNNING
+            runs[0].entries.append(RunEntry(kind=EntryKind.STEP, text='click', seen='The cart'))
+            state.ai.mark_changed()
+            page._refresh()
+        assert list_names(page.batch_view) == ['Shop 3', 'Shop 1', 'Shop 2']
+        assert text_input in card.answer_box.descendants()
+        assert (text_input.value, state.draft_by_run['Shop 3']) == ('Ber', 'Ber')
+
+
+async def test_run_opens_from_its_card(state: GuiState):
+    """Из карточки в прогон и стрелкой назад, запуск из одного прогона открывается сразу им."""
+    make_run(state, 'Shop 1')
+    make_run(state, 'Shop 2')
+    make_run(state, 'Lonely', batch_id='b2')
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task('t1')
+        assert page.run_id == 'Lonely'
+        assert page.run_view.page_image.source == '/run-pictures/Lonely/001.jpg'
+        titles = [title.split(' · ')[0] for title in page.run_select.options.values()]
+        assert titles == ['Lonely', 'All 2 runs', 'Shop 1', 'Shop 2']
+        with user:
+            page._pick_run(SimpleNamespace(value='b1'))
+        picture, *_ = [element for element in page.batch_view.card_by_run_id['Shop 2'].box.descendants() if element.tag == 'button']
+        UserInteraction(user=user, elements={picture}, target=None).trigger('click')
+        assert page.run_id == 'Shop 2'
+        with user:
+            page._open_batch('b1')
+        assert (page.run_id, list_names(page.batch_view)) == (None, ['Shop 1', 'Shop 2'])
+
+
+async def test_runs_of_start_are_deleted_together(state: GuiState):
+    """Весь запуск удаляется одной кнопкой, открывается предыдущий, без него — форма задачи."""
+    make_run(state, 'Old')
+    batch = [make_run(state, name, batch_id='b2', status=RunStatus.STOPPED) for name in ('Shop 1', 'Shop 2')]
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task('t1')
+            await page._delete_batch(batch)
+        assert (page.run_id, list(state.ai.run_by_id)) == ('Old', ['Old'])
+        with user:
+            await page._delete_run()
+        assert page.is_form_open
+
+
+async def test_board_of_big_start_grows_by_hand(state: GuiState):
+    """Семьдесят прогонов: сначала шестьдесят карточек, остальные по кнопке."""
+    for index in range(70):
+        make_run(state, f'Shop {index}', status=RunStatus.DONE)
+    view = BatchView(state=state, on_open=print)
+    async with user_simulation(view.render) as user:
+        await user.open('/')
+        with user:
+            view.show(state.ai.list_batches('t1')[0])
+        assert len(view.card_by_run_id) == 60
+        user.find('Show 10 more of 10').click()
+        assert len(view.card_by_run_id) == 70
+
+
+@pytest.mark.parametrize(('durations', 'waiting_count', 'summary'), [
+    ([], 4, '$0.010'),
+    ([60.0, 180.0], 5, '$0.010 · about 5 min left'),
+    ([20.0], 1, '$0.010 · under 1 min left'),
+    ([20.0], 0, '$0.010'),
+])
+def test_money_and_time_of_start(state: GuiState, durations: list[float], waiting_count: int, summary: str):
+    """Остаток времени считается по законченным прогонам задачи, ждущие человека в него не входят."""
+    ended = [make_run(state, f'Old {index}', status=RunStatus.DONE, duration_s=duration) for index, duration in enumerate(durations)]
+    asking = make_run(state, 'Asks', status=RunStatus.ASKING, cost_usd=0.01)
+    waiting = [make_run(state, f'Next {index}', status=RunStatus.WAITING) for index in range(waiting_count)]
+    view = BatchView(state=state, on_open=print)
+    assert view.generate_summary(runs=[asking, *waiting], forecast=RunForecast([*ended, asking, *waiting]), parallel=2) == summary
+
+
+@pytest.mark.parametrize(('address', 'status'), [
+    ('/run-pictures/Shop%201/001.jpg', 200),
+    ('/run-pictures/Shop%201/002.jpg', 404),
+    ('/run-pictures/Shop%201/run.json', 404),
+    ('/run-pictures/gone/001.jpg', 404),
+])
+def test_only_screenshots_have_address(state: GuiState, address: str, status: int):
+    """По адресу отдаётся снимок прогона и ничего больше: рядом лежит файл с паролями."""
+    run = make_run(state, 'Shop 1')
+    (state.ai.get_run_folder(run) / '001.jpg').write_bytes(b'picture')
+    app = FastAPI()
+    RunPictures(state.ai).register(app)
+    answer = TestClient(app).get(address)
+    assert (answer.status_code, answer.content == b'picture') == (status, status == 200)
+
+
+async def test_browser_that_opens_is_no_queue(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Очередь прошла, браузер ещё открывается: так и сказано, а в файле прогона этого нет."""
+    seen: list[tuple[str, bool]] = []
+
+    async def open_browser(run: AiRun, **_):
+        page._refresh()
+        seen.append((page.status_label.text, run.is_queued))
+        raise ConnectionError('No browser here')
+
+    monkeypatch.setattr(state.ai, '_open_browser', open_browser)
+    monkeypatch.setattr(state.ai, '_raise_if_no_browser', lambda task, row_ids: None)
+    monkeypatch.setattr(state.ai, 'raise_if_unready', lambda task, row_ids: None)
+    monkeypatch.setattr(state.ai, '_get_source', lambda source_id: SimpleNamespace(name='AI', url='http://127.0.0.1:1', key='', source_id='s1'))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            [run] = await state.ai.start(AiTask(prompt='Buy bread', model='cheap', uses_new_profiles=True, new_profiles=NewProfiles()))
+            page.open_task(run.task_id)
+            assert run.is_queued
+            await wait_until(lambda: seen, 'браузер не открывали')
+        assert seen == [('Opening the browser', False)]
+        await wait_until(lambda: run.verdict, 'прогон не кончился')
+    assert 'is_opening' not in run.model_dump_json()
+    assert AiService(state.manager).run_by_id[run.run_id].status is RunStatus.FAILED

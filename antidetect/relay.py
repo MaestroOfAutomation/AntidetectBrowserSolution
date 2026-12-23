@@ -51,7 +51,6 @@ class TunnelQueue:
     def __init__(self):
         self.size: int = 8
         self.min_size: int = 4
-        # Chrome opens at most 32 connections through one proxy.
         self.max_size: int = 32
         self.max_delay_s: float = 0.5
         self.slow_answer_s: float = 1.0
@@ -62,7 +61,7 @@ class TunnelQueue:
         """
         Free the place of a tunnel, one more after a fast answer and none after a slow one.
         """
-        # A home that answers two tunnels fast can still be slow with ten.
+        # A home of ProxyEmpire that answers 2 tunnels fast can still be slow with 10.
         is_full: bool = self.places.locked()
         self.best_answer_s = min(self.best_answer_s, answer_s)
         is_fast: bool = answer_s <= self.best_answer_s + self.max_delay_s
@@ -73,6 +72,7 @@ class TunnelQueue:
             return
 
         self.places.release()
+        # Chrome opens at most 32 connections through one proxy.
         if is_full and is_fast and self.size < self.max_size:
             self.size += 1
             self.places.release()
@@ -125,18 +125,13 @@ class SocksRelay:
     ):
         self.upstream: Proxy = upstream
         self.resolver: IPv4Resolver | None = resolver
-        # A slow home connection opens about five tunnels in a second: one page shows several exit
-        # IPs, as ProxyEmpire gives those that wait for 2 seconds to other homes.
         self.queue: TunnelQueue | None = TunnelQueue() if keeps_ip else None
         self.answer_timeout_s: float = 3.0
         self.reroute_after_s: float | None = self.find_reroute_time(upstream.host)
         self.max_reopened: int = 2
         self.connect_timeout_s: float = 30.0
-        # ProxyEmpire accepts a tunnel in 0.4 s. When its home is silent it asks again after 5 s and
-        # takes another home after 10 s: together these are shorter.
         self.accept_timeouts_s: tuple[float, ...] = (3.0, 3.0, 3.0)
         self.closed_check_s: float = 0.25
-        # Asked before each tunnel, False stops the pages. The other one hears of a refused tunnel.
         self.allow_tunnel: Callable[[], Awaitable[bool]] | None = None
         self.on_doubt: Callable[[], None] | None = None
         self.server: asyncio.Server | None = None
@@ -383,6 +378,8 @@ class SocksRelay:
         Open a tunnel, another one beside it while a gateway with many homes accepts none.
         """
         timeouts_s: tuple[float, ...] = (self.connect_timeout_s,)
+        # ProxyEmpire accepts a tunnel in 0.4 s. When its home is silent it asks again after 5 s and
+        # takes another home after 10 s: together the timeouts are shorter.
         if self.queue and self.reroute_after_s:
             timeouts_s = self.accept_timeouts_s
         openings: list[asyncio.Task[StreamPair]] = []
@@ -423,7 +420,9 @@ class SocksRelay:
             return head
 
         # b'\x16\x03\x01\x07\x5e': the type, the version and the length.
-        return head + await client_reader.readexactly(int.from_bytes(head[3:]))
+        length: int = int.from_bytes(head[3:])
+
+        return head + await client_reader.readexactly(length)
 
     def _determine_deadline(self, opened_at: float) -> float:
         """
@@ -459,7 +458,7 @@ class SocksRelay:
 
     def _check_answer(self, answer: bytes, host: str):
         """
-        Raise for a text in place of TLS: the gateway has no home behind it.
+        Raise for a text in place of TLS, a gateway without a home answers with it.
         """
         if answer and answer[0] in TLS_RECORD_TYPES:
             return
@@ -607,7 +606,7 @@ class SocksRelay:
             upstream_writer.transport.abort()
             raise
 
-    async def _tunnel_in_turn(self, client: StreamPair, host: str, port: int):
+    async def _tunnel_queued(self, client: StreamPair, host: str, port: int):
         """
         Open a tunnel when few others wait for their sites, none for a browser that has left.
         """
@@ -655,8 +654,13 @@ class SocksRelay:
             return
 
         client: StreamPair = (client_reader, client_writer)
-        tunnel = self._tunnel_in_turn if self.queue else self._tunnel
-        await tunnel(client=client, host=host, port=port)
+        if not self.queue:
+            await self._tunnel(client=client, host=host, port=port)
+            return
+
+        # A slow home connection opens about five tunnels in a second: one page shows several exit
+        # IPs, as ProxyEmpire gives those that wait for 2 seconds to other homes.
+        await self._tunnel_queued(client=client, host=host, port=port)
 
     async def _serve_client(
         self,

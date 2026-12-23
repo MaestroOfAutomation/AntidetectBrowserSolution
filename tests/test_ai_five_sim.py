@@ -1,13 +1,18 @@
+import asyncio
+import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 import pytest
 from aiohttp import web
 
+from antidetect.ai.actions import ActionError
 from antidetect.ai.five_sim import FiveSimClient, FiveSimError, FiveSimSilentError
 from antidetect.ai.phone_line import PhoneLine, PhoneLineError
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import (
+    AgentAction,
     AiRun,
     AiTask,
     EntryKind,
@@ -21,6 +26,7 @@ from antidetect.ai.structures import (
 from antidetect.ai.value_book import ValueBook
 from antidetect.manager import ProfileManager
 from tests.conftest import wait_until
+from tests.test_ai_agent import LOGIN_VIEW, StubField, make_field_actions
 
 CODE_MESSAGE = {'sender': 'Shop', 'text': '52797 is your code', 'code': '52797'}
 CHOICE = NumberChoice(
@@ -55,7 +61,7 @@ class FakeFiveSim:
         self.paths: list[str] = []
         self.buy_queries: list[dict[str, str]] = []
         self.answers: list[web.Response] = []
-        self.is_answer_lost: bool = False
+        self.lost_answer_count: int = 0
         self.url: str = ''
 
     def add_order(self, order_id: int, **changes) -> dict:
@@ -86,7 +92,9 @@ class FakeFiveSim:
         """Продаёт номер, а ответ по просьбе теста теряет."""
         self.buy_queries.append(dict(request.query))
         order = self.add_order(len(self.order_by_id) + 1)
-        if self.is_answer_lost:
+        if self.lost_answer_count:
+            self.lost_answer_count -= 1
+
             return web.Response(status=502, text='bad gateway')
 
         return web.json_response(order)
@@ -111,7 +119,7 @@ class FakeFiveSim:
         if parts[1] == 'profile':
             return web.json_response({'balance': 12.5})
         if parts[1] == 'orders':
-            return web.json_response({'Data': list(self.order_by_id.values())})
+            return web.json_response({'Data': list(reversed(self.order_by_id.values()))})
         if parts[1] == 'buy':
             return self.buy(request)
 
@@ -139,7 +147,7 @@ async def five_sim() -> AsyncIterator[FakeFiveSim]:
 @pytest.fixture
 async def client(five_sim: FakeFiveSim) -> AsyncIterator[FiveSimClient]:
     """Клиент с верным ключом и без долгих пауз."""
-    async with FiveSimClient('good', url=five_sim.url) as client:
+    async with FiveSimClient('good', rent_lock=asyncio.Lock(), url=five_sim.url) as client:
         client.retry_pauses_s = (0.0, 0.0)
         client.poll_interval_s = 0.01
         yield client
@@ -185,7 +193,7 @@ async def test_chosen_operator_is_rented(five_sim, client, operator: str, query:
 async def test_lost_answer_buys_one_number(five_sim: FakeFiveSim, client: FiveSimClient):
     """Ответ на покупку потерялся: клиент находит купленный номер в заказах, а не платит второй раз."""
     five_sim.add_order(1)
-    five_sim.is_answer_lost = True
+    five_sim.lost_answer_count = 1
     order = await client.rent(CHOICE, max_price=0.1)
     assert order.order_id == 2
     assert order.local_phone == '7700900123'
@@ -224,7 +232,7 @@ async def test_refusal_is_plain_text(five_sim: FakeFiveSim, client: FiveSimClien
 
 async def test_wrong_key(five_sim: FakeFiveSim):
     """Неверный ключ называется прямо."""
-    async with FiveSimClient('bad', url=five_sim.url) as client:
+    async with FiveSimClient('bad', rent_lock=asyncio.Lock(), url=five_sim.url) as client:
         with pytest.raises(FiveSimError, match='does not accept the API key'):
             await client.fetch_balance()
 
@@ -232,15 +240,16 @@ async def test_wrong_key(five_sim: FakeFiveSim):
 async def test_wait_skips_seen_messages(five_sim: FakeFiveSim, client: FiveSimClient):
     """Старое сообщение не выдаётся за новое."""
     five_sim.add_order(7, status='RECEIVED', sms=[CODE_MESSAGE])
-    assert (await client.wait_message(order_id=7, seen_count=0, timeout_s=1.0)).code == '52797'
-    assert await client.wait_message(order_id=7, seen_count=1, timeout_s=0.03) is None
+    messages = await client.wait_messages(order_id=7, seen_count=0, timeout_s=1.0)
+    assert [message.code for message in messages] == ['52797']
+    assert await client.wait_messages(order_id=7, seen_count=1, timeout_s=0.03) == []
 
 
 async def test_wait_ends_with_the_order(five_sim: FakeFiveSim, client: FiveSimClient):
     """Закрытый номер сообщений уже не получит."""
     five_sim.add_order(7, status='TIMEOUT')
     with pytest.raises(FiveSimError, match='TIMEOUT'):
-        await client.wait_message(order_id=7, seen_count=0, timeout_s=5.0)
+        await client.wait_messages(order_id=7, seen_count=0, timeout_s=5.0)
 
 
 @pytest.mark.parametrize(('messages', 'status'), [(None, 'CANCELED'), ([CODE_MESSAGE], 'FINISHED')])
@@ -275,6 +284,7 @@ class Line:
         self.questions: list[str] = []
         self.answers = list(answers)
         self.choice = CHOICE.model_copy(update={'wait_s': 0.12, 'resend_s': 0.0} | choice)
+        self.new_choice = self.choice
         self.book = ValueBook(texts or {})
         self.phone = self.make(client)
 
@@ -286,9 +296,16 @@ class Line:
             number_names=['mobile'],
             code_names=['code'],
             find_choice=lambda: self.choice,
+            renew_choice=self.renew,
             asks_always=asks_always,
             on_number=self.keep,
         )
+
+    def renew(self) -> NumberChoice:
+        """Берёт то, что человек выбрал в задаче за время прогона."""
+        self.choice = self.new_choice
+
+        return self.choice
 
     def keep(self, number: RentedNumber):
         """Помнит последний номер, как прогон."""
@@ -332,6 +349,86 @@ async def test_code_is_typed_once(five_sim: FakeFiveSim, client: FiveSimClient):
     await line.phone.give_back()
     assert five_sim.order_by_id[1]['status'] == 'FINISHED'
     assert (line.number.has_message, line.number.is_open) == (True, False)
+
+
+async def test_two_purchases_at_once(five_sim: FakeFiveSim):
+    """Два прогона покупают номер разом, у первого ответ пропал: он находит свой заказ, а не соседний."""
+    rent_lock = asyncio.Lock()
+    five_sim.lost_answer_count = 1
+    async with (
+        FiveSimClient('good', rent_lock=rent_lock, url=five_sim.url) as first,
+        FiveSimClient('good', rent_lock=rent_lock, url=five_sim.url) as second,
+    ):
+        orders = await asyncio.gather(*(client.rent(choice=CHOICE, max_price=1.0) for client in (first, second)))
+    assert [order.order_id for order in orders] == [1, 2]
+
+
+async def test_two_messages_at_once(five_sim: FakeFiveSim, client: FiveSimClient):
+    """Сайт прислал код дважды: верен последний, а следующий ввод ждёт новое SMS и старое за него не выдаёт."""
+    line = Line(client)
+    await line.type('{mobile}')
+    five_sim.add_order(1, status='RECEIVED', sms=[CODE_MESSAGE, CODE_MESSAGE | {'code': '61404'}])
+    await line.type('{code}')
+    assert line.book.fill('{code}') == '61404'
+    with pytest.raises(PhoneLineError, match='no new message has come'):
+        await line.type('{code}')
+
+
+@pytest.mark.parametrize('code', ['528797', 'QKZRTM'])
+async def test_code_in_two_fields(five_sim: FakeFiveSim, client: FiveSimClient, code: str):
+    """Поля по три знака: модель узнаёт код вместе с отказом и вводит частями, следующий {code} ждёт новое SMS."""
+    line = Line(client)
+    await line.phone.prepare(text='{mobile}', ask_person=line.ask)
+    for part in ('770', '090', '0123'):
+        await line.type(part)
+    five_sim.add_order(1, status='RECEIVED', sms=[{'text': f'Your code is {code}.\nKeep it', 'code': code}])
+    field = StubField(url='https://shop.example/', max_length=3)
+    first = LOGIN_VIEW.elements[0]
+    view = LOGIN_VIEW._replace(elements=[first, first._replace(number=2, ref='e2')])
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    actions.phone = line.phone
+    actions.book = line.book
+    reason = rf'^the message: Your code is {code}\. Keep it, but nothing is typed: the field takes 3 .* "{code[:3]}"'
+    with pytest.raises(ActionError, match=reason):
+        await actions.run(AgentAction(do='type', on=1, text='{code}'), view=view)
+    for number, part in ((1, code[:3]), (2, code[3:])):
+        assert await actions.run(AgentAction(do='type', on=number, text=part), view=view) == 'ok'
+    assert field.given == [code[:3], code[3:]]
+    with pytest.raises(PhoneLineError, match='no new message has come'):
+        await line.type('{code}')
+
+
+@pytest.mark.parametrize('texts', [{}, {'code': '528797'}])
+async def test_question_about_code(five_sim: FakeFiveSim, client: FiveSimClient, texts: dict[str, str]):
+    """SMS с кодом получает приложение: до него первый вопрос о коде возвращается модели, остальные слышит человек."""
+    line = Line(client, texts=texts)
+    line.book.open_names = frozenset({'code'})
+    actions = make_field_actions(StubField(url='https://shop.example/'), answers=[], trusted_hosts=[], task_text='')
+    actions.phone = line.phone
+    actions.book = line.book
+    actions.ask_person = lambda question: asyncio.sleep(0, result='It is on my phone')
+    question = AgentAction(do='ask', text='What is the code sent to the phone?')
+    if not texts:
+        with pytest.raises(ActionError, match='the person is not asked: the browser keeps {code}'):
+            await actions.run(question, view=LOGIN_VIEW)
+    assert await actions.run(question, view=LOGIN_VIEW) == 'the person says: It is on my phone'
+
+
+async def test_pause_brings_no_code(five_sim: FakeFiveSim, client: FiveSimClient):
+    """Модель ждёт SMS паузами, а приложение читает его только при вводе {code}: пауза об этом говорит."""
+    line = Line(client)
+    actions = make_field_actions(StubField(url='https://shop.example/'), answers=[], trusted_hosts=[], task_text='')
+    actions.phone = line.phone
+    actions.book = line.book
+    pause = AgentAction(do='wait', text='0')
+    assert await actions.run(pause, view=LOGIN_VIEW) == 'ok'
+    await line.type('{mobile}')
+    assert await actions.run(pause, view=LOGIN_VIEW) == (
+        'ok, but no pause brings the message: type {code} into its field and the browser waits for it'
+    )
+    five_sim.add_order(1, status='RECEIVED', sms=[CODE_MESSAGE])
+    await line.type('{code}')
+    assert await actions.run(pause, view=LOGIN_VIEW) == 'ok'
 
 
 async def test_code_before_the_number(five_sim: FakeFiveSim, client: FiveSimClient):
@@ -414,7 +511,7 @@ async def test_sold_out_operator_is_changed(five_sim: FakeFiveSim, client: FiveS
 
     async def choose(question: str, answers: tuple[str, ...]) -> str:
         line.questions.append(question)
-        line.choice = line.choice.model_copy(update={'operator': 'virtual2', 'max_price': 1.0})
+        line.new_choice = line.choice.model_copy(update={'operator': 'virtual2', 'max_price': 1.0})
         return answers[0]
 
     line.ask = choose
@@ -464,30 +561,115 @@ async def test_unreachable_5sim_leaves_the_order(five_sim: FakeFiveSim, client: 
     assert line.number.is_open
 
 
+class SlowAnswer(web.Response):
+    """Ответ, который идёт до клиента треть секунды."""
+
+    async def prepare(self, request: web.BaseRequest) -> web.StreamResponse:
+        """Отвечает не сразу."""
+        await asyncio.sleep(0.3)
+
+        return await super().prepare(request)
+
+
+async def test_stop_while_number_is_sold(five_sim: FakeFiveSim, client: FiveSimClient, monkeypatch):
+    """Прогон остановлен, пока 5sim продаёт номер: купленный номер возвращается, а не висит оплаченным."""
+    def sell_slowly(request: web.Request) -> web.Response:
+        return SlowAnswer(text=json.dumps(five_sim.add_order(1)), content_type='application/json')
+
+    monkeypatch.setattr(five_sim, 'buy', sell_slowly)
+    line = Line(client)
+    field = StubField(url='https://shop.example/')
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    actions.phone = line.phone
+    action = AgentAction(do='type', on=1, text='{mobile}')
+    typing = asyncio.create_task(actions.run(action=action, view=LOGIN_VIEW))
+    await wait_until(lambda: five_sim.order_by_id, 'покупки не было')
+    typing.cancel()
+    await asyncio.wait([typing])
+    # Так прогон заканчивает работу после остановки.
+    await line.phone.give_back()
+    assert typing.cancelled()
+    assert field.given == []
+    assert five_sim.order_by_id[1]['status'] == 'CANCELED'
+    assert not line.number.is_open
+
+
+async def test_stop_before_refused_purchase(five_sim: FakeFiveSim, client: FiveSimClient, monkeypatch):
+    """Остановка пришлась на покупку, а номеров у 5sim не оказалось: прогон остановлен, а не упал с ошибкой."""
+    monkeypatch.setattr(five_sim, 'buy', lambda request: SlowAnswer(text='no free phones'))
+    line = Line(client)
+    renting = asyncio.create_task(line.type('{mobile}'))
+    await wait_until(lambda: any('/buy/' in path for path in five_sim.paths), 'покупки не было')
+    renting.cancel()
+    await asyncio.wait([renting])
+    await line.phone.give_back()
+    assert renting.cancelled()
+    assert (line.phone.order, line.number) == (None, None)
+
+
+def leave_number(manager: ProfileManager) -> AiRun:
+    """Прогон, который упал вместе с приложением и оставил открытым заказ 1."""
+    service = AiService(manager)
+    service.save_task(AiTask(task_id='t', prompt='Sign up'))
+    run = AiRun(
+        task_id='t',
+        profile_id='p',
+        profile_name='ann',
+        model='m',
+        entries=[RunEntry(kind=EntryKind.PERSON, text='Sign up')],
+    )
+    number = RentedNumber(order_id=1, phone='+447911123456', product='other', country='england', price=0.1)
+    service._keep_number(run=run, number=number)
+
+    return run
+
+
+def make_fast_client(five_sim: FakeFiveSim, key: str, rent_lock: asyncio.Lock) -> FiveSimClient:
+    """Клиент подделки 5sim, который не ждёт между повторами."""
+    client = FiveSimClient(key, rent_lock=rent_lock, url=five_sim.url)
+    client.retry_pauses_s = (0.0, 0.0)
+
+    return client
+
+
 @pytest.mark.parametrize(('answers', 'status', 'left'), [
     ([], 'CANCELED', []),
     ([(400, 'order not found')], 'PENDING', []),
     ([(503, '')] * 3, 'PENDING', [1]),
+    ([(401, '')], 'PENDING', [1]),
+    ([(403, '<title>Just a moment...</title>')], 'PENDING', [1]),
 ])
 async def test_left_numbers_close_at_the_next_start(five_sim, tmp_path, monkeypatch, answers, status, left):
-    """Приложение упало с открытым номером: при запуске он закрывается, а при молчании 5sim ждёт следующего раза."""
+    """
+    Приложение упало с открытым номером: при запуске он закрывается.
+
+    5sim молчит, не принимает ключ или закрыт защитой: номер ждёт следующего раза.
+    """
     five_sim.add_order(1)
     five_sim.answers = [web.Response(status=code, text=text) for code, text in answers]
     manager = ProfileManager(tmp_path / 'data')
     manager.store.save_settings(manager.store.settings.model_copy(update={'five_sim_key': 'good'}))
-    run = AiRun(task_id='t', profile_id='p', profile_name='ann', model='m')
-    number = RentedNumber(order_id=1, phone='+447911123456', product='other', country='england', price=0.1)
-    AiService(manager)._keep_number(run=run, number=number)
-
-    def make_client(key: str) -> FiveSimClient:
-        client = FiveSimClient(key, url=five_sim.url)
-        client.retry_pauses_s = (0.0, 0.0)
-        return client
-
-    monkeypatch.setattr('antidetect.ai.service.FiveSimClient', make_client)
+    run = leave_number(manager)
+    monkeypatch.setattr('antidetect.ai.service.FiveSimClient', partial(make_fast_client, five_sim))
     await AiService(manager).close_left_numbers()
     assert AiService(manager).run_by_id[run.run_id].open_order_ids == left
     assert five_sim.order_by_id[1]['status'] == status
+
+
+async def test_broken_task_hides_its_runs(five_sim, tmp_path, monkeypatch):
+    """task.json испорчен: прогонов этой задачи в окне нет, их файлы целы, а открытый номер всё равно возвращён."""
+    five_sim.add_order(1)
+    manager = ProfileManager(tmp_path / 'data')
+    manager.store.save_settings(manager.store.settings.model_copy(update={'five_sim_key': 'good'}))
+    run = leave_number(manager)
+    monkeypatch.setattr('antidetect.ai.service.FiveSimClient', partial(make_fast_client, five_sim))
+    (tmp_path / 'data' / 'ai' / 't' / 'task.json').write_text('{"task_id": ', encoding='utf-8')
+    service = AiService(manager)
+    await service.close_left_numbers()
+    assert (service.list_tasks(), service.run_by_id) == ([], {})
+    assert five_sim.order_by_id[1]['status'] == 'CANCELED'
+    run_file = service.get_run_folder(run) / 'run.json'
+    assert AiRun.model_validate_json(run_file.read_text(encoding='utf-8')).open_order_ids == []
 
 
 @pytest.fixture
@@ -512,25 +694,65 @@ def service(tmp_path) -> AiService:
 def make_run(service: AiService, **changes) -> AiRun:
     """Прогон этой задачи."""
     task = service.task_by_id['t1']
-    fields = {'task_id': 't1', 'profile_id': 'p1', 'profile_name': 'ann', 'batch_id': 'b1', 'model': 'm'}
+    fields = {
+        'task_id': 't1',
+        'profile_id': 'p1',
+        'profile_name': 'ann',
+        'batch_id': 'b1',
+        'model': 'm',
+        'source_by_name': task.source_by_name,
+        'number': task.number,
+    }
     run = AiRun(**(fields | changes), entries=[RunEntry(kind=EntryKind.PERSON, text=task.prompt)])
     service.run_by_id[run.run_id] = run
 
     return run
 
 
-@pytest.mark.parametrize(('run_count', 'asks_always'), [(1, False), (2, True)])
-def test_only_single_run_rents_without_a_question(service, client, run_count: int, asks_always: bool):
-    """Сам берёт номер только запуск в одном профиле, в пачке каждый прогон спрашивает человека."""
-    runs = [make_run(service, profile_id=f'p{index}') for index in range(run_count)]
+@pytest.mark.parametrize(('run_count', 'waiting_row_ids', 'asks_always'), [
+    (1, [], False),
+    (2, [], True),
+    (1, ['p2'], True),
+])
+def test_only_single_run_rents_without_question(service, client, run_count: int, waiting_row_ids: list[str], asks_always: bool):
+    """Сам берёт номер только запуск в одном профиле: в пачке спрашивает каждый прогон, и пробный, за которым ждут другие."""
+    runs = [
+        make_run(service, profile_id=f'p{index}', waiting_row_ids=waiting_row_ids)
+        for index in range(run_count)
+    ]
     phone = service._generate_phone_line(run=runs[0], sms=client, book=ValueBook({}))
     assert (phone.number_names, phone.code_names, phone.asks_always) == (['mobile'], ['code'], asks_always)
 
 
 def test_task_without_a_number_has_no_line(service: AiService, client: FiveSimClient):
     """Ни одно значение не из 5sim: прогон ничего не покупает и спрашивает номер у человека."""
-    service.task_by_id['t1'].source_by_name['mobile'] = ValueSource()
-    assert service._generate_phone_line(run=make_run(service), sms=client, book=ValueBook({})) is None
+    run = make_run(service, source_by_name={'mobile': ValueSource()})
+    assert service._generate_phone_line(run=run, sms=client, book=ValueBook({})) is None
+
+
+@pytest.mark.parametrize(('changes', 'operator'), [
+    ({'operator': 'virtual2'}, 'virtual2'),
+    # Задачу переделали под другой сайт: прогону нужен номер для прежнего.
+    ({'operator': 'virtual2', 'product': 'openai'}, 'virtual1'),
+])
+def test_new_operator_comes_from_task(service: AiService, changes: dict[str, str], operator: str):
+    """Номера кончились, человек выбрал в задаче другого оператора: прогон берёт его и помнит дальше."""
+    run = make_run(service)
+    service.task_by_id['t1'].number = CHOICE.model_copy(update=changes)
+    assert service._renew_choice(run).operator == operator
+    assert run.number.operator == operator
+
+
+def test_run_of_3_1_takes_sources_of_task(service: AiService):
+    """Прогон 3.1 не помнит, откуда его значения: они берутся из задачи, и номер в нём остаётся номером."""
+    run = make_run(service)
+    service._save_run(run)
+    path = service.get_run_folder(run) / 'run.json'
+    raw_run = json.loads(path.read_text(encoding='utf-8'))
+    del raw_run['source_by_name'], raw_run['number']
+    path.write_text(json.dumps(raw_run), encoding='utf-8')
+    loaded = AiService(service.manager).run_by_id[run.run_id]
+    assert (loaded.source_by_name, loaded.number) == (run.source_by_name, CHOICE)
 
 
 def test_number_with_a_message_is_in_the_results(service: AiService):
@@ -557,7 +779,7 @@ def test_start_without_a_number(service: AiService, changes: dict, key: str, rea
     task = service.task_by_id['t1'].model_copy(update=changes)
     name = next(iter(task.source_by_name))
     with pytest.raises(AiUnavailableError, match=reason):
-        service._raise_if_empty(task=task, name=name)
+        service._raise_if_empty(task=task, name=name, row_ids=task.row_ids)
 
 
 def test_code_of_a_message_is_no_secret():

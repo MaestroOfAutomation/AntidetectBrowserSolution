@@ -68,7 +68,7 @@ async def test_filter_is_shown_with_a_way_out(
     if chip == 'Apple M1':
         host_mac(chip=chip, model='MacBook Air 13', cores=8, memory_mb=16 * 1024)
     add_profiles(state, {'A': fields, 'B': fields, 'C': PC | {'device': 'windows-gtx-1650'}})
-    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None)
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
         assert page.filters.button_by_value['alike'].visible is bool(count)
@@ -80,7 +80,7 @@ async def test_filter_is_shown_with_a_way_out(
 async def test_filter_closes_when_devices_differ(state: GuiState, undos: dict[str, Callable]):
     """Последняя пара разошлась: таблица снова показывает всех, а Undo возвращает прежние устройства и фильтр."""
     profiles = add_profiles(state, {'A': PC, 'B': PC, 'C': {'browser': BrowserKind.ABS}})
-    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None)
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
         user.find('Alike').click()
@@ -184,7 +184,7 @@ async def test_dialog_picks_no_more_than_free(state: GuiState, undos: dict[str, 
 async def test_chrome_profiles_have_no_button(state: GuiState):
     """Все похожие на Chrome: кнопки новых устройств нет, а что делать, сказано."""
     add_profiles(state, {'A': CHROME, 'B': CHROME})
-    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None)
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
         user.find('Alike').click()

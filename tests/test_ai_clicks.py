@@ -1,0 +1,127 @@
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+from patchright.async_api import TimeoutError as PlaywrightTimeoutError
+
+from antidetect.ai.actions import ActionRunner
+from antidetect.ai.constants import CLICK_POINT_JS, FIELD_STATE_JS, FIELD_TRAITS_JS
+from antidetect.ai.page_reader import PageReader
+from antidetect.ai.secret_guard import SecretGuard
+from antidetect.ai.structures import AgentAction, PageElement, PageView
+from antidetect.ai.value_book import ValueBook
+
+WINDOW_HEIGHT = 900.0
+
+
+class Target:
+    """Элемент и вкладка сразу: помнит, что с ними сделали. Нижнюю часть окна закрывает баннер."""
+
+    def __init__(self, role: str, y: float = 100.0, size: float = 40.0, point: list | None = None, is_free: bool = True):
+        self.url: str = 'https://shop.example/'
+        self.role: str = role
+        self.y: float = y
+        self.size: float = size
+        self.point: list | None = point
+        self.is_free: bool = is_free
+        self.mouse = SimpleNamespace(click=self.click_place, wheel=self.roll_wheel)
+        self.done: list[str] = []
+
+    def check_cover(self):
+        """Мышь humanize не достаёт до закрытого элемента и сдаётся по сроку."""
+        if not self.is_free or self.y > WINDOW_HEIGHT * 0.7:
+            raise PlaywrightTimeoutError('click: <div> intercepts pointer events')
+
+    async def click(self, timeout: float):
+        """Нажимает на сам элемент, точку выбирает мышь humanize."""
+        self.check_cover()
+        self.done.append('click')
+
+    async def fill(self, text: str, timeout: float):
+        """Вводит текст."""
+        self.check_cover()
+        self.done.append(f'type {text}')
+
+    async def click_place(self, x: float, y: float):
+        """Нажимает в точку окна."""
+        self.done.append(f'click {x:g}, {y:g}')
+
+    async def roll_wheel(self, delta_x: float, delta_y: float):
+        """Крутит страницу, и элемент едет вверх."""
+        self.y -= delta_y
+        self.done.append(f'wheel {delta_y:g}')
+
+    async def scroll_into_view_if_needed(self, timeout: float):
+        """Элемент уже в окне."""
+
+    async def bounding_box(self, timeout: float) -> dict[str, float]:
+        """Место элемента в окне."""
+        return {'x': 10.0, 'y': self.y, 'width': self.size, 'height': 40.0}
+
+    async def evaluate(self, script: str, timeout: float = 0.0) -> object:
+        """Ответы страницы на вопросы приложения."""
+        answer_by_script = {
+            CLICK_POINT_JS: self.point,
+            FIELD_TRAITS_JS: ['text', -1],
+            FIELD_STATE_JS: None,
+            'window.innerHeight': WINDOW_HEIGHT,
+        }
+
+        return answer_by_script.get(script, 'shop.example')
+
+
+async def run(target: Target, **action):
+    """Выполняет действие над элементом."""
+    reader = PageReader(context=None, page=None, book=ValueBook({}))
+    reader.get_page = lambda: asyncio.sleep(0, result=target)
+    reader.wait_suggestions = lambda: asyncio.sleep(0)
+    actions = ActionRunner(
+        task_text='',
+        reader=reader,
+        guard=SecretGuard(book=reader.book, find_trusted_hosts=list, on_trust=print),
+        phone=None,
+        ask_person=None,
+        find_given_text=str,
+    )
+    actions._locate = lambda **_: asyncio.sleep(0, result=target)
+    box = (10.0, target.y, target.size, 40.0)
+    element = PageElement(1, 'e1', target.role, 'City', '', '', (), (), box)
+    await actions.run(AgentAction(on=1, **action), view=PageView(url=target.url, text='', elements=[element]))
+
+
+@pytest.mark.parametrize(('role', 'size', 'point', 'done'), [
+    # Поверх галочки лежит слой, который страница нарисовала сама.
+    ('checkbox', 40.0, [17.0, 22.0, False], ['click 17, 22']),
+    ('icon', 40.0, [17.0, 22.0, False], ['click 17, 22']),
+    # Ничего не лежит: место внутри галочки выбирает мышь humanize.
+    ('checkbox', 40.0, [17.0, 22.0, True], ['click']),
+    # Поле в 2 пикселя внутри нарисованного списка: в него мышь humanize не попадает.
+    ('combobox', 2.0, [17.0, 22.0, True], ['click 17, 22']),
+    ('button', 40.0, [17.0, 22.0, False], ['click']),
+])
+async def test_place_of_click(role: str, size: float, point: list, done: list[str]):
+    """В точку жмут только там, где иначе не достать."""
+    target = Target(role, size=size, point=point)
+    await run(target, do='click')
+    assert target.done == done
+
+
+@pytest.mark.parametrize('role', ['checkbox', 'button'])
+async def test_banner_of_somebody_else_is_not_clicked(role: str):
+    """Элемент посреди окна закрыт чужим слоем: приложение не жмёт в него вслепую и не ждёт десять секунд."""
+    target = Target(role, y=340.0, is_free=False)
+    with pytest.raises(PlaywrightTimeoutError, match='intercepts pointer events'):
+        await run(target, do='click')
+    assert not target.done
+
+
+@pytest.mark.parametrize(('action', 'size', 'point', 'done'), [
+    ({'do': 'click'}, 40.0, None, ['wheel 360', 'click']),
+    ({'do': 'type', 'text': 'Porto'}, 40.0, None, ['wheel 360', 'type Porto']),
+    ({'do': 'type', 'text': 'Porto'}, 2.0, [17.0, 22.0, True], ['click 17, 22', 'wheel 360', 'type Porto']),
+])
+async def test_element_under_banner(action: dict, size: float, point: list | None, done: list[str]):
+    """Баннер у нижнего края закрывает поле или кнопку: страница прокручивается, и действие проходит."""
+    target = Target('combobox', y=700.0, size=size, point=point)
+    await run(target, **action)
+    assert target.done == done

@@ -38,6 +38,12 @@ class FiveSimSilentError(FiveSimError):
     """
 
 
+class FiveSimAccessError(FiveSimError):
+    """
+    5sim does not let a key or an address in, the orders stay as they are.
+    """
+
+
 ORDERS_ADAPTER: TypeAdapter[list[SmsOrder]] = TypeAdapter(list[SmsOrder])
 
 
@@ -46,8 +52,14 @@ class FiveSimClient:
     Client of 5sim.net: rent a number, wait for its message, give it back.
     """
 
-    def __init__(self, key: str, url: str = FIVE_SIM_URL):
+    def __init__(
+        self,
+        key: str,
+        rent_lock: asyncio.Lock,
+        url: str = FIVE_SIM_URL,
+    ):
         self.key: str = key
+        self.rent_lock: asyncio.Lock = rent_lock
         self.url: str = url
         self.timeout_s: float = 20.0
         self.poll_interval_s: float = 3.0
@@ -77,7 +89,13 @@ class FiveSimClient:
         """
         text: str = body.strip()
         if status == 401:
-            raise FiveSimError('5sim does not accept the API key. Copy it again from 5sim.net')
+            raise FiveSimAccessError(
+                '5sim does not accept the API key. Copy it again from 5sim.net',
+            )
+
+        # Cloudflare in front of 5sim: '<title>Just a moment...</title>'.
+        if status == 403:
+            raise FiveSimAccessError('5sim is closed for this address: HTTP 403')
 
         try:
             payload: JsonValue = json.loads(text)
@@ -326,9 +344,9 @@ class FiveSimClient:
 
         return None
 
-    async def rent(self, choice: NumberChoice, max_price: float) -> SmsOrder:
+    async def _buy(self, choice: NumberChoice, max_price: float) -> SmsOrder:
         """
-        Rent the number that the person has chosen.
+        Buy a number, one that comes without an answer is found among the new orders.
         """
         known_ids: set[int] = {order.order_id for order in await self._list_orders()}
         params: dict[str, str] = {}
@@ -358,32 +376,40 @@ class FiveSimClient:
 
         return SmsOrder.model_validate(payload).model_copy(update={'prefix': choice.prefix})
 
+    async def rent(self, choice: NumberChoice, max_price: float) -> SmsOrder:
+        """
+        Rent the number that the person has chosen.
+        """
+        # Trap: after an HTTP 502 the new order of another run in 'user/orders' looks like ours.
+        async with self.rent_lock:
+            return await self._buy(choice=choice, max_price=max_price)
+
     async def fetch_order(self, order_id: int) -> SmsOrder:
         """
         Fetch a rented number with its messages.
         """
         return SmsOrder.model_validate(await self._request(f'user/check/{order_id}'))
 
-    async def wait_message(
+    async def wait_messages(
         self,
         order_id: int,
         seen_count: int,
         timeout_s: float,
-    ) -> SmsMessage | None:
+    ) -> list[SmsMessage]:
         """
-        Wait for a message after the seen ones, return None when none has come in time.
+        Wait for a message after the seen ones and return all, none when nothing new has come.
         """
         deadline: float = monotonic() + timeout_s
         while True:
             order: SmsOrder = await self.fetch_order(order_id)
             if len(order.messages) > seen_count:
-                return order.messages[-1]
+                return order.messages
 
             if not order.is_open:
                 raise FiveSimError(f'5sim closed the number {order.phone}: {order.status.value}')
 
             if monotonic() + self.poll_interval_s > deadline:
-                return None
+                return []
 
             await asyncio.sleep(self.poll_interval_s)
 

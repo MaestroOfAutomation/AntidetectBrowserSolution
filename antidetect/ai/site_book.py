@@ -27,7 +27,10 @@ class SiteBook:
         if not url.startswith(('http://', 'https://')):
             return ''
 
-        return urlsplit(url).netloc.casefold().removeprefix('www.')
+        # 'https://ann:Kq7@shop.example/' has the login of the person before the name.
+        host: str = urlsplit(url).netloc.rpartition('@')[2]
+
+        return host.casefold().removeprefix('www.')
 
     def _load(self):
         """

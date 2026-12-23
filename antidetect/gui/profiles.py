@@ -6,6 +6,7 @@ from functools import partial
 from nicegui import ui
 from nicegui.events import GenericEventArguments, ValueChangeEventArguments
 
+from antidetect.ai.structures import AiRun
 from antidetect.browser import ChromeSetup
 from antidetect.gui.alike import AlikeDialog
 from antidetect.gui.browser_field import BrowserField
@@ -192,9 +193,11 @@ class ProfilesPage(TablePage):
         state: GuiState,
         open_proxies: Callable[[], None],
         connect_script: Callable[[str], None],
+        open_run: Callable[[AiRun], None],
     ):
         super().__init__(state=state, row_key='profile_id', noun='profile')
         self.connect_script: Callable[[str], None] = connect_script
+        self.open_run: Callable[[AiRun], None] = open_run
         self.starter: ProfileStarter = ProfileStarter(state)
         self.rows: RowGenerator = RowGenerator(state)
         self.fingerprint: FingerprintActions = FingerprintActions(state)
@@ -221,10 +224,12 @@ class ProfilesPage(TablePage):
         )
         self.tag_filter: list[str] = []
         self.alike_by_id: dict[str, AlikeProfiles] = {}
+        self.run_by_profile_id: dict[str, AiRun] = {}
         self.windowless_browsers: frozenset[BrowserKind] = frozenset()
         self.new_profile_id: str | None = None
         self.seen_download: str = ''
         self.seen_stopping_ids: list[str] = []
+        self.seen_run_texts: dict[str, str] = {}
         self.header_tools: list[ui.element] = []
         self.tag_select: ui.select | None = None
         self.first_run_box: ui.element | None = None
@@ -302,6 +307,7 @@ class ProfilesPage(TablePage):
             alike=self.alike_by_id.get(profile.profile_id)
             if self.shown_filter == 'alike'
             else None,
+            run=self.run_by_profile_id.get(profile.profile_id),
         )
         row['can_start_headless'] = (
             self._can_start_headless(profile)
@@ -354,6 +360,10 @@ class ProfilesPage(TablePage):
         """
         profiles: list[Profile] = self.store.list_profiles()
         self.windowless_browsers = self.state.list_windowless_browsers()
+        self.run_by_profile_id = {
+            run.profile_id: run
+            for run in self.state.ai.list_working_runs()
+        }
         self._show_alike()
         self.first_run_box.set_visibility(not profiles)
         self.table.set_visibility(bool(profiles))
@@ -402,6 +412,18 @@ class ProfilesPage(TablePage):
             self.seen_stopping_ids = stopping_ids
             self.refresh()
 
+    def _refresh_runs(self):
+        """
+        Redraw the rows when the AI begins or ends its work in a profile, asks or waits.
+        """
+        run_texts: dict[str, str] = {
+            run.run_id: self.rows.generate_run_text(run)
+            for run in self.state.ai.list_working_runs()
+        }
+        if run_texts != self.seen_run_texts:
+            self.seen_run_texts = run_texts
+            self.refresh()
+
     def _forget_created(self):
         """
         Stop to highlight the new profile.
@@ -436,12 +458,12 @@ class ProfilesPage(TablePage):
             self.tag_select.set_value([])
             self.clear_filters()
         self.refresh()
-        names: list[str] = sorted(row['name'].casefold() for row in self.table.rows)
+        names: list[str] = sorted(row['name_sort'] for row in self.table.rows)
         self.table.pagination = {
             **self.table.pagination,
             'sortBy': 'name',
             'descending': False,
-            'page': names.index(profile.name.casefold()) // TABLE_PAGE_SIZE + 1,
+            'page': names.index(Formatter.sort_name(profile.name)) // TABLE_PAGE_SIZE + 1,
         }
         # Trap: the closed panel gives the focus back to 'New profile' after its transition.
         ui.run_javascript(
@@ -616,6 +638,8 @@ class ProfilesPage(TablePage):
             await self.starter.restart(profile_id)
         elif event_name == 'go_on':
             await self.state.manager.accept_exit(profile_id)
+        elif event_name == 'open_run' and profile_id in self.run_by_profile_id:
+            self.open_run(self.run_by_profile_id[profile_id])
         elif event_name == 'edit':
             self.editor.show(profile_id)
         elif event_name == 'check':
@@ -780,6 +804,7 @@ class ProfilesPage(TablePage):
             'stop',
             'restart',
             'go_on',
+            'open_run',
             'edit',
             'check',
             'history',
@@ -800,3 +825,4 @@ class ProfilesPage(TablePage):
         self.start_refresh()
         ui.timer(0.5, self._refresh_download)
         ui.timer(0.25, self._refresh_stopping)
+        ui.timer(0.5, self._refresh_runs)

@@ -468,6 +468,47 @@ async def test_browser_of_script_leaves_saved_tabs(
     assert manager.store.get_profile('Shop').tabs == [saved_url]
 
 
+@pytest.mark.parametrize(('person_urls', 'left_urls', 'expected_tabs'), [
+    ([], [], ['https://saved.example/']),
+    (['https://mail.example/'], ['https://mail.example/'], ['https://saved.example/', 'https://mail.example/']),
+    (['https://mail.example/'], [], ['https://saved.example/']),
+    (['https://saved.example/'], ['https://saved.example/'], ['https://saved.example/']),
+])
+async def test_task_leaves_saved_tabs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    person_urls: list[str],
+    left_urls: list[str],
+    expected_tabs: list[str],
+):
+    """Прогон не открывает вкладок профиля и не добавляет к ним свою, а вкладка, которую открыл человек, остаётся."""
+    manager = ProfileManager(tmp_path)
+    manager.tab_interval_s = 0.01
+    manager.tab_settle_s = 0.05
+    profile = manager.store.save_profile(
+        Profile(name='Shop', tabs=['https://saved.example/'], start_urls=['https://start.example/']),
+    )
+    run_page = FakePage('https://shop.example/')
+    pages = [run_page]
+    session = make_session(tmp_path, profile, pages=pages, headless=False)
+    session.pages_by_run_id = {'r1': [run_page]}
+    open_pages = AsyncMock()
+    monkeypatch.setattr(Launcher, 'launch', AsyncMock(return_value=session))
+    monkeypatch.setattr(Launcher, 'open_pages', open_pages)
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
+    await manager.start(profile.profile_id, opens_pages=False)
+    assert open_pages.await_args.kwargs['urls'] == []
+    for urls in (person_urls, left_urls):
+        pages[1:] = [FakePage(url) for url in urls]
+        await asyncio.sleep(0.15)
+    # Окно закрывают целиком: вкладка прогона исчезает последней.
+    pages[1:] = []
+    await asyncio.sleep(0.02)
+    pages.clear()
+    await asyncio.sleep(0.15)
+    assert manager.store.get_profile('Shop').tabs == expected_tabs
+
+
 async def test_start_goes_into_history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Запуск виден в истории сразу, а после закрытия браузера и его конец."""
     manager = ProfileManager(tmp_path)

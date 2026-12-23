@@ -20,6 +20,23 @@ def test_uptime_by_elapsed_time(elapsed: timedelta, text: str):
     assert Formatter().uptime(utc_now() - elapsed) == text
 
 
+@pytest.mark.parametrize(('text', 'line'), [
+    ('Check the shop', 'Check the shop'),
+    ('Check the prices of the sofas', 'Check the prices…'),
+    ('https://shop.example/sofas/arno', 'https://shop.exam…'),
+    ('Open the shop.\n\nFind', 'Open the shop. Fi…'),
+])
+def test_long_text_is_cut(text: str, line: str):
+    """Длинное имя задачи обрезано многоточием, в том числе один длинный адрес, а строки её текста стоят в одну."""
+    assert Formatter.cut(text=text, limit=18) == line
+
+
+def test_names_with_numbers_are_in_order():
+    """Профиль 10 стоит после профиля 2, а не перед ним, регистр не важен."""
+    names = ['Shop 10', 'shop 2', 'Ads DE 3b', 'Shop', 'ads DE 03a', 'Shop 1']
+    assert sorted(names, key=Formatter.sort_name) == ['ads DE 03a', 'Ads DE 3b', 'Shop', 'Shop 1', 'shop 2', 'Shop 10']
+
+
 def test_day_by_local_midnight():
     """Дни в истории профиля считаются по местной полуночи, год виден только у прошлых лет."""
     midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)

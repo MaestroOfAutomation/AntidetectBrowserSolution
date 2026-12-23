@@ -1,7 +1,7 @@
 import re
 from collections.abc import Callable
 
-from antidetect.ai.constants import HOST_PATTERN, YES_WORDS
+from antidetect.ai.constants import HOST_PATTERN, NO_WORDS, YES_WORDS
 from antidetect.ai.value_book import ValueBook
 
 
@@ -21,13 +21,27 @@ class SecretGuard:
         self.on_trust: Callable[[str, str], None] = on_trust
 
     @staticmethod
-    def is_yes(answer: str) -> bool:
+    def _find_first_word(answer: str) -> str:
         """
-        Check if the person agrees: 'Yes, type it' -> True.
+        Return the first word of an answer: 'Yes, type it' -> 'yes'.
         """
         words: list[str] = re.findall(r'\w+', answer.casefold())
 
-        return bool(words) and words[0] in YES_WORDS
+        return words[0] if words else ''
+
+    @classmethod
+    def is_yes(cls, answer: str) -> bool:
+        """
+        Check if the person agrees: 'Yes, type it' -> True.
+        """
+        return cls._find_first_word(answer) in YES_WORDS
+
+    @classmethod
+    def is_no(cls, answer: str) -> bool:
+        """
+        Check if the person refuses: 'No, that is enough' -> True.
+        """
+        return cls._find_first_word(answer) in NO_WORDS
 
     def list_secrets(self, text: str) -> list[str]:
         """

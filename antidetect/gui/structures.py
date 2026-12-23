@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import NamedTuple, TypedDict
 
+from antidetect.ai.structures import ValueKind
 from antidetect.constants import DEVICE_TABLE
 from antidetect.structures import (
     BrowserKind,
@@ -17,6 +18,27 @@ class ScriptExample(NamedTuple):
     """
     language: str
     code: str
+
+
+class TaskExample(NamedTuple):
+    """
+    Ready task with the places and the texts of its values.
+    """
+    title: str
+    prompt: str
+    kind_by_name: dict[str, ValueKind]
+    text_by_name: dict[str, str]
+    needs_own_profiles: bool = False
+
+
+class RunNotice(NamedTuple):
+    """
+    Message about a run, one with the tag of an earlier message replaces it.
+    """
+    title: str
+    text: str
+    tag: str
+    run_id: str
 
 
 class ExitNotice(NamedTuple):
@@ -200,6 +222,18 @@ class FingerprintSummary(NamedTuple):
     """
     lines: list[SummaryLine]
     notes: list[SummaryNote]
+
+
+class TaskLine(NamedTuple):
+    """
+    Task in the list with the outcome of its last start and the colour of it.
+    """
+    task_id: str
+    title: str
+    text: str
+    look: str
+    plan_text: str
+    is_missed: bool
 
 
 class NumberRow(NamedTuple):

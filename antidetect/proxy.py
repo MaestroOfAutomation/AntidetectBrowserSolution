@@ -97,7 +97,8 @@ class ProxyParser:
         Parse scheme://user:pass@host:port and scheme://host:port:user:pass.
         """
         raw_scheme, _, raw_address = text.partition('://')
-        if raw_scheme.lower() in PROXY_SCHEMES and self._has_login_last(raw_address):
+        is_known: bool = raw_scheme.lower() in PROXY_SCHEMES
+        if is_known and self._has_login_last(raw_address):
             return self._parse_plain_form(
                 scheme=self._parse_scheme(raw_scheme),
                 text=raw_address,

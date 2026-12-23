@@ -9,7 +9,7 @@ PROFILE_COLUMNS: list[dict] = [
     {
         'name': 'name',
         'label': 'Profile',
-        'field': 'name',
+        'field': 'name_sort',
         'align': 'left',
         'sortable': True,
         'classes': 'col-main',
@@ -141,7 +141,7 @@ RESULT_COLUMNS: list[dict] = [
     {
         'name': 'profile',
         'label': 'Profile',
-        'field': 'profile',
+        'field': 'profile_sort',
         'align': 'left',
         'sortable': True,
         'headerStyle': 'width: 130px',
@@ -178,6 +178,14 @@ RESULT_COLUMNS: list[dict] = [
         'headerStyle': 'width: 110px',
     },
 ]
+
+VALUE_PROFILE_COLUMN: dict = {
+    'name': 'profile',
+    'label': 'Profile',
+    'field': 'title',
+    'align': 'left',
+    'headerStyle': 'width: 140px',
+}
 
 # 'da' sorts the highest numbers first with the first click.
 OFFER_COUNT_COLUMN: dict = {
@@ -344,6 +352,8 @@ PROFILE_NAME_SLOT = """
             @click="() => $parent.$emit('go_on', props.row)">Go on with the new IP</button>
     <button v-else-if="props.row.is_renew_offered" type="button" class="text-button link"
             @click="() => $parent.$emit('renew_ip', props.row)">New IP</button>
+    <button v-else-if="props.row.run_title" type="button" class="text-button link"
+            @click="() => $parent.$emit('open_run', props.row)">{{ props.row.run_title }}</button>
   </div>
 </q-td>
 """
@@ -650,7 +660,7 @@ RESULT_BODY_SLOT = """
     <span :class="props.row.look" :title="props.row.reason">{{ props.row.outcome }}</span>
   </q-td>
   <q-td key="task" :props="props">
-    <div class="cut" :title="props.row.task">{{ props.row.task }}</div>
+    <div class="cut" :title="props.row.task_text">{{ props.row.task }}</div>
     <div v-if="props.row.reason" class="hint cut" :title="props.row.reason">
       {{ props.row.reason }}
     </div>
@@ -661,10 +671,15 @@ RESULT_BODY_SLOT = """
       {{ props.row.profile_hint }}
     </div>
   </q-td>
-  <q-td v-for="col in props.cols.filter(col => col.name.startsWith('value_'))" :key="col.name"
-        :props="props">
-    <div class="cut" :title="props.row[col.name]">{{ props.row[col.name] }}</div>
+  <q-td v-if="props.row.value_count && !props.row.found" :colspan="props.row.value_count">
+    <div class="muted cut" :title="props.row.reason">{{ props.row.reason }}</div>
   </q-td>
+  <template v-else>
+    <q-td v-for="col in props.cols.filter(col => col.name.startsWith('value_'))" :key="col.name"
+          :props="props">
+      <div class="cut" :title="props.row[col.name]">{{ props.row[col.name] }}</div>
+    </q-td>
+  </template>
   <q-td key="found" :props="props">
     <div class="cut" :title="props.row.found">{{ props.row.found }}</div>
     <div v-if="props.row.used" class="hint cut" :title="props.row.used">{{ props.row.used }}</div>
@@ -672,6 +687,57 @@ RESULT_BODY_SLOT = """
   <q-td key="cost" :props="props">{{ props.row.cost_text }}</q-td>
   <q-td key="duration" :props="props">{{ props.row.duration_text }}</q-td>
   <q-td key="started" :props="props">{{ props.row.started_text }}</q-td>
+</q-tr>
+"""
+
+VALUE_HEADER_SLOT = """
+<q-tr>
+  <q-th v-for="col in props.cols" :key="col.name" :props="props">
+    <div class="cell">
+      <span class="cut" :title="col.label">{{ col.label }}</span>
+      <template v-if="col.name !== 'profile'">
+        <q-btn v-if="col.is_secret" flat icon="sym_o_visibility" class="btn-icon"
+               title="Show or hide the passwords" aria-label="Show or hide the passwords"
+               @click="() => $parent.$emit('reveal')"></q-btn>
+        <q-btn flat icon="sym_o_vertical_align_bottom" class="btn-icon"
+               title="Put the first value into all rows"
+               :aria-label="`Put the first ${col.label} into all rows`"
+               @click="() => $parent.$emit('fill', col.label)"></q-btn>
+      </template>
+    </div>
+  </q-th>
+</q-tr>
+"""
+
+VALUE_BODY_SLOT = r"""
+<q-tr :props="props">
+  <q-td key="profile" :props="props">
+    <div class="cut" :title="props.row.title">{{ props.row.title }}</div>
+  </q-td>
+  <q-td v-for="(col, index) in props.cols.slice(1)" :key="col.name" :props="props">
+    <input :class="{secret: col.is_secret}" placeholder="empty" autocomplete="off"
+           spellcheck="false" :aria-label="`${col.label}, ${props.row.title}`"
+           :data-cell="`${props.rowIndex}-${index}`" :value="props.row.text_by_name[col.label]"
+           @input="(event) => {
+             const text = event.target.value;
+             props.row.text_by_name[col.label] = text;
+             $parent.$emit('text', {row_id: props.row.row_id, name: col.label, text});
+           }"
+           @paste="(event) => {
+             const text = event.clipboardData.getData('text/plain');
+             if (!/[\t\r\n]/.test(text)) return;
+             event.preventDefault();
+             $parent.$emit('cells', {row_index: props.rowIndex, name: col.label, text});
+           }"
+           @keydown="(event) => {
+             const step = {ArrowUp: -1, ArrowDown: 1, Enter: event.shiftKey ? -1 : 1}[event.key];
+             if (!step || event.isComposing) return;
+             event.preventDefault();
+             const next = event.target.closest('table')
+               .querySelector(`[data-cell='${props.rowIndex + step}-${index}']`);
+             if (next) { next.focus(); next.select(); }
+           }">
+  </q-td>
 </q-tr>
 """
 

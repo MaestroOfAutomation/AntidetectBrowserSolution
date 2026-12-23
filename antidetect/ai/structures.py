@@ -1,9 +1,12 @@
-from datetime import datetime
+import random
+from datetime import datetime, time, timedelta
 from enum import StrEnum
-from typing import NamedTuple
+from typing import Annotated, NamedTuple
 
 from pydantic import (
+    AliasChoices,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     JsonValue,
@@ -67,11 +70,30 @@ class ValueKind(StrEnum):
     CODE = 'code'
 
 
+class TroubleKind(StrEnum):
+    """
+    Reason why an AI answers no run now.
+    """
+    MONEY = 'money'
+    KEY = 'key'
+    DELETED = 'deleted'
+    LIMIT = 'limit'
+    NETWORK = 'network'
+
+    @property
+    def is_passing(self) -> bool:
+        """
+        Check if the AI can answer again without the person.
+        """
+        return self in (TroubleKind.LIMIT, TroubleKind.NETWORK)
+
+
 class TalkKind(StrEnum):
     """
     What a model was asked for.
     """
     VALUES = 'values'
+    NAMES = 'names'
     STEP = 'step'
     VERDICT = 'verdict'
     NOTES = 'notes'
@@ -88,6 +110,7 @@ class ActionKind(StrEnum):
     UPLOAD = 'upload'
     PRESS = 'press'
     SCROLL = 'scroll'
+    FIND = 'find'
     WAIT = 'wait'
     BACK = 'back'
     TAB = 'tab'
@@ -96,6 +119,67 @@ class ActionKind(StrEnum):
     ASK = 'ask'
     DONE = 'done'
     FAIL = 'fail'
+
+
+def _write_out(raw_value: JsonValue) -> str:
+    """
+    Return a value of a model in words: true -> 'yes'.
+    """
+    if raw_value is None:
+        return ''
+
+    if isinstance(raw_value, bool):
+        return 'yes' if raw_value else 'no'
+
+    if isinstance(raw_value, list):
+        return '; '.join(_write_out(raw_part) for raw_part in raw_value)
+
+    if isinstance(raw_value, dict):
+        return ', '.join(f'{name}: {_write_out(raw)}' for name, raw in raw_value.items())
+
+    return str(raw_value)
+
+
+def _parse_found(raw_values: JsonValue) -> dict[str, str]:
+    """
+    Parse what a model has found, without the empty values: {"price": 9.5, "size": null}.
+    """
+    if not isinstance(raw_values, dict):
+        return {}
+
+    text_by_name: dict[str, str] = {
+        name: _write_out(raw_value).strip()
+        for name, raw_value in raw_values.items()
+    }
+
+    return {name: text for name, text in text_by_name.items() if text}
+
+
+def _parse_mark(raw_mark: JsonValue) -> bool | None:
+    """
+    Parse if a thing is right, None for 'unknown' and other words.
+    """
+    word: str = str(raw_mark).strip().casefold()
+
+    return {'true': True, 'yes': True, 'false': False, 'no': False}.get(word)
+
+
+def _drop_words(raw_checks: JsonValue) -> list[JsonValue]:
+    """
+    Return the checks of a list without what is no check: ["all is right"] -> [].
+    """
+    if not isinstance(raw_checks, list):
+        return []
+
+    return [
+        raw_check
+        for raw_check in raw_checks
+        if isinstance(raw_check, dict)
+    ]
+
+
+Words = Annotated[str, BeforeValidator(_write_out)]
+FoundValues = Annotated[dict[str, str], BeforeValidator(_parse_found)]
 
 
 class AgentAction(BaseModel):
@@ -109,7 +193,10 @@ class AgentAction(BaseModel):
     x: float | None = None
     y: float | None = None
     text: str = ''
-    values: dict[str, str] = Field(default_factory=dict)
+    values: FoundValues = Field(
+        default_factory=dict,
+        validation_alias=AliasChoices('values', 'found'),
+    )
 
     @field_validator('text', mode='before')
     @classmethod
@@ -127,6 +214,10 @@ class AgentTurn(BaseModel):
     model_config = ConfigDict(extra='ignore')
 
     seen: str = ''
+    found: FoundValues = Field(
+        default_factory=dict,
+        validation_alias=AliasChoices('found', 'values'),
+    )
     actions: list[AgentAction] = Field(min_length=1)
 
 
@@ -146,14 +237,36 @@ class PageElement(NamedTuple):
     marks: tuple[str, ...]
     options: tuple[str, ...]
     box: Box
+    placeholder: str = ''
+    is_framed: bool = False
+
+    @property
+    def title(self) -> str:
+        """
+        Return a control in words: 'textbox "Date of birth" (DD/MM/YYYY)'.
+        """
+        title: str = f'{self.role} "{self.name}"' if self.name else self.role
+
+        return f'{title} ({self.placeholder})' if self.placeholder else title
+
+
+class ClickPoint(NamedTuple):
+    """
+    Place of the window where a click reaches a control, on the control itself or on its layer.
+    """
+    x: float
+    y: float
+    is_direct: bool
 
 
 class FieldTraits(NamedTuple):
     """
-    What a field takes: the type of an <input> and its longest text, -1 for any.
+    Type of an <input> with its longest text, -1 for any, and its autocomplete.
     """
     kind: str
     max_length: int
+    purpose: str = ''
+    is_locked: bool = False
 
 
 class FieldState(NamedTuple):
@@ -221,6 +334,34 @@ class ModelReply(NamedTuple):
     """
     text: str
     cost_usd: float | None
+
+
+class ProviderFailure(NamedTuple):
+    """
+    Words of a provider in place of an answer, without a kind when it refuses one question.
+    """
+    status: int
+    reason: str
+    kind: TroubleKind | None
+    pause_s: float
+
+    @property
+    def is_passing(self) -> bool:
+        """
+        Check if the same question can get an answer a moment later.
+        """
+        # A model that has said nothing: 200 {"choices": [{"message": {"content": ""}}]}.
+        return self.kind.is_passing if self.kind else self.status == 200
+
+    @property
+    def is_picture_refused(self) -> bool:
+        """
+        Check if only this picture is wrong: 'Image dimensions exceed the maximum allowed.'.
+        """
+        if self.status == 413:
+            return True
+
+        return self.status in (400, 415, 422) and 'image' in self.reason.casefold()
 
 
 class AfterRun(StrEnum):
@@ -334,12 +475,36 @@ class TalkEntry(BaseModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+class VerdictCheck(BaseModel):
+    """
+    Thing of a task with what the run has done: {"wanted": "3 adults", "got": "2"}.
+    """
+    wanted: Words = ''
+    got: Words = ''
+    is_right: Annotated[bool | None, BeforeValidator(_parse_mark)] = None
+
+
 class VerdictAnswer(BaseModel):
     """
-    Answer of the model that checks a run: {"verdict": "success", "reason": "..."}.
+    Answer of the model that checks a run: {"checks": [...], "verdict": "success"}.
     """
+    checks: Annotated[list[VerdictCheck], BeforeValidator(_drop_words)] = Field(
+        default_factory=list,
+    )
+    found: FoundValues = Field(default_factory=dict)
     verdict: Verdict
-    reason: str = ''
+    reason: Words = ''
+
+    @property
+    def mistakes(self) -> str:
+        """
+        Return the wrong checks in words: 'no newsletter: not done'.
+        """
+        return '; '.join(
+            f'{check.wanted}: {check.got or "not done"}'
+            for check in self.checks
+            if check.is_right is False
+        )
 
 
 class LearnedNotes(BaseModel):
@@ -382,7 +547,10 @@ class AiRun(StoredModel):
     task_id: str
     profile_id: str
     profile_name: str
+    row_id: str = ''
     batch_id: str = ''
+    # Rows of the same start that wait until the person has seen this run: ['new-2', 'new-3'].
+    waiting_row_ids: list[str] = Field(default_factory=list)
     # The person can change the task while its browser is open.
     is_headless: bool = False
     after_run: AfterRun = AfterRun.KEEP_UNSUCCESSFUL
@@ -390,9 +558,13 @@ class AiRun(StoredModel):
     source_name: str = ''
     model: str
     status: RunStatus = RunStatus.WAITING
+    is_opening: bool = Field(default=False, exclude=True)
+    is_broken_off: bool = False
     verdict: Verdict | None = None
     verdict_reason: str = ''
     is_verdict_by_person: bool = False
+    source_by_name: dict[str, ValueSource] = Field(default_factory=dict)
+    number: NumberChoice = Field(default_factory=NumberChoice)
     text_by_name: dict[str, str] = Field(default_factory=dict)
     # Passwords that the app has made, '{pw}' too.
     secret_names: list[str] = Field(default_factory=list)
@@ -401,7 +573,9 @@ class AiRun(StoredModel):
     exit_place: str = ''
     browser: str = ''
     hosts: list[str] = Field(default_factory=list)
+    last_url: str = ''
     numbers: list[RentedNumber] = Field(default_factory=list)
+    files: list[str] = Field(default_factory=list)
     entries: list[RunEntry] = Field(default_factory=list)
     result_by_name: dict[str, str] = Field(default_factory=dict)
     turn_count: int = 0
@@ -416,6 +590,15 @@ class AiRun(StoredModel):
         Check if the run has done something in the browser.
         """
         return any(entry.kind is EntryKind.STEP for entry in self.entries)
+
+    @property
+    def is_queued(self) -> bool:
+        """
+        Check if the run waits for its first turn.
+        """
+        is_waiting: bool = self.status is RunStatus.WAITING
+
+        return is_waiting and not self.is_opening and not self.has_steps
 
     @property
     def open_order_ids(self) -> list[int]:
@@ -442,6 +625,8 @@ class PathTurn(StoredModel):
     """
     page_key: str
     actions: list[PathAction]
+    # The site showed what the task asks to write down: only the model can read it again.
+    has_found: bool = False
 
 
 class TaskPath(StoredModel):
@@ -452,6 +637,60 @@ class TaskPath(StoredModel):
     prompt: str = ''
     hash_by_name: dict[str, str] = Field(default_factory=dict)
     turns: list[PathTurn] = Field(default_factory=list)
+    failure_count: int = 0
+
+
+class ResultNames(StoredModel):
+    """
+    Names of what the text of a task asks to write down: 'price', 'delivery cost'.
+    """
+    prompt: str = ''
+    names: list[str] = Field(default_factory=list)
+
+
+class StartPlan(StoredModel):
+    """
+    Days and times when a task starts by itself, Monday is 0 and no days mean never.
+    """
+    week_days: list[int] = Field(default_factory=list)
+    clock_times: list[time] = Field(default_factory=lambda: [time(hour=9)])
+    max_delay_min: int = 0
+
+    def find_next(self, after: datetime) -> datetime | None:
+        """
+        Return the first time of the plan after a moment, by the clock of the computer.
+        """
+        first_day: datetime = after.astimezone()
+        moments: list[datetime] = []
+        for index in range(8):
+            day: datetime = first_day + timedelta(days=index)
+            if day.weekday() not in self.week_days:
+                continue
+
+            # Trap: 24 hours later is another time of the clock on '2027-03-28' in Berlin.
+            moments += [
+                datetime.combine(day.date(), clock_time).astimezone()
+                for clock_time in self.clock_times
+            ]
+        next_at: datetime | None = min(
+            (moment for moment in moments if moment > after),
+            default=None,
+        )
+        if not next_at:
+            return None
+
+        delay_min: float = random.uniform(0, self.max_delay_min)
+
+        return next_at + timedelta(minutes=delay_min)
+
+
+class PlannedStart(StoredModel):
+    """
+    Next start by the plan of a task, with the one that did not happen.
+    """
+    next_at: datetime | None = None
+    missed_at: datetime | None = None
+    problem: str = ''
 
 
 class AiTask(StoredModel):
@@ -459,6 +698,7 @@ class AiTask(StoredModel):
     Request of a person with the notes that its runs have left.
     """
     task_id: str = Field(default_factory=generate_short_id)
+    name: str = ''
     prompt: str = ''
     profile_ids: list[str] = Field(default_factory=list)
     uses_new_profiles: bool = False
@@ -472,9 +712,12 @@ class AiTask(StoredModel):
     after_run: AfterRun = AfterRun.KEEP_UNSUCCESSFUL
     notes: str = ''
     path: TaskPath = Field(default_factory=TaskPath)
+    result_names: ResultNames = Field(default_factory=ResultNames)
     # Sites that may get the passwords and cards of the task besides those in its text.
     trusted_hosts: list[str] = Field(default_factory=list)
     number: NumberChoice = Field(default_factory=NumberChoice)
+    plan: StartPlan = Field(default_factory=StartPlan)
+    planned: PlannedStart = Field(default_factory=PlannedStart)
     created_at: datetime = Field(default_factory=utc_now)
     used_at: datetime = Field(default_factory=utc_now)
 
@@ -495,18 +738,52 @@ class AiTask(StoredModel):
             return TaskPath()
 
     @property
-    def run_count(self) -> int:
+    def title(self) -> str:
         """
-        Return how many runs a start makes.
+        Return the name of the task, or its text when it has none.
         """
-        return self.new_profiles.count if self.uses_new_profiles else len(self.profile_ids)
+        return self.name or self.prompt
 
     @property
-    def typed_ids(self) -> list[str]:
+    def row_ids(self) -> list[str]:
         """
-        Return the profiles that values are typed for, new ones share one set.
+        Return the rows of the task, a run for each: its profiles, or 'new-1' and 'new-2'.
         """
-        return [NEW_PROFILE_ID] if self.uses_new_profiles else self.profile_ids
+        if not self.uses_new_profiles:
+            return self.profile_ids
+
+        return [f'{NEW_PROFILE_ID}-{index + 1}' for index in range(self.new_profiles.count)]
+
+    def get_typed_text(self, row_id: str, name: str) -> str:
+        """
+        Return the value that the person has typed for a row, new profiles can share one.
+        """
+        typed: dict[str, dict[str, str]] = self.text_by_name_by_profile
+        text_by_name: dict[str, str] = typed.get(row_id, {})
+        if self.uses_new_profiles:
+            text_by_name = typed.get(NEW_PROFILE_ID, {}) | text_by_name
+
+        return text_by_name.get(name, '')
+
+    def set_typed_text(self, row_id: str, name: str, text: str):
+        """
+        Keep the value that the person has typed for a row.
+        """
+        # 3.1 reads only the values of 'new', which all new profiles share.
+        if self.uses_new_profiles and self.new_profiles.count == 1:
+            self.text_by_name_by_profile.get(row_id, {}).pop(name, None)
+            row_id = NEW_PROFILE_ID
+        self.text_by_name_by_profile.setdefault(row_id, {})[name] = text
+
+
+class CellReport(NamedTuple):
+    """
+    Rows that the cells of a spreadsheet have filled, with the cells that had no place.
+    """
+    row_ids: list[str]
+    left_line_count: int
+    left_columns: list[str]
+    unknown_profiles: list[str]
 
 
 class OrderStatus(StrEnum):

@@ -30,9 +30,9 @@ antidetect abs install   # the newest build
 antidetect abs           # the build in use, a newer one
 ```
 
-Builds go to `~/.antidetect-browser-solution/abs/`. Once a day the app asks GitHub for a new build
-and downloads it by itself. Profiles start on the new build, and the ones that still run keep the
-previous build.
+Builds go to `~/.antidetect-browser-solution/abs/`. Every four hours the app asks GitHub for a new
+build and downloads it by itself. Profiles start on the new build, and the ones that still run keep
+the previous build.
 
 ### Install from a file
 

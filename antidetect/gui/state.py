@@ -7,6 +7,7 @@ from loguru import logger
 
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.ai.service import AiService
+from antidetect.ai.start_planner import StartPlanner
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import LOGS_DIR, OLD_GUI_LOGS, UPDATE_LOG_FILE
 from antidetect.gui.autosave import Autosave
@@ -44,6 +45,7 @@ class GuiState:
         self.manager: ProfileManager = manager
         self.families: ProxyFamilies = ProxyFamilies(manager)
         self.ai: AiService = AiService(manager)
+        self.planner: StartPlanner = StartPlanner(self.ai)
         self.version: int = 0
         self.is_local: bool = True
         self.log_lines: list[str] = []
@@ -55,6 +57,7 @@ class GuiState:
         self.restarting_profile_ids: set[str] = set()
         self.renewing_profile_ids: set[str] = set()
         self.problem_by_profile: dict[str, str] = {}
+        self.draft_by_run: dict[str, str] = {}
         self.autosaves: list[Autosave] = []
         self.installation: Installation = Installation()
         self.latest_version: str | None = None
@@ -128,6 +131,14 @@ class GuiState:
         self.remember_abs_release(release)
 
         return build
+
+    async def check_version(self):
+        """
+        Remember the version on PyPI when it is newer than the running one.
+        """
+        version: str = await self.installation.fetch_latest_version()
+        if self.installation.is_newer(version):
+            self.latest_version = version
 
     async def install_latest_abs(self) -> AbsBuild:
         """

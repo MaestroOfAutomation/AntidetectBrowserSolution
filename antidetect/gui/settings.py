@@ -4,6 +4,7 @@ import time
 from functools import partial
 from pathlib import Path
 
+import aiohttp
 from nicegui import ui
 
 from antidetect import __version__
@@ -474,6 +475,24 @@ class SettingsPage:
             PropertySheet.name_control(control=self.start_urls_input, title='Pages of a new window')
             self.start_hint = ui.label().classes('hint')
 
+    async def _check_version(self):
+        """
+        Ask PyPI for a new version of the app now.
+        """
+        try:
+            await self.state.check_version()
+
+        except (aiohttp.ClientError, TimeoutError) as error:
+            Toast.error(f'PyPI does not answer: {type(error).__name__}.')
+            return
+
+        version: str | None = self.state.latest_version
+        if version:
+            Toast.show(f'{version} is out: press «Update to {version}» in the menu on the left.')
+            return
+
+        Toast.show(f'{__version__} is the newest version.')
+
     def _add_behaviour_section(self):
         """
         Add the switches of the app.
@@ -487,10 +506,12 @@ class SettingsPage:
                 'Stop the pages of a profile that keeps one IP when the IP changes',
             )
             ip_switch.bind_value(self.form, 'stops_on_new_ip').props('dense')
-            updates_switch: ui.switch = ui.switch(
-                'Check for updates once a day and download new builds of abs',
-            )
-            updates_switch.bind_value(self.form, 'check_updates').props('dense')
+            with ui.element('div').classes('sheet-line'):
+                updates_switch: ui.switch = ui.switch(
+                    'Check for updates and download new builds of abs',
+                )
+                updates_switch.bind_value(self.form, 'check_updates').props('dense')
+                Buttons.link('Check now', on_click=self._check_version)
 
     def _add_api_section(self):
         """

@@ -2,15 +2,20 @@ import json
 import random
 import secrets
 import string
+from collections.abc import Callable
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from antidetect.ai.constants import VALUES_PROMPT
 from antidetect.ai.model import ModelClient, ModelError
 from antidetect.ai.structures import ModelReply, TalkEntry, TalkKind, ValueSource
 from antidetect.ai.value_book import ValueBook
 
-SETS_ADAPTER: TypeAdapter[list[dict[str, str]]] = TypeAdapter(list[dict[str, str]])
+# Models write an age and a postcode without quotes: {"age": 25}.
+SETS_ADAPTER: TypeAdapter[list[dict[str, str]]] = TypeAdapter(
+    list[dict[str, str]],
+    config=ConfigDict(coerce_numbers_to_str=True),
+)
 
 
 class PasswordMaker:
@@ -87,7 +92,7 @@ class ValueMaker:
         self,
         wish_by_name: dict[str, str],
         book: ValueBook,
-        used_texts: list[str],
+        list_used_texts: Callable[[], list[str]],
     ) -> dict[str, str]:
         """
         Make a text for each name, one that a run had before only if the wish allows no other.
@@ -97,7 +102,7 @@ class ValueMaker:
             question: str = self._generate_question(
                 wish_by_name=wish_by_name,
                 book=book,
-                used_texts=used_texts,
+                used_texts=list_used_texts(),
             )
             reply: ModelReply = await self.model.ask(prompt=VALUES_PROMPT, text=question)
             self.talk.append(
@@ -117,6 +122,8 @@ class ValueMaker:
             except (KeyError, TypeError, ValueError, ValidationError):
                 continue
 
+            # Runs of one start ask at once and get the same '1 Old Road'.
+            used_texts: list[str] = list_used_texts()
             fresh_sets: list[dict[str, str]] = [
                 made
                 for made in sets
