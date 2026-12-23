@@ -91,7 +91,9 @@ class RunFiles:
             kind=EntryKind.NOTE,
             text=self.reader.book.hide(f'The file {name} is on its way'),
         )
-        self.run.entries.append(entry)
+        # Trap: a site can begin a download after a question, which has to stay the last line.
+        is_asking: bool = self.run.status is RunStatus.ASKING
+        self.run.entries.insert(len(self.run.entries) - is_asking, entry)
         self.on_change()
         saving: asyncio.Task[None] = asyncio.create_task(
             self._save(download=download, name=name, entry=entry),

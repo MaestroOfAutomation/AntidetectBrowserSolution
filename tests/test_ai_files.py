@@ -7,7 +7,7 @@ import pytest
 from patchright.async_api import Error as PlaywrightError
 
 from antidetect.ai.run_files import RunFiles
-from antidetect.ai.structures import AiRun, RunStatus
+from antidetect.ai.structures import AiRun, EntryKind, RunEntry, RunStatus
 from antidetect.ai.value_book import ValueBook
 
 
@@ -51,6 +51,15 @@ async def test_downloaded_file_stays_with_run(files: RunFiles):
         'The file {password}.txt is downloaded',
     ]
     assert sorted(path.name for path in files.folder.iterdir()) == ['Kq7-violet.txt', 'report.pdf']
+
+
+async def test_question_stays_last_line(files: RunFiles):
+    """Сайт начал отдавать файл, пока прогон ждёт человека: вопрос с кнопками остаётся последним."""
+    files.run.entries.append(RunEntry(kind=EntryKind.QUESTION, text='Which colour?', answers=('Green', 'Blue')))
+    files.run.status = RunStatus.ASKING
+    files._receive(StubDownload('report.pdf'))
+    await files.wait()
+    assert [entry.text for entry in files.run.entries] == ['The file report.pdf is downloaded', 'Which colour?']
 
 
 async def test_same_names_do_not_overwrite(files: RunFiles):
