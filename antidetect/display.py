@@ -27,6 +27,7 @@ from antidetect.constants import (
     MAC_EXTERNAL_DISPLAYS,
     MAC_WINDOW_OFFSET,
     PC_DISPLAYS_BY_SYSTEM,
+    WINDOWS_11_BUILD,
 )
 from antidetect.device import HostDevice
 from antidetect.store import Store
@@ -124,8 +125,7 @@ class DisplayPicker:
         """
         Return the height of the taskbar in this Windows.
         """
-        # Windows 11 is '10.0.22000' and later. Windows 10 has a lower taskbar.
-        return 48 if sys.getwindowsversion().build >= 22000 else 40
+        return 48 if sys.getwindowsversion().build >= WINDOWS_11_BUILD else 40
 
     def _draw_bars(self) -> tuple[int, int]:
         """

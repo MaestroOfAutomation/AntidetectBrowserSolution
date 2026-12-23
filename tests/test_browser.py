@@ -13,6 +13,7 @@ import sys
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import patchright
@@ -1501,6 +1502,8 @@ def set_windowless(monkeypatch: pytest.MonkeyPatch) -> Callable:
         monkeypatch.setattr(ClientHintsReader, 'find', lambda _: client_hints)
         monkeypatch.setattr(DisplayPicker, '_determine_taskbar_height', lambda _: 48)
         monkeypatch.setattr(HostDevice, 'determine_macos_version', lambda: (27, 3, 0))
+        # Вне Windows в sys нет этой функции.
+        monkeypatch.setattr(sys, 'getwindowsversion', lambda: SimpleNamespace(build=26100), raising=False)
         # На Windows нет os.geteuid.
         monkeypatch.setattr(os, 'geteuid', lambda: 1000, raising=False)
 

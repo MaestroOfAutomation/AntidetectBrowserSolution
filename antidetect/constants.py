@@ -1235,6 +1235,7 @@ ABS_TARGET_BY_SYSTEM: dict[tuple[str, str], str] = {
     ('darwin', 'arm64'): 'macos-arm64',
     ('win32', 'AMD64'): 'windows-x64',
 }
+WINDOWS_11_BUILD = 22000
 ABS_BINARY_BY_PLATFORM: dict[str, str] = {
     'darwin': 'abs.app/Contents/MacOS/abs',
     'win32': 'chrome.exe',

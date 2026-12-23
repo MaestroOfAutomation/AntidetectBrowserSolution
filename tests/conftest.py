@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import uvicorn
@@ -232,6 +233,8 @@ def host_pc(monkeypatch: pytest.MonkeyPatch) -> Callable:
     def set_host(vendor: str = 'NVIDIA', language: str = 'ru-RU', abs_version: str = '159.0.8154.113-1'):
         build = AbsBuild(version=abs_version, path=Path('/abs'), binary_path=Path('/abs/chrome.exe'))
         monkeypatch.setattr(sys, 'platform', 'win32')
+        # Вне Windows в sys нет этой функции.
+        monkeypatch.setattr(sys, 'getwindowsversion', lambda: SimpleNamespace(build=26100), raising=False)
         monkeypatch.setattr(HostDevice, 'determine_cores', lambda: 16)
         monkeypatch.setattr(HostDevice, 'determine_memory_mb', lambda: 32 * 1024)
         monkeypatch.setattr(HostDevice, 'find_display_vendors', lambda: frozenset({vendor}))

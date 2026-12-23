@@ -36,6 +36,7 @@ from antidetect.constants import (
     PACKAGE_NAME,
     SANDBOX_SIDS,
     WIDEVINE_DIR,
+    WINDOWS_11_BUILD,
 )
 from antidetect.structures import AbsBuild, AbsProgress, AbsRelease, GoogleParts
 
@@ -97,6 +98,9 @@ class AbsInstallation:
         """
         Return the platform of abs archives for this computer, None when abs has no build for it.
         """
+        if sys.platform == 'win32' and sys.getwindowsversion().build < WINDOWS_11_BUILD:
+            return None
+
         return ABS_TARGET_BY_SYSTEM.get(
             (sys.platform, self.determine_machine()),
         )

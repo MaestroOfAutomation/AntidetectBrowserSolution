@@ -218,6 +218,7 @@ def test_google_parts_other_major_skip_model(installation: AbsInstallation, tmp_
 def windows_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AbsInstallation:
     """Установка abs во временную папку, как на ПК с Windows."""
     monkeypatch.setattr(abs_install.sys, 'platform', 'win32')
+    monkeypatch.setattr(abs_install.sys, 'getwindowsversion', lambda: SimpleNamespace(build=26100), raising=False)
     monkeypatch.setattr(abs_install.platform, 'machine', lambda: 'AMD64')
     monkeypatch.setattr(abs_install, 'ABS_INSTALL_PATH', tmp_path / 'abs')
 
@@ -485,6 +486,15 @@ def test_target_apple_silicon_under_rosetta(monkeypatch: pytest.MonkeyPatch):
         lambda *args, **kwargs: subprocess.CompletedProcess(args=args, returncode=0, stdout='1\n'),
     )
     assert AbsInstallation().determine_target() == 'macos-arm64'
+
+
+@pytest.mark.parametrize(('build', 'target'), [(19045, None), (22000, 'windows-x64'), (26200, 'windows-x64')])
+def test_target_windows_11_only(monkeypatch: pytest.MonkeyPatch, build: int, target: str | None):
+    """На Windows 10 сборку abs никто не проверял, поэтому приложение её там не предлагает."""
+    monkeypatch.setattr(abs_install.sys, 'platform', 'win32')
+    monkeypatch.setattr(abs_install.sys, 'getwindowsversion', lambda: SimpleNamespace(build=build), raising=False)
+    monkeypatch.setattr(abs_install.platform, 'machine', lambda: 'AMD64')
+    assert AbsInstallation().determine_target() == target
 
 
 @pytest.mark.parametrize(
