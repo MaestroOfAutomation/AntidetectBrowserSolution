@@ -345,6 +345,8 @@ browser, Chromium of patchright, is there for servers.
 - Pages run as fast as in Chrome: Speedometer 3.1 gives 55 in a Windows profile and 54 in Chrome. Only WebAssembly
   with relaxed SIMD dot products takes a third to a half longer in a Windows or Linux profile: abs computes them as
   an x86 processor does.
+- Extensions that programs of the computer add to Google Chrome do not get into a new abs profile. Add yours with
+  **Add extension…** in the editor of the profile or from the Chrome Web Store.
 - In a window all macOS profiles share your real display. On Windows all profiles do, also without a window.
 - A window of a Windows or Linux profile is never larger than the screen of the profile: on a bigger monitor the
   green button and stretching by hand stop there. Full screen fills the monitor, and a page sees the size of the

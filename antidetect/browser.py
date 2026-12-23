@@ -1925,6 +1925,10 @@ class ChromeSetup:
             except ValueError:
                 # Chrome itself starts over with defaults when its Preferences file is broken.
                 logger.warning('Broken Chrome preferences replaced', path=str(preferences_path))
+        elif plan.profile.browser is BrowserKind.ABS:
+            # Programs add extensions to each profile in 'Software\Google\Chrome\Extensions'. In a
+            # used profile this setting makes Chromium delete them, with those that a person took.
+            preferences['extensions'] = {'block_external_extensions': True}
         if plan.languages:
             intl_preferences: dict = preferences.setdefault('intl', {})
             intl_preferences['accept_languages'] = ','.join(plan.languages)

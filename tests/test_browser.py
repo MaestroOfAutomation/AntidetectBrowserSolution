@@ -652,6 +652,36 @@ def test_preferences_keep_unknown_keys(tmp_path: Path):
     assert preferences['profile']['exit_type'] == 'Normal'
 
 
+@pytest.mark.parametrize(
+    ('browser', 'saved', 'extensions'),
+    [
+        (BrowserKind.ABS, None, {'block_external_extensions': True}),
+        (BrowserKind.ABS, {}, None),
+        (BrowserKind.ABS, {'extensions': {'alerts': {'initialized': True}}}, {'alerts': {'initialized': True}}),
+        (BrowserKind.CHROME, None, None),
+        (BrowserKind.CHROMIUM, None, None),
+    ],
+)
+def test_new_abs_profile_blocks_extensions_of_programs(
+    tmp_path: Path,
+    browser: BrowserKind,
+    saved: dict | None,
+    extensions: dict | None,
+):
+    """
+    Расширения, которые программы прописали для Google Chrome, не попадают в новый профиль abs. В уже
+    запускавшемся Chromium удалил бы и то, что человек включил сам.
+    """
+    preferences_path = tmp_path / 'Default' / 'Preferences'
+    if saved is not None:
+        preferences_path.parent.mkdir()
+        preferences_path.write_text(json.dumps(saved), encoding='utf-8')
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser))
+    for _ in range(2):
+        ChromeSetup(Settings()).write_preferences(plan)
+        assert json.loads(preferences_path.read_text(encoding='utf-8')).get('extensions') == extensions
+
+
 def write_placement(plan: LaunchPlan, saved: dict | None = None) -> dict | None:
     """Место окна в Preferences после подготовки запуска, saved оставил прошлый запуск."""
     preferences_path = plan.user_data_dir / 'Default' / 'Preferences'
