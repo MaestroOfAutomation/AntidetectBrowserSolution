@@ -144,10 +144,10 @@ def test_second_tab_keeps_other_settings(state: GuiState, page: SettingsPage):
     second_page = open_settings(state)
     page.form.restore_tabs = False
     page.autosave.flush()
-    second_page.form.stops_on_new_ip = False
+    second_page.form.stops_pages_on_new_ip = True
     second_page.autosave.flush()
     assert not state.manager.store.settings.restore_tabs
-    assert not state.manager.store.settings.stops_on_new_ip
+    assert state.manager.store.settings.stops_pages_on_new_ip
 
 
 def test_closed_tab_saves_its_last_edit(state: GuiState, page: SettingsPage):

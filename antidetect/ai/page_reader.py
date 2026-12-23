@@ -399,6 +399,18 @@ class PageReader:
 
         return f'Tabs: {"; ".join(titles)}\n'
 
+    async def _read_title(self, session: CDPSession) -> str:
+        """
+        Return the title of the tab in a line of its own, nothing for a page without one.
+        """
+        answer: dict = await session.send('Target.getTargetInfo')
+        title: str = answer['targetInfo']['title']
+        # Chrome gives the address in place of a missing title: 'shop.example/item/3'.
+        if title in answer['targetInfo']['url']:
+            return ''
+
+        return f'Title: {self.book.hide(title)[:200]}\n'
+
     async def _take_picture(self, session: CDPSession) -> PagePicture:
         """
         Take a screenshot over CDP: page.screenshot() changes the styles of the fields for a moment.
@@ -471,6 +483,7 @@ class PageReader:
         try:
             async with asyncio.timeout(self.picture_timeout_s):
                 picture: PagePicture = await self._take_picture(session)
+                title: str = await self._read_title(session)
 
         except TimeoutError as error:
             # confirm() can open between the lines of a page and its picture.
@@ -495,7 +508,7 @@ class PageReader:
             text = f'The page still waits for the answer of its server.\n{text}'
         view: PageView = PageView(
             url=page.url,
-            text=f'{self._list_tabs()}Address: {page.url}\n{text}',
+            text=f'{self._list_tabs()}Address: {page.url}\n{title}{text}',
             elements=elements,
         )
 

@@ -730,7 +730,7 @@ class AiService:
                 known_geo=known_geo,
             )
             session.run_id = run.run_id
-            if self.manager.store.settings.stops_on_new_ip:
+            if self.manager.store.settings.stops_pages_on_new_ip:
                 self.manager.sticky.guard_pages(
                     session=session,
                     on_stop=self.mark_changed,
@@ -1340,9 +1340,6 @@ class AiService:
         """
         Start the work on a run in the background.
         """
-        task: AiTask = self.task_by_id[run.task_id]
-        run.is_headless = task.is_headless
-        run.after_run = task.after_run
         run.status = RunStatus.WAITING
         run.is_opening = False
         run.is_broken_off = False
@@ -1533,12 +1530,29 @@ class AiService:
         """
         return 0.0 if is_first else random.uniform(0.5, self.max_start_delay_s)
 
+    def _save_start(self, task: AiTask, is_from_script: bool) -> AiTask:
+        """
+        Save a task that starts now, a script leaves the form and the schedule of the person alone.
+        """
+        if not is_from_script or task.task_id not in self.task_by_id:
+            self.save_form(task)
+        saved: AiTask = self.task_by_id[task.task_id]
+        saved.used_at = utc_now()
+        if not is_from_script:
+            saved.planned = PlannedStart(next_at=saved.planned.next_at)
+        self.save_task(saved)
+        if is_from_script:
+            return task.model_copy(update={'used_at': saved.used_at})
+
+        return saved
+
     async def start(
         self,
         task: AiTask,
         row_ids: list[str] | None = None,
         waiting_row_ids: Sequence[str] = (),
         batch_id: str = '',
+        is_from_script: bool = False,
     ) -> list[AiRun]:
         """
         Start all rows of a task or some of them, a few runs at once.
@@ -1551,11 +1565,7 @@ class AiService:
             profile_ids = await self.profile_maker.make(
                 task.new_profiles.model_copy(update={'count': len(started_ids)}),
             )
-        self.save_form(task)
-        task = self.task_by_id[task.task_id]
-        task.used_at = utc_now()
-        task.planned = PlannedStart(next_at=task.planned.next_at)
-        self.save_task(task)
+        task = self._save_start(task=task, is_from_script=is_from_script)
         self._forget_waiting(
             task_id=task.task_id,
             row_ids=[*started_ids, *waiting_row_ids],
@@ -1570,6 +1580,9 @@ class AiService:
                 row_id=row_id,
                 batch_id=batch_id,
                 waiting_row_ids=list(waiting_row_ids),
+                is_from_script=is_from_script,
+                is_headless=task.is_headless,
+                after_run=task.after_run,
                 source_id=task.source_id,
                 source_name=self._get_source(task.source_id).name,
                 model=task.model,
@@ -1640,9 +1653,13 @@ class AiService:
         run.verdict_reason = ''
         run.is_verdict_by_person = False
         run.entries.append(RunEntry(kind=EntryKind.PERSON, text=text))
+        task: AiTask = self.task_by_id[run.task_id]
+        if not run.is_from_script:
+            run.is_headless = task.is_headless
+            run.after_run = task.after_run
         self._start_job(
             run=run,
-            limit=self.task_by_id[run.task_id].parallel,
+            limit=task.parallel,
             is_continued=True,
             start_delay_s=start_delay_s,
         )

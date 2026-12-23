@@ -24,6 +24,7 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.task_form import TaskForm
 from antidetect.gui.task_list import TaskList
 from antidetect.gui.task_notices import TaskNotices
+from antidetect.gui.task_script import TaskScriptDialog
 from antidetect.gui.value_lists import ValueListsView
 from antidetect.gui.widgets import Buttons, ConfirmDialog, PropertySheet, Segments, Toast
 
@@ -53,6 +54,7 @@ class TasksPage:
             on_open=self._open_run,
         )
         self.message_field: MessageField | None = None
+        self.script_dialog: TaskScriptDialog = TaskScriptDialog()
         self.results: RunResults = RunResults(
             service=self.service,
             on_open=self.show_run,
@@ -282,6 +284,18 @@ class TasksPage:
             ui.menu_item(title, on_click=on_delete)
             ui.menu_item('Delete the task…', on_click=partial(self._ask_delete, task))
 
+    def _add_script_button(self):
+        """
+        Add the button that shows how a script starts the task.
+        """
+        Buttons.icon(
+            icon='code',
+            label='Start from a script',
+            on_click=lambda: self.script_dialog.show(
+                self.service.task_by_id[self.task_id],
+            ),
+        )
+
     async def _stop_all(self):
         """
         Stop all runs of the shown start.
@@ -490,6 +504,7 @@ class TasksPage:
             self.stop_button = Buttons.default('Stop all', on_click=self._stop_all)
             self.repeat_button = Buttons.default('', on_click=self._repeat_unsuccessful)
             Buttons.default('Repeat…', on_click=self._open_repeat)
+            self._add_script_button()
             self._add_delete_menu(title='Delete these runs…', on_delete=self._ask_delete_batch)
 
     def _open_batch(self, batch_id: str):
@@ -542,6 +557,7 @@ class TasksPage:
             self._add_run_select()
             self.stop_button = Buttons.default('Stop', on_click=self._stop)
             Buttons.default('Repeat…', on_click=self._open_repeat)
+            self._add_script_button()
             self._add_delete_menu(title='Delete this run', on_delete=self._delete_run)
 
     def _open_run(self, run_id: str):

@@ -1161,7 +1161,7 @@ class Settings(StoredModel):
     theme: GuiTheme = GuiTheme.SYSTEM
     renew_deletes_data: bool = False
     renew_takes_ip: bool = True
-    stops_on_new_ip: bool = True
+    stops_pages_on_new_ip: bool = False
     legacy_converted: int = 0
     ai_sources: list[AiSource] = Field(default_factory=list)
     ai_rules: str = ''

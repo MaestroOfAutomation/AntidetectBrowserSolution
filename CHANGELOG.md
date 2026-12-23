@@ -3,6 +3,26 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [3.3.0] - 2026-12-23
+
+### Added
+
+- **AI tasks from scripts.** `AiTasks` of the Python library and `POST /api/runs` of the local API start a task in your
+  profiles, wait for its end, answer its questions and give back what it has found, its files and its steps. The runs show
+  up in the window as all others do.
+- **Start from a script** above the runs of a task shows the code that starts it, for Python and curl.
+
+### Changed
+
+- Pages and runs of the AI go on when the exit IP changes. A switch in **Settings** stops them until you agree.
+
+### Fixed
+
+- The buttons that answer a question of a run went away when a site sent a file meanwhile.
+- The AI did not see the title of a tab, and *tell the title of the page* could end as unclear. So could a run that has
+  downloaded a file.
+- Some servers of OpenRouter put the answer of a model into another field. The run waited and could end as unclear.
+
 ## [3.2.0] - 2026-12-23
 
 ### Added

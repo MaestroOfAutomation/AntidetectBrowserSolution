@@ -12,7 +12,7 @@ npm install playwright puppeteer-core
 ```
 
 The browser comes from the app: skip `playwright install`. The scripts in `library/` need no app, only
-`pip install antidetect`.
+`pip install antidetect`. The `ai_*` scripts need both, and an AI that you have connected in the app.
 
 | Task | File | Command |
 |---|---|---|
@@ -29,6 +29,9 @@ The browser comes from the app: skip `playwright install`. The scripts in `libra
 | Visit once as a new Windows computer | [throwaway.py](python/throwaway.py) | `python examples/python/throwaway.py` |
 | Read a page as text and act by references | [read_page.py](python/read_page.py) | `python examples/python/read_page.py` |
 | The same in Node | [read_page.mjs](node/read_page.mjs) | `node examples/node/read_page.mjs` |
+| Give a task in plain words to an AI | [ai_task.py](python/ai_task.py) | `python examples/python/ai_task.py` |
+| The same with curl | [ai_task.sh](bash/ai_task.sh) | `bash examples/bash/ai_task.sh` |
+| One AI task in many profiles, each with its value | [ai_many_profiles.py](python/ai_many_profiles.py) | `python examples/python/ai_many_profiles.py` |
 | Try again when a proxy is down | [retry_proxy.py](python/retry_proxy.py) | `python examples/python/retry_proxy.py` |
 | The same with Puppeteer | [retry_proxy.mjs](node/retry_proxy.mjs) | `node examples/node/retry_proxy.mjs` |
 | Python library: a saved profile without the app | [saved_profile.py](library/saved_profile.py) | `python examples/library/saved_profile.py` |

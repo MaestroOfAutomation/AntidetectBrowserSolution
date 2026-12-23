@@ -5,10 +5,13 @@ import socket
 import struct
 import sys
 from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from pathlib import Path
 
 import pytest
+import uvicorn
+from fastapi import FastAPI
 from nicegui.testing import User
 
 from antidetect.abs_install import AbsInstallation
@@ -249,6 +252,19 @@ async def wait_until(condition: Callable[[], object], message: str):
 
         await asyncio.sleep(0.01)
     raise AssertionError(message)
+
+
+@asynccontextmanager
+async def serve(app: FastAPI) -> AsyncIterator[int]:
+    """Отдаёт приложение на свободном порту тем же сервером, что и NiceGUI."""
+    config = uvicorn.Config(app, host='127.0.0.1', port=0, log_level='critical', lifespan='off', ws='wsproto')
+    server = uvicorn.Server(config)
+    serving = asyncio.create_task(server.serve())
+    while not server.started:
+        await asyncio.sleep(0.01)
+    yield server.servers[0].sockets[0].getsockname()[1]
+    server.should_exit = True
+    await serving
 
 
 async def start_server(handler) -> tuple[asyncio.Server, int]:

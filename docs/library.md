@@ -8,6 +8,7 @@ API works as is.
 - [Input like a person](#input-like-a-person)
 - [Arguments](#arguments)
 - [Profiles](#profiles)
+- [AI tasks](#ai-tasks)
 - [Sticky sessions](#sticky-sessions)
 - [Traces of Playwright](#traces-of-playwright)
 - [Calls that run in the page](#calls-that-run-in-the-page)
@@ -220,6 +221,76 @@ async def main():
     names = [profile.name for profile in Profiles() if 'shop' in profile.tags]
     print(await asyncio.gather(*(visit(limit, name) for name in names)))
 ```
+
+## AI tasks
+
+`AiTasks` gives tasks in plain words to the [AI automation](app.md#ai-automation) of the app. The app has to run,
+`antidetect gui --no-show` starts it without its window, and a person connects an AI there once.
+
+```python
+import asyncio
+
+from antidetect import AiTasks
+
+
+async def main():
+    async with AiTasks() as ai:
+        run = await ai.run(
+            profile='shop-1',
+            prompt='Open https://shop.example and tell the price of {product}',
+            values={'product': 'desk lamp'},
+        )
+        print(run.status, run.result)  # success {'price': '24.90 €'}
+
+
+asyncio.run(main())
+```
+
+One task in many profiles, each with its own value:
+
+```python
+runs = await ai.start(
+    prompt='Log in at https://shop.example with {email} and {password}, write down the balance',
+    values_by_profile={
+        'shop-1': {'email': 'ann@mail.example', 'password': 'Kq7-violet'},
+        'shop-2': {'email': 'bob@mail.example', 'password': 'Tz4-orange'},
+    },
+    parallel=3,
+)
+for run in await asyncio.gather(*[ai.wait(run) for run in runs]):
+    print(run.profile, run.status, run.result.get('balance'), run.reason)
+```
+
+The AI gets a value that is called password, token or key only by its name. The app types it, on the site that the
+prompt names.
+
+| Call | Does |
+|---|---|
+| `run(profile, prompt, values)` | Starts a task in one profile and waits for its end |
+| `start(prompt, profiles, values)` | Starts it in several, returns their runs at once |
+| `wait(run)` | Waits until a run has ended or needs a person |
+| `answer(run, text)` | Answers its question, then `wait` for it again |
+| `go_on(run, 'Now open the last order')` | Gives an ended run its next words. `after_run='keep'` at the start leaves the browser open for them |
+| `stop(run)`, `delete(run)` | Stops a run, deletes it with its screenshots |
+| `list_steps(run)` | What the run has done, to see why it failed |
+| `read_values(run)` | What it has typed, with the passwords that the app has made |
+| `save_file(run, name, folder)` | Saves a file that it has downloaded, `run.files` has the names |
+| `list_runs(task, status)`, `list_tasks()`, `list_ais()` | What the app has |
+| `delete_task(task)` | Deletes a task by its name or id with all its runs |
+
+- `run.status` is `success`, `failed`, `unclear` or `stopped` at the end, `asking` or `paused` when a person has to do
+  something. `run.reason` says why.
+- `on_question` of `run` and `wait` is an async function: it gets the run and returns the answer to `run.question.text`.
+  Without it both return the run with the status `asking`. A question can be about money: let a person decide.
+- `task='Check the balance'` in place of `prompt` starts a task of the window by its name or id, with its profiles,
+  values, lists and phone numbers.
+- `headless`, `ai`, `model`, `parallel` and `after_run` do what the fields of the window do.
+- The same prompt is one task in the window. Put what changes into the values, and its next runs repeat the way of the
+  last good one: faster, and for less money.
+- A refusal is an `AiTaskError` with the text for a person, its `code` is one of the [API errors](api.md#errors).
+- `AiTasks('http://192.168.1.20:8188', token='…')` reaches an app on another computer. Without `token` it takes
+  `ANTIDETECT_TOKEN`.
+- `asyncio.timeout(600)` around `wait` limits the time. The run goes on in the app: `stop` it if you do not need it.
 
 ## Sticky sessions
 

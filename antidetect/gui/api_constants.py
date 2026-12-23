@@ -1,5 +1,6 @@
 from patchright.async_api import Error as PlaywrightError
 
+from antidetect.ai.service import AiUnavailableError
 from antidetect.browser import BrowserUnavailableError, FingerprintConfigError
 from antidetect.constants import TOKEN_COOKIE, TOKEN_ENV
 from antidetect.cookie_files import CookieFormatError
@@ -53,6 +54,7 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (CookieFormatError, ErrorCode.BAD_COOKIES),
     (UnreadableCookiesError, ErrorCode.COOKIES_UNREADABLE),
     (ExtensionNotFoundError, ErrorCode.BAD_EXTENSION),
+    (AiUnavailableError, ErrorCode.TASK_NOT_READY),
     (StickySessionError, ErrorCode.NO_OTHER_EXIT),
     (ProfileStartCancelledError, ErrorCode.START_CANCELLED),
     (ProfileAlreadyRunningError, ErrorCode.OPEN_ELSEWHERE),
@@ -147,6 +149,21 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         meaning='No saved proxy has this id.',
         example='No proxy 9c1f22ab: GET /api/proxies lists all',
     ),
+    ErrorCode.TASK_NOT_FOUND: ErrorFact(
+        status_code=404,
+        meaning='AI automation has no task with this id or name.',
+        example='No task Check the balance: GET /api/tasks lists all',
+    ),
+    ErrorCode.RUN_NOT_FOUND: ErrorFact(
+        status_code=404,
+        meaning='No run has this id, or it is deleted.',
+        example='No run 1f3c9a7e: GET /api/runs lists all',
+    ),
+    ErrorCode.FILE_NOT_FOUND: ErrorFact(
+        status_code=404,
+        meaning='The run has not downloaded a file with this name.',
+        example='The run 1f3c9a7e has no file report.pdf. It has: invoice.pdf',
+    ),
     ErrorCode.PATH_NOT_FOUND: ErrorFact(
         status_code=404,
         meaning='The API has no such path.',
@@ -159,7 +176,7 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
     ),
     ErrorCode.WAIT_TIMEOUT: ErrorFact(
         status_code=408,
-        meaning='The profile did not get into the state in time. Ask again.',
+        meaning='The profile or the run did not get into the state in time. Ask again.',
         example='shop-1 is running after 60 seconds, not stopped or failed',
     ),
     ErrorCode.PROFILE_NOT_RUNNING: ErrorFact(
@@ -192,6 +209,24 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         status_code=409,
         meaning='Somebody stopped the profile while it started.',
         example='Profile shop-1 was stopped while it started',
+    ),
+    ErrorCode.TASK_NOT_READY: ErrorFact(
+        status_code=409,
+        meaning=(
+            'The task cannot start or go on: it lacks an AI, a model, a browser, a value or a line '
+            'of a list. The text says which.'
+        ),
+        example='{product} has no value in 1 of 2 runs',
+    ),
+    ErrorCode.RUN_NOT_ASKING: ErrorFact(
+        status_code=409,
+        meaning='The run asks nothing now, or something else than before.',
+        example='The run 1f3c9a7e asks nothing now',
+    ),
+    ErrorCode.RUN_NOT_ENDED: ErrorFact(
+        status_code=409,
+        meaning='The run still works or asks, only an ended one goes on with new words.',
+        example='The run 1f3c9a7e has not ended: it is running',
     ),
     ErrorCode.COOKIES_UNREADABLE: ErrorFact(
         status_code=409,
@@ -272,6 +307,8 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
     ),
 }
 NO_STORE_HEADERS: dict[str, str] = {'Cache-Control': 'no-store'}
+# Trap: a page that a site has given as a file would call the API from its scripts.
+FILE_HEADERS: dict[str, str] = NO_STORE_HEADERS | {'X-Content-Type-Options': 'nosniff'}
 MEDIA_TYPE_BY_COOKIE_FORMAT: dict[CookieFormat, str] = {
     CookieFormat.JSON: 'application/json',
     CookieFormat.NETSCAPE: 'text/plain; charset=utf-8',
@@ -337,6 +374,8 @@ API_DESCRIPTION = (
     'proxy takes up to 45 seconds. The relay hides Playwright and Puppeteer from pages, '
     '`raw=true` turns that off. A refused handshake answers with the status and the body of an '
     'error of this API.\n\n'
+    '**AI automation** does a task in plain words: `POST /api/runs` starts it, `GET '
+    '/api/runs/{run_id}/wait` answers when it has ended or asks something.\n\n'
     'An error answer is `{"detail": "<text for a person>", "code": "<stable name>"}`. A 422 '
     'answer has a list of wrong fields in `detail`. An unknown field or parameter is a 422 too. '
     'No GET changes anything.'
@@ -353,6 +392,10 @@ API_TAGS: list[dict[str, str]] = [
     {
         'name': 'proxies',
         'description': 'Add, check, rotate and delete saved proxies.',
+    },
+    {
+        'name': 'ai',
+        'description': 'Give a task in plain words to an AI and read what it has found.',
     },
     {
         'name': 'app',
@@ -395,4 +438,13 @@ START_DESCRIPTION = (
     'Start the browser of a profile with CDP on and answer when it runs. A running profile is '
     'returned as it is. Connect Playwright or Puppeteer to its connect_url. The check of a slow '
     'proxy takes up to 45 seconds: give the request 2 minutes.'
+)
+RUNS_DESCRIPTION = (
+    'An AI does the task in the browser of each profile, as **AI automation** in the window does: '
+    'it reads the page, clicks, types and downloads, then checks the result. The answer comes at '
+    'once with a run for each profile, wait for them with GET /api/runs/{run_id}/wait.\n\n'
+    'The same prompt is the same task: it shows up once in the window, and its next runs repeat '
+    'the way of the last good one for less money. So put what changes into values, not into the '
+    'text. Lists, passwords that the app makes and phone numbers come from a task of the window: '
+    'start it by its name.'
 )

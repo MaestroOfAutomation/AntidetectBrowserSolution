@@ -5,7 +5,8 @@
   [extensions](#extensions), [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
   [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
 - [AI automation](#ai-automation), [connect an AI](#connect-an-ai), [write a task](#write-a-task),
-  [values for many runs](#values-for-many-runs), [schedule](#start-by-a-schedule), [watch and answer](#watch-and-answer),
+  [values for many runs](#values-for-many-runs), [schedule](#start-by-a-schedule),
+  [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer),
   [results](#compare-the-results), [what it learns](#what-it-learns), [codes by SMS](#codes-by-sms),
   [what the AI gets](#what-the-ai-gets)
 - [Proxies](#proxies), [proxy formats](#proxy-formats)
@@ -384,6 +385,13 @@ every day. The list on the left shows the next start.
 - When a list has run out of lines or a proxy is gone, the page says why the task did not start. The form shows the same
   before: *It could not start now*.
 
+### Start from a script
+
+The button **Start from a script** `</>` above the runs of a task shows the code that starts it, for Python and curl. A
+script can also give a task of its own, wait for the result and answer the questions:
+[Python library](library.md#ai-tasks), [API](api.md#let-an-ai-do-a-task). The app has to be open, and such runs show up
+in it as all others do. A script never changes the profiles, the values and the schedule of a task that you have made.
+
 ### Watch and answer
 
 <p>
@@ -406,9 +414,8 @@ still open. A file that a site gives stays in the folder of the run: **Open the 
 </picture>
 </p>
 
-A run asks before it shows sites another IP: at the start, when the proxy comes out in another country than the last time
-or the profile has lost its proxy, and in the middle of the work, when the IP of a profile that
-[keeps one IP](#keep-one-ip) changes. Its pages stop until your answer.
+A run asks before it starts when the proxy comes out in another country than the last time or the profile has lost its
+proxy.
 
 A start in several profiles opens a board: a card for each run with its last page and the last words of the AI. The runs
 that wait for you come first, and you answer right in the card. Above the cards are the outcomes so far, the money, the
@@ -588,10 +595,10 @@ Residential and mobile providers change the exit IP with each request or after s
 proxy login has a session id. Paste the address as the provider shows it: the app knows the provider by the
 host and adds an id of its own for each profile. The switch **Keep one IP** under the proxy is on then, turn
 it off for a new IP with each request. A profile from a script or a terminal needs it turned on. While the
-browser runs, the app checks the exit IP and says when the provider has changed it. The pages of a window that
-you opened, and of a run of AI automation, stop then, until you press **Go on with the new IP** in the row of
-the profile. A switch in **Settings** turns the stop off. An IP whose home connection has gone offline does not answer: wait for it or press
-**New IP**.
+browser runs, the app checks the exit IP and says when the provider has changed it, the pages go on with the new
+one. A switch in **Settings** stops the pages of your windows and of the runs of AI automation instead, until you
+press **Go on with the new IP** in the row of the profile. An IP whose home connection has gone offline does not
+answer: wait for it or press **New IP**.
 
 - **An address with a session id in it**, `user-session-abc123`, works with any provider. The first profile
   keeps it, the next ones get their own id in the same place. **New IP** puts a new id there.

@@ -1,5 +1,6 @@
 from loguru import logger
 
+from antidetect.ai.client import AiTaskError, AiTasks
 from antidetect.content import ContentMessage, add_content_script
 from antidetect.http_identity import HttpIdentity
 from antidetect.library import Antidetect, AsyncAntidetect
@@ -14,12 +15,14 @@ from antidetect.structures import (
     WebRtcPolicy,
 )
 
-__version__ = '3.2.0'
+__version__ = '3.3.0'
 
 # A library stays quiet until the app enables it: logger.enable('antidetect').
 logger.disable('antidetect')
 
 __all__ = [
+    'AiTaskError',
+    'AiTasks',
     'Antidetect',
     'AsyncAntidetect',
     'BrowserKind',

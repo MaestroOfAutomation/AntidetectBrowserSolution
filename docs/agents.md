@@ -9,6 +9,7 @@ The app serves it at `http://127.0.0.1:8188/llms.txt`.
 | Situation | Use |
 |---|---|
 | The app runs. Any language | Playwright or Puppeteer over the app: [Connect](#connect) |
+| A task in plain words, done by the AI of the app | `POST /api/runs`: [AI tasks](#ai-tasks) |
 | Python, and the app does not run | The library `antidetect`: [Python library](#python-library) |
 
 `GET http://127.0.0.1:8188/api/info` answers when the app runs. It names the browsers that are ready
@@ -146,6 +147,70 @@ curl '127.0.0.1:8188/api/profiles/shop-1/wait?status=stopped&timeout_s=600'
 In a window a macOS profile on `abs` shows the screen of the computer, without one the screen of its own
 device. For a strict site keep the window in the script too: leave `headless=true` out.
 
+## AI tasks
+
+The app has an AI that reads a page, clicks and types in a profile by itself. Give it a step that a script does badly: a
+site that you have not seen, a form that changes. It costs money of the person, so take plain Playwright where a selector
+is enough. `GET /api/ai` lists the connected AIs. An empty list: ask the person to connect one in **Settings → AI**.
+
+```bash
+curl -X POST 127.0.0.1:8188/api/runs -H 'content-type: application/json' -d '{
+  "prompt": "Open https://shop.example and tell the price of {product}",
+  "profiles": ["shop-1"], "values": {"product": "desk lamp"}}'
+curl "127.0.0.1:8188/api/runs/${RUN_ID}/wait?timeout_s=600"
+```
+
+The first answer is a list with a `run_id` for each profile, the second one the run: `status`, `result` such as
+`{"price": "24.90 €"}`, `reason`, `question`, `files`, `cost_usd`.
+
+| `status` | What to do |
+|---|---|
+| `success` | Take `result`. The app has checked it against the prompt |
+| `failed`, `unclear` | Read `reason` and `GET /api/runs/{run_id}/steps`, then make the prompt more exact |
+| `asking` | `POST /api/runs/{run_id}/answer` with `{"text": "Yes", "number": 1}`, the `number` of the `question`, then wait again |
+| `paused` | The AI needs money or another key: tell the person. After that `POST /api/runs/{run_id}/continue` |
+| `stopped` | Somebody stopped it |
+
+- Name the site with its address and say what to write down: *write down the price and the delivery date*.
+- Put what changes into `values`, `values_by_profile` has them for each profile. The same prompt is one task, its next
+  runs are faster and cheaper.
+- Call secrets `{password}`, `{token}` or `{api_key}`. The AI gets only the name, and the app types the value on the site
+  of the prompt. Never write a secret into the prompt itself.
+- A question about money or a payment is for the person: show it and wait for their answer.
+- No payment cards: a number can be typed wrong or reach the AI.
+- `POST /api/runs/{run_id}/continue` with `{"text": "Now open the last order"}` goes on after the end.
+
+In Python `AiTasks` waits and answers for you, `pip install antidetect`:
+
+```python
+import asyncio
+
+from antidetect import AiTasks
+
+PROFILE = 'shop-1'
+PROMPT = 'Open https://example.com and tell the {part} of the page'
+
+
+async def ask_me(run):
+    print(run.question.text, *run.question.answers, sep='\n- ')
+
+    return await asyncio.to_thread(input, 'Your answer: ')
+
+
+async def main():
+    async with AiTasks() as ai:  # the app on this computer, its token comes from ANTIDETECT_TOKEN
+        run = await ai.run(
+            profile=PROFILE,
+            prompt=PROMPT,
+            values={'part': 'title'},
+            on_question=ask_me,
+        )
+        print(run.status, run.result, run.reason, f'${run.cost_usd:.4f}')
+
+
+asyncio.run(main())
+```
+
 ## Rules
 
 Do:
@@ -203,6 +268,7 @@ whole message.
 | `proxy_failed` | Try again after a pause, then take another proxy |
 | `profile_not_found` | Make the profile with `PUT` |
 | `profile_not_running` | Add `start=true` |
+| `task_not_ready` | `detail` says what the AI task lacks: an AI, a value, a browser |
 | `needs_restart` | The browser is open with its old proxy: stop the profile, connect again |
 | `invalid_request` | `detail` names the wrong field or parameter |
 | `bad_proxy`, `bad_identity` | Change the field that `detail` names |

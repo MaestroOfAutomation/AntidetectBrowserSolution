@@ -13,7 +13,9 @@ from starlette.routing import Match
 from starlette.types import Scope
 
 from antidetect import __version__
+from antidetect.ai.service import AiService
 from antidetect.constants import APP_TITLE
+from antidetect.gui.ai_routes import AiRoutes
 from antidetect.gui.api_constants import (
     API_CONTACT,
     API_DESCRIPTION,
@@ -39,12 +41,13 @@ class LocalApi:
     REST API and CDP relay: start a profile and drive it with Playwright, Puppeteer or Selenium.
     """
 
-    def __init__(self, manager: ProfileManager):
+    def __init__(self, manager: ProfileManager, ai: AiService):
         self.manager: ProfileManager = manager
         self.relay: CdpRelay = CdpRelay(manager)
         self.routers: list[APIRouter] = [
             ProfileRoutes(manager).generate_router(),
             ProxyRoutes(manager).generate_router(),
+            AiRoutes(ai).generate_router(),
             AppRoutes(manager.store).generate_router(),
         ]
         self.routes: list[ApiRoute] = [

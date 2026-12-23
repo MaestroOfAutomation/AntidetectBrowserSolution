@@ -306,7 +306,15 @@ class ModelClient:
         if choices[0].get('error'):
             return ''
 
-        return ((choices[0].get('message') or {}).get('content') or '').strip()
+        message: dict[str, Any] = choices[0].get('message') or {}
+        answer: str = (message.get('content') or '').strip()
+        if answer:
+            return answer
+
+        # A server of OpenRouter: {"content": null, "reasoning": "{\"actions\": [...]}"}.
+        thoughts: str = (message.get('reasoning') or '').strip()
+
+        return thoughts if thoughts.startswith('{') else ''
 
     def _adapt(
         self,
