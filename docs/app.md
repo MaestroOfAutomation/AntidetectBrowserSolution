@@ -247,8 +247,9 @@ without a window.
 </p>
 
 A profile that shows another Mac has the screen of this computer in a window and the screen of that Mac without
-one, and Google Chrome and Chromium get a screen of their own without a window: use one way for one account. On
-macOS and Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that Google Chrome
+one. One that shows another PC on Windows has the screen of this computer in both. Google Chrome and Chromium
+get a screen of their own without a window. Where the screen changes, use one way for one account. On macOS and
+Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that Google Chrome
 and Chromium have no window, so there they always get one.
 
 ### Questions before a start

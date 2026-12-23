@@ -360,10 +360,15 @@ class ProfileEditor:
             else 'New fingerprint',
         )
 
-    def _can_choose_mac(self) -> bool:
+    def _can_choose_own(self) -> bool:
         """
-        Check if the abs in use can show another Mac than this one for the profile.
+        Check if the abs in use can show another Mac or PC than this one for the profile.
         """
+        if self.mapper.device_fields.is_own_pc():
+            return ChromeSetup(self.store.settings).is_pc_replaceable(
+                self._generate_form_profile(),
+            )
+
         if not self.mapper.device_fields.is_own_mac():
             return False
 
@@ -415,7 +420,7 @@ class ProfileEditor:
         self.platform_row.set_visibility(is_abs)
         self.platform_hint.set_visibility(is_other)
         self.renew_button.set_visibility(is_abs)
-        is_device_shown: bool = is_abs and (is_other or self._can_choose_mac())
+        is_device_shown: bool = is_abs and (is_other or self._can_choose_own())
         self.device_toggle.set_visibility(is_device_shown)
         if not is_device_shown:
             self.device_sheet.set_visibility(False)

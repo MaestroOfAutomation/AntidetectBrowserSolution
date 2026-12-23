@@ -28,6 +28,7 @@ from antidetect.constants import (
     DOCK_SALT,
     FINGERPRINT_PLATFORM_BY_SYSTEM,
     FULL_HEAP_MEMORY_MB,
+    GPU_GENERATIONS_BY_VENDOR,
     GPU_VENDOR_BY_ID,
     HOST_DEVICE,
     MAC_BASES,
@@ -41,7 +42,11 @@ from antidetect.constants import (
     MAC_RELEASES_BY_VERSION,
     MEDIA_NAMES_BY_FORM,
     MEMORY_SALT,
+    PC_CODEC_WARNING,
+    PC_FORM_WARNING,
     PC_PARTS_TABLE,
+    PC_UNKNOWN_WARNING,
+    PC_VENDOR_WARNING,
     SEED_OFF_VALUES,
     VERSION_SALT,
 )
@@ -51,6 +56,7 @@ from antidetect.structures import (
     DeviceBase,
     DevicePreset,
     DeviceTraits,
+    DisplayCard,
     DisplayShare,
     FingerprintPlatform,
     MacBase,
@@ -225,16 +231,14 @@ class HostDevice:
         return major, minor, bugfix
 
     @staticmethod
-    @functools.cache
-    def find_display_cards() -> frozenset[tuple[str, str]]:
+    def _list_display_cards(flag: int) -> list[DisplayCard]:
         """
-        Find the vendor and the PCI number of the graphics cards with a display on Windows:
-        {('NVIDIA', '2882')}.
+        List the graphics cards of the displays with a flag of EnumDisplayDevicesW on Windows.
         """
         if sys.platform != 'win32':
-            return frozenset()
+            return []
 
-        cards: set[tuple[str, str]] = set()
+        cards: list[DisplayCard] = []
         adapter: DisplayAdapter = DisplayAdapter()
         adapter.cb = ctypes.sizeof(DisplayAdapter)
         index: int = 0
@@ -244,24 +248,40 @@ class HostDevice:
             ctypes.byref(adapter),
             0,
         ):
-            # 'PCI\VEN_10DE&DEV_2882&SUBSYS_...': DISPLAY_DEVICE_ATTACHED_TO_DESKTOP is 1.
+            # 'PCI\VEN_10DE&DEV_2882&SUBSYS_...'
             device_id: str = adapter.DeviceID.upper()
             vendor_id: str = device_id.partition('VEN_')[2][:4]
-            if adapter.StateFlags & 1 and vendor_id in GPU_VENDOR_BY_ID:
-                card_id: str = device_id.partition('DEV_')[2][:4]
-                cards.add((GPU_VENDOR_BY_ID[vendor_id], card_id))
+            if adapter.StateFlags & flag and vendor_id in GPU_VENDOR_BY_ID:
+                cards.append(DisplayCard(
+                    vendor=GPU_VENDOR_BY_ID[vendor_id],
+                    card_id=device_id.partition('DEV_')[2][:4],
+                    name=adapter.DeviceString,
+                ))
             index += 1
 
-        return frozenset(cards)
+        return cards
 
     @staticmethod
-    def find_display_vendors() -> frozenset[str]:
+    @functools.cache
+    def find_display_cards() -> frozenset[tuple[str, str]]:
         """
-        Find the vendors of the graphics cards with a display on Windows: {'NVIDIA', 'Intel'}.
+        Find the vendor and the PCI number of the graphics cards with a display on Windows:
+        {('NVIDIA', '2882')}.
         """
-        cards: frozenset[tuple[str, str]] = HostDevice.find_display_cards()
+        # Windows API: DISPLAY_DEVICE_ATTACHED_TO_DESKTOP is 1.
+        return frozenset(
+            (card.vendor, card.card_id)
+            for card in HostDevice._list_display_cards(1)
+        )
 
-        return frozenset(vendor for vendor, _ in cards)
+    @staticmethod
+    @functools.cache
+    def find_main_card() -> DisplayCard | None:
+        """
+        Find the graphics card of the main display on Windows, which draws the pages of Chrome.
+        """
+        # Windows API: DISPLAY_DEVICE_PRIMARY_DEVICE is 4.
+        return next(iter(HostDevice._list_display_cards(4)), None)
 
     @staticmethod
     @functools.cache
@@ -471,6 +491,96 @@ class DeviceCatalog:
         Check if a device is a Windows PC claimed on Windows.
         """
         return platform is FingerprintPlatform.WINDOWS and sys.platform == 'win32'
+
+    @staticmethod
+    def determine_generation(vendor: str, card_id: str) -> int | None:
+        """
+        Return the place of a graphics card among the generations of its vendor, None for an
+        unknown one: 'NVIDIA', '2882' -> 5.
+        """
+        generations: dict[str, tuple[str, ...]] = (
+            GPU_GENERATIONS_BY_VENDOR.get(vendor, {})
+        )
+        starts: list[tuple[int, int]] = [
+            (len(start), generation)
+            for generation, group in enumerate(generations.values())
+            for start in group
+            if card_id.upper().startswith(start)
+        ]
+
+        return max(starts)[1] if starts else None
+
+    def determine_host_generation(self) -> int | None:
+        """
+        Return the generation of the graphics card of this Windows PC, None for an unknown one.
+        """
+        card: DisplayCard | None = HostDevice.find_main_card()
+        if not card:
+            return None
+
+        return self.determine_generation(
+            vendor=card.vendor,
+            card_id=card.card_id,
+        )
+
+    @staticmethod
+    def generate_pc_label(device: DevicePreset) -> str:
+        """
+        Generate the name of a PC without its screen: 'Desktop · NVIDIA GeForce RTX 3060 · 16 cores,
+        32 GB'.
+        """
+        parts: list[str] = device.label.split(' · ')
+        if ' × ' in parts[-1]:
+            parts[-1] = f'{device.hardware_concurrency} cores, {device.device_memory} GB'
+
+        return ' · '.join(parts)
+
+    def find_pc_problem(self, device: DevicePreset) -> str:
+        """
+        Return what a site can notice when this Windows PC shows another one, '' for nothing.
+        """
+        card: DisplayCard | None = HostDevice.find_main_card()
+        generation: int | None = self.determine_host_generation()
+        claimed: re.Match[str] | None = re.match(
+            pattern=r'ANGLE \((\w+), .+ \(0x0000([0-9A-Fa-f]{4})\)',
+            string=device.gpu_renderer,
+        )
+        claimed_generation: int | None = None
+        if claimed:
+            claimed_generation = self.determine_generation(
+                vendor=claimed[1],
+                card_id=claimed[2],
+            )
+        text: str = ''
+        if card and claimed and claimed[1] != card.vendor:
+            text = PC_VENDOR_WARNING
+        elif generation is None or claimed_generation is None:
+            text = PC_UNKNOWN_WARNING
+        elif claimed_generation > generation:
+            text = PC_CODEC_WARNING
+        elif device.is_laptop != HostDevice.is_laptop():
+            text = PC_FORM_WARNING
+
+        return text.format(
+            device=self.generate_pc_label(device),
+            card=card.name if card else '',
+        )
+
+    def list_other_pcs(self) -> list[DevicePreset]:
+        """
+        List the PCs of the form of this Windows PC with a graphics card of its vendor that is not
+        newer.
+        """
+        if sys.platform != 'win32':
+            return []
+
+        platform: FingerprintPlatform = FingerprintPlatform.WINDOWS
+
+        return [
+            preset
+            for preset in DEVICE_PRESETS_BY_PLATFORM[platform]
+            if preset.weight and not self.find_pc_problem(preset)
+        ]
 
     @staticmethod
     def _list_own_pc_memory(base: DeviceBase) -> dict[int, int]:

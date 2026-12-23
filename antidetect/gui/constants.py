@@ -473,6 +473,9 @@ BROWSER_HINT_BY_KIND: dict[BrowserKind, str] = {
     ),
     BrowserKind.CHROMIUM: 'For servers. Some sites flag it because it is not Chrome.',
 }
+ABS_OWN_PC_HINT = (
+    'Our own Chromium. Each profile has its own noise on canvas and WebGL. Recommended.'
+)
 ABS_UNSUPPORTED_HINT = (
     'abs, the own browser of this app, has no build for {system} yet. New profiles use {browser}.'
 )
@@ -511,6 +514,19 @@ SEARCHED_CELLS: tuple[str, ...] = (
 )
 MEMORY_LIMIT_NOTE = ', the most Chrome tells'
 HOST_MAC_HINT = 'Every profile with this choice shows the same computer, sites can link them.'
+OTHER_PC_HINT = (
+    'Sites see its graphics card, processor and memory, and the screen of this computer. '
+    f'{SAME_MAC_HINT}'
+)
+NO_OTHER_PC_HINT = (
+    'No other PCs to pick: the app does not know the generation of the graphics card of this '
+    'computer.'
+)
+NO_FIT_PC_HINT = (
+    'No other PCs to pick: the graphics card of this computer cannot stand in for any that the app '
+    'knows.'
+)
+OTHER_PC_NOTE = 'Pick another PC in Change device.'
 OTHER_CHIP_HINT = (
     'The real chip, {chip}, draws canvas and WebGL. A model with a chip of the same generation is '
     'safer.'
@@ -729,6 +745,10 @@ RENEW_NOTHING_TEXT = 'Sites see no change: the fingerprint keys of the profile t
 RENEW_NOISE_TEXT = (
     'Only the noise of canvas and WebGL changes, the device stays the real one. Sites can still '
     'link the two.'
+)
+RENEW_PC_TEXT = (
+    'Sites see this computer again, with new noise of canvas and WebGL. Pick another PC in the '
+    'profile after that.'
 )
 RENEW_MAC_TEXT = (
     'Picks a Mac close to yours. If it is the same model as before, sites can link the two: pick '

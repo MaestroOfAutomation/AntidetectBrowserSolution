@@ -106,11 +106,15 @@ On the OS of your computer:
   another Dock. How many there are depends on your Mac, see [Links between profiles](#links-between-profiles).
 - `device='host'` shows your real Mac with noise of its own per profile on canvas and WebGL. The M3 Ultra, the
   MacBook Neo and Intel Macs have no such double, abs shows them as they are.
-- On Windows and Linux a profile with the OS of your computer shows the real hardware, and profiles
+- On Windows and Linux a new profile with the OS of your computer shows the real hardware, and profiles
   differ by their noise.
-- On Windows `device='windows-rtx-3060'` puts the graphics card, cores and memory of another PC in place of
-  yours, with noise of its own. The fonts and version of Windows stay real. Take a card of the vendor of
-  yours and not a newer one: video codecs that your card does not have cannot be added.
+- On Windows **Change device** puts another PC in place of yours: its graphics card, cores and memory, with noise
+  of its own. The screen, fonts and version of Windows stay real, with a window and without one. The list has only
+  PCs close enough to yours: a card of the same vendor and not a newer one, because video codecs that
+  your card does not have cannot be added, and a laptop only on a laptop. When the app does not know your card or
+  has no such PC, the list has only **This PC**.
+- `device='windows-rtx-3060'` does the same in a script and takes any PC. When a site can tell it from yours, the
+  library warns, and the app shows the reason under the device and at each start.
 - When the language of a profile is not that of your Windows, sites get the voices and the names of the
   microphone and speakers of a Windows in that language. An installed voice speaks for them.
 
@@ -279,7 +283,8 @@ the wait at once. A popup opens in the size that the page asked for. A script gi
 `grant_permissions`, see [docs/library.md](library.md#permission-prompts-and-file-dialogs).
 
 The real device of your Mac shows the displays of your Mac. On a Mac without a display, such as a
-session over SSH, it shows the display of a Mac with the chip of yours.
+session over SSH, it shows the display of a Mac with the chip of yours. On Windows a profile with the OS of your
+computer shows the displays of your PC, also when it shows another PC.
 
 ## abs or Google Chrome
 

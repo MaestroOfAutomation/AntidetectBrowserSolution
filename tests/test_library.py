@@ -305,6 +305,7 @@ def generate_device_plan(launch: LibraryLaunch, path: Path, headless: bool) -> L
     [
         ('windows-rtx-3060', 'NVIDIA', '159.0.8154.113-1', None),
         ('windows-rtx-3060', 'AMD', '159.0.8154.113-1', 'another vendor'),
+        ('windows-rtx-5070-i5-14600k', 'NVIDIA', '159.0.8154.113-1', 'can have a video codec'),
         ('windows-rtx-3060', 'NVIDIA', '159.0.8154.59-7', 'is ignored'),
         ('host', 'AMD', '159.0.8154.113-1', None),
         (None, 'AMD', '159.0.8154.113-1', None),
@@ -318,7 +319,7 @@ def test_device_on_windows_warns(
     abs_version: str,
     warning: str | None,
 ):
-    """Чужая видеокарта рисует по-своему: о карте другого производителя библиотека предупреждает."""
+    """Чужая видеокарта рисует по-своему, а у новой есть лишние кодеки: библиотека предупреждает."""
     host_pc(vendor=vendor, abs_version=abs_version)
     launch = LibraryLaunch(device=device, browser='abs', user_data_dir=tmp_path)
     plan = generate_device_plan(launch=launch, path=tmp_path, headless=True)
@@ -339,8 +340,8 @@ def test_device_on_windows_reaches_abs(tmp_path: Path, host_pc: Callable, headle
     assert 'GTX 1650' in keys['gpu_renderer']
     assert (keys['hardware_concurrency'], keys['device_memory']) == (8, 16)
     assert not {'fonts', 'font_aliases', 'voices', 'platform_version', 'webgl_parameters'} & set(keys)
-    # Окно остаётся на настоящем экране: развёрнутое оно шире заявленного.
-    assert ('screen_width' in keys) is headless
+    # Экран настоящий и без окна: у профиля он один и тот же в обоих видах запуска.
+    assert not {'screen_width', 'screen_height'} & set(keys)
     assert keys['media_devices']['audiooutput'][0].startswith(('Динамики', 'Наушники'))
 
 

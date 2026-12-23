@@ -82,6 +82,15 @@ class DisplayShare(NamedTuple):
     weight: int
 
 
+class DisplayCard(NamedTuple):
+    """
+    Graphics card of a Windows PC: 'NVIDIA', '2882', 'NVIDIA GeForce RTX 4060'.
+    """
+    vendor: str
+    card_id: str
+    name: str
+
+
 class DeviceBase(NamedTuple):
     """
     Graphics card with the processors, memory, screens and OS versions of the PCs that have it.

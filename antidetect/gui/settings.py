@@ -16,7 +16,6 @@ from antidetect.gui.browser_field import BrowserDownload
 from antidetect.gui.constants import (
     ABS_UNSUPPORTED_HINT,
     API_GUIDE_URL,
-    BROWSER_HINT_BY_KIND,
     BROWSER_PATH_FIELDS,
     BROWSER_TITLE_BY_KIND,
     CHROME_DOWNLOAD_URL,
@@ -34,6 +33,7 @@ from antidetect.gui.constants import (
     TYPED_SETTINGS_FIELDS,
     WIDEVINE_MISSING_TEXT,
 )
+from antidetect.gui.device import DeviceFields
 from antidetect.gui.extensions import ExtensionList
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import FormValues, SettingsForm
@@ -350,7 +350,8 @@ class SettingsPage:
                     self._add_abs_action(build)
                 elif missing and browser is BrowserKind.CHROMIUM:
                     BrowserDownload(state=self.state, browser=browser).render()
-            ui.label(BROWSER_HINT_BY_KIND[browser]).classes('hint browser-hint')
+            hint: str = DeviceFields.generate_browser_hint(browser)
+            ui.label(hint).classes('hint browser-hint')
             if build and sys.platform == 'darwin' and not self.store.settings.abs_path:
                 with ui.element('div').classes('browser-hint'):
                     self._add_missing_parts(build)

@@ -597,6 +597,10 @@ class ChromeSetup:
         if is_visible and self.is_identity_enabled(plan.profile):
             title: str = PLATFORM_TITLE_BY_NAME[platform]
             warnings.append(VISIBLE_PLATFORM_WARNING.format(title=title))
+        other_pc: DevicePreset | None = self.find_other_pc(plan.profile)
+        pc_warning: str = DeviceCatalog().find_pc_problem(other_pc) if other_pc else ''
+        if pc_warning:
+            warnings.append(pc_warning)
         if not plan.browser_proxy:
             return warnings
 
@@ -992,22 +996,41 @@ class ChromeSetup:
 
         return bool(device or DeviceCatalog().list_host_macs())
 
+    def is_pc_replaceable(self, profile: Profile) -> bool:
+        """
+        Check if abs on Windows can show another PC in place of this one in a profile.
+        """
+        platform: FingerprintPlatform = self.determine_platform(profile)
+
+        return (
+            DeviceCatalog.is_own_pc(platform)
+            and self.is_identity_native(profile)
+        )
+
+    def find_other_pc(self, profile: Profile) -> DevicePreset | None:
+        """
+        Find the chosen PC that abs on Windows shows in place of this one.
+        """
+        if not self.is_pc_replaceable(profile):
+            return None
+
+        return DeviceCatalog.find_device(
+            platform=FingerprintPlatform.WINDOWS,
+            name=profile.device or '',
+        )
+
     def is_other_pc(self, profile: Profile) -> bool:
         """
         Check if abs on Windows shows a chosen PC in place of this one, or this one with other
         cores and memory.
         """
-        platform: FingerprintPlatform = self.determine_platform(profile)
-        is_own_pc: bool = DeviceCatalog.is_own_pc(platform)
-        if not is_own_pc or not self.is_identity_native(profile):
+        if not self.is_pc_replaceable(profile):
             return False
 
-        device: DevicePreset | None = DeviceCatalog.find_device(
-            platform=platform,
-            name=profile.device or '',
+        return (
+            bool(self.find_other_pc(profile))
+            or DeviceCatalog().is_pc_varied(profile)
         )
-
-        return bool(device) or DeviceCatalog().is_pc_varied(profile)
 
     def determine_device_platform(
         self,
@@ -1148,17 +1171,13 @@ class ChromeSetup:
             profile,
         )
         # Chrome in fullscreen has the outerWidth of the real display: 2560 on a claimed screen of
-        # 1728. A window of a claimed Mac or of a PC claimed on Windows keeps the real one.
-        is_own_os: bool = (
-            self.is_other_mac(profile)
-            or self.is_other_pc(profile)
-        )
-        is_real: bool = is_own_os and not headless
-        if not platform or is_real:
+        # 1728. A window of a claimed Mac keeps the real one. A PC claimed on Windows has it without
+        # a window too: abs shows the displays of this computer there, and the screen of a profile
+        # stays the same in both.
+        is_real: bool = self.is_other_mac(profile) and not headless
+        if not platform or is_real or self.is_other_pc(profile):
             return None
         device: DevicePreset = DeviceCatalog().determine_device(profile=profile, platform=platform)
-        if not device.screen_width:
-            return None
 
         return device.screen_width, device.screen_height
 
@@ -1185,7 +1204,10 @@ class ChromeSetup:
             profile=profile,
             platform=platform,
         )
-        parts: list[str] = device.label.split(' · ')
+        label: str = device.label
+        if self.is_other_pc(profile):
+            label = catalog.generate_pc_label(device)
+        parts: list[str] = label.split(' · ')
         if self.is_other_mac(profile):
             # A site sees 18 GB as 16, and a window has the real display.
             model: str = re.sub(r' (\d+)$', r' \1″', parts[0])
