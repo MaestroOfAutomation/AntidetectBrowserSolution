@@ -984,14 +984,20 @@ class ChromeSetup:
 
     def is_other_pc(self, profile: Profile) -> bool:
         """
-        Check if abs on Windows shows a chosen PC in place of this one.
+        Check if abs on Windows shows a chosen PC in place of this one, or this one with other
+        cores and memory.
         """
         platform: FingerprintPlatform = self.determine_platform(profile)
         is_own_pc: bool = DeviceCatalog.is_own_pc(platform)
         if not is_own_pc or not self.is_identity_native(profile):
             return False
 
-        return bool(DeviceCatalog.find_device(platform=platform, name=profile.device or ''))
+        device: DevicePreset | None = DeviceCatalog.find_device(
+            platform=platform,
+            name=profile.device or '',
+        )
+
+        return bool(device) or DeviceCatalog().is_pc_varied(profile)
 
     def determine_device_platform(
         self,
@@ -1141,6 +1147,8 @@ class ChromeSetup:
         if not platform or is_real:
             return None
         device: DevicePreset = DeviceCatalog().determine_device(profile=profile, platform=platform)
+        if not device.screen_width:
+            return None
 
         return device.screen_width, device.screen_height
 
@@ -1691,7 +1699,8 @@ class ChromeSetup:
                 headless=plan.headless,
             )
             if not plan.screen:
-                del device_keys['screen_width'], device_keys['screen_height']
+                device_keys.pop('screen_width', None)
+                device_keys.pop('screen_height', None)
             fingerprint.update(device_keys | system_keys)
         if platform is FingerprintPlatform.WINDOWS:
             windows_keys: dict[str, JsonValue] = self._generate_windows_keys(

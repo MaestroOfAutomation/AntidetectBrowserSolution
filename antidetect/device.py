@@ -27,6 +27,7 @@ from antidetect.constants import (
     DISPLAY_SALT,
     DOCK_SALT,
     FINGERPRINT_PLATFORM_BY_SYSTEM,
+    FULL_HEAP_MEMORY_MB,
     GPU_VENDOR_BY_ID,
     HOST_DEVICE,
     MAC_BASES,
@@ -40,6 +41,7 @@ from antidetect.constants import (
     MAC_RELEASES_BY_VERSION,
     MEDIA_NAMES_BY_FORM,
     MEMORY_SALT,
+    PC_PARTS_TABLE,
     SEED_OFF_VALUES,
     VERSION_SALT,
 )
@@ -224,14 +226,15 @@ class HostDevice:
 
     @staticmethod
     @functools.cache
-    def find_display_vendors() -> frozenset[str]:
+    def find_display_cards() -> frozenset[tuple[str, str]]:
         """
-        Find the vendors of the graphics cards with a display on Windows: {'NVIDIA', 'Intel'}.
+        Find the vendor and the PCI number of the graphics cards with a display on Windows:
+        {('NVIDIA', '2882')}.
         """
         if sys.platform != 'win32':
             return frozenset()
 
-        vendors: set[str] = set()
+        cards: set[tuple[str, str]] = set()
         adapter: DisplayAdapter = DisplayAdapter()
         adapter.cb = ctypes.sizeof(DisplayAdapter)
         index: int = 0
@@ -242,12 +245,33 @@ class HostDevice:
             0,
         ):
             # 'PCI\VEN_10DE&DEV_2882&SUBSYS_...': DISPLAY_DEVICE_ATTACHED_TO_DESKTOP is 1.
-            vendor_id: str = adapter.DeviceID.upper().partition('VEN_')[2][:4]
+            device_id: str = adapter.DeviceID.upper()
+            vendor_id: str = device_id.partition('VEN_')[2][:4]
             if adapter.StateFlags & 1 and vendor_id in GPU_VENDOR_BY_ID:
-                vendors.add(GPU_VENDOR_BY_ID[vendor_id])
+                card_id: str = device_id.partition('DEV_')[2][:4]
+                cards.add((GPU_VENDOR_BY_ID[vendor_id], card_id))
             index += 1
 
-        return frozenset(vendors)
+        return frozenset(cards)
+
+    @staticmethod
+    def find_display_vendors() -> frozenset[str]:
+        """
+        Find the vendors of the graphics cards with a display on Windows: {'NVIDIA', 'Intel'}.
+        """
+        cards: frozenset[tuple[str, str]] = HostDevice.find_display_cards()
+
+        return frozenset(vendor for vendor, _ in cards)
+
+    @staticmethod
+    @functools.cache
+    def is_laptop() -> bool:
+        """
+        Check if this Windows PC is a laptop or a tablet.
+        """
+        # Windows API: POWER_PLATFORM_ROLE_V2 is 2, PlatformRoleMobile is 2 and PlatformRoleSlate
+        # is 8.
+        return ctypes.windll.powrprof.PowerDeterminePlatformRoleEx(2) in {2, 8}
 
     @staticmethod
     @functools.cache
@@ -449,6 +473,110 @@ class DeviceCatalog:
         return platform is FingerprintPlatform.WINDOWS and sys.platform == 'win32'
 
     @staticmethod
+    def _list_own_pc_memory(base: DeviceBase) -> dict[int, int]:
+        """
+        List the memory sizes in GB of PCs like this one with their weights.
+        """
+        host_mb: int = HostDevice.determine_memory_mb()
+        host_gb: int = HostDevice.round_device_memory(host_mb)
+        if host_mb < FULL_HEAP_MEMORY_MB:
+            return {host_gb: 1}
+
+        return {
+            memory_gb: weight
+            for memory_gb, weight in base.memory_weights.items()
+            if memory_gb * 1024 > FULL_HEAP_MEMORY_MB
+            and HostDevice.round_device_memory(memory_gb * 1024) <= host_gb
+        } or {host_gb: 1}
+
+    def list_own_pcs(self) -> tuple[DeviceBase, ...]:
+        """
+        List PCs with the graphics card of this one, else those of its form, with no more cores and
+        memory than it has.
+        """
+        host_cores: int = HostDevice.determine_cores()
+        bases: tuple[DeviceBase, ...] = DEVICE_BASES_BY_PLATFORM[
+            FingerprintPlatform.WINDOWS
+        ]
+        same_card: list[DeviceBase] = [
+            base
+            for base in bases
+            for vendor, card_id in HostDevice.find_display_cards()
+            if f'ANGLE ({vendor},' in base.gpu_renderer
+            and f'(0x0000{card_id})' in base.gpu_renderer.upper().replace('0X', '0x')
+        ]
+        form: str = 'laptop' if HostDevice.is_laptop() else 'desktop'
+        same_form: list[DeviceBase] = [
+            base
+            for base in bases
+            if base.form == form
+        ]
+        for group in (same_card, same_form):
+            own_pcs: list[DeviceBase] = []
+            for base in group:
+                cpus: tuple[CpuShare, ...] = tuple(
+                    cpu
+                    for cpu in base.cpus
+                    if cpu.threads <= host_cores
+                )
+                if cpus:
+                    own_pcs.append(base._replace(
+                        cpus=cpus,
+                        memory_weights=self._list_own_pc_memory(base),
+                    ))
+            if own_pcs:
+                return tuple(own_pcs)
+
+        return ()
+
+    def _draw_own_pc(self, seed: int) -> DevicePreset:
+        """
+        Draw the cores and the memory of a PC, with the fields of the graphics card and the screen
+        empty.
+        """
+        own_pcs: tuple[DeviceBase, ...] = self.list_own_pcs()
+        form: str = 'laptop' if HostDevice.is_laptop() else 'desktop'
+        cpu: CpuShare = CpuShare(
+            name='this processor',
+            threads=HostDevice.determine_cores(),
+            weight=1,
+        )
+        memory_gb: int = HostDevice.round_device_memory(
+            HostDevice.determine_memory_mb(),
+        )
+        if own_pcs:
+            base_index: int = self._draw_index(
+                weights=[base.weight for base in own_pcs],
+                seed=seed,
+                salt=DEVICE_SALT,
+            )
+            base: DeviceBase = own_pcs[base_index]
+            cpu_index: int = self._draw_index(
+                weights=[share.weight for share in base.cpus],
+                seed=seed,
+                salt=CPU_SALT,
+            )
+            cpu = base.cpus[cpu_index]
+            memory_index: int = self._draw_index(
+                weights=list(base.memory_weights.values()),
+                seed=seed,
+                salt=MEMORY_SALT,
+            )
+            memory_gb = list(base.memory_weights)[memory_index]
+
+        return DevicePreset(
+            name='',
+            label=f'{form.title()} · {cpu.name}',
+            gpu_renderer='',
+            hardware_concurrency=cpu.threads,
+            device_memory=HostDevice.round_device_memory(memory_gb * 1024),
+            screen_width=0,
+            screen_height=0,
+            weight=1,
+            table=PC_PARTS_TABLE,
+        )
+
+    @staticmethod
     def _list_other_memory(base: MacBase) -> dict[int, int]:
         """
         List the memory sizes that a page can tell from the memory of this Mac.
@@ -554,6 +682,14 @@ class DeviceCatalog:
                 for memory_gb in self._list_memory(base=base, cores=cores)
             }
 
+        if self.is_own_pc(platform) and DEVICE_TABLE >= PC_PARTS_TABLE:
+            return {
+                ('', cpu.threads, memory_gb)
+                for base in self.list_own_pcs()
+                for cpu in base.cpus
+                for memory_gb in base.memory_weights
+            }
+
         if platform is FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform):
             return set()
 
@@ -657,6 +793,9 @@ class DeviceCatalog:
         if table >= AXES_TABLE and is_own_mac and self.list_host_macs():
             return self._draw_mac(seed)
 
+        if table >= PC_PARTS_TABLE and self.is_own_pc(platform):
+            return self._draw_own_pc(seed)
+
         if table >= AXES_TABLE and platform in DEVICE_BASES_BY_PLATFORM:
             return self._draw_device(platform=platform, seed=seed)
 
@@ -731,6 +870,21 @@ class DeviceCatalog:
             FingerprintPlatform.WINDOWS,
         )
 
+    def is_pc_varied(self, profile: Profile) -> bool:
+        """
+        Check if Auto shows this Windows PC with other cores, memory and device names.
+        """
+        is_off: bool = profile.device_table < PC_PARTS_TABLE
+        if is_off or profile.device == HOST_DEVICE:
+            return False
+
+        platform: FingerprintPlatform = self.determine_platform(profile)
+        is_own_pc: bool = self.is_own_pc(platform)
+        if not is_own_pc or not self.is_identity_enabled(profile):
+            return False
+
+        return not self.find_device(platform=platform, name=profile.device or '')
+
     def determine_device(self, profile: Profile, platform: FingerprintPlatform) -> DevicePreset:
         """
         Return the device of a profile: the chosen one, else the one its seed draws.
@@ -804,7 +958,12 @@ class DeviceCatalog:
             return True
 
         if self.is_own_pc(platform):
-            return not self.find_device(platform=platform, name=profile.device or '')
+            device: DevicePreset | None = self.find_device(
+                platform=platform,
+                name=profile.device or '',
+            )
+
+            return not (device or self.is_pc_varied(profile))
 
         if not self._is_own_mac(platform):
             return platform is FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform)
@@ -812,11 +971,11 @@ class DeviceCatalog:
         if profile.device_table < AXES_TABLE or profile.device == HOST_DEVICE:
             return True
 
-        device: DevicePreset | None = None
+        mac: DevicePreset | None = None
         if profile.device:
-            device = self.find_device(platform=platform, name=profile.device)
+            mac = self.find_device(platform=platform, name=profile.device)
 
-        return not (device or self.list_host_macs())
+        return not (mac or self.list_host_macs())
 
     @staticmethod
     def _generate_visitor(
@@ -1008,6 +1167,7 @@ class DeviceCatalog:
         keys: dict[str, JsonValue] = {
             key: preset_values[key]
             for key in DEVICE_KEYS
+            if preset_values[key]
         }
         for key in DEVICE_KEYS:
             if key in profile.fingerprint_config:

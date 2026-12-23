@@ -1582,6 +1582,11 @@ GPU_VENDOR_BY_ID: dict[str, str] = {
 }
 DEVICE_TABLE: int = 4
 AXES_TABLE: int = 4
+# DEVICE_TABLE is lower: 'device_table' of a profile does not reach it yet.
+PC_PARTS_TABLE: int = 5
+# A page with less than the largest heap of V8 fails on heavy sites: a PC with more memory than this
+# keeps the claimed one above it.
+FULL_HEAP_MEMORY_MB: int = 8192
 # Chromium of abs draws a Mac with this salt and takes the salts 1 to 7.
 DEVICE_SALT = 6
 CPU_SALT = 101

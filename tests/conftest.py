@@ -230,14 +230,24 @@ def host_mac(monkeypatch: pytest.MonkeyPatch) -> Callable:
 def host_pc(monkeypatch: pytest.MonkeyPatch) -> Callable:
     """Компьютер с Windows, его видеокарта, язык системы и версия установленного abs."""
 
-    def set_host(vendor: str = 'NVIDIA', language: str = 'ru-RU', abs_version: str = '159.0.8154.113-1'):
+    def set_host(
+        vendor: str = 'NVIDIA',
+        language: str = 'ru-RU',
+        abs_version: str = '159.0.8154.113-1',
+        card_id: str = '2882',
+        cores: int = 16,
+        memory_mb: int = 32 * 1024 - 150,
+    ):
         build = AbsBuild(version=abs_version, path=Path('/abs'), binary_path=Path('/abs/chrome.exe'))
         monkeypatch.setattr(sys, 'platform', 'win32')
         # Вне Windows в sys нет этой функции.
         monkeypatch.setattr(sys, 'getwindowsversion', lambda: SimpleNamespace(build=26100), raising=False)
-        monkeypatch.setattr(HostDevice, 'determine_cores', lambda: 16)
-        monkeypatch.setattr(HostDevice, 'determine_memory_mb', lambda: 32 * 1024)
-        monkeypatch.setattr(HostDevice, 'find_display_vendors', lambda: frozenset({vendor}))
+        # Настоящий Мак запомнил бы свой чип до подмены.
+        monkeypatch.setattr(HostDevice, 'find_apple_chip', lambda: None)
+        monkeypatch.setattr(HostDevice, 'determine_cores', lambda: cores)
+        monkeypatch.setattr(HostDevice, 'determine_memory_mb', lambda: memory_mb)
+        monkeypatch.setattr(HostDevice, 'find_display_cards', lambda: frozenset({(vendor, card_id)}))
+        monkeypatch.setattr(HostDevice, 'is_laptop', lambda: False)
         monkeypatch.setattr(HostDevice, 'determine_display_language', lambda: language)
         monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: build)
 

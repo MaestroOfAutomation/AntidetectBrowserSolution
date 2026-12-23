@@ -1,11 +1,12 @@
 import warnings
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from antidetect.browser import ChromeSetup
-from antidetect.constants import REROUTE_S_BY_HOST
+from antidetect.constants import DEVICE_TABLE, PC_PARTS_TABLE, REROUTE_S_BY_HOST
 from antidetect.device import DeviceCatalog
 from antidetect.history import ProfileHistory
 from antidetect.library import (
@@ -353,6 +354,73 @@ def test_auto_device_on_windows_is_this_pc(tmp_path: Path, host_pc: Callable):
     assert setup.is_other_pc(other)
     assert setup.has_canvas_noise(other)
     assert 'RTX 3060' in DeviceCatalog().determine_traits(other).hardware[0]
+
+
+@pytest.mark.parametrize(
+    ('card_id', 'cores', 'memory_mb', 'expected'),
+    [
+        # Строка таблицы с той же картой, RTX 4060 для настольного ПК.
+        ('2882', 16, 32618, {(12, 16), (12, 32), (16, 16), (16, 32)}),
+        ('2882', 12, 16234, {(12, 16)}),
+        # Карты нет в таблице: пары берутся из настольных ПК, ядер не больше настоящих.
+        ('FFFF', 8, 16234, {(8, 16), (4, 16)}),
+        # С памятью меньше 8 ГБ страница видит меньший предел кучи V8, другой ПК это выдал бы.
+        ('2882', 16, 8100, {(12, 8), (16, 8)}),
+        # Ни одного ПК с таким малым числом ядер: остаются настоящие.
+        ('2882', 2, 16234, {(2, 16)}),
+    ],
+)
+def test_pc_parts_fit_this_pc(
+    tmp_path: Path,
+    host_pc: Callable,
+    card_id: str,
+    cores: int,
+    memory_mb: int,
+    expected: set[tuple[int, int]],
+):
+    """Auto с другими ядрами и памятью не показывает больше, чем есть, а карту и экран оставляет настоящими."""
+    host_pc(card_id=card_id, cores=cores, memory_mb=memory_mb)
+    setup = ChromeSetup(Settings())
+    seen = set()
+    for seed in range(1, 400):
+        profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, device_table=PC_PARTS_TABLE)
+        keys = DeviceCatalog().generate_device_keys(profile=profile, platform=FingerprintPlatform.WINDOWS)
+        assert set(keys) == {'hardware_concurrency', 'device_memory'}
+        seen.add((keys['hardware_concurrency'], keys['device_memory']))
+    assert seen == expected
+    assert setup.determine_screen(profile=profile, headless=True) is None
+    assert setup.has_canvas_noise(profile)
+
+
+@pytest.mark.parametrize(
+    ('changes', 'is_varied'),
+    [
+        ({}, True),
+        ({'device_table': DEVICE_TABLE}, False),
+        ({'device': 'host'}, False),
+        ({'device': 'windows-rtx-3060'}, False),
+        ({'fingerprint_platform': FingerprintPlatform.LINUX}, False),
+        ({'fingerprint_config': {'seed': None}}, False),
+    ],
+)
+def test_pc_parts_are_off(host_pc: Callable, changes: dict, is_varied: bool):
+    """Новые профили показывают этот ПК как есть: другие ядра и память включит номер таблицы."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=7, device_table=PC_PARTS_TABLE).model_copy(update=changes)
+    assert DeviceCatalog().is_pc_varied(profile) is is_varied
+
+
+def test_pc_parts_reach_abs(tmp_path: Path, host_pc: Callable):
+    """В файле личности с другими ядрами нет ни видеокарты, ни экрана."""
+    launch = LibraryLaunch(browser='abs', user_data_dir=tmp_path)
+    target = launch.resolve_target()
+    profile = target.profile.model_copy(update={'device_table': PC_PARTS_TABLE, 'seed': 7})
+    setup = ChromeSetup(Settings())
+    plan = generate_device_plan(launch=SimpleNamespace(resolve_target=lambda: SimpleNamespace(profile=profile)), path=tmp_path, headless=True)
+    keys = setup.generate_fingerprint(plan)
+    assert not {'gpu_renderer', 'screen_width', 'screen_height', 'platform_version', 'fonts'} & set(keys)
+    assert keys['hardware_concurrency'] in {12, 16}
+    assert keys['media_devices']['videoinput']
+    assert setup.generate_device_title(profile).startswith('Windows · Desktop · ')
 
 
 def test_sticky_session_kept_between_runs(tmp_path: Path):
