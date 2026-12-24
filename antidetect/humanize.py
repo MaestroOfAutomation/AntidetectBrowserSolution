@@ -14,9 +14,9 @@ A click scrolls the element into view with the wheel, picks a point in its visib
 there along a path, checks in the isolated world that nothing covers the point and presses with a
 hold. ElementHandle methods, tap and drag_and_drop stay Playwright's own.
 
-The sync API runs the same flows on the event loop of patchright. Moves are sent without waiting
-for the answer to the previous one, so a path keeps the rate of a mouse instead of one move per
-frame.
+The sync API runs the same flows on the event loop of patchright. Moves and turns of the wheel are
+sent without waiting for the answer to the previous one, so they keep the rate of a mouse instead of
+one event per frame.
 """
 import asyncio
 import inspect
@@ -37,7 +37,7 @@ from antidetect.constants import (
     FOCUS_CHECK_TIMEOUT_S,
     HUMANIZE_CHANNELS,
     HUMANIZE_FRAME_ORIGIN_JS,
-    HUMANIZE_MAX_PENDING_MOVES,
+    HUMANIZE_MAX_PENDING_EVENTS,
     HUMANIZE_MISSING_HINT,
     HUMANIZE_NEAREST_JS,
     HUMANIZE_PICKER_TYPES,
@@ -172,23 +172,29 @@ class PageHost:
 
     async def drain(self):
         """
-        Wait for the moves sent ahead: the next event comes after them.
+        Wait for the answers to the events sent ahead.
         """
         pending: list[asyncio.Future] = self.pending
         self.pending = []
         if pending:
             await asyncio.gather(*pending)
 
+    async def _send_ahead(self, event: Coroutine):
+        """
+        Send an event of the mouse without waiting for its answer.
+        """
+        self.pending.append(asyncio.ensure_future(event))
+        if len(self.pending) >= HUMANIZE_MAX_PENDING_EVENTS:
+            await self.drain()
+
     async def move(self, x: float, y: float):
         """
-        Send a move without waiting for its answer.
+        Move the mouse to a place.
         """
         self.place = (x, y)
         if self.listener:
             self.listener.move(x, y)
-        self.pending.append(asyncio.ensure_future(self.mouse.move(x, y)))
-        if len(self.pending) >= HUMANIZE_MAX_PENDING_MOVES:
-            await self.drain()
+        await self._send_ahead(self.mouse.move(x, y))
 
     async def click(self, button: str, click_count: int, hold_ms: float):
         """
@@ -224,17 +230,16 @@ class PageHost:
         """
         Turn the wheel by dx and dy pixels.
         """
-        await self.drain()
         if self.listener:
             self.listener.scroll()
         event_count: int = 1
         if self.event_notch_px:
             event_count = max(1, round(abs(dx + dy) / self.event_notch_px))
         for _ in range(event_count):
-            await self.mouse.wheel(
+            await self._send_ahead(self.mouse.wheel(
                 deltaX=dx / event_count,
                 deltaY=dy / event_count,
-            )
+            ))
 
     async def key_down(self, key: str):
         """
@@ -471,6 +476,7 @@ class PageHumanizer:
         """
         from myuri import plan_wheel
 
+        await host.drain()
         if 0.0 < max(abs(dx), abs(dy)) < self.notch_px / 2:
             await host.wheel(dx, dy)
             return

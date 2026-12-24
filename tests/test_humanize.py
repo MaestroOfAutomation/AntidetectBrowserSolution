@@ -177,6 +177,28 @@ async def test_wheel_rolls_by_notches(os: str, is_abs: bool, distance: float, st
     assert sum(y for _, y in rolls) == distance
 
 
+async def test_wheel_does_not_wait_for_frames():
+    """
+    Chrome отвечает на событие колеса со следующим кадром: события по ответам шли ровно по 16,7 мс.
+    Теперь колесо начинается после последнего движения мыши и дальше идёт в своём темпе.
+    """
+    sent, answered = [], []
+
+    async def answer(*_, **wheel):
+        sent.append((len(answered), bool(wheel)))
+        await asyncio.sleep(0.05)
+        answered.append(wheel)
+
+    events = AsyncMock(_parent=None)
+    events.mouse.move.side_effect = events.mouse.wheel.side_effect = answer
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    await humanizer.host.move(10.0, 10.0)
+    await roll_wheel(humanizer, events, dx=0.0, dy=2000.0)
+    assert sent[:2] == [(0, False), (1, True)]
+    assert max(index - answers for index, (answers, _) in enumerate(sent)) > 1
+    assert len(answered) == len(sent)
+
+
 @pytest.mark.parametrize(('is_abs', 'line'), [(True, 1.0), (False, 4.000244140625)])
 async def test_wheel_of_macos(is_abs: bool, line: float):
     """Мак в ABS крутит тачпадом, целыми пикселями. Chrome на Маке слышит мышь: строки по 4.000244140625 px."""

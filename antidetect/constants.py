@@ -1902,8 +1902,9 @@ HUMANIZE_FRAME_ORIGIN_JS = (
 HUMANIZE_NEAREST_JS = (
     'e => e.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant"})'
 )
-# Moves sent before waiting for their answers: a path keeps the rate of a mouse, not of frames.
-HUMANIZE_MAX_PENDING_MOVES = 64
+# Moves and turns of the wheel sent before waiting for their answers. Chrome answers a `wheel` with
+# the next frame: events that wait for it come every 16.7 ms sharp, those of a person do not.
+HUMANIZE_MAX_PENDING_EVENTS = 64
 # macOS gives the place of a mouse in parts of a pixel: `clientX` 0.70703125 is 181 of 256.
 MAC_MOUSE_PLACES = 256.0
 # One notch of a mouse is a `wheel` of 100 px in Chrome on Windows and of 120 px on Linux. macOS
