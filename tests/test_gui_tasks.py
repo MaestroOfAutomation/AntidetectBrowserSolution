@@ -1144,6 +1144,51 @@ async def test_rules_changed_in_another_tab(state: GuiState, monkeypatch: pytest
             assert second.experience.rules_input.value == 'Never subscribe or buy'
 
 
+async def test_learned_site_keeps_typed_notes(state: GuiState):
+    """Прогон узнал о других сайтах, пока человек правит заметку: его поле то же самое, а сайты стоят по алфавиту."""
+    for host in ('maps.example', 'shop.example'):
+        state.ai.sites.save(host=host, text='Slow')
+    page = TasksPage(state)
+
+    def render():
+        page.render()
+        page._open_tab('experience')
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        with user:
+            page._refresh()
+            typed_input = find_area(user, 'Notes about shop.example')
+            state.ai.sites.save(host='bank.example', text='Asks for a code')
+            state.ai.sites.save(host='maps.example', text='Fast')
+            state.ai.mark_changed()
+            typed_input.set_value('Slow. Takes no cards')
+            page._refresh()
+            assert find_area(user, 'Notes about shop.example') is typed_input
+            assert find_area(user, 'Notes about maps.example').value == 'Fast'
+            assert [box.default_slot.children[1].value for box in page.experience.sites_box] == [
+                'Asks for a code',
+                'Fast',
+                'Slow. Takes no cards',
+            ]
+
+
+async def test_emptied_site_can_be_forgotten(state: GuiState):
+    """Человек стёр заметку о сайте: поле остаётся для новых слов, корзина его убирает, и видно, что заметок нет."""
+    state.ai.sites.save(host='shop.example', text='Slow')
+    view = ExperienceView(service=state.ai, store=state.manager.store)
+    async with user_simulation(view.render) as user:
+        await user.open('/')
+        await user.should_not_see('Nothing yet')
+        with user:
+            find_area(user, 'Notes about shop.example').set_value('')
+            view.refresh()
+            assert find_area(user, 'Notes about shop.example').value == ''
+        UserInteraction(user=user, elements={find_icon(user, 'Forget shop.example')}, target=None).click()
+        await user.should_not_see('shop.example')
+        await user.should_see('Nothing yet')
+
+
 async def test_long_paste_keeps_window_alive(state: GuiState):
     """К списку из 20 тысяч строк добавили ещё 20 тысяч: это доли секунды, а не десять секунд, когда окно и скрипты ждут."""
     state.ai.lists.save('emails', [f'old-{index}@mail.example' for index in range(20_000)])

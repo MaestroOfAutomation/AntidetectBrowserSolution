@@ -21,8 +21,10 @@ class ExperienceView:
         self.store: Store = store
         self.formatter: Formatter = Formatter()
         self.seen_rules: str = store.settings.ai_rules
-        self.shown_texts: dict[str, str] | None = None
+        self.shown_texts: dict[str, str] = {}
+        self.box_by_host: dict[str, ui.element] = {}
         self.rules_input: ui.textarea | None = None
+        self.empty_label: ui.label | None = None
         self.sites_box: ui.element | None = None
 
     def _save_rules(self, event: ValueChangeEventArguments):
@@ -57,20 +59,21 @@ class ExperienceView:
         """
         self.service.correct_site_notes(host=host, text=event.value or '')
         # The field that the person types in stays as it is.
-        self.shown_texts = self._list_texts()
+        self.shown_texts[host] = self.service.sites.find_text(host)
 
     def _delete(self, host: str):
         """
         Forget what the AI knows about a site.
         """
         self.service.correct_site_notes(host=host, text='')
+        self.box_by_host.pop(host).delete()
         self.refresh()
 
     def _add_site(self, notes: SiteNotes):
         """
-        Add the notes about a site.
+        Add the notes about a site, the sites go by their names.
         """
-        with ui.element('div').classes('site-notes'):
+        with self.sites_box, ui.element('div').classes('site-notes') as site_box:
             with ui.element('div').classes('sheet-line'):
                 ui.label(notes.host).classes('name cut')
                 ui.label(self.formatter.ago(notes.updated_at)).classes('hint')
@@ -86,23 +89,25 @@ class ExperienceView:
             )
             notes_input.props('outlined dense autogrow debounce=700').classes('w-full')
             PropertySheet.name_control(notes_input, f'Notes about {notes.host}')
+        self.box_by_host[notes.host] = site_box
+        site_box.move(target_index=sorted(self.box_by_host).index(notes.host))
 
     def refresh(self):
         """
-        Show the sites again when a run has learned something.
+        Show again the sites that a run or another tab has changed, no other one.
         """
         self._show_rules()
         texts: dict[str, str] = self._list_texts()
-        if texts == self.shown_texts:
-            return
+        for host in texts.keys() | self.shown_texts.keys():
+            if texts.get(host, '') == self.shown_texts.get(host, ''):
+                continue
 
-        self.shown_texts = texts
-        self.sites_box.clear()
-        with self.sites_box:
-            for host in sorted(texts):
+            if host in self.box_by_host:
+                self.box_by_host.pop(host).delete()
+            if host in texts:
                 self._add_site(self.service.sites.notes_by_host[host])
-            if not texts:
-                ui.label('Nothing yet: the AI writes here after its runs.').classes('muted')
+        self.shown_texts = texts
+        self.empty_label.set_visibility(not self.box_by_host)
 
     def render(self):
         """
@@ -121,5 +126,7 @@ class ExperienceView:
             ui.label(RULES_HINT).classes('hint')
             PropertySheet.add_title('What the AI knows about sites')
             ui.label(EXPERIENCE_TEXT).classes('hint')
+            self.empty_label = ui.label('Nothing yet: the AI writes here after its runs.')
+            self.empty_label.classes('muted')
             self.sites_box = ui.element('div').classes('site-list')
         self.refresh()
