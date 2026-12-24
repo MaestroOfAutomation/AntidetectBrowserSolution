@@ -48,7 +48,7 @@ HELP_LINKS: tuple[tuple[str, str], ...] = (
     ('Source code', REPOSITORY_URL),
 )
 LIGHT_ACCENT_COLOR = '#0f5c7a'
-LIGHT_OK_COLOR = '#1a7f37'
+LIGHT_OK_COLOR = '#197a35'
 LIGHT_BAD_COLOR = '#b42318'
 LIGHT_WARN_COLOR = '#8a5a00'
 DARK_SURFACE_COLOR = '#1b1f21'
