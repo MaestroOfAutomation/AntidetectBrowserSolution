@@ -1861,6 +1861,13 @@ MISSING_LIBRARY_HINT = (
     'sudo {python} -m patchright install-deps chromium, on others install Google Chrome: its '
     'package brings the libraries'
 )
+# patchright raises a bare Exception with it, and node says the reason on the terminal only:
+# "node: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.28' not found".
+DRIVER_ENDED_TEXT = 'Connection closed while reading from the driver'
+DRIVER_ENDED_HINT = (
+    'The Playwright driver ended during the start. It needs macOS 13.5 or Linux with glibc 2.28, '
+    'or newer, and free memory'
+)
 # PLAYWRIGHT_BROWSERS_PATH moves the browsers of patchright, "0" puts them inside the package.
 BROWSERS_PATH_ENV = 'PLAYWRIGHT_BROWSERS_PATH'
 LIBRARY_PATH_ENV = 'LD_LIBRARY_PATH'

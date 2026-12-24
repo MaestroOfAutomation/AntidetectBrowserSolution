@@ -404,6 +404,26 @@ async def test_missing_library_explained(tmp_path: Path, monkeypatch: pytest.Mon
         await (session.__aenter__() if is_async else asyncio.to_thread(session.__enter__))
 
 
+@pytest.mark.parametrize('has_started', [False, True])
+@pytest.mark.parametrize('is_async', [True, False])
+async def test_dead_driver_explained(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool, has_started: bool):
+    """
+    На старой системе node драйвера не запускается, а patchright отвечает голым Exception: из командной
+    строки выходило 50 строк Python, в окне и API непонятная фраза.
+    """
+    end = Exception('Connection closed while reading from the driver')
+    playwright = MagicMock(stop=AsyncMock() if is_async else MagicMock())
+    playwright.chromium.launch_persistent_context.side_effect = end
+    answer = {'return_value': playwright} if has_started else {'side_effect': end}
+    monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: MagicMock(start=AsyncMock(**answer)))
+    monkeypatch.setattr('antidetect.library.sync_playwright', lambda: MagicMock(start=MagicMock(**answer)))
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
+    library = AsyncAntidetect if is_async else Antidetect
+    session = library(browser='chromium', user_data_dir=tmp_path)
+    with pytest.raises(PlaywrightError, match='^The Playwright driver ended during the start. It needs macOS'):
+        await (session.__aenter__() if is_async else asyncio.to_thread(session.__enter__))
+
+
 async def test_busy_port_file_read_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Chrome в Windows ещё ставит файл порта на место, и чтение отвечает отказом: запуск ждёт, а не падает."""
     (tmp_path / 'DevToolsActivePort').write_text('9222\n/devtools/browser/1')

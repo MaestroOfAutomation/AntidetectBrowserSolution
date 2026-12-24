@@ -36,6 +36,7 @@ from antidetect.browser import (
 )
 from antidetect.constants import (
     CHROMIUM_MISSING_HINT,
+    DRIVER_ENDED_HINT,
     HOST_DEVICE,
     HUMANIZE_MISSING_HINT,
     NEW_TAB_URL,
@@ -1176,8 +1177,11 @@ class Antidetect(LibraryLaunch):
 
             raise
 
-        except BaseException:
+        except BaseException as error:
             self._stop_helpers()
+            if setup.is_driver_dead(error):
+                raise SyncPlaywrightError(DRIVER_ENDED_HINT) from error
+
             raise
 
         try:

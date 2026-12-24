@@ -27,6 +27,7 @@ from antidetect.browser import (
 from antidetect.constants import (
     CHROMIUM_MISSING_HINT,
     DEVTOOLS_PORT_FILE,
+    DRIVER_ENDED_HINT,
     IGNORED_TAB_PREFIXES,
     LOCAL_HOSTS,
     NEW_TAB_URL,
@@ -752,11 +753,14 @@ class Launcher:
             if self.setup.is_identity_enabled(plan.profile):
                 PageWorldGuard.attach(context)
 
-        except BaseException:
+        except BaseException as error:
             if display:
                 display.stop()
             if relay:
                 await finish(relay.stop())
+            if self.setup.is_driver_dead(error):
+                raise PlaywrightError(DRIVER_ENDED_HINT) from error
+
             raise
 
         session: BrowserSession = BrowserSession(

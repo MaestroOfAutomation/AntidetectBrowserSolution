@@ -51,6 +51,7 @@ from antidetect.constants import (
     DATABASE_LOCKS_PATTERN,
     DEVTOOLS_EXTENSION_FLAG,
     DNS_UPGRADE_FEATURE,
+    DRIVER_ENDED_TEXT,
     DRIVER_FEATURE,
     EDITING_ARG_BY_PLATFORM,
     EXTENSION_COMMANDS_VERSION,
@@ -980,6 +981,13 @@ class ChromeSetup:
         Return what to do when the system forbids the sandbox of a browser.
         """
         return ABS_SANDBOX_HINT if browser is BrowserKind.ABS else SANDBOX_HINT
+
+    @staticmethod
+    def is_driver_dead(error: BaseException) -> bool:
+        """
+        Check if a launch error says that the driver of patchright has ended.
+        """
+        return DRIVER_ENDED_TEXT in str(error)
 
     @staticmethod
     def find_library_problem(error: Exception) -> str | None:
