@@ -5,6 +5,7 @@ import socket
 import sys
 from collections.abc import Callable
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
@@ -182,6 +183,37 @@ async def test_closed_window_stops_profile(tmp_path: Path, monkeypatch: pytest.M
     await asyncio.wait_for(manager.determine_state(profile.profile_id).tracker, 1)
     assert session.context.is_closed
     assert manager.determine_status(profile.profile_id) is ProfileStatus.STOPPED
+
+
+async def test_second_stop_during_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    Stop, пока открывается стартовая страница, и сразу Start: окно тогда просит остановку второй раз.
+    Браузер закрывается до ответа, и в истории у запуска есть конец.
+    """
+    manager = ProfileManager(tmp_path)
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    session = make_session(tmp_path, profile, pages=[], headless=True)
+    session.context.close = AsyncMock(side_effect=partial(asyncio.sleep, 0.1))
+    session.playwright = AsyncMock()
+    opened = asyncio.Event()
+
+    async def open_pages(*_, **__):
+        opened.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(Launcher, 'launch', AsyncMock(return_value=session))
+    monkeypatch.setattr(Launcher, 'open_pages', open_pages)
+    start = asyncio.create_task(manager.start(profile.profile_id, headless=True))
+    await opened.wait()
+    first_stop = asyncio.create_task(manager.stop(profile.profile_id))
+    await asyncio.sleep(0.02)
+    await manager.stop(profile.profile_id)
+    session.playwright.stop.assert_awaited_once()
+    with pytest.raises(ProfileStartCancelledError):
+        await start
+    await first_stop
+    (event,) = manager.history.list_events(profile.profile_id)
+    assert event.stopped_at
 
 
 async def test_dead_driver_stops_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

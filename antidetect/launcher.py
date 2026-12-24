@@ -40,6 +40,7 @@ from antidetect.display import VirtualDisplay, VirtualDisplayError
 from antidetect.driver import DriverPatcher
 from antidetect.focus import FocusGuard
 from antidetect.geo import GeoLocator, GeoLookupError
+from antidetect.leftovers import finish
 from antidetect.page_world import PageWorldGuard
 from antidetect.relay import RelayError, SocksRelay
 from antidetect.resolver import IPv4Resolver, ResolveError
@@ -604,13 +605,13 @@ class Launcher:
 
         except BaseException:
             # Workaround: patchright leaves its node process after a launch that is cancelled.
-            await playwright.stop()
+            await finish(playwright.stop())
             raise
 
         return playwright, context
 
     @staticmethod
-    async def close(session: BrowserSession):
+    async def _close_parts(session: BrowserSession):
         """
         Close the browser, patchright and the relay of a session.
         """
@@ -637,6 +638,13 @@ class Launcher:
 
         if session.display:
             session.display.stop()
+
+    @staticmethod
+    async def close(session: BrowserSession):
+        """
+        Close a session to the end, also when the task that waits for it is cancelled.
+        """
+        await finish(Launcher._close_parts(session))
 
     async def launch(
         self,
@@ -739,10 +747,10 @@ class Launcher:
                 PageWorldGuard.attach(context)
 
         except BaseException:
-            if relay:
-                await relay.stop()
             if display:
                 display.stop()
+            if relay:
+                await finish(relay.stop())
             raise
 
         session: BrowserSession = BrowserSession(

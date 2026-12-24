@@ -41,6 +41,7 @@ from antidetect.structures import (
 )
 from tests.conftest import run_program
 from tests.test_browser import open_databases
+from tests.test_manager import make_session
 
 
 @pytest.fixture(autouse=True)
@@ -483,6 +484,29 @@ async def test_folder_of_other_program_untouched(tmp_path: Path):
     files = {path for path in browser_path.glob('**/*') if path.is_file()}
     assert files == {browser_path / name for name in text_by_name}
     assert all((browser_path / name).read_text(encoding='utf-8') == text for name, text in text_by_name.items())
+
+
+async def test_close_survives_repeated_cancel(tmp_path: Path):
+    """
+    Stop нажали дважды, пока браузер закрывается: закрытие всё равно доходит до конца. Раньше вторая
+    отмена бросала драйвер, реле и экран работать до выхода из приложения.
+    """
+    session = make_session(tmp_path, Profile(name='Shop'), pages=[], headless=True)
+    closed = asyncio.Event()
+    session.context.close = AsyncMock(side_effect=closed.wait)
+    session.playwright = AsyncMock()
+    session.relay = AsyncMock()
+    session.display = MagicMock()
+    closing = asyncio.create_task(Launcher.close(session))
+    for _ in range(3):
+        await asyncio.sleep(0.01)
+        closing.cancel()
+    closed.set()
+    with pytest.raises(asyncio.CancelledError):
+        await closing
+    session.playwright.stop.assert_awaited_once()
+    session.relay.stop.assert_awaited_once()
+    session.display.stop.assert_called_once()
 
 
 async def test_lost_first_tab_stops_driver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
