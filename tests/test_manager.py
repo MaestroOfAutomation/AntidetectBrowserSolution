@@ -202,6 +202,7 @@ async def test_second_stop_during_start(tmp_path: Path, monkeypatch: pytest.Monk
         await asyncio.Event().wait()
 
     monkeypatch.setattr(Launcher, 'launch', AsyncMock(return_value=session))
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
     monkeypatch.setattr(Launcher, 'open_pages', open_pages)
     start = asyncio.create_task(manager.start(profile.profile_id, headless=True))
     await opened.wait()
