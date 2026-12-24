@@ -2,12 +2,14 @@ import asyncio
 import base64
 import ipaddress
 import math
+import socket
 import struct
 import sys
 from collections.abc import Awaitable, Callable
 from fnmatch import fnmatch
 from time import monotonic
 
+from aiohappyeyeballs import AddrInfoType, start_connection
 from loguru import logger
 
 from antidetect.constants import (
@@ -168,7 +170,7 @@ class SocksRelay:
             ip_address = ipaddress.ip_address(host)
 
         except ValueError:
-            encoded: bytes = host.encode('idna')
+            encoded: bytes = host.encode()
             return bytes([SOCKS_ADDRESS_DOMAIN, len(encoded)]) + encoded
 
         address_type: int = SOCKS_ADDRESS_IPV6
@@ -213,7 +215,7 @@ class SocksRelay:
 
         if address_type == SOCKS_ADDRESS_DOMAIN:
             length: int = (await reader.readexactly(1))[0]
-            return (await reader.readexactly(length)).decode('idna')
+            return (await reader.readexactly(length)).decode('ascii')
 
         if address_type == SOCKS_ADDRESS_IPV6:
             return str(ipaddress.IPv6Address(await reader.readexactly(16)))
@@ -271,6 +273,30 @@ class SocksRelay:
                 f'Upstream SOCKS5 proxy answered {reply} for {host}:{port}',
             )
 
+    async def _reach_proxy(self) -> StreamPair:
+        """
+        Connect to the upstream proxy by the first address of its name that answers.
+        """
+        if self._generate_address(self.upstream.host)[0] != SOCKS_ADDRESS_DOMAIN:
+            return await asyncio.open_connection(
+                host=self.upstream.host,
+                port=self.upstream.port,
+            )
+
+        addresses: list[AddrInfoType] = await asyncio.get_running_loop().getaddrinfo(
+            host=self.upstream.host,
+            port=self.upstream.port,
+            type=socket.SOCK_STREAM,
+        )
+        # Workaround: asyncio alone tries the next address when the system gives up on a silent one,
+        # after 75 s on macOS. uvloop, the event loop of the app, takes no 'happy_eyeballs_delay'.
+        connection: socket.socket = await start_connection(
+            addr_infos=addresses,
+            happy_eyeballs_delay=0.25,
+        )
+
+        return await asyncio.open_connection(sock=connection)
+
     async def check_udp(self) -> bool:
         """
         Check if the upstream SOCKS5 proxy opens a UDP relay (UDP ASSOCIATE), which abs needs
@@ -282,10 +308,7 @@ class SocksRelay:
         writer: asyncio.StreamWriter | None = None
         try:
             async with asyncio.timeout(self.udp_check_timeout_s):
-                reader, writer = await asyncio.open_connection(
-                    self.upstream.host,
-                    self.upstream.port,
-                )
+                reader, writer = await self._reach_proxy()
                 await self._log_in_socks5(reader=reader, writer=writer)
                 writer.write(
                     bytes([SOCKS_VERSION, SOCKS_COMMAND_UDP_ASSOCIATE, 0])
@@ -336,10 +359,7 @@ class SocksRelay:
         target_host: str = host
         if self.resolver:
             target_host = await self.resolver.resolve(host)
-        reader, writer = await asyncio.open_connection(
-            self.upstream.host,
-            self.upstream.port,
-        )
+        reader, writer = await self._reach_proxy()
         try:
             if self.upstream.scheme == 'socks5':
                 await self._request_socks5_tunnel(
@@ -400,7 +420,7 @@ class SocksRelay:
 
             raise TimeoutError(f'No tunnel to {host}:{port} in {sum(timeouts_s):g} s')
 
-        except asyncio.CancelledError:
+        except BaseException:
             for opening in openings:
                 opening.cancel()
             raise
@@ -682,7 +702,7 @@ class SocksRelay:
             OSError,
             asyncio.IncompleteReadError,
             RelayError,
-            # b'xn--zz'.decode('idna') of a SOCKS domain: UnicodeDecodeError, a ValueError.
+            # b'\xff'.decode('ascii') of a SOCKS domain: UnicodeDecodeError, a ValueError.
             ValueError,
             asyncio.CancelledError,
         ):

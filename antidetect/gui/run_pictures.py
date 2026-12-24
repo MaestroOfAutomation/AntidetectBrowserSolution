@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from starlette.responses import FileResponse, PlainTextResponse, Response
 
 from antidetect.ai.service import AiService
-from antidetect.ai.structures import AiRun
+from antidetect.ai.structures import AiRun, RunEntry
 
 
 class RunPictures:
@@ -38,14 +38,21 @@ class RunPictures:
         Return a screenshot, no other file of the run has an address.
         """
         run: AiRun | None = self.service.run_by_id.get(run_id)
-        is_picture: bool = bool(run) and any(
-            entry.picture == name
-            for entry in run.entries
+        entries: list[RunEntry] = run.entries if run else []
+        # A step draws its screenshot again after each action: '004.jpg' -> '004.1.jpg'.
+        number: str = name.partition('.')[0]
+        picture: str | None = next(
+            (
+                entry.picture
+                for entry in entries
+                if entry.picture and entry.picture.partition('.')[0] == number
+            ),
+            None,
         )
-        if not is_picture:
+        if not picture:
             return PlainTextResponse('No such screenshot', status_code=404)
 
-        path: Path = self.service.get_run_folder(run) / name
+        path: Path = self.service.get_run_folder(run) / picture
         if not path.is_file():
             return PlainTextResponse('No such screenshot', status_code=404)
 

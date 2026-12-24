@@ -149,6 +149,17 @@ class DeviceFields:
 
         return sys.platform == 'win32' and is_pc_asked
 
+    def is_own_linux(self) -> bool:
+        """
+        Check if the form asks for Linux on Linux.
+        """
+        is_linux_asked: bool = self.form.fingerprint_platform in (
+            '',
+            FingerprintPlatform.LINUX,
+        )
+
+        return sys.platform == 'linux' and is_linux_asked
+
     @classmethod
     def determine_kept_device(cls, profile: Profile) -> str | None:
         """
@@ -163,8 +174,14 @@ class DeviceFields:
 
     def determine_platform(self) -> FingerprintPlatform | None:
         """
-        Return the other OS of the form, None for the OS of this computer.
+        Return the OS of a device with a graphics card, cores, memory and screen to edit, None for
+        this computer, the Macs on a Mac and the PCs on Windows.
         """
+        if self.is_own_linux():
+            is_host: bool = self.form.device == HOST_DEVICE
+
+            return None if is_host else FingerprintPlatform.LINUX
+
         if not self.is_other_platform(self.form.fingerprint_platform):
             return None
 
@@ -199,6 +216,8 @@ class DeviceFields:
             table=self.form.device_table,
         )
         options: dict[str, str] = {'': f'Auto: {auto.label}'}
+        if DeviceCatalog.is_own_linux(platform):
+            options[HOST_DEVICE] = 'This computer'
         for preset in DEVICE_PRESETS_BY_PLATFORM[platform]:
             if preset.weight or preset.name == self.form.device:
                 options[preset.name] = preset.label
@@ -545,6 +564,8 @@ class DeviceFields:
         platform: FingerprintPlatform | None = self.determine_platform()
         if platform:
             self._update_options(platform)
+        elif self.is_own_linux():
+            self._update_options(FingerprintPlatform.LINUX)
         elif self.is_own_mac():
             self._update_macs()
         elif self.is_own_pc() and self.pc_label:
@@ -676,6 +697,10 @@ class DeviceFields:
             device_options = self._generate_mac_options()
         elif self.is_own_pc():
             device_options = self._generate_pc_options()
+        elif self.is_own_linux():
+            device_options = self._generate_device_options(
+                FingerprintPlatform.LINUX,
+            )
         # Trap: ui.select turns a value missing from its options, 'macbook-9', into None.
         device_options.setdefault(self.form.device, self.form.device)
         with PropertySheet.add_row('Device'):

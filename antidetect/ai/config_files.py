@@ -27,7 +27,6 @@ from antidetect.extension_files import (
     ExtensionReader,
 )
 from antidetect.extensions import ExtensionCatalog
-from antidetect.proxy import ProxyFormatError
 from antidetect.store import Store
 from antidetect.structures import Extension, Settings, utc_now
 
@@ -149,10 +148,8 @@ class ConfigFiles:
 
         try:
             config: ConfigFile = ConfigFile.model_validate_json(content)
-            for entry in config.proxies:
-                self.store.parse_proxy(entry)
 
-        except (ValidationError, ProxyFormatError):
+        except ValidationError:
             # The error of pydantic has the values: 'input_value=http://ann:Kq7@203.0.113.7:8080'.
             raise ConfigFormatError('The file is damaged: export it again.') from None
 

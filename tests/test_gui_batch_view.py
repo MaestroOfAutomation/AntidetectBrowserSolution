@@ -203,6 +203,8 @@ def test_money_and_time_of_start(state: GuiState, durations: list[float], waitin
 
 
 @pytest.mark.parametrize(('address', 'status'), [
+    ('/run-pictures/Shop%201/001.2.jpg', 200),
+    # Скрипт или окно спросили прежний снимок шага, а его уже нарисовали заново.
     ('/run-pictures/Shop%201/001.jpg', 200),
     ('/run-pictures/Shop%201/002.jpg', 404),
     ('/run-pictures/Shop%201/run.json', 404),
@@ -211,7 +213,9 @@ def test_money_and_time_of_start(state: GuiState, durations: list[float], waitin
 def test_only_screenshots_have_address(state: GuiState, address: str, status: int):
     """По адресу отдаётся снимок прогона и ничего больше: рядом лежит файл с паролями."""
     run = make_run(state, 'Shop 1')
-    (state.ai.get_run_folder(run) / '001.jpg').write_bytes(b'picture')
+    [step] = [entry for entry in run.entries if entry.picture]
+    step.picture = '001.2.jpg'
+    (state.ai.get_run_folder(run) / step.picture).write_bytes(b'picture')
     app = FastAPI()
     RunPictures(state.ai).register(app)
     answer = TestClient(app).get(address)

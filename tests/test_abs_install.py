@@ -320,6 +320,57 @@ def test_windows_running_build(tmp_path: Path):
     assert not AbsInstallation.is_in_use(tmp_path / 'missing')
 
 
+def make_linux_archive(path: Path) -> Path:
+    """Архив для Linux: chrome и его файлы в верхней папке."""
+    top = f'abs-{VERSION}-linux-x64'
+    archive_path = path / f'{top}.tar.xz'
+    with tarfile.open(archive_path, mode='w:xz') as archive:
+        add_file(archive, f'{top}/chrome', b'abs', mode=0o755)
+        add_file(archive, f'{top}/locales/en-US.pak')
+
+    return archive_path
+
+
+def test_linux_own_abs_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Версию abs из папки в настройках на Linux говорит BUILD_INFO рядом с chrome."""
+    monkeypatch.setattr(abs_install.sys, 'platform', 'linux')
+    monkeypatch.setattr(abs_install, 'ABS_INSTALL_PATH', tmp_path / 'abs')
+    (tmp_path / 'own').mkdir()
+    (tmp_path / 'own/chrome').write_bytes(b'abs')
+    setup = ChromeSetup(Settings(abs_path=str(tmp_path / 'own/chrome')))
+    assert setup.find_browser_version(BrowserKind.ABS) is None
+    (tmp_path / 'own/BUILD_INFO').write_text('tag=159.0.8154.113\nsrc=fe76841642\n')
+    assert setup.find_browser_version(BrowserKind.ABS) == '159.0.8154.113'
+    assert setup._find_abs_version() == AbsInstallation.parse_version('159.0.8154.113')
+
+
+@needs_posix
+@pytest.mark.parametrize('version', ['4.10.3112.0', None])
+def test_linux_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str | None):
+    """На Linux google-chrome в PATH это ссылка на /opt/google/chrome: Widevine берётся оттуда и ложится рядом с chrome."""
+    monkeypatch.setattr(abs_install.sys, 'platform', 'linux')
+    monkeypatch.setattr(abs_install.platform, 'machine', lambda: 'x86_64')
+    monkeypatch.setattr(abs_install, 'ABS_INSTALL_PATH', tmp_path / 'abs')
+    chrome_folder = tmp_path / 'opt/google/chrome'
+    chrome_folder.mkdir(parents=True)
+    (chrome_folder / 'google-chrome').write_text('#!/bin/sh')
+    (tmp_path / 'google-chrome').symlink_to(chrome_folder / 'google-chrome')
+    if version:
+        (chrome_folder / 'WidevineCdm').mkdir()
+        (chrome_folder / 'WidevineCdm/manifest.json').write_text(json.dumps({'version': version}))
+    installation = AbsInstallation()
+    archive_path = make_linux_archive(tmp_path)
+    build = installation.install_archive(
+        archive_path=archive_path,
+        version=installation.determine_archive_version(archive_path),
+        chrome_path=str(tmp_path / 'google-chrome'),
+    )
+    assert build.binary_path == build.path / 'chrome'
+    assert os.access(build.binary_path, os.X_OK)
+    parts = installation.determine_google_parts(installation.determine_app_path(build.path))
+    assert parts.widevine_version == version
+
+
 def test_old_builds_keep_previous(installation: AbsInstallation):
     """После установки остаются новая сборка и прошлая, которая ещё может работать в открытом профиле."""
     for version in ('158.0.8127.100', '158.0.8127.108', '158.0.8127.120'):
@@ -543,7 +594,8 @@ async def test_abs_update_replaces_only_build(
     [
         (BrowserKind.CHROMIUM, ('linux', 'x86_64'), None, True),
         (BrowserKind.ABS, ('darwin', 'arm64'), None, True),
-        (BrowserKind.ABS, ('linux', 'x86_64'), None, False),
+        (BrowserKind.ABS, ('linux', 'x86_64'), None, True),
+        (BrowserKind.ABS, ('linux', 'aarch64'), None, False),
         (BrowserKind.ABS, ('darwin', 'arm64'), '/Applications/abs.app', False),
         (BrowserKind.CHROME, ('darwin', 'arm64'), None, False),
     ],

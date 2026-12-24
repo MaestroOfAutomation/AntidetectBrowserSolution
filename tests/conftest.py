@@ -3,9 +3,10 @@ import json
 import platform
 import socket
 import struct
+import subprocess
 import sys
 from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from ipaddress import ip_address
 from pathlib import Path
 from typing import NamedTuple
@@ -21,7 +22,7 @@ from antidetect.constants import CHROME_PATHS_BY_PLATFORM, FIELDS_OF_2_10_BY_FIL
 from antidetect.device import HostDevice
 from antidetect.relay import SocksRelay
 from antidetect.store import Store
-from antidetect.structures import AbsBuild, DisplayCard, Profile
+from antidetect.structures import AbsBuild, DisplayCard, HostDisplay, Profile
 from tests.provider_proxy import ProviderProxy
 
 # NiceGUI на старте заводит пул процессов, и multiprocessing под подменённой darwin ищет _posixsubprocess, которого на Windows нет.
@@ -55,12 +56,20 @@ def rewrite_as_2_10(path: Path):
 def add_browser_data(store: Store, profile: Profile) -> Path:
     """Папка браузера, какой она остаётся у профиля после запуска."""
     browser_path = store.determine_browser_path(profile)
-    for name in ('Local State', 'Default/Preferences'):
+    for name in ('Last Version', 'Local State', 'Default/Preferences'):
         file_path = browser_path / name
         file_path.parent.mkdir(parents=True, exist_ok=True)
         file_path.write_text('{}', encoding='utf-8')
 
     return browser_path
+
+
+@contextmanager
+def run_program(argument: str) -> Iterator[int]:
+    """Программа с таким доводом в командной строке, как --user-data-dir у браузера."""
+    with subprocess.Popen([sys.executable, '-c', 'input()', argument], stdin=subprocess.PIPE) as program:
+        yield program.pid
+        program.communicate(b'\n')
 
 
 class NetworkGuard:
@@ -214,6 +223,20 @@ async def provider(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[ProviderPro
     proxy.stop()
 
 
+def make_host_display(display: str, is_built_in: bool) -> HostDisplay:
+    """Монитор Мака: свой экран с масштабом 2 или внешний на 144 Гц."""
+    width, height = (int(side) for side in display.split('x'))
+
+    return HostDisplay(
+        width=width,
+        height=height,
+        scale=2.0 if is_built_in else 1.0,
+        refresh_rate=120 if is_built_in else 144,
+        is_built_in=is_built_in,
+        is_wide_gamut=True,
+    )
+
+
 @pytest.fixture
 def host_mac(monkeypatch: pytest.MonkeyPatch) -> Callable:
     """Подменяет Мак, на котором идёт тест, и версию установленного abs."""
@@ -226,6 +249,7 @@ def host_mac(monkeypatch: pytest.MonkeyPatch) -> Callable:
         macos: tuple[int, int, int] = (27, 3, 0),
         abs_version: str = '159.0.8154.113-1',
         display: str = '1728x1117',
+        is_built_in: bool = True,
     ):
         build = AbsBuild(version=abs_version, path=Path('/abs'), binary_path=Path('/abs/abs'))
         monkeypatch.setattr(sys, 'platform', 'darwin')
@@ -236,11 +260,25 @@ def host_mac(monkeypatch: pytest.MonkeyPatch) -> Callable:
         monkeypatch.setattr(HostDevice, 'determine_memory_mb', lambda: memory_mb)
         monkeypatch.setattr(HostDevice, 'determine_macos_version', lambda: macos)
         monkeypatch.setattr(HostDevice, 'determine_main_display', lambda: display)
+        monkeypatch.setattr(HostDevice, 'find_host_display', lambda: make_host_display(display=display, is_built_in=is_built_in))
         monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: build)
 
     set_host()
 
     return set_host
+
+
+@pytest.fixture
+def linux_server(monkeypatch: pytest.MonkeyPatch):
+    """Сервер с Linux без видеокарты, 4 ядра и 8 ГБ, с новой сборкой abs."""
+    build = AbsBuild(version='159.0.8154.113-4', path=Path('/abs'), binary_path=Path('/abs/chrome'))
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setattr(platform, 'machine', lambda: 'x86_64')
+    monkeypatch.setattr(HostDevice, 'find_apple_chip', lambda: None)
+    monkeypatch.setattr(HostDevice, 'has_gpu', lambda: False)
+    monkeypatch.setattr(HostDevice, 'determine_cores', lambda: 4)
+    monkeypatch.setattr(HostDevice, 'determine_memory_mb', lambda: 8 * 1024)
+    monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: build)
 
 
 @pytest.fixture

@@ -44,6 +44,7 @@ class FormTab:
     """Вкладка с формой, которая красит неверное поле и ничего не пишет словами."""
 
     url = 'https://shop.example/form'
+    _antidetect_humanize = SimpleNamespace(host=SimpleNamespace(listener=None))
 
     def is_closed(self) -> bool:
         """Вкладка открыта."""

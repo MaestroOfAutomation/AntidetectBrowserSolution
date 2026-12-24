@@ -40,6 +40,7 @@ from antidetect.structures import (
     StickyExit,
     utc_now,
 )
+from tests.conftest import run_program
 from tests.provider_proxy import ProviderProxy
 
 
@@ -349,26 +350,25 @@ async def test_reset_does_not_wait_for_slow_start(tmp_path: Path, monkeypatch: p
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
-@pytest.mark.parametrize(
-    ('pid', 'is_kept'),
-    [
-        (os.getpid(), True),
-        (2 ** 22 + 7, False),
-    ],
-)
+@pytest.mark.parametrize('is_kept', [True, False])
 @pytest.mark.parametrize('action', ['reset_browser_data', 'delete_profile'])
-async def test_live_chrome_lock_keeps_data(tmp_path: Path, pid: int, is_kept: bool, action: str):
-    """Живой Chrome другой программы держит папку: сброс и удаление отказывают, замок упавшего не мешает."""
+async def test_live_chrome_lock_keeps_data(tmp_path: Path, is_kept: bool, action: str):
+    """
+    Живой Chrome другой программы держит папку: сброс и удаление отказывают. Замок упавшего не мешает,
+    хотя номер его процесса уже у браузера другого профиля.
+    """
     manager = ProfileManager(tmp_path)
     profile = manager.store.save_profile(Profile(name='Shop'))
     browser_path = manager.store.determine_browser_path(profile)
     browser_path.mkdir(parents=True)
-    os.symlink(f'{socket.gethostname()}-{pid}', browser_path / 'SingletonLock')
-    if is_kept:
-        with pytest.raises(ProfileAlreadyRunningError, match='another program'):
+    open_path = browser_path if is_kept else tmp_path / 'other'
+    with run_program(f'--user-data-dir={open_path.resolve()}') as pid:
+        os.symlink(f'{socket.gethostname()}-{pid}', browser_path / 'SingletonLock')
+        if is_kept:
+            with pytest.raises(ProfileAlreadyRunningError, match='another program'):
+                await getattr(manager, action)(profile.profile_id)
+        else:
             await getattr(manager, action)(profile.profile_id)
-    else:
-        await getattr(manager, action)(profile.profile_id)
     assert browser_path.exists() is is_kept
 
 

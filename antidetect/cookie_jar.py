@@ -23,6 +23,7 @@ from antidetect.constants import (
     BROWSER_SHORT_TITLE_BY_KIND,
     CHECK_PROXY,
     CHROME_EPOCH_OFFSET_US,
+    COOKIE_ACCESS_QUERY,
     COOKIE_COUNT_QUERY,
     COOKIE_DOMAINS_QUERY,
     COOKIE_FILES,
@@ -643,6 +644,8 @@ class CookieJar:
                         target,
                         progress=partial(self._raise_if_locked, profile),
                     )
+                    with target:
+                        target.execute(COOKIE_ACCESS_QUERY)
 
         except sqlite3.OperationalError as error:
             # Chrome on Windows opens the file so that nobody else can.

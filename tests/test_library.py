@@ -6,7 +6,13 @@ from types import SimpleNamespace
 import pytest
 
 from antidetect.browser import ChromeSetup
-from antidetect.constants import DEVICE_TABLE, HOST_DEVICE, PC_PARTS_TABLE, REROUTE_S_BY_HOST
+from antidetect.constants import (
+    DEVICE_TABLE,
+    DISCRETE_GPU_PATTERN,
+    HOST_DEVICE,
+    PC_PARTS_TABLE,
+    REROUTE_S_BY_HOST,
+)
 from antidetect.device import DeviceCatalog
 from antidetect.history import ProfileHistory
 from antidetect.library import (
@@ -72,6 +78,19 @@ def test_new_profile_draws_seed_for_its_device(tmp_path: Path, monkeypatch: pyte
     assert [(draft.fingerprint_platform, draft.device, draft.browser) for draft in drafts] == [
         (FingerprintPlatform.WINDOWS, 'windows-rtx-3060', BrowserKind.ABS),
     ]
+
+
+def test_throwaway_on_server_has_built_in_graphics(linux_server: None):
+    """На сервере без видеокарты одноразовый профиль не называет себя мощной картой, а выбранный seed не меняется."""
+    for _ in range(20):
+        launch = LibraryLaunch(os='windows')
+        profile = launch.resolve_target().profile
+        launch.cleanup()
+        device = DeviceCatalog().determine_device(profile=profile, platform=FingerprintPlatform.WINDOWS)
+        assert not DISCRETE_GPU_PATTERN.search(device.gpu_renderer)
+    launch = LibraryLaunch(os='windows', seed=3)
+    assert launch.resolve_target().profile.seed == 3
+    launch.cleanup()
 
 
 def test_throwaway_profile_lives_in_temp_folder():
@@ -498,6 +517,22 @@ def test_impossible_new_ip_warns(tmp_path: Path, proxy: str | None, text: str):
     with pytest.warns(UserWarning, match=text) as caught:
         launch.resolve_target()
     assert 'pw' not in str(caught[0].message)
+
+
+def test_damaged_profile_file_is_named(tmp_path: Path):
+    """
+    profile.json не читается, и скрипт получает новый профиль с тем же именем и другим устройством.
+
+    Библиотека называет сломанный файл: иначе аккаунты увидят чужой компьютер, а скрипт промолчит.
+    """
+    saved = LibraryLaunch(profile='work', data_path=tmp_path).resolve_target().profile
+    profile_file = tmp_path / 'profiles' / saved.profile_id / 'profile.json'
+    profile_file.write_bytes(bytes(900))
+    launch = LibraryLaunch(profile='work', data_path=tmp_path)
+    with pytest.warns(UserWarning, match='work is a new profile') as caught:
+        target = launch.resolve_target()
+    assert target.profile.seed != saved.seed
+    assert str(profile_file) in str(caught[0].message)
 
 
 def test_throwaway_profiles_take_different_ports(tmp_path: Path):

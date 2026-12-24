@@ -2,8 +2,8 @@ import io
 
 from PIL import Image, ImageDraw, ImageFont
 
-from antidetect.ai.constants import PICTURE_SIDE
-from antidetect.ai.structures import Box, PageElement
+from antidetect.ai.constants import MOUSE_ARROW, MOUSE_COLOR, PICTURE_SIDE
+from antidetect.ai.structures import Box, MouseTrail, PageElement
 
 
 class PagePicture:
@@ -72,12 +72,45 @@ class PagePicture:
         self.draw.rectangle((x, y, x + width, y + self.number_height), fill='#d40078')
         self.draw.text((x + 2, y), text, fill='white', font=self.font)
 
-    def generate_page(self) -> bytes:
+    def _draw_mouse(self, trail: MouseTrail) -> Image.Image:
         """
-        Return the picture without the margin, as a JPEG for a person.
+        Return a copy of the picture with the way of the mouse, its presses and its arrow.
+        """
+        # Workaround: Pillow draws rough edges, a smaller copy of the layer has smooth ones.
+        zoom: int = 2
+        layer: Image.Image = Image.new('RGBA', (self.size[0] * zoom, self.size[1] * zoom))
+        draw: ImageDraw.ImageDraw = ImageDraw.Draw(layer)
+        points, presses = (
+            [(x * self.scale * zoom, y * self.scale * zoom) for x, y in places]
+            for places in (trail.points, trail.presses)
+        )
+        for color, edge in (('white', zoom), (MOUSE_COLOR, 0)):
+            width: int = 3 * zoom + 2 * edge
+            radius: int = 12 * zoom + edge
+            if len(points) > 1:
+                draw.line(points, fill=color, width=width, joint='curve')
+            for x, y in presses:
+                circle: Box = (x - radius, y - radius, x + radius, y + radius)
+                draw.ellipse(circle, outline=color, width=width)
+        if points:
+            left, top = points[-1]
+            arrow: list[tuple[float, float]] = [
+                (left + x * zoom, top + y * zoom)
+                for x, y in MOUSE_ARROW
+            ]
+            draw.polygon(arrow, fill='black', outline='white', width=2 * zoom)
+        layer = layer.resize(self.size)
+        image: Image.Image = self.image.copy()
+        image.paste(layer, mask=layer)
+
+        return image
+
+    def generate_page(self, trail: MouseTrail) -> bytes:
+        """
+        Return the picture without the margin and with the mouse, as a JPEG for a person.
         """
         output: io.BytesIO = io.BytesIO()
-        self.image.save(output, 'JPEG', quality=80)
+        self._draw_mouse(trail).save(output, 'JPEG', quality=80)
 
         return output.getvalue()
 

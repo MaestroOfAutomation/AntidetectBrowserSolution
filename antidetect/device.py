@@ -8,6 +8,7 @@ import sys
 from bisect import bisect_right
 from collections import Counter
 from itertools import accumulate
+from pathlib import Path
 
 from pydantic import JsonValue
 
@@ -24,6 +25,7 @@ from antidetect.constants import (
     DEVICE_PRESETS_BY_PLATFORM,
     DEVICE_SALT,
     DEVICE_TABLE,
+    DISCRETE_GPU_PATTERN,
     DISPLAY_SALT,
     DOCK_SALT,
     FINGERPRINT_PLATFORM_BY_SYSTEM,
@@ -59,6 +61,7 @@ from antidetect.structures import (
     DisplayCard,
     DisplayShare,
     FingerprintPlatform,
+    HostDisplay,
     MacBase,
     MediaNames,
     Profile,
@@ -128,6 +131,19 @@ class HostDevice:
             return os.sysconf('SC_NPROCESSORS_CONF')
 
         return os.cpu_count() or 1
+
+    @staticmethod
+    @functools.cache
+    def has_gpu() -> bool:
+        """
+        Check if Linux has a graphics card: '/dev/dri/renderD128', '/dev/nvidia0' in a container.
+        """
+        if sys.platform != 'linux':
+            return True
+
+        devices: Path = Path('/dev')
+
+        return any(devices.glob('dri/renderD*')) or any(devices.glob('nvidia[0-9]*'))
 
     @staticmethod
     @functools.cache
@@ -319,6 +335,50 @@ class HostDevice:
         return f'{rect.width:.0f}x{rect.height:.0f}'
 
     @staticmethod
+    def find_host_display() -> HostDisplay | None:
+        """
+        Find the display with the menu bar of this Mac as Chrome shows it to a page.
+        """
+        core_graphics: ctypes.CDLL = ctypes.CDLL(
+            '/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics',
+        )
+        core_graphics.CGDisplayBounds.restype = DisplayRect
+        core_graphics.CGDisplayCopyDisplayMode.restype = ctypes.c_void_p
+        core_graphics.CGDisplayCopyColorSpace.restype = ctypes.c_void_p
+        core_graphics.CGDisplayModeGetWidth.restype = ctypes.c_size_t
+        core_graphics.CGDisplayModeGetPixelWidth.restype = ctypes.c_size_t
+        core_graphics.CGDisplayModeGetRefreshRate.restype = ctypes.c_double
+        core_graphics.CGColorSpaceIsWideGamutRGB.restype = ctypes.c_bool
+        display_id: int = core_graphics.CGMainDisplayID()
+        rect: DisplayRect = core_graphics.CGDisplayBounds(display_id)
+        mode: ctypes.c_void_p = ctypes.c_void_p(
+            core_graphics.CGDisplayCopyDisplayMode(display_id),
+        )
+        # Trap: a process without a screen of its own, over ssh on a server, gets NULL.
+        if not mode.value:
+            return None
+
+        color_space: ctypes.c_void_p = ctypes.c_void_p(
+            core_graphics.CGDisplayCopyColorSpace(display_id),
+        )
+        width: int = core_graphics.CGDisplayModeGetWidth(mode)
+        pixel_width: int = core_graphics.CGDisplayModeGetPixelWidth(mode)
+        # Workaround: macOS says 0 Hz for the panels of some MacBooks, abs takes 1 and more.
+        refresh_rate: float = (
+            core_graphics.CGDisplayModeGetRefreshRate(mode)
+            or 60.0
+        )
+
+        return HostDisplay(
+            width=round(rect.width),
+            height=round(rect.height),
+            scale=pixel_width / width,
+            refresh_rate=round(refresh_rate),
+            is_built_in=bool(core_graphics.CGDisplayIsBuiltin(display_id)),
+            is_wide_gamut=core_graphics.CGColorSpaceIsWideGamutRGB(color_space),
+        )
+
+    @staticmethod
     def determine_menu_bar_height(display: str) -> int:
         """
         Return the height of the menu bar in this macOS: '1512x982' with a notch -> 33.
@@ -491,6 +551,13 @@ class DeviceCatalog:
         Check if a device is a Windows PC claimed on Windows.
         """
         return platform is FingerprintPlatform.WINDOWS and sys.platform == 'win32'
+
+    @staticmethod
+    def is_own_linux(platform: FingerprintPlatform | None) -> bool:
+        """
+        Check if a device is a Linux PC claimed on Linux.
+        """
+        return platform is FingerprintPlatform.LINUX and sys.platform == 'linux'
 
     @staticmethod
     def determine_generation(vendor: str, card_id: str) -> int | None:
@@ -818,9 +885,6 @@ class DeviceCatalog:
                 for pc in self.list_other_pcs()
             }
 
-        if platform is FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform):
-            return set()
-
         if platform in DEVICE_BASES_BY_PLATFORM:
             return {
                 (base.gpu_renderer, cpu.threads, memory_gb)
@@ -1113,8 +1177,11 @@ class DeviceCatalog:
 
             return not (device or self.is_pc_varied(profile))
 
+        if self.is_own_linux(platform):
+            return profile.device == HOST_DEVICE
+
         if not self._is_own_mac(platform):
-            return platform is FINGERPRINT_PLATFORM_BY_SYSTEM.get(sys.platform)
+            return False
 
         if profile.device_table < AXES_TABLE or profile.device == HOST_DEVICE:
             return True
@@ -1298,6 +1365,16 @@ class DeviceCatalog:
 
         return seed
 
+    @staticmethod
+    def _is_card_slow(hardware: DeviceTraits) -> bool:
+        """
+        Check if a device claims a discrete card on a server that draws WebGL on the processor.
+        """
+        # One heavy shader at 1280x720: 0.7 ms on an RTX 4060, 194 ms on four cores of a server.
+        is_discrete: bool = bool(DISCRETE_GPU_PATTERN.search(hardware[0]))
+
+        return is_discrete and not HostDevice.has_gpu()
+
     def draw_seed(
         self,
         profile: Profile,
@@ -1321,18 +1398,19 @@ class DeviceCatalog:
         counts: Counter[DeviceTraits] = Counter()
         for other in others:
             counts.update(self.determine_traits(other))
-        ranks: list[tuple[int, int, int]] = []
+        ranks: list[tuple[int, bool, int, int]] = []
         for hardware in self.list_hardware(platform):
             visitor: DeviceTraits = self._generate_visitor(
                 profile=profile,
                 platform=platform,
                 cores=hardware[1],
             )
-            ranks.append((counts[hardware], counts[visitor], 0))
+            is_slow: bool = self._is_card_slow(hardware)
+            ranks.append((counts[hardware], is_slow, counts[visitor], 0))
         if not ranks:
             return generate_seed()
 
-        lowest_rank: tuple[int, int, int] = min(ranks)
+        lowest_rank: tuple[int, bool, int, int] = min(ranks)
         best_seed: int = 0
         best_rank: tuple[int, ...] = ()
         # 'NVIDIA GeForce RTX 4060' with 12 threads and 8 GB on Linux comes once in 900 seeds.
@@ -1345,9 +1423,12 @@ class DeviceCatalog:
                 'device_table': DEVICE_TABLE,
                 'fingerprint_config': {},
             })
-            rank: tuple[int, ...] = tuple(
-                counts[traits]
-                for traits in self.determine_traits(draft)
+            traits: ShownTraits = self.determine_traits(draft)
+            rank: tuple[int, bool, int, int] = (
+                counts[traits.hardware],
+                self._is_card_slow(traits.hardware),
+                counts[traits.visitor],
+                counts[traits.look],
             )
             if not best_rank or rank < best_rank:
                 best_seed, best_rank = seed, rank
@@ -1536,13 +1617,45 @@ class DeviceCatalog:
 
         return keys
 
+    @staticmethod
+    def generate_host_display_keys(
+        display: HostDisplay,
+    ) -> dict[str, JsonValue]:
+        """
+        Generate the menu bar, scale, colors and refresh rate of the display of this Mac.
+        """
+        keys: dict[str, JsonValue] = {
+            'menu_bar_height': HostDevice.determine_menu_bar_height(
+                f'{display.width}x{display.height}',
+            ),
+            'force_device_scale_factor': display.scale,
+            'screen_refresh_rate': display.refresh_rate,
+            'color_depth': 30 if display.is_built_in else 24,
+            'color_gamut': 'p3' if display.is_wide_gamut else 'srgb',
+            'hdr': display.is_built_in,
+        }
+        if display.is_built_in:
+            keys['screen_label'] = MAC_PANEL_LABEL
+
+        return keys
+
+    @staticmethod
+    def is_screen_claimed(profile: Profile, headless: bool) -> bool:
+        """
+        Check if a profile of another Mac shows the screen of that Mac, its first start settles it.
+        """
+        if profile.claims_screen is None:
+            return headless
+
+        return profile.claims_screen
+
     def _generate_mac_keys(
         self,
         profile: Profile,
         headless: bool,
     ) -> dict[str, JsonValue]:
         """
-        Generate the macOS version, Dock, power, sound, camera and headless display of a Mac.
+        Generate the macOS version, Dock, power, sound, camera and claimed display of a Mac.
         """
         preset: DevicePreset = self.determine_device(
             profile=profile,
@@ -1554,7 +1667,11 @@ class DeviceCatalog:
             'battery': 'desktop',
             'media_devices': self._generate_mac_media_names(preset),
         }
-        if headless and 'screen_width' not in profile.fingerprint_config:
+        is_claimed: bool = self.is_screen_claimed(
+            profile=profile,
+            headless=headless,
+        )
+        if is_claimed and 'screen_width' not in profile.fingerprint_config:
             keys |= self._generate_mac_display_keys(preset)
 
         return keys
@@ -1590,9 +1707,14 @@ class DeviceCatalog:
             version = self.find_version(profile=profile, platform=platform)
         if version:
             keys['platform_version'] = version
-        # In a window Chrome draws text for the claimed scale, and the real display blurs it.
+        # In a window Chrome draws text for the claimed scale, and the real display blurs it. Xvfb
+        # has the scale 1, a laptop with Windows 1536 px wide has 1.25, and a MacBook has 2.
+        is_scaled: bool = headless or sys.platform == 'linux'
         is_own_screen: bool = 'screen_width' in profile.fingerprint_config
-        if headless and preset.screen_scale and not is_own_screen:
-            keys['force_device_scale_factor'] = preset.screen_scale
+        scale: float | None = preset.screen_scale
+        if preset.has_panel:
+            scale = scale or 2.0
+        if is_scaled and scale and not is_own_screen:
+            keys['force_device_scale_factor'] = scale
 
         return keys

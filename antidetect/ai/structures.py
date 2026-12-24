@@ -1,4 +1,5 @@
 import random
+from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from enum import StrEnum
 from pathlib import Path
@@ -252,6 +253,25 @@ class PageElement(NamedTuple):
         title: str = f'{self.role} "{self.name}"' if self.name else self.role
 
         return f'{title} ({self.placeholder})' if self.placeholder else title
+
+
+class Point(NamedTuple):
+    """
+    Place of the window in CSS pixels.
+    """
+    x: float
+    y: float
+
+
+@dataclass
+class MouseTrail:
+    """
+    Way of the mouse over a screenshot, up to the first turn of the wheel.
+    """
+    points: list[Point] = field(default_factory=list)
+    presses: list[Point] = field(default_factory=list)
+    is_drawn: bool = False
+    is_over: bool = False
 
 
 class ClickPoint(NamedTuple):

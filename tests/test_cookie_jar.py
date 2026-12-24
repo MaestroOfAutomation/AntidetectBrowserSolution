@@ -151,6 +151,18 @@ async def test_save_changes_one_file(manager: ProfileManager, folder: Path):
     assert not list_copies(manager)
 
 
+async def test_saved_cookies_count_as_used(manager: ProfileManager, folder: Path):
+    """
+    Cookie из Storage.setCookies ложится в файл с last_access_utc 0, такие Chrome при 3300 cookies выбрасывает первыми.
+
+    Без времени обращения второй файл на 2000 cookies вытеснял 900 из первого, и импорт об этом молчал.
+    """
+    await import_cookies(manager, make_cookie('lang', '.mail.example'))
+    with closing(sqlite3.connect(folder / OLD_FILE)) as connection:
+        rows = connection.execute('SELECT name, last_access_utc = creation_utc, last_access_utc FROM cookies').fetchall()
+    assert {name: is_new or used_at for name, is_new, used_at in rows} == {'sid': 2, 'cart': 2, 'lang': 1}
+
+
 @pytest.mark.parametrize(
     ('new_file', 'state', 'expected_state'),
     [

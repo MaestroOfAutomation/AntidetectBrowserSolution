@@ -9,6 +9,10 @@ A copy of the driver of patchright without the traces of automation that pages c
   it in the isolated world, and so does the element of an iframe that an action inside the iframe
   checks: the InjectedScript of Playwright no longer starts in the main world of the page, where
   its listeners and observers show up in the stacks of page hooks;
+- the driver sends no events of its own into the document, a page hears the events of every world:
+  '__playwright_mark_target__' before each action, '__playwright_global_listeners_check__' when the
+  page replaces its root element. The driver then sets its listeners again without that question.
+  The trace viewer no longer highlights the element of an action;
 - the driver leaves the service workers of sites alone: one with DevTools attached never stops when
   idle, a real one stops after 30 seconds. Service workers of extensions stay attached, but for
   those of Chrome itself: a script takes the one of its extension as context.service_workers[0];
@@ -75,6 +79,18 @@ INJECTION_LIST_USES = (
     'this._evaluateOnNewDocumentScripts = [];',
     'this._evaluateOnNewDocumentScripts = this._evaluateOnNewDocumentScripts.filter(',
     '[...pageDelegate._mainFrameSession._evaluateOnNewDocumentScripts]',
+)
+# Trap: the bundle keeps this script in a string, a line of it ends in the two characters '\\n'.
+EVENT_FIELDS = (
+    '{\\n      bubbles: true,\\n      cancelable: true,\\n      composed: true\\n'
+    '    });\\n'
+)
+MARK_TARGETS = (
+    f'    const resetEvent = new CustomEvent("__playwright_reset_targets__", {EVENT_FIELDS}'
+    '    this.document.dispatchEvent(resetEvent);\\n'
+    f'    const markEvent = new CustomEvent("__playwright_mark_target__", {EVENT_FIELDS}'
+    '    for (const element of markedElements)\\n'
+    '      element.dispatchEvent(markEvent);\\n'
 )
 AUTO_ATTACH = '{ autoAttach: true, waitForDebuggerOnStart: true, flatten: true }'
 AUTO_ATTACH_FILTERED = (
@@ -178,6 +194,17 @@ PATCHES: tuple[DriverPatch, ...] = (
     DriverPatch(
         old='_adoptBackendNodeId(backendNodeId, await parent.mainContext());',
         new='_adoptBackendNodeId(backendNodeId, await parent.utilityContext());',
+        count=1,
+    ),
+    DriverPatch(old=MARK_TARGETS, new='', count=1),
+    DriverPatch(
+        old='      this.window.dispatchEvent(new CustomEvent(customEventName));\\n',
+        new='',
+        count=1,
+    ),
+    DriverPatch(
+        old='          window.dispatchEvent(new CustomEvent(customEventName));\n',
+        new='',
         count=1,
     ),
     DriverPatch(

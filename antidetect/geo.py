@@ -1,5 +1,6 @@
 import asyncio
 import re
+import zoneinfo
 from ipaddress import ip_address
 from time import monotonic
 
@@ -149,6 +150,25 @@ class GeoLocator:
             return self._parse_ipinfo(payload)
 
         return self._parse_ip_api(payload)
+
+    @staticmethod
+    def _is_complete(geo: GeoInfo) -> bool:
+        """
+        Check if an answer has an IPv4 address with its country, coordinates and time zone.
+        """
+        address_version: int = ip_address(geo.ip).version
+        try:
+            zoneinfo.ZoneInfo(geo.timezone)
+
+        except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+            return False
+
+        return (
+            address_version == 4
+            and len(geo.country_code) == 2
+            and geo.latitude is not None
+            and geo.longitude is not None
+        )
 
     @staticmethod
     def _describe_failure(error: Exception) -> str:
@@ -356,7 +376,7 @@ class GeoLocator:
         """
         Fetch the exit IP through the proxy from the first geo source that answers, IPv4 first.
         """
-        ipv6_geo: GeoInfo | None = None
+        spare_geo: GeoInfo | None = None
         failures: list[str] = []
         refusals: list[str] = []
         failure_kind: ExitFailure = ExitFailure.DEAD
@@ -371,9 +391,10 @@ class GeoLocator:
                         source=source,
                         payload=payload,
                     )
+                    is_complete: bool = bool(geo) and self._is_complete(geo)
 
                 except PROXY_DOWN_ERRORS as error:
-                    if ipv6_geo:
+                    if spare_geo:
                         break
 
                     reason: str = self._describe_failure(error)
@@ -403,18 +424,17 @@ class GeoLocator:
 
                     continue
 
-                if geo and ip_address(geo.ip).version == 6:
-                    # ipwho.is has both addresses, the other sources only IPv4, as many sites.
-                    ipv6_geo = geo
-                    continue
-
-                if geo:
+                if is_complete:
                     return geo
 
-                failures.append(f'{source} refused the lookup')
+                if not geo:
+                    failures.append(f'{source} refused the lookup')
+                elif not spare_geo or geo.timezone:
+                    # ipwho.is has both addresses, the other sources only IPv4, as many sites.
+                    spare_geo = geo
 
-        if ipv6_geo:
-            return ipv6_geo
+        if spare_geo:
+            return spare_geo
 
         # A refusal of the proxy explains the failures of the other sources too.
         message: str = refusals[0] if refusals else '; '.join(dict.fromkeys(failures))

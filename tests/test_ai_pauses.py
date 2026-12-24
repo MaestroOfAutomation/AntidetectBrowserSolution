@@ -209,6 +209,7 @@ async def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
             detach=Mock(),
             catch_choosers=Mock(),
             release_choosers=Mock(),
+            mouse=AsyncMock(),
         )
 
     monkeypatch.setattr(ModelClient, '_post', lambda client, body: stand.answer(client=client, body=body))

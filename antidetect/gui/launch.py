@@ -6,6 +6,7 @@ from nicegui import ui
 
 from antidetect.ai.structures import AiRun
 from antidetect.browser import ChromeSetup
+from antidetect.display import VirtualDisplay
 from antidetect.geo import GeoLookupError
 from antidetect.gui.constants import (
     ABS_UNSUPPORTED_ERROR,
@@ -56,46 +57,9 @@ class ProfileStarter:
         self.questions: list[StartQuestion] = []
         self.is_asking: bool = False
 
-    def _find_screen_change(
-        self,
-        profile: Profile,
-        headless: HeadlessMode,
-    ) -> StartChange | None:
-        """
-        Find another screen than at the last start, a window has the one of this computer.
-        """
-        has_window: bool = headless is not True
-        if (
-                has_window is not profile.last_started_headless
-                or not self.store.is_fingerprint_seen(profile)
-        ):
-            return None
-
-        setup: ChromeSetup = ChromeSetup(self.store.settings)
-        screen: tuple[int, int] | None = setup.determine_headless_screen(
-            profile,
-        )
-        if not screen:
-            return None
-
-        size: str = f'{screen[0]} × {screen[1]}'
-        if has_window:
-            return StartChange(
-                risk=StartRisk.WINDOW,
-                now='The screen of this computer',
-                before=f'one of {size}',
-            )
-
-        return StartChange(
-            risk=StartRisk.NO_WINDOW,
-            now=f'A screen of {size}',
-            before='the one of this computer',
-        )
-
     def _find_change(
         self,
         profile: Profile,
-        headless: HeadlessMode,
         agreed_risks: Set[StartRisk],
     ) -> StartChange | None:
         """
@@ -106,22 +70,17 @@ class ProfileStarter:
 
         known_geo: GeoInfo | None = self.state.manager.find_known_geo(profile)
         if (
-                known_geo
-                and not profile.proxy_id
-                and StartRisk.OWN_IP not in agreed_risks
+                not known_geo
+                or profile.proxy_id
+                or StartRisk.OWN_IP in agreed_risks
         ):
-            return StartChange(
-                risk=StartRisk.OWN_IP,
-                now=OWN_IP_PLACE,
-                before=Formatter.place(known_geo),
-            )
+            return None
 
-        change: StartChange | None = self._find_screen_change(
-            profile=profile,
-            headless=headless,
+        return StartChange(
+            risk=StartRisk.OWN_IP,
+            now=OWN_IP_PLACE,
+            before=Formatter.place(known_geo),
         )
-
-        return None if change and change.risk in agreed_risks else change
 
     async def _wait_for_browser(self, profile: Profile) -> bool:
         """
@@ -176,7 +135,10 @@ class ProfileStarter:
             return False
 
         if session.display:
-            return 'virtual'
+            # A window of the server is virtual by itself and keeps the guard of its IP.
+            is_server: bool = VirtualDisplay.determine_mode(headless=False) == 'virtual'
+
+            return False if is_server else 'virtual'
 
         return (
             session.plan.headless
@@ -417,7 +379,6 @@ class ProfileStarter:
         for profile_id in profile_ids:
             change: StartChange | None = self._find_change(
                 profile=self.store.get_profile(profile_id),
-                headless=headless,
                 agreed_risks=agreed_risks,
             )
             if change:

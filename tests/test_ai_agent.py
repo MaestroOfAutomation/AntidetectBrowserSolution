@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import io
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ import pytest
 from patchright.async_api import (
     Error as PlaywrightError,
 )
+from PIL import Image
 
 from antidetect.ai.actions import ActionError, ActionRunner
 from antidetect.ai.agent import Agent, RefusedError
@@ -20,6 +22,8 @@ from antidetect.ai.constants import (
     START_ANSWERS,
 )
 from antidetect.ai.model import ModelError
+from antidetect.ai.mouse_watch import MouseWatch
+from antidetect.ai.picture import PagePicture
 from antidetect.ai.press_book import Press
 from antidetect.ai.run_queue import RunQueue
 from antidetect.ai.secret_guard import SecretGuard
@@ -243,6 +247,38 @@ async def test_only_address_of_task_opens_at_once(tmp_path: Path, done_actions, 
     done_actions.clear()
     await make_agent(tmp_path, views=[empty], model=StubModel([DONE]), run=run).work()
     assert not done_actions
+
+
+async def test_step_shows_way_of_mouse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """После каждого действия снимок шага рисуется заново с путём мыши: у него новый адрес, старого файла нет."""
+    output = io.BytesIO()
+    Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
+    agent = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=StubModel([LOG_IN, DONE]))
+    mouse = agent.reader.mouse = MouseWatch(None)
+    read_page = agent.reader.read
+    names: list[str] = []
+
+    async def read() -> tuple[PageView, PagePicture]:
+        view, _ = await read_page()
+        mouse.start_trail()
+
+        return view, PagePicture(screenshot=output.getvalue(), width=1000.0, height=800.0)
+
+    async def run(runner: ActionRunner, action: AgentAction, view: PageView) -> str:
+        names.append(agent.run.entries[1].picture)
+        # Во втором поле курсор уже стоит, мышь не двигается.
+        if len(names) != 2:
+            mouse.move(100.0 * len(names), 100.0)
+
+        return 'ok'
+
+    monkeypatch.setattr(agent.reader, 'read', read)
+    monkeypatch.setattr(ActionRunner, 'run', run)
+    await agent.work()
+    assert names == ['001.jpg', '001.1.jpg', '001.1.jpg']
+    pictures = [entry.picture for entry in agent.run.entries if entry.picture]
+    assert pictures == ['001.3.jpg', '004.jpg']
+    assert sorted(path.name for path in agent.run_folder.glob('*.jpg')) == pictures
 
 
 async def test_password_never_reaches_the_model(tmp_path: Path, done_actions: list[AgentAction]):
@@ -719,6 +755,20 @@ async def test_experience_helps_other_tasks(tmp_path: Path, done_actions: list[A
     )
     await other.work()
     assert 'A banner opens first' in model.questions[0]
+
+
+@pytest.mark.parametrize('damage', ['record', 'end'])
+def test_new_note_keeps_damaged_file(tmp_path: Path, damage: str):
+    """Файл заметок не прочёлся целиком: новая заметка не стирает остальные, старый файл остаётся рядом."""
+    path = tmp_path / 'sites.json'
+    for name in ('shop', 'bank', 'mail'):
+        SiteBook(path).save(host=f'{name}.example', text='Кнопка входа справа')
+    text = path.read_text(encoding='utf-8')
+    text = text.replace('"host": "bank.example"', '"host": null') if damage == 'record' else text[:-9]
+    path.write_text(text, encoding='utf-8')
+    SiteBook(path).save(host='news.example', text='Сначала закрыть окно')
+    assert [kept.read_text(encoding='utf-8') for kept in tmp_path.glob('sites.json.broken-*')] == [text]
+    assert SiteBook(path).find_text('news.example') == 'Сначала закрыть окно'
 
 
 async def test_page_waits_for_answer_about_ip(tmp_path: Path, done_actions: list[AgentAction]):

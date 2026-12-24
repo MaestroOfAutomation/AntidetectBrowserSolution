@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import re
 from datetime import UTC, datetime
 from xml.etree import ElementTree
 from zipfile import ZipFile
@@ -103,6 +104,14 @@ def test_formula_of_page_is_quoted(file_format: ResultFormat, has_quote: bool):
     text = table.generate_text(choice)
     assert ("'=HYPERLINK(" in text) is has_quote
     assert "'+44" not in text
+
+
+@pytest.mark.parametrize('file_format', [ResultFormat.CSV, ResultFormat.EXCEL])
+def test_password_stays_as_site_got_it(file_format: ResultFormat):
+    """С '-' начинается каждый 47-й пароль приложения. Апостроф от формул перед ним, и вход по файлу не удаётся."""
+    run = make_run(text_by_name={'user': '@ann', 'password': '-4i2mA.#2IM6o#'})
+    text = ResultTable([run]).generate_text(ResultChoice(columns=['user', 'password'], file_format=file_format))
+    assert re.split(r'[,\t]', text.splitlines()[1]) == ['@ann', '-4i2mA.#2IM6o#']
 
 
 def test_excel_keeps_texts_as_texts():

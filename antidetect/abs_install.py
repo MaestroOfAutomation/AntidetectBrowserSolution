@@ -159,7 +159,7 @@ class AbsInstallation:
     @staticmethod
     def determine_app_path(build_path: Path) -> Path:
         """
-        Return the app of a build: its abs.app on macOS, the folder with chrome.exe on Windows.
+        Return the abs.app of a build on macOS, the folder of its program on Windows and Linux.
         """
         return build_path / ABS_APP_DIR if sys.platform == 'darwin' else build_path
 
@@ -404,7 +404,7 @@ class AbsInstallation:
     def _determine_libraries_path(app_path: Path) -> Path:
         """
         Return the folder with the parts of Google Chrome, 'Libraries' of the abs framework on macOS
-        and the app itself on Windows.
+        and the app itself elsewhere.
         """
         if sys.platform != 'darwin':
             return app_path
@@ -471,15 +471,31 @@ class AbsInstallation:
 
         return newest_path / WIDEVINE_DIR
 
-    def _add_windows_parts(
+    @staticmethod
+    def _find_linux_widevine(chrome_path: str) -> Path | None:
+        """
+        Return the Widevine folder of Google Chrome on Linux: '/usr/bin/google-chrome' ->
+        '/opt/google/chrome/WidevineCdm'.
+        """
+        widevine_path: Path = Path(chrome_path).resolve().parent / WIDEVINE_DIR
+        if not (widevine_path / 'manifest.json').is_file():
+            return None
+
+        return widevine_path
+
+    def _add_widevine(
         self,
         app_path: Path,
         chrome_path: str,
     ) -> GoogleParts:
         """
-        Copy Widevine of Google Chrome beside the chrome.exe of abs.
+        Copy Widevine of Google Chrome beside the program of abs on Windows and Linux.
         """
-        widevine_path: Path | None = self._find_windows_widevine(chrome_path)
+        widevine_path: Path | None = (
+            self._find_windows_widevine(chrome_path)
+            if sys.platform == 'win32'
+            else self._find_linux_widevine(chrome_path)
+        )
         if widevine_path:
             shutil.copytree(
                 widevine_path,
@@ -514,8 +530,8 @@ class AbsInstallation:
         Copy Widevine of Google Chrome into abs, on macOS also copy the on-device model library and
         sign abs.app.
         """
-        if sys.platform == 'win32':
-            return self._add_windows_parts(
+        if sys.platform != 'darwin':
+            return self._add_widevine(
                 app_path=app_path,
                 chrome_path=chrome_path,
             )

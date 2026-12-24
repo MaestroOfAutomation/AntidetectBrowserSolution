@@ -382,6 +382,7 @@ class FingerprintActions:
             'device_table': profile.device_table,
             'device': profile.device,
             'fingerprint_config': profile.fingerprint_config,
+            'claims_screen': profile.claims_screen,
             'old_fingerprint': profile.old_fingerprint,
         }
 

@@ -420,8 +420,6 @@ OLD_ABS_TITLE = 'Runs on abs {old_version}, {new_version} is installed.'
 RISK_TITLE_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: 'Start {subject} without a proxy?',
     StartRisk.COUNTRY: 'Start {subject} from another country?',
-    StartRisk.NO_WINDOW: 'Start {subject} without a window?',
-    StartRisk.WINDOW: 'Start {subject} in a window?',
 }
 RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: (
@@ -431,8 +429,6 @@ RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
     StartRisk.COUNTRY: (
         'Sites can ask to log in again. If you did not change the proxy, cancel and check it.'
     ),
-    StartRisk.NO_WINDOW: 'Sites can take it for a new device. Use one way for one account.',
-    StartRisk.WINDOW: 'Sites can take it for a new device. Use one way for one account.',
 }
 OWN_IP_PLACE = 'Your own IP and location'
 WINDOW_NEEDED_TEXT = (
@@ -590,6 +586,9 @@ CHECK_GOOD_TEXT = (
     'A page sees the device and the place of this profile. A site also judges the IP and what you '
     'do there.'
 )
+BROKEN_FILES_TEXT = (
+    'Damaged files did not load: {names}. An older copy can be in backups of the data folder.'
+)
 OLD_LOGS_TEXT = 'Old logs can hold proxy passwords.'
 OLD_LOGS_CONFIRM_TEXT = (
     'Versions before 3.0 could write proxy passwords there. Change these passwords if you sent a '
@@ -660,8 +659,8 @@ CDP_ADDRESS_HINT = (
 CONNECT_STOP_TEXT = 'The profile is open now without a CDP port. Stop it before you connect.'
 CONNECT_TOKEN_TEXT = 'This app has a token: set ANTIDETECT_TOKEN before you run the script.'
 NO_WINDOW_TEXT = (
-    "In a window sites see the screen of this computer, without one the profile's own. Use one way "
-    'for one account.'
+    'In a window sites see the screen of this computer, without one a drawn screen. Use one way '
+    'for one account, or abs: it shows one screen in both.'
 )
 EXAMPLE_HOST = '127.0.0.1:8188'
 EXAMPLE_PROFILE = 'shop-1'
@@ -761,7 +760,9 @@ RENEW_USED_TEXT = (
     'the new one by the cookies or the IP. For an account that works, better leave the device as '
     'it is. You can bring the old one back here later, unless you delete the cookies.'
 )
-RENEW_DELETED_TEXT = 'Deleted cookies and logins do not come back.'
+RENEW_DELETED_TEXT = (
+    'Deleted cookies and logins do not come back, nor does what extensions keep, such as a wallet.'
+)
 RENEW_RUNNING_TEXT = 'Deleting them closes a running browser.'
 OLD_FINGERPRINT_TEXT = 'Sites saw another fingerprint of this profile before.'
 RENEW_NOTHING_TEXT = 'Sites see no change: the fingerprint keys of the profile turn it off.'
@@ -778,11 +779,17 @@ RENEW_MAC_TEXT = (
     'another model in the profile.'
 )
 RESET_TEXT = (
-    'Cookies, logins, visited pages and saved tabs are deleted. '
-    'Settings, proxy, tags and history stay.'
+    'Cookies, logins, visited pages, saved tabs and what extensions keep, such as a wallet, are '
+    'deleted. Settings, proxy, tags and history stay.'
 )
-DELETE_TEXT = 'Their cookies and logins are deleted from this computer. There is no undo.'
-DELETE_ONE_TEXT = 'Its cookies and logins are deleted from this computer. There is no undo.'
+DELETE_TEXT = (
+    'Their cookies, logins and what extensions keep, such as a wallet, are deleted from this '
+    'computer. There is no undo.'
+)
+DELETE_ONE_TEXT = (
+    'Its cookies, logins and what extensions keep, such as a wallet, are deleted from this '
+    'computer. There is no undo.'
+)
 LEGACY_FOLDER_TEXT = 'The 1.x folder stays on disk, the profile gets a new empty one.'
 LEAN_HINT = 'About a fifth less with many tabs of one site.'
 WEBRTC_TITLE_BY_POLICY: dict[WebRtcPolicy, str] = {

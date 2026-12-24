@@ -16,14 +16,18 @@ from antidetect.browser import (
     FingerprintConfigError,
     OpenInContainerError,
 )
+from antidetect.constants import CHECK_PROXY
 from antidetect.display import VirtualDisplay
 from antidetect.driver import DriverPatcher
+from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.launcher import LAUNCH_ERRORS, Launcher
 from antidetect.library import LaunchTarget, LoopThread
+from antidetect.profile_check import KnownLocation
 from antidetect.relay import RelayError
 from antidetect.store import Store
 from antidetect.structures import (
     BrowserKind,
+    GeoInfo,
     HeadlessDisplay,
     LaunchPlan,
     Profile,
@@ -292,14 +296,72 @@ async def test_relay_serves_profile_with_one_ip(
         session.loop_thread.stop()
 
 
+async def test_closed_profile_opens_without_place():
+    """Cookies закрытого профиля и «Check» открывают копию без сети: места выхода нет, и запуск из-за пояса не отказывает."""
+    launcher = Launcher(Settings())
+    launcher.locator = KnownLocation(None)
+    check = await launcher.check_location(proxy=CHECK_PROXY, last_geo=None)
+    assert check.is_ok
+    assert check.geo is None
+
+
+@pytest.mark.parametrize('is_async', [True, False])
+@pytest.mark.parametrize(('is_proxy_ok', 'timezone', 'failure'), [
+    (True, None, GeoLookupError),
+    (True, 'Europe/Berlin', RelayError),
+    # Прокси не отвечает, а пояса нет и в месте, которое сохранил прошлый запуск.
+    (False, None, GeoLookupError),
+])
+async def test_start_without_timezone_of_exit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    is_async: bool,
+    is_proxy_ok: bool,
+    timezone: str | None,
+    failure: type[Exception],
+):
+    """Пояса выхода никто не знает: профиль без своего пояса не открывается, иначе сайт увидит пояс компьютера."""
+    geo = GeoInfo(ip='203.0.113.7', country_code='DE', timezone='')
+    check = ProxyCheck(is_ok=is_proxy_ok, geo=geo if is_proxy_ok else None)
+    monkeypatch.setattr(GeoLocator, 'check_proxy', AsyncMock(return_value=check))
+    monkeypatch.setattr(Launcher, 'find_resolver', AsyncMock(side_effect=RelayError('The start goes on')))
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
+    target = LaunchTarget(
+        profile=Profile(name='Shop', browser=BrowserKind.CHROMIUM, timezone=timezone),
+        user_data_dir=tmp_path,
+        proxy=Proxy(scheme='http', host='203.0.113.7', port=8080, username='bob', password='secret'),
+        last_geo=geo,
+        extension_paths=[],
+        keeps_ip=False,
+    )
+    if is_async:
+        launch = Launcher(Settings()).launch(**target._asdict(), headless=True, cdp=False)
+    else:
+        session = Antidetect(browser='chromium', user_data_dir=tmp_path)
+        session.loop_thread = LoopThread()
+        session.loop_thread.start()
+        launch = asyncio.to_thread(session._prepare_plan, setup=ChromeSetup(Settings()), target=target)
+    with pytest.raises(failure) as error:
+        await launch
+    if failure is GeoLookupError:
+        assert str(error.value) == (
+            'Proxy http://bob:***@203.0.113.7:8080 does not work: '
+            'no service knows the time zone of its IP, set one in the profile'
+        )
+    if not is_async:
+        session.loop_thread.stop()
+
+
 @pytest.mark.parametrize('is_async', [True, False])
 @pytest.mark.parametrize('output', [
     "Chromium sandboxing failed!\nTo avoid the sandboxing issue, use 'chromiumSandbox: false' option",
     '[7:7:1222/161607.1:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:130] No usable sandbox! If you are running',
     'Failed to move to new namespace: PID namespaces supported, Network namespace supported, but failed: errno = Operation not permitted',
+    'The SUID sandbox helper binary was found, but is not configured correctly.',
 ])
+@pytest.mark.parametrize(('browser', 'advice'), [('chromium', 'let the browser make its sandbox.*Google Chrome'), ('abs', 'let abs make its sandbox.*#install-on-linux')])
 async def test_forbidden_sandbox_explained(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool, output: str,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool, output: str, browser: str, advice: str,
 ):
     """Ubuntu и Docker не дают Chromium песочницу. Совет драйвера, поменять опцию patchright, пользователю не выполнить."""
     playwright = MagicMock(stop=AsyncMock() if is_async else MagicMock())
@@ -310,8 +372,8 @@ async def test_forbidden_sandbox_explained(
     monkeypatch.setattr('antidetect.library.sync_playwright', lambda: MagicMock(start=MagicMock(return_value=playwright)))
     monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
     library = AsyncAntidetect if is_async else Antidetect
-    session = library(browser='chromium', user_data_dir=tmp_path)
-    with pytest.raises(PlaywrightError, match='^This system does not let the browser make its sandbox.*ANTIDETECT_NO_SANDBOX=1$'):
+    session = library(browser=browser, user_data_dir=tmp_path)
+    with pytest.raises(PlaywrightError, match=f'^This system does not {advice}.*ANTIDETECT_NO_SANDBOX=1$'):
         await (session.__aenter__() if is_async else asyncio.to_thread(session.__enter__))
 
 
@@ -388,11 +450,14 @@ async def test_lost_first_tab_stops_driver(tmp_path: Path, monkeypatch: pytest.M
 
 
 @pytest.mark.parametrize(
-    ('browser', 'headless', 'replaced'),
+    ('browser', 'headless', 'has_sandbox', 'replaced'),
     [
-        (BrowserKind.CHROME, False, 1),
-        (BrowserKind.CHROME, True, 0),
-        (BrowserKind.CHROMIUM, False, 0),
+        (BrowserKind.CHROME, False, True, 1),
+        (BrowserKind.CHROME, True, False, 0),
+        (BrowserKind.CHROMIUM, False, False, 0),
+        (BrowserKind.ABS, False, True, 0),
+        (BrowserKind.ABS, False, False, 1),
+        (BrowserKind.ABS, True, False, 0),
     ],
 )
 async def test_tab_with_bar_replaced(
@@ -400,15 +465,17 @@ async def test_tab_with_bar_replaced(
     monkeypatch: pytest.MonkeyPatch,
     browser: BrowserKind,
     headless: bool,
+    has_sandbox: bool,
     replaced: int,
 ):
-    """Плашка о ключе забирает у страниц первой вкладки 56 точек высоты."""
+    """Плашка о ключе забирает у страниц первой вкладки 56 точек высоты. У abs она есть только в Docker, где Chrome работает без песочницы."""
     context = AsyncMock()
     playwright = FakePlaywright()
     playwright.launch_persistent_context = AsyncMock(return_value=context)
     replace_first_tab = AsyncMock()
     monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: playwright)
     monkeypatch.setattr(Launcher, '_replace_first_tab', replace_first_tab)
+    monkeypatch.setattr(ChromeSetup, 'is_sandbox_allowed', staticmethod(lambda: has_sandbox))
     plan = make_plan(tmp_path, browser=browser, headless=headless)
     options = {'focus_control': False}
     assert await Launcher(Settings())._launch_context(plan=plan, options=options) == (playwright, context)

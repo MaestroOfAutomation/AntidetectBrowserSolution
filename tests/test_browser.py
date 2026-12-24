@@ -32,13 +32,14 @@ from antidetect.constants import (
     CHROME_PATHS_BY_PLATFORM,
     DEVICE_BASES_BY_PLATFORM,
     DEVICE_TABLE,
+    DISPLAY_NUMBERS,
     DRIVER_FEATURE,
     MEDIA_NAMES_BY_FORM,
     NO_SANDBOX_ENV,
 )
 from antidetect.cookies import CC_ENCRYPT, CookieConverter
 from antidetect.device import DeviceCatalog, HostDevice
-from antidetect.display import ClientHintsReader, DisplayPicker, VirtualDisplay
+from antidetect.display import ClientHintsReader, DisplayPicker, VirtualDisplay, VirtualDisplayError
 from antidetect.driver import DriverPatcher
 from antidetect.structures import (
     AbsBuild,
@@ -54,7 +55,7 @@ from antidetect.structures import (
     WebRtcPolicy,
 )
 from antidetect.windows import WindowsIdentity
-from tests.conftest import WindowsVersion
+from tests.conftest import WindowsVersion, run_program
 
 BERLIN = GeoInfo(ip='203.0.113.10', country_code='DE', timezone='Europe/Berlin', latitude=52.52, longitude=13.4)
 EXTENSIONS_FEATURE = 'DisableDisableExtensionsExceptCommandLineSwitch'
@@ -187,7 +188,7 @@ def test_comma_keeps_extension_out_of_switch(tmp_path: Path, browser: BrowserKin
 )
 def test_person_extensions_keep_working(tmp_path: Path, file_name: str, record: dict, has_switch: bool):
     """В профиле есть расширения из Chrome Web Store или «Load unpacked»: ключ Google Chrome выключил бы их, поэтому папки грузит DevTools. Его прошлые расширения и поставленные самим Chrome не в счёт."""
-    write_browser_files(tmp_path, 'Local State', 'Default/Preferences')
+    write_browser_files(tmp_path, 'Last Version', 'Default/Preferences')
     preferences = {'extensions': {'settings': {'mdhk': record}}}
     (tmp_path / 'Default' / file_name).write_text(json.dumps(preferences), encoding='utf-8')
     plan = make_plan(tmp_path, Profile(name='Shop'), extension_paths=['/ext/a'])
@@ -242,7 +243,7 @@ def test_lean_profile_shares_processes(tmp_path: Path):
     first_args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, lean))
     assert '--process-per-site' in first_args
     assert '--disable-default-apps' in first_args
-    write_browser_files(tmp_path, 'Local State', 'Default/Preferences')
+    write_browser_files(tmp_path, 'Last Version', 'Default/Preferences')
     later_args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, lean))
     assert '--process-per-site' in later_args
     assert '--disable-default-apps' not in later_args
@@ -596,17 +597,19 @@ def test_media_follow_system(tmp_path: Path):
     assert [options[name] for name in names] == ['null'] * 4
 
 
-@pytest.mark.parametrize(('headless', 'cdp', 'real_focus', 'expected'), [
-    (True, False, None, True),
-    (False, False, None, False),
-    (True, True, None, False),
-    (True, False, False, False),
-    (False, True, True, True),
+@pytest.mark.parametrize(('headless', 'is_virtual', 'cdp', 'real_focus', 'expected'), [
+    (True, False, False, None, True),
+    (False, False, False, None, False),
+    (False, True, False, None, True),
+    (True, False, True, None, False),
+    (False, True, True, None, False),
+    (True, False, False, False, False),
+    (False, False, True, True, True),
 ])
 def test_real_focus_turns_focus_emulation_off(
-    tmp_path: Path, headless: bool, cdp: bool, real_focus: bool | None, expected: bool,
+    tmp_path: Path, headless: bool, is_virtual: bool, cdp: bool, real_focus: bool | None, expected: bool,
 ):
-    """Без окна и порта CDP фокус настоящий по умолчанию, иначе остаётся эмуляция; real_focus задаёт его явно."""
+    """Без окна или на своём Xvfb, но без порта CDP, фокус настоящий, если real_focus не задаёт его явно."""
     plan = ChromeSetup(Settings()).generate_plan(
         profile=Profile(name='Shop'),
         user_data_dir=tmp_path,
@@ -617,6 +620,7 @@ def test_real_focus_turns_focus_emulation_off(
         cdp=cdp,
         extension_paths=[],
         real_focus=real_focus,
+        is_virtual=is_virtual,
     )
     assert ChromeSetup(Settings()).generate_options(plan)['focus_control'] is expected
 
@@ -637,6 +641,34 @@ def test_chromium_starts_with_its_channel(tmp_path: Path):
     """Chromium идёт с channel='chromium': без него headless запускает chrome-headless-shell, старый headless."""
     plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.CHROMIUM))
     assert ChromeSetup(Settings()).generate_options(plan)['channel'] == 'chromium'
+
+
+@pytest.mark.parametrize(
+    ('system', 'browser', 'platform', 'web_preferences'),
+    [
+        ('linux', BrowserKind.ABS, FingerprintPlatform.WINDOWS, {'encrypted_media_enabled': False}),
+        ('linux', BrowserKind.ABS, FingerprintPlatform.MACOS, {'encrypted_media_enabled': False}),
+        ('linux', BrowserKind.ABS, FingerprintPlatform.LINUX, None),
+        ('linux', BrowserKind.CHROME, None, None),
+        ('darwin', BrowserKind.ABS, FingerprintPlatform.WINDOWS, None),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.LINUX, None),
+    ],
+)
+def test_widevine_names_no_other_system(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    system: str,
+    browser: BrowserKind,
+    platform: FingerprintPlatform | None,
+    web_preferences: dict[str, bool] | None,
+):
+    """Widevine на Linux открыто пишет странице «Linux»: профилю другой системы сайты с ним не работают."""
+    profile = Profile(name='Shop', browser=browser, fingerprint_seed=5, fingerprint_platform=platform)
+    plan = make_plan(tmp_path, profile)
+    monkeypatch.setattr(sys, 'platform', system)
+    ChromeSetup(Settings()).write_preferences(plan)
+    preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
+    assert preferences.get('webkit', {}).get('webprefs') == web_preferences
 
 
 def test_preferences_keep_unknown_keys(tmp_path: Path):
@@ -733,6 +765,14 @@ def test_first_window_place(
     assert (placement['left'], placement['top']) == origin
 
 
+@pytest.mark.parametrize(('platform', 'left'), [(FingerprintPlatform.WINDOWS, 18), (FingerprintPlatform.LINUX, 10)])
+def test_first_window_place_on_linux(tmp_path: Path, linux_server: None, platform: FingerprintPlatform, left: int):
+    """abs вычитает из места окна Windows невидимую рамку 8 px: сайт видел бы screenX 2, а у Chrome на Windows там 10."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=5, fingerprint_platform=platform, window_width=900, window_height=600)
+    placement = write_placement(make_plan(tmp_path, profile))
+    assert (placement['left'], placement['top']) == (left, 10)
+
+
 @pytest.mark.parametrize('platform', [FingerprintPlatform.WINDOWS, FingerprintPlatform.LINUX])
 def test_first_window_place_of_other_system(tmp_path: Path, host_mac: Callable, platform: FingerprintPlatform):
     """На Маке место 10, 10 занято строкой меню: окно Windows и Linux у каждого профиля стоит по-своему."""
@@ -741,8 +781,8 @@ def test_first_window_place_of_other_system(tmp_path: Path, host_mac: Callable, 
     for seed in range(20):
         profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, fingerprint_platform=platform, window_width=900, window_height=600)
         plan = make_plan(tmp_path, profile)
-        left, top = ChromeSetup.determine_window_origin(plan)
-        assert (left, top) == ChromeSetup.determine_window_origin(plan)
+        left, top = ChromeSetup(Settings()).determine_window_origin(plan)
+        assert (left, top) == ChromeSetup(Settings()).determine_window_origin(plan)
         assert 10 <= left <= min(plan.screen[0], 1512) - 900
         assert 33 <= top <= min(plan.screen[1], 982) - 600
         places.add((left, top))
@@ -782,12 +822,12 @@ def test_saved_window_fits_display(tmp_path: Path, browser: BrowserKind, work_ar
     [
         ([], True),
         (['Local State'], True),
-        (['Default/Preferences'], True),
-        (['Local State', 'Default/Preferences'], False),
+        (['Local State', 'Default/Preferences'], True),
+        (['Local State', 'Default/Preferences', 'Last Version'], False),
     ],
 )
 def test_window_size_seeded_once(tmp_path: Path, file_names: list[str], is_first_start: bool):
-    """Размер окна берётся по зерну при первом запуске, потом Chrome помнит его сам. Импорт cookies кладёт только Local State, сорвавшийся запуск — только Preferences: браузер там ещё не работал."""
+    """Размер окна берётся по зерну при первом запуске, потом Chrome помнит его сам. Импорт cookies кладёт Local State, сорвавшийся запуск ещё и Preferences: браузер там не работал."""
     write_browser_files(tmp_path, *file_names)
     profile = Profile(name='Shop', seed=7)
     plan = make_plan(tmp_path, profile)
@@ -812,6 +852,7 @@ def test_abs_starts_with_identity_file(tmp_path: Path):
     assert '--allow-legacy-extension-manifests' in options['args']
 
 
+@pytest.mark.parametrize('has_sandbox', [True, False])
 @pytest.mark.parametrize(
     ('fingerprint_config', 'has_test_type'),
     [
@@ -824,22 +865,16 @@ def test_abs_starts_with_identity_file(tmp_path: Path):
 def test_abs_seed_drops_test_type(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    has_sandbox: bool,
     fingerprint_config: dict,
     has_test_type: bool,
 ):
-    """abs с зерном сам держит navigator.webdriver ложным: без --test-type у него остаются голоса Google, без зерна — как Chrome."""
-    monkeypatch.delenv(NO_SANDBOX_ENV, raising=False)
+    """abs с зерном сам держит navigator.webdriver ложным: без --test-type у него остаются голоса Google, и в Docker без песочницы тоже. Без зерна — как Chromium."""
+    monkeypatch.setattr(ChromeSetup, 'is_sandbox_allowed', staticmethod(lambda: has_sandbox))
     profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_config=fingerprint_config)
     options = ChromeSetup(Settings()).generate_options(make_plan(tmp_path, profile))
     assert ('--test-type' in options['args']) is has_test_type
     assert ('--disable-blink-features=AutomationControlled' in options['ignore_default_args']) is not has_test_type
-
-
-def test_abs_without_sandbox_keeps_test_type(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Без песочницы patchright передаёт --no-sandbox, плашку о нём прячет только --test-type."""
-    monkeypatch.setenv(NO_SANDBOX_ENV, '1')
-    profile = Profile(name='Shop', browser=BrowserKind.ABS)
-    assert '--test-type' in ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile))
 
 
 def test_abs_missing_binary_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -1054,6 +1089,109 @@ def test_abs_claims_other_mac(tmp_path: Path, host_mac: Callable, platform: Fing
         assert plan.screen == (fingerprint['screen_width'], fingerprint['screen_height'])
 
 
+@pytest.mark.parametrize('headless', [True, False])
+def test_mac_keeps_screen_of_first_start(tmp_path: Path, host_mac: Callable, headless: bool):
+    """Сайты видели профиль без окна: в окне у него тот же экран другого Мака, а не монитор компьютера."""
+    host_mac(display='2560x1440', is_built_in=False)
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=5, claims_screen=True)
+    first = make_plan(tmp_path, profile.model_copy(update={'claims_screen': None}), headless=True)
+    plan = make_plan(tmp_path, profile, headless=headless)
+    setup = ChromeSetup(Settings())
+    assert setup.generate_fingerprint(plan) == setup.generate_fingerprint(first)
+    assert (plan.screen, plan.window) == (first.screen, first.window)
+
+
+@pytest.mark.parametrize(
+    ('display', 'is_built_in', 'expected'),
+    [
+        ('2560x1440', False, {'menu_bar_height': 30, 'force_device_scale_factor': 1.0, 'color_depth': 24, 'hdr': False}),
+        ('1728x1117', True, {'menu_bar_height': 33, 'force_device_scale_factor': 2.0, 'color_depth': 30, 'hdr': True}),
+    ],
+)
+def test_mac_keeps_screen_of_computer(
+    tmp_path: Path,
+    host_mac: Callable,
+    display: str,
+    is_built_in: bool,
+    expected: dict,
+):
+    """Сайты видели профиль в окне на настоящем мониторе: без окна личность называет этот же монитор."""
+    host_mac(display=display, is_built_in=is_built_in)
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=5, claims_screen=False)
+    setup = ChromeSetup(Settings())
+    window_plan = make_plan(tmp_path, profile, headless=False)
+    assert window_plan.screen is None
+    assert not MAC_DISPLAY_KEYS & setup.generate_fingerprint(window_plan).keys()
+    fingerprint = setup.generate_fingerprint(make_plan(tmp_path, profile, headless=True))
+    assert f'{fingerprint["screen_width"]}x{fingerprint["screen_height"]}' == display
+    assert {key: fingerprint[key] for key in expected} == expected
+    assert ('screen_label' in fingerprint) is is_built_in
+
+
+def test_mac_screen_without_display(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host_mac: Callable):
+    """По ssh macOS не называет мониторов: профиль показывает экран своего Мака, а не 800x600."""
+    monkeypatch.setattr(HostDevice, 'find_host_display', lambda: None)
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=5, claims_screen=False)
+    fingerprint = ChromeSetup(Settings()).generate_fingerprint(make_plan(tmp_path, profile, headless=True))
+    claimed_plan = make_plan(tmp_path, profile.model_copy(update={'claims_screen': True}), headless=True)
+    assert fingerprint == ChromeSetup(Settings()).generate_fingerprint(claimed_plan)
+    assert fingerprint['screen_width'] > 1000
+
+
+@pytest.mark.parametrize('platform', [None, FingerprintPlatform.LINUX])
+@pytest.mark.parametrize('headless', [True, False])
+def test_abs_claims_other_linux(tmp_path: Path, linux_server: None, platform: FingerprintPlatform | None, headless: bool):
+    """На сервере с Linux профиль показывает ПК из каталога и его экран, а не контейнер без видеокарты."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=5, fingerprint_platform=platform)
+    setup = ChromeSetup(Settings())
+    plan = make_plan(tmp_path, profile, headless=headless)
+    fingerprint = setup.generate_fingerprint(plan)
+    device = DeviceCatalog().determine_device(profile=profile, platform=FingerprintPlatform.LINUX)
+    assert fingerprint['gpu_renderer'] == device.gpu_renderer
+    assert fingerprint['hardware_concurrency'] == device.hardware_concurrency
+    assert plan.screen == (device.screen_width, device.screen_height)
+    assert setup.has_canvas_noise(profile)
+
+
+@pytest.mark.parametrize('headless', [True, False])
+def test_windows_scale_on_linux(tmp_path: Path, linux_server: None, headless: bool):
+    """У ноутбука с Windows экран 1536 px и масштаб 1.25, а у Xvfb масштаб 1: в окне сайт видел бы пару, которой не бывает."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=7, fingerprint_platform=FingerprintPlatform.WINDOWS)
+    fingerprint = ChromeSetup(Settings()).generate_fingerprint(make_plan(tmp_path, profile, headless=headless))
+    device = DeviceCatalog().determine_device(profile=profile, platform=FingerprintPlatform.WINDOWS)
+    assert device.screen_scale == 1.25
+    assert fingerprint['force_device_scale_factor'] == device.screen_scale
+
+
+def test_linux_window_leaves_room_for_panel(tmp_path: Path, linux_server: None):
+    """Окно размером с экран Chrome на X11 делает на пиксель меньше: сайт увидел бы 1919x1079 на 1920x1080."""
+    for seed in range(1, 100):
+        plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, fingerprint_platform=FingerprintPlatform.LINUX))
+        assert plan.window[1] <= plan.screen[1] - 32
+
+
+@pytest.mark.parametrize('headless', [True, False])
+def test_macbook_scale_on_linux(tmp_path: Path, linux_server: None, headless: bool):
+    """У экрана MacBook масштаб 2, другого не бывает: в окне на Xvfb сайт видел бы 1."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=1, fingerprint_platform=FingerprintPlatform.MACOS)
+    setup = ChromeSetup(Settings())
+    plan = make_plan(tmp_path, profile, headless=headless)
+    device = DeviceCatalog().determine_device(profile=profile, platform=FingerprintPlatform.MACOS)
+    assert device.has_panel
+    assert setup.generate_fingerprint(plan)['force_device_scale_factor'] == 2.0
+    assert setup.determine_virtual_screen(plan) == f'{device.screen_width * 2}x{device.screen_height * 2}x24'
+
+
+def test_abs_shows_this_linux(tmp_path: Path, linux_server: None):
+    """С устройством host профиль на Linux показывает этот компьютер: ключей устройства в личности нет."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, device='host')
+    setup = ChromeSetup(Settings())
+    fingerprint = setup.generate_fingerprint(make_plan(tmp_path, profile))
+    assert not {'gpu_renderer', 'hardware_concurrency', 'device_memory', 'screen_width'} & fingerprint.keys()
+    assert setup.generate_device_title(profile) == 'This computer'
+    assert setup.has_canvas_noise(profile)
+
+
 def test_own_keys_win_over_other_mac(tmp_path: Path, host_mac: Callable):
     """Ключи личности из профиля сильнее ключей чужого Мака."""
     own_keys = {'hardware_concurrency': 10, 'dock_height': 0, 'screen_width': 1728, 'screen_height': 1117}
@@ -1098,7 +1236,7 @@ def test_abs_small_screen_takes_fitting_window(tmp_path: Path):
         fingerprint_platform=FingerprintPlatform.WINDOWS,
         fingerprint_config={'screen_width': 1366, 'screen_height': 768},
     )
-    write_browser_files(tmp_path, 'Local State', 'Default/Preferences')
+    write_browser_files(tmp_path, 'Last Version', 'Default/Preferences')
     assert make_plan(tmp_path, profile).window == (1280, 720)
 
 
@@ -1160,6 +1298,32 @@ def test_platform_names_of_abs_kept(name: str | None):
     assert ChromeSetup.parse_fingerprint_config({'platform': name}) == {'platform': name}
 
 
+@pytest.mark.parametrize(
+    ('system', 'browser', 'platform', 'has_playready'),
+    [
+        ('win32', BrowserKind.ABS, FingerprintPlatform.LINUX, False),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.MACOS, False),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.WINDOWS, True),
+        ('win32', BrowserKind.CHROME, None, True),
+        ('linux', BrowserKind.ABS, FingerprintPlatform.WINDOWS, True),
+    ],
+)
+def test_playready_only_for_windows(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    system: str,
+    browser: BrowserKind,
+    platform: FingerprintPlatform | None,
+    has_playready: bool,
+):
+    """PlayReady в Chrome есть только на Windows, а abs на Windows предлагает его и профилям Linux и macOS."""
+    profile = Profile(name='Shop', browser=browser, fingerprint_seed=5, fingerprint_platform=platform)
+    plan = make_plan(tmp_path, profile)
+    monkeypatch.setattr(sys, 'platform', system)
+    features = ChromeSetup(Settings()).determine_disabled_features(plan, field_trials=[])
+    assert ('HardwareSecureDecryption' not in features) is has_playready
+
+
 def test_default_disable_features_read_from_patchright():
     """Список --disable-features patchright читается из его бандла, MediaRouter в нём нет."""
     switch = ChromeSetup.determine_default_disable_features()
@@ -1167,12 +1331,69 @@ def test_default_disable_features_read_from_patchright():
     assert 'MediaRouter' not in switch
 
 
-def test_virtual_display_numbers_skip_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Номер дисплея с файлом блокировки X считается занятым."""
-    taken = {'/tmp/.X100-lock'}
-    monkeypatch.setattr('antidetect.display.Path.exists', lambda path: path.as_posix() in taken)
-    assert not VirtualDisplay.is_free(100)
-    assert VirtualDisplay.is_free(101)
+@pytest.mark.parametrize(('screen', 'scale', 'expected'), [
+    (None, None, '1920x1080x24'),
+    ((3440, 1440), None, '3440x1440x24'),
+    ((1536, 960), 1.25, '1920x1200x24'),
+    ((1707, 1067), 1.5, '2560x1600x24'),
+    # Поля «Extra» пишет человек: число текстом не должно ронять запуск.
+    ((1536, 960), '1.25', '1536x960x24'),
+])
+def test_virtual_screen_is_claimed_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, screen: tuple[int, int] | None, scale: float | str | None, expected: str,
+):
+    """Страница в полном экране узнаёт размер дисплея: он равен экрану, который заявляет abs, в точках устройства."""
+    plan = make_plan(tmp_path, Profile(name='Shop'))._replace(screen=screen)
+    fingerprint = {'force_device_scale_factor': scale} if scale else {}
+    monkeypatch.setattr(ChromeSetup, 'generate_fingerprint', lambda *_: fingerprint)
+    assert ChromeSetup(Settings()).determine_virtual_screen(plan) == expected
+
+
+@pytest.mark.parametrize(('platform', 'env', 'headless', 'expected'), [
+    ('linux', {}, False, 'virtual'),
+    ('linux', {}, True, True),
+    ('linux', {'DISPLAY': ':0'}, False, False),
+    ('linux', {'WAYLAND_DISPLAY': 'wayland-0'}, False, False),
+    ('linux', {'DISPLAY': ':0'}, 'virtual', 'virtual'),
+    ('darwin', {}, False, False),
+    ('win32', {}, False, False),
+])
+def test_window_without_display_is_virtual(
+    monkeypatch: pytest.MonkeyPatch, platform: str, env: dict[str, str], headless: bool | str, expected: bool | str,
+):
+    """На сервере без дисплея окно открывается на своём Xvfb, а дисплей человека остаётся как есть."""
+    for name in ('DISPLAY', 'WAYLAND_DISPLAY'):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(sys, 'platform', platform)
+    assert VirtualDisplay.determine_mode(headless) == expected
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='The stand-in for Xvfb is a shell script')
+@pytest.mark.parametrize(('script', 'name'), [
+    ('echo 300; exec sleep 30', ':300'),
+    # На :300 уже работает чужой сервер: Xvfb отказывает, и профиль берёт другой номер.
+    ('[ "$1" = :300 ] && exit 1; echo 400; exec sleep 30', ':400'),
+    ('exit 1', None),
+])
+async def test_xvfb_picks_display(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str, name: str | None):
+    """Профиль берёт свободный дисплей от :100, а :0 и :1 оставляет рабочему столу и VNC."""
+    assert min(DISPLAY_NUMBERS) == 100
+    monkeypatch.setattr('antidetect.display.random.sample', lambda *_, **__: [300, 400])
+    xvfb_path = tmp_path / 'Xvfb'
+    xvfb_path.write_text(f'#!/bin/sh\n{script}\n')
+    xvfb_path.chmod(0o755)
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setattr('antidetect.display.shutil.which', lambda _: str(xvfb_path))
+    display = VirtualDisplay('1920x1080x24')
+    if name:
+        assert await display.start() == name
+        display.stop()
+    else:
+        with pytest.raises(VirtualDisplayError, match='Xvfb did not start'):
+            await display.start()
+    assert display.process is None
 
 
 def test_chrome_found_in_local_app_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -1988,6 +2209,36 @@ def test_session_cookies_kept_between_starts(tmp_path: Path, browser: BrowserKin
     assert '--restore-last-session' in args
 
 
+@pytest.mark.parametrize('browser', list(BrowserKind))
+def test_start_opens_own_chrome_profile(tmp_path: Path, browser: BrowserKind):
+    """Человек завёл в окне второй профиль Chrome: следующий запуск всё равно открывает Default, где куки и запрет WebRTC."""
+    args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, Profile(name='Shop', browser=browser)))
+    assert '--profile-directory=Default' in args
+
+
+def test_menu_offers_no_other_chrome_profile(tmp_path: Path):
+    """Гостевое окно и второй профиль Chrome не знают запрета WebRTC: сайт увидел бы там настоящий IP. Чужие ключи файла остаются."""
+    state_path = tmp_path / 'Local State'
+    key = {'encrypted_key': 'RFBBUEkB'}
+    state_path.write_text(json.dumps({'os_crypt': key, 'profile': {'last_used': 'Default'}}), encoding='utf-8')
+    ChromeSetup(Settings()).write_preferences(make_plan(tmp_path, Profile(name='Shop')))
+    state = json.loads(state_path.read_text(encoding='utf-8'))
+    assert state['os_crypt'] == key
+    assert state['profile'] == {'last_used': 'Default', 'browser_guest_enabled': False, 'add_person_enabled': False}
+
+
+@pytest.mark.parametrize('state', [None, '{"profile": {"last_us', '{"auth": {"schemes": "basic,digest,ntlm,negotiate"}}'])
+def test_site_gets_no_name_of_computer(tmp_path: Path, state: str | None):
+    """Сайт со входом NTLM одним запросом узнаёт имя компьютера, общее для всех профилей. Вход выключен с первого запуска, и браузер считается ещё не работавшим."""
+    state_path = tmp_path / 'Local State'
+    if state:
+        state_path.write_text(state, encoding='utf-8')
+    plan = make_plan(tmp_path, Profile(name='Shop'))
+    ChromeSetup(Settings()).write_preferences(plan)
+    assert json.loads(state_path.read_text(encoding='utf-8'))['auth'] == {'schemes': 'basic,digest'}
+    assert make_plan(tmp_path, Profile(name='Shop')).is_first_start
+
+
 def test_last_windows_forgotten_closed_tabs_kept(tmp_path: Path):
     """Окна прошлого сеанса Chrome сам не открывает, вкладки открывает приложение, а «Недавно закрытые» остаются."""
     kept_names = {'Tabs_13442360816869108', 'Apps_13442360816869108'}
@@ -2040,7 +2291,8 @@ def test_driver_leaves_signals_to_app(tmp_path: Path):
 async def test_exit_waited_after_lock_is_gone(tmp_path: Path):
     """Chrome снимает SingletonLock раньше, чем дописывает куки: ждём сам процесс."""
     lock_path = tmp_path / 'SingletonLock'
-    with subprocess.Popen([sys.executable, '-c', 'input()'], stdin=subprocess.PIPE) as chrome:
+    command = [sys.executable, '-c', 'input()', f'--user-data-dir={tmp_path.resolve()}']
+    with subprocess.Popen(command, stdin=subprocess.PIPE) as chrome:
         os.symlink(f'{socket.gethostname()}-{chrome.pid}', lock_path)
         process = ChromeProcess(tmp_path)
         lock_path.unlink()
@@ -2050,6 +2302,95 @@ async def test_exit_waited_after_lock_is_gone(tmp_path: Path):
         chrome.communicate(b'\n')
     await process.wait_exit()
     assert not process.is_running()
+
+
+def leave_lock(browser_path: Path, pid: int) -> Path:
+    """Замок, который поставил браузер этого компьютера."""
+    browser_path.mkdir(parents=True, exist_ok=True)
+    lock_path = browser_path / 'SingletonLock'
+    os.symlink(f'{socket.gethostname()}-{pid}', lock_path)
+
+    return lock_path
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+def test_left_lock_with_process_of_other_browser(tmp_path: Path):
+    """
+    Браузер убили вместе с компьютером, и номер его процесса достался браузеру другого профиля.
+    Chrome по такому замку ждал 20 секунд и убивал чужой браузер.
+    """
+    browser_path = tmp_path / 'p1'
+    with run_program(f'--user-data-dir={tmp_path.resolve()}/p10') as pid:
+        lock_path = leave_lock(browser_path, pid)
+        process = ChromeProcess(browser_path)
+        assert not process.is_running()
+        process.take_over_lock()
+        assert not os.path.lexists(lock_path)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+def test_left_lock_of_dead_process(tmp_path: Path):
+    """Процесса уже нет, но его номер может взять браузер, который запускают в эту же секунду: замок уходит сразу."""
+    with run_program('--user-data-dir') as pid:
+        pass
+    lock_path = leave_lock(tmp_path / 'p1', pid)
+    ChromeProcess(tmp_path / 'p1').take_over_lock()
+    assert not os.path.lexists(lock_path)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+def test_lock_of_running_browser_stays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Профиль открыт в другой программе. Путь с буквами вне ASCII, а у приложения из Finder нет языка."""
+    monkeypatch.setenv('LC_ALL', 'C')
+    browser_path = tmp_path / 'Профиль é 1'
+    with run_program(f'--user-data-dir={browser_path.resolve()}') as pid:
+        lock_path = leave_lock(browser_path, pid)
+        process = ChromeProcess(browser_path)
+        assert process.is_running()
+        process.take_over_lock()
+        assert os.path.lexists(lock_path)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+def test_lock_stays_while_databases_are_open(tmp_path: Path):
+    """Браузер запустили руками по другому пути к той же папке: его выдают открытые базы."""
+    database_path = tmp_path / 'Default' / 'Extension State'
+    database_path.mkdir(parents=True)
+    (database_path / 'LOCK').touch()
+    with run_program('--user-data-dir=~/link') as pid, open_databases(tmp_path):
+        lock_path = leave_lock(tmp_path, pid)
+        process = ChromeProcess(tmp_path)
+        assert process.is_running()
+        process.take_over_lock()
+        assert os.path.lexists(lock_path)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+def test_lock_stays_with_hidden_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Система не показала командную строку: чей это процесс, неизвестно, и замок остаётся."""
+    monkeypatch.setattr(ChromeProcess, '_read_command', Mock(side_effect=PermissionError(errno.EACCES, 'Permission denied')))
+    lock_path = leave_lock(tmp_path, os.getpid())
+    process = ChromeProcess(tmp_path)
+    assert process.is_running()
+    process.take_over_lock()
+    assert os.path.lexists(lock_path)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+def test_lock_taken_by_other_start_stays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Пока приложение разбирает старый замок, другая программа открыла этот профиль: её замок остаётся."""
+    lock_path = leave_lock(tmp_path, 2 ** 22 + 7)
+
+    def read_command(pid: int) -> str:
+        lock_path.unlink()
+        leave_lock(tmp_path, os.getpid())
+
+        return ''
+
+    process = ChromeProcess(tmp_path)
+    monkeypatch.setattr(ChromeProcess, '_read_command', staticmethod(read_command))
+    process.take_over_lock()
+    assert os.readlink(lock_path).endswith(f'-{os.getpid()}')
 
 
 @pytest.fixture
@@ -2122,11 +2463,10 @@ def test_starting_chrome_of_container_waited(container_lock: Path, monkeypatch: 
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
-@pytest.mark.parametrize('host', ['MacBook-Pro.local', socket.gethostname()])
-def test_lock_of_other_computer_stays(container_lock: Path, host: str):
-    """Папка с другого компьютера может быть открыта там, а свой замок Chrome разбирает сам."""
+def test_lock_of_other_computer_stays(container_lock: Path):
+    """Папка с другого компьютера может быть открыта там."""
     container_lock.unlink()
-    os.symlink(f'{host}-42', container_lock)
+    os.symlink('MacBook-Pro.local-42', container_lock)
     os.utime(container_lock, (0, 0), follow_symlinks=False)
     ChromeProcess(container_lock.parent).take_over_lock()
     assert os.path.lexists(container_lock)
@@ -2271,10 +2611,10 @@ def test_time_query_is_off_behind_proxy(tmp_path: Path, browser: BrowserKind, br
 
 @pytest.mark.parametrize(
     ('system', 'platform', 'seed_off', 'is_warned'),
-    [('win32', 'macos', False, True), ('win32', 'linux', False, True), ('win32', 'windows', False, False), ('win32', None, False, False), ('win32', 'macos', True, False), ('darwin', 'windows', False, False)],
+    [('win32', 'macos', False, True), ('win32', 'linux', False, True), ('win32', 'windows', False, False), ('win32', None, False, False), ('win32', 'macos', True, False), ('linux', 'macos', False, True), ('linux', 'windows', False, False), ('linux', None, False, False), ('darwin', 'windows', False, False)],
 )
 def test_warning_about_visible_system(tmp_path: Path, set_windowless: Callable, system: str, platform: str | None, seed_off: bool, is_warned: bool):
-    """На Windows профиль macOS или Linux виден сайтам сразу, о нём предупреждаем."""
+    """На Windows профиль macOS или Linux виден сайтам сразу, на Linux — профиль macOS: о нём предупреждаем."""
     set_windowless(system)
     profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform, fingerprint_config={'seed': None} if seed_off else {})
     plan = make_plan(tmp_path, profile, browser_proxy=None)

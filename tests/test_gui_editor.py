@@ -120,6 +120,24 @@ async def test_older_mac_profile_gets_own_mac(manager: ProfileManager, editor: P
 
 
 @needs_posix
+async def test_undo_keeps_this_computer(manager: ProfileManager, editor: ProfileEditor, linux_server: None):
+    """На Linux профиль показывал этот компьютер: Undo после смены системы возвращает его, а не другой ПК."""
+    profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, device='host'))
+    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+        await user.open('/')
+        editor.mapper.device_fields.form.fingerprint_platform = FingerprintPlatform.WINDOWS
+        editor.mapper.device_fields.refresh()
+        editor._refresh()
+        assert manager.store.get_profile(profile.profile_id).fingerprint_platform is FingerprintPlatform.WINDOWS
+        editor.autosave.undo()
+        # Пустое значение список пишет в форму позже, при обновлении привязок.
+        await asyncio.sleep(0.3)
+        editor._refresh()
+        assert editor.mapper.device_fields.device_select.value == 'host'
+    assert manager.store.get_profile(profile.profile_id).device == 'host'
+
+
+@needs_posix
 async def test_start_on_old_abs_keeps_its_table(manager: ProfileManager, editor: ProfileEditor):
     """Старая сборка при запуске пишет в профиль таблицу 3: открытая панель принимает её и не пишет свою назад."""
     profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS))
@@ -470,3 +488,16 @@ class FakeLabel:
 
     def set_visibility(self, is_visible: bool):
         self.is_visible = is_visible
+
+
+@pytest.mark.parametrize(('device', 'platform'), [('', 'linux'), ('linux-uhd-620', 'linux'), ('host', None)])
+def test_linux_form_has_devices(tmp_path: Path, linux_server: None, device: str, platform: str | None):
+    """На Linux форма даёт выбрать ПК и его части, а у «This computer» их нет."""
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=7, device=device or None)
+    mapper = make_mapper(ProfileManager(tmp_path).store, profile)
+    fields = mapper.device_fields
+    assert fields.determine_platform() == platform
+    options = fields._generate_device_options(FingerprintPlatform.LINUX)
+    assert list(options)[:2] == ['', 'host']
+    assert mapper.generate_profile(profile).device == (device or None)
+    assert mapper.generate_profile(profile).fingerprint_config == {}

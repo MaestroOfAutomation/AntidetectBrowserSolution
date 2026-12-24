@@ -193,13 +193,18 @@ class ResultTable:
 
     def _generate_csv(self, columns: list[str], delimiter: str) -> str:
         """
-        Generate a table with titles.
+        Generate a table with titles, the values that a run got stay as they are: '-4i2mA.#2IM6o#'.
         """
         output: StringIO = StringIO(newline='')
         writer = csv.writer(output, delimiter=delimiter)
         writer.writerow(columns)
         writer.writerows(
-            map(self._escape, row)
+            [
+                cell
+                if column in self.title_by_value_column
+                else self._escape(cell)
+                for column, cell in zip(columns, row, strict=True)
+            ]
             for row in self._list_rows(columns)
         )
 

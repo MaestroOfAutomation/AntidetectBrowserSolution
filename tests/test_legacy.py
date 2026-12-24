@@ -1,4 +1,5 @@
 import pickle
+import shutil
 import sys
 import types
 from dataclasses import dataclass, field
@@ -141,6 +142,30 @@ def test_convert_runs_once_and_leaves_pickle_untouched(legacy_path: Path):
     assert converted_again == []
     assert [profile.name for profile in store.list_profiles()] == ['work']
     assert (legacy_path / 'profiles.pkl').read_bytes() == pickle_bytes
+
+
+@pytest.mark.parametrize('is_copied', [False, True])
+def test_moved_folder_keeps_old_logins(legacy_path: Path, tmp_path_factory: pytest.TempPathFactory, is_copied: bool):
+    """Папку данных перенесли или скопировали: профиль 1.x открывает свою папку браузера на новом месте, а не старый путь."""
+    convert(legacy_path)
+    moved_path = tmp_path_factory.mktemp('moved') / 'data'
+    if is_copied:
+        shutil.copytree(legacy_path, moved_path)
+    else:
+        shutil.move(legacy_path, moved_path)
+    store, converted = convert(moved_path)
+    assert converted == []
+    assert store.determine_browser_path(store.get_profile('work')) == moved_path / 'work'
+
+
+@pytest.mark.parametrize('content', ['', '\0' * 90, '{"profile_id_by_name": {"wo'], ids=['empty', 'zeros', 'cut'])
+def test_damaged_list_of_converted(legacy_path: Path, content: str):
+    """legacy.json сломан: приложение открывается, и профили 1.x в нём не двоятся."""
+    profile_by_name = {profile.name: profile for profile in convert(legacy_path)[0].list_profiles()}
+    (legacy_path / 'legacy.json').write_text(content, encoding='utf-8')
+    profiles = convert(legacy_path)[0].list_profiles()
+    assert len(profiles) == len(profile_by_name)
+    assert {profile.name: profile for profile in profiles} == profile_by_name
 
 
 def test_convert_renames_on_name_clash(legacy_path: Path):

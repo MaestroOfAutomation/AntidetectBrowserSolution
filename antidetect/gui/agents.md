@@ -318,7 +318,7 @@ second run finds the same profile with its cookies. Some seconds after it
 ## Python library
 
 `pip install antidetect` opens the same profiles without the app. The browser is Google Chrome, or
-`abs` after `antidetect abs install` on a Mac with Apple silicon or on Windows 11:
+`abs` after `antidetect abs install` on a Mac with Apple silicon, Windows 11 or Linux x64:
 
 ```python
 from antidetect import Antidetect

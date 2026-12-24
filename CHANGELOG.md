@@ -3,6 +3,81 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [5.0.0] - 2026-12-24
+
+### Added
+
+- **abs on Linux.** `antidetect abs install` works on Linux with an x64 processor, and the Docker image has abs inside.
+  New profiles there show a PC of their own, Windows or Linux, in place of the server. Without a graphics card they take
+  PCs with graphics inside the processor first: a site can measure that a GeForce is too slow.
+- When Ubuntu does not let abs start, the error leads to the one file that an administrator has to add.
+- A profile with a window opens on a Linux server without a display: it gets a virtual one by itself.
+- **You see the mouse of AI automation.** Each screenshot of a run shows the way of the mouse, its clicks and where it
+  stands, and in the window of a profile an orange dot moves with it. Sites do not see the dot.
+
+### Changed
+
+- In the Docker image each profile has a virtual display of its own, as large as the screen that its sites see. Profiles
+  no longer take the focus and the clipboard from each other. For a running one the API says `"headless": "virtual"`
+  in place of `false`.
+- Profiles that the app opens without a window have real focus: one tab is active, the others are hidden, as for a
+  person. Profiles with a CDP port stay as they were.
+- The Docker image has the fonts of a desktop Ubuntu in place of those that Playwright adds.
+- On Linux the app does not offer macOS as the system of a profile: sites see through it there. A script that asks for it
+  gets a warning.
+- **A profile that shows another Mac keeps one screen with a window and without.** The first start chooses it, profiles
+  that you have used keep the one of their last start.
+- The app no longer asks before a start in a window after one without it, or the other way round.
+- Library: tabs have real focus with `headless='virtual'` too, and with a window on a Linux server without a display.
+  `real_focus=False` keeps every tab active as before.
+- The window of a profile that shows Linux leaves room for the panel of the desktop, some profiles open with another size
+  of the window.
+
+### Fixed
+
+- A site could tell that a script drives the page: it could hear the events that Playwright sends there around each click,
+  typed text and read element. That was so in AI automation, in the library and through the CDP port.
+- A Windows profile on Linux and in Docker told sites that it runs on Linux: the Widevine module writes that into its first
+  message. Protected video does not play in such a profile now, in a Linux profile it does.
+- A Linux or macOS profile on Windows offered sites PlayReady, the protected video of Windows.
+- A profile with a proxy showed sites the time zone of the computer when the service that finds the place of its IP gave no
+  time zone. The app asks the next service now. When none knows it, the start ends with an error, unless the profile has a
+  time zone of its own.
+- Scripts that start at the same moment with `headless='virtual'` no longer share one virtual display. The browsers of the
+  others closed together with the first one.
+- The virtual display of a script that was killed closes together with its browser.
+- A Windows profile with a window on Linux shows sites the same place of the window as Chrome on Windows.
+- After a move of the data folder profiles of 1.x opened an empty browser at the old place. They find their cookies and
+  logins at the new one.
+- The app did not start with a file of an AI task that a power cut had left unfinished. Saved files are on the disk
+  before they replace the old ones, so that a power cut does not empty them.
+- Files that PowerShell 5.1 or an old Notepad saved again lost their profile, proxies or settings.
+- The windows that delete a profile, its cookies or its browser data name the wallets of extensions: they go too.
+- A line that is no proxy, such as `:8080` or `shop.example/list:80`, could get into the list of proxies. After the next
+  start the page Proxies and `/api/proxies` stopped working, and no profile with a proxy could be added. Such a line is
+  refused now, one that is in the list already stays there until you correct or delete it.
+- Sites with an international domain name, such as `straße.de`, did not open through a proxy with a password.
+- A proxy with a password that took connections and never answered filled the app with open connections until the profile
+  was closed.
+- One password of about fifty got an apostrophe in front in a .csv file with results: `'-4i2mA.#2IM6o#`. Values that a run
+  has used stay as they are now, and a password that the app makes starts with a letter.
+- A file with cookies pushed out a part of the cookies that you had imported before it, when the two had over 3300 together.
+- Two lists of a shared task got mixed when the name of one was the name of the other with a number: `emails`, `emails 2`.
+- No site opened through a proxy with a password when its host name has several addresses and the first one is dead,
+  although the check of the proxy was green.
+- Any site could learn the name of your computer, the same in all profiles, with one request that asks Chrome for a
+  login by NTLM. The profiles do not answer such a request now, a login by NTLM or Kerberos does not work in them.
+- After a guest window of Chrome in the window of a profile, the profile did not start again: an error after three
+  minutes. After a second profile of Chrome it opened that one, without your logins, and in Google Chrome a site could
+  get the real IP there through WebRTC. A profile always opens its own data now, and the menu of Chrome offers neither
+  of the two.
+- The app names the files of the data folder that are damaged and did not load. A script gets a warning when it makes a new
+  profile in place of one with a damaged file.
+- A damaged `legacy.json` stopped the app from starting, and a new note about a site erased the notes in a damaged
+  `ai/sites.json`.
+- After a power cut or a killed container the start of a profile could take 20 seconds and then kill the open browser of
+  another profile. A reset or a deletion of such a profile said that it runs in another program.
+
 ## [4.2.0] - 2026-12-23
 
 ### Added

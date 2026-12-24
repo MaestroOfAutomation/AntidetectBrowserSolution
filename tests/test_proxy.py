@@ -46,12 +46,35 @@ def test_parse_known_forms(text: str, url: str):
         '1.2.3.4:99999',
         'socks5://1.2.3.4',
         'socks5://2001:db8::1:1080',
+        ':8080',
+        '2001:db8::1',
+        '[gw:example]:80',
+        'shop.example/list:80',
+        'bob:secret@shop.example/list:80',
     ],
 )
 def test_parse_rejects_unknown_forms(text: str):
     """Строка без хоста, порта или с чужой схемой — ошибка формата."""
     with pytest.raises(ProxyFormatError):
         ProxyParser().parse(text)
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'GW.example:8080:bob:secret',
+        'bob:secret@GW.example:8080',
+        'bob@gw.example:8080',
+        'gw.example:8080:bob:',
+        ':secret@gw.example:8080',
+        'gw.example:8080::',
+        'GW.example:10000-10099:bob:secret',
+    ],
+)
+def test_parse_survives_saving(text: str):
+    """Адрес из файла равен вставленному, иначе скрипт сохраняет прокси ещё раз при каждом запуске."""
+    proxy = ProxyParser().parse(text)
+    assert ProxyParser().parse(proxy.url) == proxy
 
 
 @pytest.mark.parametrize(

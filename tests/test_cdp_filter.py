@@ -1,6 +1,8 @@
 import asyncio
 import json
+import re
 import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -10,10 +12,12 @@ from antidetect import cdp_filter
 from antidetect.cdp_filter import CdpFilter
 from antidetect.constants import (
     CDP_ANSWERED_METHODS,
+    CDP_CLIENT_EVENTS,
     CDP_EARLY_BINDING_SCRIPT,
     CDP_PAGE_WORLD,
     CDP_REFUSED_METHODS,
 )
+from antidetect.driver import BUNDLE
 
 SESSION = '91CD1C443C49461420391A118D76830D'
 WORKER_SESSION = 'DE183D68A646862B0926F75CC2275ADF'
@@ -303,6 +307,32 @@ def test_patchright_screenshot_leaves_inputs_alone(chrome: FakeChrome):
     })
     sent = chrome.list_sent('Runtime.callFunctionOn')[0]['arguments']
     assert sent == [*arguments[:2], {'value': source.replace('if (hideCaret)', 'if (false)')}]
+
+
+@pytest.mark.parametrize('event_name', CDP_CLIENT_EVENTS)
+@pytest.mark.parametrize('quote', ['"', "'", '\\"'])
+def test_events_of_client_renamed(chrome: FakeChrome, event_name: str, quote: str):
+    """События DOM слышит и страница: имя события Playwright в ней каждый раз другое, у всех скриптов клиента одно."""
+    source = f'(element => element.dispatchEvent(new CustomEvent({quote}{event_name}{quote})))'
+    chrome.send('Runtime.evaluate', {'expression': source, 'contextId': 5})
+    chrome.send('Runtime.callFunctionOn', {'functionDeclaration': source, 'objectId': '1.5.1', 'arguments': [{'value': source}, {'value': 1}]})
+    chrome.send('Page.addScriptToEvaluateOnNewDocument', {'source': source})
+    renamed = chrome.list_sent('Runtime.evaluate')[0]['expression']
+    new_name = renamed.split(quote)[1]
+    assert '__playwright' not in new_name
+    assert renamed == source.replace(event_name, new_name)
+    assert chrome.list_sent('Page.addScriptToEvaluateOnNewDocument')[0]['source'] == renamed
+    call = chrome.list_sent('Runtime.callFunctionOn')[0]
+    assert call == {'functionDeclaration': renamed, 'objectId': '1.5.1', 'arguments': [{'value': renamed}, {'value': 1}]}
+
+
+def test_client_sends_no_named_event(chrome: FakeChrome):
+    """Канарейка: скрипты установленного patchright уходят в страницу без событий с именем Playwright."""
+    source = (Path(compute_driver_executable()[1]).parent / BUNDLE).read_text(encoding='utf-8')
+    chrome.send('Runtime.evaluate', {'expression': source, 'contextId': 5})
+    pattern = r"""new CustomEvent\(\\?["']__playwright"""
+    assert re.search(pattern, source)
+    assert not re.search(pattern, chrome.list_sent('Runtime.evaluate')[0]['expression'])
 
 
 @pytest.mark.parametrize(('description', 'frames'), [

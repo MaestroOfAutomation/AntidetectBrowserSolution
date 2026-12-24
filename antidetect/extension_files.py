@@ -1,5 +1,6 @@
 import base64
 import json
+import lzma
 import os
 import re
 import shutil
@@ -32,12 +33,15 @@ from antidetect.constants import (
 )
 from antidetect.structures import Extension
 
-# A password: RuntimeError "File 'manifest.json' is encrypted, password required".
+# A password: RuntimeError "File 'manifest.json' is encrypted, password required". The start of the
+# file is cut off: ValueError 'negative seek value -10'.
 ARCHIVE_ERRORS: tuple[type[Exception], ...] = (
     zipfile.BadZipFile,
     zlib.error,
+    lzma.LZMAError,
     EOFError,
     RuntimeError,
+    ValueError,
 )
 
 
@@ -495,7 +499,7 @@ class ExtensionReader:
         try:
             archive: zipfile.ZipFile = zipfile.ZipFile(BytesIO(content))
 
-        except (zipfile.BadZipFile, ValueError):
+        except (zipfile.BadZipFile, NotImplementedError, ValueError):
             raise ExtensionFormatError('This is not a .zip or .crx file.') from None
 
         info_by_path: dict[PurePosixPath, zipfile.ZipInfo] = {}

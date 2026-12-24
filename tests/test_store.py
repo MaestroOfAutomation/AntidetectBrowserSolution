@@ -14,6 +14,7 @@ import pytest
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
 from antidetect.constants import (
+    BROKEN_PROXY_URL,
     DELETED_PROXY_URL,
     DEVICE_BOUND_KEYS,
     DEVICE_TABLE,
@@ -109,6 +110,32 @@ def test_broken_profile_file_skipped(store: Store, tmp_path):
     assert [profile.name for profile in reloaded.list_profiles()] == ['Good']
 
 
+def test_file_is_on_disk_before_it_replaces_old(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """
+    Содержимое уходит на диск раньше, чем файл встаёт на место старого.
+
+    Без этого NTFS и XFS после отключения питания оставляют под именем profile.json одни нули, и профиля нет в списке.
+    """
+    steps = []
+    monkeypatch.setattr('antidetect.store.os.fsync', lambda descriptor: steps.append(os.fstat(descriptor).st_size))
+    monkeypatch.setattr('antidetect.store.os.replace', lambda source, target: steps.append(target.name))
+    Store.write_atomic(path=tmp_path / 'profile.json', text='{}')
+    assert steps == [2, 'profile.json']
+
+
+def test_files_with_mark_of_utf8_load(store: Store, tmp_path):
+    """Файлы пересохранили PowerShell 5.1 или старым Блокнотом с меткой UTF-8: профиль, прокси и настройки на месте."""
+    proxy_id = add_proxy(store, 'socks5://u:p@1.2.3.4:1080')
+    store.save_profile(Profile(name='Shop', proxy_id=proxy_id))
+    store.save_settings(store.settings.model_copy(update={'gui_port': 9000}))
+    for path in (tmp_path / 'proxies.json', tmp_path / 'settings.json', *tmp_path.glob('profiles/*/profile.json')):
+        path.write_text(path.read_text(encoding='utf-8'), encoding='utf-8-sig')
+    reloaded = open_store(tmp_path)
+    assert reloaded.get_profile('Shop').proxy_id == proxy_id
+    assert reloaded.get_proxy(proxy_id).url == 'socks5://u:p@1.2.3.4:1080'
+    assert reloaded.settings.gui_port == 9000
+
+
 def test_profile_deleted_elsewhere_stays_deleted(store: Store, tmp_path):
     """Профиль удалила другая программа: сохранение вкладок не заводит его заново, а битый файл пишется опять."""
     profile = store.save_profile(Profile(name='Shop', notes='warm'))
@@ -187,12 +214,12 @@ def test_update_keeps_changes_of_another_store(store: Store, tmp_path):
     ('file_names', 'has_run'),
     [
         (['Local State'], False),
-        (['Default/Preferences'], False),
-        (['Local State', 'Default/Preferences'], True),
+        (['Local State', 'Default/Preferences'], False),
+        (['Local State', 'Default/Preferences', 'Last Version'], True),
     ],
 )
 def test_imported_cookies_are_no_start(store: Store, file_names: list[str], has_run: bool):
-    """Cookies, вставленные до первого запуска, приносят один Local State: сайты такой профиль ещё не видели."""
+    """Cookies, вставленные до первого запуска, приносят Local State, сорвавшийся запуск ещё и Preferences: сайты такой профиль не видели."""
     profile = store.save_profile(Profile(name='Shop'))
     for file_name in file_names:
         file_path = store.determine_browser_path(profile) / file_name
@@ -208,7 +235,7 @@ def test_imported_cookies_are_no_start(store: Store, file_names: list[str], has_
         (['Local State'], False),
         (['Local State', 'Default/Cookies'], True),
         (['Local State', 'Default/Network/Cookies'], True),
-        (['Local State', 'Default/Preferences'], True),
+        (['Last Version'], True),
     ],
 )
 def test_imported_cookies_can_be_deleted(store: Store, file_names: list[str], has_data: bool):
@@ -287,6 +314,33 @@ def test_start_remembers_what_sites_saw(store: Store, has_proxy: bool):
     profile = store.save_profile(Profile(name='Shop', sticky_exit=exit_before))
     saved = store.mark_started(profile_id=profile.profile_id, device_table=DEVICE_TABLE, headless=True, has_proxy=has_proxy)
     assert (saved.last_started_headless, saved.sticky_exit) == (True, exit_before if has_proxy else None)
+
+
+@pytest.mark.parametrize('headless', [True, False])
+def test_first_start_settles_screen(store: Store, headless: bool):
+    """Экран выбирает первый запуск, второй другим способом его не меняет. Новый отпечаток выбирает заново."""
+    profile = store.save_profile(Profile(name='Shop', seed=7))
+    add_browser_data(store=store, profile=profile)
+    for is_headless in (headless, not headless):
+        store.mark_started(profile_id=profile.profile_id, device_table=DEVICE_TABLE, headless=is_headless, has_proxy=False)
+        assert store.get_profile('Shop').claims_screen is headless
+    renewed = store.renew_fingerprint(profile_id=profile.profile_id, seed=8)
+    assert renewed.claims_screen is None
+    assert store.bring_fingerprint_back(profile.profile_id).claims_screen is headless
+
+
+@pytest.mark.parametrize('was_headless', [True, False])
+@pytest.mark.parametrize('is_seen', [True, False])
+def test_profile_of_4_2_keeps_last_screen(store: Store, tmp_path: Path, was_headless: bool, is_seen: bool):
+    """До 5.0 экран зависел от способа запуска: профиль остаётся с тем, что сайты видели последним."""
+    profile = store.save_profile(Profile(name='Shop', last_started_headless=was_headless, last_started_at=utc_now()))
+    if is_seen:
+        add_browser_data(store=store, profile=profile)
+    path = tmp_path / 'profiles' / profile.profile_id / 'profile.json'
+    fields = json.loads(path.read_text(encoding='utf-8'))
+    del fields['claims_screen']
+    path.write_text(json.dumps(fields), encoding='utf-8')
+    assert open_store(tmp_path).get_profile('Shop').claims_screen is (was_headless if is_seen else None)
 
 
 def test_old_profile_without_browser_stays_on_chrome(tmp_path, abs_state):
@@ -568,6 +622,26 @@ def test_unknown_value_keeps_other_fields(store: Store, tmp_path):
     assert older.get_proxy(proxy_id).check is None
     assert (older.settings.gui_port, older.settings.theme) == (9000, GuiTheme.SYSTEM)
     assert not list(tmp_path.glob('*.broken-*'))
+
+
+@pytest.mark.parametrize('url', ['http://:8080', 'http://2001:db8@:1', 'http://shop.example/list:80'])
+def test_line_that_is_no_proxy_leads_nowhere(store: Store, tmp_path, url: str):
+    """
+    До 5.0 ':8080', '2001:db8::1' и 'shop.example/list:80' сохранялись как прокси.
+
+    Такая запись видна в списке, никуда не ведёт и не мешает остальным, а её текст в файле цел: его можно исправить.
+    """
+    line_id = add_proxy(store, 'http://203.0.113.5:8080')
+    add_to_file(tmp_path / 'proxies.json', {'url': url})
+    reloaded = open_store(tmp_path)
+    good_id = add_proxy(reloaded, 'http://203.0.113.6:8080')
+    assert add_proxy(reloaded, 'http://203.0.113.6:8080') == good_id
+    reloaded.update_proxy(proxy_id=line_id, changes={'label': 'old line'})
+    line, good = open_store(tmp_path).list_proxies()
+    assert (line.url, line.label, reloaded.parse_proxy(line).url) == (url, 'old line', BROKEN_PROXY_URL)
+    assert reloaded.parse_proxy(good).url == 'http://203.0.113.6:8080'
+    fixed = reloaded.update_proxy(proxy_id=line_id, changes={'url': 'http://203.0.113.7:8080'})
+    assert reloaded.parse_proxy(fixed).host == '203.0.113.7'
 
 
 def test_deleted_proxy_has_entry_for_2_10(store: Store, tmp_path):

@@ -194,6 +194,16 @@ def test_new_device_title_is_no_change(history: ProfileHistory, history_path: Pa
     assert list_codes(history) == [[], []]
 
 
+@pytest.mark.parametrize('is_first_headless', [True, False])
+@pytest.mark.usefixtures('host_mac')
+def test_other_way_of_start_of_mac_is_no_change(history: ProfileHistory, is_first_headless: bool):
+    """Другой Мак держит один экран в окне и без окна: в записи перемены нет."""
+    history.store.update_profile(profile_id='shop', changes={'fingerprint_platform': FingerprintPlatform.MACOS})
+    for headless in (is_first_headless, not is_first_headless):
+        start(history, headless=headless, claims_screen=is_first_headless)
+    assert list_codes(history) == [[], []]
+
+
 def test_chrome_without_window_is_told(history: ProfileHistory):
     """Chrome без окна показывает сайтам другой монитор: перемена названа, его размер в записи."""
     display = HeadlessDisplay(width=2560, height=1440, scale=1.0, menu_bar_height=0, taskbar_height=48)

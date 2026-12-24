@@ -29,9 +29,9 @@ from antidetect.constants import (
     IGNORED_TAB_PREFIXES,
     LOCAL_HOSTS,
     NEW_TAB_URL,
-    SANDBOX_HINT,
     STARTUP_SETTING_SCRIPT,
     STARTUP_SETTING_URL,
+    UNKNOWN_TIMEZONE_TEXT,
     URL_PREFIXES_WITHOUT_HOST,
 )
 from antidetect.dialog import DialogGuard
@@ -245,6 +245,7 @@ class Launcher:
         self,
         proxy: Proxy | None,
         last_geo: GeoInfo | None,
+        timezone: str | None = None,
     ) -> ProxyCheck | None:
         """
         Check the proxy and fall back to its last known location when the check fails.
@@ -253,22 +254,26 @@ class Launcher:
             return None
 
         check: ProxyCheck = await self.locator.check_proxy(proxy)
-        if check.is_ok:
-            return check
-
-        if not last_geo:
+        if not check.is_ok and not last_geo:
             raise GeoLookupError(
                 f'Proxy {proxy.masked} does not work: {check.error}',
                 failure=check.failure or ExitFailure.DEAD,
             )
 
-        logger.warning(
-            'Proxy check failed, using the last known location',
-            proxy=proxy.masked,
-            error=check.error,
-        )
+        if not check.is_ok:
+            logger.warning(
+                'Proxy check failed, using the last known location',
+                proxy=proxy.masked,
+                error=check.error,
+            )
+            check = check.model_copy(update={'geo': last_geo})
+        # Chrome without TZ shows sites the time zone of the computer.
+        if not timezone and check.geo and not check.geo.timezone:
+            raise GeoLookupError(
+                f'Proxy {proxy.masked} does not work: {UNKNOWN_TIMEZONE_TEXT}',
+            )
 
-        return check.model_copy(update={'geo': last_geo})
+        return check
 
     async def read_cdp_url(self, user_data_dir: Path) -> str | None:
         """
@@ -569,7 +574,10 @@ class Launcher:
                 raise BrowserUnavailableError(CHROMIUM_MISSING_HINT) from error
 
             if self.setup.is_sandbox_refused(error):
-                raise PlaywrightError(SANDBOX_HINT) from error
+                sandbox_hint: str = self.setup.determine_sandbox_hint(
+                    plan.profile.browser,
+                )
+                raise PlaywrightError(sandbox_hint) from error
 
             identity_problem: str | None = (
                 self.setup.find_identity_problem(error)
@@ -641,6 +649,7 @@ class Launcher:
         proxy_check: ProxyCheck | None = await self.check_location(
             proxy=proxy,
             last_geo=last_geo,
+            timezone=profile.timezone,
         )
         if (
                 known_geo
@@ -671,9 +680,6 @@ class Launcher:
             browser_proxy = await relay.start()
         display: VirtualDisplay | None = None
         try:
-            if headless == 'virtual':
-                display = VirtualDisplay()
-                await display.start()
             plan: LaunchPlan = self.setup.generate_plan(
                 profile=profile,
                 user_data_dir=user_data_dir,
@@ -685,7 +691,12 @@ class Launcher:
                 extension_paths=extension_paths,
                 proxied_udp=proxied_udp,
                 real_focus=real_focus,
+                is_virtual=headless == 'virtual',
             )
+            if headless == 'virtual':
+                screen: str = self.setup.determine_virtual_screen(plan)
+                display = VirtualDisplay(screen)
+                await display.start()
             await asyncio.to_thread(DriverPatcher().install)
             plan = await asyncio.to_thread(
                 self.setup.add_headless_display,

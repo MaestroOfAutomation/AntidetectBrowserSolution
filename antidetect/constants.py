@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from string import digits
 
@@ -81,6 +82,10 @@ CHECKOUT_EXTENSIONS_PATH: Path = ROOT_PATH / 'extensions'
 HOME_DATA_DIR = '.antidetect-browser-solution'
 DATA_PATH_ENV = 'ANTIDETECT_HOME'
 NO_SANDBOX_ENV = 'ANTIDETECT_NO_SANDBOX'
+DISPLAY_ENVS: tuple[str, ...] = ('DISPLAY', 'WAYLAND_DISPLAY')
+VIRTUAL_SCREEN = '1920x1080x24'
+# :0, :1 and the next ones belong to the desktop and the VNC servers of the machine.
+DISPLAY_NUMBERS: range = range(100, 1000)
 TOKEN_ENV = 'ANTIDETECT_TOKEN'
 LOGS_DIR = 'logs'
 GUI_LOG_FILE = 'app.log'
@@ -245,6 +250,10 @@ JOIN meta ON meta.key = 'version' AND CAST(meta.value AS INTEGER) > 22
 WHERE has_expires = 0 OR expires_utc > ?
 """
 COOKIE_COUNT_QUERY = 'SELECT count(*) FROM cookies WHERE last_update_utc >= ?'
+# 'Storage.setCookies' leaves 0 here, and Chrome deletes such cookies first when it has over 3300.
+COOKIE_ACCESS_QUERY = """
+UPDATE cookies SET last_access_utc = creation_utc WHERE last_access_utc = 0
+"""
 COOKIES_REFUSED_ERROR = 'Invalid cookie fields'
 REFUSED_COOKIE_REASON = 'the browser refuses it'
 LOST_COOKIE_REASON = (
@@ -338,8 +347,9 @@ PROXY_SCHEME_BY_ALIAS: dict[str, str] = {
 }
 PORT_RANGE_PATTERN = r'\d+-\d+'
 SAVED_PORT_RANGE_PATTERN = r'(.+:\d+)-(\d+)'
-# No DNS has a name in '.invalid' (RFC 2606): a profile does not start through this proxy.
+# No DNS has a name in '.invalid' (RFC 2606): a profile does not start through these proxies.
 DELETED_PROXY_URL = 'http://deleted.invalid:1'
+BROKEN_PROXY_URL = 'http://not-a-proxy.invalid:1'
 # '1.2.3.4:80:user:pass https://a.example/change', '1.2.3.4:80:user:pass[https://a.example/change]'.
 ROTATE_LINK_PATTERN = r'(\S+?)[\s|\[,;:]+(https?://[^\s\]]+)\]?'
 PLAIN_LOGIN_PATTERN = r'(?:\w+://)?[\w.-]*'
@@ -471,6 +481,7 @@ NO_OTHER_PORT_TEXT = (
 )
 SAME_IP_TEXT = '{name} has the same IP: take a new one.'
 SESSION_LOGIN_REFUSED = ' refused the login with a session id: turn the sticky session off.'
+UNKNOWN_TIMEZONE_TEXT = 'no service knows the time zone of its IP, set one in the profile'
 OPEN_ELSEWHERE_TEXT = '{profile} runs in another program: close it there first'
 COOKIES_BUSY_TEXT = (
     'Another program works with the cookies of {profile}: try again in a moment'
@@ -1241,6 +1252,7 @@ ABS_ARCHIVE_SUFFIX = '.tar.xz'
 ABS_TARGET_BY_SYSTEM: dict[tuple[str, str], str] = {
     ('darwin', 'arm64'): 'macos-arm64',
     ('win32', 'AMD64'): 'windows-x64',
+    ('linux', 'x86_64'): 'linux-x64',
 }
 WINDOWS_11_BUILD = 22000
 APP_CONTROL_KEY = r'SYSTEM\CurrentControlSet\Control\CI\Policy'
@@ -1252,6 +1264,7 @@ APP_CONTROL_WARNING = (
 ABS_BINARY_BY_PLATFORM: dict[str, str] = {
     'darwin': 'abs.app/Contents/MacOS/abs',
     'win32': 'chrome.exe',
+    'linux': 'chrome',
 }
 ABS_APP_DIR = 'abs.app'
 ABS_APP_BINARY = 'Contents/MacOS/abs'
@@ -1295,6 +1308,8 @@ NETWORK_TIME_FEATURE = 'NetworkTimeServiceQuerying'
 # access executable ...\ms-playwright\chromium-1248\...\chrome.exe ... Access is denied. (0x5)".
 # The service starts again without the container, and the first page fails with net::ERR_ABORTED.
 NETWORK_SANDBOX_FEATURE = 'NetworkServiceSandbox'
+# PlayReady of Chrome, which only Windows has: abs offers it to sites with every identity.
+PLAYREADY_FEATURE = 'HardwareSecureDecryption'
 HEADLESS_WARNING = (
     'This browser tells sites that it has no window: start it with a window, or with '
     'headless=virtual on Linux'
@@ -1584,6 +1599,9 @@ MAC_GPU_FAMILIES: tuple[frozenset[str], ...] = (
     frozenset({'M5'}),
     frozenset({'M6'}),
 )
+# 'Intel(R) Arc(TM) B580 Graphics' is a card of its own, 'Intel(R) Arc(TM) 140V GPU (16GB)' a part
+# of the processor.
+DISCRETE_GPU_PATTERN = re.compile(r'GeForce|Radeon RX|Arc\(TM\) [AB]\d')
 MAC_GPU_RENDERER = 'ANGLE (Apple, ANGLE Metal Renderer: {chip}, Unspecified Version)'
 MAC_PANEL_LABEL = 'Built-in Retina Display'
 HOST_DEVICE = 'host'
@@ -1754,11 +1772,12 @@ HARDWARE_CONCURRENCY_CHOICES: tuple[int, ...] = (
 # Chrome 158 reports 2..32 GB on desktop (approximated_device_memory.cc).
 DEVICE_MEMORY_CHOICES: tuple[int, ...] = (2, 4, 8, 16, 32)
 # Height that abs takes from its screen for the taskbar: Windows 11 at 100 %, the macOS menu bar
-# and dock.
+# and dock. The bar of GNOME only limits the window: Chrome on X11 makes a window as large as the
+# screen one pixel smaller, 1919x1079 on 1920x1080.
 TASKBAR_HEIGHT_BY_PLATFORM: dict[FingerprintPlatform, int] = {
     FingerprintPlatform.WINDOWS: 48,
     FingerprintPlatform.MACOS: 95,
-    FingerprintPlatform.LINUX: 0,
+    FingerprintPlatform.LINUX: 32,
 }
 # Keys of the identity file of abs: its --fingerprint-* switches without the prefix.
 FINGERPRINT_KEYS: frozenset[str] = frozenset({
@@ -1818,11 +1837,17 @@ CHROMIUM_MISSING_HINT = (
 # Google Chrome. The Chromium of patchright ends with 'No usable sandbox!' there, patchright adds
 # 'Chromium sandboxing failed!'. In Docker Chrome ends with 'Failed to move to new namespace'.
 SANDBOX_REFUSED_PATTERN = (
-    'No usable sandbox|Chromium sandboxing failed|Failed to move to new namespace'
+    'No usable sandbox|Chromium sandboxing failed|Failed to move to new namespace|'
+    'SUID sandbox helper binary was found'
 )
 SANDBOX_HINT = (
     'This system does not let the browser make its sandbox. Take Google Chrome instead of '
     'Chromium, in a container set ANTIDETECT_NO_SANDBOX=1'
+)
+ABS_SANDBOX_HINT = (
+    'This system does not let abs make its sandbox. On Ubuntu an administrator allows it once: '
+    'https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md'
+    '#install-on-linux. In a container set ANTIDETECT_NO_SANDBOX=1'
 )
 # PLAYWRIGHT_BROWSERS_PATH moves the browsers of patchright, "0" puts them inside the package.
 BROWSERS_PATH_ENV = 'PLAYWRIGHT_BROWSERS_PATH'
@@ -2000,9 +2025,11 @@ PLATFORM_TITLE_BY_NAME: dict[FingerprintPlatform, str] = {
     FingerprintPlatform.LINUX: 'Linux',
 }
 # Sites see at once that abs claims another OS here. On Windows a macOS profile has no WebGPU and
-# the audio sums of Windows, a Linux one has Segoe UI and no Liberation Sans.
+# the audio sums of Windows, a Linux one has Segoe UI and no Liberation Sans. On Linux a macOS
+# profile has DejaVu Sans and no Menlo.
 VISIBLE_PLATFORMS_BY_SYSTEM: dict[str, frozenset[FingerprintPlatform]] = {
     'win32': frozenset({FingerprintPlatform.MACOS, FingerprintPlatform.LINUX}),
+    'linux': frozenset({FingerprintPlatform.MACOS}),
 }
 VISIBLE_PLATFORM_WARNING = (
     'Sites can tell that this profile does not run on {title}: give it the system of this computer'
@@ -2087,6 +2114,7 @@ PC_DISPLAYS_BY_SYSTEM: dict[str, tuple[DisplayShare, ...]] = {
 # and Linux, 22 on a Mac.
 WINDOW_OFFSET = 10
 MAC_WINDOW_OFFSET = 22
+WINDOWS_FRAME_WIDTH = 8
 WINDOW_SIZES: tuple[tuple[int, int], ...] = (
     (1280, 720),
     (1280, 800),
@@ -2246,6 +2274,15 @@ HIDDEN_PASSWORD_TEXT = (
 )
 
 WEBRTC_PROXY_ONLY_POLICY = 'disable_non_proxied_udp'
+# Chrome logs in with NTLM by itself when a page sends any login to a server that asks for it, and
+# tells the name of the computer there. It is one name for all profiles: 'Anns-MacBook-Pro'.
+LOGIN_SCHEMES = 'basic,digest'
+# Chrome keeps the WebRTC policy in 'Default/Preferences': in a guest window and in a second profile
+# of Chrome a site gets the real IP. These keys of 'Local State' take both out of the menu.
+OTHER_PROFILES_OFF: dict[str, bool] = {
+    'browser_guest_enabled': False,
+    'add_person_enabled': False,
+}
 PATCHRIGHT_FEATURES_START = 'disabledFeatures = ['
 PATCHRIGHT_FEATURES_END = '].filter((feature) => feature && feature !== "MediaRouter")'
 
@@ -2373,6 +2410,15 @@ CDP_DESCRIPTOR_BY_PERMISSION: dict[str, dict[str, str | bool]] = {
 # Playwright runs this part of its script before a screenshot: it sets caret-color in the style of
 # each input, and a MutationObserver of the page sees it.
 CDP_HIDE_CARET = 'if (hideCaret)'
+# Playwright sends these events into the document around its actions, and a page hears the events of
+# every world: document.addEventListener('__playwright_mark_target__', event => event.target).
+CDP_CLIENT_EVENTS: tuple[str, ...] = (
+    '__playwright_global_listeners_check__',
+    '__playwright_mark_target__',
+    '__playwright_reset_targets__',
+    '__playwright_snapshotter_global_listeners_check__',
+    '__playwright_unmark_target__',
+)
 # Without Runtime.enable Chrome adds a binding to a new document some ms after the first scripts of
 # the client. This one keeps their calls until then: Playwright 1.52 and older look for the binding
 # only once, Puppeteer keeps its callbacks on it, Patchright puts its own function under its name.

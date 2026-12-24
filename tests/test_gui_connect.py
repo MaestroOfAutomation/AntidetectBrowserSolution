@@ -67,8 +67,8 @@ def test_script_has_own_address(state: GuiState, client: str):
 @pytest.mark.parametrize(
     ('is_linux', 'fields', 'texts', 'hidden_texts'),
     [
-        # Другой Mac: в окне сайт видит экран этого компьютера, без окна экран нарисованного.
-        (False, {'browser': BrowserKind.ABS}, ['Start without a window', NO_WINDOW_TEXT], []),
+        # Другой Mac держит один экран в окне и без окна.
+        (False, {'browser': BrowserKind.ABS}, ['Start without a window'], [NO_WINDOW_TEXT]),
         (False, {'browser': BrowserKind.ABS, 'fingerprint_platform': 'windows'}, ['Start without a window'], [NO_WINDOW_TEXT]),
         # Chrome на Маке без окна оставляет сайту следы.
         (False, {'browser': BrowserKind.CHROME}, [], ['Start without a window', NO_WINDOW_TEXT]),

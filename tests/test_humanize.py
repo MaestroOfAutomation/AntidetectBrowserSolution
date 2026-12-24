@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, call
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
@@ -61,6 +61,17 @@ async def test_frames_around_element():
     ]
     await host.evaluate(elements[0], 'e => e', {'x': 1.0})
     inner.frame_element.return_value.evaluate.assert_awaited_once_with('e => e', {'x': 1.0})
+
+
+async def test_mouse_is_heard():
+    """Кто слушает мышь страницы, узнаёт о движении, нажатии и колесе в их порядке, до ответа браузера."""
+    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock()))
+    host.listener = heard = Mock()
+    await host.move(1.0, 2.0)
+    await host.click(button='left', click_count=1, hold_ms=0.0)
+    await host.down('left')
+    await host.wheel(0.0, 300.0)
+    assert heard.mock_calls == [call.move(1.0, 2.0), call.press(), call.press(), call.scroll()]
 
 
 def make_keyboard_humanizer(events: AsyncMock, settings: dict | None = None) -> PageHumanizer:

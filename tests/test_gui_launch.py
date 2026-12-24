@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import multiprocessing
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -10,11 +11,11 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from nicegui import app, ui
 from nicegui.testing import user_simulation
-from nicegui.testing.user_interaction import UserInteraction
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
+from antidetect.constants import DISPLAY_ENVS
 from antidetect.geo import GeoLookupError
 from antidetect.gui.app import GuiServer, GuiShell
 from antidetect.gui.constants import OLD_LOGS_TEXT, OWN_IP_PLACE, RELEASES_URL, RISK_TEXT_BY_NAME
@@ -37,7 +38,7 @@ from antidetect.structures import (
     StickyExit,
     utc_now,
 )
-from tests.conftest import add_browser_data, needs_posix, wait_until
+from tests.conftest import add_browser_data, wait_until
 
 PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
 BERLIN = GeoInfo(ip='198.51.100.1', country_code='DE', city='Berlin', timezone='Europe/Berlin')
@@ -287,6 +288,18 @@ async def test_restart_keeps_window_mode(
     state.manager.store.update_profile(profile_id=profile.profile_id, changes={'browser': browser})
     await ProfileStarter(state).restart(profile.profile_id)
     assert (state.manager.calls, state.manager.modes) == (['stop', 'start'], [kept])
+
+
+async def test_restart_on_server_keeps_guard(state: GuiState, monkeypatch: pytest.MonkeyPatch, host_linux: Callable):
+    """В Docker у каждого окна свой Xvfb: перезапуск просит обычное окно, иначе защита от смены IP пропала бы."""
+    host_linux()
+    for name in DISPLAY_ENVS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    profile = add_profile(state, browser=BrowserKind.CHROME)
+    open_browser(state, profile, headless='virtual')
+    await ProfileStarter(state).restart(profile.profile_id)
+    assert state.manager.modes == [False]
 
 
 async def test_cancelled_start_is_stopping(state: GuiState):
@@ -543,6 +556,21 @@ def test_newer_version_is_named_once(state: GuiState, monkeypatch: pytest.Monkey
     assert errors[0].startswith('Version 99.0.0 has opened this data folder')
 
 
+def test_damaged_files_are_named_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Файлы сломаны, и профиля нет в списке, а прокси в пуле: приложение один раз называет эти файлы."""
+    errors: list[str] = []
+    monkeypatch.setattr(Toast, 'error', errors.append)
+    for name in ('profiles/af99ce59/profile.json', 'proxies.json'):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(bytes(900))
+    shell = GuiShell(state=GuiState(ProfileManager(tmp_path)), api_port=8188, api_token=None)
+    shell._show_broken_files()
+    shell._show_broken_files()
+    assert len(errors) == 1
+    assert re.match(r'Damaged files did not load: profiles/af99ce59/profile\.json, proxies\.json\.broken-\w{8}\. ', errors[0])
+
+
 @pytest.mark.parametrize('log_name', ['gui.log', 'app.log'])
 def test_update_offers_to_delete_logs(state: GuiState, monkeypatch: pytest.MonkeyPatch, log_name: str):
     """После обновления приложение один раз предлагает удалить логи прошлых версий, а без них молчит."""
@@ -685,120 +713,35 @@ async def test_start_from_another_place_asks_once(
         await user.should_see(question)
 
 
-@needs_posix
-@pytest.mark.parametrize(
-    ('was_headless', 'headless', 'question', 'text'),
-    [
-        (False, True, 'Start Shop without a window?', 'A screen of 1470 × 956 now, the one of this computer before.'),
-        (True, False, 'Start Shop in a window?', 'The screen of this computer now, one of 1470 × 956 before.'),
-        (False, False, None, None),
-        (True, True, None, None),
-    ],
-)
-async def test_other_way_of_start_asks(
+@pytest.mark.parametrize('browser', [BrowserKind.CHROME, BrowserKind.ABS])
+@pytest.mark.parametrize('headless', [True, False])
+async def test_other_way_of_start_asks_nothing(
     state: GuiState,
-    host_mac: Callable,
+    host_linux: Callable,
     ready_abs: None,
-    was_headless: bool,
+    browser: BrowserKind,
     headless: bool,
-    question: str | None,
-    text: str | None,
 ):
-    """У другого Мака экран без окна свой, а в окне настоящий: смену способа запуск называет до браузера."""
-    profile = add_seen_profile(state, name='Shop', device='macbook-air-136-m4-16', last_started_headless=was_headless)
-    starter = ProfileStarter(state)
-    async with user_simulation(lambda: ui.button('Run', on_click=lambda: starter.start(profile.profile_id, headless=headless))) as user:
-        await user.open('/')
-        user.find('Run').click()
-        if question:
-            await user.should_see(question)
-            await user.should_see(f'{text}\n{RISK_TEXT_BY_NAME[StartRisk.WINDOW]}')
-            assert state.manager.modes == []
-            user.find(kind=ui.button, content='Start').click()
-        await wait_until(lambda: state.manager.modes == [headless], 'Профиль не открылся')
-
-
-@needs_posix
-async def test_chrome_without_window_has_other_screen(state: GuiState, host_linux: Callable, ready_abs: None):
-    """У Chrome на Linux без окна свой экран, в окне экран компьютера: о смене способа запуск спрашивает."""
+    """Раньше профиль открывали с окном, теперь без него, или наоборот: запуск не спрашивает."""
     host_linux()
-    profile = add_seen_profile(state, name='Shop', browser=BrowserKind.CHROME)
-    starter = ProfileStarter(state)
-    async with user_simulation(lambda: ui.button('Run', on_click=lambda: starter.start(profile.profile_id, headless=True))) as user:
-        await user.open('/')
-        user.find('Run').click()
-        await user.should_see('Start Shop without a window?')
-        assert state.manager.modes == []
+    profile = add_seen_profile(state, name='Shop', browser=browser, last_started_headless=not headless)
+    assert await ProfileStarter(state).start(profile.profile_id, headless=headless)
 
 
-@pytest.mark.parametrize(
-    'fields',
-    [
-        {'browser': BrowserKind.CHROME},
-        {'fingerprint_platform': 'windows'},
-        {'device': 'host'},
-        {'device': 'macbook-air-136-m4-16', 'fingerprint_config': {'screen_width': 1920, 'screen_height': 1080}},
-    ],
-)
-async def test_same_screen_needs_no_question(
-    state: GuiState,
-    host_mac: Callable,
-    ready_abs: None,
-    fields: dict,
-):
-    """Экран в окне и без него один и тот же: спрашивать не о чем."""
-    profile = add_seen_profile(state, name='Shop', **fields)
-    assert await ProfileStarter(state).start(profile.profile_id, headless=True)
-
-
-@pytest.mark.parametrize('is_interrupted', [True, False])
-async def test_unseen_device_needs_no_question(
-    state: GuiState,
-    host_mac: Callable,
-    ready_abs: None,
-    is_interrupted: bool,
-):
-    """Первый старт прервали или устройство только что новое: экран профиля сайты ещё не видели, спрашивать не о чем."""
-    mac = {'device': 'macbook-air-136-m4-16'}
-    seen_fields = mac | ({'last_started_at': None} if is_interrupted else {})
-    profile = add_seen_profile(state, name='Shop', **seen_fields)
-    if not is_interrupted:
-        state.manager.store.renew_fingerprint(profile_id=profile.profile_id, seed=8)
-        state.manager.store.update_profile(profile_id=profile.profile_id, changes=mac)
-    assert await ProfileStarter(state).start(profile.profile_id, headless=True)
-
-
-@needs_posix
-async def test_two_risks_are_two_questions(state: GuiState, host_mac: Callable, ready_abs: None):
-    """Прокси убрали и окно убрали: вопросы идут по одному, и согласие на первый не отвечает на второй."""
-    profile = add_seen_profile(state, name='Shop', proxy_id=None, device='macbook-air-136-m4-16')
-    starter = ProfileStarter(state)
-    async with user_simulation(lambda: ui.button('Run', on_click=lambda: starter.start(profile.profile_id, headless=True))) as user:
-        await user.open('/')
-        user.find('Run').click()
-        for question in ('Start Shop without a proxy?', 'Start Shop without a window?'):
-            await user.should_see(question)
-            assert state.manager.modes == []
-            # Кнопка прошлого вопроса ещё в дереве страницы, нужна последняя.
-            start_button = max(user.find(kind=ui.button, content='Start').elements, key=lambda button: button.id)
-            UserInteraction(user=user, elements={start_button}, target=None).click()
-        await wait_until(lambda: state.manager.modes == [True], 'Профиль не открылся')
-
-
-@needs_posix
-async def test_questions_come_one_after_another(state: GuiState, host_mac: Callable, ready_abs: None):
+async def test_questions_come_one_after_another(state: GuiState, ready_abs: None):
     """У группы разные причины: второй вопрос ждёт ответа на первый, даже если это отказ."""
+    state.manager.exit_geo = WARSAW
     lost = add_seen_profile(state, name='Lost', proxy_id=None)
-    moved_screen = add_seen_profile(state, name='Screen', device='macbook-air-136-m4-16')
+    moved = add_seen_profile(state, name='Moved')
     starter = ProfileStarter(state)
-    profile_ids = [lost.profile_id, moved_screen.profile_id]
+    profile_ids = [lost.profile_id, moved.profile_id]
     async with user_simulation(lambda: ui.button('Run', on_click=lambda: starter.start_many(profile_ids, headless=True))) as user:
         await user.open('/')
         user.find('Run').click()
         await user.should_see('Start Lost without a proxy?')
-        await user.should_not_see('Start Screen without a window?')
+        await user.should_not_see('Start Moved from another country?')
         user.find('Cancel').click()
-        await user.should_see('Start Screen without a window?')
+        await user.should_see('Start Moved from another country?')
         assert state.manager.modes == []
 
 

@@ -415,6 +415,7 @@ class OldFingerprint(StoredModel):
     device: str | None
     device_table: int
     fingerprint_config: dict[str, JsonValue]
+    claims_screen: bool | None = None
     replaced_at: datetime = Field(default_factory=utc_now)
 
 
@@ -670,6 +671,7 @@ class Profile(StoredModel):
     created_at: datetime = Field(default_factory=utc_now)
     last_started_at: datetime | None = None
     last_started_headless: bool = False
+    claims_screen: bool | None = None
     old_fingerprint: OldFingerprint | None = None
 
 
@@ -1492,6 +1494,18 @@ class HeadlessDisplay(NamedTuple):
     taskbar_height: int
 
 
+class HostDisplay(NamedTuple):
+    """
+    Display with the menu bar of this Mac, in points.
+    """
+    width: int
+    height: int
+    scale: float
+    refresh_rate: int
+    is_built_in: bool
+    is_wide_gamut: bool
+
+
 class ClientHints(BaseModel):
     """
     User-Agent and client hints of a browser with a window.
@@ -1528,6 +1542,7 @@ class LaunchPlan(NamedTuple):
     # abs itself says '159.0.8154.113', without the number of its build.
     abs_build: str | None = None
     headless_display: HeadlessDisplay | None = None
+    host_display: HostDisplay | None = None
     client_hints: ClientHints | None = None
 
 

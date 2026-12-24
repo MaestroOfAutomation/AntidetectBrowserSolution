@@ -228,6 +228,26 @@ def make_damaged_zip() -> bytes:
     return bytes(content)
 
 
+def make_damaged_lzma() -> bytes:
+    """Архив 7-Zip со сжатием LZMA, манифест испорчен внутри."""
+    archive = BytesIO()
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_LZMA) as wallet:
+        wallet.writestr('manifest.json', json.dumps(MANIFEST | {'description': 'x' * 500}))
+    content = bytearray(archive.getvalue())
+    place = content.index(b'manifest.json') + 30
+    content[place:place + 20] = b'\xff' * 20
+
+    return bytes(content)
+
+
+def make_zip_of_newer_version() -> bytes:
+    """Архив, которому по его оглавлению нужен ещё не вышедший распаковщик."""
+    content = bytearray(make_zip({'manifest.json': json.dumps(MANIFEST)}))
+    content[content.index(b'PK\x01\x02') + 6] = 200
+
+    return bytes(content)
+
+
 @pytest.mark.parametrize(
     ('content', 'reason'),
     [
@@ -246,6 +266,10 @@ def make_damaged_zip() -> bytes:
         (make_zip({'manifest.json': '{}', 'C:evil.txt': 'x'}), 'A file of the archive leaves its folder: C:evil.txt.'),
         (make_link_zip(), 'The archive has a link in place of a file: key.txt.'),
         (make_damaged_zip(), 'The archive is damaged or has a password.'),
+        (make_damaged_lzma(), 'The archive is damaged or has a password.'),
+        # Начало файла не докачалось.
+        (make_zip({'manifest.json': json.dumps(MANIFEST)})[10:], 'The archive is damaged or has a password.'),
+        (make_zip_of_newer_version(), 'This is not a .zip or .crx file.'),
         (make_crx(b'', version=2), 'This .crx has an old format that browsers no longer take.'),
         (make_crx(b'')[:40], 'This .crx is damaged'),
         (b'Cr24' + struct.pack('<II', 3, 40) + b'\xff' * 40, 'This .crx is damaged'),
