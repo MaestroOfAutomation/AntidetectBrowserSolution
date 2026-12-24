@@ -124,6 +124,38 @@ async def test_click_tries_again(is_redirect: bool):
     assert is_shown is not is_redirect
 
 
+def make_plan(top: float, is_in_view: bool = False) -> dict:
+    """Где кнопка и сколько до неё крутить, как отвечает myuri."""
+    return {'inView': is_in_view, 'deltaY': 0.0 if is_in_view else top, 'box': {'x': 0.0, 'y': top, 'width': 90.0, 'height': 30.0}}
+
+
+@pytest.mark.parametrize(('plans', 'roll_count', 'is_script'), [
+    ([make_plan(200.0, is_in_view=True)], 0, False),
+    ([make_plan(900.0), make_plan(200.0, is_in_view=True)], 1, False),
+    # Первый поворот забрал список под мышью, после паузы страница поехала.
+    ([make_plan(900.0), make_plan(900.0), make_plan(200.0, is_in_view=True)], 2, False),
+    # Список держит колесо у себя (`overscroll-behavior: contain`): кнопку показывает сам браузер.
+    ([make_plan(900.0), make_plan(900.0), make_plan(900.0)], 2, True),
+    ([make_plan(900.0), None], 1, False),
+])
+async def test_button_below_list_is_shown(plans: list[dict | None], roll_count: int, is_script: bool):
+    """Мышь стоит над списком внутри страницы: `scroll_into_view_if_needed()` молча оставлял кнопку за экраном."""
+    humanizer = make_mouse_humanizer(AsyncMock(_parent=None), os='windows', is_abs=True)
+    humanizer.wheel_rest_s = 0.0
+    answers = iter(plans)
+    roll, target = AsyncMock(), AsyncMock()
+
+    def measure(_):
+        yield from ()
+
+        return next(answers)
+
+    humanizer.actions.measure = measure
+    await humanizer._roll_into_view(host=humanizer.host, target=target, default=roll)
+    assert roll.await_count == roll_count
+    assert target.evaluate.await_count == is_script
+
+
 async def test_cancelled_click_releases_button():
     """Клик отменили, пока кнопка нажата: она оставалась нажатой, и мышь тянула за собой выделение и карточки."""
     host = PageHost(SimpleNamespace(_impl_obj=AsyncMock()))

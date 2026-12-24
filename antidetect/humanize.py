@@ -404,6 +404,7 @@ class PageHumanizer:
         }
         if not options.channels['mouse']:
             parts['move'] = self._jump
+        parts['into_view'] = self._roll_into_view
         if not options.channels['scroll']:
             parts['into_view'] = self._scroll_into_view
         self.actions: Any = Actions(
@@ -414,6 +415,10 @@ class PageHumanizer:
             asynchronous=True,
             parts=parts,
         )
+        self.actions.scroll_passes = 1
+        self.max_rolls: int = 6
+        self.max_lost_rolls: int = 2
+        self.wheel_rest_s: float = 0.5
         scroll: Any = self.actions.settings.scroll
         self.notch_px: float = 0.0
         if scroll.device == 'mouse' and scroll.wheel.style == 'notched':
@@ -460,6 +465,43 @@ class PageHumanizer:
     @staticmethod
     def _scroll_into_view(host: PageHost, target: Any, **_: Any) -> Any:
         return target.scroll_into_view_if_needed(timeout=host.timeout)
+
+    async def _measure(self, target: Any) -> dict[str, Any] | None:
+        """
+        Return the place of an element with the way of the wheel to it, None for a hidden one.
+        """
+        from myuri import run_async
+
+        return await run_async(self.actions.measure(target))
+
+    async def _roll_into_view(
+        self,
+        host: PageHost,
+        target: Any,
+        default: Callable[..., Coroutine],
+        **_: Any,
+    ):
+        """
+        Turn the wheel until an element is in view, a script moves the page when no wheel does.
+        """
+        roll_count: int = 0
+        lost_count: int = 0
+        plan: dict[str, Any] | None = await self._measure(target)
+        while plan and not plan['inView'] and abs(plan['deltaY']) >= 1.0:
+            is_lost: bool = lost_count == self.max_lost_rolls
+            if is_lost or roll_count == self.max_rolls:
+                await target.evaluate(HUMANIZE_NEAREST_JS, timeout=host.timeout)
+                return
+
+            box: dict[str, float] = plan['box']
+            await default(target)
+            plan = await self._measure(target)
+            roll_count += 1
+            if plan and plan['box'] == box:
+                # Trap: a list under the mouse keeps the wheel of ABS until a rest of 500 ms, at
+                # its end too, as with a mouse in Chrome.
+                lost_count += 1
+                await asyncio.sleep(self.wheel_rest_s)
 
     async def _roll_wheel(
         self,
