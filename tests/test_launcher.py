@@ -260,7 +260,7 @@ def udp_proxy(monkeypatch: pytest.MonkeyPatch) -> Callable:
         udp_ip: str | None,
         tcp_ip: str | None = EXIT_IP,
         refuses_udp: bool = False,
-        abs_version: str = '159.0.8154.113-7',
+        abs_version: str = '160.0.8195.45-1',
         udp_s: float = 0.0,
         location_s: float = 0.0,
         is_located: bool = True,
@@ -381,10 +381,10 @@ async def test_old_place_is_no_exit_ip(udp_proxy: Callable):
 
 @pytest.mark.parametrize(('options', 'abs_version', 'has_quic', 'has_webrtc'), [
     # У липкой сессии каждый ретранслятор UDP может получить другой дом.
-    ({'keeps_ip': True}, '159.0.8154.113-7', False, True),
-    ({'scheme': 'http'}, '159.0.8154.113-7', False, False),
-    ({}, '159.0.8154.113-6', False, True),
-    ({'webrtc': WebRtcPolicy.DISABLED}, '159.0.8154.113-7', True, False),
+    ({'keeps_ip': True}, '160.0.8195.45-1', False, True),
+    ({'scheme': 'http'}, '160.0.8195.45-1', False, False),
+    ({}, '159.0.8154.113-7', False, True),
+    ({'webrtc': WebRtcPolicy.DISABLED}, '160.0.8195.45-1', True, False),
 ])
 async def test_udp_of_proxy_needs_right_launch(
     udp_proxy: Callable,

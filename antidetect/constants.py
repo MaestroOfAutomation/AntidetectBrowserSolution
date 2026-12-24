@@ -1696,17 +1696,18 @@ ABS_HOME_WEBRTC_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 6)
 # The first build of abs that knows each value of its key "revision". With 2 it draws the canvas of
 # the claimed PC, with 3 a Windows PC on Linux has the letter widths of DirectWrite to the last
 # digit. Without the key it is 159.0.8154.113-5, by whose pictures sites know an older profile.
+# No build on Chrome 159 knows 3, not even a later repair of 159.0.8154.113-6.
 ABS_VERSION_BY_REVISION: dict[int, tuple[int, ...]] = {
     2: (159, 0, 8154, 113, 6),
-    3: (159, 0, 8154, 113, 7),
+    3: (160, 0, 0, 0, 0),
 }
 # From this build abs itself hides Widevine on Linux and PlayReady on Windows from the sites of a
 # profile of another OS.
-ABS_PROTECTED_VIDEO_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 7)
+ABS_PROTECTED_VIDEO_VERSION: tuple[int, ...] = (160, 0, 0, 0, 0)
 # From this build abs opens sites over HTTP/3 and WebTransport through the UDP of the SOCKS5 proxy
 # of ABS_QUIC_PROXY. Google Chrome without a proxy takes h2 for the first requests to a site, then
 # h3, behind any proxy only h2.
-ABS_QUIC_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 7)
+ABS_QUIC_VERSION: tuple[int, ...] = (160, 0, 0, 0, 0)
 ABS_QUIC_PROXY_ENV = 'ABS_QUIC_PROXY'
 ABS_SOCKS5_PROXY_ENV = 'ABS_SOCKS5_PROXY'
 ABS_WEBRTC_IP_ENV = 'ABS_WEBRTC_IP'

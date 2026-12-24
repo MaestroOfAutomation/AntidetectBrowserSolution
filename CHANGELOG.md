@@ -11,16 +11,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   works there. Behind a proxy every site came over HTTP/2. At each start the app compares the exit IP of the UDP with
   the one of the TCP: when they differ or the UDP does not answer in 2 seconds, sites get HTTP/2 as before, and so do
   profiles with **Keep one IP**. Behind any other proxy `new WebTransport()` fails after 4 seconds, as in a network
-  that blocks UDP. It failed at once. It needs ABS 159.0.8154.113-7.
+  that blocks UDP. It failed at once. It needs ABS 160.
 
 ### Changed
 
 - **The letters of a new Windows profile of ABS on Linux and in Docker are as wide as on Windows to the last digit**, also
-  Cambria, SimSun and MS Gothic in the small sizes that Windows rounds to whole pixels. It needs ABS 159.0.8154.113-7.
+  Cambria, SimSun and MS Gothic in the small sizes that Windows rounds to whole pixels. It needs ABS 160.
 - On a Windows PC the canvas of a new Windows profile has the colors of the processor that the profile names, to the last
-  step. It had those of the processor of the PC. It needs ABS 159.0.8154.113-7.
+  step. It had those of the processor of the PC. It needs ABS 160.
 - A new Windows or macOS profile of ABS on a server says that it has Bluetooth, as most computers do. Pages got `false`
-  from `navigator.bluetooth.getAvailability()`. It needs ABS 159.0.8154.113-7.
+  from `navigator.bluetooth.getAvailability()`. It needs ABS 160.
 - A profile without a proxy on a computer whose clock is UTC, as in Docker and on many rented servers, says so in **What
   sites see** and on its first tab: people at home have no such time zone. Choose one for the profile, or set `TZ`.
 
@@ -32,14 +32,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A profile behind a SOCKS5 proxy that never answers a request for UDP starts up to 8 seconds sooner.
 - WebGL of ABS holds a page to every limit that it names for the graphics card of the profile. In Docker a shader with
   four times as many uniforms compiled, and the constants of GLSL named the real numbers of the computer. It needs ABS
-  159.0.8154.113-7.
+  160.
 - On a server without a graphics card a page got one picture from a canvas in a worker and another one from its
-  `<canvas>` on the page. It needs ABS 159.0.8154.113-7.
+  `<canvas>` on the page. It needs ABS 160.
 - The whole screen of a Linux profile was free, as on a server. A new one has the panel of Linux Mint at the bottom, 40
-  pixels. It needs ABS 159.0.8154.113-7.
+  pixels. It needs ABS 160.
 - A new macOS profile of ABS on Linux, in Docker and on a Windows PC names the camera, the microphone and the speakers of
   its Mac. On a server `navigator.mediaDevices.enumerateDevices()` was empty, which no MacBook says. It needs ABS
-  159.0.8154.113-7.
+  160.
 - AI automation: with two apps on one data folder, such as on ports 8188 and 8189, a task with a schedule started in both,
   and the second app gave back the number of 5sim that a run of the first one waited on.
 - A profile or a proxy that a script makes, changes or deletes over the local API shows in the open window at once. It

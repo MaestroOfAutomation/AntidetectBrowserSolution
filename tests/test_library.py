@@ -511,7 +511,7 @@ def test_pc_parts_are_off(host_pc: Callable, changes: dict, is_varied: bool):
 
 def test_pc_parts_reach_abs(tmp_path: Path, host_pc: Callable):
     """В файле личности с другими ядрами нет ни видеокарты, ни экрана."""
-    host_pc(abs_version='159.0.8154.113-7')
+    host_pc(abs_version='160.0.8195.45-1')
     launch = LibraryLaunch(browser='abs', user_data_dir=tmp_path)
     target = launch.resolve_target()
     profile = target.profile.model_copy(update={'device_table': PC_PARTS_TABLE, 'device': None, 'seed': 7})
@@ -713,7 +713,7 @@ def test_run_goes_into_history(tmp_path: Path):
 
 @pytest.mark.parametrize(
     ('abs_version', 'table'),
-    [('159.0.8154.59-7', 3), ('159.0.8154.113-1', 4), ('159.0.8154.113-6', 5), ('159.0.8154.113-7', DEVICE_TABLE)],
+    [('159.0.8154.59-7', 3), ('159.0.8154.113-1', 4), ('159.0.8154.113-7', 5), ('160.0.8195.45-1', DEVICE_TABLE)],
 )
 def test_start_settles_device_table(tmp_path: Path, host_mac: Callable, abs_version: str, table: int):
     """Первый запуск запоминает, показал ли abs настоящий Мак: после обновления abs профиль не меняет железо."""

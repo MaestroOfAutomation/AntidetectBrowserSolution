@@ -320,7 +320,7 @@ Leave it off when you copy the cookies to other programs.
   home: the first requests to a site over HTTP/2, the next over HTTP/3. The app compares the two IPs at each
   start. WebTransport works there too. No packet goes past the proxy.
 - Behind any other proxy, and with [Keep one IP](app.md#keep-one-ip), sites open over HTTP/2, and WebTransport
-  fails after 4 seconds, as in a network that blocks UDP. An ABS before 159.0.8154.113-7 has HTTP/2 behind
+  fails after 4 seconds, as in a network that blocks UDP. An ABS before 160 has HTTP/2 behind
   every proxy, and WebTransport fails there at once.
 - A page with access to the microphone sees a home network behind the proxy, such as `192.168.1.37`, never
   the one of your computer.

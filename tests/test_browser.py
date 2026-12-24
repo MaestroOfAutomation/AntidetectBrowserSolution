@@ -764,9 +764,9 @@ def test_widevine_names_no_other_system(
 @pytest.mark.parametrize(
     ('is_revealing', 'abs_version', 'web_preferences'),
     [
-        (True, '159.0.8154.113-6', {'encrypted_media_enabled': False}),
+        (True, '159.0.8154.113-7', {'encrypted_media_enabled': False}),
         (False, '159.0.8154.113-6', None),
-        (False, '159.0.8154.113-7', None),
+        (False, '160.0.8195.45-1', None),
     ],
 )
 def test_revealing_widevine_is_off(
@@ -790,7 +790,7 @@ def test_new_abs_gets_protected_video_back(tmp_path: Path, monkeypatch: pytest.M
     monkeypatch.setattr(ChromeSetup, 'is_widevine_revealing', lambda self, profile: True)
     plan = make_plan(tmp_path, Profile(name='Shop'))
     enabled = []
-    for abs_version in ('159.0.8154.113-6', '159.0.8154.113-7'):
+    for abs_version in ('159.0.8154.113-6', '160.0.8195.45-1'):
         host_mac(abs_version=abs_version)
         ChromeSetup(Settings()).write_preferences(plan)
         preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
@@ -1336,7 +1336,7 @@ def test_windows_scale_on_linux(tmp_path: Path, linux_server: None, headless: bo
 ])
 def test_linux_has_panel_of_mint(tmp_path: Path, host_mac: Callable, device_table: int, panel_height: int | None):
     """Свободен весь экран бывает только у Chrome на Wayland, а у него каждое окно стоит в 0, 0. Окно не заходит на панель."""
-    host_mac(abs_version='159.0.8154.113-7')
+    host_mac(abs_version='160.0.8195.45-1')
     setup = ChromeSetup(Settings())
     for seed in range(1, 100):
         profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, fingerprint_platform=FingerprintPlatform.LINUX, device_table=device_table)
@@ -1353,7 +1353,7 @@ def test_linux_has_panel_of_mint(tmp_path: Path, host_mac: Callable, device_tabl
 ])
 def test_old_linux_profile_keeps_window(tmp_path: Path, host_mac: Callable, device_table: int, seed: int, window: tuple):
     """На экране 1600x900 панель Mint убирает из выбора самое высокое окно. У прежних профилей размер окна остаётся."""
-    host_mac(abs_version='159.0.8154.113-7')
+    host_mac(abs_version='160.0.8195.45-1')
     profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, fingerprint_platform=FingerprintPlatform.LINUX, device_table=device_table)
     plan = make_plan(tmp_path, profile)
     assert (plan.screen, plan.window) == ((1600, 900), window)
@@ -1405,12 +1405,14 @@ def test_chosen_mac_works_on_unknown_chip(tmp_path: Path, host_mac: Callable):
         ('159.0.8154.59-7', {}, 3),
         ('159.0.8154.113-1', {}, 4),
         ('159.0.8154.113-6', {}, 5),
-        ('159.0.8154.113-7', {}, DEVICE_TABLE),
-        ('159.0.8154.113-7', {'device_table': 5}, 5),
+        # Срочная починка 113-6: новых ключей она не знает.
+        ('159.0.8154.113-7', {}, 5),
+        ('160.0.8195.45-1', {}, DEVICE_TABLE),
+        ('160.0.8195.45-1', {'device_table': 5}, 5),
         ('159.0.8154.59-7', {'device_table': 1}, 1),
         ('159.0.8154.59-7', {'fingerprint_platform': FingerprintPlatform.WINDOWS}, 4),
         ('159.0.8154.59-7', {'browser': BrowserKind.CHROME}, DEVICE_TABLE),
-        ('159.0.8154.113-7', {'device': 'host'}, DEVICE_TABLE),
+        ('160.0.8195.45-1', {'device': 'host'}, DEVICE_TABLE),
     ],
 )
 def test_started_real_mac_stays_real(host_mac: Callable, abs_version: str, fields: dict, table: int):
@@ -1422,8 +1424,9 @@ def test_started_real_mac_stays_real(host_mac: Callable, abs_version: str, field
 
 @pytest.mark.parametrize(('abs_version', 'table', 'old_revision', 'new_revision'), [
     ('159.0.8154.113-6', 4, None, 2),
-    ('159.0.8154.113-7', 4, None, 3),
-    ('159.0.8154.113-7', 5, 2, 3),
+    ('159.0.8154.113-7', 4, None, 2),
+    ('160.0.8195.45-1', 4, None, 3),
+    ('160.0.8195.45-1', 5, 2, 3),
 ])
 def test_update_of_abs_keeps_pictures(
     tmp_path: Path,
@@ -1532,8 +1535,8 @@ def test_platform_names_of_abs_kept(name: str | None):
     ('system', 'browser', 'platform', 'abs_version', 'is_switched_off'),
     [
         ('win32', BrowserKind.ABS, FingerprintPlatform.LINUX, '159.0.8154.113-6', True),
-        ('win32', BrowserKind.ABS, FingerprintPlatform.MACOS, '159.0.8154.113-6', True),
-        ('win32', BrowserKind.ABS, FingerprintPlatform.LINUX, '159.0.8154.113-7', False),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.MACOS, '159.0.8154.113-7', True),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.LINUX, '160.0.8195.45-1', False),
         ('win32', BrowserKind.ABS, FingerprintPlatform.WINDOWS, '159.0.8154.113-6', False),
         ('win32', BrowserKind.CHROME, None, '159.0.8154.113-6', False),
         ('linux', BrowserKind.ABS, FingerprintPlatform.WINDOWS, '159.0.8154.113-6', False),
