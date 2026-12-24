@@ -3,6 +3,51 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **ABS opens sites over HTTP/3 through a SOCKS5 proxy that carries UDP**, as Chrome does at home, and WebTransport
+  works there. Behind a proxy every site came over HTTP/2. At each start the app compares the exit IP of the UDP with
+  the one of the TCP: when they differ or the UDP does not answer in 2 seconds, sites get HTTP/2 as before, and so do
+  profiles with **Keep one IP**. Behind any other proxy `new WebTransport()` fails after 4 seconds, as in a network
+  that blocks UDP. It failed at once. It needs ABS 160.
+
+### Changed
+
+- **The letters of a new Windows profile of ABS on Linux and in Docker are as wide as on Windows to the last digit**, also
+  Cambria, SimSun and MS Gothic in the small sizes that Windows rounds to whole pixels. It needs ABS 160.
+- On a Windows PC the canvas of a new Windows profile has the colors of the processor that the profile names, to the last
+  step. It had those of the processor of the PC. It needs ABS 160.
+- **Raw video frames of a new profile are the ones of its graphics card.** A page that reads the frames of a canvas, of a
+  video or of a call gets their byte order, colors and size in memory as from Chrome on the computer of the profile. A
+  Windows profile on a Mac had those of the Mac, and a server without a graphics card its own. It needs ABS 160.
+- **Calls of a new Windows profile offer the video codecs of its card on its version of Windows**, in the order of Chrome.
+  A card of NVIDIA with Windows 10 had levels of H.264 and H.265 that Chrome has since Windows 11 24H2 only. It needs
+  ABS 160.
+- The microphone of a new profile takes the settings that Chrome takes on the system of the profile. It needs ABS 160.
+- A new Windows or macOS profile of ABS on a server says that it has Bluetooth, as most computers do. Pages got `false`
+  from `navigator.bluetooth.getAvailability()`. It needs ABS 160.
+
+### Fixed
+
+- WebGL of ABS holds a page to every limit that it names for the graphics card of the profile. In Docker a shader with
+  four times as many uniforms compiled, and the constants of GLSL named the real numbers of the computer. It needs ABS
+  160.
+- On a server without a graphics card a page got one picture from a canvas in a worker and another one from its
+  `<canvas>` on the page. It needs ABS 160.
+- A click that calls `navigator.share()` closed the tab of a Windows or macOS profile in Docker and on a Linux server. The
+  page gets the answer of the system of the profile now. It needs ABS 160.
+- A new macOS profile of ABS on Linux or Windows reads barcodes with the list of formats that Chrome has on a Mac, and
+  its page sees the keys of a Mac keyboard: `navigator.keyboard.getLayoutMap()` named those of a PC. It needs ABS 160.
+- A page that asks a new profile for a camera which the profile does not have gets its answer at once. On a server it
+  took up to 6 seconds. It needs ABS 160.
+- The whole screen of a Linux profile was free, as on a server. A new one has the panel of Linux Mint at the bottom, 40
+  pixels. It needs ABS 160.
+- A new macOS profile of ABS on Linux, in Docker and on a Windows PC names the camera, the microphone and the speakers of
+  its Mac. On a server `navigator.mediaDevices.enumerateDevices()` was empty, which no MacBook says. It needs ABS
+  160.
+
 ## [5.2.1] - 2026-12-25
 
 ### Fixed
