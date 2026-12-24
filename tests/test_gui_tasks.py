@@ -50,7 +50,7 @@ from antidetect.ai.structures import (
 from antidetect.ai.value_book import ValueBook
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import HEADLESS_TRACE_WARNING
-from antidetect.gui.ai_settings import AiSettings, SourceDialog
+from antidetect.gui.ai_settings import AiSettings, ModelField, SourceDialog
 from antidetect.gui.app import GuiShell
 from antidetect.gui.constants import (
     AFTER_RUN_HINT,
@@ -1920,6 +1920,32 @@ async def test_runs_of_one_task_are_compared_by_columns(state: GuiState):
             state.ai.task_by_id.pop(first.task_id)
             page.results.refresh()
         assert page.results.task_id == ''
+
+
+async def test_late_error_of_other_ai_is_dropped(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Прежний AI ответил ошибкой, когда выбран уже другой: под моделями нового её нет."""
+    slow = AiSource(name='Slow', url='http://127.0.0.1:1/v1')
+    is_answered = asyncio.Event()
+
+    async def fetch_models(source: AiSource) -> list:
+        if source is slow:
+            await is_answered.wait()
+            raise ModelError('Slow does not answer')
+
+        return []
+
+    monkeypatch.setattr(state.ai, 'fetch_models', fetch_models)
+    model_field = ModelField(service=state.ai, on_pick=print)
+    async with user_simulation(model_field.render) as user:
+        await user.open('/')
+        with user:
+            model_field.source = slow
+            loading = asyncio.create_task(model_field.load())
+            await asyncio.sleep(0.01)
+            await model_field.show(AiSource(name='Quick', url='http://127.0.0.1:2/v1'), model='m')
+            is_answered.set()
+            await loading
+        assert model_field.problem_label.text == ''
 
 
 async def test_key_does_not_go_to_a_changed_address(state: GuiState):

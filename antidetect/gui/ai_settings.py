@@ -88,7 +88,7 @@ class ModelField:
             models: list[ModelInfo] = await self.service.fetch_models(source)
 
         except ModelError as error:
-            if not self.problem_label.is_deleted:
+            if source is self.source and not self.problem_label.is_deleted:
                 self.problem_label.set_text(str(error))
             return
 
