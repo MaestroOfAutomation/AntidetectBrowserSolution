@@ -100,6 +100,7 @@ from antidetect.constants import (
     PERSON_EXTENSION_LOCATIONS,
     PLATFORM_TITLE_BY_NAME,
     PLAYREADY_FEATURE,
+    PROXY_PORTS_REFUSED_BY_CHROME,
     REMOVED_DEFAULT_ARGS,
     RESOLVER_RULES_ARG,
     RESTORE_ON_STARTUP_LAST,
@@ -641,7 +642,10 @@ class ChromeSetup:
         """
         Check if the browser takes the proxy as it is, its login too: abs with a SOCKS5 proxy.
         """
-        return bool(proxy and proxy.scheme == 'socks5' and self.has_proxied_webrtc(browser))
+        if not proxy or proxy.scheme != 'socks5' or proxy.port in PROXY_PORTS_REFUSED_BY_CHROME:
+            return False
+
+        return self.has_proxied_webrtc(browser)
 
     @staticmethod
     def is_identity_enabled(profile: Profile) -> bool:

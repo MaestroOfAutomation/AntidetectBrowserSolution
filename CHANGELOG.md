@@ -72,6 +72,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - With `humanize` a click or a text that a script or **Stop** cancelled left its button or key pressed: with Ctrl held
   the next text did not get into the field, with the button held the mouse dragged things.
 - With `humanize` a click goes on when the page moves to another address while the mouse is on its way.
+- A proxy on a port that Chrome 160 refuses, such as 10080, keeps working. Chrome 160 opens no proxy on the ports that it
+  refuses to sites and shows `ERR_PROXY_CONNECTION_FAILED`: the app goes to such a proxy by itself.
 - AI automation and `humanize=True` typed on a US keyboard in every profile, and letters such as "é", "ü" or "я" came
   without a key: a site could tell that from a person. Now each letter comes with its key on the layout that the
   profile names to sites, shortcuts too. A letter that this layout lacks comes from a second one, and on Windows the page

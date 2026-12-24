@@ -2595,6 +2595,16 @@ TLS_RECORD_TYPES: frozenset[int] = frozenset({20, 21, 22, 23})
 REROUTE_S_BY_HOST: dict[str, float] = {
     '*.proxyempire.io': 1.7,
 }
+# Chrome from 160 on refuses a proxy on the ports that it refuses to sites, 'http://1.2.3.4:10080':
+# net::ERR_PROXY_CONNECTION_FAILED before the first connection.
+PROXY_PORTS_REFUSED_BY_CHROME: frozenset[int] = frozenset({
+    0, 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77,
+    79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135,
+    137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531,
+    532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720,
+    1723, 2049, 3659, 4045, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668,
+    6669, 6697, 10080,
+})
 
 LEGACY_MODULE_PREFIXES: tuple[str, ...] = (
     'profile_manager',

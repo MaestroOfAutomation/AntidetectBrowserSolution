@@ -1063,6 +1063,7 @@ def test_abs_logs_in_to_socks5_by_itself(tmp_path: Path, monkeypatch: pytest.Mon
     assert setup.is_proxy_native(BrowserKind.ABS, proxy)
     assert not setup.is_proxy_native(BrowserKind.CHROME, proxy)
     assert not setup.is_proxy_native(BrowserKind.ABS, proxy._replace(scheme='http'))
+    assert not setup.is_proxy_native(BrowserKind.ABS, proxy._replace(port=10080))
     relayed = plan._replace(browser_proxy='socks5://127.0.0.1:5000', proxied_udp=False)
     assert 'ABS_SOCKS5_PROXY' not in setup.generate_env(relayed)
     assert setup.is_webrtc_restricted(relayed)

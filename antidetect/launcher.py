@@ -31,6 +31,7 @@ from antidetect.constants import (
     IGNORED_TAB_PREFIXES,
     LOCAL_HOSTS,
     NEW_TAB_URL,
+    PROXY_PORTS_REFUSED_BY_CHROME,
     STARTUP_SETTING_SCRIPT,
     STARTUP_SETTING_URL,
     UNKNOWN_TIMEZONE_TEXT,
@@ -209,10 +210,13 @@ class Launcher:
         """
         Check if the browser needs the local relay: only abs logs in to a SOCKS5 proxy by itself.
         """
-        if not proxy or not proxy.has_auth:
+        if not proxy:
             return False
 
-        return not self.setup.is_proxy_native(browser, proxy)
+        if proxy.port in PROXY_PORTS_REFUSED_BY_CHROME:
+            return True
+
+        return proxy.has_auth and not self.setup.is_proxy_native(browser, proxy)
 
     async def check_proxied_udp(self, profile: Profile, proxy: Proxy | None) -> bool:
         """

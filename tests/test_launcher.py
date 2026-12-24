@@ -304,6 +304,20 @@ async def test_relay_serves_profile_with_one_ip(
         session.loop_thread.stop()
 
 
+@pytest.mark.parametrize('scheme', ['http', 'socks5'])
+@pytest.mark.parametrize(('port', 'username', 'has_relay'), [
+    (1080, None, False),
+    (1080, 'bob', True),
+    # Прокси на таком порту Chrome 160 не открывает: net::ERR_PROXY_CONNECTION_FAILED.
+    (10080, None, True),
+    (6667, None, True),
+])
+def test_relay_serves_port_that_chrome_refuses(scheme: str, port: int, username: str | None, has_relay: bool):
+    """Порт, закрытый в Chrome, браузер не видит: он идёт в ретранслятор, а тот уже в прокси."""
+    proxy = Proxy(scheme=scheme, host='203.0.113.7', port=port, username=username, password=username)
+    assert Launcher(Settings()).need_relay(proxy, BrowserKind.CHROME) is has_relay
+
+
 async def test_closed_profile_opens_without_place():
     """Cookies закрытого профиля и «Check» открывают копию без сети: места выхода нет, и запуск из-за пояса не отказывает."""
     launcher = Launcher(Settings())
