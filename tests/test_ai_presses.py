@@ -277,6 +277,18 @@ async def test_check_gets_what_button_sent():
     ]
 
 
+async def test_check_sees_empty_fields():
+    """Поле, которое ИИ пропустил, проверка итога видит, а пустой вход в шапке не делает из заказа вход."""
+    hands = Hands()
+    view = make_view()
+    empty_fields = [view.elements[0]._replace(name=name, value='') for name in ('Phone', 'Password')]
+    await hands.press(view._replace(elements=[*view.elements, *empty_fields]))
+    assert hands.actions.presses.generate_proof() == (
+        'click button "Order". fields: textbox "Tickets" = "2"; textbox "Phone" = ""; textbox "Password" = ""'
+    )
+    assert not hands.actions.presses.last.has_password
+
+
 @pytest.mark.parametrize(('after', 'again', 'is_stopped'), [
     # Модель вернулась и заказывает то же самое ещё раз.
     ({'url': 'https://shop.example/thanks'}, {}, True),

@@ -23,6 +23,7 @@ from antidetect.ai.constants import (
     CLICK_POINT_JS,
     DRAWN_ROLES,
     ERROR_PAGE_URL,
+    FIELD_ROLES,
     FIELD_STATE_JS,
     FIELD_TRAITS_JS,
     FILE_ANSWERS,
@@ -111,6 +112,8 @@ class ActionRunner:
         self.rolled_at: float = 0.0
         self.wheel_rest_s: float = 0.55
         self.typed_refs: set[str] = set()
+        self.row_view: PageView | None = None
+        self.row_refs: set[str] = set()
         self.action_timeout_ms: float = 10000.0
         self.reach_timeout_ms: float = 2500.0
         self.min_target_px: float = 8.0
@@ -698,6 +701,19 @@ class ActionRunner:
 
         return await self._find_loss(field=field, text=text)
 
+    def _keep_row(self, element: PageElement, view: PageView, length: int):
+        """
+        Remember the fields that a code has filled from its first one on.
+        """
+        next_index: int = view.elements.index(element) + 1
+        next_refs: list[str] = [
+            field.ref
+            for field in view.elements[next_index:]
+            if field.role in FIELD_ROLES
+        ]
+        self.row_view = view
+        self.row_refs = set(next_refs[:length - 1])
+
     def _generate_loss(self, action: AgentAction, text: str, state: FieldState) -> str:
         """
         Generate what a model has to know about a field that holds another text.
@@ -751,6 +767,8 @@ class ActionRunner:
         state: FieldState | None
         if traits.max_length == 1 and len(text) > 1:
             state = await self._type_digits(page=page, field=field, text=text)
+            if not state:
+                self._keep_row(element=element, view=view, length=len(text))
         else:
             fitted_text: str = self._fit(
                 text=text,
@@ -806,6 +824,10 @@ class ActionRunner:
                 f'nothing is typed: {element.role} "{element.name}" takes no text. Click it first '
                 'if it opens a field',
             )
+
+        if view is self.row_view and element.ref in self.row_refs:
+            # One answer of a model: {code} into 'Digit 1', {code} or a made-up 0 into 'Digit 2'.
+            return 'ok, the text before has filled this field too'
 
         self._check_names(action=action, view=view)
         self._check_copy(action=action, view=view)

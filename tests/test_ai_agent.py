@@ -793,7 +793,7 @@ async def test_order_sent_twice_is_no_success(tmp_path: Path, done_actions):
     agent = make_agent(tmp_path, views=[HOME_VIEW], model=model)
     await agent.work()
     checkout = HOME_VIEW._replace(url='https://shop.example/checkout')
-    press = Press(step='click button "Order"', element=None, view=checkout, fields=(), has_password=False)
+    press = Press(step='click button "Order"', element=None, view=checkout, fields=(), empty_fields=(), has_password=False)
     agent.actions.presses.sent_keys.add(press.key)
     agent.actions.presses.add(press)
     agent.reader.watch.has_sent = True

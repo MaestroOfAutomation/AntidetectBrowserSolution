@@ -121,8 +121,9 @@ class PhoneLine:
                 f'{{{name}}} is typed already, typed again it waits for the next message'
                 if name in self.book.text_by_name and not self.untyped_code
                 else f'{{{name}}} is the code that the site sends to '
-                f'{{{self.number_names[0]}}}: type it into the field for the code, the browser '
-                'waits for the message'
+                f'{{{self.number_names[0]}}}: do not wait and do not ask for it, type the word '
+                f'{{{name}}} once, into the first field for it, and the browser waits for the '
+                'message'
             )
             for name in self.code_names
         ]

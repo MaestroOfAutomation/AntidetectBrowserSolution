@@ -1,6 +1,6 @@
 from typing import NamedTuple
 
-from antidetect.ai.constants import FORM_ROLES
+from antidetect.ai.constants import FIELD_ROLES, FORM_ROLES
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.structures import PageElement, PageView
 
@@ -15,6 +15,7 @@ class Press(NamedTuple):
     element: PageElement | None
     view: PageView
     fields: tuple[str, ...]
+    empty_fields: tuple[str, ...]
     has_password: bool
 
     @property
@@ -23,6 +24,13 @@ class Press(NamedTuple):
         Return what makes two presses the same order.
         """
         return self.view.url, self.step, self.fields
+
+    @property
+    def form(self) -> tuple[str, ...]:
+        """
+        Return all fields of the page, the ones that were left empty last.
+        """
+        return *self.fields, *self.empty_fields
 
     @property
     def is_button(self) -> bool:
@@ -58,8 +66,9 @@ class PressBook:
         self.sent_keys: set[PressKey] = set()
         self.lines: list[str] = []
         self.double_step: str = ''
-        self.shown_fields: tuple[str, ...] = ()
+        self.shown_form: tuple[str, ...] = ()
         self.max_fields: int = 40
+        self.max_empty_fields: int = 12
         self.max_choices: int = 20
         self.choice_length: int = 60
         self.max_lines: int = 16
@@ -82,12 +91,22 @@ class PressBook:
             self.reader.describe_field(field)
             for field in fields[:self.max_fields]
         )
+        empty_fields: list[PageElement] = [
+            field
+            for field in self.reader.elements
+            if field.role in FIELD_ROLES and not field.value and not field.marks
+        ]
+        empty_texts: tuple[str, ...] = tuple(
+            f'{self.reader.describe_field(field)} = ""'
+            for field in empty_fields[:self.max_empty_fields]
+        )
 
         return Press(
             step=step,
             element=element,
             view=view,
             fields=field_texts,
+            empty_fields=empty_texts,
             has_password=any(
                 self.reader.is_secret_field(field)
                 for field in fields
@@ -163,8 +182,8 @@ class PressBook:
         if choices:
             parts.append(f'the others there: {" | ".join(choices)}')
         if press.is_button and press.fields:
-            is_same: bool = press.fields == self.shown_fields
-            parts.append(f'fields: {"the same" if is_same else "; ".join(press.fields)}')
+            is_same: bool = press.form == self.shown_form
+            parts.append(f'fields: {"the same" if is_same else "; ".join(press.form)}')
 
         return f'{press.step}. {". ".join(parts)}' if parts else ''
 
@@ -176,7 +195,7 @@ class PressBook:
         if line:
             self.lines.append(line)
         if press.is_button:
-            self.shown_fields = press.fields
+            self.shown_form = press.form
         self.last = press
         self.is_followed = False
 

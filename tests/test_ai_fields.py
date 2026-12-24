@@ -199,6 +199,26 @@ async def test_code_in_place_of_old_one(old_code: str, is_led: bool):
     assert (row.digits, row.sent) == (list('9214'), ['9214'])
 
 
+async def test_code_goes_into_row_once():
+    """Модель одним ответом пишет код в первое поле и ещё раз или нули в остальные: код уже стоит, его не портят и второго не ждут."""
+    row = CodeRow('', is_led=True)
+    actions = make_field_actions(row, answers=[], trusted_hosts=[], task_text='')
+    actions._locate = lambda action, **_: asyncio.sleep(0, result=row.get_field(action.on - 1))
+    cells = [LOGIN_VIEW.elements[0]._replace(number=number, ref=f'e{number}') for number in range(1, 6)]
+    view = LOGIN_VIEW._replace(elements=cells)
+    texts = ['9214', '9214', '0', '0']
+    outcomes = [
+        await actions.run(AgentAction(do='type', on=number, text=text), view=view)
+        for number, text in enumerate(texts, start=1)
+    ]
+    assert outcomes == ['ok', *['ok, the text before has filled this field too'] * 3]
+    assert (row.digits, row.sent) == (list('9214'), ['9214'])
+    # Следующий ответ видит страницу заново и может исправить цифру.
+    row.digits[1] = ''
+    assert await actions.run(AgentAction(do='type', on=2, text='2'), view=view._replace(text='again')) == 'ok'
+    assert row.digits == list('9214')
+
+
 class Slider(StubField):
     """Ползунок от 0 до 30000 с шагом 500 или нарисованный страницей."""
 
