@@ -13,6 +13,7 @@ import pytest
 
 from antidetect import device as device_module
 from antidetect.constants import (
+    AXES_TABLE,
     DEVICE_BASES_BY_PLATFORM,
     DEVICE_MEMORY_CHOICES,
     DEVICE_PRESETS_BY_PLATFORM,
@@ -51,7 +52,7 @@ def test_new_profile_draws_from_latest_table():
     assert profile.device_table == DEVICE_TABLE
     catalog = DeviceCatalog()
     first = catalog.determine_device(profile=profile, platform=FingerprintPlatform.WINDOWS)
-    assert first.table == DEVICE_TABLE
+    assert first.table == AXES_TABLE
     assert catalog.determine_device(profile=profile, platform=FingerprintPlatform.WINDOWS) == first
 
 

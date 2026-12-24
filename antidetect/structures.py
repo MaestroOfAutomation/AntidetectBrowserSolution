@@ -677,7 +677,7 @@ class Profile(StoredModel):
     seed: int = Field(default_factory=generate_seed)
     fingerprint_platform: FingerprintPlatform | None = None
     device: str | None = None
-    device_table: int = 4
+    device_table: int = 5
     fingerprint_config: dict[str, JsonValue] = Field(default_factory=dict)
     window_width: int | None = None
     window_height: int | None = None
@@ -1553,6 +1553,7 @@ class LaunchPlan(NamedTuple):
     proxy: Proxy | None
     browser_proxy: str | None
     timezone: str | None
+    display_language: str | None
     languages: list[str]
     geolocation: tuple[float, float] | None
     webrtc_ip: str | None

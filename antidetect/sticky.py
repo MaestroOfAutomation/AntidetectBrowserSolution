@@ -764,8 +764,8 @@ class ExitWatcher:
                 f'the new IP is in {self.geo.timezone}.',
             )
         languages: list[str] = GeoLocator.determine_languages(
+            profile=profile,
             country_code=self.geo.country_code,
-            language=profile.language,
         )
         if self.plan.languages != languages:
             warnings.append(

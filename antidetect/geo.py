@@ -1,5 +1,6 @@
 import asyncio
 import re
+import sys
 import zoneinfo
 from ipaddress import ip_address
 from time import monotonic
@@ -17,14 +18,18 @@ from antidetect.constants import (
     GEO_SOURCE_URL_BY_NAME,
     IPV6_EXIT_URL,
     LANGUAGE_BY_COUNTRY,
+    LANGUAGES_TABLE,
     PROXY_DOWN_ERRORS,
     PROXY_REFUSAL_ERRORS,
     PROXY_REFUSAL_STATUSES,
+    START_LANGUAGES,
 )
 from antidetect.structures import (
+    BrowserKind,
     ExitFailure,
     ExitProbe,
     GeoInfo,
+    Profile,
     Proxy,
     ProxyCheck,
 )
@@ -52,16 +57,47 @@ class GeoLocator:
         self.probe_size: int = 6
 
     @staticmethod
-    def determine_languages(
+    def determine_display_language(
+        profile: Profile,
         country_code: str | None,
-        language: str | None,
+    ) -> str:
+        """
+        Return the language of the computer that sites see: 'MX' -> 'es-MX'.
+        """
+        if profile.language:
+            return profile.language
+
+        return LANGUAGE_BY_COUNTRY.get((country_code or '').upper(), 'en-US')
+
+    @classmethod
+    def determine_languages(
+        cls,
+        profile: Profile,
+        country_code: str | None,
     ) -> list[str]:
         """
         Return navigator.languages for a country: 'DE' -> ['de-DE', 'de', 'en-US', 'en'].
         """
-        primary: str = language or LANGUAGE_BY_COUNTRY.get((country_code or '').upper(), 'en-US')
-        languages: list[str] = [primary, primary.split('-', maxsplit=1)[0]]
-        if not primary.startswith('en'):
+        language: str = cls.determine_display_language(
+            profile=profile,
+            country_code=country_code,
+        )
+        prefix: str = language.split('-', maxsplit=1)[0]
+        languages: list[str] = [language, prefix]
+        is_new: bool = profile.device_table >= LANGUAGES_TABLE
+        if is_new and not profile.language:
+            start_languages: str = (
+                START_LANGUAGES.get(language)
+                or START_LANGUAGES.get(prefix)
+                or START_LANGUAGES['en-US']
+            )
+            languages = start_languages.split(',')
+            # Chrome on macOS stays in the language of the system: Intl says 'en-US' in a profile
+            # with 'cs-CZ,cs' too.
+            if sys.platform != 'darwin' or profile.browser is BrowserKind.ABS:
+                return languages
+
+        if not language.startswith('en'):
             languages += ['en-US', 'en']
 
         return list(dict.fromkeys(languages))

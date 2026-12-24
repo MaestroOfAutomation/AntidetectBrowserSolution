@@ -1197,6 +1197,50 @@ LANGUAGE_BY_COUNTRY: dict[str, str] = {
     'VN': 'vi-VN',
     'ZA': 'en-ZA',
 }
+# navigator.languages of a new profile of Chrome 159 by the language of the computer: 'es' is every
+# Spanish but that of Spain. Chrome starts in English on a computer in a language that it lacks.
+START_LANGUAGES: dict[str, str] = {
+    'ar': 'ar,en-US,en',
+    'bg': 'bg-BG,bg',
+    'cs': 'cs-CZ,cs',
+    'da': 'da-DK,da,en-US,en',
+    'de': 'de-DE,de,en-US,en',
+    'el': 'el-GR,el',
+    'en': 'en-GB,en-US,en',
+    'en-PH': 'en-US,en',
+    'en-US': 'en-US,en',
+    'es': 'es-419,es',
+    'es-ES': 'es-ES,es',
+    'et': 'et-EE,et,en-US,en',
+    'fi': 'fi-FI,fi,en-US,en',
+    'fr': 'fr-FR,fr,en-US,en',
+    'he': 'he-IL,he,en-US,en',
+    'hr': 'hr-HR,hr,en-US,en',
+    'hu': 'hu-HU,hu,en-US,en',
+    'id': 'id-ID,id,en-US,en',
+    'it': 'it-IT,it,en-US,en',
+    'ja': 'ja,en-US,en',
+    'ko': 'ko-KR,ko,en-US,en',
+    'lt': 'lt,en-US,en,ru,pl',
+    'lv': 'lv-LV,lv,en-US,en',
+    'nb': 'nb-NO,nb,no,nn,en-US,en',
+    'nl': 'nl-NL,nl,en-US,en',
+    'pl': 'pl-PL,pl,en-US,en',
+    'pt': 'pt-PT,pt,en-US,en',
+    'pt-BR': 'pt-BR,pt,en-US,en',
+    'ro': 'ro-RO,ro,en-US,en',
+    'ru': 'ru-RU,ru,en-US,en',
+    'sk': 'sk-SK,sk,cs,en-US,en',
+    'sl': 'sl-SI,sl,en-GB,en',
+    'sr': 'sr-RS,sr,en-US,en',
+    'sv': 'sv-SE,sv,en-US,en',
+    'th': 'th-TH,th',
+    'tr': 'tr-TR,tr,en-US,en',
+    'uk': 'uk-UA,uk,en-US,en',
+    'vi': 'vi-VN,vi,fr-FR,fr,en-US,en',
+    'zh': 'zh-TW,zh,en-US,en',
+    'zh-CN': 'zh-CN,zh',
+}
 
 CHROME_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     'darwin': (
@@ -1693,10 +1737,11 @@ PC_UNKNOWN_WARNING = (
     'The generation of the graphics card of this computer is not known, so {device} can have a '
     'video codec that it does not have.'
 )
-DEVICE_TABLE: int = 4
+DEVICE_TABLE: int = 5
 AXES_TABLE: int = 4
+LANGUAGES_TABLE: int = 5
 # DEVICE_TABLE is lower: 'device_table' of a profile does not reach it yet.
-PC_PARTS_TABLE: int = 5
+PC_PARTS_TABLE: int = 6
 # A page with less than the largest heap of V8 fails on heavy sites: a PC with more memory than this
 # keeps the claimed one above it.
 FULL_HEAP_MEMORY_MB: int = 8192

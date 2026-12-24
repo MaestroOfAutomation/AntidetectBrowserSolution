@@ -1490,11 +1490,21 @@ class ChromeSetup:
         window can cover the one of the profile.
         is_virtual: the window has an Xvfb display of its own.
         """
+        # The start saves this table: with another one the second start would change the languages.
+        profile = profile.model_copy(
+            update={'device_table': self.determine_device_table(profile)},
+        )
+        display_language: str | None = None
         languages: list[str] = []
         if profile.language or geo:
+            country_code: str | None = geo.country_code if geo else None
+            display_language = GeoLocator.determine_display_language(
+                profile=profile,
+                country_code=country_code,
+            )
             languages = GeoLocator.determine_languages(
-                country_code=geo.country_code if geo else None,
-                language=profile.language,
+                profile=profile,
+                country_code=country_code,
             )
         geolocation: tuple[float, float] | None = None
         is_located: bool = (
@@ -1554,6 +1564,7 @@ class ChromeSetup:
             proxy=proxy,
             browser_proxy=browser_proxy,
             timezone=profile.timezone or (geo.timezone if geo else None),
+            display_language=display_language,
             languages=languages,
             geolocation=geolocation,
             webrtc_ip=webrtc_ip,
@@ -1813,8 +1824,8 @@ class ChromeSetup:
         if plan.client_hints:
             args.append(f'--user-agent={plan.client_hints.user_agent}')
         # Chrome on macOS takes the UI language from the system and ignores --lang.
-        if plan.languages and sys.platform != 'darwin':
-            args.append(f'--lang={plan.languages[0]}')
+        if plan.display_language and sys.platform != 'darwin':
+            args.append(f'--lang={plan.display_language}')
         if plan.cdp:
             args.append('--remote-debugging-port=0')
         if sys.platform == 'win32':
@@ -1899,7 +1910,7 @@ class ChromeSetup:
 
             return pc_keys
 
-        language: str = plan.languages[0] if plan.languages else 'en-US'
+        language: str = plan.display_language or 'en-US'
         keys: dict[str, JsonValue] = {}
         # Workaround: abs before 159.0.8154.113 drops a name like 'Głośniki (…)' and shows the
         # devices of the Mac. Its pages have the en-US voices on a German PC and the WebGL limits of
@@ -1928,10 +1939,10 @@ class ChromeSetup:
         """
         Find the language of a profile that this Windows does not speak, None for its own one.
         """
-        if not plan.languages:
+        language: str | None = plan.display_language
+        if not language:
             return None
 
-        language: str = plan.languages[0]
         # Voices and words are the same in 'de-AT' and 'de-DE'.
         prefixes: set[str] = {
             tag.split('-', maxsplit=1)[0].lower()
@@ -2024,8 +2035,8 @@ class ChromeSetup:
             fingerprint.update(display_keys)
         if plan.timezone:
             fingerprint['timezone'] = plan.timezone
-        if plan.languages:
-            fingerprint['locale'] = ','.join(plan.languages)
+        if plan.display_language:
+            fingerprint['locale'] = plan.display_language
         if plan.geolocation:
             fingerprint['geolocation'] = f'{plan.geolocation[0]},{plan.geolocation[1]}'
         elif not plan.profile.geolocation:
@@ -2068,8 +2079,8 @@ class ChromeSetup:
         if plan.timezone and sys.platform != 'win32':
             env['TZ'] = plan.timezone
         # Chrome on Linux ignores --lang: Intl says en-US while navigator.languages says de-DE.
-        if plan.languages and sys.platform == 'linux':
-            env['LANGUAGE'] = plan.languages[0]
+        if plan.display_language and sys.platform == 'linux':
+            env['LANGUAGE'] = plan.display_language
         if plan.client_hints:
             env[CLIENT_HINTS_ENV] = json.dumps(plan.client_hints.metadata)
         if plan.profile.browser is not BrowserKind.ABS or not plan.proxy:

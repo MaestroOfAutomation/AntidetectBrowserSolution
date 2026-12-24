@@ -958,7 +958,7 @@ async def test_guard_through_provider_proxy(store: Store, monkeypatch: pytest.Mo
     geo = await sessions.locator.get_geo(login.proxy)
     session = SimpleNamespace(
         plan=SimpleNamespace(profile=profile, proxy=login.proxy, geolocation=None, timezone=geo.timezone, languages=[
-            *GeoLocator.determine_languages(country_code=geo.country_code, language=None),
+            *GeoLocator.determine_languages(profile=profile, country_code=geo.country_code),
         ], webrtc_ip=None, proxied_udp=False),
         profile=profile,
         proxy_check=ProxyCheck(is_ok=True, geo=geo),

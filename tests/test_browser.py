@@ -42,6 +42,7 @@ from antidetect.cookies import CC_ENCRYPT, CookieConverter
 from antidetect.device import DeviceCatalog, HostDevice
 from antidetect.display import ClientHintsReader, DisplayPicker, VirtualDisplay, VirtualDisplayError
 from antidetect.driver import DriverPatcher
+from antidetect.geo import GeoLocator
 from antidetect.structures import (
     AbsBuild,
     BrowserKind,
@@ -110,6 +111,73 @@ def test_profile_settings_override_exit_ip(tmp_path: Path):
     assert plan.timezone == 'Asia/Tokyo'
     assert plan.languages[0] == 'ja-JP'
     assert plan.geolocation is None
+
+
+@pytest.mark.parametrize(
+    ('country', 'display_language', 'languages'),
+    [
+        ('JP', 'ja-JP', 'ja,en-US,en'),
+        ('CZ', 'cs-CZ', 'cs-CZ,cs'),
+        ('SE', 'sv-SE', 'sv-SE,sv,en-US,en'),
+        ('AT', 'de-AT', 'de-DE,de,en-US,en'),
+        ('ES', 'es-ES', 'es-ES,es'),
+        ('MX', 'es-MX', 'es-419,es'),
+        ('AU', 'en-AU', 'en-GB,en-US,en'),
+        ('PH', 'en-PH', 'en-US,en'),
+        ('US', 'en-US', 'en-US,en'),
+        ('HK', 'zh-HK', 'zh-TW,zh,en-US,en'),
+        # Грузинского в Chrome нет: на таком компьютере он ставится английским.
+        ('GE', 'ka-GE', 'en-US,en'),
+        ('', 'en-US', 'en-US,en'),
+    ],
+)
+def test_languages_of_new_chrome(
+    tmp_path: Path,
+    host_mac: Callable,
+    country: str,
+    display_language: str,
+    languages: str,
+):
+    """Сайт видит список, с которым Chrome 159 сам ставится в этой стране, а голоса и клавиатура остаются у её компьютера."""
+    geo = BERLIN.model_copy(update={'country_code': country})
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS), geo=geo)
+    assert ','.join(plan.languages) == languages
+    assert ChromeSetup(Settings()).generate_fingerprint(plan)['locale'] == display_language
+
+
+@pytest.mark.parametrize('fields', [{'device_table': 4}, {'language': 'cs-CZ'}])
+def test_kept_languages(tmp_path: Path, host_mac: Callable, fields: dict):
+    """У профиля со входами и у языка, который задал человек, список прежний."""
+    geo = BERLIN.model_copy(update={'country_code': 'CZ'})
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS, **fields), geo=geo)
+    assert plan.languages == ['cs-CZ', 'cs', 'en-US', 'en']
+
+
+@pytest.mark.parametrize(
+    ('system', 'browser', 'languages'),
+    [
+        ('darwin', BrowserKind.CHROME, 'cs-CZ,cs,en-US,en'),
+        ('darwin', BrowserKind.ABS, 'cs-CZ,cs'),
+        ('linux', BrowserKind.CHROME, 'cs-CZ,cs'),
+        ('win32', BrowserKind.CHROMIUM, 'cs-CZ,cs'),
+    ],
+)
+def test_english_of_chrome_on_mac(monkeypatch: pytest.MonkeyPatch, system: str, browser: BrowserKind, languages: str):
+    """Chrome на Маке говорит на языке системы: Intl отвечает en-US, и в списке он тоже есть."""
+    monkeypatch.setattr(sys, 'platform', system)
+    profile = Profile(name='Shop', browser=browser)
+    assert ','.join(GeoLocator.determine_languages(profile=profile, country_code='CZ')) == languages
+
+
+def test_old_abs_keeps_languages(tmp_path: Path, host_mac: Callable):
+    """Старый abs опускает таблицу нового профиля: второй запуск не меняет языки первого."""
+    host_mac(abs_version='159.0.8154.59-7')
+    profile = Profile(name='Shop', browser=BrowserKind.ABS)
+    geo = BERLIN.model_copy(update={'country_code': 'CZ'})
+    first = make_plan(tmp_path, profile, geo=geo)
+    table = ChromeSetup(Settings()).determine_device_table(profile)
+    second = make_plan(tmp_path, profile.model_copy(update={'device_table': table}), geo=geo)
+    assert first.languages == second.languages
 
 
 @pytest.mark.parametrize(
@@ -905,7 +973,7 @@ def test_abs_identity_follows_exit_ip(tmp_path: Path):
         'seed': 42,
         'disable_spoofing': 'audio',
         'timezone': 'Europe/Berlin',
-        'locale': 'de-DE,de,en-US,en',
+        'locale': 'de-DE',
         'geolocation': '52.52,13.4',
         'webrtc_ip': '203.0.113.10',
     }
@@ -1221,11 +1289,11 @@ def test_chosen_mac_works_on_unknown_chip(tmp_path: Path, host_mac: Callable):
     ('abs_version', 'fields', 'table'),
     [
         ('159.0.8154.59-7', {}, 3),
-        ('159.0.8154.113-1', {}, 4),
+        ('159.0.8154.113-1', {}, DEVICE_TABLE),
         ('159.0.8154.59-7', {'device_table': 1}, 1),
-        ('159.0.8154.59-7', {'fingerprint_platform': FingerprintPlatform.WINDOWS}, 4),
-        ('159.0.8154.59-7', {'browser': BrowserKind.CHROME}, 4),
-        ('159.0.8154.113-1', {'device': 'host'}, 4),
+        ('159.0.8154.59-7', {'fingerprint_platform': FingerprintPlatform.WINDOWS}, DEVICE_TABLE),
+        ('159.0.8154.59-7', {'browser': BrowserKind.CHROME}, DEVICE_TABLE),
+        ('159.0.8154.113-1', {'device': 'host'}, DEVICE_TABLE),
     ],
 )
 def test_started_real_mac_stays_real(host_mac: Callable, abs_version: str, fields: dict, table: int):
