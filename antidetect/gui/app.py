@@ -216,7 +216,7 @@ class GuiShell:
         """
         if self.state.count_open_browsers():
             self._show_quitting()
-        # Workaround: NiceGUI cancels a timer and what it waits for 3 s after its page closes.
+        # Workaround: NiceGUI cancels a timer and what it waits for once it forgets a closed page.
         background_tasks.create(self._end_app(pause_s))
 
     def _confirm_quit(self):
@@ -785,6 +785,9 @@ class GuiServer:
             # Chrome takes a CDP message of 100 MB, uvicorn stops at 16: a file that a script gives
             # to a page from its memory goes in one message.
             ws_max_size=100 * 1024 * 1024,
+            # Workaround: with its usual 3 s NiceGUI forgets a page that is silent for 5 s, as in
+            # the start of many profiles, and the page loads itself again without the open editor.
+            reconnect_timeout=30.0,
             # Without a limit an API client that waits for a profile keeps the app from its end.
             timeout_graceful_shutdown=5,
         )

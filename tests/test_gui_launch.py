@@ -827,6 +827,8 @@ def test_log_has_no_parameters_of_address(message: str, logged: str):
     ('headers', [('Cross-Origin-Resource-Policy', 'same-site')]),
     # Скрипт отдаёт странице файл на 13 МБ из памяти: с 16 МБ uvicorn его соединение рвалось.
     ('ws_max_size', 100 * 1024 * 1024),
+    # С 3 секундами NiceGUI страница, замершая на 6 с при запуске двадцати профилей, грузилась заново без открытого редактора.
+    ('reconnect_timeout', 30.0),
 ])
 def test_server_of_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, value: object):
     """Ответы сервера закрыты для чужих сайтов, а по вебсокету он берёт столько же, сколько сам Chrome."""
