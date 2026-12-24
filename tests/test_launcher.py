@@ -263,6 +263,7 @@ def udp_proxy(monkeypatch: pytest.MonkeyPatch) -> Callable:
         build_number: int = 7,
         udp_s: float = 0.0,
         location_s: float = 0.0,
+        is_located: bool = True,
     ):
         async def check_udp(relay: SocksRelay):
             relay.refuses_udp = refuses_udp
@@ -272,7 +273,7 @@ def udp_proxy(monkeypatch: pytest.MonkeyPatch) -> Callable:
         async def check_location(*_: object, **__: object) -> ProxyCheck:
             await asyncio.sleep(location_s)
 
-            return ProxyCheck(is_ok=True, geo=GeoInfo(ip=EXIT_IP, country_code='DE', timezone='Europe/Berlin'))
+            return ProxyCheck(is_ok=is_located, geo=GeoInfo(ip=EXIT_IP, country_code='DE', timezone='Europe/Berlin'))
 
         build = AbsBuild(version=f'159.0.8154.113-{build_number}', path=Path('/abs'), binary_path=Path('/abs/abs'))
         get_exit_ip = AsyncMock(return_value=tcp_ip)
@@ -368,6 +369,14 @@ async def test_sites_see_one_exit_ip(
     route = await open_route()
     assert (route.proxied_quic, route.proxied_udp) == (has_quic, has_webrtc)
     assert bool(route.relay) is not has_webrtc
+
+
+async def test_old_place_is_no_exit_ip(udp_proxy: Callable):
+    """Проверка места не прошла, взято прошлое место: IP страниц неизвестен, и UDP прокси спрятан."""
+    udp_proxy(udp_ip=EXIT_IP, tcp_ip=None, is_located=False)
+    route = await open_route()
+    assert (route.proxied_quic, route.proxied_udp) == (False, False)
+    assert route.relay
 
 
 @pytest.mark.parametrize(('options', 'build_number', 'has_quic', 'has_webrtc'), [

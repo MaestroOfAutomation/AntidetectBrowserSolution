@@ -239,7 +239,7 @@ class Launcher:
         """
         Check if the UDP of a proxy leaves from an IP of its pages, one that is not known does not.
         """
-        if not udp_ip:
+        if not udp_ip or not tcp_ips:
             return False
 
         udp_address: IPv4Address | IPv6Address = ip_address(udp_ip)
