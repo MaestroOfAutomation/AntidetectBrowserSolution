@@ -623,6 +623,12 @@ UNCHECKED_WEBRTC_TEXT = 'The exit IP if the proxy carries UDP, else none'
 TIMEZONE_DIFFERS_NOTE = (
     'Sites see {timezone}, the proxy is in {proxy_timezone}. Let the time zone follow the proxy.'
 )
+SERVER_CLOCK_NOTE = (
+    'Sites see UTC, which few people have at home. Choose the time zone of your IP or give the '
+    'profile a proxy.'
+)
+# `time.tzname` of a container and of a rented server, 'GMT' is the one of London.
+SERVER_CLOCK_NAMES: frozenset[str] = frozenset({'Coordinated Universal Time', 'UTC'})
 CHECK_TEXT = (
     'A copy of the profile starts without a window. It opens no site and has no cookies, logins '
     'or Web Store extensions.'

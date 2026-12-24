@@ -1,5 +1,6 @@
 import asyncio
 import re
+import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -588,12 +589,31 @@ def test_first_start_is_told(manager: ProfileManager):
     assert find_line(facts, 'Saved')['value'] == 'Nothing yet'
 
 
-def test_own_ip_is_not_shown(manager: ProfileManager):
+def test_own_ip_is_not_shown(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
     """Без прокси приложение не узнаёт IP компьютера: страница говорит, что он настоящий, и цифр на ней нет."""
+    monkeypatch.setattr(time, 'tzname', ('CET', 'CEST'))
     facts = make_facts(manager=manager, session=make_session(manager))
     assert list_titles(facts) == ['Ready to use, without a proxy', 'Your real device']
     assert find_line(facts, 'IP address')['value'] == 'Your real IP'
     assert find_line(facts, 'Proxy')['value'] == 'None'
+
+
+@pytest.mark.parametrize(
+    ('zone_name', 'fields', 'title'),
+    [
+        ('UTC', {}, 'The clock of a server'),
+        ('Coordinated Universal Time', {}, 'The clock of a server'),
+        ('UTC', {'timezone': 'Europe/Paris'}, 'Ready to use, without a proxy'),
+        ('GMT', {}, 'Ready to use, without a proxy'),
+    ],
+)
+def test_clock_of_server_is_told(
+    manager: ProfileManager, monkeypatch: pytest.MonkeyPatch, zone_name: str, fields: dict, title: str,
+):
+    """Контейнер и арендованный сервер живут по UTC, домашний компьютер нет: без прокси и своего пояса страница это скажет."""
+    monkeypatch.setattr(time, 'tzname', (zone_name, zone_name))
+    facts = make_facts(manager=manager, session=make_session(manager, **fields))
+    assert list_titles(facts)[0] == title
 
 
 def test_deleted_proxy_leaves_page(manager: ProfileManager):

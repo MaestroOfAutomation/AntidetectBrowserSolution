@@ -21,6 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   step. It had those of the processor of the PC. It needs ABS 159.0.8154.113-7.
 - A new Windows or macOS profile of ABS on a server says that it has Bluetooth, as most computers do. Pages got `false`
   from `navigator.bluetooth.getAvailability()`. It needs ABS 159.0.8154.113-7.
+- A profile without a proxy on a computer whose clock is UTC, as in Docker and on many rented servers, says so in **What
+  sites see** and on its first tab: people at home have no such time zone. Choose one for the profile, or set `TZ`.
 
 ### Fixed
 

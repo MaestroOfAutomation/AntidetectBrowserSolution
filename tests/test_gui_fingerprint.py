@@ -1,5 +1,6 @@
 import asyncio
 import sys
+import time
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -430,8 +431,9 @@ def test_summary_seed_off_says_real_device(manager: ProfileManager):
     assert SEED_OFF_NOTE in list_notes(summary)
 
 
-def test_summary_chrome_says_real_hardware(manager: ProfileManager):
+def test_summary_chrome_says_real_hardware(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
     """У Google Chrome вместо строк устройства одно предложение: железо настоящее."""
+    monkeypatch.setattr(time, 'tzname', ('CET', 'CEST'))
     summary = FingerprintSummarizer(manager).summarize(Profile(name='Mail', browser=BrowserKind.CHROME))
     assert find_value(summary, 'Device') is None
     assert list_notes(summary) == [REAL_HARDWARE_NOTE.format(browser='Chrome')]

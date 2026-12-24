@@ -774,7 +774,8 @@ processor, slower than a graphics card. A site that compares the picture or meas
 graphics card drew it. New profiles take PCs with graphics inside the processor first. For many profiles on a server
 choose Windows as their system: ABS has 194 such PCs for Windows and 60 for Linux.
 
-Without a proxy the clock of the container is UTC: set `TZ` to the zone of the server, or give profiles a proxy.
+Without a proxy the clock of the container is UTC, and sites take that for a server. The window says so: set `TZ` to the
+time zone of the server's IP, such as `-e TZ=Europe/Berlin`, or give profiles a proxy.
 
 ## Good to know
 
