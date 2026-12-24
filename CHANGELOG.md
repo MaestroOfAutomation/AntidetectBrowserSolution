@@ -13,12 +13,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   profiles with **Keep one IP**. Behind any other proxy `new WebTransport()` fails after 4 seconds, as in a network
   that blocks UDP. It failed at once. It needs ABS 159.0.8154.113-7.
 
+### Changed
+
+- **The letters of a new Windows profile of ABS on Linux and in Docker are as wide as on Windows to the last digit**, also
+  Cambria, SimSun and MS Gothic in the small sizes that Windows rounds to whole pixels. It needs ABS 159.0.8154.113-7.
+- A new Windows or macOS profile of ABS on a server says that it has Bluetooth, as most computers do. Pages got `false`
+  from `navigator.bluetooth.getAvailability()`. It needs ABS 159.0.8154.113-7.
+
 ### Fixed
 
 - **Behind a SOCKS5 proxy that sends UDP from another IP than pages, WebRTC of ABS showed sites that second IP.** The app
   compares the two at each start and keeps the UDP of such a proxy off, also when it does not answer in 2 seconds.
   **Check** knows this too.
 - A profile behind a SOCKS5 proxy that never answers a request for UDP starts up to 8 seconds sooner.
+- WebGL of ABS holds a page to every limit that it names for the graphics card of the profile. In Docker a shader with
+  four times as many uniforms compiled, and the constants of GLSL named the real numbers of the computer. It needs ABS
+  159.0.8154.113-7.
+- On a server without a graphics card a page got one picture from a canvas in a worker and another one from its
+  `<canvas>` on the page. It needs ABS 159.0.8154.113-7.
 - The whole screen of a Linux profile was free, as on a server. A new one has the panel of Linux Mint at the bottom, 40
   pixels. It needs ABS 159.0.8154.113-7.
 - AI automation: with two apps on one data folder, such as on ports 8188 and 8189, a task with a schedule started in both,
