@@ -13,6 +13,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   profiles with **Keep one IP**. Behind any other proxy `new WebTransport()` fails after 4 seconds, as in a network
   that blocks UDP. It failed at once. It needs ABS 159.0.8154.113-7.
 
+### Fixed
+
+- **Behind a SOCKS5 proxy that sends UDP from another IP than pages, WebRTC of ABS showed sites that second IP.** The app
+  compares the two at each start and keeps the UDP of such a proxy off. **Check** knows this too.
+- A profile behind a SOCKS5 proxy that never answers a request for UDP starts up to 8 seconds sooner.
+
 ## [5.1.0] - 2026-12-24
 
 ### Added

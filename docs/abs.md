@@ -307,6 +307,8 @@ Leave it off when you copy the cookies to other programs.
   **Follows the proxy** off at **Geolocation** the site gets the place of your computer, once macOS has asked you.
 - ABS logs in to a SOCKS5 proxy by itself. When the proxy carries UDP, WebRTC goes through it: STUN and
   TURN servers see the exit IP, and their answers reach the page.
+- Some proxies send UDP from another IP than pages. The app compares the two at each start, and there WebRTC
+  works as behind a proxy without UDP: a site never sees the second IP.
 - Behind any other proxy WebRTC works as in a home whose network blocks UDP: no packet goes past the proxy,
   a leak test finds no IP, and the error of a STUN server comes after 40 seconds. Two connections of one page
   still meet. An ABS before 159.0.8154.113-6 gives the page the exit IP there, but the STUN server of a site
