@@ -205,13 +205,15 @@ class SocksRelay:
     @staticmethod
     def _is_own_computer(host: str) -> bool:
         """
-        Check if a host is this computer: '127.0.0.1', '::1', 'app.localhost'.
+        Check if a host is this computer: '127.0.0.1', '0.0.0.0', 'app.localhost.'.
         """
         try:
-            return ipaddress.ip_address(host).is_loopback
+            ip_address = ipaddress.ip_address(host)
 
         except ValueError:
-            return host == 'localhost' or host.endswith('.localhost')
+            return f'.{host}'.removesuffix('.').endswith('.localhost')
+
+        return ip_address.is_loopback or ip_address.is_unspecified
 
     @staticmethod
     async def read_address(
