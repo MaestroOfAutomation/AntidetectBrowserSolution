@@ -213,6 +213,10 @@ class SocksRelay:
         except ValueError:
             return f'.{host}'.removesuffix('.').endswith('.localhost')
 
+        # Trap: Python 3.11.9 says that '::ffff:0:0' and '::ffff:127.0.0.1' are other computers.
+        if ip_address.version == 6 and ip_address.ipv4_mapped:
+            ip_address = ip_address.ipv4_mapped
+
         return ip_address.is_loopback or ip_address.is_unspecified
 
     @staticmethod

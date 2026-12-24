@@ -579,7 +579,10 @@ async def test_silent_proxy_keeps_no_connection(accept_timeouts_s: tuple[float, 
 
 @pytest.mark.parametrize(
     'host',
-    ['127.0.0.1', '127.8.8.8', '0.0.0.0', '::1', '::', '::ffff:0:0', 'localhost', 'localhost.', 'app.localhost.'],
+    [
+        '127.0.0.1', '127.8.8.8', '0.0.0.0', '::1', '::', '::ffff:0:0', '::ffff:127.0.0.1',
+        'localhost', 'localhost.', 'app.localhost.',
+    ],
 )
 async def test_own_computer_is_refused_at_once(host: str):
     """Обычный Chrome отвечает на закрытый порт 127.0.0.1 за 1-3 мс: по ответу через время прокси сайт узнал бы о прокси."""
