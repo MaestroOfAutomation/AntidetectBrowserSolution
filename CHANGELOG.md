@@ -53,6 +53,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Stop during the start of a profile and Start right after it left a process of the driver behind until the app was
   closed.
 - A script that was cancelled twice while its browser closed left the temporary folder with its cookies on the disk.
+- The temporary folder with the cookies of a script that was killed, by `systemctl stop` for example, goes away with the
+  next start of a script or of the app. It stayed on the disk for good.
 - With `humanize` a click reaches a cell of a wide table that is out of the window sideways and an element that a frame
   far down the page has to scroll to. It timed out before.
 - With `humanize` a click or a text that a script or **Stop** cancelled left its button or key pressed: with Ctrl held

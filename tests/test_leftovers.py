@@ -1,11 +1,13 @@
 import os
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
 from antidetect.launcher import Launcher
+from antidetect.library import LibraryLaunch
 from antidetect.manager import ProfileManager
 from antidetect.structures import Profile
 from tests.conftest import run_program
@@ -38,20 +40,37 @@ def list_names(path: Path) -> list[str]:
 
 
 def test_dead_copies_go(manager: ProfileManager, tmp_path: Path):
-    """Удаляются старые копии проверок и cookies и стёртые данные профиля, свежие и чужие папки остаются."""
+    """Удаляются старые копии проверок, скриптов и cookies и стёртые данные профиля, свежие и чужие папки остаются."""
     temp_path = tmp_path / 'temp'
     profile_path = manager.store.determine_profile_path(manager.store.find_profile('Shop'))
     make_copy(temp_path / 'antidetect-check-dead', age_s=OLD_S)
     make_copy(temp_path / 'antidetect-check-fresh', age_s=FRESH_S)
-    make_copy(temp_path / 'antidetect-script', age_s=OLD_S)
+    make_copy(temp_path / 'antidetect-notes', age_s=OLD_S)
+    make_copy(temp_path / 'antidetect-script-dead', age_s=OLD_S)
+    make_copy(temp_path / 'antidetect-script-fresh', age_s=FRESH_S)
     make_copy(profile_path / 'browser', age_s=OLD_S)
     make_copy(profile_path / 'browser.old-1a2b', age_s=OLD_S)
     make_copy(profile_path / 'cookies-copy', age_s=OLD_S)
     make_copy(profile_path.parent / 'other' / 'cookies-copy', age_s=FRESH_S)
     manager.leftovers.delete_all()
-    assert list_names(temp_path) == ['antidetect-check-fresh', 'antidetect-script']
+    assert list_names(temp_path) == ['antidetect-check-fresh', 'antidetect-notes', 'antidetect-script-fresh']
     assert list_names(profile_path) == ['browser', 'profile.json']
     assert list_names(profile_path.parent / 'other') == ['cookies-copy']
+
+
+def test_script_deletes_folders_of_killed_ones(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Скрипт убили через kill: cookies его браузера удаляет первый запуск следующего скрипта, свою папку тот не трогает."""
+    monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+    make_copy(tmp_path / 'antidetect-script-dead', age_s=OLD_S)
+    make_copy(tmp_path / 'antidetect-script-fresh', age_s=FRESH_S)
+    threads = set(threading.enumerate())
+    launch = LibraryLaunch()
+    launch.resolve_target()
+    for thread in set(threading.enumerate()) - threads:
+        thread.join()
+    assert list_names(tmp_path) == sorted(['antidetect-script-fresh', launch.temp_path.name])
+    launch.cleanup()
+    assert list_names(tmp_path) == ['antidetect-script-fresh']
 
 
 def test_copy_deleted_by_another_app(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

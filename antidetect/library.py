@@ -41,6 +41,7 @@ from antidetect.constants import (
     HUMANIZE_MISSING_HINT,
     NEW_TAB_URL,
     PROFILE_FILE,
+    SCRIPT_BROWSER_PREFIX,
     STARTUP_SETTING_SCRIPT,
     STARTUP_SETTING_URL,
 )
@@ -60,6 +61,7 @@ from antidetect.http_identity import (
 )
 from antidetect.humanize import HumanizeOptions, HumanizeSetting, attach_humanize
 from antidetect.launcher import BrowserSession, Launcher
+from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
 from antidetect.metal_cache import MetalCache
 from antidetect.page_world import PageWorldGuard
@@ -494,9 +496,13 @@ class LibraryLaunch:
         """
         Create a profile that lives in user_data_dir or a temporary folder.
         """
+        store: Store = Store(self.data_path or Store.determine_data_path())
         user_data_dir: Path | None = self.user_data_dir
         if not user_data_dir:
-            self.temp_path = Path(tempfile.mkdtemp(prefix='antidetect-'))
+            Leftovers(store).start_script_cleanup()
+            self.temp_path = Path(
+                tempfile.mkdtemp(prefix=SCRIPT_BROWSER_PREFIX),
+            )
             user_data_dir = self.temp_path
         profile: Profile = Profile(
             name='throwaway',
@@ -514,7 +520,6 @@ class LibraryLaunch:
             profile = profile.model_copy(update={'device': drawn_pc})
         extension_paths: list[str] = []
         if self.extension_names:
-            store: Store = Store(self.data_path or Store.determine_data_path())
             profile = profile.model_copy(
                 update=ExtensionCatalog(store).choose(self.extension_names),
             )

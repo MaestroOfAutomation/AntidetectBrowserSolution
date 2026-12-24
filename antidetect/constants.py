@@ -208,6 +208,7 @@ BROWSER_DIR = 'browser'
 OLD_BROWSER_DIR_PREFIX = 'browser.old-'
 COOKIES_COPY_DIR = 'cookies-copy'
 CHECK_COPY_PREFIX = 'antidetect-check-'
+SCRIPT_BROWSER_PREFIX = 'antidetect-script-'
 # Chrome on macOS and Linux links it to 'host-pid' while it runs in the folder.
 CHROME_LOCK_FILE = 'SingletonLock'
 # Docker names a container by its id. Chrome takes the lock of another container,

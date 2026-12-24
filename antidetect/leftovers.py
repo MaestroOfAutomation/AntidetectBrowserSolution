@@ -4,6 +4,7 @@ import tempfile
 import time
 from collections.abc import Coroutine
 from pathlib import Path
+from threading import Thread
 
 from loguru import logger
 
@@ -12,6 +13,7 @@ from antidetect.constants import (
     CHECK_COPY_PREFIX,
     COOKIES_COPY_DIR,
     OLD_BROWSER_DIR_PREFIX,
+    SCRIPT_BROWSER_PREFIX,
 )
 from antidetect.metal_cache import MetalCache
 from antidetect.store import Store
@@ -38,7 +40,7 @@ async def finish(cleanup: Coroutine[None, None, None]):
 
 class Leftovers:
     """
-    Copies of browser data that a killed process of the app has left.
+    Copies of browser data that a killed process of the app or a killed script has left.
     """
 
     def __init__(self, store: Store):
@@ -53,14 +55,22 @@ class Leftovers:
         MetalCache(copy_path).delete()
         shutil.rmtree(copy_path, ignore_errors=True)
 
+    @staticmethod
+    def _list_script_folders() -> list[Path]:
+        """
+        Return the folders of the throwaway profiles of every script.
+        """
+        return list(Path(tempfile.gettempdir()).glob(f'{SCRIPT_BROWSER_PREFIX}*'))
+
     def _list_copies(self) -> list[Path]:
         """
-        Return the copies of every profile and of every check.
+        Return the copies of every profile, of every check and of every script.
         """
         return [
             *self.store.profiles_path.glob(f'*/{COOKIES_COPY_DIR}'),
             *self.store.profiles_path.glob(f'*/{OLD_BROWSER_DIR_PREFIX}*'),
             *Path(tempfile.gettempdir()).glob(f'{CHECK_COPY_PREFIX}*'),
+            *self._list_script_folders(),
         ]
 
     def delete_cookies_copy(self, profile: Profile, min_age_s: float = 0.0):
@@ -78,19 +88,24 @@ class Leftovers:
         if age_s >= min_age_s and not ChromeProcess(copy_path).is_running():
             self.delete_copy(copy_path)
 
-    def delete_all(self):
+    def _delete_stale(self, copy_paths: list[Path]):
         """
         Delete the copies that no browser has open, a fresh one can belong to another process.
         """
-        for copy_path in self._list_copies():
+        for copy_path in copy_paths:
             try:
                 age_s: float = time.time() - copy_path.stat().st_mtime
-                is_open: bool = ChromeProcess(copy_path).is_running()
-                if is_open or age_s < self.min_age_s:
+                if age_s < self.min_age_s:
+                    continue
+
+                if ChromeProcess(copy_path).is_running():
                     continue
 
                 self.delete_copy(copy_path)
                 logger.info('Copy of a killed process deleted', path=str(copy_path))
+
+            except FileNotFoundError:
+                continue
 
             except OSError as error:
                 logger.warning(
@@ -99,3 +114,20 @@ class Leftovers:
                     error=str(error),
                 )
                 continue
+
+    def start_script_cleanup(self):
+        """
+        Delete the folders that killed scripts have left, in a thread of its own.
+        """
+        cleanup: Thread = Thread(
+            target=self._delete_stale,
+            args=(self._list_script_folders(),),
+            daemon=True,
+        )
+        cleanup.start()
+
+    def delete_all(self):
+        """
+        Delete the copies of killed processes.
+        """
+        self._delete_stale(self._list_copies())
