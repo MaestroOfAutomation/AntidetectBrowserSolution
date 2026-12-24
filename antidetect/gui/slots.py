@@ -160,6 +160,8 @@ RESULT_COLUMNS: list[dict] = [
         'align': 'right',
         'sortable': True,
         'headerStyle': 'width: 76px',
+        'classes': 'col-spent',
+        'headerClasses': 'col-spent',
     },
     {
         'name': 'duration',
@@ -168,6 +170,8 @@ RESULT_COLUMNS: list[dict] = [
         'align': 'right',
         'sortable': True,
         'headerStyle': 'width: 72px',
+        'classes': 'col-spent',
+        'headerClasses': 'col-spent',
     },
     {
         'name': 'started',
@@ -284,14 +288,14 @@ HISTORY_COLUMNS: list[dict] = [
         'label': 'Open for',
         'field': 'length',
         'align': 'left',
-        'headerStyle': 'width: 96px',
+        'headerStyle': 'width: clamp(68px, 10vw, 96px)',
     },
     {
         'name': 'exit',
         'label': 'Exit IP',
         'field': 'ip',
         'align': 'left',
-        'headerStyle': 'width: 250px',
+        'headerStyle': 'width: clamp(150px, 27vw, 250px)',
     },
     {
         'name': 'device',
@@ -304,7 +308,7 @@ HISTORY_COLUMNS: list[dict] = [
         'label': 'Browser',
         'field': 'browser',
         'align': 'left',
-        'headerStyle': 'width: 190px',
+        'headerStyle': 'width: clamp(120px, 20vw, 190px)',
     },
 ]
 
