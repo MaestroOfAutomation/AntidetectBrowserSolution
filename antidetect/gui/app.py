@@ -89,6 +89,9 @@ class SideItem(ui.button):
         """
         Show a title in the item, in its tooltip and to screen readers.
         """
+        if title == self.word.text:
+            return
+
         self.word.set_text(title)
         self.props['aria-label'] = title
         self.props['title'] = title

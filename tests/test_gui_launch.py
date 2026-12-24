@@ -401,6 +401,18 @@ async def test_bulk_start_waits_for_stopping(state: GuiState, monkeypatch: pytes
     assert 'Started 2 of 2.' in toasts
 
 
+async def test_idle_window_sends_nothing(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Ничего не изменилось: странице не уходит ни одного обновления, от каждого она рисует все свои таблицы заново."""
+    sent_elements: list[ui.element] = []
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        monkeypatch.setattr(ui.element, 'update', lambda element: sent_elements.append(element))
+        with user:
+            shell._show_state()
+        assert not sent_elements
+
+
 async def test_quit_counts_every_open_browser(state: GuiState):
     """Вопрос о выходе считает работающие, стартующие и закрывающиеся браузеры, а без них молчит."""
     shell = GuiShell(state=state, api_port=8188, api_token=None)
