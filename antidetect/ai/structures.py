@@ -665,6 +665,7 @@ class TaskPath(StoredModel):
     """
     run_id: str = ''
     prompt: str = ''
+    rules_hash: str = ''
     hash_by_name: dict[str, str] = Field(default_factory=dict)
     turns: list[PathTurn] = Field(default_factory=list)
     failure_count: int = 0

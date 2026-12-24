@@ -30,9 +30,16 @@ class PathBook:
     Way of the last good run: a page that looks the same gets the same actions without the model.
     """
 
-    def __init__(self, path: TaskPath, prompt: str, book: ValueBook):
+    def __init__(
+        self,
+        path: TaskPath,
+        prompt: str,
+        rules: str,
+        book: ValueBook,
+    ):
         self.book: ValueBook = book
         self.prompt: str = prompt
+        self.rules_hash: str = self._generate_hash(rules) if rules else ''
         self.hash_by_name: dict[str, str] = {
             name: self._generate_hash(text)
             for name, text in book.text_by_name.items()
@@ -54,7 +61,10 @@ class PathBook:
         """
         Check if a path fits the task: a new value is one that the last run has typed as it is.
         """
-        if path.prompt != self.prompt or path.hash_by_name.keys() != self.hash_by_name.keys():
+        if path.prompt != self.prompt or path.rules_hash != self.rules_hash:
+            return False
+
+        if path.hash_by_name.keys() != self.hash_by_name.keys():
             return False
 
         typed_names: set[str] = {
@@ -230,6 +240,7 @@ class PathBook:
         return TaskPath(
             run_id=run_id,
             prompt=self.prompt,
+            rules_hash=self.rules_hash,
             hash_by_name=self.hash_by_name,
             turns=self.turns,
         )

@@ -208,7 +208,7 @@ def make_view(email: str = '', button: str = 'Continue', url: str = 'https://sho
 
 def make_path(actions: list[AgentAction], view: PageView, values: dict[str, str] = ANN) -> TaskPath:
     """Путь удачного прогона с одной страницей."""
-    book = PathBook(path=TaskPath(), prompt=PROMPT, book=ValueBook(values))
+    book = PathBook(path=TaskPath(), prompt=PROMPT, rules='', book=ValueBook(values))
     book.remember(view=view, actions=actions, has_found=False)
 
     return book.generate_path('r')
@@ -224,7 +224,7 @@ SIGN_UP = [
 def test_repeat_takes_the_values_of_its_profile():
     """Тот же экран у другого профиля: действия повторяются с его данными."""
     path = make_path(actions=SIGN_UP, view=make_view())
-    turn = PathBook(path=path, prompt=PROMPT, book=ValueBook(BOB)).recall(make_view())
+    turn = PathBook(path=path, prompt=PROMPT, rules='', book=ValueBook(BOB)).recall(make_view())
     assert [action.text for action in turn.actions] == ['{email}', '{password}', '']
     assert [action.on for action in turn.actions] == [1, 1, 2]
 
@@ -239,20 +239,29 @@ def test_repeat_takes_the_values_of_its_profile():
 def test_changed_case_goes_to_the_model(view: PageView, prompt: str, values: dict[str, str]):
     """Другая страница, другой промпт или другой выбор: вслепую ничего не нажимается."""
     path = make_path(actions=SIGN_UP, view=make_view())
-    assert PathBook(path=path, prompt=prompt, book=ValueBook(values)).recall(view) is None
+    assert PathBook(path=path, prompt=prompt, rules='', book=ValueBook(values)).recall(view) is None
+
+
+@pytest.mark.parametrize(('rules', 'is_repeated'), [('Never subscribe', True), ('Never subscribe. Ask me before every order', False), ('', False)])
+def test_new_rules_go_to_model(rules: str, is_repeated: bool):
+    """Человек дописал правило для всех задач или стёр его: прошлый путь о нём не знает и по памяти не повторяется."""
+    first = PathBook(path=TaskPath(), prompt=PROMPT, rules='Never subscribe', book=ValueBook(ANN))
+    first.remember(view=make_view(), actions=SIGN_UP, has_found=False)
+    second = PathBook(path=first.generate_path('r'), prompt=PROMPT, rules=rules, book=ValueBook(ANN))
+    assert bool(second.recall(make_view())) is is_repeated
 
 
 def test_part_of_a_value_is_not_repeated():
     """Имя, набранное куском значения, для другого профиля неверно."""
     path = make_path(actions=[AgentAction(do=ActionKind.TYPE, on=1, text='ann')], view=make_view())
-    assert PathBook(path=path, prompt=PROMPT, book=ValueBook(BOB)).recall(make_view()) is None
+    assert PathBook(path=path, prompt=PROMPT, rules='', book=ValueBook(BOB)).recall(make_view()) is None
 
 
 def test_click_by_a_value_is_not_repeated():
     """Кнопка со словом из значения выбрана ради него."""
     view = make_view(button='Express delivery')
     path = make_path(actions=[AgentAction(do=ActionKind.CLICK, on=2)], view=view)
-    assert PathBook(path=path, prompt=PROMPT, book=ValueBook(BOB)).recall(view) is None
+    assert PathBook(path=path, prompt=PROMPT, rules='', book=ValueBook(BOB)).recall(view) is None
 
 
 @pytest.mark.parametrize('role', ['radio', 'option', 'menuitemradio'])
@@ -262,7 +271,7 @@ def test_choice_is_repeated_for_same_person(role: str, values: dict[str, str], i
     view = make_view()
     view.elements[1] = view.elements[1]._replace(role=role, name='Ms')
     path = make_path(actions=SIGN_UP, view=view)
-    turn = PathBook(path=path, prompt=PROMPT, book=ValueBook(values)).recall(view)
+    turn = PathBook(path=path, prompt=PROMPT, rules='', book=ValueBook(values)).recall(view)
     assert bool(turn) is is_repeated
 
 

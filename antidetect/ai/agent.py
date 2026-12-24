@@ -114,6 +114,7 @@ class Agent:
         self.path: PathBook = PathBook(
             path=task.path,
             prompt=run.entries[0].text,
+            rules=rules.strip(),
             book=self.book,
         )
         self.answer: asyncio.Future[str] | None = None

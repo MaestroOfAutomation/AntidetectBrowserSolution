@@ -254,9 +254,12 @@ def test_path_is_used_by_new_values(ann: GuiState, bob: GuiState):
     path = take(bob, share(ann)).path
     path.hash_by_name = {'email': path.hash_by_name['email']}
     path.prompt = 'Sign up with {email}'
-    book = PathBook(path=path, prompt='Sign up with {email}', book=ValueBook({'email': 'bob@mail.example'}))
+    values = ValueBook({'email': 'bob@mail.example'})
+    book = PathBook(path=path, prompt='Sign up with {email}', rules='', book=values)
     assert len(book.known_turns) == 1
     assert book.has_new_values
+    # По своим правилам получателя отправитель не ходил.
+    assert not PathBook(path=path, prompt='Sign up with {email}', rules='No newsletters', book=values).known_turns
 
 
 @pytest.mark.parametrize(('has_values', 'texts'), [(False, {}), (True, {'new-1': {'city': 'Berlin'}})])

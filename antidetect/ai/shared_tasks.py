@@ -203,6 +203,7 @@ class TaskSharing:
             # Trap: everybody can look up the hash of 'qwerty'.
             copy.path.hash_by_name = dict.fromkeys(copy.path.hash_by_name, '')
             copy.path.run_id = ''
+            copy.path.rules_hash = ''
             shared.rules = self.service.manager.store.settings.ai_rules.strip()
             shared.site_notes = self._list_site_notes(task)
         else:

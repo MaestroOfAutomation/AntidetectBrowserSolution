@@ -908,7 +908,7 @@ async def test_way_is_kept_without_notes(state: GuiState):
     agent = SimpleNamespace(
         judge=judge,
         learn=AsyncMock(side_effect=ModelError('openrouter.ai does not answer')),
-        path=PathBook(path=TaskPath(), prompt='x', book=ValueBook({})),
+        path=PathBook(path=TaskPath(), prompt='x', rules='', book=ValueBook({})),
         is_led=False,
     )
     with pytest.raises(ModelError):
@@ -1966,7 +1966,7 @@ async def test_rewritten_task_learns_nothing(state: GuiState):
     agent = SimpleNamespace(
         judge=judge,
         learn=AsyncMock(return_value=LearnedNotes(task='Pay at once', sites={'shop.example': 'Slow'})),
-        path=PathBook(path=TaskPath(), prompt='x', book=ValueBook({})),
+        path=PathBook(path=TaskPath(), prompt='x', rules='', book=ValueBook({})),
         is_led=False,
     )
     run.hosts = ['shop.example']
