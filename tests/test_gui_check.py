@@ -240,11 +240,21 @@ async def test_deleted_profile_closes_dialog(manager: ProfileManager, monkeypatc
 
 
 @needs_posix
-async def test_failed_check_says_why(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
-    """Браузера нет: диалог называет причину и даёт попробовать снова."""
+@pytest.mark.parametrize(('error', 'text'), [
+    (BrowserUnavailableError('Google Chrome is not installed: install it'), 'Google Chrome is not installed'),
+    (KeyError('gpu'), "An error that the app does not know: 'gpu'. The page Logs has its details."),
+    (AssertionError(), 'An error that the app does not know: AssertionError.'),
+])
+async def test_failed_check_says_why(
+    manager: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    text: str,
+):
+    """Браузера нет или ошибка незнакомая: диалог называет причину и даёт попробовать снова."""
 
     async def check_profile(_):
-        raise BrowserUnavailableError('Google Chrome is not installed: install it')
+        raise error
 
     monkeypatch.setattr(manager, 'check_profile', check_profile)
     profile = manager.store.save_profile(Profile(name='Shop'))
@@ -252,7 +262,7 @@ async def test_failed_check_says_why(manager: ProfileManager, monkeypatch: pytes
     async with user_simulation(lambda: dialog.show(profile.profile_id)) as user:
         await user.open('/')
         await user.should_see('The check did not run')
-        await user.should_see('Google Chrome is not installed')
+        await user.should_see(text)
         await user.should_see('Check again')
 
 

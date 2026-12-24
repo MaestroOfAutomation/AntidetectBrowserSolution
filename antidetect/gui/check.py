@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Callable, Set
 from functools import partial
 
+from loguru import logger
 from nicegui import ui
 
 from antidetect.device import DeviceCatalog
@@ -17,6 +18,7 @@ from antidetect.gui.constants import (
     FIX_TITLE_BY_NAME,
     SWITCH_BROWSER_TEXT,
     UNCHECKED_PLACE_NOTE,
+    UNKNOWN_ERROR_TEXT,
 )
 from antidetect.gui.fingerprint import FingerprintActions
 from antidetect.gui.formatter import Formatter
@@ -285,12 +287,21 @@ class CheckDialog:
             ui.label(CHECK_LIMIT_TEXT).classes('hint')
         self._add_buttons()
 
-    def _show_error(self, error: str):
+    def _show_error(self, error: BaseException):
         """
-        Show why the check did not run.
+        Show why the check did not run, an unknown error goes to the log too.
         """
+        reason: str = self.formatter.start_error(str(error))
+        if not isinstance(error, LAUNCH_ERRORS):
+            logger.opt(exception=error).error(
+                'Profile not checked',
+                profile=self.profile_name,
+            )
+            reason = UNKNOWN_ERROR_TEXT.format(
+                reason=reason.rstrip('.') or type(error).__name__,
+            )
         ui.label('The check did not run').classes('dialog-title')
-        ui.label(self.formatter.start_error(error))
+        ui.label(reason)
         self._add_buttons()
 
     def _show_progress(self, name: str):
@@ -325,13 +336,10 @@ class CheckDialog:
             return
 
         error: BaseException | None = task.exception()
-        if error and not isinstance(error, LAUNCH_ERRORS):
-            raise error
-
         self.card.clear()
         with self.card:
             if error:
-                self._show_error(str(error))
+                self._show_error(error)
             else:
                 self._show_check(profile=profile, check=task.result())
 
