@@ -1709,13 +1709,16 @@ class AiService:
         """
         Answer a question of a run, add words to a working one or go on with an ended one.
         """
-        if run.run_id in self.start_answer_by_run_id:
-            self.start_answer_by_run_id[run.run_id].set_result(text)
-            return
-
         agent: Agent | None = self.agent_by_run_id.get(run.run_id)
+        answer: asyncio.Future[str] | None = self.start_answer_by_run_id.get(
+            run.run_id,
+        )
         if agent and agent.answer:
-            agent.answer.set_result(text)
+            answer = agent.answer
+        if answer:
+            # A double click on 'Yes' sends both before the run takes the first one.
+            if not answer.done():
+                answer.set_result(text)
             return
 
         if agent and run.status in ACTIVE_STATUSES:
@@ -1748,6 +1751,18 @@ class AiService:
             is_continued=True,
             start_delay_s=start_delay_s,
         )
+
+    def answer(self, run: AiRun, question: RunEntry, text: str):
+        """
+        Answer a question with its button, one that the run does not ask now takes no answer.
+        """
+        if run.status is RunStatus.ASKING and run.entries[-1] is question:
+            self.say(
+                run=run,
+                text=text,
+                source_id=run.source_id,
+                model=run.model,
+            )
 
     def list_broken_off(self) -> list[AiRun]:
         """

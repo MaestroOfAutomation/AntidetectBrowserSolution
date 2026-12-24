@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -549,6 +550,38 @@ async def test_refused_country_opens_nothing(stand: Stand, monkeypatch: pytest.M
     assert (run.status, stand.opened_ids, stand.questions) == (RunStatus.STOPPED, [], [])
     stand.exit_geo = make_geo(ip='203.0.113.7', city='Berlin')
     assert await stand.finish(await stand.start(['p1'])) == [GOOD]
+
+
+@pytest.mark.parametrize('is_slow', [False, True])
+async def test_second_click_agrees_to_nothing(stand: Stand, monkeypatch: pytest.MonkeyPatch, is_slow: bool):
+    """Двойной щелчок по «Yes»: на следующую страну человек ещё не соглашался. Быстрый второй щелчок приходит раньше, чем прогон взял ответ."""
+    give_known_exit(stand, monkeypatch=monkeypatch, proxy_id='home')
+    stand.exit_geo = make_geo(ip='198.51.100.9', city='Warsaw').model_copy(update={'country_code': 'PL'})
+    [run] = await stand.start(['p1'])
+    await wait_for_question(run, count=1)
+    click = partial(stand.service.answer, run=run, question=run.entries[-1], text=START_ANSWERS[0])
+    stand.exit_geo = make_geo(ip='192.0.2.8', city='Rome').model_copy(update={'country_code': 'IT'})
+    click()
+    if is_slow:
+        await wait_for_question(run, count=2)
+    click()
+    await wait_for_question(run, count=2)
+    await asyncio.sleep(0.01)
+    assert (run.status, stand.opened_ids) == (RunStatus.ASKING, [])
+    await stand.service.stop(run)
+
+
+async def test_second_no_starts_nothing(stand: Stand, monkeypatch: pytest.MonkeyPatch):
+    """Двойной щелчок по «No»: прогон уже остановлен, второй щелчок его не продолжает."""
+    give_known_exit(stand, monkeypatch=monkeypatch, proxy_id='home')
+    stand.exit_geo = make_geo(ip='198.51.100.9', city='Warsaw').model_copy(update={'country_code': 'PL'})
+    [run] = await stand.start(['p1'])
+    await wait_for_question(run, count=1)
+    click = partial(stand.service.answer, run=run, question=run.entries[-1], text='No')
+    click()
+    await stand.finish([run])
+    click()
+    assert (run.status, stand.service.is_busy(run)) == (RunStatus.STOPPED, False)
 
 
 @pytest.mark.parametrize(('is_open', 'question_count'), [(False, 1), (True, 0)])

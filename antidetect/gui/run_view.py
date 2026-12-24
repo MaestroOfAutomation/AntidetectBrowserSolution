@@ -359,7 +359,15 @@ class RunView:
 
         with ui.element('div').classes('sheet-line'):
             for answer in entry.answers:
-                Buttons.default(answer, on_click=partial(self.on_say, answer))
+                Buttons.default(
+                    answer,
+                    on_click=partial(
+                        self.service.answer,
+                        run=self.run,
+                        question=entry,
+                        text=answer,
+                    ),
+                )
 
     def _add_entry(self, entry: RunEntry):
         """

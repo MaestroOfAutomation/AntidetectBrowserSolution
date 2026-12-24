@@ -110,6 +110,30 @@ async def test_runs_that_wait_for_person_stand_first(state: GuiState):
         assert list_names(page.batch_view) == ['Shop 3', 'Shop 2']
 
 
+@pytest.mark.parametrize('is_card', [True, False])
+async def test_button_answers_its_question_once(state: GuiState, is_card: bool):
+    """Второй щелчок приходит, когда прогон уже пошёл дальше или спрашивает о другом: он не слова человека и не ответ."""
+    said: list[str] = []
+    state.ai.say = lambda run, text, source_id, model: said.append(text)
+    run = make_run(state, 'Shop 1')
+    if is_card:
+        make_run(state, 'Shop 2')
+    ask(run, text='Rent it?', answers=('Yes', 'No'))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task('t1')
+        [button] = user.find(kind=ui.button, content='Yes').elements
+        old_button = UserInteraction(user=user, elements={button}, target=None)
+        old_button.click()
+        run.status = RunStatus.RUNNING
+        old_button.click()
+        ask(run, text='Rent another?', answers=('Yes', 'No'))
+        old_button.click()
+    assert said == ['Yes']
+
+
 async def test_answer_in_card_is_not_disturbed(state: GuiState):
     """Человек набирает ответ, а соседние прогоны идут дальше: его поле и слова остаются теми же."""
     runs = [make_run(state, name) for name in ('Shop 1', 'Shop 2', 'Shop 3')]
