@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import io
 from collections.abc import Callable
 from functools import partial
@@ -420,7 +421,7 @@ async def test_button_without_words_has_number(name: str, is_marked: bool):
     reader = make_reader(SnapshotPage(f'- button{name} [ref=e1] [box=200,200,30,30]'))
     output = io.BytesIO()
     Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
-    picture = PagePicture(screenshot=output.getvalue(), width=1000.0, height=800.0)
+    picture = PagePicture(screenshot=output.getvalue(), pixel_ratio=1.0)
     reader._mark_picture(picture=picture, elements=await reader.read_elements(), secret_boxes=[])
     is_white = picture.image.getextrema() == ((255, 255), (255, 255), (255, 255))
     assert is_white is not is_marked
@@ -716,7 +717,7 @@ def test_number_stands_beside_its_check_box(others: list, place: tuple[int, int]
     """Номер закрывал саму галочку: модель не видела, что она стоит, и снимала её."""
     output = io.BytesIO()
     Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
-    picture = PagePicture(screenshot=output.getvalue(), width=1000.0, height=800.0)
+    picture = PagePicture(screenshot=output.getvalue(), pixel_ratio=1.0)
     box = (200.0, 200.0, 14.0, 14.0)
     picture.add_number(PageElement(29, 'e1', 'icon', '', '', '', (), (), box), others=others)
     pink = [
@@ -761,7 +762,29 @@ async def test_password_on_a_page_is_covered():
 
     output = io.BytesIO()
     Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
-    picture = PagePicture(screenshot=output.getvalue(), width=1000.0, height=800.0)
+    picture = PagePicture(screenshot=output.getvalue(), pixel_ratio=1.0)
     reader._mark_picture(picture=picture, elements=elements, secret_boxes=reader.secret_boxes)
     colors = [picture.image.getpixel((15, y)) for y in (35, 75, 115, 155, 195, 235)]
     assert colors == [(128, 128, 128)] * 4 + [(255, 255, 255)] * 2
+
+
+async def test_secret_beside_scroll_bar_is_covered():
+    """Снимок шире страницы на полосу прокрутки: пароль у правого края закрашен весь, а не со второй буквы."""
+    output = io.BytesIO()
+    screen = Image.new('RGB', (1920, 950), 'white')
+    screen.paste('black', (1655, 33, 1795, 57))
+    screen.save(output, 'PNG')
+    session = SimpleNamespace(
+        send=AsyncMock(
+            return_value={
+                'visualViewport': {'clientWidth': 1897},
+                'cssVisualViewport': {'clientWidth': 1264.67},
+                'data': base64.b64encode(output.getvalue()).decode(),
+            },
+        ),
+    )
+    picture = await make_reader(SnapshotPage())._take_picture(session)
+    assert picture.size == (1000, 495)
+    picture.cover((1100.0, 20.0, 100.0, 20.0))
+    darkest, _ = picture.image.convert('L').getextrema()
+    assert darkest == 128

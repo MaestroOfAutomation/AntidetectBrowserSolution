@@ -81,6 +81,7 @@ class FormTab:
         Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
 
         return {
+            'visualViewport': {'clientWidth': 1000, 'clientHeight': 800},
             'cssVisualViewport': {'clientWidth': 1000, 'clientHeight': 800},
             'data': base64.b64encode(output.getvalue()).decode(),
             'targetInfo': {'title': 'Registration', 'url': self.url},

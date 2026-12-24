@@ -425,12 +425,12 @@ class PageReader:
         async with self.mouse.hide():
             answer: dict = await session.send('Page.captureScreenshot', {'format': 'png'})
         self.mouse.start_trail()
-        viewport: dict = metrics['cssVisualViewport']
+        # Trap: 'clientWidth' leaves out the scroll bar that a screenshot has, 1897 pixels of 1920.
+        pixel_width: float = metrics['visualViewport']['clientWidth']
 
         return PagePicture(
             screenshot=base64.b64decode(answer['data']),
-            width=viewport['clientWidth'],
-            height=viewport['clientHeight'],
+            pixel_ratio=pixel_width / metrics['cssVisualViewport']['clientWidth'],
         )
 
     async def _leave(self, session: CDPSession):

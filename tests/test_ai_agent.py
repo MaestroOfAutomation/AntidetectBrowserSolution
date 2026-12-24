@@ -262,7 +262,7 @@ async def test_step_shows_way_of_mouse(tmp_path: Path, monkeypatch: pytest.Monke
         view, _ = await read_page()
         mouse.start_trail()
 
-        return view, PagePicture(screenshot=output.getvalue(), width=1000.0, height=800.0)
+        return view, PagePicture(screenshot=output.getvalue(), pixel_ratio=1.0)
 
     async def run(runner: ActionRunner, action: AgentAction, view: PageView) -> str:
         names.append(agent.run.entries[1].picture)

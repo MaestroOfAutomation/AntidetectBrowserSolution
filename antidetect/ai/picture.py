@@ -11,11 +11,14 @@ class PagePicture:
     Screenshot of the window for a model: a square of 1000 pixels with a grey margin.
     """
 
-    def __init__(self, screenshot: bytes, width: float, height: float):
-        # Some models answer in pixels, others in thousandths of a side: here both are the same.
-        self.scale: float = PICTURE_SIDE / max(width, height)
+    def __init__(self, screenshot: bytes, pixel_ratio: float):
         image: Image.Image = Image.open(io.BytesIO(screenshot)).convert('RGB')
-        self.size: tuple[int, int] = (round(width * self.scale), round(height * self.scale))
+        # Some models answer in pixels, others in thousandths of a side: here both are the same.
+        self.scale: float = PICTURE_SIDE * pixel_ratio / max(image.size)
+        self.size: tuple[int, int] = tuple(
+            round(side * self.scale / pixel_ratio)
+            for side in image.size
+        )
         self.image: Image.Image = image.resize(self.size)
         self.draw: ImageDraw.ImageDraw = ImageDraw.Draw(self.image)
         self.font: ImageFont.ImageFont = ImageFont.load_default(size=13)
