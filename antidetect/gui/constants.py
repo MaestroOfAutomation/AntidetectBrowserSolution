@@ -1253,6 +1253,9 @@ EXTENSION_TEXT_BY_PERMISSION: dict[str, str] = {
         'Chrome and Chromium do.'
     ),
 }
+EXTENSION_LEAK_TEXT = (
+    'This browser lets any extension open WebRTC past the proxy and see your real IP. ABS does not.'
+)
 EXTENSION_NOTE_BY_PERMISSION: dict[str, str] = {
     EXTENSION_PROXY_PERMISSION: 'It can switch the proxy off.',
     EXTENSION_WEBRTC_PERMISSION: 'It can open WebRTC past the proxy.',

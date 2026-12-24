@@ -6,7 +6,7 @@ import os
 import shutil
 import sys
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -18,6 +18,7 @@ from antidetect.browser import ChromeProcess
 from antidetect.extension_files import ExtensionReader
 from antidetect.extensions import ExtensionCatalog
 from antidetect.gui.app import GuiShell
+from antidetect.gui.constants import EXTENSION_LEAK_TEXT
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.extensions import ExtensionList
 from antidetect.gui.state import GuiState
@@ -153,6 +154,22 @@ async def test_notes_follow_browser(manager: ProfileManager):
         await user.should_not_see('It can switch the proxy off.')
         manager.store.update_profile('shop', {'proxy_id': proxy.proxy_id})
         await user.should_see(texts[0])
+
+
+async def test_leak_of_any_extension(manager: ProfileManager, host_mac: Callable):
+    """Расширение без особых прав тоже видит настоящий IP: в Chrome с прокси об этом сказано, пока хоть одно отмечено, в abs нет."""
+    [proxy] = manager.store.add_proxies([ProxyParser().parse('socks5://203.0.113.10:1080')], tags=[])
+    async with open_editor(manager) as user:
+        await user.should_not_see(EXTENSION_LEAK_TEXT)
+        manager.store.update_profile('shop', {'proxy_id': proxy.proxy_id})
+        await user.should_see(EXTENSION_LEAK_TEXT)
+        for name in ('Ads', 'Mail'):
+            find_box(user, name).set_value(False)
+        await user.should_not_see(EXTENSION_LEAK_TEXT)
+        find_box(user, 'Ads').set_value(True)
+        await user.should_see(EXTENSION_LEAK_TEXT)
+        manager.store.update_profile('shop', {'browser': BrowserKind.ABS})
+        await user.should_not_see(EXTENSION_LEAK_TEXT)
 
 
 def find_path_input(user: User) -> ui.input:
