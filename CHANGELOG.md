@@ -97,6 +97,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - AI automation: a slider moves to the number that a task names, to its nearest step.
 - AI automation: a page with thousands of rows stopped the window, the API and the proxies of all profiles for up to 24
   seconds.
+- AI automation: a run no longer stands for ever on a page whose script hangs, and an `alert()` of a site while the AI
+  waits for your answer no longer ends that wait.
+- AI automation: a "no" that you type about a number that 5sim does not have ends the question. It was asked again.
+- AI automation: a run went wrong when its number expired in the moment that 5sim cancelled it.
+- AI automation: an answer that a model gives in parts, as some models of Mistral do, is read.
+- AI automation: a wrong address or file name that the AI makes up goes back to it, and the run goes on. It ended there.
+- AI automation: a secret value of an address that did not open no longer gets into the steps of the run.
+- AI automation: with a random delay longer than the time between two starts of a schedule some starts were left out.
+- The window of the app draws its tables again only when something has changed. With 2000 results in AI automation the
+  page froze and opened from the start.
+- AI automation: **Results** shows 100 runs on a page, like the other tables.
+- AI automation: a task that is open in two tabs of the app keeps the changes of both. The second tab saved its old text
+  over the new one, and a letter in the form brought a deleted task back.
+- AI automation: 20,000 lines pasted into a list no longer stop the app for 9 seconds.
+- When the disk is full or closed for writing, the window says so. Buttons failed without a word.
 
 ## [5.0.0] - 2026-12-24
 
