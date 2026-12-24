@@ -360,6 +360,14 @@ BROKEN_PROXY_URL = 'http://not-a-proxy.invalid:1'
 # '1.2.3.4:80:user:pass https://a.example/change', '1.2.3.4:80:user:pass[https://a.example/change]'.
 ROTATE_LINK_PATTERN = r'(\S+?)[\s|\[,;:]+(https?://[^\s\]]+)\]?'
 PLAIN_LOGIN_PATTERN = r'(?:\w+://)?[\w.-]*'
+# urlsplit ends the address of 'http://bob:pa#ss@1.2.3.4:80' at the '#'.
+LOGIN_SIGN_CODES: dict[int, str] = str.maketrans({
+    '/': '%2F',
+    '?': '%3F',
+    '#': '%23',
+    '[': '%5B',
+    ']': '%5D',
+})
 
 GEO_SOURCE_URL_BY_NAME: dict[str, str] = {
     'ipwho.is': 'https://ipwho.is/',

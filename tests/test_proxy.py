@@ -33,6 +33,8 @@ from antidetect.proxy import ProxyFormatError, ProxyParser
         ('socks5://gw.example:1002:user:p@s/s[1', 'socks5://user:p%40s%2Fs%5B1@gw.example:1002'),
         ('gw.example:1002:user:p@ss', 'http://user:p%40ss@gw.example:1002'),
         ('http://user:p:ss@gw.example:1002', 'http://user:p%3Ass@gw.example:1002'),
+        ('http://user:12#s@gw.example:1002', 'http://user:12%23s@gw.example:1002'),
+        ('socks5://user:p/s?s[]%41@gw.example:1002/', 'socks5://user:p%2Fs%3Fs%5B%5DA@gw.example:1002'),
         ('  http://u%40mail:p%3Ass@host.example:80  ', 'http://u%40mail:p%3Ass@host.example:80'),
     ],
 )
@@ -89,7 +91,8 @@ def test_parse_survives_saving(text: str):
         'socks5://gw.example:1080:user:S3cret:more',
         'http://user:S3cret@gw.example',
         'http://user@gw.example:S3cret',
-        'http://user:S3cret[x@gw.example:80',
+        'http://user:S3cret[x@gw.example',
+        'http://user\uff1aS3cret:x@gw.example:80',
         'gw.example:80a:user:S3cret',
         'gw.example:80:S3cret',
         'user:S3cret@gw.example:80a',

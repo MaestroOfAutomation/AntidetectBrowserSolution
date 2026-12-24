@@ -5,6 +5,7 @@ from urllib.parse import unquote, urlsplit
 from patchright.sync_api import ProxySettings
 
 from antidetect.constants import (
+    LOGIN_SIGN_CODES,
     PLAIN_LOGIN_PATTERN,
     PORT_RANGE_PATTERN,
     PROXY_SCHEME_BY_ALIAS,
@@ -234,7 +235,12 @@ class ProxyParser:
             )
 
         if is_url:
-            return self._parse_url(text)
+            login, separator, host_and_port = address.rpartition('@')
+            quoted_login: str = login.translate(LOGIN_SIGN_CODES)
+
+            return self._parse_url(
+                f'{raw_scheme}://{quoted_login}{separator}{host_and_port}',
+            )
 
         is_plain: bool = (
             '@' not in text
