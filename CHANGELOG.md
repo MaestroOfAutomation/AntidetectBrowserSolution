@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A profile behind a SOCKS5 proxy that never answers a request for UDP starts up to 8 seconds sooner.
 - AI automation: with two apps on one data folder, such as on ports 8188 and 8189, a task with a schedule started in both,
   and the second app gave back the number of 5sim that a run of the first one waited on.
+- On a full disk the windows of cookies and extensions say `The disk is full, free some space` in place of `[Errno 28]`.
 
 ## [5.1.0] - 2026-12-24
 
