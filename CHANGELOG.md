@@ -19,6 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   compares the two at each start and keeps the UDP of such a proxy off, also when it does not answer in 2 seconds.
   **Check** knows this too.
 - A profile behind a SOCKS5 proxy that never answers a request for UDP starts up to 8 seconds sooner.
+- The whole screen of a Linux profile was free, as on a server. A new one has the panel of Linux Mint at the bottom, 40
+  pixels. It needs ABS 159.0.8154.113-7.
 - AI automation: with two apps on one data folder, such as on ports 8188 and 8189, a task with a schedule started in both,
   and the second app gave back the number of 5sim that a run of the first one waited on.
 - On a full disk the windows of cookies and extensions say `The disk is full, free some space` in place of `[Errno 28]`.

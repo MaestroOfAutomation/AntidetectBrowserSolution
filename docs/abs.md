@@ -193,8 +193,8 @@ A detector does not stop at the name of the graphics card. It looks at what come
 
 Pages, frames, workers and HTTP headers all report the same device. A Linux profile answers as Mesa or
 the NVIDIA driver does and has no Web Bluetooth. It carries Liberation and DejaVu, the fonts of a common
-Linux desktop, and draws text with the shapes and the shades of Chrome on Debian and Ubuntu. Its version of
-Chrome is the one that Google released for Linux.
+Linux desktop, and draws text with the shapes and the shades of Chrome on Debian and Ubuntu. A new one has the
+panel of Linux Mint at the bottom of its screen. Its version of Chrome is the one that Google released for Linux.
 
 ## Links between profiles
 
