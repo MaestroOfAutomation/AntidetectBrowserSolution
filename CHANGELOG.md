@@ -136,6 +136,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   over the new one, and a letter in the form brought a deleted task back.
 - AI automation: 20,000 lines pasted into a list no longer stop the app for 9 seconds.
 - When the disk is full or closed for writing, the window says so. Buttons failed without a word.
+- On a busy computer the window no longer loads itself again and closes the editor: the page and the app wait 30 seconds
+  for each other, not 3.
+- AI automation: the bar above a run stands in one line in a window of 1180 pixels and more, and what the run costs is
+  no longer cut. **Start from a script…** and the deletes are in its menu.
+- The **Device** field of a profile shows the processor to its end. `Ryzen 5 5600` was cut to `Ryzen 5`.
+- AI automation: the steps of a run no longer scroll away from an earlier one that you read.
+- AI automation: an emptied **Ask me after** keeps the sum that you had. It became $0.5 without a word.
+- AI automation: rules for all tasks that you change in one tab of the app show in the other one. A letter typed there
+  wrote the old rules back.
+- Proxies that you add or choose while a check runs are checked too. They stayed `Not checked` without a word.
+- A second press of **Check all** for the profiles of a proxy no longer breaks the first check.
+- The window of a check shows the profile that you check, also right after you have closed another check.
+- A button of a profile or a proxy that another tab has deleted says so. It did nothing before.
+- When ABS does not download because the disk is full, the window says so in plain words.
+- The editor takes a window size of up to 10000 pixels, as the API does. A longer number broke `GET /api/profiles`.
+- **Tab** stays inside the editor of a profile and the window of a proxy. It went on to the page behind them.
+- A narrow window shows the history of a profile, the profiles of a proxy, and the form and the results of AI automation
+  whole. Buttons and columns were cut at 700 pixels.
+- A long word without spaces goes on in the next line in the results, the export and the window of a proxy.
+- AI automation: **Open the folder** is gone in a window that is open from another computer or from Docker, where it
+  opened nothing.
+- AI automation: an error of the AI that you chose before no longer stands under the new one.
+- AI automation: the price of a rented number has its dollar sign, and the green words of a chosen task are easier to
+  read.
+- A closed window with a script no longer works on in the background.
 
 ## [5.0.0] - 2026-12-24
 
