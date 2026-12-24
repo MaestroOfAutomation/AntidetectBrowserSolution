@@ -151,6 +151,7 @@ class PageHost:
         self.keyboard: Any = self.page.keyboard
         self.timeout: float | None = None
         self.pending: list[asyncio.Future] = []
+        self.held_keys: list[str] = []
         self.listener: MouseListener | None = None
 
     async def drain(self):
@@ -179,9 +180,12 @@ class PageHost:
         await self.drain()
         if self.listener:
             self.listener.press()
-        await self.mouse.down(button=button, clickCount=click_count)
-        await asyncio.sleep(hold_ms / 1000)
-        await self.mouse.up(button=button, clickCount=click_count)
+        try:
+            await self.mouse.down(button=button, clickCount=click_count)
+            await asyncio.sleep(hold_ms / 1000)
+
+        finally:
+            await self.mouse.up(button=button, clickCount=click_count)
 
     async def down(self, button: str):
         """
@@ -212,6 +216,7 @@ class PageHost:
         """
         Press a key.
         """
+        self.held_keys.append(key)
         await self.keyboard.down(key)
 
     async def key_up(self, key: str):
@@ -219,6 +224,14 @@ class PageHost:
         Release a key.
         """
         await self.keyboard.up(key)
+        self.held_keys.remove(key)
+
+    async def release_keys(self):
+        """
+        Release the keys that a cancelled flow holds.
+        """
+        while self.held_keys:
+            await self.keyboard.up(self.held_keys.pop())
 
     async def insert_text(self, text: str):
         """
@@ -347,6 +360,7 @@ class PageHumanizer:
 
             finally:
                 await self.host.drain()
+                await self.host.release_keys()
 
     def _timed(self, timeout: float | None, flow: Flow) -> Flow:
         previous: float | None = self.host.timeout

@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
@@ -110,6 +111,20 @@ async def test_place_out_of_wheel_reached():
     assert 'scrollIntoView' in events.cell.evaluate.await_args.args[0]
 
 
+async def test_cancelled_click_releases_button():
+    """Клик отменили, пока кнопка нажата: она оставалась нажатой, и мышь тянула за собой выделение и карточки."""
+    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock()))
+    click = asyncio.create_task(host.click(button='left', click_count=1, hold_ms=60000.0))
+    await asyncio.sleep(0.01)
+    click.cancel()
+    await asyncio.wait([click])
+    assert click.cancelled()
+    assert host.mouse.mock_calls == [
+        call.down(button='left', clickCount=1),
+        call.up(button='left', clickCount=1),
+    ]
+
+
 def make_keyboard_humanizer(events: AsyncMock, settings: dict | None = None) -> PageHumanizer:
     """Страница, у которой myuri ведёт только клавиатуру, все вызовы видны в events."""
     myuri = pytest.importorskip('myuri')
@@ -131,6 +146,21 @@ async def test_first_key_waits_for_paint(monkeypatch: pytest.MonkeyPatch):
     await humanizer.run(owner=None, flow=humanizer.actions.key('n'))
     names = [name for name, *_ in events.mock_calls]
     assert names == ['wait_for_paint', 'keyboard.down', 'keyboard.up']
+
+
+async def test_cancelled_keys_are_released():
+    """Ввод отменили по сроку на зажатом Ctrl: он оставался нажатым, и следующий текст пропадал без ошибки."""
+    events = AsyncMock(_parent=None)
+    events.keyboard.down.side_effect = [None, asyncio.CancelledError]
+    humanizer = make_keyboard_humanizer(events)
+    with pytest.raises(asyncio.CancelledError):
+        await humanizer.run(owner=None, flow=humanizer.actions.key('Control+a'))
+    assert events.keyboard.mock_calls == [
+        call.down('Control'),
+        call.down('a'),
+        call.up('a'),
+        call.up('Control'),
+    ]
 
 
 async def test_fill_selects_old_text_without_keys():
