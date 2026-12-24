@@ -5,6 +5,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -1017,6 +1018,22 @@ async def test_new_list_keeps_the_one_of_its_name(state: GuiState):
             page.lists._create(name_input=SimpleNamespace(value=' emails '), dialog=ui.dialog())
         await user.should_see('bob@mail.example')
     assert state.ai.lists.list_names() == ['Emails']
+
+
+async def test_long_paste_keeps_window_alive(state: GuiState):
+    """К списку из 20 тысяч строк добавили ещё 20 тысяч: это доли секунды, а не десять секунд, когда окно и скрипты ждут."""
+    state.ai.lists.save('emails', [f'old-{index}@mail.example' for index in range(20_000)])
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._open_tab('lists')
+            page.lists.open_list('emails')
+            started_at = monotonic()
+            pasted = '\n'.join(f'new-{index}@mail.example' for index in range(20_000))
+            page.lists._add_lines(ui.textarea(value=pasted))
+        assert monotonic() - started_at < 3.0
+    assert len(state.ai.lists.read('emails')) == 40_000
 
 
 async def test_list_in_foreign_letters_is_explained(state: GuiState, monkeypatch: pytest.MonkeyPatch):

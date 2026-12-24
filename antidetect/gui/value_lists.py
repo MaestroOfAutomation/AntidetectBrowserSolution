@@ -33,7 +33,12 @@ class ValueListsView:
             for line in (text_input.value or '').splitlines()
             if line.strip()
         ]
-        fresh: list[str] = [line for line in dict.fromkeys(pasted) if line not in set(lines)]
+        known_lines: set[str] = set(lines)
+        fresh: list[str] = [
+            line
+            for line in dict.fromkeys(pasted)
+            if line not in known_lines
+        ]
         try:
             self.lists.save(list_name=self.list_name, lines=[*lines, *fresh])
 
