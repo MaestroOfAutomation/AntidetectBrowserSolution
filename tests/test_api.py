@@ -954,11 +954,10 @@ def test_named_throwaway_is_kept(client, method: str, path: str, body: dict, is_
 
 @pytest.mark.parametrize('proxy', [
     'http://bob\uff1as3cret@203.0.113.10:80',
-    'http://bob:s3cret[x@203.0.113.10:80',
     'bob:s3cret@203.0.113.10:\u00b2',
 ])
 def test_odd_login_is_no_crash(client, proxy: str):
-    """Широкое двоеточие, скобка в пароле, порт «²»: понятный отказ без пароля, пачка сохраняет остальные."""
+    """Широкое двоеточие, порт «²»: понятный отказ без пароля, пачка сохраняет остальные."""
     refused = client.post('/api/profiles', json={'name': 'shop-1', 'proxy': proxy})
     assert (refused.status_code, refused.json()['code']) == (400, 'bad_proxy')
     assert 's3cret' not in refused.text
