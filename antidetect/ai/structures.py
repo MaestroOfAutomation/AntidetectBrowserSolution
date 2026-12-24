@@ -742,8 +742,8 @@ class StartPlan(StoredModel):
         """
         Return the first time of the plan after a moment, by the clock of the computer.
         """
-        delay_min: float = random.uniform(0, self.max_delay_min)
-        delay: timedelta = timedelta(minutes=delay_min)
+        max_delay: timedelta = timedelta(minutes=self.max_delay_min)
+        delay_share: float = random.random()
         clock_times: list[time] = self.clock_times
         if self.interval_min:
             clock_times = [self.first_time]
@@ -751,15 +751,24 @@ class StartPlan(StoredModel):
                 clock_times.append(time())
             if self.is_open(after):
                 after += timedelta(minutes=self.interval_min)
-                if self.is_open(after + delay):
-                    return after + delay
+                delayed_at: datetime = after + max_delay * delay_share
+                if self.is_open(delayed_at):
+                    return delayed_at
 
         next_at: datetime | None = self._find_clock_time(
             after=after,
             clock_times=clock_times,
         )
+        if not next_at:
+            return None
 
-        return next_at + delay if next_at else None
+        # Trap: of '09:00, 10:00' and up to 120 minutes later a start at 10:20 skips the second.
+        later_at: datetime = self._find_clock_time(
+            after=next_at,
+            clock_times=clock_times,
+        )
+
+        return next_at + min(max_delay, later_at - next_at) * delay_share
 
 
 class PlannedStart(StoredModel):
