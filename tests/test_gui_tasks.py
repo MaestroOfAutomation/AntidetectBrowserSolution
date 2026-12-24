@@ -56,6 +56,7 @@ from antidetect.gui.constants import (
     AFTER_RUN_HINT,
     CARD_WARNING,
     FOLLOW_STEPS_SCRIPT,
+    LIST_FILE_HINT,
     NUMBER_LIMIT_ROWS,
     TASK_EXAMPLES,
     TRIAL_FAILED_TEXT,
@@ -656,6 +657,27 @@ async def test_files_of_run_are_listed(state: GuiState, monkeypatch: pytest.Monk
         await user.should_see('report.pdf\norders {password}.csv')
         user.find('Open the folder').click()
     open_folder.assert_called_once_with(state.ai.get_files_folder(run))
+
+
+async def test_folder_opens_only_on_this_computer(state: GuiState):
+    """Окно открыто с другого компьютера или из Docker: кнопок «Open the folder» нет, открывать папку там нечем."""
+    connect(state)
+    state.is_local = False
+    state.ai.lists.save(list_name='emails', lines=['ann@mail.example'])
+    run = save_run(state, status=RunStatus.DONE, verdict=Verdict.SUCCESS, files=['report.pdf'])
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.show_run(run)
+        await user.should_see('report.pdf')
+        await user.should_not_see('Open the folder')
+        for list_name in (None, 'emails'):
+            with user:
+                page._open_tab('lists')
+                page.lists.open_list(list_name)
+            await user.should_not_see('Open the folder')
+            await user.should_not_see(LIST_FILE_HINT)
 
 
 async def test_results_add_up_money(state: GuiState):

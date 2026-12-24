@@ -5,6 +5,7 @@ from nicegui import ui
 from antidetect.ai.service import AiService
 from antidetect.ai.value_lists import ValueListError, ValueLists
 from antidetect.gui.constants import LIST_FILE_HINT, LIST_PLACEHOLDER, LIST_TEXT, SHOWN_LINE_COUNT
+from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, ConfirmDialog, FolderOpener, PropertySheet, Toast
 
 
@@ -13,9 +14,10 @@ class ValueListsView:
     Text files with emails and other values that runs take line by line.
     """
 
-    def __init__(self, service: AiService):
-        self.service: AiService = service
-        self.lists: ValueLists = service.lists
+    def __init__(self, state: GuiState):
+        self.state: GuiState = state
+        self.service: AiService = state.ai
+        self.lists: ValueLists = state.ai.lists
         self.list_name: str | None = None
         self.shown_state: tuple[object, ...] = ()
         self.names_box: ui.element | None = None
@@ -199,7 +201,8 @@ class ValueListsView:
                 with ui.element('div').classes('sheet-line'):
                     Buttons.primary('New list…', on_click=self.show_new, icon='add')
                     self._add_folder_button()
-                ui.label(LIST_FILE_HINT).classes('hint')
+                if self.state.is_local:
+                    ui.label(LIST_FILE_HINT).classes('hint')
             else:
                 with ui.element('div').classes('sheet-line'):
                     PropertySheet.add_title(list_name)
@@ -218,12 +221,13 @@ class ValueListsView:
 
     def _add_folder_button(self):
         """
-        Add the button that shows the files of the lists.
+        Add the button that shows the files of the lists on this computer.
         """
-        Buttons.default(
-            'Open the folder',
-            on_click=partial(FolderOpener.open_folder, self.lists.folder),
-        )
+        if self.state.is_local:
+            Buttons.default(
+                'Open the folder',
+                on_click=partial(FolderOpener.open_folder, self.lists.folder),
+            )
 
     def render(self):
         """

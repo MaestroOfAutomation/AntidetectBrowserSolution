@@ -45,7 +45,7 @@ class TasksPage:
             on_open=self.open_task,
         )
         self.form: TaskForm = TaskForm(state=state, on_new_list=self._create_list)
-        self.run_view: RunView = RunView(service=self.service, on_say=self._say)
+        self.run_view: RunView = RunView(state=state, on_say=self._say)
         self.trial_offer: TrialOffer = TrialOffer(
             service=self.service,
             on_start=self._start_waiting,
@@ -64,7 +64,7 @@ class TasksPage:
             service=self.service,
             on_open=self.show_run,
         )
-        self.lists: ValueListsView = ValueListsView(self.service)
+        self.lists: ValueListsView = ValueListsView(state)
         self.experience: ExperienceView = ExperienceView(
             service=self.service,
             store=state.manager.store,

@@ -288,8 +288,9 @@ class RunView:
     One run: its steps, its screenshots, all it has used and its talk with the AI.
     """
 
-    def __init__(self, service: AiService, on_say: Callable[[str], object]):
-        self.service: AiService = service
+    def __init__(self, state: GuiState, on_say: Callable[[str], object]):
+        self.state: GuiState = state
+        self.service: AiService = state.ai
         self.on_say: Callable[[str], object] = on_say
         self.run: AiRun | None = None
         self.view: str = 'steps'
@@ -452,6 +453,9 @@ class RunView:
             title='Files',
             text_by_name={'Downloaded': book.hide('\n'.join(run.files))},
         )
+        if not self.state.is_local:
+            return
+
         folder: Path = self.service.get_files_folder(run)
         with ui.element('div').classes('sheet-line'):
             Buttons.default(
