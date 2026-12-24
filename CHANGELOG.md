@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Changed
 
 - The window, the messages and the guides call the browser ABS. Commands, the API and Python keep `abs`.
+- **A new profile has the languages that Chrome itself starts with in the country of its IP**: `ja, en-US, en` in Japan,
+  `es-419, es` in Mexico, `en-GB, en-US, en` in Australia. The list of the app, such as `ja-JP, ja, en-US, en`, was not
+  that of a fresh Chrome. In some 80 more countries, such as Ecuador, Morocco and Senegal, a new profile speaks the
+  language of the country, not English. A language that you set and the profiles that you have stay as they are. On ABS
+  **New fingerprint…** and another device bring the new list.
+- **WebRTC of ABS behind a proxy without UDP is the one of a home whose network blocks UDP.** ABS gave pages the exit IP
+  as the answer of a STUN server, and a site with a STUN or TURN server of its own knew that it had got no request. Leak
+  tests find no IP now. Through a SOCKS5 proxy that carries UDP they find the exit IP as before.
+- **Check** asks a SOCKS5 proxy if it carries UDP and says which IP sites get through WebRTC.
+- The editor warns that in Google Chrome and Chromium any extension can see your real IP through WebRTC in its own pages.
 
 ### Fixed
 
@@ -65,6 +75,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A task or a run that does not load is named in the window. It was missing without a word before.
 - One broken byte in the `profiles.pkl` of 1.x no longer keeps the app from starting.
 - A copy of the folder of a profile, made by hand beside it, no longer hides the profile.
+- A site could tell a proxy by a request to your own computer, `http://127.0.0.1:54321`: it went through the proxy and
+  took as long. It fails at once now, as without a proxy, and the proxy does not get it.
+- A proxy line with a password of digits before the host, `bob:1234:proxy.example:8080`, was read as the host `bob`. So
+  was an address with `#`, `/` or `?` in such a password: `http://bob:12#s@proxy.example:8080`.
+- Two WebRTC connections of one page did not meet behind a proxy without UDP, in every Chrome they do.
+- A page with access to the microphone saw an mDNS name in place of a home network behind a proxy without UDP.
+- Behind a SOCKS5 proxy with UDP a page with several STUN or TURN servers could get the answer of one as the answer of
+  another, or wait 40 seconds for the refusal of a TURN server. The errors of WebRTC hide the address as in Chrome:
+  `0.0.0.x`.
+- Through a proxy that signs its UDP answers with the name of the server no answer of a STUN or TURN server came.
+- AI automation: when a person has answered a question in the last run, the next one asks again. It repeated the click
+  that came after the answer, `Place order` for example, without asking.
+- AI automation: new rules for all tasks reach a task that repeats the way of its last run too.
+- AI automation: a code of a message replaces a wrong one in a row of fields, one per digit. A code that its field has
+  not taken is typed again, and the AI does not wait for another message.
+- AI automation: a code that the AI makes up is not sent to a site while the message with the right one is on its way.
+- AI automation: a slider moves to the number that a task names, to its nearest step.
+- AI automation: a page with thousands of rows stopped the window, the API and the proxies of all profiles for up to 24
+  seconds.
 
 ## [5.0.0] - 2026-12-24
 
