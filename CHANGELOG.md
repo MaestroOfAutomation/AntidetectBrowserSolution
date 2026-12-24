@@ -51,6 +51,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   Python still name both.
 - The theme and **Check all** on the page Proxies are the same in every open tab: **Stop** in one tab stops the check that
   another one has started.
+- AI automation: the notes about a site that you are typing in **Experience** stay when a run learns something about
+  another site. The page was drawn again, and what you had typed without a pause was gone.
+- A check of a profile that fails in a way that the app does not know says so and names the page Logs. Its window went on
+  with "Checking…".
+- AI automation: a CSV that names none of your profiles leaves the chosen ones as they are.
 
 ## [5.1.0] - 2026-12-24
 
