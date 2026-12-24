@@ -1329,11 +1329,20 @@ def test_windows_scale_on_linux(tmp_path: Path, linux_server: None, headless: bo
     assert fingerprint['force_device_scale_factor'] == device.screen_scale
 
 
-def test_linux_window_leaves_room_for_panel(tmp_path: Path, linux_server: None):
-    """Окно размером с экран Chrome на X11 делает на пиксель меньше: сайт увидел бы 1919x1079 на 1920x1080."""
+@pytest.mark.parametrize(('device_table', 'panel_height'), [
+    (6, 40),
+    # Экран прежнего профиля сайты знают без панели.
+    (5, None),
+])
+def test_linux_has_panel_of_mint(tmp_path: Path, host_mac: Callable, device_table: int, panel_height: int | None):
+    """Свободен весь экран бывает только у Chrome на Wayland, а у него каждое окно стоит в 0, 0. Окно не заходит на панель."""
+    host_mac(abs_version='159.0.8154.113-7')
+    setup = ChromeSetup(Settings())
     for seed in range(1, 100):
-        plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, fingerprint_platform=FingerprintPlatform.LINUX))
-        assert plan.window[1] <= plan.screen[1] - 32
+        profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, fingerprint_platform=FingerprintPlatform.LINUX, device_table=device_table)
+        plan = make_plan(tmp_path, profile)
+        assert setup.generate_fingerprint(plan).get('taskbar_height') == panel_height
+        assert plan.window[1] <= plan.screen[1] - 40
 
 
 @pytest.mark.parametrize('headless', [True, False])

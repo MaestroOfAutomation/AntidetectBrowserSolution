@@ -1920,6 +1920,7 @@ PC_UNKNOWN_WARNING = (
 DEVICE_TABLE: int = 6
 AXES_TABLE: int = 4
 LANGUAGES_TABLE: int = 5
+LINUX_PANEL_TABLE: int = 6
 # The first table of the profiles that have each value of the key "revision" of abs.
 TABLE_BY_REVISION: dict[int, int] = {2: 5, 3: 6}
 # DEVICE_TABLE is lower: 'device_table' of a profile does not reach it yet.
@@ -2017,12 +2018,12 @@ HARDWARE_CONCURRENCY_CHOICES: tuple[int, ...] = (
 # Chrome 158 reports 2..32 GB on desktop (approximated_device_memory.cc).
 DEVICE_MEMORY_CHOICES: tuple[int, ...] = (2, 4, 8, 16, 32)
 # Height that abs takes from its screen for the taskbar: Windows 11 at 100 %, the macOS menu bar
-# and dock. The bar of GNOME only limits the window: Chrome on X11 makes a window as large as the
-# screen one pixel smaller, 1919x1079 on 1920x1080.
+# and dock, the panel of Linux Mint. Without a panel Chrome on Linux runs on Wayland, and there it
+# tells a page that every window stands at 0, 0.
 TASKBAR_HEIGHT_BY_PLATFORM: dict[FingerprintPlatform, int] = {
     FingerprintPlatform.WINDOWS: 48,
     FingerprintPlatform.MACOS: 95,
-    FingerprintPlatform.LINUX: 32,
+    FingerprintPlatform.LINUX: 40,
 }
 # Keys of the identity file of abs: its --fingerprint-* switches without the prefix.
 FINGERPRINT_KEYS: frozenset[str] = frozenset({
