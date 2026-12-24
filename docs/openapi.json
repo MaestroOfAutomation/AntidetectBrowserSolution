@@ -10940,7 +10940,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "antidetect_token",
-        "description": "Cookie that the answer to a request with ?token= sets."
+        "description": "Cookie that the answer to a request with ?token= sets. Only GET takes it."
       }
     }
   },

@@ -34,8 +34,8 @@ NOT_LOCAL_TEXT = 'Without --token only http://127.0.0.1 and http://localhost are
 FOREIGN_LINK_TEXT = (
     'A link of another site cannot open the API. Paste the address into the address bar.'
 )
-CDP_PATH = '/cdp'
-PROGRAM_PATHS: tuple[str, ...] = ('/api/', CDP_PATH)
+API_PATH = '/api/'
+PROGRAM_PATHS: tuple[str, ...] = (API_PATH, '/cdp')
 MISSING_PROFILE_HINT = 'GET /api/profiles lists all, PUT /api/profiles/<name> makes one'
 NAMELESS_ADDRESS_TEXT = (
     'No profile name in the address: write /cdp/<name>, or /cdp without the last slash for a '
@@ -426,7 +426,9 @@ API_SECURITY_SCHEMES: dict[str, dict[str, str]] = {
         'type': 'apiKey',
         'in': 'cookie',
         'name': TOKEN_COOKIE,
-        'description': 'Cookie that the answer to a request with ?token= sets.',
+        'description': (
+            'Cookie that the answer to a request with ?token= sets. Only GET takes it.'
+        ),
     },
 }
 API_SECURITY: list[dict[str, list[str]]] = [

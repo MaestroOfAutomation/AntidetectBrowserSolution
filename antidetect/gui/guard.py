@@ -8,7 +8,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from antidetect.constants import LOCAL_HOSTS, TOKEN_COOKIE
 from antidetect.gui.api_constants import (
-    CDP_PATH,
+    API_PATH,
     FOREIGN_LINK_TEXT,
     NOT_LOCAL_TEXT,
     PROGRAM_PATHS,
@@ -69,6 +69,7 @@ class AccessGuard:
         headers: dict[str, str],
         query: dict[str, list[str]],
         path: str,
+        method: str | None,
     ) -> str:
         """
         Extract the token from the X-Token header, the token parameter or the cookie.
@@ -79,9 +80,10 @@ class AccessGuard:
         if query.get('token'):
             return query['token'][0]
 
-        if path.startswith(CDP_PATH):
-            # A cookie has no port: a browser sends it to ws://127.0.0.1:8188/cdp/<name> from a page
-            # of http://127.0.0.1:3000 too.
+        is_api_read: bool = path.startswith(API_PATH) and method == 'GET'
+        if path.startswith(PROGRAM_PATHS) and not is_api_read:
+            # A cookie has no port: a browser sends it to ws://127.0.0.1:8188/cdp/<name> and with
+            # POST /api/profiles/<name>/reset from a page of http://127.0.0.1:3000 too.
             return ''
 
         try:
@@ -109,6 +111,7 @@ class AccessGuard:
         headers: dict[str, str],
         query: dict[str, list[str]],
         path: str,
+        method: str | None,
     ) -> ApiError | None:
         """
         Check the token, or the host and the page of a request when there is no token.
@@ -118,6 +121,7 @@ class AccessGuard:
                 headers=headers,
                 query=query,
                 path=path,
+                method=method,
             )
             if self.is_token(token):
                 return None
@@ -195,6 +199,7 @@ class AccessGuard:
             headers=headers,
             query=query,
             path=scope['path'],
+            method=scope.get('method'),
         )
         if denial:
             answer: Response = self._generate_answer(denial=denial, scope=scope)

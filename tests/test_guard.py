@@ -18,6 +18,10 @@ def make_client(token: str | None, base_url: str = 'http://127.0.0.1:8188') -> T
     def ping() -> dict:
         return {'ok': True}
 
+    @app.post('/api/ping')
+    def reset() -> dict:
+        return {'ok': True}
+
     @app.get('/')
     def index() -> dict:
         return {'page': True}
@@ -148,6 +152,21 @@ def test_cdp_takes_no_token_from_cookie(query: str, headers: dict[str, str], is_
         with client.websocket_connect(f'ws://192.168.1.10:8188/cdp/shop{query}', headers=headers) as websocket:
             assert websocket.receive_text() == 'shop'
     assert client.get('/').status_code == 200
+
+
+@pytest.mark.parametrize(
+    ('method', 'headers', 'status_code'),
+    [
+        ('GET', {}, 200),
+        ('POST', {}, 401),
+        ('POST', {'X-Token': 's3cret'}, 200),
+    ],
+)
+def test_cookie_changes_nothing_in_api(method: str, headers: dict[str, str], status_code: int):
+    """POST /api/profiles/<имя>/reset без тела слала и страница с порта 3000: кука уходит на все порты хоста."""
+    client = make_client('s3cret', base_url='http://192.168.1.10:8188')
+    assert client.get('/?token=s3cret').status_code == 200
+    assert client.request(method, '/api/ping', headers=headers).status_code == status_code
 
 
 def test_guard_closes_foreign_page_websocket():

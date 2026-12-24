@@ -1163,8 +1163,8 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 
 - Send the token as `X-Token: <token>` or as `?token=<token>`. The answer to `?token=` sets a cookie, so
   a browser tab needs it once.
-- The check is the same for the window, the API and the CDP relay, only the addresses `/cdp` do not take the cookie: a
-  browser sends it along from pages of other ports of the same computer too. A script sends the token itself.
+- The cookie opens the window and `GET` of the API, nothing else: a browser sends it along from pages of other ports of
+  the same computer too. A script sends the token itself with every request.
 - CDP gives full control of a profile, `GET …/cookies` all its logins. Keep the token secret, and use a trusted
   network, an SSH tunnel or a TLS proxy: the token goes over plain HTTP.
 - Do not put nginx or another web server in front of the app without a token: it calls `127.0.0.1` for everybody who
