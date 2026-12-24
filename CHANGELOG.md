@@ -13,6 +13,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   that of a fresh Chrome. In some 80 more countries, such as Ecuador, Morocco and Senegal, a new profile speaks the
   language of the country, not English. A language that you set and the profiles that you have stay as they are. On ABS
   **New fingerprint…** and another device bring the new list.
+- **The canvas of a new Windows or Linux profile of ABS has the colors of a PC to the last step.** On a Mac and in Docker
+  some of them differed by one. The profiles that you have keep their canvas, by which sites know them: **New
+  fingerprint…** brings the new one. A script with a `seed` and no saved profile has it at once.
 - **WebRTC of ABS behind a proxy without UDP is the one of a home whose network blocks UDP.** ABS gave pages the exit IP
   as the answer of a STUN server, and a site with a STUN or TURN server of its own knew that it had got no request. Leak
   tests find no IP now. Through a SOCKS5 proxy that carries UDP they find the exit IP as before.

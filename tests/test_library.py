@@ -710,7 +710,10 @@ def test_run_goes_into_history(tmp_path: Path):
     assert history.list_events(profile_id) == stopped
 
 
-@pytest.mark.parametrize(('abs_version', 'table'), [('159.0.8154.59-7', 3), ('159.0.8154.113-1', DEVICE_TABLE)])
+@pytest.mark.parametrize(
+    ('abs_version', 'table'),
+    [('159.0.8154.59-7', 3), ('159.0.8154.113-1', 4), ('159.0.8154.113-6', DEVICE_TABLE)],
+)
 def test_start_settles_device_table(tmp_path: Path, host_mac: Callable, abs_version: str, table: int):
     """Первый запуск запоминает, показал ли abs настоящий Мак: после обновления abs профиль не меняет железо."""
     host_mac(abs_version=abs_version)

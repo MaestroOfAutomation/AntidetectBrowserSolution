@@ -30,6 +30,7 @@ from antidetect.constants import (
     ABS_PATHS_BY_PLATFORM,
     ABS_PROXY_VERSION,
     ABS_REMOVED_DEFAULT_ARGS,
+    ABS_REVISION_VERSION,
     ABS_SANDBOX_HINT,
     ABS_SOCKS5_PROXY_ENV,
     ABS_WEBRTC_IP_ENV,
@@ -102,6 +103,7 @@ from antidetect.constants import (
     REMOVED_DEFAULT_ARGS,
     RESOLVER_RULES_ARG,
     RESTORE_ON_STARTUP_LAST,
+    REVISION_TABLE,
     SANDBOX_HINT,
     SANDBOX_REFUSED_PATTERN,
     SCREEN_INFO_ARG,
@@ -1293,6 +1295,12 @@ class ChromeSetup:
         if is_shown and self._is_mac_replaceable(profile):
             return AXES_TABLE - 1
 
+        # Workaround: the canvas of a profile that an abs older than 159.0.8154.113-6 has shown
+        # would change on that day too.
+        is_revised: bool = self._is_abs_since(ABS_REVISION_VERSION)
+        if self.is_identity_enabled(profile) and not is_revised:
+            return min(profile.device_table, REVISION_TABLE - 1)
+
         return profile.device_table
 
     def _generate_shown_keys(self, profile: Profile) -> dict[str, JsonValue]:
@@ -2009,6 +2017,8 @@ class ChromeSetup:
         then the own keys of the profile.
         """
         fingerprint: dict[str, JsonValue] = {'seed': plan.profile.seed}
+        if plan.profile.device_table >= REVISION_TABLE:
+            fingerprint['revision'] = 2
         # A page catches the audio noise: 0.5 of a ConstantSourceNode comes back as another number.
         # abs from 159.0.8154.113 on has it only with {"noise": true}.
         if not self.is_identity_native(plan.profile):

@@ -140,6 +140,9 @@ In the app the editor of a profile shows what sites see. **New fingerprint** dra
 The menu of a profile has **New fingerprint…** and **Reset browser data…** too, see
 [Start over with a profile](app.md#start-over-with-a-profile).
 
+An update of ABS keeps the canvas of a profile, by which sites know it. **New fingerprint** brings that of the newest
+build. A script with a `seed` and no saved profile has it at once, `fingerprint_config={'revision': 1}` keeps the old one.
+
 On the OS of your computer:
 
 - On a Mac a profile shows another Mac: chip, cores, memory and macOS version. The GPU is of the same

@@ -1677,6 +1677,9 @@ ABS_PROXY_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 3)
 # page meet as in Chrome, and no packet goes past the proxy. Without UDP in the proxy older builds
 # show the exit IP as the answer of a STUN server that got no request.
 ABS_HOME_WEBRTC_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 6)
+# From this build abs draws the canvas of the claimed PC with {"revision": 2}. Without the key its
+# pictures are those of 159.0.8154.113-5, by which sites know an older profile.
+ABS_REVISION_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 6)
 ABS_SOCKS5_PROXY_ENV = 'ABS_SOCKS5_PROXY'
 ABS_WEBRTC_IP_ENV = 'ABS_WEBRTC_IP'
 # Seeds that abs reads as none, and then it ignores the whole identity file.
@@ -1890,6 +1893,7 @@ PC_UNKNOWN_WARNING = (
 DEVICE_TABLE: int = 5
 AXES_TABLE: int = 4
 LANGUAGES_TABLE: int = 5
+REVISION_TABLE: int = 5
 # DEVICE_TABLE is lower: 'device_table' of a profile does not reach it yet.
 PC_PARTS_TABLE: int = 6
 # A page with less than the largest heap of V8 fails on heavy sites: a PC with more memory than this
@@ -2023,6 +2027,7 @@ FINGERPRINT_KEYS: frozenset[str] = frozenset({
     'noise_scope',
     'platform',
     'platform_version',
+    'revision',
     'screen_height',
     'screen_label',
     'screen_refresh_rate',

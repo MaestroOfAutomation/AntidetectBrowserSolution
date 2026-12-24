@@ -50,7 +50,7 @@ def manager(tmp_path: Path, host_mac: Callable) -> ProfileManager:
 
 @pytest.fixture(autouse=True)
 def seen_proxies(monkeypatch: pytest.MonkeyPatch, manager: ProfileManager) -> list[str]:
-    """Прокси отвечает из Берлина, список запоминает, кого спросили."""
+    """Прокси отвечает из Берлина и не носит UDP, список запоминает, кого спросили."""
     hosts: list[str] = []
 
     async def check_proxy(proxy) -> ProxyCheck:
@@ -58,7 +58,11 @@ def seen_proxies(monkeypatch: pytest.MonkeyPatch, manager: ProfileManager) -> li
 
         return ProxyCheck(is_ok=True, geo=BERLIN)
 
+    async def check_udp(_) -> bool:
+        return False
+
     monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    monkeypatch.setattr(SocksRelay, 'check_udp', check_udp)
 
     return hosts
 
@@ -220,7 +224,6 @@ async def test_ipv6_exit_is_compared(
 async def test_webrtc_through_proxy_with_udp(
     manager: ProfileManager,
     monkeypatch: pytest.MonkeyPatch,
-    host_mac: Callable,
     has_udp: bool,
     webrtc_ips: list[str],
 ):
@@ -230,7 +233,6 @@ async def test_webrtc_through_proxy_with_udp(
         return has_udp
 
     monkeypatch.setattr(SocksRelay, 'check_udp', check_udp)
-    host_mac(abs_version='159.0.8154.113-6')
     check, _ = await run_check(manager, monkeypatch, changes={}, hosts=[])
     assert (check.findings, check.seen.webrtc_ips) == ([], webrtc_ips)
 

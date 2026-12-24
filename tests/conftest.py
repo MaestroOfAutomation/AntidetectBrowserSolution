@@ -247,7 +247,7 @@ def host_mac(monkeypatch: pytest.MonkeyPatch) -> Callable:
         cores: int = 14,
         memory_mb: int = 48 * 1024,
         macos: tuple[int, int, int] = (27, 3, 0),
-        abs_version: str = '159.0.8154.113-1',
+        abs_version: str = '159.0.8154.113-6',
         display: str = '1728x1117',
         is_built_in: bool = True,
     ):
@@ -288,7 +288,7 @@ def host_pc(monkeypatch: pytest.MonkeyPatch) -> Callable:
     def set_host(
         vendor: str = 'NVIDIA',
         language: str = 'ru-RU',
-        abs_version: str = '159.0.8154.113-1',
+        abs_version: str = '159.0.8154.113-6',
         card_id: str = '2882',
         cores: int = 16,
         memory_mb: int = 32 * 1024 - 150,
