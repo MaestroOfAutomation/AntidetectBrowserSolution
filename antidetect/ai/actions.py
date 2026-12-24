@@ -118,6 +118,7 @@ class ActionRunner:
         self.line_polls: int = 8
         self.chooser_polls: int = 20
         self.dialog_poll_s: float = 0.1
+        self.action_limit_s: float = 180.0
 
     @staticmethod
     def _get_element(action: AgentAction, view: PageView) -> PageElement:
@@ -301,7 +302,14 @@ class ActionRunner:
             )
 
         self.reader.watch.start_press(host)
-        yield
+        try:
+            yield
+
+        except asyncio.CancelledError:
+            # Chrome has given the click to a page that hangs: its form goes out later.
+            self.presses.add(press)
+            raise
+
         self.presses.add(press)
 
     async def _move_to_middle(self, page: Page, target: Locator) -> bool:
@@ -1361,11 +1369,18 @@ class ActionRunner:
         task: asyncio.Task[str] = asyncio.create_task(
             self._run(action=action, view=view),
         )
+        # A site gets a long text letter by letter, 0.1-0.3 seconds each.
+        limit_s: float = self.action_limit_s + len(self.book.fill(action.text))
+        started_at: float = monotonic()
         try:
-            while not task.done():
+            while True:
                 await asyncio.wait([task], timeout=self.dialog_poll_s)
-                # Sites open alert() by a timer too, while the person thinks about a question.
-                if task.done() or self.is_page_idle:
+                if task.done():
+                    return task.result()
+
+                if self.is_page_idle:
+                    # Sites open alert() by a timer too, while the person thinks about a question.
+                    started_at = monotonic()
                     continue
 
                 # A click that opens an alert() ends only after the answer to it.
@@ -1374,11 +1389,14 @@ class ActionRunner:
                     self.stalled = task
                     return 'the browser shows a window'
 
+                if monotonic() - started_at > limit_s:
+                    # Chrome never answers to a click while a script of the page runs in a circle.
+                    task.cancel()
+                    raise ActionError('the page does not answer, a script of it hangs')
+
         except asyncio.CancelledError:
             task.cancel()
             raise
-
-        return task.result()
 
     @staticmethod
     def _find_news(

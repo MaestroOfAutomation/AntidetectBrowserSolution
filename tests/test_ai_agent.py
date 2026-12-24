@@ -563,6 +563,24 @@ async def test_site_window_during_question():
     assert await asking == 'the person says: 42'
 
 
+async def test_click_on_hung_page_ends():
+    """Скрипт страницы крутится по кругу, Chrome не отвечает на клик никогда: прогон не стоит вечно, клик не повторяется."""
+    page = SimpleNamespace(
+        url='https://shop.example/',
+        evaluate=lambda _: asyncio.sleep(0, result={'width': 1280, 'height': 800}),
+        mouse=SimpleNamespace(click=lambda *_: asyncio.Event().wait()),
+    )
+    reader = StubReader([HOME_VIEW])
+    reader.get_page = lambda: asyncio.sleep(0, result=page)
+    actions = make_actions(reader)
+    actions.action_limit_s = 0.2
+    action = AgentAction(do='click', x=10, y=10)
+    with pytest.raises(ActionError, match='page does not answer'):
+        await asyncio.wait_for(actions.run(action=action, view=HOME_VIEW), timeout=5.0)
+    await asyncio.sleep(0)
+    assert actions.presses.last.step == actions.describe(action=action, view=HOME_VIEW)
+
+
 async def test_file_of_the_computer_never_opens():
     """Файл и внутренняя страница Chrome не открываются и с согласия, а «[shop]» вместо сайта прогон не роняет."""
     reader = StubReader([HOME_VIEW])
