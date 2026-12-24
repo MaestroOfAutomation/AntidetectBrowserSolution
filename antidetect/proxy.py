@@ -128,14 +128,12 @@ class ProxyParser:
         """
         Check if four parts are host:port:user:pass and not user:pass:host:port.
         """
-        if parts[1].isdigit():
-            return True
-
-        if not self._is_port_range(parts[1]):
+        if not parts[1].isdigit() and not self._is_port_range(parts[1]):
             return False
 
-        # The password of 'bob:100-200:proxy.example:8080' looks like a range too.
-        is_host_last: bool = '.' in parts[2] and '.' not in parts[0]
+        # The password of 'bob:1234:proxy.example:8080' looks like a port, '100-200' like a range.
+        is_name_first: bool = not re.search(r'[.:]', parts[0])
+        is_host_last: bool = is_name_first and '.' in parts[2]
 
         return not (is_host_last and parts[3].isdigit())
 
