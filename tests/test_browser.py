@@ -1381,11 +1381,13 @@ def test_chosen_mac_works_on_unknown_chip(tmp_path: Path, host_mac: Callable):
     [
         ('159.0.8154.59-7', {}, 3),
         ('159.0.8154.113-1', {}, 4),
-        ('159.0.8154.113-6', {}, DEVICE_TABLE),
+        ('159.0.8154.113-6', {}, 5),
+        ('159.0.8154.113-7', {}, DEVICE_TABLE),
+        ('159.0.8154.113-7', {'device_table': 5}, 5),
         ('159.0.8154.59-7', {'device_table': 1}, 1),
         ('159.0.8154.59-7', {'fingerprint_platform': FingerprintPlatform.WINDOWS}, 4),
         ('159.0.8154.59-7', {'browser': BrowserKind.CHROME}, DEVICE_TABLE),
-        ('159.0.8154.113-6', {'device': 'host'}, DEVICE_TABLE),
+        ('159.0.8154.113-7', {'device': 'host'}, DEVICE_TABLE),
     ],
 )
 def test_started_real_mac_stays_real(host_mac: Callable, abs_version: str, fields: dict, table: int):
@@ -1395,23 +1397,35 @@ def test_started_real_mac_stays_real(host_mac: Callable, abs_version: str, field
     assert ChromeSetup(Settings()).determine_device_table(profile) == table
 
 
-def test_update_of_abs_keeps_pictures(tmp_path: Path, host_mac: Callable):
+@pytest.mark.parametrize(('abs_version', 'table', 'old_revision', 'new_revision'), [
+    ('159.0.8154.113-6', 4, None, 2),
+    ('159.0.8154.113-7', 4, None, 3),
+    ('159.0.8154.113-7', 5, 2, 3),
+])
+def test_update_of_abs_keeps_pictures(
+    tmp_path: Path,
+    host_mac: Callable,
+    abs_version: str,
+    table: int,
+    old_revision: int | None,
+    new_revision: int,
+):
     """Сайт узнаёт профиль по картинке canvas: новая сборка abs меняет её только вместе с новым отпечатком."""
-    host_mac(abs_version='159.0.8154.113-6')
+    host_mac(abs_version=abs_version)
     store = Store(tmp_path / 'data')
     store.load()
-    profile = store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, seed=7, device_table=4))
+    profile = store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, seed=7, device_table=table))
     browser_path = store.determine_browser_path(profile)
     browser_path.mkdir(parents=True)
     (browser_path / 'Last Version').touch()
-    seen = store.mark_started(profile_id=profile.profile_id, device_table=4, headless=False, has_proxy=False)
+    seen = store.mark_started(profile_id=profile.profile_id, device_table=table, headless=False, has_proxy=False)
     renewed = store.renew_fingerprint(profile_id=profile.profile_id, seed=8)
     brought_back = store.bring_fingerprint_back(profile.profile_id)
     revisions = [
         ChromeSetup(Settings()).generate_fingerprint(make_plan(tmp_path, shown)).get('revision')
         for shown in (seen, renewed, brought_back)
     ]
-    assert revisions == [None, 2, None]
+    assert revisions == [old_revision, new_revision, old_revision]
 
 
 def test_old_abs_gets_no_revision(tmp_path: Path, host_mac: Callable):

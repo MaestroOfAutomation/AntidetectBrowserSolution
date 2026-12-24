@@ -1692,9 +1692,13 @@ ABS_PROXY_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 3)
 # page meet as in Chrome, and no packet goes past the proxy. Without UDP in the proxy older builds
 # show the exit IP as the answer of a STUN server that got no request.
 ABS_HOME_WEBRTC_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 6)
-# From this build abs draws the canvas of the claimed PC with {"revision": 2}. Without the key its
-# pictures are those of 159.0.8154.113-5, by which sites know an older profile.
-ABS_REVISION_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 6)
+# The first build of abs that knows each value of its key "revision". With 2 it draws the canvas of
+# the claimed PC, with 3 a Windows PC on Linux has the letter widths of DirectWrite to the last
+# digit. Without the key it is 159.0.8154.113-5, by whose pictures sites know an older profile.
+ABS_VERSION_BY_REVISION: dict[int, tuple[int, ...]] = {
+    2: (159, 0, 8154, 113, 6),
+    3: (159, 0, 8154, 113, 7),
+}
 # From this build abs itself hides Widevine on Linux and PlayReady on Windows from the sites of a
 # profile of another OS.
 ABS_PROTECTED_VIDEO_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 7)
@@ -1913,12 +1917,13 @@ PC_UNKNOWN_WARNING = (
     'The generation of the graphics card of this computer is not known, so {device} can have a '
     'video codec that it does not have.'
 )
-DEVICE_TABLE: int = 5
+DEVICE_TABLE: int = 6
 AXES_TABLE: int = 4
 LANGUAGES_TABLE: int = 5
-REVISION_TABLE: int = 5
+# The first table of the profiles that have each value of the key "revision" of abs.
+TABLE_BY_REVISION: dict[int, int] = {2: 5, 3: 6}
 # DEVICE_TABLE is lower: 'device_table' of a profile does not reach it yet.
-PC_PARTS_TABLE: int = 6
+PC_PARTS_TABLE: int = 7
 # A page with less than the largest heap of V8 fails on heavy sites: a PC with more memory than this
 # keeps the claimed one above it.
 FULL_HEAP_MEMORY_MB: int = 8192

@@ -677,7 +677,7 @@ class Profile(StoredModel):
     seed: int = Field(default_factory=generate_seed)
     fingerprint_platform: FingerprintPlatform | None = None
     device: str | None = None
-    device_table: int = 5
+    device_table: int = 6
     fingerprint_config: dict[str, JsonValue] = Field(default_factory=dict)
     window_width: int | None = None
     window_height: int | None = None
