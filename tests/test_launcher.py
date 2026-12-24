@@ -4,6 +4,7 @@ import os
 import re
 import socket
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -25,7 +26,7 @@ from antidetect.constants import CHECK_PROXY
 from antidetect.display import VirtualDisplay
 from antidetect.driver import DriverPatcher
 from antidetect.geo import GeoLocator, GeoLookupError
-from antidetect.launcher import LAUNCH_ERRORS, Launcher
+from antidetect.launcher import LAUNCH_ERRORS, Launcher, ProxyRoute
 from antidetect.library import LaunchTarget, LoopThread
 from antidetect.manager import ProfileManager, ProfileOpenElsewhereError
 from antidetect.profile_check import KnownLocation
@@ -41,10 +42,14 @@ from antidetect.structures import (
     Proxy,
     ProxyCheck,
     Settings,
+    WebRtcPolicy,
 )
 from tests.conftest import run_program
 from tests.test_browser import open_databases
 from tests.test_manager import make_session
+
+EXIT_IP = '203.0.113.7'
+RELAY_URL = 'socks5://127.0.0.1:50001'
 
 
 @pytest.fixture(autouse=True)
@@ -247,7 +252,58 @@ async def test_virtual_screen_has_window(tmp_path: Path, monkeypatch: pytest.Mon
     assert '--allow-pre-commit-input' not in launched[0]['args']
 
 
-@pytest.mark.parametrize('is_async', [True, False])
+@pytest.fixture
+def udp_proxy(monkeypatch: pytest.MonkeyPatch) -> Callable:
+    """Прокси SOCKS5 с заданными IP выхода и ABS заданной сборки, которые отвечают без сети."""
+
+    def set_up(
+        udp_ip: str | None,
+        tcp_ip: str | None = EXIT_IP,
+        has_udp: bool = True,
+        build_number: int = 7,
+        udp_s: float = 0.0,
+        location_s: float = 0.0,
+    ):
+        async def check_udp(relay: SocksRelay):
+            relay.has_udp = has_udp
+            await asyncio.sleep(udp_s)
+            relay.udp_exit_ip = udp_ip
+
+        async def check_location(*_: object, **__: object) -> ProxyCheck:
+            await asyncio.sleep(location_s)
+
+            return ProxyCheck(is_ok=True, geo=GeoInfo(ip=EXIT_IP, country_code='DE', timezone='Europe/Berlin'))
+
+        build = AbsBuild(version=f'159.0.8154.113-{build_number}', path=Path('/abs'), binary_path=Path('/abs/abs'))
+        get_exit_ip = AsyncMock(return_value=tcp_ip)
+        if not tcp_ip:
+            get_exit_ip = AsyncMock(side_effect=GeoLookupError('no answer'))
+        monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda self: build)
+        monkeypatch.setattr(GeoLocator, 'get_exit_ip', get_exit_ip)
+        monkeypatch.setattr(SocksRelay, 'check_udp', check_udp)
+        monkeypatch.setattr(SocksRelay, 'start', AsyncMock(return_value=RELAY_URL))
+        monkeypatch.setattr(Launcher, 'check_location', check_location)
+        monkeypatch.setattr(Launcher, 'find_resolver', AsyncMock(return_value=None))
+
+    return set_up
+
+
+async def open_route(
+    launcher: Launcher | None = None,
+    browser: BrowserKind = BrowserKind.ABS,
+    keeps_ip: bool = False,
+    scheme: str = 'socks5',
+    webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY,
+) -> ProxyRoute:
+    """Путь запуска к прокси с паролем."""
+    return await (launcher or Launcher(Settings())).open_route(
+        profile=Profile(name='Shop', browser=browser, webrtc=webrtc),
+        proxy=Proxy(scheme=scheme, host='198.51.100.1', port=1080, username='bob', password='pw'),
+        last_geo=None,
+        keeps_ip=keeps_ip,
+    )
+
+
 @pytest.mark.parametrize(('browser', 'keeps_ip', 'has_udp', 'has_relay'), [
     (BrowserKind.CHROMIUM, True, False, True),
     (BrowserKind.CHROMIUM, False, False, True),
@@ -258,52 +314,19 @@ async def test_virtual_screen_has_window(tmp_path: Path, monkeypatch: pytest.Mon
     (BrowserKind.ABS, True, True, False),
 ])
 async def test_relay_serves_profile_with_one_ip(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    is_async: bool,
+    udp_proxy: Callable,
     browser: BrowserKind,
     keeps_ip: bool,
     has_udp: bool,
     has_relay: bool,
 ):
-    """Приложение и библиотека говорят ретранслятору про сессию: сайты такого профиля он открывает по очереди."""
-    seen: list[bool] = []
-
-    def make_relay(_: Proxy, resolver: None, keeps_ip: bool):
-        seen.append(keeps_ip)
-        raise RelayError('The relay is not needed further')
-
-    def stop_without_relay(*_: object, **__: object):
-        raise RelayError('The browser goes to the proxy by itself')
-
-    monkeypatch.setattr(ChromeSetup, 'generate_plan', stop_without_relay)
-    monkeypatch.setattr(ChromeSetup, 'is_proxy_native', lambda self, browser, proxy: browser is BrowserKind.ABS)
-    monkeypatch.setattr('antidetect.launcher.SocksRelay', make_relay)
-    monkeypatch.setattr('antidetect.library.SocksRelay', make_relay)
-    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
-    monkeypatch.setattr(Launcher, 'check_location', AsyncMock(return_value=ProxyCheck(is_ok=True)))
-    monkeypatch.setattr(Launcher, 'find_resolver', AsyncMock(return_value=None))
-    monkeypatch.setattr(Launcher, 'check_proxied_udp', AsyncMock(return_value=has_udp))
-    target = LaunchTarget(
-        profile=Profile(name='Shop', browser=browser),
-        user_data_dir=tmp_path,
-        proxy=Proxy(scheme='socks5', host='203.0.113.7', port=1080, username='bob', password='pw'),
-        last_geo=None,
-        extension_paths=[],
-        keeps_ip=keeps_ip,
-    )
-    if is_async:
-        launch = Launcher(Settings()).launch(**target._asdict(), headless=True, cdp=False)
-    else:
-        session = Antidetect(browser='chromium', user_data_dir=tmp_path)
-        session.loop_thread = LoopThread()
-        session.loop_thread.start()
-        launch = asyncio.to_thread(session._prepare_plan, setup=ChromeSetup(Settings()), target=target)
-    with pytest.raises(RelayError):
-        await launch
-    assert seen == ([keeps_ip] if has_relay else [])
-    if not is_async:
-        session.loop_thread.stop()
+    """Ретранслятор встаёт там, где он нужен, и знает про сессию: сайты такого профиля он открывает по очереди."""
+    udp_proxy(udp_ip=EXIT_IP if has_udp else None, has_udp=has_udp)
+    route = await open_route(browser=browser, keeps_ip=keeps_ip)
+    assert route.browser_proxy == (RELAY_URL if has_relay else 'socks5://198.51.100.1:1080')
+    assert bool(route.relay) is has_relay
+    if has_relay:
+        assert bool(route.relay.queue) is keeps_ip
 
 
 @pytest.mark.parametrize('scheme', ['http', 'socks5'])
@@ -320,93 +343,87 @@ def test_relay_serves_port_that_chrome_refuses(scheme: str, port: int, username:
     assert Launcher(Settings()).need_relay(proxy, BrowserKind.CHROME) is has_relay
 
 
-@pytest.mark.parametrize(('version', 'scheme', 'keeps_ip', 'tcp_ip', 'udp_ip', 'expected'), [
-    ('159.0.8154.113-7', 'socks5', False, '203.0.113.7', '203.0.113.7', True),
-    # Сайт увидел бы два IP, один по TCP и другой по UDP.
-    ('159.0.8154.113-7', 'socks5', False, '203.0.113.7', '198.51.100.9', False),
-    ('159.0.8154.113-7', 'socks5', False, '2001:db8::7', '203.0.113.7', False),
-    ('159.0.8154.113-7', 'socks5', False, '203.0.113.7', None, False),
-    ('159.0.8154.113-7', 'socks5', False, None, None, False),
-    # У липкой сессии каждый ретранслятор может получить другой дом.
-    ('159.0.8154.113-7', 'socks5', True, '203.0.113.7', '203.0.113.7', False),
-    ('159.0.8154.113-7', 'http', False, '203.0.113.7', '203.0.113.7', False),
-    ('159.0.8154.113-6', 'socks5', False, '203.0.113.7', '203.0.113.7', False),
+@pytest.mark.parametrize(('tcp_ip', 'udp_ip', 'has_quic', 'has_webrtc'), [
+    (EXIT_IP, EXIT_IP, True, True),
+    # Сайт увидел бы два IP, один у страницы, другой у WebRTC.
+    (EXIT_IP, '198.51.100.9', False, False),
+    # Дома бывают сразу IPv4 и IPv6: для WebRTC это один дом, для HTTP/3 нет.
+    ('2001:db8::7', EXIT_IP, False, True),
+    ('2001:db8::7', '2001:db8::7', True, True),
+    ('2001:db8::7', '2001:db8::9', False, False),
+    (EXIT_IP, '2001:db8::7', False, True),
+    # Серверы STUN молчат: чей IP увидит сайт, неизвестно, и WebRTC остаётся как было.
+    (EXIT_IP, None, False, True),
+    (None, EXIT_IP, False, True),
 ])
-async def test_quic_needs_one_exit_ip(
-    monkeypatch: pytest.MonkeyPatch,
-    version: str,
-    scheme: str,
-    keeps_ip: bool,
+async def test_sites_see_one_exit_ip(
+    udp_proxy: Callable,
     tcp_ip: str | None,
     udp_ip: str | None,
-    expected: bool,
+    has_quic: bool,
+    has_webrtc: bool,
 ):
-    """HTTP/3 включается, только когда сайты видят один IP по TCP и по UDP прокси."""
-    build = AbsBuild(version=version, path=Path('/abs'), binary_path=Path('/abs/abs'))
-    get_exit_ip = AsyncMock(return_value=tcp_ip)
-    if not tcp_ip:
-        get_exit_ip = AsyncMock(side_effect=GeoLookupError('no answer'))
-    monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda self: build)
-    monkeypatch.setattr(GeoLocator, 'get_exit_ip', get_exit_ip)
-    monkeypatch.setattr(SocksRelay, 'find_udp_exit_ip', AsyncMock(return_value=udp_ip))
-    is_carried = await Launcher(Settings()).check_proxied_quic(
-        profile=Profile(name='Shop', browser=BrowserKind.ABS),
-        proxy=Proxy(scheme=scheme, host='203.0.113.7', port=1080),
-        keeps_ip=keeps_ip,
-    )
-    assert is_carried is expected
+    """HTTP/3 и WebRTC идут через UDP прокси, только если его IP тот же, что у страниц. Иначе UDP прячет ретранслятор."""
+    udp_proxy(udp_ip=udp_ip, tcp_ip=tcp_ip)
+    route = await open_route()
+    assert (route.proxied_quic, route.proxied_udp) == (has_quic, has_webrtc)
+    assert bool(route.relay) is not has_webrtc
 
 
-@pytest.mark.parametrize(('location_s', 'quic_s', 'expected'), [
+@pytest.mark.parametrize(('options', 'build_number', 'has_quic', 'has_webrtc'), [
+    # У липкой сессии каждый ретранслятор UDP может получить другой дом.
+    ({'keeps_ip': True}, 7, False, True),
+    ({'scheme': 'http'}, 7, False, False),
+    ({}, 6, False, True),
+    ({'webrtc': WebRtcPolicy.DISABLED}, 7, True, False),
+])
+async def test_udp_of_proxy_needs_right_launch(
+    udp_proxy: Callable,
+    options: dict,
+    build_number: int,
+    has_quic: bool,
+    has_webrtc: bool,
+):
+    """HTTP/3 не включается у липкой сессии, у прокси HTTP и у старой ABS, а выключенный WebRTC ему не мешает."""
+    udp_proxy(udp_ip=EXIT_IP, build_number=build_number)
+    route = await open_route(**options)
+    assert (route.proxied_quic, route.proxied_udp) == (has_quic, has_webrtc)
+
+
+@pytest.mark.parametrize(('location_s', 'udp_s', 'has_quic'), [
     (0.0, 0.0, True),
     # Пока идёт проверка места, ответа про UDP можно ждать дольше.
     (0.6, 0.4, True),
     (0.0, 5.0, False),
 ])
 async def test_silent_udp_does_not_hold_start(
-    monkeypatch: pytest.MonkeyPatch,
+    udp_proxy: Callable,
     location_s: float,
-    quic_s: float,
-    expected: bool,
+    udp_s: float,
+    has_quic: bool,
 ):
     """Проверка UDP идёт рядом с проверкой места, и её молчание держит запуск не дольше отведённого."""
-
-    async def check_location(*_, **__) -> ProxyCheck:
-        await asyncio.sleep(location_s)
-
-        return ProxyCheck(is_ok=True)
-
-    async def check_proxied_quic(*_, **__) -> bool:
-        await asyncio.sleep(quic_s)
-
-        return True
-
-    monkeypatch.setattr(Launcher, 'check_location', check_location)
-    monkeypatch.setattr(Launcher, 'check_proxied_quic', check_proxied_quic)
+    udp_proxy(udp_ip=EXIT_IP, udp_s=udp_s, location_s=location_s)
     launcher = Launcher(Settings())
-    launcher.quic_wait_s = 0.2
+    launcher.udp_wait_s = 0.2
     async with asyncio.timeout(2.0):
-        check, is_carried = await launcher.check_exit(
-            profile=Profile(name='Shop'),
-            proxy=None,
-            last_geo=None,
-            keeps_ip=False,
-        )
-    assert (check.is_ok, is_carried) == (True, expected)
+        route = await open_route(launcher)
+    assert (route.proxied_quic, route.proxied_udp) == (has_quic, True)
 
 
 @pytest.mark.parametrize('is_async', [True, False])
-async def test_quic_check_reaches_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool):
-    """Приложение и библиотека передают ответ про HTTP/3 в план запуска."""
-    seen: list[bool] = []
+async def test_route_reaches_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool):
+    """Приложение и библиотека передают путь к прокси в план запуска."""
+    seen: list[tuple] = []
 
-    def generate_plan(*_: object, proxied_quic: bool, **__: object):
-        seen.append(proxied_quic)
+    def generate_plan(*_: object, browser_proxy: str, proxied_udp: bool, proxied_quic: bool, **__: object):
+        seen.append((browser_proxy, proxied_udp, proxied_quic))
         raise RelayError('The plan is not needed further')
 
+    route = ProxyRoute(check=ProxyCheck(is_ok=True), browser_proxy=RELAY_URL, proxied_udp=True, proxied_quic=True)
     monkeypatch.setattr(ChromeSetup, 'generate_plan', generate_plan)
     monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
-    monkeypatch.setattr(Launcher, 'check_exit', AsyncMock(return_value=(ProxyCheck(is_ok=True), True)))
+    monkeypatch.setattr(Launcher, 'open_route', AsyncMock(return_value=route))
     target = LaunchTarget(
         profile=Profile(name='Shop', browser=BrowserKind.ABS),
         user_data_dir=tmp_path,
@@ -424,7 +441,7 @@ async def test_quic_check_reaches_plan(tmp_path: Path, monkeypatch: pytest.Monke
         launch = asyncio.to_thread(session._prepare_plan, setup=ChromeSetup(Settings()), target=target)
     with pytest.raises(RelayError):
         await launch
-    assert seen == [True]
+    assert seen == [(RELAY_URL, True, True)]
     if not is_async:
         session.loop_thread.stop()
 

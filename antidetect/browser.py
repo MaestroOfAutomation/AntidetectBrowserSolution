@@ -650,11 +650,11 @@ class ChromeSetup:
 
         return self.has_proxied_webrtc(browser)
 
-    def has_proxied_quic(self, browser: BrowserKind, proxy: Proxy | None) -> bool:
+    def has_proxied_quic(self, browser: BrowserKind) -> bool:
         """
         Check if the abs of a launch can open sites over HTTP/3 through a SOCKS5 proxy.
         """
-        if not self.is_proxy_native(browser, proxy):
+        if browser is not BrowserKind.ABS:
             return False
 
         return self._is_abs_since(ABS_QUIC_VERSION)

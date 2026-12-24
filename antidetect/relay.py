@@ -143,6 +143,8 @@ class SocksRelay:
         self.on_doubt: Callable[[], None] | None = None
         self.server: asyncio.Server | None = None
         self.tunnels: set[asyncio.Task] = set()
+        self.has_udp: bool = False
+        self.udp_exit_ip: str | None = None
         self.udp_check_timeout_s: float = 10.0
         self.stun_interval_s: float = 0.5
         self.stun_tries: int = 4
@@ -359,34 +361,6 @@ class SocksRelay:
 
         return host, port
 
-    async def check_udp(self) -> bool:
-        """
-        Check if the upstream SOCKS5 proxy opens a UDP relay (UDP ASSOCIATE), which abs needs
-        to send WebRTC through it. Many proxies answer only CONNECT.
-        """
-        if self.upstream.scheme != 'socks5':
-            return False
-
-        writer: asyncio.StreamWriter | None = None
-        try:
-            async with asyncio.timeout(self.udp_check_timeout_s):
-                reader, writer = await self._reach_proxy()
-                await self._request_udp_relay(reader=reader, writer=writer)
-
-        except (OSError, EOFError, TimeoutError, RelayError, ValueError) as error:
-            logger.info(
-                'SOCKS5 proxy opens no UDP relay',
-                proxy=self.upstream.masked,
-                error=str(error),
-            )
-            return False
-
-        finally:
-            if writer:
-                writer.close()
-
-        return True
-
     @classmethod
     def _generate_stun_questions(cls, transaction: bytes) -> list[bytes]:
         """
@@ -455,9 +429,9 @@ class SocksRelay:
 
         return None
 
-    async def find_udp_exit_ip(self) -> str | None:
+    async def check_udp(self):
         """
-        Find the IP that sites see behind the UDP relay of the upstream SOCKS5 proxy.
+        Check if the upstream SOCKS5 proxy opens a UDP relay and which IP sites see behind it.
         """
         writer: asyncio.StreamWriter | None = None
         try:
@@ -467,10 +441,26 @@ class SocksRelay:
                     reader=reader,
                     writer=writer,
                 )
-                return await self._request_stun_ip(host=host, port=port)
+                self.has_udp = True
+                self.udp_exit_ip = await self._request_stun_ip(
+                    host=host,
+                    port=port,
+                )
 
-        except (OSError, EOFError, TimeoutError, RelayError, ValueError):
-            return None
+        except (
+            OSError,
+            EOFError,
+            TimeoutError,
+            RelayError,
+            ValueError,
+        ) as error:
+            # Many SOCKS5 proxies answer only CONNECT.
+            logger.info(
+                'SOCKS5 proxy does not carry UDP',
+                proxy=self.upstream.masked,
+                has_udp=self.has_udp,
+                error=str(error),
+            )
 
         finally:
             if writer:

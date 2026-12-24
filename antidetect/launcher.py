@@ -1,9 +1,10 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from ipaddress import IPv4Address, IPv6Address, ip_address
 from pathlib import Path
 from time import monotonic
-from typing import Any
+from typing import Any, NamedTuple
 
 from loguru import logger
 from patchright.async_api import (
@@ -164,6 +165,18 @@ class BrowserSession:
         )
 
 
+class ProxyRoute(NamedTuple):
+    """
+    Way of one launch to the internet: its proxy, the local relay and what sites get over UDP.
+    """
+    check: ProxyCheck | None = None
+    relay: SocksRelay | None = None
+    browser_proxy: str | None = None
+    hides_udp: bool = False
+    proxied_udp: bool = False
+    proxied_quic: bool = False
+
+
 class Launcher:
     """
     Async start of Chrome for a profile: location of the proxy, relay, native settings.
@@ -174,7 +187,7 @@ class Launcher:
         self.locator: GeoLocator = GeoLocator()
         self.cdp_wait_s: float = 10.0
         self.page_timeout_ms: float = 30000.0
-        self.quic_wait_s: float = 2.0
+        self.udp_wait_s: float = 2.0
         self.resolver_check_host: str = 'api.ipify.org'
 
     @staticmethod
@@ -220,9 +233,32 @@ class Launcher:
 
         return proxy.has_auth and not self.setup.is_proxy_native(browser, proxy)
 
-    async def check_proxied_udp(self, profile: Profile, proxy: Proxy | None) -> bool:
+    @staticmethod
+    def _is_other_exit(udp_ip: str | None, tcp_ips: list[str]) -> bool:
         """
-        Check if abs sends WebRTC through the proxy: its SOCKS5 proxy opens a UDP relay.
+        Check if the UDP of a proxy leaves from an IP that its TCP does not have.
+        """
+        if not udp_ip:
+            return False
+
+        udp_address: IPv4Address | IPv6Address = ip_address(udp_ip)
+        # A site can see one home by its IPv4 and by its IPv6: '203.0.113.7', '2001:db8::7'.
+        tcp_addresses: list[IPv4Address | IPv6Address] = [
+            tcp_address
+            for tcp_address in map(ip_address, tcp_ips)
+            if tcp_address.version == udp_address.version
+        ]
+
+        return bool(tcp_addresses) and udp_address not in tcp_addresses
+
+    async def check_proxied_udp(
+        self,
+        profile: Profile,
+        proxy: Proxy | None,
+        exit_ip: str,
+    ) -> bool:
+        """
+        Check if WebRTC of abs goes through the proxy and shows the exit IP of its pages.
         """
         if profile.webrtc is not WebRtcPolicy.PROXY_ONLY:
             return False
@@ -230,47 +266,27 @@ class Launcher:
         if not self.setup.is_proxy_native(profile.browser, proxy):
             return False
 
-        return await SocksRelay(proxy).check_udp()
-
-    async def check_proxied_quic(
-        self,
-        profile: Profile,
-        proxy: Proxy | None,
-        keeps_ip: bool,
-    ) -> bool:
-        """
-        Check if sites see one IP over TCP and UDP of the proxy, else abs keeps to HTTP/2.
-        """
-        # abs opens a UDP relay for every connection over HTTP/3: a gateway with many homes can
-        # take another one for each.
-        if keeps_ip or not self.setup.has_proxied_quic(profile.browser, proxy):
-            return False
-
-        udp_check: asyncio.Task[str | None] = asyncio.create_task(
-            SocksRelay(proxy).find_udp_exit_ip(),
+        upstream: SocksRelay = SocksRelay(proxy)
+        await upstream.check_udp()
+        is_other_exit: bool = self._is_other_exit(
+            udp_ip=upstream.udp_exit_ip,
+            tcp_ips=[exit_ip],
         )
+
+        return upstream.has_udp and not is_other_exit
+
+    async def _find_tcp_ip(self, proxy: Proxy) -> str | None:
+        """
+        Find the exit IP of a proxy for a site with an IPv4 and an IPv6 address.
+        """
         try:
-            tcp_ip: str = await self.locator.get_exit_ip(
+            return await self.locator.get_exit_ip(
                 proxy=proxy,
                 urls=(DUAL_STACK_EXIT_URL,),
             )
-            udp_ip: str | None = await udp_check
 
         except GeoLookupError:
-            return False
-
-        finally:
-            udp_check.cancel()
-            await asyncio.gather(udp_check, return_exceptions=True)
-
-        logger.info(
-            'Exit IPs of a SOCKS5 proxy',
-            proxy=proxy.masked,
-            tcp_ip=tcp_ip,
-            udp_ip=udp_ip,
-        )
-
-        return tcp_ip == udp_ip
+            return None
 
     async def find_resolver(
         self,
@@ -358,38 +374,131 @@ class Launcher:
 
         return None
 
-    async def check_exit(
+    async def _check_native_proxy(
+        self,
+        profile: Profile,
+        proxy: Proxy,
+        last_geo: GeoInfo | None,
+        keeps_ip: bool,
+    ) -> ProxyRoute:
+        """
+        Check the location of a SOCKS5 proxy and at the same time what sites see of its UDP.
+        """
+        upstream: SocksRelay = SocksRelay(proxy)
+        udp_check: asyncio.Task[None] = asyncio.create_task(
+            upstream.check_udp(),
+        )
+        tcp_check: asyncio.Task[str | None] = asyncio.create_task(
+            self._find_tcp_ip(proxy),
+        )
+        started_at: float = monotonic()
+        try:
+            check: ProxyCheck = await self.check_location(
+                proxy=proxy,
+                last_geo=last_geo,
+                timezone=profile.timezone,
+            )
+            left_s: float = self.udp_wait_s - (monotonic() - started_at)
+            await asyncio.wait([udp_check, tcp_check], timeout=max(left_s, 0.0))
+            tcp_ip: str | None = None
+            if tcp_check.done():
+                tcp_ip = tcp_check.result()
+
+        finally:
+            udp_check.cancel()
+            tcp_check.cancel()
+            await asyncio.gather(udp_check, tcp_check, return_exceptions=True)
+
+        udp_ip: str | None = upstream.udp_exit_ip
+        tcp_ips: list[str] = [tcp_ip] if tcp_ip else []
+        if check.is_ok and check.geo:
+            tcp_ips.append(check.geo.ip)
+        logger.info(
+            'Exit IPs of a SOCKS5 proxy',
+            proxy=proxy.masked,
+            tcp_ips=tcp_ips,
+            has_udp=upstream.has_udp,
+            udp_ip=udp_ip,
+        )
+        is_webrtc_on: bool = profile.webrtc is WebRtcPolicy.PROXY_ONLY
+        is_other_exit: bool = self._is_other_exit(
+            udp_ip=udp_ip,
+            tcp_ips=tcp_ips,
+        )
+        # abs asks the proxy for a UDP relay at every connection over HTTP/3, and a gateway with
+        # many homes can take another one for each.
+        has_quic: bool = (
+            not keeps_ip
+            and udp_ip is not None
+            and udp_ip == tcp_ip
+            and self.setup.has_proxied_quic(profile.browser)
+        )
+
+        return ProxyRoute(
+            check=check,
+            hides_udp=is_webrtc_on and is_other_exit,
+            proxied_udp=is_webrtc_on and upstream.has_udp and not is_other_exit,
+            proxied_quic=has_quic,
+        )
+
+    async def open_route(
         self,
         profile: Profile,
         proxy: Proxy | None,
         last_geo: GeoInfo | None,
         keeps_ip: bool,
-    ) -> tuple[ProxyCheck | None, bool]:
+        known_geo: GeoInfo | None = None,
+    ) -> ProxyRoute:
         """
-        Check the location of a proxy and at the same time if abs can use HTTP/3 through it.
+        Check the proxy of a launch and start the relay that its browser needs.
         """
-        started_at: float = monotonic()
-        quic_check: asyncio.Task[bool] = asyncio.create_task(
-            self.check_proxied_quic(
+        route: ProxyRoute
+        if self.setup.is_proxy_native(profile.browser, proxy):
+            route = await self._check_native_proxy(
                 profile=profile,
                 proxy=proxy,
+                last_geo=last_geo,
                 keeps_ip=keeps_ip,
-            ),
-        )
-        try:
+            )
+        else:
             check: ProxyCheck | None = await self.check_location(
                 proxy=proxy,
                 last_geo=last_geo,
                 timezone=profile.timezone,
             )
-            left_s: float = self.quic_wait_s - (monotonic() - started_at)
-            await asyncio.wait([quic_check], timeout=max(left_s, 0.0))
+            route = ProxyRoute(check=check)
+        geo: GeoInfo | None = route.check.geo if route.check else None
+        if known_geo and geo and geo.is_moved_from(known_geo):
+            raise ExitMovedError(known_geo=known_geo, geo=geo)
 
-            return check, quic_check.done() and quic_check.result()
+        resolver: IPv4Resolver | None = await self.find_resolver(
+            proxy=proxy,
+            keeps_ip=keeps_ip,
+        )
+        # A STUN server with an IPv6 address would see another exit.
+        proxied_udp: bool = route.proxied_udp and not resolver
+        # The relay refuses UDP: a site sees WebRTC of a network that blocks it.
+        needs_relay: bool = (
+            bool(resolver)
+            or route.hides_udp
+            or (keeps_ip and not proxied_udp)
+            or self.need_relay(proxy, profile.browser)
+        )
+        relay: SocksRelay | None = None
+        browser_proxy: str | None = proxy.server if proxy else None
+        if needs_relay:
+            relay = SocksRelay(
+                proxy,
+                resolver=resolver,
+                keeps_ip=keeps_ip,
+            )
+            browser_proxy = await relay.start()
 
-        finally:
-            quic_check.cancel()
-            await asyncio.gather(quic_check, return_exceptions=True)
+        return route._replace(
+            relay=relay,
+            browser_proxy=browser_proxy,
+            proxied_udp=proxied_udp,
+        )
 
     @staticmethod
     async def _forget_own_pages(devtools: CDPSession, url: str):
@@ -754,52 +863,26 @@ class Launcher:
 
         self.setup.check_identity(profile)
         await asyncio.to_thread(ChromeProcess(user_data_dir).take_over_lock)
-        proxy_check, proxied_quic = await self.check_exit(
+        route: ProxyRoute = await self.open_route(
             profile=profile,
             proxy=proxy,
             last_geo=last_geo,
             keeps_ip=keeps_ip,
+            known_geo=known_geo,
         )
-        if (
-                known_geo
-                and proxy_check
-                and proxy_check.geo.is_moved_from(known_geo)
-        ):
-            raise ExitMovedError(known_geo=known_geo, geo=proxy_check.geo)
-
-        resolver: IPv4Resolver | None = await self.find_resolver(
-            proxy=proxy,
-            keeps_ip=keeps_ip,
-        )
-        # A STUN server with an IPv6 address would see another exit.
-        proxied_udp: bool = not resolver and await self.check_proxied_udp(
-            profile=profile,
-            proxy=proxy,
-        )
-        relay: SocksRelay | None = None
-        is_kept: bool = keeps_ip and not proxied_udp
-        if resolver or is_kept or self.need_relay(proxy, profile.browser):
-            relay = SocksRelay(
-                proxy,
-                resolver=resolver,
-                keeps_ip=keeps_ip,
-            )
-        browser_proxy: str | None = proxy.server if proxy else None
-        if relay:
-            browser_proxy = await relay.start()
         display: VirtualDisplay | None = None
         try:
             plan: LaunchPlan = self.setup.generate_plan(
                 profile=profile,
                 user_data_dir=user_data_dir,
                 proxy=proxy,
-                browser_proxy=browser_proxy,
-                geo=proxy_check.geo if proxy_check else None,
+                browser_proxy=route.browser_proxy,
+                geo=route.check.geo if route.check else None,
                 headless=headless is True,
                 cdp=cdp,
                 extension_paths=extension_paths,
-                proxied_udp=proxied_udp,
-                proxied_quic=proxied_quic,
+                proxied_udp=route.proxied_udp,
+                proxied_quic=route.proxied_quic,
                 real_focus=real_focus,
                 is_virtual=headless == 'virtual',
             )
@@ -836,8 +919,8 @@ class Launcher:
         except BaseException as error:
             if display:
                 display.stop()
-            if relay:
-                await finish(relay.stop())
+            if route.relay:
+                await finish(route.relay.stop())
             if self.setup.is_driver_dead(error):
                 raise PlaywrightError(DRIVER_ENDED_HINT) from error
 
@@ -847,9 +930,9 @@ class Launcher:
             plan=plan,
             playwright=playwright,
             context=context,
-            relay=relay,
+            relay=route.relay,
             display=display,
-            proxy_check=proxy_check,
+            proxy_check=route.check,
         )
         try:
             await self._load_extensions(session)
