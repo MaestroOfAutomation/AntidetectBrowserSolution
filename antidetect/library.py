@@ -866,11 +866,12 @@ class Antidetect(LibraryLaunch):
         Check the proxy, start the relay and generate the plan in the loop thread.
         """
         launcher: Launcher = Launcher(self.settings)
-        self.proxy_check = self.loop_thread.run(
-            launcher.check_location(
+        self.proxy_check, proxied_quic = self.loop_thread.run(
+            launcher.check_exit(
+                profile=target.profile,
                 proxy=target.proxy,
                 last_geo=target.last_geo,
-                timezone=target.profile.timezone,
+                keeps_ip=target.keeps_ip,
             ),
         )
         resolver: IPv4Resolver | None = self.loop_thread.run(
@@ -908,6 +909,7 @@ class Antidetect(LibraryLaunch):
             cdp=self.cdp,
             extension_paths=target.extension_paths,
             proxied_udp=proxied_udp,
+            proxied_quic=proxied_quic,
             real_focus=self.real_focus,
             is_virtual=self.headless == 'virtual',
         )

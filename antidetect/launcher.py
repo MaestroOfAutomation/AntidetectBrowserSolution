@@ -28,6 +28,7 @@ from antidetect.constants import (
     CHROMIUM_MISSING_HINT,
     DEVTOOLS_PORT_FILE,
     DRIVER_ENDED_HINT,
+    DUAL_STACK_EXIT_URL,
     IGNORED_TAB_PREFIXES,
     LOCAL_HOSTS,
     NEW_TAB_URL,
@@ -173,6 +174,7 @@ class Launcher:
         self.locator: GeoLocator = GeoLocator()
         self.cdp_wait_s: float = 10.0
         self.page_timeout_ms: float = 30000.0
+        self.quic_wait_s: float = 2.0
         self.resolver_check_host: str = 'api.ipify.org'
 
     @staticmethod
@@ -229,6 +231,46 @@ class Launcher:
             return False
 
         return await SocksRelay(proxy).check_udp()
+
+    async def check_proxied_quic(
+        self,
+        profile: Profile,
+        proxy: Proxy | None,
+        keeps_ip: bool,
+    ) -> bool:
+        """
+        Check if sites see one IP over TCP and UDP of the proxy, else abs keeps to HTTP/2.
+        """
+        # abs opens a UDP relay for every connection over HTTP/3: a gateway with many homes can
+        # take another one for each.
+        if keeps_ip or not self.setup.has_proxied_quic(profile.browser, proxy):
+            return False
+
+        udp_check: asyncio.Task[str | None] = asyncio.create_task(
+            SocksRelay(proxy).find_udp_exit_ip(),
+        )
+        try:
+            tcp_ip: str = await self.locator.get_exit_ip(
+                proxy=proxy,
+                urls=(DUAL_STACK_EXIT_URL,),
+            )
+            udp_ip: str | None = await udp_check
+
+        except GeoLookupError:
+            return False
+
+        finally:
+            udp_check.cancel()
+            await asyncio.gather(udp_check, return_exceptions=True)
+
+        logger.info(
+            'Exit IPs of a SOCKS5 proxy',
+            proxy=proxy.masked,
+            tcp_ip=tcp_ip,
+            udp_ip=udp_ip,
+        )
+
+        return tcp_ip == udp_ip
 
     async def find_resolver(
         self,
@@ -315,6 +357,39 @@ class Launcher:
             await asyncio.sleep(0.2)
 
         return None
+
+    async def check_exit(
+        self,
+        profile: Profile,
+        proxy: Proxy | None,
+        last_geo: GeoInfo | None,
+        keeps_ip: bool,
+    ) -> tuple[ProxyCheck | None, bool]:
+        """
+        Check the location of a proxy and at the same time if abs can use HTTP/3 through it.
+        """
+        started_at: float = monotonic()
+        quic_check: asyncio.Task[bool] = asyncio.create_task(
+            self.check_proxied_quic(
+                profile=profile,
+                proxy=proxy,
+                keeps_ip=keeps_ip,
+            ),
+        )
+        try:
+            check: ProxyCheck | None = await self.check_location(
+                proxy=proxy,
+                last_geo=last_geo,
+                timezone=profile.timezone,
+            )
+            left_s: float = self.quic_wait_s - (monotonic() - started_at)
+            await asyncio.wait([quic_check], timeout=max(left_s, 0.0))
+
+            return check, quic_check.done() and quic_check.result()
+
+        finally:
+            quic_check.cancel()
+            await asyncio.gather(quic_check, return_exceptions=True)
 
     @staticmethod
     async def _forget_own_pages(devtools: CDPSession, url: str):
@@ -679,10 +754,11 @@ class Launcher:
 
         self.setup.check_identity(profile)
         await asyncio.to_thread(ChromeProcess(user_data_dir).take_over_lock)
-        proxy_check: ProxyCheck | None = await self.check_location(
+        proxy_check, proxied_quic = await self.check_exit(
+            profile=profile,
             proxy=proxy,
             last_geo=last_geo,
-            timezone=profile.timezone,
+            keeps_ip=keeps_ip,
         )
         if (
                 known_geo
@@ -723,6 +799,7 @@ class Launcher:
                 cdp=cdp,
                 extension_paths=extension_paths,
                 proxied_udp=proxied_udp,
+                proxied_quic=proxied_quic,
                 real_focus=real_focus,
                 is_virtual=headless == 'virtual',
             )

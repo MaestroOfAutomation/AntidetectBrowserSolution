@@ -1096,6 +1096,16 @@ def test_abs_logs_in_to_socks5_by_itself(tmp_path: Path, monkeypatch: pytest.Mon
     assert setup.is_webrtc_restricted(relayed)
 
 
+@pytest.mark.parametrize('proxied_quic', [True, False])
+def test_quic_goes_through_checked_proxy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, proxied_quic: bool):
+    """abs узнаёт прокси с проверенным UDP из окружения, без логина. Чужая переменная до браузера не доходит."""
+    monkeypatch.setenv('ABS_QUIC_PROXY', 'socks5://198.51.100.9:1080')
+    proxy = Proxy(scheme='socks5', host='2001:db8::7', port=1080, username='alice', password='s3cret')
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS), browser_proxy=proxy.server)
+    env = ChromeSetup(Settings()).generate_env(plan._replace(proxy=proxy, proxied_quic=proxied_quic))
+    assert env.get('ABS_QUIC_PROXY') == ('socks5://[2001:db8::7]:1080' if proxied_quic else None)
+
+
 @pytest.mark.parametrize(
     ('version', 'expected'),
     [

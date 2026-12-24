@@ -385,6 +385,16 @@ EXIT_IP_URLS: tuple[str, ...] = (
 )
 # This name has only an IPv6 address: a proxy without IPv6 closes the connection.
 IPV6_EXIT_URL = 'http://api6.ipify.org/'
+# This name has an IPv4 and an IPv6 address: a proxy with both opens it by the one it prefers.
+DUAL_STACK_EXIT_URL = 'http://api64.ipify.org/'
+# These names have both addresses too, and the servers answer on the UDP port of HTTP/3.
+STUN_SERVERS: tuple[tuple[str, int], ...] = (
+    ('stun.cloudflare.com', 443),
+    ('stun.nextcloud.com', 443),
+)
+STUN_BINDING_REQUEST = 1
+STUN_MAPPED_ADDRESS = 0x0020
+STUN_COOKIE = b'\x21\x12\xa4\x42'
 # Asked by address: a name would need a DNS server itself. Both have a certificate for the address.
 DNS_URLS: tuple[str, ...] = (
     'https://1.1.1.1/dns-query',
@@ -1685,6 +1695,11 @@ ABS_REVISION_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 6)
 # From this build abs itself hides Widevine on Linux and PlayReady on Windows from the sites of a
 # profile of another OS.
 ABS_PROTECTED_VIDEO_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 7)
+# From this build abs opens sites over HTTP/3 and WebTransport through the UDP of the SOCKS5 proxy
+# of ABS_QUIC_PROXY. Google Chrome without a proxy takes h2 for the first requests to a site, then
+# h3, behind any proxy only h2.
+ABS_QUIC_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 7)
+ABS_QUIC_PROXY_ENV = 'ABS_QUIC_PROXY'
 ABS_SOCKS5_PROXY_ENV = 'ABS_SOCKS5_PROXY'
 ABS_WEBRTC_IP_ENV = 'ABS_WEBRTC_IP'
 # Seeds that abs reads as none, and then it ignores the whole identity file.

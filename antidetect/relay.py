@@ -2,6 +2,7 @@ import asyncio
 import base64
 import ipaddress
 import math
+import os
 import socket
 import struct
 import sys
@@ -27,6 +28,10 @@ from antidetect.constants import (
     SOCKS_REPLY_FAILURE,
     SOCKS_REPLY_SUCCEEDED,
     SOCKS_VERSION,
+    STUN_BINDING_REQUEST,
+    STUN_COOKIE,
+    STUN_MAPPED_ADDRESS,
+    STUN_SERVERS,
     TLS_HANDSHAKE,
     TLS_RECORD_TYPES,
 )
@@ -139,6 +144,8 @@ class SocksRelay:
         self.server: asyncio.Server | None = None
         self.tunnels: set[asyncio.Task] = set()
         self.udp_check_timeout_s: float = 10.0
+        self.stun_interval_s: float = 0.5
+        self.stun_tries: int = 4
         self.file_limit: int = 10240
 
     @property
@@ -218,6 +225,17 @@ class SocksRelay:
             ip_address = ip_address.ipv4_mapped
 
         return ip_address.is_loopback or ip_address.is_unspecified
+
+    @staticmethod
+    def _is_public(host: str) -> bool:
+        """
+        Check if a host is an address of the internet: not '192.168.0.5', '0.0.0.0' or a name.
+        """
+        try:
+            return ipaddress.ip_address(host).is_global
+
+        except ValueError:
+            return False
 
     @staticmethod
     async def read_address(
@@ -314,6 +332,33 @@ class SocksRelay:
 
         return await asyncio.open_connection(sock=connection)
 
+    async def _request_udp_relay(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> tuple[str, int]:
+        """
+        Ask the upstream SOCKS5 proxy for a UDP relay and return its address.
+        """
+        await self._log_in_socks5(reader=reader, writer=writer)
+        writer.write(
+            bytes([SOCKS_VERSION, SOCKS_COMMAND_UDP_ASSOCIATE, 0])
+            + self._generate_address('0.0.0.0')
+            + struct.pack('!H', 0),
+        )
+        _, reply, _, address_type = await reader.readexactly(4)
+        if reply != SOCKS_REPLY_SUCCEEDED:
+            raise RelayError(f'Upstream SOCKS5 proxy answered {reply} for a UDP relay')
+
+        host: str = await self.read_address(reader=reader, address_type=address_type)
+        port: int = struct.unpack('!H', await reader.readexactly(2))[0]
+        # A proxy behind NAT answers with '0.0.0.0' or '192.168.0.5'. abs takes the address of the
+        # proxy itself then.
+        if not self._is_public(host):
+            host = writer.get_extra_info('peername')[0]
+
+        return host, port
+
     async def check_udp(self) -> bool:
         """
         Check if the upstream SOCKS5 proxy opens a UDP relay (UDP ASSOCIATE), which abs needs
@@ -326,15 +371,9 @@ class SocksRelay:
         try:
             async with asyncio.timeout(self.udp_check_timeout_s):
                 reader, writer = await self._reach_proxy()
-                await self._log_in_socks5(reader=reader, writer=writer)
-                writer.write(
-                    bytes([SOCKS_VERSION, SOCKS_COMMAND_UDP_ASSOCIATE, 0])
-                    + self._generate_address('0.0.0.0')
-                    + struct.pack('!H', 0),
-                )
-                _, reply = await reader.readexactly(2)
+                await self._request_udp_relay(reader=reader, writer=writer)
 
-        except (OSError, EOFError, TimeoutError, RelayError) as error:
+        except (OSError, EOFError, TimeoutError, RelayError, ValueError) as error:
             logger.info(
                 'SOCKS5 proxy opens no UDP relay',
                 proxy=self.upstream.masked,
@@ -346,7 +385,96 @@ class SocksRelay:
             if writer:
                 writer.close()
 
-        return reply == SOCKS_REPLY_SUCCEEDED
+        return True
+
+    @classmethod
+    def _generate_stun_questions(cls, transaction: bytes) -> list[bytes]:
+        """
+        Generate the datagrams for a UDP relay that ask the STUN servers.
+        """
+        question: bytes = (
+            struct.pack('!HH', STUN_BINDING_REQUEST, 0) + STUN_COOKIE + transaction
+        )
+
+        return [
+            bytes(3) + cls._generate_address(host) + struct.pack('!H', port) + question
+            for host, port in STUN_SERVERS
+        ]
+
+    @staticmethod
+    def _parse_stun_ip(datagram: bytes, transaction: bytes) -> str | None:
+        """
+        Parse the IP that a STUN server names, None for a datagram without one.
+        """
+        mask: bytes = STUN_COOKIE + transaction
+        attributes: bytes = datagram.partition(mask)[2]
+        while len(attributes) >= 4:
+            name, length = struct.unpack('!HH', attributes[:4])
+            if name == STUN_MAPPED_ADDRESS:
+                # The family and the port, 4 bytes, stand before the address.
+                masked_ip: bytes = attributes[8:4 + length]
+                packed_ip: bytes = bytes(
+                    byte ^ key
+                    for byte, key in zip(masked_ip, mask, strict=False)
+                )
+                return str(ipaddress.ip_address(packed_ip))
+
+            # Every attribute takes a multiple of 4 bytes.
+            attributes = attributes[4 + length + -length % 4:]
+
+        return None
+
+    async def _request_stun_ip(self, host: str, port: int) -> str | None:
+        """
+        Ask STUN servers through a UDP relay which IP the question came from.
+        """
+        transaction: bytes = os.urandom(12)
+        family: socket.AddressFamily = socket.AF_INET6 if ':' in host else socket.AF_INET
+        with socket.socket(family, socket.SOCK_DGRAM) as udp_socket:
+            udp_socket.settimeout(0.0)
+            udp_socket.connect((host, port))
+            for _ in range(self.stun_tries):
+                for question in self._generate_stun_questions(transaction):
+                    udp_socket.send(question)
+                try:
+                    async with asyncio.timeout(self.stun_interval_s):
+                        answer: bytes = await asyncio.get_running_loop().sock_recv(
+                            udp_socket,
+                            2048,
+                        )
+
+                except TimeoutError:
+                    continue
+
+                exit_ip: str | None = self._parse_stun_ip(
+                    datagram=answer,
+                    transaction=transaction,
+                )
+                if exit_ip:
+                    return exit_ip
+
+        return None
+
+    async def find_udp_exit_ip(self) -> str | None:
+        """
+        Find the IP that sites see behind the UDP relay of the upstream SOCKS5 proxy.
+        """
+        writer: asyncio.StreamWriter | None = None
+        try:
+            async with asyncio.timeout(self.udp_check_timeout_s):
+                reader, writer = await self._reach_proxy()
+                host, port = await self._request_udp_relay(
+                    reader=reader,
+                    writer=writer,
+                )
+                return await self._request_stun_ip(host=host, port=port)
+
+        except (OSError, EOFError, TimeoutError, RelayError, ValueError):
+            return None
+
+        finally:
+            if writer:
+                writer.close()
 
     async def _request_http_tunnel(
         self,

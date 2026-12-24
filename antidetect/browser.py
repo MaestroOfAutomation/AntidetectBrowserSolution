@@ -30,6 +30,8 @@ from antidetect.constants import (
     ABS_PATHS_BY_PLATFORM,
     ABS_PROTECTED_VIDEO_VERSION,
     ABS_PROXY_VERSION,
+    ABS_QUIC_PROXY_ENV,
+    ABS_QUIC_VERSION,
     ABS_REMOVED_DEFAULT_ARGS,
     ABS_REVISION_VERSION,
     ABS_SANDBOX_HINT,
@@ -647,6 +649,15 @@ class ChromeSetup:
             return False
 
         return self.has_proxied_webrtc(browser)
+
+    def has_proxied_quic(self, browser: BrowserKind, proxy: Proxy | None) -> bool:
+        """
+        Check if the abs of a launch can open sites over HTTP/3 through a SOCKS5 proxy.
+        """
+        if not self.is_proxy_native(browser, proxy):
+            return False
+
+        return self._is_abs_since(ABS_QUIC_VERSION)
 
     @staticmethod
     def is_identity_enabled(profile: Profile) -> bool:
@@ -1504,6 +1515,7 @@ class ChromeSetup:
         cdp: bool,
         extension_paths: list[str],
         proxied_udp: bool | None = None,
+        proxied_quic: bool = False,
         real_focus: bool | None = None,
         is_virtual: bool = False,
     ) -> LaunchPlan:
@@ -1511,6 +1523,7 @@ class ChromeSetup:
         Generate the plan of one launch from the profile and the location of its exit IP.
         proxied_udp: abs sends the UDP of WebRTC through the SOCKS5 proxy, which carries it. None:
         nobody has asked the proxy yet.
+        proxied_quic: sites see one IP over TCP and UDP of the proxy, abs opens them over HTTP/3.
         real_focus: no focus emulation, see antidetect/focus.py. None: without CDP where no other
         window can cover the one of the profile.
         is_virtual: the window has an Xvfb display of its own.
@@ -1601,6 +1614,7 @@ class ChromeSetup:
             exit_ip=geo.ip if geo and browser_proxy else None,
             exit_country=exit_country,
             proxied_udp=proxied_udp,
+            proxied_quic=proxied_quic,
             real_focus=real_focus,
             screen=screen,
             window=window,
@@ -2111,6 +2125,7 @@ class ChromeSetup:
         abs gets the login of its SOCKS5 proxy and the exit IP for WebRTC, off the command line.
         """
         env: dict[str, str] = dict(os.environ)
+        env.pop(ABS_QUIC_PROXY_ENV, None)
         env.pop(ABS_SOCKS5_PROXY_ENV, None)
         env.pop(ABS_WEBRTC_IP_ENV, None)
         if plan.timezone and sys.platform != 'win32':
@@ -2126,6 +2141,8 @@ class ChromeSetup:
         is_relayed: bool = plan.browser_proxy != plan.proxy.server
         if plan.proxy.has_auth and not is_relayed:
             env[ABS_SOCKS5_PROXY_ENV] = plan.proxy.url
+        if plan.proxied_quic:
+            env[ABS_QUIC_PROXY_ENV] = plan.proxy.server
         if plan.exit_ip:
             env[ABS_WEBRTC_IP_ENV] = plan.exit_ip
 
