@@ -91,7 +91,8 @@ A switch in Settings → Behaviour turns it off.
 
 - A profile has its own cookies, logins, visited pages, tabs, proxy, time zone, language, geolocation and
   WebRTC policy, and on ABS its own device. Time zone, language and geolocation follow the exit IP
-  unless you set them.
+  unless you set them. A new profile has the languages that Chrome itself starts with in the country of the IP:
+  `ja, en-US, en` in Japan, `es-419, es` in Mexico, `en-GB, en-US, en` in Australia.
 - Many sites keep a login in a cookie that Chrome deletes at its next start. Profiles keep it, with the
   open tabs.
 - A new profile starts on ABS where it has a build. Google Chrome and Chromium are one click away, for
@@ -215,8 +216,8 @@ checked ones load in this profile. **Add extension…** takes a `.zip`, a `.crx`
   Load an extension only where you need it. **Settings → Folders** shows which profiles load each one and
   deletes it.
 - In Google Chrome and Chromium an extension with the `proxy` permission can switch the proxy off, and one
-  with `privacy` can open WebRTC past it: both show your real IP. The app warns about them. Calls and other
-  WebRTC in the own pages of any extension go past the proxy too, as Chrome limits only sites. ABS lets an
+  with `privacy` can open WebRTC past it: both show your real IP. Calls and other WebRTC in the own pages of any
+  extension go past the proxy too, as Chrome limits only sites. The app warns about all three. ABS lets an
   extension do none of this.
 
 ### Profiles with the same device
@@ -782,8 +783,10 @@ Without a proxy the clock of the container is UTC: set `TZ` to the zone of the s
   `ANTIDETECT_NO_SANDBOX=1`, the image of the app has it.
 - A login by NTLM or Kerberos, as some company networks have it, does not work in profiles. Chrome would tell every
   site that asks for it the name of your computer.
-- On macOS Chrome keeps the system UI language for `Intl`. `navigator.languages` and
-  `Accept-Language` follow the proxy.
+- On macOS Google Chrome and Chromium keep the system UI language for `Intl`. `navigator.languages` and
+  `Accept-Language` follow the proxy, always with `en-US, en` in them. On ABS `Intl` follows the proxy too.
+- A profile from before version 5.1 keeps the languages that sites have seen, `ja-JP, ja, en-US, en` in Japan. On
+  ABS **New fingerprint…** and another device give it those of a new profile.
 - Keep the data folder on a disk of the computer. On a Mac Chrome saves no cookies and no site data on a
   network drive (SMB). One computer at a time opens a profile: a second one says which computer has it
   open, but not on every network drive.
