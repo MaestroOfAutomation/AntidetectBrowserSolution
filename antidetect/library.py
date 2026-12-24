@@ -670,6 +670,7 @@ class LibraryLaunch:
             setting=self.humanize,
             os=platform.value,
             seed=self.plan.profile.seed,
+            languages=self.plan.languages,
         )
 
     def cleanup(self):

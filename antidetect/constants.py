@@ -1,7 +1,8 @@
 import json
 import re
+import sys
 from pathlib import Path
-from string import digits
+from string import ascii_uppercase, digits
 
 import aiohttp
 from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
@@ -22,6 +23,7 @@ from antidetect.structures import (
     InstallKind,
     MacBase,
     MediaNames,
+    ModifierKey,
     Proxy,
     StickyProvider,
     StickyState,
@@ -1902,6 +1904,161 @@ HUMANIZE_NEAREST_JS = (
 )
 # Moves sent before waiting for their answers: a path keeps the rate of a mouse, not of frames.
 HUMANIZE_MAX_PENDING_MOVES = 64
+
+# The layouts of 'windows' are those of Linux too.
+KEYBOARD_LAYOUTS_PATH: Path = Path(__file__).resolve().parent / 'keyboard_layouts.json'
+KEYBOARD_LAYOUT_JS = (
+    '() => navigator.keyboard?.getLayoutMap().then(map => Object.fromEntries(map), () => null) '
+    '?? null'
+)
+# Keys of a row in 'keyboard_layouts.json'.
+KEYBOARD_CODES: tuple[str, ...] = (
+    'Backquote',
+    *(f'Digit{digit}' for digit in '1234567890'),
+    'Minus',
+    'Equal',
+    *(f'Key{letter}' for letter in 'QWERTYUIOP'),
+    'BracketLeft',
+    'BracketRight',
+    'Backslash',
+    *(f'Key{letter}' for letter in 'ASDFGHJKL'),
+    'Semicolon',
+    'Quote',
+    'IntlBackslash',
+    *(f'Key{letter}' for letter in 'ZXCVBNM'),
+    'Comma',
+    'Period',
+    'Slash',
+    'IntlRo',
+)
+KEYCODE_BY_CODE: dict[str, int] = {
+    **{f'Key{letter}': ord(letter) for letter in ascii_uppercase},
+    **{f'Digit{digit}': ord(digit) for digit in digits},
+    'Space': 32,
+    'Semicolon': 186,
+    'Equal': 187,
+    'Comma': 188,
+    'Minus': 189,
+    'Period': 190,
+    'Slash': 191,
+    'Backquote': 192,
+    'IntlRo': 193,
+    'BracketLeft': 219,
+    'Backslash': 220,
+    'BracketRight': 221,
+    'Quote': 222,
+    'IntlBackslash': 226,
+}
+# Chrome on macOS takes the key code of a character: 'ü' of the key '[' has 219, its '.' has 190.
+MAC_KEYCODE_BY_CHAR: dict[str, int] = {
+    char: keycode
+    for chars, keycode in (
+        *((letter + letter.lower(), ord(letter)) for letter in ascii_uppercase),
+        (';:', 186),
+        ('=+', 187),
+        (',<', 188),
+        ('-_', 189),
+        ('.>', 190),
+        ('/?', 191),
+        ('`~', 192),
+        ('[{', 219),
+        ('\\|', 220),
+        (']}', 221),
+        ('\'"', 222),
+    )
+    for char in chars
+}
+# Chrome on macOS has this key code for the keys of a composition: '´' and then 'e'.
+COMPOSITION_KEYCODE = 229
+KEYBOARD_BY_LANGUAGE: dict[str, str] = {
+    'bs': 'hr',
+    'de-LI': 'de-CH',
+    'en': 'en-US',
+    'en-IE': 'en-GB',
+    'fi': 'sv',
+    'nn': 'nb',
+    'no': 'nb',
+    'sl': 'hr',
+    **{
+        f'es-{country}': 'es-419'
+        for country in (
+            'AR', 'BO', 'CL', 'CO', 'CR', 'CU', 'DO', 'EC', 'GT', 'HN', 'MX', 'NI', 'PA', 'PE',
+            'PR', 'PY', 'SV', 'US', 'UY', 'VE',
+        )
+    },
+}
+KEY_SHIFT = 1
+# 'Option' on macOS.
+KEY_ALTGR = 2
+KEY_LEVELS = range(4)
+# Dead or not and the level: people type 'ê' in France with '^' and 'e', in Poland 'ą' with AltGr.
+TYPING_ORDER: tuple[tuple[bool, int], ...] = (
+    (False, 0),
+    (False, KEY_SHIFT),
+    (True, 0),
+    (False, KEY_ALTGR),
+    (True, KEY_SHIFT),
+    (True, KEY_ALTGR),
+    (False, KEY_SHIFT | KEY_ALTGR),
+    (True, KEY_SHIFT | KEY_ALTGR),
+)
+# 'modifiers' of the key events of the devtools protocol.
+ALT_MODIFIER = 1
+CONTROL_MODIFIER = 2
+META_MODIFIER = 4
+SHIFT_MODIFIER = 8
+MODIFIER_BY_KEY: dict[str, int] = {
+    'ControlOrMeta': (
+        META_MODIFIER
+        if sys.platform == 'darwin'
+        else CONTROL_MODIFIER
+    ),
+    **{
+        f'{key}{side}': modifier
+        for key, modifier in (
+            ('Alt', ALT_MODIFIER),
+            ('Control', CONTROL_MODIFIER),
+            ('Meta', META_MODIFIER),
+            ('Shift', SHIFT_MODIFIER),
+        )
+        for side in ('', 'Left', 'Right')
+    },
+}
+# Chrome on a Mac edits by the commands of a key event, patchright knows them by the US keys.
+MAC_COMMANDS_BY_SHORTCUT: dict[tuple[int, str], list[str]] = {
+    (META_MODIFIER, 'a'): ['selectAll'],
+    (META_MODIFIER, 'z'): ['undo'],
+    (META_MODIFIER | SHIFT_MODIFIER, 'z'): ['redo'],
+}
+SHIFT_KEY: ModifierKey = ModifierKey(key='Shift', code='ShiftLeft', keycode=16, location=1)
+ALT_KEY: ModifierKey = ModifierKey(key='Alt', code='AltLeft', keycode=18, location=1)
+# Windows presses Ctrl by itself with AltGr, and Chrome has neither in the events of a character.
+ALTGR_KEYS_BY_OS: dict[str, tuple[ModifierKey, ...]] = {
+    'windows': (
+        ModifierKey(
+            key='Control',
+            code='ControlLeft',
+            keycode=17,
+            location=1,
+            down_modifiers=CONTROL_MODIFIER,
+            up_modifiers=ALT_MODIFIER,
+        ),
+        ModifierKey(
+            key='AltGraph',
+            code='AltRight',
+            keycode=18,
+            location=2,
+            down_modifiers=CONTROL_MODIFIER | ALT_MODIFIER,
+        ),
+    ),
+    'linux': (ModifierKey(key='AltGraph', code='AltRight', keycode=225, location=2),),
+    'macos': (ALT_KEY,),
+}
+# One insertion for a flag, a letter with its marks or an emoji like '1', U+FE0F and U+20E3.
+INSERTED_SIGN_PATTERN = re.compile(
+    r'.(?:[\u0300-\u036f\ufe0f\u20e3\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f]|\u200d.?)*'
+    r'|[\U0001f1e6-\U0001f1ff]{2}',
+)
 
 # Identity for an HTTP client: curl_cffi target and the navigator values of the headers.
 HTTP_IDENTITY_IMPERSONATE = 'chrome'

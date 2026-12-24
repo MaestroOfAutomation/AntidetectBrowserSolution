@@ -4,7 +4,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -723,3 +723,13 @@ def test_start_settles_device_table(tmp_path: Path, host_mac: Callable, abs_vers
     assert store.get_profile('work').device_table == table
     assert store.get_profile('work').seed == target.profile.seed
     assert store.get_profile('work').last_started_headless
+
+
+def test_humanize_types_on_layouts_of_plan(monkeypatch: pytest.MonkeyPatch):
+    """Раскладки для ввода humanize берёт из языков, с которыми запущен браузер, а не из аргумента language."""
+    attach_humanize = Mock()
+    monkeypatch.setattr('antidetect.library.attach_humanize', attach_humanize)
+    launch = LibraryLaunch(humanize=True)
+    launch.plan = SimpleNamespace(profile=Profile(name='ann'), languages=['de-DE', 'de'])
+    launch.attach_humanize(context=None)
+    assert attach_humanize.call_args.kwargs['languages'] == ['de-DE', 'de']

@@ -25,13 +25,16 @@ from collections.abc import Callable, Coroutine, Generator
 from functools import partial, wraps
 from typing import Any, Protocol
 
+from loguru import logger
 from patchright._impl._api_structures import FloatRect
 from patchright._impl._errors import (
     Error as PlaywrightError,
     TimeoutError as PlaywrightTimeoutError,
 )
+from pydantic import JsonValue
 
 from antidetect.constants import (
+    FOCUS_CHECK_TIMEOUT_S,
     HUMANIZE_CHANNELS,
     HUMANIZE_FRAME_ORIGIN_JS,
     HUMANIZE_MAX_PENDING_MOVES,
@@ -39,9 +42,13 @@ from antidetect.constants import (
     HUMANIZE_NEAREST_JS,
     HUMANIZE_PICKER_TYPES,
     HUMANIZE_VIEWPORT_JS,
+    KEYBOARD_LAYOUT_JS,
+    MODIFIER_BY_KEY,
 )
 from antidetect.focus import front, wait_for_paint
+from antidetect.keyboard import ProfileKeyboard, TypedText
 from antidetect.page_world import is_retried
+from antidetect.structures import KeyStroke
 
 Flow = Generator[Any, Any, Any]
 HumanizeSetting = bool | dict[str, Any] | None
@@ -156,7 +163,9 @@ class PageHost:
         self.timeout: float | None = None
         self.pending: list[asyncio.Future] = []
         self.held_keys: list[str] = []
+        self.held_strokes: dict[str, dict[str, JsonValue]] = {}
         self.listener: MouseListener | None = None
+        self.session: Any = None
 
     async def drain(self):
         """
@@ -236,12 +245,48 @@ class PageHost:
         """
         while self.held_keys:
             await self.keyboard.up(self.held_keys.pop())
+        for params in reversed(list(self.held_strokes.values())):
+            await self.send_key({
+                name: params[name]
+                for name in ('key', 'code', 'windowsVirtualKeyCode')
+            } | {'type': 'keyUp'})
 
     async def insert_text(self, text: str):
         """
         Insert text that no key types.
         """
         await self.keyboard.insert_text(text)
+
+    async def send(self, method: str, params: dict[str, JsonValue]):
+        """
+        Send an event that patchright has no method for, through a protocol session of its own.
+        """
+        if self.session is None:
+            self.session = await self.page.context.new_cdp_session(self.page)
+        await self.session.send(method, params)
+
+    async def send_key(self, params: dict[str, JsonValue]):
+        """
+        Send an event of a key by its place on the keyboard.
+        """
+        code: str = params['code']
+        if params['type'] == 'keyUp':
+            self.held_strokes.pop(code, None)
+        elif params['type'] != 'char':
+            self.held_strokes[code] = params
+        await self.send('Input.dispatchKeyEvent', params)
+
+    async def read_keyboard(self) -> dict[str, str] | None:
+        """
+        Read the keyboard layout that the browser names to sites, None on a page without the API.
+        """
+        try:
+            async with asyncio.timeout(FOCUS_CHECK_TIMEOUT_S):
+                return await self.page.evaluate(KEYBOARD_LAYOUT_JS)
+
+        except (PlaywrightError, TimeoutError) as error:
+            logger.debug('Could not read the keyboard layout', error=str(error))
+            return None
 
     async def evaluate(self, target: Any, fn: str, arg: Any) -> Any:
         """
@@ -307,13 +352,22 @@ class PageHumanizer:
     The myuri actions of one page and the flows of the wrapped methods.
     """
 
-    def __init__(self, page: Any, options: HumanizeOptions, os: str, rng: Any, is_async: bool):
+    def __init__(
+        self,
+        page: Any,
+        options: HumanizeOptions,
+        keyboard: ProfileKeyboard,
+        rng: Any,
+        is_async: bool,
+    ):
         from myuri import Actions
 
         self.options: HumanizeOptions = options
+        self.keyboard: ProfileKeyboard = keyboard
         self.is_async: bool = is_async
         self.host: PageHost = PageHost(page)
-        parts: dict[str, Callable] = {}
+        self.script_keys: set[str] = set()
+        parts: dict[str, Callable] = {'type': self._type, 'key': self._press_key}
         if not options.channels['mouse']:
             parts['move'] = self._jump
         if not options.channels['scroll']:
@@ -321,7 +375,7 @@ class PageHumanizer:
         self.actions: Any = Actions(
             self.host,
             rng,
-            os=os,
+            os=keyboard.os,
             settings=options.settings,
             asynchronous=True,
             parts=parts,
@@ -343,6 +397,121 @@ class PageHumanizer:
     @staticmethod
     def _scroll_into_view(host: PageHost, target: Any, **_: Any) -> Any:
         return target.scroll_into_view_if_needed(timeout=host.timeout)
+
+    async def _meet_keyboard(self):
+        """
+        Learn the layout of the browser from the first page that tells it.
+        """
+        if self.keyboard.is_met:
+            return
+
+        char_by_code: dict[str, str] | None = await self.host.read_keyboard()
+        if char_by_code:
+            self.keyboard.meet(char_by_code)
+
+    async def _type(
+        self,
+        host: PageHost,
+        text: str,
+        default: Callable[[], Coroutine],
+        rng: Any,
+        **_: Any,
+    ):
+        """
+        Type a text with the keys of the layouts of the profile.
+        """
+        from myuri import plan_type
+
+        await self._meet_keyboard()
+        if self.script_keys or self.keyboard.is_typed_as_us(text):
+            await default()
+            return
+
+        typing: Any = self.actions.settings.typing
+        typed_text: TypedText = TypedText(
+            host=host,
+            keyboard=self.keyboard,
+            rng=rng,
+        )
+        typed_text.lay_out(
+            plan_type(
+                text,
+                rng,
+                os=self.keyboard.os,
+                wpm=typing.wpm,
+                mistake_multiplier=typing.mistake_multiplier,
+                pauses=typing.pauses,
+            ),
+        )
+        await typed_text.play()
+
+    async def _press_key(
+        self,
+        host: PageHost,
+        key: str,
+        default: Callable[[], Coroutine],
+        rng: Any,
+        **_: Any,
+    ):
+        """
+        Press a key or a chord, a letter of it where the layout of the profile has that letter.
+        """
+        from myuri import plan_press
+
+        *names, letter = [key] if len(key) == 1 else key.split('+')
+        if len(letter) != 1 or set(names) - MODIFIER_BY_KEY.keys():
+            await default()
+            return
+
+        modifiers: set[int] = {
+            MODIFIER_BY_KEY[name]
+            for name in (*names, *self.script_keys)
+            if name in MODIFIER_BY_KEY
+        }
+        if not modifiers:
+            await self._type(host, key, default=default, rng=rng)
+            return
+
+        await self._meet_keyboard()
+        stroke: KeyStroke | None = self.keyboard.find_moved_letter(letter)
+        if not stroke:
+            await default()
+            return
+
+        typing: Any = self.actions.settings.typing
+        typed_text: TypedText = TypedText(
+            host=host,
+            keyboard=self.keyboard,
+            rng=rng,
+        )
+        typed_text.lay_out_chord(
+            steps=plan_press(
+                key,
+                rng,
+                os=self.keyboard.os,
+                wpm=typing.wpm,
+                pauses=typing.pauses,
+            ),
+            stroke=stroke,
+            modifiers=sum(modifiers),
+        )
+        await typed_text.play()
+
+    def hold_key(self, original: Callable, key: str) -> Any:
+        """
+        Press a key for a script and keep its name, a chord can start with it.
+        """
+        self.script_keys.add(key)
+
+        return original(key)
+
+    def release_key(self, original: Callable, key: str) -> Any:
+        """
+        Release a key for a script.
+        """
+        self.script_keys.discard(key)
+
+        return original(key)
 
     def run(self, owner: Any, flow: Flow) -> Any:
         """
@@ -512,7 +681,7 @@ class Humanizer:
     Humanize on every page of a browser context, the pages opened later too.
     """
 
-    def __init__(self, options: HumanizeOptions, os: str):
+    def __init__(self, options: HumanizeOptions, os: str, languages: list[str]):
         try:
             from myuri import make_rng
 
@@ -520,7 +689,10 @@ class Humanizer:
             raise ImportError(HUMANIZE_MISSING_HINT) from error
 
         self.options: HumanizeOptions = options
-        self.os: str = os
+        self.keyboard: ProfileKeyboard = ProfileKeyboard(
+            os=os,
+            languages=languages,
+        )
         # One stream for every page, so two pages never replay the same draws.
         self.rng: Any = make_rng(options.seed)
 
@@ -543,7 +715,7 @@ class Humanizer:
         humanizer: PageHumanizer = PageHumanizer(
             page=page,
             options=self.options,
-            os=self.os,
+            keyboard=self.keyboard,
             rng=self.rng,
             is_async=is_async,
         )
@@ -600,6 +772,8 @@ class Humanizer:
             lambda text, delay=None: actions.type(text),
         )
         keyboard.press = driven('keyboard', raw_press, lambda key, delay=None: actions.key(key))
+        keyboard.down = partial(humanizer.hold_key, keyboard.down)
+        keyboard.up = partial(humanizer.release_key, keyboard.up)
 
     @staticmethod
     def _route_selector(owner: Any, name: str) -> Callable:
@@ -739,11 +913,18 @@ def listen_to_mouse(page: Any, listener: MouseListener | None):
     humanizer.host.listener = listener
 
 
-def attach_humanize(context: Any, setting: HumanizeSetting, os: str, seed: int):
+def attach_humanize(
+    context: Any,
+    setting: HumanizeSetting,
+    os: str,
+    seed: int,
+    languages: list[str],
+):
     """
     Turn humanize on for a browser context of patchright: myuri drives its input.
     """
     if not HumanizeOptions.is_enabled(setting):
         return
 
-    Humanizer(HumanizeOptions(setting, seed), os).attach(context)
+    options: HumanizeOptions = HumanizeOptions(setting=setting, seed=seed)
+    Humanizer(options=options, os=os, languages=languages).attach(context)

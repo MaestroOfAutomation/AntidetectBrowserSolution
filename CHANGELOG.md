@@ -45,6 +45,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - With `humanize` a click or a text that a script or **Stop** cancelled left its button or key pressed: with Ctrl held
   the next text did not get into the field, with the button held the mouse dragged things.
 - With `humanize` a click goes on when the page moves to another address while the mouse is on its way.
+- AI automation and `humanize=True` typed on a US keyboard in every profile, and letters such as "é", "ü" or "я" came
+  without a key: a site could tell that from a person. Now each letter comes with its key on the layout that the
+  profile names to sites, shortcuts too. A letter that this layout lacks comes from a second one, and on Windows the page
+  sees the Alt+Shift of a person who has two. Emoji and Chinese are inserted, as from the panel of the system.
 - When a run of AI automation could not be saved, on a full disk for example, its browser without a window stayed open.
 - On a Linux server without the libraries of Chrome the error names the command that installs them.
 - On a system that is too old for the Playwright driver the error names the systems that it needs.

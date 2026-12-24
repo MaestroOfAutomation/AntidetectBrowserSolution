@@ -1564,6 +1564,49 @@ class LaunchPlan(NamedTuple):
     client_hints: ClientHints | None = None
 
 
+class KeyboardTable(BaseModel):
+    """
+    Keyboard layout of `keyboard_layouts.json`, one row for each level of its keys.
+
+    A combining mark in a row is a dead key: `dead` has its own sign and the letters of the mark.
+    """
+    rows: list[str]
+    dead: dict[str, str] = {}
+    keycodes: dict[str, int] = {}
+
+
+class KeyStroke(NamedTuple):
+    """
+    Key of a layout with its modifiers: 'KeyZ', KEY_SHIFT, 'Y' and 89 on a German one.
+    """
+    code: str
+    level: int
+    char: str
+    keycode: int
+
+
+@dataclass
+class PlannedKey:
+    """
+    Key of a plan of myuri, a character or a name: 'a', 'é', 'Enter'.
+    """
+    key: str
+    at_ms: float
+    hold_ms: float
+
+
+class ModifierKey(NamedTuple):
+    """
+    Modifier key as Chrome names it, with the modifiers that only its own events have.
+    """
+    key: str
+    code: str
+    keycode: int
+    location: int
+    down_modifiers: int = 0
+    up_modifiers: int = 0
+
+
 class UpdatePlan(TypedDict):
     """
     What the updater runs after the GUI quits: the update, then the start of the GUI.

@@ -6,7 +6,10 @@ import pytest
 from patchright._impl._errors import Error as PlaywrightError
 
 from antidetect.humanize import HumanizeOptions, PageHost, PageHumanizer, _to_impl_params
+from antidetect.keyboard import ProfileKeyboard
 from antidetect.library import LibraryLaunch
+
+FRENCH_KEYS = {'KeyQ': 'a', 'KeyA': 'q', 'KeyW': 'z', 'KeyZ': 'w', 'Semicolon': 'm', 'Comma': ';'}
 
 
 def test_true_turns_every_channel_on():
@@ -91,7 +94,7 @@ async def test_click_tries_again(is_redirect: bool):
     humanizer = PageHumanizer(
         page=SimpleNamespace(_impl_obj=events),
         options=HumanizeOptions(setting=True, seed=1),
-        os='windows',
+        keyboard=ProfileKeyboard(os='windows', languages=['en-US']),
         rng=myuri.make_rng(1),
         is_async=True,
     )
@@ -132,14 +135,19 @@ async def test_cancelled_click_releases_button():
     ]
 
 
-def make_keyboard_humanizer(events: AsyncMock, settings: dict | None = None) -> PageHumanizer:
+def make_keyboard_humanizer(
+    events: AsyncMock,
+    settings: dict | None = None,
+    char_by_code: dict[str, str] | None = None,
+) -> PageHumanizer:
     """Страница, у которой myuri ведёт только клавиатуру, все вызовы видны в events."""
     myuri = pytest.importorskip('myuri')
+    events.evaluate.return_value = char_by_code
 
     return PageHumanizer(
         page=SimpleNamespace(_impl_obj=events),
         options=HumanizeOptions({'mouse': False, 'scroll': False, 'settings': settings}, seed=1),
-        os='windows',
+        keyboard=ProfileKeyboard(os='windows', languages=['en-US']),
         rng=myuri.make_rng(1),
         is_async=True,
     )
@@ -152,7 +160,7 @@ async def test_first_key_waits_for_paint(monkeypatch: pytest.MonkeyPatch):
     humanizer = make_keyboard_humanizer(events)
     await humanizer.run(owner=None, flow=humanizer.actions.key('n'))
     names = [name for name, *_ in events.mock_calls]
-    assert names == ['wait_for_paint', 'keyboard.down', 'keyboard.up']
+    assert names == ['wait_for_paint', 'evaluate', 'keyboard.down', 'keyboard.up']
 
 
 async def test_cancelled_keys_are_released():
@@ -204,3 +212,103 @@ async def test_typing_has_no_misprints(typing: dict, has_misprints: bool):
     pressed = [args[0] for name, args, _ in events.mock_calls if name == 'keyboard.down']
     assert ('Backspace' in pressed) is has_misprints
     assert has_misprints or ''.join(pressed).replace(' ', '') == text.replace(' ', '')
+
+
+def list_own_keys(events: AsyncMock) -> list[tuple[str, str, str, int]]:
+    """События клавиш, которые humanize послал сам, мимо patchright."""
+    return [
+        (params['type'], params['code'], params['key'], params.get('modifiers'))
+        for method, params in (sent.args for sent in events.context.new_cdp_session.return_value.send.mock_calls)
+        if method == 'Input.dispatchKeyEvent'
+    ]
+
+
+async def test_text_on_layout_of_page():
+    """Браузер называет сайтам французскую раскладку: «a» приходит с KeyQ, а не с KeyA."""
+    events = AsyncMock(_parent=None)
+    humanizer = make_keyboard_humanizer(events, char_by_code=FRENCH_KEYS)
+    await humanizer.run(owner=None, flow=humanizer.actions.type('aze'))
+    await humanizer.run(owner=None, flow=humanizer.actions.key('m'))
+    downs = [event for event in list_own_keys(events) if event[0] == 'keyDown']
+    assert downs == [
+        ('keyDown', 'KeyQ', 'a', 0),
+        ('keyDown', 'KeyW', 'z', 0),
+        ('keyDown', 'KeyE', 'e', 0),
+        ('keyDown', 'Semicolon', 'm', 0),
+    ]
+    events.keyboard.down.assert_not_called()
+    events.context.new_cdp_session.assert_awaited_once()
+    events.evaluate.assert_awaited_once()
+
+
+async def test_shortcut_on_layout_of_page():
+    """Ctrl+A во Франции это KeyQ. Буква, отпущенная после Ctrl, приходит без ctrlKey."""
+    events = AsyncMock(_parent=None)
+    humanizer = make_keyboard_humanizer(events, char_by_code=FRENCH_KEYS)
+    for _ in range(8):
+        await humanizer.run(owner=None, flow=humanizer.actions.key('Control+a'))
+    order = [
+        ('keyUp', 'Control') if name == 'keyboard.up' else (args[1]['type'], args[1]['code'], args[1]['modifiers'])
+        for name, args, _ in events.mock_calls
+        if name in ('keyboard.up', 'context.new_cdp_session().send')
+    ]
+    shortcuts = [order[index:index + 3] for index in range(0, len(order), 3)]
+    late, early = ('keyUp', 'KeyQ', 0), ('keyUp', 'KeyQ', 2)
+    assert {tuple(shortcut) for shortcut in shortcuts} == {
+        (('keyDown', 'KeyQ', 2), ('keyUp', 'Control'), late),
+        (('keyDown', 'KeyQ', 2), early, ('keyUp', 'Control')),
+    }
+
+
+async def test_shortcut_of_macos_edits_text(monkeypatch: pytest.MonkeyPatch):
+    """Chrome на Маке выделяет текст по команде события, одной клавиши Cmd+A ему мало."""
+    monkeypatch.setattr('antidetect.keyboard.sys.platform', 'darwin')
+    events = AsyncMock(_parent=None)
+    humanizer = make_keyboard_humanizer(events, char_by_code=FRENCH_KEYS)
+    await humanizer.run(owner=None, flow=humanizer.actions.key('Meta+a'))
+    sent = [call.args[1] for call in events.context.new_cdp_session.return_value.send.mock_calls]
+    assert [(params['type'], params['commands']) for params in sent] == [
+        ('keyDown', ['selectAll']),
+        ('keyUp', []),
+    ]
+
+
+@pytest.mark.parametrize(('text', 'held_key'), [('hello', None), ('aze', 'Shift')])
+async def test_text_left_to_patchright(text: str, held_key: str | None):
+    """Буквы на тех же местах, что в США, и текст под зажатой клавишей печатает сам patchright."""
+    events = AsyncMock(_parent=None)
+    humanizer = make_keyboard_humanizer(events, char_by_code=FRENCH_KEYS if held_key else {'KeyA': 'a'})
+    if held_key:
+        await humanizer.hold_key(events.keyboard.down, key=held_key)
+    await humanizer.run(owner=None, flow=humanizer.actions.type(text))
+    pressed = [down.args[0] for down in events.keyboard.down.mock_calls if down.args]
+    assert ''.join(pressed[-len(text):]) == text
+    events.context.new_cdp_session.assert_not_called()
+
+
+async def test_cancelled_text_releases_keys_of_layout():
+    """Текст отменили на «A» французской раскладки: страница слышит, что обе её клавиши отпущены."""
+    events = AsyncMock(_parent=None)
+    session = events.context.new_cdp_session.return_value
+    session.send.side_effect = [None, asyncio.CancelledError, None, None]
+    humanizer = make_keyboard_humanizer(events, char_by_code=FRENCH_KEYS)
+    with pytest.raises(asyncio.CancelledError):
+        await humanizer.run(owner=None, flow=humanizer.actions.type('A'))
+    assert [event[:2] for event in list_own_keys(events)] == [
+        ('rawKeyDown', 'ShiftLeft'),
+        ('keyDown', 'KeyQ'),
+        ('keyUp', 'KeyQ'),
+        ('keyUp', 'ShiftLeft'),
+    ]
+
+
+async def test_page_without_keyboard_api():
+    """На http navigator.keyboard нет: раскладку подсказывает язык профиля, следующая страница спрошена снова."""
+    events = AsyncMock(_parent=None)
+    humanizer = make_keyboard_humanizer(events)
+    humanizer.keyboard = ProfileKeyboard(os='windows', languages=['de-DE', 'en-US'])
+    for _ in range(2):
+        await humanizer.run(owner=None, flow=humanizer.actions.type('z'))
+    downs = [event for event in list_own_keys(events) if event[0] == 'keyDown']
+    assert downs == [('keyDown', 'KeyY', 'z', 0)] * 2
+    assert events.evaluate.await_count == 2

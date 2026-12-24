@@ -743,6 +743,7 @@ class AiService:
             setting=True,
             os=ChromeSetup.determine_platform(session.profile).value,
             seed=session.profile.seed,
+            languages=session.plan.languages,
         )
 
         return session

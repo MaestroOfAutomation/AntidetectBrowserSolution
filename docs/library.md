@@ -85,6 +85,10 @@ device and from the seed of the profile. ABS gives each event the shape of a rea
 faster than the screen merge into one per frame, a press has the pressure of a mouse, a wheel turn
 counts notches.
 
+The keys are those of the layout that the browser names to sites: a German profile types `z` with the key
+`KeyY`, a French one `Ctrl+A` with `KeyQ`. A letter that the layout lacks comes from a second one, and on Windows
+the page sees its Alt+Shift. Emoji and Chinese are inserted without keys.
+
 Typing makes no typos. `humanize={'settings': {'typing': {'mistake_multiplier': 1}}}` adds them, each with a
 Backspace after it. A field that takes only digits drops the wrong letter, and the Backspace deletes a digit then.
 
