@@ -1922,6 +1922,7 @@ DEVICE_TABLE: int = 6
 AXES_TABLE: int = 4
 LANGUAGES_TABLE: int = 5
 LINUX_PANEL_TABLE: int = 6
+MAC_MEDIA_TABLE: int = 6
 # The first table of the profiles that have each value of the key "revision" of abs.
 TABLE_BY_REVISION: dict[int, int] = {2: 5, 3: 6}
 # DEVICE_TABLE is lower: 'device_table' of a profile does not reach it yet.

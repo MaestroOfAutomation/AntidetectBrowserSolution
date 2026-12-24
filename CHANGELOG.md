@@ -37,6 +37,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   `<canvas>` on the page. It needs ABS 159.0.8154.113-7.
 - The whole screen of a Linux profile was free, as on a server. A new one has the panel of Linux Mint at the bottom, 40
   pixels. It needs ABS 159.0.8154.113-7.
+- A new macOS profile of ABS on Linux, in Docker and on a Windows PC names the camera, the microphone and the speakers of
+  its Mac. On a server `navigator.mediaDevices.enumerateDevices()` was empty, which no MacBook says.
 - AI automation: with two apps on one data folder, such as on ports 8188 and 8189, a task with a schedule started in both,
   and the second app gave back the number of 5sim that a run of the first one waited on.
 - A profile or a proxy that a script makes, changes or deletes over the local API shows in the open window at once. It

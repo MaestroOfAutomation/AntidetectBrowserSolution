@@ -39,6 +39,7 @@ from antidetect.constants import (
     MAC_EXTERNAL_DISPLAYS,
     MAC_GPU_FAMILIES,
     MAC_GPU_RENDERER,
+    MAC_MEDIA_TABLE,
     MAC_MENU_BARS_BY_VERSION,
     MAC_PANEL_LABEL,
     MAC_RELEASE_LAG_WEIGHTS,
@@ -1703,6 +1704,10 @@ class DeviceCatalog:
                 platform=platform,
                 seed=profile.seed,
             )
+        # A server has no devices, and enumerateDevices() of a MacBook is never empty.
+        is_mac: bool = platform is FingerprintPlatform.MACOS
+        if is_mac and profile.device_table >= MAC_MEDIA_TABLE:
+            keys['media_devices'] = self._generate_mac_media_names(preset)
         # A site sees the fonts, the taskbar and the version of this Windows under a claimed PC.
         version: str | None = None
         if not self.is_own_pc(platform):
