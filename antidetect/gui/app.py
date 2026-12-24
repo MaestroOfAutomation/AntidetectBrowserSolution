@@ -375,10 +375,19 @@ class GuiShell:
                 context=ui.context.client,
             )
 
+    def _show_theme(self):
+        """
+        Show the saved theme, another tab can have changed it.
+        """
+        theme: GuiTheme = self.store.settings.theme
+        self.dark.set_value(DARK_MODE_BY_THEME[theme])
+        self.theme_item.show_title(THEME_TITLE_BY_NAME[theme])
+
     def _show_state(self):
         """
-        Show the number of running profiles, the runs that need the person and the new version.
+        Show the theme, the running profiles, the runs that need the person and the new version.
         """
+        self._show_theme()
         running_count: int = self._count_running()
         self.running_label.set_text(f'{running_count} running' if running_count else '')
         asking_count: int = self.run_news.count()
@@ -423,8 +432,7 @@ class GuiShell:
             (themes.index(self.store.settings.theme) + 1) % len(themes)
         ]
         self.store.update_settings({'theme': theme})
-        self.dark.set_value(DARK_MODE_BY_THEME[theme])
-        self.theme_item.show_title(THEME_TITLE_BY_NAME[theme])
+        self._show_theme()
 
     def _add_sidebar(self):
         """

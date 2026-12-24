@@ -27,6 +27,7 @@ from antidetect.structures import (
     ExitState,
     Profile,
     ProfileStatus,
+    ProxyEntry,
 )
 
 DOWNLOAD_ERRORS: tuple[type[Exception], ...] = (
@@ -51,6 +52,8 @@ class GuiState:
         self.log_lines: list[str] = []
         self.log_count: int = 0
         self.checking_proxy_ids: set[str] = set()
+        self.proxy_checks: list[asyncio.Task[list[ProxyEntry | None]]] = []
+        self.proxy_check_total: int = 0
         self.checking_profile_ids: set[str] = set()
         self.child_check_by_proxy: dict[str, asyncio.Task[None]] = {}
         self.queued_profile_ids: set[str] = set()

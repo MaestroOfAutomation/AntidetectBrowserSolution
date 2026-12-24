@@ -277,6 +277,29 @@ async def test_second_check_all_does_nothing(state: GuiState, page: ProxiesPage,
     assert not toasts
 
 
+async def test_check_all_stops_from_another_tab(
+    state: GuiState, page: ProxiesPage, monkeypatch: pytest.MonkeyPatch,
+):
+    """«Check all» идёт в одной вкладке: вторая видит его ход, и её Stop останавливает проверку."""
+    for number in range(7, 9):
+        add_proxy(state, f'203.0.113.{number}:8080:bob:secret')
+
+    async def check_proxy(proxy_id: str):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(state.manager, 'check_proxy', check_proxy)
+    check = asyncio.create_task(ProxiesPage(state)._check_all())
+    await asyncio.sleep(0)
+    page.refresh()
+    assert page.stop_button.visible
+    assert page.stop_button.text == 'Stop, 0 of 2 checked'
+    page._stop_check()
+    await check
+    page.refresh()
+    assert page.check_button.visible
+    assert not state.checking_proxy_ids
+
+
 async def test_proxies_added_during_check_are_checked(
     state: GuiState, page: ProxiesPage, monkeypatch: pytest.MonkeyPatch,
 ):
