@@ -1317,7 +1317,7 @@ async def test_last_letters_of_task_are_saved(state: GuiState):
 
 
 async def test_full_disk_does_not_stop_quit(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """Диск полон: задача не записалась, а приложение всё равно закрывается."""
+    """Диск полон: задача не записалась, а приложение закрывается и помнит только открытые вкладки."""
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
@@ -1325,7 +1325,10 @@ async def test_full_disk_does_not_stop_quit(state: GuiState, monkeypatch: pytest
             page.form.prompt_input.set_value('Buy milk')
             monkeypatch.setattr(state.ai, 'save_form', Mock(side_effect=OSError(28, 'No space')))
             state.save_forms()
+            page.form.prompt_input.set_value('Buy milk and tea')
+            user.client.delete()
     assert not state.ai.task_by_id
+    assert not state.task_saves
 
 
 async def test_step_shows_no_advice_for_model(state: GuiState):

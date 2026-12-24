@@ -411,12 +411,23 @@ class GuiState:
             autosave.flush()
             self.autosaves.remove(autosave)
 
+    @staticmethod
+    def _save_task(save_task: Callable[[], None]):
+        """
+        Save the last edits of an AI task, a full disk stops nothing else.
+        """
+        try:
+            save_task()
+
+        except OSError as error:
+            logger.error('AI task not saved', error=str(error))
+
     def forget_task_form(self, save_task: Callable[[], None]):
         """
-        Save the last edits of an AI task whose tab was closed and forget its form.
+        Forget the form of an AI task whose tab was closed and save its last edits.
         """
-        save_task()
         self.task_saves.remove(save_task)
+        self._save_task(save_task)
 
     def save_forms(self):
         """
@@ -425,11 +436,7 @@ class GuiState:
         for autosave in list(self.autosaves):
             autosave.flush()
         for save_task in self.task_saves:
-            try:
-                save_task()
-
-            except OSError as error:
-                logger.error('AI task not saved', error=str(error))
+            self._save_task(save_task)
 
     def on_profile_event(self, event: ProfileEvent):
         """
