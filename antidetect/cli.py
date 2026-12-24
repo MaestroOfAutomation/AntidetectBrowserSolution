@@ -19,6 +19,7 @@ from antidetect.constants import (
     APP_TITLE,
     BOUND_LOGINS_TEXT,
     BROWSERS_PATH_ENV,
+    CLOSED_DATA_TEXT,
     CONTAINER_MARK_PATHS,
     GUI_LOG_FILE,
     LEFT_OUT_COOKIES_TEXT,
@@ -873,7 +874,16 @@ class Cli:
         )
         logger.enable('antidetect')
         arguments: argparse.Namespace = self._generate_parser().parse_args(argv)
-        self.manager = ProfileManager(arguments.data)
+        try:
+            self.manager = ProfileManager(arguments.data)
+
+        except OSError as error:
+            error_text: str = str(error)
+            if isinstance(error, PermissionError):
+                error_text = CLOSED_DATA_TEXT.format(error=error)
+            self.write_error(error_text)
+            raise SystemExit(1) from error
+
         for profile in self.manager.converted_profiles:
             self.write_note(f'Converted 1.x profile {profile.name}')
         try:

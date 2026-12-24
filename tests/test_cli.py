@@ -7,6 +7,7 @@ import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from loguru import logger
@@ -103,6 +104,33 @@ def test_created_profile_takes_default_browser(monkeypatch: pytest.MonkeyPatch, 
         abs_state(has_abs=has_abs)
         run_cli(monkeypatch, tmp_path / browser, 'create', 'Shop')
         assert f' {browser} ' in run_cli(monkeypatch, tmp_path / browser, 'list')
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='в Windows chmod не закрывает папку от записи')
+def test_closed_data_folder_explained(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture):
+    """
+    `docker compose up` на Linux создаёт docker-data от root, а приложение в образе работает от
+    пользователя 1000. Вместо строк Python команда говорит, как отдать ему папку.
+    """
+    data_path = tmp_path / 'docker-data'
+    data_path.mkdir(mode=0o500)
+    with pytest.raises(SystemExit, match='1'):
+        run_cli(monkeypatch, data_path, 'list')
+    error = capsys.readouterr().err
+    assert error.startswith('error: The data folder does not open')
+    assert str(data_path) in error
+    assert 'sudo chown 1000 docker-data' in error
+
+
+def test_full_disk_has_no_advice_about_owner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture,
+):
+    """Диск полный: команда называет причину, а совет сменить хозяина папки тут не помог бы."""
+    full_disk = Mock(side_effect=OSError(28, 'No space left on device'))
+    monkeypatch.setattr('antidetect.cli.ProfileManager', full_disk)
+    with pytest.raises(SystemExit, match='1'):
+        run_cli(monkeypatch, tmp_path, 'list')
+    assert capsys.readouterr().err == 'error: [Errno 28] No space left on device\n'
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='os.kill ends the process at once on Windows')

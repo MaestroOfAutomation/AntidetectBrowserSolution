@@ -756,7 +756,8 @@ An ABS that the app downloads inside the container goes away with the container,
 
 `docker stop` closes the browsers first: they write their last cookies. One profile opens in one
 container at a time, a second container on the same volume gets an error with the name of the first.
-In a checkout `docker compose up --build` builds the image and keeps profiles in `./docker-data`.
+In a checkout `docker compose up --build` builds the image and keeps profiles in `./docker-data`. On Linux make this
+folder first, Docker would make it for root: `mkdir docker-data && sudo chown 1000 docker-data`.
 
 Each profile has a window on a virtual display of its own, as large as the screen that its sites see. The image
 has ABS, Google Chrome and Chromium. The published image is for amd64: on arm64 build it in a checkout, without ABS.

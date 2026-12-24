@@ -81,6 +81,11 @@ CHECKOUT_DATA_PATH: Path = ROOT_PATH / 'user_data'
 CHECKOUT_EXTENSIONS_PATH: Path = ROOT_PATH / 'extensions'
 HOME_DATA_DIR = '.antidetect-browser-solution'
 DATA_PATH_ENV = 'ANTIDETECT_HOME'
+# Docker on Linux makes the missing './docker-data' of compose.yaml for root.
+CLOSED_DATA_TEXT = (
+    'The data folder does not open: {error}. The user of the app must own it, in Docker that is '
+    '1000: sudo chown 1000 docker-data'
+)
 NO_SANDBOX_ENV = 'ANTIDETECT_NO_SANDBOX'
 DISPLAY_ENVS: tuple[str, ...] = ('DISPLAY', 'WAYLAND_DISPLAY')
 VIRTUAL_SCREEN = '1920x1080x24'
