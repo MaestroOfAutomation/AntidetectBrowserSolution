@@ -199,6 +199,8 @@ latency, and whether the IP belongs to a data center.
 - **New IP** with one click, the cookies stay. A mobile proxy changes its IP with its link.
 - **Your own IP stays hidden.** Host names are looked up at the proxy, WebRTC never shows your address, and a profile does
   not start behind a proxy that has never answered.
+- **HTTP/3, as at home.** Through a SOCKS5 proxy that carries UDP, ABS opens sites over HTTP/3 like Chrome does. Behind
+  other proxies they come over HTTP/2.
 - **The IP is watched** while a profile is open, and the app says when it has changed. A switch stops the pages until you
   agree, it is off at first.
 
