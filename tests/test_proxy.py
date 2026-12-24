@@ -21,6 +21,8 @@ from antidetect.proxy import ProxyFormatError, ProxyParser
         ('bob:1234:proxy.example:8080', 'http://bob:1234@proxy.example:8080'),
         ('bob:123456:1.2.3.4:8080', 'http://bob:123456@1.2.3.4:8080'),
         ('localhost:8080:bob:1234', 'http://bob:1234@localhost:8080'),
+        ('localhost:8080:bob.de:1234', 'http://bob.de:1234@localhost:8080'),
+        ('gateway:8080:bob.de:123456', 'http://bob.de:123456@gateway:8080'),
         ('1.2.3.4:8080:bob.de:1234', 'http://bob.de:1234@1.2.3.4:8080'),
         ('[2001:db8::1]:8080:bob.de:1234', 'http://bob.de:1234@[2001:db8::1]:8080'),
         ('user:pass@1.2.3.4:8080', 'http://user:pass@1.2.3.4:8080'),
