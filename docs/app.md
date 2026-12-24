@@ -411,7 +411,7 @@ the left shows the next start.
 
 ### Start from a script
 
-The button **Start from a script** `</>` above the runs of a task shows the code that starts it, for Python and curl. A
+**Start from a script…** in the menu above the runs of a task shows the code that starts it, for Python and curl. A
 script can also give a task of its own, wait for the result and answer the questions:
 [Python library](library.md#ai-tasks), [API](api.md#let-an-ai-do-a-task). The app has to be open, and such runs show up
 in it as all others do. A script never changes the profiles, the values and the schedule of a task that you have made.

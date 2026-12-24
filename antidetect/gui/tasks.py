@@ -302,27 +302,29 @@ class TasksPage:
             on_confirm=partial(self._delete, task.task_id),
         )
 
-    def _add_delete_menu(self, title: str, on_delete: Callable[[], object]):
+    def _add_task_buttons(
+        self,
+        delete_title: str,
+        on_delete: Callable[[], object],
+    ):
         """
-        Add the button that deletes what is shown, or the whole task.
+        Add the button that shares the task and the menu with its script and what can be deleted.
         """
         task: AiTask = self.service.task_by_id[self.task_id]
-        with Buttons.icon(icon='delete', label='Delete', on_click=None), ui.menu():
-            ui.menu_item(title, on_click=on_delete)
-            ui.menu_item('Delete the task…', on_click=partial(self._ask_delete, task))
-
-    def _add_task_buttons(self):
-        """
-        Add the buttons that share the task and show how a script starts it.
-        """
         Buttons.default('Share…', on_click=self._share)
-        Buttons.icon(
-            icon='code',
-            label='Start from a script',
-            on_click=lambda: self.script_dialog.show(
-                self.service.task_by_id[self.task_id],
-            ),
-        )
+        with Buttons.icon(icon='more_vert', label='More actions'), ui.menu():
+            ui.menu_item(
+                'Start from a script…',
+                on_click=lambda: self.script_dialog.show(
+                    self.service.task_by_id[self.task_id],
+                ),
+            )
+            ui.menu_item(delete_title, on_click=on_delete).classes('bad')
+            delete_item: ui.menu_item = ui.menu_item(
+                'Delete the task…',
+                on_click=partial(self._ask_delete, task),
+            )
+            delete_item.classes('bad')
 
     async def _stop_all(self):
         """
@@ -429,7 +431,6 @@ class TasksPage:
         self.run_select.props('outlined dense options-dense').classes('run-pick')
         PropertySheet.name_control(self.run_select, 'Run')
         self.status_label = ui.label()
-        ui.element('div').classes('space')
 
     def _show_status(self, text: str, look: str):
         """
@@ -568,11 +569,14 @@ class TasksPage:
         """
         with ui.element('div').classes('run-bar'):
             self._add_run_select()
-            self.stop_button = Buttons.default('Stop all', on_click=self._stop_all)
-            self.repeat_button = Buttons.default('', on_click=self._repeat_unsuccessful)
-            Buttons.default('Repeat…', on_click=self._open_repeat)
-            self._add_task_buttons()
-            self._add_delete_menu(title='Delete these runs…', on_delete=self._ask_delete_batch)
+            with ui.element('div').classes('run-tools'):
+                self.stop_button = Buttons.default('Stop all', on_click=self._stop_all)
+                self.repeat_button = Buttons.default('', on_click=self._repeat_unsuccessful)
+                Buttons.default('Repeat…', on_click=self._open_repeat)
+                self._add_task_buttons(
+                    delete_title='Delete these runs…',
+                    on_delete=self._ask_delete_batch,
+                )
 
     def _open_batch(self, batch_id: str):
         """
@@ -622,10 +626,13 @@ class TasksPage:
                     on_click=partial(self._open_batch, self.batch_id),
                 )
             self._add_run_select()
-            self.stop_button = Buttons.default('Stop', on_click=self._stop)
-            Buttons.default('Repeat…', on_click=self._open_repeat)
-            self._add_task_buttons()
-            self._add_delete_menu(title='Delete this run', on_delete=self._delete_run)
+            with ui.element('div').classes('run-tools'):
+                self.stop_button = Buttons.default('Stop', on_click=self._stop)
+                Buttons.default('Repeat…', on_click=self._open_repeat)
+                self._add_task_buttons(
+                    delete_title='Delete this run',
+                    on_delete=self._delete_run,
+                )
 
     def _open_run(self, run_id: str):
         """

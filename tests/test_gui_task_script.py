@@ -3,8 +3,7 @@ import ast
 from pathlib import Path
 
 import pytest
-from nicegui import ui
-from nicegui.testing import user_simulation
+from nicegui.testing import UserInteraction, user_simulation
 
 from antidetect.ai.structures import AiRun, AiTask, RunStatus, Verdict
 from antidetect.constants import TOKEN_COOKIE
@@ -34,7 +33,7 @@ def test_code_starts_this_task(client: str):
 @needs_posix
 @pytest.mark.parametrize('has_token', [True, False])
 async def test_code_opens_above_runs(tmp_path: Path, has_token: bool):
-    """Кнопка стоит над прогоном, подсказка про токен есть только у приложения с токеном."""
+    """Пункт стоит в меню «⋮» над прогоном, подсказка про токен есть только у приложения с токеном."""
     state = GuiState(ProfileManager(tmp_path))
     task = AiTask(name='Prices', prompt='Tell the price')
     run = AiRun(task_id=task.task_id, profile_id='p1', profile_name='shop-1', model='m', batch_id='b')
@@ -48,12 +47,11 @@ async def test_code_opens_above_runs(tmp_path: Path, has_token: bool):
         await user.open('/')
         with user:
             page.open_task(task.task_id)
-            page.script_dialog.show(task)
+        [title] = user.find('Start from a script…').elements
+        UserInteraction(user=user, elements={title.parent_slot.parent}, target=None).click()
         await user.should_see('Start this task from a script')
         await user.should_see(content=f"ai.start(task='{task.task_id}')")
         if has_token:
             await user.should_see(CONNECT_TOKEN_TEXT)
         else:
             await user.should_not_see(CONNECT_TOKEN_TEXT)
-        labels = [button.props.get('aria-label') for button in user.find(ui.button).elements]
-        assert labels.count('Start from a script') == 1
