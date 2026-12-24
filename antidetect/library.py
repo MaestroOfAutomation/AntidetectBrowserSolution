@@ -700,6 +700,16 @@ class AsyncAntidetect(LibraryLaunch):
         """
         return self.session.cdp_url if self.session else None
 
+    async def _close(self):
+        """
+        Close the browser and clean up, also when the task of the script is cancelled again.
+        """
+        try:
+            await Launcher.close(self.session)
+
+        finally:
+            self.cleanup()
+
     async def __aenter__(self) -> BrowserContext:
         self.resolve_target()
         launcher: Launcher = Launcher(self.settings)
@@ -739,8 +749,7 @@ class AsyncAntidetect(LibraryLaunch):
             )
 
         except BaseException:
-            await Launcher.close(self.session)
-            self.cleanup()
+            await self._close()
             raise
 
         return self.session.context
@@ -764,8 +773,7 @@ class AsyncAntidetect(LibraryLaunch):
                 self.save_tabs(self.session.list_tabs())
 
         finally:
-            await Launcher.close(self.session)
-            self.cleanup()
+            await self._close()
 
 
 class LoopThread:
