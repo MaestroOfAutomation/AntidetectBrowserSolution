@@ -169,7 +169,7 @@ class ProxiesPage(TablePage):
             on_created=lambda profile_id: state.mark_changed(),
         )
         self.expanded_ids: set[str] = set()
-        self.check: asyncio.Task[list[ProxyEntry]] | None = None
+        self.checks: list[asyncio.Task[list[ProxyEntry | None]]] = []
         self.check_total: int = 0
         self.header_tools: list[ui.element] = []
         self.check_button: ui.button | None = None
@@ -245,7 +245,7 @@ class ProxiesPage(TablePage):
         """
         Show the progress of a check of many proxies.
         """
-        is_checking: bool = bool(self.check and not self.check.done())
+        is_checking: bool = bool(self.checks)
         self.check_button.set_visibility(
             not is_checking and bool(self.store.proxy_by_id),
         )
@@ -359,22 +359,33 @@ class ProxiesPage(TablePage):
         """
         Check proxies a few at a time and report how many work.
         """
-        if self.check and not self.check.done():
+        new_ids: list[str] = [
+            proxy_id
+            for proxy_id in proxy_ids
+            if proxy_id not in self.state.checking_proxy_ids
+        ]
+        if not new_ids:
             return
 
-        self.check_total = len(proxy_ids)
-        self.state.checking_proxy_ids.update(proxy_ids)
-        self.check = asyncio.create_task(self._run_checks(proxy_ids))
+        if not self.checks:
+            self.check_total = 0
+        self.check_total += len(new_ids)
+        self.state.checking_proxy_ids.update(new_ids)
+        check: asyncio.Task[list[ProxyEntry | None]] = asyncio.create_task(
+            self._run_checks(new_ids),
+        )
+        self.checks.append(check)
         self.state.mark_changed()
-        await asyncio.wait([self.check])
-        self.state.checking_proxy_ids.difference_update(proxy_ids)
+        await asyncio.wait([check])
+        self.checks.remove(check)
+        self.state.checking_proxy_ids.difference_update(new_ids)
         self.state.mark_changed()
-        if self.check.cancelled() or len(proxy_ids) < 2:
+        if check.cancelled() or len(new_ids) < 2:
             return
 
         entries: list[ProxyEntry] = [
             entry
-            for entry in self.check.result()
+            for entry in check.result()
             if entry
         ]
         working_count: int = sum(
@@ -394,8 +405,8 @@ class ProxiesPage(TablePage):
         """
         Stop the check of many proxies, finished checks stay.
         """
-        if self.check:
-            self.check.cancel()
+        for check in self.checks:
+            check.cancel()
 
     def finish_add(self):
         """

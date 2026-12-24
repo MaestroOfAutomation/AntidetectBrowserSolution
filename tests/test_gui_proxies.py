@@ -276,6 +276,34 @@ async def test_second_check_all_does_nothing(state: GuiState, page: ProxiesPage,
     assert not toasts
 
 
+async def test_proxies_added_during_check_are_checked(
+    state: GuiState, page: ProxiesPage, monkeypatch: pytest.MonkeyPatch,
+):
+    """Идёт проверка всех, человек добавил ещё: новые проверяются тут же. Раньше они молча оставались непроверенными."""
+    old, new = [add_proxy(state, f'203.0.113.{number}:8080:bob:secret') for number in (7, 8)]
+    is_answered = asyncio.Event()
+    checked_ids: list[str] = []
+
+    async def check_proxy(proxy_id: str) -> ProxyEntry:
+        if proxy_id == old.proxy_id:
+            await is_answered.wait()
+        checked_ids.append(proxy_id)
+
+        return state.manager.store.get_proxy(proxy_id)
+
+    monkeypatch.setattr(state.manager, 'check_proxy', check_proxy)
+    check = asyncio.create_task(page.check_proxies([old.proxy_id]))
+    await asyncio.sleep(0)
+    await page.check_proxies([old.proxy_id, new.proxy_id])
+    assert checked_ids == [new.proxy_id]
+    page.refresh()
+    assert (page.stop_button.visible, page.stop_button.text) == (True, 'Stop, 1 of 2 checked')
+    is_answered.set()
+    await check
+    page.refresh()
+    assert (checked_ids, page.stop_button.visible) == ([new.proxy_id, old.proxy_id], False)
+
+
 async def test_check_of_one_child_offers_no_stop(state: GuiState, page: ProxiesPage):
     """Проверяют одного из трёх: «Stop» нечего останавливать, остальных можно проверить тут же."""
     entry = add_proxy(state, '203.0.113.7:10000-10099:bob:secret')
