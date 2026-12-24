@@ -180,6 +180,7 @@ async def test_second_import_brings_changes(old: GuiState, new: GuiState):
     task.prompt = 'Sign up with {email} again'
     old.ai.save_task(task)
     old.ai.sites.save(host='shop.example', text='No cookie window any more')
+    old.ai.sites.notes_by_host['shop.example'].updated_at = utc_now() + timedelta(seconds=1)
     await move(await export(old), new)
     assert [task.prompt for task in new.ai.list_tasks()] == ['Sign up with {email} again']
     assert new.ai.sites.find_text('shop.example') == 'No cookie window any more'

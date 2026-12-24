@@ -644,31 +644,37 @@ def test_chromium_starts_with_its_channel(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    ('system', 'browser', 'platform', 'web_preferences'),
+    ('system', 'browser', 'platform', 'is_revealing'),
     [
-        ('linux', BrowserKind.ABS, FingerprintPlatform.WINDOWS, {'encrypted_media_enabled': False}),
-        ('linux', BrowserKind.ABS, FingerprintPlatform.MACOS, {'encrypted_media_enabled': False}),
-        ('linux', BrowserKind.ABS, FingerprintPlatform.LINUX, None),
-        ('linux', BrowserKind.CHROME, None, None),
-        ('darwin', BrowserKind.ABS, FingerprintPlatform.WINDOWS, None),
-        ('win32', BrowserKind.ABS, FingerprintPlatform.LINUX, None),
+        ('linux', BrowserKind.ABS, FingerprintPlatform.WINDOWS, True),
+        ('linux', BrowserKind.ABS, FingerprintPlatform.MACOS, True),
+        ('linux', BrowserKind.ABS, FingerprintPlatform.LINUX, False),
+        ('linux', BrowserKind.CHROME, None, False),
+        ('darwin', BrowserKind.ABS, FingerprintPlatform.WINDOWS, False),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.LINUX, False),
     ],
 )
 def test_widevine_names_no_other_system(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     system: str,
     browser: BrowserKind,
     platform: FingerprintPlatform | None,
-    web_preferences: dict[str, bool] | None,
+    is_revealing: bool,
 ):
     """Widevine на Linux открыто пишет странице «Linux»: профилю другой системы сайты с ним не работают."""
     profile = Profile(name='Shop', browser=browser, fingerprint_seed=5, fingerprint_platform=platform)
-    plan = make_plan(tmp_path, profile)
     monkeypatch.setattr(sys, 'platform', system)
-    ChromeSetup(Settings()).write_preferences(plan)
+    assert ChromeSetup(Settings()).is_widevine_revealing(profile) is is_revealing
+
+
+@pytest.mark.parametrize('is_revealing', [True, False])
+def test_revealing_widevine_is_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_revealing: bool):
+    """Защищённое видео выключено там, где Widevine выдаёт систему, и только там."""
+    monkeypatch.setattr(ChromeSetup, 'is_widevine_revealing', lambda self, profile: is_revealing)
+    ChromeSetup(Settings()).write_preferences(make_plan(tmp_path, Profile(name='Shop')))
     preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
-    assert preferences.get('webkit', {}).get('webprefs') == web_preferences
+    is_changed = preferences.get('webkit', {}).get('webprefs') == {'encrypted_media_enabled': False}
+    assert is_changed is is_revealing
 
 
 def test_preferences_keep_unknown_keys(tmp_path: Path):

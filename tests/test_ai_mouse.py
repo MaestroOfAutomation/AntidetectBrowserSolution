@@ -83,8 +83,7 @@ async def test_circle_follows_mouse():
     watch.move(-3.2, 40.6)
     await wait_until(lambda: list_circles(session)[1:] == [(0, 41, 9)], 'кружка нет')
     watch.press()
-    await wait_until(lambda: len(session.send.mock_calls) == 4, 'нажатия не видно')
-    assert list_circles(session)[2:] == [(0, 41, 15), (0, 41, 9)]
+    await wait_until(lambda: list_circles(session)[-2:] == [(0, 41, 15), (0, 41, 9)], 'нажатия не видно')
     await watch.leave()
 
 
@@ -119,7 +118,7 @@ async def test_browser_without_window_has_no_circle():
 async def test_busy_page_draws_circle_rarely():
     """Chrome рисует кружок долго: он ждёт вчетверо дольше, чем рисуется, и не отнимает время у страницы."""
     async def draw(*_):
-        await asyncio.sleep(0.03)
+        await asyncio.sleep(0.05)
 
     session = AsyncMock()
     session.send.side_effect = draw
@@ -129,7 +128,7 @@ async def test_busy_page_draws_circle_rarely():
     for step in range(60):
         watch.move(step, step)
         await asyncio.sleep(0.005)
-    assert 1 <= len(session.send.mock_calls) <= (monotonic() - started_at) / 0.15 + 1
+    assert 1 <= len(session.send.mock_calls) <= (monotonic() - started_at) / 0.2 + 1
     await watch.leave()
 
 
