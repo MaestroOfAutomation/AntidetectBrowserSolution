@@ -79,7 +79,7 @@ The picture comes with the fingerprint, so **New fingerprint** gives another one
 
 ## In Docker
 
-The image of the app 5.0 on a computer without a graphics card for it, abs 159.0.8154.113-5, a new profile for each run,
+The image of the app 5.0 on a computer without a graphics card for it, ABS 159.0.8154.113-5, a new profile for each run,
 the IP of a home, December 2026. A Windows and a Linux profile, each with a window on the virtual display and without one:
 
 | Site | Result |
@@ -95,7 +95,7 @@ the IP of a home, December 2026. A Windows and a Linux profile, each with a wind
 | Cloudflare challenge | ⚠️ passed in three of four, a checkbox in one |
 
 After some twenty more visits within half an hour the Cloudflare challenge showed its checkbox to every browser in the
-image, Google Chrome included. abs on the Mac itself still passed from the same IP. The image ran in emulation there:
+image, Google Chrome included. ABS on the Mac itself still passed from the same IP. The image ran in emulation there:
 the processor of that Mac is not an x64 one.
 
 ## Bot protections of sites

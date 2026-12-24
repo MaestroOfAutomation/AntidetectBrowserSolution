@@ -180,7 +180,7 @@ the `browser` of the profile, and it never changes by itself.
       "browser": "abs",
       "is_ready": false,
       "version": null,
-      "problem": "abs is not downloaded: get it in Settings or run antidetect abs install"
+      "problem": "ABS is not downloaded: get it in Settings or run antidetect abs install"
     }
   ],
   "default_browser": "chrome"
@@ -1095,7 +1095,7 @@ curl -X PATCH 127.0.0.1:8188/api/profiles/shop-1/sticky -H 'content-type: applic
 - `current_exit.state` is `changed` after the provider gave another IP and `silent` after two failed
   checks. The app sees a change after it happens and cannot stop it: a site can see the new IP first.
 - `current_exit.warnings` names what the open browser still shows of the old exit: the time zone, the
-  language, and in an abs before 159.0.8154.113-6 the WebRTC IP. Only a restart changes them.
+  language, and in an ABS before 159.0.8154.113-6 the WebRTC IP. Only a restart changes them.
 
 ## Errors
 

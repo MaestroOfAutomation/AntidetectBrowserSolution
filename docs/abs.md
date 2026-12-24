@@ -96,7 +96,7 @@ Chrome: install Google Chrome, then press **Add from Google Chrome** under ABS i
 
 On Linux and in Docker protected video plays in Linux profiles only. Widevine there tells each site in plain words that it
 runs on Linux, so the app turns off **Sites can play protected content** in a profile of another system. Do the same when you
-launch abs without this package.
+launch ABS without this package.
 
 ## Devices
 

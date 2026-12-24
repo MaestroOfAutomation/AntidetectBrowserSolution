@@ -85,7 +85,7 @@ A switch in Settings → Behaviour turns it off.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-profiles-dark.png">
-  <img alt="The table of profiles with their tags, location, browser and last start" src="screenshots/gui-profiles-light.png">
+  <img alt="The table of profiles with their tags, location and last start" src="screenshots/gui-profiles-light.png">
 </picture>
 </p>
 
@@ -329,7 +329,7 @@ tasks of our tests cost $0.001 to $0.01 a run with small models.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-task-dark.png">
-  <img alt="A task for four profiles: its text, the city for each profile, the AI, the model and how many run at once" src="screenshots/gui-ai-task-light.png">
+  <img alt="The three steps of a task: the AI with its model, the text with the value {city}, and the four profiles that do it" src="screenshots/gui-ai-task-light.png">
 </picture>
 </p>
 
@@ -455,7 +455,7 @@ time that is left and **Stop all**.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-board-dark.png">
-  <img alt="Six runs of one task side by side with their last pages. New York asks which colour to take, as green is sold out. The others are a success" src="screenshots/gui-ai-board-light.png">
+  <img alt="Six runs of one task side by side with their last pages. New York asks which colour to take, as lavender is sold out. Madrid still works, the others are a success" src="screenshots/gui-ai-board-light.png">
 </picture>
 </p>
 
@@ -726,7 +726,7 @@ file has your passwords and keys in plain text: delete it after the import.
 ```bash
 antidetect                                   # GUI, same as: antidetect gui
 antidetect gui --port 8188 --native          # own window, needs: antidetect[native]
-antidetect abs install                       # download abs (Apple silicon, Windows 11, Linux x64)
+antidetect abs install                       # download ABS (Apple silicon, Windows 11, Linux x64)
 antidetect browsers                          # which browsers are ready
 antidetect proxies add proxies.txt --tag mobile
 antidetect proxies check                     # exit IP, country, timezone of every proxy
