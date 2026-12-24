@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -281,6 +282,43 @@ async def test_closed_dialog_stops_check(manager: ProfileManager, monkeypatch: p
         user.find(ui.dialog).trigger('hide')
         await asyncio.sleep(0.05)
     assert ended == [True]
+
+
+@needs_posix
+async def test_next_check_keeps_its_window(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
+    """Проверку закрыли и открыли другую, пока браузер первой ещё закрывается: в окне остаётся вторая."""
+    set_answers(manager, monkeypatch, [])
+    answer = manager.check_profile
+    is_browser_closed = asyncio.Event()
+    first, second = [manager.store.save_profile(Profile(name=name)) for name in ('First', 'Second')]
+
+    async def check_profile(profile_id: str) -> ProfileCheck:
+        if profile_id == second.profile_id:
+            return await answer(profile_id)
+
+        try:
+            await asyncio.sleep(60)
+
+        finally:
+            await is_browser_closed.wait()
+
+    monkeypatch.setattr(manager, 'check_profile', check_profile)
+    dialog = make_dialog(manager)
+
+    def add_buttons():
+        for profile in (first, second):
+            ui.button(profile.name, on_click=partial(dialog.show, profile.profile_id))
+
+    async with user_simulation(add_buttons) as user:
+        await user.open('/')
+        user.find('First').click()
+        await user.should_see('Checking First…')
+        user.find(ui.dialog).trigger('hide')
+        user.find('Second').click()
+        await user.should_see('Second: no problems found')
+        is_browser_closed.set()
+        await asyncio.sleep(0.05)
+        await user.should_see('Second: no problems found')
 
 
 @needs_posix
