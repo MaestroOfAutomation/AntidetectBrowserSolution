@@ -458,7 +458,7 @@ class ProfileIdentity(BaseModel):
 
 class DeviceSummary(BaseModel):
     """
-    Device that a profile of abs can show.
+    Device that a profile of ABS can show.
     """
     name: str = Field(
         description='Value of the device field of a profile.',

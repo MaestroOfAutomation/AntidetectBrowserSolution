@@ -7327,7 +7327,7 @@
           "screen_height"
         ],
         "title": "DeviceSummary",
-        "description": "Device that a profile of abs can show."
+        "description": "Device that a profile of ABS can show."
       },
       "EntryKind": {
         "type": "string",
@@ -7793,7 +7793,7 @@
           "linux"
         ],
         "title": "FingerprintPlatform",
-        "description": "Operating system that the identity of abs claims."
+        "description": "Operating system that the identity of ABS claims."
       },
       "GeoInfo": {
         "properties": {

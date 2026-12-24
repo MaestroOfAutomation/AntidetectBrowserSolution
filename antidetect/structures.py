@@ -32,7 +32,7 @@ class BrowserKind(StrEnum):
 
 class FingerprintPlatform(StrEnum):
     """
-    Operating system that the identity of abs claims.
+    Operating system that the identity of ABS claims.
     """
     WINDOWS = 'windows'
     MACOS = 'macos'
@@ -41,7 +41,7 @@ class FingerprintPlatform(StrEnum):
 
 class DevicePreset(NamedTuple):
     """
-    Device that the identity of abs claims in place of this computer.
+    Device that the identity of ABS claims in place of this computer.
     """
     name: str
     label: str
