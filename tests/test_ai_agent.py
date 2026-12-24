@@ -366,7 +366,7 @@ async def test_value_is_written_down_at_once(tmp_path: Path, done_actions: list[
 
 
 @pytest.mark.parametrize(('answer', 'found'), [
-    ({'found': {'price': 9.5, 'names': ['Dune', 'Emma'], 'in stock': True, 'size': None, 'note': ' '}}, {'price': '9.5', 'names': 'Dune; Emma', 'in stock': 'yes'}),
+    ({'found': {'price': 9.5, 'names': ['Dune', 'Emma'], 'in stock': True, 'size': None, 'note': ' ', 'rent': 'null'}}, {'price': '9.5', 'names': 'Dune; Emma', 'in stock': 'yes'}),
     ({'found': []}, {}),
     ({'found': None}, {}),
     ({}, {}),
