@@ -48,7 +48,7 @@ native = ["pywebview>=6.2"]
 # myuri comes with the package, the commands of 3.0 name the extra.
 humanize = []
 http = ["curl_cffi>=0.17"]
-dev = ["pytest>=9", "pytest-asyncio>=1.5", "ruff>=0.14"]
+dev = ["pytest>=9", "pytest-asyncio>=1.5", "pytest-xdist>=3.8", "ruff>=0.14"]
 
 [project.urls]
 Homepage = "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution"

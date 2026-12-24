@@ -1,20 +1,19 @@
-# Checks of every pull request and of every merge to main: lint, tests on three systems, the package with
-# its installers, the Docker image. release.yml calls it before it publishes a version.
+# Checks of every pull request with code: lint, tests on three systems, the package with its installers, the Docker
+# image. A merge runs nothing again: release.yml publishes only a commit whose files have a green run of this workflow.
 name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
-  workflow_call:
+    # docs.yml checks a change of texts alone.
+    paths-ignore: ['**.md', 'docs/media/**']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# github.workflow is the caller in a call from release.yml: the release does not queue behind CI of the same push.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lint:
@@ -54,7 +53,7 @@ jobs:
       - name: Install the package
         run: python -m pip install -e ".[dev]"
       - name: Tests
-        run: python -m pytest -q -p no:cacheprovider
+        run: python -m pytest -q -p no:cacheprovider -n logical --dist worksteal
 
   package:
     name: Package
@@ -112,11 +111,9 @@ jobs:
         run: bash tests/installed_check.sh
 
   # One job for the tests and the installer: GitHub drops a macOS job that waits 15 minutes for a machine.
-  # A release does not wait for it: the pull request has run it.
   macos:
     name: Tests and installer on macos-15
     needs: package
-    if: github.workflow == 'CI'
     runs-on: macos-15
     timeout-minutes: 20
     env:
@@ -133,7 +130,7 @@ jobs:
       - name: Tests on Python 3.11
         run: |
           python -m pip install -e ".[dev]"
-          python -m pytest -q -p no:cacheprovider
+          python -m pytest -q -p no:cacheprovider -n logical --dist worksteal
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: ${{ !cancelled() }}
         with:
@@ -144,7 +141,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python -m pip install -e ".[dev]"
-          python -m pytest -q -p no:cacheprovider
+          python -m pytest -q -p no:cacheprovider -n logical --dist worksteal
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ !cancelled() }}
         with:
@@ -167,8 +164,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The published image is for amd64: a release does not wait for arm64.
-        os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-24.04", "ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') }}
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -178,4 +174,4 @@ jobs:
       - name: Build the image
         run: docker build -t antidetect-browser-solution:ci .
       - name: Tests in the image
-        run: docker run --rm --entrypoint python antidetect-browser-solution:ci -m pytest -q -p no:cacheprovider
+        run: docker run --rm --entrypoint python antidetect-browser-solution:ci -m pytest -q -p no:cacheprovider -n logical --dist worksteal

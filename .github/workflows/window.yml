@@ -5,6 +5,8 @@ name: Window
 
 on:
   pull_request:
+    # docs.yml checks a change of texts alone.
+    paths-ignore: ['**.md', 'docs/media/**']
   workflow_dispatch:
 
 permissions:
