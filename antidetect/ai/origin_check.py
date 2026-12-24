@@ -3,6 +3,7 @@ from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from antidetect.ai.constants import (
+    CODE_FIELD_PATTERN,
     EMAIL_PATTERN,
     FIELD_ROLES,
     MADE_UP_PATTERN,
@@ -50,6 +51,42 @@ class OriginCheck:
         Remember a typed text.
         """
         self.typed_texts.add(text)
+
+    def _generate_words(self, given_text: str) -> str:
+        """
+        Return the words of the person, of the values, of the pages and of earlier typing.
+        """
+        return '\n'.join((
+            given_text,
+            *self.book.text_by_name.values(),
+            *self.page_texts,
+            *self.typed_texts,
+        )).casefold()
+
+    @staticmethod
+    def is_code_field(element: PageElement, traits: FieldTraits) -> bool:
+        """
+        Check if a field takes a code that a site sends, or one character of it.
+        """
+        label: str = f'{element.name or element.nearby} {element.placeholder}'
+
+        return (
+            traits.max_length == 1
+            or traits.purpose == 'one-time-code'
+            or bool(re.search(CODE_FIELD_PATTERN, label, re.IGNORECASE))
+        )
+
+    def is_known_code(self, code: str) -> bool:
+        """
+        Check if a code was given or stands on a page, '482 193' for '482193' too.
+        """
+        words: str = re.sub(
+            r'(?<=\d)[ -](?=\d)',
+            '',
+            self._generate_words(self.book.fill(self.find_given_text())),
+        )
+
+        return bool(re.search(rf'{re.escape(code.casefold())}(?!\d)', words))
 
     def _is_own_mailbox(self, name: str, host: str) -> bool:
         """
@@ -149,12 +186,7 @@ class OriginCheck:
             text=text,
             element=element,
             traits=traits,
-            words='\n'.join((
-                given_text,
-                *self.book.text_by_name.values(),
-                *self.page_texts,
-                *self.typed_texts,
-            )).casefold(),
+            words=self._generate_words(given_text),
         )
         if not invented:
             return None

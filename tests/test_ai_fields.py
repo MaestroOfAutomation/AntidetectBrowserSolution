@@ -12,6 +12,7 @@ from antidetect.ai.actions import ActionError
 from antidetect.ai.constants import (
     FIELD_NOTE_JS,
     FIELD_TRAITS_JS,
+    ROW_CODE_JS,
     SLIDER_STEP_JS,
 )
 from antidetect.ai.page_reader import PageReader
@@ -169,9 +170,13 @@ class CodeRow:
             self.digits[index] = ''
             await self.press_keys(text)
 
-        async def evaluate(script: str, timeout: float) -> list:
+        async def evaluate(script: str, letter: str = '', timeout: float = 0.0) -> str | list:
             if script == FIELD_TRAITS_JS:
                 return ['text', 1]
+
+            if script == ROW_CODE_JS:
+                row = [*self.digits[:index], letter, *self.digits[index + 1:]]
+                return ''.join(digit or ' ' for digit in row)
 
             return [self.digits[index], ''.join(self.digits[index:]), self.focus == index]
 

@@ -226,6 +226,9 @@ FIELD_STATE_JS = """e => {
 }"""
 # '<input maxlength="1" aria-label="Digit 2">': the fields of a code after its first one.
 NEXT_CELLS = 'xpath=following::input[@maxlength="1"]'
+ROW_CODE_JS = """(e, letter) => [...e.getRootNode().querySelectorAll('input[maxlength="1"]')]
+  .map(input => input === e ? letter : input.value || ' ')
+  .join('')"""
 # '+375…' has a code of three digits, '+44…' of two, '+1…' and '+7…' of one.
 COUNTRY_CODE_PATTERN = (
     r'1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\d{1,3}'
@@ -242,6 +245,11 @@ NUMBER_PATTERN = r'[+(]*\d[\d\s()./-]{5,}\d'
 FIGURE_PATTERN = r'\d[\d.,]*\d'
 PHONE_FIELD_PATTERN = (
     r'phone|mobil|móvil|celular|cellulare|\bcell\b|t[eéè]l[eéè]f|\btel\b|whatsapp|телефон'
+)
+# 'Code from the text message' and not 'Postal code' or 'Promo code'.
+CODE_FIELD_PATTERN = (
+    r'^(?!.*(?:post|zip|area|country|promo|coupon|discount|voucher|gift|индекс|промо))'
+    r'.*(?:code|otp|c[óo]digo|codice|\bкод)'
 )
 # The person leaves an email or a phone to the model: 'make up the rest', 'any email will do'.
 MADE_UP_PATTERN = (

@@ -31,6 +31,7 @@ from antidetect.ai.constants import (
     NEXT_CELLS,
     PICTURE_SIDE,
     POPUP_ROLES,
+    ROW_CODE_JS,
     SCROLL_STATE_JS,
     SECRET_ANSWERS,
     SLIDER_STEP_JS,
@@ -498,6 +499,57 @@ class ActionRunner:
                 ),
             )
 
+    def _list_awaited_codes(self) -> list[str]:
+        """
+        Return the codes of the rented number that have not come yet.
+        """
+        if not self.phone:
+            return []
+
+        return [
+            name
+            for name in self.phone.code_names
+            if name not in self.book.text_by_name
+        ]
+
+    async def _check_code(
+        self,
+        target: Locator,
+        action: AgentAction,
+        view: PageView,
+        traits: FieldTraits,
+    ):
+        """
+        Stop a code that the model makes up before the message with the right one has come.
+        """
+        codes: list[str] = self._list_awaited_codes()
+        is_code_field: bool = self.origin.is_code_field(
+            element=self._get_element(action=action, view=view),
+            traits=traits,
+        )
+        if not codes or not is_code_field:
+            return
+
+        text: str = self.book.fill(action.text)
+        if traits.max_length == 1 and len(text) == 1:
+            text = await target.evaluate(
+                ROW_CODE_JS,
+                text,
+                timeout=self.action_timeout_ms,
+            )
+        if not re.fullmatch(r'\w{4,8}', text) or self.origin.is_known_code(text):
+            return
+
+        self._doubt(
+            action=action,
+            view=view,
+            question=(
+                'nothing is typed: the message has not come yet, this code is made up. Type '
+                f'{{{codes[0]}}} into its field, the first one of several, and the browser waits '
+                'for the message. Is it another text, give it once more'
+            ),
+        )
+
     async def _read_traits(self, target: Locator) -> FieldTraits:
         """
         Return what a field says about the text that it takes.
@@ -729,6 +781,12 @@ class ActionRunner:
                 'open',
             )
 
+        await self._check_code(
+            target=field,
+            action=action,
+            view=view,
+            traits=traits,
+        )
         if element.role == 'slider' and traits.kind != 'range':
             raise ActionError(
                 'this slider takes no typing. Click it, then press ArrowRight or ArrowLeft',
@@ -1140,19 +1198,6 @@ class ActionRunner:
 
         except ValueError:
             raise ActionError(f'{text!r} is no number of seconds') from None
-
-    def _list_awaited_codes(self) -> list[str]:
-        """
-        Return the codes of the rented number that have not come yet.
-        """
-        if not self.phone:
-            return []
-
-        return [
-            name
-            for name in self.phone.code_names
-            if name not in self.book.text_by_name
-        ]
 
     async def _wait(self, text: str) -> str:
         """
