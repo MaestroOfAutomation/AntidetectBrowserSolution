@@ -26,7 +26,7 @@ from antidetect.gui.structures import StartRisk
 from antidetect.gui.widgets import Toast
 from antidetect.launcher import ExitMovedError
 from antidetect.manager import ProfileManager
-from antidetect.store import ProfileNotFoundError, Store
+from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
     GeoInfo,
@@ -425,10 +425,12 @@ async def test_idle_window_sends_nothing(state: GuiState, monkeypatch: pytest.Mo
 @pytest.mark.parametrize(('error', 'text'), [
     (OSError(28, 'No space left on device'), 'This did not work. The disk is full, free some space.'),
     (PermissionError(13, 'Permission denied', '/data/.tmp-1x'), f'This did not work. Permission denied: {Path("/data")}.'),
+    (ProfileNotFoundError('No profile 959dcc35'), 'This profile is deleted already.'),
+    (ProxyNotFoundError('No proxy 959dcc35'), 'This proxy is deleted already.'),
     (TimeoutError('JavaScript did not respond within 1.0 s'), ''),
 ])
-async def test_disk_error_is_told(state: GuiState, monkeypatch: pytest.MonkeyPatch, error: OSError, text: str):
-    """Кнопка не записала своё на диск: окно говорит почему и что делать, а не молчит. Чужая ошибка так не называется."""
+async def test_error_of_button_is_told(state: GuiState, monkeypatch: pytest.MonkeyPatch, error: Exception, text: str):
+    """Диск не взял запись или профиль удалён в другой вкладке: окно говорит, а не молчит. Чужая ошибка так не называется."""
     shell = GuiShell(state=state, api_port=8188, api_token=None)
     async with user_simulation(shell.render) as user:
         await user.open('/')

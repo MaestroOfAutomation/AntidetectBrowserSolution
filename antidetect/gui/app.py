@@ -64,7 +64,7 @@ from antidetect.gui.tasks import TasksPage
 from antidetect.gui.widgets import Buttons, CodeBlock, ConfirmDialog, Toast
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager
-from antidetect.store import Store
+from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import AbsBuild, AbsRelease, GuiTheme
 
 
@@ -539,12 +539,16 @@ class GuiShell:
         Toast.show(event.args['note'])
 
     @staticmethod
-    def _show_disk_error(error: Exception):
+    def _show_error(error: Exception):
         """
-        Say that the disk has not taken what a person has just done.
+        Say why a press did nothing when the disk or another tab has stopped it.
         """
         if isinstance(error, OSError) and error.errno in DISK_ERROR_CODES:
             Toast.error(f'This did not work. {Formatter.save_error(error)}.')
+        elif isinstance(error, ProfileNotFoundError):
+            Toast.error('This profile is deleted already.')
+        elif isinstance(error, ProxyNotFoundError):
+            Toast.error('This proxy is deleted already.')
 
     def render(self):
         """
@@ -559,7 +563,7 @@ class GuiShell:
             dark_page=DARK_PAGE_COLOR,
         )
         ui.page_title(BRAND_NAME)
-        ui.on_exception(self._show_disk_error)
+        ui.on_exception(self._show_error)
         ui.on('clipboard', self._report_copy)
         ui.on('open_notice', self._open_notice)
         ui.on('system_notice', self._show_system_notice)
