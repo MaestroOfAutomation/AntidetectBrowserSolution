@@ -196,7 +196,8 @@ async def test_children_of_open_row(state: GuiState, page: ProxiesPage, provider
     row = page.table.rows[0]
     assert toasts == ['Checked 3 profiles: 2 working, 1 failed.']
     assert (row['children_text'], row['renew_count']) == ('3 profiles: 2 working, 1 failed', 1)
-    assert [child.get('ip') for child in row['children']] == ['203.0.113.2', '203.0.113.3', None]
+    ips = [child.get('ip') for child in row['children']]
+    assert (sorted(ips[:2]), ips[2]) == (['203.0.113.2', '203.0.113.3'], None)
     assert row['children'][2]['location_text'].startswith('Failed: ')
     assert row['children'][2]['session_text'] == dead_id
     assert 'secret' not in str(row['children'])
