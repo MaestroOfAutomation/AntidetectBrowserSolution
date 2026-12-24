@@ -1084,6 +1084,34 @@ def test_proxied_webrtc_needs_new_abs(monkeypatch: pytest.MonkeyPatch, version: 
     assert not ChromeSetup(Settings()).has_proxied_webrtc(BrowserKind.CHROME)
 
 
+@pytest.mark.parametrize(
+    ('version', 'policy', 'ip_handling_policy', 'webrtc_ip'),
+    [
+        ('159.0.8154.113-5', WebRtcPolicy.PROXY_ONLY, 'disable_non_proxied_udp', '203.0.113.10'),
+        ('159.0.8154.113-6', WebRtcPolicy.PROXY_ONLY, 'default', None),
+        ('159.0.8154.113-6', WebRtcPolicy.DISABLED, 'disable_non_proxied_udp', None),
+    ],
+)
+def test_webrtc_of_abs_by_build(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str,
+    policy: WebRtcPolicy,
+    ip_handling_policy: str,
+    webrtc_ip: str | None,
+):
+    """Новая сборка abs за прокси собирает кандидатов без запрета и не выдаёт IP выхода за ответ сервера STUN, старая живёт как раньше."""
+    build = AbsBuild(version=version, path=Path('/abs'), binary_path=Path('/abs/abs'))
+    monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda self: build)
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS, webrtc=policy))
+    setup = ChromeSetup(Settings())
+    setup.write_preferences(plan)
+    preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
+    assert preferences['webrtc']['ip_handling_policy'] == ip_handling_policy
+    assert setup.generate_fingerprint(plan).get('webrtc_ip') == webrtc_ip
+    assert plan.exit_ip == '203.0.113.10'
+
+
 def test_writes_identity_file_only_for_abs(tmp_path: Path):
     """Файл идентичности пишется только для abs: Google Chrome и Chromium его не читают."""
     ChromeSetup(Settings()).write_fingerprint(make_plan(tmp_path, Profile(name='Shop')))

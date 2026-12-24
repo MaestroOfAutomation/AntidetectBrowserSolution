@@ -11,6 +11,7 @@ from nicegui.testing.user_interaction import UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 
 from antidetect.abs_install import AbsInstallation
+from antidetect.browser import ChromeSetup
 from antidetect.constants import COOKIE_FILES
 from antidetect.device import HostDevice
 from antidetect.gui.constants import (
@@ -31,6 +32,7 @@ from antidetect.gui.constants import (
     RESET_TEXT,
     SEED_OFF_NOTE,
     UNCHECKED_PLACE_NOTE,
+    UNCHECKED_WEBRTC_TEXT,
 )
 from antidetect.gui.fingerprint import FingerprintActions, FingerprintSummarizer
 from antidetect.gui.state import GuiState
@@ -449,6 +451,40 @@ def test_summary_place_follows_proxy(
     summary = FingerprintSummarizer(manager).summarize(Profile(name='Shop', proxy_id=entry.proxy_id))
     assert (find_value(summary, 'Place'), find_value(summary, 'Time zone')) == (place, timezone)
     assert (UNCHECKED_PLACE_NOTE in list_notes(summary)) is (check is None)
+
+
+@pytest.mark.parametrize(
+    ('proxy_url', 'abs_version', 'proxied_udp', 'webrtc'),
+    [
+        (PROXY_URL, '159.0.8154.113-5', None, '198.51.100.1'),
+        (PROXY_URL, '159.0.8154.113-6', None, UNCHECKED_WEBRTC_TEXT),
+        (PROXY_URL, '159.0.8154.113-6', True, '198.51.100.1'),
+        (PROXY_URL, '159.0.8154.113-6', False, 'Shows no IP'),
+        (SESSION_URL, '159.0.8154.113-6', None, 'Shows no IP'),
+    ],
+)
+def test_webrtc_line_by_proxy(
+    manager: ProfileManager,
+    host_mac: Callable,
+    proxy_url: str,
+    abs_version: str,
+    proxied_udp: bool | None,
+    webrtc: str,
+):
+    """IP выхода в WebRTC виден через прокси с UDP или у старой abs. Есть ли у SOCKS5 UDP, до запуска никто не знает."""
+    host_mac(abs_version=abs_version)
+    plan = ChromeSetup(manager.store.settings).generate_plan(
+        profile=Profile(name='Shop', browser=BrowserKind.ABS),
+        user_data_dir=manager.store.data_path,
+        proxy=manager.store.parser.parse(proxy_url),
+        browser_proxy=proxy_url,
+        geo=BERLIN,
+        headless=False,
+        cdp=False,
+        extension_paths=[],
+        proxied_udp=proxied_udp,
+    )
+    assert FingerprintSummarizer(manager).generate_webrtc_line(plan=plan, geo=BERLIN).value == webrtc
 
 
 def test_summary_deleted_proxy_has_no_place(manager: ProfileManager):

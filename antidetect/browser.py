@@ -23,6 +23,7 @@ from antidetect.abs_install import AbsInstallation
 from antidetect.constants import (
     ABS_BUNDLE_ID,
     ABS_FONTS_VERSION,
+    ABS_HOME_WEBRTC_VERSION,
     ABS_IDENTITY_VERSION,
     ABS_MISSING_HINT,
     ABS_NO_BUILD_HINT,
@@ -462,14 +463,24 @@ class ChromeSetup:
 
         return not (sys.platform.startswith('linux') and os.geteuid() == 0)
 
-    @staticmethod
-    def is_webrtc_restricted(plan: LaunchPlan) -> bool:
+    def has_home_webrtc(self, browser: BrowserKind) -> bool:
         """
-        Check if WebRTC must gather no candidates: abs sends its UDP through a SOCKS5 proxy that
-        carries it, other browsers would send it past the proxy.
+        Check if WebRTC of a launch behaves behind any proxy as in a home.
+        """
+        if browser is not BrowserKind.ABS:
+            return False
+
+        return self._is_abs_since(ABS_HOME_WEBRTC_VERSION)
+
+    def is_webrtc_restricted(self, plan: LaunchPlan) -> bool:
+        """
+        Check if WebRTC must gather no candidates: Chrome sends its UDP past the proxy.
         """
         if plan.profile.webrtc is WebRtcPolicy.DISABLED:
             return True
+
+        if self.has_home_webrtc(plan.profile.browser):
+            return False
 
         return (
             plan.profile.webrtc is WebRtcPolicy.PROXY_ONLY
@@ -1479,13 +1490,14 @@ class ChromeSetup:
         headless: bool,
         cdp: bool,
         extension_paths: list[str],
-        proxied_udp: bool = False,
+        proxied_udp: bool | None = None,
         real_focus: bool | None = None,
         is_virtual: bool = False,
     ) -> LaunchPlan:
         """
         Generate the plan of one launch from the profile and the location of its exit IP.
-        proxied_udp: abs sends the UDP of WebRTC through the SOCKS5 proxy, which carries it.
+        proxied_udp: abs sends the UDP of WebRTC through the SOCKS5 proxy, which carries it. None:
+        nobody has asked the proxy yet.
         real_focus: no focus emulation, see antidetect/focus.py. None: without CDP where no other
         window can cover the one of the profile.
         is_virtual: the window has an Xvfb display of its own.
@@ -1540,7 +1552,12 @@ class ChromeSetup:
             screen=screen,
         )
         webrtc_ip: str | None = None
-        if profile.webrtc is WebRtcPolicy.PROXY_ONLY and browser_proxy and geo:
+        is_ip_claimed: bool = (
+            profile.webrtc is WebRtcPolicy.PROXY_ONLY
+            and bool(browser_proxy)
+            and not self.has_home_webrtc(profile.browser)
+        )
+        if is_ip_claimed and geo:
             webrtc_ip = geo.ip
         exit_country: str | None = None
         if browser_proxy:

@@ -11,6 +11,7 @@ from antidetect.constants import CHECK_PROXY
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.manager import ProfileManager
 from antidetect.metal_cache import MetalCache
+from antidetect.relay import SocksRelay
 from antidetect.store import Store
 from antidetect.structures import (
     BrowserKind,
@@ -213,6 +214,25 @@ async def test_ipv6_exit_is_compared(
     check, _ = await run_check(manager, monkeypatch, changes={}, hosts=[host])
     assert [finding.code for finding in check.findings] == codes
     assert check.seen.webrtc_ips == [host.strip('[]')]
+
+
+@pytest.mark.parametrize(('has_udp', 'webrtc_ips'), [(True, ['198.51.100.7']), (False, [])])
+async def test_webrtc_through_proxy_with_udp(
+    manager: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
+    has_udp: bool,
+    webrtc_ips: list[str],
+):
+    """У копии нет пути к прокси, и ответ сервера STUN она не увидит: есть ли в прокси UDP, проверка спрашивает у него самого."""
+
+    async def check_udp(_) -> bool:
+        return has_udp
+
+    monkeypatch.setattr(SocksRelay, 'check_udp', check_udp)
+    host_mac(abs_version='159.0.8154.113-6')
+    check, _ = await run_check(manager, monkeypatch, changes={}, hosts=[])
+    assert (check.findings, check.seen.webrtc_ips) == ([], webrtc_ips)
 
 
 async def test_missing_proxy_is_named(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):

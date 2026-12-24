@@ -537,6 +537,16 @@ def test_exit_changes_in_open_browser(manager: ProfileManager):
     assert find_line(facts, 'IP address')['value'] == '2001:db8::99'
 
 
+@pytest.mark.parametrize(('proxied_udp', 'value'), [(True, 'Shows the same IP'), (False, 'Shows no IP')])
+def test_webrtc_follows_new_exit(manager: ProfileManager, host_mac: Callable, proxied_udp: bool, value: str):
+    """IP сменился, пока браузер открыт: через прокси с UDP сервер STUN видит уже новый, а без UDP не видит никого."""
+    host_mac(abs_version='159.0.8154.113-6')
+    session = make_session(manager, check=ALIVE, browser=BrowserKind.ABS)
+    session.plan = session.plan._replace(proxied_udp=proxied_udp)
+    watch(manager, geo=move(ip='198.51.100.99').geo, state=ExitState.CHANGED)
+    assert find_line(make_facts(manager=manager, session=session), 'WebRTC')['value'] == value
+
+
 def test_silent_exit_is_told(manager: ProfileManager):
     """Прокси замолчал, пока браузер открыт: страница говорит об этом сверху и в строке прокси."""
     session = make_session(manager, check=ALIVE)

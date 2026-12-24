@@ -405,6 +405,31 @@ class ProfileChecker:
 
         return exit_check.model_copy(update={'geo': last_geo})
 
+    async def _find_webrtc_ip(
+        self,
+        profile: Profile,
+        exit_check: ProxyCheck | None,
+    ) -> str | None:
+        """
+        Find the exit IP that a STUN server tells a page: the copy has no way to the proxy.
+        """
+        launcher: Launcher = Launcher(self.store.settings)
+        is_answered: bool = bool(
+            exit_check
+            and exit_check.is_ok
+            and exit_check.geo
+            and launcher.setup.has_home_webrtc(profile.browser),
+        )
+        if not is_answered:
+            return None
+
+        is_carried: bool = await launcher.check_proxied_udp(
+            profile=profile,
+            proxy=self.sticky.determine_proxy(profile)[0],
+        )
+
+        return exit_check.geo.ip if is_carried else None
+
     async def _read_page(
         self,
         session: BrowserSession,
@@ -553,6 +578,12 @@ class ProfileChecker:
                 else window_plan.extension_paths
             ),
         )
+        webrtc_ip: str | None = await self._find_webrtc_ip(
+            profile=profile,
+            exit_check=exit_check,
+        )
+        if webrtc_ip:
+            report.webrtc_hosts.append(webrtc_ip)
         findings: list[ProfileFinding] = [
             *self._find_network_problems(
                 profile=profile,

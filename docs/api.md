@@ -526,7 +526,7 @@ Canvas, WebGL: Noise of this profile
 Place: DE  Berlin  203.0.113.7
 Time zone: Europe/Berlin
 Language: de-DE, de, en-US, en
-WebRTC: 203.0.113.7
+WebRTC: Shows no IP
 ```
 
 The answer has the same as values in `fingerprint`, `timezone`, `languages` and `exit`. It is about the
@@ -1095,7 +1095,7 @@ curl -X PATCH 127.0.0.1:8188/api/profiles/shop-1/sticky -H 'content-type: applic
 - `current_exit.state` is `changed` after the provider gave another IP and `silent` after two failed
   checks. The app sees a change after it happens and cannot stop it: a site can see the new IP first.
 - `current_exit.warnings` names what the open browser still shows of the old exit: the time zone, the
-  language, the WebRTC IP of `abs`. Only a restart changes them.
+  language, and in an abs before 159.0.8154.113-6 the WebRTC IP. Only a restart changes them.
 
 ## Errors
 

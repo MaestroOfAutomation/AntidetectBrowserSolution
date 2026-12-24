@@ -576,6 +576,7 @@ NO_GPU_NOTE = 'Without a graphics card, as in Docker or on a VPS, sites see no W
 SEED_OFF_NOTE = 'The key seed turns the fingerprint off: sites see the real device.'
 OWN_PLACE_TEXT = 'Your own IP, time zone and language, as in your usual browser.'
 UNCHECKED_PLACE_NOTE = 'Place, time zone and language: known after the first proxy check.'
+UNCHECKED_WEBRTC_TEXT = 'The exit IP if the proxy carries UDP, else none'
 TIMEZONE_DIFFERS_NOTE = (
     'Sites see {timezone}, the proxy is in {proxy_timezone}. Let the time zone follow the proxy.'
 )

@@ -947,7 +947,10 @@ class SeenDevice(BaseModel):
         examples=[['de-DE', 'de', 'en-US', 'en']],
     )
     webrtc_ips: list[str] | None = Field(
-        description='IP addresses in WebRTC. Null: no proxy, or WebRTC goes past it.',
+        description=(
+            'IP addresses in WebRTC. Empty: a page gets none. '
+            'Null: no proxy, or WebRTC goes past it.'
+        ),
         examples=[['203.0.113.7']],
     )
 
@@ -1564,7 +1567,7 @@ class LaunchPlan(NamedTuple):
     extension_paths: list[str]
     exit_ip: str | None = None
     exit_country: str | None = None
-    proxied_udp: bool = False
+    proxied_udp: bool | None = None
     real_focus: bool = False
     is_first_start: bool = False
     # abs itself says '159.0.8154.113', without the number of its build.

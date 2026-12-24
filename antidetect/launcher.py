@@ -217,7 +217,6 @@ class Launcher:
     async def check_proxied_udp(self, profile: Profile, proxy: Proxy | None) -> bool:
         """
         Check if abs sends WebRTC through the proxy: its SOCKS5 proxy opens a UDP relay.
-        Otherwise WebRTC behind a proxy gathers no candidates and abs shows the exit IP.
         """
         if profile.webrtc is not WebRtcPolicy.PROXY_ONLY:
             return False

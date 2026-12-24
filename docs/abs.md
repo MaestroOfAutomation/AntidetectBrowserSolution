@@ -299,14 +299,18 @@ Leave it off when you copy the cookies to other programs.
 
 ## Proxy and location
 
-- The time zone, languages, geolocation and WebRTC address follow the exit IP of the profile.
+- The time zone, languages and geolocation follow the exit IP of the profile.
 - Without a proxy a site that you allow to see your location gets the error `POSITION_UNAVAILABLE`, as from a
   computer that cannot find its place. An ABS before 159.0.8154.113-2 gives no answer at all there. With
   **Follows the proxy** off at **Geolocation** the site gets the place of your computer, once macOS has asked you.
-- ABS logs in to a SOCKS5 proxy by itself and sends WebRTC through it: a STUN server sees the exit
-  IP, and the page sees a network at the exit, not yours.
-- Behind a SOCKS5 proxy that carries UDP, a page with access to the microphone sees a home network
-  behind the exit IP, such as `192.168.1.37`. Behind other proxies it sees an mDNS name.
+- ABS logs in to a SOCKS5 proxy by itself. When the proxy carries UDP, WebRTC goes through it: STUN and
+  TURN servers see the exit IP, and their answers reach the page.
+- Behind any other proxy WebRTC works as in a home whose network blocks UDP: no packet goes past the proxy,
+  a leak test finds no IP, and the error of a STUN server comes after 40 seconds. Two connections of one page
+  still meet. An ABS before 159.0.8154.113-6 gives the page the exit IP there, but the STUN server of a site
+  knows that it got no request.
+- A page with access to the microphone sees a home network behind the proxy, such as `192.168.1.37`, never
+  the one of your computer.
 - Host names are looked up at the proxy, those of WebRTC servers too. A proxy that has never
   answered stops the start instead of showing your real IP.
 - One proxy with ports or sessions gives [every profile an exit IP of its own](app.md#one-proxy-for-many-profiles).

@@ -124,7 +124,7 @@ Without `humanize` type key by key too: `locator.press_sequentially(text, delay=
 | `device` | ABS: a model, such as `windows-rtx-3060` or `linux-rtx-3060-ryzen-5-5600`, or a list. It sets `os` too. On Windows take a PC with a card of the vendor of yours and not a newer one, see [Devices](abs.md#devices). `'host'`: the real hardware of this computer. Default: drawn from the seed, a saved profile on Windows keeps the PC that it got first |
 | `seed` | ABS: the number that draws the device and the noise of canvas and WebGL, where the device has noise. Default: a new one per throwaway profile, kept by a saved profile |
 | `timezone`, `language` | Instead of the values of the exit IP: `'Europe/Paris'`, `'fr-FR'` |
-| `webrtc` | `proxy_only` (default): no UDP past the proxy. ABS sends WebRTC through a SOCKS5 proxy that carries UDP, else it shows candidates with the exit IP; Chrome shows none. `real`: as is. `disabled`: no candidates even without a proxy |
+| `webrtc` | `proxy_only` (default): no UDP past the proxy. ABS sends WebRTC through a SOCKS5 proxy that carries UDP. Behind another proxy a page gets no IP, as in a network that blocks UDP, and in Chrome no candidates at all. `real`: as is. `disabled`: no candidates even without a proxy |
 | `fingerprint_config` | ABS: keys of its identity file over the device and the proxy, `{'device_memory': 32}`. `None` drops a key |
 | `start_urls` | Pages to open at the start, `example.com` works too. A saved profile keeps them for its next starts. With `restore_tabs` only when the profile has no saved tabs |
 | `restore_tabs` | `True`: open the tabs that a saved profile had at its last stop and keep them at the exit, as the GUI does. Default: `False` |

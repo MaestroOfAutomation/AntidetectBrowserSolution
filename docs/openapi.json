@@ -9726,7 +9726,7 @@
               }
             ],
             "title": "Webrtc Ips",
-            "description": "IP addresses in WebRTC. Null: no proxy, or WebRTC goes past it.",
+            "description": "IP addresses in WebRTC. Empty: a page gets none. Null: no proxy, or WebRTC goes past it.",
             "examples": [
               [
                 "203.0.113.7"

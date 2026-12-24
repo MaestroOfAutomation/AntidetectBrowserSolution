@@ -1673,6 +1673,10 @@ MAC_FEATURES_BY_PLATFORM: dict[FingerprintPlatform, tuple[str, ...]] = {
 # From this build abs logs in to a SOCKS5 proxy by itself, with the login of ABS_SOCKS5_PROXY, and
 # sends the UDP of WebRTC through the proxy, showing the exit IP of ABS_WEBRTC_IP as its network.
 ABS_PROXY_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 3)
+# From this build WebRTC of abs behind any proxy takes the policy 'default': two connections of a
+# page meet as in Chrome, and no packet goes past the proxy. Without UDP in the proxy older builds
+# show the exit IP as the answer of a STUN server that got no request.
+ABS_HOME_WEBRTC_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 6)
 ABS_SOCKS5_PROXY_ENV = 'ABS_SOCKS5_PROXY'
 ABS_WEBRTC_IP_ENV = 'ABS_WEBRTC_IP'
 # Seeds that abs reads as none, and then it ignores the whole identity file.
@@ -2319,6 +2323,8 @@ CHECK_PAGE_JS = """async (hasProxy) => {
       connection.onicecandidate = (event) => {
         if (event.candidate) {
           hosts.add(event.candidate.address);
+          // Behind a proxy without UDP abs waits 40 s for the STUN server.
+          setTimeout(resolve, 300);
         } else {
           resolve();
         }
