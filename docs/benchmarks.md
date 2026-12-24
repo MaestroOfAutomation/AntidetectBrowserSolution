@@ -73,6 +73,8 @@ December 2026:
 | **Passed** | **14 of 14** | **14 of 14** | **14 of 14** |
 | Bot protections, table below | 5 of 5 | 5 of 5 | 5 of 5 |
 
+As a Linux PC ABS passed bot.incolumitas.com in four of five runs.
+
 On a Mac Fingerprint Pro usually sees no tampering: in five of six Windows profiles made by the app and in the Linux one. We picked
 the sixth because it scored high before. It was flagged with canvas noise and passed without it.
 The picture comes with the fingerprint, so **New fingerprint** gives another one.
@@ -114,6 +116,9 @@ the browser. ABS passes them with the device of the Mac and with a Windows or a 
 <sub>[DataDome](https://datadome.co/) let Google Chrome and Playwright through on the first visits
 of the day and then showed its captcha to every browser on the address, Google Chrome included,
 so the bench reports it but the table leaves it out.</sub>
+
+On 24 December 2026 we also opened 31 phone shops of 20 countries from one home IP without a proxy: ABS got into 27, Google
+Chrome in this app into 26, plain Playwright into 5.
 
 ## Run it yourself
 

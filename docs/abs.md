@@ -245,7 +245,8 @@ number first, and your Mac decides how many there are:
 Scripts such as the open FingerprintJS make one hash of what a page reads, and compare it on any IP. One other
 value gives another hash: the chip, cores, memory, version of macOS, Dock, colors or screen, and on a Windows
 device the canvas, which every profile draws in its own way. New profiles differ in at least one of them: over a
-hundred macOS profiles on a MacBook Pro 16 with M4 Pro, about 25 on a MacBook Air with M1.
+hundred macOS profiles on a MacBook Pro 16 with M4 Pro, about 25 on a MacBook Air with M1. On 23 December 2026 100 Windows
+profiles on one Mac got 100 different numbers from FingerprintJS, ThumbmarkJS, fpscanner and CreepJS.
 
 ### On one computer
 
