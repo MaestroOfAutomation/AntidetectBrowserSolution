@@ -461,6 +461,9 @@ async def test_dialog_answered_at_human_pace(chrome: FakeChrome, monkeypatch: py
     {'id': 2, 'method': 'Browser.getVersion'},
     {'id': 3, 'method': 'Runtime.addBinding', 'params': {}, 'sessionId': SESSION},
     {'id': 4, 'method': 'Runtime.enable', 'params': {}, 'sessionId': 'closed'},
+    {'id': 5, 'method': 'Page.createIsolatedWorld', 'params': None, 'sessionId': SESSION},
+    {'id': 6, 'method': 'Runtime.callFunctionOn', 'params': {'functionDeclaration': 'f', 'arguments': [5]}, 'sessionId': SESSION},
+    {'id': 7, 'method': 'Runtime.evaluate', 'params': {'expression': '1', 'uniqueContextId': 'abc'}, 'sessionId': SESSION},
 ])
 def test_other_commands_pass(chrome: FakeChrome, command: dict[str, Any]):
     """Остальное идёт в Chrome как есть, и об ошибке в команде тоже говорит он."""

@@ -115,7 +115,11 @@ class AiRoutes:
 
         pause: SourcePause | None = self.service.find_pause(run)
         if pause:
-            return RunState.PAUSED if pause.needs_person else RunState.WAITING
+            # Trap: 'wait' comes 2 ms after 'continue', the AI needs seconds for its answer.
+            is_asked_again: bool = pause.is_trying or pause.is_called.is_set()
+            is_paused: bool = pause.needs_person and not is_asked_again
+
+            return RunState.PAUSED if is_paused else RunState.WAITING
 
         if run.status is RunStatus.WAITING and not run.is_opening:
             return RunState.WAITING
@@ -409,14 +413,15 @@ class AiRoutes:
     async def continue_run(
         self,
         run_id: RunReference,
-        body: ContinueRequest | None = None,
+        body: ContinueRequest = ContinueRequest(),
     ) -> TaskRun:
         """
         Go on with an ended run, or with one whose AI has got its money or key.
         """
         run: AiRun = self._get_run(run_id)
         state: RunState = self._determine_state(run)
-        if state is RunState.PAUSED:
+        pause: SourcePause | None = self.service.find_pause(run)
+        if pause and pause.needs_person:
             self.service.retry_source(run.source_id)
 
         elif state.is_working or state is RunState.ASKING:
@@ -428,7 +433,7 @@ class AiRoutes:
         else:
             self.service.say(
                 run=run,
-                text=(body or ContinueRequest()).text,
+                text=body.text,
                 source_id=run.source_id,
                 model=run.model,
             )

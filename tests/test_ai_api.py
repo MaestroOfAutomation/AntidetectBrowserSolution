@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from antidetect import AiTaskError, AiTasks
 from antidetect.ai.api_structures import RunState, TaskRun
+from antidetect.ai.pause_book import SourcePause
 from antidetect.ai.structures import (
     AfterRun,
     AiRun,
@@ -25,7 +26,7 @@ from antidetect.ai.structures import (
 from antidetect.gui.api import LocalApi
 from antidetect.structures import utc_now
 from tests.conftest import serve, wait_until
-from tests.test_ai_pauses import NO_MONEY, Stand, StubAgent, stand  # noqa: F401
+from tests.test_ai_pauses import NO_MONEY, Stand, StubAgent, Trouble, stand  # noqa: F401
 
 PROMPT = 'Tell the price of {product}'
 LAMP = {'product': 'desk lamp'}
@@ -172,6 +173,35 @@ async def test_script_hears_about_money(ai: AiTasks, stand: Stand):  # noqa: F81
     assert [source.problem for source in await ai.list_ais()] == [reason, None]
     stand.fail = lambda key, text: None
     assert (await ai.wait(await ai.go_on(run))).status is RunState.SUCCESS
+
+
+@pytest.mark.parametrize(('trouble', 'state'), [(None, RunState.SUCCESS), (NO_MONEY, RunState.PAUSED)])
+async def test_go_on_waits_for_slow_ai(
+    ai: AiTasks,
+    stand: Stand,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    trouble: Trouble | None,
+    state: RunState,
+):
+    """Нейросеть отвечает не сразу: wait ждёт её ответа, а не повторяет старую причину. Go on для второго прогона не ошибка."""
+    has_answered = asyncio.Event()
+    try_model = stand.service.pauses.try_model
+
+    async def try_slowly(pause: SourcePause):
+        await has_answered.wait()
+        await try_model(pause)
+
+    monkeypatch.setattr(stand.service.pauses, 'try_model', try_slowly)
+    stand.fail = lambda key, text: NO_MONEY
+    runs = await ai.start(profiles=['ann 1', 'ann 2'], prompt='Tell the price')
+    assert [(await ai.wait(run)).status for run in runs] == [RunState.PAUSED] * 2
+    stand.fail = lambda key, text: trouble
+    assert [(await ai.go_on(run)).status for run in runs] == [RunState.WAITING] * 2
+    ended = asyncio.gather(*(ai.wait(run) for run in runs))
+    await asyncio.sleep(0.05)
+    assert not ended.done()
+    has_answered.set()
+    assert [run.status for run in await ended] == [state] * 2
 
 
 async def test_ended_run_gets_next_words(ai: AiTasks, stand: Stand, monkeypatch: pytest.MonkeyPatch):  # noqa: F811

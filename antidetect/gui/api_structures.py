@@ -23,6 +23,7 @@ from antidetect.structures import (
     HeadlessMode,
     ProfileFields,
     ProfileStatus,
+    RequestBody,
     WebRtcPolicy,
     WindowSize,
 )
@@ -210,12 +211,10 @@ class UpdateProfileRequest(ProfileFields):
     )
 
 
-class CloneProfileRequest(BaseModel):
+class CloneProfileRequest(RequestBody):
     """
     Body of POST /api/profiles/{reference}/clone.
     """
-    model_config = ConfigDict(extra='forbid')
-
     name: ProfileName | None = Field(
         default=None,
         description='Name of the copy. Without it the app numbers the old name: shop-1 2.',
@@ -603,12 +602,10 @@ class ProxySummary(BaseModel):
     created_at: datetime = Field(examples=['2026-12-22T10:00:00Z'])
 
 
-class AddProxiesRequest(BaseModel):
+class AddProxiesRequest(RequestBody):
     """
     Body of POST /api/proxies.
     """
-    model_config = ConfigDict(extra='forbid')
-
     proxies: list[str] = Field(
         min_length=1,
         description=(
@@ -650,12 +647,10 @@ class AddedProxies(BaseModel):
     bad_lines: list[BadLine] = Field(description='Given lines that are not a proxy.')
 
 
-class UpdateProxyRequest(BaseModel):
+class UpdateProxyRequest(RequestBody):
     """
     Body of PATCH /api/proxies/{proxy_id}, a missing field stays as it is.
     """
-    model_config = ConfigDict(extra='forbid')
-
     proxy: str | None = Field(
         default=None,
         description='New address in any form.',
@@ -679,12 +674,10 @@ class UpdateProxyRequest(BaseModel):
     )
 
 
-class CheckProxiesRequest(BaseModel):
+class CheckProxiesRequest(RequestBody):
     """
     Body of POST /api/proxies/check.
     """
-    model_config = ConfigDict(extra='forbid')
-
     proxy_ids: list[str] | None = Field(
         default=None,
         description='Proxies to check. Null or no body: all of them.',

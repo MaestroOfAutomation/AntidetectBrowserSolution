@@ -784,15 +784,21 @@ def test_log_has_no_parameters_of_address(message: str, logged: str):
     assert record.getMessage() == logged
 
 
-def test_answers_are_closed_to_foreign_sites(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Каждый ответ сервера закрыт для чужих сайтов: иначе их fetch no-cors удаётся, а на закрытом порту падает."""
+@pytest.mark.parametrize(('name', 'value'), [
+    # Иначе fetch no-cors чужого сайта удаётся, а на закрытом порту падает.
+    ('headers', [('Cross-Origin-Resource-Policy', 'same-site')]),
+    # Скрипт отдаёт странице файл на 13 МБ из памяти: с 16 МБ uvicorn его соединение рвалось.
+    ('ws_max_size', 100 * 1024 * 1024),
+])
+def test_server_of_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, value: object):
+    """Ответы сервера закрыты для чужих сайтов, а по вебсокету он берёт столько же, сколько сам Chrome."""
     fake_ui = MagicMock()
     monkeypatch.setattr('antidetect.gui.app.ui', fake_ui)
-    for name in ('app', 'LocalApi'):
-        monkeypatch.setattr(f'antidetect.gui.app.{name}', MagicMock())
+    for module_name in ('app', 'LocalApi'):
+        monkeypatch.setattr(f'antidetect.gui.app.{module_name}', MagicMock())
     server = GuiServer(ProfileManager(tmp_path))
     server.run(host='127.0.0.1', port=1, native=False, show=False, token=None)
-    assert fake_ui.run.call_args.kwargs['headers'] == [('Cross-Origin-Resource-Policy', 'same-site')]
+    assert fake_ui.run.call_args.kwargs[name] == value
 
 
 def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

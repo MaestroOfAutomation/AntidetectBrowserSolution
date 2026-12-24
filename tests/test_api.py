@@ -428,6 +428,36 @@ def test_wrong_field_answers_422(client, manager, body: dict, loc: list[str], te
     assert manager.store.list_profiles() == []
 
 
+def test_unknown_field_answers_422(client):
+    """Опечатка в имени поля не проходит молча ни по одному пути с телом: ответ называет известные имена."""
+    for path, operations in client.get('/api/openapi.json').json()['paths'].items():
+        for method in (name for name, operation in operations.items() if 'requestBody' in operation):
+            answer = client.request(method, re.sub(r'{.*?}', 'none', path), json={'enabeld': True})
+            assert (path, answer.status_code) == (path, 422)
+            assert 'Unknown name. Known: ' in answer.text, path
+
+
+@pytest.mark.parametrize(('method', 'path', 'body', 'loc'), [
+    ('PATCH', 'profiles/shop-1', '{"notes": "Shop \\ud83d"}', ['body', 'notes']),
+    ('PATCH', 'profiles/shop-1/sticky', '{"template": "{session}\\ud83d"}', ['body', 'template']),
+    ('POST', 'proxies', '{"proxies": ["203.0.113.11:1080"], "tags": ["\\ud83d"]}', ['body', 'tags', 0]),
+    ('PATCH', 'proxies/{proxy_id}', '{"label": "Berlin \\ud83d"}', ['body', 'label']),
+    ('POST', 'runs', '{"prompt": "\\ud83d", "profiles": ["shop-1"]}', ['body', 'prompt']),
+])
+def test_half_of_emoji_answers_422(client, method: str, path: str, body: str, loc: list[str | int]):
+    """Скрипт обрезал текст посреди эмодзи. С такой меткой прокси не открывались ни их список, ни само окно."""
+    profile = client.put('/api/profiles/shop-1', json={'proxy': '203.0.113.10:1080'}).json()
+    before = client.get('/api/proxies').json()
+    answer = client.request(
+        method,
+        f'/api/{path.format(**profile)}',
+        content=body,
+        headers={'Content-Type': 'application/json'},
+    )
+    assert (answer.status_code, answer.json()['detail'][0]['loc']) == (422, loc)
+    assert client.get('/api/proxies').json() == before
+
+
 def test_body_without_json_header_explained(client):
     """Тело без Content-Type: application/json: ответ говорит, какой заголовок добавить."""
     answer = client.put('/api/profiles/shop-1', content='{"os": "windows"}', headers={'Content-Type': 'text/plain'})

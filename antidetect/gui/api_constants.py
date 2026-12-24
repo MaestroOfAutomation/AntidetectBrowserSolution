@@ -34,7 +34,8 @@ NOT_LOCAL_TEXT = 'Without --token only http://127.0.0.1 and http://localhost are
 FOREIGN_LINK_TEXT = (
     'A link of another site cannot open the API. Paste the address into the address bar.'
 )
-PROGRAM_PATHS: tuple[str, ...] = ('/api/', '/cdp')
+CDP_PATH = '/cdp'
+PROGRAM_PATHS: tuple[str, ...] = ('/api/', CDP_PATH)
 MISSING_PROFILE_HINT = 'GET /api/profiles lists all, PUT /api/profiles/<name> makes one'
 NAMELESS_ADDRESS_TEXT = (
     'No profile name in the address: write /cdp/<name>, or /cdp without the last slash for a '

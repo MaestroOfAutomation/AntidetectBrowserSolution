@@ -169,7 +169,7 @@ The first answer is a list with a `run_id` for each profile, the second one the 
 | `failed`, `unclear` | Read `reason` and `GET /api/runs/{run_id}/steps`, then make the prompt more exact |
 | `asking` | `POST /api/runs/{run_id}/answer` with `{"text": "Yes", "number": 1}`, the `number` of the `question`, then wait again |
 | `paused` | The AI needs money or another key: tell the person. After that `POST /api/runs/{run_id}/continue` |
-| `stopped` | Somebody stopped it |
+| `stopped` | Somebody stopped it before its first step. After one it is `unclear` with the `reason` `Stopped` |
 
 - Name the site with its address and say what to write down: *write down the price and the delivery date*.
 - Put what changes into `values`, `values_by_profile` has them for each profile. The same prompt is one task, its next

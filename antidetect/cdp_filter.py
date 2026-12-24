@@ -1040,8 +1040,9 @@ class CdpFilter:
         try:
             handler(session, message)
 
-        except KeyError:
-            # Chrome refuses a command without a required parameter and names it.
+        except (AttributeError, KeyError, TypeError, ValueError):
+            # Chrome refuses a command without a required parameter or with '"arguments": null', and
+            # names the parameter.
             self.send_to_browser(text)
 
     def receive_from_browser(self, text: str):

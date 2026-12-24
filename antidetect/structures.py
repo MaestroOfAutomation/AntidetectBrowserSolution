@@ -1,3 +1,4 @@
+import json
 import re
 import secrets
 import zoneinfo
@@ -257,6 +258,16 @@ def utc_now() -> datetime:
     Return the current time in UTC.
     """
     return datetime.now(UTC)
+
+
+def replace_half_emoji(record: JsonValue) -> JsonValue:
+    """
+    Replace half of an emoji in every text of a record: 'Shop \\ud83d' -> 'Shop ?'.
+    """
+    # Trap: json.loads() takes '"\ud83d"', no page of the window and no file in UTF-8 takes it.
+    clean_text: bytes = json.dumps(record, ensure_ascii=False).encode(errors='replace')
+
+    return json.loads(clean_text)
 
 
 def parse_language(text: str) -> str | None:
@@ -583,7 +594,16 @@ class StickyStatus(BaseModel):
     )
 
 
-class StickyUpdate(BaseModel):
+class RequestBody(BaseModel):
+    """
+    Body of a request to the local API.
+    """
+    # Workaround: pydantic looks into a text only with a limit, and lets '"\\ud83d"' in: half of an
+    # emoji. A window with it answers 500.
+    model_config = ConfigDict(extra='forbid', str_min_length=0)
+
+
+class StickyUpdate(RequestBody):
     """
     Body of PATCH /api/profiles/{reference}/sticky, a missing field stays as it is.
     """
@@ -966,12 +986,10 @@ class WindowSize(BaseModel):
     height: int = Field(ge=200, le=10000, examples=[900])
 
 
-class ProfileFields(BaseModel):
+class ProfileFields(RequestBody):
     """
     Settings of a profile that a program gives, a missing one stays as it is.
     """
-    model_config = ConfigDict(extra='forbid')
-
     proxy: str | None = Field(
         default=None,
         description=(

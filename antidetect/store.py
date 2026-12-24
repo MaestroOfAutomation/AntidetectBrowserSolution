@@ -67,6 +67,7 @@ from antidetect.structures import (
     Settings,
     StoredModel,
     generate_short_id,
+    replace_half_emoji,
     utc_now,
 )
 
@@ -300,7 +301,7 @@ class Store:
         Read a saved file, one that the user has changed too.
         """
         # PowerShell 5.1 and an old Notepad start a file in UTF-8 with '\ufeff'.
-        return json.loads(path.read_text(encoding='utf-8-sig'))
+        return replace_half_emoji(json.loads(path.read_text(encoding='utf-8-sig')))
 
     def _read_extra(self, path: Path) -> dict[str, JsonValue]:
         """

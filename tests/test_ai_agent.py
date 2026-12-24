@@ -461,6 +461,12 @@ async def test_answer_in_a_block_of_code():
     assert turn.actions[0].values == {'user': 'Ann'}
 
 
+async def test_half_of_emoji_in_answer():
+    """Модель оборвала текст посреди эмодзи: итог такого прогона не записывался на диск и не показывался в API."""
+    turn = Agent.parse_turn(json.dumps({'do': 'done', 'text': 'Found 🙂', 'values': {'price': '24.90 \ud83d'}}))
+    assert (turn.actions[0].text, turn.actions[0].values) == ('Found 🙂', {'price': '24.90 ?'})
+
+
 @pytest.mark.parametrize('url', [
     'http://127.0.0.1:8188/api/profiles',
     'http://localhost:8188/',

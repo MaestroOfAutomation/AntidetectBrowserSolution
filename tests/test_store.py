@@ -788,6 +788,28 @@ def test_broken_file_set_aside(tmp_path, file_name: str):
     assert len(list(tmp_path.glob(f'{file_name}.broken-*'))) == 1
 
 
+@pytest.mark.parametrize(
+    ('pattern', 'fields'),
+    [
+        ('proxies.json', {'label': 'Shop \ud83d', 'tags': ['berlin']}),
+        ('proxies.json', {'tags': ['Shop \ud83d', 'berlin']}),
+        ('profiles/*/profile.json', {'notes': 'Shop \ud83d'}),
+        ('settings.json', {'abs_path': 'Shop \ud83d'}),
+        ('settings-extra.json', {'start_urls': ['Shop \ud83d']}),
+    ],
+)
+def test_half_of_emoji_in_file_is_replaced(store: Store, tmp_path: Path, pattern: str, fields: dict):
+    """Половина эмодзи, записанная прежней версией, не давала окну открыться: теперь на её месте «?»."""
+    store.save_settings(Settings(start_page=StartPageKind.ADDRESSES, start_urls=['shop.example']))
+    store.save_profile(Profile(name='shop-1', proxy_id=add_proxy(store, 'http://1.2.3.4:8080')))
+    add_to_file(next(tmp_path.glob(pattern)), fields)
+    # Поля из settings-extra.json берутся, только когда settings.json записала 2.10.
+    rewrite_as_2_10(tmp_path)
+    opened = open_store(tmp_path)
+    records = [opened.settings, *opened.list_proxies(), *opened.list_profiles()]
+    assert '"Shop ?"' in ''.join(record.model_dump_json() for record in records)
+
+
 def test_failed_check_keeps_last_location(store: Store):
     """Неудачная проверка сохраняет ошибку, но не стирает последнее известное место и слова, что IP меняется."""
     proxy_id = add_proxy(store, 'socks5://1.2.3.4:1080')

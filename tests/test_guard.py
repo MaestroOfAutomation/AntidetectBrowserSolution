@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from unittest.mock import AsyncMock
 
 import pytest
@@ -86,12 +87,15 @@ def test_guard_without_token_checks_origin(origin: str, status_code: int):
         ({'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'iframe'}, 403),
         ({'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'document'}, 200),
         ({'Sec-Fetch-Site': 'none', 'Sec-Fetch-Dest': 'document'}, 200),
+        # fetch() и рамка расширения, которому доступны все сайты.
+        ({'Sec-Fetch-Site': 'none', 'Sec-Fetch-Dest': 'empty'}, 403),
+        ({'Sec-Fetch-Site': 'none', 'Sec-Fetch-Dest': 'iframe'}, 403),
         ({'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Dest': 'image'}, 200),
         ({'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'empty', 'Origin': 'http://localhost:3000'}, 200),
     ],
 )
 def test_guard_hides_app_from_foreign_page(headers: dict[str, str], status_code: int):
-    """Картинка и рамка чужого сайта приходят без Origin и получают 403, ссылка с него открывает окно."""
+    """Чужой сайт и расширение приходят без Origin и получают 403, ссылка и вставленный адрес открывают окно."""
     assert make_client(None).get('/', headers=headers).status_code == status_code
 
 
@@ -124,6 +128,26 @@ async def test_token_header_in_both_encodings(header: bytes, status_code: int):
     send = AsyncMock()
     await make_client('clé').app(scope, AsyncMock(), send)
     assert send.await_args_list[0].args[0]['status'] == status_code
+
+
+@pytest.mark.parametrize(
+    ('query', 'headers', 'is_open'),
+    [
+        ('', {}, False),
+        ('', {'X-Token': 's3cret'}, True),
+        ('?token=s3cret', {}, True),
+    ],
+)
+def test_cdp_takes_no_token_from_cookie(query: str, headers: dict[str, str], is_open: bool):
+    """Кука уходит на все порты хоста: страница с порта 3000 открывала порт CDP. Окну кука нужна по-прежнему."""
+    client = make_client('s3cret', base_url='http://192.168.1.10:8188')
+    assert client.get('/?token=s3cret').status_code == 200
+    answer = client.get(f'/cdp/shop/json/version{query}', headers=headers)
+    assert (answer.status_code != 401) == is_open
+    with nullcontext() if is_open else pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(f'ws://192.168.1.10:8188/cdp/shop{query}', headers=headers) as websocket:
+            assert websocket.receive_text() == 'shop'
+    assert client.get('/').status_code == 200
 
 
 def test_guard_closes_foreign_page_websocket():

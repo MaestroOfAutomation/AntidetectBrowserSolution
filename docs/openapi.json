@@ -5258,15 +5258,10 @@
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/ContinueRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
+                "$ref": "#/components/schemas/ContinueRequest",
+                "default": {
+                  "text": "Go on"
+                }
               }
             }
           }
@@ -10179,6 +10174,7 @@
             ]
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "StickyUpdate",
         "description": "Body of PATCH /api/profiles/{reference}/sticky, a missing field stays as it is."

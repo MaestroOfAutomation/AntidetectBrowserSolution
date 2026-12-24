@@ -765,6 +765,9 @@ class GuiServer:
             # A no-cors fetch of a foreign site succeeds with any answer, also with a 403, and fails
             # on a closed port. With the header the browser fails it here too.
             headers=[('Cross-Origin-Resource-Policy', 'same-site')],
+            # Chrome takes a CDP message of 100 MB, uvicorn stops at 16: a file that a script gives
+            # to a page from its memory goes in one message.
+            ws_max_size=100 * 1024 * 1024,
             # Without a limit an API client that waits for a profile keeps the app from its end.
             timeout_graceful_shutdown=5,
         )

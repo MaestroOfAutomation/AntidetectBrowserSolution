@@ -63,6 +63,7 @@ from antidetect.ai.structures import (
     VerdictAnswer,
 )
 from antidetect.ai.value_book import PLACEHOLDER_PATTERN, ValueBook
+from antidetect.structures import replace_half_emoji
 
 FINAL_ACTIONS: frozenset[ActionKind] = frozenset({ActionKind.DONE, ActionKind.FAIL})
 
@@ -369,7 +370,8 @@ class Agent:
                 start = text.find('{', start + 1)
                 continue
 
-            return raw_answer
+            # A model can end a text within an emoji: '"Shop \ud83d"'.
+            return replace_half_emoji(raw_answer)
 
         raise ValueError('no JSON object')
 

@@ -244,6 +244,13 @@ async def test_made_number_is_value():
     assert made['age'] in ('25', '31')
 
 
+async def test_half_of_emoji_in_made_value():
+    """Модель оборвала придуманное значение посреди эмодзи: прогон с ним не записывался на диск."""
+    model = StubModel([make_answer('1 Old Road \ud83d')])
+    made = await ValueMaker(model).make({'address': 'A home'}, book=ValueBook({}), list_used_texts=list)
+    assert made == {'address': '1 Old Road ?'}
+
+
 async def test_wish_with_few_values_goes_on():
     """«Лондон или Лидс» на третьем профиле: новых нет, берётся тот, что был реже."""
     answer = make_answer('London', 'Leeds')
