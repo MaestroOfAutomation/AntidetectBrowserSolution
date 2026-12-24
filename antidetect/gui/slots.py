@@ -660,6 +660,19 @@ PROXY_OPTION_SLOT = """
 </q-item>
 """
 
+# The label of an option is 'Auto: Desktop · NVIDIA GeForce RTX 3060 · Ryzen 5 5600', wider than the
+# field, and Chrome cuts the end of an input. The list shows it whole.
+DEVICE_OPTION_LABEL = (
+    "(option) => option.label.replace(/^((?:Auto: )?(?:Desktop|Laptop)) · .+ · /, '$1 · ')"
+)
+DEVICE_OPTION_SLOT = """
+<q-item v-bind="props.itemProps">
+  <q-item-section>
+    <q-item-label>{{ props.opt.label }}</q-item-label>
+  </q-item-section>
+</q-item>
+"""
+
 RESULT_BODY_SLOT = """
 <q-tr :props="props" class="result-row" :class="{selected: props.selected}" tabindex="0"
       @click="() => $parent.$emit('open', props.row)"

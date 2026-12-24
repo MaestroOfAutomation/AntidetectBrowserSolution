@@ -35,6 +35,7 @@ from antidetect.gui.constants import (
     SCREEN_FORMAT_ERROR,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.slots import DEVICE_OPTION_LABEL, DEVICE_OPTION_SLOT
 from antidetect.gui.structures import ProfileForm
 from antidetect.gui.widgets import PropertySheet, TypedPicker
 from antidetect.structures import (
@@ -706,6 +707,8 @@ class DeviceFields:
         with PropertySheet.add_row('Device'):
             self.device_select = ui.select(device_options, with_input=True)
             self.device_select.props[':option-disable'] = DEVICE_OPTION_DISABLE
+            self.device_select.props[':option-label'] = DEVICE_OPTION_LABEL
+            self.device_select.add_slot('option', DEVICE_OPTION_SLOT)
             self.device_select.bind_value(self.form, 'device')
             self.device_select.on_value_change(self.refresh)
             PropertySheet.name_control(control=self.device_select, title='Device')
