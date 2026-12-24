@@ -132,6 +132,7 @@ class AiService:
         self.stopping_ids: set[str] = set()
         self.corrected_at_by_task_id: dict[str, float] = {}
         self.is_closing: bool = False
+        self.number_interval_s: float = 60.0
         self.pauses: PauseBook = PauseBook(
             try_model=self._try_model,
             on_change=self._pass_places,
@@ -299,44 +300,6 @@ class AiService:
             if is_same and agent.answer and not agent.answer.done():
                 agent.answer.set_result(SECRET_ANSWERS[0])
 
-    async def close_left_numbers(self):
-        """
-        Close the numbers that runs before this start of the app have left open.
-        """
-        runs: list[AiRun] = [
-            run
-            for run in [*self.run_by_id.values(), *self.lost_runs]
-            if run.open_order_ids
-        ]
-        if not runs or not self.manager.store.settings.five_sim_key:
-            return
-
-        async with self.generate_sms_client() as sms:
-            for run in runs:
-                for number in [number for number in run.numbers if number.is_open]:
-                    try:
-                        await sms.give_back(number.order_id)
-
-                    except (FiveSimAccessError, FiveSimSilentError) as error:
-                        logger.warning(
-                            'Number not given back yet',
-                            order_id=number.order_id,
-                            error=str(error),
-                        )
-                        continue
-
-                    except FiveSimError as error:
-                        logger.warning(
-                            'Number is gone',
-                            order_id=number.order_id,
-                            error=str(error),
-                        )
-
-                    self._keep_number(
-                        run=run,
-                        number=number.model_copy(update={'is_open': False}),
-                    )
-
     def list_tasks(self) -> list[AiTask]:
         """
         Return the tasks, the last used first.
@@ -471,6 +434,83 @@ class AiService:
         job: asyncio.Task[None] | None = self.job_by_run_id.get(run.run_id)
 
         return run.status in ACTIVE_STATUSES or bool(job and not job.done())
+
+    def _list_left_runs(self) -> list[AiRun]:
+        """
+        Return the ended runs with a number that is still open.
+        """
+        return [
+            run
+            for run in [*self.run_by_id.values(), *self.lost_runs]
+            if run.open_order_ids and not self.is_busy(run)
+        ]
+
+    async def _close_number(
+        self,
+        sms: FiveSimClient,
+        run: AiRun,
+        number: RentedNumber,
+    ):
+        """
+        Close a number of an ended run, it stays open while 5sim does not answer.
+        """
+        try:
+            await sms.give_back(number.order_id)
+
+        except (FiveSimAccessError, FiveSimSilentError) as error:
+            logger.warning(
+                'Number not given back yet',
+                order_id=number.order_id,
+                error=str(error),
+            )
+            return
+
+        except FiveSimError as error:
+            logger.warning(
+                'Number is gone',
+                order_id=number.order_id,
+                error=str(error),
+            )
+
+        # 'Go on' and 'Delete this run' work while 5sim answers.
+        if run in self._list_left_runs():
+            self._keep_number(
+                run=run,
+                number=number.model_copy(update={'is_open': False}),
+            )
+
+    async def close_left_numbers(self, is_start: bool):
+        """
+        Close the numbers that ended runs have left open, an expired one only at the start.
+        """
+        left_numbers: list[tuple[AiRun, RentedNumber]] = [
+            (run, number)
+            for run in self._list_left_runs()
+            for number in run.numbers
+            if number.is_open and (is_start or not number.is_expired)
+        ]
+        if not left_numbers or not self.manager.store.settings.five_sim_key:
+            return
+
+        async with self.generate_sms_client() as sms:
+            for run, number in left_numbers:
+                if not self.is_busy(run):
+                    await self._close_number(sms=sms, run=run, number=number)
+
+    async def left_numbers_worker(self):
+        """
+        Close left numbers at the start of the app and then every minute.
+        """
+        is_start: bool = True
+        while not self.is_closing:
+            try:
+                await self.close_left_numbers(is_start=is_start)
+
+            except Exception:
+                logger.exception('Failed to close left numbers')
+
+            is_start = False
+            await asyncio.sleep(self.number_interval_s)
 
     def count_busy(self) -> int:
         """

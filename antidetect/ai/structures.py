@@ -501,6 +501,15 @@ class RentedNumber(StoredModel):
     price: float
     is_open: bool = True
     has_message: bool = False
+    # A run of 5.0 has numbers without 'expires'.
+    expires: datetime | None = None
+
+    @property
+    def is_expired(self) -> bool:
+        """
+        Check if the time of the number is over or not known.
+        """
+        return not self.expires or self.expires <= utc_now()
 
 
 class TalkEntry(BaseModel):

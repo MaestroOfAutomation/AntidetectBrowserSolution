@@ -142,6 +142,7 @@ class PhoneLine:
                 price=self.order.price,
                 is_open=is_open,
                 has_message=self.seen_sms_count > 0,
+                expires=self.order.expires,
             ),
         )
 
@@ -153,7 +154,7 @@ class PhoneLine:
 
     def _forget_number(self, is_open: bool):
         """
-        Leave a number, one that is still open stays in the run for the next start of the app.
+        Leave a number, one that is still open stays in the run until 5sim answers.
         """
         self._report_number(is_open=is_open)
         if self.seen_sms_count == 0:

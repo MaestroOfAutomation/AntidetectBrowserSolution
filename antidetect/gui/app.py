@@ -737,7 +737,7 @@ class GuiServer:
         app.on_shutdown(self._close_window)
         app.on_startup(self.update_worker)
         app.on_startup(self.manager.throwaway_worker)
-        app.on_startup(self.state.ai.close_left_numbers)
+        app.on_startup(self.state.ai.left_numbers_worker)
         app.on_startup(self.state.planner.start_worker)
         app.on_startup(
             partial(asyncio.to_thread, self.manager.leftovers.delete_all),

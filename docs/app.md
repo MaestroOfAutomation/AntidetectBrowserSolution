@@ -548,7 +548,8 @@ into the panel or into **Settings → Phone numbers**.
 The app rents the number when the AI types it into the site, and waits when it types the code. When no message comes,
 the AI asks the site to send it again. Then the app cancels the number, 5sim returns the money, and the AI goes on with
 another one. You set the highest price, both times and how many numbers a run may try. The app asks you before it pays
-more, and when the operator has no numbers left.
+more, and when the operator has no numbers left. When 5sim does not answer at the end of a run, the app gives the number
+back later: it tries every minute until the number expires.
 
 A start in one profile rents by itself, a start in several profiles asks you before each number. We tested this against
 a copy of the 5sim API with its real prices, not with a paid number.
