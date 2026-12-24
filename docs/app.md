@@ -215,8 +215,9 @@ checked ones load in this profile. **Add extension…** takes a `.zip`, a `.crx`
   Load an extension only where you need it. **Settings → Folders** shows which profiles load each one and
   deletes it.
 - In Google Chrome and Chromium an extension with the `proxy` permission can switch the proxy off, and one
-  with `privacy` can open WebRTC past it: both show your real IP. The app warns about them. ABS lets an
-  extension do neither.
+  with `privacy` can open WebRTC past it: both show your real IP. The app warns about them. Calls and other
+  WebRTC in the own pages of any extension go past the proxy too, as Chrome limits only sites. ABS lets an
+  extension do none of this.
 
 ### Profiles with the same device
 
