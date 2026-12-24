@@ -159,13 +159,14 @@ class ProfileFormMapper:
         if not self.form.custom_window:
             return ''
 
-        if (
-            min(self.form.window_width or 0, self.form.window_height or 0)
-            >= 200
-        ):
+        sizes: list[float | None] = [
+            self.form.window_width,
+            self.form.window_height,
+        ]
+        if all(200 <= (size or 0) <= 10000 for size in sizes):
             return ''
 
-        return 'Set a width and a height of 200 or more.'
+        return 'Set a width and a height from 200 to 10000.'
 
     def _generate_identity(self, config_problem: str) -> dict[str, object]:
         """

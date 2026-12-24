@@ -87,6 +87,9 @@ def test_form_returns_what_it_got(manager: ProfileManager, fields: dict):
         ({'seed': None}, 'seed', 'seed'),
         ({'fingerprint_config': '{"fonts"'}, 'fingerprint_config', 'fingerprint_config'),
         ({'custom_window': True, 'window_width': 5}, 'window', 'window_width'),
+        # Ширину из тридцати цифр окно сохраняло, и GET /api/profiles отвечал 500 на весь список.
+        ({'custom_window': True, 'window_width': 10001}, 'window', 'window_width'),
+        ({'custom_window': True, 'window_height': 10 ** 30}, 'window', 'window_height'),
     ],
 )
 def test_wrong_field_keeps_saved_value(manager: ProfileManager, changes: dict, problem: str, kept: str):
