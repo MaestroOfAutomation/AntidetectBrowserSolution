@@ -383,7 +383,7 @@ Google Chrome with this app still makes sense: on the device of your computer it
   in `measureText()` can differ by one to three pixels, and rare characters, such as ★ in Arial, have other widths. The
   noise makes the picture another one in each profile.
 - A Windows or Linux profile still runs on the processor of your Mac: a function can call itself 12 to 25 % fewer times
-  than in Chrome on a PC, and a few colors of a canvas differ by one step.
+  than in Chrome on a PC. In a profile made before the app 5.1 a few colors of a canvas differ by one step.
 - Bot protections judge the IP address as well as the browser: ABS does not repair a bad proxy.
 - On one IP Fingerprint Pro usually takes profiles with the same number of cores for one visitor. A Mac has one to
   four numbers to show, take Windows or Linux devices there for more. A Windows PC with an RTX 4060 has five. An exit
