@@ -60,14 +60,13 @@ from antidetect.http_identity import (
     read_identity_values_async,
 )
 from antidetect.humanize import HumanizeOptions, HumanizeSetting, attach_humanize
-from antidetect.launcher import BrowserSession, Launcher
+from antidetect.launcher import BrowserSession, Launcher, ProxyRoute
 from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
 from antidetect.metal_cache import MetalCache
 from antidetect.page_world import PageWorldGuard
 from antidetect.proxy import ProxyParser
 from antidetect.relay import SocksRelay
-from antidetect.resolver import IPv4Resolver
 from antidetect.sticky import SteadySearch, StickyLoginBuilder, StickySessions
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
@@ -865,49 +864,27 @@ class Antidetect(LibraryLaunch):
         """
         Check the proxy, start the relay and generate the plan in the loop thread.
         """
-        launcher: Launcher = Launcher(self.settings)
-        self.proxy_check = self.loop_thread.run(
-            launcher.check_location(
+        route: ProxyRoute = self.loop_thread.run(
+            Launcher(self.settings).open_route(
+                profile=target.profile,
                 proxy=target.proxy,
                 last_geo=target.last_geo,
-                timezone=target.profile.timezone,
-            ),
-        )
-        resolver: IPv4Resolver | None = self.loop_thread.run(
-            launcher.find_resolver(
-                proxy=target.proxy,
                 keeps_ip=target.keeps_ip,
             ),
         )
-        proxied_udp: bool = not resolver and self.loop_thread.run(
-            launcher.check_proxied_udp(profile=target.profile, proxy=target.proxy),
-        )
-        browser_proxy: str | None = None
-        if target.proxy:
-            browser_proxy = target.proxy.server
-        needs_relay: bool = launcher.need_relay(
-            target.proxy,
-            target.profile.browser,
-        )
-        is_kept: bool = target.keeps_ip and not proxied_udp
-        if resolver or is_kept or needs_relay:
-            self.relay = SocksRelay(
-                target.proxy,
-                resolver=resolver,
-                keeps_ip=target.keeps_ip,
-            )
-            browser_proxy = self.loop_thread.run(self.relay.start())
-
+        self.proxy_check = route.check
+        self.relay = route.relay
         plan: LaunchPlan = setup.generate_plan(
             profile=target.profile,
             user_data_dir=target.user_data_dir,
             proxy=target.proxy,
-            browser_proxy=browser_proxy,
-            geo=self.proxy_check.geo if self.proxy_check else None,
+            browser_proxy=route.browser_proxy,
+            geo=route.check.geo if route.check else None,
             headless=self.headless is True,
             cdp=self.cdp,
             extension_paths=target.extension_paths,
-            proxied_udp=proxied_udp,
+            proxied_udp=route.proxied_udp,
+            proxied_quic=route.proxied_quic,
             real_focus=self.real_focus,
             is_virtual=self.headless == 'virtual',
         )

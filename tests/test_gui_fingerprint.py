@@ -1,5 +1,6 @@
 import asyncio
 import sys
+import time
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -259,6 +260,12 @@ async def test_reset_of_many_counts_new_ips(manager: ProfileManager, toasts: lis
     assert toasts == ['The browser data of 3 of 3 profiles is deleted. New exit IP at the next start: 1.']
 
 
+async def test_new_ip_of_deleted_profile(manager: ProfileManager, toasts: list[str]):
+    """Профиль удалили в другой вкладке: вместо его номера простые слова."""
+    assert await StickyActions(GuiState(manager)).renew('8b46e34e') is None
+    assert toasts == ['This profile is deleted already.']
+
+
 @needs_posix
 @pytest.mark.parametrize('is_ip_renewed', [True, False])
 @pytest.mark.parametrize('is_reset', [True, False])
@@ -424,8 +431,9 @@ def test_summary_seed_off_says_real_device(manager: ProfileManager):
     assert SEED_OFF_NOTE in list_notes(summary)
 
 
-def test_summary_chrome_says_real_hardware(manager: ProfileManager):
+def test_summary_chrome_says_real_hardware(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
     """У Google Chrome вместо строк устройства одно предложение: железо настоящее."""
+    monkeypatch.setattr(time, 'tzname', ('CET', 'CEST'))
     summary = FingerprintSummarizer(manager).summarize(Profile(name='Mail', browser=BrowserKind.CHROME))
     assert find_value(summary, 'Device') is None
     assert list_notes(summary) == [REAL_HARDWARE_NOTE.format(browser='Chrome')]

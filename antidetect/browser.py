@@ -28,11 +28,14 @@ from antidetect.constants import (
     ABS_MISSING_HINT,
     ABS_NO_BUILD_HINT,
     ABS_PATHS_BY_PLATFORM,
+    ABS_PROTECTED_VIDEO_VERSION,
     ABS_PROXY_VERSION,
+    ABS_QUIC_PROXY_ENV,
+    ABS_QUIC_VERSION,
     ABS_REMOVED_DEFAULT_ARGS,
-    ABS_REVISION_VERSION,
     ABS_SANDBOX_HINT,
     ABS_SOCKS5_PROXY_ENV,
+    ABS_VERSION_BY_REVISION,
     ABS_WEBRTC_IP_ENV,
     AI_MODEL_AUDIO_FEATURE,
     AI_MODEL_AUDIO_GPU_PATTERN,
@@ -67,6 +70,7 @@ from antidetect.constants import (
     FINGERPRINT_PLATFORM_BY_SYSTEM,
     FINGERPRINT_PLATFORM_NAMES,
     FOLDER_KEY_MAJOR_VERSION,
+    GNOME_BAR_HEIGHT,
     HEADLESS_ABS_WARNING,
     HEADLESS_TRACE_ABS_WARNING,
     HEADLESS_TRACE_WARNING,
@@ -77,6 +81,7 @@ from antidetect.constants import (
     INSTALLATION_MARKER_FILE,
     LEAN_ARGS,
     LEAN_FIRST_START_ARGS,
+    LINUX_PANEL_TABLE,
     LINUX_VERSION_BY_ABS_VERSION,
     LOCAL_HOSTS,
     LOGIN_SCHEMES,
@@ -104,13 +109,13 @@ from antidetect.constants import (
     REMOVED_DEFAULT_ARGS,
     RESOLVER_RULES_ARG,
     RESTORE_ON_STARTUP_LAST,
-    REVISION_TABLE,
     SANDBOX_HINT,
     SANDBOX_REFUSED_PATTERN,
     SCREEN_INFO_ARG,
     SCREEN_INFO_VERSION,
     SEED_OFF_VALUES,
     SOCKS_RESOLVER_RULES_ARG,
+    TABLE_BY_REVISION,
     TASKBAR_HEIGHT_BY_PLATFORM,
     UPTIME_FEATURE,
     VIRTUAL_SCREEN,
@@ -646,6 +651,15 @@ class ChromeSetup:
             return False
 
         return self.has_proxied_webrtc(browser)
+
+    def has_proxied_quic(self, browser: BrowserKind) -> bool:
+        """
+        Check if the abs of a launch can open sites over HTTP/3 through a SOCKS5 proxy.
+        """
+        if browser is not BrowserKind.ABS:
+            return False
+
+        return self._is_abs_since(ABS_QUIC_VERSION)
 
     @staticmethod
     def is_identity_enabled(profile: Profile) -> bool:
@@ -1299,11 +1313,14 @@ class ChromeSetup:
         if is_shown and self._is_mac_replaceable(profile):
             return AXES_TABLE - 1
 
+        if not self.is_identity_enabled(profile):
+            return profile.device_table
+
         # Workaround: the canvas of a profile that an abs older than 159.0.8154.113-6 has shown
         # would change on that day too.
-        is_revised: bool = self._is_abs_since(ABS_REVISION_VERSION)
-        if self.is_identity_enabled(profile) and not is_revised:
-            return min(profile.device_table, REVISION_TABLE - 1)
+        for revision, table in TABLE_BY_REVISION.items():
+            if not self._is_abs_since(ABS_VERSION_BY_REVISION[revision]):
+                return min(profile.device_table, table - 1)
 
         return profile.device_table
 
@@ -1460,7 +1477,11 @@ class ChromeSetup:
 
         # A page compares the window with the screen: outerWidth > screen.width gives a fake away.
         if screen:
-            taskbar_height: int = TASKBAR_HEIGHT_BY_PLATFORM[self.determine_platform(profile)]
+            platform: FingerprintPlatform = self.determine_platform(profile)
+            taskbar_height: int = TASKBAR_HEIGHT_BY_PLATFORM[platform]
+            is_linux: bool = platform is FingerprintPlatform.LINUX
+            if is_linux and profile.device_table < LINUX_PANEL_TABLE:
+                taskbar_height = GNOME_BAR_HEIGHT
             configured_height: JsonValue = profile.fingerprint_config.get('taskbar_height')
             if isinstance(configured_height, int):
                 taskbar_height = configured_height
@@ -1503,6 +1524,7 @@ class ChromeSetup:
         cdp: bool,
         extension_paths: list[str],
         proxied_udp: bool | None = None,
+        proxied_quic: bool = False,
         real_focus: bool | None = None,
         is_virtual: bool = False,
     ) -> LaunchPlan:
@@ -1510,6 +1532,7 @@ class ChromeSetup:
         Generate the plan of one launch from the profile and the location of its exit IP.
         proxied_udp: abs sends the UDP of WebRTC through the SOCKS5 proxy, which carries it. None:
         nobody has asked the proxy yet.
+        proxied_quic: sites see one IP over TCP and UDP of the proxy, abs opens them over HTTP/3.
         real_focus: no focus emulation, see antidetect/focus.py. None: without CDP where no other
         window can cover the one of the profile.
         is_virtual: the window has an Xvfb display of its own.
@@ -1600,6 +1623,7 @@ class ChromeSetup:
             exit_ip=geo.ip if geo and browser_proxy else None,
             exit_country=exit_country,
             proxied_udp=proxied_udp,
+            proxied_quic=proxied_quic,
             real_focus=real_focus,
             screen=screen,
             window=window,
@@ -1721,7 +1745,12 @@ class ChromeSetup:
         is_mac_visible: bool = is_identity and not is_native
         if platform and sys.platform == 'darwin' and is_mac_visible:
             features += MAC_FEATURES_BY_PLATFORM[platform]
-        if platform and sys.platform == 'win32' and is_identity:
+        if (
+            platform
+            and sys.platform == 'win32'
+            and is_identity
+            and not self._is_abs_since(ABS_PROTECTED_VIDEO_VERSION)
+        ):
             features.append(PLAYREADY_FEATURE)
 
         return features
@@ -2021,8 +2050,9 @@ class ChromeSetup:
         then the own keys of the profile.
         """
         fingerprint: dict[str, JsonValue] = {'seed': plan.profile.seed}
-        if plan.profile.device_table >= REVISION_TABLE:
-            fingerprint['revision'] = 2
+        for revision, table in TABLE_BY_REVISION.items():
+            if plan.profile.device_table >= table:
+                fingerprint['revision'] = revision
         # A page catches the audio noise: 0.5 of a ConstantSourceNode comes back as another number.
         # abs from 159.0.8154.113 on has it only with {"noise": true}.
         if not self.is_identity_native(plan.profile):
@@ -2105,6 +2135,7 @@ class ChromeSetup:
         abs gets the login of its SOCKS5 proxy and the exit IP for WebRTC, off the command line.
         """
         env: dict[str, str] = dict(os.environ)
+        env.pop(ABS_QUIC_PROXY_ENV, None)
         env.pop(ABS_SOCKS5_PROXY_ENV, None)
         env.pop(ABS_WEBRTC_IP_ENV, None)
         if plan.timezone and sys.platform != 'win32':
@@ -2120,6 +2151,8 @@ class ChromeSetup:
         is_relayed: bool = plan.browser_proxy != plan.proxy.server
         if plan.proxy.has_auth and not is_relayed:
             env[ABS_SOCKS5_PROXY_ENV] = plan.proxy.url
+        if plan.proxied_quic:
+            env[ABS_QUIC_PROXY_ENV] = plan.proxy.server
         if plan.exit_ip:
             env[ABS_WEBRTC_IP_ENV] = plan.exit_ip
 
@@ -2258,10 +2291,13 @@ class ChromeSetup:
                 )
             )
         if self.is_widevine_revealing(plan.profile):
-            # "Sites can play protected content" of chrome://settings/content/protectedContent.
+            # "Sites can play protected content" of chrome://settings/content/protectedContent. A
+            # newer abs gets it on again, else the profile has no such video after a move to a Mac.
             webkit_preferences: dict = preferences.setdefault('webkit', {})
             web_preferences: dict = webkit_preferences.setdefault('webprefs', {})
-            web_preferences['encrypted_media_enabled'] = False
+            web_preferences['encrypted_media_enabled'] = self._is_abs_since(
+                ABS_PROTECTED_VIDEO_VERSION,
+            )
         # Chrome 158 ignores --force-webrtc-ip-handling-policy, only this preference sets it.
         webrtc_preferences: dict = preferences.setdefault('webrtc', {})
         if self.is_webrtc_restricted(plan):

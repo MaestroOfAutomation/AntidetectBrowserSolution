@@ -364,16 +364,19 @@ async def test_failed_import_can_be_repeated(manager: ProfileManager, browser: F
 
 
 @pytest.mark.parametrize(
-    ('error', 'reason'),
+    ('error', 'text'),
     [
-        (Exception('Connection closed while reading from the driver'), 'Connection closed while reading from the driver'),
-        (RuntimeError(), 'RuntimeError'),
+        (
+            Exception('Connection closed while reading from the driver'),
+            'An error that the app does not know: Connection closed while reading from the driver. The page Logs has its details.',
+        ),
+        (RuntimeError(), 'An error that the app does not know: RuntimeError. The page Logs has its details.'),
+        (OSError(28, 'No space left on device'), 'The disk is full, free some space.'),
     ],
-    ids=['text', 'no text'],
+    ids=['text', 'no text', 'disk'],
 )
-async def test_unknown_error_is_shown(manager: ProfileManager, browser: FakeBrowser, folder: Path, error: Exception, reason: str):
+async def test_unknown_error_is_shown(manager: ProfileManager, browser: FakeBrowser, folder: Path, error: Exception, text: str):
     """Ошибка, которой никто не ждал: и чтение, и запись говорят о ней и дают повторить, а не крутят колесо вечно."""
-    text = f'An error that the app does not know: {reason}. The page Logs has its details.'
     browser.failure = error
     async with open_window(manager) as user:
         await user.should_see('The cookies were not read')

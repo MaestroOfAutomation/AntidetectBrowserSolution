@@ -677,7 +677,7 @@ class Profile(StoredModel):
     seed: int = Field(default_factory=generate_seed)
     fingerprint_platform: FingerprintPlatform | None = None
     device: str | None = None
-    device_table: int = 5
+    device_table: int = 6
     fingerprint_config: dict[str, JsonValue] = Field(default_factory=dict)
     window_width: int | None = None
     window_height: int | None = None
@@ -1568,6 +1568,7 @@ class LaunchPlan(NamedTuple):
     exit_ip: str | None = None
     exit_country: str | None = None
     proxied_udp: bool | None = None
+    proxied_quic: bool = False
     real_focus: bool = False
     is_first_start: bool = False
     # abs itself says '159.0.8154.113', without the number of its build.

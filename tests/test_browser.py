@@ -761,14 +761,41 @@ def test_widevine_names_no_other_system(
     assert ChromeSetup(Settings()).is_widevine_revealing(profile) is is_revealing
 
 
-@pytest.mark.parametrize('is_revealing', [True, False])
-def test_revealing_widevine_is_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_revealing: bool):
+@pytest.mark.parametrize(
+    ('is_revealing', 'abs_version', 'web_preferences'),
+    [
+        (True, '159.0.8154.113-7', {'encrypted_media_enabled': False}),
+        (False, '159.0.8154.113-6', None),
+        (False, '160.0.8195.45-1', None),
+    ],
+)
+def test_revealing_widevine_is_off(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
+    is_revealing: bool,
+    abs_version: str,
+    web_preferences: dict | None,
+):
     """Защищённое видео выключено там, где Widevine выдаёт систему, и только там."""
+    host_mac(abs_version=abs_version)
     monkeypatch.setattr(ChromeSetup, 'is_widevine_revealing', lambda self, profile: is_revealing)
     ChromeSetup(Settings()).write_preferences(make_plan(tmp_path, Profile(name='Shop')))
     preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
-    is_changed = preferences.get('webkit', {}).get('webprefs') == {'encrypted_media_enabled': False}
-    assert is_changed is is_revealing
+    assert preferences.get('webkit', {}).get('webprefs') == web_preferences
+
+
+def test_new_abs_gets_protected_video_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host_mac: Callable):
+    """Новая сборка abs скрывает Widevine сама: выключенное для старой сборки включается, иначе на Маке видео не пойдёт."""
+    monkeypatch.setattr(ChromeSetup, 'is_widevine_revealing', lambda self, profile: True)
+    plan = make_plan(tmp_path, Profile(name='Shop'))
+    enabled = []
+    for abs_version in ('159.0.8154.113-6', '160.0.8195.45-1'):
+        host_mac(abs_version=abs_version)
+        ChromeSetup(Settings()).write_preferences(plan)
+        preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
+        enabled.append(preferences['webkit']['webprefs']['encrypted_media_enabled'])
+    assert enabled == [False, True]
 
 
 def test_preferences_keep_unknown_keys(tmp_path: Path):
@@ -1069,6 +1096,16 @@ def test_abs_logs_in_to_socks5_by_itself(tmp_path: Path, monkeypatch: pytest.Mon
     assert setup.is_webrtc_restricted(relayed)
 
 
+@pytest.mark.parametrize('proxied_quic', [True, False])
+def test_quic_goes_through_checked_proxy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, proxied_quic: bool):
+    """abs узнаёт прокси с проверенным UDP из окружения, без логина. Чужая переменная до браузера не доходит."""
+    monkeypatch.setenv('ABS_QUIC_PROXY', 'socks5://198.51.100.9:1080')
+    proxy = Proxy(scheme='socks5', host='2001:db8::7', port=1080, username='alice', password='s3cret')
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS), browser_proxy=proxy.server)
+    env = ChromeSetup(Settings()).generate_env(plan._replace(proxy=proxy, proxied_quic=proxied_quic))
+    assert env.get('ABS_QUIC_PROXY') == ('socks5://[2001:db8::7]:1080' if proxied_quic else None)
+
+
 @pytest.mark.parametrize(
     ('version', 'expected'),
     [
@@ -1292,11 +1329,34 @@ def test_windows_scale_on_linux(tmp_path: Path, linux_server: None, headless: bo
     assert fingerprint['force_device_scale_factor'] == device.screen_scale
 
 
-def test_linux_window_leaves_room_for_panel(tmp_path: Path, linux_server: None):
-    """Окно размером с экран Chrome на X11 делает на пиксель меньше: сайт увидел бы 1919x1079 на 1920x1080."""
+@pytest.mark.parametrize(('device_table', 'panel_height'), [
+    (6, 40),
+    # Экран прежнего профиля сайты знают без панели.
+    (5, None),
+])
+def test_linux_has_panel_of_mint(tmp_path: Path, host_mac: Callable, device_table: int, panel_height: int | None):
+    """Свободен весь экран бывает только у Chrome на Wayland, а у него каждое окно стоит в 0, 0. Окно не заходит на панель."""
+    host_mac(abs_version='160.0.8195.45-1')
+    setup = ChromeSetup(Settings())
     for seed in range(1, 100):
-        plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, fingerprint_platform=FingerprintPlatform.LINUX))
-        assert plan.window[1] <= plan.screen[1] - 32
+        profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, fingerprint_platform=FingerprintPlatform.LINUX, device_table=device_table)
+        plan = make_plan(tmp_path, profile)
+        assert setup.generate_fingerprint(plan).get('taskbar_height') == panel_height
+        assert plan.window[1] <= plan.screen[1] - 40
+
+
+@pytest.mark.parametrize(('device_table', 'seed', 'window'), [
+    (4, 265, (1536, 864)),
+    (5, 273, (1280, 800)),
+    (5, 619, (1280, 720)),
+    (6, 265, (1280, 800)),
+])
+def test_old_linux_profile_keeps_window(tmp_path: Path, host_mac: Callable, device_table: int, seed: int, window: tuple):
+    """На экране 1600x900 панель Mint убирает из выбора самое высокое окно. У прежних профилей размер окна остаётся."""
+    host_mac(abs_version='160.0.8195.45-1')
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, fingerprint_platform=FingerprintPlatform.LINUX, device_table=device_table)
+    plan = make_plan(tmp_path, profile)
+    assert (plan.screen, plan.window) == ((1600, 900), window)
 
 
 @pytest.mark.parametrize('headless', [True, False])
@@ -1344,11 +1404,15 @@ def test_chosen_mac_works_on_unknown_chip(tmp_path: Path, host_mac: Callable):
     [
         ('159.0.8154.59-7', {}, 3),
         ('159.0.8154.113-1', {}, 4),
-        ('159.0.8154.113-6', {}, DEVICE_TABLE),
+        ('159.0.8154.113-6', {}, 5),
+        # Срочная починка 113-6: новых ключей она не знает.
+        ('159.0.8154.113-7', {}, 5),
+        ('160.0.8195.45-1', {}, DEVICE_TABLE),
+        ('160.0.8195.45-1', {'device_table': 5}, 5),
         ('159.0.8154.59-7', {'device_table': 1}, 1),
         ('159.0.8154.59-7', {'fingerprint_platform': FingerprintPlatform.WINDOWS}, 4),
         ('159.0.8154.59-7', {'browser': BrowserKind.CHROME}, DEVICE_TABLE),
-        ('159.0.8154.113-6', {'device': 'host'}, DEVICE_TABLE),
+        ('160.0.8195.45-1', {'device': 'host'}, DEVICE_TABLE),
     ],
 )
 def test_started_real_mac_stays_real(host_mac: Callable, abs_version: str, fields: dict, table: int):
@@ -1358,23 +1422,36 @@ def test_started_real_mac_stays_real(host_mac: Callable, abs_version: str, field
     assert ChromeSetup(Settings()).determine_device_table(profile) == table
 
 
-def test_update_of_abs_keeps_pictures(tmp_path: Path, host_mac: Callable):
+@pytest.mark.parametrize(('abs_version', 'table', 'old_revision', 'new_revision'), [
+    ('159.0.8154.113-6', 4, None, 2),
+    ('159.0.8154.113-7', 4, None, 2),
+    ('160.0.8195.45-1', 4, None, 3),
+    ('160.0.8195.45-1', 5, 2, 3),
+])
+def test_update_of_abs_keeps_pictures(
+    tmp_path: Path,
+    host_mac: Callable,
+    abs_version: str,
+    table: int,
+    old_revision: int | None,
+    new_revision: int,
+):
     """Сайт узнаёт профиль по картинке canvas: новая сборка abs меняет её только вместе с новым отпечатком."""
-    host_mac(abs_version='159.0.8154.113-6')
+    host_mac(abs_version=abs_version)
     store = Store(tmp_path / 'data')
     store.load()
-    profile = store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, seed=7, device_table=4))
+    profile = store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, seed=7, device_table=table))
     browser_path = store.determine_browser_path(profile)
     browser_path.mkdir(parents=True)
     (browser_path / 'Last Version').touch()
-    seen = store.mark_started(profile_id=profile.profile_id, device_table=4, headless=False, has_proxy=False)
+    seen = store.mark_started(profile_id=profile.profile_id, device_table=table, headless=False, has_proxy=False)
     renewed = store.renew_fingerprint(profile_id=profile.profile_id, seed=8)
     brought_back = store.bring_fingerprint_back(profile.profile_id)
     revisions = [
         ChromeSetup(Settings()).generate_fingerprint(make_plan(tmp_path, shown)).get('revision')
         for shown in (seen, renewed, brought_back)
     ]
-    assert revisions == [None, 2, None]
+    assert revisions == [old_revision, new_revision, old_revision]
 
 
 def test_old_abs_gets_no_revision(tmp_path: Path, host_mac: Callable):
@@ -1455,29 +1532,33 @@ def test_platform_names_of_abs_kept(name: str | None):
 
 
 @pytest.mark.parametrize(
-    ('system', 'browser', 'platform', 'has_playready'),
+    ('system', 'browser', 'platform', 'abs_version', 'is_switched_off'),
     [
-        ('win32', BrowserKind.ABS, FingerprintPlatform.LINUX, False),
-        ('win32', BrowserKind.ABS, FingerprintPlatform.MACOS, False),
-        ('win32', BrowserKind.ABS, FingerprintPlatform.WINDOWS, True),
-        ('win32', BrowserKind.CHROME, None, True),
-        ('linux', BrowserKind.ABS, FingerprintPlatform.WINDOWS, True),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.LINUX, '159.0.8154.113-6', True),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.MACOS, '159.0.8154.113-7', True),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.LINUX, '160.0.8195.45-1', False),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.WINDOWS, '159.0.8154.113-6', False),
+        ('win32', BrowserKind.CHROME, None, '159.0.8154.113-6', False),
+        ('linux', BrowserKind.ABS, FingerprintPlatform.WINDOWS, '159.0.8154.113-6', False),
     ],
 )
 def test_playready_only_for_windows(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
     system: str,
     browser: BrowserKind,
     platform: FingerprintPlatform | None,
-    has_playready: bool,
+    abs_version: str,
+    is_switched_off: bool,
 ):
-    """PlayReady в Chrome есть только на Windows, а abs на Windows предлагает его и профилям Linux и macOS."""
+    """PlayReady в Chrome есть только на Windows, а старый abs на Windows предлагает его и профилям Linux и macOS."""
     profile = Profile(name='Shop', browser=browser, fingerprint_seed=5, fingerprint_platform=platform)
+    host_mac(abs_version=abs_version)
     plan = make_plan(tmp_path, profile)
     monkeypatch.setattr(sys, 'platform', system)
     features = ChromeSetup(Settings()).determine_disabled_features(plan, field_trials=[])
-    assert ('HardwareSecureDecryption' not in features) is has_playready
+    assert ('HardwareSecureDecryption' in features) is is_switched_off
 
 
 def test_default_disable_features_read_from_patchright():

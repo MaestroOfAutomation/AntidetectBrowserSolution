@@ -426,6 +426,7 @@ class ProfileChecker:
         is_carried: bool = await launcher.check_proxied_udp(
             profile=profile,
             proxy=self.sticky.determine_proxy(profile)[0],
+            exit_ip=exit_check.geo.ip,
         )
 
         return exit_check.geo.ip if is_carried else None

@@ -1,7 +1,16 @@
+import ast
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 
+from antidetect.ai import actions
+from antidetect.constants import (
+    ABS_MISSING_HINT,
+    HEADLESS_ABS_WARNING,
+    HEADLESS_TRACE_ABS_WARNING,
+)
+from antidetect.gui.constants import MODEL_ADVICE_STARTS
 from antidetect.gui.formatter import Formatter
 from antidetect.structures import GeoInfo, Proxy, ProxyCheck, ProxyEntry, utc_now
 
@@ -155,3 +164,38 @@ def test_describe_proxy_first_line_for_picker():
     first_line, second_line = Formatter().describe_proxy(entry=entry, proxy=proxy, exits_text='').split('\n')
     assert first_line == 'DE  Berlin  198.51.100.1  ·  Mobile'
     assert second_line == 'socks5://alice@203.0.113.7:1080'
+
+
+@pytest.mark.parametrize('text', [ABS_MISSING_HINT, HEADLESS_ABS_WARNING, HEADLESS_TRACE_ABS_WARNING])
+def test_window_names_no_command(text: str):
+    """Скрипту нужна команда установки ABS, а в окне для этого кнопка: команды там нет."""
+    assert 'in Settings or run antidetect abs install' in text
+    assert 'antidetect abs install' not in Formatter.hide_command(text)
+
+
+@pytest.mark.parametrize(('outcome', 'text'), [
+    ('ok, but to look for words use find: one find goes over the whole page', 'ok'),
+    (
+        'the field holds "Ann" after it. Go on if that is right, else type it in another form',
+        'the field holds "Ann" after it',
+    ),
+    ("did not work: no line of the list has 'Rome', look at what it shows now", "did not work: no line of the list has 'Rome'"),
+    ('did not work: no number is rented: type {phone} into the site first', 'did not work: no number is rented'),
+    ('the page now shows alert "Saved. Go on, then wait"', 'the page now shows alert "Saved. Go on, then wait"'),
+])
+def test_advice_for_model_is_hidden(outcome: str, text: str):
+    """Совет модели в конце шага отрезан, а слова страницы целы."""
+    assert Formatter.hide_advice(outcome) == text
+
+
+def test_hidden_advice_is_still_given():
+    """Слова для модели поменяли, а окно ищет прежние, и совет снова виден человеку: каждое начало из списка есть в коде."""
+    folder = Path(actions.__file__).parent
+    trees = [ast.parse(path.read_text(encoding='utf-8')) for path in folder.glob('*.py')]
+    texts = [
+        node.value
+        for tree in trees
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+    assert [start for start in MODEL_ADVICE_STARTS if not any(start in text for text in texts)] == []

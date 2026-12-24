@@ -33,11 +33,13 @@ from antidetect.constants import (
     GPU_GENERATIONS_BY_VENDOR,
     GPU_VENDOR_BY_ID,
     HOST_DEVICE,
+    LINUX_PANEL_TABLE,
     MAC_BASES,
     MAC_DOCK_WEIGHTS,
     MAC_EXTERNAL_DISPLAYS,
     MAC_GPU_FAMILIES,
     MAC_GPU_RENDERER,
+    MAC_MEDIA_TABLE,
     MAC_MENU_BARS_BY_VERSION,
     MAC_PANEL_LABEL,
     MAC_RELEASE_LAG_WEIGHTS,
@@ -50,6 +52,7 @@ from antidetect.constants import (
     PC_UNKNOWN_WARNING,
     PC_VENDOR_WARNING,
     SEED_OFF_VALUES,
+    TASKBAR_HEIGHT_BY_PLATFORM,
     VERSION_SALT,
 )
 from antidetect.structures import (
@@ -1683,7 +1686,7 @@ class DeviceCatalog:
         headless: bool,
     ) -> dict[str, JsonValue]:
         """
-        Generate the OS version, scale, camera, microphone and speakers of the device.
+        Generate the OS version, panel, scale, camera, microphone and speakers of the device.
         """
         if self._is_own_mac(platform):
             return self._generate_mac_keys(profile=profile, headless=headless)
@@ -1701,12 +1704,19 @@ class DeviceCatalog:
                 platform=platform,
                 seed=profile.seed,
             )
+        # A server has no devices, and enumerateDevices() of a MacBook is never empty.
+        is_mac: bool = platform is FingerprintPlatform.MACOS
+        if is_mac and profile.device_table >= MAC_MEDIA_TABLE:
+            keys['media_devices'] = self._generate_mac_media_names(preset)
         # A site sees the fonts, the taskbar and the version of this Windows under a claimed PC.
         version: str | None = None
         if not self.is_own_pc(platform):
             version = self.find_version(profile=profile, platform=platform)
         if version:
             keys['platform_version'] = version
+        is_linux: bool = platform is FingerprintPlatform.LINUX
+        if is_linux and profile.device_table >= LINUX_PANEL_TABLE:
+            keys['taskbar_height'] = TASKBAR_HEIGHT_BY_PLATFORM[platform]
         # In a window Chrome draws text for the claimed scale, and the real display blurs it. Xvfb
         # has the scale 1, a laptop with Windows 1536 px wide has 1.25, and a MacBook has 2.
         is_scaled: bool = headless or sys.platform == 'linux'

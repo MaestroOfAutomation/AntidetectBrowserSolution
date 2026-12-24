@@ -64,12 +64,16 @@ class StickyActions:
                 keep_one_ip=keep_one_ip,
             )
 
-        except (
-            StickySessionError,
-            ProfileNotFoundError,
-            ProxyNotFoundError,
-        ) as error:
+        except StickySessionError as error:
             Toast.error(str(error))
+            return None
+
+        except ProfileNotFoundError:
+            Toast.error('This profile is deleted already.')
+            return None
+
+        except ProxyNotFoundError:
+            Toast.error('This proxy is deleted already.')
             return None
 
         finally:

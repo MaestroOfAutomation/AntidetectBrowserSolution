@@ -173,9 +173,7 @@ class SettingsPage:
         if 'default_browser' in changes:
             old_values['default_browser'] = self.autosave.saved['default_browser']
             changes = changes | {'is_browser_chosen': True}
-        self.store.save_settings(
-            Settings.model_validate(settings.model_dump() | changes),
-        )
+        self.store.update_settings(changes)
         self.state.mark_changed()
 
         return old_values

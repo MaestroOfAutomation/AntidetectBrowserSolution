@@ -865,6 +865,18 @@ async def test_left_number_goes_back_later(five_sim: FakeFiveSim, service: AiSer
     assert five_sim.paths == asked_paths
 
 
+async def test_second_app_keeps_numbers(five_sim: FakeFiveSim, service: AiService, monkeypatch: pytest.MonkeyPatch):
+    """Второе приложение с той же папкой: прогон первого ждёт код, и его номер остаётся за ним."""
+    run = leave_open(service, five_sim=five_sim, monkeypatch=monkeypatch)
+    run.status = RunStatus.RUNNING
+    service._save_run(run)
+    assert service.manager.store.is_first_app()
+    second = AiService(ProfileManager(service.manager.store.data_path))
+    assert second._list_left_runs()
+    await second.left_numbers_worker()
+    assert five_sim.paths == []
+
+
 @pytest.mark.parametrize(('status', 'expires'), [
     (RunStatus.RUNNING, utc_now() + timedelta(hours=1)),
     # Срок вышел, 5sim закрыл номер сам.

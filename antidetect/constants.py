@@ -105,12 +105,15 @@ NATIVE_WINDOW_PLATFORMS: frozenset[str] = frozenset({
 
 PROFILES_DIR = 'profiles'
 FOLDER_LOCK_FILE = 'folder.lock'
+APP_LOCK_FILE = 'app.lock'
+SCHEDULE_LOCK_FILE = 'schedule.lock'
 PROFILE_FILE = 'profile.json'
 HISTORY_FILE = 'history.jsonl'
 PROFILES_LOCK_FILE = 'profiles.lock'
 EXTENSIONS_LOCK_FILE = 'extensions.lock'
 PROXIES_FILE = 'proxies.json'
 PROXIES_LOCK_FILE = 'proxies.lock'
+SETTINGS_LOCK_FILE = 'settings.lock'
 SETTINGS_FILE = 'settings.json'
 EXTRA_FILE_SUFFIX = '-extra.json'
 VERSION_FILE = 'version.json'
@@ -385,6 +388,16 @@ EXIT_IP_URLS: tuple[str, ...] = (
 )
 # This name has only an IPv6 address: a proxy without IPv6 closes the connection.
 IPV6_EXIT_URL = 'http://api6.ipify.org/'
+# This name has an IPv4 and an IPv6 address: a proxy with both opens it by the one it prefers.
+DUAL_STACK_EXIT_URL = 'http://api64.ipify.org/'
+# These names have both addresses too, and the servers answer on the UDP port of HTTP/3.
+STUN_SERVERS: tuple[tuple[str, int], ...] = (
+    ('stun.cloudflare.com', 443),
+    ('stun.nextcloud.com', 443),
+)
+STUN_BINDING_REQUEST = 1
+STUN_MAPPED_ADDRESS = 0x0020
+STUN_COOKIE = b'\x21\x12\xa4\x42'
 # Asked by address: a name would need a DNS server itself. Both have a certificate for the address.
 DNS_URLS: tuple[str, ...] = (
     'https://1.1.1.1/dns-query',
@@ -1413,7 +1426,8 @@ ABS_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     ),
 }
 ABS_BUNDLE_ID = 'io.github.maestroofautomation.abs'
-ABS_MISSING_HINT = 'ABS is not downloaded: get it in Settings or run antidetect abs install'
+ABS_COMMAND_HINT = ' or run antidetect abs install'
+ABS_MISSING_HINT = f'ABS is not downloaded: get it in Settings{ABS_COMMAND_HINT}'
 ABS_NO_BUILD_HINT = (
     'ABS has no build for this computer yet, and os, device and seed need it: give the profile '
     'the browser chrome or chromium'
@@ -1517,15 +1531,16 @@ NETWORK_TIME_FEATURE = 'NetworkTimeServiceQuerying'
 # access executable ...\ms-playwright\chromium-1248\...\chrome.exe ... Access is denied. (0x5)".
 # The service starts again without the container, and the first page fails with net::ERR_ABORTED.
 NETWORK_SANDBOX_FEATURE = 'NetworkServiceSandbox'
-# PlayReady of Chrome, which only Windows has: abs offers it to sites with every identity.
+# PlayReady of Chrome, which only Windows has: abs before ABS_PROTECTED_VIDEO_VERSION offers it to
+# sites with every identity.
 PLAYREADY_FEATURE = 'HardwareSecureDecryption'
 HEADLESS_WARNING = (
     'This browser tells sites that it has no window: start it with a window, or with '
     'headless=virtual on Linux'
 )
 HEADLESS_ABS_WARNING = (
-    'This browser tells sites that it has no window: run antidetect abs install once and give the '
-    'profile the browser ABS, or start it with a window'
+    f'This browser tells sites that it has no window: download ABS in Settings{ABS_COMMAND_HINT} '
+    'and give the profile the browser ABS, or start it with a window'
 )
 # Chrome on macOS and Windows takes its client hints from the driver. A request of a page that the
 # user leaves has empty ones: navigator.sendBeacon() of 'pagehide' sends Sec-CH-UA-Arch: "".
@@ -1533,8 +1548,8 @@ HEADLESS_TRACE_WARNING = (
     'Sites can still notice that this browser has no window: start it with a window'
 )
 HEADLESS_TRACE_ABS_WARNING = (
-    'Sites can still notice that this browser has no window, ABS does not show it: run antidetect '
-    'abs install once and give the profile the browser ABS, or start it with a window'
+    'Sites can still notice that this browser has no window, ABS does not show it: download ABS '
+    f'in Settings{ABS_COMMAND_HINT} and give the profile the browser ABS, or start it with a window'
 )
 # Extensions that Google Chrome brings itself: video calls, the Google voices, Gemini. A script
 # takes the worker of its own extension as context.service_workers[0].
@@ -1678,9 +1693,22 @@ ABS_PROXY_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 3)
 # page meet as in Chrome, and no packet goes past the proxy. Without UDP in the proxy older builds
 # show the exit IP as the answer of a STUN server that got no request.
 ABS_HOME_WEBRTC_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 6)
-# From this build abs draws the canvas of the claimed PC with {"revision": 2}. Without the key its
-# pictures are those of 159.0.8154.113-5, by which sites know an older profile.
-ABS_REVISION_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 6)
+# The first build of abs that knows each value of its key "revision". With 2 it draws the canvas of
+# the claimed PC, with 3 a Windows PC on Linux has the letter widths of DirectWrite to the last
+# digit. Without the key it is 159.0.8154.113-5, by whose pictures sites know an older profile.
+# No build on Chrome 159 knows 3, not even a later repair of 159.0.8154.113-6.
+ABS_VERSION_BY_REVISION: dict[int, tuple[int, ...]] = {
+    2: (159, 0, 8154, 113, 6),
+    3: (160, 0, 0, 0, 0),
+}
+# From this build abs itself hides Widevine on Linux and PlayReady on Windows from the sites of a
+# profile of another OS.
+ABS_PROTECTED_VIDEO_VERSION: tuple[int, ...] = (160, 0, 0, 0, 0)
+# From this build abs opens sites over HTTP/3 and WebTransport through the UDP of the SOCKS5 proxy
+# of ABS_QUIC_PROXY. Google Chrome without a proxy takes h2 for the first requests to a site, then
+# h3, behind any proxy only h2.
+ABS_QUIC_VERSION: tuple[int, ...] = (160, 0, 0, 0, 0)
+ABS_QUIC_PROXY_ENV = 'ABS_QUIC_PROXY'
 ABS_SOCKS5_PROXY_ENV = 'ABS_SOCKS5_PROXY'
 ABS_WEBRTC_IP_ENV = 'ABS_WEBRTC_IP'
 # Seeds that abs reads as none, and then it ignores the whole identity file.
@@ -1891,12 +1919,15 @@ PC_UNKNOWN_WARNING = (
     'The generation of the graphics card of this computer is not known, so {device} can have a '
     'video codec that it does not have.'
 )
-DEVICE_TABLE: int = 5
+DEVICE_TABLE: int = 6
 AXES_TABLE: int = 4
 LANGUAGES_TABLE: int = 5
-REVISION_TABLE: int = 5
+LINUX_PANEL_TABLE: int = 6
+MAC_MEDIA_TABLE: int = 6
+# The first table of the profiles that have each value of the key "revision" of abs.
+TABLE_BY_REVISION: dict[int, int] = {2: 5, 3: 6}
 # DEVICE_TABLE is lower: 'device_table' of a profile does not reach it yet.
-PC_PARTS_TABLE: int = 6
+PC_PARTS_TABLE: int = 7
 # A page with less than the largest heap of V8 fails on heavy sites: a PC with more memory than this
 # keeps the claimed one above it.
 FULL_HEAP_MEMORY_MB: int = 8192
@@ -1990,13 +2021,15 @@ HARDWARE_CONCURRENCY_CHOICES: tuple[int, ...] = (
 # Chrome 158 reports 2..32 GB on desktop (approximated_device_memory.cc).
 DEVICE_MEMORY_CHOICES: tuple[int, ...] = (2, 4, 8, 16, 32)
 # Height that abs takes from its screen for the taskbar: Windows 11 at 100 %, the macOS menu bar
-# and dock. The bar of GNOME only limits the window: Chrome on X11 makes a window as large as the
-# screen one pixel smaller, 1919x1079 on 1920x1080.
+# and dock, the panel of Linux Mint. Without a panel Chrome on Linux runs on Wayland, and there it
+# tells a page that every window stands at 0, 0.
 TASKBAR_HEIGHT_BY_PLATFORM: dict[FingerprintPlatform, int] = {
     FingerprintPlatform.WINDOWS: 48,
     FingerprintPlatform.MACOS: 95,
-    FingerprintPlatform.LINUX: 32,
+    FingerprintPlatform.LINUX: 40,
 }
+# The bar of GNOME, for the windows of older Linux profiles. Sites see their whole screen free.
+GNOME_BAR_HEIGHT: int = 32
 # Keys of the identity file of abs: its --fingerprint-* switches without the prefix.
 FINGERPRINT_KEYS: frozenset[str] = frozenset({
     'accept_lang',

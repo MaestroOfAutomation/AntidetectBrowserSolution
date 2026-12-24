@@ -15,10 +15,16 @@ from nicegui.testing import UserInteraction, user_simulation
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
-from antidetect.constants import DISPLAY_ENVS
+from antidetect.constants import DISPLAY_ENVS, HEADLESS_ABS_WARNING
 from antidetect.geo import GeoLookupError
 from antidetect.gui.app import GuiServer, GuiShell
-from antidetect.gui.constants import OLD_LOGS_TEXT, OWN_IP_PLACE, RELEASES_URL, RISK_TEXT_BY_NAME
+from antidetect.gui.constants import (
+    DARK_MODE_BY_THEME,
+    OLD_LOGS_TEXT,
+    OWN_IP_PLACE,
+    RELEASES_URL,
+    RISK_TEXT_BY_NAME,
+)
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
@@ -356,6 +362,35 @@ def toasts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(Toast, 'show', texts.append)
 
     return texts
+
+
+async def test_warning_names_no_command(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Chromium без окна запущен из GUI: совет скачать ABS в настройках, без команды для терминала."""
+    notify = Mock()
+    monkeypatch.setattr(ui, 'notify', notify)
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    state.manager.warnings = [HEADLESS_ABS_WARNING]
+    profile = add_profile(state, browser=BrowserKind.CHROMIUM)
+    assert await ProfileStarter(state).start(profile_id=profile.profile_id, headless=True)
+    [text] = notify.call_args.args
+    assert 'download ABS in Settings and give the profile the browser ABS' in text
+
+
+async def test_theme_changed_in_another_tab(state: GuiState):
+    """Тему сменили в одной вкладке: вторая берёт её сама."""
+    shells = [GuiShell(state=state, api_port=8188, api_token=None) for _ in range(2)]
+
+    def render():
+        for shell in shells:
+            shell.render()
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        with user:
+            shells[0]._switch_theme()
+            shells[1]._show_state()
+    assert shells[0].dark.value == shells[1].dark.value == DARK_MODE_BY_THEME[state.manager.store.settings.theme]
+    assert shells[0].theme_item.word.text == shells[1].theme_item.word.text
 
 
 async def test_bulk_stop_ends_bulk_start(state: GuiState, monkeypatch: pytest.MonkeyPatch, toasts: list[str]):

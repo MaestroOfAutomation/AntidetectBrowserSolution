@@ -233,6 +233,18 @@ class AiService:
                 run.number = self.task_by_id[run.task_id].number
             self.run_by_id[run.run_id] = run
 
+    def find_saved_task(self, task_id: str) -> AiTask | None:
+        """
+        Read a task as it is on the disk, None when its file is gone or broken.
+        """
+        task_file: Path = self._get_task_folder(task_id) / TASK_FILE
+        try:
+            return AiTask.model_validate_json(task_file.read_bytes())
+
+        except (OSError, ValidationError) as error:
+            logger.warning('Task not read', path=str(task_file), error=str(error))
+            return None
+
     def save_task(self, task: AiTask):
         """
         Save a new or changed task.
@@ -501,6 +513,12 @@ class AiService:
         """
         Close left numbers at the start of the app and then every minute.
         """
+        # The runs of another app with this folder look broken off here: 5sim cancels a number that
+        # is given back, and the site sends its code to nobody.
+        if not self.manager.store.is_first_app():
+            logger.info('Another app works with this folder and closes its numbers')
+            return
+
         is_start: bool = True
         while not self.is_closing:
             try:
@@ -674,15 +692,16 @@ class AiService:
         """
         Add a connected AI or change it.
         """
-        settings: Settings = self.manager.store.settings
-        source_by_id: dict[str, AiSource] = {
-            other.source_id: other
-            for other in settings.ai_sources
-        }
-        source_by_id[source.source_id] = source
-        self.manager.store.save_settings(
-            settings.model_copy(update={'ai_sources': list(source_by_id.values())}),
-        )
+        with self.manager.store.lock_settings() as settings:
+            source_by_id: dict[str, AiSource] = {
+                other.source_id: other
+                for other in settings.ai_sources
+            }
+            source_by_id[source.source_id] = source
+            sources: list[AiSource] = list(source_by_id.values())
+            self.manager.store.save_settings(
+                settings.model_copy(update={'ai_sources': sources}),
+            )
         self.retry_source(source.source_id)
         self.mark_changed()
 
@@ -690,13 +709,15 @@ class AiService:
         """
         Forget a connected AI with its key.
         """
-        settings: Settings = self.manager.store.settings
-        sources: list[AiSource] = [
-            source
-            for source in settings.ai_sources
-            if source.source_id != source_id
-        ]
-        self.manager.store.save_settings(settings.model_copy(update={'ai_sources': sources}))
+        with self.manager.store.lock_settings() as settings:
+            sources: list[AiSource] = [
+                source
+                for source in settings.ai_sources
+                if source.source_id != source_id
+            ]
+            self.manager.store.save_settings(
+                settings.model_copy(update={'ai_sources': sources}),
+            )
         self.retry_source(source_id)
         self.mark_changed()
 
@@ -1059,6 +1080,7 @@ class AiService:
             return
 
         self.sites.save(host=host, text=text)
+        self.mark_changed()
         for task in self.list_tasks():
             if host in self.list_hosts(task):
                 self._forget_path(task)

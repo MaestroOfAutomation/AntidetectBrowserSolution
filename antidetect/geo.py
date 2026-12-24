@@ -330,14 +330,18 @@ class GeoLocator:
 
             return payload
 
-    async def get_exit_ip(self, proxy: Proxy) -> str:
+    async def get_exit_ip(
+        self,
+        proxy: Proxy,
+        urls: tuple[str, ...] = EXIT_IP_URLS,
+    ) -> str:
         """
         Fetch the exit IP alone through the proxy, without its location.
         """
         failures: list[str] = []
         failure_kind: ExitFailure = ExitFailure.DEAD
         async with self._generate_session(proxy) as client:
-            for url in EXIT_IP_URLS:
+            for url in urls:
                 try:
                     async with client.get(url) as answer:
                         self._raise_refusal(answer)

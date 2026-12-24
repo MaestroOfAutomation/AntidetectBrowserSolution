@@ -1144,6 +1144,69 @@ async def test_rules_changed_in_another_tab(state: GuiState, monkeypatch: pytest
             assert second.experience.rules_input.value == 'Never subscribe or buy'
 
 
+async def test_learned_site_keeps_typed_notes(state: GuiState):
+    """Прогон узнал о других сайтах, пока человек правит заметку: его поле то же самое, а сайты стоят по алфавиту."""
+    for host in ('maps.example', 'shop.example'):
+        state.ai.sites.save(host=host, text='Slow')
+    page = TasksPage(state)
+
+    def render():
+        page.render()
+        page._open_tab('experience')
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        with user:
+            page._refresh()
+            typed_input = find_area(user, 'Notes about shop.example')
+            state.ai.sites.save(host='bank.example', text='Asks for a code')
+            state.ai.sites.save(host='maps.example', text='Fast')
+            state.ai.mark_changed()
+            typed_input.set_value('Slow. Takes no cards')
+            page._refresh()
+            assert find_area(user, 'Notes about shop.example') is typed_input
+            assert find_area(user, 'Notes about maps.example').value == 'Fast'
+            assert [box.default_slot.children[1].value for box in page.experience.sites_box] == [
+                'Asks for a code',
+                'Fast',
+                'Slow. Takes no cards',
+            ]
+
+
+async def test_corrected_site_reaches_other_tab(state: GuiState):
+    """Человек поправил заметку о сайте в другой вкладке: эта показывает её сразу, а не через минуту."""
+    state.ai.sites.save(host='shop.example', text='Slow')
+    page = TasksPage(state)
+
+    def render():
+        page.render()
+        page._open_tab('experience')
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        with user:
+            page._refresh()
+            state.ai.correct_site_notes(host='shop.example', text='Fast')
+            page._refresh()
+            assert find_area(user, 'Notes about shop.example').value == 'Fast'
+
+
+async def test_emptied_site_can_be_forgotten(state: GuiState):
+    """Человек стёр заметку о сайте: поле остаётся для новых слов, корзина его убирает, и видно, что заметок нет."""
+    state.ai.sites.save(host='shop.example', text='Slow')
+    view = ExperienceView(service=state.ai, store=state.manager.store)
+    async with user_simulation(view.render) as user:
+        await user.open('/')
+        await user.should_not_see('Nothing yet')
+        with user:
+            find_area(user, 'Notes about shop.example').set_value('')
+            view.refresh()
+            assert find_area(user, 'Notes about shop.example').value == ''
+        UserInteraction(user=user, elements={find_icon(user, 'Forget shop.example')}, target=None).click()
+        await user.should_not_see('shop.example')
+        await user.should_see('Nothing yet')
+
+
 async def test_long_paste_keeps_window_alive(state: GuiState):
     """К списку из 20 тысяч строк добавили ещё 20 тысяч: это доли секунды, а не десять секунд, когда окно и скрипты ждут."""
     state.ai.lists.save('emails', [f'old-{index}@mail.example' for index in range(20_000)])
@@ -1295,6 +1358,55 @@ async def test_form_follows_another_tab(state: GuiState):
     saved = state.ai.task_by_id[task.task_id]
     assert (saved.prompt, saved.name) == ('Buy milk', 'Shopping')
     assert (first.form.task.prompt, first.form.task.name) == ('Buy milk', 'Shopping')
+
+
+async def test_last_letters_of_task_are_saved(state: GuiState):
+    """Приложение или вкладку закрыли раньше, чем форма записалась сама: последние буквы задачи на диске."""
+    connect(state)
+    task = make_task(prompt='Buy bread')
+    state.ai.save_task(task)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+            page.form.prompt_input.set_value('Buy milk')
+            state.save_forms()
+            assert AiService(state.manager).task_by_id[task.task_id].prompt == 'Buy milk'
+            page.form.prompt_input.set_value('Buy milk and tea')
+            user.client.delete()
+    assert AiService(state.manager).task_by_id[task.task_id].prompt == 'Buy milk and tea'
+    assert not state.task_saves
+
+
+async def test_full_disk_does_not_stop_quit(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Диск полон: задача не записалась, а приложение закрывается и помнит только открытые вкладки."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.form.prompt_input.set_value('Buy milk')
+            monkeypatch.setattr(state.ai, 'save_form', Mock(side_effect=OSError(28, 'No space')))
+            state.save_forms()
+            page.form.prompt_input.set_value('Buy milk and tea')
+            user.client.delete()
+    assert not state.ai.task_by_id
+    assert not state.task_saves
+
+
+async def test_step_shows_no_advice_for_model(state: GuiState):
+    """В шаге видно, что вышло, а совет, который дописан для модели, человеку не показан."""
+    connect(state)
+    run = save_run(state, status=RunStatus.DONE)
+    outcome = 'ok, the site asks for a file here: give it with upload on the same thing'
+    run.entries.append(RunEntry(kind=EntryKind.STEP, text='click button "Add a photo"', outcome=outcome))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task(run.task_id)
+        await user.should_see('click button "Add a photo" — ok, the site asks for a file here')
+        await user.should_not_see('give it with upload')
 
 
 async def test_form_stays_while_runs_work(state: GuiState):

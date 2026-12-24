@@ -1,4 +1,5 @@
 import sys
+import time
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -33,6 +34,8 @@ from antidetect.gui.constants import (
     RENEW_USED_TEXT,
     RESET_TEXT,
     SEED_OFF_NOTE,
+    SERVER_CLOCK_NAMES,
+    SERVER_CLOCK_NOTE,
     TIMEZONE_DIFFERS_NOTE,
     UNCHECKED_PLACE_NOTE,
     UNCHECKED_WEBRTC_TEXT,
@@ -224,7 +227,7 @@ class FingerprintSummarizer:
         geo: GeoInfo | None,
     ) -> list[SummaryNote]:
         """
-        Generate the sentences about an unknown place, another time zone and the real location.
+        Generate the sentences about an unknown place, a wrong time zone and the real location.
         """
         profile: Profile = plan.profile
         notes: list[SummaryNote] = []
@@ -238,6 +241,13 @@ class FingerprintSummarizer:
             notes.append(SummaryNote(
                 title='The time zone does not fit the IP',
                 text=text,
+                tone='warn',
+            ))
+        is_computer_clock: bool = not (plan.proxy or plan.timezone)
+        if is_computer_clock and time.tzname[0] in SERVER_CLOCK_NAMES:
+            notes.append(SummaryNote(
+                title='The clock of a server',
+                text=SERVER_CLOCK_NOTE,
                 tone='warn',
             ))
         if plan.proxy and not profile.geolocation:
@@ -498,7 +508,7 @@ class FingerprintActions:
             field_name: switch.value
             for field_name, switch in switch_by_field.items()
         }
-        self.store.save_settings(self.store.settings.model_copy(update=choice))
+        self.store.update_settings(choice)
         is_ip_renewed: bool = choice.get('renew_takes_ip', False)
         if choice.get('renew_deletes_data'):
             await self._reset_many(

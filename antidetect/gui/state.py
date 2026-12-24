@@ -1,6 +1,6 @@
 import asyncio
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from loguru import logger
@@ -27,6 +27,7 @@ from antidetect.structures import (
     ExitState,
     Profile,
     ProfileStatus,
+    ProxyEntry,
 )
 
 DOWNLOAD_ERRORS: tuple[type[Exception], ...] = (
@@ -51,6 +52,8 @@ class GuiState:
         self.log_lines: list[str] = []
         self.log_count: int = 0
         self.checking_proxy_ids: set[str] = set()
+        self.proxy_checks: list[asyncio.Task[list[ProxyEntry | None]]] = []
+        self.proxy_check_total: int = 0
         self.checking_profile_ids: set[str] = set()
         self.child_check_by_proxy: dict[str, asyncio.Task[None]] = {}
         self.queued_profile_ids: set[str] = set()
@@ -60,6 +63,7 @@ class GuiState:
         self.problem_by_profile: dict[str, str] = {}
         self.draft_by_run: dict[str, str] = {}
         self.autosaves: list[Autosave] = []
+        self.task_saves: list[Callable[[], None]] = []
         self.installation: Installation = Installation()
         self.latest_version: str | None = None
         self.updated_to: str | None = None
@@ -407,12 +411,32 @@ class GuiState:
             autosave.flush()
             self.autosaves.remove(autosave)
 
+    @staticmethod
+    def _save_task(save_task: Callable[[], None]):
+        """
+        Save the last edits of an AI task, a full disk stops nothing else.
+        """
+        try:
+            save_task()
+
+        except OSError as error:
+            logger.error('AI task not saved', error=str(error))
+
+    def forget_task_form(self, save_task: Callable[[], None]):
+        """
+        Forget the form of an AI task whose tab was closed and save its last edits.
+        """
+        self.task_saves.remove(save_task)
+        self._save_task(save_task)
+
     def save_forms(self):
         """
         Save the last edits of every open form before the app quits.
         """
         for autosave in list(self.autosaves):
             autosave.flush()
+        for save_task in self.task_saves:
+            self._save_task(save_task)
 
     def on_profile_event(self, event: ProfileEvent):
         """

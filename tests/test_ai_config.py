@@ -198,6 +198,16 @@ async def test_later_notes_of_this_computer_stay(old: GuiState, new: GuiState):
     assert new.ai.sites.find_text('shop.example') == 'Fresh'
 
 
+async def test_ai_of_another_app_stays(tmp_path: Path):
+    """Два приложения с одной папкой подключили по нейросети, одно свою удалило: чужая остаётся."""
+    first, second = make_app(tmp_path / 'data'), make_app(tmp_path / 'data')
+    first.ai.save_source(AiSource(source_id='s1', name='Mine', url='https://my.example/v1'))
+    second.ai.save_source(AiSource(source_id='s2', name='OpenRouter', url='https://ai.example/v1'))
+    first.ai.delete_source('s1')
+    [source] = make_app(tmp_path / 'data').manager.store.settings.ai_sources
+    assert source.name == 'OpenRouter'
+
+
 async def test_used_lines_do_not_come_back(old: GuiState, new: GuiState):
     """Почту, с которой здесь уже прошёл прогон, повторный импорт в список не возвращает."""
     content = await export(old)

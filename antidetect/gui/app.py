@@ -53,6 +53,7 @@ from antidetect.gui.constants import (
     THEME_TITLE_BY_NAME,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.guard import ChangeMarker
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
@@ -374,10 +375,19 @@ class GuiShell:
                 context=ui.context.client,
             )
 
+    def _show_theme(self):
+        """
+        Show the saved theme, another tab can have changed it.
+        """
+        theme: GuiTheme = self.store.settings.theme
+        self.dark.set_value(DARK_MODE_BY_THEME[theme])
+        self.theme_item.show_title(THEME_TITLE_BY_NAME[theme])
+
     def _show_state(self):
         """
-        Show the number of running profiles, the runs that need the person and the new version.
+        Show the theme, the running profiles, the runs that need the person and the new version.
         """
+        self._show_theme()
         running_count: int = self._count_running()
         self.running_label.set_text(f'{running_count} running' if running_count else '')
         asking_count: int = self.run_news.count()
@@ -421,9 +431,8 @@ class GuiShell:
         theme: GuiTheme = themes[
             (themes.index(self.store.settings.theme) + 1) % len(themes)
         ]
-        self.store.save_settings(self.store.settings.model_copy(update={'theme': theme}))
-        self.dark.set_value(DARK_MODE_BY_THEME[theme])
-        self.theme_item.show_title(THEME_TITLE_BY_NAME[theme])
+        self.store.update_settings({'theme': theme})
+        self._show_theme()
 
     def _add_sidebar(self):
         """
@@ -732,6 +741,7 @@ class GuiServer:
         logging.getLogger('nicegui').addFilter(self.cut_parameters)
         api: LocalApi = LocalApi(manager=self.manager, ai=self.state.ai)
         api.register(app=app, token=token)
+        app.add_middleware(ChangeMarker, on_change=self.state.mark_changed)
         RunPictures(self.state.ai).register(app)
         app.on_shutdown(self.state.save_forms)
         app.on_shutdown(

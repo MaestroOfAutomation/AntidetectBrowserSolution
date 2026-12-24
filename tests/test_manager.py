@@ -334,7 +334,7 @@ async def test_moved_exit_stops_only_a_careful_start(
     launcher_calls = AsyncMock(side_effect=RuntimeError('went on'))
     monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
     monkeypatch.setattr(Launcher, 'check_location', AsyncMock(return_value=ProxyCheck(is_ok=True, geo=warsaw)))
-    monkeypatch.setattr(Launcher, 'check_proxied_udp', launcher_calls)
+    monkeypatch.setattr(Launcher, 'find_resolver', launcher_calls)
     manager = ProfileManager(tmp_path)
     sticky_exit = StickyExit(login_id='', geo=berlin)
     profile = manager.store.save_profile(Profile(name='Shop', sticky_exit=sticky_exit))

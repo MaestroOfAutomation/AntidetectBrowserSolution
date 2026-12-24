@@ -3,12 +3,13 @@ import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from antidetect.constants import SESSION_LOGIN_REFUSED
+from antidetect.constants import ABS_COMMAND_HINT, SESSION_LOGIN_REFUSED
 from antidetect.gui.constants import (
     DATA_CENTER_TEXT,
     DISK_FULL_TEXT,
     IDENTITY_REFUSED_PREFIX,
     IDENTITY_REFUSED_TEXT,
+    MODEL_ADVICE_STARTS,
     NEAR_DAY_TITLE_BY_SHIFT,
     PROXY_DELETED_TEXT,
     PROXY_FAILED_TEXT,
@@ -250,6 +251,23 @@ class Formatter:
 
         return f'{error.strerror}{folder}'
 
+    @staticmethod
+    def hide_advice(outcome: str) -> str:
+        """
+        Return an outcome without its advice: 'ok, but to look for words use find: …' -> 'ok'.
+        """
+        for start in MODEL_ADVICE_STARTS:
+            outcome = outcome.partition(start)[0]
+
+        return outcome
+
+    @staticmethod
+    def hide_command(text: str) -> str:
+        """
+        Return a text without the terminal command that the window has a button for.
+        """
+        return text.replace(ABS_COMMAND_HINT, '')
+
     def start_error(self, error: str) -> str:
         """
         Return why a profile did not start and what to do about its proxy, empty when it did.
@@ -275,7 +293,9 @@ class Formatter:
         if error.startswith('The saved proxy '):
             return PROXY_DELETED_TEXT
 
-        return next(iter(error.strip().splitlines()), 'Unknown error, see Logs.')
+        return self.hide_command(
+            next(iter(error.strip().splitlines()), 'Unknown error, see Logs.'),
+        )
 
     def describe_check(self, check: ProxyCheck | None) -> str:
         """

@@ -178,10 +178,7 @@ class ProfileManager:
         if browser is BrowserKind.CHROME or has_abs_build:
             return
 
-        settings: Settings = self.store.settings.model_copy(
-            update={'default_browser': browser},
-        )
-        self.store.save_settings(settings)
+        self.store.update_settings({'default_browser': browser})
 
     def _mark_automatic_browser(self):
         """
@@ -197,9 +194,7 @@ class ProfileManager:
             return
 
         try:
-            self.store.save_settings(
-                settings.model_copy(update={'is_chromium_automatic': True}),
-            )
+            self.store.update_settings({'is_chromium_automatic': True})
 
         except OSError as error:
             logger.warning('Automatic choice of Chromium not saved', error=str(error))

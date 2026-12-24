@@ -381,7 +381,7 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
   up to 500.
 - A run does not start with an empty cell, and the table marks such cells. The app names the columns and the profiles
   that it has not found, and **Undo** brings the values back.
-- The app does not guess the letters of a file from another computer: it asks you to save it as «CSV UTF-8».
+- The app does not guess the letters of a file from another computer: it asks you to save it as “CSV UTF-8”.
 
 ### Start by a schedule
 
@@ -774,7 +774,8 @@ processor, slower than a graphics card. A site that compares the picture or meas
 graphics card drew it. New profiles take PCs with graphics inside the processor first. For many profiles on a server
 choose Windows as their system: ABS has 194 such PCs for Windows and 60 for Linux.
 
-Without a proxy the clock of the container is UTC: set `TZ` to the zone of the server, or give profiles a proxy.
+Without a proxy the clock of the container is UTC, and sites take that for a server. The window says so: set `TZ` to the
+time zone of the server's IP, such as `-e TZ=Europe/Berlin`, or give profiles a proxy.
 
 ## Good to know
 

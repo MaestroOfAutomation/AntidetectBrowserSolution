@@ -37,7 +37,7 @@ def test_file_of_spreadsheet(content: bytes, monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.parametrize(('content', 'reason'), [
-    ('city\nKöln\n'.encode('cp1252'), 'save it as «CSV UTF-8»'),
+    ('city\nKöln\n'.encode('cp1252'), 'save it as “CSV UTF-8”'),
     (b'\n,,\n', 'has no cells'),
 ])
 def test_file_that_is_not_read(content: bytes, reason: str, monkeypatch: pytest.MonkeyPatch):
@@ -84,6 +84,13 @@ TITLED = [
         {'name': 'email', 'is_file': True},
         [('bob@mail.example', 'Oslo'), ('ann@mail.example', '')],
         CellReport(row_ids=['p2', 'p1'], left_line_count=0, left_columns=['Phone'], unknown_profiles=['Gone']),
+    ),
+    (
+        {'profile_ids': ['p3']},
+        [['profile', 'email'], ['Gone', 'ann@mail.example']],
+        {'name': 'email', 'is_file': True},
+        [('', '')],
+        CellReport(row_ids=[], left_line_count=0, left_columns=[], unknown_profiles=['Gone']),
     ),
     (
         {'uses_new_profiles': True, 'new_profiles': NewProfiles(count=2)},

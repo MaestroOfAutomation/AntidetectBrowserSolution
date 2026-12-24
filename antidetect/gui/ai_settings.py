@@ -497,7 +497,7 @@ class AiSettings:
         """
         Save changed settings.
         """
-        self.store.save_settings(self.store.settings.model_copy(update=changes))
+        self.store.update_settings(changes)
 
     def _delete_source(self, source: AiSource):
         """

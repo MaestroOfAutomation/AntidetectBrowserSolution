@@ -65,7 +65,7 @@ class CellReader:
         text: str | None = TextDecoder.decode(content)
         if text is None:
             raise CellFileError(
-                'The letters of this file cannot be read: save it as «CSV UTF-8», or copy its '
+                'The letters of this file cannot be read: save it as “CSV UTF-8”, or copy its '
                 'cells and paste them here',
             )
 
@@ -137,8 +137,9 @@ class CellFiller:
             id_by_name.get(name.casefold())
             for name in profile_names
         ]
-        chosen_ids: list[str] = [] if is_file else self.task.profile_ids
         found_ids: list[str] = list(filter(None, profile_ids))
+        # A file of another computer names no profile of this one.
+        chosen_ids: list[str] = [] if is_file and found_ids else self.task.profile_ids
         self.task.profile_ids = list(dict.fromkeys(chosen_ids + found_ids))
 
         return profile_ids

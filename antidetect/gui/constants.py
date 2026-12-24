@@ -239,6 +239,38 @@ RUN_VIEW_TITLES: dict[str, str] = {
     'details': 'Details',
     'talk': 'AI talk',
 }
+# A step ends with advice for the model: 'ok, the site asks for a file here: give it with upload on
+# the same thing'.
+MODEL_ADVICE_STARTS: tuple[str, ...] = (
+    ', a second one could send it twice. Wait',
+    '. When the task asks for a second one, ',
+    ': give it with upload ',
+    '. Type plain words. ',
+    ': write its name, ',
+    ', this code is made up. Type ',
+    '. When several fields in a row are for this text, ',
+    '. Go on if the page has taken the text, ',
+    '. Go on if that is right, ',
+    '. Look at them and type ',
+    '. Click it first if it opens a field',
+    '. Click it, a list or a calendar can open',
+    '. Click it, then press ',
+    ', but an old error can stay until you leave the field: ',
+    ', give all words of one: ',
+    ', look at what it shows now',
+    ': upload with the number of the button ',
+    ', but to look for words use find: ',
+    ': try other or fewer words',
+    ': find it once more ',
+    ', but no pause brings the message: ',
+    '. Write {',
+    ', the person has not given it. ',
+    ': scroll to it first',
+    ': ask the person for ',
+    ': go back to the field for the phone ',
+    ': type {',
+    ': press the button of the site that sends it again ',
+)
 TALK_TITLE_BY_KIND: dict[TalkKind, str] = {
     TalkKind.VALUES: 'Make up the values',
     TalkKind.NAMES: 'Name the results',
@@ -591,6 +623,12 @@ UNCHECKED_WEBRTC_TEXT = 'The exit IP if the proxy carries UDP, else none'
 TIMEZONE_DIFFERS_NOTE = (
     'Sites see {timezone}, the proxy is in {proxy_timezone}. Let the time zone follow the proxy.'
 )
+SERVER_CLOCK_NOTE = (
+    'Sites see UTC, which few people have at home. Choose the time zone of your IP or give the '
+    'profile a proxy.'
+)
+# `time.tzname` of a container and of a rented server, 'GMT' is the one of London.
+SERVER_CLOCK_NAMES: frozenset[str] = frozenset({'Coordinated Universal Time', 'UTC'})
 CHECK_TEXT = (
     'A copy of the profile starts without a window. It opens no site and has no cookies, logins '
     'or Web Store extensions.'

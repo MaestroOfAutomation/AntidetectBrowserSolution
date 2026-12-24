@@ -389,7 +389,7 @@ class TaskSharing:
 
         if head.kind != 'abs-automation':
             raise ConfigFormatError(
-                f'This is no automation: its text starts with «{SHARED_TASK_PREFIX}».',
+                f'This is no automation: its text starts with “{SHARED_TASK_PREFIX}”.',
             )
 
         try:

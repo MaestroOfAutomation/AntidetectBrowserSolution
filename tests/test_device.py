@@ -537,6 +537,22 @@ def test_mac_media_names_by_model(host_mac: Callable, device: str, microphone: s
     assert (media_devices['audioinput'], media_devices['videoinput']) == ([microphone], [camera])
 
 
+@pytest.mark.parametrize(('system', 'device_table', 'is_named'), [
+    ('linux', 6, True),
+    ('win32', 6, True),
+    ('linux', 5, False),
+])
+def test_mac_media_names_off_mac(monkeypatch: pytest.MonkeyPatch, system: str, device_table: int, is_named: bool):
+    """Профиль macOS на сервере называет камеру и динамики: у MacBook список не бывает пустым. Старый отвечает как раньше."""
+    monkeypatch.setattr(sys, 'platform', system)
+    keys = DeviceCatalog().generate_system_keys(
+        profile=Profile(name='Shop', device='macbook-pro-14-m1-pro-16', device_table=device_table),
+        platform=FingerprintPlatform.MACOS,
+        headless=True,
+    )
+    assert ('media_devices' in keys) is is_named
+
+
 @pytest.mark.skipif(sys.platform != 'darwin', reason='CoreGraphics есть только на macOS')
 def test_display_of_this_mac_is_read():
     """Размер главного монитора один в обоих чтениях, масштаб и частота такие, какие бывают."""

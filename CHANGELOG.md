@@ -3,6 +3,40 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [5.2.0] - 2026-12-24
+
+### Changed
+
+- A profile without a proxy on a computer whose clock is UTC, as in Docker and on many rented servers, says so in **What
+  sites see** and on its first tab: people at home have no such time zone. Choose one for the profile, or set `TZ`.
+
+### Fixed
+
+- **Behind a SOCKS5 proxy that sends UDP from another IP than pages, WebRTC of ABS showed sites that second IP.** The app
+  compares the two at each start and keeps the UDP of such a proxy off, also when it does not answer in 2 seconds.
+  **Check** knows this too.
+- A profile behind a SOCKS5 proxy that never answers a request for UDP starts up to 8 seconds sooner.
+- AI automation: with two apps on one data folder, such as on ports 8188 and 8189, a task with a schedule started in both,
+  and the second app gave back the number of 5sim that a run of the first one waited on.
+- A profile or a proxy that a script makes, changes or deletes over the local API shows in the open window at once. It
+  took up to 30 seconds.
+- On a full disk the windows of cookies and extensions say `The disk is full, free some space` in place of `[Errno 28]`.
+- Two apps with one data folder, the window and a container for example, no longer undo the settings of each other: each
+  one writes only what you have changed in it.
+- AI automation: the last letters of a task that you typed right before the app or its tab was closed are saved.
+- AI automation: the steps of a run no longer show the advice that the app gives to the model, such as "give it with
+  upload on the same thing".
+- The window names the download of ABS in **Settings** and no longer the command `antidetect abs install`. The API and
+  Python still name both.
+- The theme and **Check all** on the page Proxies are the same in every open tab: **Stop** in one tab stops the check that
+  another one has started.
+- AI automation: the notes about a site that you are typing in **Experience** stay when a run learns something about
+  another site. The page was drawn again, and what you had typed without a pause was gone. A note that you correct in
+  one tab shows up in the others at once.
+- A check of a profile that fails in a way that the app does not know says so and names the page Logs. Its window went on
+  with "Checking…".
+- AI automation: a CSV that names none of your profiles leaves the chosen ones as they are.
+
 ## [5.1.0] - 2026-12-24
 
 ### Added

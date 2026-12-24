@@ -17,6 +17,7 @@ from pydantic import JsonValue, ValidationError
 
 import antidetect
 from antidetect.constants import (
+    APP_LOCK_FILE,
     BACKUP_PATTERNS,
     BACKUP_README,
     BACKUP_README_FILE,
@@ -50,7 +51,9 @@ from antidetect.constants import (
     PROXIES_LOCK_FILE,
     ROOT_PATH,
     SAVED_PORT_RANGE_PATTERN,
+    SCHEDULE_LOCK_FILE,
     SETTINGS_FILE,
+    SETTINGS_LOCK_FILE,
     VERSION_FILE,
 )
 from antidetect.device import DeviceCatalog
@@ -171,6 +174,7 @@ class Store:
         self.profile_by_id: dict[str, Profile] = {}
         self.proxy_by_id: dict[str, ProxyEntry] = {}
         self.broken_paths: set[Path] = set()
+        self.app_lock: BinaryIO | None = None
         self.settings: Settings = Settings()
         self.parser: ProxyParser = ProxyParser()
         self.catalog: DeviceCatalog = DeviceCatalog()
@@ -920,6 +924,41 @@ class Store:
                     lock_file.seek(0)
                     msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
 
+    def is_first_app(self) -> bool:
+        """
+        Check that no other app works with the folder, this one holds it until its process ends.
+        """
+        if self.app_lock:
+            return True
+
+        self.data_path.mkdir(parents=True, exist_ok=True)
+        app_lock: BinaryIO = open(self.data_path / APP_LOCK_FILE, 'a+b')  # noqa: SIM115
+        try:
+            if os.name == 'nt':
+                msvcrt.locking(app_lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(app_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        except (BlockingIOError, PermissionError):
+            app_lock.close()
+            return False
+
+        except OSError as error:
+            # A network folder can have no locks: `flock()` fails with ENOTSUP there.
+            logger.debug('No file locks in the data folder', error=str(error))
+
+        self.app_lock = app_lock
+
+        return True
+
+    @contextmanager
+    def lock_schedule(self) -> Iterator[None]:
+        """
+        Hold the planned starts of all tasks for this process.
+        """
+        with self._lock(SCHEDULE_LOCK_FILE):
+            yield
+
     @contextmanager
     def lock_folder(self) -> Iterator[None]:
         """
@@ -946,6 +985,24 @@ class Store:
         self.data_path.mkdir(parents=True, exist_ok=True)
         with self._lock(EXTENSIONS_LOCK_FILE):
             yield
+
+    @contextmanager
+    def lock_settings(self) -> Iterator[Settings]:
+        """
+        Hold the settings for this process and read what another one has written.
+        """
+        with self._lock(SETTINGS_LOCK_FILE):
+            self._load_settings()
+            yield self.settings
+
+    def update_settings(self, changes: dict) -> Settings:
+        """
+        Change fields of the settings as they are on the disk.
+        """
+        with self.lock_settings() as settings:
+            return self.save_settings(
+                Settings.model_validate(settings.model_dump() | changes),
+            )
 
     def update_profile(self, profile_id: str, changes: dict) -> Profile:
         """

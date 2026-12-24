@@ -43,8 +43,9 @@ class MissedStarts:
         title: str = Formatter.cut(text=tasks[0].title, limit=60)
         planned: PlannedStart = tasks[0].planned
         moment: str = Formatter.at(planned.missed_at)
+        problem: str = Formatter.hide_command(planned.problem)
 
-        return f'“{title}” did not start {moment}: {planned.problem}.'
+        return f'“{title}” did not start {moment}: {problem}.'
 
     def show(self):
         """
