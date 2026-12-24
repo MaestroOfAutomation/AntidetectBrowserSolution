@@ -1,4 +1,5 @@
 import secrets
+from collections.abc import Callable
 from functools import partial
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import parse_qs, quote, unquote, urlsplit
@@ -209,3 +210,22 @@ class AccessGuard:
         if self.token and scope['type'] == 'http' and query.get('token'):
             send = self.with_token_cookie(send)
         await self.app(scope, receive, send)
+
+
+class ChangeMarker:
+    """
+    ASGI middleware that redraws the open tabs after a script has changed something over the API.
+    """
+
+    def __init__(self, app: ASGIApp, on_change: Callable[[], None]):
+        self.app: ASGIApp = app
+        self.on_change: Callable[[], None] = on_change
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        """
+        Serve a request and mark the change that it could make.
+        """
+        await self.app(scope, receive, send)
+        is_api: bool = scope['type'] == 'http' and scope['path'].startswith(API_PATH)
+        if is_api and scope['method'] != 'GET':
+            self.on_change()

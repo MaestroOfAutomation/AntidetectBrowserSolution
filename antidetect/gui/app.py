@@ -53,6 +53,7 @@ from antidetect.gui.constants import (
     THEME_TITLE_BY_NAME,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.guard import ChangeMarker
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
@@ -732,6 +733,7 @@ class GuiServer:
         logging.getLogger('nicegui').addFilter(self.cut_parameters)
         api: LocalApi = LocalApi(manager=self.manager, ai=self.state.ai)
         api.register(app=app, token=token)
+        app.add_middleware(ChangeMarker, on_change=self.state.mark_changed)
         RunPictures(self.state.ai).register(app)
         app.on_shutdown(self.state.save_forms)
         app.on_shutdown(

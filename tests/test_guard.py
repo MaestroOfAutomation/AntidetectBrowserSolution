@@ -1,12 +1,12 @@
 from contextlib import nullcontext
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from antidetect.gui.guard import AccessGuard
+from antidetect.gui.guard import AccessGuard, ChangeMarker
 
 
 def make_client(token: str | None, base_url: str = 'http://127.0.0.1:8188') -> TestClient:
@@ -179,3 +179,20 @@ def test_guard_closes_foreign_page_websocket():
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(url, headers={'Origin': 'https://evil.example'}):
             pass
+
+
+@pytest.mark.parametrize(
+    ('method', 'path', 'change_count'),
+    [
+        ('POST', '/api/ping', 1),
+        ('GET', '/api/ping', 0),
+        ('GET', '/', 0),
+    ],
+)
+def test_change_of_script_redraws_window(method: str, path: str, change_count: int):
+    """Скрипт поменял что-то через API: открытое окно перерисуется сразу, а не раз в полминуты. Чтение его не трогает."""
+    client = make_client(token=None)
+    on_change = Mock()
+    client.app.add_middleware(ChangeMarker, on_change=on_change)
+    assert client.request(method, path).status_code == 200
+    assert on_change.call_count == change_count
