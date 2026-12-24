@@ -18,6 +18,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.editor import ProfileEditor
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxy_children import ChildActions
 from antidetect.gui.proxy_dialog import IpPreview, ProxyDialog
@@ -515,7 +516,7 @@ class ProxiesPage(TablePage):
                 )
 
             except (DuplicateNameError, ProxyNotFoundError, OSError) as error:
-                problem = str(error)
+                problem = Formatter.save_error(error)
                 break
 
             proxy_by_profile[profile.profile_id] = proxy_id

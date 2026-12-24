@@ -37,6 +37,7 @@ from antidetect.gui.constants import (
     DARK_PAGE_COLOR,
     DARK_SURFACE_COLOR,
     DELETE_LOGS_TITLE,
+    DISK_ERROR_CODES,
     DOUBLE_CLICK_SCRIPT,
     HELP_LINKS,
     LIGHT_ACCENT_COLOR,
@@ -537,6 +538,14 @@ class GuiShell:
 
         Toast.show(event.args['note'])
 
+    @staticmethod
+    def _show_disk_error(error: Exception):
+        """
+        Say that the disk has not taken what a person has just done.
+        """
+        if isinstance(error, OSError) and error.errno in DISK_ERROR_CODES:
+            Toast.error(f'This did not work. {Formatter.save_error(error)}.')
+
     def render(self):
         """
         Add the whole layout to the page.
@@ -550,6 +559,7 @@ class GuiShell:
             dark_page=DARK_PAGE_COLOR,
         )
         ui.page_title(BRAND_NAME)
+        ui.on_exception(self._show_disk_error)
         ui.on('clipboard', self._report_copy)
         ui.on('open_notice', self._open_notice)
         ui.on('system_notice', self._show_system_notice)

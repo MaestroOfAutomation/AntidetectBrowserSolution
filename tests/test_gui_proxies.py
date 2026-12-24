@@ -405,7 +405,7 @@ async def test_failed_creation_keeps_made_ones(
         await wait_for(lambda: len(toasts) == 2)
         [dialog] = [element for element in page.create_button.ancestors() if isinstance(element, ui.dialog)]
         assert not dialog.value
-    assert toasts == ['[Errno 28] No space left on device', 'Created 2 profiles.']
+    assert toasts == ['The disk is full, free some space', 'Created 2 profiles.']
     assert len(state.families.list_profiles(entry.proxy_id)) == 2
 
 

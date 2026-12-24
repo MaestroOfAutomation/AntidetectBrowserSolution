@@ -125,7 +125,7 @@ class ConfigImportDialog:
         except OSError as error:
             # Workaround: NiceGUI finds the page by the pressed button, and that one is deleted.
             with self.card:
-                Toast.error(f'Not imported: {error}')
+                Toast.error(f'Not imported: {Formatter.save_error(error)}')
             self.dialog.close()
             return
 

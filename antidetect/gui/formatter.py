@@ -1,9 +1,12 @@
+import errno
 import re
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 from antidetect.constants import SESSION_LOGIN_REFUSED
 from antidetect.gui.constants import (
     DATA_CENTER_TEXT,
+    DISK_FULL_TEXT,
     IDENTITY_REFUSED_PREFIX,
     IDENTITY_REFUSED_TEXT,
     NEAR_DAY_TITLE_BY_SHIFT,
@@ -231,6 +234,21 @@ class Formatter:
         reason: str = error.rsplit(' does not work: ', 1)[-1].strip().rstrip('.') or 'no answer'
 
         return reason[0].lower() + reason[1:]
+
+    @staticmethod
+    def save_error(error: Exception) -> str:
+        """
+        Return why a change is not saved: "[Errno 13] Denied: '/data/.tmp-x'" -> 'Denied: /data'.
+        """
+        if not isinstance(error, OSError) or not error.strerror:
+            return str(error)
+
+        if error.errno == errno.ENOSPC:
+            return DISK_FULL_TEXT
+
+        folder: str = f': {Path(error.filename).parent}' if error.filename else ''
+
+        return f'{error.strerror}{folder}'
 
     def start_error(self, error: str) -> str:
         """

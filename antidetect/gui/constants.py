@@ -1,3 +1,5 @@
+import errno
+
 from antidetect.ai.structures import (
     AfterRun,
     ResultFormat,
@@ -591,6 +593,16 @@ CHECK_GOOD_TEXT = (
 BROKEN_FILES_TEXT = (
     'Damaged files did not load: {names}. An older copy can be in backups of the data folder.'
 )
+# A disk that is full or closed for writing, not a site that does not answer.
+DISK_ERROR_CODES: frozenset[int] = frozenset({
+    errno.EACCES,
+    errno.EDQUOT,
+    errno.EIO,
+    errno.ENOSPC,
+    errno.EPERM,
+    errno.EROFS,
+})
+DISK_FULL_TEXT = 'The disk is full, free some space'
 OLD_LOGS_TEXT = 'Old logs can hold proxy passwords.'
 OLD_LOGS_CONFIRM_TEXT = (
     'Versions before 3.0 could write proxy passwords there. Change these passwords if you sent a '

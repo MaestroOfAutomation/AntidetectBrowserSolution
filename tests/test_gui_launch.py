@@ -6,11 +6,11 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from nicegui import app, ui
-from nicegui.testing import user_simulation
+from nicegui.testing import UserInteraction, user_simulation
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
@@ -411,6 +411,21 @@ async def test_idle_window_sends_nothing(state: GuiState, monkeypatch: pytest.Mo
         with user:
             shell._show_state()
         assert not sent_elements
+
+
+@pytest.mark.parametrize(('error', 'text'), [
+    (OSError(28, 'No space left on device'), 'This did not work. The disk is full, free some space.'),
+    (PermissionError(13, 'Permission denied', '/data/.tmp-1x'), f'This did not work. Permission denied: {Path("/data")}.'),
+    (TimeoutError('JavaScript did not respond within 1.0 s'), ''),
+])
+async def test_disk_error_is_told(state: GuiState, monkeypatch: pytest.MonkeyPatch, error: OSError, text: str):
+    """Кнопка не записала своё на диск: окно говорит почему и что делать, а не молчит. Чужая ошибка так не называется."""
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        monkeypatch.setattr(state.manager.store, 'save_settings', Mock(side_effect=error))
+        UserInteraction(user, {shell.theme_item}, None).click()
+        assert user.notify.messages == [text] * bool(text)
 
 
 async def test_quit_counts_every_open_browser(state: GuiState):
