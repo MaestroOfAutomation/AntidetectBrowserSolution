@@ -403,8 +403,10 @@ Google Chrome with this app still makes sense: on the device of your computer it
 - A Google voice starts a long text later than in Google Chrome: ABS makes the whole speech first.
 - After a click a page can start the download of the language model of Chrome, 3 to 4 GB through the proxy of the
   profile. Chrome does the same, but in ABS the model does not run.
-- Playwright and Puppeteer start ABS with `--disable-component-update` when you launch it without this package.
-  The model of `LanguageDetector` and the hyphenation dictionaries do not arrive then.
+- Playwright and Puppeteer add switches of their own when you launch ABS without this package. With
+  `--disable-component-update` the model of `LanguageDetector` and the hyphenation dictionaries do not arrive. With
+  `--disable-ipc-flooding-protection` a page can call `history.replaceState()` more than 200 times in ten seconds, and a
+  site can see by that that it is a script: Chrome ignores the 201st call. Leave both out with `ignore_default_args`.
 - Launched without this package, a macOS profile shows the real battery of your Mac, the same in every profile. The app
   and the library hide it.
 - Protected video needs the Widevine module of your own Google Chrome, and on Linux a Linux profile, see
