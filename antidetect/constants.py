@@ -1313,6 +1313,9 @@ SOCKS_RESOLVER_RULES_ARG = '--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE {ho
 # WebRTC of Chrome looks up the host of 'turn:NAME?transport=tcp' and of an ICE candidate past the
 # proxy, so a site sees the DNS server of the user. abs does not.
 RESOLVER_RULES_ARG = '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE {host}'
+# With 127.0.0.1 here Chrome 159 adds its other addresses of the own computer by itself, 'localhost'
+# and '0.0.0.0'. Chromium 156 sends 'http://0.0.0.0:54321' to the proxy.
+OWN_COMPUTER_BYPASS = '127.0.0.1,0.0.0.0,[::],[::ffff:0:0]'
 # With the DNS servers of Google or Cloudflare in the system Chrome connects to dns.google and
 # chrome.cloudflare-dns.com by itself, past the proxy. The resolver rule above stops it, but abs
 # starts without the rule.

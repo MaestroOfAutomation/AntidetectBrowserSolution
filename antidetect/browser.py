@@ -91,6 +91,7 @@ from antidetect.constants import (
     OPEN_IN_CONTAINER_TEXT,
     OPEN_ON_COMPUTER_TEXT,
     OTHER_PROFILES_OFF,
+    OWN_COMPUTER_BYPASS,
     PAINT_HOLDING_FEATURE,
     PATCHRIGHT_FEATURES_END,
     PATCHRIGHT_FEATURES_START,
@@ -2497,7 +2498,7 @@ class ChromeSetup:
             # Playwright sends 'http://127.0.0.1:54321' of a page to the proxy unless it is in this
             # list. Past the proxy the resolver rule fails it in 1 ms, like a closed port.
             if proxy_host not in LOCAL_HOSTS and not is_abs:
-                options['proxy']['bypass'] = '127.0.0.1'
+                options['proxy']['bypass'] = OWN_COMPUTER_BYPASS
         # Windows Chrome ignores TZ: the timezone goes through CDP emulation there. abs takes the
         # timezone and the position from its identity file.
         if plan.timezone and sys.platform == 'win32' and not is_abs:

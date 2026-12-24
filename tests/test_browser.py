@@ -1519,8 +1519,8 @@ def test_names_not_resolved_past_proxy(tmp_path: Path, browser: BrowserKind, bro
 @pytest.mark.parametrize(
     ('browser', 'browser_proxy', 'bypass'),
     [
-        (BrowserKind.CHROME, 'http://proxy.example:3128', '127.0.0.1'),
-        (BrowserKind.CHROMIUM, 'socks5://[2001:db8::1]:1080', '127.0.0.1'),
+        (BrowserKind.CHROME, 'http://proxy.example:3128', '127.0.0.1,0.0.0.0,[::],[::ffff:0:0]'),
+        (BrowserKind.CHROMIUM, 'socks5://[2001:db8::1]:1080', '127.0.0.1,0.0.0.0,[::],[::ffff:0:0]'),
         (BrowserKind.CHROME, 'socks5://127.0.0.1:53211', None),
         (BrowserKind.ABS, 'socks5://proxy.example:1080', None),
     ],
