@@ -1281,6 +1281,18 @@ class AiService:
             and run.verdict is Verdict.SUCCESS
         )
 
+    async def _end_job(self, run: AiRun, slot: RunSlot):
+        """
+        Close a browser that an ended run has started and give its place to the next one.
+        """
+        try:
+            if self._is_browser_closed(run):
+                await self.manager.stop(run.profile_id)
+
+        finally:
+            slot.leave()
+            self._drop_unused_pauses()
+
     async def _run_job(
         self,
         run: AiRun,
@@ -1332,12 +1344,9 @@ class AiService:
         finally:
             try:
                 self._save_run(run)
-                if self._is_browser_closed(run):
-                    await self.manager.stop(run.profile_id)
 
             finally:
-                slot.leave()
-                self._drop_unused_pauses()
+                await self._end_job(run=run, slot=slot)
 
     def _start_job(
         self,

@@ -1495,6 +1495,25 @@ async def test_run_closes_only_its_own_browser(state: GuiState, monkeypatch, is_
     assert stop.await_count == (not is_opened_by_person)
 
 
+async def test_full_disk_closes_browser(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Диск кончился посреди прогона, записать его некуда: браузер без окна всё равно закрывается, его никто не видит."""
+    async def work(run: AiRun, **_):
+        open_browser(state, run_id=run.run_id)
+        full_disk = Mock(side_effect=OSError(28, 'No space left on device'))
+        monkeypatch.setattr(state.manager.store, 'write_atomic', full_disk)
+        raise ActionError('no page')
+
+    connect(state)
+    stop = AsyncMock()
+    monkeypatch.setattr(state.ai, '_work', work)
+    monkeypatch.setattr(state.manager, 'stop', stop)
+    [run] = await state.ai.start(make_task(prompt='Log in', is_headless=True))
+    job = state.ai.job_by_run_id[run.run_id]
+    await asyncio.wait([job])
+    assert isinstance(job.exception(), OSError)
+    stop.assert_awaited_once_with('p1')
+
+
 async def test_refused_run_is_stopped(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """После «No» на вопрос о деньгах прогон остановлен человеком, а не упал сам."""
     connect(state)
