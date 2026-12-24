@@ -206,7 +206,7 @@ class ProfileChecker:
                 fix=None,
                 values={'names': ', '.join(names)},
                 advice=(
-                    'Uncheck it in More settings of the profile or switch the profile to abs, '
+                    'Uncheck it in More settings of the profile or switch the profile to ABS, '
                     'which does not let it.'
                 ),
             )
@@ -321,7 +321,7 @@ class ProfileChecker:
                         for key in refused_keys
                     ),
                 },
-                advice='Update abs in Settings.',
+                advice='Update ABS in Settings.',
             ))
 
         return findings

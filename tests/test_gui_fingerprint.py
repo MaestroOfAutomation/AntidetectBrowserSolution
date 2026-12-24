@@ -144,7 +144,7 @@ def test_summary_mac_says_what_abs_shows(
     ))
     assert find_value(summary, 'Device') == title
     assert find_value(summary, 'Canvas, WebGL') == canvas
-    is_real = REAL_HARDWARE_NOTE.format(browser='abs') in list_notes(summary)
+    is_real = REAL_HARDWARE_NOTE.format(browser='ABS') in list_notes(summary)
     assert is_real is (title == 'This Mac')
 
 
@@ -168,7 +168,7 @@ def test_summary_warns_about_missing_noise(manager: ProfileManager, host_mac: Ca
     ))
     assert find_value(summary, 'Canvas, WebGL') == CANVAS_HOST_TEXT
     tone_by_text = {note.text: note.tone for note in summary.notes}
-    assert tone_by_text[REAL_HARDWARE_NOTE.format(browser='abs')] == 'warn'
+    assert tone_by_text[REAL_HARDWARE_NOTE.format(browser='ABS')] == 'warn'
 
 
 @pytest.mark.parametrize(

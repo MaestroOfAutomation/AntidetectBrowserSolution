@@ -599,7 +599,7 @@ class GuiServer:
             return
 
         build: AbsBuild = await self.state.install_abs_release(release)
-        logger.info('New build of abs installed', version=build.version)
+        logger.info('New build of ABS installed', version=build.version)
 
     async def update_worker(self):
         """
@@ -617,7 +617,7 @@ class GuiServer:
                     await self._update_abs()
 
                 except (AbsInstallError, OSError) as error:
-                    logger.warning('Failed to update abs', error=str(error))
+                    logger.warning('Failed to update ABS', error=str(error))
 
             await asyncio.sleep(self.update_interval_s)
 

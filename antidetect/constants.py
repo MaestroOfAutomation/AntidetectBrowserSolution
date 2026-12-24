@@ -1207,9 +1207,9 @@ ABS_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     ),
 }
 ABS_BUNDLE_ID = 'io.github.maestroofautomation.abs'
-ABS_MISSING_HINT = 'abs is not downloaded: get it in Settings or run antidetect abs install'
+ABS_MISSING_HINT = 'ABS is not downloaded: get it in Settings or run antidetect abs install'
 ABS_NO_BUILD_HINT = (
-    'abs has no build for this computer yet, and os, device and seed need it: give the profile '
+    'ABS has no build for this computer yet, and os, device and seed need it: give the profile '
     'the browser chrome or chromium'
 )
 ABS_INSTALL_PATH: Path = Path.home() / HOME_DATA_DIR / 'abs'
@@ -1258,7 +1258,7 @@ WINDOWS_11_BUILD = 22000
 APP_CONTROL_KEY = r'SYSTEM\CurrentControlSet\Control\CI\Policy'
 APP_CONTROL_VALUE = 'VerifiedAndReputablePolicyState'
 APP_CONTROL_WARNING = (
-    'Smart App Control of Windows is on. It can block abs, which has no signature. If abs does not '
+    'Smart App Control of Windows is on. It can block ABS, which has no signature. If ABS does not '
     'start, use Google Chrome.'
 )
 ABS_BINARY_BY_PLATFORM: dict[str, str] = {
@@ -1316,7 +1316,7 @@ HEADLESS_WARNING = (
 )
 HEADLESS_ABS_WARNING = (
     'This browser tells sites that it has no window: run antidetect abs install once and give the '
-    'profile the browser abs, or start it with a window'
+    'profile the browser ABS, or start it with a window'
 )
 # Chrome on macOS and Windows takes its client hints from the driver. A request of a page that the
 # user leaves has empty ones: navigator.sendBeacon() of 'pagehide' sends Sec-CH-UA-Arch: "".
@@ -1324,8 +1324,8 @@ HEADLESS_TRACE_WARNING = (
     'Sites can still notice that this browser has no window: start it with a window'
 )
 HEADLESS_TRACE_ABS_WARNING = (
-    'Sites can still notice that this browser has no window, abs does not show it: run antidetect '
-    'abs install once and give the profile the browser abs, or start it with a window'
+    'Sites can still notice that this browser has no window, ABS does not show it: run antidetect '
+    'abs install once and give the profile the browser ABS, or start it with a window'
 )
 # Extensions that Google Chrome brings itself: video calls, the Google voices, Gemini. A script
 # takes the worker of its own extension as context.service_workers[0].
@@ -1483,7 +1483,7 @@ FINGERPRINT_PLATFORM_NAMES: frozenset[str] = frozenset({
 # 'abs does not start without its identity: unknown platform "windws", use windows, macos or linux'.
 IDENTITY_REFUSED_PATTERN = r'abs does not start without its identity: ([^\n]+)'
 IDENTITY_PROBLEM_TEXT = (
-    'abs did not take the identity of this profile: {reason}. Fix the identity keys of the profile'
+    'ABS did not take the identity of this profile: {reason}. Fix the identity keys of the profile'
 )
 FINGERPRINT_PLATFORM_BY_SYSTEM: dict[str, FingerprintPlatform] = {
     'darwin': FingerprintPlatform.MACOS,
@@ -1845,7 +1845,7 @@ SANDBOX_HINT = (
     'Chromium, in a container set ANTIDETECT_NO_SANDBOX=1'
 )
 ABS_SANDBOX_HINT = (
-    'This system does not let abs make its sandbox. On Ubuntu an administrator allows it once: '
+    'This system does not let ABS make its sandbox. On Ubuntu an administrator allows it once: '
     'https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md'
     '#install-on-linux. In a container set ANTIDETECT_NO_SANDBOX=1'
 )
@@ -1965,7 +1965,7 @@ FINDING_TITLE_BY_CODE: dict[FindingCode, str] = {
     FindingCode.EXTENSION_PROXY: 'An extension can switch the proxy off',
     FindingCode.EXTENSION_WEBRTC: 'An extension can let WebRTC past the proxy',
     FindingCode.TIMEZONE_DIFFERS: 'The time zone is not the one of the proxy',
-    FindingCode.KEY_REFUSED: 'abs did not take a fingerprint key',
+    FindingCode.KEY_REFUSED: 'ABS did not take a fingerprint key',
     FindingCode.PAGE_DIFFERS: 'A page and its worker see different values',
     FindingCode.COUNTRY_CHANGED: 'The exit IP moved to another country',
     FindingCode.SAME_DEVICE: '{neighbours} the same device on the same IP',
@@ -2000,7 +2000,7 @@ FINDING_ADVICE_BY_FIX: dict[FindingFix, str] = {
     FindingFix.TIMEZONE: 'Let the time zone follow the proxy.',
     FindingFix.KEYS: 'Repair or delete the key in the fingerprint keys of the profile.',
     FindingFix.FINGERPRINT: 'A new fingerprint gives it a device of its own.',
-    FindingFix.BROWSER: 'On abs it shows a device of its own.',
+    FindingFix.BROWSER: 'On ABS it shows a device of its own.',
 }
 USED_PROFILE_TEXT_BY_CODE: dict[FindingCode, str] = {
     FindingCode.SAME_DEVICE: (
@@ -2015,7 +2015,7 @@ NO_DEVICE_LEFT_TEXT = (
 )
 
 BROWSER_SHORT_TITLE_BY_KIND: dict[BrowserKind, str] = {
-    BrowserKind.ABS: 'abs',
+    BrowserKind.ABS: 'ABS',
     BrowserKind.CHROME: 'Chrome',
     BrowserKind.CHROMIUM: 'Chromium',
 }
@@ -2267,7 +2267,7 @@ PROXY_FORMATS_TEXT = (
     'host:port:user:pass, user:pass@host:port, or the proxy_id of a saved one.'
 )
 ONLY_ABS_FINGERPRINT_TEXT = (
-    'Only abs has a fingerprint of its own, {profile} runs on {browser}: change its browser to abs'
+    'Only ABS has a fingerprint of its own, {profile} runs on {browser}: change its browser to ABS'
 )
 HIDDEN_PASSWORD_TEXT = (
     'The password of this proxy is hidden behind ***: send its proxy_id or the whole address.'

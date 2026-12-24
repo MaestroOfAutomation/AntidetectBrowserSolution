@@ -887,7 +887,7 @@ def test_abs_missing_binary_reported(tmp_path: Path, monkeypatch: pytest.MonkeyP
     """Неверный путь к abs, нескачанный abs и система без его сборки — разные понятные подсказки."""
     missing_path = tmp_path / 'missing'
     setup = ChromeSetup(Settings(abs_path=str(missing_path)))
-    assert setup.check_browser(BrowserKind.ABS) == f'No abs at {missing_path}: fix its path in Settings'
+    assert setup.check_browser(BrowserKind.ABS) == f'No ABS at {missing_path}: fix its path in Settings'
     monkeypatch.setattr('antidetect.abs_install.ABS_INSTALL_PATH', tmp_path / 'abs')
     monkeypatch.setattr('antidetect.browser.ABS_PATHS_BY_PLATFORM', {})
     for target, hint in {'macos-arm64': ABS_MISSING_HINT, None: ABS_NO_BUILD_HINT}.items():
@@ -1269,7 +1269,7 @@ def test_bound_keys_only_when_asked(tmp_path: Path):
     [
         ({'platform': 'windws'}, 'Unknown platform "windws", use windows, macos or linux'),
         ({'platform': False}, 'Unknown platform "False"'),
-        ({'screen_scale': float('nan')}, 'abs has no fingerprint key "screen_scale"'),
+        ({'screen_scale': float('nan')}, 'ABS has no fingerprint key "screen_scale"'),
         ({'hardware_concurrency': float('nan')}, '"hardware_concurrency" is not valid JSON'),
         ({'media_devices': {'audioinput': ['\ud83d']}}, '"media_devices" is not valid JSON'),
         ({'fonts': {'Arial'}}, '"fonts" is not valid JSON'),
@@ -1292,7 +1292,7 @@ def test_keys_that_stop_abs_refused(config: dict, message: str):
 def test_keys_edited_by_hand_checked(config: dict, reason: str):
     """Ключ, который вписали прямо в profile.json, не даёт запустить abs любой версии, другим браузерам он не мешает."""
     profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_config=config)
-    with pytest.raises(FingerprintConfigError, match=re.escape(f'abs did not take the identity of this profile: {reason}')):
+    with pytest.raises(FingerprintConfigError, match=re.escape(f'ABS did not take the identity of this profile: {reason}')):
         ChromeSetup.check_identity(profile)
     ChromeSetup.check_identity(profile.model_copy(update={'browser': BrowserKind.CHROME}))
     ChromeSetup.check_identity(profile.model_copy(update={'fingerprint_config': {'device_memory': 'much'}}))

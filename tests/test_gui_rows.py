@@ -152,9 +152,9 @@ def test_sticky_proxy_is_not_unchecked(
 @pytest.mark.parametrize(
     ('fields', 'title'),
     [
-        ({'browser': BrowserKind.ABS}, 'abs'),
-        ({'browser': BrowserKind.ABS, 'fingerprint_platform': FingerprintPlatform.MACOS}, 'abs'),
-        ({'browser': BrowserKind.ABS, 'fingerprint_platform': FingerprintPlatform.WINDOWS}, 'abs · Windows'),
+        ({'browser': BrowserKind.ABS}, 'ABS'),
+        ({'browser': BrowserKind.ABS, 'fingerprint_platform': FingerprintPlatform.MACOS}, 'ABS'),
+        ({'browser': BrowserKind.ABS, 'fingerprint_platform': FingerprintPlatform.WINDOWS}, 'ABS · Windows'),
         ({'browser': BrowserKind.CHROME, 'fingerprint_platform': FingerprintPlatform.WINDOWS}, 'Chrome'),
     ],
 )
@@ -239,8 +239,8 @@ def test_proxy_row_counts_its_profiles(state: GuiState, entry: ProxyEntry):
 
 
 @pytest.mark.parametrize(('running', 'installed', 'title'), [
-    ('159.0.8154.113-1', '159.0.8154.113-2', 'Runs on abs 159.0.8154.113-1, 159.0.8154.113-2 is installed.'),
-    ('159.0.8154.113-9', '159.0.8154.113-10', 'Runs on abs 159.0.8154.113-9, 159.0.8154.113-10 is installed.'),
+    ('159.0.8154.113-1', '159.0.8154.113-2', 'Runs on ABS 159.0.8154.113-1, 159.0.8154.113-2 is installed.'),
+    ('159.0.8154.113-9', '159.0.8154.113-10', 'Runs on ABS 159.0.8154.113-9, 159.0.8154.113-10 is installed.'),
     ('159.0.8154.113-2', '159.0.8154.113-2', ''),
     # Своя сборка из настроек не говорит номер после дефиса.
     ('159.0.8154.113-1', '159.0.8154.113', ''),

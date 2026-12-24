@@ -284,7 +284,7 @@ class Cli:
         )
         abs_command = commands.add_parser(
             'abs',
-            help='download or update abs, the own Chromium, or show its build',
+            help='download or update ABS, the own Chromium, or show its build',
         )
         abs_command.add_argument(
             'action',
@@ -654,7 +654,7 @@ class Cli:
         """
         Write a build of abs with the parts of Google Chrome it has.
         """
-        self.write(f'{"abs":<10} {build.version}  {build.binary_path}')
+        self.write(f'{"ABS":<10} {build.version}  {build.binary_path}')
         parts: GoogleParts = installation.determine_google_parts(
             installation.determine_app_path(build.path),
         )
@@ -711,7 +711,7 @@ class Cli:
 
         release: AbsRelease | None = await installation.fetch_latest_release()
         if not release:
-            raise AbsInstallError('GitHub has no build of abs for this computer yet')
+            raise AbsInstallError('GitHub has no build of ABS for this computer yet')
 
         build: AbsBuild | None = installation.find_newest_build()
         if not build or installation.is_newer(release):
@@ -764,7 +764,7 @@ class Cli:
             return
 
         if not release:
-            self.write(f'{"newest":<10} GitHub has no build of abs for this computer yet')
+            self.write(f'{"newest":<10} GitHub has no build of ABS for this computer yet')
             return
 
         state: str = 'downloaded'

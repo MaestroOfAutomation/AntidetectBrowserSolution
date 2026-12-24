@@ -991,14 +991,14 @@ class ProfileFields(BaseModel):
         default=None,
         description=(
             'Browser of the profile. Without it os, device, seed and fingerprint_config choose '
-            'abs, and any other new profile gets default_browser of GET /api/info.'
+            'ABS, and any other new profile gets default_browser of GET /api/info.'
         ),
         examples=['abs'],
     )
     os: FingerprintPlatform | None = Field(
         default=None,
         description=(
-            'OS that sites see, abs only. Another OS than that of the computer gets a device '
+            'OS that sites see, ABS only. Another OS than that of the computer gets a device '
             'drawn from the seed. Null: the OS of the computer.'
         ),
         examples=['windows'],
@@ -1006,7 +1006,7 @@ class ProfileFields(BaseModel):
     device: str | None = Field(
         default=None,
         description=(
-            'Name of a device from GET /api/devices, abs only. Null: the one that the seed draws. '
+            'Name of a device from GET /api/devices, ABS only. Null: the one that the seed draws. '
             '"host" shows the real Mac on a Mac.'
         ),
         examples=['windows-rtx-3060'],
@@ -1016,14 +1016,14 @@ class ProfileFields(BaseModel):
         ge=1,
         le=2**32 - 1,
         description=(
-            'Number that the device and the noise of canvas and WebGL come from, abs only. A new '
+            'Number that the device and the noise of canvas and WebGL come from, ABS only. A new '
             'profile without it draws a device that no other profile shows.'
         ),
         examples=[1234567],
     )
     fingerprint_config: dict[str, JsonValue] | None = Field(
         default=None,
-        description='Own identity keys of abs, they win over the device. {} takes them away.',
+        description='Own identity keys of ABS, they win over the device. {} takes them away.',
         examples=[{'device_memory': 16}],
     )
     timezone: str | None = Field(

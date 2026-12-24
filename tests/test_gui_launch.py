@@ -163,7 +163,7 @@ async def test_failed_download_gives_reason(state: GuiState, monkeypatch: pytest
     replace_download(state, monkeypatch, error=AbsInstallError('GitHub does not answer'))
     profile = add_profile(state)
     assert not await ProfileStarter(state).start(profile.profile_id)
-    assert state.find_problem(profile.profile_id) == 'abs did not download: GitHub does not answer'
+    assert state.find_problem(profile.profile_id) == 'ABS did not download: GitHub does not answer'
     assert state.manager.calls == []
     state.forget_problem(profile.profile_id)
     assert state.find_problem(profile.profile_id) == ''

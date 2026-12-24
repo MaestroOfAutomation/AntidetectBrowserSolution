@@ -1211,7 +1211,7 @@ def test_rented_number_names_profile(state: GuiState, has_message: bool):
     assert state.manager.store.get_profile('p1').name == run.profile_name
 
 
-@pytest.mark.parametrize('error', ['', 'GitHub has no build of abs'])
+@pytest.mark.parametrize('error', ['', 'GitHub has no build of ABS'])
 async def test_start_downloads_browser(state: GuiState, monkeypatch: pytest.MonkeyPatch, error: str):
     """abs ещё не скачан: Start качает его сам, показывает ход и начинает, а без него профилей не создаёт."""
     connect(state)
@@ -1227,21 +1227,21 @@ async def test_start_downloads_browser(state: GuiState, monkeypatch: pytest.Monk
     monkeypatch.setattr(GuiState, 'install_latest_abs', download)
     monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: True)
     monkeypatch.setattr(GuiState, 'can_download', lambda self, browser: True)
-    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: '' if loaded_browsers else 'abs is not downloaded')
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: '' if loaded_browsers else 'ABS is not downloaded')
     monkeypatch.setattr(state.ai, '_work', AsyncMock())
     state.ai.save_task(make_task(prompt='', uses_new_profiles=True, new_profiles=NewProfiles(browser=BrowserKind.ABS)))
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        user.find('Download abs, then start').click()
+        user.find('Download ABS, then start').click()
         await user.should_see('Write what to do first')
         assert not state.download_by_browser
         user.find(kind=ui.textarea).type('Log in')
-        user.find('Download abs, then start').click()
-        await user.should_see('Downloading abs')
+        user.find('Download ABS, then start').click()
+        await user.should_see('Downloading ABS')
         download_end.set()
         if error:
-            await user.should_see(f'abs did not download: {error}')
+            await user.should_see(f'ABS did not download: {error}')
             assert list(state.manager.store.profile_by_id) == ['p1']
         else:
             await wait_until(lambda: page.run_id, 'прогон не открылся')

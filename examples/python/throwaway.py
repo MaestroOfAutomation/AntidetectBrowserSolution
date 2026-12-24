@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from playwright.async_api import async_playwright
 
 HEADERS = {'X-Token': os.environ.get('ANTIDETECT_TOKEN', '')}
-# Another OS than the one of this computer needs abs, the own browser of the app.
+# Another OS than the one of this computer needs ABS, the own browser of the app.
 FIELDS = {'os': 'windows', 'headless': 'true'}  # 'proxy': 'socks5://user:pass@203.0.113.10:1080'
 
 

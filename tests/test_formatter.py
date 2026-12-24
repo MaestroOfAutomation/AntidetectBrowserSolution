@@ -99,11 +99,11 @@ def test_excerpt_starts_before_word(text: str, word: str, excerpt: str):
 def test_refused_identity_names_field():
     """abs не принял файл отпечатка: причина сохраняется, а поле названо так, как оно подписано на странице."""
     error = (
-        'abs did not take the identity of this profile: unknown platform "windws", use windows, macos or linux. '
+        'ABS did not take the identity of this profile: unknown platform "windws", use windows, macos or linux. '
         'Fix the identity keys of the profile'
     )
     assert Formatter().start_error(error) == (
-        'abs refused the fingerprint keys: unknown platform "windws", use windows, macos or linux. '
+        'ABS refused the fingerprint keys: unknown platform "windws", use windows, macos or linux. '
         'Fix them in More settings.'
     )
 

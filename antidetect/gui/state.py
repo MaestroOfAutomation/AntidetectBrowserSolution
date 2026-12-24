@@ -149,7 +149,7 @@ class GuiState:
             self.remember_abs_release(release)
 
         if not self.abs_release:
-            raise AbsInstallError('GitHub has no build of abs for this computer yet')
+            raise AbsInstallError('GitHub has no build of ABS for this computer yet')
 
         return await self.install_abs_release(self.abs_release)
 

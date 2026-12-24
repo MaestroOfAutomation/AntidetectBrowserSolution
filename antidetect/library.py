@@ -211,7 +211,7 @@ class LibraryLaunch:
 
         if self.browser not in (None, BrowserKind.ABS) and is_identity_given:
             raise IdentityArgumentError(
-                f'only abs takes an identity, not {self.browser.value}',
+                f'only ABS takes an identity, not {self.browser.value}',
             )
         self.start_urls: list[str] | None = start_urls
         self.window: tuple[int, int] | None = window
@@ -235,7 +235,7 @@ class LibraryLaunch:
             self.device,
         )
         if not platform:
-            raise IdentityArgumentError(f'abs has no device "{self.device}"')
+            raise IdentityArgumentError(f'ABS has no device "{self.device}"')
 
         if self.fingerprint_platform not in (None, platform):
             raise IdentityArgumentError(
@@ -315,7 +315,7 @@ class LibraryLaunch:
         setup: ChromeSetup = ChromeSetup(self.settings)
         if not setup.determine_device_platform(plan.profile):
             warnings.warn(
-                f'Device {self.device} is ignored: abs shows the real hardware on the OS '
+                f'Device {self.device} is ignored: ABS shows the real hardware on the OS '
                 'of the computer',
                 stacklevel=4,
             )

@@ -157,7 +157,7 @@ def test_address_without_scheme_completed(url: str, expected: str):
         (
             'abs does not start without its identity: "/p/fingerprint.json" is not a JSON object',
             FingerprintConfigError,
-            'abs did not take the identity of this profile: "/p/fingerprint.json" is not a JSON object. '
+            'ABS did not take the identity of this profile: "/p/fingerprint.json" is not a JSON object. '
             'Fix the identity keys of the profile',
         ),
         ('Trace/BPT trap: 5', PlaywrightError, 'Trace/BPT trap: 5'),
@@ -359,7 +359,7 @@ async def test_start_without_timezone_of_exit(
     'Failed to move to new namespace: PID namespaces supported, Network namespace supported, but failed: errno = Operation not permitted',
     'The SUID sandbox helper binary was found, but is not configured correctly.',
 ])
-@pytest.mark.parametrize(('browser', 'advice'), [('chromium', 'let the browser make its sandbox.*Google Chrome'), ('abs', 'let abs make its sandbox.*#install-on-linux')])
+@pytest.mark.parametrize(('browser', 'advice'), [('chromium', 'let the browser make its sandbox.*Google Chrome'), ('abs', 'let ABS make its sandbox.*#install-on-linux')])
 async def test_forbidden_sandbox_explained(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool, output: str, browser: str, advice: str,
 ):

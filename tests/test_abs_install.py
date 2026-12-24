@@ -172,7 +172,7 @@ def test_latest_release_skips_foreign(installation: AbsInstallation):
 
 
 # tarfile Python 3.11 на Windows делает ссылку на папку Versions/Current ссылкой на файл, а сборки abs есть только для macOS.
-@pytest.mark.skipif(sys.platform == 'win32', reason='abs builds exist for macOS only')
+@pytest.mark.skipif(sys.platform == 'win32', reason='ABS builds exist for macOS only')
 def test_archive_install_keeps_symlinks(installation: AbsInstallation, tmp_path: Path, signed_apps: list[Path]):
     """Архив распаковывается в папку версии: симлинки фреймворка и права на запуск целы, временных папок не остаётся."""
     build = installation.install_archive(
@@ -392,7 +392,7 @@ def running_build(installation: AbsInstallation) -> Iterator[AbsBuild]:
         yield build
 
 
-@pytest.mark.skipif(IS_PS_MISSING, reason='abs builds exist for macOS only')
+@pytest.mark.skipif(IS_PS_MISSING, reason='ABS builds exist for macOS only')
 def test_running_build_is_kept(installation: AbsInstallation, running_build: AbsBuild, tmp_path: Path):
     """Профиль открыт на сборке две версии назад: её не удаляют и не ставят поверх, пока он работает."""
     for version in ('158.0.8127.108', '158.0.8127.110', '158.0.8127.120'):
@@ -488,9 +488,9 @@ async def test_second_program_waits_for_install(
 
     async def fake_fetch(release: AbsRelease, part_path: Path) -> str:
         part_path.write_bytes(b'half')
-        with pytest.raises(AbsInstallError, match='Another program installs abs now'):
+        with pytest.raises(AbsInstallError, match='Another program installs ABS now'):
             await second.install_release(release=release, chrome_path=None)
-        with pytest.raises(AbsInstallError, match='Another program installs abs now'):
+        with pytest.raises(AbsInstallError, match='Another program installs ABS now'):
             second.install_archive(archive_path=tmp_path / 'abs.tar.xz', version=VERSION, chrome_path=None)
         assert part_path.read_bytes() == b'half'
         part_path.write_bytes(make_archive(tmp_path).read_bytes())

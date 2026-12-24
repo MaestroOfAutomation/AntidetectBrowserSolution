@@ -190,7 +190,7 @@ async def test_switch_to_abs_asks_and_takes_free_device(
     dialog = make_dialog(manager)
     async with user_simulation(lambda: dialog.show(profile.profile_id)) as user:
         await user.open('/')
-        user.find('Switch to abs…').click()
+        user.find('Switch to ABS…').click()
         await asyncio.sleep(0.1)
         assert manager.store.get_profile(profile.profile_id).browser is BrowserKind.CHROME
         assert 'another computer' in questions[0]['text']
@@ -201,7 +201,7 @@ async def test_switch_to_abs_asks_and_takes_free_device(
     assert changed.browser is BrowserKind.ABS
     assert manager.store.catalog.determine_traits(changed) != manager.store.catalog.determine_traits(neighbour)
     assert manager.checker.alike.find_all() == {}
-    undos['Mail runs in abs.']()
+    undos['Mail runs in ABS.']()
     assert manager.store.get_profile(profile.profile_id).model_dump() == profile.model_dump()
 
 

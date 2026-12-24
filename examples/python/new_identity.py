@@ -51,7 +51,7 @@ async def main():
         await browser.close()
 
 
-call('PUT', f'/api/profiles/{PROFILE}', json={'browser': 'abs'})  # only abs has other devices
+call('PUT', f'/api/profiles/{PROFILE}', json={'browser': 'abs'})  # only ABS has other devices
 # With the cookies kept: POST .../fingerprint/renew for the computer, .../sticky/renew for the IP.
 exit_change = call('POST', f'/api/profiles/{PROFILE}/reset?new_fingerprint=true')
 print(exit_change['text'])

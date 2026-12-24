@@ -455,7 +455,7 @@ def test_own_profile_keeps_its_name(service: AiService):
 @pytest.mark.parametrize(('browser', 'reason'), [
     (BrowserKind.CHROME, 'Google Chrome is not installed'),
     (BrowserKind.CHROMIUM, 'Chromium is not downloaded'),
-    (BrowserKind.ABS, 'abs has no build for this computer'),
+    (BrowserKind.ABS, 'ABS has no build for this computer'),
 ])
 async def test_new_profiles_need_their_browser(tmp_path: Path, monkeypatch, browser: BrowserKind, reason: str):
     """Браузера новых профилей на компьютере нет: сказано до их создания и про него, а не всегда про abs."""

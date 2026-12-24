@@ -146,10 +146,10 @@ async def test_notes_follow_browser(manager: ProfileManager):
     make_folder(manager.store.extensions_path / 'old', MANIFEST | {'name': 'Old', 'manifest_version': 2, 'permissions': ['proxy', 'privacy']})
     (manager.store.extensions_path / 'mail' / 'manifest.json').write_text('{', encoding='utf-8')
     [proxy] = manager.store.add_proxies([ProxyParser().parse('socks5://203.0.113.10:1080')], tags=[])
-    texts = ['It has the old Manifest V2: only abs loads it. It can switch the proxy off. It can open WebRTC past the proxy.', 'manifest.json is broken at line 1.']
+    texts = ['It has the old Manifest V2: only ABS loads it. It can switch the proxy off. It can open WebRTC past the proxy.', 'manifest.json is broken at line 1.']
     async with open_editor(manager) as user:
         await user.should_see(texts[1])
-        await user.should_see('It has the old Manifest V2: only abs loads it.')
+        await user.should_see('It has the old Manifest V2: only ABS loads it.')
         await user.should_not_see('It can switch the proxy off.')
         manager.store.update_profile('shop', {'proxy_id': proxy.proxy_id})
         await user.should_see(texts[0])

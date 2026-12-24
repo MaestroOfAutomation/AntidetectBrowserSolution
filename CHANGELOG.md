@@ -3,6 +3,12 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The window, the messages and the guides call the browser ABS. Commands, the API and Python keep `abs`.
+
 ## [5.0.0] - 2026-12-24
 
 ### Added

@@ -1,14 +1,14 @@
-# abs
+# ABS
 
-abs is Chromium with patches of this project, built from the source of a Google Chrome release, with
+ABS is Chromium with patches of this project, built from the source of a Google Chrome release, with
 the version number of that release, and the way Google builds Chrome, with ThinLTO and profile-guided
 optimization. The User-Agent, Client Hints and brand list are the ones of Google Chrome of the same
 version.
 
-The app and the library are open source under the MIT license. The patches of abs are not published;
-abs itself is free for any use, [see the license](../readme.md#license).
+The app and the library are open source under the MIT license. The patches of ABS are not published;
+ABS itself is free for any use, [see the license](../readme.md#license).
 
-- [Get abs](#get-abs), [install from a file](#install-from-a-file), [Widevine](#widevine)
+- [Get ABS](#get-abs), [install from a file](#install-from-a-file), [Widevine](#widevine)
 - [Devices](#devices)
 - [What a Windows profile answers](#what-a-windows-profile-answers)
 - [Links between profiles](#links-between-profiles)
@@ -16,15 +16,15 @@ abs itself is free for any use, [see the license](../readme.md#license).
 - [Proxy and location](#proxy-and-location)
 - [Automation](#automation)
 - [Headless](#headless)
-- [abs or Google Chrome](#abs-or-google-chrome)
+- [ABS or Google Chrome](#abs-or-google-chrome)
 - [Limits](#limits)
 
-## Get abs
+## Get ABS
 
-abs runs on macOS with Apple silicon, on Windows 11 and on Linux with an x64 processor. The
+ABS runs on macOS with Apple silicon, on Windows 11 and on Linux with an x64 processor. The
 [Docker image](app.md#docker) has it.
 
-The app offers abs first and downloads it with the first profile. From a terminal:
+The app offers ABS first and downloads it with the first profile. From a terminal:
 
 ```bash
 antidetect abs install   # the newest build
@@ -39,26 +39,26 @@ the previous build.
 
 `antidetect abs install ~/Downloads/abs-<version>-macos-arm64.tar.xz` installs an archive from the
 [releases](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases). An archive
-unpacked by a double click keeps the download mark of macOS, and macOS refuses to start abs until
-you allow it in System Settings → Privacy & Security. For a copy of abs in another place,
+unpacked by a double click keeps the download mark of macOS, and macOS refuses to start ABS until
+you allow it in System Settings → Privacy & Security. For a copy of ABS in another place,
 Settings → **Use another binary** takes abs.app, its folder or its binary.
 
 On Windows the archive is `abs-<version>-windows-x64.tar.xz`, and the binary is its `chrome.exe`. Install it with
 the command rather than by unpacking: the app lets the sandboxes of the browser read the folder, as the installer
 of Chrome does. Without that a page finds no PlayReady, which Chrome on Windows 11 has.
 
-abs has no signature. With
+ABS has no signature. With
 [Smart App Control](https://learn.microsoft.com/windows/apps/develop/smart-app-control/overview) on, Windows 11 can
 refuse to start such a program and has no exception for a single one. `antidetect abs install` and Settings say when
 it is on. Google Chrome has a signature: pick it for the profiles there.
 
 The app has no signature either, nor do the Python that uv installs for it and most of its libraries, so Windows can
-block it too: `install.ps1` warns before it installs anything. We have not tried the app or abs with Smart App Control
+block it too: `install.ps1` warns before it installs anything. We have not tried the app or ABS with Smart App Control
 on.
 
 ### Install on Linux
 
-The archive is `abs-<version>-linux-x64.tar.xz`, for x64 processors. abs needs the libraries of Google Chrome: the package of
+The archive is `abs-<version>-linux-x64.tar.xz`, for x64 processors. ABS needs the libraries of Google Chrome: the package of
 Chrome brings them.
 
 Ubuntu since 23.10 lets a browser in your home folder make its sandbox only after an administrator allows it. Save this as
@@ -73,7 +73,7 @@ profile antidetect-abs @{HOME}/.antidetect-browser-solution/abs/*/chrome flags=(
 }
 ```
 
-Then run `sudo apparmor_parser -r /etc/apparmor.d/antidetect-abs`. It is needed once, later versions of abs start too. The
+Then run `sudo apparmor_parser -r /etc/apparmor.d/antidetect-abs`. It is needed once, later versions of ABS start too. The
 permission belongs to the path: any program that somebody puts there gets it.
 
 A server without a desktop has few fonts: pages show no emoji and no Chinese, and a site such as Pixelscan does not find
@@ -90,9 +90,9 @@ In Debian `fonts-ubuntu` is in the `non-free` part. A Windows profile carries it
 
 ### Widevine
 
-Google does not let others share its Widevine module and on-device AI library, so abs copies them
+Google does not let others share its Widevine module and on-device AI library, so ABS copies them
 from your Google Chrome. Without them protected video does not play, and sites see a browser unlike
-Chrome: install Google Chrome, then press **Add from Google Chrome** under abs in Settings.
+Chrome: install Google Chrome, then press **Add from Google Chrome** under ABS in Settings.
 
 On Linux and in Docker protected video plays in Linux profiles only. Widevine there tells each site in plain words that it
 runs on Linux, so the app turns off **Sites can play protected content** in a profile of another system. Do the same when you
@@ -146,12 +146,12 @@ On the OS of your computer:
   generation and the cores are about as many, so pixels and speed are close to yours: your GPU draws the
   pixels, and the name of the GPU has to match them. Its canvas and WebGL have no noise: real Macs with one chip draw the same
   pictures, and a hash that nobody else has would mark the profile. This
-  needs abs 159.0.8154.113-1 or later, and profiles from before keep your real Mac.
+  needs ABS 159.0.8154.113-1 or later, and profiles from before keep your real Mac.
 - A new profile takes a Mac that your other profiles do not show yet, and among the profiles on one IP
   another number of cores first. After the last free one a Mac comes again with another version of macOS or
   another Dock. How many there are depends on your Mac, see [Links between profiles](#links-between-profiles).
 - `device='host'` shows your real Mac with noise of its own per profile on canvas and WebGL. The M3 Ultra, the
-  MacBook Neo and Intel Macs have no such double, abs shows them as they are.
+  MacBook Neo and Intel Macs have no such double, ABS shows them as they are.
 - On Windows a new profile shows another PC in place of yours: its graphics card, cores and memory, with noise
   of its own. The screen, fonts and version of Windows stay real, with a window and without one. The app takes only
   PCs close enough to yours: a card of the same vendor and not a newer one, because video codecs that
@@ -261,7 +261,7 @@ Without cookies and with another IP a site can still find out that two profiles 
   Chrome do. In a Windows profile a page needs more than a minute for it.
 - `PressureObserver` tells any page how busy the processor is. A profile reports its own browser, not
   your other profiles.
-- Wireless headphones add to the audio delay that every page can read. abs has code that leaves this part
+- Wireless headphones add to the audio delay that every page can read. ABS has code that leaves this part
   out, not yet checked with real headphones.
 
 ## Logins bound to the browser (experimental)
@@ -269,12 +269,12 @@ Without cookies and with another IP a site can still find out that two profiles 
 In Chrome on a Mac and on Windows 11 a site can bind a login to the computer
 ([Device Bound Session Credentials](https://developer.chrome.com/docs/web-platform/device-bound-session-credentials)):
 Chrome makes a key, the login cookie lives for minutes, and the site gives a new one only for a signature
-with this key. abs does not answer such an offer, and the server of the site can see that.
+with this key. ABS does not answer such an offer, and the server of the site can see that.
 
 `"bound_keys": true` makes a profile with a macOS or a Windows 11 device answer as Chrome does. Put it into
 **More settings** → **Fingerprint keys**, or into `fingerprint_config` of the library and the local API.
 Windows 10 and Linux devices stay silent: many Windows 10 PCs have no chip for such keys, and Chrome on Linux
-has no bound logins. It needs abs 159.0.8154.113-1.
+has no bound logins. It needs ABS 159.0.8154.113-1.
 
 On Windows a profile that shows your own PC, or a `device` in place of it, binds logins without this key, as
 Chrome does: the key lies in the TPM of the PC. Such a login does not leave the PC. Neither do the cookies in the
@@ -285,10 +285,10 @@ On a Mac and for a device of another system it is off by default, because a boun
 
 - Its cookies work outside the profile only until the short one ends, for a few minutes. That goes for
   exported cookies and for [`http_identity()`](library.md#http-requests-with-the-identity-of-the-browser).
-- The site asks you to sign in when you take `bound_keys` away or open the profile with an older abs. With the
+- The site asks you to sign in when you take `bound_keys` away or open the profile with an older ABS. With the
   key back the login goes on, if the site still keeps it.
-- One start in Google Chrome ends it for good. A login that Chrome bound ends for good in abs.
-- **Reset browser data** deletes the keys with the cookies. A restart, an update of abs, **New fingerprint**
+- One start in Google Chrome ends it for good. A login that Chrome bound ends for good in ABS.
+- **Reset browser data** deletes the keys with the cookies. A restart, an update of ABS, **New fingerprint**
   and another device keep the login. A copy of the profile starts without the login and without `bound_keys`.
 
 The key lies unencrypted in the profile folder, Chrome keeps it in the Secure Enclave or the TPM. Whoever
@@ -301,9 +301,9 @@ Leave it off when you copy the cookies to other programs.
 
 - The time zone, languages, geolocation and WebRTC address follow the exit IP of the profile.
 - Without a proxy a site that you allow to see your location gets the error `POSITION_UNAVAILABLE`, as from a
-  computer that cannot find its place. An abs before 159.0.8154.113-2 gives no answer at all there. With
+  computer that cannot find its place. An ABS before 159.0.8154.113-2 gives no answer at all there. With
   **Follows the proxy** off at **Geolocation** the site gets the place of your computer, once macOS has asked you.
-- abs logs in to a SOCKS5 proxy by itself and sends WebRTC through it: a STUN server sees the exit
+- ABS logs in to a SOCKS5 proxy by itself and sends WebRTC through it: a STUN server sees the exit
   IP, and the page sees a network at the exit, not yours.
 - Behind a SOCKS5 proxy that carries UDP, a page with access to the microphone sees a home network
   behind the exit IP, such as `192.168.1.37`. Behind other proxies it sees an mDNS name.
@@ -313,7 +313,7 @@ Leave it off when you copy the cookies to other programs.
 
 ## Automation
 
-- abs injects nothing into the page: `Function.prototype.toString` is the one of Chrome, there is no
+- ABS injects nothing into the page: `Function.prototype.toString` is the one of Chrome, there is no
   `__pwInitScripts`, and `navigator.webdriver` is false.
 - A script run over CDP is no click for the page: `navigator.userActivation` changes only on real input,
   and the helpers of Playwright run in a world of their own. A few calls still run in the page, see
@@ -325,12 +325,12 @@ Leave it off when you copy the cookies to other programs.
 
 ## Headless
 
-`headless=True` on abs gives the page the screen of the device with its menu bar, Dock or taskbar
+`headless=True` on ABS gives the page the screen of the device with its menu bar, Dock or taskbar
 and a window that fits in it, also when maximized or in fullscreen, not the 800×600 screen of
 headless Chrome. The User-Agent has no `HeadlessChrome`. A profile starts in 0.5 s
 ([how it was measured](benchmarks.md)).
 
-Nobody sits at a browser without a window, and a page can notice that by what happens too fast. abs
+Nobody sits at a browser without a window, and a page can notice that by what happens too fast. ABS
 leaves a permission prompt open, as a window in which nobody clicks does, and closes a file dialog after
 1.5 to 4 seconds. `window.print()` waits as long, as if somebody cancelled the preview, and `page.pdf()` ends
 the wait at once. A popup opens in the size that the page asked for. A script gives permissions with
@@ -340,9 +340,9 @@ The real device of your Mac shows the displays of your Mac. On a Mac without a d
 session over SSH, it shows the display of a Mac with the chip of yours. On Windows a profile with the OS of your
 computer shows the displays of your PC, also when it shows another PC.
 
-## abs or Google Chrome
+## ABS or Google Chrome
 
-| | abs | Google Chrome |
+| | ABS | Google Chrome |
 |---|---|---|
 | **What runs** | Chromium with the patches of this project, downloaded by the app | The Google Chrome of your computer, through patchright |
 | **Device that sites see** | Another Mac, a Windows or a Linux PC per profile, or your computer with noise of its own | Your computer as it is |
@@ -350,17 +350,17 @@ computer shows the displays of your PC, also when it shows another PC.
 | **IP, timezone, language, geolocation, WebRTC** | Follow the proxy, set inside the browser | Follow the proxy of the profile |
 | **Runs on** | macOS on Apple silicon, Windows 11 and Linux on x64 | Windows, macOS and Linux |
 
-Only abs gives a profile a device of its own. Google Chrome cannot report another graphics card,
+Only ABS gives a profile a device of its own. Google Chrome cannot report another graphics card,
 canvas or audio, and a script that changes them in the page can be
 detected itself. Profiles on Google Chrome draw the canvas, audio and WebGL of your computer, and a site that
 keeps device fingerprints can link them as one computer.
 
 Google Chrome with this app still makes sense: on the device of your computer it passes the same
-14 detectors as abs. A third browser, Chromium of patchright, is there for servers with an ARM processor.
+14 detectors as ABS. A third browser, Chromium of patchright, is there for servers with an ARM processor.
 
 ## Limits
 
-- The OS of your computer is the safest choice. abs passes all 14 [detector sites](benchmarks.md) as a Mac, as a
+- The OS of your computer is the safest choice. ABS passes all 14 [detector sites](benchmarks.md) as a Mac, as a
   Windows PC and as a Linux PC on a Mac. As a Linux PC bot.incolumitas.com failed it in one of five runs. On
   Windows 11 it got the [verdicts of Google Chrome](benchmarks.md#on-windows).
 - On Windows take only Windows devices. Sites see through a macOS or a Linux one there: a macOS profile has no WebGPU
@@ -369,7 +369,7 @@ Google Chrome with this app still makes sense: on the device of your computer it
   Mac. The app does not offer it, a script gets a warning.
 - On Windows your graphics card draws for the one that the profile names. A site that measures the speed of the card, or
   how many workers run at once, can find less than an RTX 4090 with 32 threads has.
-- On Windows abs was checked on one desktop PC with an NVIDIA card. AMD and Intel cards and laptops were not.
+- On Windows ABS was checked on one desktop PC with an NVIDIA card. AMD and Intel cards and laptops were not.
 - Another OS than yours also shows to some sites in the TCP/IP of the connection. Behind a proxy, sites
   see the TCP/IP of the proxy server.
 - macOS draws the text of a Windows profile, so its canvas picture is not the one of a Windows PC. The box of a letter
@@ -377,33 +377,33 @@ Google Chrome with this app still makes sense: on the device of your computer it
   noise makes the picture another one in each profile.
 - A Windows or Linux profile still runs on the processor of your Mac: a function can call itself 12 to 25 % fewer times
   than in Chrome on a PC, and a few colors of a canvas differ by one step.
-- Bot protections judge the IP address as well as the browser: abs does not repair a bad proxy.
+- Bot protections judge the IP address as well as the browser: ABS does not repair a bad proxy.
 - On one IP Fingerprint Pro usually takes profiles with the same number of cores for one visitor. A Mac has one to
   four numbers to show, take Windows or Linux devices there for more. A Windows PC with an RTX 4060 has five. An exit
   IP for each profile helps on both, see [Links between profiles](#links-between-profiles).
 - Pages run as fast as in Chrome: Speedometer 3.1 gives 55 in a Windows profile and 54 in Chrome. Only WebAssembly
-  with relaxed SIMD dot products takes a third to a half longer in a Windows or Linux profile: abs computes them as
+  with relaxed SIMD dot products takes a third to a half longer in a Windows or Linux profile: ABS computes them as
   an x86 processor does.
-- Extensions that programs of the computer add to Google Chrome do not get into a new abs profile. Add yours with
+- Extensions that programs of the computer add to Google Chrome do not get into a new ABS profile. Add yours with
   **Add extension…** in the editor of the profile or from the Chrome Web Store.
 - In a window all macOS profiles share your real display. On Windows all profiles do, also without a window.
 - A window of a Windows or Linux profile is never larger than the screen of the profile: on a bigger monitor the
   green button and stretching by hand stop there, a second click on the button brings the old size back. Full screen
   from the menu, the keyboard or a page fills the monitor, and a page sees the size of the monitor then. When the
   screen of the profile is larger than your monitor, a popup stops at the edge of the monitor.
-- A site can offer to bind a login to the browser. On a Mac abs answers only with
+- A site can offer to bind a login to the browser. On a Mac ABS answers only with
   [`bound_keys`](#logins-bound-to-the-browser-experimental), and the key then lies unencrypted in the
   profile folder. On Windows it lies in the TPM of the PC, and the login stays on that PC.
 - On a Mac the component updater, which brings Widevine and certificate lists, tells the update server of Google that it
   runs on a Mac with an Apple processor, also in a Windows or Linux profile: the server picks the files by that.
   The memory and the version of macOS in the request are those of the profile. Sites do not see this request.
-- Google can tell abs from Google Chrome. Chrome adds five headers, such as `x-browser-validation`, to its requests to
-  the sites of Google, reCAPTCHA among them, and abs does not. The other sites of our check got them from neither.
+- Google can tell ABS from Google Chrome. Chrome adds five headers, such as `x-browser-validation`, to its requests to
+  the sites of Google, reCAPTCHA among them, and ABS does not. The other sites of our check got them from neither.
 - Speech recognition gives no text: the service of Google serves only Google Chrome.
-- A Google voice starts a long text later than in Google Chrome: abs makes the whole speech first.
+- A Google voice starts a long text later than in Google Chrome: ABS makes the whole speech first.
 - After a click a page can start the download of the language model of Chrome, 3 to 4 GB through the proxy of the
-  profile. Chrome does the same, but in abs the model does not run.
-- Playwright and Puppeteer start abs with `--disable-component-update` when you launch it without this package.
+  profile. Chrome does the same, but in ABS the model does not run.
+- Playwright and Puppeteer start ABS with `--disable-component-update` when you launch it without this package.
   The model of `LanguageDetector` and the hyphenation dictionaries do not arrive then.
 - Launched without this package, a macOS profile shows the real battery of your Mac, the same in every profile. The app
   and the library hide it.

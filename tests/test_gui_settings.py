@@ -204,7 +204,7 @@ async def test_app_control_warns_next_to_abs(
     for render in (page.render, field.render):
         async with user_simulation(render) as user:
             await user.open('/')
-            await user.should_see('abs')
+            await user.should_see('ABS')
             if is_warned:
                 await user.should_see(APP_CONTROL_WARNING)
             else:

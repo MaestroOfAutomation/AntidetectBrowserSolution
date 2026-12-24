@@ -398,7 +398,7 @@ async def test_draft_opens_section_with_mistake(manager: ProfileManager, editor:
 async def test_refused_keys_open_their_section(manager: ProfileManager, editor: ProfileEditor):
     """abs не принял ключи отпечатка при запуске: панель открывается сразу на поле, где их чинят."""
     profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS))
-    editor.state.problem_by_profile[profile.profile_id] = 'abs did not take the identity of this profile: no. Fix it'
+    editor.state.problem_by_profile[profile.profile_id] = 'ABS did not take the identity of this profile: no. Fix it'
     async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
         await user.open('/')
         assert editor.more_expansion.value

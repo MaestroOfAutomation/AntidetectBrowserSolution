@@ -944,7 +944,7 @@ def test_profile_checked(client, manager, monkeypatch: pytest.MonkeyPatch):
     finding = ProfileFinding(code=FindingCode.PROXY_FAILED, title='The proxy does not answer', text='x', advice='y')
     answers = [
         ProfileCheck(profile_id=profile_id, findings=[finding], seen=SeenDevice(**seen), geo=None, is_exit_checked=False),
-        BrowserUnavailableError('abs is not downloaded'),
+        BrowserUnavailableError('ABS is not downloaded'),
         ProxyNotFoundError('The saved proxy 9c1f22ab is gone'),
     ]
     monkeypatch.setattr(manager, 'check_profile', AsyncMock(side_effect=answers))

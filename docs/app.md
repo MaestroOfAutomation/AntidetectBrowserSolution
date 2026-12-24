@@ -90,14 +90,14 @@ A switch in Settings → Behaviour turns it off.
 </p>
 
 - A profile has its own cookies, logins, visited pages, tabs, proxy, time zone, language, geolocation and
-  WebRTC policy, and on abs its own device. Time zone, language and geolocation follow the exit IP
+  WebRTC policy, and on ABS its own device. Time zone, language and geolocation follow the exit IP
   unless you set them.
 - Many sites keep a login in a cookie that Chrome deletes at its next start. Profiles keep it, with the
   open tabs.
-- A new profile starts on abs where it has a build. Google Chrome and Chromium are one click away, for
+- A new profile starts on ABS where it has a build. Google Chrome and Chromium are one click away, for
   one profile or for all new ones in Settings.
 - Every change saves itself. When a running browser has to start again for it, the editor offers
-  **Restart**. A profile that runs on an older abs than the installed one offers **Restart to update**
+  **Restart**. A profile that runs on an older ABS than the installed one offers **Restart to update**
   in its row.
 - The bar of selected profiles has **Start**, **Stop**, **Proxy…** and **Tag…**, and under **More**
   **Start without a window**, **New fingerprint…**, **Reset browser data…** and **Delete…**.
@@ -210,12 +210,12 @@ checked ones load in this profile. **Add extension…** takes a `.zip`, a `.crx`
 - An extension keeps its id, so its settings and logins stay in the profile. A `.crx` has the id of the
   Chrome Web Store, one from a `.zip` gets an id of its own. Add a newer file and choose **Replace**: the
   id and the data stay.
-- abs loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
+- ABS loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
 - A site can notice an extension that changes its pages, and one that it sees in two profiles links them.
   Load an extension only where you need it. **Settings → Folders** shows which profiles load each one and
   deletes it.
 - In Google Chrome and Chromium an extension with the `proxy` permission can switch the proxy off, and one
-  with `privacy` can open WebRTC past it: both show your real IP. The app warns about them. abs lets an
+  with `privacy` can open WebRTC past it: both show your real IP. The app warns about them. ABS lets an
   extension do neither.
 
 ### Profiles with the same device
@@ -240,7 +240,7 @@ seen its old device. Google Chrome and Chromium always show this computer.
 
 ### Start without a window
 
-On abs, and on Linux in Google Chrome and Chromium too, a profile can run without a window: **Start without a
+On ABS, and on Linux in Google Chrome and Chromium too, a profile can run without a window: **Start without a
 window** in its menu, or under **More** for all selected ones. **Stop** closes it as usual, a restart keeps it
 without a window.
 
@@ -251,7 +251,7 @@ without a window.
 </picture>
 </p>
 
-A profile of abs shows sites one screen with a window and without. For a profile that shows another Mac the first
+A profile of ABS shows sites one screen with a window and without. For a profile that shows another Mac the first
 start chooses it: the screen of this computer in a window, the screen of that Mac without one. **New
 fingerprint…** and **Reset browser data…** let the next start choose again. A window with the screen of that Mac
 is never larger than it, only full screen fills your monitor. Google Chrome and Chromium get a screen of their
@@ -611,10 +611,10 @@ host:port:user:pass https://provider.example/rotate?key=...    # with a rotation
 Before a start the proxy is checked through itself. When it does not answer and its place is not known yet,
 the start stops. Otherwise the browser opens with the last known place, and its row says that pages will not
 load until the proxy answers. Google Chrome cannot log in to a SOCKS5 proxy, so a small local relay does it;
-abs logs in by itself.
+ABS logs in by itself.
 
 A new profile of Google Chrome downloads about 41 MB through its proxy in its first minute, models and
-components of Google. Chrome without the app does the same, abs downloads none.
+components of Google. Chrome without the app does the same, ABS downloads none.
 
 ### One proxy for many profiles
 
@@ -635,7 +635,7 @@ IP behind it stays, the provider decides.
   proxy, or all. It names the profiles, says whether each gets its own IP, and how many lose another proxy.
 - **Proxy…** on the Profiles page asks the same for the selected profiles.
 - **Create profiles…** makes one profile per selected proxy, or as many as you ask for from one proxy.
-  It warns when several of the proxies lead to one exit IP. On abs you choose their system: this
+  It warns when several of the proxies lead to one exit IP. On ABS you choose their system: this
   computer, Windows, macOS, Linux, or Windows and macOS together. A Windows PC offers only Windows,
   and Linux offers no macOS: sites see there that such a profile is not what it says.
 
@@ -690,7 +690,7 @@ formats come from the documentation of the providers, not from tests with their 
 
 - **Reset browser data…** deletes cookies, logins, visited pages, saved tabs and what extensions keep, such as a
   wallet. The next start has a new exit IP where the proxy has another one. Settings, proxy, tags and **History…** stay. In a terminal it is `antidetect reset shop-1`, and `--keep-ip` keeps the IP.
-- **New fingerprint…** draws the device of an abs profile anew. **Also delete cookies and logins** and **Also
+- **New fingerprint…** draws the device of an ABS profile anew. **Also delete cookies and logins** and **Also
   take a new IP** are switches in its dialog: with the old cookies or the old IP, sites can link the two devices.
   **Change fingerprint** remembers both for the next time.
   With the cookies kept, sites see a login from a new computer and can ask to confirm it. **Bring it back** in
@@ -759,12 +759,12 @@ container at a time, a second container on the same volume gets an error with th
 In a checkout `docker compose up --build` builds the image and keeps profiles in `./docker-data`.
 
 Each profile has a window on a virtual display of its own, as large as the screen that its sites see. The image
-has abs, Google Chrome and Chromium. The published image is for amd64: on arm64 build it in a checkout, without abs.
+has ABS, Google Chrome and Chromium. The published image is for amd64: on arm64 build it in a checkout, without ABS.
 
-Without a GPU Google Chrome and Chromium have no WebGL. abs has the WebGL of its device and draws it on the
+Without a GPU Google Chrome and Chromium have no WebGL. ABS has the WebGL of its device and draws it on the
 processor, slower than a graphics card. A site that compares the picture or measures the speed can tell that no
 graphics card drew it. New profiles take PCs with graphics inside the processor first. For many profiles on a server
-choose Windows as their system: abs has 194 such PCs for Windows and 60 for Linux.
+choose Windows as their system: ABS has 194 such PCs for Windows and 60 for Linux.
 
 Without a proxy the clock of the container is UTC: set `TZ` to the zone of the server, or give profiles a proxy.
 
@@ -774,9 +774,9 @@ Without a proxy the clock of the container is UTC: set `TZ` to the zone of the s
   ([details](../antidetect/legacy/README.md)).
 - Google Chrome ignores `--load-extension` since version 137, so the app loads the `extensions` folder in other
   ways. In a profile that also has extensions from the Chrome Web Store, an unpacked one keeps its storage and
-  loses its dynamic `declarativeNetRequest` rules at each start. Chromium and abs keep both.
-- Ubuntu since 23.10 and Docker do not let abs and Chromium make their sandbox, and the profile does not start. On
-  Ubuntu allow it for abs [with one file](abs.md#install-on-linux). In a container of your own set
+  loses its dynamic `declarativeNetRequest` rules at each start. Chromium and ABS keep both.
+- Ubuntu since 23.10 and Docker do not let ABS and Chromium make their sandbox, and the profile does not start. On
+  Ubuntu allow it for ABS [with one file](abs.md#install-on-linux). In a container of your own set
   `ANTIDETECT_NO_SANDBOX=1`, the image of the app has it.
 - A login by NTLM or Kerberos, as some company networks have it, does not work in profiles. Chrome would tell every
   site that asks for it the name of your computer.

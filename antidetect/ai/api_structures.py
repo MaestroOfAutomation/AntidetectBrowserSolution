@@ -91,7 +91,7 @@ class StartRunsRequest(BaseModel):
     headless: bool | None = Field(
         default=None,
         description=(
-            'No window, for profiles on abs, on Linux for the other browsers too. Null: a window, '
+            'No window, for profiles on ABS, on Linux for the other browsers too. Null: a window, '
             'or what the task says.'
         ),
     )

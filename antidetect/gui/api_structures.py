@@ -316,12 +316,12 @@ class ProfileSummary(BaseModel):
     browser: BrowserKind
     tags: list[str] = Field(examples=[['shop']])
     os: FingerprintPlatform | None = Field(
-        description='OS that sites see on abs. Null: the OS of the computer.',
+        description='OS that sites see on ABS. Null: the OS of the computer.',
         examples=['windows'],
     )
     device: str | None = Field(
         description=(
-            'Device of abs. Null: the one that the seed draws, or the real PC for Windows on '
+            'Device of ABS. Null: the one that the seed draws, or the real PC for Windows on '
             'Windows.'
         ),
         examples=['windows-rtx-3060'],
@@ -427,7 +427,7 @@ class ProfileIdentity(BaseModel):
     """
     fingerprint: dict[str, JsonValue] = Field(
         description=(
-            'Identity keys of abs without its tables of fonts. Empty for Chrome and Chromium: they '
+            'Identity keys of ABS without its tables of fonts. Empty for Chrome and Chromium: they '
             'show the computer.'
         ),
         examples=[
@@ -493,7 +493,7 @@ class ExtensionSummary(BaseModel):
         examples=['pmpfpnafgoajehacekmnpibboiphcaml'],
     )
     manifest_version: int = Field(
-        description='Google Chrome and Chromium do not load 2, abs does.',
+        description='Google Chrome and Chromium do not load 2, ABS does.',
         examples=[3],
     )
     permissions: list[str] = Field(
@@ -525,7 +525,7 @@ class BrowserInfo(BaseModel):
     )
     problem: str | None = Field(
         description='What to do when the browser is not ready.',
-        examples=['abs is not downloaded: get it in Settings or run antidetect abs install'],
+        examples=['ABS is not downloaded: get it in Settings or run antidetect abs install'],
     )
 
 
@@ -538,7 +538,7 @@ class AppInfo(BaseModel):
     default_browser: BrowserKind = Field(
         description=(
             'Browser of a new profile without browser, os, device and seed: the one picked in '
-            'Settings, else abs if it is installed, else Google Chrome or Chromium.'
+            'Settings, else ABS if it is installed, else Google Chrome or Chromium.'
         ),
     )
 

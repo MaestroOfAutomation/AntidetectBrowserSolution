@@ -936,7 +936,7 @@ class ChromeSetup:
             return None
 
         if self.settings.abs_path:
-            return f'No abs at {self.settings.abs_path}: fix its path in Settings'
+            return f'No ABS at {self.settings.abs_path}: fix its path in Settings'
 
         if not AbsInstallation().determine_target():
             return ABS_NO_BUILD_HINT
@@ -1018,7 +1018,7 @@ class ChromeSetup:
         for key, value in config.items():
             name: str = ChromeSetup._parse_key_name(key)
             if name not in FINGERPRINT_KEYS:
-                raise FingerprintConfigError(f'abs has no fingerprint key "{key}"')
+                raise FingerprintConfigError(f'ABS has no fingerprint key "{key}"')
 
             problem: str | None = ChromeSetup._find_value_problem(
                 key=key,

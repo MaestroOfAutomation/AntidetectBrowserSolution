@@ -146,9 +146,9 @@ class CheckDialog:
 
         if fix is FindingFix.BROWSER:
             ConfirmDialog.show(
-                title=f'Switch {profile.name} to abs?',
+                title=f'Switch {profile.name} to ABS?',
                 text=SWITCH_BROWSER_TEXT,
-                button_title='Switch to abs',
+                button_title='Switch to ABS',
                 on_confirm=partial(self._apply, fix),
                 is_danger=False,
             )

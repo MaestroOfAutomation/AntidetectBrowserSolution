@@ -23,7 +23,7 @@ from playwright.async_api import async_playwright
 async def main():
     async with async_playwright() as playwright:
         # Opens the profile without a window, closes it after the script. On macOS and Windows take
-        # headless=true out when the profile is not on abs: sites can notice the missing window.
+        # headless=true out when the profile is not on ABS: sites can notice the missing window.
         browser = await playwright.chromium.connect_over_cdp(
             'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true',
             timeout=120_000,

@@ -555,7 +555,7 @@ class FingerprintActions:
             if profile.browser is BrowserKind.ABS
         ]
         if not profiles:
-            Toast.show('Chrome and Chromium show the real device. Only abs has a fingerprint.')
+            Toast.show('Chrome and Chromium show the real device. Only ABS has a fingerprint.')
             return
 
         is_used: bool = any(map(self.store.has_browser_data, profiles))

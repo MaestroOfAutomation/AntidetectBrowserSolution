@@ -332,7 +332,7 @@ class ProfileRoutes:
         ] = False,
         new_fingerprint: Annotated[
             bool,
-            Query(description='Give the profile a new seed and another device too, abs only.'),
+            Query(description='Give the profile a new seed and another device too, ABS only.'),
         ] = False,
     ) -> ExitChange:
         """
@@ -781,7 +781,7 @@ class ProfileRoutes:
             methods=['POST'],
             summary='Take a new fingerprint',
             description=(
-                'Give an abs profile a new seed and a device that no other profile shows. The OS, '
+                'Give an ABS profile a new seed and a device that no other profile shows. The OS, '
                 'the cookies and the proxy stay. A running browser takes it at its next start.'
             ),
             response_description='The profile with its new seed.',

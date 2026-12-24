@@ -92,7 +92,7 @@ async def test_open_window_follows_browser(manager: ProfileManager, monkeypatch:
 
 
 @pytest.mark.parametrize(('fields', 'cells'), [
-    ({}, BERLIN_CELLS | {'browser': 'abs 159.0.8154.113-1', 'mode': ''}),
+    ({}, BERLIN_CELLS | {'browser': 'ABS 159.0.8154.113-1', 'mode': ''}),
     ({'geo': None}, {'exit_text': 'The proxy did not answer', 'exit_class': 'bad'}),
     ({'geo': None, 'has_proxy': False}, {'exit_text': 'Your own IP'}),
     ({'ip_changes': True}, {'exit_changes': ['changes with each request']}),
