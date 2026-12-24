@@ -20,7 +20,9 @@ class ExperienceView:
         self.service: AiService = service
         self.store: Store = store
         self.formatter: Formatter = Formatter()
+        self.seen_rules: str = store.settings.ai_rules
         self.shown_texts: dict[str, str] | None = None
+        self.rules_input: ui.textarea | None = None
         self.sites_box: ui.element | None = None
 
     def _save_rules(self, event: ValueChangeEventArguments):
@@ -30,6 +32,17 @@ class ExperienceView:
         self.store.save_settings(
             self.store.settings.model_copy(update={'ai_rules': event.value or ''}),
         )
+        self.seen_rules = self.store.settings.ai_rules
+        self.service.mark_changed()
+
+    def _show_rules(self):
+        """
+        Show the rules that another tab or an import has changed.
+        """
+        rules: str = self.store.settings.ai_rules
+        if rules != self.seen_rules:
+            self.seen_rules = rules
+            self.rules_input.set_value(rules)
 
     def _list_texts(self) -> dict[str, str]:
         """
@@ -80,6 +93,7 @@ class ExperienceView:
         """
         Show the sites again when a run has learned something.
         """
+        self._show_rules()
         texts: dict[str, str] = self._list_texts()
         if texts == self.shown_texts:
             return
@@ -98,13 +112,14 @@ class ExperienceView:
         """
         with ui.element('div').classes('task-form wide'):
             PropertySheet.add_title('Rules for all tasks')
-            rules_input: ui.textarea = ui.textarea(
-                value=self.store.settings.ai_rules,
+            self.rules_input = ui.textarea(
+                value=self.seen_rules,
                 placeholder=RULES_PLACEHOLDER,
                 on_change=self._save_rules,
             )
-            rules_input.props('outlined dense autogrow debounce=700').classes('w-full')
-            PropertySheet.name_control(rules_input, 'Rules for all tasks')
+            self.rules_input.props('outlined dense autogrow debounce=700')
+            self.rules_input.classes('w-full')
+            PropertySheet.name_control(self.rules_input, 'Rules for all tasks')
             ui.label(RULES_HINT).classes('hint')
             PropertySheet.add_title('What the AI knows about sites')
             ui.label(EXPERIENCE_TEXT).classes('hint')

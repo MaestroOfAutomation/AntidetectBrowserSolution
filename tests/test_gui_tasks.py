@@ -1056,6 +1056,29 @@ async def test_list_changed_in_another_tab(state: GuiState):
     assert second.lists.list_name is None
 
 
+async def test_rules_changed_in_another_tab(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Правила из первой вкладки видны во второй, и буква там их не стирает. Не записались на диск: текст остаётся в поле."""
+    first, second = TasksPage(state), TasksPage(state)
+
+    def render():
+        for page in (first, second):
+            page.render()
+            page._open_tab('experience')
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        with user:
+            second._refresh()
+            first.experience.rules_input.set_value('Never subscribe')
+            second._refresh()
+            assert second.experience.rules_input.value == 'Never subscribe'
+            monkeypatch.setattr(state.manager.store, 'save_settings', Mock(side_effect=OSError(28, 'No space')))
+            second.experience.rules_input.set_value('Never subscribe or buy')
+            state.ai.mark_changed()
+            second._refresh()
+            assert second.experience.rules_input.value == 'Never subscribe or buy'
+
+
 async def test_long_paste_keeps_window_alive(state: GuiState):
     """К списку из 20 тысяч строк добавили ещё 20 тысяч: это доли секунды, а не десять секунд, когда окно и скрипты ждут."""
     state.ai.lists.save('emails', [f'old-{index}@mail.example' for index in range(20_000)])
