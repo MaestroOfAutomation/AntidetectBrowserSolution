@@ -104,6 +104,21 @@ def test_wrong_field_keeps_saved_value(manager: ProfileManager, changes: dict, p
     assert values['browser'] is BrowserKind.ABS
 
 
+async def test_hidden_buttons_leave_keyboard(
+    manager: ProfileManager, editor: ProfileEditor, monkeypatch: pytest.MonkeyPatch,
+):
+    """Спрятанная кнопка шапки выключена: Quasar возвращал фокус на первую из них, и Tab уходил на страницу за панелью."""
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+        await user.open('/')
+        buttons = [editor.save_status.undo_button, editor.restart_button, editor.start_button]
+        assert [button.visible for button in buttons] == [button.enabled for button in buttons] == [False, False, True]
+        monkeypatch.setattr(manager, 'is_running', lambda profile_id: True)
+        monkeypatch.setattr(manager, 'is_restart_needed', lambda profile: True)
+        editor._refresh()
+        assert [button.visible for button in buttons] == [button.enabled for button in buttons] == [False, True, False]
+
+
 @needs_posix
 async def test_older_mac_profile_gets_own_mac(manager: ProfileManager, editor: ProfileEditor):
     """Профиль старой версии показан как «этот Мак», его выбор Мака поднимает таблицу, а Undo возвращает всё назад."""
