@@ -33,7 +33,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - AI automation: after a step back the links and buttons of a page work by their numbers again. Chrome shows such a page
   from its cache, and each click failed with "Invalid frame in aria-ref selector", so the AI could only click at a place.
-- After `go_back()` and `go_forward()` a script and the AI see the frames of a page again, also those of other sites.
+- After `go_back()` and `go_forward()` a script and the AI see the frames of a page again, also those of other sites, and
+  so do Playwright and Puppeteer on the CDP port.
 - Scripts: a page no longer sees that `page.route` is on. Every request carried `Pragma: no-cache`, and the icon of the
   site was never asked for. For a Playwright of your own on the CDP port only the icon was missing.
 - `antidetect start --cdp` gives its address to a script at once. Through a pipe it came when the browser was closed.

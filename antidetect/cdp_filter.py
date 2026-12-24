@@ -50,6 +50,7 @@ from antidetect.constants import (
     CDP_REFUSED_METHODS,
     CDP_RESTORED_LIFECYCLE,
     CDP_SERVICE_WORKER_FILTER,
+    CDP_TARGET_LIMIT_S,
     DIALOG_ANSWER_MAX_S,
     DIALOG_ANSWER_MIN_S,
 )
@@ -102,6 +103,8 @@ class CdpSession:
     paint_timer: asyncio.TimerHandle | None = None
     held_inputs: list[CdpMessage] = field(default_factory=list)
     icon_request_ids: set[str] = field(default_factory=set)
+    has_first_targets: bool = False
+    waiting_targets: dict[str, CdpMessage] = field(default_factory=dict)
 
     @property
     def has_documents(self) -> bool:
@@ -158,7 +161,7 @@ class CdpFilter:
         }
         self.command_id: int = -1_000_000
         self.answer_handler_by_id: dict[int, AnswerHandler | None] = {}
-        self.world_handler_by_id: dict[tuple[str, int], AnswerHandler] = {}
+        self.client_handler_by_id: dict[tuple[str, int], AnswerHandler] = {}
         self.hidden_name_by_event: dict[str, str] = {
             event_name: secrets.token_hex(8)
             for event_name in CDP_CLIENT_EVENTS
@@ -671,7 +674,7 @@ class CdpFilter:
             frame_id=message['params']['frameId'],
             world_name=message['params'].get('worldName', ''),
         )
-        self.world_handler_by_id[session.session_id, message['id']] = partial(
+        self.client_handler_by_id[session.session_id, message['id']] = partial(
             self._receive_world,
             session,
             context,
@@ -779,6 +782,13 @@ class CdpFilter:
             on_answer=partial(self._run_waiting_script, session, message),
         )
 
+    @staticmethod
+    def _finish_attach(session: CdpSession, _: CdpMessage):
+        """
+        Remember that the client knows the targets of the page: Chrome names them before its answer.
+        """
+        session.has_first_targets = True
+
     def _attach_targets(self, session: CdpSession, message: CdpMessage):
         """
         Leave service workers out of the automatic attach.
@@ -788,6 +798,10 @@ class CdpFilter:
             CDP_DEFAULT_TARGET_FILTER,
         )
         message['params']['filter'] = [CDP_SERVICE_WORKER_FILTER, *target_filter]
+        self.client_handler_by_id[session.session_id, message['id']] = partial(
+            self._finish_attach,
+            session,
+        )
         self.send_to_browser(json.dumps(message))
 
     def _enable_lifecycle(self, session: CdpSession, message: CdpMessage):
@@ -967,6 +981,92 @@ class CdpFilter:
         session.parent_by_frame.pop(frame_id, None)
         self.send_to_client(text)
 
+    def _attach_frame(self, session: CdpSession, frame_id: str, parent_id: str):
+        """
+        Report a frame that Chrome does not name.
+        """
+        session.parent_by_frame[frame_id] = parent_id
+        self._emit(
+            session=session,
+            method='Page.frameAttached',
+            params={'frameId': frame_id, 'parentFrameId': parent_id},
+        )
+
+    def _release_target(self, session: CdpSession, session_id: str):
+        """
+        Report a frame of another site that waited for its page.
+        """
+        event: CdpMessage | None = session.waiting_targets.pop(session_id, None)
+        if event is None:
+            return
+
+        target: dict[str, Any] = event['params']['targetInfo']
+        parent_id: str = target['parentFrameId']
+        known_ids: set[str] = {session.root_frame_id, *session.parent_by_frame}
+        if parent_id in known_ids and target['targetId'] not in known_ids:
+            self._attach_frame(
+                session=session,
+                frame_id=target['targetId'],
+                parent_id=parent_id,
+            )
+        self.send_to_client(json.dumps(event))
+
+    def _emit_load(self, session: CdpSession, frame: dict[str, Any]):
+        """
+        Report a document from the back/forward cache as loaded.
+        """
+        for lifecycle_name in CDP_RESTORED_LIFECYCLE:
+            self._emit(
+                session=session,
+                method='Page.lifecycleEvent',
+                params={
+                    'frameId': frame['id'],
+                    'loaderId': frame['loaderId'],
+                    'name': lifecycle_name,
+                    'timestamp': time.monotonic(),
+                },
+            )
+
+    def _receive_restored_tree(
+        self,
+        session: CdpSession,
+        page_frame: dict[str, Any],
+        answer: CdpMessage,
+    ):
+        """
+        Report the frames and the load of a page from the back/forward cache.
+        """
+        # Chrome names only the page then and sends no load event: a client saw no frames in it, and
+        # go_back() of Playwright waited for the load until the timeout.
+        frame_trees: list[dict[str, Any]] = []
+        if 'result' in answer:
+            frame_trees += answer['result']['frameTree'].get('childFrames', [])
+        while frame_trees:
+            frame_tree: dict[str, Any] = frame_trees.pop(0)
+            frame: dict[str, Any] = frame_tree['frame']
+            frame_trees += frame_tree.get('childFrames', [])
+            # Trap: Playwright closes the connection on a second Page.frameAttached for a frame, and
+            # the page can have added one since then.
+            if frame['id'] in session.parent_by_frame:
+                continue
+
+            self._attach_frame(
+                session=session,
+                frame_id=frame['id'],
+                parent_id=frame['parentId'],
+            )
+            self._emit(
+                session=session,
+                method='Page.frameNavigated',
+                params={'frame': frame, 'type': 'Navigation'},
+            )
+            if session.is_runtime_on:
+                self._request_document(session=session, frame_id=frame['id'])
+            self._emit_load(session=session, frame=frame)
+        for session_id in list(session.waiting_targets):
+            self._release_target(session=session, session_id=session_id)
+        self._emit_load(session=session, frame=page_frame)
+
     def _receive_frame_navigated(
         self,
         session: CdpSession,
@@ -982,24 +1082,15 @@ class CdpFilter:
             self._receive_document(session=session, event=event)
         self._drop_document(session=session, frame_id=frame['id'])
         self.send_to_client(text)
-        lifecycle_names: tuple[str, ...] = ()
-        if event['params'].get('type') == 'BackForwardCacheRestore':
-            # Chrome sends no load event for a page from its back/forward cache, and go_back() of
-            # Playwright waits for one until the timeout.
-            lifecycle_names = CDP_RESTORED_LIFECYCLE
-        for lifecycle_name in lifecycle_names:
-            self._emit(
-                session=session,
-                method='Page.lifecycleEvent',
-                params={
-                    'frameId': frame['id'],
-                    'loaderId': frame['loaderId'],
-                    'name': lifecycle_name,
-                    'timestamp': time.monotonic(),
-                },
-            )
         if session.is_runtime_on:
             self._request_document(session=session, frame_id=frame['id'])
+        if event['params'].get('type') == 'BackForwardCacheRestore':
+            self._request(
+                session=session,
+                method='Page.getFrameTree',
+                params={},
+                on_answer=partial(self._receive_restored_tree, session, frame),
+            )
 
     @staticmethod
     def _explain_missing_name(exception_details: dict[str, Any]):
@@ -1035,7 +1126,25 @@ class CdpFilter:
             target_type=target['type'],
             root_frame_id=target['targetId'],
         )
-        self.send_to_client(text)
+        is_restored: bool = (
+            target['type'] == 'iframe'
+            and session.has_lifecycle
+            and session.has_first_targets
+            and target['targetId'] not in session.parent_by_frame
+        )
+        if not is_restored:
+            self.send_to_client(text)
+            return
+
+        # A new frame has its Page.frameAttached first. Chrome names one from the back/forward cache
+        # before its page: Playwright and Puppeteer then drop it with the frames of the old page.
+        session.waiting_targets[session_id] = event
+        asyncio.get_running_loop().call_later(
+            CDP_TARGET_LIMIT_S,
+            self._release_target,
+            session,
+            session_id,
+        )
 
     def _receive_detached(
         self,
@@ -1046,13 +1155,15 @@ class CdpFilter:
         """
         Forget a closed session.
         """
+        session_id: str = event['params']['sessionId']
         gone_session: CdpSession | None = self.session_by_id.pop(
-            event['params']['sessionId'],
+            session_id,
             None,
         )
         if gone_session and gone_session.paint_timer:
             gone_session.paint_timer.cancel()
-        self.send_to_client(text)
+        if session.waiting_targets.pop(session_id, None) is None:
+            self.send_to_client(text)
 
     def receive_from_client(self, text: str):
         """
@@ -1091,12 +1202,12 @@ class CdpFilter:
             return
 
         session_id: str | None = message.get('sessionId')
-        world_handler: AnswerHandler | None = self.world_handler_by_id.pop(
+        client_handler: AnswerHandler | None = self.client_handler_by_id.pop(
             (session_id, message_id),
             None,
         )
-        if world_handler is not None:
-            world_handler(message)
+        if client_handler is not None:
+            client_handler(message)
         exception_details: dict[str, Any] | None = message.get('result', {}).get(
             'exceptionDetails',
         )

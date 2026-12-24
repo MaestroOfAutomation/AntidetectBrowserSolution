@@ -2868,6 +2868,7 @@ CDP_INPUT_METHODS: frozenset[str] = frozenset({
     'Input.synthesizeScrollGesture',
     'Input.synthesizeTapGesture',
 })
+CDP_TARGET_LIMIT_S = 0.5
 CDP_PAINT_LIMIT_S = 3.0
 CDP_CONTENT_LIMIT_S = 0.5
 CDP_CONTENT_LIMIT_EVENTS: frozenset[str] = frozenset({'firstPaint', 'load'})
