@@ -1020,6 +1020,29 @@ async def test_new_list_keeps_the_one_of_its_name(state: GuiState):
     assert state.ai.lists.list_names() == ['Emails']
 
 
+async def test_list_changed_in_another_tab(state: GuiState):
+    """Список открыт в двух вкладках: строка, удалённая в первой, пропадает и во второй, а с ним самим вторая его закрывает."""
+    state.ai.lists.save('emails', ['ann@mail.example', 'bob@mail.example'])
+    first, second = TasksPage(state), TasksPage(state)
+
+    def render():
+        for page in (first, second):
+            page.render()
+            page._open_tab('lists')
+            page.lists.open_list('emails')
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        with user:
+            second._refresh()
+            first.lists._delete_line('ann@mail.example')
+            second._refresh()
+            assert second.lists.count_label.text == '1 left, the top one goes first'
+            first.lists._delete('emails')
+            second._refresh()
+    assert second.lists.list_name is None
+
+
 async def test_long_paste_keeps_window_alive(state: GuiState):
     """К списку из 20 тысяч строк добавили ещё 20 тысяч: это доли секунды, а не десять секунд, когда окно и скрипты ждут."""
     state.ai.lists.save('emails', [f'old-{index}@mail.example' for index in range(20_000)])

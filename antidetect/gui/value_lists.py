@@ -46,6 +46,7 @@ class ValueListsView:
             Toast.error(str(error))
             return
 
+        self.service.mark_changed()
         text_input.set_value('')
         repeated: str = f', {len(pasted) - len(fresh)} repeated' if len(pasted) > len(fresh) else ''
         Toast.show(f'{len(fresh)} added{repeated}.')
@@ -60,6 +61,7 @@ class ValueListsView:
             list_name=self.list_name,
             lines=[other for other in lines if other != line],
         )
+        self.service.mark_changed()
         self.refresh()
 
     def _delete(self, list_name: str):
@@ -67,6 +69,7 @@ class ValueListsView:
         Delete a list.
         """
         self.lists.delete(list_name)
+        self.service.mark_changed()
         self.open_list(None)
 
     def _ask_delete(self):
@@ -95,6 +98,7 @@ class ValueListsView:
             return
 
         dialog.close()
+        self.service.mark_changed()
         self.open_list(found_name or list_name)
 
     def show_new(self):
@@ -159,6 +163,10 @@ class ValueListsView:
             list_name: len(self.lists.read(list_name))
             for list_name in self.lists.list_names()
         }
+        if self.list_name and not self.lists.find_name(self.list_name):
+            self.open_list(None)
+            return
+
         lines: list[str] = []
         problem: str | None = None
         if self.list_name:
