@@ -37,6 +37,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.extensions import ExtensionList
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import FormValues, SettingsForm
 from antidetect.gui.widgets import (
@@ -229,7 +230,7 @@ class SettingsPage:
             await self.state.install_abs_release(self.state.abs_release)
 
         except (AbsInstallError, OSError) as error:
-            Toast.error(f'ABS was not updated: {error}.')
+            Toast.error(f'ABS was not updated: {Formatter.save_error(error)}.')
 
         self.state.mark_changed()
 
@@ -277,7 +278,8 @@ class SettingsPage:
             )
 
         except (AbsInstallError, OSError) as error:
-            Toast.error(f'The parts of Google Chrome were not added: {error}.')
+            reason: str = Formatter.save_error(error)
+            Toast.error(f'The parts of Google Chrome were not added: {reason}.')
 
         self.state.mark_changed()
 
@@ -630,7 +632,7 @@ class LogsPage:
                 path.unlink(missing_ok=True)
 
         except OSError as error:
-            Toast.error(f'The old logs are not deleted: {error}')
+            Toast.error(f'The old logs are not deleted: {Formatter.save_error(error)}')
             return
 
         self.old_logs_bar.set_visibility(False)

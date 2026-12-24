@@ -96,7 +96,9 @@ class ProfileStarter:
 
         except DOWNLOAD_ERRORS as error:
             title: str = BROWSER_TITLE_BY_KIND[profile.browser]
-            self.state.problem_by_profile[profile.profile_id] = f'{title} did not download: {error}'
+            self.state.problem_by_profile[profile.profile_id] = (
+                f'{title} did not download: {Formatter.save_error(error)}'
+            )
             return False
 
         finally:

@@ -336,7 +336,8 @@ class FingerprintActions:
             ProfileNotFoundError,
             OSError,
         ) as error:
-            Toast.error(f'The browser data of {profile.name} was not deleted: {error}.')
+            reason: str = Formatter.save_error(error)
+            Toast.error(f'The browser data of {profile.name} was not deleted: {reason}.')
             return None
 
     async def _reset_many(

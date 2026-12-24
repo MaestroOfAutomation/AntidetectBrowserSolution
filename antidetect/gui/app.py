@@ -259,7 +259,7 @@ class GuiShell:
             )
 
         except OSError as error:
-            Toast.error(f'The update did not start: {error}.')
+            Toast.error(f'The update did not start: {Formatter.save_error(error)}.')
             return
 
         Toast.show('Updating. The app opens again by itself.')

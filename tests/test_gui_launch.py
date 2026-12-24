@@ -158,12 +158,21 @@ async def test_start_downloads_abs_first(state: GuiState, monkeypatch: pytest.Mo
     assert (downloads, state.manager.calls) == (['abs'], ['start', 'start'])
 
 
-async def test_failed_download_gives_reason(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+@pytest.mark.parametrize(('error', 'reason'), [
+    (AbsInstallError('GitHub does not answer'), 'GitHub does not answer'),
+    (OSError(28, 'No space left on device', '/abs/x.zip'), 'The disk is full, free some space'),
+])
+async def test_failed_download_gives_reason(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    reason: str,
+):
     """Если abs не скачался, профиль не стартует, а причина остаётся под ним до следующей правки."""
-    replace_download(state, monkeypatch, error=AbsInstallError('GitHub does not answer'))
+    replace_download(state, monkeypatch, error=error)
     profile = add_profile(state)
     assert not await ProfileStarter(state).start(profile.profile_id)
-    assert state.find_problem(profile.profile_id) == 'ABS did not download: GitHub does not answer'
+    assert state.find_problem(profile.profile_id) == f'ABS did not download: {reason}'
     assert state.manager.calls == []
     state.forget_problem(profile.profile_id)
     assert state.find_problem(profile.profile_id) == ''

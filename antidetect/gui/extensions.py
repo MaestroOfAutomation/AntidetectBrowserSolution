@@ -611,7 +611,7 @@ class ExtensionList:
             await asyncio.to_thread(self.catalog.delete, extension)
 
         except (ExtensionInUseError, OSError) as error:
-            problem = str(error)
+            problem = Formatter.save_error(error)
         self.leaving_paths.discard(extension.path)
         self.state.mark_changed()
         if self.client.is_deleted:
