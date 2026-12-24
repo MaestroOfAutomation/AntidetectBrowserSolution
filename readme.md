@@ -111,10 +111,10 @@ Find a new iPhone 17 with 256 GB at {shop} and write down its price.
 ```
 
 <p>
-<img alt="What does an iPhone cost? The AI asks shops of 15 countries: 912 euros in Australia, 1,614 in Turkey. 20 prices for 7 cents" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/prices.webp">
+<img alt="What does an iPhone cost? The AI finds a price in each of 15 countries, from 912 euros in Australia to 1,614 in Turkey. The whole run costs 7 cents" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/prices.webp">
 </p>
 
-<sub>A real run on 24 December 2026, 8 minutes long.</sub>
+<sub>A real run on 24 December 2026, 8 minutes long: 20 shops, here the cheapest one of each country, in euro.</sub>
 
 - **Your AI:** OpenRouter, Venice, any provider with the chat API of OpenAI, or a model on your own computer.
 - **SMS verification:** the app rents a number at 5sim with your key and types the code.
