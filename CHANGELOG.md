@@ -99,6 +99,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   seconds.
 - AI automation: a run no longer stands for ever on a page whose script hangs, and an `alert()` of a site while the AI
   waits for your answer no longer ends that wait.
+- AI automation: while the AI waits for your answer you can choose a file also in a tab that has opened since. The button of
+  the site did nothing there.
 - AI automation: a "no" that you type about a number that 5sim does not have ends the question. It was asked again.
 - AI automation: a run went wrong when its number expired in the moment that 5sim cancelled it.
 - AI automation: an answer that a model gives in parts, as some models of Mistral do, is read.
