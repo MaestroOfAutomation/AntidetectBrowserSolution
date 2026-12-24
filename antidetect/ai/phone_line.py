@@ -232,7 +232,7 @@ class PhoneLine:
                 'then try again.',
                 STOCK_ANSWERS,
             )
-            if answer == STOCK_ANSWERS[1]:
+            if SecretGuard.is_no(answer):
                 self.is_refused = True
                 raise PhoneLineError('5sim has no such numbers now')
 

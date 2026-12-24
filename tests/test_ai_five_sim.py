@@ -540,6 +540,15 @@ async def test_sold_out_operator_is_changed(five_sim: FakeFiveSim, client: FiveS
     assert 'user/buy/activation/england/virtual2/other' in five_sim.paths
 
 
+@pytest.mark.parametrize('answer', ['No', 'no', 'Нет, не нужен'])
+async def test_no_about_sold_out_operator(five_sim: FakeFiveSim, client: FiveSimClient, answer: str):
+    """«нет», набранное руками, значит то же, что кнопка No, а не «спроси 5sim ещё раз и снова меня»."""
+    line = Line(client, answers=(answer,), operator='virtual3')
+    with pytest.raises(PhoneLineError, match='5sim has no such numbers now'):
+        await line.type('{mobile}')
+    assert len(line.questions) == 1
+
+
 async def test_refused_number_is_replaced(five_sim: FakeFiveSim, client: FiveSimClient):
     """Сайт не принял номер: модель возвращает его, следующий ввод берёт другой."""
     line = Line(client)
