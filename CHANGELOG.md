@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Changed
 
+- **A new Windows profile of ABS on a Mac has the fonts of Windows**, as one in Docker does: Segoe UI, Calibri and Consolas
+  with their Cyrillic and Greek letters, and for a character that a font lacks the next font that Windows takes. More than
+  half of the characters were as wide as on macOS. It needs ABS 160.
 - **The letters of a new Windows profile of ABS on Linux and in Docker are as wide as on Windows to the last digit**, also
   Cambria, SimSun and MS Gothic in the small sizes that Windows rounds to whole pixels. It needs ABS 160.
 - On a Windows PC the canvas of a new Windows profile has the colors of the processor that the profile names, to the last
@@ -31,6 +34,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- A page that names `Segoe UI Emoji` among its fonts, as many sites do, shows a new Windows profile colored emoji in
+  Docker and on a Linux server too. A part of them was black there. It needs ABS 160.
+- `page.pdf()` of a page with a dozen fonts takes a Windows profile in Docker and on a Linux server no longer gigabytes
+  of memory. It needs ABS 160.
+- A page that asked for the camera in frames and removed them could hang ABS without a window for good. It needs ABS 160.
+- On Windows a turn of the wheel by AI automation could go to the list that it had scrolled just before.
 - WebGL of ABS holds a page to every limit that it names for the graphics card of the profile. In Docker a shader with
   four times as many uniforms compiled, and the constants of GLSL named the real numbers of the computer. It needs ABS
   160.

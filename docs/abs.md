@@ -182,7 +182,7 @@ A detector does not stop at the name of the graphics card. It looks at what come
 | **Sines, powers, logarithms** | The last digits of such a PC in `Math.pow()`, `DOMMatrix`, `rotate()` of a canvas, CSS and Web Audio |
 | **Video codecs** | The ones Chrome on Windows has with this card, in playback, WebCodecs and WebRTC |
 | **Raw video frames** | The byte order, colors and size in memory of this card, for a canvas, a video and a call |
-| **Width of text** | The widths and line heights of Calibri, Cambria, Consolas and Segoe UI |
+| **Width of text** | The widths and line heights of the fonts of Windows, also of Cyrillic, Greek and Korean letters |
 | **Installed fonts** | `local()` finds Segoe UI and Calibri and no Helvetica Neue |
 | **Emoji** | The widths of Segoe UI Emoji, and the letters DE in place of a flag |
 | **Audio** | The sums of an x86 processor, 124.04347776696522 in FingerprintJS, not those of an Arm Mac |
