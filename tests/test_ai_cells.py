@@ -86,6 +86,13 @@ TITLED = [
         CellReport(row_ids=['p2', 'p1'], left_line_count=0, left_columns=['Phone'], unknown_profiles=['Gone']),
     ),
     (
+        {'profile_ids': ['p3']},
+        [['profile', 'email'], ['Gone', 'ann@mail.example']],
+        {'name': 'email', 'is_file': True},
+        [('', '')],
+        CellReport(row_ids=[], left_line_count=0, left_columns=[], unknown_profiles=['Gone']),
+    ),
+    (
         {'uses_new_profiles': True, 'new_profiles': NewProfiles(count=2)},
         PEOPLE,
         {'name': 'email', 'row_index': 1},
