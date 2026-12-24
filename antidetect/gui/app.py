@@ -422,7 +422,7 @@ class GuiShell:
         theme: GuiTheme = themes[
             (themes.index(self.store.settings.theme) + 1) % len(themes)
         ]
-        self.store.save_settings(self.store.settings.model_copy(update={'theme': theme}))
+        self.store.update_settings({'theme': theme})
         self.dark.set_value(DARK_MODE_BY_THEME[theme])
         self.theme_item.show_title(THEME_TITLE_BY_NAME[theme])
 

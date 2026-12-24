@@ -498,7 +498,7 @@ class FingerprintActions:
             field_name: switch.value
             for field_name, switch in switch_by_field.items()
         }
-        self.store.save_settings(self.store.settings.model_copy(update=choice))
+        self.store.update_settings(choice)
         is_ip_renewed: bool = choice.get('renew_takes_ip', False)
         if choice.get('renew_deletes_data'):
             await self._reset_many(

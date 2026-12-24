@@ -53,6 +53,7 @@ from antidetect.constants import (
     SAVED_PORT_RANGE_PATTERN,
     SCHEDULE_LOCK_FILE,
     SETTINGS_FILE,
+    SETTINGS_LOCK_FILE,
     VERSION_FILE,
 )
 from antidetect.device import DeviceCatalog
@@ -984,6 +985,24 @@ class Store:
         self.data_path.mkdir(parents=True, exist_ok=True)
         with self._lock(EXTENSIONS_LOCK_FILE):
             yield
+
+    @contextmanager
+    def lock_settings(self) -> Iterator[Settings]:
+        """
+        Hold the settings for this process and read what another one has written.
+        """
+        with self._lock(SETTINGS_LOCK_FILE):
+            self._load_settings()
+            yield self.settings
+
+    def update_settings(self, changes: dict) -> Settings:
+        """
+        Change fields of the settings as they are on the disk.
+        """
+        with self.lock_settings() as settings:
+            return self.save_settings(
+                Settings.model_validate(settings.model_dump() | changes),
+            )
 
     def update_profile(self, profile_id: str, changes: dict) -> Profile:
         """

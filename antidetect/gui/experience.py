@@ -29,9 +29,7 @@ class ExperienceView:
         """
         Save the rules for all tasks.
         """
-        self.store.save_settings(
-            self.store.settings.model_copy(update={'ai_rules': event.value or ''}),
-        )
+        self.store.update_settings({'ai_rules': event.value or ''})
         self.seen_rules = self.store.settings.ai_rules
         self.service.mark_changed()
 

@@ -203,9 +203,7 @@ class LegacyConverter:
         legacy_converted: int = self.store.settings.legacy_converted + len(
             converted,
         )
-        self.store.save_settings(
-            self.store.settings.model_copy(update={'legacy_converted': legacy_converted}),
-        )
+        self.store.update_settings({'legacy_converted': legacy_converted})
         logger.info('Converted 1.x profiles', count=len(converted), path=str(self.pickle_path))
 
         return converted

@@ -770,7 +770,7 @@ class ProfilesPage(TablePage):
         """
         Hide the 1.x notice for good.
         """
-        self.store.save_settings(self.store.settings.model_copy(update={'legacy_converted': 0}))
+        self.store.update_settings({'legacy_converted': 0})
         notice.delete()
 
     def _add_legacy_notice(self):

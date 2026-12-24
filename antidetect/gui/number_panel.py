@@ -83,9 +83,7 @@ class SimAccount:
         """
         Save a typed key and show its account.
         """
-        self.store.save_settings(
-            self.store.settings.model_copy(update={'five_sim_key': event.value.strip()}),
-        )
+        self.store.update_settings({'five_sim_key': event.value.strip()})
         await self.load()
 
     def render(self):

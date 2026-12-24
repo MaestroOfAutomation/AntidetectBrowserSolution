@@ -692,15 +692,16 @@ class AiService:
         """
         Add a connected AI or change it.
         """
-        settings: Settings = self.manager.store.settings
-        source_by_id: dict[str, AiSource] = {
-            other.source_id: other
-            for other in settings.ai_sources
-        }
-        source_by_id[source.source_id] = source
-        self.manager.store.save_settings(
-            settings.model_copy(update={'ai_sources': list(source_by_id.values())}),
-        )
+        with self.manager.store.lock_settings() as settings:
+            source_by_id: dict[str, AiSource] = {
+                other.source_id: other
+                for other in settings.ai_sources
+            }
+            source_by_id[source.source_id] = source
+            sources: list[AiSource] = list(source_by_id.values())
+            self.manager.store.save_settings(
+                settings.model_copy(update={'ai_sources': sources}),
+            )
         self.retry_source(source.source_id)
         self.mark_changed()
 
@@ -708,13 +709,15 @@ class AiService:
         """
         Forget a connected AI with its key.
         """
-        settings: Settings = self.manager.store.settings
-        sources: list[AiSource] = [
-            source
-            for source in settings.ai_sources
-            if source.source_id != source_id
-        ]
-        self.manager.store.save_settings(settings.model_copy(update={'ai_sources': sources}))
+        with self.manager.store.lock_settings() as settings:
+            sources: list[AiSource] = [
+                source
+                for source in settings.ai_sources
+                if source.source_id != source_id
+            ]
+            self.manager.store.save_settings(
+                settings.model_copy(update={'ai_sources': sources}),
+            )
         self.retry_source(source_id)
         self.mark_changed()
 

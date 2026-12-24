@@ -171,7 +171,7 @@ class ConfigFiles:
             for name in settings.model_fields_set - LOCAL_SETTINGS_FIELDS - {'ai_sources'}
             if getattr(settings, name) not in ('', [])
         }
-        self.store.save_settings(self.store.settings.model_copy(update=changes))
+        self.store.update_settings(changes)
         id_by_access: dict[tuple[str, str], str] = {
             (source.url, source.key): source.source_id
             for source in self.store.settings.ai_sources

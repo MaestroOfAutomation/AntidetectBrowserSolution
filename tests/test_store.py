@@ -214,6 +214,18 @@ def test_update_keeps_changes_of_another_store(store: Store, tmp_path):
     assert saved.last_started_at
 
 
+def test_settings_keep_changes_of_another_store(store: Store, tmp_path):
+    """Два приложения с одной папкой: каждое пишет только свою настройку, чужая остаётся и видна обоим."""
+    other = Store(tmp_path)
+    other.load()
+    other.update_settings({'ai_rules': 'Never subscribe'})
+    store.update_settings({'theme': GuiTheme.DARK})
+    assert (store.settings.ai_rules, store.settings.theme) == ('Never subscribe', GuiTheme.DARK)
+    reloaded = Store(tmp_path)
+    reloaded.load()
+    assert reloaded.settings == store.settings
+
+
 @pytest.mark.parametrize(
     ('file_names', 'has_run'),
     [
