@@ -53,7 +53,7 @@ USER antidetect
 
 # abs has a build for amd64 only. Google does not let others share its Widevine: the link points into the Google Chrome
 # of the image.
-ARG ABS_VERSION=159.0.8154.113-5
+ARG ABS_VERSION=159.0.8154.113-6
 ARG ABS_RELEASES=https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases/download
 RUN if [ "$(dpkg --print-architecture)" = amd64 ]; then \
         folder="$HOME/.antidetect-browser-solution/abs/$ABS_VERSION" \
