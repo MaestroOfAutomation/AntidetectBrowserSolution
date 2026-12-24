@@ -560,8 +560,12 @@ async def test_files_are_asked_from_run():
     assert not own.handler_by_event
     assert not offer.handler_by_event
     offer.is_gone = True
+    # Человек сам открыл вкладку, где сайт просит файл.
+    upload = reader.context.open(SnapshotPage(url='https://shop.example/upload', opener=own))
+    assert not upload.handler_by_event
     reader.catch_choosers()
     assert own.handler_by_event
+    assert upload.handler_by_event
     assert not offer.handler_by_event
     reader.detach()
     assert not own.handler_by_event
