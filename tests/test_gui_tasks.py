@@ -1297,6 +1297,37 @@ async def test_form_follows_another_tab(state: GuiState):
     assert (first.form.task.prompt, first.form.task.name) == ('Buy milk', 'Shopping')
 
 
+async def test_last_letters_of_task_are_saved(state: GuiState):
+    """Приложение или вкладку закрыли раньше, чем форма записалась сама: последние буквы задачи на диске."""
+    connect(state)
+    task = make_task(prompt='Buy bread')
+    state.ai.save_task(task)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+            page.form.prompt_input.set_value('Buy milk')
+            state.save_forms()
+            assert AiService(state.manager).task_by_id[task.task_id].prompt == 'Buy milk'
+            page.form.prompt_input.set_value('Buy milk and tea')
+            user.client.delete()
+    assert AiService(state.manager).task_by_id[task.task_id].prompt == 'Buy milk and tea'
+    assert not state.task_saves
+
+
+async def test_full_disk_does_not_stop_quit(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Диск полон: задача не записалась, а приложение всё равно закрывается."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.form.prompt_input.set_value('Buy milk')
+            monkeypatch.setattr(state.ai, 'save_form', Mock(side_effect=OSError(28, 'No space')))
+            state.save_forms()
+    assert not state.ai.task_by_id
+
+
 async def test_form_stays_while_runs_work(state: GuiState):
     """Прогон дописал в задачу свой опыт: открытая форма не рисуется заново, курсор остаётся в поле."""
     connect(state)

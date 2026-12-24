@@ -1,6 +1,6 @@
 import asyncio
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from loguru import logger
@@ -60,6 +60,7 @@ class GuiState:
         self.problem_by_profile: dict[str, str] = {}
         self.draft_by_run: dict[str, str] = {}
         self.autosaves: list[Autosave] = []
+        self.task_saves: list[Callable[[], None]] = []
         self.installation: Installation = Installation()
         self.latest_version: str | None = None
         self.updated_to: str | None = None
@@ -407,12 +408,25 @@ class GuiState:
             autosave.flush()
             self.autosaves.remove(autosave)
 
+    def forget_task_form(self, save_task: Callable[[], None]):
+        """
+        Save the last edits of an AI task whose tab was closed and forget its form.
+        """
+        save_task()
+        self.task_saves.remove(save_task)
+
     def save_forms(self):
         """
         Save the last edits of every open form before the app quits.
         """
         for autosave in list(self.autosaves):
             autosave.flush()
+        for save_task in self.task_saves:
+            try:
+                save_task()
+
+            except OSError as error:
+                logger.error('AI task not saved', error=str(error))
 
     def on_profile_event(self, event: ProfileEvent):
         """

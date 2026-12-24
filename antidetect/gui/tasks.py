@@ -771,5 +771,9 @@ class TasksPage:
         with ui.element('div').classes('tasks one') as self.box_by_tab['experience']:
             self.experience.render()
         self.open_form(self.form.generate_task())
+        self.state.task_saves.append(self._save_form)
+        ui.context.client.on_delete(
+            lambda: self.state.forget_task_form(self._save_form),
+        )
         self._show_tab('tasks')
         ui.timer(REFRESH_INTERVAL_S, self._refresh)
