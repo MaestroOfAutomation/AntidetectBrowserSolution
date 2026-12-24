@@ -74,7 +74,7 @@ async def test_circle_follows_mouse():
     """Кружок идёт за мышью, у края не уходит за ноль, при нажатии больше, потом снова обычный."""
     session = AsyncMock()
     watch = make_watch(session)
-    watch.press_s = 0.05
+    watch.press_s = 0.1
     page = make_page()
     await watch.follow(page)
     assert page._antidetect_humanize.host.listener is watch
@@ -83,7 +83,8 @@ async def test_circle_follows_mouse():
     watch.move(-3.2, 40.6)
     await wait_until(lambda: list_circles(session)[1:] == [(0, 41, 9)], 'кружка нет')
     watch.press()
-    await wait_until(lambda: list_circles(session)[-2:] == [(0, 41, 15), (0, 41, 9)], 'нажатия не видно')
+    await wait_until(lambda: len(session.send.mock_calls) == 4, 'нажатия не видно')
+    assert list_circles(session)[2:] == [(0, 41, 15), (0, 41, 9)]
     await watch.leave()
 
 

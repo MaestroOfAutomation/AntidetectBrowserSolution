@@ -32,7 +32,8 @@ class MouseWatch:
         self.painter: asyncio.Task[None] | None = None
         self.paint_lock: asyncio.Lock = asyncio.Lock()
         self.has_moved: asyncio.Event = asyncio.Event()
-        self.pressed_at: float = 0.0
+        self.is_pressed: bool = False
+        self.release_timer: asyncio.TimerHandle | None = None
         self.press_s: float = 0.25
         self.radius: int = 9
         self.press_radius: int = 15
@@ -55,6 +56,13 @@ class MouseWatch:
             self.trail.is_drawn = False
         self.has_moved.set()
 
+    def _release(self):
+        """
+        End a press of a button.
+        """
+        self.is_pressed = False
+        self.has_moved.set()
+
     def press(self):
         """
         Mark a press of a button where the mouse stands.
@@ -62,9 +70,11 @@ class MouseWatch:
         if self.place and not self.trail.is_over:
             self.trail.presses.append(self.place)
             self.trail.is_drawn = False
-        self.pressed_at = monotonic()
+        if self.release_timer:
+            self.release_timer.cancel()
+        self.is_pressed = True
+        self.release_timer = asyncio.get_running_loop().call_later(self.press_s, self._release)
         self.has_moved.set()
-        asyncio.get_running_loop().call_later(self.press_s, self.has_moved.set)
 
     def scroll(self):
         """
@@ -76,8 +86,7 @@ class MouseWatch:
         """
         Draw a circle at the mouse over the page, one that nobody sees before the first move.
         """
-        is_pressed: bool = monotonic() - self.pressed_at < self.press_s
-        radius: int = self.press_radius if is_pressed else self.radius
+        radius: int = self.press_radius if self.is_pressed else self.radius
         x, y = (max(0, round(side)) for side in self.place or (0.0, 0.0))
         red, green, blue = bytes.fromhex(MOUSE_COLOR.removeprefix('#'))
         # Trap: after `Overlay.enable`, which `highlightQuad` needs, a page gets each move at once,
