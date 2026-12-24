@@ -217,6 +217,8 @@ FIELD_STATE_JS = """e => {
     e.contains(root.activeElement),
   ];
 }"""
+# '<input maxlength="1" aria-label="Digit 2">': the fields of a code after its first one.
+NEXT_CELLS = 'xpath=following::input[@maxlength="1"]'
 # '+375…' has a code of three digits, '+44…' of two, '+1…' and '+7…' of one.
 COUNTRY_CODE_PATTERN = (
     r'1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\d{1,3}'

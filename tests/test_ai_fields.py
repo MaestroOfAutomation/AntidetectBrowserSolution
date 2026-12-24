@@ -9,7 +9,7 @@ from patchright.async_api import Error as PlaywrightError
 from PIL import Image
 
 from antidetect.ai.actions import ActionError
-from antidetect.ai.constants import FIELD_NOTE_JS
+from antidetect.ai.constants import FIELD_NOTE_JS, FIELD_TRAITS_JS
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.snapshot import SnapshotParser
 from antidetect.ai.structures import AgentAction, AgentTurn, PageView
@@ -129,6 +129,63 @@ async def test_old_error_of_corrected_field():
     ]
     hint = 'ok, but an old error can stay until you leave the field: click an empty place and look again'
     assert outcomes == ['ok', 'ok', 'ok', hint, 'ok', 'ok']
+
+
+class CodeRow:
+    """Код по полю на цифру: полное поле новой цифры не берёт, полный ряд страница отправляет сама."""
+
+    url = 'https://shop.example/'
+
+    def __init__(self, old_code: str, is_led: bool):
+        self.digits: list[str] = [old_code[index:index + 1] for index in range(4)]
+        self.is_led: bool = is_led
+        self.focus: int = 0
+        self.sent: list[str] = []
+        self.keyboard = SimpleNamespace(type=self.press_keys)
+
+    async def press_keys(self, text: str):
+        """Цифры идут в поле с фокусом, дальше его ведёт страница, если умеет."""
+        for digit in text:
+            if self.digits[self.focus]:
+                continue
+
+            self.digits[self.focus] = digit
+            if all(self.digits):
+                self.sent.append(''.join(self.digits))
+            self.focus = min(self.focus + self.is_led, 3)
+
+    def get_field(self, index: int) -> SimpleNamespace:
+        """Поле ряда по его месту."""
+        async def click(timeout: float):
+            self.focus = index
+
+        async def fill(text: str, timeout: float):
+            self.focus = index
+            self.digits[index] = ''
+            await self.press_keys(text)
+
+        async def evaluate(script: str, timeout: float) -> list:
+            if script == FIELD_TRAITS_JS:
+                return ['text', 1]
+
+            return [self.digits[index], ''.join(self.digits[index:]), self.focus == index]
+
+        def locator(selector: str) -> SimpleNamespace:
+            others = [self.get_field(other) for other in range(index + 1, 4)]
+
+            return SimpleNamespace(all=lambda: asyncio.sleep(0, result=others))
+
+        return SimpleNamespace(click=click, fill=fill, evaluate=evaluate, locator=locator)
+
+
+@pytest.mark.parametrize(('old_code', 'is_led'), [('', True), ('4821', True), ('482', True), ('4821', False), ('', False)])
+async def test_code_in_place_of_old_one(old_code: str, is_led: bool):
+    """В полях остался неверный код: новый встаёт целиком и уходит на сайт один раз, без смеси старых цифр с новыми."""
+    row = CodeRow(old_code, is_led=is_led)
+    actions = make_field_actions(row, answers=[], trusted_hosts=[], task_text='')
+    actions._locate = lambda **_: asyncio.sleep(0, result=row.get_field(0))
+    assert await actions.run(AgentAction(do='type', on=1, text='9214'), view=LOGIN_VIEW) == 'ok'
+    assert (row.digits, row.sent) == (list('9214'), ['9214'])
 
 
 def make_form_view(ad: str) -> PageView:

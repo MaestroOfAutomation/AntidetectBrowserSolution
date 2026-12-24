@@ -27,6 +27,7 @@ from antidetect.ai.constants import (
     FILE_ANSWERS,
     KEY_BY_WORD,
     LINE_ROLES,
+    NEXT_CELLS,
     PICTURE_SIDE,
     POPUP_ROLES,
     SCROLL_STATE_JS,
@@ -590,6 +591,20 @@ class ActionRunner:
         )
         await self._reach(page=page, target=field, act=click)
         await page.keyboard.type(text)
+        state: FieldState | None = await self._find_loss(field=field, text=text)
+        if not state or not state.text or state.row_text.startswith(text):
+            return state
+
+        next_cells: list[Locator] = await field.locator(NEXT_CELLS).all()
+        cells: list[Locator] = [field, *next_cells][:len(text)]
+        if len(cells) < len(text):
+            return state
+
+        # Trap: a full '<input maxlength="1">' takes no digit, and some sites send each full row.
+        for cell in reversed(cells):
+            await self._fill(page=page, field=cell, text='')
+        for cell, letter in zip(cells, text, strict=True):
+            await self._fill(page=page, field=cell, text=letter)
 
         return await self._find_loss(field=field, text=text)
 

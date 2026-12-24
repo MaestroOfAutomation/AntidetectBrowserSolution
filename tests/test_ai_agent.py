@@ -959,6 +959,10 @@ class StubField:
         """Открывает адрес."""
         self.given.append(url)
 
+    def locator(self, selector: str) -> SimpleNamespace:
+        """Других полей ряда за этим нет."""
+        return SimpleNamespace(all=lambda: asyncio.sleep(0, result=[]))
+
 
 def make_field_actions(
     field: StubField,
