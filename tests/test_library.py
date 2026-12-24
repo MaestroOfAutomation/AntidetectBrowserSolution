@@ -729,10 +729,10 @@ def test_start_settles_device_table(tmp_path: Path, host_mac: Callable, abs_vers
 
 
 def test_humanize_types_on_layouts_of_plan(monkeypatch: pytest.MonkeyPatch):
-    """Раскладки для ввода humanize берёт из языков, с которыми запущен браузер, а не из аргумента language."""
+    """Первая раскладка для ввода humanize по языку компьютера, швейцарская: в списке языков Chrome стоит de-DE."""
     attach_humanize = Mock()
     monkeypatch.setattr('antidetect.library.attach_humanize', attach_humanize)
     launch = LibraryLaunch(humanize=True)
-    launch.plan = SimpleNamespace(profile=Profile(name='ann'), languages=['de-DE', 'de'])
+    launch.plan = SimpleNamespace(profile=Profile(name='ann'), display_language='de-CH', languages=['de-DE', 'de'])
     launch.attach_humanize(context=None)
-    assert attach_humanize.call_args.kwargs['languages'] == ['de-DE', 'de']
+    assert attach_humanize.call_args.kwargs['languages'] == ['de-CH', 'de-DE', 'de']

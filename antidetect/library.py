@@ -670,7 +670,10 @@ class LibraryLaunch:
             setting=self.humanize,
             os=platform.value,
             seed=self.plan.profile.seed,
-            languages=self.plan.languages,
+            languages=[
+                self.plan.display_language or 'en-US',
+                *self.plan.languages,
+            ],
             is_abs=self.plan.profile.browser is BrowserKind.ABS,
         )
 

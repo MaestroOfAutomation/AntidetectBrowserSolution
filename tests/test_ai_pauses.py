@@ -473,7 +473,7 @@ async def test_own_browser_stops_on_new_ip(
     store.save_settings(store.settings.model_copy(update={'stops_pages_on_new_ip': stops_pages_on_new_ip}))
     session = SimpleNamespace(
         profile=store.get_profile('p1'),
-        plan=SimpleNamespace(languages=['de-DE']),
+        plan=SimpleNamespace(display_language='de-CH', languages=['de-DE']),
         context=None,
         run_id=None,
     )
@@ -484,7 +484,7 @@ async def test_own_browser_stops_on_new_ip(
     monkeypatch.setattr(service.manager.sticky, 'guard_pages', guard_pages)
     await service._open_browser(AiRun(task_id='t', profile_id='p1', profile_name='ann', model='m'), known_geo=None)
     assert guard_pages.called is is_guarded
-    assert attach_humanize.call_args.kwargs['languages'] == ['de-DE']
+    assert attach_humanize.call_args.kwargs['languages'] == ['de-CH', 'de-DE']
 
 
 def give_known_exit(stand: Stand, monkeypatch: pytest.MonkeyPatch, proxy_id: str | None):

@@ -174,7 +174,7 @@ def open_browser(state: GuiState, run_id: str | None = None, tabs: tuple[str, ..
         profile=state.manager.store.get_profile('p1'),
         run_id=run_id,
         list_tabs=lambda: [*tabs],
-        plan=SimpleNamespace(languages=[]),
+        plan=SimpleNamespace(display_language=None, languages=[]),
         context=None,
     )
     state.manager.determine_state('p1').session = session
