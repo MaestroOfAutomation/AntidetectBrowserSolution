@@ -497,17 +497,33 @@ class TasksPage:
         elif self.is_form_open:
             self.form.refresh()
 
+    def _is_run_deleted(self) -> bool:
+        """
+        Check if the shown run or all runs of the shown start are gone.
+        """
+        if self.run_id:
+            return self.run_id not in self.service.run_by_id
+
+        return self.batch_id is not None and not self._list_batch()
+
     def _follow_other_tabs(self):
         """
-        Show the task again after a change in another tab.
+        Show the task again after a change in another tab, a new form when it is gone there.
         """
+        if not self.task_id or self.form.is_starting:
+            return
+
         saved: AiTask | None = self.service.task_by_id.get(self.task_id)
-        if (
-            saved
-            and self.is_form_open
-            and not self.form.is_starting
-            and self.form.is_outdated()
-        ):
+        if not saved:
+            # Trap: 'open_form' saves the form that was open, and the deleted task is back.
+            self.form.task = AiTask()
+            self.open_form(self.form.generate_task())
+            Toast.show('The task was deleted.')
+            return
+
+        if self._is_run_deleted():
+            self.open_task(self.task_id)
+        elif self.is_form_open and self.form.is_outdated():
             self.open_form(
                 task=saved,
                 left_out_ids=self.form.left_out_ids,

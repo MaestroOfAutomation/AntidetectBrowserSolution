@@ -1156,6 +1156,49 @@ async def test_form_stays_while_runs_work(state: GuiState):
         assert page.form.prompt_input is prompt_input
 
 
+@pytest.mark.parametrize('has_runs', [False, True])
+async def test_task_deleted_in_another_tab(state: GuiState, has_runs: bool):
+    """Задачу удалили в другой вкладке: здесь вместо её формы или прогонов новая задача, и удалённая не записывается снова."""
+    connect(state)
+    if has_runs:
+        task_id = save_run(state, status=RunStatus.DONE).task_id
+    else:
+        task_id = make_task().task_id
+        state.ai.save_task(make_task(task_id=task_id))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task(task_id)
+            assert page.is_form_open is not has_runs
+            page._refresh()
+            await state.ai.delete_task(task_id)
+            page._refresh()
+        await user.should_see('The task was deleted.')
+        assert (page.is_form_open, page.task_id, page.form.task.prompt) == (True, None, '')
+    assert not state.ai.task_by_id
+
+
+async def test_run_deleted_in_another_tab(state: GuiState):
+    """Прогон удалили в другой вкладке: здесь вместо пустой страницы прогон перед ним, а без него форма задачи."""
+    connect(state)
+    runs = [save_run(state, status=RunStatus.DONE, batch_id=batch_id) for batch_id in ('b1', 'b2')]
+    task_id = runs[0].task_id
+    runs[1].task_id = task_id
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task(task_id)
+            assert page.run_id == runs[1].run_id
+            await state.ai.delete_run(runs[1])
+            page._refresh()
+            assert page.run_id == runs[0].run_id
+            await state.ai.delete_run(runs[0])
+            page._refresh()
+        assert (page.is_form_open, page.task_id) == (True, task_id)
+
+
 async def test_runs_of_one_start_are_seen_together(state: GuiState):
     """Из трёх прогонов один ждёт человека: это видно в списке, а повторить можно только неудачные."""
     connect(state)
