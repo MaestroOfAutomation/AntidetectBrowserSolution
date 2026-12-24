@@ -9,6 +9,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - The window, the messages and the guides call the browser ABS. Commands, the API and Python keep `abs`.
 
+### Fixed
+
+- AI automation: after a step back the links and buttons of a page work by their numbers again. Chrome shows such a page
+  from its cache, and each click failed with "Invalid frame in aria-ref selector", so the AI could only click at a place.
+- After `go_back()` and `go_forward()` a script and the AI see the frames of a page again, also those of other sites.
+- Scripts: a page no longer sees that `page.route` is on. Every request carried `Pragma: no-cache`, and the icon of the
+  site was never asked for.
+- `antidetect start --cdp` gives its address to a script at once. Through a pipe it came when the browser was closed.
+- A request to the API with a text that was cut within an emoji, a label of a proxy for example, kept the window of the
+  app from opening, also after a restart. The API now refuses such a text and names the field, and the window opens with
+  a file that has one already.
+- An answer of an AI that was cut within an emoji no longer loses the result of the run.
+- A script that is connected to a profile can give a page a file of 13 MB or more from its memory. The connection broke
+  before.
+- A script that sends a wrong command to the CDP port gets the error of Chrome. It got no answer before and waited.
+- `POST /api/runs/{run_id}/continue` with a wrong body answers 422 with the name of the field in place of 500, and
+  `PATCH /api/profiles/{reference}/sticky` no longer takes a field that it does not know.
+- With a token, a page from another port of the same computer could take over a profile through the CDP port or delete
+  its browser data through the API after you had opened the window of the app in that browser. The cookie now opens only
+  the window and `GET` of the API: a script sends the token in the `X-Token` header or as `token` in the address.
+- A script that goes on with a paused run after the AI has got its money or key waits for the answer of the AI. It heard
+  `paused` with the old reason at once, and the run went on without it.
+- An extension of a browser with access to all sites could read profiles and cookies from the API with a plain request.
+  An extension that opens the app in its own browser still can: only a token helps against it.
+- An exported file of settings, proxies or tasks that PowerShell 5.1 or an old Notepad has saved opens again.
+- A task or a run that does not load is named in the window. It was missing without a word before.
+- One broken byte in the `profiles.pkl` of 1.x no longer keeps the app from starting.
+- A copy of the folder of a profile, made by hand beside it, no longer hides the profile.
+
 ## [5.0.0] - 2026-12-24
 
 ### Added

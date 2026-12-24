@@ -61,8 +61,8 @@ AI_PROVIDER_TITLES: dict[str, str] = {
 }
 TASK_PLACEHOLDER = (
     'What to do, in your words. For example: open tennis.example and book a court on the first '
-    'evening of this week when one is free after 18:00. Use {name} and {email}. Write down the day, '
-    'the time and the number of the booking.'
+    'evening of this week when one is free after 18:00. Use {name} and {email}. Write down the day,'
+    ' the time and the number of the booking.'
 )
 TASKS_TEXT = (
     'Say in your words what to do on a site. The AI does it in one profile or in many at once: it '

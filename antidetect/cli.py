@@ -392,7 +392,7 @@ class Cli:
         if session.cdp_url:
             self.write(f'CDP: {session.cdp_url}')
         try:
-            # stdout of a pipe waits for 8 KB: a script would read the address after the browser.
+            # Trap: stdout of a pipe waits for 8 KB, a script gets the address when Chrome closes.
             sys.stdout.flush()
             # A script takes the first tab of a browser with a CDP port.
             if not arguments.cdp and not arguments.headless:
