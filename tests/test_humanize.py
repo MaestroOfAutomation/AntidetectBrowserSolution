@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
 import pytest
+from patchright._impl._errors import Error as PlaywrightError
 
 from antidetect.humanize import HumanizeOptions, PageHost, PageHumanizer, _to_impl_params
 from antidetect.library import LibraryLaunch
@@ -75,10 +76,15 @@ async def test_mouse_is_heard():
     assert heard.mock_calls == [call.move(1.0, 2.0), call.press(), call.press(), call.scroll()]
 
 
-async def test_place_out_of_wheel_reached():
+LEFT_PAGE = 'Locator.evaluate: Execution context was destroyed, most likely because of a navigation.'
+
+
+@pytest.mark.parametrize('is_redirect', [False, True])
+async def test_click_tries_again(is_redirect: bool):
     """
     Ячейка широкой таблицы и кнопка в прокрученном фрейме ниже окна: колесо крутит только вверх и вниз и
     до них не доходит. Клик кончался по сроку, а без humanize проходил. Теперь их показывает сам браузер.
+    Страница перешла на другой адрес, пока мышь ехала: кнопку ищут на новой, без humanize так и было.
     """
     myuri = pytest.importorskip('myuri')
     events = AsyncMock(_parent=None)
@@ -93,8 +99,8 @@ async def test_place_out_of_wheel_reached():
 
     def click(*_, **options):
         attempts.append(options.get('attempts'))
-        if not events.cell.evaluate.await_count:
-            raise myuri.Missed('<body> intercepts pointer events')
+        if len(attempts) == 1:
+            raise PlaywrightError(LEFT_PAGE) if is_redirect else myuri.Missed('<body> intercepts pointer events')
 
         yield from ()
 
@@ -108,7 +114,8 @@ async def test_place_out_of_wheel_reached():
     )
     await humanizer.run(owner=None, flow=flow)
     assert attempts == [1, None]
-    assert 'scrollIntoView' in events.cell.evaluate.await_args.args[0]
+    is_shown = any('scrollIntoView' in str(step) for step in events.cell.evaluate.await_args_list)
+    assert is_shown is not is_redirect
 
 
 async def test_cancelled_click_releases_button():

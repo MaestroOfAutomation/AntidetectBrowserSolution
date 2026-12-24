@@ -26,7 +26,10 @@ from functools import partial, wraps
 from typing import Any, Protocol
 
 from patchright._impl._api_structures import FloatRect
-from patchright._impl._errors import TimeoutError as PlaywrightTimeoutError
+from patchright._impl._errors import (
+    Error as PlaywrightError,
+    TimeoutError as PlaywrightTimeoutError,
+)
 
 from antidetect.constants import (
     HUMANIZE_CHANNELS,
@@ -38,6 +41,7 @@ from antidetect.constants import (
     HUMANIZE_VIEWPORT_JS,
 )
 from antidetect.focus import front, wait_for_paint
+from antidetect.page_world import is_retried
 
 Flow = Generator[Any, Any, Any]
 HumanizeSetting = bool | dict[str, Any] | None
@@ -395,6 +399,11 @@ class PageHumanizer:
             # Workaround: the wheel of myuri goes up and down only. It does not reach a cell of a
             # wide table and an element that a frame below the window has to scroll to.
             yield target.evaluate(HUMANIZE_NEAREST_JS, timeout=timeout)
+
+        except PlaywrightError as error:
+            # A redirect while the mouse is on its way: 'Execution context was destroyed'.
+            if not is_retried(error):
+                raise
 
         try:
             yield from click()
