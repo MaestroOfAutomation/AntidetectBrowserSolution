@@ -37,6 +37,9 @@ class PasswordMaker:
         while len(letters) < length:
             letters.append(secrets.choice(''.join(groups)))
         secrets.SystemRandom().shuffle(letters)
+        # Excel takes a cell of a .csv that starts with '-' for a formula: '-4i2mA.#2IM6o#'.
+        first: int = next(index for index, letter in enumerate(letters) if letter.isalpha())
+        letters[0], letters[first] = letters[first], letters[0]
 
         return ''.join(letters)
 

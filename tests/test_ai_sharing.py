@@ -285,6 +285,22 @@ def test_list_of_other_person_stays_apart(ann: GuiState, bob: GuiState):
     assert bob.ai.lists.list_names() == ['emails', 'emails 2']
 
 
+def test_lists_with_close_names_do_not_mix(ann: GuiState, bob: GuiState):
+    """У получателя свой emails, чужой становится emails 2, а в задаче есть ещё один emails 2: строки у своих значений."""
+    ann.ai.lists.save(list_name='emails 2', lines=['spare@mail.example'])
+    ann.ai.save_task(make_task(
+        prompt=f'{PROMPT}, the spare one is {{spare}}',
+        source_by_name={
+            'email': ValueSource(kind=ValueKind.LIST, list_name='emails'),
+            'spare': ValueSource(kind=ValueKind.LIST, list_name='emails 2'),
+        },
+    ))
+    bob.ai.lists.save(list_name='emails', lines=['bob@mail.example:pw'])
+    task = take(bob, share(ann, has_values=True))
+    lines = [bob.ai.lists.read(task.source_by_name[name].list_name)[0] for name in ('email', 'spare')]
+    assert lines == ['user0@mail.example:pw0', 'spare@mail.example']
+
+
 def test_own_notes_about_site_stay(ann: GuiState, bob: GuiState):
     """Свои заметки о сайте чужая автоматизация не заменяет."""
     bob.ai.sites.save(host='shop.example', text='My notes')

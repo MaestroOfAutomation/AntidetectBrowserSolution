@@ -176,7 +176,19 @@ def test_owner_of_network(source: str, owner: dict, asn: int | None, network: st
     assert (geo.asn, geo.network) == (asn, network)
 
 
-@pytest.mark.parametrize('odd', [{'timezone': None}, {'timezone': 'Europe/Berlin'}, {'connection': ['AS64500']}])
+@pytest.mark.parametrize('odd', [
+    {'timezone': None},
+    {'timezone': 'Europe/Berlin'},
+    # Chrome с TZ='' показывает сайту пояс компьютера, с TZ='Foo/Bar' никакого.
+    {'timezone': {'id': ''}},
+    {'timezone': {'id': 'Foo/Bar'}},
+    {'connection': ['AS64500']},
+    {'country_code': ''},
+    {'latitude': None, 'longitude': None},
+    {'latitude': 'north'},
+    {'ip': 'unknown'},
+    {'success': False},
+])
 async def test_odd_answer_leads_to_next_source(monkeypatch: pytest.MonkeyPatch, odd: dict):
     """Ответ не той формы не роняет запуск: место говорит следующий источник."""
 
@@ -188,6 +200,27 @@ async def test_odd_answer_leads_to_next_source(monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setattr(GeoLocator, '_fetch_payload', answer)
     geo = await GeoLocator().get_geo(Proxy(scheme='http', host='127.0.0.1', port=1))
     assert (geo.source, geo.ip) == ('ipinfo.io', '198.51.100.7')
+
+
+@pytest.mark.parametrize(('first', 'others', 'ip', 'timezone'), [
+    # Debian 13 не знает старых имён поясов, а Chrome знает: прокси работает и там.
+    ({'timezone': {'id': 'Foo/Bar'}}, {'timezone': 'Foo/Bar'}, '198.51.100.7', 'Foo/Bar'),
+    ({'ip': '2001:db8::7'}, {'timezone': ''}, '2001:db8::7', 'Europe/Berlin'),
+    ({'timezone': {'id': ''}}, {'timezone': ''}, '198.51.100.7', ''),
+])
+async def test_best_of_incomplete_answers(
+    monkeypatch: pytest.MonkeyPatch, first: dict, others: dict, ip: str, timezone: str,
+):
+    """Полного ответа нет ни у кого: остаётся лучший, ответ с поясом нужнее ответа без него."""
+
+    async def answer(_: GeoLocator, client: object, url: str) -> dict:
+        source = next(name for name, source_url in GEO_SOURCE_URL_BY_NAME.items() if source_url == url)
+
+        return generate_answer(source) | (first if source == 'ipwho.is' else others)
+
+    monkeypatch.setattr(GeoLocator, '_fetch_payload', answer)
+    geo = await GeoLocator().get_geo(Proxy(scheme='http', host='127.0.0.1', port=1))
+    assert (geo.ip, geo.timezone) == (ip, timezone)
 
 
 @pytest.mark.parametrize(('has_ipv4', 'source', 'ip'), [

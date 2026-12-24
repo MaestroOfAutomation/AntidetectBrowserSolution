@@ -410,7 +410,7 @@ class ProfileHistory:
                 profile=profile,
                 setup=setup,
             )
-        if plan.screen:
+        if plan.screen and not plan.host_display:
             event.screen_width, event.screen_height = plan.screen
         elif plan.headless_display:
             event.screen_width = plan.headless_display.width

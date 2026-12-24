@@ -251,20 +251,20 @@ without a window.
 </picture>
 </p>
 
-A profile that shows another Mac has the screen of this computer in a window and the screen of that Mac without
-one. One that shows another PC on Windows has the screen of this computer in both. Google Chrome and Chromium
-get a screen of their own without a window. Where the screen changes, use one way for one account. On macOS and
-Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that Google Chrome
+A profile of abs shows sites one screen with a window and without. For a profile that shows another Mac the first
+start chooses it: the screen of this computer in a window, the screen of that Mac without one. **New
+fingerprint…** and **Reset browser data…** let the next start choose again. A window with the screen of that Mac
+is never larger than it, only full screen fills your monitor. Google Chrome and Chromium get a screen of their
+own without a window, use one way for one account there. On macOS and Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that Google Chrome
 and Chromium have no window, so there they always get one.
 
 ### Questions before a start
 
-The app asks before a profile with browser data starts in a way that sites would see as another place or screen
+The app asks before a profile with browser data starts in a way that sites would see as another place
 than the last time:
 
 - with your own IP instead of a proxy;
-- from another country;
-- without a window after a window, or the other way round, when that changes the screen.
+- from another country.
 
 <p>
 <picture>
@@ -428,6 +428,9 @@ exit IP, the model and the cost, and **AI talk** every question to the AI with i
 from a letter, a captcha, a choice that costs money, and before a payment, unless the task itself says to pay. Type
 the answer below, Enter sends it. After the end the same field takes what to do next, in the same browser if it is
 still open. A file that a site gives stays in the folder of the run: **Open the folder** under the steps shows it.
+
+The orange line on a screenshot is the way of the mouse, a ring is a click, and the arrow is where the mouse stands. In
+the window of a profile an orange dot moves with the mouse of the AI. Sites do not see it.
 
 <p>
 <picture>
@@ -633,8 +636,8 @@ IP behind it stays, the provider decides.
 - **Proxy…** on the Profiles page asks the same for the selected profiles.
 - **Create profiles…** makes one profile per selected proxy, or as many as you ask for from one proxy.
   It warns when several of the proxies lead to one exit IP. On abs you choose their system: this
-  computer, Windows, macOS, Linux, or Windows and macOS together. On a Windows PC only Windows is
-  offered: sites see there that a macOS or Linux profile is not what it says.
+  computer, Windows, macOS, Linux, or Windows and macOS together. A Windows PC offers only Windows,
+  and Linux offers no macOS: sites see there that such a profile is not what it says.
 
 ### New IP
 
@@ -685,8 +688,8 @@ formats come from the documentation of the providers, not from tests with their 
 
 ### Start over with a profile
 
-- **Reset browser data…** deletes cookies, logins, visited pages and saved tabs. The next start has a new exit IP
-  where the proxy has another one. Settings, proxy, tags and **History…** stay. In a terminal it is `antidetect reset shop-1`, and `--keep-ip` keeps the IP.
+- **Reset browser data…** deletes cookies, logins, visited pages, saved tabs and what extensions keep, such as a
+  wallet. The next start has a new exit IP where the proxy has another one. Settings, proxy, tags and **History…** stay. In a terminal it is `antidetect reset shop-1`, and `--keep-ip` keeps the IP.
 - **New fingerprint…** draws the device of an abs profile anew. **Also delete cookies and logins** and **Also
   take a new IP** are switches in its dialog: with the old cookies or the old IP, sites can link the two devices.
   **Change fingerprint** remembers both for the next time.
@@ -716,7 +719,7 @@ file has your passwords and keys in plain text: delete it after the import.
 ```bash
 antidetect                                   # GUI, same as: antidetect gui
 antidetect gui --port 8188 --native          # own window, needs: antidetect[native]
-antidetect abs install                       # download abs (Apple silicon, Windows 11)
+antidetect abs install                       # download abs (Apple silicon, Windows 11, Linux x64)
 antidetect browsers                          # which browsers are ready
 antidetect proxies add proxies.txt --tag mobile
 antidetect proxies check                     # exit IP, country, timezone of every proxy
@@ -749,14 +752,21 @@ docker pull ghcr.io/maestroofautomation/antidetect-browser-solution
 docker stop -t 60 antidetect && docker rm antidetect
 ```
 
+An abs that the app downloads inside the container goes away with the container, a new image has the newer one.
+
 `docker stop` closes the browsers first: they write their last cookies. One profile opens in one
 container at a time, a second container on the same volume gets an error with the name of the first.
 In a checkout `docker compose up --build` builds the image and keeps profiles in `./docker-data`.
 
-Browsers run with a window on a virtual display. The image has Google Chrome and Chromium; abs
-has no Linux build yet. The published image is for amd64: on arm64 build it in a checkout.
-Without a GPU Chrome has no WebGL. Without a proxy the clock of the container is UTC: set `TZ` to
-the zone of the server, or give profiles a proxy.
+Each profile has a window on a virtual display of its own, as large as the screen that its sites see. The image
+has abs, Google Chrome and Chromium. The published image is for amd64: on arm64 build it in a checkout, without abs.
+
+Without a GPU Google Chrome and Chromium have no WebGL. abs has the WebGL of its device and draws it on the
+processor, slower than a graphics card. A site that compares the picture or measures the speed can tell that no
+graphics card drew it. New profiles take PCs with graphics inside the processor first. For many profiles on a server
+choose Windows as their system: abs has 194 such PCs for Windows and 60 for Linux.
+
+Without a proxy the clock of the container is UTC: set `TZ` to the zone of the server, or give profiles a proxy.
 
 ## Good to know
 
@@ -765,9 +775,11 @@ the zone of the server, or give profiles a proxy.
 - Google Chrome ignores `--load-extension` since version 137, so the app loads the `extensions` folder in other
   ways. In a profile that also has extensions from the Chrome Web Store, an unpacked one keeps its storage and
   loses its dynamic `declarativeNetRequest` rules at each start. Chromium and abs keep both.
-- Ubuntu since 24.04 and Docker do not let Chromium make its sandbox, and the profile does not start. On Ubuntu
-  take Google Chrome for it, its package has the permission. In a container of your own set
+- Ubuntu since 23.10 and Docker do not let abs and Chromium make their sandbox, and the profile does not start. On
+  Ubuntu allow it for abs [with one file](abs.md#install-on-linux). In a container of your own set
   `ANTIDETECT_NO_SANDBOX=1`, the image of the app has it.
+- A login by NTLM or Kerberos, as some company networks have it, does not work in profiles. Chrome would tell every
+  site that asks for it the name of your computer.
 - On macOS Chrome keeps the system UI language for `Intl`. `navigator.languages` and
   `Accept-Language` follow the proxy.
 - Keep the data folder on a disk of the computer. On a Mac Chrome saves no cookies and no site data on a

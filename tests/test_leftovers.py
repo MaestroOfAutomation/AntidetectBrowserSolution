@@ -8,6 +8,7 @@ import pytest
 from antidetect.launcher import Launcher
 from antidetect.manager import ProfileManager
 from antidetect.structures import Profile
+from tests.conftest import run_program
 
 FRESH_S = 5
 OLD_S = 7200
@@ -68,9 +69,10 @@ def test_copy_with_running_browser_stays(manager: ProfileManager, tmp_path: Path
     """В копии ещё работает браузер: она остаётся, сколько бы ей ни было."""
     copy_path = tmp_path / 'temp' / 'antidetect-check-long'
     make_copy(copy_path, age_s=OLD_S)
-    (copy_path / 'SingletonLock').symlink_to(f'{os.uname().nodename}-{os.getpid()}')
-    os.utime(copy_path, (time.time() - OLD_S,) * 2)
-    manager.leftovers.delete_all()
+    with run_program(f'--user-data-dir={copy_path.resolve()}') as pid:
+        (copy_path / 'SingletonLock').symlink_to(f'{os.uname().nodename}-{pid}')
+        os.utime(copy_path, (time.time() - OLD_S,) * 2)
+        manager.leftovers.delete_all()
     assert copy_path.exists()
 
 

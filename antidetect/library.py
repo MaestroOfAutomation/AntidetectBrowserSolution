@@ -39,11 +39,11 @@ from antidetect.constants import (
     HOST_DEVICE,
     HUMANIZE_MISSING_HINT,
     NEW_TAB_URL,
-    SANDBOX_HINT,
+    PROFILE_FILE,
     STARTUP_SETTING_SCRIPT,
     STARTUP_SETTING_URL,
 )
-from antidetect.device import DeviceCatalog
+from antidetect.device import DeviceCatalog, HostDevice
 from antidetect.dialog import DialogGuard
 from antidetect.display import VirtualDisplay
 from antidetect.driver import DriverPatcher
@@ -145,7 +145,7 @@ class LibraryLaunch:
             self.proxy = ProxyParser().parse_settings(proxy)
         else:
             self.proxy = ProxyParser().parse_optional(proxy)
-        self.headless: HeadlessMode = headless
+        self.headless: HeadlessMode = VirtualDisplay.determine_mode(headless)
         self.browser: BrowserKind | None = None
         if browser:
             self.browser = BrowserKind(browser)
@@ -276,6 +276,22 @@ class LibraryLaunch:
             warnings.warn(
                 f'{len(profile.tabs)} saved tabs of {profile.name} stay closed: since 3.0 the '
                 'library opens them only with restore_tabs=True',
+                stacklevel=5,
+            )
+
+    def _warn_about_broken_files(self, name: str):
+        """
+        Warn that a new profile can have the name of one whose file did not load.
+        """
+        paths: str = ', '.join(
+            str(path)
+            for path in sorted(self.store.broken_paths)
+            if path.name == PROFILE_FILE
+        )
+        if paths:
+            warnings.warn(
+                f'{name} is a new profile, no site knows it. If you had it before, its file is '
+                f'damaged, take an older copy from backups of the data folder: {paths}',
                 stacklevel=5,
             )
 
@@ -429,6 +445,7 @@ class LibraryLaunch:
             if new_pc:
                 changes['device'] = new_pc
         else:
+            self._warn_about_broken_files(reference)
             new_fields: dict = {
                 'name': reference,
                 'browser': ChromeSetup(self.settings).determine_default_browser(),
@@ -485,6 +502,12 @@ class LibraryLaunch:
             browser=ChromeSetup(self.settings).determine_default_browser(),
         )
         profile = profile.model_copy(update=self._generate_changes())
+        if self.seed is None and not HostDevice.has_gpu():
+            seed: int = DeviceCatalog().draw_seed(
+                profile=profile,
+                others=[],
+            )
+            profile = profile.model_copy(update={'seed': seed})
         if not profile.device:
             drawn_pc: str | None = DeviceCatalog().find_drawn_pc(profile)
             profile = profile.model_copy(update={'device': drawn_pc})
@@ -828,6 +851,7 @@ class Antidetect(LibraryLaunch):
             launcher.check_location(
                 proxy=target.proxy,
                 last_geo=target.last_geo,
+                timezone=target.profile.timezone,
             ),
         )
         resolver: IPv4Resolver | None = self.loop_thread.run(
@@ -854,9 +878,6 @@ class Antidetect(LibraryLaunch):
                 keeps_ip=target.keeps_ip,
             )
             browser_proxy = self.loop_thread.run(self.relay.start())
-        if self.headless == 'virtual':
-            self.display = VirtualDisplay()
-            self.loop_thread.run(self.display.start())
 
         plan: LaunchPlan = setup.generate_plan(
             profile=target.profile,
@@ -869,7 +890,11 @@ class Antidetect(LibraryLaunch):
             extension_paths=target.extension_paths,
             proxied_udp=proxied_udp,
             real_focus=self.real_focus,
+            is_virtual=self.headless == 'virtual',
         )
+        if self.headless == 'virtual':
+            self.display = VirtualDisplay(setup.determine_virtual_screen(plan))
+            self.loop_thread.run(self.display.start())
         DriverPatcher().install()
         plan = setup.add_headless_display(plan)
         self._warn_about_browser(setup.list_warnings(plan))
@@ -1128,7 +1153,10 @@ class Antidetect(LibraryLaunch):
                 raise BrowserUnavailableError(CHROMIUM_MISSING_HINT) from error
 
             if setup.is_sandbox_refused(error):
-                raise SyncPlaywrightError(SANDBOX_HINT) from error
+                sandbox_hint: str = setup.determine_sandbox_hint(
+                    self.plan.profile.browser,
+                )
+                raise SyncPlaywrightError(sandbox_hint) from error
 
             identity_problem: str | None = setup.find_identity_problem(error)
             if identity_problem:

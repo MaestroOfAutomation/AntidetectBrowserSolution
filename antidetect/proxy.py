@@ -94,16 +94,8 @@ class ProxyParser:
 
     def _parse_url(self, text: str) -> Proxy:
         """
-        Parse scheme://user:pass@host:port and scheme://host:port:user:pass.
+        Parse scheme://user:pass@host:port.
         """
-        raw_scheme, _, raw_address = text.partition('://')
-        is_known: bool = raw_scheme.lower() in PROXY_SCHEMES
-        if is_known and self._has_login_last(raw_address):
-            return self._parse_plain_form(
-                scheme=self._parse_scheme(raw_scheme),
-                text=raw_address,
-            )
-
         try:
             split = urlsplit(text)
 
@@ -229,31 +221,42 @@ class ProxyParser:
             last_port=last_port,
         )
 
+    def _parse_form(self, text: str) -> Proxy:
+        """
+        Parse a proxy in the form that its text has.
+        """
+        raw_scheme, _, rest = text.partition(':')
+        address: str = rest.removeprefix('//')
+        is_url: bool = '://' in text
+        is_known: bool = raw_scheme.lower() in PROXY_SCHEMES
+        if is_known and (not is_url or self._has_login_last(address)):
+            return self._parse_plain_form(
+                scheme=self._parse_scheme(raw_scheme),
+                text=address,
+            )
+
+        if is_url:
+            return self._parse_url(text)
+
+        is_plain: bool = (
+            '@' not in text
+            or text.startswith('[')
+            or self._has_login_last(text)
+        )
+        if is_plain:
+            return self._parse_plain_form(scheme='http', text=text)
+
+        return self._parse_at_form(text)
+
     @lru_cache(maxsize=4096)
     def parse(self, text: str) -> Proxy:
         """
         Parse one proxy: '1.2.3.4:8080:user:pass' -> Proxy('http', '1.2.3.4', 8080, 'user', 'pass').
         """
-        stripped: str = text.strip()
-        if '://' in stripped:
-            return self._parse_url(stripped)
+        # The store keeps the URL: 'GW.example:80:bob:' has to equal its 'http://bob:@gw.example:80'.
+        proxy: Proxy = self._parse_form(text.strip())
 
-        raw_scheme, _, rest = stripped.partition(':')
-        if raw_scheme.lower() in PROXY_SCHEMES:
-            return self._parse_plain_form(
-                scheme=self._parse_scheme(raw_scheme),
-                text=rest,
-            )
-
-        is_plain: bool = (
-            '@' not in stripped
-            or stripped.startswith('[')
-            or self._has_login_last(stripped)
-        )
-        if is_plain:
-            return self._parse_plain_form(scheme='http', text=stripped)
-
-        return self._parse_at_form(stripped)
+        return self._parse_url(proxy.url)
 
     def parse_settings(self, settings: ProxySettings) -> Proxy:
         """

@@ -21,6 +21,7 @@ from antidetect.constants import (
     BACKUP_README,
     BACKUP_README_FILE,
     BACKUPS_DIR,
+    BROKEN_PROXY_URL,
     BROWSER_DIR,
     CHECKOUT_DATA_PATH,
     CHECKOUT_EXTENSIONS_PATH,
@@ -54,7 +55,7 @@ from antidetect.constants import (
 )
 from antidetect.device import DeviceCatalog
 from antidetect.metal_cache import MetalCache
-from antidetect.proxy import ProxyParser
+from antidetect.proxy import ProxyFormatError, ProxyParser
 from antidetect.structures import (
     FolderVersion,
     OldFingerprint,
@@ -168,6 +169,7 @@ class Store:
         self.version_path: Path = data_path / VERSION_FILE
         self.profile_by_id: dict[str, Profile] = {}
         self.proxy_by_id: dict[str, ProxyEntry] = {}
+        self.broken_paths: set[Path] = set()
         self.settings: Settings = Settings()
         self.parser: ProxyParser = ProxyParser()
         self.catalog: DeviceCatalog = DeviceCatalog()
@@ -273,6 +275,9 @@ class Store:
         try:
             with os.fdopen(descriptor, 'w', encoding='utf-8') as temp_file:
                 temp_file.write(text)
+                temp_file.flush()
+                # Trap: after a power cut NTFS has the new name and only '\0' in the file.
+                os.fsync(temp_file.fileno())
             Store._replace_file(
                 source_path=Path(temp_name),
                 target_path=path,
@@ -289,14 +294,20 @@ class Store:
         """
         return path.with_name(f'{path.stem}{EXTRA_FILE_SUFFIX}')
 
+    @staticmethod
+    def _read_json(path: Path) -> JsonValue:
+        """
+        Read a saved file, one that the user has changed too.
+        """
+        # PowerShell 5.1 and an old Notepad start a file in UTF-8 with '\ufeff'.
+        return json.loads(path.read_text(encoding='utf-8-sig'))
+
     def _read_extra(self, path: Path) -> dict[str, JsonValue]:
         """
         Read the fields of a file that version 2.10 drops, empty when it has none.
         """
         try:
-            return json.loads(
-                self._determine_extra_path(path).read_text(encoding='utf-8'),
-            )
+            return self._read_json(self._determine_extra_path(path))
 
         except (OSError, ValueError):
             return {}
@@ -343,7 +354,7 @@ class Store:
         """
         Read a profile.json.
         """
-        raw_profile: JsonValue = json.loads(profile_path.read_text(encoding='utf-8'))
+        raw_profile: JsonValue = self._read_json(profile_path)
         if not isinstance(raw_profile, dict):
             return raw_profile
 
@@ -365,6 +376,7 @@ class Store:
         )
         if before.last_started_at != profile.last_started_at:
             profile.last_started_headless = False
+            profile.claims_screen = False
         is_renewed: bool = any(
             getattr(before, field_name) != getattr(profile, field_name)
             for field_name in FINGERPRINT_FIELDS
@@ -372,6 +384,7 @@ class Store:
         if is_renewed:
             profile.old_fingerprint = OldFingerprint(
                 **before.model_dump(include=FINGERPRINT_FIELDS),
+                claims_screen=before.claims_screen,
                 replaced_at=before.last_started_at,
             )
 
@@ -385,6 +398,9 @@ class Store:
         extra: dict[str, JsonValue] = self._read_extra(profile_path)
         if extra.get('last_started_at') and self.is_from_2_10(profile):
             self._take_over_from_2_10(profile=profile, extra=extra)
+        # Trap: a 'profile.json' of 4.2 has no 'claims_screen', its last start tells the screen.
+        if profile.claims_screen is None and self.is_fingerprint_seen(profile):
+            profile.claims_screen = profile.last_started_headless
 
         return profile
 
@@ -401,17 +417,18 @@ class Store:
 
             except (OSError, ValueError):
                 logger.exception('Skipping a broken profile file', path=str(profile_path))
+                self.broken_paths.add(profile_path)
                 continue
 
             self.profile_by_id[profile.profile_id] = profile
 
-    @staticmethod
-    def _set_aside(path: Path):
+    def _set_aside(self, path: Path):
         """
         Rename a file that does not parse: proxies.json -> proxies.json.broken-1a2b3c4d.
         """
         broken_path: Path = path.with_name(f'{path.name}.broken-{generate_short_id()}')
         path.rename(broken_path)
+        self.broken_paths.add(broken_path)
         logger.error('Broken file set aside', path=str(broken_path))
 
     @staticmethod
@@ -490,7 +507,7 @@ class Store:
             return
 
         try:
-            raw_entries: list[dict] = json.loads(self.proxies_path.read_text(encoding='utf-8'))
+            raw_entries: list[dict] = self._read_json(self.proxies_path)
             extra_by_id: dict[str, dict] = self._read_extra(self.proxies_path)
             entries: list[ProxyEntry] = [
                 self._parse_entry(
@@ -520,7 +537,7 @@ class Store:
         try:
             raw_settings: dict = self._restore_fields(
                 file_name=SETTINGS_FILE,
-                raw_record=json.loads(self.settings_path.read_text(encoding='utf-8')),
+                raw_record=self._read_json(self.settings_path),
                 extra=self._read_extra(self.settings_path),
             )
             self.settings = self._parse_record(
@@ -718,21 +735,26 @@ class Store:
         """
         Return the Chrome user data folder of a profile.
         """
-        if profile.data_dir:
-            return Path(profile.data_dir)
+        if not profile.data_dir:
+            return self.determine_profile_path(profile) / BROWSER_DIR
 
-        return self.determine_profile_path(profile) / BROWSER_DIR
+        # Trap: a 1.x profile has the whole path '/home/ann/app/user_data/work', and the user can
+        # move the data folder.
+        moved_path: Path = self.data_path / Path(profile.data_dir).name
+
+        # A 1.x profile can have the name of a folder of the app: 'logs', 'profiles'.
+        is_moved: bool = (moved_path / 'Default').is_dir()
+
+        return moved_path if is_moved else Path(profile.data_dir)
 
     @staticmethod
     def is_browser_started(user_data_dir: Path) -> bool:
         """
         Check if a browser has run in the folder of a profile.
         """
-        # Imported cookies bring only 'Local State', a start that failed leaves only 'Preferences'.
-        return (
-            (user_data_dir / 'Local State').exists()
-            and (user_data_dir / 'Default' / 'Preferences').exists()
-        )
+        # Chrome writes this file at every start. 'Local State' and 'Preferences' are there before
+        # the first one: the app writes both, imported cookies bring a 'Local State' too.
+        return (user_data_dir / 'Last Version').exists()
 
     def has_browser_data(self, profile: Profile) -> bool:
         """
@@ -799,7 +821,7 @@ class Store:
         Check if version 2.10 or older wrote a saved profile last.
         """
         profile_file: Path = self.determine_profile_path(profile) / PROFILE_FILE
-        raw_profile: dict = json.loads(profile_file.read_text(encoding='utf-8'))
+        raw_profile: dict = self._read_json(profile_file)
 
         return raw_profile.keys() <= FIELDS_OF_2_10_BY_FILE[PROFILE_FILE]
 
@@ -977,8 +999,11 @@ class Store:
             'last_started_at': utc_now(),
             'last_started_headless': headless,
         }
-        if device_table != self.get_profile(profile_id).device_table:
+        profile: Profile = self.get_profile(profile_id)
+        if device_table != profile.device_table:
             changes['device_table'] = device_table
+        if profile.claims_screen is None:
+            changes['claims_screen'] = headless
         if not has_proxy:
             changes['sticky_exit'] = None
 
@@ -1017,6 +1042,7 @@ class Store:
             'device': self.catalog.find_drawn_pc(renewed),
             'device_table': DEVICE_TABLE,
             'fingerprint_config': kept_config,
+            'claims_screen': None,
         }
 
     def renew_fingerprint(self, profile_id: str, seed: int) -> Profile:
@@ -1034,6 +1060,7 @@ class Store:
                 device=profile.device,
                 device_table=profile.device_table,
                 fingerprint_config=profile.fingerprint_config,
+                claims_screen=profile.claims_screen,
             )
 
         return self.update_profile(profile_id=profile_id, changes=changes)
@@ -1072,6 +1099,7 @@ class Store:
                 changes=changes | {
                     'data_dir': None,
                     'tabs': [],
+                    'claims_screen': None,
                     'old_fingerprint': None,
                 },
             )
@@ -1219,9 +1247,14 @@ class Store:
 
     def parse_proxy(self, entry: ProxyEntry) -> Proxy:
         """
-        Parse the address of a saved proxy.
+        Parse the address of a saved proxy, one that is no address leads nowhere.
         """
-        return self.parser.parse(entry.url)
+        try:
+            return self.parser.parse(entry.url)
+
+        except ProxyFormatError:
+            # Versions before 5.0 saved ':8080', '2001:db8::1' and 'shop.example/list:80' too.
+            return self.parser.parse(BROKEN_PROXY_URL)
 
     def add_pasted(
         self,

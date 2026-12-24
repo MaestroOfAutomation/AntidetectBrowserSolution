@@ -180,6 +180,7 @@ async def test_second_import_brings_changes(old: GuiState, new: GuiState):
     task.prompt = 'Sign up with {email} again'
     old.ai.save_task(task)
     old.ai.sites.save(host='shop.example', text='No cookie window any more')
+    old.ai.sites.notes_by_host['shop.example'].updated_at = utc_now() + timedelta(seconds=1)
     await move(await export(old), new)
     assert [task.prompt for task in new.ai.list_tasks()] == ['Sign up with {email} again']
     assert new.ai.sites.find_text('shop.example') == 'No cookie window any more'
@@ -242,11 +243,19 @@ def change_file(content: bytes, **changes) -> bytes:
     return json.dumps(json.loads(content) | changes).encode()
 
 
+async def test_line_that_is_no_proxy_comes_along(old: GuiState, new: GuiState):
+    """Мусорная строка из списка прокси старого компьютера не мешает перенести остальное."""
+    content = change_file(await export(old), proxies=[{'url': 'http://:8080'}, {'url': 'http://203.0.113.5:8080'}])
+    files = ConfigFiles(new.ai)
+    await files.take(config=files.parse(content), keeps_plans=False)
+    assert {entry.url for entry in new.manager.store.list_proxies()} >= {'http://:8080', 'http://203.0.113.5:8080'}
+
+
 @pytest.mark.parametrize(('changes', 'reason'), [
     ({'kind': 'other'}, 'not a file of Settings'),
     ({'kind': 'abs-automation'}, 'one automation'),
     ({'version': '99.0.0'}, 'from version 99.0.0: update the app'),
-    ({'proxies': [{'url': f'nonsense {SECRET}'}]}, 'damaged'),
+    ({'proxies': [{'label': SECRET}]}, 'damaged'),
     ({'tasks': [{'task_id': '../../x', 'prompt': 'Hi'}]}, 'damaged'),
     ({'settings': {'ai_sources': SECRET}}, 'damaged'),
 ])

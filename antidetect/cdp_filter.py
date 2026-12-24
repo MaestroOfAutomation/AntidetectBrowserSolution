@@ -21,6 +21,7 @@ import asyncio
 import json
 import random
 import re
+import secrets
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -30,6 +31,7 @@ from typing import Any, NamedTuple
 
 from antidetect.constants import (
     CDP_ANSWERED_METHODS,
+    CDP_CLIENT_EVENTS,
     CDP_CONTENT_LIMIT_EVENTS,
     CDP_CONTENT_LIMIT_S,
     CDP_CONTEXT_PARAMETER_BY_METHOD,
@@ -154,6 +156,10 @@ class CdpFilter:
         self.command_id: int = -1_000_000
         self.answer_handler_by_id: dict[int, AnswerHandler | None] = {}
         self.world_handler_by_id: dict[tuple[str, int], AnswerHandler] = {}
+        self.hidden_name_by_event: dict[str, str] = {
+            event_name: secrets.token_hex(8)
+            for event_name in CDP_CLIENT_EVENTS
+        }
         self.command_handler_by_method: dict[
             str,
             Callable[[CdpSession, CdpMessage], None],
@@ -632,10 +638,21 @@ class CdpFilter:
         session.is_console_on = False
         self._answer(session, message)
 
+    def _clean_script(self, source: str) -> str:
+        """
+        Return a script of the client without its traces in the page.
+        """
+        source = source.replace(CDP_HIDE_CARET, 'if (false)')
+        for event_name, hidden_name in self.hidden_name_by_event.items():
+            source = source.replace(event_name, hidden_name)
+
+        return source
+
     def _add_script(self, session: CdpSession, message: CdpMessage):
         """
         Move a script for new documents out of the world of the page.
         """
+        message['params']['source'] = self._clean_script(message['params']['source'])
         world_name: str = message['params'].get('worldName') or CDP_PAGE_WORLD
         message['params']['worldName'] = world_name
         session.script_worlds.add(world_name)
@@ -726,12 +743,11 @@ class CdpFilter:
         params.pop('userGesture', None)
         for source_name in ('expression', 'functionDeclaration'):
             if source_name in params:
-                source: str = params[source_name]
-                params[source_name] = source.replace(CDP_HIDE_CARET, 'if (false)')
+                params[source_name] = self._clean_script(params[source_name])
         # patchright passes the script as an argument of its helper: {'value': '(function inPage…'}.
         for argument in params.get('arguments', []):
             if isinstance(argument.get('value'), str):
-                argument['value'] = argument['value'].replace(CDP_HIDE_CARET, 'if (false)')
+                argument['value'] = self._clean_script(argument['value'])
         parameter: str = CDP_CONTEXT_PARAMETER_BY_METHOD[message['method']]
         unique_id: str | None = params.pop('uniqueContextId', None)
         if unique_id is not None:

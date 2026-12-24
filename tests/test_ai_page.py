@@ -320,6 +320,7 @@ class SnapshotPage:
         self._impl_obj: SnapshotPage = self
         # Вкладку, которая уже закрылась, patchright открывшей не называет.
         self._opener: SnapshotPage | None = opener if opener and not opener.is_gone else None
+        self._antidetect_humanize = SimpleNamespace(host=SimpleNamespace(listener=None))
 
     def is_closed(self) -> bool:
         """Закрыта ли вкладка."""
@@ -600,6 +601,7 @@ async def test_continued_run_takes_its_own_tab(tmp_path: Path):
     session = SimpleNamespace(
         context=FakeContext(own, SnapshotPage(url='https://mail.example/')),
         pages_by_run_id={'r1': [own]},
+        plan=SimpleNamespace(headless=True),
     )
     service = AiService(ProfileManager(tmp_path))
     run = AiRun(

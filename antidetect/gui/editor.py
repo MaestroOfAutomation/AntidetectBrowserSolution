@@ -364,6 +364,11 @@ class ProfileEditor:
         """
         Check if the abs in use can show another Mac or PC than this one for the profile.
         """
+        if self.mapper.device_fields.is_own_linux():
+            return ChromeSetup(self.store.settings).is_identity_native(
+                self._generate_form_profile(),
+            )
+
         if self.mapper.device_fields.is_own_pc():
             return ChromeSetup(self.store.settings).is_pc_replaceable(
                 self._generate_form_profile(),

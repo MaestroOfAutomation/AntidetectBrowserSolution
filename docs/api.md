@@ -7,8 +7,8 @@ Scripts in any language make, open and drive the profiles of the app. It answers
 
 1. [Install the app](../readme.md#install) and start it: `antidetect gui`, or
    `antidetect gui --no-show` without its window, or the [Docker image](app.md#docker).
-2. On a Mac with Apple silicon or on Windows 11 run `antidetect abs install` once. New profiles are then on
-   `abs`, the browser of this project. Without it, and on Linux, they are on your Google Chrome.
+2. Run `antidetect abs install` once, the Docker image has it done. New profiles are then on `abs`, the browser of this
+   project. Without it, and on a Mac with Intel or a Linux with ARM, they are on your Google Chrome.
 3. Install a client: `pip install playwright requests`. Skip `playwright install`, the browser comes
    from the app.
 4. Run this:
@@ -49,7 +49,7 @@ json={'proxy': 'socks5://user:pass@203.0.113.10:1080', 'os': 'windows'}
 The time zone, languages and location then follow the exit IP of the proxy, and the app draws a
 device that no other profile has, as long as there is one: a Mac has from one to about ten other
 models to show, by its chip. After them a model comes again with another version of macOS or another
-Dock. `os` needs `abs`, which runs on a Mac with Apple silicon and on Windows 11. On Windows take `windows`: sites
+Dock. `os` needs `abs`, which runs on a Mac with Apple silicon, on Windows 11 and on Linux x64. On Windows take `windows`: sites
 see through the other two there.
 
 An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: the running app serves a
@@ -197,7 +197,7 @@ ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true
 | Parameter | Meaning |
 |---|---|
 | `start=true` | Open the profile when it is closed. An open one stays as it is. |
-| `headless=true` | Without a window. Good for profiles on `abs`, on Linux for Google Chrome and Chromium too. On macOS and Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that those two have no window. `headless=virtual` opens a window that nobody sees, on Linux with Xvfb. The Docker image does that by itself: leave `headless` out there. |
+| `headless=true` | Without a window. Good for profiles on `abs`, on Linux for Google Chrome and Chromium too. On macOS and Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that those two have no window. `headless=virtual` opens a window that nobody sees, on Linux with Xvfb. A machine without a display, such as the Docker image, does that by itself: leave `headless` out there. |
 | `stop=true` | Close the browser when the script leaves, also after a crash. With `start=true` a browser that was open before stays open. |
 
 Playwright for Node:
@@ -1145,7 +1145,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `proxy_gone` | 500 | The saved proxy of the profile was deleted. Give it another one. |
 | `proxy_ports_taken` | 500 | Every port of the proxy has another profile. |
 | `exit_not_changed` | 500 | The provider gave no other working IP. The profile keeps its old one. |
-| `browser_missing` | 500 | The browser of the profile is not on the computer: run `antidetect abs install` on a Mac with Apple silicon or on Windows 11, install Google Chrome, or give the profile another `browser`. |
+| `browser_missing` | 500 | The browser of the profile is not on the computer: run `antidetect abs install` on a Mac with Apple silicon, Windows 11 or Linux x64, install Google Chrome, or give the profile another `browser`. |
 | `launch_failed` | 500 | The browser did not start. `detail` has its reason. |
 | `disk_error` | 500 | The app could not write or delete its files. |
 

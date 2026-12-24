@@ -205,6 +205,7 @@ def test_password_fits_strict_sites(shortest: int, longest: int, symbols: str):
         assert any(letter.islower() for letter in password)
         assert any(letter.isupper() for letter in password)
         assert any(letter.isdigit() for letter in password)
+        assert password[0].isalpha()
         assert bool(set(password) & set(symbols)) is bool(symbols)
         assert all((letter.isascii() and letter.isalnum()) or letter in symbols for letter in password)
 

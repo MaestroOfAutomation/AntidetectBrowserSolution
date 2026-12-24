@@ -30,6 +30,7 @@ from antidetect.gui.connect import ConnectDialog
 from antidetect.gui.constants import (
     BRAND_MARK,
     BRAND_NAME,
+    BROKEN_FILES_TEXT,
     COOKIE_IMPORT_STOPS_TEXT,
     COPY_SCRIPT,
     DARK_MODE_BY_THEME,
@@ -50,6 +51,7 @@ from antidetect.gui.constants import (
     SHORTCUTS_SCRIPT,
     THEME_TITLE_BY_NAME,
 )
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
@@ -339,6 +341,18 @@ class GuiShell:
                 'Update the app: it ignores settings that it does not know.',
             )
 
+    def _show_broken_files(self):
+        """
+        Say once which files of the data folder did not load.
+        """
+        names: list[str] = sorted(
+            path.relative_to(self.store.data_path).as_posix()
+            for path in self.store.broken_paths
+        )
+        self.store.broken_paths.clear()
+        if names:
+            Toast.error(BROKEN_FILES_TEXT.format(names=Formatter.names(names)))
+
     def _reopen_profiles(self):
         """
         Start the profiles that the update closed.
@@ -547,6 +561,8 @@ class GuiShell:
             ui.timer(0.1, self._show_update_result, once=True)
         if self.state.newer_version:
             ui.timer(0.1, self._show_newer_version, once=True)
+        if self.store.broken_paths:
+            ui.timer(0.1, self._show_broken_files, once=True)
         if self.state.reopen_ids:
             ui.timer(0.5, self._reopen_profiles, once=True)
 

@@ -176,6 +176,16 @@ SCREEN_LINES_LIMIT = 220
 ABOVE_LINES_LIMIT = 30
 BELOW_LINES_LIMIT = 90
 PICTURE_SIDE = 1000
+MOUSE_COLOR = '#ff4d00'
+MOUSE_ARROW: tuple[tuple[int, int], ...] = (
+    (0, 0),
+    (0, 22),
+    (5, 17),
+    (9, 26),
+    (13, 24),
+    (9, 16),
+    (16, 16),
+)
 WINDOW_JS = '[innerWidth, innerHeight, document.documentElement.scrollHeight]'
 # A site can keep its lines in a box with a scroll bar of its own. The number stays the same at the
 # end, when no more lines come.

@@ -17,6 +17,8 @@ from antidetect.gui.constants import (
     CANVAS_HOST_TEXT,
     CANVAS_MAC_TEXT,
     CANVAS_NOISE_TEXT,
+    DELETE_ONE_TEXT,
+    DELETE_TEXT,
     NO_GPU_NOTE,
     REAL_HARDWARE_NOTE,
     RENEW_DELETED_TEXT,
@@ -26,6 +28,7 @@ from antidetect.gui.constants import (
     RENEW_RUNNING_TEXT,
     RENEW_TEXT,
     RENEW_USED_TEXT,
+    RESET_TEXT,
     SEED_OFF_NOTE,
     UNCHECKED_PLACE_NOTE,
 )
@@ -379,6 +382,12 @@ async def test_new_fingerprint_remembers_choice(manager: ProfileManager):
         await user.open('/')
         dialog = await open_dialog(used)
         assert dialog.switches == {'Also delete cookies and logins': True, 'Also take a new IP': False}
+
+
+@pytest.mark.parametrize('text', [RESET_TEXT, RENEW_DELETED_TEXT, DELETE_TEXT, DELETE_ONE_TEXT])
+def test_deletion_names_wallets(text: str):
+    """С папкой браузера пропадают данные расширений, и кошелёк без фразы не вернуть: окно говорит о них до нажатия."""
+    assert 'wallet' in text
 
 
 @needs_posix

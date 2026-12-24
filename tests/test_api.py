@@ -13,7 +13,7 @@ from antidetect import __version__
 from antidetect.ai.service import AiService
 from antidetect.ai.structures import AiRun, AiTask
 from antidetect.browser import BrowserUnavailableError
-from antidetect.constants import HEADLESS_ABS_WARNING
+from antidetect.constants import BROKEN_PROXY_URL, HEADLESS_ABS_WARNING
 from antidetect.gui.api import LocalApi
 from antidetect.gui.api_constants import ERROR_FACT_BY_CODE
 from antidetect.gui.api_structures import (
@@ -642,6 +642,15 @@ def test_proxies_added_in_bulk(client, manager):
     refused = client.post('/api/proxies', json={'proxies': ['bob:s3cret']})
     assert (refused.status_code, refused.json()['code']) == (400, 'bad_proxy')
     assert 's3cret' not in json.dumps([added, client.get('/api/proxies').json(), refused.json()])
+
+
+def test_line_that_is_no_proxy_is_listed(client, manager):
+    """Строка 'bob:s3cret@shop.example/list:80' из старой версии: список прокси открывается, пароля в нём нет."""
+    entry = manager.store.add_proxies(proxies=[manager.store.parser.parse('203.0.113.10:1080')], tags=[])[0]
+    entry.url = 'http://bob:s3cret@shop.example/list:80'
+    answer = client.get('/api/proxies')
+    assert (answer.status_code, answer.json()[0]['address']) == (200, BROKEN_PROXY_URL)
+    assert 's3cret' not in answer.text
 
 
 def test_proxy_lifecycle(client, manager):

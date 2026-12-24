@@ -125,8 +125,6 @@ class StartRisk(StrEnum):
     """
     OWN_IP = 'own_ip'
     COUNTRY = 'country'
-    NO_WINDOW = 'no_window'
-    WINDOW = 'window'
 
 
 class StartChange(NamedTuple):

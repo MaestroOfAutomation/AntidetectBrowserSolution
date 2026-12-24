@@ -17,7 +17,7 @@ from antidetect.abs_install import AbsInstallError
 from antidetect.ai.actions import ActionError
 from antidetect.ai.agent import RefusedError
 from antidetect.ai.catalog import ModelCatalog
-from antidetect.ai.constants import BROKEN_OFF_TEXT, TASK_FILE
+from antidetect.ai.constants import BROKEN_OFF_TEXT, TALK_FILE, TASK_FILE
 from antidetect.ai.five_sim import FiveSimClient, FiveSimError
 from antidetect.ai.model import ModelError
 from antidetect.ai.path import PathBook
@@ -195,6 +195,30 @@ def test_history_survives_a_restart(state: GuiState):
     assert reloaded.run_by_id[run.run_id].status is RunStatus.STOPPED
     assert reloaded.task_by_id[run.task_id].notes == 'The code comes in a minute'
     assert not reloaded.count_busy()
+
+
+@pytest.mark.parametrize('file_name', ['ai/t1/task.json', 'ai/t1/r1/run.json'])
+def test_file_cut_inside_letter_is_left_out(tmp_path: Path, file_name: str):
+    """Питание пропало во время записи, файл кончился половиной русской буквы: приложение запускается без этой записи."""
+    path = tmp_path / file_name
+    path.parent.mkdir(parents=True)
+    path.write_bytes('{"prompt": "Войди'.encode()[:-1])
+    service = AiService(ProfileManager(tmp_path))
+    assert (service.task_by_id, service.run_by_id, service.lost_runs) == ({}, {}, [])
+
+
+def test_talk_cut_inside_letter_opens(state: GuiState):
+    """
+    Приложение убили во время записи разговора с моделью: целые строки видны, половины последней нет.
+
+    U+2028 из текста страницы строку не делит.
+    """
+    run = save_run(state, status=RunStatus.STOPPED)
+    entry = TalkEntry(kind=TalkKind.STEP, question='Цена\u2028100', answer='Вход')
+    lines = '\n'.join([entry.model_dump_json()] * 2)
+    talk_path = state.ai.get_run_folder(run) / TALK_FILE
+    talk_path.write_bytes(lines[:lines.rindex('Вход') + 1].encode()[:-1])
+    assert state.ai.read_talk(run) == [entry]
 
 
 def test_fields_of_newer_version_survive(tmp_path: Path):

@@ -202,6 +202,33 @@ def test_grant_of_nothing_and_of_unknown(bundle_text: str, names: list[str], exp
     assert grant_permissions(bundle_text, names) == expected
 
 
+def test_page_hears_no_event_of_driver(bundle_text: str):
+    """События DOM из любого мира слышит и страница: драйвер их не шлёт, а слушатели после замены корня ставит заново."""
+    methods = cut_driver(bundle_text, 'markTargetElements(markedElements) {', '_setupHitTargetInterceptors() {')
+    heard = run_node(f"""
+        const heard = [];
+        const node = {{ dispatchEvent: event => heard.push(event.type), addEventListener: () => {{}} }};
+        let notice;
+        globalThis.MutationObserver = class {{ constructor(callback) {{ notice = callback; }} observe() {{}} }};
+        const injected = eval('new (class {{ {methods} }})()');
+        Object.assign(injected, {{ window: node, document: {{ ...node, documentElement: node }} }});
+        injected.onGlobalListenersRemoved = [() => heard.push('listeners')];
+        injected.markTargetElements(new Set([node]));
+        injected._setupGlobalListenersRemovalDetection();
+        notice([{{ addedNodes: [{{}}] }}]);
+        notice([{{ addedNodes: [node] }}]);
+        console.log(JSON.stringify(heard));
+    """)
+    assert heard == ['listeners']
+
+
+def test_driver_sends_no_named_event(bundle_text: str):
+    """Канарейка: в тексте, который уходит в страницу, нет события с именем Playwright, и в новом patchright тоже."""
+    pattern = r"""new CustomEvent\(\\?["']__playwright"""
+    assert re.search(pattern, bundle_text)
+    assert not re.search(pattern, DriverPatcher.patch_bundle(bundle_text))
+
+
 def test_installed_driver_leaves_inject_route_inert(bundle_text: str):
     """Канарейка: драйвер не наполняет список скриптов для документов, поэтому route ничего в них не кладёт."""
     assert DriverPatcher.is_inject_route_inert(bundle_text)

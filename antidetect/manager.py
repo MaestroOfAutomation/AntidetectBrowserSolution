@@ -34,6 +34,7 @@ from antidetect.constants import (
 )
 from antidetect.cookie_files import CookieFileParser
 from antidetect.cookie_jar import CookieJar, CookiesLockedError, SiteFilter
+from antidetect.display import VirtualDisplay
 from antidetect.exit_renewal import ExitRenewal
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.history import ProfileHistory
@@ -766,6 +767,7 @@ class ProfileManager:
         )
         proxy, last_geo = self.determine_proxy(profile)
         launcher: Launcher = Launcher(self.store.settings)
+        headless = VirtualDisplay.determine_mode(headless)
         browser_path: Path = self.store.determine_browser_path(profile)
         await asyncio.to_thread(self.leftovers.delete_cookies_copy, profile)
         try:
@@ -777,9 +779,6 @@ class ProfileManager:
                 headless=headless,
                 cdp=cdp,
                 extension_paths=self.store.list_extension_paths(profile),
-                # Clients of the CDP port drive these tabs, and only the actions of patchright take
-                # turns: the tabs stay focused and visible for them.
-                real_focus=False,
                 waits_for_person=headless is False,
                 known_geo=known_geo,
                 keeps_ip=self.sticky.keeps_ip(profile),

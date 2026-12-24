@@ -138,10 +138,12 @@ def test_device_picker_hides_retired_devices():
     [
         ('win32', '', ['', 'windows']),
         ('win32', 'macos', ['', 'windows', 'macos']),
+        ('linux', '', ['', 'windows', 'linux']),
+        ('linux', 'macos', ['', 'windows', 'macos', 'linux']),
         ('darwin', '', ['', 'windows', 'macos', 'linux', 'mix']),
     ],
 )
 def test_visible_systems_not_offered(monkeypatch: pytest.MonkeyPatch, system: str, current: str, names: list[str]):
-    """На Windows сайты сразу видят чужую macOS и Linux: их не предлагаем, но выбранную раньше показываем."""
+    """На Windows сайты сразу видят чужую macOS и Linux, на Linux чужую macOS: их не предлагаем, но выбранную раньше показываем."""
     monkeypatch.setattr(sys, 'platform', system)
     assert list(DeviceFields.list_system_titles(titles=NEW_SYSTEM_TITLE_BY_NAME, current=current)) == names

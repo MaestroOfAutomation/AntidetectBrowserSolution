@@ -51,6 +51,7 @@ from antidetect.ai.structures import (
     EntryKind,
     LearnedNotes,
     ModelReply,
+    MouseTrail,
     PageElement,
     PageView,
     ResultNames,
@@ -428,6 +429,7 @@ class Agent:
         Run the actions of a turn until one fails or the page is another one, return the good ones.
         """
         good_actions: list[AgentAction] = []
+        first_entry: RunEntry | None = None
         seen: str = turn.seen
         for index, action in enumerate(turn.actions):
             if action.do in FINAL_ACTIONS:
@@ -461,6 +463,7 @@ class Agent:
                 self.last_picture_name = picture_name
             else:
                 self.add_entry(entry)
+                first_entry = first_entry or entry
             seen = ''
             picture_name = None
             try:
@@ -473,13 +476,36 @@ class Agent:
                 entry.outcome = f'did not work: {str(error).splitlines()[0][:600]}'
                 if action.do is ActionKind.ASK:
                     self.run.entries.append(entry)
+                self._draw_mouse(entry=first_entry, number=index + 1)
                 self.on_change()
                 break
 
             good_actions.append(action)
+            self._draw_mouse(entry=first_entry, number=index + 1)
             self.on_change()
 
         return good_actions
+
+    def _write_picture(self, picture: PagePicture, name: str):
+        """
+        Write a screenshot with the way of the mouse over it.
+        """
+        trail: MouseTrail = self.reader.mouse.trail
+        (self.run_folder / name).write_bytes(picture.generate_page(trail))
+        trail.is_drawn = True
+
+    def _draw_mouse(self, entry: RunEntry | None, number: int):
+        """
+        Draw what the mouse has done in a turn on its screenshot.
+        """
+        if not entry or not entry.picture or self.reader.mouse.trail.is_drawn:
+            return
+
+        # Chrome shows the old file again for an address that it knows.
+        old_name: str = entry.picture
+        entry.picture = f'{old_name.partition(".")[0]}.{number}.jpg'
+        self._write_picture(picture=self.last_picture, name=entry.picture)
+        (self.run_folder / old_name).unlink(missing_ok=True)
 
     def _save_picture(self, picture: PagePicture | None) -> str | None:
         """
@@ -490,7 +516,7 @@ class Agent:
 
         name: str = f'{len(self.run.entries):03}.jpg'
         self.run_folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        (self.run_folder / name).write_bytes(picture.generate_page())
+        self._write_picture(picture=picture, name=name)
 
         return name
 

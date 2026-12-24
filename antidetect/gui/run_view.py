@@ -326,7 +326,9 @@ class RunView:
             (RunPictures.generate_url(run=self.run, name=picture), text)
             for picture, text in text_by_picture.items()
         ]
-        PictureDialog(pictures).show(list(text_by_picture).index(name))
+        # A step gives its screenshot another name after each action: 004.jpg -> 004.1.jpg.
+        steps: list[str] = [picture.partition('.')[0] for picture in text_by_picture]
+        PictureDialog(pictures).show(steps.index(name.partition('.')[0]))
 
     def _add_seen(self, entry: RunEntry):
         """

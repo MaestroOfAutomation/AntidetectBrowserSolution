@@ -19,7 +19,7 @@ OLD_FILE = 'Default/Cookies'
 NEW_FILE = 'Default/Network/Cookies'
 TABLES = """
 CREATE TABLE meta(key LONGVARCHAR NOT NULL UNIQUE PRIMARY KEY, value LONGVARCHAR);
-CREATE TABLE cookies(host_key TEXT, name TEXT, value TEXT, has_expires INTEGER, expires_utc INTEGER, last_update_utc INTEGER, fields TEXT);
+CREATE TABLE cookies(host_key TEXT, name TEXT, value TEXT, has_expires INTEGER, expires_utc INTEGER, last_update_utc INTEGER, creation_utc INTEGER, last_access_utc INTEGER, fields TEXT);
 """
 
 
@@ -35,7 +35,7 @@ def write_cookies(path: Path, cookies: list[dict], version: int = 24, changed_na
         connection.executescript(TABLES)
         connection.execute("INSERT INTO meta VALUES ('version', ?)", (version,))
         connection.executemany(
-            'INSERT INTO cookies VALUES (?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO cookies VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 (
                     cookie['domain'],
@@ -44,6 +44,8 @@ def write_cookies(path: Path, cookies: list[dict], version: int = 24, changed_na
                     cookie['expires'] > 0,
                     int(cookie['expires'] * 1_000_000) + CHROME_EPOCH_OFFSET_US if cookie['expires'] > 0 else 0,
                     now_us if cookie['name'] in changed_names else 1,
+                    now_us if cookie['name'] in changed_names else 1,
+                    0 if cookie['name'] in changed_names else 2,
                     json.dumps(cookie),
                 )
                 for cookie in cookies

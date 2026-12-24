@@ -85,12 +85,13 @@ class LegacyConverter:
 
     def _load_state(self) -> LegacyState:
         """
-        Load the names converted on earlier starts.
+        Load the names converted on earlier starts, none from a broken file.
         """
-        if not self.state_path.exists():
-            return LegacyState()
+        try:
+            return LegacyState.model_validate_json(self.state_path.read_bytes())
 
-        return LegacyState.model_validate_json(self.state_path.read_text(encoding='utf-8'))
+        except (FileNotFoundError, ValueError):
+            return LegacyState()
 
     def _load_legacy_profiles(self) -> dict[str, object]:
         """

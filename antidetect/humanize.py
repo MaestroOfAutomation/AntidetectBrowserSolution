@@ -23,7 +23,7 @@ import inspect
 import time
 from collections.abc import Callable, Coroutine, Generator
 from functools import wraps
-from typing import Any
+from typing import Any, Protocol
 
 from patchright._impl._api_structures import FloatRect
 from patchright._impl._errors import TimeoutError as PlaywrightTimeoutError
@@ -65,6 +65,27 @@ SELECTOR_METHODS: tuple[str, ...] = (
     'type',
     'press',
 )
+
+
+class MouseListener(Protocol):
+    """
+    Who hears what the mouse of a page does.
+    """
+
+    def move(self, x: float, y: float):
+        """
+        Hear of a move to a place of the window.
+        """
+
+    def press(self):
+        """
+        Hear of a press of a button.
+        """
+
+    def scroll(self):
+        """
+        Hear of a turn of the wheel.
+        """
 
 
 class HumanizeOptions:
@@ -129,6 +150,7 @@ class PageHost:
         self.keyboard: Any = self.page.keyboard
         self.timeout: float | None = None
         self.pending: list[asyncio.Future] = []
+        self.listener: MouseListener | None = None
 
     async def drain(self):
         """
@@ -143,6 +165,8 @@ class PageHost:
         """
         Send a move without waiting for its answer.
         """
+        if self.listener:
+            self.listener.move(x, y)
         self.pending.append(asyncio.ensure_future(self.mouse.move(x, y)))
         if len(self.pending) >= HUMANIZE_MAX_PENDING_MOVES:
             await self.drain()
@@ -152,6 +176,8 @@ class PageHost:
         Press and release, holding the button hold_ms.
         """
         await self.drain()
+        if self.listener:
+            self.listener.press()
         await self.mouse.down(button=button, clickCount=click_count)
         await asyncio.sleep(hold_ms / 1000)
         await self.mouse.up(button=button, clickCount=click_count)
@@ -161,6 +187,8 @@ class PageHost:
         Press a mouse button where the cursor is.
         """
         await self.drain()
+        if self.listener:
+            self.listener.press()
         await self.mouse.down(button=button)
 
     async def up(self, button: str):
@@ -175,6 +203,8 @@ class PageHost:
         Turn the wheel by dx and dy pixels.
         """
         await self.drain()
+        if self.listener:
+            self.listener.scroll()
         await self.mouse.wheel(deltaX=dx, deltaY=dy)
 
     async def key_down(self, key: str):
@@ -665,6 +695,14 @@ def _to_impl_params(params: dict[str, Any]) -> dict[str, Any]:
         impl_params[head + ''.join(word.title() for word in rest)] = value
 
     return impl_params
+
+
+def listen_to_mouse(page: Any, listener: MouseListener | None):
+    """
+    Send a listener what humanize does with the mouse of a page, None ends it.
+    """
+    humanizer: PageHumanizer = getattr(page, PAGE_ATTRIBUTE)
+    humanizer.host.listener = listener
 
 
 def attach_humanize(context: Any, setting: HumanizeSetting, os: str, seed: int):

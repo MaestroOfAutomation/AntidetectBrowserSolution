@@ -447,11 +447,15 @@ class TaskSharing:
         if shared.rules and shared.rules != own_rules:
             task.notes = f'{shared.rules}\n{task.notes}'.strip()
         task.text_by_name_by_profile = self._get_new_rows(shared.task)
-        for list_name, lines in shared.lines_by_list.items():
-            new_name: str = self._take_list(list_name=list_name, lines=lines)
-            for value_source in task.source_by_name.values():
-                if value_source.list_name == list_name:
-                    value_source.list_name = new_name
+        name_by_name: dict[str, str] = {
+            list_name: self._take_list(list_name=list_name, lines=lines)
+            for list_name, lines in shared.lines_by_list.items()
+        }
+        for value_source in task.source_by_name.values():
+            value_source.list_name = name_by_name.get(
+                value_source.list_name,
+                value_source.list_name,
+            )
         self.sites.take([
             notes
             for notes in shared.site_notes

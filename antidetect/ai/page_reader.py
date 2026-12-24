@@ -27,6 +27,7 @@ from antidetect.ai.constants import (
     TEXT_LENGTH,
     VALUE_LENGTH,
 )
+from antidetect.ai.mouse_watch import MouseWatch
 from antidetect.ai.picture import PagePicture
 from antidetect.ai.site_watch import SiteWatch
 from antidetect.ai.snapshot import SnapshotParser
@@ -46,6 +47,7 @@ class PageReader:
         self.opened_page: Page | None = None
         self.book: ValueBook = book
         self.watch: SiteWatch = SiteWatch(context=context, is_own=self._is_own)
+        self.mouse: MouseWatch = MouseWatch(context)
         self.elements: list[PageElement] = []
         self.secret_boxes: list[Box] = []
         self.password_refs: set[str] = set()
@@ -416,7 +418,9 @@ class PageReader:
         Take a screenshot over CDP: page.screenshot() changes the styles of the fields for a moment.
         """
         metrics: dict = await session.send('Page.getLayoutMetrics')
-        answer: dict = await session.send('Page.captureScreenshot', {'format': 'png'})
+        async with self.mouse.hide():
+            answer: dict = await session.send('Page.captureScreenshot', {'format': 'png'})
+        self.mouse.start_trail()
         viewport: dict = metrics['cssVisualViewport']
 
         return PagePicture(
@@ -472,6 +476,7 @@ class PageReader:
             text = 'The page did not open. Try http:// or another address, or ask the person.'
             return PageView(url=page.url, text=text, elements=[]), None
 
+        await self.mouse.follow(page)
         secret_boxes: list[Box] = self.secret_boxes
         elements = await asyncio.gather(
             *(

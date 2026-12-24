@@ -189,7 +189,7 @@ class AiService:
         """
         for path in sorted(self.folder.glob(f'*/{TASK_FILE}')):
             try:
-                task: AiTask = AiTask.model_validate_json(path.read_text(encoding='utf-8'))
+                task: AiTask = AiTask.model_validate_json(path.read_bytes())
 
             except (OSError, ValidationError):
                 logger.exception('Task not loaded', path=str(path))
@@ -198,7 +198,7 @@ class AiService:
             self.task_by_id[task.task_id] = task
         for path in sorted(self.folder.glob(f'*/*/{RUN_FILE}')):
             try:
-                run: AiRun = AiRun.model_validate_json(path.read_text(encoding='utf-8'))
+                run: AiRun = AiRun.model_validate_json(path.read_bytes())
 
             except (OSError, ValidationError):
                 logger.exception('Run not loaded', path=str(path))
@@ -817,6 +817,8 @@ class AiService:
             book=book,
         )
         reader.own_pages = pages
+        # Nobody sees the window of Chrome in Xvfb.
+        reader.mouse.is_shown = not (session.plan.headless or session.display)
         session.pages_by_run_id[run.run_id] = pages
 
         return reader
@@ -1194,6 +1196,7 @@ class AiService:
                 del self.agent_by_run_id[run.run_id]
                 if phone:
                     await phone.give_back()
+                await reader.mouse.leave()
 
             await self._learn(run=run, agent=agent, is_new=not is_continued)
 
@@ -1802,7 +1805,8 @@ class AiService:
             return []
 
         talk: list[TalkEntry] = []
-        for line in path.read_text(encoding='utf-8').splitlines():
+        # Trap: splitlines() cuts at a U+2028 in the text of a page too, bytes only at '\n'.
+        for line in path.read_bytes().splitlines():
             try:
                 talk.append(TalkEntry.model_validate_json(line))
 

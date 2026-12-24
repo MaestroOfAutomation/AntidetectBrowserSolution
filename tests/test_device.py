@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable
+from fnmatch import fnmatch
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ from antidetect.constants import (
     DEVICE_MEMORY_CHOICES,
     DEVICE_PRESETS_BY_PLATFORM,
     DEVICE_TABLE,
+    DISCRETE_GPU_PATTERN,
     HARDWARE_CONCURRENCY_CHOICES,
 )
 from antidetect.device import DeviceCatalog, HostDevice
@@ -254,8 +256,9 @@ def test_media_names_follow_platform(device: str | None):
     assert all(name.isascii() for kind in names.values() for name in kind)
 
 
-def test_scale_only_without_window():
-    """Масштаб экрана уходит в abs только без окна: в окне он размыл бы текст. Свой экран профиля масштаба не получает."""
+def test_scale_only_without_window(monkeypatch: pytest.MonkeyPatch):
+    """Масштаб экрана уходит в abs на Маке только без окна: в окне он размыл бы текст. Свой экран профиля масштаба не получает."""
+    monkeypatch.setattr(sys, 'platform', 'darwin')
     catalog = DeviceCatalog()
     platform = FingerprintPlatform.WINDOWS
     profile = Profile(name='Shop', seed=4001)
@@ -355,6 +358,58 @@ def draw_profiles(catalog: DeviceCatalog, count: int, others: tuple[Profile, ...
         profiles.append(draft.model_copy(update={'seed': seed}))
 
     return profiles
+
+
+@pytest.mark.parametrize(
+    ('system', 'paths', 'has_gpu'),
+    [
+        ('linux', [], False),
+        ('linux', ['/dev/dri/renderD128'], True),
+        ('linux', ['/dev/nvidia0'], True),
+        ('linux', ['/dev/dri/card0', '/dev/nvidiactl'], False),
+        ('darwin', [], True),
+    ],
+)
+def test_gpu_of_linux(monkeypatch: pytest.MonkeyPatch, system: str, paths: list[str], has_gpu: bool):
+    """У виртуальной машины есть card0 без ускорения, рисует только renderD, а в контейнере NVIDIA только nvidia0."""
+    monkeypatch.setattr(sys, 'platform', system)
+    monkeypatch.setattr(Path, 'glob', lambda folder, pattern: (path for path in paths if fnmatch(path, f'{folder}/{pattern}')))
+    assert HostDevice.has_gpu.__wrapped__() is has_gpu
+
+
+@pytest.mark.parametrize('platform', [FingerprintPlatform.WINDOWS, FingerprintPlatform.LINUX])
+@pytest.mark.parametrize(('has_gpu', 'names'), [(False, set()), (True, {'GeForce'})])
+def test_server_claims_built_in_graphics(
+    linux_server: None,
+    monkeypatch: pytest.MonkeyPatch,
+    steady_seeds: None,
+    platform: FingerprintPlatform,
+    has_gpu: bool,
+    names: set[str],
+):
+    """Без видеокарты кадр рисуется в сотни раз дольше, чем на GeForce: новые профили берут встроенную графику."""
+    monkeypatch.setattr(HostDevice, 'has_gpu', lambda: has_gpu)
+    catalog = DeviceCatalog()
+    profiles = draw_profiles(catalog, 40, fingerprint_platform=platform)
+    renderers = [catalog.determine_device(profile=profile, platform=platform).gpu_renderer for profile in profiles]
+    assert {'GeForce' for renderer in renderers if 'GeForce' in renderer} == names
+    assert len({catalog.determine_traits(profile).hardware for profile in profiles}) == 40
+
+
+@pytest.mark.parametrize(
+    ('name', 'is_discrete'),
+    [
+        ('NVIDIA GeForce RTX 3050 Laptop GPU', True),
+        ('AMD Radeon RX 7600', True),
+        ('Intel(R) Arc(TM) B580 Graphics', True),
+        ('Intel(R) Arc(TM) 140V GPU (16GB)', False),
+        ('AMD Radeon(TM) 890M Graphics', False),
+        ('Mesa Intel(R) Arc(tm) Graphics (MTL)', False),
+    ],
+)
+def test_discrete_card_by_name(name: str, is_discrete: bool):
+    """Своя видеокарта и графика внутри процессора различаются только именем."""
+    assert bool(DISCRETE_GPU_PATTERN.search(name)) is is_discrete
 
 
 @pytest.mark.parametrize('others', [(), (Profile(name='Mail', browser=BrowserKind.CHROME),)])
@@ -481,6 +536,15 @@ def test_mac_media_names_by_model(host_mac: Callable, device: str, microphone: s
     assert (media_devices['audioinput'], media_devices['videoinput']) == ([microphone], [camera])
 
 
+@pytest.mark.skipif(sys.platform != 'darwin', reason='CoreGraphics есть только на macOS')
+def test_display_of_this_mac_is_read():
+    """Размер главного монитора один в обоих чтениях, масштаб и частота такие, какие бывают."""
+    display = HostDevice.find_host_display()
+    assert f'{display.width}x{display.height}' == HostDevice.determine_main_display()
+    assert 1 <= display.scale <= 3
+    assert 24 <= display.refresh_rate <= 360
+
+
 @pytest.mark.skipif(sys.platform != 'darwin', reason='sysctl, ioreg и sw_vers есть только на macOS')
 @pytest.mark.parametrize('name', ['find_apple_chip', 'find_mac_model', 'determine_macos_version'])
 def test_mac_read_from_cron_script(monkeypatch: pytest.MonkeyPatch, name: str):
@@ -514,3 +578,16 @@ def test_mac_model_read_from_ioreg(monkeypatch: pytest.MonkeyPatch, product: str
     )
     assert HostDevice.find_mac_model() == model
     HostDevice.find_mac_model.cache_clear()
+
+
+def test_linux_server_draws_devices(linux_server: None):
+    """На Linux seed нового профиля выбирает ПК, которого другие профили не показывают, host показывает сам сервер."""
+    catalog = DeviceCatalog()
+    profiles: list[Profile] = []
+    for number in range(8):
+        draft = Profile(name=f'Shop {number}', browser=BrowserKind.ABS)
+        profiles.append(draft.model_copy(update={'seed': catalog.draw_seed(profile=draft, others=profiles)}))
+    shown = [catalog.determine_traits(profile).hardware for profile in profiles]
+    assert len(set(shown)) == len(profiles)
+    own = catalog.determine_traits(Profile(name='Own', browser=BrowserKind.ABS, device='host'))
+    assert own.hardware == catalog.determine_host_hardware()

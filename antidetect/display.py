@@ -1,12 +1,11 @@
 import asyncio
+import os
 import platform
 import random
 import shutil
 import subprocess
 import sys
 import threading
-from pathlib import Path
-from time import monotonic
 from typing import ClassVar
 
 from loguru import logger
@@ -23,6 +22,8 @@ from antidetect.constants import (
     CLIENT_HINTS_PATH,
     CLIENT_HINTS_SCRIPT,
     CLIENT_HINTS_URL,
+    DISPLAY_ENVS,
+    DISPLAY_NUMBERS,
     MAC_DOCK_WEIGHTS,
     MAC_EXTERNAL_DISPLAYS,
     MAC_WINDOW_OFFSET,
@@ -31,7 +32,12 @@ from antidetect.constants import (
 )
 from antidetect.device import HostDevice
 from antidetect.store import Store
-from antidetect.structures import ClientHints, DisplayShare, HeadlessDisplay
+from antidetect.structures import (
+    ClientHints,
+    DisplayShare,
+    HeadlessDisplay,
+    HeadlessMode,
+)
 
 
 class VirtualDisplayError(RuntimeError):
@@ -45,20 +51,23 @@ class VirtualDisplay:
     Xvfb screen for a browser window on a Linux machine without a display.
     """
 
-    def __init__(self):
+    def __init__(self, screen: str):
+        self.screen: str = screen
         self.process: subprocess.Popen | None = None
         self.name: str | None = None
         self.start_timeout_s: float = 10.0
+        self.attempts: int = 10
 
     @staticmethod
-    def is_free(number: int) -> bool:
+    def determine_mode(headless: HeadlessMode) -> HeadlessMode:
         """
-        Check if no X server holds the display number.
+        Return 'virtual' for a window on a Linux machine without a display.
         """
-        lock_path: Path = Path(f'/tmp/.X{number}-lock')
-        socket_path: Path = Path(f'/tmp/.X11-unix/X{number}')
+        has_display: bool = any(os.environ.get(name) for name in DISPLAY_ENVS)
+        if headless is False and sys.platform == 'linux' and not has_display:
+            return 'virtual'
 
-        return not lock_path.exists() and not socket_path.exists()
+        return headless
 
     def stop(self):
         """
@@ -69,11 +78,49 @@ class VirtualDisplay:
 
         self.process.terminate()
         try:
-            self.process.wait(timeout=5)
+            self.process.wait(timeout=5.0)
 
         except subprocess.TimeoutExpired:
             self.process.kill()
+            self.process.wait()
+        self.process.stdout.close()
         self.process = None
+
+    async def _start_server(self, executable: str, number: int) -> bool:
+        """
+        Start Xvfb on a display number, False when another server has it.
+        """
+        self.process = subprocess.Popen(
+            [
+                executable, f':{number}',
+                # Xvfb writes its number, '100\n', when it is ready.
+                '-displayfd', '1',
+                '-screen', '0', self.screen,
+                '-nolisten', 'tcp',
+                # Workaround: without '-terminate' Xvfb lives on after SIGKILL of the script.
+                '-terminate',
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            # Trap: Ctrl+C of a terminal goes to the whole group, and Chrome without its display
+            # loses the last cookies.
+            start_new_session=True,
+        )
+        try:
+            ready_line: str = await asyncio.wait_for(
+                asyncio.to_thread(self.process.stdout.readline),
+                timeout=self.start_timeout_s,
+            )
+
+        except TimeoutError as error:
+            self.stop()
+            raise VirtualDisplayError('Xvfb did not start') from error
+
+        if not ready_line:
+            self.stop()
+
+        return bool(ready_line)
 
     async def start(self) -> str:
         """
@@ -82,34 +129,20 @@ class VirtualDisplay:
         executable: str | None = shutil.which('Xvfb')
         if sys.platform != 'linux' or not executable:
             raise VirtualDisplayError(
-                'headless="virtual" needs Linux with Xvfb (apt install xvfb), '
+                'A window without a display needs Linux with Xvfb (apt install xvfb), '
                 'use headless=True elsewhere',
             )
 
-        number: int = next(
-            number
-            for number in range(100, 200)
-            if self.is_free(number)
-        )
-        self.process = subprocess.Popen(
-            [executable, f':{number}', '-screen', '0', '1920x1080x24', '-nolisten', 'tcp'],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        socket_path: Path = Path(f'/tmp/.X11-unix/X{number}')
-        started_at: float = monotonic()
-        while not socket_path.exists():
-            is_late: bool = monotonic() - started_at > self.start_timeout_s
-            if self.process.poll() is not None or is_late:
-                self.stop()
-                raise VirtualDisplayError(f'Xvfb did not start on :{number}')
+        # Trap: scripts that start at once find the same number free, one server gets it.
+        numbers: list[int] = random.sample(DISPLAY_NUMBERS, k=self.attempts)
+        for number in numbers:
+            if await self._start_server(executable=executable, number=number):
+                self.name = f':{number}'
+                logger.info('Virtual display started', display=self.name)
 
-            await asyncio.sleep(0.05)
+                return self.name
 
-        self.name = f':{number}'
-        logger.info('Virtual display started', display=self.name)
-
-        return self.name
+        raise VirtualDisplayError('Xvfb did not start')
 
 
 class DisplayPicker:

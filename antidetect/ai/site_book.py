@@ -3,10 +3,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from loguru import logger
-from pydantic import ValidationError
+from pydantic import TypeAdapter
 
 from antidetect.ai.structures import SiteNotes
 from antidetect.store import Store
+from antidetect.structures import generate_short_id
 
 
 class SiteBook:
@@ -17,6 +18,10 @@ class SiteBook:
     def __init__(self, path: Path):
         self.path: Path = path
         self.notes_by_host: dict[str, SiteNotes] = {}
+        self.adapter: TypeAdapter[list[SiteNotes]] = TypeAdapter(
+            list[SiteNotes],
+        )
+        self.is_broken: bool = False
         self._load()
 
     @staticmethod
@@ -40,17 +45,26 @@ class SiteBook:
             return
 
         try:
-            for raw_notes in json.loads(self.path.read_text(encoding='utf-8')):
-                notes: SiteNotes = SiteNotes.model_validate(raw_notes)
-                self.notes_by_host[notes.host] = notes
+            saved_notes: list[SiteNotes] = self.adapter.validate_json(
+                self.path.read_text(encoding='utf-8-sig'),
+            )
 
-        except (OSError, ValueError, ValidationError):
+        except (OSError, ValueError):
             logger.exception('Notes about sites not loaded', path=str(self.path))
+            self.is_broken = True
+            return
+
+        self.notes_by_host = {notes.host: notes for notes in saved_notes}
 
     def _write(self):
         """
-        Write the notes of all sites.
+        Write the notes of all sites, a broken file becomes 'sites.json.broken-1a2b3c4d'.
         """
+        if self.is_broken:
+            self.path.rename(
+                self.path.with_name(f'{self.path.name}.broken-{generate_short_id()}'),
+            )
+            self.is_broken = False
         raw_notes: list[dict] = [
             notes.model_dump(mode='json')
             for notes in self.notes_by_host.values()

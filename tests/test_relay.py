@@ -5,6 +5,7 @@ import socket
 import struct
 import sys
 import warnings
+from collections.abc import Callable, Coroutine
 from contextlib import suppress
 from unittest.mock import AsyncMock, Mock
 
@@ -13,6 +14,9 @@ import pytest
 from antidetect.relay import SocksRelay, TunnelQueue
 from antidetect.structures import Proxy
 from tests.conftest import start_echo_server, start_fake_http_proxy, start_fake_socks5, start_server
+
+if sys.platform != 'win32':
+    import uvloop
 
 
 async def connect_through_relay(
@@ -32,12 +36,13 @@ async def connect_through_relay(
     return reader, writer, reply[1]
 
 
-async def test_relay_logs_in_to_socks5_upstream():
+@pytest.mark.parametrize('proxy_host', ['127.0.0.1', 'localhost'])
+async def test_relay_logs_in_to_socks5_upstream(proxy_host: str):
     """Ретранслятор входит в SOCKS5 прокси по логину и паролю, Chrome пароль не нужен."""
     echo, echo_port = await start_echo_server()
     seen: list = []
     upstream, upstream_port = await start_fake_socks5('alice', 's3cret', seen)
-    relay = SocksRelay(Proxy(scheme='socks5', host='127.0.0.1', port=upstream_port, username='alice', password='s3cret'))
+    relay = SocksRelay(Proxy(scheme='socks5', host=proxy_host, port=upstream_port, username='alice', password='s3cret'))
     url = await relay.start()
     reader, writer, status = await connect_through_relay(url, 'localhost', echo_port)
     assert status == 0
@@ -66,13 +71,14 @@ async def test_relay_reports_wrong_socks5_password():
     echo.close()
 
 
-async def test_relay_logs_in_to_http_upstream():
+@pytest.mark.parametrize('proxy_host', ['127.0.0.1', 'localhost'])
+async def test_relay_logs_in_to_http_upstream(proxy_host: str):
     """HTTP прокси с паролем получает CONNECT с Basic-авторизацией."""
     echo, echo_port = await start_echo_server()
     seen: list = []
     token = base64.b64encode(b'bob:pw').decode()
     upstream, upstream_port = await start_fake_http_proxy(token, seen)
-    relay = SocksRelay(Proxy(scheme='http', host='127.0.0.1', port=upstream_port, username='bob', password='pw'))
+    relay = SocksRelay(Proxy(scheme='http', host=proxy_host, port=upstream_port, username='bob', password='pw'))
     url = await relay.start()
     reader, writer, status = await connect_through_relay(url, 'localhost', echo_port)
     assert status == 0
@@ -83,6 +89,36 @@ async def test_relay_logs_in_to_http_upstream():
     await relay.stop()
     upstream.close()
     echo.close()
+
+
+@pytest.mark.parametrize('scheme', ['http', 'socks5'])
+@pytest.mark.parametrize('host', ['xn--e1afmkfd.xn--p1ai', 'xn--strae-oqa.de'])
+async def test_relay_keeps_name_of_browser(scheme: str, host: str):
+    """Имя с нелатинскими буквами (пример.рф, straße.de) доходит до прокси таким, каким его назвал браузер."""
+    echo, echo_port = await start_echo_server()
+    seen: list = []
+    if scheme == 'http':
+        upstream, upstream_port = await start_fake_http_proxy(base64.b64encode(b'bob:pw').decode(), seen)
+    else:
+        upstream, upstream_port = await start_fake_socks5('bob', 'pw', seen)
+    relay = SocksRelay(Proxy(scheme=scheme, host='127.0.0.1', port=upstream_port, username='bob', password='pw'))
+    url = await relay.start()
+    _, writer, status = await connect_through_relay(url, host, echo_port)
+    assert status == 0
+    asked = seen[0].split()[1] if scheme == 'http' else ':'.join(map(str, seen[0]))
+    assert asked == f'{host}:{echo_port}'
+    writer.close()
+    await relay.stop()
+    upstream.close()
+    echo.close()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='uvloop does not run on Windows')
+@pytest.mark.parametrize('proxy_host', ['127.0.0.1', 'localhost'])
+@pytest.mark.parametrize('open_site', [test_relay_logs_in_to_socks5_upstream, test_relay_logs_in_to_http_upstream])
+def test_relay_works_on_loop_of_app(open_site: Callable[[str], Coroutine[None, None, None]], proxy_host: str):
+    """Окно и API живут на uvloop, а тесты на asyncio: сайт за прокси с паролем открывается и там."""
+    uvloop.run(open_site(proxy_host))
 
 
 async def test_relay_closes_upstream_after_refusal():
@@ -520,6 +556,57 @@ async def test_silent_gateway_is_asked_again(
         while len(home.received) < asked_count:
             await asyncio.sleep(0.01)
     assert not any(home.received)
+
+
+@pytest.mark.parametrize('accept_timeouts_s', [None, (0.1, 0.1)])
+async def test_silent_proxy_keeps_no_connection(accept_timeouts_s: tuple[float, ...] | None):
+    """Прокси молчит: после отказа браузеру соединения с ним закрываются, а не копятся до остановки профиля."""
+    home = FakeHome((9.0, 9.0))
+    relay = await home.start()
+    relay.connect_timeout_s = 0.1
+    if accept_timeouts_s:
+        relay.reroute_after_s = 1.0
+        relay.accept_timeouts_s = accept_timeouts_s
+    reader, writer = await ask_relay(relay, port=443)
+    async with asyncio.timeout(3.0):
+        assert await reader.readexactly(len(SOCKS_NO)) == SOCKS_NO
+        while relay.tunnels or len(home.received) < home.asked_count:
+            await asyncio.sleep(0.01)
+    assert not any(home.received)
+    writer.close()
+    await relay.stop()
+
+
+async def test_dead_address_of_proxy_is_skipped(monkeypatch: pytest.MonkeyPatch):
+    """У имени прокси два адреса, первый молчит: второй пробуется сразу, а не после отказа системы через минуту."""
+    home = FakeHome()
+    relay = await home.start()
+    port = relay.upstream.port
+    relay.upstream = relay.upstream._replace(host='gate.example')
+    loop = asyncio.get_running_loop()
+    look_up, connect = loop.getaddrinfo, loop.sock_connect
+
+    async def resolve(host: str, *options: object, **more: object) -> list[tuple]:
+        if host != 'gate.example':
+            return await look_up(host, *options, **more)
+
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', (ip, port))
+            for ip in ('203.0.113.7', '127.0.0.1')
+        ]
+
+    async def connect_alive(client: socket.socket, address: tuple[str, int]):
+        if address[0] == '203.0.113.7':
+            await asyncio.sleep(60.0)
+        await connect(client, address)
+
+    monkeypatch.setattr(loop, 'getaddrinfo', resolve)
+    monkeypatch.setattr(loop, 'sock_connect', connect_alive)
+    reader, writer = await ask_relay(relay, port=443)
+    async with asyncio.timeout(3.0):
+        assert (await reader.readexactly(4))[3] == 0
+    writer.close()
+    await relay.stop()
 
 
 async def test_late_tunnel_is_closed():
