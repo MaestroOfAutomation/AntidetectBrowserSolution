@@ -193,6 +193,7 @@ class AiService:
 
             except (OSError, ValidationError):
                 logger.exception('Task not loaded', path=str(path))
+                self.manager.store.broken_paths.add(path)
                 continue
 
             self.task_by_id[task.task_id] = task
@@ -202,6 +203,7 @@ class AiService:
 
             except (OSError, ValidationError):
                 logger.exception('Run not loaded', path=str(path))
+                self.manager.store.broken_paths.add(path)
                 continue
 
             # The app was closed or killed in the middle of the run.

@@ -19,6 +19,18 @@ from antidetect.structures import (
     ProxyEntry,
 )
 
+# One wrong byte in profiles.pkl: UnicodeDecodeError 'invalid start byte', TypeError 'list indices
+# must be integers or slices, not str'.
+PICKLE_ERRORS: tuple[type[Exception], ...] = (
+    pickle.UnpicklingError,
+    AttributeError,
+    EOFError,
+    MemoryError,
+    OverflowError,
+    TypeError,
+    ValueError,
+)
+
 
 class LegacyConverter:
     """
@@ -209,7 +221,7 @@ class LegacyConverter:
         try:
             legacy_by_name: dict[str, object] = self._load_legacy_profiles()
 
-        except (pickle.UnpicklingError, EOFError) as error:
+        except PICKLE_ERRORS as error:
             logger.error(
                 'Skipping unreadable 1.x profiles',
                 path=str(self.pickle_path),

@@ -426,6 +426,9 @@ class ValueSource(StoredModel):
         """
         Read the password of 3.1.0: {"length": 14, "has_symbols": false}.
         """
+        if not isinstance(raw_source, dict):
+            return raw_source
+
         if 'length' in raw_source and 'max_length' not in raw_source:
             raw_source = raw_source | {'max_length': raw_source['length']}
         if raw_source.get('has_symbols') is False and 'symbols' not in raw_source:

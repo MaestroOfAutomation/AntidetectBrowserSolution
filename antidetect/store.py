@@ -420,6 +420,12 @@ class Store:
                 self.broken_paths.add(profile_path)
                 continue
 
+            own_path: Path = self.determine_profile_path(profile) / PROFILE_FILE
+            # The user has copied 'profiles/1a2b3c4d' to 'profiles/1a2b3c4d copy' with the same id.
+            if own_path != profile_path and own_path.exists():
+                logger.warning('Copy of a profile folder left out', path=str(profile_path))
+                continue
+
             self.profile_by_id[profile.profile_id] = profile
 
     def _set_aside(self, path: Path):

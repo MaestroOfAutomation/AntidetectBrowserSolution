@@ -199,12 +199,27 @@ def test_history_survives_a_restart(state: GuiState):
 
 @pytest.mark.parametrize('file_name', ['ai/t1/task.json', 'ai/t1/r1/run.json'])
 def test_file_cut_inside_letter_is_left_out(tmp_path: Path, file_name: str):
-    """Питание пропало во время записи, файл кончился половиной русской буквы: приложение запускается без этой записи."""
+    """
+    Питание пропало во время записи, файл кончился половиной русской буквы: приложение запускается без этой записи.
+
+    Молча задача не пропадает: окно назовёт её файл.
+    """
     path = tmp_path / file_name
     path.parent.mkdir(parents=True)
     path.write_bytes('{"prompt": "Войди'.encode()[:-1])
     service = AiService(ProfileManager(tmp_path))
     assert (service.task_by_id, service.run_by_id, service.lost_runs) == ({}, {}, [])
+    assert service.manager.store.broken_paths == {path}
+
+
+@pytest.mark.parametrize('file_name', ['ai/t1/task.json', 'ai/t1/r1/run.json'])
+def test_file_with_wrong_value_is_left_out(tmp_path: Path, file_name: str):
+    """Файл правили руками или его записала версия новее этой: приложение запускается без этой записи."""
+    path = tmp_path / file_name
+    path.parent.mkdir(parents=True)
+    path.write_text('{"source_by_name": {"email": "typed"}}', encoding='utf-8')
+    service = AiService(ProfileManager(tmp_path))
+    assert (service.task_by_id, service.run_by_id) == ({}, {})
 
 
 def test_talk_cut_inside_letter_opens(state: GuiState):

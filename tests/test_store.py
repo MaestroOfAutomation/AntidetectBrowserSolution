@@ -2,6 +2,7 @@ import errno
 import json
 import os
 import re
+import shutil
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, tzinfo
@@ -642,6 +643,15 @@ def test_line_that_is_no_proxy_leads_nowhere(store: Store, tmp_path, url: str):
     assert reloaded.parse_proxy(good).url == 'http://203.0.113.6:8080'
     fixed = reloaded.update_proxy(proxy_id=line_id, changes={'url': 'http://203.0.113.7:8080'})
     assert reloaded.parse_proxy(fixed).host == '203.0.113.7'
+
+
+def test_copied_folder_does_not_hide_profile(store: Store):
+    """Папку профиля скопировали рядом руками, id в ней прежний: список показывает профиль, а не старую копию."""
+    profile = store.save_profile(Profile(name='Shop'))
+    folder = store.determine_profile_path(profile)
+    shutil.copytree(folder, folder.with_name(f'{folder.name} copy'))
+    store.update_profile(profile_id=profile.profile_id, changes={'name': 'Shop DE'})
+    assert [shown.name for shown in open_store(store.data_path).list_profiles()] == ['Shop DE']
 
 
 def test_deleted_proxy_has_entry_for_2_10(store: Store, tmp_path):

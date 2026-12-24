@@ -247,6 +247,16 @@ def test_convert_skips_unreadable_pickle(legacy_path: Path, cut: bool):
     assert store.list_profiles() == []
 
 
+@pytest.mark.parametrize(('old', 'new'), [(b'work', b'w\xffrk'), (b'}\x94', b']\x94')], ids=['letter', 'dict'])
+def test_convert_skips_spoiled_pickle(legacy_path: Path, old: bytes, new: bytes):
+    """Диск испортил один байт в profiles.pkl: приложение открывается без профилей 1.x, файл не тронут."""
+    pickle_path = legacy_path / 'profiles.pkl'
+    spoiled = pickle_path.read_bytes().replace(old, new, 1)
+    pickle_path.write_bytes(spoiled)
+    assert convert(legacy_path)[1] == []
+    assert pickle_path.read_bytes() == spoiled
+
+
 @pytest.mark.parametrize(
     ('legacy_proxy', 'url', 'notes'),
     [
