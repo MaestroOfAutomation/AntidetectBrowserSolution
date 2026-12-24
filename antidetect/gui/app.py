@@ -299,6 +299,7 @@ class GuiShell:
                             update_argv,
                         ),
                     )
+        dialog.on('hide', dialog.delete)
         dialog.open()
 
     def _show_update_result(self):

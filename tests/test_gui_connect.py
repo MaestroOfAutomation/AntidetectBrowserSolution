@@ -1,5 +1,6 @@
 """Диалог Connect a script…: код как в examples/, свой адрес, подсказки по делу."""
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -7,6 +8,8 @@ import pytest
 from nicegui import ui
 from nicegui.testing import user_simulation
 
+from antidetect.ai.structures import AiTask
+from antidetect.gui.app import GuiShell
 from antidetect.gui.connect import ConnectDialog
 from antidetect.gui.constants import (
     CDP_ADDRESS_HINT,
@@ -16,6 +19,7 @@ from antidetect.gui.constants import (
     NO_WINDOW_TEXT,
 )
 from antidetect.gui.state import GuiState
+from antidetect.gui.task_script import TaskScriptDialog
 from antidetect.manager import ProfileManager
 from antidetect.structures import BrowserKind, Profile
 from tests.conftest import needs_posix
@@ -141,3 +145,22 @@ async def test_address_stays_on_top(
             await user.should_not_see(text)
         if client != 'curl':
             await user.should_see(f"'{address}'")
+
+
+@pytest.mark.parametrize('window', ['profile', 'task', 'update'])
+async def test_closed_window_with_code_is_deleted(state: GuiState, window: str):
+    """Закрытое окно с кодом уходит из страницы: таймер блока кода работал бы дальше, десять раз в секунду."""
+    profile = state.manager.store.save_profile(Profile(name='Shop'))
+    state.latest_version = '99.0.0'
+    show = {
+        'profile': partial(ConnectDialog(state=state, has_token=False).show, profile.profile_id),
+        'task': partial(TaskScriptDialog().show, AiTask(prompt='Tell the price')),
+        'update': GuiShell(state=state, api_port=8188, api_token=None)._show_update,
+    }[window]
+    async with user_simulation(lambda: ui.button('Open', on_click=show)) as user:
+        await user.open('/')
+        user.find('Open').click()
+        await user.should_see(ui.code)
+        user.find(ui.dialog).trigger('hide')
+        await user.should_not_see(ui.dialog)
+        assert not [element for element in user.client.elements.values() if isinstance(element, ui.code | ui.timer)]
