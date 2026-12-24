@@ -170,13 +170,18 @@ def save_run(state: GuiState, status: RunStatus, **changes) -> AiRun:
     return run
 
 
-def open_browser(state: GuiState, run_id: str | None = None, tabs: tuple[str, ...] = ()) -> SimpleNamespace:
-    """Открытый браузер профиля p1: чей он и какие вкладки в нём открыл человек."""
+def open_browser(
+    state: GuiState,
+    run_id: str | None = None,
+    tabs: tuple[str, ...] = (),
+    is_headless: bool = False,
+) -> SimpleNamespace:
+    """Открытый браузер профиля p1: чей он, есть ли у него окно и какие вкладки в нём открыл человек."""
     session = SimpleNamespace(
         profile=state.manager.store.get_profile('p1'),
         run_id=run_id,
         list_tabs=lambda: [*tabs],
-        plan=SimpleNamespace(display_language=None, languages=[]),
+        plan=SimpleNamespace(display_language=None, languages=[], headless=is_headless),
         context=None,
     )
     state.manager.determine_state('p1').session = session
@@ -1667,7 +1672,7 @@ async def test_run_closes_only_its_own_browser(state: GuiState, monkeypatch, is_
 async def test_full_disk_closes_browser(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Диск кончился посреди прогона, записать его некуда: браузер без окна всё равно закрывается, его никто не видит."""
     async def work(run: AiRun, **_):
-        open_browser(state, run_id=run.run_id)
+        open_browser(state, run_id=run.run_id, is_headless=True)
         full_disk = Mock(side_effect=OSError(28, 'No space left on device'))
         monkeypatch.setattr(state.manager.store, 'write_atomic', full_disk)
         raise ActionError('no page')
@@ -1710,7 +1715,7 @@ async def test_second_click_on_stop_changes_nothing(
     async def work(run: AiRun, slot: RunSlot, is_continued: bool):
         worked_ids.append(run.profile_id)
         if run.profile_id == 'p1':
-            open_browser(state, run_id=run.run_id)
+            open_browser(state, run_id=run.run_id, is_headless=True)
         await asyncio.sleep(60.0)
 
     async def close_browser(profile_id: str):
@@ -1775,8 +1780,8 @@ def test_browser_after_the_run(state: GuiState, headless: bool, after_run: After
     """Окна не копятся: удачный прогон закрывает своё, неудачный оставляет посмотреть."""
     run = save_run(state, status=RunStatus.DONE)
     run.verdict = verdict
-    run.is_headless, run.after_run = headless, after_run
-    open_browser(state, run_id=run.run_id)
+    run.after_run = after_run
+    open_browser(state, run_id=run.run_id, is_headless=headless)
     assert state.ai._is_browser_closed(run) is is_closed
 
 
@@ -1789,8 +1794,8 @@ def test_browser_after_the_run(state: GuiState, headless: bool, after_run: After
 def test_browser_with_tab_of_person_stays(state: GuiState, headless: bool, tabs: tuple[str, ...], is_closed: bool):
     """Прогон закрыл бы за собой окно, но человек открыл в нём почту: оно остаётся открытым."""
     run = save_run(state, status=RunStatus.DONE)
-    run.is_headless, run.after_run = headless, AfterRun.CLOSE
-    open_browser(state, run_id=run.run_id, tabs=tabs)
+    run.after_run = AfterRun.CLOSE
+    open_browser(state, run_id=run.run_id, tabs=tabs, is_headless=headless)
     assert state.ai._is_browser_closed(run) is is_closed
 
 
@@ -1813,10 +1818,24 @@ async def test_window_of_a_run_does_not_follow_the_task(state: GuiState, monkeyp
     monkeypatch.setattr(state.ai, '_work', AsyncMock())
     run = (await state.ai.start(make_task(is_headless=True, after_run=AfterRun.KEEP)))[0]
     state.ai.task_by_id[run.task_id].is_headless = False
-    open_browser(state, run_id=run.run_id)
+    open_browser(state, run_id=run.run_id, is_headless=True)
     assert run.is_headless
     assert state.ai._is_browser_closed(run)
     await state.ai.stop(run)
+
+
+async def test_open_window_outlives_new_setting(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Прогон оставил окно, человек открыл в нём почту, выключил в задаче окна и продолжил прогон: почта не закрывается."""
+    connect(state)
+    monkeypatch.setattr(state.ai, '_work', AsyncMock())
+    stop_browser = AsyncMock()
+    monkeypatch.setattr(state.manager, 'stop', stop_browser)
+    run = save_run(state, status=RunStatus.DONE)
+    open_browser(state, run_id=run.run_id, tabs=('https://mail.example/',))
+    state.ai.task_by_id[run.task_id].is_headless = True
+    state.ai.say(run=run, text='Go on', source_id='s1', model='dear')
+    await state.ai.job_by_run_id[run.run_id]
+    stop_browser.assert_not_awaited()
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='у папок Windows нет таких прав')

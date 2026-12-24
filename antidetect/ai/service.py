@@ -1328,8 +1328,8 @@ class AiService:
         if not session or session.run_id != run.run_id:
             return False
 
-        # Nobody sees a browser without a window.
-        if run.is_headless:
+        if session.plan.headless:
+            # 'Leave it open' is about windows: nobody sees a browser without one.
             return True
 
         # A tab of the person keeps the window open.
