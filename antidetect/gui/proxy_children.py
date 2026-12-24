@@ -20,7 +20,6 @@ class ChildActions:
         self.state: GuiState = state
         self.store: Store = state.manager.store
         self.families: ProxyFamilies = state.families
-        self.check_by_proxy: dict[str, asyncio.Task[None]] = {}
 
     async def _check(self, profile_id: str):
         """
@@ -62,14 +61,17 @@ class ChildActions:
             for profile in self.families.list_profiles(proxy_id)
             if profile.profile_id not in self.state.checking_profile_ids
         ]
+        if not profile_ids or proxy_id in self.state.child_check_by_proxy:
+            return
+
         self.state.checking_profile_ids.update(profile_ids)
-        self.state.mark_changed()
         check: asyncio.Task[None] = asyncio.create_task(
             self._check_many(profile_ids),
         )
-        self.check_by_proxy[proxy_id] = check
+        self.state.child_check_by_proxy[proxy_id] = check
+        self.state.mark_changed()
         await asyncio.wait([check])
-        self.check_by_proxy.pop(proxy_id)
+        self.state.child_check_by_proxy.pop(proxy_id)
         self.state.checking_profile_ids.difference_update(profile_ids)
         self.state.mark_changed()
         if check.cancelled() or proxy_id not in self.store.proxy_by_id:
@@ -90,7 +92,9 @@ class ChildActions:
         """
         Stop the check of the profiles of a proxy, finished checks stay.
         """
-        check: asyncio.Task[None] | None = self.check_by_proxy.get(proxy_id)
+        check: asyncio.Task[None] | None = (
+            self.state.child_check_by_proxy.get(proxy_id)
+        )
         if check:
             check.cancel()
 

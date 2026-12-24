@@ -52,6 +52,7 @@ class GuiState:
         self.log_count: int = 0
         self.checking_proxy_ids: set[str] = set()
         self.checking_profile_ids: set[str] = set()
+        self.child_check_by_proxy: dict[str, asyncio.Task[None]] = {}
         self.queued_profile_ids: set[str] = set()
         self.waiting_profile_ids: set[str] = set()
         self.restarting_profile_ids: set[str] = set()

@@ -258,6 +258,35 @@ async def test_stop_keeps_finished_checks(state: GuiState, provider: ProviderPro
     assert not toasts
 
 
+async def test_second_check_all_does_nothing(state: GuiState, page: ProxiesPage, provider: ProviderProxy, toasts: list[str]):
+    """«Check all» нажали дважды до перерисовки: проверка одна, и её останавливает Stop любой вкладки."""
+    entry = add_proxy(state, f'http://bob:secret@127.0.0.1:{provider.port}', template=TEMPLATE)
+    add_children(state, entry, count=3)
+    page._toggle_children(entry.proxy_id)
+    check = asyncio.create_task(page.child_actions.check_all(entry.proxy_id))
+    await asyncio.sleep(0)
+    await page.child_actions.check_all(entry.proxy_id)
+    page.refresh()
+    assert page.table.rows[0]['is_checking_children']
+    assert len(state.checking_profile_ids) == 3
+    ChildActions(state).stop(entry.proxy_id)
+    await check
+    page.refresh()
+    assert not page.table.rows[0]['is_checking_children']
+    assert not toasts
+
+
+async def test_check_of_one_child_offers_no_stop(state: GuiState, page: ProxiesPage):
+    """Проверяют одного из трёх: «Stop» нечего останавливать, остальных можно проверить тут же."""
+    entry = add_proxy(state, '203.0.113.7:10000-10099:bob:secret')
+    [profile, *_] = add_children(state, entry, count=3)
+    page._toggle_children(entry.proxy_id)
+    state.checking_profile_ids.add(profile.profile_id)
+    page.refresh()
+    row = page.table.rows[0]
+    assert (row['is_checking_children'], row['children_text']) == (False, 'Checking, 1 of 3 profiles left')
+
+
 async def test_search_finds_child(state: GuiState, page: ProxiesPage):
     """Поиск по имени профиля оставляет его прокси и в раскрытом списке — только его."""
     entry = add_proxy(state, '203.0.113.7:10000-10099:bob:secret')
