@@ -622,6 +622,16 @@ class PageHumanizer:
 
         return field_type not in HUMANIZE_PICKER_TYPES
 
+    def press(self, key: str) -> Flow:
+        """
+        Press a key or a chord, patchright has no Shift in 'Control+A' and myuri adds one.
+        """
+        *names, letter = key.split('+')
+        if names and 'Shift' not in names and len(letter) == 1:
+            letter = letter.lower()
+
+        return self.actions.key('+'.join([*names, letter]))
+
     def _type_lines(self, text: str) -> Flow:
         """
         Type a text with Shift+Enter between its lines, Enter alone sends a chat message.
@@ -663,7 +673,7 @@ class PageHumanizer:
 
         yield target.focus(timeout=timeout)
         if kind == 'press':
-            return (yield from self.actions.key(text))
+            return (yield from self.press(text))
 
         if kind == 'fill':
             # Typing replaces what the field held, as fill() does.
@@ -771,7 +781,11 @@ class Humanizer:
             raw_type,
             lambda text, delay=None: actions.type(text),
         )
-        keyboard.press = driven('keyboard', raw_press, lambda key, delay=None: actions.key(key))
+        keyboard.press = driven(
+            'keyboard',
+            raw_press,
+            lambda key, delay=None: humanizer.press(key),
+        )
         keyboard.down = partial(humanizer.hold_key, keyboard.down)
         keyboard.up = partial(humanizer.release_key, keyboard.up)
 

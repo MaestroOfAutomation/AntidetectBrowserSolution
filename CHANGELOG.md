@@ -49,6 +49,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   without a key: a site could tell that from a person. Now each letter comes with its key on the layout that the
   profile names to sites, shortcuts too. A letter that this layout lacks comes from a second one, and on Windows the page
   sees the Alt+Shift of a person who has two. Emoji and Chinese are inserted, as from the panel of the system.
+- AI automation and `humanize=True` pressed Shift too in shortcuts with a capital letter: `Control+A` selected nothing.
 - When a run of AI automation could not be saved, on a full disk for example, its browser without a window stayed open.
 - On a Linux server without the libraries of Chrome the error names the command that installs them.
 - On a system that is too old for the Playwright driver the error names the systems that it needs.

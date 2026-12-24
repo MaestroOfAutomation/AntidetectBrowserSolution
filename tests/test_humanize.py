@@ -260,6 +260,20 @@ async def test_shortcut_on_layout_of_page():
     }
 
 
+@pytest.mark.parametrize(('key', 'pressed'), [
+    ('Control+A', ['Control', 'a']),
+    ('Control+Shift+A', ['Control', 'Shift', 'A']),
+    ('A', ['Shift', 'A']),
+    ('Control++', ['Control', 'Shift', '+']),
+])
+async def test_capital_letter_of_shortcut(key: str, pressed: list[str]):
+    """«Control+A» выделяет всё, как в Playwright: с лишним Shift браузер не выделял ничего."""
+    events = AsyncMock(_parent=None)
+    humanizer = make_keyboard_humanizer(events)
+    await humanizer.run(owner=None, flow=humanizer.press(key))
+    assert [down.args[0] for down in events.keyboard.down.mock_calls if down.args] == pressed
+
+
 async def test_shortcut_of_macos_edits_text(monkeypatch: pytest.MonkeyPatch):
     """Chrome на Маке выделяет текст по команде события, одной клавиши Cmd+A ему мало."""
     monkeypatch.setattr('antidetect.keyboard.sys.platform', 'darwin')
