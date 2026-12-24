@@ -333,22 +333,21 @@ async def test_wrong_file_can_be_changed(manager: ProfileManager):
 
 
 @pytest.mark.parametrize(
-    ('method_name', 'error', 'reason'),
+    ('method_name', 'error', 'problem'),
     [
-        ('add', OSError(28, 'No space left on device'), '[Errno 28] No space left on device'),
-        ('add', RuntimeError(), 'RuntimeError'),
-        ('find_twin', PermissionError(13, 'Permission denied'), '[Errno 13] Permission denied'),
+        ('add', OSError(28, 'No space left on device'), 'The disk is full, free some space'),
+        ('add', RuntimeError(), 'An error that the app does not know: RuntimeError. The page Logs has its details.'),
+        ('find_twin', PermissionError(13, 'Permission denied'), 'Permission denied'),
     ],
     ids=['disk', 'no text', 'reading'],
 )
-async def test_unknown_error_is_shown(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch, method_name: str, error: Exception, reason: str):
+async def test_unknown_error_is_shown(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch, method_name: str, error: Exception, problem: str):
     """Полный диск или неожиданная ошибка не оставляют окно на «Reading…» или «Adding…»: видна причина, и можно повторить."""
 
     def fail(*_arguments, **_options):
         raise error
 
     monkeypatch.setattr(ExtensionCatalog, method_name, fail)
-    problem = f'An error that the app does not know: {reason}. The page Logs has its details.'
     async with open_editor(manager) as user:
         if method_name == 'add':
             await open_dialog(user, make_zip({'manifest.json': json.dumps(MANIFEST)}))

@@ -259,6 +259,12 @@ async def test_reset_of_many_counts_new_ips(manager: ProfileManager, toasts: lis
     assert toasts == ['The browser data of 3 of 3 profiles is deleted. New exit IP at the next start: 1.']
 
 
+async def test_new_ip_of_deleted_profile(manager: ProfileManager, toasts: list[str]):
+    """Профиль удалили в другой вкладке: вместо его номера простые слова."""
+    assert await StickyActions(GuiState(manager)).renew('8b46e34e') is None
+    assert toasts == ['This profile is deleted already.']
+
+
 @needs_posix
 @pytest.mark.parametrize('is_ip_renewed', [True, False])
 @pytest.mark.parametrize('is_reset', [True, False])

@@ -141,9 +141,14 @@ class AddExtensionDialog:
         """
         Show the last page again with an error, an unknown one goes to the log too.
         """
-        problem: str = str(error)
-        if not isinstance(error, (ExtensionFormatError, ExtensionInUseError)):
+        problem: str = Formatter.save_error(error)
+        is_refusal: bool = isinstance(
+            error,
+            (ExtensionFormatError, ExtensionInUseError),
+        )
+        if not is_refusal:
             logger.opt(exception=error).error('Extension not added')
+        if not is_refusal and not isinstance(error, OSError):
             problem = UNKNOWN_ERROR_TEXT.format(
                 reason=problem or type(error).__name__,
             )

@@ -586,7 +586,7 @@ class CookiesDialog:
         Generate the sentence of an error: 'Shop runs in another program: close it there first.'.
         """
         reason: str = (
-            self.formatter.start_error(str(error)).rstrip('.')
+            self.formatter.start_error(Formatter.save_error(error)).rstrip('.')
             or type(error).__name__
         )
         if not isinstance(error, COOKIE_ERRORS):
