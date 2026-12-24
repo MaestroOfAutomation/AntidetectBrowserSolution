@@ -150,8 +150,8 @@ async def test_relay_closes_upstream_after_refusal():
     upstream.close()
 
 
-async def start_udp_answering_socks5(reply: int, relay_port: int = 0) -> tuple[asyncio.Server, int]:
-    """SOCKS5 прокси с паролем, который отвечает на UDP ASSOCIATE кодом reply и адресом 0.0.0.0."""
+async def start_udp_answering_socks5(reply: int | None, relay_port: int = 0) -> tuple[asyncio.Server, int]:
+    """SOCKS5 прокси с паролем: на UDP ASSOCIATE отвечает кодом reply и адресом 0.0.0.0, а без кода закрывает соединение."""
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         _, count = await reader.readexactly(2)
@@ -162,9 +162,11 @@ async def start_udp_answering_socks5(reply: int, relay_port: int = 0) -> tuple[a
         await reader.readexactly((await reader.readexactly(1))[0])
         writer.write(b'\x01\x00')
         assert (await reader.readexactly(10))[:2] == b'\x05\x03'
-        writer.write(bytes([5, reply, 0, 1]) + bytes(4) + struct.pack('!H', relay_port))
-        await writer.drain()
-        await reader.read()
+        if reply is not None:
+            writer.write(bytes([5, reply, 0, 1]) + bytes(4) + struct.pack('!H', relay_port))
+            await writer.drain()
+            await reader.read()
+        writer.close()
 
     return await start_server(handle)
 
@@ -197,8 +199,8 @@ class StunRelay(asyncio.DatagramProtocol):
         self.transport.sendto(datagram[:head_size] + struct.pack('!HH', 0x101, len(fields)) + mask + fields, address)
 
 
-async def check_udp(exit_ip: str, lost_count: int) -> tuple[bool, str | None, list[str]]:
-    """Спрашивает прокси с UDP: дал ли он ретранслятор, какой IP видят сайты и до каких серверов дошли вопросы."""
+async def check_udp(exit_ip: str, lost_count: int) -> tuple[str | None, list[str]]:
+    """Спрашивает прокси с UDP: какой IP видят сайты и до каких серверов дошли вопросы."""
     transport, stun = await asyncio.get_running_loop().create_datagram_endpoint(
         lambda: StunRelay(exit_ip=exit_ip, lost_count=lost_count),
         local_addr=('127.0.0.1', 0),
@@ -210,16 +212,18 @@ async def check_udp(exit_ip: str, lost_count: int) -> tuple[bool, str | None, li
     server.close()
     transport.close()
 
-    return relay.has_udp, relay.udp_exit_ip, stun.asked
+    assert not relay.refuses_udp
+
+    return relay.udp_exit_ip, stun.asked
 
 
 async def check_udp_exits():
     """IP выхода приходит по IPv4, по IPv6 и после потерянных вопросов. Прокси, который всё теряет, IP не называет."""
     servers = [name for name, _ in STUN_SERVERS]
-    assert await check_udp(exit_ip='203.0.113.7', lost_count=0) == (True, '203.0.113.7', servers)
-    assert await check_udp(exit_ip='2001:db8::7', lost_count=0) == (True, '2001:db8::7', servers)
-    assert await check_udp(exit_ip='203.0.113.7', lost_count=2) == (True, '203.0.113.7', servers * 2)
-    assert await check_udp(exit_ip='203.0.113.7', lost_count=99) == (True, None, servers * 4)
+    assert await check_udp(exit_ip='203.0.113.7', lost_count=0) == ('203.0.113.7', servers)
+    assert await check_udp(exit_ip='2001:db8::7', lost_count=0) == ('2001:db8::7', servers)
+    assert await check_udp(exit_ip='203.0.113.7', lost_count=2) == ('203.0.113.7', servers * 2)
+    assert await check_udp(exit_ip='203.0.113.7', lost_count=99) == (None, servers * 4)
 
 
 async def test_udp_exit_ip_comes_from_stun():
@@ -233,15 +237,28 @@ def test_udp_exit_ip_on_loop_of_app():
     uvloop.run(check_udp_exits())
 
 
-async def test_proxy_without_udp():
-    """Прокси отказал в UDP или не отвечает: UDP нет, и запуск не падает."""
-    server, port = await start_udp_answering_socks5(reply=7)
+@pytest.mark.parametrize(('reply', 'refuses_udp'), [
+    (7, True),
+    # Соединение закрыто вместо ответа.
+    (None, True),
+    # Ретранслятор открыт, а его порт UDP закрыт: Windows отвечает на это ошибкой сокета.
+    (0, False),
+])
+async def test_proxy_without_udp(unused_udp_port: int, reply: int | None, refuses_udp: bool):
+    """Отказ прокси отличается от молчания: после отказа ABS спросит прокси сам и тоже получит отказ."""
+    server, port = await start_udp_answering_socks5(reply=reply, relay_port=unused_udp_port)
     relay = SocksRelay(Proxy(scheme='socks5', host='127.0.0.1', port=port, username='alice', password='s3cret'))
+    relay.stun_interval_s = 0.05
     await relay.check_udp()
     server.close()
-    await server.wait_closed()
+    assert (relay.refuses_udp, relay.udp_exit_ip) == (refuses_udp, None)
+
+
+async def test_unreachable_proxy_refuses_nothing(unused_tcp_port: int):
+    """Прокси не пустил к себе: про его UDP ничего не известно, и запуск не падает."""
+    relay = SocksRelay(Proxy(scheme='socks5', host='127.0.0.1', port=unused_tcp_port))
     await relay.check_udp()
-    assert (relay.has_udp, relay.udp_exit_ip) == (False, None)
+    assert (relay.refuses_udp, relay.udp_exit_ip) == (False, None)
 
 
 async def ask_relay(relay: SocksRelay, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:

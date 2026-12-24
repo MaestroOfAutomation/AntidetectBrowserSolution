@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from ipaddress import IPv4Address, IPv6Address, ip_address
@@ -234,9 +235,9 @@ class Launcher:
         return proxy.has_auth and not self.setup.is_proxy_native(browser, proxy)
 
     @staticmethod
-    def _is_other_exit(udp_ip: str | None, tcp_ips: list[str]) -> bool:
+    def _is_page_exit(udp_ip: str | None, tcp_ips: list[str]) -> bool:
         """
-        Check if the UDP of a proxy leaves from an IP that its TCP does not have.
+        Check if the UDP of a proxy leaves from an IP of its pages, one that is not known does not.
         """
         if not udp_ip:
             return False
@@ -249,7 +250,7 @@ class Launcher:
             if tcp_address.version == udp_address.version
         ]
 
-        return bool(tcp_addresses) and udp_address not in tcp_addresses
+        return not tcp_addresses or udp_address in tcp_addresses
 
     async def check_proxied_udp(
         self,
@@ -267,13 +268,14 @@ class Launcher:
             return False
 
         upstream: SocksRelay = SocksRelay(proxy)
-        await upstream.check_udp()
-        is_other_exit: bool = self._is_other_exit(
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(self.udp_wait_s):
+                await upstream.check_udp()
+
+        return self._is_page_exit(
             udp_ip=upstream.udp_exit_ip,
             tcp_ips=[exit_ip],
         )
-
-        return upstream.has_udp and not is_other_exit
 
     async def _find_tcp_ip(self, proxy: Proxy) -> str | None:
         """
@@ -417,13 +419,19 @@ class Launcher:
             'Exit IPs of a SOCKS5 proxy',
             proxy=proxy.masked,
             tcp_ips=tcp_ips,
-            has_udp=upstream.has_udp,
+            refuses_udp=upstream.refuses_udp,
             udp_ip=udp_ip,
         )
         is_webrtc_on: bool = profile.webrtc is WebRtcPolicy.PROXY_ONLY
-        is_other_exit: bool = self._is_other_exit(
+        is_page_exit: bool = self._is_page_exit(
             udp_ip=udp_ip,
             tcp_ips=tcp_ips,
+        )
+        # abs asks the proxy for a UDP relay by itself, also one that has not answered in time here.
+        hides_udp: bool = (
+            is_webrtc_on
+            and not is_page_exit
+            and not upstream.refuses_udp
         )
         # abs asks the proxy for a UDP relay at every connection over HTTP/3, and a gateway with
         # many homes can take another one for each.
@@ -436,8 +444,8 @@ class Launcher:
 
         return ProxyRoute(
             check=check,
-            hides_udp=is_webrtc_on and is_other_exit,
-            proxied_udp=is_webrtc_on and upstream.has_udp and not is_other_exit,
+            hides_udp=hides_udp,
+            proxied_udp=is_webrtc_on and is_page_exit,
             proxied_quic=has_quic,
         )
 

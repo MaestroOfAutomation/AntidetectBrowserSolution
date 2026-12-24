@@ -259,13 +259,13 @@ def udp_proxy(monkeypatch: pytest.MonkeyPatch) -> Callable:
     def set_up(
         udp_ip: str | None,
         tcp_ip: str | None = EXIT_IP,
-        has_udp: bool = True,
+        refuses_udp: bool = False,
         build_number: int = 7,
         udp_s: float = 0.0,
         location_s: float = 0.0,
     ):
         async def check_udp(relay: SocksRelay):
-            relay.has_udp = has_udp
+            relay.refuses_udp = refuses_udp
             await asyncio.sleep(udp_s)
             relay.udp_exit_ip = udp_ip
 
@@ -321,7 +321,7 @@ async def test_relay_serves_profile_with_one_ip(
     has_relay: bool,
 ):
     """Ретранслятор встаёт там, где он нужен, и знает про сессию: сайты такого профиля он открывает по очереди."""
-    udp_proxy(udp_ip=EXIT_IP if has_udp else None, has_udp=has_udp)
+    udp_proxy(udp_ip=EXIT_IP if has_udp else None, refuses_udp=not has_udp)
     route = await open_route(browser=browser, keeps_ip=keeps_ip)
     assert route.browser_proxy == (RELAY_URL if has_relay else 'socks5://198.51.100.1:1080')
     assert bool(route.relay) is has_relay
@@ -352,8 +352,8 @@ def test_relay_serves_port_that_chrome_refuses(scheme: str, port: int, username:
     ('2001:db8::7', '2001:db8::7', True, True),
     ('2001:db8::7', '2001:db8::9', False, False),
     (EXIT_IP, '2001:db8::7', False, True),
-    # Серверы STUN молчат: чей IP увидит сайт, неизвестно, и WebRTC остаётся как было.
-    (EXIT_IP, None, False, True),
+    # Серверы STUN молчат или прокси отвечает поздно: чей IP увидит сайт, неизвестно.
+    (EXIT_IP, None, False, False),
     (None, EXIT_IP, False, True),
 ])
 async def test_sites_see_one_exit_ip(
@@ -390,7 +390,7 @@ async def test_udp_of_proxy_needs_right_launch(
     assert (route.proxied_quic, route.proxied_udp) == (has_quic, has_webrtc)
 
 
-@pytest.mark.parametrize(('location_s', 'udp_s', 'has_quic'), [
+@pytest.mark.parametrize(('location_s', 'udp_s', 'is_in_time'), [
     (0.0, 0.0, True),
     # Пока идёт проверка места, ответа про UDP можно ждать дольше.
     (0.6, 0.4, True),
@@ -400,15 +400,45 @@ async def test_silent_udp_does_not_hold_start(
     udp_proxy: Callable,
     location_s: float,
     udp_s: float,
-    has_quic: bool,
+    is_in_time: bool,
 ):
-    """Проверка UDP идёт рядом с проверкой места, и её молчание держит запуск не дольше отведённого."""
+    """Проверка UDP держит запуск не дольше отведённого. Без ответа UDP прячет ретранслятор: ABS спросит прокси сам."""
     udp_proxy(udp_ip=EXIT_IP, udp_s=udp_s, location_s=location_s)
     launcher = Launcher(Settings())
     launcher.udp_wait_s = 0.2
     async with asyncio.timeout(2.0):
         route = await open_route(launcher)
-    assert (route.proxied_quic, route.proxied_udp) == (has_quic, True)
+    assert (route.proxied_quic, route.proxied_udp) == (is_in_time, is_in_time)
+    assert bool(route.relay) is not is_in_time
+
+
+@pytest.mark.parametrize(('udp_ip', 'refuses_udp', 'udp_s', 'has_webrtc'), [
+    (EXIT_IP, False, 0.0, True),
+    ('198.51.100.9', False, 0.0, False),
+    (None, False, 0.0, False),
+    (None, True, 0.0, False),
+    # Прокси ответит, но уже после запуска.
+    ('198.51.100.9', False, 5.0, False),
+])
+async def test_check_says_what_launch_does(
+    udp_proxy: Callable,
+    udp_ip: str | None,
+    refuses_udp: bool,
+    udp_s: float,
+    has_webrtc: bool,
+):
+    """«Check» спрашивает прокси про UDP по тем же правилам и с тем же пределом времени, что и запуск."""
+    udp_proxy(udp_ip=udp_ip, refuses_udp=refuses_udp, udp_s=udp_s)
+    launcher = Launcher(Settings())
+    launcher.udp_wait_s = 0.2
+    route = await open_route(launcher)
+    is_carried = await launcher.check_proxied_udp(
+        profile=Profile(name='Shop', browser=BrowserKind.ABS),
+        proxy=Proxy(scheme='socks5', host='198.51.100.1', port=1080, username='bob', password='pw'),
+        exit_ip=EXIT_IP,
+    )
+    assert (route.proxied_udp, is_carried) == (has_webrtc, has_webrtc)
+    assert route.hides_udp is not (has_webrtc or refuses_udp)
 
 
 @pytest.mark.parametrize('is_async', [True, False])

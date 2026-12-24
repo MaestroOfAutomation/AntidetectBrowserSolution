@@ -218,24 +218,21 @@ async def test_ipv6_exit_is_compared(
     assert check.seen.webrtc_ips == [host.strip('[]')]
 
 
-@pytest.mark.parametrize(('has_udp', 'udp_ip', 'webrtc_ips'), [
-    (True, '198.51.100.7', ['198.51.100.7']),
-    (True, None, ['198.51.100.7']),
-    # С чужим IP у UDP профиль живёт как в сети без UDP.
-    (True, '203.0.113.9', []),
-    (False, None, []),
+@pytest.mark.parametrize(('udp_ip', 'webrtc_ips'), [
+    ('198.51.100.7', ['198.51.100.7']),
+    # С чужим или неизвестным IP у UDP профиль живёт как в сети без UDP.
+    ('203.0.113.9', []),
+    (None, []),
 ])
 async def test_webrtc_through_proxy_with_udp(
     manager: ProfileManager,
     monkeypatch: pytest.MonkeyPatch,
-    has_udp: bool,
     udp_ip: str | None,
     webrtc_ips: list[str],
 ):
     """У копии нет пути к прокси, и ответ сервера STUN она не увидит: есть ли в прокси UDP, проверка спрашивает у него самого."""
 
     async def check_udp(relay: SocksRelay):
-        relay.has_udp = has_udp
         relay.udp_exit_ip = udp_ip
 
     monkeypatch.setattr(SocksRelay, 'check_udp', check_udp)

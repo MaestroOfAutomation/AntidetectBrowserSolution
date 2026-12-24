@@ -143,9 +143,8 @@ class SocksRelay:
         self.on_doubt: Callable[[], None] | None = None
         self.server: asyncio.Server | None = None
         self.tunnels: set[asyncio.Task] = set()
-        self.has_udp: bool = False
+        self.refuses_udp: bool = False
         self.udp_exit_ip: str | None = None
-        self.udp_check_timeout_s: float = 10.0
         self.stun_interval_s: float = 0.5
         self.stun_tries: int = 4
         self.file_limit: int = 10240
@@ -348,8 +347,15 @@ class SocksRelay:
             + self._generate_address('0.0.0.0')
             + struct.pack('!H', 0),
         )
-        _, reply, _, address_type = await reader.readexactly(4)
+        try:
+            _, reply, _, address_type = await reader.readexactly(4)
+
+        except (EOFError, ConnectionError):
+            self.refuses_udp = True
+            raise
+
         if reply != SOCKS_REPLY_SUCCEEDED:
+            self.refuses_udp = True
             raise RelayError(f'Upstream SOCKS5 proxy answered {reply} for a UDP relay')
 
         host: str = await self.read_address(reader=reader, address_type=address_type)
@@ -435,30 +441,22 @@ class SocksRelay:
         """
         writer: asyncio.StreamWriter | None = None
         try:
-            async with asyncio.timeout(self.udp_check_timeout_s):
-                reader, writer = await self._reach_proxy()
-                host, port = await self._request_udp_relay(
-                    reader=reader,
-                    writer=writer,
-                )
-                self.has_udp = True
-                self.udp_exit_ip = await self._request_stun_ip(
-                    host=host,
-                    port=port,
-                )
+            reader, writer = await self._reach_proxy()
+            host, port = await self._request_udp_relay(
+                reader=reader,
+                writer=writer,
+            )
+            self.udp_exit_ip = await self._request_stun_ip(
+                host=host,
+                port=port,
+            )
 
-        except (
-            OSError,
-            EOFError,
-            TimeoutError,
-            RelayError,
-            ValueError,
-        ) as error:
-            # Many SOCKS5 proxies answer only CONNECT.
+        except (OSError, EOFError, RelayError, ValueError) as error:
+            # Many SOCKS5 proxies answer only CONNECT, some close the connection at another command.
             logger.info(
                 'SOCKS5 proxy does not carry UDP',
                 proxy=self.upstream.masked,
-                has_udp=self.has_udp,
+                refuses_udp=self.refuses_udp,
                 error=str(error),
             )
 
