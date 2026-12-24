@@ -142,6 +142,14 @@ SEND_KEY_HANDLER = """(event) => {
   emit();
 }"""
 SEND_HINT = 'Enter sends, Shift+Enter starts a new line'
+STEPS_SCROLL_HANDLER = """(event) => {
+  const box = event.target;
+  box.isReading = box.scrollHeight - box.scrollTop - box.clientHeight > 40;
+}"""
+FOLLOW_STEPS_SCRIPT = """
+  const box = getHtmlElement(BOX_ID);
+  if (box && !box.isReading) box.scrollTo(0, box.scrollHeight);
+"""
 CARD_WARNING = (
     'Not safe yet: the number can be typed wrong or reach the AI. Pay by hand.'
 )

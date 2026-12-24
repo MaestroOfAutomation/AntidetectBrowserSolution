@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from nicegui import ui
+from nicegui import Client, ui
 from nicegui.testing import User, UserInteraction, user_simulation
 from patchright._impl._errors import TargetClosedError
 
@@ -55,6 +55,7 @@ from antidetect.gui.app import GuiShell
 from antidetect.gui.constants import (
     AFTER_RUN_HINT,
     CARD_WARNING,
+    FOLLOW_STEPS_SCRIPT,
     NUMBER_LIMIT_ROWS,
     TASK_EXAMPLES,
     TRIAL_FAILED_TEXT,
@@ -897,6 +898,30 @@ async def test_passwords_are_shown_as_dots(state: GuiState):
         with user:
             page.run_view.show(other_run)
         await user.should_not_see('Sofa-2')
+
+
+async def test_new_step_leaves_reader_in_place(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Каждый шаг уводил вниз того, кто отлистал к прежним. Теперь вниз идёт только страница, стоявшая в конце."""
+    connect(state)
+    run, other_run = [save_run(state, status=RunStatus.RUNNING) for _ in range(2)]
+    page = TasksPage(state)
+    codes: list[str] = []
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        monkeypatch.setattr(Client, 'run_javascript', lambda self, code, **options: codes.append(code))
+        with user:
+            page.show_run(run)
+            follow = FOLLOW_STEPS_SCRIPT.replace('BOX_ID', str(page.run_view.lines_box.id))
+            codes.clear()
+            run.entries.append(RunEntry(kind=EntryKind.STEP, text='click button "Next"', outcome='ok'))
+            page.run_view.show(run)
+            assert codes == [follow]
+            page.run_view._pick_view('steps')
+            assert 'scrollTo' in codes[-1]
+            assert codes[-1] != follow
+            page.run_view.show(other_run)
+            assert 'scrollTo' in codes[-1]
+            assert codes[-1] != follow
 
 
 async def test_outcome_is_marked_by_person(state: GuiState):

@@ -19,10 +19,12 @@ from antidetect.ai.structures import (
 from antidetect.ai.value_book import ValueBook
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.constants import (
+    FOLLOW_STEPS_SCRIPT,
     RUN_VIEW_TITLES,
     SECRET_DOTS,
     SEND_HINT,
     SEND_KEY_HANDLER,
+    STEPS_SCROLL_HANDLER,
     TALK_TITLE_BY_KIND,
     TRIAL_FAILED_TEXT,
     VERDICT_LOOK_BY_VALUE,
@@ -621,6 +623,17 @@ class RunView:
         """
         self._open_picture(RunPictures.find_last(self.run))
 
+    def _show_last_step(self, is_followed: bool):
+        """
+        Scroll to the last step, a followed run leaves the reader of an earlier one there.
+        """
+        if is_followed:
+            script: str = FOLLOW_STEPS_SCRIPT.replace('BOX_ID', str(self.lines_box.id))
+            self.lines_box.client.run_javascript(script)
+            return
+
+        self.lines_box.run_method('scrollTo', 0, 1_000_000)
+
     def show(self, run: AiRun):
         """
         Show a run in the picked view when something has changed there.
@@ -629,7 +642,8 @@ class RunView:
         if shown_text == self.shown_text:
             return
 
-        if self.run is not run:
+        is_same_run: bool = self.run is run
+        if not is_same_run:
             self.shown_talk_count = 0
             self.revealed_names = set()
         self.run = run
@@ -650,7 +664,7 @@ class RunView:
             else:
                 self._show_details()
         if self.view == 'steps':
-            self.lines_box.run_method('scrollTo', 0, 1_000_000)
+            self._show_last_step(is_followed=is_same_run)
 
     def _pick_view(self, view: str):
         """
@@ -659,7 +673,9 @@ class RunView:
         self.view = view
         self.shown_talk_count = 0
         self.show(self.run)
-        if view != 'steps':
+        if view == 'steps':
+            self._show_last_step(is_followed=False)
+        else:
             self.lines_box.run_method('scrollTo', 0, 0)
 
     def render(self):
@@ -677,6 +693,7 @@ class RunView:
             self.verdict_box = ui.element('div').classes('verdict')
         with ui.element('div').classes('run-body'):
             self.lines_box = ui.element('div').classes('run-lines')
+            self.lines_box.on('scroll', js_handler=STEPS_SCROLL_HANDLER)
             self.page_box = ui.element('button').classes('picture-tile run-page')
             self.page_box.on('click', self._open_page)
             with self.page_box:
