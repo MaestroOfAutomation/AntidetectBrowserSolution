@@ -18,6 +18,7 @@ from antidetect.gui.constants import (
     PICKER_LEFT_HANDLER,
     SEVERAL_MATCH_ERROR,
 )
+from antidetect.gui.formatter import Formatter
 from antidetect.structures import generate_short_id
 
 
@@ -608,7 +609,7 @@ class Toast:
         Show an error until it is closed.
         """
         ui.notify(
-            text,
+            Formatter.hide_command(text),
             position='bottom-left',
             icon='sym_o_error',
             multi_line=True,

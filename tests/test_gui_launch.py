@@ -15,7 +15,7 @@ from nicegui.testing import UserInteraction, user_simulation
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
-from antidetect.constants import DISPLAY_ENVS
+from antidetect.constants import DISPLAY_ENVS, HEADLESS_ABS_WARNING
 from antidetect.geo import GeoLookupError
 from antidetect.gui.app import GuiServer, GuiShell
 from antidetect.gui.constants import OLD_LOGS_TEXT, OWN_IP_PLACE, RELEASES_URL, RISK_TEXT_BY_NAME
@@ -356,6 +356,18 @@ def toasts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(Toast, 'show', texts.append)
 
     return texts
+
+
+async def test_warning_names_no_command(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Chromium без окна запущен из GUI: совет скачать ABS в настройках, без команды для терминала."""
+    notify = Mock()
+    monkeypatch.setattr(ui, 'notify', notify)
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    state.manager.warnings = [HEADLESS_ABS_WARNING]
+    profile = add_profile(state, browser=BrowserKind.CHROMIUM)
+    assert await ProfileStarter(state).start(profile_id=profile.profile_id, headless=True)
+    [text] = notify.call_args.args
+    assert 'download ABS in Settings and give the profile the browser ABS' in text
 
 
 async def test_bulk_stop_ends_bulk_start(state: GuiState, monkeypatch: pytest.MonkeyPatch, toasts: list[str]):

@@ -1426,7 +1426,8 @@ ABS_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     ),
 }
 ABS_BUNDLE_ID = 'io.github.maestroofautomation.abs'
-ABS_MISSING_HINT = 'ABS is not downloaded: get it in Settings or run antidetect abs install'
+ABS_COMMAND_HINT = ' or run antidetect abs install'
+ABS_MISSING_HINT = f'ABS is not downloaded: get it in Settings{ABS_COMMAND_HINT}'
 ABS_NO_BUILD_HINT = (
     'ABS has no build for this computer yet, and os, device and seed need it: give the profile '
     'the browser chrome or chromium'
@@ -1538,8 +1539,8 @@ HEADLESS_WARNING = (
     'headless=virtual on Linux'
 )
 HEADLESS_ABS_WARNING = (
-    'This browser tells sites that it has no window: download ABS in Settings or run antidetect '
-    'abs install once and give the profile the browser ABS, or start it with a window'
+    f'This browser tells sites that it has no window: download ABS in Settings{ABS_COMMAND_HINT} '
+    'and give the profile the browser ABS, or start it with a window'
 )
 # Chrome on macOS and Windows takes its client hints from the driver. A request of a page that the
 # user leaves has empty ones: navigator.sendBeacon() of 'pagehide' sends Sec-CH-UA-Arch: "".
@@ -1548,8 +1549,7 @@ HEADLESS_TRACE_WARNING = (
 )
 HEADLESS_TRACE_ABS_WARNING = (
     'Sites can still notice that this browser has no window, ABS does not show it: download ABS '
-    'in Settings or run antidetect abs install once and give the profile the browser ABS, or start '
-    'it with a window'
+    f'in Settings{ABS_COMMAND_HINT} and give the profile the browser ABS, or start it with a window'
 )
 # Extensions that Google Chrome brings itself: video calls, the Google voices, Gemini. A script
 # takes the worker of its own extension as context.service_workers[0].

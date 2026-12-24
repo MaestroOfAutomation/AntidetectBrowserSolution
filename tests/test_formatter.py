@@ -2,6 +2,11 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from antidetect.constants import (
+    ABS_MISSING_HINT,
+    HEADLESS_ABS_WARNING,
+    HEADLESS_TRACE_ABS_WARNING,
+)
 from antidetect.gui.formatter import Formatter
 from antidetect.structures import GeoInfo, Proxy, ProxyCheck, ProxyEntry, utc_now
 
@@ -155,3 +160,10 @@ def test_describe_proxy_first_line_for_picker():
     first_line, second_line = Formatter().describe_proxy(entry=entry, proxy=proxy, exits_text='').split('\n')
     assert first_line == 'DE  Berlin  198.51.100.1  ·  Mobile'
     assert second_line == 'socks5://alice@203.0.113.7:1080'
+
+
+@pytest.mark.parametrize('text', [ABS_MISSING_HINT, HEADLESS_ABS_WARNING, HEADLESS_TRACE_ABS_WARNING])
+def test_window_names_no_command(text: str):
+    """Скрипту нужна команда установки ABS, а в окне для этого кнопка: команды там нет."""
+    assert 'in Settings or run antidetect abs install' in text
+    assert 'antidetect abs install' not in Formatter.hide_command(text)
