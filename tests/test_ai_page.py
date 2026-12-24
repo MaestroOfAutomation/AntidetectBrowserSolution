@@ -3,6 +3,7 @@ import io
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
+from time import process_time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -423,6 +424,27 @@ async def test_button_without_words_has_number(name: str, is_marked: bool):
     reader._mark_picture(picture=picture, elements=await reader.read_elements(), secret_boxes=[])
     is_white = picture.image.getextrema() == ((255, 255), (255, 255), (255, 255))
     assert is_white is not is_marked
+
+
+async def test_long_page_does_not_hold_app():
+    """Каталог на 4000 товаров: пока его разбирали, на 20 секунд вставали окно, прокси и другие прогоны."""
+    rows = '\n'.join(
+        f'  - listitem [ref=e{number}] [box=0,{number * 40},900,40]:\n'
+        f'    - link "Sofa number {number}" [ref=l{number}] [box=0,{number * 40},300,20]\n'
+        f'    - generic [ref=p{number}] [box=300,{number * 40},90,20]: £{number}.99\n'
+        f'    - button [ref=b{number}] [box=500,{number * 40},20,20]'
+        for number in range(4000)
+    )
+    reader = make_reader(SnapshotPage(f'- list [ref=list] [box=0,0,900,800]:\n{rows}'))
+    output = io.BytesIO()
+    Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
+    picture = PagePicture(screenshot=output.getvalue(), width=1000.0, height=800.0)
+    started_at = process_time()
+    elements = await reader.read_elements()
+    reader._mark_picture(picture=picture, elements=elements, secret_boxes=[])
+    # На медленной машине CI это 2 секунды, до исправления было 20 и на быстрой.
+    assert process_time() - started_at < 6.0
+    assert len(elements) == 12_000
 
 
 def test_huge_text_of_page_is_cut():

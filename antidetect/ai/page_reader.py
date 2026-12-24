@@ -438,7 +438,18 @@ class PageReader:
                 await session.detach()
 
     @staticmethod
+    def _is_in_window(box: Box, picture: PagePicture) -> bool:
+        """
+        Check if a picture of the window shows a place.
+        """
+        x, y, width, height = (side * picture.scale for side in box)
+        is_beside: bool = x + width <= 0 or x >= picture.size[0]
+        is_above: bool = y + height <= 0 or y >= picture.size[1]
+
+        return not is_beside and not is_above
+
     def _mark_picture(
+        self,
         picture: PagePicture,
         elements: list[PageElement],
         secret_boxes: list[Box],
@@ -454,6 +465,7 @@ class PageReader:
             if element.number is not None
             and element.role not in FIELD_ROLES
             and (element.role == 'icon' or not element.name)
+            and self._is_in_window(box=element.box, picture=picture)
         ]
         for icon in icons:
             others: list[Box] = [other.box for other in icons if other is not icon]
