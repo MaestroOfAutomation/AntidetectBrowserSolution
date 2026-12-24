@@ -1080,6 +1080,7 @@ class AiService:
             return
 
         self.sites.save(host=host, text=text)
+        self.mark_changed()
         for task in self.list_tasks():
             if host in self.list_hosts(task):
                 self._forget_path(task)

@@ -1173,6 +1173,24 @@ async def test_learned_site_keeps_typed_notes(state: GuiState):
             ]
 
 
+async def test_corrected_site_reaches_other_tab(state: GuiState):
+    """Человек поправил заметку о сайте в другой вкладке: эта показывает её сразу, а не через минуту."""
+    state.ai.sites.save(host='shop.example', text='Slow')
+    page = TasksPage(state)
+
+    def render():
+        page.render()
+        page._open_tab('experience')
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        with user:
+            page._refresh()
+            state.ai.correct_site_notes(host='shop.example', text='Fast')
+            page._refresh()
+            assert find_area(user, 'Notes about shop.example').value == 'Fast'
+
+
 async def test_emptied_site_can_be_forgotten(state: GuiState):
     """Человек стёр заметку о сайте: поле остаётся для новых слов, корзина его убирает, и видно, что заметок нет."""
     state.ai.sites.save(host='shop.example', text='Slow')
