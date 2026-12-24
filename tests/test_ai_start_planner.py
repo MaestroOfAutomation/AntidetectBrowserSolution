@@ -161,6 +161,30 @@ async def test_due_task_starts_once(service: AiService):
     assert (planned.missed_at, planned.problem) == (None, '')
 
 
+async def test_two_apps_start_task_once(service: AiService):
+    """Два приложения с одной папкой данных: задачу запускает одно, второе узнаёт с диска, что её время ушло дальше."""
+    task = save_task(service, minutes_ago=1)
+    other = AiService(ProfileManager(service.manager.store.data_path))
+    other.started = []
+    other.refusal = ''
+    await StartPlanner(service).start_due()
+    await StartPlanner(other).start_due()
+    assert (service.started, other.started) == ([task.task_id], [])
+    assert other.task_by_id[task.task_id].planned == service.task_by_id[task.task_id].planned
+
+
+async def test_plan_changed_in_other_app(service: AiService):
+    """Расписание выключили в окне другого приложения: старое время из памяти не срабатывает и не возвращается на диск."""
+    task = save_task(service, minutes_ago=1)
+    other = AiService(ProfileManager(service.manager.store.data_path))
+    other.save_form(other.task_by_id[task.task_id].model_copy(update={'plan': StartPlan()}))
+    planner = StartPlanner(service)
+    await planner.start_due()
+    await planner.start_due()
+    assert service.started == []
+    assert not AiService(service.manager).task_by_id[task.task_id].plan.week_days
+
+
 async def test_task_missed_by_hours_waits(service: AiService):
     """Приложение было закрыто: задача не запускается сама посреди дня, а ждёт человека."""
     task = save_task(service, minutes_ago=200)
@@ -257,6 +281,7 @@ async def test_same_trouble_is_told_once(service: AiService):
     for minutes_ago, problem in ((4, 'no lines'), (3, 'no lines'), (2, 'no proxy'), (1, '')):
         service.refusal = problem
         task.planned.next_at = utc_now() - timedelta(minutes=minutes_ago)
+        service.save_task(task)
         await planner.start_due()
         assert task.planned.problem == problem
         missed_ats.append(task.planned.missed_at)

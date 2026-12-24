@@ -105,6 +105,8 @@ NATIVE_WINDOW_PLATFORMS: frozenset[str] = frozenset({
 
 PROFILES_DIR = 'profiles'
 FOLDER_LOCK_FILE = 'folder.lock'
+APP_LOCK_FILE = 'app.lock'
+SCHEDULE_LOCK_FILE = 'schedule.lock'
 PROFILE_FILE = 'profile.json'
 HISTORY_FILE = 'history.jsonl'
 PROFILES_LOCK_FILE = 'profiles.lock'

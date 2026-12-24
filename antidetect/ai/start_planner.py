@@ -27,6 +27,20 @@ class StartPlanner:
             saved.planned = saved.planned.model_copy(update=changes)
             self.service.save_task(saved)
 
+    def _claim(self, task: AiTask, next_at: datetime | None) -> bool:
+        """
+        Move a task to its next start, one that another app has moved stays as that app left it.
+        """
+        with self.service.manager.store.lock_schedule():
+            saved: AiTask | None = self.service.find_saved_task(task.task_id)
+            if saved and saved.planned.next_at != task.planned.next_at:
+                self.service.task_by_id[task.task_id] = saved
+                return False
+
+            self._save(task=task, changes={'next_at': next_at})
+
+        return True
+
     async def _start(self, task: AiTask) -> str:
         """
         Start a task and return why it does not start.
@@ -87,7 +101,9 @@ class StartPlanner:
                 now=now,
             )
             old_problem: str = task.planned.problem
-            self._save(task=task, changes={'next_at': next_at})
+            if not self._claim(task=task, next_at=next_at):
+                continue
+
             if now - due_at <= self.late_limit:
                 problem: str = await self._start(task)
             else:

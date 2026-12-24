@@ -3,6 +3,9 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, tzinfo
@@ -425,6 +428,29 @@ def test_folder_without_locks_works(store: Store, monkeypatch: pytest.MonkeyPatc
     profile = store.save_profile(Profile(name='Shop'))
     proxy_id = add_proxy(store, 'socks5://203.0.113.5:1080')
     assert store.update_profile(profile.profile_id, {'proxy_id': proxy_id}).proxy_id == proxy_id
+
+
+def test_second_app_knows_about_first(tmp_path: Path):
+    """Папка занята, пока жив процесс первого приложения. Он умер, и следующее приложение снова первое."""
+    script = (
+        'import sys, time\nfrom pathlib import Path\nfrom antidetect.store import Store\n'
+        'store = Store(Path(sys.argv[1]))\nprint(store.is_first_app(), flush=True)\ntime.sleep(60)'
+    )
+    first = subprocess.Popen([sys.executable, '-c', script, str(tmp_path)], stdout=subprocess.PIPE, text=True)
+    store = Store(tmp_path)
+    try:
+        assert first.stdout.readline().strip() == 'True'
+        assert not store.is_first_app()
+    finally:
+        first.kill()
+        first.communicate()
+    # Windows отдаёт замок убитого процесса не сразу.
+    for _ in range(100):
+        if store.is_first_app():
+            break
+        time.sleep(0.1)
+    assert store.is_first_app()
+    assert not Store(tmp_path).is_first_app()
 
 
 def test_windows_lock_waits_longer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

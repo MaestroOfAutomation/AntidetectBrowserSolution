@@ -233,6 +233,18 @@ class AiService:
                 run.number = self.task_by_id[run.task_id].number
             self.run_by_id[run.run_id] = run
 
+    def find_saved_task(self, task_id: str) -> AiTask | None:
+        """
+        Read a task as it is on the disk, None when its file is gone or broken.
+        """
+        task_file: Path = self._get_task_folder(task_id) / TASK_FILE
+        try:
+            return AiTask.model_validate_json(task_file.read_bytes())
+
+        except (OSError, ValidationError) as error:
+            logger.warning('Task not read', path=str(task_file), error=str(error))
+            return None
+
     def save_task(self, task: AiTask):
         """
         Save a new or changed task.
@@ -501,6 +513,12 @@ class AiService:
         """
         Close left numbers at the start of the app and then every minute.
         """
+        # The runs of another app with this folder look broken off here: 5sim cancels a number that
+        # is given back, and the site sends its code to nobody.
+        if not self.manager.store.is_first_app():
+            logger.info('Another app works with this folder and closes its numbers')
+            return
+
         is_start: bool = True
         while not self.is_closing:
             try:
