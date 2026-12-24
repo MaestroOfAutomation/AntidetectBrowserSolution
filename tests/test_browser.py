@@ -35,8 +35,11 @@ from antidetect.constants import (
     DEVICE_TABLE,
     DISPLAY_NUMBERS,
     DRIVER_FEATURE,
+    LANGUAGE_BY_COUNTRY,
     MEDIA_NAMES_BY_FORM,
+    NEW_LANGUAGE_BY_COUNTRY,
     NO_SANDBOX_ENV,
+    START_LANGUAGES,
 )
 from antidetect.cookies import CC_ENCRYPT, CookieConverter
 from antidetect.device import DeviceCatalog, HostDevice
@@ -126,8 +129,15 @@ def test_profile_settings_override_exit_ip(tmp_path: Path):
         ('PH', 'en-PH', 'en-US,en'),
         ('US', 'en-US', 'en-US,en'),
         ('HK', 'zh-HK', 'zh-TW,zh,en-US,en'),
-        # Грузинского в Chrome нет: на таком компьютере он ставится английским.
+        ('EC', 'es-EC', 'es-419,es'),
+        ('MA', 'ar-MA', 'ar,en-US,en'),
+        ('KE', 'en-KE', 'en-GB,en-US,en'),
+        # Клавиатура Анголы португальская, а не бразильская.
+        ('AO', 'pt-PT', 'pt-PT,pt,en-US,en'),
+        # Армянского и грузинского в Chrome нет. На грузинском компьютере он ставится английским.
+        ('AM', 'ru-AM', 'ru-RU,ru,en-US,en'),
         ('GE', 'ka-GE', 'en-US,en'),
+        ('AL', 'en-US', 'en-US,en'),
         ('', 'en-US', 'en-US,en'),
     ],
 )
@@ -145,12 +155,26 @@ def test_languages_of_new_chrome(
     assert ChromeSetup(Settings()).generate_fingerprint(plan)['locale'] == display_language
 
 
-@pytest.mark.parametrize('fields', [{'device_table': 4}, {'language': 'cs-CZ'}])
-def test_kept_languages(tmp_path: Path, host_mac: Callable, fields: dict):
+@pytest.mark.parametrize(
+    ('country', 'fields', 'languages'),
+    [
+        ('CZ', {'device_table': 4}, 'cs-CZ,cs,en-US,en'),
+        ('MY', {'device_table': 4}, 'ms-MY,ms,en-US,en'),
+        ('EC', {'device_table': 4}, 'en-US,en'),
+        ('CZ', {'language': 'ja-JP'}, 'ja-JP,ja,en-US,en'),
+    ],
+)
+def test_kept_languages(tmp_path: Path, host_mac: Callable, country: str, fields: dict, languages: str):
     """У профиля со входами и у языка, который задал человек, список прежний."""
-    geo = BERLIN.model_copy(update={'country_code': 'CZ'})
+    geo = BERLIN.model_copy(update={'country_code': country})
     plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS, **fields), geo=geo)
-    assert plan.languages == ['cs-CZ', 'cs', 'en-US', 'en']
+    assert ','.join(plan.languages) == languages
+
+
+def test_each_country_has_chrome_list():
+    """У языка каждой страны есть список Chrome, кроме грузинского."""
+    languages = {*(LANGUAGE_BY_COUNTRY | NEW_LANGUAGE_BY_COUNTRY).values()}
+    assert {language for language in languages if not {language, language[:2]} & START_LANGUAGES.keys()} == {'ka-GE'}
 
 
 @pytest.mark.parametrize(

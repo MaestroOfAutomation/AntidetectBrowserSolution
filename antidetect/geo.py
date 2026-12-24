@@ -19,6 +19,7 @@ from antidetect.constants import (
     IPV6_EXIT_URL,
     LANGUAGE_BY_COUNTRY,
     LANGUAGES_TABLE,
+    NEW_LANGUAGE_BY_COUNTRY,
     PROXY_DOWN_ERRORS,
     PROXY_REFUSAL_ERRORS,
     PROXY_REFUSAL_STATUSES,
@@ -67,7 +68,12 @@ class GeoLocator:
         if profile.language:
             return profile.language
 
-        return LANGUAGE_BY_COUNTRY.get((country_code or '').upper(), 'en-US')
+        country: str = (country_code or '').upper()
+        is_new: bool = profile.device_table >= LANGUAGES_TABLE
+        if is_new and country in NEW_LANGUAGE_BY_COUNTRY:
+            return NEW_LANGUAGE_BY_COUNTRY[country]
+
+        return LANGUAGE_BY_COUNTRY.get(country, 'en-US')
 
     @classmethod
     def determine_languages(
