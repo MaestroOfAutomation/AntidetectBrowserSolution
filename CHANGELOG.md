@@ -33,6 +33,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   `paused` with the old reason at once, and the run went on without it.
 - An extension of a browser with access to all sites could read profiles and cookies from the API with a plain request.
   An extension that opens the app in its own browser still can: only a token helps against it.
+- When the driver of a browser died, for example without free memory, its profile stayed `Running` with no browser, and
+  `antidetect start` never ended.
+- A second start of a profile that another program has open erased the saved session of its running browser before it
+  failed. It fails at once now, with the reason in one sentence.
+- Stop during the start of a profile and Start right after it left a process of the driver behind until the app was
+  closed.
+- A script that was cancelled twice while its browser closed left the temporary folder with its cookies on the disk.
+- With `humanize` a click reaches a cell of a wide table that is out of the window sideways and an element that a frame
+  far down the page has to scroll to. It timed out before.
+- With `humanize` a click or a text that a script or **Stop** cancelled left its button or key pressed: with Ctrl held
+  the next text did not get into the field, with the button held the mouse dragged things.
+- With `humanize` a click goes on when the page moves to another address while the mouse is on its way.
+- When a run of AI automation could not be saved, on a full disk for example, its browser without a window stayed open.
+- On a Linux server without the libraries of Chrome the error names the command that installs them.
+- On a system that is too old for the Playwright driver the error names the systems that it needs.
+- `docker compose up` on Linux says what to do when Docker has made `./docker-data` for root. It ended with lines of
+  Python before.
 - An exported file of settings, proxies or tasks that PowerShell 5.1 or an old Notepad has saved opens again.
 - A task or a run that does not load is named in the window. It was missing without a word before.
 - One broken byte in the `profiles.pkl` of 1.x no longer keeps the app from starting.
