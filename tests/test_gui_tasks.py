@@ -587,6 +587,22 @@ async def test_results_are_filtered_and_opened(state: GuiState):
         await user.should_see('Answers of the AI')
 
 
+async def test_many_results_come_in_pages(state: GuiState):
+    """Строк больше сотни: таблица делит их на страницы. Все разом браузер рисует секундами, и окно теряет связь с приложением."""
+    run = save_run(state, status=RunStatus.DONE)
+    for index in range(119):
+        state.ai.run_by_id[f'r{index}'] = run.model_copy(update={'run_id': f'r{index}'})
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._open_tab('results')
+            table = page.results.table
+            assert (len(table.rows), table.pagination['rowsPerPage'], 'hide-pagination' in table.props) == (120, 100, False)
+            page.results.filter.segments._pick('asking')
+            assert 'hide-pagination' in table.props
+
+
 @pytest.mark.parametrize('view', ['steps', 'details'])
 async def test_files_of_run_are_listed(state: GuiState, monkeypatch: pytest.MonkeyPatch, view: str):
     """Сайт отдал файлы: в прогоне их имена, пароль в имени скрыт, кнопка открывает их папку. Без файлов нет ни того, ни другого."""

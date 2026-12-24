@@ -16,7 +16,13 @@ from antidetect.gui.constants import (
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.result_export import ResultExport
 from antidetect.gui.run_words import RunWords
-from antidetect.gui.slots import RESULT_BODY_SLOT, RESULT_COLUMNS
+from antidetect.gui.slots import (
+    RESULT_BODY_SLOT,
+    RESULT_COLUMNS,
+    TABLE_PAGE_SIZE,
+    TABLE_PROPS,
+)
+from antidetect.gui.table_page import TablePage
 from antidetect.gui.widgets import Buttons, Segments
 
 
@@ -241,6 +247,7 @@ class RunResults:
             if row['run_id'] in shown_ids
         ]
         self.table.rows = rows
+        TablePage.show_page_buttons(self.table)
         self._show_selection()
         self.table.set_visibility(bool(rows))
         self.empty_label.set_visibility(not rows)
@@ -338,9 +345,9 @@ class RunResults:
             row_key='run_id',
             selection='multiple',
             on_select=self._show_selection,
-            pagination={'rowsPerPage': 0, 'sortBy': 'started', 'descending': True},
+            pagination={'rowsPerPage': TABLE_PAGE_SIZE, 'sortBy': 'started', 'descending': True},
         )
-        self.table.props('flat hide-bottom hide-selected-banner binary-state-sort')
+        self.table.props(TABLE_PROPS)
         self.table.classes('ledger results')
         self.table.add_slot('body', RESULT_BODY_SLOT)
         self.table.on('open', self._open, args=['run_id'])

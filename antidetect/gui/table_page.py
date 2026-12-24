@@ -70,6 +70,16 @@ class TablePage:
         self.table.selected = []
         self.show_bulk_bar()
 
+    @staticmethod
+    def show_page_buttons(table: ui.table):
+        """
+        Show the buttons of the pages under a long table only.
+        """
+        if len(table.rows) > TABLE_PAGE_SIZE:
+            table.props(remove='hide-pagination')
+        else:
+            table.props('hide-pagination')
+
     def show_rows(self, rows: list[dict]):
         """
         Show the rows, drop the hidden ones from the selection and page only a long table.
@@ -82,10 +92,7 @@ class TablePage:
             if row[self.row_key] in shown_ids
         ]
         self.table.rows = rows
-        if len(rows) > TABLE_PAGE_SIZE:
-            self.table.props(remove='hide-pagination')
-        else:
-            self.table.props('hide-pagination')
+        self.show_page_buttons(self.table)
         reason: str = f'"{self.search.strip()}"' if self.search.strip() else 'these filters'
         self.no_match_label.set_text(f'No {self.noun} matches {reason}.')
         self.show_bulk_bar()
