@@ -142,6 +142,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   no longer cut. **Start from a script…** and the deletes are in its menu.
 - The **Device** field of a profile shows the processor to its end. `Ryzen 5 5600` was cut to `Ryzen 5`.
 - AI automation: the steps of a run no longer scroll away from an earlier one that you read.
+- AI automation: the words under a screenshot of a run say what the AI did there too, not only what it saw.
 - AI automation: an emptied **Ask me after** keeps the sum that you had. It became $0.5 without a word.
 - AI automation: rules for all tasks that you change in one tab of the app show in the other one. A letter typed there
   wrote the old rules back.
