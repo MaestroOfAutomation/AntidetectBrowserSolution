@@ -60,8 +60,9 @@ AI_PROVIDER_TITLES: dict[str, str] = {
     'other': 'Other',
 }
 TASK_PLACEHOLDER = (
-    'What to do, in your words. For example: open nordhaus.example and find the Arno two-seat sofa '
-    'in green. Write down its price, the cost of delivery to {city} and the first delivery day.'
+    'What to do, in your words. For example: open tennis.example and book a court on the first '
+    'evening of this week when one is free after 18:00. Use {name} and {email}. Write down the day, '
+    'the time and the number of the booking.'
 )
 TASKS_TEXT = (
     'Say in your words what to do on a site. The AI does it in one profile or in many at once: it '
@@ -87,7 +88,7 @@ TASK_EXAMPLES: tuple[TaskExample, ...] = (
             'which one is the cheapest.'
         ),
         kind_by_name={},
-        text_by_name={'product': 'Arno two-seat sofa, green'},
+        text_by_name={'product': 'a new iPhone 17, 256 GB'},
     ),
     TaskExample(
         title='Create an account',
@@ -109,7 +110,7 @@ TASK_EXAMPLES: tuple[TaskExample, ...] = (
         text_by_name={
             'name': 'Ann Berg',
             'email': 'ann@mail.example',
-            'question': 'When will the green sofa be in stock?',
+            'question': 'When will size 43 be in stock again?',
         },
     ),
     TaskExample(
