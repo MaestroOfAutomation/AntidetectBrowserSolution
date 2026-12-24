@@ -31,6 +31,7 @@ from antidetect.ai.constants import (
     NOTES_PROMPT,
     NUMBER_PROMPT,
     PHOTO_PROMPT,
+    PLANNED_START_TEXT,
     SITE_PATTERN,
     START_ANSWERS,
     TALK_FILE,
@@ -44,6 +45,7 @@ from antidetect.ai.page_reader import PageReader
 from antidetect.ai.path import PathBook
 from antidetect.ai.phone_line import PhoneLine
 from antidetect.ai.picture import PagePicture
+from antidetect.ai.press_book import PressBook
 from antidetect.ai.run_queue import RunSlot
 from antidetect.ai.secret_guard import SecretGuard
 from antidetect.ai.site_book import SiteBook
@@ -104,6 +106,7 @@ class Agent:
     ):
         self.run: AiRun = run
         self.notes: str = task.notes
+        self.is_planned: bool = bool(task.plan.week_days)
         self.model: ModelClient = model
         self.reader: PageReader = reader
         self.book: ValueBook = reader.book
@@ -320,6 +323,8 @@ class Agent:
             parts.append(f'VALUES:\n{values}')
         if self.rules:
             parts.append(f'RULES OF THE PERSON FOR ALL TASKS:\n{self.rules}')
+        if self.is_planned:
+            parts.append(PLANNED_START_TEXT)
         site_notes: str = self.sites.find_text(SiteBook.determine_host(view.url))
         if site_notes:
             parts.append(f'WHAT OTHER TASKS HAVE LEARNED ABOUT THIS SITE:\n{site_notes}')
@@ -1052,6 +1057,7 @@ class Agent:
 
         return '\n\n'.join((
             f'TASK:\n{self._list_orders()}',
+            *([PLANNED_START_TEXT] if self.is_planned else ()),
             f'VALUES:\n{self._generate_values() or "none"}',
             f'STEPS:\n{self.generate_log()}',
             f'WHAT WAS PRESSED:\n{self.actions.presses.generate_proof() or "nothing to add"}',
@@ -1099,6 +1105,26 @@ class Agent:
 
         return bool(forgotten)
 
+    def _find_doubt(self) -> str | None:
+        """
+        Return why a run that looks good needs a look of the person.
+        """
+        presses: PressBook = self.actions.presses
+        if presses.double_step:
+            return f'Sent twice: {presses.double_step}. Look if the site has two orders'
+
+        left_name: str | None = presses.find_left_value(
+            steps='\n'.join(
+                entry.text
+                for entry in self.run.entries
+                if entry.kind is EntryKind.STEP and entry.outcome.startswith('ok')
+            ),
+        )
+        if left_name:
+            return f'The field for {{{left_name}}} was left empty. Look if the site needs it'
+
+        return None
+
     async def judge(self):
         """
         Let the model compare all that the task asks for with what the run has done.
@@ -1115,10 +1141,10 @@ class Agent:
             reason = answer.mistakes
         self.run.verdict = Verdict.FAILED if answer.mistakes else answer.verdict
         self.actions.presses.follow(self.last_view)
-        double_step: str = self.actions.presses.double_step
-        if double_step and self.run.verdict is Verdict.SUCCESS:
+        doubt: str | None = self._find_doubt()
+        if doubt and self.run.verdict is Verdict.SUCCESS:
             self.run.verdict = Verdict.UNCLEAR
-            reason = f'Sent twice: {double_step}. Look if the site has two orders'
+            reason = doubt
         self.run.verdict_reason = self.book.hide(reason)
 
     async def learn(self) -> LearnedNotes | None:

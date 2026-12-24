@@ -1,6 +1,7 @@
+import re
 from typing import NamedTuple
 
-from antidetect.ai.constants import FORM_ROLES
+from antidetect.ai.constants import FIELD_ROLES, FORM_ROLES
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.structures import PageElement, PageView
 
@@ -15,6 +16,7 @@ class Press(NamedTuple):
     element: PageElement | None
     view: PageView
     fields: tuple[str, ...]
+    empty_fields: tuple[str, ...]
     has_password: bool
 
     @property
@@ -23,6 +25,13 @@ class Press(NamedTuple):
         Return what makes two presses the same order.
         """
         return self.view.url, self.step, self.fields
+
+    @property
+    def form(self) -> tuple[str, ...]:
+        """
+        Return all fields of the page, the ones that were left empty last.
+        """
+        return *self.fields, *(f'{field} = ""' for field in self.empty_fields)
 
     @property
     def is_button(self) -> bool:
@@ -58,11 +67,46 @@ class PressBook:
         self.sent_keys: set[PressKey] = set()
         self.lines: list[str] = []
         self.double_step: str = ''
-        self.shown_fields: tuple[str, ...] = ()
+        self.shown_form: tuple[str, ...] = ()
+        self.left_fields: set[str] = set()
         self.max_fields: int = 40
+        self.max_empty_fields: int = 12
         self.max_choices: int = 20
         self.choice_length: int = 60
         self.max_lines: int = 16
+
+    @staticmethod
+    def _join_words(text: str) -> set[str]:
+        """
+        Return the words of a text, neighbours as one too: 'E-mail' -> 'e', 'mail', 'email'.
+        """
+        words: list[str] = re.findall(r'[^\W_]+', text.casefold())
+
+        return {
+            ''.join(words[start:end])
+            for start in range(len(words))
+            for end in range(start + 1, len(words) + 1)
+        }
+
+    def _list_form(
+        self,
+        fields: list[PageElement],
+        element: PageElement | None,
+    ) -> list[PageElement]:
+        """
+        Return the elements from the first filled field to the pressed button.
+        """
+        if not fields:
+            return []
+
+        # Shops have 'Your email' for their news below the form, on every page.
+        refs: list[str] = [other.ref for other in self.reader.elements]
+        start: int = refs.index(fields[0].ref)
+        last_ref: str = fields[-1].ref
+        if element and element.ref in refs[start:]:
+            last_ref = element.ref
+
+        return self.reader.elements[start:refs.index(last_ref)]
 
     def generate_press(
         self,
@@ -82,12 +126,22 @@ class PressBook:
             self.reader.describe_field(field)
             for field in fields[:self.max_fields]
         )
+        empty_fields: list[PageElement] = [
+            field
+            for field in self._list_form(fields=fields, element=element)
+            if field.role in FIELD_ROLES and not field.value and not field.marks
+        ]
+        empty_texts: tuple[str, ...] = tuple(
+            self.reader.describe_field(field)
+            for field in empty_fields[:self.max_empty_fields]
+        )
 
         return Press(
             step=step,
             element=element,
             view=view,
             fields=field_texts,
+            empty_fields=empty_texts,
             has_password=any(
                 self.reader.is_secret_field(field)
                 for field in fields
@@ -163,8 +217,8 @@ class PressBook:
         if choices:
             parts.append(f'the others there: {" | ".join(choices)}')
         if press.is_button and press.fields:
-            is_same: bool = press.fields == self.shown_fields
-            parts.append(f'fields: {"the same" if is_same else "; ".join(press.fields)}')
+            is_same: bool = press.form == self.shown_form
+            parts.append(f'fields: {"the same" if is_same else "; ".join(press.form)}')
 
         return f'{press.step}. {". ".join(parts)}' if parts else ''
 
@@ -176,9 +230,33 @@ class PressBook:
         if line:
             self.lines.append(line)
         if press.is_button:
-            self.shown_fields = press.fields
+            self.shown_form = press.form
+            self.left_fields.update(press.empty_fields)
         self.last = press
         self.is_followed = False
+
+    def find_left_value(self, steps: str) -> str | None:
+        """
+        Return the value of the task whose field was left empty and that no step has typed.
+        """
+        labels: set[str] = {
+            label
+            for field in self.left_fields
+            if field not in steps
+            for label in self._join_words(field)
+        }
+        typed_text: str = steps.casefold()
+        for name, value in self.reader.book.text_by_name.items():
+            # A site has two fields for 'Ann Lee'.
+            is_typed: bool = f'{{{name}}}' in steps or all(
+                word in typed_text
+                for word in value.casefold().split()
+            )
+            label: str = ''.join(re.findall(r'[^\W_]+', name.casefold()))
+            if label in labels and not is_typed:
+                return name
+
+        return None
 
     def generate_proof(self) -> str:
         """

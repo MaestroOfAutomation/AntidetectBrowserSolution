@@ -3,6 +3,21 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [5.2.1] - 2026-12-25
+
+### Fixed
+
+- AI automation: a run that had done all right could end as **Failed** because the site asks for less than the task
+  tells. The check blames a run less often now, so it can also miss more slips of the AI: look through a result that
+  matters.
+- AI automation: a run that sends a form with an empty field for one of your values, such as `{email}`, ends as
+  **Unclear** and names the value.
+- AI automation types the code from a text message as soon as the site asks for it, also into a row of fields with a
+  digit each. Before that it often paused, asked for the code or tried a made-up one, which the app does not let through.
+- AI automation: a run of a task with a schedule, such as "every 5 minutes look for a flat", waited and opened the page
+  again and again when nothing new was there. It ends now, and the app starts the next one in time.
+- On Windows a turn of the wheel by AI automation could go to the list that it had scrolled just before.
+
 ## [5.2.0] - 2026-12-24
 
 ### Changed

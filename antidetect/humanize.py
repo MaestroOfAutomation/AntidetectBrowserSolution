@@ -418,7 +418,7 @@ class PageHumanizer:
         self.actions.scroll_passes = 1
         self.max_rolls: int = 6
         self.max_lost_rolls: int = 2
-        self.wheel_rest_s: float = 0.5
+        self.wheel_rest_s: float = 0.55
         scroll: Any = self.actions.settings.scroll
         self.notch_px: float = 0.0
         if scroll.device == 'mouse' and scroll.wheel.style == 'notched':

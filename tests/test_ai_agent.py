@@ -19,6 +19,7 @@ from antidetect.ai.constants import (
     EXIT_ANSWERS,
     FIELD_STATE_JS,
     FIELD_TRAITS_JS,
+    PLANNED_START_TEXT,
     START_ANSWERS,
 )
 from antidetect.ai.model import ModelError
@@ -39,6 +40,7 @@ from antidetect.ai.structures import (
     PageView,
     RunEntry,
     RunStatus,
+    StartPlan,
     TalkEntry,
     TalkKind,
     Verdict,
@@ -311,11 +313,15 @@ async def test_repeat_asks_the_model_less(tmp_path: Path, done_actions: list[Age
     first = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=StubModel([LOG_IN, DONE]), task=task)
     await first.work()
     task.path = first.path.generate_path('r')
-    model = StubModel([DONE])
+    model = StubModel([DONE, {'verdict': 'success'}])
     second = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=model, task=task)
     await second.work()
     assert (second.run.turn_count, second.run.recalled_count) == (1, 1)
     assert done_actions[:3] == done_actions[3:]
+    # Проверка итога видит ввод повтора: пустая почта рядом, для рассылки, успеху не мешает.
+    second.actions.presses.left_fields.add('textbox "Your email"')
+    await second.judge()
+    assert second.run.verdict is Verdict.SUCCESS
 
 
 async def test_secret_in_failed_address(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -360,7 +366,7 @@ async def test_value_is_written_down_at_once(tmp_path: Path, done_actions: list[
 
 
 @pytest.mark.parametrize(('answer', 'found'), [
-    ({'found': {'price': 9.5, 'names': ['Dune', 'Emma'], 'in stock': True, 'size': None, 'note': ' '}}, {'price': '9.5', 'names': 'Dune; Emma', 'in stock': 'yes'}),
+    ({'found': {'price': 9.5, 'names': ['Dune', 'Emma'], 'in stock': True, 'size': None, 'note': ' ', 'rent': 'null'}}, {'price': '9.5', 'names': 'Dune; Emma', 'in stock': 'yes'}),
     ({'found': []}, {}),
     ({'found': None}, {}),
     ({}, {}),
@@ -746,6 +752,17 @@ async def test_forgotten_value_comes_from_check(tmp_path: Path, done_actions):
     assert agent.run.result_by_name == {'order': 'N-48213', 'return code': 'RC-7750'}
 
 
+@pytest.mark.parametrize('week_days', [[], [0, 6]])
+async def test_planned_run_ends_without_news(tmp_path: Path, done_actions, week_days: list[int]):
+    """ИИ и проверка знают, что задачу по расписанию приложение запустит снова: ждать новинок не надо."""
+    model = StubModel([DONE, {'verdict': 'success', 'reason': 'Nothing new fits'}])
+    task = AiTask(prompt=PROMPT, plan=StartPlan(week_days=week_days, interval_min=5))
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=model, task=task)
+    await agent.work()
+    await agent.judge()
+    assert [PLANNED_START_TEXT in question for question in model.questions] == [bool(week_days)] * 2
+
+
 @pytest.mark.parametrize(('found', 'verdict'), [
     ({'return code': 'RC-7750'}, Verdict.SUCCESS),
     # Этого кода модель не называла и страница не показывает: решает первый ответ.
@@ -780,13 +797,26 @@ async def test_order_sent_twice_is_no_success(tmp_path: Path, done_actions):
     agent = make_agent(tmp_path, views=[HOME_VIEW], model=model)
     await agent.work()
     checkout = HOME_VIEW._replace(url='https://shop.example/checkout')
-    press = Press(step='click button "Order"', element=None, view=checkout, fields=(), has_password=False)
+    press = Press(step='click button "Order"', element=None, view=checkout, fields=(), empty_fields=(), has_password=False)
     agent.actions.presses.sent_keys.add(press.key)
     agent.actions.presses.add(press)
     agent.reader.watch.has_sent = True
     await agent.judge()
     assert agent.run.verdict is Verdict.UNCLEAR
     assert agent.run.verdict_reason == 'Sent twice: click button "Order". Look if the site has two orders'
+
+
+@pytest.mark.parametrize(('outcome', 'verdict'), [('ok', Verdict.SUCCESS), ('did not work: the field is gone', Verdict.UNCLEAR)])
+async def test_left_field_is_no_success(tmp_path: Path, done_actions, outcome: str, verdict: Verdict):
+    """Сайт принял форму без почты, которую человек дал: вместо «Готово» прогон просит посмотреть."""
+    model = StubModel([DONE, {'verdict': 'success', 'reason': 'Welcome'}])
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=model)
+    await agent.work()
+    agent.actions.presses.left_fields.add('textbox "E-mail"')
+    agent.add_entry(RunEntry(kind=EntryKind.STEP, text='type {email} in textbox "E-mail"', outcome=outcome))
+    await agent.judge()
+    assert agent.run.verdict is verdict
+    assert ('{email}' in agent.run.verdict_reason) is (verdict is Verdict.UNCLEAR)
 
 
 @pytest.mark.parametrize(('names', 'price', 'place'), [

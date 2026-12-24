@@ -159,7 +159,12 @@ def _parse_found(raw_values: JsonValue) -> dict[str, str]:
         for name, raw_value in raw_values.items()
     }
 
-    return {name: text for name, text in text_by_name.items() if text}
+    return {
+        name: text
+        for name, text in text_by_name.items()
+        # Models write {"price": "null"} too.
+        if text not in ('', 'null')
+    }
 
 
 def _parse_mark(raw_mark: JsonValue) -> bool | None:
