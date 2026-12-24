@@ -305,6 +305,17 @@ async def test_repeat_asks_the_model_less(tmp_path: Path, done_actions: list[Age
     assert done_actions[:3] == done_actions[3:]
 
 
+async def test_secret_in_failed_address(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Сайт с ключом в адресе не открылся: Playwright пишет в ошибку весь адрес, а в прогон и к модели ключ не идёт."""
+    message = 'Page.goto: net::ERR_CONNECTION_REFUSED at https://shop.example/?key=Kq7-violet\nCall log:'
+    monkeypatch.setattr(ActionRunner, 'run', AsyncMock(side_effect=PlaywrightError(message)))
+    model = StubModel([{'do': 'open', 'text': 'https://shop.example/?key={password}'}, DONE])
+    agent = make_agent(tmp_path, views=[HOME_VIEW, HOME_VIEW], model=model)
+    await agent.work()
+    assert 'ERR_CONNECTION_REFUSED at https://shop.example/?key={password}' in model.questions[1]
+    assert VALUES['password'] not in agent.run.model_dump_json()
+
+
 async def test_format_of_answer_is_no_value(tmp_path: Path, done_actions: list[AgentAction]):
     """Модель переписала в найденное имя из образца ответа и пароль задачи: в итоги идёт только номер заказа."""
     found = {

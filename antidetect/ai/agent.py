@@ -476,7 +476,9 @@ class Agent:
                 )
 
             except ACTION_ERRORS as error:
-                entry.outcome = f'did not work: {str(error).splitlines()[0][:600]}'
+                # Page.goto fails with the whole address, '?key=…' of a value too.
+                reason: str = self.book.hide(str(error).splitlines()[0])
+                entry.outcome = f'did not work: {reason[:600]}'
                 if action.do is ActionKind.ASK:
                     self.run.entries.append(entry)
                 self._draw_mouse(entry=first_entry, number=index + 1)
@@ -788,7 +790,7 @@ class Agent:
             await self.check_exit()
             view, picture = await self.reader.read()
             if not self.actions.is_open_address(view.url):
-                raise ActionError(f'{view.url} is not open to tasks')
+                raise ActionError(f'{self.book.hide(view.url)} is not open to tasks')
 
             self.last_view = view
             self.last_picture = picture
