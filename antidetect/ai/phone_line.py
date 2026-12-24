@@ -299,11 +299,13 @@ class PhoneLine:
             raise PhoneLineError('no new message has come, the number stays open')
 
         order: SmsOrder = await self.sms.cancel(order_id)
-        if order.messages:
-            return self._read_messages(order.messages)
+        # The server of 5sim can answer after 'expires', the guard has closed the number then.
+        if self.order:
+            if order.messages:
+                return self._read_messages(order.messages)
 
-        logger.info('Number cancelled without a message', order_id=order_id)
-        self._forget_number(is_open=False)
+            logger.info('Number cancelled without a message', order_id=order_id)
+            self._forget_number(is_open=False)
 
         raise PhoneLineError(
             'no message has come, the number is given back and its money too: go back to the field '

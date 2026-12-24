@@ -19,6 +19,7 @@ from antidetect.ai.structures import (
     NumberChoice,
     RentedNumber,
     RunEntry,
+    SmsOrder,
     TaskPath,
     ValueKind,
     ValueSource,
@@ -578,6 +579,29 @@ async def test_number_is_cancelled_before_it_expires(five_sim: FakeFiveSim, clie
     await line.type('{mobile}')
     await wait_until(lambda: not line.number.is_open, 'the number is still open')
     assert five_sim.order_by_id[1]['status'] == 'CANCELED'
+    assert not line.book.text_by_name
+
+
+async def test_two_cancels_at_once(five_sim: FakeFiveSim, client: FiveSimClient, monkeypatch):
+    """Код не пришёл, 5sim отменяет номер медленно, и тут кончается срок номера: прогон идёт дальше, а не падает."""
+    expires = (datetime.now(UTC) + timedelta(seconds=10.3)).isoformat()
+    monkeypatch.setattr(five_sim, 'buy', lambda request: web.json_response(five_sim.add_order(1, expires=expires)))
+    cancel = client.cancel
+    pauses_s = [0.6, 0.0]
+
+    async def cancel_slowly(order_id: int) -> SmsOrder:
+        order = await cancel(order_id)
+        await asyncio.sleep(pauses_s.pop(0))
+
+        return order
+
+    monkeypatch.setattr(client, 'cancel', cancel_slowly)
+    line = Line(client)
+    await line.type('{mobile}')
+    with pytest.raises(PhoneLineError, match='the number is given back and its money too'):
+        await line.type('{code}')
+    assert not pauses_s
+    assert not line.number.is_open
     assert not line.book.text_by_name
 
 
