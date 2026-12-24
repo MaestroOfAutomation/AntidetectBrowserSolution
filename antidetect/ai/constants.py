@@ -145,7 +145,7 @@ CLICK_POINT_JS = """e => {
 # The aria snapshot shows what is typed into a field, a password too.
 FIELD_ROLES: frozenset[str] = frozenset({'combobox', 'searchbox', 'spinbutton', 'textbox'})
 SWITCH_ROLES: frozenset[str] = frozenset({'checkbox', 'menuitemcheckbox', 'radio', 'switch'})
-FORM_ROLES: frozenset[str] = FIELD_ROLES | SWITCH_ROLES
+FORM_ROLES: frozenset[str] = FIELD_ROLES | SWITCH_ROLES | {'slider'}
 SHOWN_MARKS: tuple[str, ...] = (
     'checked',
     'selected',
@@ -201,7 +201,14 @@ FIELD_TRAITS_JS = """e => [
 # A site can refuse a text with a red frame only, the aria snapshot has no word of it.
 FIELD_NOTE_JS = """e => {
   if (e.matches(':user-invalid')) return `REFUSED: ${e.validationMessage} ${e.title}`.trim();
+  if (e.type === 'range') return `at ${e.value} of ${e.min || 0} to ${e.max || 100}, type a number`;
   return e.readOnly ? 'cannot be typed into, click it' : '';
+}"""
+# Chrome moves an <input type="range"> to the nearest step of a number, a word to the middle.
+SLIDER_STEP_JS = """(e, wanted) => {
+  const copy = e.cloneNode();
+  copy.value = wanted;
+  return copy.value;
 }"""
 # A page that gives each digit of a code its own field moves the focus on by itself.
 # An editor keeps marks without a width in an empty line, a drawn one has nothing to read.

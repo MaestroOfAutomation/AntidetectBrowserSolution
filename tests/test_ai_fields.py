@@ -9,7 +9,11 @@ from patchright.async_api import Error as PlaywrightError
 from PIL import Image
 
 from antidetect.ai.actions import ActionError
-from antidetect.ai.constants import FIELD_NOTE_JS, FIELD_TRAITS_JS
+from antidetect.ai.constants import (
+    FIELD_NOTE_JS,
+    FIELD_TRAITS_JS,
+    SLIDER_STEP_JS,
+)
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.snapshot import SnapshotParser
 from antidetect.ai.structures import AgentAction, AgentTurn, PageView
@@ -29,6 +33,7 @@ FORM_SNAPSHOT = """
   - checkbox "I agree" [ref=e4] [box=10,100,14,14]
   - textbox "City" [invalid] [ref=e5] [box=10,140,200,30]
   - button "Submit" [ref=e6] [box=10,180,90,30]
+  - slider "Guests" [ref=e8] [box=10,220,200,30]: "2"
   - iframe [ref=e7] [box=0,400,1000,300]:
     - link "{ad}" [ref=f1e2] [box=10,10,90,30]
     - button "Next" [ref=f1e3] [box=10,60,90,30]
@@ -186,6 +191,45 @@ async def test_code_in_place_of_old_one(old_code: str, is_led: bool):
     actions._locate = lambda **_: asyncio.sleep(0, result=row.get_field(0))
     assert await actions.run(AgentAction(do='type', on=1, text='9214'), view=LOGIN_VIEW) == 'ok'
     assert (row.digits, row.sent) == (list('9214'), ['9214'])
+
+
+class Slider(StubField):
+    """Ползунок от 0 до 30000 с шагом 500 или нарисованный страницей."""
+
+    async def evaluate(self, script: str, wanted: str = '', timeout: float = 0.0) -> str | list:
+        """Тип поля или ближайший к числу шаг."""
+        if script == SLIDER_STEP_JS:
+            return f'{min(round(float(wanted) / 500) * 500, 30000)}'
+
+        return await super().evaluate(script, timeout)
+
+
+SLIDER_VIEW = LOGIN_VIEW._replace(elements=[LOGIN_VIEW.elements[0]._replace(role='slider', name='Miles a year')])
+
+
+@pytest.mark.parametrize('do', ['type', 'select'])
+@pytest.mark.parametrize(('text', 'value'), [('8000', '8000'), ('8,000 miles', '8000'), ('8200', '8000'), ('{miles}', '12500')])
+async def test_slider_takes_number(do: str, text: str, value: str):
+    """Ползунок встаёт на ближайший шаг сразу, и select его не щёлкает: щелчок ставит его куда попало."""
+    slider = Slider(url='https://shop.example/', kind='range')
+    actions = make_field_actions(slider, answers=[], trusted_hosts=[], task_text='')
+    actions.book.text_by_name['miles'] = '12,500'
+    assert await actions.run(AgentAction(do=do, on=1, text=text), view=SLIDER_VIEW) == f'ok, it stands at {value}'
+    assert slider.given == [value]
+
+
+@pytest.mark.parametrize(('kind', 'text', 'reason'), [
+    ('range', 'a lot', "a slider takes one number, not 'a lot'"),
+    ('', '8000', 'this slider takes no typing. Click it, then press ArrowRight or ArrowLeft'),
+])
+@pytest.mark.parametrize('do', ['type', 'select'])
+async def test_slider_stays_where_it_is(do: str, kind: str, text: str, reason: str):
+    """Слова вместо числа или ползунок, который страница рисует сама: он не сдвинут, модель знает, что делать."""
+    slider = Slider(url='https://shop.example/', kind=kind)
+    actions = make_field_actions(slider, answers=[], trusted_hosts=[], task_text='')
+    with pytest.raises(ActionError, match=reason):
+        await actions.run(AgentAction(do=do, on=1, text=text), view=SLIDER_VIEW)
+    assert not slider.given
 
 
 def make_form_view(ad: str) -> PageView:

@@ -35,7 +35,7 @@ class TypingCheck:
         return cls.is_number(text) and bool(re.fullmatch(PHONE_PATTERN, text.strip()))
 
     @staticmethod
-    def _parse_amount(text: str) -> Decimal | None:
+    def parse_amount(text: str) -> Decimal | None:
         """
         Parse a number of any country: '$1,234.50' -> 1234.5, '1.234,50 €' -> 1234.5.
         """
@@ -160,8 +160,8 @@ class TypingCheck:
         amount: Decimal | None = None
         # A code keeps the zero in front of it: '02134' is not 2134.
         if not has_letters and not re.match(r'\D*0\d', text):
-            amount = cls._parse_amount(text)
-        shown_amount: Decimal | None = cls._parse_amount(kept)
+            amount = cls.parse_amount(text)
+        shown_amount: Decimal | None = cls.parse_amount(kept)
         if amount is not None and shown_amount is not None:
             return amount == shown_amount
 

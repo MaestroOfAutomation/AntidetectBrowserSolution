@@ -3,6 +3,7 @@ import random
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from time import monotonic
@@ -32,6 +33,7 @@ from antidetect.ai.constants import (
     POPUP_ROLES,
     SCROLL_STATE_JS,
     SECRET_ANSWERS,
+    SLIDER_STEP_JS,
     TEXT_LENGTH,
     WINDOW_JS,
 )
@@ -689,6 +691,23 @@ class ActionRunner:
         if self.phone:
             self.phone.mark_code(text)
 
+    async def _move_slider(self, slider: Locator, text: str) -> str:
+        """
+        Move a slider to the step that is the nearest to a number: '8,000 miles' -> 8000.
+        """
+        amount: Decimal | None = TypingCheck.parse_amount(text)
+        if amount is None:
+            raise ActionError(f'a slider takes one number, not {text!r}')
+
+        value: str = await slider.evaluate(
+            SLIDER_STEP_JS,
+            str(amount),
+            timeout=self.action_timeout_ms,
+        )
+        await slider.fill(value, timeout=self.reach_timeout_ms)
+
+        return f'ok, it stands at {value}'
+
     async def _type(self, page: Page, action: AgentAction, view: PageView) -> str:
         """
         Type a text in place of what a field holds, a number and a code come to it by themselves.
@@ -710,12 +729,23 @@ class ActionRunner:
                 'open',
             )
 
+        if element.role == 'slider' and traits.kind != 'range':
+            raise ActionError(
+                'this slider takes no typing. Click it, then press ArrowRight or ArrowLeft',
+            )
+
         if self.guard.list_secrets(action.text):
             self.used_secrets.update(self.guard.list_secrets(action.text))
             await self._ask_secret(
                 text=action.text,
                 host=await self._read_host(page=page, target=field),
             )
+        if traits.kind == 'range':
+            return await self._move_slider(
+                slider=field,
+                text=self.book.fill(action.text),
+            )
+
         news: str = ''
         if self.phone:
             news = await self.phone.prepare(text=action.text, ask_person=self.ask_person)
@@ -862,17 +892,25 @@ class ActionRunner:
         target: Locator = page.locator(f'aria-ref={line.ref}')
         await self._click_element(page=page, target=target, element=line)
 
-    async def _select(self, page: Page, action: AgentAction, view: PageView):
+    async def _select(
+        self,
+        page: Page,
+        action: AgentAction,
+        view: PageView,
+    ) -> str:
         """
-        Choose a line of a list by its words.
+        Choose a line of a list by its words, a slider gets its number.
         """
         if not action.text.strip():
             raise ActionError('select needs the words of a line in "text"')
 
         element: PageElement = self._get_element(action=action, view=view)
+        if element.role == 'slider':
+            return await self._type(page=page, action=action, view=view)
+
         if not element.options:
             await self._select_drawn(page=page, action=action, view=view)
-            return
+            return 'ok'
 
         index: int | None = self._find_option(
             options=element.options,
@@ -883,6 +921,8 @@ class ActionRunner:
 
         field: Locator = await self._locate(page=page, action=action, view=view)
         await field.select_option(index=index, timeout=self.action_timeout_ms)
+
+        return 'ok'
 
     async def _upload(self, page: Page, action: AgentAction, view: PageView):
         """
@@ -1211,7 +1251,7 @@ class ActionRunner:
         elif action.do is ActionKind.TYPE:
             return await self._type(page=page, action=action, view=view)
         elif action.do is ActionKind.SELECT:
-            await self._select(page=page, action=action, view=view)
+            return await self._select(page=page, action=action, view=view)
         elif action.do is ActionKind.UPLOAD:
             await self._upload(page=page, action=action, view=view)
         elif action.do is ActionKind.PRESS:
