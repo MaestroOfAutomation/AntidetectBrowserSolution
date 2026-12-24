@@ -17,6 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - **The letters of a new Windows profile of ABS on Linux and in Docker are as wide as on Windows to the last digit**, also
   Cambria, SimSun and MS Gothic in the small sizes that Windows rounds to whole pixels. It needs ABS 159.0.8154.113-7.
+- On a Windows PC the canvas of a new Windows profile has the colors of the processor that the profile names, to the last
+  step. It had those of the processor of the PC. It needs ABS 159.0.8154.113-7.
 - A new Windows or macOS profile of ABS on a server says that it has Bluetooth, as most computers do. Pages got `false`
   from `navigator.bluetooth.getAvailability()`. It needs ABS 159.0.8154.113-7.
 
