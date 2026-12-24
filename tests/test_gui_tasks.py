@@ -517,6 +517,22 @@ async def test_key_of_5sim_shows_its_money(state, shop, balance: float, error: s
     assert state.manager.store.settings.five_sim_key == 'other-key'
 
 
+async def test_empty_limit_keeps_money(state: GuiState):
+    """Поле «Ask me after» очистили или вписали минус: прежняя сумма остаётся, и пустое поле показывает её снова."""
+    store = state.manager.store
+    store.save_settings(store.settings.model_copy(update={'ai_max_cost_usd': 5.0}))
+    settings_page = AiSettings(state)
+    async with user_simulation(settings_page.render) as user:
+        await user.open('/')
+        for value in (-5, None):
+            settings_page.limit_input.set_value(value)
+            assert store.settings.ai_max_cost_usd == 5.0
+        UserInteraction(user=user, elements={settings_page.limit_input}, target=None).trigger('blur')
+        assert settings_page.limit_input.value == 5.0
+        settings_page.limit_input.set_value(7)
+    assert store.settings.ai_max_cost_usd == 7.0
+
+
 @pytest.mark.parametrize(('balance', 'text'), [
     (0.05, 'your $0.05 is not enough'),
     (0.3, 'your $0.30 is enough for 2'),
