@@ -19,6 +19,7 @@ from antidetect.ai.constants import (
     EXIT_ANSWERS,
     FIELD_STATE_JS,
     FIELD_TRAITS_JS,
+    PLANNED_START_TEXT,
     START_ANSWERS,
 )
 from antidetect.ai.model import ModelError
@@ -39,6 +40,7 @@ from antidetect.ai.structures import (
     PageView,
     RunEntry,
     RunStatus,
+    StartPlan,
     TalkEntry,
     TalkKind,
     Verdict,
@@ -744,6 +746,17 @@ async def test_forgotten_value_comes_from_check(tmp_path: Path, done_actions):
     await agent.work()
     await agent.judge()
     assert agent.run.result_by_name == {'order': 'N-48213', 'return code': 'RC-7750'}
+
+
+@pytest.mark.parametrize('week_days', [[], [0, 6]])
+async def test_planned_run_ends_without_news(tmp_path: Path, done_actions, week_days: list[int]):
+    """ИИ и проверка знают, что задачу по расписанию приложение запустит снова: ждать новинок не надо."""
+    model = StubModel([DONE, {'verdict': 'success', 'reason': 'Nothing new fits'}])
+    task = AiTask(prompt=PROMPT, plan=StartPlan(week_days=week_days, interval_min=5))
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=model, task=task)
+    await agent.work()
+    await agent.judge()
+    assert [PLANNED_START_TEXT in question for question in model.questions] == [bool(week_days)] * 2
 
 
 @pytest.mark.parametrize(('found', 'verdict'), [

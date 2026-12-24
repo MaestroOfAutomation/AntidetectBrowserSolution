@@ -572,6 +572,13 @@ LATER_WORDS_TEXT = (
 ASK_NUMBER_PROMPT = (
     'A site that sends a code to a phone: ask the person for the number, then for the code'
 )
+# 'Every 5 minutes look for a flat': without this a run with nothing to find waits and reloads.
+PLANNED_START_TEXT = (
+    'The app starts this task again by itself, at the times that the person has set. This is one '
+    'of these starts: look at what is there now, do what the task asks for it, and end. When '
+    'nothing new is there or nothing fits, that is a good end too: "done" with these words. Never '
+    'wait or reload for something that may come later, and do not ask about it.'
+)
 ASKED_NAMES_TEXT = (
     'NAMES FOR "found", the columns of one table for all runs of this task:\n{names}\n'
     'Use exactly these, each for the one value that the task means, and correct it when a later '

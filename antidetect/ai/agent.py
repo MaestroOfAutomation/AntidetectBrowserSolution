@@ -31,6 +31,7 @@ from antidetect.ai.constants import (
     NOTES_PROMPT,
     NUMBER_PROMPT,
     PHOTO_PROMPT,
+    PLANNED_START_TEXT,
     SITE_PATTERN,
     START_ANSWERS,
     TALK_FILE,
@@ -104,6 +105,7 @@ class Agent:
     ):
         self.run: AiRun = run
         self.notes: str = task.notes
+        self.is_planned: bool = bool(task.plan.week_days)
         self.model: ModelClient = model
         self.reader: PageReader = reader
         self.book: ValueBook = reader.book
@@ -320,6 +322,8 @@ class Agent:
             parts.append(f'VALUES:\n{values}')
         if self.rules:
             parts.append(f'RULES OF THE PERSON FOR ALL TASKS:\n{self.rules}')
+        if self.is_planned:
+            parts.append(PLANNED_START_TEXT)
         site_notes: str = self.sites.find_text(SiteBook.determine_host(view.url))
         if site_notes:
             parts.append(f'WHAT OTHER TASKS HAVE LEARNED ABOUT THIS SITE:\n{site_notes}')
@@ -1052,6 +1056,7 @@ class Agent:
 
         return '\n\n'.join((
             f'TASK:\n{self._list_orders()}',
+            *([PLANNED_START_TEXT] if self.is_planned else ()),
             f'VALUES:\n{self._generate_values() or "none"}',
             f'STEPS:\n{self.generate_log()}',
             f'WHAT WAS PRESSED:\n{self.actions.presses.generate_proof() or "nothing to add"}',
