@@ -88,7 +88,7 @@ class ModelField:
             models: list[ModelInfo] = await self.service.fetch_models(source)
 
         except ModelError as error:
-            if not self.problem_label.is_deleted:
+            if source is self.source and not self.problem_label.is_deleted:
                 self.problem_label.set_text(str(error))
             return
 
@@ -491,6 +491,7 @@ class AiSettings:
         )
         self.sim_account: SimAccount = SimAccount(state.ai)
         self.sources_box: ui.element | None = None
+        self.limit_input: ui.number | None = None
 
     def _change(self, changes: dict[str, object]):
         """
@@ -542,20 +543,35 @@ class AiSettings:
         """
         self.show_sources()
 
+    def _set_limit(self, event: ValueChangeEventArguments):
+        """
+        Save the money after which a run asks, an empty or a wrong field changes nothing.
+        """
+        if event.value and event.value > 0:
+            self._change({'ai_max_cost_usd': event.value})
+
+    def _show_limit(self):
+        """
+        Show the saved money in a field that is left empty.
+        """
+        if self.limit_input.value is None:
+            self.limit_input.set_value(self.store.settings.ai_max_cost_usd)
+
     def _add_limit_row(self):
         """
         Add the money after which a run asks the person.
         """
         with PropertySheet.add_row('Ask me after'):
-            limit_input: ui.number = ui.number(
+            self.limit_input = ui.number(
                 value=self.store.settings.ai_max_cost_usd,
                 min=0.01,
                 step=0.1,
                 prefix='$',
-                on_change=lambda event: self._change({'ai_max_cost_usd': event.value or 0.5}),
+                on_change=self._set_limit,
             )
-            limit_input.props('outlined dense debounce=500').classes('ai-number')
-            PropertySheet.name_control(limit_input, 'Money for one run')
+            self.limit_input.props('outlined dense debounce=500').classes('ai-number')
+            self.limit_input.on('blur', self._show_limit)
+            PropertySheet.name_control(self.limit_input, 'Money for one run')
             ui.label('A run that costs more stops and asks whether to go on.').classes('hint')
 
     def _add_sms_section(self):

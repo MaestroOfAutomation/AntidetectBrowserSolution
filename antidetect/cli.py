@@ -19,6 +19,7 @@ from antidetect.constants import (
     APP_TITLE,
     BOUND_LOGINS_TEXT,
     BROWSERS_PATH_ENV,
+    CLOSED_DATA_TEXT,
     CONTAINER_MARK_PATHS,
     GUI_LOG_FILE,
     LEFT_OUT_COOKIES_TEXT,
@@ -284,7 +285,7 @@ class Cli:
         )
         abs_command = commands.add_parser(
             'abs',
-            help='download or update abs, the own Chromium, or show its build',
+            help='download or update ABS, the own Chromium, or show its build',
         )
         abs_command.add_argument(
             'action',
@@ -392,6 +393,8 @@ class Cli:
         if session.cdp_url:
             self.write(f'CDP: {session.cdp_url}')
         try:
+            # Trap: stdout of a pipe waits for 8 KB, a script gets the address when Chrome closes.
+            sys.stdout.flush()
             # A script takes the first tab of a browser with a CDP port.
             if not arguments.cdp and not arguments.headless:
                 # Workaround: NiceGUI imports for about a second, other commands skip it.
@@ -654,7 +657,7 @@ class Cli:
         """
         Write a build of abs with the parts of Google Chrome it has.
         """
-        self.write(f'{"abs":<10} {build.version}  {build.binary_path}')
+        self.write(f'{"ABS":<10} {build.version}  {build.binary_path}')
         parts: GoogleParts = installation.determine_google_parts(
             installation.determine_app_path(build.path),
         )
@@ -711,7 +714,7 @@ class Cli:
 
         release: AbsRelease | None = await installation.fetch_latest_release()
         if not release:
-            raise AbsInstallError('GitHub has no build of abs for this computer yet')
+            raise AbsInstallError('GitHub has no build of ABS for this computer yet')
 
         build: AbsBuild | None = installation.find_newest_build()
         if not build or installation.is_newer(release):
@@ -764,7 +767,7 @@ class Cli:
             return
 
         if not release:
-            self.write(f'{"newest":<10} GitHub has no build of abs for this computer yet')
+            self.write(f'{"newest":<10} GitHub has no build of ABS for this computer yet')
             return
 
         state: str = 'downloaded'
@@ -871,7 +874,16 @@ class Cli:
         )
         logger.enable('antidetect')
         arguments: argparse.Namespace = self._generate_parser().parse_args(argv)
-        self.manager = ProfileManager(arguments.data)
+        try:
+            self.manager = ProfileManager(arguments.data)
+
+        except OSError as error:
+            error_text: str = str(error)
+            if isinstance(error, PermissionError):
+                error_text = CLOSED_DATA_TEXT.format(error=error)
+            self.write_error(error_text)
+            raise SystemExit(1) from error
+
         for profile in self.manager.converted_profiles:
             self.write_note(f'Converted 1.x profile {profile.name}')
         try:

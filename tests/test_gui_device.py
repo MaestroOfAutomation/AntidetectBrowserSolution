@@ -1,13 +1,17 @@
+import json
+import subprocess
 import sys
 from collections.abc import Callable
 
 import pytest
 from nicegui.testing.user_simulation import user_simulation
+from patchright._impl._driver import compute_driver_executable
 
 from antidetect.constants import DEVICE_TABLE
 from antidetect.device import DeviceCatalog
 from antidetect.gui.constants import NEW_SYSTEM_TITLE_BY_NAME
 from antidetect.gui.device import DeviceFields
+from antidetect.gui.slots import DEVICE_OPTION_LABEL
 from antidetect.gui.structures import ProfileForm
 from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
 from tests.conftest import needs_posix
@@ -120,6 +124,20 @@ async def test_device_fields_page_keeps_chosen_device():
         fields.refresh()
         auto = DeviceCatalog().determine_auto_device(platform=FingerprintPlatform.LINUX, seed=7, table=DEVICE_TABLE)
         assert (fields.form.device, fields.gpu_select.value, fields.form.gpu_renderer) == ('', auto.gpu_renderer, auto.gpu_renderer)
+
+
+@pytest.mark.parametrize(('label', 'expected'), [
+    ('Auto: Desktop · NVIDIA GeForce RTX 3060 · Ryzen 5 5600', 'Auto: Desktop · Ryzen 5 5600'),
+    ('Laptop · Intel Iris Xe Graphics (TGL GT2) · Core i5-1135G7', 'Laptop · Core i5-1135G7'),
+    ('Desktop · NVIDIA GeForce RTX 3060', 'Desktop · NVIDIA GeForce RTX 3060'),
+    ('Auto: MacBook Pro 14″ · M3 Pro · 18 GB', 'Auto: MacBook Pro 14″ · M3 Pro · 18 GB'),
+])
+def test_closed_device_field_shows_processor(label: str, expected: str):
+    """Полное имя шире поля, и поле резало его конец: «Ryzen 5 5600» становился «Ryzen 5». Видеокарта стоит в соседнем поле."""
+    node, _ = compute_driver_executable()
+    script = f'console.log(JSON.stringify(({DEVICE_OPTION_LABEL})({json.dumps({"label": label})})))'
+    completed = subprocess.run([node, '--eval', script], capture_output=True, check=True, timeout=30)
+    assert json.loads(completed.stdout) == expected
 
 
 def test_device_picker_hides_retired_devices():

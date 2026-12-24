@@ -139,8 +139,17 @@ def find_line(page: TasksPage) -> PauseLine:
         False,
     ),
 ])
-async def test_line_says_what_to_do(state: GuiState, kind: TroubleKind, text: str, titles: list[str], is_urgent: bool):
+async def test_line_says_what_to_do(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: TroubleKind,
+    text: str,
+    titles: list[str],
+    is_urgent: bool,
+):
     """Одна полоса на все стоящие прогоны: почему стоят, сколько их и что с этим делают."""
+    now = utc_now()
+    monkeypatch.setattr('antidetect.ai.pause_book.utc_now', lambda: now)
     runs = [make_run(state, number) for number in (1, 2)]
     pause(state, run=runs[0], kind=kind)
     page = TasksPage(state)

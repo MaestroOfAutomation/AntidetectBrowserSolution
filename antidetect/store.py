@@ -67,6 +67,7 @@ from antidetect.structures import (
     Settings,
     StoredModel,
     generate_short_id,
+    replace_half_emoji,
     utc_now,
 )
 
@@ -300,7 +301,7 @@ class Store:
         Read a saved file, one that the user has changed too.
         """
         # PowerShell 5.1 and an old Notepad start a file in UTF-8 with '\ufeff'.
-        return json.loads(path.read_text(encoding='utf-8-sig'))
+        return replace_half_emoji(json.loads(path.read_text(encoding='utf-8-sig')))
 
     def _read_extra(self, path: Path) -> dict[str, JsonValue]:
         """
@@ -418,6 +419,12 @@ class Store:
             except (OSError, ValueError):
                 logger.exception('Skipping a broken profile file', path=str(profile_path))
                 self.broken_paths.add(profile_path)
+                continue
+
+            own_path: Path = self.determine_profile_path(profile) / PROFILE_FILE
+            # The user has copied 'profiles/1a2b3c4d' to 'profiles/1a2b3c4d copy' with the same id.
+            if own_path != profile_path and own_path.exists():
+                logger.warning('Copy of a profile folder left out', path=str(profile_path))
                 continue
 
             self.profile_by_id[profile.profile_id] = profile

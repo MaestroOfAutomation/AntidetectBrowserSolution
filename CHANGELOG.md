@@ -3,6 +3,168 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [5.1.0] - 2026-12-24
+
+### Added
+
+- **AI automation looks closer at photos.** When a task finds a thing by its look, "my stolen bike: blue frame, flat
+  handlebar", the AI checks the photo of each ad in full size before it writes to a seller. The small screenshot of the
+  page hid such details, and it wrote to wrong sellers. It reads small text in pictures the same way. The step of a run
+  shows the photo and what the AI saw on it.
+
+### Changed
+
+- The window, the messages and the guides call the browser ABS. Commands, the API and Python keep `abs`.
+- **A new profile has the languages that Chrome itself starts with in the country of its IP**: `ja, en-US, en` in Japan,
+  `es-419, es` in Mexico, `en-GB, en-US, en` in Australia. The list of the app, such as `ja-JP, ja, en-US, en`, was not
+  that of a fresh Chrome. In some 80 more countries, such as Ecuador, Morocco and Senegal, a new profile speaks the
+  language of the country, not English. A language that you set and the profiles that you have stay as they are. On ABS
+  **New fingerprint…** and another device bring the new list.
+- **The canvas of a new Windows or Linux profile of ABS has the colors of a PC to the last step.** On a Mac and in Docker
+  some of them differed by one. The profiles that you have keep their canvas, by which sites know them: **New
+  fingerprint…** brings the new one. A script with a `seed` and no saved profile has it at once.
+- **WebRTC of ABS behind a proxy without UDP is the one of a home whose network blocks UDP.** ABS gave pages the exit IP
+  as the answer of a STUN server, and a site with a STUN or TURN server of its own knew that it had got no request. Leak
+  tests find no IP now. Through a SOCKS5 proxy that carries UDP they find the exit IP as before.
+- **Check** asks a SOCKS5 proxy if it carries UDP and says which IP sites get through WebRTC.
+- The editor warns that in Google Chrome and Chromium any extension can see your real IP through WebRTC in its own pages.
+
+### Fixed
+
+- AI automation: after a step back the links and buttons of a page work by their numbers again. Chrome shows such a page
+  from its cache, and each click failed with "Invalid frame in aria-ref selector", so the AI could only click at a place.
+- After `go_back()` and `go_forward()` a script and the AI see the frames of a page again, also those of other sites, and
+  so do Playwright and Puppeteer on the CDP port.
+- Scripts: a page no longer sees that `page.route` is on. Every request carried `Pragma: no-cache`, and the icon of the
+  site was never asked for. For a Playwright of your own on the CDP port only the icon was missing.
+- `antidetect start --cdp` gives its address to a script at once. Through a pipe it came when the browser was closed.
+- A request to the API with a text that was cut within an emoji, a label of a proxy for example, kept the window of the
+  app from opening, also after a restart. The API now refuses such a text and names the field, and the window opens with
+  a file that has one already.
+- An answer of an AI that was cut within an emoji no longer loses the result of the run.
+- AI automation: a password at the right edge of a page with a scroll bar is covered on the screenshots from its first
+  letter.
+- A script that is connected to a profile can give a page a file of 13 MB or more from its memory. The connection broke
+  before.
+- A script that sends a wrong command to the CDP port gets the error of Chrome. It got no answer before and waited.
+- `POST /api/runs/{run_id}/continue` with a wrong body answers 422 with the name of the field in place of 500, and
+  `PATCH /api/profiles/{reference}/sticky` no longer takes a field that it does not know.
+- With a token, a page from another port of the same computer could take over a profile through the CDP port or delete
+  its browser data through the API after you had opened the window of the app in that browser. The cookie now opens only
+  the window and `GET` of the API: a script sends the token in the `X-Token` header or as `token` in the address.
+- A script that goes on with a paused run after the AI has got its money or key waits for the answer of the AI. It heard
+  `paused` with the old reason at once, and the run went on without it.
+- An extension of a browser with access to all sites could read profiles and cookies from the API with a plain request.
+  An extension that opens the app in its own browser still can: only a token helps against it.
+- When the driver of a browser died, for example without free memory, its profile stayed `Running` with no browser, and
+  `antidetect start` never ended.
+- A second start of a profile that another program has open erased the saved session of its running browser before it
+  failed. It fails at once now, with the reason in one sentence.
+- Stop during the start of a profile and Start right after it left a process of the driver behind until the app was
+  closed.
+- A script that was cancelled twice while its browser closed left the temporary folder with its cookies on the disk.
+- The temporary folder with the cookies of a script that was killed, by `systemctl stop` for example, goes away with the
+  next start of a script or of the app. It stayed on the disk for good.
+- With `humanize` a click reaches a cell of a wide table that is out of the window sideways and an element that a frame
+  far down the page has to scroll to. It timed out before.
+- With `humanize` `scroll_into_view_if_needed()` brings an element into the window also when the mouse stands over a list
+  that keeps the wheel to itself. It ended without an error, and the element stayed below the window.
+- With `humanize` a click or a text that a script or **Stop** cancelled left its button or key pressed: with Ctrl held
+  the next text did not get into the field, with the button held the mouse dragged things.
+- With `humanize` a click goes on when the page moves to another address while the mouse is on its way.
+- A proxy on a port that Chrome 160 refuses, such as 10080, keeps working. Chrome 160 opens no proxy on the ports that it
+  refuses to sites and shows `ERR_PROXY_CONNECTION_FAILED`: the app goes to such a proxy by itself.
+- AI automation and `humanize=True` typed on a US keyboard in every profile, and letters such as "é", "ü" or "я" came
+  without a key: a site could tell that from a person. Now each letter comes with its key on the layout that the
+  profile names to sites, shortcuts too. A letter that this layout lacks comes from a second one, and on Windows the page
+  sees the Alt+Shift of a person who has two. Emoji and Chinese are inserted, as from the panel of the system.
+- AI automation and `humanize=True` pressed Shift too in shortcuts with a capital letter: `Control+A` selected nothing.
+- AI automation and `humanize=True` turned the wheel by steps of 8 to 60 pixels, one with each frame, as no mouse does. A
+  site now gets the notches of the OS that it sees, 100 pixels on Windows and 120 on Linux, in the rhythm of a hand.
+  `mouse.wheel(0, 250)` scrolls whole notches.
+- With `humanize` `mouse.wheel(300, 0)` scrolls a Windows or Linux profile on a Mac sideways. The page went down.
+- AI automation and `humanize=True` moved the mouse over whole CSS pixels only. On a screen at 125 % the mouse of a person
+  stands on other places, by 0.8 of a CSS pixel, and on a Mac on parts of a pixel: now the mouse stands there too.
+- When a run of AI automation could not be saved, on a full disk for example, its browser without a window stayed open.
+- On a Linux server without the libraries of Chrome the error names the command that installs them.
+- On a system that is too old for the Playwright driver the error names the systems that it needs.
+- `docker compose up` on Linux says what to do when Docker has made `./docker-data` for root. It ended with lines of
+  Python before.
+- An exported file of settings, proxies or tasks that PowerShell 5.1 or an old Notepad has saved opens again.
+- A task or a run that does not load is named in the window. It was missing without a word before.
+- One broken byte in the `profiles.pkl` of 1.x no longer keeps the app from starting.
+- A copy of the folder of a profile, made by hand beside it, no longer hides the profile.
+- A site could tell a proxy by a request to your own computer, `http://127.0.0.1:54321`: it went through the proxy and
+  took as long. It fails at once now, as without a proxy, and the proxy does not get it.
+- A proxy line with a password of digits before the host, `bob:1234:proxy.example:8080`, was read as the host `bob`. So
+  was an address with `#`, `/` or `?` in such a password: `http://bob:12#s@proxy.example:8080`.
+- Two WebRTC connections of one page did not meet behind a proxy without UDP, in every Chrome they do.
+- A page with access to the microphone saw an mDNS name in place of a home network behind a proxy without UDP.
+- Behind a SOCKS5 proxy with UDP a page with several STUN or TURN servers could get the answer of one as the answer of
+  another, or wait 40 seconds for the refusal of a TURN server. The errors of WebRTC hide the address as in Chrome:
+  `0.0.0.x`.
+- Through a proxy that signs its UDP answers with the name of the server no answer of a STUN or TURN server came.
+- AI automation: when a person has answered a question in the last run, the next one asks again. It repeated the click
+  that came after the answer, `Place order` for example, without asking.
+- AI automation: new rules for all tasks and notes that you correct reach a task that repeats the way of its last run too.
+- AI automation: a double click on an answer no longer answers the next question too. The second click on `Yes` agreed to
+  what the AI asked next, and the second one on `No` started the stopped run again.
+- AI automation: a window with a tab of yours stays open when you set its task to work without a window and go on with the
+  run. The run closed it at the end.
+- AI automation: a phone number that 5sim did not take back at the end of a run goes back later: the app tries every
+  minute until the number expires. It waited for the next start of the app.
+- AI automation: a code of a message replaces a wrong one in a row of fields, one per digit. A code that its field has
+  not taken is typed again, and the AI does not wait for another message.
+- AI automation: a code that the AI makes up is not sent to a site while the message with the right one is on its way.
+- AI automation: a slider moves to the number that a task names, to its nearest step.
+- AI automation finds words in a list beside a map, in a chat with a list of people at its side and below a frame of
+  another page. The wheel turned over the map, and the AI heard that the page has no such words.
+- AI automation: a page with thousands of rows stopped the window, the API and the proxies of all profiles for up to 24
+  seconds.
+- AI automation: a run no longer stands for ever on a page whose script hangs, and an `alert()` of a site while the AI
+  waits for your answer no longer ends that wait.
+- AI automation: while the AI waits for your answer you can choose a file also in a tab that has opened since. The button of
+  the site did nothing there.
+- AI automation: a "no" that you type about a number that 5sim does not have ends the question. It was asked again.
+- AI automation: a run went wrong when its number expired in the moment that 5sim cancelled it.
+- AI automation: an answer that a model gives in parts, as some models of Mistral do, is read.
+- AI automation: a wrong address or file name that the AI makes up goes back to it, and the run goes on. It ended there.
+- AI automation: a secret value of an address that did not open no longer gets into the steps of the run.
+- AI automation: with a random delay longer than the time between two starts of a schedule some starts were left out.
+- The window of the app draws its tables again only when something has changed. With 2000 results in AI automation the
+  page froze and opened from the start.
+- AI automation: **Results** shows 100 runs on a page, like the other tables.
+- AI automation: a task that is open in two tabs of the app keeps the changes of both. The second tab saved its old text
+  over the new one, and a letter in the form brought a deleted task back.
+- AI automation: 20,000 lines pasted into a list no longer stop the app for 9 seconds.
+- When the disk is full or closed for writing, the window says so. Buttons failed without a word.
+- On a busy computer the window no longer loads itself again and closes the editor: the page and the app wait 30 seconds
+  for each other, not 3.
+- AI automation: the bar above a run stands in one line in a window of 1180 pixels and more, and what the run costs is
+  no longer cut. **Start from a script…** and the deletes are in its menu.
+- The **Device** field of a profile shows the processor to its end. `Ryzen 5 5600` was cut to `Ryzen 5`.
+- AI automation: the steps of a run no longer scroll away from an earlier one that you read.
+- AI automation: the words under a screenshot of a run say what the AI did there too, not only what it saw.
+- AI automation: an emptied **Ask me after** keeps the sum that you had. It became $0.5 without a word.
+- AI automation: rules for all tasks that you change in one tab of the app show in the other one. A letter typed there
+  wrote the old rules back.
+- Proxies that you add or choose while a check runs are checked too. They stayed `Not checked` without a word.
+- A second press of **Check all** for the profiles of a proxy no longer breaks the first check.
+- The window of a check shows the profile that you check, also right after you have closed another check.
+- A button of a profile or a proxy that another tab has deleted says so. It did nothing before.
+- When ABS does not download because the disk is full, the window says so in plain words.
+- The editor takes a window size of up to 10000 pixels, as the API does. A longer number broke `GET /api/profiles`.
+- **Tab** stays inside the editor of a profile and the window of a proxy. It went on to the page behind them.
+- A narrow window shows the history of a profile, the profiles of a proxy, and the form and the results of AI automation
+  whole. Buttons and columns were cut at 700 pixels.
+- A long word without spaces goes on in the next line in the results, the export and the window of a proxy.
+- AI automation: **Open the folder** is gone in a window that is open from another computer or from Docker, where it
+  opened nothing.
+- AI automation: an error of the AI that you chose before no longer stands under the new one.
+- AI automation: the price of a rented number has its dollar sign, and the green words of a chosen task are easier to
+  read.
+- A closed window with a script no longer works on in the background.
+
 ## [5.0.0] - 2026-12-24
 
 ### Added

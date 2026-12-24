@@ -1,8 +1,9 @@
 import asyncio
 import random
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from time import monotonic
@@ -27,27 +28,33 @@ from antidetect.ai.constants import (
     FILE_ANSWERS,
     KEY_BY_WORD,
     LINE_ROLES,
+    NEXT_CELLS,
     PICTURE_SIDE,
     POPUP_ROLES,
+    ROW_CODE_JS,
     SCROLL_STATE_JS,
     SECRET_ANSWERS,
+    SLIDER_STEP_JS,
     TEXT_LENGTH,
-    WINDOW_JS,
+    WHEEL_PLACE_JS,
 )
 from antidetect.ai.five_sim import FiveSimError
 from antidetect.ai.origin_check import OriginCheck
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.phone_line import PhoneLine, PhoneLineError
+from antidetect.ai.picture import PagePicture
 from antidetect.ai.press_book import Press, PressBook, PressKey
 from antidetect.ai.secret_guard import SecretGuard
 from antidetect.ai.structures import (
     ActionKind,
     AgentAction,
+    Box,
     ClickPoint,
     FieldState,
     FieldTraits,
     PageElement,
     PageView,
+    WheelPlace,
 )
 from antidetect.ai.typing_check import TypingCheck
 from antidetect.ai.value_book import ValueBook
@@ -96,10 +103,13 @@ class ActionRunner:
             find_given_text=find_given_text,
         )
         self.stalled: asyncio.Task[str] | None = None
+        self.is_page_idle: bool = False
         self.used_secrets: set[str] = set()
         self.doubted_texts: set[tuple[str, str]] = set()
         self.doubted_presses: set[PressKey] = set()
         self.scroll_count: int = 0
+        self.rolled_at: float = 0.0
+        self.wheel_rest_s: float = 0.5
         self.typed_refs: set[str] = set()
         self.action_timeout_ms: float = 10000.0
         self.reach_timeout_ms: float = 2500.0
@@ -113,6 +123,7 @@ class ActionRunner:
         self.line_polls: int = 8
         self.chooser_polls: int = 20
         self.dialog_poll_s: float = 0.1
+        self.action_limit_s: float = 180.0
 
     @staticmethod
     def _get_element(action: AgentAction, view: PageView) -> PageElement:
@@ -159,6 +170,10 @@ class ActionRunner:
                 target += f' near: {element.nearby}'
         elif action.x is not None:
             target = f'the point {action.x:g}, {action.y or 0:g}'
+        if action.do is ActionKind.LOOK:
+            wish: str = f' for {action.text}' if action.text else ''
+            return f'look closer at {target}{wish}'
+
         parts: list[str] = [action.do.value.replace('_', ' ')]
         if action.text:
             parts.append(action.text)
@@ -172,7 +187,12 @@ class ActionRunner:
         """
         Check if an address leads to a site and not to a file or to a page of Chrome.
         """
-        return urlsplit(url).scheme in ('http', 'https')
+        try:
+            return urlsplit(url).scheme in ('http', 'https')
+
+        except ValueError:
+            # 'https://[shop].example/' of a model: only an IPv6 address has brackets.
+            return False
 
     def is_open_address(self, url: str) -> bool:
         """
@@ -196,12 +216,25 @@ class ActionRunner:
             or self.is_allowed_by_place.get(parts.netloc, False)
         )
 
+    @contextmanager
+    def _leave_page(self) -> Iterator[None]:
+        """
+        Mark that an action waits for the person or for a message and not for the page.
+        """
+        self.is_page_idle = True
+        try:
+            yield
+
+        finally:
+            self.is_page_idle = False
+
     async def _ask_leave(self, place: str, question: str, answers: tuple[str, ...], refusal: str):
         """
         Ask the person about a step that the task does not name, a no holds to the end of the run.
         """
         if place not in self.is_allowed_by_place:
-            answer: str = await self.ask_person(question, answers)
+            with self._leave_page():
+                answer: str = await self.ask_person(question, answers)
             self.is_allowed_by_place[place] = self.guard.is_yes(answer)
         if not self.is_allowed_by_place[place]:
             raise ActionError(refusal)
@@ -212,8 +245,18 @@ class ActionRunner:
         """
         element: PageElement = self._get_element(action=action, view=view)
         locator: Locator = page.locator(f'aria-ref={element.ref}')
-        if await locator.count():
+        try:
+            is_there: bool = bool(await locator.count())
+
+        except PlaywrightError:
+            # 'Invalid frame in aria-ref selector': the page has loaded once more by itself.
+            is_there = False
+
+        if is_there:
             return locator
+
+        if page.url != view.url:
+            raise ActionError('the page has changed')
 
         matches: list[PageElement] = [
             other
@@ -268,7 +311,14 @@ class ActionRunner:
             )
 
         self.reader.watch.start_press(host)
-        yield
+        try:
+            yield
+
+        except asyncio.CancelledError:
+            # Chrome has given the click to a page that hangs: its form goes out later.
+            self.presses.add(press)
+            raise
+
         self.presses.add(press)
 
     async def _move_to_middle(self, page: Page, target: Locator) -> bool:
@@ -485,6 +535,57 @@ class ActionRunner:
                 ),
             )
 
+    def _list_awaited_codes(self) -> list[str]:
+        """
+        Return the codes of the rented number that have not come yet.
+        """
+        if not self.phone:
+            return []
+
+        return [
+            name
+            for name in self.phone.code_names
+            if name not in self.book.text_by_name
+        ]
+
+    async def _check_code(
+        self,
+        target: Locator,
+        action: AgentAction,
+        view: PageView,
+        traits: FieldTraits,
+    ):
+        """
+        Stop a code that the model makes up before the message with the right one has come.
+        """
+        codes: list[str] = self._list_awaited_codes()
+        is_code_field: bool = self.origin.is_code_field(
+            element=self._get_element(action=action, view=view),
+            traits=traits,
+        )
+        if not codes or not is_code_field:
+            return
+
+        text: str = self.book.fill(action.text)
+        if traits.max_length == 1 and len(text) == 1:
+            text = await target.evaluate(
+                ROW_CODE_JS,
+                text,
+                timeout=self.action_timeout_ms,
+            )
+        if not re.fullmatch(r'\w{4,8}', text) or self.origin.is_known_code(text):
+            return
+
+        self._doubt(
+            action=action,
+            view=view,
+            question=(
+                'nothing is typed: the message has not come yet, this code is made up. Type '
+                f'{{{codes[0]}}} into its field, the first one of several, and the browser waits '
+                'for the message. Is it another text, give it once more'
+            ),
+        )
+
     async def _read_traits(self, target: Locator) -> FieldTraits:
         """
         Return what a field says about the text that it takes.
@@ -580,6 +681,20 @@ class ActionRunner:
         )
         await self._reach(page=page, target=field, act=click)
         await page.keyboard.type(text)
+        state: FieldState | None = await self._find_loss(field=field, text=text)
+        if not state or not state.text or state.row_text.startswith(text):
+            return state
+
+        next_cells: list[Locator] = await field.locator(NEXT_CELLS).all()
+        cells: list[Locator] = [field, *next_cells][:len(text)]
+        if len(cells) < len(text):
+            return state
+
+        # Trap: a full '<input maxlength="1">' takes no digit, and some sites send each full row.
+        for cell in reversed(cells):
+            await self._fill(page=page, field=cell, text='')
+        for cell, letter in zip(cells, text, strict=True):
+            await self._fill(page=page, field=cell, text=letter)
 
         return await self._find_loss(field=field, text=text)
 
@@ -649,7 +764,7 @@ class ActionRunner:
             )
         self.origin.keep(text)
         if self.phone:
-            self.phone.mark_typed(text)
+            self.phone.mark_number(text)
         await self.reader.wait_suggestions()
         if state:
             self._doubt(
@@ -661,6 +776,25 @@ class ActionRunner:
                     state=state,
                 ),
             )
+        if self.phone:
+            self.phone.mark_code(text)
+
+    async def _move_slider(self, slider: Locator, text: str) -> str:
+        """
+        Move a slider to the step that is the nearest to a number: '8,000 miles' -> 8000.
+        """
+        amount: Decimal | None = TypingCheck.parse_amount(text)
+        if amount is None:
+            raise ActionError(f'a slider takes one number, not {text!r}')
+
+        value: str = await slider.evaluate(
+            SLIDER_STEP_JS,
+            str(amount),
+            timeout=self.action_timeout_ms,
+        )
+        await slider.fill(value, timeout=self.reach_timeout_ms)
+
+        return f'ok, it stands at {value}'
 
     async def _type(self, page: Page, action: AgentAction, view: PageView) -> str:
         """
@@ -683,15 +817,36 @@ class ActionRunner:
                 'open',
             )
 
+        await self._check_code(
+            target=field,
+            action=action,
+            view=view,
+            traits=traits,
+        )
+        if element.role == 'slider' and traits.kind != 'range':
+            raise ActionError(
+                'this slider takes no typing. Click it, then press ArrowRight or ArrowLeft',
+            )
+
         if self.guard.list_secrets(action.text):
             self.used_secrets.update(self.guard.list_secrets(action.text))
             await self._ask_secret(
                 text=action.text,
                 host=await self._read_host(page=page, target=field),
             )
+        if traits.kind == 'range':
+            return await self._move_slider(
+                slider=field,
+                text=self.book.fill(action.text),
+            )
+
         news: str = ''
         if self.phone:
-            news = await self.phone.prepare(text=action.text, ask_person=self.ask_person)
+            with self._leave_page():
+                news = await self.phone.prepare(
+                    text=action.text,
+                    ask_person=self.ask_person,
+                )
         try:
             await self._type_text(
                 page=page,
@@ -835,17 +990,25 @@ class ActionRunner:
         target: Locator = page.locator(f'aria-ref={line.ref}')
         await self._click_element(page=page, target=target, element=line)
 
-    async def _select(self, page: Page, action: AgentAction, view: PageView):
+    async def _select(
+        self,
+        page: Page,
+        action: AgentAction,
+        view: PageView,
+    ) -> str:
         """
-        Choose a line of a list by its words.
+        Choose a line of a list by its words, a slider gets its number.
         """
         if not action.text.strip():
             raise ActionError('select needs the words of a line in "text"')
 
         element: PageElement = self._get_element(action=action, view=view)
+        if element.role == 'slider':
+            return await self._type(page=page, action=action, view=view)
+
         if not element.options:
             await self._select_drawn(page=page, action=action, view=view)
-            return
+            return 'ok'
 
         index: int | None = self._find_option(
             options=element.options,
@@ -857,6 +1020,8 @@ class ActionRunner:
         field: Locator = await self._locate(page=page, action=action, view=view)
         await field.select_option(index=index, timeout=self.action_timeout_ms)
 
+        return 'ok'
+
     async def _upload(self, page: Page, action: AgentAction, view: PageView):
         """
         Give a site a file that the task names, as a value or in its words, another after a yes.
@@ -864,8 +1029,14 @@ class ActionRunner:
         # Models write '{photo}' and '{/home/ann/photo.png}'.
         name: str = action.text.strip().strip('{}')
         path_text: str = self.book.text_by_name.get(name, name)
-        path: Path = Path(path_text).expanduser()
-        if not path.is_file():
+        try:
+            path: Path = Path(path_text).expanduser()
+            is_there: bool = path.is_file()
+
+        except (OSError, RuntimeError):
+            # '~nobody/photo.png', or a name of 300 letters: 'File name too long'.
+            is_there = False
+        if not is_there:
             raise ActionError(f'the person has given no file {action.text}')
 
         # A page can ask for any file of this computer.
@@ -906,17 +1077,37 @@ class ActionRunner:
             for word in text.split('+')
         )
 
-    async def _take_wheel(self, page: Page) -> float:
+    async def _find_wheel_place(
+        self,
+        page: Page,
+        way: float,
+        is_lost: bool = False,
+    ) -> WheelPlace:
         """
-        Return the height of the window, with the mouse over the lines that the wheel has to move.
+        Find where the wheel moves lines down or up, elsewhere when the last turn has moved nothing.
         """
-        width, height, page_height = await page.evaluate(WINDOW_JS)
-        # Such a site scrolls a box inside the page, the mouse can stand on the menu beside it.
-        if page_height <= height:
-            shift: float = random.uniform(-0.1, 0.1)
-            await page.mouse.move(width * (0.5 + shift), height * (0.5 - shift))
+        x, y = self.reader.mouse.place or (None, None)
+        place: list = await page.evaluate(WHEEL_PLACE_JS, [x, y, way, is_lost])
 
-        return height
+        return WheelPlace(*place)
+
+    async def _roll_wheel(
+        self,
+        page: Page,
+        place: WheelPlace,
+        distance: float,
+    ):
+        """
+        Turn the wheel at a place of the window.
+        """
+        if self.reader.mouse.place != (place.x, place.y):
+            await page.mouse.move(place.x, place.y)
+        # Chrome gives the wheel to the list that it began over until a rest of 500 ms, at the end
+        # of the list too: the page below did not move.
+        rest_s: float = self.rolled_at + self.wheel_rest_s - monotonic()
+        await asyncio.sleep(rest_s)
+        await page.mouse.wheel(0, distance)
+        self.rolled_at = monotonic()
 
     def _list_indexes(
         self,
@@ -962,13 +1153,40 @@ class ActionRunner:
             await target.scroll_into_view_if_needed(timeout=self.action_timeout_ms)
             return 'ok'
 
-        height: float = await self._take_wheel(page)
-        await page.mouse.wheel(0, height * (-0.8 if action.text == 'up' else 0.8))
+        way: float = -1.0 if action.text == 'up' else 1.0
+        place: WheelPlace = await self._find_wheel_place(page=page, way=way)
+        await self._roll_wheel(
+            page=page,
+            place=place,
+            distance=way * place.height * 0.8,
+        )
         self.scroll_count += 1
         if self.scroll_count == 1:
             return 'ok'
 
         return 'ok, but to look for words use find: one find goes over the whole page'
+
+    async def _show_line(self, page: Page, lines: list[PageElement]):
+        """
+        Bring the first line into the window, by the next ones when a text has no reference.
+        """
+        target: PageElement | None = next(
+            (line for line in lines if line.ref),
+            None,
+        )
+        if target:
+            await page.locator(f'aria-ref={target.ref}').scroll_into_view_if_needed(
+                timeout=self.action_timeout_ms,
+            )
+            return
+
+        way: float = 1.0 if lines[0].box[1] > 0.0 else -1.0
+        place: WheelPlace = await self._find_wheel_place(page=page, way=way)
+        await self._roll_wheel(
+            page=page,
+            place=place,
+            distance=lines[0].box[1] - place.height / 2,
+        )
 
     async def _find(self, page: Page, action: AgentAction) -> str:
         """
@@ -978,14 +1196,20 @@ class ActionRunner:
         if not words:
             raise ActionError('find needs the words in "text"')
 
-        height: float = await self._take_wheel(page)
         deadline: float = monotonic() + self.max_find_s
+        still_count: int = 0
         last_state: float | None = None
         last_names: set[str] = set()
         elements: list[PageElement] = await self.reader.read_elements()
         while not self._list_indexes(elements=elements, words=words):
             state: float = await page.evaluate(SCROLL_STATE_JS)
-            if state == last_state:
+            still_count = still_count + 1 if state == last_state else 0
+            place: WheelPlace = await self._find_wheel_place(
+                page=page,
+                way=1.0,
+                is_lost=still_count > 0,
+            )
+            if still_count > (1 if place.can_move else 0):
                 raise ActionError(
                     f'the whole page has no {action.text!r}: try other or fewer words',
                 )
@@ -999,17 +1223,18 @@ class ActionRunner:
             # A site can keep only the rows around the window: a big step jumps over some.
             names: set[str] = {element.name for element in elements}
             is_whole: bool = bool(last_names) and last_names <= names
-            await page.mouse.wheel(0, height * (3.0 if is_whole else 0.9))
+            await self._roll_wheel(
+                page=page,
+                place=place,
+                distance=place.height * (3.0 if is_whole else 0.9),
+            )
             last_state, last_names = state, names
             elements = await self.reader.settle()
         indexes: list[int] = self._list_indexes(elements=elements, words=words)
-        target: PageElement = elements[indexes[0]]
-        if target.ref:
-            await page.locator(f'aria-ref={target.ref}').scroll_into_view_if_needed(
-                timeout=self.action_timeout_ms,
-            )
-        else:
-            await page.mouse.wheel(0, target.box[1] - height / 2)
+        await self._show_line(
+            page=page,
+            lines=elements[indexes[0]:indexes[0] + self.found_line_count],
+        )
         places: list[str] = [
             ', '.join(
                 element.name[:60]
@@ -1073,19 +1298,6 @@ class ActionRunner:
 
         except ValueError:
             raise ActionError(f'{text!r} is no number of seconds') from None
-
-    def _list_awaited_codes(self) -> list[str]:
-        """
-        Return the codes of the rented number that have not come yet.
-        """
-        if not self.phone:
-            return []
-
-        return [
-            name
-            for name in self.phone.code_names
-            if name not in self.book.text_by_name
-        ]
 
     async def _wait(self, text: str) -> str:
         """
@@ -1160,10 +1372,38 @@ class ActionRunner:
                 'field and the browser types it',
             )
 
-        answer: str = await self.ask_person(text)
+        with self._leave_page():
+            answer: str = await self.ask_person(text)
         self.origin.hear()
 
         return f'the person says: {answer}'
+
+    @staticmethod
+    def cut_place(
+        action: AgentAction,
+        view: PageView,
+        picture: PagePicture | None,
+    ) -> bytes:
+        """
+        Return the place of an action in full size, out of the screenshot that the model has seen.
+        """
+        if not picture:
+            raise ActionError('there is no screenshot of this page')
+
+        element: PageElement | None = view.element_by_number.get(action.on)
+        box: Box
+        if element:
+            box = element.box
+        elif action.x is not None and action.y is not None:
+            box = (action.x / picture.scale, action.y / picture.scale, 0.0, 0.0)
+        else:
+            raise ActionError('a photo without a number needs "x" and "y"')
+
+        image: bytes | None = picture.generate_close_up(box)
+        if not image:
+            raise ActionError('it is not on the screen: scroll to it first')
+
+        return image
 
     async def _run(self, action: AgentAction, view: PageView) -> str:
         """
@@ -1184,7 +1424,7 @@ class ActionRunner:
         elif action.do is ActionKind.TYPE:
             return await self._type(page=page, action=action, view=view)
         elif action.do is ActionKind.SELECT:
-            await self._select(page=page, action=action, view=view)
+            return await self._select(page=page, action=action, view=view)
         elif action.do is ActionKind.UPLOAD:
             await self._upload(page=page, action=action, view=view)
         elif action.do is ActionKind.PRESS:
@@ -1219,19 +1459,34 @@ class ActionRunner:
         task: asyncio.Task[str] = asyncio.create_task(
             self._run(action=action, view=view),
         )
+        # A site gets a long text letter by letter, 0.1-0.3 seconds each.
+        limit_s: float = self.action_limit_s + len(self.book.fill(action.text))
+        started_at: float = monotonic()
         try:
-            while not task.done():
+            while True:
                 await asyncio.wait([task], timeout=self.dialog_poll_s)
+                if task.done():
+                    return task.result()
+
+                if self.is_page_idle:
+                    # Sites open alert() by a timer too, while the person thinks about a question.
+                    started_at = monotonic()
+                    continue
+
                 # A click that opens an alert() ends only after the answer to it.
-                if self.reader.dialog and action.do is not ActionKind.DIALOG and not task.done():
+                is_covered: bool = bool(self.reader.dialog)
+                if is_covered and action.do is not ActionKind.DIALOG:
                     self.stalled = task
                     return 'the browser shows a window'
+
+                if monotonic() - started_at > limit_s:
+                    # Chrome never answers to a click while a script of the page runs in a circle.
+                    task.cancel()
+                    raise ActionError('the page does not answer, a script of it hangs')
 
         except asyncio.CancelledError:
             task.cancel()
             raise
-
-        return task.result()
 
     @staticmethod
     def _find_news(
@@ -1267,6 +1522,10 @@ class ActionRunner:
         """
         if last_action.do is ActionKind.ASK:
             return 'they depend on this answer'
+
+        is_look: bool = action.do is ActionKind.LOOK
+        if is_look != (last_action.do is ActionKind.LOOK):
+            return 'a closer look has an answer of its own'
 
         await self.reader.watch.wait_answer()
         page: Page = await self.reader.get_page()

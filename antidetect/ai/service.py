@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import json
 import random
+import re
 import shutil
 from collections import Counter, defaultdict
 from collections.abc import Sequence
@@ -35,6 +36,7 @@ from antidetect.ai.constants import (
     RUN_FILE,
     RUN_FILES_DIR,
     SECRET_ANSWERS,
+    SITE_PATTERN,
     SITES_FILE,
     START_ANSWERS,
     TALK_FILE,
@@ -128,7 +130,9 @@ class AiService:
             asyncio.Lock,
         )
         self.stopping_ids: set[str] = set()
+        self.corrected_at_by_task_id: dict[str, float] = {}
         self.is_closing: bool = False
+        self.number_interval_s: float = 60.0
         self.pauses: PauseBook = PauseBook(
             try_model=self._try_model,
             on_change=self._pass_places,
@@ -193,6 +197,7 @@ class AiService:
 
             except (OSError, ValidationError):
                 logger.exception('Task not loaded', path=str(path))
+                self.manager.store.broken_paths.add(path)
                 continue
 
             self.task_by_id[task.task_id] = task
@@ -202,6 +207,7 @@ class AiService:
 
             except (OSError, ValidationError):
                 logger.exception('Run not loaded', path=str(path))
+                self.manager.store.broken_paths.add(path)
                 continue
 
             # The app was closed or killed in the middle of the run.
@@ -293,44 +299,6 @@ class AiService:
             is_same: bool = agent.run.task_id == task_id and agent.run.entries[-1].text == question
             if is_same and agent.answer and not agent.answer.done():
                 agent.answer.set_result(SECRET_ANSWERS[0])
-
-    async def close_left_numbers(self):
-        """
-        Close the numbers that runs before this start of the app have left open.
-        """
-        runs: list[AiRun] = [
-            run
-            for run in [*self.run_by_id.values(), *self.lost_runs]
-            if run.open_order_ids
-        ]
-        if not runs or not self.manager.store.settings.five_sim_key:
-            return
-
-        async with self.generate_sms_client() as sms:
-            for run in runs:
-                for number in [number for number in run.numbers if number.is_open]:
-                    try:
-                        await sms.give_back(number.order_id)
-
-                    except (FiveSimAccessError, FiveSimSilentError) as error:
-                        logger.warning(
-                            'Number not given back yet',
-                            order_id=number.order_id,
-                            error=str(error),
-                        )
-                        continue
-
-                    except FiveSimError as error:
-                        logger.warning(
-                            'Number is gone',
-                            order_id=number.order_id,
-                            error=str(error),
-                        )
-
-                    self._keep_number(
-                        run=run,
-                        number=number.model_copy(update={'is_open': False}),
-                    )
 
     def list_tasks(self) -> list[AiTask]:
         """
@@ -466,6 +434,83 @@ class AiService:
         job: asyncio.Task[None] | None = self.job_by_run_id.get(run.run_id)
 
         return run.status in ACTIVE_STATUSES or bool(job and not job.done())
+
+    def _list_left_runs(self) -> list[AiRun]:
+        """
+        Return the ended runs with a number that is still open.
+        """
+        return [
+            run
+            for run in [*self.run_by_id.values(), *self.lost_runs]
+            if run.open_order_ids and not self.is_busy(run)
+        ]
+
+    async def _close_number(
+        self,
+        sms: FiveSimClient,
+        run: AiRun,
+        number: RentedNumber,
+    ):
+        """
+        Close a number of an ended run, it stays open while 5sim does not answer.
+        """
+        try:
+            await sms.give_back(number.order_id)
+
+        except (FiveSimAccessError, FiveSimSilentError) as error:
+            logger.warning(
+                'Number not given back yet',
+                order_id=number.order_id,
+                error=str(error),
+            )
+            return
+
+        except FiveSimError as error:
+            logger.warning(
+                'Number is gone',
+                order_id=number.order_id,
+                error=str(error),
+            )
+
+        # 'Go on' and 'Delete this run' work while 5sim answers.
+        if run in self._list_left_runs():
+            self._keep_number(
+                run=run,
+                number=number.model_copy(update={'is_open': False}),
+            )
+
+    async def close_left_numbers(self, is_start: bool):
+        """
+        Close the numbers that ended runs have left open, an expired one only at the start.
+        """
+        left_numbers: list[tuple[AiRun, RentedNumber]] = [
+            (run, number)
+            for run in self._list_left_runs()
+            for number in run.numbers
+            if number.is_open and (is_start or not number.is_expired)
+        ]
+        if not left_numbers or not self.manager.store.settings.five_sim_key:
+            return
+
+        async with self.generate_sms_client() as sms:
+            for run, number in left_numbers:
+                if not self.is_busy(run):
+                    await self._close_number(sms=sms, run=run, number=number)
+
+    async def left_numbers_worker(self):
+        """
+        Close left numbers at the start of the app and then every minute.
+        """
+        is_start: bool = True
+        while not self.is_closing:
+            try:
+                await self.close_left_numbers(is_start=is_start)
+
+            except Exception:
+                logger.exception('Failed to close left numbers')
+
+            is_start = False
+            await asyncio.sleep(self.number_interval_s)
 
     def count_busy(self) -> int:
         """
@@ -741,6 +786,11 @@ class AiService:
             setting=True,
             os=ChromeSetup.determine_platform(session.profile).value,
             seed=session.profile.seed,
+            languages=[
+                session.plan.display_language or 'en-US',
+                *session.plan.languages,
+            ],
+            is_abs=session.profile.browser is BrowserKind.ABS,
         )
 
         return session
@@ -967,6 +1017,52 @@ class AiService:
             self.save_task(task)
         self._save_run(run)
 
+    def list_hosts(self, task: AiTask) -> list[str]:
+        """
+        Return the sites that a task names or its runs have visited.
+        """
+        hosts: list[str] = [
+            host.casefold().removeprefix('www.')
+            for host in re.findall(SITE_PATTERN, task.prompt)
+        ]
+        for run in self.list_runs(task.task_id):
+            hosts += run.hosts
+
+        return list(dict.fromkeys(hosts))
+
+    def _forget_path(self, task: AiTask):
+        """
+        Forget the way of a task that was found without the corrected notes.
+        """
+        self.corrected_at_by_task_id[task.task_id] = monotonic()
+        if task.path.run_id:
+            task.path = TaskPath()
+            self.save_task(task)
+
+    def correct_notes(self, task_id: str, text: str):
+        """
+        Save the notes of a task that the person has changed.
+        """
+        task: AiTask = self.task_by_id[task_id]
+        if text.strip() == task.notes.strip():
+            return
+
+        task.notes = text
+        self.save_task(task)
+        self._forget_path(task)
+
+    def correct_site_notes(self, host: str, text: str):
+        """
+        Save the notes about a site that the person has changed, an empty text deletes them.
+        """
+        if text.strip() == self.sites.find_text(host):
+            return
+
+        self.sites.save(host=host, text=text)
+        for task in self.list_tasks():
+            if host in self.list_hosts(task):
+                self._forget_path(task)
+
     def _is_task_rewritten(self, run: AiRun) -> bool:
         """
         Check if the person has given the task another text since the start of a run.
@@ -982,8 +1078,13 @@ class AiService:
 
         task: AiTask = self.task_by_id[run.task_id]
         if run.verdict is Verdict.SUCCESS:
+            corrected_at: float = self.corrected_at_by_task_id.get(
+                task.task_id,
+                0.0,
+            )
+            is_outdated: bool = corrected_at >= agent.path.started_at
             # Words in the middle of a run are not in the prompt: a repeat must not do them.
-            if is_new and not agent.is_led:
+            if is_new and not agent.is_led and not is_outdated:
                 task.path = agent.path.generate_path(run.run_id)
         elif run.verdict is Verdict.FAILED and run.recalled_count:
             # 'Wrong password' is about the account, three failures in a row are about the way.
@@ -1085,18 +1186,18 @@ class AiService:
             if is_asked and agent.answer and not agent.answer.done():
                 agent.answer.set_result(EXIT_DONE_TEXT)
 
-    async def _find_asked_names(self, run: AiRun, agent: Agent) -> list[str]:
+    async def _find_asked_names(self, run: AiRun, agent: Agent) -> ResultNames:
         """
         Return the names for what a task asks to write down, one run makes them for the others.
         """
         prompt: str = run.entries[0].text
         async with self.names_lock_by_task_id[run.task_id]:
             result_names: ResultNames = self.task_by_id[run.task_id].result_names
-            if result_names.prompt == prompt:
-                return result_names.names
+            if result_names.prompt == prompt and result_names.looks is not None:
+                return result_names
 
             try:
-                names: list[str] = await agent.name_results()
+                result_names = await agent.name_results()
 
             except (ModelError, ValueError) as error:
                 logger.warning(
@@ -1104,20 +1205,19 @@ class AiService:
                     run_id=run.run_id,
                     error=str(error)[:300],
                 )
-                return []
+                return ResultNames()
 
             task: AiTask = self.task_by_id[run.task_id]
-            task.result_names = ResultNames(prompt=prompt, names=names)
+            task.result_names = result_names
             self.save_task(task)
 
-            return names
+            return result_names
 
     async def _work(self, run: AiRun, slot: RunSlot, is_continued: bool):
         """
         Run a task in the browser of its profile and keep what it has learned.
         """
         settings: Settings = self.manager.store.settings
-        task: AiTask = self.task_by_id[run.task_id]
         async with (
             self._generate_run_model(run=run, slot=slot) as model,
             self.generate_sms_client() as sms,
@@ -1154,7 +1254,7 @@ class AiService:
             phone: PhoneLine | None = self._generate_phone_line(run=run, sms=sms, book=book)
             agent: Agent = Agent(
                 run=run,
-                task=task,
+                task=self.task_by_id[run.task_id],
                 model=model,
                 reader=reader,
                 guard=guard,
@@ -1180,10 +1280,12 @@ class AiService:
             model.paused_s = 0.0
             started_at: float = monotonic()
             try:
-                agent.asked_names = await self._find_asked_names(
+                asked: ResultNames = await self._find_asked_names(
                     run=run,
                     agent=agent,
                 )
+                agent.asked_names = asked.names
+                agent.looks = asked.looks or []
                 run.is_opening = False
                 await agent.work()
                 await files.wait()
@@ -1266,8 +1368,8 @@ class AiService:
         if not session or session.run_id != run.run_id:
             return False
 
-        # Nobody sees a browser without a window.
-        if run.is_headless:
+        if session.plan.headless:
+            # 'Leave it open' is about windows: nobody sees a browser without one.
             return True
 
         # A tab of the person keeps the window open.
@@ -1278,6 +1380,18 @@ class AiService:
             run.after_run is AfterRun.KEEP_UNSUCCESSFUL
             and run.verdict is Verdict.SUCCESS
         )
+
+    async def _end_job(self, run: AiRun, slot: RunSlot):
+        """
+        Close a browser that an ended run has started and give its place to the next one.
+        """
+        try:
+            if self._is_browser_closed(run):
+                await self.manager.stop(run.profile_id)
+
+        finally:
+            slot.leave()
+            self._drop_unused_pauses()
 
     async def _run_job(
         self,
@@ -1330,12 +1444,9 @@ class AiService:
         finally:
             try:
                 self._save_run(run)
-                if self._is_browser_closed(run):
-                    await self.manager.stop(run.profile_id)
 
             finally:
-                slot.leave()
-                self._drop_unused_pauses()
+                await self._end_job(run=run, slot=slot)
 
     def _start_job(
         self,
@@ -1638,13 +1749,16 @@ class AiService:
         """
         Answer a question of a run, add words to a working one or go on with an ended one.
         """
-        if run.run_id in self.start_answer_by_run_id:
-            self.start_answer_by_run_id[run.run_id].set_result(text)
-            return
-
         agent: Agent | None = self.agent_by_run_id.get(run.run_id)
+        answer: asyncio.Future[str] | None = self.start_answer_by_run_id.get(
+            run.run_id,
+        )
         if agent and agent.answer:
-            agent.answer.set_result(text)
+            answer = agent.answer
+        if answer:
+            # A double click on 'Yes' sends both before the run takes the first one.
+            if not answer.done():
+                answer.set_result(text)
             return
 
         if agent and run.status in ACTIVE_STATUSES:
@@ -1677,6 +1791,18 @@ class AiService:
             is_continued=True,
             start_delay_s=start_delay_s,
         )
+
+    def answer(self, run: AiRun, question: RunEntry, text: str):
+        """
+        Answer a question with its button, one that the run does not ask now takes no answer.
+        """
+        if run.status is RunStatus.ASKING and run.entries[-1] is question:
+            self.say(
+                run=run,
+                text=text,
+                source_id=run.source_id,
+                model=run.model,
+            )
 
     def list_broken_off(self) -> list[AiRun]:
         """

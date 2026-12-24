@@ -24,6 +24,7 @@ from antidetect.browser import (
     ChromeSetup,
     FingerprintConfigError,
     OpenInContainerError,
+    OpenInProgramError,
     OpenOnComputerError,
 )
 from antidetect.constants import (
@@ -34,13 +35,18 @@ from antidetect.constants import (
     DEVICE_TABLE,
     DISPLAY_NUMBERS,
     DRIVER_FEATURE,
+    LANGUAGE_BY_COUNTRY,
     MEDIA_NAMES_BY_FORM,
+    NEW_LANGUAGE_BY_COUNTRY,
     NO_SANDBOX_ENV,
+    START_LANGUAGES,
 )
 from antidetect.cookies import CC_ENCRYPT, CookieConverter
 from antidetect.device import DeviceCatalog, HostDevice
 from antidetect.display import ClientHintsReader, DisplayPicker, VirtualDisplay, VirtualDisplayError
 from antidetect.driver import DriverPatcher
+from antidetect.geo import GeoLocator
+from antidetect.store import Store
 from antidetect.structures import (
     AbsBuild,
     BrowserKind,
@@ -109,6 +115,94 @@ def test_profile_settings_override_exit_ip(tmp_path: Path):
     assert plan.timezone == 'Asia/Tokyo'
     assert plan.languages[0] == 'ja-JP'
     assert plan.geolocation is None
+
+
+@pytest.mark.parametrize(
+    ('country', 'display_language', 'languages'),
+    [
+        ('JP', 'ja-JP', 'ja,en-US,en'),
+        ('CZ', 'cs-CZ', 'cs-CZ,cs'),
+        ('SE', 'sv-SE', 'sv-SE,sv,en-US,en'),
+        ('AT', 'de-AT', 'de-DE,de,en-US,en'),
+        ('ES', 'es-ES', 'es-ES,es'),
+        ('MX', 'es-MX', 'es-419,es'),
+        ('AU', 'en-AU', 'en-GB,en-US,en'),
+        ('PH', 'en-PH', 'en-US,en'),
+        ('US', 'en-US', 'en-US,en'),
+        ('HK', 'zh-HK', 'zh-TW,zh,en-US,en'),
+        ('EC', 'es-EC', 'es-419,es'),
+        ('MA', 'ar-MA', 'ar,en-US,en'),
+        ('KE', 'en-KE', 'en-GB,en-US,en'),
+        # Клавиатура Анголы португальская, а не бразильская.
+        ('AO', 'pt-PT', 'pt-PT,pt,en-US,en'),
+        # Армянского и грузинского в Chrome нет. На грузинском компьютере он ставится английским.
+        ('AM', 'ru-AM', 'ru-RU,ru,en-US,en'),
+        ('GE', 'ka-GE', 'en-US,en'),
+        ('AL', 'en-US', 'en-US,en'),
+        ('', 'en-US', 'en-US,en'),
+    ],
+)
+def test_languages_of_new_chrome(
+    tmp_path: Path,
+    host_mac: Callable,
+    country: str,
+    display_language: str,
+    languages: str,
+):
+    """Сайт видит список, с которым Chrome 159 сам ставится в этой стране, а голоса и клавиатура остаются у её компьютера."""
+    geo = BERLIN.model_copy(update={'country_code': country})
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS), geo=geo)
+    assert ','.join(plan.languages) == languages
+    assert ChromeSetup(Settings()).generate_fingerprint(plan)['locale'] == display_language
+
+
+@pytest.mark.parametrize(
+    ('country', 'fields', 'languages'),
+    [
+        ('CZ', {'device_table': 4}, 'cs-CZ,cs,en-US,en'),
+        ('MY', {'device_table': 4}, 'ms-MY,ms,en-US,en'),
+        ('EC', {'device_table': 4}, 'en-US,en'),
+        ('CZ', {'language': 'ja-JP'}, 'ja-JP,ja,en-US,en'),
+    ],
+)
+def test_kept_languages(tmp_path: Path, host_mac: Callable, country: str, fields: dict, languages: str):
+    """У профиля со входами и у языка, который задал человек, список прежний."""
+    geo = BERLIN.model_copy(update={'country_code': country})
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS, **fields), geo=geo)
+    assert ','.join(plan.languages) == languages
+
+
+def test_each_country_has_chrome_list():
+    """У языка каждой страны есть список Chrome, кроме грузинского."""
+    languages = {*(LANGUAGE_BY_COUNTRY | NEW_LANGUAGE_BY_COUNTRY).values()}
+    assert {language for language in languages if not {language, language[:2]} & START_LANGUAGES.keys()} == {'ka-GE'}
+
+
+@pytest.mark.parametrize(
+    ('system', 'browser', 'languages'),
+    [
+        ('darwin', BrowserKind.CHROME, 'cs-CZ,cs,en-US,en'),
+        ('darwin', BrowserKind.ABS, 'cs-CZ,cs'),
+        ('linux', BrowserKind.CHROME, 'cs-CZ,cs'),
+        ('win32', BrowserKind.CHROMIUM, 'cs-CZ,cs'),
+    ],
+)
+def test_english_of_chrome_on_mac(monkeypatch: pytest.MonkeyPatch, system: str, browser: BrowserKind, languages: str):
+    """Chrome на Маке говорит на языке системы: Intl отвечает en-US, и в списке он тоже есть."""
+    monkeypatch.setattr(sys, 'platform', system)
+    profile = Profile(name='Shop', browser=browser)
+    assert ','.join(GeoLocator.determine_languages(profile=profile, country_code='CZ')) == languages
+
+
+def test_old_abs_keeps_languages(tmp_path: Path, host_mac: Callable):
+    """Старый abs опускает таблицу нового профиля: второй запуск не меняет языки первого."""
+    host_mac(abs_version='159.0.8154.59-7')
+    profile = Profile(name='Shop', browser=BrowserKind.ABS)
+    geo = BERLIN.model_copy(update={'country_code': 'CZ'})
+    first = make_plan(tmp_path, profile, geo=geo)
+    table = ChromeSetup(Settings()).determine_device_table(profile)
+    second = make_plan(tmp_path, profile.model_copy(update={'device_table': table}), geo=geo)
+    assert first.languages == second.languages
 
 
 @pytest.mark.parametrize(
@@ -887,7 +981,7 @@ def test_abs_missing_binary_reported(tmp_path: Path, monkeypatch: pytest.MonkeyP
     """Неверный путь к abs, нескачанный abs и система без его сборки — разные понятные подсказки."""
     missing_path = tmp_path / 'missing'
     setup = ChromeSetup(Settings(abs_path=str(missing_path)))
-    assert setup.check_browser(BrowserKind.ABS) == f'No abs at {missing_path}: fix its path in Settings'
+    assert setup.check_browser(BrowserKind.ABS) == f'No ABS at {missing_path}: fix its path in Settings'
     monkeypatch.setattr('antidetect.abs_install.ABS_INSTALL_PATH', tmp_path / 'abs')
     monkeypatch.setattr('antidetect.browser.ABS_PATHS_BY_PLATFORM', {})
     for target, hint in {'macos-arm64': ABS_MISSING_HINT, None: ABS_NO_BUILD_HINT}.items():
@@ -904,7 +998,7 @@ def test_abs_identity_follows_exit_ip(tmp_path: Path):
         'seed': 42,
         'disable_spoofing': 'audio',
         'timezone': 'Europe/Berlin',
-        'locale': 'de-DE,de,en-US,en',
+        'locale': 'de-DE',
         'geolocation': '52.52,13.4',
         'webrtc_ip': '203.0.113.10',
     }
@@ -969,6 +1063,7 @@ def test_abs_logs_in_to_socks5_by_itself(tmp_path: Path, monkeypatch: pytest.Mon
     assert setup.is_proxy_native(BrowserKind.ABS, proxy)
     assert not setup.is_proxy_native(BrowserKind.CHROME, proxy)
     assert not setup.is_proxy_native(BrowserKind.ABS, proxy._replace(scheme='http'))
+    assert not setup.is_proxy_native(BrowserKind.ABS, proxy._replace(port=10080))
     relayed = plan._replace(browser_proxy='socks5://127.0.0.1:5000', proxied_udp=False)
     assert 'ABS_SOCKS5_PROXY' not in setup.generate_env(relayed)
     assert setup.is_webrtc_restricted(relayed)
@@ -989,6 +1084,34 @@ def test_proxied_webrtc_needs_new_abs(monkeypatch: pytest.MonkeyPatch, version: 
     assert ChromeSetup(Settings()).has_proxied_webrtc(BrowserKind.ABS) is expected
     assert not ChromeSetup(Settings(abs_path='/own/abs')).has_proxied_webrtc(BrowserKind.ABS)
     assert not ChromeSetup(Settings()).has_proxied_webrtc(BrowserKind.CHROME)
+
+
+@pytest.mark.parametrize(
+    ('version', 'policy', 'ip_handling_policy', 'webrtc_ip'),
+    [
+        ('159.0.8154.113-5', WebRtcPolicy.PROXY_ONLY, 'disable_non_proxied_udp', '203.0.113.10'),
+        ('159.0.8154.113-6', WebRtcPolicy.PROXY_ONLY, 'default', None),
+        ('159.0.8154.113-6', WebRtcPolicy.DISABLED, 'disable_non_proxied_udp', None),
+    ],
+)
+def test_webrtc_of_abs_by_build(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str,
+    policy: WebRtcPolicy,
+    ip_handling_policy: str,
+    webrtc_ip: str | None,
+):
+    """Новая сборка abs за прокси собирает кандидатов без запрета и не выдаёт IP выхода за ответ сервера STUN, старая живёт как раньше."""
+    build = AbsBuild(version=version, path=Path('/abs'), binary_path=Path('/abs/abs'))
+    monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda self: build)
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS, webrtc=policy))
+    setup = ChromeSetup(Settings())
+    setup.write_preferences(plan)
+    preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
+    assert preferences['webrtc']['ip_handling_policy'] == ip_handling_policy
+    assert setup.generate_fingerprint(plan).get('webrtc_ip') == webrtc_ip
+    assert plan.exit_ip == '203.0.113.10'
 
 
 def test_writes_identity_file_only_for_abs(tmp_path: Path):
@@ -1221,10 +1344,11 @@ def test_chosen_mac_works_on_unknown_chip(tmp_path: Path, host_mac: Callable):
     [
         ('159.0.8154.59-7', {}, 3),
         ('159.0.8154.113-1', {}, 4),
+        ('159.0.8154.113-6', {}, DEVICE_TABLE),
         ('159.0.8154.59-7', {'device_table': 1}, 1),
         ('159.0.8154.59-7', {'fingerprint_platform': FingerprintPlatform.WINDOWS}, 4),
-        ('159.0.8154.59-7', {'browser': BrowserKind.CHROME}, 4),
-        ('159.0.8154.113-1', {'device': 'host'}, 4),
+        ('159.0.8154.59-7', {'browser': BrowserKind.CHROME}, DEVICE_TABLE),
+        ('159.0.8154.113-6', {'device': 'host'}, DEVICE_TABLE),
     ],
 )
 def test_started_real_mac_stays_real(host_mac: Callable, abs_version: str, fields: dict, table: int):
@@ -1232,6 +1356,32 @@ def test_started_real_mac_stays_real(host_mac: Callable, abs_version: str, field
     host_mac(abs_version=abs_version)
     profile = Profile(**({'name': 'Shop', 'browser': BrowserKind.ABS} | fields))
     assert ChromeSetup(Settings()).determine_device_table(profile) == table
+
+
+def test_update_of_abs_keeps_pictures(tmp_path: Path, host_mac: Callable):
+    """Сайт узнаёт профиль по картинке canvas: новая сборка abs меняет её только вместе с новым отпечатком."""
+    host_mac(abs_version='159.0.8154.113-6')
+    store = Store(tmp_path / 'data')
+    store.load()
+    profile = store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, seed=7, device_table=4))
+    browser_path = store.determine_browser_path(profile)
+    browser_path.mkdir(parents=True)
+    (browser_path / 'Last Version').touch()
+    seen = store.mark_started(profile_id=profile.profile_id, device_table=4, headless=False, has_proxy=False)
+    renewed = store.renew_fingerprint(profile_id=profile.profile_id, seed=8)
+    brought_back = store.bring_fingerprint_back(profile.profile_id)
+    revisions = [
+        ChromeSetup(Settings()).generate_fingerprint(make_plan(tmp_path, shown)).get('revision')
+        for shown in (seen, renewed, brought_back)
+    ]
+    assert revisions == [None, 2, None]
+
+
+def test_old_abs_gets_no_revision(tmp_path: Path, host_mac: Callable):
+    """Старый abs рисует по-старому: ключ не пишется, и первый запуск это запоминает."""
+    host_mac(abs_version='159.0.8154.113-5')
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=BrowserKind.ABS))
+    assert 'revision' not in ChromeSetup(Settings()).generate_fingerprint(plan)
 
 
 def test_abs_small_screen_takes_fitting_window(tmp_path: Path):
@@ -1269,7 +1419,7 @@ def test_bound_keys_only_when_asked(tmp_path: Path):
     [
         ({'platform': 'windws'}, 'Unknown platform "windws", use windows, macos or linux'),
         ({'platform': False}, 'Unknown platform "False"'),
-        ({'screen_scale': float('nan')}, 'abs has no fingerprint key "screen_scale"'),
+        ({'screen_scale': float('nan')}, 'ABS has no fingerprint key "screen_scale"'),
         ({'hardware_concurrency': float('nan')}, '"hardware_concurrency" is not valid JSON'),
         ({'media_devices': {'audioinput': ['\ud83d']}}, '"media_devices" is not valid JSON'),
         ({'fonts': {'Arial'}}, '"fonts" is not valid JSON'),
@@ -1292,7 +1442,7 @@ def test_keys_that_stop_abs_refused(config: dict, message: str):
 def test_keys_edited_by_hand_checked(config: dict, reason: str):
     """Ключ, который вписали прямо в profile.json, не даёт запустить abs любой версии, другим браузерам он не мешает."""
     profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_config=config)
-    with pytest.raises(FingerprintConfigError, match=re.escape(f'abs did not take the identity of this profile: {reason}')):
+    with pytest.raises(FingerprintConfigError, match=re.escape(f'ABS did not take the identity of this profile: {reason}')):
         ChromeSetup.check_identity(profile)
     ChromeSetup.check_identity(profile.model_copy(update={'browser': BrowserKind.CHROME}))
     ChromeSetup.check_identity(profile.model_copy(update={'fingerprint_config': {'device_memory': 'much'}}))
@@ -1513,6 +1663,24 @@ def test_names_not_resolved_past_proxy(tmp_path: Path, browser: BrowserKind, bro
     args = ChromeSetup(Settings()).generate_args(plan)
     rules = [arg for arg in args if arg.startswith('--host-resolver-rules')]
     assert rules == ([f'--host-resolver-rules={rule}'] if rule else [])
+
+
+@pytest.mark.parametrize(
+    ('browser', 'browser_proxy', 'bypass'),
+    [
+        (BrowserKind.CHROME, 'http://proxy.example:3128', '127.0.0.1,0.0.0.0,[::],[::ffff:0:0]'),
+        (BrowserKind.CHROMIUM, 'socks5://[2001:db8::1]:1080', '127.0.0.1,0.0.0.0,[::],[::ffff:0:0]'),
+        (BrowserKind.CHROME, 'socks5://127.0.0.1:53211', None),
+        (BrowserKind.ABS, 'socks5://proxy.example:1080', None),
+    ],
+)
+def test_own_computer_asked_past_proxy(tmp_path: Path, browser: BrowserKind, browser_proxy: str, bypass: str | None):
+    """
+    Адрес 127.0.0.1 Chrome не отдаёт прокси, а правило резолвера сразу отвечает ошибкой, как закрытый порт. За
+    ретранслятором правило пускает на 127.0.0.1, там отвечает он сам, а у abs правила нет.
+    """
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), browser_proxy=browser_proxy)
+    assert ChromeSetup(Settings()).generate_options(plan)['proxy'].get('bypass') == bypass
 
 
 @pytest.mark.parametrize(
@@ -2367,7 +2535,8 @@ def test_lock_stays_while_databases_are_open(tmp_path: Path):
         lock_path = leave_lock(tmp_path, pid)
         process = ChromeProcess(tmp_path)
         assert process.is_running()
-        process.take_over_lock()
+        with pytest.raises(OpenInProgramError, match='runs in another program'):
+            process.take_over_lock()
         assert os.path.lexists(lock_path)
 
 
@@ -2397,6 +2566,18 @@ def test_lock_taken_by_other_start_stays(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(ChromeProcess, '_read_command', staticmethod(read_command))
     process.take_over_lock()
     assert os.readlink(lock_path).endswith(f'-{os.getpid()}')
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Так файлы держит только Windows')
+def test_windows_lock_of_running_browser(tmp_path: Path):
+    """Профиль открыт в другой программе: Chrome держит lockfile, и удалить его нельзя. После Chrome файла нет."""
+    lock_path = tmp_path / 'lockfile'
+    with lock_path.open('w'), pytest.raises(OpenInProgramError, match='runs in another program'):
+        ChromeProcess(tmp_path).take_over_lock()
+    assert lock_path.exists()
+    ChromeProcess(tmp_path).take_over_lock()
+    assert not lock_path.exists()
+    ChromeProcess(tmp_path).take_over_lock()
 
 
 @pytest.fixture

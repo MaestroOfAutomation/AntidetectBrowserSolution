@@ -5,12 +5,16 @@ import socket
 import sys
 from collections.abc import Callable
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
-from patchright.async_api import Error as PlaywrightError
+from patchright.async_api import (
+    Error as PlaywrightError,
+    async_playwright,
+)
 
 from antidetect.browser import ChromeSetup, OpenInContainerError
 from antidetect.constants import REROUTE_S_BY_HOST
@@ -70,6 +74,8 @@ class FakeContext:
 
 class FakePlaywright:
     """patchright без драйвера."""
+
+    _impl_obj = MagicMock()
 
     async def stop(self):
         """Останавливать нечего."""
@@ -176,6 +182,54 @@ async def test_closed_window_stops_profile(tmp_path: Path, monkeypatch: pytest.M
     profile, session = await start_fake(manager, monkeypatch, tmp_path, pages=[], headless=False)
     await asyncio.wait_for(manager.determine_state(profile.profile_id).tracker, 1)
     assert session.context.is_closed
+    assert manager.determine_status(profile.profile_id) is ProfileStatus.STOPPED
+
+
+async def test_second_stop_during_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    Stop, пока открывается стартовая страница, и сразу Start: окно тогда просит остановку второй раз.
+    Браузер закрывается до ответа, и в истории у запуска есть конец.
+    """
+    manager = ProfileManager(tmp_path)
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    session = make_session(tmp_path, profile, pages=[], headless=True)
+    session.context.close = AsyncMock(side_effect=partial(asyncio.sleep, 0.1))
+    session.playwright = AsyncMock()
+    opened = asyncio.Event()
+
+    async def open_pages(*_, **__):
+        opened.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(Launcher, 'launch', AsyncMock(return_value=session))
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
+    monkeypatch.setattr(Launcher, 'open_pages', open_pages)
+    start = asyncio.create_task(manager.start(profile.profile_id, headless=True))
+    await opened.wait()
+    first_stop = asyncio.create_task(manager.stop(profile.profile_id))
+    await asyncio.sleep(0.02)
+    await manager.stop(profile.profile_id)
+    session.playwright.stop.assert_awaited_once()
+    with pytest.raises(ProfileStartCancelledError):
+        await start
+    await first_stop
+    (event,) = manager.history.list_events(profile.profile_id)
+    assert event.stopped_at
+
+
+async def test_dead_driver_stops_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    Драйвер убили, например из-за нехватки памяти: Chrome закрывается вместе с ним, а профиль оставался
+    «запущенным», пока не нажать Stop.
+    """
+    playwright = await async_playwright().start()
+    monkeypatch.setitem(globals(), 'FakePlaywright', lambda: playwright)
+    manager = ProfileManager(tmp_path)
+    pages = [FakePage('https://a.example/')]
+    profile, _ = await start_fake(manager, monkeypatch, tmp_path, pages=pages, headless=True)
+    manager.tab_interval_s = 60.0
+    playwright._impl_obj._connection._transport._proc.kill()
+    await asyncio.wait_for(manager.determine_state(profile.profile_id).tracker, 10)
     assert manager.determine_status(profile.profile_id) is ProfileStatus.STOPPED
 
 

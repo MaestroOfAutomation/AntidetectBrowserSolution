@@ -1,8 +1,10 @@
 import asyncio
+import base64
 import io
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
+from time import process_time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -208,7 +210,7 @@ def make_view(email: str = '', button: str = 'Continue', url: str = 'https://sho
 
 def make_path(actions: list[AgentAction], view: PageView, values: dict[str, str] = ANN) -> TaskPath:
     """Путь удачного прогона с одной страницей."""
-    book = PathBook(path=TaskPath(), prompt=PROMPT, book=ValueBook(values))
+    book = PathBook(path=TaskPath(), prompt=PROMPT, rules='', book=ValueBook(values))
     book.remember(view=view, actions=actions, has_found=False)
 
     return book.generate_path('r')
@@ -224,7 +226,7 @@ SIGN_UP = [
 def test_repeat_takes_the_values_of_its_profile():
     """Тот же экран у другого профиля: действия повторяются с его данными."""
     path = make_path(actions=SIGN_UP, view=make_view())
-    turn = PathBook(path=path, prompt=PROMPT, book=ValueBook(BOB)).recall(make_view())
+    turn = PathBook(path=path, prompt=PROMPT, rules='', book=ValueBook(BOB)).recall(make_view())
     assert [action.text for action in turn.actions] == ['{email}', '{password}', '']
     assert [action.on for action in turn.actions] == [1, 1, 2]
 
@@ -239,20 +241,29 @@ def test_repeat_takes_the_values_of_its_profile():
 def test_changed_case_goes_to_the_model(view: PageView, prompt: str, values: dict[str, str]):
     """Другая страница, другой промпт или другой выбор: вслепую ничего не нажимается."""
     path = make_path(actions=SIGN_UP, view=make_view())
-    assert PathBook(path=path, prompt=prompt, book=ValueBook(values)).recall(view) is None
+    assert PathBook(path=path, prompt=prompt, rules='', book=ValueBook(values)).recall(view) is None
+
+
+@pytest.mark.parametrize(('rules', 'is_repeated'), [('Never subscribe', True), ('Never subscribe. Ask me before every order', False), ('', False)])
+def test_new_rules_go_to_model(rules: str, is_repeated: bool):
+    """Человек дописал правило для всех задач или стёр его: прошлый путь о нём не знает и по памяти не повторяется."""
+    first = PathBook(path=TaskPath(), prompt=PROMPT, rules='Never subscribe', book=ValueBook(ANN))
+    first.remember(view=make_view(), actions=SIGN_UP, has_found=False)
+    second = PathBook(path=first.generate_path('r'), prompt=PROMPT, rules=rules, book=ValueBook(ANN))
+    assert bool(second.recall(make_view())) is is_repeated
 
 
 def test_part_of_a_value_is_not_repeated():
     """Имя, набранное куском значения, для другого профиля неверно."""
     path = make_path(actions=[AgentAction(do=ActionKind.TYPE, on=1, text='ann')], view=make_view())
-    assert PathBook(path=path, prompt=PROMPT, book=ValueBook(BOB)).recall(make_view()) is None
+    assert PathBook(path=path, prompt=PROMPT, rules='', book=ValueBook(BOB)).recall(make_view()) is None
 
 
 def test_click_by_a_value_is_not_repeated():
     """Кнопка со словом из значения выбрана ради него."""
     view = make_view(button='Express delivery')
     path = make_path(actions=[AgentAction(do=ActionKind.CLICK, on=2)], view=view)
-    assert PathBook(path=path, prompt=PROMPT, book=ValueBook(BOB)).recall(view) is None
+    assert PathBook(path=path, prompt=PROMPT, rules='', book=ValueBook(BOB)).recall(view) is None
 
 
 @pytest.mark.parametrize('role', ['radio', 'option', 'menuitemradio'])
@@ -262,7 +273,7 @@ def test_choice_is_repeated_for_same_person(role: str, values: dict[str, str], i
     view = make_view()
     view.elements[1] = view.elements[1]._replace(role=role, name='Ms')
     path = make_path(actions=SIGN_UP, view=view)
-    turn = PathBook(path=path, prompt=PROMPT, book=ValueBook(values)).recall(view)
+    turn = PathBook(path=path, prompt=PROMPT, rules='', book=ValueBook(values)).recall(view)
     assert bool(turn) is is_repeated
 
 
@@ -410,10 +421,31 @@ async def test_button_without_words_has_number(name: str, is_marked: bool):
     reader = make_reader(SnapshotPage(f'- button{name} [ref=e1] [box=200,200,30,30]'))
     output = io.BytesIO()
     Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
-    picture = PagePicture(screenshot=output.getvalue(), width=1000.0, height=800.0)
+    picture = PagePicture(screenshot=output.getvalue(), pixel_ratio=1.0)
     reader._mark_picture(picture=picture, elements=await reader.read_elements(), secret_boxes=[])
     is_white = picture.image.getextrema() == ((255, 255), (255, 255), (255, 255))
     assert is_white is not is_marked
+
+
+async def test_long_page_does_not_hold_app():
+    """Каталог на 4000 товаров: пока его разбирали, на 20 секунд вставали окно, прокси и другие прогоны."""
+    rows = '\n'.join(
+        f'  - listitem [ref=e{number}] [box=0,{number * 40},900,40]:\n'
+        f'    - link "Sofa number {number}" [ref=l{number}] [box=0,{number * 40},300,20]\n'
+        f'    - generic [ref=p{number}] [box=300,{number * 40},90,20]: £{number}.99\n'
+        f'    - button [ref=b{number}] [box=500,{number * 40},20,20]'
+        for number in range(4000)
+    )
+    reader = make_reader(SnapshotPage(f'- list [ref=list] [box=0,0,900,800]:\n{rows}'))
+    output = io.BytesIO()
+    Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
+    picture = PagePicture(screenshot=output.getvalue(), pixel_ratio=1.0)
+    started_at = process_time()
+    elements = await reader.read_elements()
+    reader._mark_picture(picture=picture, elements=elements, secret_boxes=[])
+    # На медленной машине CI это 2 секунды, до исправления было 20 и на быстрой.
+    assert process_time() - started_at < 6.0
+    assert len(elements) == 12_000
 
 
 def test_huge_text_of_page_is_cut():
@@ -529,8 +561,12 @@ async def test_files_are_asked_from_run():
     assert not own.handler_by_event
     assert not offer.handler_by_event
     offer.is_gone = True
+    # Человек сам открыл вкладку, где сайт просит файл.
+    upload = reader.context.open(SnapshotPage(url='https://shop.example/upload', opener=own))
+    assert not upload.handler_by_event
     reader.catch_choosers()
     assert own.handler_by_event
+    assert upload.handler_by_event
     assert not offer.handler_by_event
     reader.detach()
     assert not own.handler_by_event
@@ -681,7 +717,7 @@ def test_number_stands_beside_its_check_box(others: list, place: tuple[int, int]
     """Номер закрывал саму галочку: модель не видела, что она стоит, и снимала её."""
     output = io.BytesIO()
     Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
-    picture = PagePicture(screenshot=output.getvalue(), width=1000.0, height=800.0)
+    picture = PagePicture(screenshot=output.getvalue(), pixel_ratio=1.0)
     box = (200.0, 200.0, 14.0, 14.0)
     picture.add_number(PageElement(29, 'e1', 'icon', '', '', '', (), (), box), others=others)
     pink = [
@@ -726,7 +762,29 @@ async def test_password_on_a_page_is_covered():
 
     output = io.BytesIO()
     Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
-    picture = PagePicture(screenshot=output.getvalue(), width=1000.0, height=800.0)
+    picture = PagePicture(screenshot=output.getvalue(), pixel_ratio=1.0)
     reader._mark_picture(picture=picture, elements=elements, secret_boxes=reader.secret_boxes)
     colors = [picture.image.getpixel((15, y)) for y in (35, 75, 115, 155, 195, 235)]
     assert colors == [(128, 128, 128)] * 4 + [(255, 255, 255)] * 2
+
+
+async def test_secret_beside_scroll_bar_is_covered():
+    """Снимок шире страницы на полосу прокрутки: пароль у правого края закрашен весь, а не со второй буквы."""
+    output = io.BytesIO()
+    screen = Image.new('RGB', (1920, 950), 'white')
+    screen.paste('black', (1655, 33, 1795, 57))
+    screen.save(output, 'PNG')
+    session = SimpleNamespace(
+        send=AsyncMock(
+            return_value={
+                'visualViewport': {'clientWidth': 1897},
+                'cssVisualViewport': {'clientWidth': 1264.67},
+                'data': base64.b64encode(output.getvalue()).decode(),
+            },
+        ),
+    )
+    picture = await make_reader(SnapshotPage())._take_picture(session)
+    assert picture.size == (1000, 495)
+    picture.cover((1100.0, 20.0, 100.0, 20.0))
+    darkest, _ = picture.image.convert('L').getextrema()
+    assert darkest == 128

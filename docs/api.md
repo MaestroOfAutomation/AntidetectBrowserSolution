@@ -23,7 +23,7 @@ from playwright.async_api import async_playwright
 async def main():
     async with async_playwright() as playwright:
         # Opens the profile without a window, closes it after the script. On macOS and Windows take
-        # headless=true out when the profile is not on abs: sites can notice the missing window.
+        # headless=true out when the profile is not on ABS: sites can notice the missing window.
         browser = await playwright.chromium.connect_over_cdp(
             'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true',
             timeout=120_000,
@@ -149,7 +149,8 @@ if profile['needs_restart']:
 ```
 
 The `profile_id` works in place of the name everywhere. Encode a name with spaces or other letters:
-`urllib.parse.quote(name, safe='')`, in JavaScript `encodeURIComponent(name)`.
+`urllib.parse.quote(name, safe='')`, in JavaScript `encodeURIComponent(name)`. A profile with `/` in its name
+answers under `/api` only to its `profile_id`.
 
 ### Choose the device
 
@@ -179,7 +180,7 @@ the `browser` of the profile, and it never changes by itself.
       "browser": "abs",
       "is_ready": false,
       "version": null,
-      "problem": "abs is not downloaded: get it in Settings or run antidetect abs install"
+      "problem": "ABS is not downloaded: get it in Settings or run antidetect abs install"
     }
   ],
   "default_browser": "chrome"
@@ -457,7 +458,7 @@ for run in runs:
 |---|---|---|
 | `success` | The app has checked the result against the task | Take `result` and `files` |
 | `failed`, `unclear` | The task is not done, or the app cannot tell | Read `reason`, then `GET /api/runs/{run_id}/steps` |
-| `stopped` | Somebody stopped it | |
+| `stopped` | Somebody stopped it before its first step. After one it is `unclear` with the `reason` `Stopped` | |
 | `asking` | `question` has a text, sometimes with ready answers | `POST /api/runs/{run_id}/answer` with the `number` of the question, then wait again |
 | `paused` | The AI has no money or refuses its key, `reason` says which | A person helps the AI, then `POST /api/runs/{run_id}/continue` or **Go on** in the window |
 | `waiting`, `running` | It goes on by itself | Wait |
@@ -525,7 +526,7 @@ Canvas, WebGL: Noise of this profile
 Place: DE  Berlin  203.0.113.7
 Time zone: Europe/Berlin
 Language: de-DE, de, en-US, en
-WebRTC: 203.0.113.7
+WebRTC: Shows no IP
 ```
 
 The answer has the same as values in `fingerprint`, `timezone`, `languages` and `exit`. It is about the
@@ -736,7 +737,7 @@ antidetect gui --no-show --host 0.0.0.0 --token <token>
 ```
 
 ```python
-browser = playwright.chromium.connect_over_cdp(
+browser = await playwright.chromium.connect_over_cdp(
     'ws://192.0.2.5:8188/cdp/shop-1?start=true&headless=true&stop=true',
     headers={'X-Token': '<token>'},
     timeout=120_000,
@@ -939,7 +940,10 @@ What a script does on purpose shows in any case:
   real choice.
 - `fill` sets a text without keys. To type it, click the field first, as a person does: `field.click()`,
   then `field.press_sequentially(text, delay=80)`.
-- `page.route` turns the HTTP cache off. A screenshot of the full page resizes it for a moment.
+- `route.continue_(headers=…)` changes the order of the headers of the request. Without `headers` a route
+  leaves no trace. It does not hear of a picture that the page still has in its memory.
+- A screenshot of the full page resizes it for a moment, one with `mask` puts an element `x-pw-glass` into it,
+  and so does `highlight()`.
 - All open tabs of a profile with CDP have the focus.
 
 Selenium connects only to `cdp_url`, without the filter, and its ChromeDriver adds eight `cdc_…`
@@ -1091,7 +1095,7 @@ curl -X PATCH 127.0.0.1:8188/api/profiles/shop-1/sticky -H 'content-type: applic
 - `current_exit.state` is `changed` after the provider gave another IP and `silent` after two failed
   checks. The app sees a change after it happens and cannot stop it: a site can see the new IP first.
 - `current_exit.warnings` names what the open browser still shows of the old exit: the time zone, the
-  language, the WebRTC IP of `abs`. Only a restart changes them.
+  language, and in an ABS before 159.0.8154.113-6 the WebRTC IP. Only a restart changes them.
 
 ## Errors
 
@@ -1161,12 +1165,17 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 
 - Send the token as `X-Token: <token>` or as `?token=<token>`. The answer to `?token=` sets a cookie, so
   a browser tab needs it once.
-- The check is the same for the window, the API and the CDP relay.
+- The cookie opens the window and `GET` of the API, nothing else: a browser sends it along from pages of other ports of
+  the same computer too. A script sends the token itself with every request.
 - CDP gives full control of a profile, `GET …/cookies` all its logins. Keep the token secret, and use a trusted
   network, an SSH tunnel or a TLS proxy: the token goes over plain HTTP.
+- Do not put nginx or another web server in front of the app without a token: it calls `127.0.0.1` for everybody who
+  reaches it.
 - `cdp_url` has no token check. Only programs of the computer of the app reach it.
 - A page of another site reads nothing from the app. It can still find out that some program listens on
   the port, by the time until an error or by `EventSource`, as with every program of this computer.
+- An extension with access to all sites can open the app in its own browser, in a profile too, and do there what you
+  do. With a token it can do that only in the browser where you have opened the window of the app.
 
 ## Limits
 

@@ -4,12 +4,13 @@ import secrets
 import string
 from collections.abc import Callable
 
-from pydantic import ConfigDict, TypeAdapter, ValidationError
+from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 
 from antidetect.ai.constants import VALUES_PROMPT
 from antidetect.ai.model import ModelClient, ModelError
 from antidetect.ai.structures import ModelReply, TalkEntry, TalkKind, ValueSource
 from antidetect.ai.value_book import ValueBook
+from antidetect.structures import replace_half_emoji
 
 # Models write an age and a postcode without quotes: {"age": 25}.
 SETS_ADAPTER: TypeAdapter[list[dict[str, str]]] = TypeAdapter(
@@ -84,10 +85,11 @@ class ValueMaker:
         """
         start: int = text.find('{')
         raw_answer, _ = json.JSONDecoder(strict=False).raw_decode(text, max(start, 0))
+        raw_sets: JsonValue = replace_half_emoji(raw_answer['sets'])
 
         return [
             {name: made[name].strip() for name in names}
-            for made in SETS_ADAPTER.validate_python(raw_answer['sets'])
+            for made in SETS_ADAPTER.validate_python(raw_sets)
             if names <= made.keys() and all(made[name].strip() for name in names)
         ]
 

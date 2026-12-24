@@ -19,12 +19,15 @@ from antidetect.ai.structures import (
     NumberChoice,
     RentedNumber,
     RunEntry,
+    RunStatus,
+    SmsOrder,
     TaskPath,
     ValueKind,
     ValueSource,
 )
 from antidetect.ai.value_book import ValueBook
 from antidetect.manager import ProfileManager
+from antidetect.structures import utc_now
 from tests.conftest import wait_until
 from tests.test_ai_agent import LOGIN_VIEW, StubField, make_field_actions
 
@@ -320,7 +323,8 @@ class Line:
     async def type(self, text: str) -> str:
         """Модель вводит значение в поле, поле его принимает."""
         news = await self.phone.prepare(text=text, ask_person=self.ask)
-        self.phone.mark_typed(self.book.fill(text))
+        self.phone.mark_number(self.book.fill(text))
+        self.phone.mark_code(self.book.fill(text))
 
         return news
 
@@ -396,6 +400,25 @@ async def test_code_in_two_fields(five_sim: FakeFiveSim, client: FiveSimClient, 
     assert field.given == [code[:3], code[3:]]
     with pytest.raises(PhoneLineError, match='no new message has come'):
         await line.type('{code}')
+
+
+async def test_code_that_field_has_not_taken(five_sim: FakeFiveSim, client: FiveSimClient):
+    """В поле остался прежний код: {code} вводит тот же ещё раз, а новое SMS ждёт только после этого."""
+    line = Line(client)
+    await line.type('{mobile}')
+    five_sim.add_order(1, status='RECEIVED', sms=[CODE_MESSAGE])
+    field = StubField(url='https://shop.example/')
+    field.show, field.has_focus = lambda given: '4821', False
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    actions.phone = line.phone
+    actions.book = line.book
+    typing = AgentAction(do='type', on=1, text='{code}')
+    with pytest.raises(ActionError, match='^the message: 52797 is your code, but the field holds "4821"'):
+        await actions.run(typing, view=LOGIN_VIEW)
+    assert await actions.run(typing, view=LOGIN_VIEW) == 'ok'
+    assert field.given == ['52797'] * 2
+    with pytest.raises(PhoneLineError, match='no new message has come'):
+        await actions.run(typing, view=LOGIN_VIEW)
 
 
 @pytest.mark.parametrize('texts', [{}, {'code': '528797'}])
@@ -520,6 +543,15 @@ async def test_sold_out_operator_is_changed(five_sim: FakeFiveSim, client: FiveS
     assert 'user/buy/activation/england/virtual2/other' in five_sim.paths
 
 
+@pytest.mark.parametrize('answer', ['No', 'no', 'Нет, не нужен'])
+async def test_no_about_sold_out_operator(five_sim: FakeFiveSim, client: FiveSimClient, answer: str):
+    """«нет», набранное руками, значит то же, что кнопка No, а не «спроси 5sim ещё раз и снова меня»."""
+    line = Line(client, answers=(answer,), operator='virtual3')
+    with pytest.raises(PhoneLineError, match='5sim has no such numbers now'):
+        await line.type('{mobile}')
+    assert len(line.questions) == 1
+
+
 async def test_refused_number_is_replaced(five_sim: FakeFiveSim, client: FiveSimClient):
     """Сайт не принял номер: модель возвращает его, следующий ввод берёт другой."""
     line = Line(client)
@@ -552,13 +584,36 @@ async def test_number_is_cancelled_before_it_expires(five_sim: FakeFiveSim, clie
     assert not line.book.text_by_name
 
 
+async def test_two_cancels_at_once(five_sim: FakeFiveSim, client: FiveSimClient, monkeypatch):
+    """Код не пришёл, 5sim отменяет номер медленно, и тут кончается срок номера: прогон идёт дальше, а не падает."""
+    expires = (datetime.now(UTC) + timedelta(seconds=10.3)).isoformat()
+    monkeypatch.setattr(five_sim, 'buy', lambda request: web.json_response(five_sim.add_order(1, expires=expires)))
+    cancel = client.cancel
+    pauses_s = [0.6, 0.0]
+
+    async def cancel_slowly(order_id: int) -> SmsOrder:
+        order = await cancel(order_id)
+        await asyncio.sleep(pauses_s.pop(0))
+
+        return order
+
+    monkeypatch.setattr(client, 'cancel', cancel_slowly)
+    line = Line(client)
+    await line.type('{mobile}')
+    with pytest.raises(PhoneLineError, match='the number is given back and its money too'):
+        await line.type('{code}')
+    assert not pauses_s
+    assert not line.number.is_open
+    assert not line.book.text_by_name
+
+
 async def test_unreachable_5sim_leaves_the_order(five_sim: FakeFiveSim, client: FiveSimClient):
-    """5sim молчит в конце прогона: номер остаётся в записях, чтобы закрыть его при следующем запуске."""
+    """5sim молчит в конце прогона: номер остаётся в записях вместе со сроком, до которого его ещё можно вернуть."""
     line = Line(client)
     await line.type('{mobile}')
     five_sim.answers = [web.Response(status=503) for _ in range(3)]
     await line.phone.give_back()
-    assert line.number.is_open
+    assert (line.number.is_open, line.number.expires) == (True, datetime(2030, 1, 1, tzinfo=UTC))
 
 
 class SlowAnswer(web.Response):
@@ -651,7 +706,7 @@ async def test_left_numbers_close_at_the_next_start(five_sim, tmp_path, monkeypa
     manager.store.save_settings(manager.store.settings.model_copy(update={'five_sim_key': 'good'}))
     run = leave_number(manager)
     monkeypatch.setattr('antidetect.ai.service.FiveSimClient', partial(make_fast_client, five_sim))
-    await AiService(manager).close_left_numbers()
+    await AiService(manager).close_left_numbers(is_start=True)
     assert AiService(manager).run_by_id[run.run_id].open_order_ids == left
     assert five_sim.order_by_id[1]['status'] == status
 
@@ -665,7 +720,7 @@ async def test_broken_task_hides_its_runs(five_sim, tmp_path, monkeypatch):
     monkeypatch.setattr('antidetect.ai.service.FiveSimClient', partial(make_fast_client, five_sim))
     (tmp_path / 'data' / 'ai' / 't' / 'task.json').write_text('{"task_id": ', encoding='utf-8')
     service = AiService(manager)
-    await service.close_left_numbers()
+    await service.close_left_numbers(is_start=True)
     assert (service.list_tasks(), service.run_by_id) == ([], {})
     assert five_sim.order_by_id[1]['status'] == 'CANCELED'
     run_file = service.get_run_folder(run) / 'run.json'
@@ -780,6 +835,68 @@ def test_start_without_a_number(service: AiService, changes: dict, key: str, rea
     name = next(iter(task.source_by_name))
     with pytest.raises(AiUnavailableError, match=reason):
         service._raise_if_empty(task=task, name=name, row_ids=task.row_ids)
+
+
+def leave_open(service: AiService, five_sim: FakeFiveSim, monkeypatch: pytest.MonkeyPatch, **changes) -> AiRun:
+    """Прогон кончился, а его номер вернуть не вышло: заказ 1 открыт ещё пять минут."""
+    monkeypatch.setattr('antidetect.ai.service.FiveSimClient', partial(make_fast_client, five_sim))
+    store = service.manager.store
+    store.save_settings(store.settings.model_copy(update={'five_sim_key': 'good'}))
+    five_sim.add_order(1)
+    run = make_run(service, status=RunStatus.DONE)
+    fields = {'order_id': 1, 'phone': '+447700900123', 'product': 'other', 'country': 'england', 'price': 0.07}
+    number = RentedNumber(**(fields | {'expires': utc_now() + timedelta(minutes=5)} | changes))
+    service._keep_number(run=run, number=number)
+
+    return run
+
+
+async def test_left_number_goes_back_later(five_sim: FakeFiveSim, service: AiService, monkeypatch: pytest.MonkeyPatch):
+    """5sim молчал и в конце прогона, и в первый раз потом: номер возвращён без перезапуска, больше 5sim не спрашивают."""
+    run = leave_open(service, five_sim=five_sim, monkeypatch=monkeypatch)
+    five_sim.answers = [web.Response(status=503) for _ in range(6)]
+    service.number_interval_s = 0.01
+    worker = asyncio.create_task(service.left_numbers_worker())
+    await wait_until(lambda: not run.open_order_ids, 'номер не возвращён')
+    asked_paths = list(five_sim.paths)
+    await asyncio.sleep(0.05)
+    worker.cancel()
+    assert (five_sim.order_by_id[1]['status'], run.text_by_name) == ('CANCELED', {})
+    assert five_sim.paths == asked_paths
+
+
+@pytest.mark.parametrize(('status', 'expires'), [
+    (RunStatus.RUNNING, utc_now() + timedelta(hours=1)),
+    # Срок вышел, 5sim закрыл номер сам.
+    (RunStatus.DONE, utc_now() - timedelta(minutes=1)),
+    # Номер из 5.0, его срок неизвестен.
+    (RunStatus.DONE, None),
+])
+async def test_number_that_is_left_alone(five_sim, service, monkeypatch, status: RunStatus, expires: datetime | None):
+    """Номер идущего прогона остаётся ему, а о просроченном 5sim спрашивают только при запуске приложения."""
+    run = leave_open(service, five_sim=five_sim, monkeypatch=monkeypatch, expires=expires)
+    run.status = status
+    await service.close_left_numbers(is_start=False)
+    assert (five_sim.paths, run.open_order_ids) == ([], [1])
+
+
+@pytest.mark.parametrize('is_deleted', [True, False])
+async def test_run_changed_while_5sim_answers(five_sim, service, monkeypatch, is_deleted: bool):
+    """Пока 5sim отвечал, прогон удалили или продолжили: удалённый не появляется снова, у идущего номер не отбирают."""
+    run = leave_open(service, five_sim=five_sim, monkeypatch=monkeypatch)
+    order = five_sim.order_by_id[1]
+    five_sim.answers = [SlowAnswer(text=json.dumps(order), content_type='application/json')]
+    closing = asyncio.create_task(service.close_left_numbers(is_start=False))
+    await wait_until(lambda: five_sim.paths, '5sim не спросили')
+    if is_deleted:
+        await service.delete_run(run)
+    else:
+        run.status = RunStatus.WAITING
+    await closing
+    assert order['status'] == 'CANCELED'
+    assert service.get_run_folder(run).exists() is not is_deleted
+    assert bool(service.run_by_id) is not is_deleted
+    assert run.text_by_name == {'mobile': '+447700900123'}
 
 
 def test_code_of_a_message_is_no_secret():

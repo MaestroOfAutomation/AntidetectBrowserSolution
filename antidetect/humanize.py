@@ -14,29 +14,42 @@ A click scrolls the element into view with the wheel, picks a point in its visib
 there along a path, checks in the isolated world that nothing covers the point and presses with a
 hold. ElementHandle methods, tap and drag_and_drop stay Playwright's own.
 
-The sync API runs the same flows on the event loop of patchright. Moves are sent without waiting
-for the answer to the previous one, so a path keeps the rate of a mouse instead of one move per
-frame.
+The sync API runs the same flows on the event loop of patchright. Moves and turns of the wheel are
+sent without waiting for the answer to the previous one, so they keep the rate of a mouse instead of
+one event per frame.
 """
 import asyncio
 import inspect
 import time
 from collections.abc import Callable, Coroutine, Generator
-from functools import wraps
+from functools import partial, wraps
 from typing import Any, Protocol
 
+from loguru import logger
 from patchright._impl._api_structures import FloatRect
-from patchright._impl._errors import TimeoutError as PlaywrightTimeoutError
+from patchright._impl._errors import (
+    Error as PlaywrightError,
+    TimeoutError as PlaywrightTimeoutError,
+)
+from pydantic import JsonValue
 
 from antidetect.constants import (
+    FOCUS_CHECK_TIMEOUT_S,
     HUMANIZE_CHANNELS,
     HUMANIZE_FRAME_ORIGIN_JS,
-    HUMANIZE_MAX_PENDING_MOVES,
+    HUMANIZE_MAX_PENDING_EVENTS,
     HUMANIZE_MISSING_HINT,
+    HUMANIZE_NEAREST_JS,
     HUMANIZE_PICKER_TYPES,
-    HUMANIZE_VIEWPORT_JS,
+    HUMANIZE_SCREEN_JS,
+    KEYBOARD_LAYOUT_JS,
+    MODIFIER_BY_KEY,
 )
 from antidetect.focus import front, wait_for_paint
+from antidetect.keyboard import ProfileKeyboard, TypedText
+from antidetect.mouse import ProfileMouse
+from antidetect.page_world import is_retried
+from antidetect.structures import KeyStroke, PageScreen
 
 Flow = Generator[Any, Any, Any]
 HumanizeSetting = bool | dict[str, Any] | None
@@ -150,26 +163,38 @@ class PageHost:
         self.keyboard: Any = self.page.keyboard
         self.timeout: float | None = None
         self.pending: list[asyncio.Future] = []
+        self.held_keys: list[str] = []
+        self.held_strokes: dict[str, dict[str, JsonValue]] = {}
+        self.event_notch_px: float = 0.0
+        self.place: tuple[float, float] | None = None
         self.listener: MouseListener | None = None
+        self.session: Any = None
 
     async def drain(self):
         """
-        Wait for the moves sent ahead: the next event comes after them.
+        Wait for the answers to the events sent ahead.
         """
         pending: list[asyncio.Future] = self.pending
         self.pending = []
         if pending:
             await asyncio.gather(*pending)
 
+    async def _send_ahead(self, event: Coroutine):
+        """
+        Send an event of the mouse without waiting for its answer.
+        """
+        self.pending.append(asyncio.ensure_future(event))
+        if len(self.pending) >= HUMANIZE_MAX_PENDING_EVENTS:
+            await self.drain()
+
     async def move(self, x: float, y: float):
         """
-        Send a move without waiting for its answer.
+        Move the mouse to a place.
         """
+        self.place = (x, y)
         if self.listener:
             self.listener.move(x, y)
-        self.pending.append(asyncio.ensure_future(self.mouse.move(x, y)))
-        if len(self.pending) >= HUMANIZE_MAX_PENDING_MOVES:
-            await self.drain()
+        await self._send_ahead(self.mouse.move(x, y))
 
     async def click(self, button: str, click_count: int, hold_ms: float):
         """
@@ -178,9 +203,12 @@ class PageHost:
         await self.drain()
         if self.listener:
             self.listener.press()
-        await self.mouse.down(button=button, clickCount=click_count)
-        await asyncio.sleep(hold_ms / 1000)
-        await self.mouse.up(button=button, clickCount=click_count)
+        try:
+            await self.mouse.down(button=button, clickCount=click_count)
+            await asyncio.sleep(hold_ms / 1000)
+
+        finally:
+            await self.mouse.up(button=button, clickCount=click_count)
 
     async def down(self, button: str):
         """
@@ -202,15 +230,22 @@ class PageHost:
         """
         Turn the wheel by dx and dy pixels.
         """
-        await self.drain()
         if self.listener:
             self.listener.scroll()
-        await self.mouse.wheel(deltaX=dx, deltaY=dy)
+        event_count: int = 1
+        if self.event_notch_px:
+            event_count = max(1, round(abs(dx + dy) / self.event_notch_px))
+        for _ in range(event_count):
+            await self._send_ahead(self.mouse.wheel(
+                deltaX=dx / event_count,
+                deltaY=dy / event_count,
+            ))
 
     async def key_down(self, key: str):
         """
         Press a key.
         """
+        self.held_keys.append(key)
         await self.keyboard.down(key)
 
     async def key_up(self, key: str):
@@ -218,12 +253,56 @@ class PageHost:
         Release a key.
         """
         await self.keyboard.up(key)
+        self.held_keys.remove(key)
+
+    async def release_keys(self):
+        """
+        Release the keys that a cancelled flow holds.
+        """
+        while self.held_keys:
+            await self.keyboard.up(self.held_keys.pop())
+        for params in reversed(list(self.held_strokes.values())):
+            await self.send_key({
+                name: params[name]
+                for name in ('key', 'code', 'windowsVirtualKeyCode')
+            } | {'type': 'keyUp'})
 
     async def insert_text(self, text: str):
         """
         Insert text that no key types.
         """
         await self.keyboard.insert_text(text)
+
+    async def send(self, method: str, params: dict[str, JsonValue]):
+        """
+        Send an event that patchright has no method for, through a protocol session of its own.
+        """
+        if self.session is None:
+            self.session = await self.page.context.new_cdp_session(self.page)
+        await self.session.send(method, params)
+
+    async def send_key(self, params: dict[str, JsonValue]):
+        """
+        Send an event of a key by its place on the keyboard.
+        """
+        code: str = params['code']
+        if params['type'] == 'keyUp':
+            self.held_strokes.pop(code, None)
+        elif params['type'] != 'char':
+            self.held_strokes[code] = params
+        await self.send('Input.dispatchKeyEvent', params)
+
+    async def read_keyboard(self) -> dict[str, str] | None:
+        """
+        Read the keyboard layout that the browser names to sites, None on a page without the API.
+        """
+        try:
+            async with asyncio.timeout(FOCUS_CHECK_TIMEOUT_S):
+                return await self.page.evaluate(KEYBOARD_LAYOUT_JS)
+
+        except (PlaywrightError, TimeoutError) as error:
+            logger.debug('Could not read the keyboard layout', error=str(error))
+            return None
 
     async def evaluate(self, target: Any, fn: str, arg: Any) -> Any:
         """
@@ -263,11 +342,19 @@ class PageHost:
 
         return elements
 
-    async def viewport(self) -> list[float]:
+    async def screen(self) -> PageScreen:
         """
-        Return [width, height] of the page.
+        Return the size of the page and the scale of its screen.
         """
-        return await self.page.evaluate(HUMANIZE_VIEWPORT_JS)
+        return PageScreen(*await self.page.evaluate(HUMANIZE_SCREEN_JS))
+
+    async def viewport(self) -> tuple[float, float]:
+        """
+        Return (width, height) of the page.
+        """
+        screen: PageScreen = await self.screen()
+
+        return screen.width, screen.height
 
     @staticmethod
     def now() -> float:
@@ -289,31 +376,84 @@ class PageHumanizer:
     The myuri actions of one page and the flows of the wrapped methods.
     """
 
-    def __init__(self, page: Any, options: HumanizeOptions, os: str, rng: Any, is_async: bool):
+    def __init__(
+        self,
+        page: Any,
+        options: HumanizeOptions,
+        keyboard: ProfileKeyboard,
+        mouse: ProfileMouse,
+        rng: Any,
+        is_async: bool,
+    ):
         from myuri import Actions
 
         self.options: HumanizeOptions = options
+        self.settings: dict[str, Any] = mouse.generate_settings(
+            options.settings,
+        )
+        self.keyboard: ProfileKeyboard = keyboard
+        self.mouse: ProfileMouse = mouse
         self.is_async: bool = is_async
         self.host: PageHost = PageHost(page)
-        parts: dict[str, Callable] = {}
+        self.script_keys: set[str] = set()
+        parts: dict[str, Callable] = {
+            'move': self._move,
+            'type': self._type,
+            'key': self._press_key,
+            'wheel': self._roll_wheel,
+        }
         if not options.channels['mouse']:
             parts['move'] = self._jump
+        parts['into_view'] = self._roll_into_view
         if not options.channels['scroll']:
             parts['into_view'] = self._scroll_into_view
         self.actions: Any = Actions(
             self.host,
             rng,
-            os=os,
-            settings=options.settings,
+            os=keyboard.os,
+            settings=self.settings,
             asynchronous=True,
             parts=parts,
         )
+        self.actions.scroll_passes = 1
+        self.max_rolls: int = 6
+        self.max_lost_rolls: int = 2
+        self.wheel_rest_s: float = 0.5
+        scroll: Any = self.actions.settings.scroll
+        self.notch_px: float = 0.0
+        if scroll.device == 'mouse' and scroll.wheel.style == 'notched':
+            self.notch_px = scroll.wheel.px_per_notch
+        # Google Chrome gives every event of the protocol the wheelDelta of one notch, -120.
+        if not mouse.is_abs:
+            self.host.event_notch_px = self.notch_px
 
     def drives(self, channel: str) -> bool:
         """
         Check if myuri drives a channel: mouse, keyboard or scroll.
         """
         return self.options.channels[channel]
+
+    async def _move(
+        self,
+        host: PageHost,
+        x: float,
+        y: float,
+        play: Callable[..., Coroutine],
+        rng: Any,
+        **_: Any,
+    ):
+        """
+        Move the mouse along a path into the CSS pixel of a point.
+        """
+        screen: PageScreen = await host.screen()
+        await play(self.mouse.generate_move(
+            start=host.place,
+            x=x,
+            y=y,
+            screen=screen,
+            rng=rng,
+            settings=self.settings,
+        ))
 
     @staticmethod
     def _jump(host: PageHost, x: float, y: float, *, play: Callable, **_: Any) -> Any:
@@ -325,6 +465,195 @@ class PageHumanizer:
     @staticmethod
     def _scroll_into_view(host: PageHost, target: Any, **_: Any) -> Any:
         return target.scroll_into_view_if_needed(timeout=host.timeout)
+
+    async def _measure(self, target: Any) -> dict[str, Any] | None:
+        """
+        Return the place of an element with the way of the wheel to it, None for a hidden one.
+        """
+        from myuri import run_async
+
+        return await run_async(self.actions.measure(target))
+
+    async def _roll_into_view(
+        self,
+        host: PageHost,
+        target: Any,
+        default: Callable[..., Coroutine],
+        **_: Any,
+    ):
+        """
+        Turn the wheel until an element is in view, a script moves the page when no wheel does.
+        """
+        roll_count: int = 0
+        lost_count: int = 0
+        plan: dict[str, Any] | None = await self._measure(target)
+        while plan and not plan['inView'] and abs(plan['deltaY']) >= 1.0:
+            is_lost: bool = lost_count == self.max_lost_rolls
+            if is_lost or roll_count == self.max_rolls:
+                await target.evaluate(HUMANIZE_NEAREST_JS, timeout=host.timeout)
+                return
+
+            box: dict[str, float] = plan['box']
+            await default(target)
+            plan = await self._measure(target)
+            roll_count += 1
+            if plan and plan['box'] == box:
+                # Trap: a list under the mouse keeps the wheel of ABS until a rest of 500 ms, at
+                # its end too, as with a mouse in Chrome.
+                lost_count += 1
+                await asyncio.sleep(self.wheel_rest_s)
+
+    async def _roll_wheel(
+        self,
+        host: PageHost,
+        dx: float,
+        dy: float,
+        default: Callable[..., Coroutine],
+        play: Callable[..., Coroutine],
+        rng: Any,
+        **_: Any,
+    ):
+        """
+        Turn the wheel by whole notches, less than half of one is one event of that distance.
+        """
+        from myuri import plan_wheel
+
+        await host.drain()
+        if 0.0 < max(abs(dx), abs(dy)) < self.notch_px / 2:
+            await host.wheel(dx, dy)
+            return
+
+        if dy:
+            await default(0.0, dy)
+        if dx:
+            steps: list[tuple[str, float, float, float]] = plan_wheel(
+                0.0,
+                dx,
+                rng,
+                os=self.keyboard.os,
+                settings=self.settings,
+            )
+            # Trap: with Shift Chrome on a Mac scrolls up and down, elsewhere it scrolls sideways.
+            # A wheel that tilts and a touchpad need no key.
+            await play([
+                (kind, distance, 0.0, at_ms)
+                for kind, _, distance, at_ms in steps
+            ])
+
+    async def _meet_keyboard(self):
+        """
+        Learn the layout of the browser from the first page that tells it.
+        """
+        if self.keyboard.is_met:
+            return
+
+        char_by_code: dict[str, str] | None = await self.host.read_keyboard()
+        if char_by_code:
+            self.keyboard.meet(char_by_code)
+
+    async def _type(
+        self,
+        host: PageHost,
+        text: str,
+        default: Callable[[], Coroutine],
+        rng: Any,
+        **_: Any,
+    ):
+        """
+        Type a text with the keys of the layouts of the profile.
+        """
+        from myuri import plan_type
+
+        await self._meet_keyboard()
+        if self.script_keys or self.keyboard.is_typed_as_us(text):
+            await default()
+            return
+
+        typing: Any = self.actions.settings.typing
+        typed_text: TypedText = TypedText(
+            host=host,
+            keyboard=self.keyboard,
+            rng=rng,
+        )
+        typed_text.lay_out(
+            plan_type(
+                text,
+                rng,
+                os=self.keyboard.os,
+                wpm=typing.wpm,
+                mistake_multiplier=typing.mistake_multiplier,
+                pauses=typing.pauses,
+            ),
+        )
+        await typed_text.play()
+
+    async def _press_key(
+        self,
+        host: PageHost,
+        key: str,
+        default: Callable[[], Coroutine],
+        rng: Any,
+        **_: Any,
+    ):
+        """
+        Press a key or a chord, a letter of it where the layout of the profile has that letter.
+        """
+        from myuri import plan_press
+
+        *names, letter = [key] if len(key) == 1 else key.split('+')
+        if len(letter) != 1 or set(names) - MODIFIER_BY_KEY.keys():
+            await default()
+            return
+
+        modifiers: set[int] = {
+            MODIFIER_BY_KEY[name]
+            for name in (*names, *self.script_keys)
+            if name in MODIFIER_BY_KEY
+        }
+        if not modifiers:
+            await self._type(host, key, default=default, rng=rng)
+            return
+
+        await self._meet_keyboard()
+        stroke: KeyStroke | None = self.keyboard.find_moved_letter(letter)
+        if not stroke:
+            await default()
+            return
+
+        typing: Any = self.actions.settings.typing
+        typed_text: TypedText = TypedText(
+            host=host,
+            keyboard=self.keyboard,
+            rng=rng,
+        )
+        typed_text.lay_out_chord(
+            steps=plan_press(
+                key,
+                rng,
+                os=self.keyboard.os,
+                wpm=typing.wpm,
+                pauses=typing.pauses,
+            ),
+            stroke=stroke,
+            modifiers=sum(modifiers),
+        )
+        await typed_text.play()
+
+    def hold_key(self, original: Callable, key: str) -> Any:
+        """
+        Press a key for a script and keep its name, a chord can start with it.
+        """
+        self.script_keys.add(key)
+
+        return original(key)
+
+    def release_key(self, original: Callable, key: str) -> Any:
+        """
+        Release a key for a script.
+        """
+        self.script_keys.discard(key)
+
+        return original(key)
 
     def run(self, owner: Any, flow: Flow) -> Any:
         """
@@ -346,6 +675,7 @@ class PageHumanizer:
 
             finally:
                 await self.host.drain()
+                await self.host.release_keys()
 
     def _timed(self, timeout: float | None, flow: Flow) -> Flow:
         previous: float | None = self.host.timeout
@@ -362,17 +692,32 @@ class PageHumanizer:
         """
         from myuri import Missed
 
+        click: Callable[..., Flow] = partial(
+            self.actions.click,
+            target,
+            button=params.get('button') or 'left',
+            click_count=params.get('click_count') or (2 if name == 'dblclick' else 1),
+            modifiers=params.get('modifiers') or (),
+            position=params.get('position'),
+            force=bool(params.get('force')),
+            press=name != 'hover',
+            timeout=timeout,
+        )
         try:
-            yield from self.actions.click(
-                target,
-                button=params.get('button') or 'left',
-                click_count=params.get('click_count') or (2 if name == 'dblclick' else 1),
-                modifiers=params.get('modifiers') or (),
-                position=params.get('position'),
-                force=bool(params.get('force')),
-                press=name != 'hover',
-                timeout=timeout,
-            )
+            return (yield from click(attempts=1))
+
+        except Missed:
+            # Workaround: the wheel of myuri goes up and down only. It does not reach a cell of a
+            # wide table and an element that a frame below the window has to scroll to.
+            yield target.evaluate(HUMANIZE_NEAREST_JS, timeout=timeout)
+
+        except PlaywrightError as error:
+            # A redirect while the mouse is on its way: 'Execution context was destroyed'.
+            if not is_retried(error):
+                raise
+
+        try:
+            yield from click()
 
         except Missed as missed:
             raise PlaywrightTimeoutError(
@@ -419,6 +764,16 @@ class PageHumanizer:
 
         return field_type not in HUMANIZE_PICKER_TYPES
 
+    def press(self, key: str) -> Flow:
+        """
+        Press a key or a chord, patchright has no Shift in 'Control+A' and myuri adds one.
+        """
+        *names, letter = key.split('+')
+        if names and 'Shift' not in names and len(letter) == 1:
+            letter = letter.lower()
+
+        return self.actions.key('+'.join([*names, letter]))
+
     def _type_lines(self, text: str) -> Flow:
         """
         Type a text with Shift+Enter between its lines, Enter alone sends a chat message.
@@ -460,7 +815,7 @@ class PageHumanizer:
 
         yield target.focus(timeout=timeout)
         if kind == 'press':
-            return (yield from self.actions.key(text))
+            return (yield from self.press(text))
 
         if kind == 'fill':
             # Typing replaces what the field held, as fill() does.
@@ -478,7 +833,13 @@ class Humanizer:
     Humanize on every page of a browser context, the pages opened later too.
     """
 
-    def __init__(self, options: HumanizeOptions, os: str):
+    def __init__(
+        self,
+        options: HumanizeOptions,
+        os: str,
+        languages: list[str],
+        is_abs: bool,
+    ):
         try:
             from myuri import make_rng
 
@@ -486,7 +847,11 @@ class Humanizer:
             raise ImportError(HUMANIZE_MISSING_HINT) from error
 
         self.options: HumanizeOptions = options
-        self.os: str = os
+        self.keyboard: ProfileKeyboard = ProfileKeyboard(
+            os=os,
+            languages=languages,
+        )
+        self.mouse: ProfileMouse = ProfileMouse(os=os, is_abs=is_abs)
         # One stream for every page, so two pages never replay the same draws.
         self.rng: Any = make_rng(options.seed)
 
@@ -509,7 +874,8 @@ class Humanizer:
         humanizer: PageHumanizer = PageHumanizer(
             page=page,
             options=self.options,
-            os=self.os,
+            keyboard=self.keyboard,
+            mouse=self.mouse,
             rng=self.rng,
             is_async=is_async,
         )
@@ -565,7 +931,13 @@ class Humanizer:
             raw_type,
             lambda text, delay=None: actions.type(text),
         )
-        keyboard.press = driven('keyboard', raw_press, lambda key, delay=None: actions.key(key))
+        keyboard.press = driven(
+            'keyboard',
+            raw_press,
+            lambda key, delay=None: humanizer.press(key),
+        )
+        keyboard.down = partial(humanizer.hold_key, keyboard.down)
+        keyboard.up = partial(humanizer.release_key, keyboard.up)
 
     @staticmethod
     def _route_selector(owner: Any, name: str) -> Callable:
@@ -705,11 +1077,24 @@ def listen_to_mouse(page: Any, listener: MouseListener | None):
     humanizer.host.listener = listener
 
 
-def attach_humanize(context: Any, setting: HumanizeSetting, os: str, seed: int):
+def attach_humanize(
+    context: Any,
+    setting: HumanizeSetting,
+    os: str,
+    seed: int,
+    languages: list[str],
+    is_abs: bool,
+):
     """
     Turn humanize on for a browser context of patchright: myuri drives its input.
     """
     if not HumanizeOptions.is_enabled(setting):
         return
 
-    Humanizer(HumanizeOptions(setting, seed), os).attach(context)
+    options: HumanizeOptions = HumanizeOptions(setting=setting, seed=seed)
+    Humanizer(
+        options=options,
+        os=os,
+        languages=languages,
+        is_abs=is_abs,
+    ).attach(context)

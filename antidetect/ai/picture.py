@@ -11,37 +11,49 @@ class PagePicture:
     Screenshot of the window for a model: a square of 1000 pixels with a grey margin.
     """
 
-    def __init__(self, screenshot: bytes, width: float, height: float):
+    def __init__(self, screenshot: bytes, pixel_ratio: float):
+        self.pixel_ratio: float = pixel_ratio
+        self.screen: Image.Image = Image.open(io.BytesIO(screenshot)).convert('RGB')
         # Some models answer in pixels, others in thousandths of a side: here both are the same.
-        self.scale: float = PICTURE_SIDE / max(width, height)
-        image: Image.Image = Image.open(io.BytesIO(screenshot)).convert('RGB')
-        self.size: tuple[int, int] = (round(width * self.scale), round(height * self.scale))
-        self.image: Image.Image = image.resize(self.size)
+        self.scale: float = PICTURE_SIDE * pixel_ratio / max(self.screen.size)
+        self.size: tuple[int, int] = tuple(
+            round(side * self.scale / pixel_ratio)
+            for side in self.screen.size
+        )
+        self.image: Image.Image = self.screen.resize(self.size)
         self.draw: ImageDraw.ImageDraw = ImageDraw.Draw(self.image)
         self.font: ImageFont.ImageFont = ImageFont.load_default(size=13)
         self.number_height: float = 15.0
+        self.min_close_up: float = 0.25
+        self.min_photo_share: float = 0.25
 
-    def _scale_box(self, box: Box) -> Box:
+    @staticmethod
+    def _scale_box(box: Box, scale: float) -> Box:
         """
-        Return the left, top, right and bottom side of a place on the picture.
+        Return the left, top, right and bottom side of a place at this scale.
         """
-        x, y, width, height = (side * self.scale for side in box)
+        x, y, width, height = (side * scale for side in box)
 
         return x, y, x + width, y + height
 
     def cover(self, box: Box):
         """
-        Paint over a place with a secret value.
+        Paint over a place with a secret value, for a closer look too.
         """
-        left, top, right, bottom = self._scale_box(box)
-        if right > left and bottom > top:
-            self.draw.rectangle((left, top, right, bottom), fill='#808080')
+        drawings: list[tuple[ImageDraw.ImageDraw, float]] = [
+            (self.draw, self.scale),
+            (ImageDraw.Draw(self.screen), self.pixel_ratio),
+        ]
+        for draw, scale in drawings:
+            left, top, right, bottom = self._scale_box(box=box, scale=scale)
+            if right > left and bottom > top:
+                draw.rectangle((left, top, right, bottom), fill='#808080')
 
     def _find_place(self, box: Box, width: float, others: list[Box]) -> tuple[float, float]:
         """
         Return the place next to a control where a number covers the fewest others.
         """
-        left, top, right, bottom = self._scale_box(box)
+        left, top, right, bottom = self._scale_box(box=box, scale=self.scale)
         places: list[tuple[float, float]] = [
             (x, y)
             for x, y in (
@@ -54,7 +66,10 @@ class PagePicture:
         ]
         counts: list[int] = [0] * len(places)
         for other in others:
-            other_left, other_top, other_right, other_bottom = self._scale_box(other)
+            other_left, other_top, other_right, other_bottom = self._scale_box(
+                box=other,
+                scale=self.scale,
+            )
             for index, (x, y) in enumerate(places):
                 is_beside: bool = other_left >= x + width or other_right <= x
                 is_above: bool = other_top >= y + self.number_height or other_bottom <= y
@@ -111,6 +126,70 @@ class PagePicture:
         """
         output: io.BytesIO = io.BytesIO()
         self._draw_mouse(trail).save(output, 'JPEG', quality=80)
+
+        return output.getvalue()
+
+    def find_photo(self, elements: list[PageElement]) -> PageElement | None:
+        """
+        Return the biggest photo in the window, None when all of them are small.
+        """
+        width, height = self.screen.size
+        area_by_photo: dict[PageElement, float] = {}
+        for element in elements:
+            # An ad of another site: <iframe title="Advertisement">.
+            if element.role != 'img' or element.number is None or element.is_framed:
+                continue
+
+            left, top, right, bottom = self._scale_box(
+                box=element.box,
+                scale=self.pixel_ratio,
+            )
+            shown_width: float = min(right, width) - max(left, 0.0)
+            shown_height: float = min(bottom, height) - max(top, 0.0)
+            is_wide: bool = shown_width >= self.min_photo_share * width
+            if is_wide and shown_height >= self.min_photo_share * height:
+                area_by_photo[element] = shown_width * shown_height
+
+        return max(area_by_photo, key=area_by_photo.get, default=None)
+
+    def _find_span(
+        self,
+        start: float,
+        end: float,
+        limit: int,
+    ) -> tuple[int, int]:
+        """
+        Return where a closer look begins and ends on one side, wider than a small thing.
+        """
+        start, end = max(start, 0.0), min(end, limit)
+        least_length: float = self.min_close_up * max(self.screen.size)
+        length: float = min(max(end - start, least_length), limit)
+        middle: float = (start + end) / 2
+        first: float = min(max(middle - length / 2, 0.0), limit - length)
+
+        return round(first), round(first + length)
+
+    def generate_close_up(self, box: Box) -> bytes | None:
+        """
+        Return a place of the window in the size of a whole picture, None when it is off the screen.
+        """
+        width, height = self.screen.size
+        left, top, right, bottom = self._scale_box(
+            box=box,
+            scale=self.pixel_ratio,
+        )
+        if right < 0 or bottom < 0 or left > width or top > height:
+            return None
+
+        left, right = self._find_span(start=left, end=right, limit=width)
+        top, bottom = self._find_span(start=top, end=bottom, limit=height)
+        close_up: Image.Image = self.screen.crop((left, top, right, bottom))
+        zoom: float = PICTURE_SIDE / max(close_up.size)
+        close_up = close_up.resize(
+            tuple(round(side * zoom) for side in close_up.size),
+        )
+        output: io.BytesIO = io.BytesIO()
+        close_up.save(output, 'JPEG', quality=80)
 
         return output.getvalue()
 

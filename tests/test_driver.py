@@ -202,6 +202,95 @@ def test_grant_of_nothing_and_of_unknown(bundle_text: str, names: list[str], exp
     assert grant_permissions(bundle_text, names) == expected
 
 
+def test_route_leaves_cache_on(bundle_text: str):
+    """Без кэша Chrome шлёт с каждым запросом страницы «Pragma: no-cache»: перехват кэш не трогает."""
+    methods = cut_driver(bundle_text, 'async setRequestInterception(value2) {', 'async setExtraHTTPHeaders(')
+    commands = run_node(f"""
+        const commands = [];
+        const session = {{ send: async (...command) => commands.push(command) }};
+        const network = {{
+          _page: {{ needsRequestInterception: () => true, browserContext: {{ _harRecorders: new Set([1]) }} }},
+          _forEachSession: async callback => callback({{ session }}),
+          {methods.replace('async _update', ', async _update').strip()}
+        }};
+        network.setRequestInterception(true).then(() => console.log(JSON.stringify(commands)));
+    """)
+    assert [command for command in commands if command[0] == 'Network.setCacheDisabled'] == [
+        ['Network.setCacheDisabled', {'cacheDisabled': False}],
+    ] * 2
+    assert 'Fetch.enable' in [method for method, _ in commands]
+
+
+def test_route_lets_site_icon_go(bundle_text: str):
+    """Без запроса favicon.ico сайт видит, что запросы перехватывают."""
+    method = cut_driver(bundle_text, 'requestStarted(request2, route2) {', 'requestReceivedResponse(response2) {')
+    called = run_node(f"""
+        const called = [];
+        const manager = {{ _inflightRequestStarted: () => {{}}, {method} }};
+        const route = new Proxy({{}}, {{ get: (_, name) => async () => called.push(name) }});
+        manager.requestStarted({{ frame: () => null, _isFavicon: true }}, route);
+        console.log(JSON.stringify(called));
+    """)
+    assert called == ['continue']
+
+
+@pytest.mark.parametrize(('number', 'prefix', 'expected'), [
+    # Страница вернулась из кеша «назад/вперёд»: у её элементов номера прошлого раза, драйвер их больше не берёт.
+    ('f1e4', 'f4', 'f4e8'),
+    ('e4', 'f1', 'f1e8'),
+    ('f1e4', '', 'e8'),
+    # Та же страница: номер остаётся, модель ссылается на него из прошлого снимка.
+    ('f4e4', 'f4', 'f4e4'),
+    ('e4', '', 'e4'),
+])
+def test_restored_page_gets_new_numbers(bundle_text: str, number: str, prefix: str, expected: str):
+    """Номер элемента живёт до следующей загрузки страницы."""
+    function = cut_driver(bundle_text, 'function computeAriaRef(', 'function toAriaNode(')
+    node = run_node(f"""
+        const node = {{ role: 'link', name: 'Lamp', element: {{ _ariaRef: {{ role: 'link', name: 'Lamp', ref: '{number}' }} }} }};
+        eval('let lastRef = 7; const ariaNodeElement = (node) => node.element; {function} computeAriaRef(node, {{ refs: "all", refPrefix: "{prefix}" }})');
+        console.log(JSON.stringify(node));
+    """)
+    assert node['ref'] == node['element']['_ariaRef']['ref'] == expected
+
+
+def test_frames_of_restored_page_come_back(bundle_text: str):
+    """О рамках страницы из кеша Chrome не сообщает, а рамку чужого сайта называет до страницы, и драйвер её теряет."""
+    method = cut_driver(bundle_text, 'async _attachRestoredFrames() {', '_onFrameRequestedNavigation(payload) {')
+    answer = run_node(f"""
+        const urls = new Map([['page', 'https://shop.example/']]);
+        const manager = {{
+          frame: (id) => urls.has(id) ? {{ _id: id, url: () => urls.get(id) }} : undefined,
+          frameAttached: (id, parentId) => urls.set(id, '') && attached.push([id, parentId]),
+        }};
+        const attached = [];
+        const make = (tree) => ({{
+          _client: {{ _sendMayFail: async () => ({{ frameTree: tree }}) }},
+          _handleFrameTree: ({{ frame, childFrames = [] }}, frames) => {{
+            urls.set(frame.id, frame.url);
+            frames.push({{ _id: frame.id }});
+            childFrames.forEach((child) => session._handleFrameTree(child, frames));
+          }},
+        }});
+        const near = {{ frame: {{ id: 'near', url: 'https://shop.example/near' }} }};
+        const session = Object.assign(make({{ frame: {{ id: 'page' }}, childFrames: [near] }}), {{
+          _page: {{ frameManager: manager }},
+          _crPage: {{
+            _sessions: new Map(),
+            _browserContext: {{ _browser: {{ _session: {{
+              _sendMayFail: async (_, {{ targetId }}) => ({{ targetInfo: {{ parentFrameId: targetId === 'pay' ? 'near' : 'gone' }} }}),
+            }} }} }},
+          }},
+          {method.strip()}
+        }});
+        session._crPage._sessions.set('page', session);
+        session._crPage._sessions.set('pay', make({{ frame: {{ id: 'pay', url: 'https://pay.example/' }} }}));
+        session._crPage._sessions.set('old', make({{ frame: {{ id: 'old', url: 'https://old.example/' }} }}));
+        session._attachRestoredFrames().then((ids) => console.log(JSON.stringify({{ ids, attached }})));
+    """)
+    assert answer == {'ids': ['near', 'pay'], 'attached': [['pay', 'near']]}
+
+
 def test_page_hears_no_event_of_driver(bundle_text: str):
     """События DOM из любого мира слышит и страница: драйвер их не шлёт, а слушатели после замены корня ставит заново."""
     methods = cut_driver(bundle_text, 'markTargetElements(markedElements) {', '_setupHitTargetInterceptors() {')

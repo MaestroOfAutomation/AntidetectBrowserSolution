@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Callable
 from pathlib import Path
+from time import monotonic
 from types import SimpleNamespace
 
 import pytest
@@ -11,11 +12,11 @@ from antidetect.ai.constants import (
     FIELD_STATE_JS,
     FIELD_TRAITS_JS,
     SCROLL_STATE_JS,
-    WINDOW_JS,
+    WHEEL_PLACE_JS,
 )
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.secret_guard import SecretGuard
-from antidetect.ai.structures import AgentAction, PageElement, PageView
+from antidetect.ai.structures import AgentAction, PageElement, PageView, Point
 from antidetect.ai.value_book import ValueBook
 
 Line = tuple[str, str]
@@ -34,7 +35,10 @@ class LivePage:
         self.is_open: bool = False
         self.text: str = ''
         self.wheels: list[float] = []
-        self.page_height: float = 9000.0
+        self.place: tuple[float, float] = (600.0, 400.0)
+        self.can_move: bool = True
+        self.is_deaf: bool = False
+        self.lost_answers: list[bool] = []
         self.is_table: bool = False
         self.mouse = SimpleNamespace(wheel=self.roll_wheel, move=self.move_mouse)
         self.on_click: Callable[[], None] = lambda: None
@@ -81,18 +85,20 @@ class LivePage:
             bounding_box=lambda timeout: asyncio.sleep(0, result=None),
         )
 
-    async def evaluate(self, script: str) -> float | list[float]:
-        """Размеры окна и то, докуда прокручена страница: дальше конца она не идёт."""
-        answer_by_script = {
-            SCROLL_STATE_JS: float(min(len(self.wheels), 3)),
-            WINDOW_JS: [1300.0, 900.0, self.page_height],
-        }
+    async def evaluate(self, script: str, start: list | None = None) -> float | list[float]:
+        """Где крутить колесо и докуда прокручена страница: дальше конца она не идёт."""
+        if script == SCROLL_STATE_JS:
+            return 0.0 if self.is_deaf else float(min(len(self.wheels), 3))
 
-        return answer_by_script[script]
+        assert script == WHEEL_PLACE_JS
+        self.lost_answers.append(start[-1])
+        can_move = self.can_move and (self.is_deaf or len(self.wheels) < 3)
+
+        return [*self.place, 900.0, can_move]
 
     async def move_mouse(self, x: float, y: float):
         """Ставит мышь на место окна."""
-        self.done.append('move' if 500 < x < 800 and 300 < y < 600 else 'move away')
+        self.done.append(f'move {x:g} {y:g}')
 
     async def roll_wheel(self, delta_x: float, delta_y: float):
         """Прокрутка подгружает по строке, пока страница не кончилась. Таблица держит только строки у окна."""
@@ -122,6 +128,8 @@ def make_actions(page: LivePage, book: ValueBook | None = None, task_text: str =
         find_given_text=str,
     )
     actions.line_interval_s = 0.0
+    actions.wheel_rest_s = 0.0
+    reader.mouse.place = Point(600.0, 400.0)
 
     return actions
 
@@ -241,13 +249,47 @@ async def test_search_stops_before_end_of_long_page():
         await actions.run(AgentAction(do='find', text='Lisbon'), view=make_view(page))
 
 
-@pytest.mark.parametrize(('page_height', 'done'), [(9000.0, []), (900.0, ['move'])])
-async def test_wheel_turns_over_lines(page_height: float, done: list[str]):
+@pytest.mark.parametrize(('place', 'text', 'done', 'wheels'), [
+    ((600.0, 400.0), 'down', [], [720.0]),
+    ((900.0, 300.0), 'up', ['move 900 300'], [-720.0]),
+])
+async def test_wheel_turns_over_lines(place: tuple[float, float], text: str, done: list[str], wheels: list[float]):
     """Страница листает свой блок, а мышь осталась на меню сбоку: сначала она встаёт на строки."""
     page = LivePage([('heading', 'Messages')])
-    page.page_height = page_height
-    await make_actions(page).run(AgentAction(do='scroll', text='down'), view=make_view(page))
-    assert (page.done, page.wheels) == (done, [720.0])
+    page.place = place
+    await make_actions(page).run(AgentAction(do='scroll', text=text), view=make_view(page))
+    assert (page.done, page.wheels) == (done, wheels)
+
+
+async def test_search_leaves_place_that_takes_wheel():
+    """Карта под мышью забирает колесо себе: второй раз поиск крутит в другом месте и только потом говорит, что слов нет."""
+    page = LivePage([('heading', 'Offers')])
+    page.is_deaf = True
+    with pytest.raises(ActionError, match="the whole page has no 'Lisbon'"):
+        await make_actions(page).run(AgentAction(do='find', text='Lisbon'), view=make_view(page))
+    assert (page.lost_answers, len(page.wheels)) == ([False, True, True], 2)
+
+
+async def test_wheel_rests_between_turns():
+    """Новая сборка ABS, как Chrome с мышью, держит колесо у списка, пока оно не отдохнёт 500 мс: страница под ним стояла."""
+    page = LivePage([('heading', 'Offers')])
+    actions = make_actions(page)
+    actions.wheel_rest_s = 0.05
+    started_at = monotonic()
+    for _ in range(3):
+        await actions.run(AgentAction(do='scroll', text='down'), view=make_view(page))
+    assert monotonic() - started_at >= 0.1
+
+
+async def test_text_without_reference_is_shown():
+    """У слов между двумя ссылками нет ссылки для браузера: их показывает соседняя строка, без неё колесо."""
+    page = LivePage([('text', 'Lamp "Sol"'), ('link', 'Details')])
+    lines = page.elements
+    actions = make_actions(page)
+    await actions._show_line(page=page, lines=[lines[0]._replace(ref=''), lines[1]])
+    assert (page.done, page.wheels) == (['show Details'], [])
+    await actions._show_line(page=page, lines=[lines[0]._replace(ref='', box=(0.0, 2000.0, 200.0, 30.0))])
+    assert page.wheels == [1550.0]
 
 
 async def test_many_scrolls_call_for_find():

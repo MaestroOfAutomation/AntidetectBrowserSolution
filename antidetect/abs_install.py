@@ -204,7 +204,7 @@ class AbsInstallation:
         """
         target: str | None = self.determine_target()
         if not target:
-            raise AbsInstallError('abs has no build for this computer yet')
+            raise AbsInstallError('ABS has no build for this computer yet')
 
         suffix: str = f'-{target}{ABS_ARCHIVE_SUFFIX}'
         name: str = archive_path.name
@@ -213,7 +213,7 @@ class AbsInstallation:
             raise AbsInstallError(f'{name} is not abs-<version>{suffix}')
 
         if not self.parse_version(version):
-            raise AbsInstallError(f'{name} has no version of abs in its name')
+            raise AbsInstallError(f'{name} has no version of ABS in its name')
 
         return version
 
@@ -321,12 +321,12 @@ class AbsInstallation:
 
             except (BlockingIOError, PermissionError) as error:
                 raise AbsInstallError(
-                    'Another program installs abs now: wait until it is ready',
+                    'Another program installs ABS now: wait until it is ready',
                 ) from error
 
             except OSError as error:
                 # A network folder can have no locks: `flock()` fails with ENOTSUP there.
-                logger.debug('No file locks in the folder of abs', error=str(error))
+                logger.debug('No file locks in the folder of ABS', error=str(error))
 
             yield
 
@@ -370,7 +370,7 @@ class AbsInstallation:
         free_bytes: int = shutil.disk_usage(self.path).free
         if free_bytes < needed_bytes:
             raise AbsInstallError(
-                f'abs needs {needed_bytes / 1_000_000:.0f} MB of free disk space, '
+                f'ABS needs {needed_bytes / 1_000_000:.0f} MB of free disk space, '
                 f'the disk has {free_bytes / 1_000_000:.0f} MB',
             )
 
@@ -447,7 +447,7 @@ class AbsInstallation:
                 check=False,
             )
             if completed.returncode:
-                raise AbsInstallError(f'codesign failed on abs: {completed.stderr.strip()}')
+                raise AbsInstallError(f'codesign failed on ABS: {completed.stderr.strip()}')
 
     @staticmethod
     def _find_windows_widevine(chrome_path: str) -> Path | None:
@@ -520,7 +520,7 @@ class AbsInstallation:
         if completed.returncode:
             # A disk with FAT has no rights to give: abs runs from it, a site finds no PlayReady.
             logger.warning(
-                'The sandbox got no rights on the folder of abs',
+                'The sandbox got no rights on the folder of ABS',
                 path=str(app_path),
                 code=completed.returncode,
             )
@@ -577,7 +577,7 @@ class AbsInstallation:
 
         except (tarfile.TarError, lzma.LZMAError, EOFError) as error:
             raise AbsInstallError(
-                f'{archive_path.name} is not an archive of abs: {error}',
+                f'{archive_path.name} is not an archive of ABS: {error}',
             ) from error
 
     @staticmethod
@@ -656,12 +656,12 @@ class AbsInstallation:
         Unpack an archive of abs into the folder of its version and add the parts of Google Chrome.
         """
         if not ABS_BINARY_BY_PLATFORM.get(sys.platform):
-            raise AbsInstallError('abs has no build for this computer yet')
+            raise AbsInstallError('ABS has no build for this computer yet')
 
         partial_path: Path = self.path / f'{ABS_PARTIAL_PREFIX}{version}'
         build_path: Path = self.path / version
         if build_path.exists() and self.is_in_use(build_path):
-            raise AbsInstallError(f'Profiles run from abs {version}: stop them first')
+            raise AbsInstallError(f'Profiles run from ABS {version}: stop them first')
 
         for left_path in self.path.glob(f'{ABS_PARTIAL_PREFIX}*'):
             shutil.rmtree(left_path, ignore_errors=True)

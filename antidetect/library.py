@@ -36,10 +36,12 @@ from antidetect.browser import (
 )
 from antidetect.constants import (
     CHROMIUM_MISSING_HINT,
+    DRIVER_ENDED_HINT,
     HOST_DEVICE,
     HUMANIZE_MISSING_HINT,
     NEW_TAB_URL,
     PROFILE_FILE,
+    SCRIPT_BROWSER_PREFIX,
     STARTUP_SETTING_SCRIPT,
     STARTUP_SETTING_URL,
 )
@@ -59,6 +61,7 @@ from antidetect.http_identity import (
 )
 from antidetect.humanize import HumanizeOptions, HumanizeSetting, attach_humanize
 from antidetect.launcher import BrowserSession, Launcher
+from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
 from antidetect.metal_cache import MetalCache
 from antidetect.page_world import PageWorldGuard
@@ -211,7 +214,7 @@ class LibraryLaunch:
 
         if self.browser not in (None, BrowserKind.ABS) and is_identity_given:
             raise IdentityArgumentError(
-                f'only abs takes an identity, not {self.browser.value}',
+                f'only ABS takes an identity, not {self.browser.value}',
             )
         self.start_urls: list[str] | None = start_urls
         self.window: tuple[int, int] | None = window
@@ -235,7 +238,7 @@ class LibraryLaunch:
             self.device,
         )
         if not platform:
-            raise IdentityArgumentError(f'abs has no device "{self.device}"')
+            raise IdentityArgumentError(f'ABS has no device "{self.device}"')
 
         if self.fingerprint_platform not in (None, platform):
             raise IdentityArgumentError(
@@ -315,7 +318,7 @@ class LibraryLaunch:
         setup: ChromeSetup = ChromeSetup(self.settings)
         if not setup.determine_device_platform(plan.profile):
             warnings.warn(
-                f'Device {self.device} is ignored: abs shows the real hardware on the OS '
+                f'Device {self.device} is ignored: ABS shows the real hardware on the OS '
                 'of the computer',
                 stacklevel=4,
             )
@@ -493,9 +496,13 @@ class LibraryLaunch:
         """
         Create a profile that lives in user_data_dir or a temporary folder.
         """
+        store: Store = Store(self.data_path or Store.determine_data_path())
         user_data_dir: Path | None = self.user_data_dir
         if not user_data_dir:
-            self.temp_path = Path(tempfile.mkdtemp(prefix='antidetect-'))
+            Leftovers(store).start_script_cleanup()
+            self.temp_path = Path(
+                tempfile.mkdtemp(prefix=SCRIPT_BROWSER_PREFIX),
+            )
             user_data_dir = self.temp_path
         profile: Profile = Profile(
             name='throwaway',
@@ -513,7 +520,6 @@ class LibraryLaunch:
             profile = profile.model_copy(update={'device': drawn_pc})
         extension_paths: list[str] = []
         if self.extension_names:
-            store: Store = Store(self.data_path or Store.determine_data_path())
             profile = profile.model_copy(
                 update=ExtensionCatalog(store).choose(self.extension_names),
             )
@@ -669,6 +675,11 @@ class LibraryLaunch:
             setting=self.humanize,
             os=platform.value,
             seed=self.plan.profile.seed,
+            languages=[
+                self.plan.display_language or 'en-US',
+                *self.plan.languages,
+            ],
+            is_abs=self.plan.profile.browser is BrowserKind.ABS,
         )
 
     def cleanup(self):
@@ -699,6 +710,16 @@ class AsyncAntidetect(LibraryLaunch):
         Return the DevTools address when started with cdp=True.
         """
         return self.session.cdp_url if self.session else None
+
+    async def _close(self):
+        """
+        Close the browser and clean up, also when the task of the script is cancelled again.
+        """
+        try:
+            await Launcher.close(self.session)
+
+        finally:
+            self.cleanup()
 
     async def __aenter__(self) -> BrowserContext:
         self.resolve_target()
@@ -739,8 +760,7 @@ class AsyncAntidetect(LibraryLaunch):
             )
 
         except BaseException:
-            await Launcher.close(self.session)
-            self.cleanup()
+            await self._close()
             raise
 
         return self.session.context
@@ -764,8 +784,7 @@ class AsyncAntidetect(LibraryLaunch):
                 self.save_tabs(self.session.list_tabs())
 
         finally:
-            await Launcher.close(self.session)
-            self.cleanup()
+            await self._close()
 
 
 class LoopThread:
@@ -1158,14 +1177,21 @@ class Antidetect(LibraryLaunch):
                 )
                 raise SyncPlaywrightError(sandbox_hint) from error
 
+            library_problem: str | None = setup.find_library_problem(error)
+            if library_problem:
+                raise BrowserUnavailableError(library_problem) from error
+
             identity_problem: str | None = setup.find_identity_problem(error)
             if identity_problem:
                 raise FingerprintConfigError(identity_problem) from error
 
             raise
 
-        except BaseException:
+        except BaseException as error:
             self._stop_helpers()
+            if setup.is_driver_dead(error):
+                raise SyncPlaywrightError(DRIVER_ENDED_HINT) from error
+
             raise
 
         try:

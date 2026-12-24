@@ -35,6 +35,7 @@ from antidetect.gui.constants import (
     SEED_OFF_NOTE,
     TIMEZONE_DIFFERS_NOTE,
     UNCHECKED_PLACE_NOTE,
+    UNCHECKED_WEBRTC_TEXT,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.state import GuiState
@@ -163,7 +164,7 @@ class FingerprintSummarizer:
         geo: GeoInfo | None,
     ) -> SummaryLine:
         """
-        Generate the WebRTC line: abs shows the exit IP, other browsers behind a proxy none.
+        Generate the WebRTC line: only a proxy with UDP and an old abs show the exit IP.
         """
         policy: WebRtcPolicy = plan.profile.webrtc
         if policy is WebRtcPolicy.DISABLED:
@@ -175,10 +176,24 @@ class FingerprintSummarizer:
         if policy is WebRtcPolicy.REAL:
             return SummaryLine(title='WebRTC', value='Can show your real IP', tone='bad')
 
-        if plan.profile.browser is not BrowserKind.ABS:
-            return SummaryLine(title='WebRTC', value='Shows no IP')
+        setup: ChromeSetup = ChromeSetup(plan.settings)
+        browser: BrowserKind = plan.profile.browser
+        is_ip_claimed: bool = (
+            browser is BrowserKind.ABS
+            and not setup.has_home_webrtc(browser)
+        )
+        if is_ip_claimed or plan.proxied_udp:
+            exit_text: str = geo.ip if geo else 'The exit IP of the proxy'
+            return SummaryLine(title='WebRTC', value=exit_text)
 
-        return SummaryLine(title='WebRTC', value=geo.ip if geo else 'The exit IP of the proxy')
+        is_unchecked: bool = (
+            plan.proxied_udp is None
+            and setup.is_proxy_native(browser=browser, proxy=plan.proxy)
+        )
+        if is_unchecked:
+            return SummaryLine(title='WebRTC', value=UNCHECKED_WEBRTC_TEXT)
+
+        return SummaryLine(title='WebRTC', value='Shows no IP')
 
     def _generate_place_lines(
         self,
@@ -321,7 +336,8 @@ class FingerprintActions:
             ProfileNotFoundError,
             OSError,
         ) as error:
-            Toast.error(f'The browser data of {profile.name} was not deleted: {error}.')
+            reason: str = Formatter.save_error(error)
+            Toast.error(f'The browser data of {profile.name} was not deleted: {reason}.')
             return None
 
     async def _reset_many(
@@ -555,7 +571,7 @@ class FingerprintActions:
             if profile.browser is BrowserKind.ABS
         ]
         if not profiles:
-            Toast.show('Chrome and Chromium show the real device. Only abs has a fingerprint.')
+            Toast.show('Chrome and Chromium show the real device. Only ABS has a fingerprint.')
             return
 
         is_used: bool = any(map(self.store.has_browser_data, profiles))

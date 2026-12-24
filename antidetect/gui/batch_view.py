@@ -54,7 +54,12 @@ class RunCard:
                     for answer in question.answers:
                         Buttons.default(
                             answer,
-                            on_click=partial(self.message_field.say, answer),
+                            on_click=partial(
+                                self.message_field.service.answer,
+                                run=self.run,
+                                question=question,
+                                text=answer,
+                            ),
                         )
             self.message_field.render_short()
 

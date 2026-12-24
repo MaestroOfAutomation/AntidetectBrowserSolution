@@ -1,7 +1,8 @@
 import json
 import re
+import sys
 from pathlib import Path
-from string import digits
+from string import ascii_uppercase, digits
 
 import aiohttp
 from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
@@ -22,6 +23,7 @@ from antidetect.structures import (
     InstallKind,
     MacBase,
     MediaNames,
+    ModifierKey,
     Proxy,
     StickyProvider,
     StickyState,
@@ -81,6 +83,11 @@ CHECKOUT_DATA_PATH: Path = ROOT_PATH / 'user_data'
 CHECKOUT_EXTENSIONS_PATH: Path = ROOT_PATH / 'extensions'
 HOME_DATA_DIR = '.antidetect-browser-solution'
 DATA_PATH_ENV = 'ANTIDETECT_HOME'
+# Docker on Linux makes the missing './docker-data' of compose.yaml for root.
+CLOSED_DATA_TEXT = (
+    'The data folder does not open: {error}. The user of the app must own it, in Docker that is '
+    '1000: sudo chown 1000 docker-data'
+)
 NO_SANDBOX_ENV = 'ANTIDETECT_NO_SANDBOX'
 DISPLAY_ENVS: tuple[str, ...] = ('DISPLAY', 'WAYLAND_DISPLAY')
 VIRTUAL_SCREEN = '1920x1080x24'
@@ -201,6 +208,7 @@ BROWSER_DIR = 'browser'
 OLD_BROWSER_DIR_PREFIX = 'browser.old-'
 COOKIES_COPY_DIR = 'cookies-copy'
 CHECK_COPY_PREFIX = 'antidetect-check-'
+SCRIPT_BROWSER_PREFIX = 'antidetect-script-'
 # Chrome on macOS and Linux links it to 'host-pid' while it runs in the folder.
 CHROME_LOCK_FILE = 'SingletonLock'
 # Docker names a container by its id. Chrome takes the lock of another container,
@@ -353,6 +361,14 @@ BROKEN_PROXY_URL = 'http://not-a-proxy.invalid:1'
 # '1.2.3.4:80:user:pass https://a.example/change', '1.2.3.4:80:user:pass[https://a.example/change]'.
 ROTATE_LINK_PATTERN = r'(\S+?)[\s|\[,;:]+(https?://[^\s\]]+)\]?'
 PLAIN_LOGIN_PATTERN = r'(?:\w+://)?[\w.-]*'
+# urlsplit ends the address of 'http://bob:pa#ss@1.2.3.4:80' at the '#'.
+LOGIN_SIGN_CODES: dict[int, str] = str.maketrans({
+    '/': '%2F',
+    '?': '%3F',
+    '#': '%23',
+    '[': '%5B',
+    ']': '%5D',
+})
 
 GEO_SOURCE_URL_BY_NAME: dict[str, str] = {
     'ipwho.is': 'https://ipwho.is/',
@@ -1182,6 +1198,196 @@ LANGUAGE_BY_COUNTRY: dict[str, str] = {
     'VN': 'vi-VN',
     'ZA': 'en-ZA',
 }
+# Only for a profile of LANGUAGES_TABLE: an older one has 'en-US' in these countries, 'hy-AM' in
+# Armenia and 'ms-MY' in Malaysia. Chrome has no Armenian. In Malay it says 'en-US' in
+# navigator.languages and 'ms' in Intl.
+NEW_LANGUAGE_BY_COUNTRY: dict[str, str] = {
+    'AD': 'ca-AD',
+    'AF': 'fa-AF',
+    'AG': 'en-AG',
+    'AI': 'en-AI',
+    'AM': 'ru-AM',
+    'AO': 'pt-PT',
+    'AW': 'nl-AW',
+    'BB': 'en-BB',
+    'BD': 'bn-BD',
+    'BF': 'fr-BF',
+    'BH': 'ar-BH',
+    'BI': 'fr-BI',
+    'BJ': 'fr-BJ',
+    'BM': 'en-BM',
+    'BO': 'es-BO',
+    'BQ': 'nl-BQ',
+    'BS': 'en-BS',
+    'BW': 'en-BW',
+    'BZ': 'en-BZ',
+    'CD': 'fr-CD',
+    'CF': 'fr-CF',
+    'CG': 'fr-CG',
+    'CI': 'fr-CI',
+    'CK': 'en-CK',
+    'CM': 'fr-CM',
+    'CR': 'es-CR',
+    'CU': 'es-CU',
+    'CV': 'pt-PT',
+    'CW': 'nl-CW',
+    'DJ': 'fr-DJ',
+    'DM': 'en-DM',
+    'DO': 'es-DO',
+    'DZ': 'ar-DZ',
+    'EC': 'es-EC',
+    'ET': 'am-ET',
+    'FJ': 'en-FJ',
+    'FK': 'en-FK',
+    'GA': 'fr-GA',
+    'GD': 'en-GD',
+    'GF': 'fr-GF',
+    'GG': 'en-GG',
+    'GH': 'en-GH',
+    'GI': 'en-GI',
+    'GL': 'da-GL',
+    'GM': 'en-GM',
+    'GN': 'fr-GN',
+    'GP': 'fr-GP',
+    'GT': 'es-GT',
+    'GW': 'pt-PT',
+    'GY': 'en-GY',
+    'HN': 'es-HN',
+    'HT': 'fr-HT',
+    'IM': 'en-IM',
+    'IQ': 'ar-IQ',
+    'IR': 'fa-IR',
+    'JE': 'en-JE',
+    'JM': 'en-JM',
+    'JO': 'ar-JO',
+    'KE': 'en-KE',
+    'KG': 'ru-KG',
+    'KI': 'en-KI',
+    'KM': 'fr-KM',
+    'KN': 'en-KN',
+    'KW': 'ar-KW',
+    'KY': 'en-KY',
+    'LB': 'ar-LB',
+    'LC': 'en-LC',
+    'LI': 'de-LI',
+    'LS': 'en-LS',
+    'LY': 'ar-LY',
+    'MA': 'ar-MA',
+    'MC': 'fr-MC',
+    'MD': 'ro-MD',
+    'ME': 'sr-RS',
+    'MG': 'fr-MG',
+    'ML': 'fr-ML',
+    'MO': 'zh-MO',
+    'MQ': 'fr-MQ',
+    'MR': 'ar-MR',
+    'MS': 'en-MS',
+    'MT': 'en-MT',
+    'MU': 'en-MU',
+    'MV': 'en-MV',
+    'MW': 'en-MW',
+    'MY': 'en-MY',
+    'MZ': 'pt-PT',
+    'NA': 'en-NA',
+    'NC': 'fr-NC',
+    'NE': 'fr-NE',
+    'NI': 'es-NI',
+    'NR': 'en-NR',
+    'OM': 'ar-OM',
+    'PA': 'es-PA',
+    'PF': 'fr-PF',
+    'PG': 'en-PG',
+    'PK': 'en-PK',
+    'PS': 'ar-PS',
+    'PY': 'es-PY',
+    'QA': 'ar-QA',
+    'RE': 'fr-RE',
+    'RW': 'en-RW',
+    'SB': 'en-SB',
+    'SC': 'en-SC',
+    'SD': 'ar-SD',
+    'SL': 'en-SL',
+    'SM': 'it-SM',
+    'SN': 'fr-SN',
+    'SR': 'nl-SR',
+    'SS': 'en-SS',
+    'ST': 'pt-PT',
+    'SV': 'es-SV',
+    'SX': 'en-SX',
+    'SY': 'ar-SY',
+    'SZ': 'en-SZ',
+    'TC': 'en-TC',
+    'TD': 'fr-TD',
+    'TG': 'fr-TG',
+    'TJ': 'ru-TJ',
+    'TL': 'pt-PT',
+    'TM': 'ru-TM',
+    'TN': 'ar-TN',
+    'TO': 'en-TO',
+    'TT': 'en-TT',
+    'TZ': 'en-TZ',
+    'UG': 'en-UG',
+    'UY': 'es-UY',
+    'UZ': 'ru-UZ',
+    'VA': 'it-VA',
+    'VC': 'en-VC',
+    'VE': 'es-VE',
+    'VG': 'en-VG',
+    'VU': 'en-VU',
+    'WS': 'en-WS',
+    'YE': 'ar-YE',
+    'YT': 'fr-YT',
+    'ZM': 'en-ZM',
+    'ZW': 'en-ZW',
+}
+# navigator.languages of a new profile of Chrome 159 by the language of the computer: 'es' is every
+# Spanish but that of Spain. Chrome starts in English on a computer in a language that it lacks.
+START_LANGUAGES: dict[str, str] = {
+    'am': 'am,en-GB,en',
+    'ar': 'ar,en-US,en',
+    'bg': 'bg-BG,bg',
+    'bn': 'bn-IN,bn,en-US,en',
+    'ca': 'ca-ES,ca',
+    'cs': 'cs-CZ,cs',
+    'da': 'da-DK,da,en-US,en',
+    'de': 'de-DE,de,en-US,en',
+    'el': 'el-GR,el',
+    'en': 'en-GB,en-US,en',
+    'en-PH': 'en-US,en',
+    'en-US': 'en-US,en',
+    'es': 'es-419,es',
+    'es-ES': 'es-ES,es',
+    'et': 'et-EE,et,en-US,en',
+    'fa': 'fa,en-US,en',
+    'fi': 'fi-FI,fi,en-US,en',
+    'fr': 'fr-FR,fr,en-US,en',
+    'he': 'he-IL,he,en-US,en',
+    'hr': 'hr-HR,hr,en-US,en',
+    'hu': 'hu-HU,hu,en-US,en',
+    'id': 'id-ID,id,en-US,en',
+    'it': 'it-IT,it,en-US,en',
+    'ja': 'ja,en-US,en',
+    'ko': 'ko-KR,ko,en-US,en',
+    'lt': 'lt,en-US,en,ru,pl',
+    'lv': 'lv-LV,lv,en-US,en',
+    'nb': 'nb-NO,nb,no,nn,en-US,en',
+    'nl': 'nl-NL,nl,en-US,en',
+    'pl': 'pl-PL,pl,en-US,en',
+    'pt': 'pt-PT,pt,en-US,en',
+    'pt-BR': 'pt-BR,pt,en-US,en',
+    'ro': 'ro-RO,ro,en-US,en',
+    'ru': 'ru-RU,ru,en-US,en',
+    'sk': 'sk-SK,sk,cs,en-US,en',
+    'sl': 'sl-SI,sl,en-GB,en',
+    'sr': 'sr-RS,sr,en-US,en',
+    'sv': 'sv-SE,sv,en-US,en',
+    'th': 'th-TH,th',
+    'tr': 'tr-TR,tr,en-US,en',
+    'uk': 'uk-UA,uk,en-US,en',
+    'vi': 'vi-VN,vi,fr-FR,fr,en-US,en',
+    'zh': 'zh-TW,zh,en-US,en',
+    'zh-CN': 'zh-CN,zh',
+}
 
 CHROME_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     'darwin': (
@@ -1207,9 +1413,9 @@ ABS_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     ),
 }
 ABS_BUNDLE_ID = 'io.github.maestroofautomation.abs'
-ABS_MISSING_HINT = 'abs is not downloaded: get it in Settings or run antidetect abs install'
+ABS_MISSING_HINT = 'ABS is not downloaded: get it in Settings or run antidetect abs install'
 ABS_NO_BUILD_HINT = (
-    'abs has no build for this computer yet, and os, device and seed need it: give the profile '
+    'ABS has no build for this computer yet, and os, device and seed need it: give the profile '
     'the browser chrome or chromium'
 )
 ABS_INSTALL_PATH: Path = Path.home() / HOME_DATA_DIR / 'abs'
@@ -1258,7 +1464,7 @@ WINDOWS_11_BUILD = 22000
 APP_CONTROL_KEY = r'SYSTEM\CurrentControlSet\Control\CI\Policy'
 APP_CONTROL_VALUE = 'VerifiedAndReputablePolicyState'
 APP_CONTROL_WARNING = (
-    'Smart App Control of Windows is on. It can block abs, which has no signature. If abs does not '
+    'Smart App Control of Windows is on. It can block ABS, which has no signature. If ABS does not '
     'start, use Google Chrome.'
 )
 ABS_BINARY_BY_PLATFORM: dict[str, str] = {
@@ -1298,6 +1504,9 @@ SOCKS_RESOLVER_RULES_ARG = '--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE {ho
 # WebRTC of Chrome looks up the host of 'turn:NAME?transport=tcp' and of an ICE candidate past the
 # proxy, so a site sees the DNS server of the user. abs does not.
 RESOLVER_RULES_ARG = '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE {host}'
+# With 127.0.0.1 here Chrome 159 adds its other addresses of the own computer by itself, 'localhost'
+# and '0.0.0.0'. Chromium 156 sends 'http://0.0.0.0:54321' to the proxy.
+OWN_COMPUTER_BYPASS = '127.0.0.1,0.0.0.0,[::],[::ffff:0:0]'
 # With the DNS servers of Google or Cloudflare in the system Chrome connects to dns.google and
 # chrome.cloudflare-dns.com by itself, past the proxy. The resolver rule above stops it, but abs
 # starts without the rule.
@@ -1316,7 +1525,7 @@ HEADLESS_WARNING = (
 )
 HEADLESS_ABS_WARNING = (
     'This browser tells sites that it has no window: run antidetect abs install once and give the '
-    'profile the browser abs, or start it with a window'
+    'profile the browser ABS, or start it with a window'
 )
 # Chrome on macOS and Windows takes its client hints from the driver. A request of a page that the
 # user leaves has empty ones: navigator.sendBeacon() of 'pagehide' sends Sec-CH-UA-Arch: "".
@@ -1324,8 +1533,8 @@ HEADLESS_TRACE_WARNING = (
     'Sites can still notice that this browser has no window: start it with a window'
 )
 HEADLESS_TRACE_ABS_WARNING = (
-    'Sites can still notice that this browser has no window, abs does not show it: run antidetect '
-    'abs install once and give the profile the browser abs, or start it with a window'
+    'Sites can still notice that this browser has no window, ABS does not show it: run antidetect '
+    'abs install once and give the profile the browser ABS, or start it with a window'
 )
 # Extensions that Google Chrome brings itself: video calls, the Google voices, Gemini. A script
 # takes the worker of its own extension as context.service_workers[0].
@@ -1465,6 +1674,13 @@ MAC_FEATURES_BY_PLATFORM: dict[FingerprintPlatform, tuple[str, ...]] = {
 # From this build abs logs in to a SOCKS5 proxy by itself, with the login of ABS_SOCKS5_PROXY, and
 # sends the UDP of WebRTC through the proxy, showing the exit IP of ABS_WEBRTC_IP as its network.
 ABS_PROXY_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 3)
+# From this build WebRTC of abs behind any proxy takes the policy 'default': two connections of a
+# page meet as in Chrome, and no packet goes past the proxy. Without UDP in the proxy older builds
+# show the exit IP as the answer of a STUN server that got no request.
+ABS_HOME_WEBRTC_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 6)
+# From this build abs draws the canvas of the claimed PC with {"revision": 2}. Without the key its
+# pictures are those of 159.0.8154.113-5, by which sites know an older profile.
+ABS_REVISION_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 6)
 ABS_SOCKS5_PROXY_ENV = 'ABS_SOCKS5_PROXY'
 ABS_WEBRTC_IP_ENV = 'ABS_WEBRTC_IP'
 # Seeds that abs reads as none, and then it ignores the whole identity file.
@@ -1483,7 +1699,7 @@ FINGERPRINT_PLATFORM_NAMES: frozenset[str] = frozenset({
 # 'abs does not start without its identity: unknown platform "windws", use windows, macos or linux'.
 IDENTITY_REFUSED_PATTERN = r'abs does not start without its identity: ([^\n]+)'
 IDENTITY_PROBLEM_TEXT = (
-    'abs did not take the identity of this profile: {reason}. Fix the identity keys of the profile'
+    'ABS did not take the identity of this profile: {reason}. Fix the identity keys of the profile'
 )
 FINGERPRINT_PLATFORM_BY_SYSTEM: dict[str, FingerprintPlatform] = {
     'darwin': FingerprintPlatform.MACOS,
@@ -1675,10 +1891,12 @@ PC_UNKNOWN_WARNING = (
     'The generation of the graphics card of this computer is not known, so {device} can have a '
     'video codec that it does not have.'
 )
-DEVICE_TABLE: int = 4
+DEVICE_TABLE: int = 5
 AXES_TABLE: int = 4
+LANGUAGES_TABLE: int = 5
+REVISION_TABLE: int = 5
 # DEVICE_TABLE is lower: 'device_table' of a profile does not reach it yet.
-PC_PARTS_TABLE: int = 5
+PC_PARTS_TABLE: int = 6
 # A page with less than the largest heap of V8 fails on heavy sites: a PC with more memory than this
 # keeps the claimed one above it.
 FULL_HEAP_MEMORY_MB: int = 8192
@@ -1810,6 +2028,7 @@ FINGERPRINT_KEYS: frozenset[str] = frozenset({
     'noise_scope',
     'platform',
     'platform_version',
+    'revision',
     'screen_height',
     'screen_label',
     'screen_refresh_rate',
@@ -1845,9 +2064,23 @@ SANDBOX_HINT = (
     'Chromium, in a container set ANTIDETECT_NO_SANDBOX=1'
 )
 ABS_SANDBOX_HINT = (
-    'This system does not let abs make its sandbox. On Ubuntu an administrator allows it once: '
+    'This system does not let ABS make its sandbox. On Ubuntu an administrator allows it once: '
     'https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md'
     '#install-on-linux. In a container set ANTIDETECT_NO_SANDBOX=1'
+)
+# '…/chrome: error while loading shared libraries: libnspr4.so: cannot open shared object file'.
+MISSING_LIBRARY_PATTERN = r'error while loading shared libraries: ([^:\s]+)'
+MISSING_LIBRARY_HINT = (
+    'This Linux has no {library}, which the browser needs. On Debian and Ubuntu run '
+    'sudo {python} -m patchright install-deps chromium, on others install Google Chrome: its '
+    'package brings the libraries'
+)
+# patchright raises a bare Exception with it, and node says the reason on the terminal only:
+# "node: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.28' not found".
+DRIVER_ENDED_TEXT = 'Connection closed while reading from the driver'
+DRIVER_ENDED_HINT = (
+    'The Playwright driver ended during the start. It needs macOS 13.5 or Linux with glibc 2.28, '
+    'or newer, and free memory'
 )
 # PLAYWRIGHT_BROWSERS_PATH moves the browsers of patchright, "0" puts them inside the package.
 BROWSERS_PATH_ENV = 'PLAYWRIGHT_BROWSERS_PATH'
@@ -1870,14 +2103,184 @@ HUMANIZE_PICKER_TYPES: frozenset[str] = frozenset({
     'week',
 })
 HUMANIZE_MISSING_HINT = 'humanize needs myuri: pip install "antidetect[humanize]"'
-HUMANIZE_VIEWPORT_JS = '() => [innerWidth, innerHeight]'
+HUMANIZE_SCREEN_JS = '() => [innerWidth, innerHeight, devicePixelRatio]'
 # The client origin of an element in its frame, null in the top window, whose viewport is the page.
 HUMANIZE_FRAME_ORIGIN_JS = (
     'e => { if (window === window.top) return null; '
     'const r = e.getBoundingClientRect(); return [r.x, r.y]; }'
 )
-# Moves sent before waiting for their answers: a path keeps the rate of a mouse, not of frames.
-HUMANIZE_MAX_PENDING_MOVES = 64
+# Trap: `scroll_into_view_if_needed()` waits for two drawn frames, and Chrome draws none for a frame
+# of another site that is out of the window.
+HUMANIZE_NEAREST_JS = (
+    'e => e.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant"})'
+)
+# Moves and turns of the wheel sent before waiting for their answers. Chrome answers a `wheel` with
+# the next frame: events that wait for it come every 16.7 ms sharp, those of a person do not.
+HUMANIZE_MAX_PENDING_EVENTS = 64
+# macOS gives the place of a mouse in parts of a pixel: `clientX` 0.70703125 is 181 of 256.
+MAC_MOUSE_PLACES = 256.0
+# One notch of a mouse is a `wheel` of 100 px in Chrome on Windows and of 120 px on Linux. macOS
+# counts lines of 4.000244140625 px, more of them for a fast roll: 16 px are the slowest of myuri.
+WHEEL_SETTINGS_BY_OS: dict[str, dict[str, float]] = {
+    'windows': {'px_per_notch': 100},
+    'linux': {'px_per_notch': 120},
+    'macos': {'px_per_line': 16.0009765625},
+}
+
+# The layouts of 'windows' are those of Linux too.
+KEYBOARD_LAYOUTS_PATH: Path = Path(__file__).resolve().parent / 'keyboard_layouts.json'
+KEYBOARD_LAYOUT_JS = (
+    '() => navigator.keyboard?.getLayoutMap().then(map => Object.fromEntries(map), () => null) '
+    '?? null'
+)
+# Keys of a row in 'keyboard_layouts.json'.
+KEYBOARD_CODES: tuple[str, ...] = (
+    'Backquote',
+    *(f'Digit{digit}' for digit in '1234567890'),
+    'Minus',
+    'Equal',
+    *(f'Key{letter}' for letter in 'QWERTYUIOP'),
+    'BracketLeft',
+    'BracketRight',
+    'Backslash',
+    *(f'Key{letter}' for letter in 'ASDFGHJKL'),
+    'Semicolon',
+    'Quote',
+    'IntlBackslash',
+    *(f'Key{letter}' for letter in 'ZXCVBNM'),
+    'Comma',
+    'Period',
+    'Slash',
+    'IntlRo',
+)
+KEYCODE_BY_CODE: dict[str, int] = {
+    **{f'Key{letter}': ord(letter) for letter in ascii_uppercase},
+    **{f'Digit{digit}': ord(digit) for digit in digits},
+    'Space': 32,
+    'Semicolon': 186,
+    'Equal': 187,
+    'Comma': 188,
+    'Minus': 189,
+    'Period': 190,
+    'Slash': 191,
+    'Backquote': 192,
+    'IntlRo': 193,
+    'BracketLeft': 219,
+    'Backslash': 220,
+    'BracketRight': 221,
+    'Quote': 222,
+    'IntlBackslash': 226,
+}
+# Chrome on macOS takes the key code of a character: 'ü' of the key '[' has 219, its '.' has 190.
+MAC_KEYCODE_BY_CHAR: dict[str, int] = {
+    char: keycode
+    for chars, keycode in (
+        *((letter + letter.lower(), ord(letter)) for letter in ascii_uppercase),
+        (';:', 186),
+        ('=+', 187),
+        (',<', 188),
+        ('-_', 189),
+        ('.>', 190),
+        ('/?', 191),
+        ('`~', 192),
+        ('[{', 219),
+        ('\\|', 220),
+        (']}', 221),
+        ('\'"', 222),
+    )
+    for char in chars
+}
+# Chrome on macOS has this key code for the keys of a composition: '´' and then 'e'.
+COMPOSITION_KEYCODE = 229
+KEYBOARD_BY_LANGUAGE: dict[str, str] = {
+    'bs': 'hr',
+    'de-LI': 'de-CH',
+    'en': 'en-US',
+    'en-IE': 'en-GB',
+    'fi': 'sv',
+    'nn': 'nb',
+    'no': 'nb',
+    'sl': 'hr',
+    **{
+        f'es-{country}': 'es-419'
+        for country in (
+            'AR', 'BO', 'CL', 'CO', 'CR', 'CU', 'DO', 'EC', 'GT', 'HN', 'MX', 'NI', 'PA', 'PE',
+            'PR', 'PY', 'SV', 'US', 'UY', 'VE',
+        )
+    },
+}
+KEY_SHIFT = 1
+# 'Option' on macOS.
+KEY_ALTGR = 2
+KEY_LEVELS = range(4)
+# Dead or not and the level: people type 'ê' in France with '^' and 'e', in Poland 'ą' with AltGr.
+TYPING_ORDER: tuple[tuple[bool, int], ...] = (
+    (False, 0),
+    (False, KEY_SHIFT),
+    (True, 0),
+    (False, KEY_ALTGR),
+    (True, KEY_SHIFT),
+    (True, KEY_ALTGR),
+    (False, KEY_SHIFT | KEY_ALTGR),
+    (True, KEY_SHIFT | KEY_ALTGR),
+)
+# 'modifiers' of the key events of the devtools protocol.
+ALT_MODIFIER = 1
+CONTROL_MODIFIER = 2
+META_MODIFIER = 4
+SHIFT_MODIFIER = 8
+MODIFIER_BY_KEY: dict[str, int] = {
+    'ControlOrMeta': (
+        META_MODIFIER
+        if sys.platform == 'darwin'
+        else CONTROL_MODIFIER
+    ),
+    **{
+        f'{key}{side}': modifier
+        for key, modifier in (
+            ('Alt', ALT_MODIFIER),
+            ('Control', CONTROL_MODIFIER),
+            ('Meta', META_MODIFIER),
+            ('Shift', SHIFT_MODIFIER),
+        )
+        for side in ('', 'Left', 'Right')
+    },
+}
+# Chrome on a Mac edits by the commands of a key event, patchright knows them by the US keys.
+MAC_COMMANDS_BY_SHORTCUT: dict[tuple[int, str], list[str]] = {
+    (META_MODIFIER, 'a'): ['selectAll'],
+    (META_MODIFIER, 'z'): ['undo'],
+    (META_MODIFIER | SHIFT_MODIFIER, 'z'): ['redo'],
+}
+SHIFT_KEY: ModifierKey = ModifierKey(key='Shift', code='ShiftLeft', keycode=16, location=1)
+ALT_KEY: ModifierKey = ModifierKey(key='Alt', code='AltLeft', keycode=18, location=1)
+# Windows presses Ctrl by itself with AltGr, and Chrome has neither in the events of a character.
+ALTGR_KEYS_BY_OS: dict[str, tuple[ModifierKey, ...]] = {
+    'windows': (
+        ModifierKey(
+            key='Control',
+            code='ControlLeft',
+            keycode=17,
+            location=1,
+            down_modifiers=CONTROL_MODIFIER,
+            up_modifiers=ALT_MODIFIER,
+        ),
+        ModifierKey(
+            key='AltGraph',
+            code='AltRight',
+            keycode=18,
+            location=2,
+            down_modifiers=CONTROL_MODIFIER | ALT_MODIFIER,
+        ),
+    ),
+    'linux': (ModifierKey(key='AltGraph', code='AltRight', keycode=225, location=2),),
+    'macos': (ALT_KEY,),
+}
+# One insertion for a flag, a letter with its marks or an emoji like '1', U+FE0F and U+20E3.
+INSERTED_SIGN_PATTERN = re.compile(
+    r'.(?:[\u0300-\u036f\ufe0f\u20e3\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f]|\u200d.?)*'
+    r'|[\U0001f1e6-\U0001f1ff]{2}',
+)
 
 # Identity for an HTTP client: curl_cffi target and the navigator values of the headers.
 HTTP_IDENTITY_IMPERSONATE = 'chrome'
@@ -1926,6 +2329,8 @@ CHECK_PAGE_JS = """async (hasProxy) => {
       connection.onicecandidate = (event) => {
         if (event.candidate) {
           hosts.add(event.candidate.address);
+          // Behind a proxy without UDP abs waits 40 s for the STUN server.
+          setTimeout(resolve, 300);
         } else {
           resolve();
         }
@@ -1965,7 +2370,7 @@ FINDING_TITLE_BY_CODE: dict[FindingCode, str] = {
     FindingCode.EXTENSION_PROXY: 'An extension can switch the proxy off',
     FindingCode.EXTENSION_WEBRTC: 'An extension can let WebRTC past the proxy',
     FindingCode.TIMEZONE_DIFFERS: 'The time zone is not the one of the proxy',
-    FindingCode.KEY_REFUSED: 'abs did not take a fingerprint key',
+    FindingCode.KEY_REFUSED: 'ABS did not take a fingerprint key',
     FindingCode.PAGE_DIFFERS: 'A page and its worker see different values',
     FindingCode.COUNTRY_CHANGED: 'The exit IP moved to another country',
     FindingCode.SAME_DEVICE: '{neighbours} the same device on the same IP',
@@ -2000,7 +2405,7 @@ FINDING_ADVICE_BY_FIX: dict[FindingFix, str] = {
     FindingFix.TIMEZONE: 'Let the time zone follow the proxy.',
     FindingFix.KEYS: 'Repair or delete the key in the fingerprint keys of the profile.',
     FindingFix.FINGERPRINT: 'A new fingerprint gives it a device of its own.',
-    FindingFix.BROWSER: 'On abs it shows a device of its own.',
+    FindingFix.BROWSER: 'On ABS it shows a device of its own.',
 }
 USED_PROFILE_TEXT_BY_CODE: dict[FindingCode, str] = {
     FindingCode.SAME_DEVICE: (
@@ -2015,7 +2420,7 @@ NO_DEVICE_LEFT_TEXT = (
 )
 
 BROWSER_SHORT_TITLE_BY_KIND: dict[BrowserKind, str] = {
-    BrowserKind.ABS: 'abs',
+    BrowserKind.ABS: 'ABS',
     BrowserKind.CHROME: 'Chrome',
     BrowserKind.CHROMIUM: 'Chromium',
 }
@@ -2190,6 +2595,16 @@ TLS_RECORD_TYPES: frozenset[int] = frozenset({20, 21, 22, 23})
 REROUTE_S_BY_HOST: dict[str, float] = {
     '*.proxyempire.io': 1.7,
 }
+# Chrome from 160 on refuses a proxy on the ports that it refuses to sites, 'http://1.2.3.4:10080':
+# net::ERR_PROXY_CONNECTION_FAILED before the first connection.
+PROXY_PORTS_REFUSED_BY_CHROME: frozenset[int] = frozenset({
+    0, 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77,
+    79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135,
+    137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531,
+    532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720,
+    1723, 2049, 3659, 4045, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668,
+    6669, 6697, 10080,
+})
 
 LEGACY_MODULE_PREFIXES: tuple[str, ...] = (
     'profile_manager',
@@ -2267,7 +2682,7 @@ PROXY_FORMATS_TEXT = (
     'host:port:user:pass, user:pass@host:port, or the proxy_id of a saved one.'
 )
 ONLY_ABS_FINGERPRINT_TEXT = (
-    'Only abs has a fingerprint of its own, {profile} runs on {browser}: change its browser to abs'
+    'Only ABS has a fingerprint of its own, {profile} runs on {browser}: change its browser to ABS'
 )
 HIDDEN_PASSWORD_TEXT = (
     'The password of this proxy is hidden behind ***: send its proxy_id or the whole address.'
@@ -2350,6 +2765,7 @@ CDP_ANSWERED_METHODS: frozenset[str] = frozenset({
     'Emulation.setFocusEmulationEnabled',
     'Emulation.setScrollbarsHidden',
     'Emulation.setTouchEmulationEnabled',
+    'Network.setCacheDisabled',
     'Page.setFontFamilies',
     'Runtime.setAsyncCallStackDepth',
     'Runtime.setCustomObjectFormatterEnabled',
@@ -2462,6 +2878,7 @@ CDP_INPUT_METHODS: frozenset[str] = frozenset({
     'Input.synthesizeScrollGesture',
     'Input.synthesizeTapGesture',
 })
+CDP_TARGET_LIMIT_S = 0.5
 CDP_PAINT_LIMIT_S = 3.0
 CDP_CONTENT_LIMIT_S = 0.5
 CDP_CONTENT_LIMIT_EVENTS: frozenset[str] = frozenset({'firstPaint', 'load'})

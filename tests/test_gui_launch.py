@@ -6,11 +6,11 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from nicegui import app, ui
-from nicegui.testing import user_simulation
+from nicegui.testing import UserInteraction, user_simulation
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
@@ -26,7 +26,7 @@ from antidetect.gui.structures import StartRisk
 from antidetect.gui.widgets import Toast
 from antidetect.launcher import ExitMovedError
 from antidetect.manager import ProfileManager
-from antidetect.store import ProfileNotFoundError, Store
+from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
     GeoInfo,
@@ -158,12 +158,21 @@ async def test_start_downloads_abs_first(state: GuiState, monkeypatch: pytest.Mo
     assert (downloads, state.manager.calls) == (['abs'], ['start', 'start'])
 
 
-async def test_failed_download_gives_reason(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+@pytest.mark.parametrize(('error', 'reason'), [
+    (AbsInstallError('GitHub does not answer'), 'GitHub does not answer'),
+    (OSError(28, 'No space left on device', '/abs/x.zip'), 'The disk is full, free some space'),
+])
+async def test_failed_download_gives_reason(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    reason: str,
+):
     """Если abs не скачался, профиль не стартует, а причина остаётся под ним до следующей правки."""
-    replace_download(state, monkeypatch, error=AbsInstallError('GitHub does not answer'))
+    replace_download(state, monkeypatch, error=error)
     profile = add_profile(state)
     assert not await ProfileStarter(state).start(profile.profile_id)
-    assert state.find_problem(profile.profile_id) == 'abs did not download: GitHub does not answer'
+    assert state.find_problem(profile.profile_id) == f'ABS did not download: {reason}'
     assert state.manager.calls == []
     state.forget_problem(profile.profile_id)
     assert state.find_problem(profile.profile_id) == ''
@@ -399,6 +408,35 @@ async def test_bulk_start_waits_for_stopping(state: GuiState, monkeypatch: pytes
     await asyncio.gather(stop, start)
     assert state.manager.calls.count('start') == 2
     assert 'Started 2 of 2.' in toasts
+
+
+async def test_idle_window_sends_nothing(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Ничего не изменилось: странице не уходит ни одного обновления, от каждого она рисует все свои таблицы заново."""
+    sent_elements: list[ui.element] = []
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        monkeypatch.setattr(ui.element, 'update', lambda element: sent_elements.append(element))
+        with user:
+            shell._show_state()
+        assert not sent_elements
+
+
+@pytest.mark.parametrize(('error', 'text'), [
+    (OSError(28, 'No space left on device'), 'This did not work. The disk is full, free some space.'),
+    (PermissionError(13, 'Permission denied', '/data/.tmp-1x'), f'This did not work. Permission denied: {Path("/data")}.'),
+    (ProfileNotFoundError('No profile 959dcc35'), 'This profile is deleted already.'),
+    (ProxyNotFoundError('No proxy 959dcc35'), 'This proxy is deleted already.'),
+    (TimeoutError('JavaScript did not respond within 1.0 s'), ''),
+])
+async def test_error_of_button_is_told(state: GuiState, monkeypatch: pytest.MonkeyPatch, error: Exception, text: str):
+    """Диск не взял запись или профиль удалён в другой вкладке: окно говорит, а не молчит. Чужая ошибка так не называется."""
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        monkeypatch.setattr(state.manager.store, 'save_settings', Mock(side_effect=error))
+        UserInteraction(user, {shell.theme_item}, None).click()
+        assert user.notify.messages == [text] * bool(text)
 
 
 async def test_quit_counts_every_open_browser(state: GuiState):
@@ -784,15 +822,23 @@ def test_log_has_no_parameters_of_address(message: str, logged: str):
     assert record.getMessage() == logged
 
 
-def test_answers_are_closed_to_foreign_sites(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Каждый ответ сервера закрыт для чужих сайтов: иначе их fetch no-cors удаётся, а на закрытом порту падает."""
+@pytest.mark.parametrize(('name', 'value'), [
+    # Иначе fetch no-cors чужого сайта удаётся, а на закрытом порту падает.
+    ('headers', [('Cross-Origin-Resource-Policy', 'same-site')]),
+    # Скрипт отдаёт странице файл на 13 МБ из памяти: с 16 МБ uvicorn его соединение рвалось.
+    ('ws_max_size', 100 * 1024 * 1024),
+    # С 3 секундами NiceGUI страница, замершая на 6 с при запуске двадцати профилей, грузилась заново без открытого редактора.
+    ('reconnect_timeout', 30.0),
+])
+def test_server_of_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, value: object):
+    """Ответы сервера закрыты для чужих сайтов, а по вебсокету он берёт столько же, сколько сам Chrome."""
     fake_ui = MagicMock()
     monkeypatch.setattr('antidetect.gui.app.ui', fake_ui)
-    for name in ('app', 'LocalApi'):
-        monkeypatch.setattr(f'antidetect.gui.app.{name}', MagicMock())
+    for module_name in ('app', 'LocalApi'):
+        monkeypatch.setattr(f'antidetect.gui.app.{module_name}', MagicMock())
     server = GuiServer(ProfileManager(tmp_path))
     server.run(host='127.0.0.1', port=1, native=False, show=False, token=None)
-    assert fake_ui.run.call_args.kwargs['headers'] == [('Cross-Origin-Resource-Policy', 'same-site')]
+    assert fake_ui.run.call_args.kwargs[name] == value
 
 
 def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

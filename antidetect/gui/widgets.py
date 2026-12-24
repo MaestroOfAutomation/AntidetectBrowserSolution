@@ -130,6 +130,15 @@ class Buttons:
 
         return button
 
+    @staticmethod
+    def disable_hidden(button: ui.button):
+        """
+        Disable a button at the top of a dialog while it is hidden.
+        """
+        # Trap: Quasar gives the focus of a dialog back to its first '[tabindex]', a hidden one lets
+        # Tab out to the page behind.
+        button.bind_enabled_from(button, 'visible')
+
 
 class FolderOpener:
     """
@@ -577,6 +586,7 @@ class SaveStatus:
         """
         self.label = ui.label().classes('cut save-state').props('role=status')
         self.undo_button = Buttons.link('Undo', on_click=self._undo)
+        Buttons.disable_hidden(self.undo_button)
         self.show()
 
 

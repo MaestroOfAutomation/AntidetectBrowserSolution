@@ -851,9 +851,8 @@ class RowGenerator:
             'is_expanded': True,
             'has_own_exits': has_own_exits,
             'is_ip_shared': kind is FamilyKind.ROTATION,
-            'is_checking_children': any(
-                child.profile_id in self.state.checking_profile_ids
-                for child in children
+            'is_checking_children': (
+                entry.proxy_id in self.state.child_check_by_proxy
             ),
             'renew_count': sum(
                 has_own_exits and bool(child.error)

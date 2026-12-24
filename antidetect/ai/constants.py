@@ -145,7 +145,7 @@ CLICK_POINT_JS = """e => {
 # The aria snapshot shows what is typed into a field, a password too.
 FIELD_ROLES: frozenset[str] = frozenset({'combobox', 'searchbox', 'spinbutton', 'textbox'})
 SWITCH_ROLES: frozenset[str] = frozenset({'checkbox', 'menuitemcheckbox', 'radio', 'switch'})
-FORM_ROLES: frozenset[str] = FIELD_ROLES | SWITCH_ROLES
+FORM_ROLES: frozenset[str] = FIELD_ROLES | SWITCH_ROLES | {'slider'}
 SHOWN_MARKS: tuple[str, ...] = (
     'checked',
     'selected',
@@ -186,7 +186,64 @@ MOUSE_ARROW: tuple[tuple[int, int], ...] = (
     (9, 16),
     (16, 16),
 )
-WINDOW_JS = '[innerWidth, innerHeight, document.documentElement.scrollHeight]'
+# Where the wheel moves something: [x, y, height of it, is there anything to move]. Chrome gives the
+# wheel to the nearest box around the place that can still move. A page that scrolls keeps the mouse
+# where it is, an app with panels has it on a menu: there the biggest panel holds the lines.
+WHEEL_PLACE_JS = """([startX, startY, way, isLost]) => {
+  const page = document.scrollingElement;
+  const [x0, y0] = [startX ?? innerWidth / 2, startY ?? innerHeight / 2];
+  const flow = e => e ? getComputedStyle(e).overflowY : '';
+  const isBody = e => e === document.body && flow(document.documentElement) === 'visible';
+  const pageFlow = isBody(document.body) ? flow(document.body) : flow(document.documentElement);
+  const scrolls = e => {
+    if (!e || e.scrollHeight <= e.clientHeight + 1) return false;
+    return e === page ? !/hidden|clip/.test(pageFlow) : /auto|scroll/.test(flow(e)) && !isBody(e);
+  };
+  const moves = e => scrolls(e) && (
+    way > 0 ? e.scrollTop + e.clientHeight < e.scrollHeight - 1 : e.scrollTop > 1
+  );
+  const findMoved = (x, y) => {
+    let e = document.elementFromPoint(x, y);
+    for (; e; e = e.parentElement ?? e.getRootNode().host) {
+      if (e.tagName === 'IFRAME' || moves(e)) return e;
+      if (scrolls(e) && getComputedStyle(e).overscrollBehaviorY !== 'auto') return null;
+    }
+    return null;
+  };
+  const cut = e => {
+    if (e === page) return [0, 0, innerWidth, innerHeight];
+    const box = e.getBoundingClientRect();
+    const [left, top] = [Math.max(box.left, 0), Math.max(box.top, 0)];
+    return [
+      left,
+      top,
+      Math.max(Math.min(box.right, innerWidth) - left, 0),
+      Math.max(Math.min(box.bottom, innerHeight) - top, 0),
+    ];
+  };
+  const area = e => cut(e)[2] * cut(e)[3];
+  const first = isLost ? null : findMoved(x0, y0);
+  if (first && scrolls(page)) return [x0, y0, cut(first)[3], true];
+  const lost = isLost ? document.elementFromPoint(x0, y0) : null;
+  const boxes = [...document.querySelectorAll('*')]
+    .filter(e => moves(e) && area(e) > innerWidth * innerHeight / 10)
+    .sort((a, b) => area(b) - area(a));
+  for (const box of boxes) {
+    const [left, top, width, height] = cut(box);
+    if (box === first) return [x0, y0, height, true];
+    const place = [...Array(64).keys()]
+      .map(n => [
+        left + width * (n % 8 + Math.random()) / 8,
+        top + height * (Math.floor(n / 8) + Math.random()) / 8,
+      ])
+      .sort((a, b) => Math.hypot(a[0] - x0, a[1] - y0) - Math.hypot(b[0] - x0, b[1] - y0))
+      .find(([x, y]) => findMoved(x, y) === box && document.elementFromPoint(x, y) !== lost);
+    if (place) return [...place, height, true];
+  }
+  if (scrolls(page)) return [x0, y0, innerHeight, false];
+  const shift = Math.random() / 5 - 0.1;
+  return [innerWidth * (0.5 + shift), innerHeight * (0.5 - shift), innerHeight, false];
+}"""
 # A site can keep its lines in a box with a scroll bar of its own. The number stays the same at the
 # end, when no more lines come.
 SCROLL_STATE_JS = """() => [...document.querySelectorAll('*')]
@@ -201,7 +258,14 @@ FIELD_TRAITS_JS = """e => [
 # A site can refuse a text with a red frame only, the aria snapshot has no word of it.
 FIELD_NOTE_JS = """e => {
   if (e.matches(':user-invalid')) return `REFUSED: ${e.validationMessage} ${e.title}`.trim();
+  if (e.type === 'range') return `at ${e.value} of ${e.min || 0} to ${e.max || 100}, type a number`;
   return e.readOnly ? 'cannot be typed into, click it' : '';
+}"""
+# Chrome moves an <input type="range"> to the nearest step of a number, a word to the middle.
+SLIDER_STEP_JS = """(e, wanted) => {
+  const copy = e.cloneNode();
+  copy.value = wanted;
+  return copy.value;
 }"""
 # A page that gives each digit of a code its own field moves the focus on by itself.
 # An editor keeps marks without a width in an empty line, a drawn one has nothing to read.
@@ -217,6 +281,11 @@ FIELD_STATE_JS = """e => {
     e.contains(root.activeElement),
   ];
 }"""
+# '<input maxlength="1" aria-label="Digit 2">': the fields of a code after its first one.
+NEXT_CELLS = 'xpath=following::input[@maxlength="1"]'
+ROW_CODE_JS = """(e, letter) => [...e.getRootNode().querySelectorAll('input[maxlength="1"]')]
+  .map(input => input === e ? letter : input.value || ' ')
+  .join('')"""
 # '+375…' has a code of three digits, '+44…' of two, '+1…' and '+7…' of one.
 COUNTRY_CODE_PATTERN = (
     r'1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\d{1,3}'
@@ -233,6 +302,11 @@ NUMBER_PATTERN = r'[+(]*\d[\d\s()./-]{5,}\d'
 FIGURE_PATTERN = r'\d[\d.,]*\d'
 PHONE_FIELD_PATTERN = (
     r'phone|mobil|móvil|celular|cellulare|\bcell\b|t[eéè]l[eéè]f|\btel\b|whatsapp|телефон'
+)
+# 'Code from the text message' and not 'Postal code' or 'Promo code'.
+CODE_FIELD_PATTERN = (
+    r'^(?!.*(?:post|zip|area|country|promo|coupon|discount|voucher|gift|индекс|промо))'
+    r'.*(?:code|otp|c[óo]digo|codice|\bкод)'
 )
 # The person leaves an email or a phone to the model: 'make up the rest', 'any email will do'.
 MADE_UP_PATTERN = (
@@ -421,6 +495,7 @@ AGENT_PROMPT = (
     '{"do": "scroll", "text": "down"} or "up", or with "on": N\n'
     '{"do": "find", "text": "Lisbon"} looks for words on the whole page and goes there, an endless '
     'page loads on until they come. Better than many scrolls\n'
+    '{look_action}'
     '{"do": "wait", "text": "5"} seconds, at most 30, only when the page says that it still works '
     'on something: the browser waits by itself until a page has loaded\n'
     '{"do": "back"}\n'
@@ -477,6 +552,23 @@ NUMBER_PROMPT = (
     'it is in use, the next one that you type is another. Not for a late message: the browser '
     'gives such a number back by itself'
 )
+LOOK_ACTION = (
+    '{"do": "look", "x": 120, "y": 440, "text": "the year on the label"} or with "on": N, tells '
+    'what this place of the screenshot shows in full size. For a detail of a photo that decides, '
+    'also of a small photo without a number, and for small text in a picture. No click is needed '
+    'for it\n'
+)
+LOOKS_TEXT = (
+    'THE RIGHT ONE HAS ALL OF THIS, photos show it:\n{looks}\n'
+    'The screenshot is small. "look closer" under DONE SO FAR tells what a photo shows in full '
+    'size: believe it and not the screenshot. Before you write to somebody, buy or confirm, a '
+    'photo has shown each detail or the page says it in words. While one is missing, look closer '
+    'at the other photos of this thing, at the small ones by "x" and "y". When none is left, it is '
+    'another thing that only looks alike: leave it.'
+)
+LATER_WORDS_TEXT = (
+    'THE PERSON HAS SAID LATER, this comes first and needs no photo:\n{words}'
+)
 ASK_NUMBER_PROMPT = (
     'A site that sends a code to a phone: ask the person for the number, then for the code'
 )
@@ -490,7 +582,7 @@ ASKED_NAMES_TEXT = (
 NAMES_PROMPT = (
     'A browser agent does a task in several profiles, and a table shows what each of them has '
     'found. Name the columns of this table. Answer with JSON only: '
-    '{"names": ["price", "delivery cost", "first delivery day"]}\n'
+    '{"names": ["price", "delivery cost", "first delivery day"], "looks": []}\n'
     '- One name for each thing that the task asks to find out, to tell or to write down, in the '
     'order, the language and the words of the task, one to four words each, as a title of a '
     'column.\n'
@@ -500,8 +592,24 @@ NAMES_PROMPT = (
     'cheapest sofas" gives ["three cheapest sofas"], "write down what is broken" gives ["what is '
     'broken"].\n'
     '- What the task tells to type, to choose or to press is no column: the task knows it '
-    'already. Many tasks only do something, their answer is {"names": []}.\n'
-    '- NAMES IN USE are the columns of earlier runs: keep the one that means the same thing.'
+    'already. Many tasks only do something, they have "names": [].\n'
+    '- NAMES IN USE are the columns of earlier runs: keep the one that means the same thing.\n'
+    '- "looks" is for a task that has to find one certain thing by its look: each mark of it that '
+    'a photo can show, in the words of the task. "Find my lost watch: round steel case, cracked '
+    'glass" gives ["round steel case", "cracked glass"]. A task that gives no such marks, and that '
+    'is nearly every task, has "looks": [].'
+)
+# A question with "yes" or "no" alone gets a "yes" for a drop handlebar: the kinds come first.
+PHOTO_PROMPT = (
+    'You see a part of a web page in full size. Say what it really shows. Answer with JSON only:\n'
+    '{"details": [{"detail": "round case", "kinds": ["round", "square", "oval"], "shown": "four '
+    'corners and straight sides", "kind": "square", "fits": "no"}, {"detail": "leather strap", '
+    '"kinds": ["leather", "steel", "rubber"], "shown": "outside of the picture", "kind": null, '
+    '"fits": "not seen"}]}\n'
+    'One line for each of THE DETAILS. "kinds" are the ways this part can look on things of this '
+    'sort. Find the part on the picture, write into "shown" its shape, colour and place as you see '
+    'them in a few words, then choose the kind, null when the picture does not show this part or '
+    'it is too small to tell. "fits": "yes", "no" for another kind, "not seen" for null.'
 )
 NOTES_PROMPT = (
     'A browser agent has worked on a task. Write down what it has learned. Answer with JSON only:\n'

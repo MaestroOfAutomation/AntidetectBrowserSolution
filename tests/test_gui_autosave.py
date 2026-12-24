@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from antidetect.gui import autosave as autosave_module
@@ -25,7 +27,7 @@ class Form:
 
     def write(self, changes: dict[str, object]) -> dict[str, object]:
         if self.is_disk_full:
-            raise OSError('No space left')
+            raise PermissionError(13, 'Permission denied', '/data/.tmp-1x')
 
         old_values = {name: self.stored[name] for name in changes}
         self.stored.update(changes)
@@ -107,7 +109,7 @@ def test_failed_write_is_shown_and_repeated(autosave: Autosave, form: Form, cloc
     form.is_disk_full = True
     form.fields['color'] = 'blue'
     autosave.save_if_due()
-    assert autosave.problem == 'No space left'
+    assert autosave.problem == f'Permission denied: {Path("/data")}'
     form.is_disk_full = False
     autosave.save_if_due()
     assert form.stored['color'] == 'red'

@@ -146,9 +146,9 @@ class CheckDialog:
 
         if fix is FindingFix.BROWSER:
             ConfirmDialog.show(
-                title=f'Switch {profile.name} to abs?',
+                title=f'Switch {profile.name} to ABS?',
                 text=SWITCH_BROWSER_TEXT,
-                button_title='Switch to abs',
+                button_title='Switch to ABS',
                 on_confirm=partial(self._apply, fix),
                 is_danger=False,
             )
@@ -315,14 +315,16 @@ class CheckDialog:
         self.card.clear()
         with self.card:
             self._show_progress(profile.name)
-        self.task = asyncio.create_task(
+        task: asyncio.Task[ProfileCheck] = asyncio.create_task(
             self.state.manager.check_profile(profile.profile_id),
         )
-        await asyncio.wait([self.task])
-        if self.task.cancelled():
+        self.task = task
+        await asyncio.wait([task])
+        # Trap: the browser of a closed check ends seconds later, 'self.task' is then the next one.
+        if task.cancelled() or task is not self.task:
             return
 
-        error: BaseException | None = self.task.exception()
+        error: BaseException | None = task.exception()
         if error and not isinstance(error, LAUNCH_ERRORS):
             raise error
 
@@ -331,7 +333,7 @@ class CheckDialog:
             if error:
                 self._show_error(str(error))
             else:
-                self._show_check(profile=profile, check=self.task.result())
+                self._show_check(profile=profile, check=task.result())
 
     def _cancel(self):
         """

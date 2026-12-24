@@ -1,7 +1,10 @@
+import asyncio
 import warnings
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -15,7 +18,9 @@ from antidetect.constants import (
 )
 from antidetect.device import DeviceCatalog
 from antidetect.history import ProfileHistory
+from antidetect.launcher import BrowserSession, Launcher
 from antidetect.library import (
+    AsyncAntidetect,
     IdentityArgumentError,
     LaunchTarget,
     LibraryLaunch,
@@ -32,6 +37,7 @@ from antidetect.structures import (
 )
 from tests.conftest import rewrite_as_2_10
 from tests.provider_proxy import ProviderProxy
+from tests.test_manager import make_session
 
 
 def test_saved_profile_created_and_updated_from_arguments(tmp_path: Path):
@@ -101,6 +107,43 @@ def test_throwaway_profile_lives_in_temp_folder():
     assert target.user_data_dir.exists()
     launch.cleanup()
     assert not target.user_data_dir.exists()
+
+
+@pytest.mark.parametrize('is_open', [False, True])
+async def test_cancel_deletes_temp_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_open: bool):
+    """
+    Скрипт отменили во время загрузки страницы или работы, а потом ещё раз, пока браузер закрывается:
+    временная папка с куками и кэшем всё равно удаляется. anyio так отменяет всегда.
+    """
+    library = AsyncAntidetect(browser='chromium', headless=True)
+    loaded = asyncio.Event()
+
+    async def launch(_, profile: Profile, **__) -> BrowserSession:
+        session = make_session(tmp_path, profile, pages=[], headless=True)
+        session.context.close = AsyncMock(side_effect=partial(asyncio.sleep, 0.05))
+
+        return session
+
+    async def open_pages(*_, **__):
+        loaded.set()
+        if not is_open:
+            await asyncio.Event().wait()
+
+    async def work():
+        async with library:
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(Launcher, 'launch', launch)
+    monkeypatch.setattr(Launcher, 'open_pages', open_pages)
+    task = asyncio.create_task(work())
+    await loaded.wait()
+    folder = library.temp_path
+    assert folder.exists()
+    while not task.done():
+        task.cancel()
+        await asyncio.sleep(0.01)
+    assert task.cancelled()
+    assert not folder.exists()
 
 
 def test_throwaway_profile_uses_given_folder(tmp_path: Path):
@@ -667,7 +710,10 @@ def test_run_goes_into_history(tmp_path: Path):
     assert history.list_events(profile_id) == stopped
 
 
-@pytest.mark.parametrize(('abs_version', 'table'), [('159.0.8154.59-7', 3), ('159.0.8154.113-1', 4)])
+@pytest.mark.parametrize(
+    ('abs_version', 'table'),
+    [('159.0.8154.59-7', 3), ('159.0.8154.113-1', 4), ('159.0.8154.113-6', DEVICE_TABLE)],
+)
 def test_start_settles_device_table(tmp_path: Path, host_mac: Callable, abs_version: str, table: int):
     """Первый запуск запоминает, показал ли abs настоящий Мак: после обновления abs профиль не меняет железо."""
     host_mac(abs_version=abs_version)
@@ -680,3 +726,13 @@ def test_start_settles_device_table(tmp_path: Path, host_mac: Callable, abs_vers
     assert store.get_profile('work').device_table == table
     assert store.get_profile('work').seed == target.profile.seed
     assert store.get_profile('work').last_started_headless
+
+
+def test_humanize_types_on_layouts_of_plan(monkeypatch: pytest.MonkeyPatch):
+    """Первая раскладка для ввода humanize по языку компьютера, швейцарская: в списке языков Chrome стоит de-DE."""
+    attach_humanize = Mock()
+    monkeypatch.setattr('antidetect.library.attach_humanize', attach_humanize)
+    launch = LibraryLaunch(humanize=True)
+    launch.plan = SimpleNamespace(profile=Profile(name='ann'), display_language='de-CH', languages=['de-DE', 'de'])
+    launch.attach_humanize(context=None)
+    assert attach_humanize.call_args.kwargs['languages'] == ['de-CH', 'de-DE', 'de']

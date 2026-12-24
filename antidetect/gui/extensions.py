@@ -23,6 +23,7 @@ from antidetect.gui.constants import (
     EXTENSION_FILE_SIZE_ERROR,
     EXTENSION_FILE_SIZE_LIMIT,
     EXTENSION_FOLDER_ERROR,
+    EXTENSION_LEAK_TEXT,
     EXTENSION_NOTE_BY_PERMISSION,
     EXTENSION_TEXT_BY_PERMISSION,
     EXTENSION_TRUST_TEXT,
@@ -401,6 +402,7 @@ class ExtensionField:
         self.extensions: list[Extension] = []
         self.checkbox_by_name: dict[str, ui.checkbox] = {}
         self.note_by_name: dict[str, ui.label] = {}
+        self.leak_warning: ui.label | None = None
         self.box: ui.element | None = None
 
     def _list_names(self) -> list[str]:
@@ -447,6 +449,14 @@ class ExtensionField:
         else:
             self._choose([other for other in names if other != name])
 
+    def _is_leak_possible(self, profile: Profile) -> bool:
+        """
+        Check if the browser of a profile lets extensions go past its proxy.
+        """
+        setup: ChromeSetup = ChromeSetup(self.state.manager.store.settings)
+
+        return bool(profile.proxy_id) and not setup.is_identity_native(profile)
+
     def _generate_note(self, extension: Extension, profile: Profile) -> str:
         """
         Generate what a person must know about an extension in the browser of the profile.
@@ -458,8 +468,7 @@ class ExtensionField:
         is_abs: bool = profile.browser is BrowserKind.ABS
         if extension.manifest_version == 2 and not is_abs:
             notes.append(MANIFEST_V2_TEXT)
-        setup: ChromeSetup = ChromeSetup(self.state.manager.store.settings)
-        if profile.proxy_id and not setup.is_identity_native(profile):
+        if self._is_leak_possible(profile):
             notes += [
                 note
                 for permission, note in EXTENSION_NOTE_BY_PERMISSION.items()
@@ -504,6 +513,7 @@ class ExtensionField:
                     self._add_row(name=name, title=name)
             if self.checkbox_by_name:
                 ui.label(EXTENSIONS_HINT).classes('hint')
+            self.leak_warning = ui.label(EXTENSION_LEAK_TEXT).classes('hint warn')
 
     def refresh(self):
         """
@@ -530,6 +540,9 @@ class ExtensionField:
             self.note_by_name[name].set_text(
                 note_by_name.get(name, MISSING_FOLDER_NOTE),
             )
+        self.leak_warning.set_visibility(
+            bool(names) and self._is_leak_possible(profile),
+        )
 
     def _take_added(self, extension: Extension):
         """
@@ -598,7 +611,7 @@ class ExtensionList:
             await asyncio.to_thread(self.catalog.delete, extension)
 
         except (ExtensionInUseError, OSError) as error:
-            problem = str(error)
+            problem = Formatter.save_error(error)
         self.leaving_paths.discard(extension.path)
         self.state.mark_changed()
         if self.client.is_deleted:

@@ -41,6 +41,7 @@ class RunModel(ModelClient):
         url: str = source.url.rstrip('/')
         if (url, self.run.model) != (self.url, self.model):
             self.can_see = True
+            self.has_temperature = True
             self.is_thinking_forced = False
         self.url = url
         self.key = source.key
@@ -72,6 +73,7 @@ class RunModel(ModelClient):
         prompt: str,
         text: str,
         picture: bytes | None = None,
+        temperature: float | None = None,
     ) -> ModelReply:
         """
         Ask the model, the same question again after a pause of its AI.
@@ -85,6 +87,7 @@ class RunModel(ModelClient):
                     prompt=prompt,
                     text=text,
                     picture=picture,
+                    temperature=temperature,
                 )
 
             except ProviderError as error:

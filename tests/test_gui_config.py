@@ -142,7 +142,7 @@ async def test_full_disk_is_named(old: GuiState, state: GuiState, monkeypatch: p
         await give_file(user, content=content)
         await user.should_see('Import this file?')
         press_button(user, title='Import')
-        await user.should_see('Not imported: [Errno 28] No space left on device')
+        await user.should_see('Not imported: The disk is full, free some space')
         assert not find_one(user, ui.dialog).value
     assert not state.ai.list_tasks()
 

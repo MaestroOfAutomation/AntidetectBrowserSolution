@@ -179,7 +179,7 @@ def test_everything_that_goes_out_is_shown(ann: GuiState):
         path=make_task().path.model_copy(update={'prompt': f'{PROMPT}, write {{first name}}, {{city}} and the order number'}),
         source_by_name=make_task().source_by_name | {'first name': ValueSource(kind=ValueKind.MADE, wish='a German name')},
         text_by_name_by_profile={'new': {'city': 'Berlin'}, 'new-2': {'city': 'Kiel'}},
-        result_names=ResultNames(prompt=f'{PROMPT}, write {{first name}}, {{city}} and the order number', names=['order number']),
+        result_names=ResultNames(prompt=f'{PROMPT}, write {{first name}}, {{city}} and the order number', names=['order number'], looks=['a red cover']),
         result_choice=ResultChoice(columns=['value: email', 'found: order number']),
     ))
     ann.ai.lists.save(list_name='emails', lines=['user1@mail.example', 'user2@mail.example'])
@@ -187,7 +187,7 @@ def test_everything_that_goes_out_is_shown(ann: GuiState):
     shared = sharing.share(task=ann.ai.task_by_id['0000000a'], has_experience=True, has_values=True)
     texts = list_texts(json.loads(sharing.generate_file(shared)))
     shown = sharing.describe(shared)
-    assert {'Accounts', 'Shop {email}', 'a German name', 'Berlin', 'Kiel', 'order number', 'user2@mail.example'} <= set(texts)
+    assert {'Accounts', 'Shop {email}', 'a German name', 'Berlin', 'Kiel', 'order number', 'a red cover', 'user2@mail.example'} <= set(texts)
     assert [text for text in texts if text not in shown] == []
 
 
@@ -202,7 +202,7 @@ def test_leftovers_of_other_texts_stay_here(ann: GuiState):
             'old mail': ValueSource(kind=ValueKind.LIST, list_name='old list'),
         },
         text_by_name_by_profile={'new': {'email': 'old text', 'old name': 'old text'}},
-        result_names=ResultNames(prompt='old prompt', names=['old result']),
+        result_names=ResultNames(prompt='old prompt', names=['old result'], looks=['old mark']),
         new_profiles=NewProfiles(name='old template'),
         path=TaskPath(prompt='old prompt', turns=make_task().path.turns),
         number=NumberChoice(product='old', service_title='old service'),
@@ -254,9 +254,12 @@ def test_path_is_used_by_new_values(ann: GuiState, bob: GuiState):
     path = take(bob, share(ann)).path
     path.hash_by_name = {'email': path.hash_by_name['email']}
     path.prompt = 'Sign up with {email}'
-    book = PathBook(path=path, prompt='Sign up with {email}', book=ValueBook({'email': 'bob@mail.example'}))
+    values = ValueBook({'email': 'bob@mail.example'})
+    book = PathBook(path=path, prompt='Sign up with {email}', rules='', book=values)
     assert len(book.known_turns) == 1
     assert book.has_new_values
+    # По своим правилам получателя отправитель не ходил.
+    assert not PathBook(path=path, prompt='Sign up with {email}', rules='No newsletters', book=values).known_turns
 
 
 @pytest.mark.parametrize(('has_values', 'texts'), [(False, {}), (True, {'new-1': {'city': 'Berlin'}})])
@@ -351,6 +354,7 @@ def test_file_is_read_too(ann: GuiState, bob: GuiState):
     ('abs-automation:Kq7%', 'cut off'),
     ('{"kind": "abs-config", "version": "4.1.0"}', 'import it in Settings'),
     ('{"kind": "abs-automation", "version": "1.0.0"}', 'damaged'),
+    ('{"kind": "abs-automation", "version": "1.0.0", "task": {"source_by_name": {"email": 5}}}', 'damaged'),
     ('{"kind": "abs-automation", "version": "99.0.0"}', 'from version 99.0.0: update the app'),
 ])
 def test_text_that_is_no_automation(bob: GuiState, text: str, reason: str):

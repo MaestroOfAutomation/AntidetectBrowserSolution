@@ -57,6 +57,7 @@ class PhoneLine:
         self.is_number_typed: bool = False
         self.seen_sms_count: int = 0
         self.untyped_code: str = ''
+        self.typed_digits: str = ''
         self.typed_text: str = ''
         self.wait_deadline: float | None = None
         self.is_resend_asked: bool = False
@@ -141,6 +142,7 @@ class PhoneLine:
                 price=self.order.price,
                 is_open=is_open,
                 has_message=self.seen_sms_count > 0,
+                expires=self.order.expires,
             ),
         )
 
@@ -152,7 +154,7 @@ class PhoneLine:
 
     def _forget_number(self, is_open: bool):
         """
-        Leave a number, one that is still open stays in the run for the next start of the app.
+        Leave a number, one that is still open stays in the run until 5sim answers.
         """
         self._report_number(is_open=is_open)
         if self.seen_sms_count == 0:
@@ -231,7 +233,7 @@ class PhoneLine:
                 'then try again.',
                 STOCK_ANSWERS,
             )
-            if answer == STOCK_ANSWERS[1]:
+            if SecretGuard.is_no(answer):
                 self.is_refused = True
                 raise PhoneLineError('5sim has no such numbers now')
 
@@ -284,6 +286,7 @@ class PhoneLine:
             )
 
         self.untyped_code = message.code
+        self.typed_text = ''
         for name in self.code_names:
             self.book.text_by_name[name] = message.code
 
@@ -297,11 +300,13 @@ class PhoneLine:
             raise PhoneLineError('no new message has come, the number stays open')
 
         order: SmsOrder = await self.sms.cancel(order_id)
-        if order.messages:
-            return self._read_messages(order.messages)
+        # The server of 5sim can answer after 'expires', the guard has closed the number then.
+        if self.order:
+            if order.messages:
+                return self._read_messages(order.messages)
 
-        logger.info('Number cancelled without a message', order_id=order_id)
-        self._forget_number(is_open=False)
+            logger.info('Number cancelled without a message', order_id=order_id)
+            self._forget_number(is_open=False)
 
         raise PhoneLineError(
             'no message has come, the number is given back and its money too: go back to the field '
@@ -367,17 +372,22 @@ class PhoneLine:
 
         return ''
 
-    def mark_typed(self, text: str):
+    def mark_number(self, text: str):
         """
-        Remember that the site has got the number or the code.
+        Remember that the site has got the number.
         """
-        # A site can have two fields of three for a code, and fields of 3, 3 and 4 for a number.
-        self.typed_text += text
-        typed_digits: str = re.sub(r'\D', '', self.typed_text)
-        if self.order and typed_digits.endswith(self.order.phone[-7:]):
+        # A site can have fields of 3, 3 and 4 for a number.
+        self.typed_digits += re.sub(r'\D', '', text)
+        if self.order and self.typed_digits.endswith(self.order.phone[-7:]):
             self.is_number_typed = True
-            self.typed_text = ''
-        elif self.untyped_code and self.untyped_code in self.typed_text:
+
+    def mark_code(self, text: str):
+        """
+        Remember that the site has got the code, the next one needs another message.
+        """
+        # A site can have two fields of three for a code.
+        self.typed_text += text
+        if self.untyped_code and self.untyped_code in self.typed_text:
             self.untyped_code = ''
 
     async def take_another(self) -> str:

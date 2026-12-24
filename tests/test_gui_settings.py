@@ -55,7 +55,7 @@ def test_picked_browser_stays_picked(state: GuiState, page: SettingsPage):
 @pytest.mark.parametrize(
     ('newest_version', 'latest_version', 'shown_text'),
     [
-        ('99.0.0', '99.0.0', '99.0.0 is out: press «Update to 99.0.0» in the menu on the left.'),
+        ('99.0.0', '99.0.0', '99.0.0 is out: press “Update to 99.0.0” in the menu on the left.'),
         (__version__, None, f'{__version__} is the newest version.'),
         ('', None, 'PyPI does not answer: TimeoutError.'),
     ],
@@ -204,7 +204,7 @@ async def test_app_control_warns_next_to_abs(
     for render in (page.render, field.render):
         async with user_simulation(render) as user:
             await user.open('/')
-            await user.should_see('abs')
+            await user.should_see('ABS')
             if is_warned:
                 await user.should_see(APP_CONTROL_WARNING)
             else:

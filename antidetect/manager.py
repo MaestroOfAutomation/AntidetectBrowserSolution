@@ -833,11 +833,14 @@ class ProfileManager:
             )
 
         except BaseException:
-            await Launcher.close(session)
-            self.history.add_stop(
-                profile_id=profile.profile_id,
-                started_at=session.started_at,
-            )
+            try:
+                await Launcher.close(session)
+
+            finally:
+                self.history.add_stop(
+                    profile_id=profile.profile_id,
+                    started_at=session.started_at,
+                )
             raise
 
         return session

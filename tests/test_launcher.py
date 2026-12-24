@@ -1,6 +1,8 @@
 import asyncio
 import json
+import os
 import re
+import socket
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,10 +13,12 @@ from patchright.async_api import Error as PlaywrightError
 
 from antidetect import Antidetect, AsyncAntidetect
 from antidetect.browser import (
+    BrowserUnavailableError,
     ChromeProcess,
     ChromeSetup,
     FingerprintConfigError,
     OpenInContainerError,
+    OpenInProgramError,
 )
 from antidetect.constants import CHECK_PROXY
 from antidetect.display import VirtualDisplay
@@ -22,6 +26,7 @@ from antidetect.driver import DriverPatcher
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.launcher import LAUNCH_ERRORS, Launcher
 from antidetect.library import LaunchTarget, LoopThread
+from antidetect.manager import ProfileManager, ProfileOpenElsewhereError
 from antidetect.profile_check import KnownLocation
 from antidetect.relay import RelayError
 from antidetect.store import Store
@@ -35,6 +40,9 @@ from antidetect.structures import (
     ProxyCheck,
     Settings,
 )
+from tests.conftest import run_program
+from tests.test_browser import open_databases
+from tests.test_manager import make_session
 
 
 @pytest.fixture(autouse=True)
@@ -157,7 +165,7 @@ def test_address_without_scheme_completed(url: str, expected: str):
         (
             'abs does not start without its identity: "/p/fingerprint.json" is not a JSON object',
             FingerprintConfigError,
-            'abs did not take the identity of this profile: "/p/fingerprint.json" is not a JSON object. '
+            'ABS did not take the identity of this profile: "/p/fingerprint.json" is not a JSON object. '
             'Fix the identity keys of the profile',
         ),
         ('Trace/BPT trap: 5', PlaywrightError, 'Trace/BPT trap: 5'),
@@ -296,6 +304,20 @@ async def test_relay_serves_profile_with_one_ip(
         session.loop_thread.stop()
 
 
+@pytest.mark.parametrize('scheme', ['http', 'socks5'])
+@pytest.mark.parametrize(('port', 'username', 'has_relay'), [
+    (1080, None, False),
+    (1080, 'bob', True),
+    # Прокси на таком порту Chrome 160 не открывает: net::ERR_PROXY_CONNECTION_FAILED.
+    (10080, None, True),
+    (6667, None, True),
+])
+def test_relay_serves_port_that_chrome_refuses(scheme: str, port: int, username: str | None, has_relay: bool):
+    """Порт, закрытый в Chrome, браузер не видит: он идёт в ретранслятор, а тот уже в прокси."""
+    proxy = Proxy(scheme=scheme, host='203.0.113.7', port=port, username=username, password=username)
+    assert Launcher(Settings()).need_relay(proxy, BrowserKind.CHROME) is has_relay
+
+
 async def test_closed_profile_opens_without_place():
     """Cookies закрытого профиля и «Check» открывают копию без сети: места выхода нет, и запуск из-за пояса не отказывает."""
     launcher = Launcher(Settings())
@@ -359,7 +381,7 @@ async def test_start_without_timezone_of_exit(
     'Failed to move to new namespace: PID namespaces supported, Network namespace supported, but failed: errno = Operation not permitted',
     'The SUID sandbox helper binary was found, but is not configured correctly.',
 ])
-@pytest.mark.parametrize(('browser', 'advice'), [('chromium', 'let the browser make its sandbox.*Google Chrome'), ('abs', 'let abs make its sandbox.*#install-on-linux')])
+@pytest.mark.parametrize(('browser', 'advice'), [('chromium', 'let the browser make its sandbox.*Google Chrome'), ('abs', 'let ABS make its sandbox.*#install-on-linux')])
 async def test_forbidden_sandbox_explained(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool, output: str, browser: str, advice: str,
 ):
@@ -374,6 +396,45 @@ async def test_forbidden_sandbox_explained(
     library = AsyncAntidetect if is_async else Antidetect
     session = library(browser=browser, user_data_dir=tmp_path)
     with pytest.raises(PlaywrightError, match=f'^This system does not {advice}.*ANTIDETECT_NO_SANDBOX=1$'):
+        await (session.__aenter__() if is_async else asyncio.to_thread(session.__enter__))
+
+
+@pytest.mark.parametrize('is_async', [True, False])
+async def test_missing_library_explained(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool):
+    """На сервере без рабочего стола нет библиотек Chrome. Из 20 строк драйвера не понять, что ставить."""
+    playwright = MagicMock(stop=AsyncMock() if is_async else MagicMock())
+    playwright.chromium.launch_persistent_context.side_effect = PlaywrightError(
+        'BrowserType.launch_persistent_context: Target page, context or browser has been closed\nBrowser logs:\n'
+        '[pid=28][err] /home/user/abs/chrome: error while loading shared libraries: libnspr4.so: '
+        'cannot open shared object file: No such file or directory',
+    )
+    monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: MagicMock(start=AsyncMock(return_value=playwright)))
+    monkeypatch.setattr('antidetect.library.sync_playwright', lambda: MagicMock(start=MagicMock(return_value=playwright)))
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
+    library = AsyncAntidetect if is_async else Antidetect
+    session = library(browser='chromium', user_data_dir=tmp_path)
+    advice = f'has no libnspr4.so.* sudo {re.escape(sys.executable)} -m patchright install-deps chromium'
+    with pytest.raises(BrowserUnavailableError, match=advice):
+        await (session.__aenter__() if is_async else asyncio.to_thread(session.__enter__))
+
+
+@pytest.mark.parametrize('has_started', [False, True])
+@pytest.mark.parametrize('is_async', [True, False])
+async def test_dead_driver_explained(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool, has_started: bool):
+    """
+    На старой системе node драйвера не запускается, а patchright отвечает голым Exception: из командной
+    строки выходило 50 строк Python, в окне и API непонятная фраза.
+    """
+    end = Exception('Connection closed while reading from the driver')
+    playwright = MagicMock(stop=AsyncMock() if is_async else MagicMock())
+    playwright.chromium.launch_persistent_context.side_effect = end
+    answer = {'return_value': playwright} if has_started else {'side_effect': end}
+    monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: MagicMock(start=AsyncMock(**answer)))
+    monkeypatch.setattr('antidetect.library.sync_playwright', lambda: MagicMock(start=MagicMock(**answer)))
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
+    library = AsyncAntidetect if is_async else Antidetect
+    session = library(browser='chromium', user_data_dir=tmp_path)
+    with pytest.raises(PlaywrightError, match='^The Playwright driver ended during the start. It needs macOS'):
         await (session.__aenter__() if is_async else asyncio.to_thread(session.__enter__))
 
 
@@ -437,6 +498,69 @@ async def test_folder_of_live_container_untouched(tmp_path: Path, monkeypatch: p
     with pytest.raises(OpenInContainerError, match=re.escape(str(browser_path))):
         await asyncio.to_thread(Antidetect('Shop', data_path=tmp_path / 'data', headless=True).__enter__)
     assert not list(browser_path.glob('**/*'))
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+async def test_folder_of_other_program_untouched(tmp_path: Path):
+    """
+    Профиль уже открыт в другой программе: ошибка говорит это словами, а файлы живого браузера целы.
+    Второй запуск стирал его вкладки и порт, переписывал настройки, и только потом Chrome отказывал.
+    """
+    abs_path = tmp_path / 'abs'
+    abs_path.write_text('#!/bin/sh\n', encoding='utf-8')
+    abs_path.chmod(0o755)
+    store = Store(tmp_path / 'data')
+    store.save_settings(Settings(abs_path=str(abs_path)))
+    profile = store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS))
+    browser_path = store.determine_browser_path(profile)
+    text_by_name = {
+        'DevToolsActivePort': '9222\n/devtools/browser/1',
+        'Default/Preferences': '{"browser": {}}',
+        'Default/Sessions/Session_1': 'tabs',
+        'Default/Extension State/LOCK': '',
+    }
+    for name, text in text_by_name.items():
+        path = browser_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+    manager = ProfileManager(tmp_path / 'data')
+    with (
+        run_program(f'--user-data-dir={browser_path.resolve()}') as pid,
+        open_databases(browser_path),
+    ):
+        os.symlink(f'{socket.gethostname()}-{pid}', browser_path / 'SingletonLock')
+        with pytest.raises(OpenInProgramError, match='close it there first'):
+            await AsyncAntidetect('Shop', data_path=tmp_path / 'data', headless=True).__aenter__()
+        with pytest.raises(OpenInProgramError, match='close it there first'):
+            await asyncio.to_thread(Antidetect('Shop', data_path=tmp_path / 'data', headless=True).__enter__)
+        with pytest.raises(ProfileOpenElsewhereError, match='close it there first'):
+            await manager.start(profile.profile_id, headless=True)
+    files = {path for path in browser_path.glob('**/*') if path.is_file()}
+    assert files == {browser_path / name for name in text_by_name}
+    assert all((browser_path / name).read_text(encoding='utf-8') == text for name, text in text_by_name.items())
+
+
+async def test_close_survives_repeated_cancel(tmp_path: Path):
+    """
+    Stop нажали дважды, пока браузер закрывается: закрытие всё равно доходит до конца. Раньше вторая
+    отмена бросала драйвер, реле и экран работать до выхода из приложения.
+    """
+    session = make_session(tmp_path, Profile(name='Shop'), pages=[], headless=True)
+    closed = asyncio.Event()
+    session.context.close = AsyncMock(side_effect=closed.wait)
+    session.playwright = AsyncMock()
+    session.relay = AsyncMock()
+    session.display = MagicMock()
+    closing = asyncio.create_task(Launcher.close(session))
+    for _ in range(3):
+        await asyncio.sleep(0.01)
+        closing.cancel()
+    closed.set()
+    with pytest.raises(asyncio.CancelledError):
+        await closing
+    session.playwright.stop.assert_awaited_once()
+    session.relay.stop.assert_awaited_once()
+    session.display.stop.assert_called_once()
 
 
 async def test_lost_first_tab_stops_driver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

@@ -37,6 +37,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.extensions import ExtensionList
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import FormValues, SettingsForm
 from antidetect.gui.widgets import (
@@ -198,9 +199,9 @@ class SettingsPage:
         Generate the name of abs with its version: 'abs 159.0.8154.59-7'.
         """
         if self.store.settings.abs_path:
-            return 'abs, own build'
+            return 'ABS, own build'
 
-        return f'abs {build.version}' if build else 'abs'
+        return f'ABS {build.version}' if build else 'ABS'
 
     async def _check_abs(self):
         """
@@ -229,7 +230,7 @@ class SettingsPage:
             await self.state.install_abs_release(self.state.abs_release)
 
         except (AbsInstallError, OSError) as error:
-            Toast.error(f'abs was not updated: {error}.')
+            Toast.error(f'ABS was not updated: {Formatter.save_error(error)}.')
 
         self.state.mark_changed()
 
@@ -277,7 +278,8 @@ class SettingsPage:
             )
 
         except (AbsInstallError, OSError) as error:
-            Toast.error(f'The parts of Google Chrome were not added: {error}.')
+            reason: str = Formatter.save_error(error)
+            Toast.error(f'The parts of Google Chrome were not added: {reason}.')
 
         self.state.mark_changed()
 
@@ -447,11 +449,11 @@ class SettingsPage:
                 self.chrome_input.bind_value(self.form, 'chrome_path').classes('mono')
                 self.chrome_input.on('blur', self.autosave.flush)
                 PropertySheet.name_control(control=self.chrome_input, title='Path of Google Chrome')
-            with PropertySheet.add_row('abs'):
+            with PropertySheet.add_row('ABS'):
                 self.abs_input = ui.input(placeholder=abs_path)
                 self.abs_input.bind_value(self.form, 'abs_path').classes('mono')
                 self.abs_input.on('blur', self.autosave.flush)
-                PropertySheet.name_control(control=self.abs_input, title='Path of abs')
+                PropertySheet.name_control(control=self.abs_input, title='Path of ABS')
 
     def _pick_start_page(self, kind: str):
         """
@@ -495,7 +497,7 @@ class SettingsPage:
 
         version: str | None = self.state.latest_version
         if version:
-            Toast.show(f'{version} is out: press «Update to {version}» in the menu on the left.')
+            Toast.show(f'{version} is out: press “Update to {version}” in the menu on the left.')
             return
 
         Toast.show(f'{__version__} is the newest version.')
@@ -515,7 +517,7 @@ class SettingsPage:
             ip_switch.bind_value(self.form, 'stops_pages_on_new_ip').props('dense')
             with ui.element('div').classes('sheet-line'):
                 updates_switch: ui.switch = ui.switch(
-                    'Check for updates and download new builds of abs',
+                    'Check for updates and download new builds of ABS',
                 )
                 updates_switch.bind_value(self.form, 'check_updates').props('dense')
                 Buttons.link('Check now', on_click=self._check_version)
@@ -630,7 +632,7 @@ class LogsPage:
                 path.unlink(missing_ok=True)
 
         except OSError as error:
-            Toast.error(f'The old logs are not deleted: {error}')
+            Toast.error(f'The old logs are not deleted: {Formatter.save_error(error)}')
             return
 
         self.old_logs_bar.set_visibility(False)

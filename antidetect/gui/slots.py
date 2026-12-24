@@ -160,6 +160,8 @@ RESULT_COLUMNS: list[dict] = [
         'align': 'right',
         'sortable': True,
         'headerStyle': 'width: 76px',
+        'classes': 'col-spent',
+        'headerClasses': 'col-spent',
     },
     {
         'name': 'duration',
@@ -168,6 +170,8 @@ RESULT_COLUMNS: list[dict] = [
         'align': 'right',
         'sortable': True,
         'headerStyle': 'width: 72px',
+        'classes': 'col-spent',
+        'headerClasses': 'col-spent',
     },
     {
         'name': 'started',
@@ -284,14 +288,14 @@ HISTORY_COLUMNS: list[dict] = [
         'label': 'Open for',
         'field': 'length',
         'align': 'left',
-        'headerStyle': 'width: 96px',
+        'headerStyle': 'width: clamp(68px, 10vw, 96px)',
     },
     {
         'name': 'exit',
         'label': 'Exit IP',
         'field': 'ip',
         'align': 'left',
-        'headerStyle': 'width: 250px',
+        'headerStyle': 'width: clamp(150px, 27vw, 250px)',
     },
     {
         'name': 'device',
@@ -304,7 +308,7 @@ HISTORY_COLUMNS: list[dict] = [
         'label': 'Browser',
         'field': 'browser',
         'align': 'left',
-        'headerStyle': 'width: 190px',
+        'headerStyle': 'width: clamp(120px, 20vw, 190px)',
     },
 ]
 
@@ -652,6 +656,19 @@ PROXY_OPTION_SLOT = """
     <q-item-label v-if="props.opt.label.includes('\\n')" class="mono muted cut">
       {{ props.opt.label.split('\\n')[1] }}
     </q-item-label>
+  </q-item-section>
+</q-item>
+"""
+
+# The label of an option is 'Auto: Desktop · NVIDIA GeForce RTX 3060 · Ryzen 5 5600', wider than the
+# field, and Chrome cuts the end of an input. The list shows it whole.
+DEVICE_OPTION_LABEL = (
+    "(option) => option.label.replace(/^((?:Auto: )?(?:Desktop|Laptop)) · .+ · /, '$1 · ')"
+)
+DEVICE_OPTION_SLOT = """
+<q-item v-bind="props.itemProps">
+  <q-item-section>
+    <q-item-label>{{ props.opt.label }}</q-item-label>
   </q-item-section>
 </q-item>
 """

@@ -23,12 +23,14 @@ from antidetect.abs_install import AbsInstallation
 from antidetect.constants import (
     ABS_BUNDLE_ID,
     ABS_FONTS_VERSION,
+    ABS_HOME_WEBRTC_VERSION,
     ABS_IDENTITY_VERSION,
     ABS_MISSING_HINT,
     ABS_NO_BUILD_HINT,
     ABS_PATHS_BY_PLATFORM,
     ABS_PROXY_VERSION,
     ABS_REMOVED_DEFAULT_ARGS,
+    ABS_REVISION_VERSION,
     ABS_SANDBOX_HINT,
     ABS_SOCKS5_PROXY_ENV,
     ABS_WEBRTC_IP_ENV,
@@ -51,6 +53,7 @@ from antidetect.constants import (
     DATABASE_LOCKS_PATTERN,
     DEVTOOLS_EXTENSION_FLAG,
     DNS_UPGRADE_FEATURE,
+    DRIVER_ENDED_TEXT,
     DRIVER_FEATURE,
     EDITING_ARG_BY_PLATFORM,
     EXTENSION_COMMANDS_VERSION,
@@ -75,26 +78,33 @@ from antidetect.constants import (
     LEAN_ARGS,
     LEAN_FIRST_START_ARGS,
     LINUX_VERSION_BY_ABS_VERSION,
+    LOCAL_HOSTS,
     LOGIN_SCHEMES,
     MAC_FEATURES_BY_PLATFORM,
     MAC_SHADER_CACHE_ARG,
     MAC_WINDOW_OFFSET,
     MISSING_EXECUTABLE_TEXT,
+    MISSING_LIBRARY_HINT,
+    MISSING_LIBRARY_PATTERN,
     NETWORK_SANDBOX_FEATURE,
     NETWORK_TIME_FEATURE,
     NO_SANDBOX_ENV,
+    OPEN_ELSEWHERE_TEXT,
     OPEN_IN_CONTAINER_TEXT,
     OPEN_ON_COMPUTER_TEXT,
     OTHER_PROFILES_OFF,
+    OWN_COMPUTER_BYPASS,
     PAINT_HOLDING_FEATURE,
     PATCHRIGHT_FEATURES_END,
     PATCHRIGHT_FEATURES_START,
     PERSON_EXTENSION_LOCATIONS,
     PLATFORM_TITLE_BY_NAME,
     PLAYREADY_FEATURE,
+    PROXY_PORTS_REFUSED_BY_CHROME,
     REMOVED_DEFAULT_ARGS,
     RESOLVER_RULES_ARG,
     RESTORE_ON_STARTUP_LAST,
+    REVISION_TABLE,
     SANDBOX_HINT,
     SANDBOX_REFUSED_PATTERN,
     SCREEN_INFO_ARG,
@@ -170,6 +180,12 @@ class OpenOnComputerError(RuntimeError):
 class OpenInContainerError(OpenOnComputerError):
     """
     Another container has the browser of a profile open.
+    """
+
+
+class OpenInProgramError(OpenOnComputerError):
+    """
+    Another program of this computer has the browser of a profile open.
     """
 
 
@@ -310,15 +326,39 @@ class ChromeProcess:
             (self.browser_path / CHROME_LOCK_FILE).unlink(missing_ok=True)
             logger.info('Lock of a killed browser deleted', path=str(self.browser_path))
 
+    def _delete_windows_lock(self):
+        """
+        Delete the lock that a power cut has left, refuse the folder of a running browser.
+        """
+        lock_path: Path = self.browser_path / WINDOWS_CHROME_LOCK_FILE
+        try:
+            lock_path.unlink(missing_ok=True)
+
+        except PermissionError as error:
+            # A running Chrome lets nobody delete its lock: '[WinError 32] The process cannot
+            # access the file because it is being used by another process'.
+            raise OpenInProgramError(
+                OPEN_ELSEWHERE_TEXT.format(profile='This profile'),
+            ) from error
+
     def take_over_lock(self):
         """
         Delete the lock of a browser that is gone, refuse the folder of a running one elsewhere.
         """
+        if sys.platform == 'win32':
+            self._delete_windows_lock()
+            return
+
         host, _ = self._read_lock()
-        if not host or sys.platform == 'win32':
+        if not host:
             return
 
         if host == socket.gethostname():
+            if self._has_open_databases():
+                raise OpenInProgramError(
+                    OPEN_ELSEWHERE_TEXT.format(profile='This profile'),
+                )
+
             self._delete_left_lock()
             return
 
@@ -426,14 +466,24 @@ class ChromeSetup:
 
         return not (sys.platform.startswith('linux') and os.geteuid() == 0)
 
-    @staticmethod
-    def is_webrtc_restricted(plan: LaunchPlan) -> bool:
+    def has_home_webrtc(self, browser: BrowserKind) -> bool:
         """
-        Check if WebRTC must gather no candidates: abs sends its UDP through a SOCKS5 proxy that
-        carries it, other browsers would send it past the proxy.
+        Check if WebRTC of a launch behaves behind any proxy as in a home.
+        """
+        if browser is not BrowserKind.ABS:
+            return False
+
+        return self._is_abs_since(ABS_HOME_WEBRTC_VERSION)
+
+    def is_webrtc_restricted(self, plan: LaunchPlan) -> bool:
+        """
+        Check if WebRTC must gather no candidates: Chrome sends its UDP past the proxy.
         """
         if plan.profile.webrtc is WebRtcPolicy.DISABLED:
             return True
+
+        if self.has_home_webrtc(plan.profile.browser):
+            return False
 
         return (
             plan.profile.webrtc is WebRtcPolicy.PROXY_ONLY
@@ -592,7 +642,10 @@ class ChromeSetup:
         """
         Check if the browser takes the proxy as it is, its login too: abs with a SOCKS5 proxy.
         """
-        return bool(proxy and proxy.scheme == 'socks5' and self.has_proxied_webrtc(browser))
+        if not proxy or proxy.scheme != 'socks5' or proxy.port in PROXY_PORTS_REFUSED_BY_CHROME:
+            return False
+
+        return self.has_proxied_webrtc(browser)
 
     @staticmethod
     def is_identity_enabled(profile: Profile) -> bool:
@@ -936,7 +989,7 @@ class ChromeSetup:
             return None
 
         if self.settings.abs_path:
-            return f'No abs at {self.settings.abs_path}: fix its path in Settings'
+            return f'No ABS at {self.settings.abs_path}: fix its path in Settings'
 
         if not AbsInstallation().determine_target():
             return ABS_NO_BUILD_HINT
@@ -966,6 +1019,30 @@ class ChromeSetup:
         Return what to do when the system forbids the sandbox of a browser.
         """
         return ABS_SANDBOX_HINT if browser is BrowserKind.ABS else SANDBOX_HINT
+
+    @staticmethod
+    def is_driver_dead(error: BaseException) -> bool:
+        """
+        Check if a launch error says that the driver of patchright has ended.
+        """
+        return DRIVER_ENDED_TEXT in str(error)
+
+    @staticmethod
+    def find_library_problem(error: Exception) -> str | None:
+        """
+        Find in a launch error of patchright which library Linux lacks, None for another error.
+        """
+        missing: re.Match[str] | None = re.search(
+            pattern=MISSING_LIBRARY_PATTERN,
+            string=str(error),
+        )
+        if not missing:
+            return None
+
+        return MISSING_LIBRARY_HINT.format(
+            library=missing[1],
+            python=sys.executable,
+        )
 
     @staticmethod
     def find_identity_problem(error: Exception) -> str | None:
@@ -1018,7 +1095,7 @@ class ChromeSetup:
         for key, value in config.items():
             name: str = ChromeSetup._parse_key_name(key)
             if name not in FINGERPRINT_KEYS:
-                raise FingerprintConfigError(f'abs has no fingerprint key "{key}"')
+                raise FingerprintConfigError(f'ABS has no fingerprint key "{key}"')
 
             problem: str | None = ChromeSetup._find_value_problem(
                 key=key,
@@ -1222,6 +1299,12 @@ class ChromeSetup:
         if is_shown and self._is_mac_replaceable(profile):
             return AXES_TABLE - 1
 
+        # Workaround: the canvas of a profile that an abs older than 159.0.8154.113-6 has shown
+        # would change on that day too.
+        is_revised: bool = self._is_abs_since(ABS_REVISION_VERSION)
+        if self.is_identity_enabled(profile) and not is_revised:
+            return min(profile.device_table, REVISION_TABLE - 1)
+
         return profile.device_table
 
     def _generate_shown_keys(self, profile: Profile) -> dict[str, JsonValue]:
@@ -1419,22 +1502,33 @@ class ChromeSetup:
         headless: bool,
         cdp: bool,
         extension_paths: list[str],
-        proxied_udp: bool = False,
+        proxied_udp: bool | None = None,
         real_focus: bool | None = None,
         is_virtual: bool = False,
     ) -> LaunchPlan:
         """
         Generate the plan of one launch from the profile and the location of its exit IP.
-        proxied_udp: abs sends the UDP of WebRTC through the SOCKS5 proxy, which carries it.
+        proxied_udp: abs sends the UDP of WebRTC through the SOCKS5 proxy, which carries it. None:
+        nobody has asked the proxy yet.
         real_focus: no focus emulation, see antidetect/focus.py. None: without CDP where no other
         window can cover the one of the profile.
         is_virtual: the window has an Xvfb display of its own.
         """
+        # The start saves this table: with another one the second start would change the languages.
+        profile = profile.model_copy(
+            update={'device_table': self.determine_device_table(profile)},
+        )
+        display_language: str | None = None
         languages: list[str] = []
         if profile.language or geo:
+            country_code: str | None = geo.country_code if geo else None
+            display_language = GeoLocator.determine_display_language(
+                profile=profile,
+                country_code=country_code,
+            )
             languages = GeoLocator.determine_languages(
-                country_code=geo.country_code if geo else None,
-                language=profile.language,
+                profile=profile,
+                country_code=country_code,
             )
         geolocation: tuple[float, float] | None = None
         is_located: bool = (
@@ -1470,7 +1564,12 @@ class ChromeSetup:
             screen=screen,
         )
         webrtc_ip: str | None = None
-        if profile.webrtc is WebRtcPolicy.PROXY_ONLY and browser_proxy and geo:
+        is_ip_claimed: bool = (
+            profile.webrtc is WebRtcPolicy.PROXY_ONLY
+            and bool(browser_proxy)
+            and not self.has_home_webrtc(profile.browser)
+        )
+        if is_ip_claimed and geo:
             webrtc_ip = geo.ip
         exit_country: str | None = None
         if browser_proxy:
@@ -1494,6 +1593,7 @@ class ChromeSetup:
             proxy=proxy,
             browser_proxy=browser_proxy,
             timezone=profile.timezone or (geo.timezone if geo else None),
+            display_language=display_language,
             languages=languages,
             geolocation=geolocation,
             webrtc_ip=webrtc_ip,
@@ -1753,8 +1853,8 @@ class ChromeSetup:
         if plan.client_hints:
             args.append(f'--user-agent={plan.client_hints.user_agent}')
         # Chrome on macOS takes the UI language from the system and ignores --lang.
-        if plan.languages and sys.platform != 'darwin':
-            args.append(f'--lang={plan.languages[0]}')
+        if plan.display_language and sys.platform != 'darwin':
+            args.append(f'--lang={plan.display_language}')
         if plan.cdp:
             args.append('--remote-debugging-port=0')
         if sys.platform == 'win32':
@@ -1839,7 +1939,7 @@ class ChromeSetup:
 
             return pc_keys
 
-        language: str = plan.languages[0] if plan.languages else 'en-US'
+        language: str = plan.display_language or 'en-US'
         keys: dict[str, JsonValue] = {}
         # Workaround: abs before 159.0.8154.113 drops a name like 'Głośniki (…)' and shows the
         # devices of the Mac. Its pages have the en-US voices on a German PC and the WebGL limits of
@@ -1868,10 +1968,10 @@ class ChromeSetup:
         """
         Find the language of a profile that this Windows does not speak, None for its own one.
         """
-        if not plan.languages:
+        language: str | None = plan.display_language
+        if not language:
             return None
 
-        language: str = plan.languages[0]
         # Voices and words are the same in 'de-AT' and 'de-DE'.
         prefixes: set[str] = {
             tag.split('-', maxsplit=1)[0].lower()
@@ -1921,6 +2021,8 @@ class ChromeSetup:
         then the own keys of the profile.
         """
         fingerprint: dict[str, JsonValue] = {'seed': plan.profile.seed}
+        if plan.profile.device_table >= REVISION_TABLE:
+            fingerprint['revision'] = 2
         # A page catches the audio noise: 0.5 of a ConstantSourceNode comes back as another number.
         # abs from 159.0.8154.113 on has it only with {"noise": true}.
         if not self.is_identity_native(plan.profile):
@@ -1964,8 +2066,8 @@ class ChromeSetup:
             fingerprint.update(display_keys)
         if plan.timezone:
             fingerprint['timezone'] = plan.timezone
-        if plan.languages:
-            fingerprint['locale'] = ','.join(plan.languages)
+        if plan.display_language:
+            fingerprint['locale'] = plan.display_language
         if plan.geolocation:
             fingerprint['geolocation'] = f'{plan.geolocation[0]},{plan.geolocation[1]}'
         elif not plan.profile.geolocation:
@@ -2008,8 +2110,8 @@ class ChromeSetup:
         if plan.timezone and sys.platform != 'win32':
             env['TZ'] = plan.timezone
         # Chrome on Linux ignores --lang: Intl says en-US while navigator.languages says de-DE.
-        if plan.languages and sys.platform == 'linux':
-            env['LANGUAGE'] = plan.languages[0]
+        if plan.display_language and sys.platform == 'linux':
+            env['LANGUAGE'] = plan.display_language
         if plan.client_hints:
             env[CLIENT_HINTS_ENV] = json.dumps(plan.client_hints.metadata)
         if plan.profile.browser is not BrowserKind.ABS or not plan.proxy:
@@ -2431,11 +2533,16 @@ class ChromeSetup:
         )
         if plan.client_hints:
             options['user_agent'] = plan.client_hints.user_agent
+        is_abs: bool = plan.profile.browser is BrowserKind.ABS
         if plan.browser_proxy:
             options['proxy'] = {'server': plan.browser_proxy}
+            proxy_host: str | None = urlsplit(plan.browser_proxy).hostname
+            # Playwright sends 'http://127.0.0.1:54321' of a page to the proxy unless it is in this
+            # list. Past the proxy the resolver rule fails it in 1 ms, like a closed port.
+            if proxy_host not in LOCAL_HOSTS and not is_abs:
+                options['proxy']['bypass'] = OWN_COMPUTER_BYPASS
         # Windows Chrome ignores TZ: the timezone goes through CDP emulation there. abs takes the
         # timezone and the position from its identity file.
-        is_abs: bool = plan.profile.browser is BrowserKind.ABS
         if plan.timezone and sys.platform == 'win32' and not is_abs:
             options['timezone_id'] = plan.timezone
         if plan.geolocation and not is_abs:

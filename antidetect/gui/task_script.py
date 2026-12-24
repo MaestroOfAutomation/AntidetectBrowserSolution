@@ -82,5 +82,6 @@ class TaskScriptDialog:
                     ui.link('API guide', API_GUIDE_URL, new_tab=True)
                 ui.element('div').classes('space')
                 Buttons.primary('Close', on_click=dialog.close)
+        dialog.on('hide', dialog.delete)
         self._show_code()
         dialog.open()

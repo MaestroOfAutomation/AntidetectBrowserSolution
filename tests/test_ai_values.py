@@ -47,7 +47,7 @@ class StubModel:
         self.answers: list[str] = answers
         self.questions: list[str] = []
 
-    async def ask(self, prompt: str, text: str, picture: bytes | None = None) -> ModelReply:
+    async def ask(self, prompt: str, text: str) -> ModelReply:
         """Отдаёт следующий ответ."""
         self.questions.append(text)
 
@@ -242,6 +242,13 @@ async def test_made_number_is_value():
     model = StubModel([json.dumps({'sets': [{'age': 25}, {'age': 31}]})])
     made = await ValueMaker(model).make({'age': 'an age from 20 to 40'}, book=ValueBook({}), list_used_texts=list)
     assert made['age'] in ('25', '31')
+
+
+async def test_half_of_emoji_in_made_value():
+    """Модель оборвала придуманное значение посреди эмодзи: прогон с ним не записывался на диск."""
+    model = StubModel([make_answer('1 Old Road \ud83d')])
+    made = await ValueMaker(model).make({'address': 'A home'}, book=ValueBook({}), list_used_texts=list)
+    assert made == {'address': '1 Old Road ?'}
 
 
 async def test_wish_with_few_values_goes_on():
@@ -455,7 +462,7 @@ def test_own_profile_keeps_its_name(service: AiService):
 @pytest.mark.parametrize(('browser', 'reason'), [
     (BrowserKind.CHROME, 'Google Chrome is not installed'),
     (BrowserKind.CHROMIUM, 'Chromium is not downloaded'),
-    (BrowserKind.ABS, 'abs has no build for this computer'),
+    (BrowserKind.ABS, 'ABS has no build for this computer'),
 ])
 async def test_new_profiles_need_their_browser(tmp_path: Path, monkeypatch, browser: BrowserKind, reason: str):
     """Браузера новых профилей на компьютере нет: сказано до их создания и про него, а не всегда про abs."""

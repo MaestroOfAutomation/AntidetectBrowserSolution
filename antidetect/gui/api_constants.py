@@ -34,7 +34,8 @@ NOT_LOCAL_TEXT = 'Without --token only http://127.0.0.1 and http://localhost are
 FOREIGN_LINK_TEXT = (
     'A link of another site cannot open the API. Paste the address into the address bar.'
 )
-PROGRAM_PATHS: tuple[str, ...] = ('/api/', '/cdp')
+API_PATH = '/api/'
+PROGRAM_PATHS: tuple[str, ...] = (API_PATH, '/cdp')
 MISSING_PROFILE_HINT = 'GET /api/profiles lists all, PUT /api/profiles/<name> makes one'
 NAMELESS_ADDRESS_TEXT = (
     'No profile name in the address: write /cdp/<name>, or /cdp without the last slash for a '
@@ -87,7 +88,7 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
     ),
     ErrorCode.BAD_IDENTITY: ErrorFact(
         status_code=400,
-        meaning='Browser, OS, device and own keys contradict each other, or abs has no such one.',
+        meaning='Browser, OS, device and own keys contradict each other, or ABS has no such one.',
         example='windows-rtx-3060 is a windows device, not linux',
     ),
     ErrorCode.BAD_TEMPLATE: ErrorFact(
@@ -235,7 +236,7 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
             'delete them. Nothing was changed.'
         ),
         example=(
-            'Cookies of shop-1 that abs cannot read: 3. Another computer or a newer browser saved '
+            'Cookies of shop-1 that ABS cannot read: 3. Another computer or a newer browser saved '
             'them. A start of the profile deletes them for good. Start it once, then import again.'
         ),
     ),
@@ -293,7 +294,7 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
     ErrorCode.BROWSER_MISSING: ErrorFact(
         status_code=500,
         meaning='The browser of the profile is not installed.',
-        example='abs is not downloaded: get it in Settings or run antidetect abs install',
+        example='ABS is not downloaded: get it in Settings or run antidetect abs install',
     ),
     ErrorCode.LAUNCH_FAILED: ErrorFact(
         status_code=500,
@@ -365,7 +366,7 @@ API_DESCRIPTION = (
     '- `ws://127.0.0.1:8188/cdp/{reference}?start=true&headless=true&stop=true` starts the '
     'profile, connects to it and closes it when the client leaves. `start`, `headless` '
     '(`true`, `false` or `virtual`), `stop` and `raw` are `false` by default, without `start` the '
-    'profile has to run already. `headless=true` is for profiles on abs, on Linux for Google '
+    'profile has to run already. `headless=true` is for profiles on ABS, on Linux for Google '
     'Chrome and Chromium too: on macOS and Windows sites can notice that those have no window.\n'
     '- `ws://127.0.0.1:8188/cdp?os=windows&headless=true` makes a throwaway profile, which '
     'vanishes with its data when the client leaves. It takes the fields of a profile as '
@@ -425,7 +426,9 @@ API_SECURITY_SCHEMES: dict[str, dict[str, str]] = {
         'type': 'apiKey',
         'in': 'cookie',
         'name': TOKEN_COOKIE,
-        'description': 'Cookie that the answer to a request with ?token= sets.',
+        'description': (
+            'Cookie that the answer to a request with ?token= sets. Only GET takes it.'
+        ),
     },
 }
 API_SECURITY: list[dict[str, list[str]]] = [

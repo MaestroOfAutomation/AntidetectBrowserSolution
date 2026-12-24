@@ -23,11 +23,11 @@ API works as is.
 
 ```bash
 pip install antidetect
-antidetect abs install          # abs, on a Mac with Apple silicon, Windows 11 or Linux x64
+antidetect abs install          # ABS, on a Mac with Apple silicon, Windows 11 or Linux x64
 antidetect browsers --install   # Chromium, only without Google Chrome
 ```
 
-A saved profile on abs behind a proxy, async. It keeps its cookies, logins and device, and the app
+A saved profile on ABS behind a proxy, async. It keeps its cookies, logins and device, and the app
 shows the same profile:
 
 ```python
@@ -81,9 +81,21 @@ with Antidetect(profile='shop', humanize=True) as context:
 
 [myuri](https://github.com/JWriter20/Myuri) plans every move, click, wheel turn and key with the
 mouse paths that [cursory](https://github.com/Vinyzu/cursory) took from people, for the OS of the
-device and from the seed of the profile. abs gives each event the shape of a real device: moves
+device and from the seed of the profile. ABS gives each event the shape of a real device: moves
 faster than the screen merge into one per frame, a press has the pressure of a mouse, a wheel turn
 counts notches.
+
+The wheel is the one of the OS that sites see. On Windows and Linux it turns by whole notches of 100 and 120 pixels:
+`mouse.wheel(0, 250)` scrolls 300 there on Windows and 240 on Linux, and less than half a notch scrolls exactly that
+much. `mouse.wheel(300, 0)` scrolls sideways without Shift, as a wheel that tilts.
+`humanize={'settings': {'scroll': {'device': 'trackpad'}}}` scrolls by small steps, to the pixel.
+
+The mouse stands on the pixels of the screen. At 125 % its `clientX` goes by 0.8, and `mouse.click(100, 200)` presses
+inside the CSS pixel 100, 200: at 100.0 or 100.8. On a Mac the mouse stands on parts of a pixel.
+
+The keys are those of the layout that the browser names to sites: a German profile types `z` with the key
+`KeyY`, a French one `Ctrl+A` with `KeyQ`. A letter that the layout lacks comes from a second one, and on Windows
+the page sees its Alt+Shift. Emoji and Chinese are inserted without keys.
 
 Typing makes no typos. `humanize={'settings': {'typing': {'mistake_multiplier': 1}}}` adds them, each with a
 Backspace after it. A field that takes only digits drops the wrong letter, and the Backspace deletes a digit then.
@@ -93,7 +105,7 @@ and wheel turns of the library wait for it, at most 3 seconds after the first by
 Without `humanize` type key by key too: `locator.press_sequentially(text, delay=80)`.
 
 <p align="center">
-  <img width="640" alt="humanize on abs: a test page draws the path of the mouse, a dot per event, the clicks with their hold, the wheel and the keys" src="screenshots/humanize-demo.gif">
+  <img width="640" alt="humanize on ABS: a test page draws the path of the mouse, a dot per event, the clicks with their hold, the wheel and the keys" src="screenshots/humanize-demo.gif">
 </p>
 
 ## Arguments
@@ -106,14 +118,14 @@ Without `humanize` type key by key too: `locator.press_sequentially(text, delay=
 | `proxy` | Any [proxy format](app.md#proxy-formats) or the dict of Playwright and Camoufox: `{'server': ..., 'username': ..., 'password': ...}`. The exit IP sets the timezone, languages and geolocation |
 | `sticky_session` | Experimental. `True`: keep one exit IP of a rotating proxy, see [Sticky sessions](#sticky-sessions). A string: the login of a provider that the app does not know, `'{user}-session-{session}'`. `False` turns it off for a saved profile |
 | `new_ip` | `True`: another sticky session or port of the proxy at this start, so another exit IP. A warning says when the proxy has none |
-| `headless` | `True`: no window. abs shows the screen of its device, see [Headless](abs.md#headless), Google Chrome and Chromium look [almost as with a window](#google-chrome-and-chromium-without-a-window). `'virtual'`: a normal window on an Xvfb screen (Linux, `apt install xvfb`), also the default on Linux without a display |
-| `browser` | `abs`, `chrome` or `chromium`. Default: abs when `os`, `device`, `seed` or `fingerprint_config` is given. Else a new saved profile takes the browser picked in the Settings of the app. When none is picked, and for a start without `profile`, it is abs if it is installed, else Google Chrome, or Chromium without it. `browser='chrome'` takes Google Chrome in any case. A saved profile keeps its browser |
-| `os` | abs: `windows`, `macos` or `linux`, the OS of its device, or a list to draw one from on every start. Default: the OS of this computer |
-| `device` | abs: a model, such as `windows-rtx-3060` or `linux-rtx-3060-ryzen-5-5600`, or a list. It sets `os` too. On Windows take a PC with a card of the vendor of yours and not a newer one, see [Devices](abs.md#devices). `'host'`: the real hardware of this computer. Default: drawn from the seed, a saved profile on Windows keeps the PC that it got first |
-| `seed` | abs: the number that draws the device and the noise of canvas and WebGL, where the device has noise. Default: a new one per throwaway profile, kept by a saved profile |
+| `headless` | `True`: no window. ABS shows the screen of its device, see [Headless](abs.md#headless), Google Chrome and Chromium look [almost as with a window](#google-chrome-and-chromium-without-a-window). `'virtual'`: a normal window on an Xvfb screen (Linux, `apt install xvfb`), also the default on Linux without a display |
+| `browser` | `abs`, `chrome` or `chromium`. Default: ABS when `os`, `device`, `seed` or `fingerprint_config` is given. Else a new saved profile takes the browser picked in the Settings of the app. When none is picked, and for a start without `profile`, it is ABS if it is installed, else Google Chrome, or Chromium without it. `browser='chrome'` takes Google Chrome in any case. A saved profile keeps its browser |
+| `os` | ABS: `windows`, `macos` or `linux`, the OS of its device, or a list to draw one from on every start. Default: the OS of this computer |
+| `device` | ABS: a model, such as `windows-rtx-3060` or `linux-rtx-3060-ryzen-5-5600`, or a list. It sets `os` too. On Windows take a PC with a card of the vendor of yours and not a newer one, see [Devices](abs.md#devices). `'host'`: the real hardware of this computer. Default: drawn from the seed, a saved profile on Windows keeps the PC that it got first |
+| `seed` | ABS: the number that draws the device and the noise of canvas and WebGL, where the device has noise. Default: a new one per throwaway profile, kept by a saved profile |
 | `timezone`, `language` | Instead of the values of the exit IP: `'Europe/Paris'`, `'fr-FR'` |
-| `webrtc` | `proxy_only` (default): no UDP past the proxy. abs sends WebRTC through a SOCKS5 proxy that carries UDP, else it shows candidates with the exit IP; Chrome shows none. `real`: as is. `disabled`: no candidates even without a proxy |
-| `fingerprint_config` | abs: keys of its identity file over the device and the proxy, `{'device_memory': 32}`. `None` drops a key |
+| `webrtc` | `proxy_only` (default): no UDP past the proxy. ABS sends WebRTC through a SOCKS5 proxy that carries UDP. Behind another proxy a page gets no IP, as in a network that blocks UDP, and in Chrome no candidates at all. `real`: as is. `disabled`: no candidates even without a proxy |
+| `fingerprint_config` | ABS: keys of its identity file over the device and the proxy, `{'device_memory': 32}`. `None` drops a key |
 | `start_urls` | Pages to open at the start, `example.com` works too. A saved profile keeps them for its next starts. With `restore_tabs` only when the profile has no saved tabs |
 | `restore_tabs` | `True`: open the tabs that a saved profile had at its last stop and keep them at the exit, as the GUI does. Default: `False` |
 | `window` | Window size, `(1440, 900)`. Default: a common size, picked once per profile |
@@ -122,7 +134,7 @@ Without `humanize` type key by key too: `locator.press_sequentially(text, delay=
 | `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window or with a virtual one, off with a CDP port or a window on your screen. A window on your screen must stay uncovered |
 | `extension_names` | Unpacked extensions that load: names from [`add_extension`](#profiles), such as `['sample-wallet']`. `[]`: none. Default: a saved profile keeps its choice or loads the `extensions` folder of the app, a throwaway one loads none |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
-| `.identity` | After the start: the identity that abs got, `{'seed': 1234, 'platform': 'windows', ...}` |
+| `.identity` | After the start: the identity that ABS got, `{'seed': 1234, 'platform': 'windows', ...}` |
 | `user_data_dir` | Keep the browser data of a throwaway profile in this folder |
 | `data_path` | Data folder of the profiles, by default the same as the app |
 
@@ -164,7 +176,7 @@ for event in profiles.history('shop-1'):
 # Copy the settings: another device, no cookies.
 profiles.clone('shop-1', 'shop-2')
 
-# Another device, the cookies stay. Only for profiles on abs.
+# Another device, the cookies stay. Only for profiles on ABS.
 profiles.renew_fingerprint('shop-2')
 
 # A new visitor: no cookies, another exit IP, another device.
@@ -333,7 +345,7 @@ The library runs patchright without the traces of Playwright that pages see, in 
 - `wait_for_selector`, `locator.wait_for`, `locator.evaluate`, `element_handle`, `bounding_box` and
   actions inside iframes keep the helper script of Playwright in a world the page cannot see.
 - `add_init_script` and `expose_function` leave the documents alone: the page keeps its
-  `nextHopProtocol`, its iframes and WebSockets to local addresses work. abs from 159.0.8154.59-5
+  `nextHopProtocol`, its iframes and WebSockets to local addresses work. ABS from 159.0.8154.59-5
   keeps them for a document of your own `route.fulfill` too.
 - Tabs have real focus without a window, see [Tabs and focus](#tabs-and-focus).
 - Pages see the theme, contrast and reduced motion of the system. `page.emulate_media` changes them.
@@ -345,7 +357,7 @@ The library runs patchright without the traces of Playwright that pages see, in 
 ## Calls that run in the page
 
 A few calls run in the page world by design, because they must see the objects of the page. With
-an identity of abs their first call warns with `PageWorldWarning` and names the replacement:
+an identity of ABS their first call warns with `PageWorldWarning` and names the replacement:
 
 | Instead of | Use |
 |---|---|
@@ -399,7 +411,7 @@ stays open until you answer it.
 
 ## Permission prompts and file dialogs
 
-Without a window abs leaves a permission prompt open, as a window in which nobody clicks does: a page
+Without a window ABS leaves a permission prompt open, as a window in which nobody clicks does: a page
 that awaits `Notification.requestPermission()` waits on. The same goes for the location, camera,
 clipboard, fonts, MIDI and screens. Answer before the click that asks:
 
@@ -408,7 +420,7 @@ context.grant_permissions(['geolocation', 'notifications'], origin='https://exam
 ```
 
 The location is the one of the exit IP. In a profile without a proxy the page gets the error
-`POSITION_UNAVAILABLE`, as from a computer that cannot find its place. An abs before 159.0.8154.113-2 gives no
+`POSITION_UNAVAILABLE`, as from a computer that cannot find its place. An ABS before 159.0.8154.113-2 gives no
 answer there. `fingerprint_config={'geolocation': '52.52,13.40'}` gives a place by hand.
 
 To refuse one:
@@ -456,7 +468,7 @@ What a site can still notice without a window:
 
 On macOS and Windows the first start after an update of the browser takes about a second longer: the library
 reads the hints of the new version and keeps them for all profiles. With a Chrome before 136 the User-Agent
-says `HeadlessChrome` and the screen is 800×600. abs has none of these traces.
+says `HeadlessChrome` and the screen is 800×600. ABS has none of these traces.
 
 ## HTTP requests with the identity of the browser
 

@@ -428,6 +428,36 @@ def test_wrong_field_answers_422(client, manager, body: dict, loc: list[str], te
     assert manager.store.list_profiles() == []
 
 
+def test_unknown_field_answers_422(client):
+    """Опечатка в имени поля не проходит молча ни по одному пути с телом: ответ называет известные имена."""
+    for path, operations in client.get('/api/openapi.json').json()['paths'].items():
+        for method in (name for name, operation in operations.items() if 'requestBody' in operation):
+            answer = client.request(method, re.sub(r'{.*?}', 'none', path), json={'enabeld': True})
+            assert (path, answer.status_code) == (path, 422)
+            assert 'Unknown name. Known: ' in answer.text, path
+
+
+@pytest.mark.parametrize(('method', 'path', 'body', 'loc'), [
+    ('PATCH', 'profiles/shop-1', '{"notes": "Shop \\ud83d"}', ['body', 'notes']),
+    ('PATCH', 'profiles/shop-1/sticky', '{"template": "{session}\\ud83d"}', ['body', 'template']),
+    ('POST', 'proxies', '{"proxies": ["203.0.113.11:1080"], "tags": ["\\ud83d"]}', ['body', 'tags', 0]),
+    ('PATCH', 'proxies/{proxy_id}', '{"label": "Berlin \\ud83d"}', ['body', 'label']),
+    ('POST', 'runs', '{"prompt": "\\ud83d", "profiles": ["shop-1"]}', ['body', 'prompt']),
+])
+def test_half_of_emoji_answers_422(client, method: str, path: str, body: str, loc: list[str | int]):
+    """Скрипт обрезал текст посреди эмодзи. С такой меткой прокси не открывались ни их список, ни само окно."""
+    profile = client.put('/api/profiles/shop-1', json={'proxy': '203.0.113.10:1080'}).json()
+    before = client.get('/api/proxies').json()
+    answer = client.request(
+        method,
+        f'/api/{path.format(**profile)}',
+        content=body,
+        headers={'Content-Type': 'application/json'},
+    )
+    assert (answer.status_code, answer.json()['detail'][0]['loc']) == (422, loc)
+    assert client.get('/api/proxies').json() == before
+
+
 def test_body_without_json_header_explained(client):
     """Тело без Content-Type: application/json: ответ говорит, какой заголовок добавить."""
     answer = client.put('/api/profiles/shop-1', content='{"os": "windows"}', headers={'Content-Type': 'text/plain'})
@@ -924,11 +954,10 @@ def test_named_throwaway_is_kept(client, method: str, path: str, body: dict, is_
 
 @pytest.mark.parametrize('proxy', [
     'http://bob\uff1as3cret@203.0.113.10:80',
-    'http://bob:s3cret[x@203.0.113.10:80',
     'bob:s3cret@203.0.113.10:\u00b2',
 ])
 def test_odd_login_is_no_crash(client, proxy: str):
-    """Широкое двоеточие, скобка в пароле, порт «²»: понятный отказ без пароля, пачка сохраняет остальные."""
+    """Широкое двоеточие, порт «²»: понятный отказ без пароля, пачка сохраняет остальные."""
     refused = client.post('/api/profiles', json={'name': 'shop-1', 'proxy': proxy})
     assert (refused.status_code, refused.json()['code']) == (400, 'bad_proxy')
     assert 's3cret' not in refused.text
@@ -944,7 +973,7 @@ def test_profile_checked(client, manager, monkeypatch: pytest.MonkeyPatch):
     finding = ProfileFinding(code=FindingCode.PROXY_FAILED, title='The proxy does not answer', text='x', advice='y')
     answers = [
         ProfileCheck(profile_id=profile_id, findings=[finding], seen=SeenDevice(**seen), geo=None, is_exit_checked=False),
-        BrowserUnavailableError('abs is not downloaded'),
+        BrowserUnavailableError('ABS is not downloaded'),
         ProxyNotFoundError('The saved proxy 9c1f22ab is gone'),
     ]
     monkeypatch.setattr(manager, 'check_profile', AsyncMock(side_effect=answers))

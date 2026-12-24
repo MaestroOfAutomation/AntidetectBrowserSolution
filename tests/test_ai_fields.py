@@ -9,7 +9,12 @@ from patchright.async_api import Error as PlaywrightError
 from PIL import Image
 
 from antidetect.ai.actions import ActionError
-from antidetect.ai.constants import FIELD_NOTE_JS
+from antidetect.ai.constants import (
+    FIELD_NOTE_JS,
+    FIELD_TRAITS_JS,
+    ROW_CODE_JS,
+    SLIDER_STEP_JS,
+)
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.snapshot import SnapshotParser
 from antidetect.ai.structures import AgentAction, AgentTurn, PageView
@@ -29,6 +34,7 @@ FORM_SNAPSHOT = """
   - checkbox "I agree" [ref=e4] [box=10,100,14,14]
   - textbox "City" [invalid] [ref=e5] [box=10,140,200,30]
   - button "Submit" [ref=e6] [box=10,180,90,30]
+  - slider "Guests" [ref=e8] [box=10,220,200,30]: "2"
   - iframe [ref=e7] [box=0,400,1000,300]:
     - link "{ad}" [ref=f1e2] [box=10,10,90,30]
     - button "Next" [ref=f1e3] [box=10,60,90,30]
@@ -75,6 +81,7 @@ class FormTab:
         Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
 
         return {
+            'visualViewport': {'clientWidth': 1000, 'clientHeight': 800},
             'cssVisualViewport': {'clientWidth': 1000, 'clientHeight': 800},
             'data': base64.b64encode(output.getvalue()).decode(),
             'targetInfo': {'title': 'Registration', 'url': self.url},
@@ -129,6 +136,106 @@ async def test_old_error_of_corrected_field():
     ]
     hint = 'ok, but an old error can stay until you leave the field: click an empty place and look again'
     assert outcomes == ['ok', 'ok', 'ok', hint, 'ok', 'ok']
+
+
+class CodeRow:
+    """Код по полю на цифру: полное поле новой цифры не берёт, полный ряд страница отправляет сама."""
+
+    url = 'https://shop.example/'
+
+    def __init__(self, old_code: str, is_led: bool):
+        self.digits: list[str] = [old_code[index:index + 1] for index in range(4)]
+        self.is_led: bool = is_led
+        self.focus: int = 0
+        self.sent: list[str] = []
+        self.keyboard = SimpleNamespace(type=self.press_keys)
+
+    async def press_keys(self, text: str):
+        """Цифры идут в поле с фокусом, дальше его ведёт страница, если умеет."""
+        for digit in text:
+            if self.digits[self.focus]:
+                continue
+
+            self.digits[self.focus] = digit
+            if all(self.digits):
+                self.sent.append(''.join(self.digits))
+            self.focus = min(self.focus + self.is_led, 3)
+
+    def get_field(self, index: int) -> SimpleNamespace:
+        """Поле ряда по его месту."""
+        async def click(timeout: float):
+            self.focus = index
+
+        async def fill(text: str, timeout: float):
+            self.focus = index
+            self.digits[index] = ''
+            await self.press_keys(text)
+
+        async def evaluate(script: str, letter: str = '', timeout: float = 0.0) -> str | list:
+            if script == FIELD_TRAITS_JS:
+                return ['text', 1]
+
+            if script == ROW_CODE_JS:
+                row = [*self.digits[:index], letter, *self.digits[index + 1:]]
+                return ''.join(digit or ' ' for digit in row)
+
+            return [self.digits[index], ''.join(self.digits[index:]), self.focus == index]
+
+        def locator(selector: str) -> SimpleNamespace:
+            others = [self.get_field(other) for other in range(index + 1, 4)]
+
+            return SimpleNamespace(all=lambda: asyncio.sleep(0, result=others))
+
+        return SimpleNamespace(click=click, fill=fill, evaluate=evaluate, locator=locator)
+
+
+@pytest.mark.parametrize(('old_code', 'is_led'), [('', True), ('4821', True), ('482', True), ('4821', False), ('', False)])
+async def test_code_in_place_of_old_one(old_code: str, is_led: bool):
+    """В полях остался неверный код: новый встаёт целиком и уходит на сайт один раз, без смеси старых цифр с новыми."""
+    row = CodeRow(old_code, is_led=is_led)
+    actions = make_field_actions(row, answers=[], trusted_hosts=[], task_text='')
+    actions._locate = lambda **_: asyncio.sleep(0, result=row.get_field(0))
+    assert await actions.run(AgentAction(do='type', on=1, text='9214'), view=LOGIN_VIEW) == 'ok'
+    assert (row.digits, row.sent) == (list('9214'), ['9214'])
+
+
+class Slider(StubField):
+    """Ползунок от 0 до 30000 с шагом 500 или нарисованный страницей."""
+
+    async def evaluate(self, script: str, wanted: str = '', timeout: float = 0.0) -> str | list:
+        """Тип поля или ближайший к числу шаг."""
+        if script == SLIDER_STEP_JS:
+            return f'{min(round(float(wanted) / 500) * 500, 30000)}'
+
+        return await super().evaluate(script, timeout)
+
+
+SLIDER_VIEW = LOGIN_VIEW._replace(elements=[LOGIN_VIEW.elements[0]._replace(role='slider', name='Miles a year')])
+
+
+@pytest.mark.parametrize('do', ['type', 'select'])
+@pytest.mark.parametrize(('text', 'value'), [('8000', '8000'), ('8,000 miles', '8000'), ('8200', '8000'), ('{miles}', '12500')])
+async def test_slider_takes_number(do: str, text: str, value: str):
+    """Ползунок встаёт на ближайший шаг сразу, и select его не щёлкает: щелчок ставит его куда попало."""
+    slider = Slider(url='https://shop.example/', kind='range')
+    actions = make_field_actions(slider, answers=[], trusted_hosts=[], task_text='')
+    actions.book.text_by_name['miles'] = '12,500'
+    assert await actions.run(AgentAction(do=do, on=1, text=text), view=SLIDER_VIEW) == f'ok, it stands at {value}'
+    assert slider.given == [value]
+
+
+@pytest.mark.parametrize(('kind', 'text', 'reason'), [
+    ('range', 'a lot', "a slider takes one number, not 'a lot'"),
+    ('', '8000', 'this slider takes no typing. Click it, then press ArrowRight or ArrowLeft'),
+])
+@pytest.mark.parametrize('do', ['type', 'select'])
+async def test_slider_stays_where_it_is(do: str, kind: str, text: str, reason: str):
+    """Слова вместо числа или ползунок, который страница рисует сама: он не сдвинут, модель знает, что делать."""
+    slider = Slider(url='https://shop.example/', kind=kind)
+    actions = make_field_actions(slider, answers=[], trusted_hosts=[], task_text='')
+    with pytest.raises(ActionError, match=reason):
+        await actions.run(AgentAction(do=do, on=1, text=text), view=SLIDER_VIEW)
+    assert not slider.given
 
 
 def make_form_view(ad: str) -> PageView:

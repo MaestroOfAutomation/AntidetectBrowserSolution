@@ -1,3 +1,5 @@
+import errno
+
 from antidetect.ai.structures import (
     AfterRun,
     ResultFormat,
@@ -46,7 +48,7 @@ HELP_LINKS: tuple[tuple[str, str], ...] = (
     ('Source code', REPOSITORY_URL),
 )
 LIGHT_ACCENT_COLOR = '#0f5c7a'
-LIGHT_OK_COLOR = '#1a7f37'
+LIGHT_OK_COLOR = '#197a35'
 LIGHT_BAD_COLOR = '#b42318'
 LIGHT_WARN_COLOR = '#8a5a00'
 DARK_SURFACE_COLOR = '#1b1f21'
@@ -60,8 +62,9 @@ AI_PROVIDER_TITLES: dict[str, str] = {
     'other': 'Other',
 }
 TASK_PLACEHOLDER = (
-    'What to do, in your words. For example: open nordhaus.example and find the Arno two-seat sofa '
-    'in green. Write down its price, the cost of delivery to {city} and the first delivery day.'
+    'What to do, in your words. For example: open tennis.example and book a court on the first '
+    'evening of this week when one is free after 18:00. Use {name} and {email}. Write down the day,'
+    ' the time and the number of the booking.'
 )
 TASKS_TEXT = (
     'Say in your words what to do on a site. The AI does it in one profile or in many at once: it '
@@ -87,7 +90,7 @@ TASK_EXAMPLES: tuple[TaskExample, ...] = (
             'which one is the cheapest.'
         ),
         kind_by_name={},
-        text_by_name={'product': 'Arno two-seat sofa, green'},
+        text_by_name={'product': 'a new iPhone 17, 256 GB'},
     ),
     TaskExample(
         title='Create an account',
@@ -109,7 +112,7 @@ TASK_EXAMPLES: tuple[TaskExample, ...] = (
         text_by_name={
             'name': 'Ann Berg',
             'email': 'ann@mail.example',
-            'question': 'When will the green sofa be in stock?',
+            'question': 'When will size 43 be in stock again?',
         },
     ),
     TaskExample(
@@ -139,6 +142,14 @@ SEND_KEY_HANDLER = """(event) => {
   emit();
 }"""
 SEND_HINT = 'Enter sends, Shift+Enter starts a new line'
+STEPS_SCROLL_HANDLER = """(event) => {
+  const box = event.target;
+  box.isReading = box.scrollHeight - box.scrollTop - box.clientHeight > 40;
+}"""
+FOLLOW_STEPS_SCRIPT = """
+  const box = getHtmlElement(BOX_ID);
+  if (box && !box.isReading) box.scrollTo(0, box.scrollHeight);
+"""
 CARD_WARNING = (
     'Not safe yet: the number can be typed wrong or reach the AI. Pay by hand.'
 )
@@ -163,7 +174,7 @@ VALUE_KIND_TITLES: dict[str, str] = {
 }
 CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
 ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
-NO_RUN_CELLS_HINT = 'A file with a column «profile» chooses the profiles and fills the values:'
+NO_RUN_CELLS_HINT = 'A file with a column “profile” chooses the profiles and fills the values:'
 CELLS_FILE_SIZE_LIMIT = 5_000_000
 CELLS_FILE_ERROR = 'Save the sheet as a CSV file, or copy its cells and paste them here.'
 # A cell that is copied alone ends with a line break too: 'Berlin\r\n'.
@@ -232,6 +243,7 @@ TALK_TITLE_BY_KIND: dict[TalkKind, str] = {
     TalkKind.VALUES: 'Make up the values',
     TalkKind.NAMES: 'Name the results',
     TalkKind.STEP: 'What to do on the page',
+    TalkKind.PHOTO: 'What a photo shows',
     TalkKind.VERDICT: 'Check the result',
     TalkKind.NOTES: 'Write down the experience',
 }
@@ -285,7 +297,7 @@ OPENING_RUN_TITLE = 'Opening the browser'
 SECRET_DOTS = '••••••••'
 TRIAL_HINT = 'Starts the first run alone, the others wait until you have seen how it goes'
 TRIAL_FAILED_TEXT = (
-    'The first run did not succeed. Change the task with «Repeat…», or start the others as it is.'
+    'The first run did not succeed. Change the task with “Repeat…”, or start the others as it is.'
 )
 RUN_GROUP_TITLES: dict[str, str] = {
     'all': 'All',
@@ -356,7 +368,7 @@ NUMBER_LIMITS_TEXT = (
 )
 FIVE_SIM_TEXT = (
     'A phone number and the code that comes to it can be values of a task: write {phone} and '
-    '{code} there and choose «5sim number» and «5sim code» for them. The money is yours.'
+    '{code} there and choose “5sim number” and “5sim code” for them. The money is yours.'
 )
 CODE_HINT = 'The code that the site sends to {{{number}}}.'
 NUMBER_RUNS_HINT = 'Several profiles: each run asks you before it rents a number.'
@@ -415,8 +427,8 @@ STOP_RUN_TEXT = (
 STOP_RUNS_TEXT = (
     'Their runs stop with the browsers. You can go on with them later on the AI automation page.'
 )
-OLD_ABS_TEXT = 'Old abs build'
-OLD_ABS_TITLE = 'Runs on abs {old_version}, {new_version} is installed.'
+OLD_ABS_TEXT = 'Old ABS build'
+OLD_ABS_TITLE = 'Runs on ABS {old_version}, {new_version} is installed.'
 RISK_TITLE_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: 'Start {subject} without a proxy?',
     StartRisk.COUNTRY: 'Start {subject} from another country?',
@@ -479,7 +491,7 @@ DARK_MODE_BY_THEME: dict[GuiTheme, bool | None] = {
     GuiTheme.DARK: True,
 }
 BROWSER_TITLE_BY_KIND: dict[BrowserKind, str] = {
-    BrowserKind.ABS: 'abs',
+    BrowserKind.ABS: 'ABS',
     BrowserKind.CHROME: 'Google Chrome',
     BrowserKind.CHROMIUM: 'Chromium',
 }
@@ -494,10 +506,10 @@ ABS_OWN_PC_HINT = (
     'Our own Chromium. Each profile has its own noise on canvas and WebGL. Recommended.'
 )
 ABS_UNSUPPORTED_HINT = (
-    'abs, the own browser of this app, has no build for {system} yet. New profiles use {browser}.'
+    'ABS, the own browser of this app, has no build for {system} yet. New profiles use {browser}.'
 )
 ABS_UNSUPPORTED_ERROR = (
-    'abs has no build for this computer yet. Pick another browser for the profile.'
+    'ABS has no build for this computer yet. Pick another browser for the profile.'
 )
 FINGERPRINT_PLATFORM_TITLE_BY_NAME: dict[str, str] = {
     '': 'This computer',
@@ -516,7 +528,7 @@ NEW_SYSTEM_TITLE_BY_NAME: dict[str, str] = {
 SYSTEM_HINT = 'Some sites can tell the real system from the network connection.'
 FINGERPRINT_CONFIG_PLACEHOLDER = '{"fonts": "all", "battery": "0.82,charging"}'
 FINGERPRINT_CONFIG_HINT = (
-    'Other keys of the abs identity file, for example voices, fonts, battery. They win over the '
+    'Other keys of the ABS identity file, for example voices, fonts, battery. They win over the '
     'proxy and the fingerprint number, null drops a key.'
 )
 SAME_MAC_HINT = 'Sites can link profiles that show the same model.'
@@ -575,6 +587,7 @@ NO_GPU_NOTE = 'Without a graphics card, as in Docker or on a VPS, sites see no W
 SEED_OFF_NOTE = 'The key seed turns the fingerprint off: sites see the real device.'
 OWN_PLACE_TEXT = 'Your own IP, time zone and language, as in your usual browser.'
 UNCHECKED_PLACE_NOTE = 'Place, time zone and language: known after the first proxy check.'
+UNCHECKED_WEBRTC_TEXT = 'The exit IP if the proxy carries UDP, else none'
 TIMEZONE_DIFFERS_NOTE = (
     'Sites see {timezone}, the proxy is in {proxy_timezone}. Let the time zone follow the proxy.'
 )
@@ -589,6 +602,16 @@ CHECK_GOOD_TEXT = (
 BROKEN_FILES_TEXT = (
     'Damaged files did not load: {names}. An older copy can be in backups of the data folder.'
 )
+# A disk that is full or closed for writing, not a site that does not answer.
+DISK_ERROR_CODES: frozenset[int] = frozenset({
+    errno.EACCES,
+    errno.EDQUOT,
+    errno.EIO,
+    errno.ENOSPC,
+    errno.EPERM,
+    errno.EROFS,
+})
+DISK_FULL_TEXT = 'The disk is full, free some space'
 OLD_LOGS_TEXT = 'Old logs can hold proxy passwords.'
 OLD_LOGS_CONFIRM_TEXT = (
     'Versions before 3.0 could write proxy passwords there. Change these passwords if you sent a '
@@ -615,7 +638,7 @@ FIX_TITLE_BY_NAME: dict[FindingFix, str] = {
     FindingFix.TIMEZONE: 'Follow the proxy',
     FindingFix.KEYS: 'Edit keys',
     FindingFix.FINGERPRINT: 'New fingerprint…',
-    FindingFix.BROWSER: 'Switch to abs…',
+    FindingFix.BROWSER: 'Switch to ABS…',
 }
 SWITCH_BROWSER_TEXT = (
     'Cookies, logins and tabs stay. Sites see another computer from the next start and can ask to '
@@ -631,13 +654,13 @@ FIX_DONE_TEXT_BY_NAME: dict[FindingFix, str] = {
     FindingFix.WEBRTC: 'WebRTC of {name} goes only through the proxy.',
     FindingFix.EXTENSIONS: '{name} starts without unpacked extensions.',
     FindingFix.TIMEZONE: 'The time zone of {name} follows the proxy.',
-    FindingFix.BROWSER: '{name} runs in abs.',
+    FindingFix.BROWSER: '{name} runs in ABS.',
 }
 ALIKE_TEXT = (
     'These profiles show the same device as another one. On one IP sites can take them for one '
     'visitor.'
 )
-ALIKE_CHROME_TEXT = 'Chrome and Chromium always show this computer. abs can show another one.'
+ALIKE_CHROME_TEXT = 'Chrome and Chromium always show this computer. ABS can show another one.'
 NEW_DEVICES_TEXT = (
     'Each one gets a device that no other profile shows. Sites see a login from a new computer and '
     'can ask to confirm it. Cookies stay. New fingerprint… in the menu of a profile brings its old '
@@ -660,7 +683,7 @@ CONNECT_STOP_TEXT = 'The profile is open now without a CDP port. Stop it before 
 CONNECT_TOKEN_TEXT = 'This app has a token: set ANTIDETECT_TOKEN before you run the script.'
 NO_WINDOW_TEXT = (
     'In a window sites see the screen of this computer, without one a drawn screen. Use one way '
-    'for one account, or abs: it shows one screen in both.'
+    'for one account, or ABS: it shows one screen in both.'
 )
 EXAMPLE_HOST = '127.0.0.1:8188'
 EXAMPLE_PROFILE = 'shop-1'
@@ -807,8 +830,8 @@ PROXY_DELETED_TEXT = (
     'This proxy was deleted. Pick another one, the profile does not start without it.'
 )
 PROXY_FAILED_TEXT = 'The proxy does not answer ({reason}). Check it or pick another one.'
-IDENTITY_REFUSED_PREFIX = 'abs did not take the identity of this profile: '
-IDENTITY_REFUSED_TEXT = 'abs refused the fingerprint keys: {reason}. Fix them in More settings.'
+IDENTITY_REFUSED_PREFIX = 'ABS did not take the identity of this profile: '
+IDENTITY_REFUSED_TEXT = 'ABS refused the fingerprint keys: {reason}. Fix them in More settings.'
 NO_PROXY_TEXT = 'Sites see your own IP and location.'
 PROXY_ROW_EVENTS: tuple[str, ...] = (
     'check',
@@ -1182,7 +1205,7 @@ CONFIG_PLANS_TITLE = 'Start the tasks by their schedule on this computer too'
 CONFIG_PROFILES_TEXT = 'Choose profiles of this computer in these tasks: {titles}.'
 CONFIG_BACKUP_TEXT = 'What was here before is in {path}, you can import it too.'
 SHARE_TEXT = (
-    'Another person adds it with «Import automation…» and gets the same task. Your keys, proxies '
+    'Another person adds it with “Import automation…” and gets the same task. Your keys, proxies '
     'and profiles stay here.'
 )
 SHARE_EXPERIENCE_HINT = (
@@ -1245,18 +1268,21 @@ EXTENSION_TRUST_TEXT = (
 )
 EXTENSION_TEXT_BY_PERMISSION: dict[str, str] = {
     EXTENSION_PROXY_PERMISSION: (
-        'It can switch the proxy off. abs does not let it, Google Chrome and Chromium do.'
+        'It can switch the proxy off. ABS does not let it, Google Chrome and Chromium do.'
     ),
     EXTENSION_WEBRTC_PERMISSION: (
-        'It can open WebRTC past the proxy and show your real IP. abs does not let it, Google '
+        'It can open WebRTC past the proxy and show your real IP. ABS does not let it, Google '
         'Chrome and Chromium do.'
     ),
 }
+EXTENSION_LEAK_TEXT = (
+    'This browser lets any extension open WebRTC past the proxy and see your real IP. ABS does not.'
+)
 EXTENSION_NOTE_BY_PERMISSION: dict[str, str] = {
     EXTENSION_PROXY_PERMISSION: 'It can switch the proxy off.',
     EXTENSION_WEBRTC_PERMISSION: 'It can open WebRTC past the proxy.',
 }
-MANIFEST_V2_TEXT = 'It has the old Manifest V2: only abs loads it.'
+MANIFEST_V2_TEXT = 'It has the old Manifest V2: only ABS loads it.'
 OLDER_EXTENSION_TEXT = (
     'The file is older: {new_version}. An older version may not read the data of {old_version}.'
 )

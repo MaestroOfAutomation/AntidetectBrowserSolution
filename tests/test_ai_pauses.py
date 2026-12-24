@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -18,6 +19,7 @@ from antidetect.ai.structures import (
     AiRun,
     AiTask,
     EntryKind,
+    ResultNames,
     RunEntry,
     RunStatus,
     TroubleKind,
@@ -50,9 +52,9 @@ SHORT_QUESTION = 'Are you there?'
 class StubAgent(Agent):
     """Агент, у которого вся работа и вся проверка — по одному вопросу модели."""
 
-    async def name_results(self) -> list[str]:
+    async def name_results(self) -> ResultNames:
         """Записывать задача ничего не просит."""
-        return []
+        return ResultNames(prompt=self.run.entries[0].text, looks=[])
 
     async def work(self):
         """Один вопрос, и задача сделана."""
@@ -72,22 +74,26 @@ class StubAgent(Agent):
 
 
 class NamingAgent(StubAgent):
-    """Агент, который помнит, с какими именами итогов он начал работу."""
+    """Агент, который помнит, с какими именами итогов и приметами он начал работу."""
     texts: list[str]
-    names: list[list[str]]
+    names: list[tuple[list[str], list[str]]]
 
-    async def name_results(self) -> list[str]:
+    async def name_results(self) -> ResultNames:
         """Имена придумываются не сразу: остальные прогоны успевают дойти до этого места."""
         self.texts.append(self.run.entries[0].text)
         await asyncio.sleep(0.01)
         if len(self.texts) == 1:
             raise ValueError('no JSON object')
 
-        return ['price', 'delivery cost']
+        return ResultNames(
+            prompt=self.run.entries[0].text,
+            names=['price', 'delivery cost'],
+            looks=['round case'],
+        )
 
     async def work(self):
         """Работа начинается, когда имена уже есть."""
-        self.names.append(self.asked_names)
+        self.names.append((self.asked_names, self.looks))
         await super().work()
 
 
@@ -234,7 +240,7 @@ async def test_one_run_names_results(stand: Stand, monkeypatch: pytest.MonkeyPat
     runs = await stand.start(['p1', 'p2', 'p3', 'p4'], parallel=4, prompt='Write down the price')
     assert await stand.finish(runs) == [GOOD] * 4
     assert NamingAgent.texts == ['Write down the price'] * 2
-    assert NamingAgent.names == [[], *[['price', 'delivery cost']] * 3]
+    assert NamingAgent.names == [([], []), *[(['price', 'delivery cost'], ['round case'])] * 3]
     task = stand.service.task_by_id[runs[0].task_id]
     again = await stand.service.start(task)
     assert await stand.finish(again) == [GOOD] * 4
@@ -243,6 +249,11 @@ async def test_one_run_names_results(stand: Stand, monkeypatch: pytest.MonkeyPat
     [run, *_] = await stand.service.start(task)
     await stand.finish([run])
     assert NamingAgent.texts[2:] == ['Write down the price of the lamp']
+    # Имена остались от версии до 5.1, примет в задаче ещё нет.
+    task.result_names.looks = None
+    [run, *_] = await stand.service.start(task)
+    await stand.finish([run])
+    assert len(NamingAgent.texts) == 4
 
 
 async def test_runs_wait_for_money(stand: Stand):
@@ -471,14 +482,20 @@ async def test_own_browser_stops_on_new_ip(
     service = Stand(tmp_path / 'data').service
     store = service.manager.store
     store.save_settings(store.settings.model_copy(update={'stops_pages_on_new_ip': stops_pages_on_new_ip}))
-    session = SimpleNamespace(profile=store.get_profile('p1'), context=None, run_id=None)
-    guard_pages = Mock()
-    monkeypatch.setattr('antidetect.ai.service.attach_humanize', Mock())
+    session = SimpleNamespace(
+        profile=store.get_profile('p1'),
+        plan=SimpleNamespace(display_language='de-CH', languages=['de-DE']),
+        context=None,
+        run_id=None,
+    )
+    guard_pages, attach_humanize = Mock(), Mock()
+    monkeypatch.setattr('antidetect.ai.service.attach_humanize', attach_humanize)
     monkeypatch.setattr(service.manager, 'get_session', lambda profile_id: session if is_opened_by_person else None)
     monkeypatch.setattr(service.manager, 'start', AsyncMock(return_value=session))
     monkeypatch.setattr(service.manager.sticky, 'guard_pages', guard_pages)
     await service._open_browser(AiRun(task_id='t', profile_id='p1', profile_name='ann', model='m'), known_geo=None)
     assert guard_pages.called is is_guarded
+    assert attach_humanize.call_args.kwargs['languages'] == ['de-CH', 'de-DE']
 
 
 def give_known_exit(stand: Stand, monkeypatch: pytest.MonkeyPatch, proxy_id: str | None):
@@ -533,6 +550,38 @@ async def test_refused_country_opens_nothing(stand: Stand, monkeypatch: pytest.M
     assert (run.status, stand.opened_ids, stand.questions) == (RunStatus.STOPPED, [], [])
     stand.exit_geo = make_geo(ip='203.0.113.7', city='Berlin')
     assert await stand.finish(await stand.start(['p1'])) == [GOOD]
+
+
+@pytest.mark.parametrize('is_slow', [False, True])
+async def test_second_click_agrees_to_nothing(stand: Stand, monkeypatch: pytest.MonkeyPatch, is_slow: bool):
+    """Двойной щелчок по «Yes»: на следующую страну человек ещё не соглашался. Быстрый второй щелчок приходит раньше, чем прогон взял ответ."""
+    give_known_exit(stand, monkeypatch=monkeypatch, proxy_id='home')
+    stand.exit_geo = make_geo(ip='198.51.100.9', city='Warsaw').model_copy(update={'country_code': 'PL'})
+    [run] = await stand.start(['p1'])
+    await wait_for_question(run, count=1)
+    click = partial(stand.service.answer, run=run, question=run.entries[-1], text=START_ANSWERS[0])
+    stand.exit_geo = make_geo(ip='192.0.2.8', city='Rome').model_copy(update={'country_code': 'IT'})
+    click()
+    if is_slow:
+        await wait_for_question(run, count=2)
+    click()
+    await wait_for_question(run, count=2)
+    await asyncio.sleep(0.01)
+    assert (run.status, stand.opened_ids) == (RunStatus.ASKING, [])
+    await stand.service.stop(run)
+
+
+async def test_second_no_starts_nothing(stand: Stand, monkeypatch: pytest.MonkeyPatch):
+    """Двойной щелчок по «No»: прогон уже остановлен, второй щелчок его не продолжает."""
+    give_known_exit(stand, monkeypatch=monkeypatch, proxy_id='home')
+    stand.exit_geo = make_geo(ip='198.51.100.9', city='Warsaw').model_copy(update={'country_code': 'PL'})
+    [run] = await stand.start(['p1'])
+    await wait_for_question(run, count=1)
+    click = partial(stand.service.answer, run=run, question=run.entries[-1], text='No')
+    click()
+    await stand.finish([run])
+    click()
+    assert (run.status, stand.service.is_busy(run)) == (RunStatus.STOPPED, False)
 
 
 @pytest.mark.parametrize(('is_open', 'question_count'), [(False, 1), (True, 0)])

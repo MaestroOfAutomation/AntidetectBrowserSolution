@@ -58,7 +58,7 @@ class ProfileWriter:
 
         if fields.browser not in (None, BrowserKind.ABS):
             raise IdentityConflictError(
-                'Only abs takes os, device, seed and fingerprint_config, '
+                'Only ABS takes os, device, seed and fingerprint_config, '
                 f'not {fields.browser.value}',
             )
 
@@ -79,7 +79,7 @@ class ProfileWriter:
         )
         if not platform:
             raise IdentityConflictError(
-                f'abs has no device "{fields.device}": GET /api/devices lists them',
+                f'ABS has no device "{fields.device}": GET /api/devices lists them',
             )
 
         if fields.os not in (None, platform):

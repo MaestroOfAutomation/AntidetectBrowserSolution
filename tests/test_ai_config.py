@@ -1,5 +1,6 @@
 """Перенос настроек на другой компьютер: что уходит в файл, что он меняет на новом месте и что ничего не стирает."""
 
+import codecs
 import json
 from datetime import timedelta
 from pathlib import Path
@@ -257,6 +258,7 @@ async def test_line_that_is_no_proxy_comes_along(old: GuiState, new: GuiState):
     ({'version': '99.0.0'}, 'from version 99.0.0: update the app'),
     ({'proxies': [{'label': SECRET}]}, 'damaged'),
     ({'tasks': [{'task_id': '../../x', 'prompt': 'Hi'}]}, 'damaged'),
+    ({'tasks': [{'source_by_name': {'email': SECRET}}]}, 'damaged'),
     ({'settings': {'ai_sources': SECRET}}, 'damaged'),
 ])
 async def test_wrong_file_changes_nothing(old: GuiState, new: GuiState, changes: dict, reason: str):
@@ -267,6 +269,12 @@ async def test_wrong_file_changes_nothing(old: GuiState, new: GuiState, changes:
     assert SECRET not in str(caught.value)
     assert caught.value.__cause__ is None
     assert not new.ai.list_tasks()
+
+
+async def test_file_saved_again_in_notepad(old: GuiState, new: GuiState):
+    """Из файла убрали лишний прокси в старом Блокноте, а он ставит в начало метку UTF-8: файл принят."""
+    content = codecs.BOM_UTF8 + change_file(await export(old), proxies=[])
+    assert ConfigFiles(new.ai).parse(content).proxies == []
 
 
 @pytest.mark.parametrize('content', [b'', b'\xff\xfe', b'[]', b'name,email\r\n'])

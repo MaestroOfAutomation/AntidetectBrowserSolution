@@ -46,7 +46,7 @@ def test_person_sees_way_of_mouse():
     """На снимке для человека путь, круг на месте нажатия и стрелка, снимок для модели остаётся чистым."""
     output = io.BytesIO()
     Image.new('RGB', (2000, 1600), '#336699').save(output, 'PNG')
-    picture = PagePicture(screenshot=output.getvalue(), width=2000.0, height=1600.0)
+    picture = PagePicture(screenshot=output.getvalue(), pixel_ratio=1.0)
     clean = picture.generate_square()
     trail = MouseTrail(points=[Point(100, 200), Point(1000, 200), Point(1000, 1000)], presses=[Point(400, 200)])
     page = Image.open(io.BytesIO(picture.generate_page(trail)))

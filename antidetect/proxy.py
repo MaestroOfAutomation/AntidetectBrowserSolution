@@ -5,6 +5,8 @@ from urllib.parse import unquote, urlsplit
 from patchright.sync_api import ProxySettings
 
 from antidetect.constants import (
+    LOCAL_HOSTS,
+    LOGIN_SIGN_CODES,
     PLAIN_LOGIN_PATTERN,
     PORT_RANGE_PATTERN,
     PROXY_SCHEME_BY_ALIAS,
@@ -26,13 +28,20 @@ class ProxyParser:
     """
 
     @staticmethod
-    def _parse_port(raw_port: str) -> int:
+    def _is_port(text: str) -> bool:
+        """
+        Check if a part of a proxy string is a TCP port: '1080', not '123456'.
+        """
+        # '²'.isdigit() is true, int('²') raises ValueError.
+        is_number: bool = text.isascii() and text.isdigit()
+
+        return is_number and 0 < int(text) < 65536
+
+    def _parse_port(self, raw_port: str) -> int:
         """
         Parse a TCP port: '1080' -> 1080.
         """
-        # '²'.isdigit() is true, int('²') raises ValueError.
-        is_number: bool = raw_port.isascii() and raw_port.isdigit()
-        if not is_number or not 0 < int(raw_port) < 65536:
+        if not self._is_port(raw_port):
             raise ProxyFormatError('The port of a proxy is a number from 1 to 65535')
 
         return int(raw_port)
@@ -128,16 +137,17 @@ class ProxyParser:
         """
         Check if four parts are host:port:user:pass and not user:pass:host:port.
         """
-        if parts[1].isdigit():
-            return True
-
-        if not self._is_port_range(parts[1]):
+        if not parts[1].isdigit() and not self._is_port_range(parts[1]):
             return False
 
-        # The password of 'bob:100-200:proxy.example:8080' looks like a range too.
-        is_host_last: bool = '.' in parts[2] and '.' not in parts[0]
+        if parts[0] in LOCAL_HOSTS:
+            return True
 
-        return not (is_host_last and parts[3].isdigit())
+        # The password of 'bob:1234:proxy.example:8080' looks like a port, '100-200' like a range.
+        is_name_first: bool = not re.search(r'[.:]', parts[0])
+        is_host_last: bool = is_name_first and '.' in parts[2]
+
+        return not (is_host_last and self._is_port(parts[3]))
 
     def _parse_colon_form(self, scheme: str, parts: list[str]) -> Proxy:
         """
@@ -236,7 +246,12 @@ class ProxyParser:
             )
 
         if is_url:
-            return self._parse_url(text)
+            login, separator, host_and_port = address.rpartition('@')
+            quoted_login: str = login.translate(LOGIN_SIGN_CODES)
+
+            return self._parse_url(
+                f'{raw_scheme}://{quoted_login}{separator}{host_and_port}',
+            )
 
         is_plain: bool = (
             '@' not in text

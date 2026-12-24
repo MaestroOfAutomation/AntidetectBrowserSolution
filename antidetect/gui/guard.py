@@ -8,6 +8,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from antidetect.constants import LOCAL_HOSTS, TOKEN_COOKIE
 from antidetect.gui.api_constants import (
+    API_PATH,
     FOREIGN_LINK_TEXT,
     NOT_LOCAL_TEXT,
     PROGRAM_PATHS,
@@ -57,7 +58,9 @@ class AccessGuard:
             return host in LOCAL_HOSTS
 
         # A picture or a frame sends no Origin: by its load event a site learns that the app runs.
-        is_foreign: bool = headers.get('sec-fetch-site') == 'cross-site'
+        # fetch() of an extension with access to all sites has 'Sec-Fetch-Site: none' and no Origin,
+        # as an address that a person has typed.
+        is_foreign: bool = headers.get('sec-fetch-site') in ('cross-site', 'none')
 
         return not is_foreign or headers.get('sec-fetch-dest') == 'document'
 
@@ -65,6 +68,8 @@ class AccessGuard:
     def extract_token(
         headers: dict[str, str],
         query: dict[str, list[str]],
+        path: str,
+        method: str | None,
     ) -> str:
         """
         Extract the token from the X-Token header, the token parameter or the cookie.
@@ -74,6 +79,12 @@ class AccessGuard:
 
         if query.get('token'):
             return query['token'][0]
+
+        is_api_read: bool = path.startswith(API_PATH) and method == 'GET'
+        if path.startswith(PROGRAM_PATHS) and not is_api_read:
+            # A cookie has no port: a browser sends it to ws://127.0.0.1:8188/cdp/<name> and with
+            # POST /api/profiles/<name>/reset from a page of http://127.0.0.1:3000 too.
+            return ''
 
         try:
             cookie: SimpleCookie = SimpleCookie(headers.get('cookie', ''))
@@ -100,12 +111,19 @@ class AccessGuard:
         headers: dict[str, str],
         query: dict[str, list[str]],
         path: str,
+        method: str | None,
     ) -> ApiError | None:
         """
         Check the token, or the host and the page of a request when there is no token.
         """
         if self.token:
-            if self.is_token(self.extract_token(headers=headers, query=query)):
+            token: str = self.extract_token(
+                headers=headers,
+                query=query,
+                path=path,
+                method=method,
+            )
+            if self.is_token(token):
                 return None
 
             return ApiError(
@@ -181,6 +199,7 @@ class AccessGuard:
             headers=headers,
             query=query,
             path=scope['path'],
+            method=scope.get('method'),
         )
         if denial:
             answer: Response = self._generate_answer(denial=denial, scope=scope)

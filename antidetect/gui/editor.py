@@ -927,12 +927,14 @@ class ProfileEditor:
                     with ui.element('div').classes('sheet-line hint'):
                         self.save_status.render()
                         self.restart_button = Buttons.link('Restart', on_click=self._restart)
+                        Buttons.disable_hidden(self.restart_button)
             if not self.is_draft:
                 self.start_button = Buttons.primary(
                     'Start',
                     on_click=self._start,
                     icon='play_arrow',
                 )
+                Buttons.disable_hidden(self.start_button)
                 self.stop_button = Buttons.default('Stop', on_click=self._stop)
                 self.stop_button.classes('btn-stopping')
             Buttons.icon(icon='close', label='Close', on_click=self._close)

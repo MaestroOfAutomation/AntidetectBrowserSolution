@@ -115,13 +115,26 @@ class StubModel:
 
     def __init__(self, answers: list[dict | str], cost_usd: float = 0.001):
         self.model: str = 'stub'
+        self.can_see: bool = True
         self.answers: list[dict | str] = answers
         self.cost_usd: float = cost_usd
+        self.prompts: list[str] = []
         self.questions: list[str] = []
+        self.pictures: list[bytes | None] = []
+        self.temperatures: list[float | None] = []
 
-    async def ask(self, prompt: str, text: str, picture: bytes | None = None) -> ModelReply:
+    async def ask(
+        self,
+        prompt: str,
+        text: str,
+        picture: bytes | None = None,
+        temperature: float | None = None,
+    ) -> ModelReply:
         """Отдаёт следующий ответ."""
+        self.prompts.append(prompt)
         self.questions.append(text)
+        self.pictures.append(picture)
+        self.temperatures.append(temperature)
         answer = self.answers.pop(0)
 
         return ModelReply(text=answer if isinstance(answer, str) else json.dumps(answer), cost_usd=self.cost_usd)
@@ -262,7 +275,7 @@ async def test_step_shows_way_of_mouse(tmp_path: Path, monkeypatch: pytest.Monke
         view, _ = await read_page()
         mouse.start_trail()
 
-        return view, PagePicture(screenshot=output.getvalue(), width=1000.0, height=800.0)
+        return view, PagePicture(screenshot=output.getvalue(), pixel_ratio=1.0)
 
     async def run(runner: ActionRunner, action: AgentAction, view: PageView) -> str:
         names.append(agent.run.entries[1].picture)
@@ -303,6 +316,17 @@ async def test_repeat_asks_the_model_less(tmp_path: Path, done_actions: list[Age
     await second.work()
     assert (second.run.turn_count, second.run.recalled_count) == (1, 1)
     assert done_actions[:3] == done_actions[3:]
+
+
+async def test_secret_in_failed_address(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Сайт с ключом в адресе не открылся: Playwright пишет в ошибку весь адрес, а в прогон и к модели ключ не идёт."""
+    message = 'Page.goto: net::ERR_CONNECTION_REFUSED at https://shop.example/?key=Kq7-violet\nCall log:'
+    monkeypatch.setattr(ActionRunner, 'run', AsyncMock(side_effect=PlaywrightError(message)))
+    model = StubModel([{'do': 'open', 'text': 'https://shop.example/?key={password}'}, DONE])
+    agent = make_agent(tmp_path, views=[HOME_VIEW, HOME_VIEW], model=model)
+    await agent.work()
+    assert 'ERR_CONNECTION_REFUSED at https://shop.example/?key={password}' in model.questions[1]
+    assert VALUES['password'] not in agent.run.model_dump_json()
 
 
 async def test_format_of_answer_is_no_value(tmp_path: Path, done_actions: list[AgentAction]):
@@ -383,6 +407,27 @@ async def test_no_of_person_stops_repeat(tmp_path: Path, done_actions: list[Agen
     assert [action.do for action in done_actions] == ['ask']
 
 
+async def test_order_after_question_is_not_repeated(tmp_path: Path, done_actions: list[AgentAction]):
+    """В прошлый раз заказ нажали после «Да» человека. Сейчас модель не спросила, а листает: память за неё не заказывает."""
+    cart_view = make_view(('Checkout',), url='https://shop.example/cart')
+    checkout_view = make_view(('Place order',), url='https://shop.example/checkout')
+    opens = {'seen': 'A cart', 'actions': [{'do': 'click', 'on': 1}]}
+    asks = {'seen': 'A checkout', 'actions': [{'do': 'ask', 'text': 'Order the sofa for £679?'}]}
+    orders = {'seen': 'A checkout', 'actions': [{'do': 'click', 'on': 1}]}
+    scrolls = {'seen': 'A checkout', 'actions': [{'do': 'scroll', 'text': 'down'}]}
+    views = [cart_view, checkout_view, checkout_view, HOME_VIEW]
+    task = AiTask(prompt=PROMPT)
+    first = make_agent(tmp_path, views=[*views], model=StubModel([opens, asks, orders, DONE]), task=task)
+    await work_with_answer(first, 'Yes')
+    task.path = first.path.generate_path('r')
+    done_actions.clear()
+    second = make_agent(tmp_path, views=[*views], model=StubModel([scrolls, asks, DONE]), task=task)
+    await work_with_answer(second, 'No')
+    # Шаг до вопроса повторён без модели, шаг после него уже нет.
+    assert [action.do for action in done_actions] == ['click', 'scroll', 'ask']
+    assert second.run.recalled_count == 1
+
+
 async def test_question_waits_for_the_person(tmp_path: Path, done_actions: list[AgentAction]):
     """Вопрос модели останавливает прогон до ответа."""
     question = {'seen': 'A captcha', 'actions': [{'do': 'ask', 'text': 'Solve the captcha, please'}]}
@@ -461,6 +506,12 @@ async def test_answer_in_a_block_of_code():
     assert turn.actions[0].values == {'user': 'Ann'}
 
 
+async def test_half_of_emoji_in_answer():
+    """Модель оборвала текст посреди эмодзи: итог такого прогона не записывался на диск и не показывался в API."""
+    turn = Agent.parse_turn(json.dumps({'do': 'done', 'text': 'Found 🙂', 'values': {'price': '24.90 \ud83d'}}))
+    assert (turn.actions[0].text, turn.actions[0].values) == ('Found 🙂', {'price': '24.90 ?'})
+
+
 @pytest.mark.parametrize('url', [
     'http://127.0.0.1:8188/api/profiles',
     'http://localhost:8188/',
@@ -511,12 +562,44 @@ async def test_local_address_needs_a_yes(answer: str, is_open: bool):
     assert questions == ['192.168.1.1 is on this computer or in its network. Open it?']
 
 
+async def test_site_window_during_question():
+    """Сайт показал alert, пока человек отвечает: прогон ждёт его слов, а не идёт дальше с невыполненным действием."""
+    reader = StubReader([HOME_VIEW])
+    answer: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+    actions = make_actions(reader, ask_person=lambda question: answer)
+    asking = asyncio.create_task(actions.run(action=AgentAction(do='ask', text='Which size?'), view=HOME_VIEW))
+    await asyncio.sleep(0)
+    reader.dialog = SimpleNamespace(type='alert', message='Your session ends in a minute')
+    await asyncio.wait([asking], timeout=actions.dialog_poll_s * 3)
+    assert not asking.done()
+    answer.set_result('42')
+    assert await asking == 'the person says: 42'
+
+
+async def test_click_on_hung_page_ends():
+    """Скрипт страницы крутится по кругу, Chrome не отвечает на клик никогда: прогон не стоит вечно, клик не повторяется."""
+    page = SimpleNamespace(
+        url='https://shop.example/',
+        evaluate=lambda _: asyncio.sleep(0, result={'width': 1280, 'height': 800}),
+        mouse=SimpleNamespace(click=lambda *_: asyncio.Event().wait()),
+    )
+    reader = StubReader([HOME_VIEW])
+    reader.get_page = lambda: asyncio.sleep(0, result=page)
+    actions = make_actions(reader)
+    actions.action_limit_s = 0.2
+    action = AgentAction(do='click', x=10, y=10)
+    with pytest.raises(ActionError, match='page does not answer'):
+        await asyncio.wait_for(actions.run(action=action, view=HOME_VIEW), timeout=5.0)
+    await asyncio.sleep(0)
+    assert actions.presses.last.step == actions.describe(action=action, view=HOME_VIEW)
+
+
 async def test_file_of_the_computer_never_opens():
-    """Файл и внутренняя страница Chrome не открываются и с согласия."""
+    """Файл и внутренняя страница Chrome не открываются и с согласия, а «[shop]» вместо сайта прогон не роняет."""
     reader = StubReader([HOME_VIEW])
     reader.get_page = lambda: asyncio.sleep(0, result=StubField(url='https://shop.example/'))
     actions = make_actions(reader)
-    for url in ('file:///etc/passwd', 'chrome://settings/'):
+    for url in ('file:///etc/passwd', 'chrome://settings/', 'https://[shop].example/'):
         with pytest.raises(ActionError, match='not open to tasks'):
             await actions.run(action=AgentAction(do='open', text=url), view=HOME_VIEW)
 
@@ -570,6 +653,9 @@ async def test_action_on_a_missing_number(tmp_path: Path, done_actions: list[Age
     ('secret', ['No, not secret.png'], False),
     ('secret', ['Yes, give it'], True),
     ('{missing}', [], False),
+    # Модель описала файл словами: для диска такое имя слишком длинное.
+    ('the photo of the lamp ' * 20, [], False),
+    ('~nobody-has-this-name/photo.png', [], False),
 ])
 async def test_only_named_files_leave_the_computer(tmp_path: Path, text: str, answers: list[str], is_open: bool):
     """Сайт просит чужой файл: без вопроса уходит только тот, который назван в задании."""
@@ -888,13 +974,14 @@ def test_same_thing_has_one_name(
 
 async def test_results_named_by_text(tmp_path: Path, done_actions: list[AgentAction]):
     """Имена итогов взяты из текста задачи: модель пишет под ними, а проверка видит, под каким именем пусто."""
-    names = {'names': ['price', ' delivery cost ', 'price', '']}
+    names = {'names': ['price', ' delivery cost ', 'price', ''], 'looks': ['round case', '', 'round case ']}
     found = {'Cost of delivery': '49 €'}
     model = StubModel([names, LOG_IN | {'found': found}, DONE, {'verdict': 'success', 'reason': 'ok'}])
     agent = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=model)
     agent.find_result_names = lambda: ['delivery to Berlin']
-    agent.asked_names = await agent.name_results()
-    assert agent.asked_names == ['price', 'delivery cost']
+    asked = await agent.name_results()
+    assert (asked.prompt, asked.names, asked.looks) == (PROMPT, ['price', 'delivery cost'], ['round case'])
+    agent.asked_names = asked.names
     await agent.work()
     await agent.judge()
     naming, first_step, _, verdict = model.questions
@@ -952,6 +1039,10 @@ class StubField:
     async def goto(self, url: str, wait_until: str, timeout: float):
         """Открывает адрес."""
         self.given.append(url)
+
+    def locator(self, selector: str) -> SimpleNamespace:
+        """Других полей ряда за этим нет."""
+        return SimpleNamespace(all=lambda: asyncio.sleep(0, result=[]))
 
 
 def make_field_actions(
@@ -1248,7 +1339,7 @@ async def test_code_comes_while_the_page_waits():
 
         return 'the message: 52797 is your code'
 
-    actions.phone = SimpleNamespace(prepare=prepare, mark_typed=typed.append, names={'code'})
+    actions.phone = SimpleNamespace(prepare=prepare, mark_number=str, mark_code=typed.append, names={'code'}, code_names=['code'])
     outcome = await actions.run(AgentAction(do='type', on=1, text='{code}'), view=LOGIN_VIEW)
     assert outcome == 'ok, the message: 52797 is your code'
     assert ([field.given for field in fields], typed) == ([[], ['52797']], ['52797'])
@@ -1266,7 +1357,7 @@ async def test_doubted_number_is_with_the_site():
 
         return 'rented 7700900123 for $0.07'
 
-    actions.phone = SimpleNamespace(prepare=prepare, mark_typed=typed.append, names={'mobile'})
+    actions.phone = SimpleNamespace(prepare=prepare, mark_number=typed.append, names={'mobile'}, code_names=[])
     with pytest.raises(ActionError, match=r'^rented 7700900123 for \$0\.07, but the field holds "770090012"'):
         await actions.run(AgentAction(do='type', on=1, text='{mobile}'), view=LOGIN_VIEW)
     assert typed == ['7700900123']

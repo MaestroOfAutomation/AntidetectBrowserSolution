@@ -348,7 +348,8 @@ async def test_reconnect_at_once_closes_browser(relay_url: str, chrome, http, ma
             await ask(client)
     await wait_until(lambda: not manager.get_session(profile_id), 'The browser is still open')
     assert len(chrome.launches) == 3
-    assert all(session.context.is_closed for session in chrome.sessions)
+    # Менеджер забывает сессию раньше, чем закроет её контекст.
+    await wait_until(lambda: all(session.context.is_closed for session in chrome.sessions), 'An old browser is open')
 
 
 async def test_client_leaves_start_of_person(relay_url: str, chrome, http, manager):

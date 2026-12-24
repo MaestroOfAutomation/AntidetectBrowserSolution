@@ -37,6 +37,7 @@ from antidetect.gui.constants import (
     DARK_PAGE_COLOR,
     DARK_SURFACE_COLOR,
     DELETE_LOGS_TITLE,
+    DISK_ERROR_CODES,
     DOUBLE_CLICK_SCRIPT,
     HELP_LINKS,
     LIGHT_ACCENT_COLOR,
@@ -63,7 +64,7 @@ from antidetect.gui.tasks import TasksPage
 from antidetect.gui.widgets import Buttons, CodeBlock, ConfirmDialog, Toast
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager
-from antidetect.store import Store
+from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import AbsBuild, AbsRelease, GuiTheme
 
 
@@ -89,6 +90,9 @@ class SideItem(ui.button):
         """
         Show a title in the item, in its tooltip and to screen readers.
         """
+        if title == self.word.text:
+            return
+
         self.word.set_text(title)
         self.props['aria-label'] = title
         self.props['title'] = title
@@ -212,7 +216,7 @@ class GuiShell:
         """
         if self.state.count_open_browsers():
             self._show_quitting()
-        # Workaround: NiceGUI cancels a timer and what it waits for 3 s after its page closes.
+        # Workaround: NiceGUI cancels a timer and what it waits for once it forgets a closed page.
         background_tasks.create(self._end_app(pause_s))
 
     def _confirm_quit(self):
@@ -255,7 +259,7 @@ class GuiShell:
             )
 
         except OSError as error:
-            Toast.error(f'The update did not start: {error}.')
+            Toast.error(f'The update did not start: {Formatter.save_error(error)}.')
             return
 
         Toast.show('Updating. The app opens again by itself.')
@@ -295,6 +299,7 @@ class GuiShell:
                             update_argv,
                         ),
                     )
+        dialog.on('hide', dialog.delete)
         dialog.open()
 
     def _show_update_result(self):
@@ -534,6 +539,18 @@ class GuiShell:
 
         Toast.show(event.args['note'])
 
+    @staticmethod
+    def _show_error(error: Exception):
+        """
+        Say why a press did nothing when the disk or another tab has stopped it.
+        """
+        if isinstance(error, OSError) and error.errno in DISK_ERROR_CODES:
+            Toast.error(f'This did not work. {Formatter.save_error(error)}.')
+        elif isinstance(error, ProfileNotFoundError):
+            Toast.error('This profile is deleted already.')
+        elif isinstance(error, ProxyNotFoundError):
+            Toast.error('This proxy is deleted already.')
+
     def render(self):
         """
         Add the whole layout to the page.
@@ -547,6 +564,7 @@ class GuiShell:
             dark_page=DARK_PAGE_COLOR,
         )
         ui.page_title(BRAND_NAME)
+        ui.on_exception(self._show_error)
         ui.on('clipboard', self._report_copy)
         ui.on('open_notice', self._open_notice)
         ui.on('system_notice', self._show_system_notice)
@@ -599,7 +617,7 @@ class GuiServer:
             return
 
         build: AbsBuild = await self.state.install_abs_release(release)
-        logger.info('New build of abs installed', version=build.version)
+        logger.info('New build of ABS installed', version=build.version)
 
     async def update_worker(self):
         """
@@ -617,7 +635,7 @@ class GuiServer:
                     await self._update_abs()
 
                 except (AbsInstallError, OSError) as error:
-                    logger.warning('Failed to update abs', error=str(error))
+                    logger.warning('Failed to update ABS', error=str(error))
 
             await asyncio.sleep(self.update_interval_s)
 
@@ -724,7 +742,7 @@ class GuiServer:
         app.on_shutdown(self._close_window)
         app.on_startup(self.update_worker)
         app.on_startup(self.manager.throwaway_worker)
-        app.on_startup(self.state.ai.close_left_numbers)
+        app.on_startup(self.state.ai.left_numbers_worker)
         app.on_startup(self.state.planner.start_worker)
         app.on_startup(
             partial(asyncio.to_thread, self.manager.leftovers.delete_all),
@@ -765,6 +783,12 @@ class GuiServer:
             # A no-cors fetch of a foreign site succeeds with any answer, also with a 403, and fails
             # on a closed port. With the header the browser fails it here too.
             headers=[('Cross-Origin-Resource-Policy', 'same-site')],
+            # Chrome takes a CDP message of 100 MB, uvicorn stops at 16: a file that a script gives
+            # to a page from its memory goes in one message.
+            ws_max_size=100 * 1024 * 1024,
+            # Workaround: with its usual 3 s NiceGUI forgets a page that is silent for 5 s, as in
+            # the start of many profiles, and the page loads itself again without the open editor.
+            reconnect_timeout=30.0,
             # Without a limit an API client that waits for a profile keeps the app from its end.
             timeout_graceful_shutdown=5,
         )

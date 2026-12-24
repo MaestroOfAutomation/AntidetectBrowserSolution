@@ -110,6 +110,30 @@ async def test_runs_that_wait_for_person_stand_first(state: GuiState):
         assert list_names(page.batch_view) == ['Shop 3', 'Shop 2']
 
 
+@pytest.mark.parametrize('is_card', [True, False])
+async def test_button_answers_its_question_once(state: GuiState, is_card: bool):
+    """Второй щелчок приходит, когда прогон уже пошёл дальше или спрашивает о другом: он не слова человека и не ответ."""
+    said: list[str] = []
+    state.ai.say = lambda run, text, source_id, model: said.append(text)
+    run = make_run(state, 'Shop 1')
+    if is_card:
+        make_run(state, 'Shop 2')
+    ask(run, text='Rent it?', answers=('Yes', 'No'))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task('t1')
+        [button] = user.find(kind=ui.button, content='Yes').elements
+        old_button = UserInteraction(user=user, elements={button}, target=None)
+        old_button.click()
+        run.status = RunStatus.RUNNING
+        old_button.click()
+        ask(run, text='Rent another?', answers=('Yes', 'No'))
+        old_button.click()
+    assert said == ['Yes']
+
+
 async def test_answer_in_card_is_not_disturbed(state: GuiState):
     """Человек набирает ответ, а соседние прогоны идут дальше: его поле и слова остаются теми же."""
     runs = [make_run(state, name) for name in ('Shop 1', 'Shop 2', 'Shop 3')]
@@ -202,24 +226,51 @@ def test_money_and_time_of_start(state: GuiState, durations: list[float], waitin
     assert view.generate_summary(runs=[asking, *waiting], forecast=RunForecast([*ended, asking, *waiting]), parallel=2) == summary
 
 
-@pytest.mark.parametrize(('address', 'status'), [
-    ('/run-pictures/Shop%201/001.2.jpg', 200),
+@pytest.mark.parametrize(('address', 'content'), [
+    ('/run-pictures/Shop%201/001.2.jpg', b'page'),
     # Скрипт или окно спросили прежний снимок шага, а его уже нарисовали заново.
-    ('/run-pictures/Shop%201/001.jpg', 200),
-    ('/run-pictures/Shop%201/002.jpg', 404),
-    ('/run-pictures/Shop%201/run.json', 404),
-    ('/run-pictures/gone/001.jpg', 404),
+    ('/run-pictures/Shop%201/001.jpg', b'page'),
+    ('/run-pictures/Shop%201/001-closer.jpg', b'photo'),
+    ('/run-pictures/Shop%201/002.jpg', None),
+    ('/run-pictures/Shop%201/run.json', None),
+    ('/run-pictures/gone/001.jpg', None),
 ])
-def test_only_screenshots_have_address(state: GuiState, address: str, status: int):
+def test_only_screenshots_have_address(state: GuiState, address: str, content: bytes | None):
     """По адресу отдаётся снимок прогона и ничего больше: рядом лежит файл с паролями."""
     run = make_run(state, 'Shop 1')
     [step] = [entry for entry in run.entries if entry.picture]
-    step.picture = '001.2.jpg'
-    (state.ai.get_run_folder(run) / step.picture).write_bytes(b'picture')
+    step.picture, step.close_up = '001.2.jpg', '001-closer.jpg'
+    (state.ai.get_run_folder(run) / step.picture).write_bytes(b'page')
+    (state.ai.get_run_folder(run) / step.close_up).write_bytes(b'photo')
     app = FastAPI()
     RunPictures(state.ai).register(app)
     answer = TestClient(app).get(address)
-    assert (answer.status_code, answer.content == b'picture') == (status, status == 200)
+    assert (answer.status_code, answer.content if content else None) == (200 if content else 404, content)
+
+
+async def test_step_shows_what_it_looked_at(state: GuiState):
+    """AI посмотрел на фото ближе: под строкой шага стоит этот крупный снимок и открывается, а рядом осталась страница."""
+    make_run(state, 'Bike', entries=[
+        RunEntry(kind=EntryKind.PERSON, text='Find my bike'),
+        RunEntry(kind=EntryKind.STEP, text='click "Blue bike"', seen='Twelve ads', picture='001.1.jpg'),
+        RunEntry(kind=EntryKind.STEP, text='look closer at img "Photo"', outcome='flat bar: yes', close_up='002-closer.jpg'),
+        RunEntry(kind=EntryKind.STEP, text='click "Message"', seen='The ad of a bike', picture='002.1.jpg'),
+    ])
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task('t1')
+        [picture] = [element for element in page.run_view.lines_box.descendants() if isinstance(element, ui.image)]
+        assert picture.source == '/run-pictures/Bike/002-closer.jpg'
+        assert page.run_view.page_image.source == '/run-pictures/Bike/002.1.jpg'
+        assert page.run_view._list_pictures() == {
+            '001.1.jpg': 'Twelve ads\nclick "Blue bike"',
+            '002-closer.jpg': 'look closer at img "Photo"\nflat bar: yes',
+            '002.1.jpg': 'The ad of a bike\nclick "Message"',
+        }
+        UserInteraction(user=user, elements={picture.parent_slot.parent}, target=None).trigger('click')
+        await user.should_see('2 of 3')
 
 
 async def test_browser_that_opens_is_no_queue(state: GuiState, monkeypatch: pytest.MonkeyPatch):

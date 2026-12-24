@@ -1,10 +1,11 @@
 import asyncio
 import contextlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from antidetect.ai.actions import ActionError
+from antidetect.ai.actions import ActionError, ActionRunner
 from antidetect.ai.origin_check import OriginCheck
 from antidetect.ai.structures import (
     AgentAction,
@@ -26,6 +27,7 @@ from tests.test_ai_agent import (
     make_agent,
     make_field_actions,
 )
+from tests.test_ai_fields import CodeRow
 
 VALUES = {'email': 'ann@mail.example', 'mobile': '7700900123', 'mail password': 'Kq7-violet'}
 
@@ -141,6 +143,62 @@ async def test_person_says_which_email():
     await actions.run(AgentAction(do='ask', text='Which email?'), view=LOGIN_VIEW)
     await actions.run(action, view=LOGIN_VIEW)
     assert field.given == ['ines@mail.example']
+
+
+def make_phone(actions: ActionRunner, code: str) -> SimpleNamespace:
+    """Арендованный номер, SMS на который приходит при вводе {code}."""
+    async def prepare(text: str, ask_person) -> str:
+        if text == '{code}':
+            actions.book.text_by_name['code'] = code
+
+        return ''
+
+    return SimpleNamespace(prepare=prepare, mark_number=str, mark_code=str, names={'code'}, code_names=['code'])
+
+
+@pytest.mark.parametrize(('words', 'sent'), [('Your number', ['9214']), ('Your mail code is 48 21', ['4821'])])
+async def test_made_up_code_by_digits(words: str, sent: list[str]):
+    """SMS ещё не пришло, а модель набрала свой код по цифре: последняя цифра в поле не встала, и на сайт он не ушёл."""
+    row = CodeRow('', is_led=True)
+    actions = make_field_actions(row, answers=[], trusted_hosts=[], task_text='')
+    actions.phone = make_phone(actions, code='9214')
+    actions._locate = lambda action, **_: asyncio.sleep(0, result=row.get_field(action.on - 1))
+    cells = [make_element('')._replace(number=number, ref=f'e{number}') for number in range(1, 5)]
+    view = PageView(url=row.url, text='', elements=[*cells, make_element(words, role='text')._replace(number=None)])
+    digits = [AgentAction(do='type', on=number, text=digit) for number, digit in enumerate('4821', 1)]
+    for digit in digits[:3]:
+        assert await actions.run(digit, view=view) == 'ok'
+    is_known = sent == ['4821']
+    with contextlib.nullcontext() if is_known else pytest.raises(ActionError, match='this code is made up. Type {code} into'):
+        await actions.run(digits[3], view=view)
+    if not is_known:
+        assert not row.sent
+        await actions.run(AgentAction(do='type', on=1, text='{code}'), view=view)
+    assert row.sent == sent
+
+
+@pytest.mark.parametrize(('label', 'purpose', 'text', 'is_stopped'), [
+    ('Code from the text message', '', '4821', True),
+    ('Код из SMS', '', '482193', True),
+    ('', 'one-time-code', '4821', True),
+    ('Postal code', '', '10115', False),
+    ('Promo code', '', 'SPRING', False),
+    ('Miles a year', '', '14500', False),
+])
+async def test_made_up_code_in_one_field(label: str, purpose: str, text: str, is_stopped: bool):
+    """Код из SMS модель знать не может. Индекс, промокод и другие числа она вводит как раньше, а повтор значит, что так и надо."""
+    field = StubField(url='https://shop.example/')
+    field.traits = ['text', -1, purpose]
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    actions.phone = make_phone(actions, code='9214')
+    view = PageView(url=field.url, text='', elements=[make_element(label)])
+    typing = AgentAction(do='type', on=1, text=text)
+    with pytest.raises(ActionError, match='this code is made up') if is_stopped else contextlib.nullcontext():
+        await actions.run(typing, view=view)
+    assert field.given == [text] * (not is_stopped)
+    if is_stopped:
+        await actions.run(typing, view=view)
+    assert field.given == [text]
 
 
 async def test_name_that_task_does_not_have():

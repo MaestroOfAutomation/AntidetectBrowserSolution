@@ -87,6 +87,9 @@ def test_form_returns_what_it_got(manager: ProfileManager, fields: dict):
         ({'seed': None}, 'seed', 'seed'),
         ({'fingerprint_config': '{"fonts"'}, 'fingerprint_config', 'fingerprint_config'),
         ({'custom_window': True, 'window_width': 5}, 'window', 'window_width'),
+        # Ширину из тридцати цифр окно сохраняло, и GET /api/profiles отвечал 500 на весь список.
+        ({'custom_window': True, 'window_width': 10001}, 'window', 'window_width'),
+        ({'custom_window': True, 'window_height': 10 ** 30}, 'window', 'window_height'),
     ],
 )
 def test_wrong_field_keeps_saved_value(manager: ProfileManager, changes: dict, problem: str, kept: str):
@@ -99,6 +102,22 @@ def test_wrong_field_keeps_saved_value(manager: ProfileManager, changes: dict, p
     assert list(problems) == [problem]
     assert kept not in values
     assert values['browser'] is BrowserKind.ABS
+
+
+@needs_posix
+async def test_hidden_buttons_leave_keyboard(
+    manager: ProfileManager, editor: ProfileEditor, monkeypatch: pytest.MonkeyPatch,
+):
+    """Спрятанная кнопка шапки выключена: Quasar возвращал фокус на первую из них, и Tab уходил на страницу за панелью."""
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+        await user.open('/')
+        buttons = [editor.save_status.undo_button, editor.restart_button, editor.start_button]
+        assert [button.visible for button in buttons] == [button.enabled for button in buttons] == [False, False, True]
+        monkeypatch.setattr(manager, 'is_running', lambda profile_id: True)
+        monkeypatch.setattr(manager, 'is_restart_needed', lambda profile: True)
+        editor._refresh()
+        assert [button.visible for button in buttons] == [button.enabled for button in buttons] == [False, True, False]
 
 
 @needs_posix
@@ -398,7 +417,7 @@ async def test_draft_opens_section_with_mistake(manager: ProfileManager, editor:
 async def test_refused_keys_open_their_section(manager: ProfileManager, editor: ProfileEditor):
     """abs не принял ключи отпечатка при запуске: панель открывается сразу на поле, где их чинят."""
     profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS))
-    editor.state.problem_by_profile[profile.profile_id] = 'abs did not take the identity of this profile: no. Fix it'
+    editor.state.problem_by_profile[profile.profile_id] = 'ABS did not take the identity of this profile: no. Fix it'
     async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
         await user.open('/')
         assert editor.more_expansion.value

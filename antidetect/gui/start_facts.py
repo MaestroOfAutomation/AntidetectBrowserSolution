@@ -419,9 +419,13 @@ class StartFactsGenerator:
         Generate the values that few people look for.
         """
         first_check: ProxyCheck | None = self.session.proxy_check
+        webrtc_geo: GeoInfo | None = first_check.geo if first_check else None
+        # A STUN server behind a proxy with UDP answers with the exit of the moment.
+        if self.plan.proxied_udp:
+            webrtc_geo = self.geo
         webrtc: SummaryLine = self.summarizer.generate_webrtc_line(
             plan=self.plan,
-            geo=first_check.geo if first_check else None,
+            geo=webrtc_geo,
         )
         is_same_ip: bool = bool(self.geo and webrtc.value == self.geo.ip)
         lines: list[StartLine] = [

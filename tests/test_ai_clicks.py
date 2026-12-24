@@ -2,9 +2,12 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
-from patchright.async_api import TimeoutError as PlaywrightTimeoutError
+from patchright.async_api import (
+    Error as PlaywrightError,
+    TimeoutError as PlaywrightTimeoutError,
+)
 
-from antidetect.ai.actions import ActionRunner
+from antidetect.ai.actions import ActionError, ActionRunner
 from antidetect.ai.constants import CLICK_POINT_JS, FIELD_STATE_JS, FIELD_TRAITS_JS
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.secret_guard import SecretGuard
@@ -87,6 +90,47 @@ async def run(target: Target, **action):
     box = (10.0, target.y, target.size, 40.0)
     element = PageElement(1, 'e1', target.role, 'City', '', '', (), (), box)
     await actions.run(AgentAction(on=1, **action), view=PageView(url=target.url, text='', elements=[element]))
+
+
+@pytest.mark.parametrize(('url', 'found'), [
+    # Сайт сам загрузил ту же страницу заново: та же кнопка под новым номером.
+    ('https://shop.example/', 'aria-ref=f2e5'),
+    # Сайт сам ушёл дальше, и там тоже есть «Next»: это уже другая кнопка.
+    ('https://shop.example/step-2', 'the page has changed'),
+])
+async def test_element_of_page_that_loads_again(url: str, found: str):
+    """Номер элемента не переживает новой загрузки, драйвер отвечает на него ошибкой."""
+
+    class Page:
+        """Вкладка после новой загрузки."""
+
+        def __init__(self):
+            self.url: str = url
+
+        async def refuse(self):
+            """Ответ драйвера."""
+            raise PlaywrightError('Locator.count: Invalid frame in aria-ref selector "aria-ref=f1e5"')
+
+        def locator(self, selector: str) -> SimpleNamespace:
+            """Старый номер даёт ошибку."""
+            return SimpleNamespace(selector=selector, count=self.refuse)
+
+    def make_button(ref: str) -> PageElement:
+        """Кнопка «Next» под номером."""
+        return PageElement(1, ref, 'button', 'Next', '', '', (), (), (0.0, 0.0, 9.0, 9.0))
+
+    reader = PageReader(context=None, page=None, book=ValueBook({}))
+    reader.read_elements = lambda: asyncio.sleep(0, result=[make_button('f2e5')])
+    actions = ActionRunner('', reader, guard=None, phone=None, ask_person=None, find_given_text=str)
+    view = PageView(url='https://shop.example/', text='', elements=[make_button('f1e5')])
+    try:
+        target = await actions._locate(Page(), action=AgentAction(do='click', on=1), view=view)
+        answer = target.selector
+
+    except ActionError as error:
+        answer = str(error)
+
+    assert answer == found
 
 
 @pytest.mark.parametrize(('role', 'size', 'point', 'done'), [

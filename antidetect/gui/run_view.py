@@ -19,10 +19,12 @@ from antidetect.ai.structures import (
 from antidetect.ai.value_book import ValueBook
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.constants import (
+    FOLLOW_STEPS_SCRIPT,
     RUN_VIEW_TITLES,
     SECRET_DOTS,
     SEND_HINT,
     SEND_KEY_HANDLER,
+    STEPS_SCROLL_HANDLER,
     TALK_TITLE_BY_KIND,
     TRIAL_FAILED_TEXT,
     VERDICT_LOOK_BY_VALUE,
@@ -268,7 +270,7 @@ class PictureDialog:
         self.index = index
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog history'):
             self.text_label = ui.label().classes('picture-text')
-            self.image = ui.image().classes('run-picture')
+            self.image = ui.image().props('fit=contain').classes('run-picture')
             with ui.element('div').classes('dialog-buttons'):
                 self.count_label = ui.label().classes('hint space')
                 Buttons.default('Previous', on_click=partial(self._move, -1))
@@ -286,8 +288,9 @@ class RunView:
     One run: its steps, its screenshots, all it has used and its talk with the AI.
     """
 
-    def __init__(self, service: AiService, on_say: Callable[[str], object]):
-        self.service: AiService = service
+    def __init__(self, state: GuiState, on_say: Callable[[str], object]):
+        self.state: GuiState = state
+        self.service: AiService = state.ai
         self.on_say: Callable[[str], object] = on_say
         self.run: AiRun | None = None
         self.view: str = 'steps'
@@ -308,12 +311,13 @@ class RunView:
         shown_picture: str = ''
         for entry in self.run.entries:
             shown_picture = entry.picture or shown_picture
-            if not shown_picture:
-                continue
-
-            words: str = '\n'.join(text for text in (entry.seen, entry.text) if text)
-            text: str = text_by_picture.get(shown_picture, '')
-            text_by_picture[shown_picture] = f'{text}\n{words}'.strip()
+            if shown_picture:
+                step: str = '' if entry.close_up else entry.text
+                words: str = '\n'.join(text for text in (entry.seen, step) if text)
+                text: str = text_by_picture.get(shown_picture, '')
+                text_by_picture[shown_picture] = f'{text}\n{words}'.strip()
+            if entry.close_up:
+                text_by_picture[entry.close_up] = f'{entry.text}\n{entry.outcome}'
 
         return text_by_picture
 
@@ -339,6 +343,16 @@ class RunView:
             if entry.picture:
                 Buttons.link('Screenshot', on_click=partial(self._open_picture, entry.picture))
 
+    def _add_close_up(self, name: str):
+        """
+        Add the picture of what a step has looked closer at.
+        """
+        url: str = RunPictures.generate_url(run=self.run, name=name)
+        tile: ui.element = ui.element('button').classes('picture-tile close-up')
+        tile.on('click', partial(self._open_picture, name))
+        with tile:
+            ui.image(url)
+
     def _add_answers(self, entry: RunEntry):
         """
         Add the buttons that answer a question.
@@ -348,7 +362,15 @@ class RunView:
 
         with ui.element('div').classes('sheet-line'):
             for answer in entry.answers:
-                Buttons.default(answer, on_click=partial(self.on_say, answer))
+                Buttons.default(
+                    answer,
+                    on_click=partial(
+                        self.service.answer,
+                        run=self.run,
+                        question=entry,
+                        text=answer,
+                    ),
+                )
 
     def _add_entry(self, entry: RunEntry):
         """
@@ -367,6 +389,8 @@ class RunView:
             ui.icon('sym_o_history' if entry.is_recalled else 'sym_o_chevron_right')
             outcome: str = '' if entry.outcome in ('', 'ok') else f' — {entry.outcome}'
             ui.label(f'{entry.text}{outcome}')
+            if entry.close_up:
+                self._add_close_up(entry.close_up)
 
     def _switch_secret(self, name: str, label: ui.label):
         """
@@ -429,6 +453,9 @@ class RunView:
             title='Files',
             text_by_name={'Downloaded': book.hide('\n'.join(run.files))},
         )
+        if not self.state.is_local:
+            return
+
         folder: Path = self.service.get_files_folder(run)
         with ui.element('div').classes('sheet-line'):
             Buttons.default(
@@ -505,7 +532,7 @@ class RunView:
             if number.is_open:
                 fate = 'open'
             number_texts[number.phone] = (
-                f'{number.country}, {number.product}, {number.price:g}: {fate}'
+                f'{number.country}, {number.product}, ${number.price:g}: {fate}'
             )
         self._add_facts(title='Phone numbers', text_by_name=number_texts)
         places: dict[str, str] = {
@@ -600,6 +627,17 @@ class RunView:
         """
         self._open_picture(RunPictures.find_last(self.run))
 
+    def _show_last_step(self, is_followed: bool):
+        """
+        Scroll to the last step, a followed run leaves the reader of an earlier one there.
+        """
+        if is_followed:
+            script: str = FOLLOW_STEPS_SCRIPT.replace('BOX_ID', str(self.lines_box.id))
+            self.lines_box.client.run_javascript(script)
+            return
+
+        self.lines_box.run_method('scrollTo', 0, 1_000_000)
+
     def show(self, run: AiRun):
         """
         Show a run in the picked view when something has changed there.
@@ -608,7 +646,8 @@ class RunView:
         if shown_text == self.shown_text:
             return
 
-        if self.run is not run:
+        is_same_run: bool = self.run is run
+        if not is_same_run:
             self.shown_talk_count = 0
             self.revealed_names = set()
         self.run = run
@@ -629,7 +668,7 @@ class RunView:
             else:
                 self._show_details()
         if self.view == 'steps':
-            self.lines_box.run_method('scrollTo', 0, 1_000_000)
+            self._show_last_step(is_followed=is_same_run)
 
     def _pick_view(self, view: str):
         """
@@ -638,7 +677,9 @@ class RunView:
         self.view = view
         self.shown_talk_count = 0
         self.show(self.run)
-        if view != 'steps':
+        if view == 'steps':
+            self._show_last_step(is_followed=False)
+        else:
             self.lines_box.run_method('scrollTo', 0, 0)
 
     def render(self):
@@ -656,6 +697,7 @@ class RunView:
             self.verdict_box = ui.element('div').classes('verdict')
         with ui.element('div').classes('run-body'):
             self.lines_box = ui.element('div').classes('run-lines')
+            self.lines_box.on('scroll', js_handler=STEPS_SCROLL_HANDLER)
             self.page_box = ui.element('button').classes('picture-tile run-page')
             self.page_box.on('click', self._open_page)
             with self.page_box:

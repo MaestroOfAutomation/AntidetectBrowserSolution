@@ -484,7 +484,7 @@ class ValueFields:
         if number_names:
             ui.label(CODE_HINT.format(number=number_names[0])).classes('hint line')
         else:
-            ui.label('Choose «5sim number» for the phone number too.').classes('hint bad line')
+            ui.label('Choose “5sim number” for the phone number too.').classes('hint bad line')
 
     def _generate_state(self) -> tuple[object, ...]:
         """
@@ -916,7 +916,9 @@ class TaskForm:
         self.left_out_ids: Sequence[str] = ()
         self.awaited_browser: BrowserKind | None = None
         self.kept_text: str = ''
+        self.seen_task: AiTask | None = None
         self.has_steps: bool = False
+        self.is_starting: bool = False
         self.prompt_input: ui.textarea | None = None
         self.example_box: ui.element | None = None
         self.site_label: ui.label | None = None
@@ -929,6 +931,12 @@ class TaskForm:
         self.left_out_label: ui.label | None = None
         self.download_box: ui.element | None = None
         self.download_label: ui.label | None = None
+
+    def _find_saved(self) -> AiTask | None:
+        """
+        Return the saved task of the form, None for a new or a deleted one.
+        """
+        return self.service.task_by_id.get(self.task.task_id)
 
     def list_row_ids(self) -> list[str]:
         """
@@ -1247,6 +1255,14 @@ class TaskForm:
         if text != self.kept_text and self.task.prompt.strip():
             self.kept_text = text
             self.service.save_form(self.task)
+            self.seen_task = self._find_saved()
+
+    def is_outdated(self) -> bool:
+        """
+        Check if another tab has changed the task since this form has shown or saved it.
+        """
+        # Trap: 'save_form' puts a new object in place of the task, runs write into the old one.
+        return self._find_saved() is not self.seen_task
 
     def _add_run_rows(self):
         """
@@ -1285,6 +1301,7 @@ class TaskForm:
         """
         Show that a start goes on, a second click would start the task twice.
         """
+        self.is_starting = pressed_button is not None
         for button in (self.start_button, self.trial_button):
             button.set_enabled(pressed_button is None)
             if button is pressed_button:
@@ -1316,6 +1333,7 @@ class TaskForm:
         if task.new_profiles.browser is BrowserKind.ABS and not self.state.is_abs_available():
             task.new_profiles.browser = self.state.determine_default_browser()
         self.task = task
+        self.seen_task = self._find_saved()
         self.left_out_ids = left_out_ids
         self.awaited_browser = None
         self._sort_profiles()

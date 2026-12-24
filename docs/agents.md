@@ -169,7 +169,7 @@ The first answer is a list with a `run_id` for each profile, the second one the 
 | `failed`, `unclear` | Read `reason` and `GET /api/runs/{run_id}/steps`, then make the prompt more exact |
 | `asking` | `POST /api/runs/{run_id}/answer` with `{"text": "Yes", "number": 1}`, the `number` of the `question`, then wait again |
 | `paused` | The AI needs money or another key: tell the person. After that `POST /api/runs/{run_id}/continue` |
-| `stopped` | Somebody stopped it |
+| `stopped` | Somebody stopped it before its first step. After one it is `unclear` with the `reason` `Stopped` |
 
 - Name the site with its address and say what to write down: *write down the price and the delivery date*.
 - Put what changes into `values`, `values_by_profile` has them for each profile. The same prompt is one task, its next
@@ -254,7 +254,8 @@ Do not:
 - Do not drive one profile with two scripts at the same time.
 
 Good to know: console events have only their text and page errors do not come, a screenshot of the
-full page resizes it for a moment, `page.route` turns the cache off.
+full page resizes it for a moment. A route does not hear of a picture that the page still has in its
+memory, and `headers` in `route.continue_()` change the order of the headers: leave them out.
 
 ## Errors
 

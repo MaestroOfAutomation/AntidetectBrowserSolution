@@ -1,4 +1,5 @@
 import asyncio
+import codecs
 import time
 from base64 import b64encode
 from io import BytesIO
@@ -129,6 +130,8 @@ class ConfigFiles:
         """
         Parse an exported file, refuse one of a newer version.
         """
+        # PowerShell 5.1 and an old Notepad start a file in UTF-8 with '\ufeff'.
+        content = content.removeprefix(codecs.BOM_UTF8)
         try:
             head: FileHead = FileHead.model_validate_json(content)
 

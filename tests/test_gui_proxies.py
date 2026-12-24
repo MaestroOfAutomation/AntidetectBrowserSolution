@@ -196,7 +196,8 @@ async def test_children_of_open_row(state: GuiState, page: ProxiesPage, provider
     row = page.table.rows[0]
     assert toasts == ['Checked 3 profiles: 2 working, 1 failed.']
     assert (row['children_text'], row['renew_count']) == ('3 profiles: 2 working, 1 failed', 1)
-    assert [child.get('ip') for child in row['children']] == ['203.0.113.2', '203.0.113.3', None]
+    ips = [child.get('ip') for child in row['children']]
+    assert (sorted(ips[:2]), ips[2]) == (['203.0.113.2', '203.0.113.3'], None)
     assert row['children'][2]['location_text'].startswith('Failed: ')
     assert row['children'][2]['session_text'] == dead_id
     assert 'secret' not in str(row['children'])
@@ -256,6 +257,63 @@ async def test_stop_keeps_finished_checks(state: GuiState, provider: ProviderPro
     await check
     assert not state.checking_profile_ids
     assert not toasts
+
+
+async def test_second_check_all_does_nothing(state: GuiState, page: ProxiesPage, provider: ProviderProxy, toasts: list[str]):
+    """«Check all» нажали дважды до перерисовки: проверка одна, и её останавливает Stop любой вкладки."""
+    entry = add_proxy(state, f'http://bob:secret@127.0.0.1:{provider.port}', template=TEMPLATE)
+    add_children(state, entry, count=3)
+    page._toggle_children(entry.proxy_id)
+    check = asyncio.create_task(page.child_actions.check_all(entry.proxy_id))
+    await asyncio.sleep(0)
+    await page.child_actions.check_all(entry.proxy_id)
+    page.refresh()
+    assert page.table.rows[0]['is_checking_children']
+    assert len(state.checking_profile_ids) == 3
+    ChildActions(state).stop(entry.proxy_id)
+    await check
+    page.refresh()
+    assert not page.table.rows[0]['is_checking_children']
+    assert not toasts
+
+
+async def test_proxies_added_during_check_are_checked(
+    state: GuiState, page: ProxiesPage, monkeypatch: pytest.MonkeyPatch,
+):
+    """Идёт проверка всех, человек добавил ещё: новые проверяются тут же. Раньше они молча оставались непроверенными."""
+    old, new = [add_proxy(state, f'203.0.113.{number}:8080:bob:secret') for number in (7, 8)]
+    is_answered = asyncio.Event()
+    checked_ids: list[str] = []
+
+    async def check_proxy(proxy_id: str) -> ProxyEntry:
+        if proxy_id == old.proxy_id:
+            await is_answered.wait()
+        checked_ids.append(proxy_id)
+
+        return state.manager.store.get_proxy(proxy_id)
+
+    monkeypatch.setattr(state.manager, 'check_proxy', check_proxy)
+    check = asyncio.create_task(page.check_proxies([old.proxy_id]))
+    await asyncio.sleep(0)
+    await page.check_proxies([old.proxy_id, new.proxy_id])
+    assert checked_ids == [new.proxy_id]
+    page.refresh()
+    assert (page.stop_button.visible, page.stop_button.text) == (True, 'Stop, 1 of 2 checked')
+    is_answered.set()
+    await check
+    page.refresh()
+    assert (checked_ids, page.stop_button.visible) == ([new.proxy_id, old.proxy_id], False)
+
+
+async def test_check_of_one_child_offers_no_stop(state: GuiState, page: ProxiesPage):
+    """Проверяют одного из трёх: «Stop» нечего останавливать, остальных можно проверить тут же."""
+    entry = add_proxy(state, '203.0.113.7:10000-10099:bob:secret')
+    [profile, *_] = add_children(state, entry, count=3)
+    page._toggle_children(entry.proxy_id)
+    state.checking_profile_ids.add(profile.profile_id)
+    page.refresh()
+    row = page.table.rows[0]
+    assert (row['is_checking_children'], row['children_text']) == (False, 'Checking, 1 of 3 profiles left')
 
 
 async def test_search_finds_child(state: GuiState, page: ProxiesPage):
@@ -405,7 +463,7 @@ async def test_failed_creation_keeps_made_ones(
         await wait_for(lambda: len(toasts) == 2)
         [dialog] = [element for element in page.create_button.ancestors() if isinstance(element, ui.dialog)]
         assert not dialog.value
-    assert toasts == ['[Errno 28] No space left on device', 'Created 2 profiles.']
+    assert toasts == ['The disk is full, free some space', 'Created 2 profiles.']
     assert len(state.families.list_profiles(entry.proxy_id)) == 2
 
 

@@ -101,16 +101,13 @@ class ValueBook:
             for value in self.text_by_name.values()
         )
 
-    def has_secret(self, text: str) -> bool:
-        """
-        Check if a text holds a secret value.
-        """
-        return self.hide(text) != text
-
     def hide(self, text: str) -> str:
         """
         Put the names back in place of the secret values, spaces inside a number too.
         """
+        if not text:
+            return text
+
         for name, value in self.text_by_name.items():
             letters: str = value.replace(' ', '')
             if not self.is_secret(name) or len(letters) < 3:

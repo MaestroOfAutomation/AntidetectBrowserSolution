@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from time import monotonic
+from typing import Any
 
 from loguru import logger
 from patchright.async_api import (
@@ -26,9 +27,11 @@ from antidetect.browser import (
 from antidetect.constants import (
     CHROMIUM_MISSING_HINT,
     DEVTOOLS_PORT_FILE,
+    DRIVER_ENDED_HINT,
     IGNORED_TAB_PREFIXES,
     LOCAL_HOSTS,
     NEW_TAB_URL,
+    PROXY_PORTS_REFUSED_BY_CHROME,
     STARTUP_SETTING_SCRIPT,
     STARTUP_SETTING_URL,
     UNKNOWN_TIMEZONE_TEXT,
@@ -39,6 +42,7 @@ from antidetect.display import VirtualDisplay, VirtualDisplayError
 from antidetect.driver import DriverPatcher
 from antidetect.focus import FocusGuard
 from antidetect.geo import GeoLocator, GeoLookupError
+from antidetect.leftovers import finish
 from antidetect.page_world import PageWorldGuard
 from antidetect.relay import RelayError, SocksRelay
 from antidetect.resolver import IPv4Resolver, ResolveError
@@ -114,6 +118,8 @@ class BrowserSession:
         self.pages_by_run_id: dict[str, list[Page]] = {}
         self.left_tabs: list[str] | None = None
         context.on('close', lambda _: self.closed.set())
+        transport: Any = playwright._impl_obj._connection._transport
+        transport.on_error_future.add_done_callback(self._on_driver_death)
 
     @property
     def profile(self) -> Profile:
@@ -128,6 +134,18 @@ class BrowserSession:
         Check whether a browser with windows has none of them open.
         """
         return not self.plan.headless and not self.context.pages
+
+    def _on_driver_death(self, failure: asyncio.Future[None]):
+        """
+        Mark the browser as closed when its driver dies.
+        """
+        # Trap: Chrome quits together with the driver, and patchright emits no 'close' for it.
+        logger.warning(
+            'Driver of the browser died',
+            profile=self.profile.name,
+            error=str(failure.exception()),
+        )
+        self.closed.set()
 
     def list_tabs(self) -> list[str]:
         """
@@ -192,15 +210,17 @@ class Launcher:
         """
         Check if the browser needs the local relay: only abs logs in to a SOCKS5 proxy by itself.
         """
-        if not proxy or not proxy.has_auth:
+        if not proxy:
             return False
 
-        return not self.setup.is_proxy_native(browser, proxy)
+        if proxy.port in PROXY_PORTS_REFUSED_BY_CHROME:
+            return True
+
+        return proxy.has_auth and not self.setup.is_proxy_native(browser, proxy)
 
     async def check_proxied_udp(self, profile: Profile, proxy: Proxy | None) -> bool:
         """
         Check if abs sends WebRTC through the proxy: its SOCKS5 proxy opens a UDP relay.
-        Otherwise WebRTC behind a proxy gathers no candidates and abs shows the exit IP.
         """
         if profile.webrtc is not WebRtcPolicy.PROXY_ONLY:
             return False
@@ -579,6 +599,12 @@ class Launcher:
                 )
                 raise PlaywrightError(sandbox_hint) from error
 
+            library_problem: str | None = (
+                self.setup.find_library_problem(error)
+            )
+            if library_problem:
+                raise BrowserUnavailableError(library_problem) from error
+
             identity_problem: str | None = (
                 self.setup.find_identity_problem(error)
             )
@@ -589,13 +615,13 @@ class Launcher:
 
         except BaseException:
             # Workaround: patchright leaves its node process after a launch that is cancelled.
-            await playwright.stop()
+            await finish(playwright.stop())
             raise
 
         return playwright, context
 
     @staticmethod
-    async def close(session: BrowserSession):
+    async def _close_parts(session: BrowserSession):
         """
         Close the browser, patchright and the relay of a session.
         """
@@ -622,6 +648,13 @@ class Launcher:
 
         if session.display:
             session.display.stop()
+
+    @staticmethod
+    async def close(session: BrowserSession):
+        """
+        Close a session to the end, also when the task that waits for it is cancelled.
+        """
+        await finish(Launcher._close_parts(session))
 
     async def launch(
         self,
@@ -723,11 +756,14 @@ class Launcher:
             if self.setup.is_identity_enabled(plan.profile):
                 PageWorldGuard.attach(context)
 
-        except BaseException:
-            if relay:
-                await relay.stop()
+        except BaseException as error:
             if display:
                 display.stop()
+            if relay:
+                await finish(relay.stop())
+            if self.setup.is_driver_dead(error):
+                raise PlaywrightError(DRIVER_ENDED_HINT) from error
+
             raise
 
         session: BrowserSession = BrowserSession(

@@ -2,6 +2,7 @@ import errno
 import json
 import os
 import re
+import shutil
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, tzinfo
@@ -644,6 +645,15 @@ def test_line_that_is_no_proxy_leads_nowhere(store: Store, tmp_path, url: str):
     assert reloaded.parse_proxy(fixed).host == '203.0.113.7'
 
 
+def test_copied_folder_does_not_hide_profile(store: Store):
+    """Папку профиля скопировали рядом руками, id в ней прежний: список показывает профиль, а не старую копию."""
+    profile = store.save_profile(Profile(name='Shop'))
+    folder = store.determine_profile_path(profile)
+    shutil.copytree(folder, folder.with_name(f'{folder.name} copy'))
+    store.update_profile(profile_id=profile.profile_id, changes={'name': 'Shop DE'})
+    assert [shown.name for shown in open_store(store.data_path).list_profiles()] == ['Shop DE']
+
+
 def test_deleted_proxy_has_entry_for_2_10(store: Store, tmp_path):
     """2.10 не открывается, если прокси профиля нет в файле: там запись с адресом, который не работает."""
     proxy_id = add_proxy(store, 'socks5://203.0.113.5:1080')
@@ -776,6 +786,28 @@ def test_broken_file_set_aside(tmp_path, file_name: str):
     assert broken_store.list_proxies() == []
     assert not (tmp_path / file_name).exists()
     assert len(list(tmp_path.glob(f'{file_name}.broken-*'))) == 1
+
+
+@pytest.mark.parametrize(
+    ('pattern', 'fields'),
+    [
+        ('proxies.json', {'label': 'Shop \ud83d', 'tags': ['berlin']}),
+        ('proxies.json', {'tags': ['Shop \ud83d', 'berlin']}),
+        ('profiles/*/profile.json', {'notes': 'Shop \ud83d'}),
+        ('settings.json', {'abs_path': 'Shop \ud83d'}),
+        ('settings-extra.json', {'start_urls': ['Shop \ud83d']}),
+    ],
+)
+def test_half_of_emoji_in_file_is_replaced(store: Store, tmp_path: Path, pattern: str, fields: dict):
+    """Половина эмодзи, записанная прежней версией, не давала окну открыться: теперь на её месте «?»."""
+    store.save_settings(Settings(start_page=StartPageKind.ADDRESSES, start_urls=['shop.example']))
+    store.save_profile(Profile(name='shop-1', proxy_id=add_proxy(store, 'http://1.2.3.4:8080')))
+    add_to_file(next(tmp_path.glob(pattern)), fields)
+    # Поля из settings-extra.json берутся, только когда settings.json записала 2.10.
+    rewrite_as_2_10(tmp_path)
+    opened = open_store(tmp_path)
+    records = [opened.settings, *opened.list_proxies(), *opened.list_profiles()]
+    assert '"Shop ?"' in ''.join(record.model_dump_json() for record in records)
 
 
 def test_failed_check_keeps_last_location(store: Store):

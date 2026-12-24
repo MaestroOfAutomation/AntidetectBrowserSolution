@@ -45,7 +45,7 @@ class TasksPage:
             on_open=self.open_task,
         )
         self.form: TaskForm = TaskForm(state=state, on_new_list=self._create_list)
-        self.run_view: RunView = RunView(service=self.service, on_say=self._say)
+        self.run_view: RunView = RunView(state=state, on_say=self._say)
         self.trial_offer: TrialOffer = TrialOffer(
             service=self.service,
             on_start=self._start_waiting,
@@ -64,7 +64,7 @@ class TasksPage:
             service=self.service,
             on_open=self.show_run,
         )
-        self.lists: ValueListsView = ValueListsView(self.service)
+        self.lists: ValueListsView = ValueListsView(state)
         self.experience: ExperienceView = ExperienceView(
             service=self.service,
             store=state.manager.store,
@@ -85,7 +85,7 @@ class TasksPage:
         self.task_id: str | None = None
         self.run_id: str | None = None
         self.batch_id: str | None = None
-        self.shown_state: tuple[int, int] | None = None
+        self.shown_state: tuple[int, int, int] | None = None
         self.view_box: ui.element | None = None
         self.status_label: ui.label | None = None
         self.stop_button: ui.button | None = None
@@ -191,9 +191,7 @@ class TasksPage:
         """
         Save the notes that the person has changed.
         """
-        task: AiTask = self.service.task_by_id[task_id]
-        task.notes = event.value or ''
-        self.service.save_task(task)
+        self.service.correct_notes(task_id=task_id, text=event.value or '')
 
     def _add_notes(self, task: AiTask):
         """
@@ -304,27 +302,29 @@ class TasksPage:
             on_confirm=partial(self._delete, task.task_id),
         )
 
-    def _add_delete_menu(self, title: str, on_delete: Callable[[], object]):
+    def _add_task_buttons(
+        self,
+        delete_title: str,
+        on_delete: Callable[[], object],
+    ):
         """
-        Add the button that deletes what is shown, or the whole task.
+        Add the button that shares the task and the menu with its script and what can be deleted.
         """
         task: AiTask = self.service.task_by_id[self.task_id]
-        with Buttons.icon(icon='delete', label='Delete', on_click=None), ui.menu():
-            ui.menu_item(title, on_click=on_delete)
-            ui.menu_item('Delete the task…', on_click=partial(self._ask_delete, task))
-
-    def _add_task_buttons(self):
-        """
-        Add the buttons that share the task and show how a script starts it.
-        """
         Buttons.default('Share…', on_click=self._share)
-        Buttons.icon(
-            icon='code',
-            label='Start from a script',
-            on_click=lambda: self.script_dialog.show(
-                self.service.task_by_id[self.task_id],
-            ),
-        )
+        with Buttons.icon(icon='more_vert', label='More actions'), ui.menu():
+            ui.menu_item(
+                'Start from a script…',
+                on_click=lambda: self.script_dialog.show(
+                    self.service.task_by_id[self.task_id],
+                ),
+            )
+            ui.menu_item(delete_title, on_click=on_delete).classes('bad')
+            delete_item: ui.menu_item = ui.menu_item(
+                'Delete the task…',
+                on_click=partial(self._ask_delete, task),
+            )
+            delete_item.classes('bad')
 
     async def _stop_all(self):
         """
@@ -431,7 +431,6 @@ class TasksPage:
         self.run_select.props('outlined dense options-dense').classes('run-pick')
         PropertySheet.name_control(self.run_select, 'Run')
         self.status_label = ui.label()
-        ui.element('div').classes('space')
 
     def _show_status(self, text: str, look: str):
         """
@@ -497,6 +496,39 @@ class TasksPage:
         elif self.is_form_open:
             self.form.refresh()
 
+    def _is_run_deleted(self) -> bool:
+        """
+        Check if the shown run or all runs of the shown start are gone.
+        """
+        if self.run_id:
+            return self.run_id not in self.service.run_by_id
+
+        return self.batch_id is not None and not self._list_batch()
+
+    def _follow_other_tabs(self):
+        """
+        Show the task again after a change in another tab, a new form when it is gone there.
+        """
+        if not self.task_id or self.form.is_starting:
+            return
+
+        saved: AiTask | None = self.service.task_by_id.get(self.task_id)
+        if not saved:
+            # Trap: 'open_form' saves the form that was open, and the deleted task is back.
+            self.form.task = AiTask()
+            self.open_form(self.form.generate_task())
+            Toast.show('The task was deleted.')
+            return
+
+        if self._is_run_deleted():
+            self.open_task(self.task_id)
+        elif self.is_form_open and self.form.is_outdated():
+            self.open_form(
+                task=saved,
+                left_out_ids=self.form.left_out_ids,
+                past_runs=self.form.places.past_runs,
+            )
+
     def _refresh(self):
         """
         Show what has changed since the last look.
@@ -506,11 +538,16 @@ class TasksPage:
         if self.is_form_open:
             self.form.show_download()
         # '5 min ago' changes without the runs.
-        state: tuple[int, int] = (self.service.version, int(time() // 60))
+        state: tuple[int, int, int] = (
+            self.service.version,
+            self.state.version if self.is_form_open else 0,
+            int(time() // 60),
+        )
         if state == self.shown_state:
             return
 
         self.shown_state = state
+        self._follow_other_tabs()
         self.refresh_tab()
         self.task_list.show(self.task_id)
         if self.is_form_open:
@@ -532,11 +569,14 @@ class TasksPage:
         """
         with ui.element('div').classes('run-bar'):
             self._add_run_select()
-            self.stop_button = Buttons.default('Stop all', on_click=self._stop_all)
-            self.repeat_button = Buttons.default('', on_click=self._repeat_unsuccessful)
-            Buttons.default('Repeat…', on_click=self._open_repeat)
-            self._add_task_buttons()
-            self._add_delete_menu(title='Delete these runs…', on_delete=self._ask_delete_batch)
+            with ui.element('div').classes('run-tools'):
+                self.stop_button = Buttons.default('Stop all', on_click=self._stop_all)
+                self.repeat_button = Buttons.default('', on_click=self._repeat_unsuccessful)
+                Buttons.default('Repeat…', on_click=self._open_repeat)
+                self._add_task_buttons(
+                    delete_title='Delete these runs…',
+                    on_delete=self._ask_delete_batch,
+                )
 
     def _open_batch(self, batch_id: str):
         """
@@ -586,10 +626,13 @@ class TasksPage:
                     on_click=partial(self._open_batch, self.batch_id),
                 )
             self._add_run_select()
-            self.stop_button = Buttons.default('Stop', on_click=self._stop)
-            Buttons.default('Repeat…', on_click=self._open_repeat)
-            self._add_task_buttons()
-            self._add_delete_menu(title='Delete this run', on_delete=self._delete_run)
+            with ui.element('div').classes('run-tools'):
+                self.stop_button = Buttons.default('Stop', on_click=self._stop)
+                Buttons.default('Repeat…', on_click=self._open_repeat)
+                self._add_task_buttons(
+                    delete_title='Delete this run',
+                    on_delete=self._delete_run,
+                )
 
     def _open_run(self, run_id: str):
         """

@@ -11,6 +11,7 @@ from antidetect.constants import CHECK_PROXY
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.manager import ProfileManager
 from antidetect.metal_cache import MetalCache
+from antidetect.relay import SocksRelay
 from antidetect.store import Store
 from antidetect.structures import (
     BrowserKind,
@@ -49,7 +50,7 @@ def manager(tmp_path: Path, host_mac: Callable) -> ProfileManager:
 
 @pytest.fixture(autouse=True)
 def seen_proxies(monkeypatch: pytest.MonkeyPatch, manager: ProfileManager) -> list[str]:
-    """Прокси отвечает из Берлина, список запоминает, кого спросили."""
+    """Прокси отвечает из Берлина и не носит UDP, список запоминает, кого спросили."""
     hosts: list[str] = []
 
     async def check_proxy(proxy) -> ProxyCheck:
@@ -57,7 +58,11 @@ def seen_proxies(monkeypatch: pytest.MonkeyPatch, manager: ProfileManager) -> li
 
         return ProxyCheck(is_ok=True, geo=BERLIN)
 
+    async def check_udp(_) -> bool:
+        return False
+
     monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    monkeypatch.setattr(SocksRelay, 'check_udp', check_udp)
 
     return hosts
 
@@ -213,6 +218,23 @@ async def test_ipv6_exit_is_compared(
     check, _ = await run_check(manager, monkeypatch, changes={}, hosts=[host])
     assert [finding.code for finding in check.findings] == codes
     assert check.seen.webrtc_ips == [host.strip('[]')]
+
+
+@pytest.mark.parametrize(('has_udp', 'webrtc_ips'), [(True, ['198.51.100.7']), (False, [])])
+async def test_webrtc_through_proxy_with_udp(
+    manager: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    has_udp: bool,
+    webrtc_ips: list[str],
+):
+    """У копии нет пути к прокси, и ответ сервера STUN она не увидит: есть ли в прокси UDP, проверка спрашивает у него самого."""
+
+    async def check_udp(_) -> bool:
+        return has_udp
+
+    monkeypatch.setattr(SocksRelay, 'check_udp', check_udp)
+    check, _ = await run_check(manager, monkeypatch, changes={}, hosts=[])
+    assert (check.findings, check.seen.webrtc_ips) == ([], webrtc_ips)
 
 
 async def test_missing_proxy_is_named(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):

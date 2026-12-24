@@ -36,6 +36,7 @@ class FakeChrome:
         self.message_id: int = 0
         self.contexts: dict[tuple[str, str, int], int] = {}
         self.documents: dict[str, int] = {ROOT: 0}
+        self.child_frames: list[dict[str, Any]] = []
         self.filter: CdpFilter = CdpFilter(
             send_to_client=lambda text: self.client.append(json.loads(text)),
             send_to_browser=lambda text: self.browser.append(json.loads(text)),
@@ -43,7 +44,8 @@ class FakeChrome:
 
     def generate_result(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == 'Page.getFrameTree':
-            return {'frameTree': {'frame': {'id': ROOT, 'url': 'about:blank'}}}
+            frame_tree = {'frame': {'id': ROOT, 'url': 'about:blank'}, 'childFrames': self.child_frames}
+            return {'frameTree': frame_tree}
 
         if method == 'Page.createIsolatedWorld':
             key = (params['frameId'], params['worldName'], self.documents.get(params['frameId'], 0))
@@ -445,6 +447,110 @@ def test_worker_context_without_runtime(chrome: FakeChrome):
     assert chrome.list_sent('Runtime.enable') == []
 
 
+CHILD_TREE = {'frame': {'id': CHILD, 'parentId': ROOT, 'loaderId': 'child-1', 'url': 'http://127.0.0.1/frame'}}
+
+
+def test_restored_page_names_its_frames(chrome: FakeChrome):
+    """Страница из bfcache: Chrome называет только её, рамки клиенту называет фильтр, load страницы последний."""
+    chrome.send('Runtime.enable')
+    chrome.child_frames = [CHILD_TREE]
+    chrome.client.clear()
+    chrome.navigate(navigation_type='BackForwardCacheRestore')
+    events = [
+        (message['method'], message['params'].get('frameId') or message['params']['frame']['id'])
+        for message in chrome.client
+        if message['method'].startswith('Page.')
+    ]
+    assert events == [
+        ('Page.frameNavigated', ROOT),
+        ('Page.frameAttached', CHILD),
+        ('Page.frameNavigated', CHILD),
+        *[('Page.lifecycleEvent', CHILD)] * 2,
+        *[('Page.lifecycleEvent', ROOT)] * 2,
+    ]
+    assert ('', CHILD) in chrome.list_worlds()
+
+
+def test_new_frame_of_restored_page_named_once(chrome: FakeChrome):
+    """Скрипт страницы успел добавить рамку до ответа: второй frameAttached роняет Playwright."""
+    chrome.child_frames = [CHILD_TREE]
+    frame = {'id': ROOT, 'loaderId': 'root-2', 'url': 'http://127.0.0.1/'}
+    for method, params in (
+        ('Page.frameNavigated', {'frame': frame, 'type': 'BackForwardCacheRestore'}),
+        ('Page.frameAttached', {'frameId': CHILD, 'parentFrameId': ROOT}),
+    ):
+        chrome.filter.receive_from_browser(json.dumps({'method': method, 'params': params, 'sessionId': SESSION}))
+    chrome.answer()
+    assert len(chrome.list_events('Page.frameAttached')) == 1
+
+
+@pytest.fixture
+async def open_page(chrome: FakeChrome) -> FakeChrome:
+    """Страница, рамки которой Chrome уже назвал клиенту."""
+    chrome.send('Page.setLifecycleEventsEnabled', {'enabled': True})
+    chrome.send('Target.setAutoAttach', {'autoAttach': True, 'waitForDebuggerOnStart': True, 'flatten': True})
+    chrome.client.clear()
+
+    return chrome
+
+
+def attach_frame(chrome: FakeChrome, target_type: str = 'iframe'):
+    target = {'targetId': CHILD, 'type': target_type, 'parentFrameId': ROOT, 'url': 'https://ads.example/'}
+    chrome.emit('Target.attachedToTarget', {'sessionId': WORKER_SESSION, 'targetInfo': target})
+
+
+async def test_foreign_frame_waits_for_its_page(open_page: FakeChrome):
+    """Рамку чужого сайта из bfcache Chrome называет раньше страницы, и клиент терял её с рамками прошлой."""
+    attach_frame(open_page)
+    assert open_page.client == []
+    open_page.navigate(navigation_type='BackForwardCacheRestore')
+    assert [message['method'] for message in open_page.client] == [
+        'Page.frameNavigated',
+        'Page.frameAttached',
+        'Target.attachedToTarget',
+        'Page.lifecycleEvent',
+        'Page.lifecycleEvent',
+    ]
+
+
+@pytest.mark.parametrize('kind', ['new frame', 'worker', 'first attach', 'no page events'])
+async def test_other_target_named_at_once(chrome: FakeChrome, open_page: FakeChrome, kind: str):
+    """Ждать нечего: рамка новая, это воркер, клиент только подключился или страница ему не нужна."""
+    session = chrome.filter.session_by_id[SESSION]
+    session.has_first_targets = kind != 'first attach'
+    session.has_lifecycle = kind != 'no page events'
+    if kind == 'new frame':
+        chrome.emit('Page.frameAttached', {'frameId': CHILD, 'parentFrameId': ROOT})
+    attach_frame(chrome, target_type='worker' if kind == 'worker' else 'iframe')
+    assert chrome.client[-1]['method'] == 'Target.attachedToTarget'
+
+
+async def test_waiting_frame_named_once(open_page: FakeChrome, monkeypatch: pytest.MonkeyPatch):
+    """Пока рамка чужого сайта ждала, её вернули на свой: frameAttached уже был, второй роняет Playwright."""
+    monkeypatch.setattr(cdp_filter, 'CDP_TARGET_LIMIT_S', 0.05)
+    attach_frame(open_page)
+    open_page.emit('Page.frameAttached', {'frameId': CHILD, 'parentFrameId': ROOT})
+    await asyncio.sleep(0.1)
+    assert [message['method'] for message in open_page.client] == ['Page.frameAttached', 'Target.attachedToTarget']
+
+
+async def test_foreign_frame_waits_no_longer_than_limit(open_page: FakeChrome, monkeypatch: pytest.MonkeyPatch):
+    """Страница не пришла: клиент всё равно узнаёт о рамке."""
+    monkeypatch.setattr(cdp_filter, 'CDP_TARGET_LIMIT_S', 0.05)
+    attach_frame(open_page)
+    await asyncio.sleep(0.1)
+    assert len(open_page.list_events('Target.attachedToTarget')) == 1
+
+
+async def test_gone_frame_is_never_named(open_page: FakeChrome, monkeypatch: pytest.MonkeyPatch):
+    """Рамка исчезла, пока ждала: клиент не слышит ни о её начале, ни о конце."""
+    monkeypatch.setattr(cdp_filter, 'CDP_TARGET_LIMIT_S', 0.05)
+    attach_frame(open_page)
+    open_page.emit('Target.detachedFromTarget', {'sessionId': WORKER_SESSION, 'targetId': CHILD})
+    await asyncio.sleep(0.1)
+    assert open_page.client == []
+
+
 async def test_dialog_answered_at_human_pace(chrome: FakeChrome, monkeypatch: pytest.MonkeyPatch):
     """Ответ клиента на confirm() ждёт столько, сколько человек читает."""
     monkeypatch.setattr(cdp_filter, 'DIALOG_ANSWER_MIN_S', 0.05)
@@ -456,11 +562,27 @@ async def test_dialog_answered_at_human_pace(chrome: FakeChrome, monkeypatch: py
     assert chrome.list_sent('Page.handleJavaScriptDialog') == [{'accept': True}]
 
 
+@pytest.mark.parametrize(('url', 'reason', 'method'), [
+    ('https://shop.example/favicon.ico', 'Aborted', 'Fetch.continueRequest'),
+    ('https://shop.example/favicon.ico', 'Failed', 'Fetch.failRequest'),
+    ('https://shop.example/tracker.js', 'Aborted', 'Fetch.failRequest'),
+])
+def test_icon_of_site_is_loaded(chrome: FakeChrome, url: str, reason: str, method: str):
+    """Playwright с route сам обрывает /favicon.ico словом Aborted, и сайт не видел запроса значка."""
+    chrome.emit('Fetch.requestPaused', {'requestId': 'interception-job-1.0', 'request': {'url': url}})
+    message_id = chrome.send('Fetch.failRequest', {'requestId': 'interception-job-1.0', 'errorReason': reason})
+    assert [message['method'] for message in chrome.browser] == [method]
+    assert chrome.find_answer(message_id)['result'] == {}
+
+
 @pytest.mark.parametrize('command', [
     {'id': 1, 'method': 'Page.captureScreenshot', 'params': {'format': 'png'}, 'sessionId': SESSION},
     {'id': 2, 'method': 'Browser.getVersion'},
     {'id': 3, 'method': 'Runtime.addBinding', 'params': {}, 'sessionId': SESSION},
     {'id': 4, 'method': 'Runtime.enable', 'params': {}, 'sessionId': 'closed'},
+    {'id': 5, 'method': 'Page.createIsolatedWorld', 'params': None, 'sessionId': SESSION},
+    {'id': 6, 'method': 'Runtime.callFunctionOn', 'params': {'functionDeclaration': 'f', 'arguments': [5]}, 'sessionId': SESSION},
+    {'id': 7, 'method': 'Runtime.evaluate', 'params': {'expression': '1', 'uniqueContextId': 'abc'}, 'sessionId': SESSION},
 ])
 def test_other_commands_pass(chrome: FakeChrome, command: dict[str, Any]):
     """Остальное идёт в Chrome как есть, и об ошибке в команде тоже говорит он."""

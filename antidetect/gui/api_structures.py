@@ -23,6 +23,7 @@ from antidetect.structures import (
     HeadlessMode,
     ProfileFields,
     ProfileStatus,
+    RequestBody,
     WebRtcPolicy,
     WindowSize,
 )
@@ -210,12 +211,10 @@ class UpdateProfileRequest(ProfileFields):
     )
 
 
-class CloneProfileRequest(BaseModel):
+class CloneProfileRequest(RequestBody):
     """
     Body of POST /api/profiles/{reference}/clone.
     """
-    model_config = ConfigDict(extra='forbid')
-
     name: ProfileName | None = Field(
         default=None,
         description='Name of the copy. Without it the app numbers the old name: shop-1 2.',
@@ -316,12 +315,12 @@ class ProfileSummary(BaseModel):
     browser: BrowserKind
     tags: list[str] = Field(examples=[['shop']])
     os: FingerprintPlatform | None = Field(
-        description='OS that sites see on abs. Null: the OS of the computer.',
+        description='OS that sites see on ABS. Null: the OS of the computer.',
         examples=['windows'],
     )
     device: str | None = Field(
         description=(
-            'Device of abs. Null: the one that the seed draws, or the real PC for Windows on '
+            'Device of ABS. Null: the one that the seed draws, or the real PC for Windows on '
             'Windows.'
         ),
         examples=['windows-rtx-3060'],
@@ -427,7 +426,7 @@ class ProfileIdentity(BaseModel):
     """
     fingerprint: dict[str, JsonValue] = Field(
         description=(
-            'Identity keys of abs without its tables of fonts. Empty for Chrome and Chromium: they '
+            'Identity keys of ABS without its tables of fonts. Empty for Chrome and Chromium: they '
             'show the computer.'
         ),
         examples=[
@@ -459,7 +458,7 @@ class ProfileIdentity(BaseModel):
 
 class DeviceSummary(BaseModel):
     """
-    Device that a profile of abs can show.
+    Device that a profile of ABS can show.
     """
     name: str = Field(
         description='Value of the device field of a profile.',
@@ -493,7 +492,7 @@ class ExtensionSummary(BaseModel):
         examples=['pmpfpnafgoajehacekmnpibboiphcaml'],
     )
     manifest_version: int = Field(
-        description='Google Chrome and Chromium do not load 2, abs does.',
+        description='Google Chrome and Chromium do not load 2, ABS does.',
         examples=[3],
     )
     permissions: list[str] = Field(
@@ -525,7 +524,7 @@ class BrowserInfo(BaseModel):
     )
     problem: str | None = Field(
         description='What to do when the browser is not ready.',
-        examples=['abs is not downloaded: get it in Settings or run antidetect abs install'],
+        examples=['ABS is not downloaded: get it in Settings or run antidetect abs install'],
     )
 
 
@@ -538,7 +537,7 @@ class AppInfo(BaseModel):
     default_browser: BrowserKind = Field(
         description=(
             'Browser of a new profile without browser, os, device and seed: the one picked in '
-            'Settings, else abs if it is installed, else Google Chrome or Chromium.'
+            'Settings, else ABS if it is installed, else Google Chrome or Chromium.'
         ),
     )
 
@@ -603,12 +602,10 @@ class ProxySummary(BaseModel):
     created_at: datetime = Field(examples=['2026-12-22T10:00:00Z'])
 
 
-class AddProxiesRequest(BaseModel):
+class AddProxiesRequest(RequestBody):
     """
     Body of POST /api/proxies.
     """
-    model_config = ConfigDict(extra='forbid')
-
     proxies: list[str] = Field(
         min_length=1,
         description=(
@@ -650,12 +647,10 @@ class AddedProxies(BaseModel):
     bad_lines: list[BadLine] = Field(description='Given lines that are not a proxy.')
 
 
-class UpdateProxyRequest(BaseModel):
+class UpdateProxyRequest(RequestBody):
     """
     Body of PATCH /api/proxies/{proxy_id}, a missing field stays as it is.
     """
-    model_config = ConfigDict(extra='forbid')
-
     proxy: str | None = Field(
         default=None,
         description='New address in any form.',
@@ -679,12 +674,10 @@ class UpdateProxyRequest(BaseModel):
     )
 
 
-class CheckProxiesRequest(BaseModel):
+class CheckProxiesRequest(RequestBody):
     """
     Body of POST /api/proxies/check.
     """
-    model_config = ConfigDict(extra='forbid')
-
     proxy_ids: list[str] | None = Field(
         default=None,
         description='Proxies to check. Null or no body: all of them.',

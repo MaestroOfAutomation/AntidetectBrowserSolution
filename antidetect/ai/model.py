@@ -62,6 +62,7 @@ class ModelClient:
         self.key: str = key
         self.model: str = model
         self.can_see: bool = True
+        self.has_temperature: bool = True
         self.is_thinking_forced: bool = False
         self.timeout_s: float = 90.0
         self.connect_timeout_s: float = 15.0
@@ -307,7 +308,11 @@ class ModelClient:
             return ''
 
         message: dict[str, Any] = choices[0].get('message') or {}
-        answer: str = (message.get('content') or '').strip()
+        content: str | list[dict[str, Any]] | None = message.get('content')
+        # The API of Mistral: [{"type": "thinking", …}, {"type": "text", "text": "ok"}].
+        if isinstance(content, list):
+            content = ''.join(part.get('text', '') for part in content)
+        answer: str = (content or '').strip()
         if answer:
             return answer
 
@@ -330,6 +335,12 @@ class ModelClient:
         reason: str = failure.reason
         if picture and re.search(NO_PICTURES_PATTERN, reason, re.IGNORECASE):
             self.can_see = False
+            return True
+
+        # OpenAI o3: "Unsupported value: 'temperature' does not support 0 with this model".
+        is_temperature_refused: bool = 'temperature' in reason.casefold()
+        if self.has_temperature and is_temperature_refused:
+            self.has_temperature = False
             return True
 
         if not self.is_thinking_forced and 'reasoning' in reason.casefold():
@@ -357,7 +368,13 @@ class ModelClient:
             pause_s=failure.pause_s,
         )
 
-    async def ask(self, prompt: str, text: str, picture: bytes | None = None) -> ModelReply:
+    async def ask(
+        self,
+        prompt: str,
+        text: str,
+        picture: bytes | None = None,
+        temperature: float | None = None,
+    ) -> ModelReply:
         """
         Ask the model, again after a pause when its provider is busy.
         """
@@ -366,9 +383,14 @@ class ModelClient:
         while True:
             if not self.can_see:
                 picture = None
-            status, payload, asked_pause_s = await self._post(
-                self._generate_body(prompt=prompt, text=text, picture=picture),
+            body: dict[str, Any] = self._generate_body(
+                prompt=prompt,
+                text=text,
+                picture=picture,
             )
+            if temperature is not None and self.has_temperature:
+                body['temperature'] = temperature
+            status, payload, asked_pause_s = await self._post(body)
             if isinstance(payload, dict):
                 cost: float | None = self._parse_cost(payload)
                 if cost is not None:

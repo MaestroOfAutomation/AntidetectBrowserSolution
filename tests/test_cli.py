@@ -4,8 +4,10 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from loguru import logger
@@ -20,7 +22,7 @@ from antidetect.manager import ProfileManager
 from antidetect.structures import AbsBuild, GoogleParts
 from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
 
-# Команда start, у которой браузер подменён, а через 0,1 с после запуска или во время него приходит SIGTERM.
+# Команда start, у которой браузер подменён, а после запуска или во время него приходит SIGTERM.
 START_WITH_SIGTERM = """
 import asyncio, os, signal, sys
 from types import SimpleNamespace
@@ -29,10 +31,11 @@ from antidetect.manager import ProfileManager
 
 
 async def start(self, **_):
-    asyncio.get_running_loop().call_later(0.1, os.kill, os.getpid(), signal.SIGTERM)
+    asyncio.get_running_loop().call_later(float(sys.argv[3]), os.kill, os.getpid(), signal.SIGTERM)
     await asyncio.sleep(float(sys.argv[2]))
     plan = SimpleNamespace(timezone=None, headless=True)
-    return SimpleNamespace(closed=asyncio.Event(), proxy_check=None, cdp_url=None, plan=plan)
+    cdp_url = 'http://127.0.0.1:9222'
+    return SimpleNamespace(closed=asyncio.Event(), proxy_check=None, cdp_url=cdp_url, plan=plan)
 
 
 async def stop(self, profile_id):
@@ -103,6 +106,33 @@ def test_created_profile_takes_default_browser(monkeypatch: pytest.MonkeyPatch, 
         assert f' {browser} ' in run_cli(monkeypatch, tmp_path / browser, 'list')
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='в Windows chmod не закрывает папку от записи')
+def test_closed_data_folder_explained(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture):
+    """
+    `docker compose up` на Linux создаёт docker-data от root, а приложение в образе работает от
+    пользователя 1000. Вместо строк Python команда говорит, как отдать ему папку.
+    """
+    data_path = tmp_path / 'docker-data'
+    data_path.mkdir(mode=0o500)
+    with pytest.raises(SystemExit, match='1'):
+        run_cli(monkeypatch, data_path, 'list')
+    error = capsys.readouterr().err
+    assert error.startswith('error: The data folder does not open')
+    assert str(data_path) in error
+    assert 'sudo chown 1000 docker-data' in error
+
+
+def test_full_disk_has_no_advice_about_owner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture,
+):
+    """Диск полный: команда называет причину, а совет сменить хозяина папки тут не помог бы."""
+    full_disk = Mock(side_effect=OSError(28, 'No space left on device'))
+    monkeypatch.setattr('antidetect.cli.ProfileManager', full_disk)
+    with pytest.raises(SystemExit, match='1'):
+        run_cli(monkeypatch, tmp_path, 'list')
+    assert capsys.readouterr().err == 'error: [Errno 28] No space left on device\n'
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='os.kill ends the process at once on Windows')
 @pytest.mark.parametrize(
     ('shell', 'start_s', 'is_closed'),
@@ -119,13 +149,27 @@ def test_start_closes_browser_on_sigterm(
     """docker stop шлёт SIGTERM: команда закрывает браузер, как по Ctrl+C, и запуск на полпути тоже обрывает."""
     run_cli(monkeypatch, tmp_path, 'create', 'Shop')
     process = subprocess.run(
-        [*shell, sys.executable, '-c', START_WITH_SIGTERM, str(tmp_path), str(start_s)],
+        [*shell, sys.executable, '-c', START_WITH_SIGTERM, str(tmp_path), str(start_s), '0.1'],
         capture_output=True,
         text=True,
         timeout=20,
     )
     assert ('browser closed' in process.stdout) is is_closed, process.stderr
     assert (process.returncode, 'Traceback' in process.stderr) == (130, False)
+
+
+def test_script_reads_address_of_running_browser(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Адрес CDP приходит в трубу сразу, пока браузер открыт, а не когда он закроется."""
+    run_cli(monkeypatch, tmp_path, 'create', 'Shop')
+    command = [sys.executable, '-c', START_WITH_SIGTERM, str(tmp_path), '0', '60']
+    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as process:
+        killer = threading.Timer(15.0, process.kill)
+        killer.start()
+        lines = [process.stdout.readline() for _ in range(2)]
+        killer.cancel()
+        process.kill()
+
+    assert lines[1] == 'CDP: http://127.0.0.1:9222\n'
 
 
 def test_proxies_add_reads_file_not_stdin(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

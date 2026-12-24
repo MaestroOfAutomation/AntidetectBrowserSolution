@@ -100,6 +100,7 @@ class TalkKind(StrEnum):
     VALUES = 'values'
     NAMES = 'names'
     STEP = 'step'
+    PHOTO = 'photo'
     VERDICT = 'verdict'
     NOTES = 'notes'
 
@@ -116,6 +117,7 @@ class ActionKind(StrEnum):
     PRESS = 'press'
     SCROLL = 'scroll'
     FIND = 'find'
+    LOOK = 'look'
     WAIT = 'wait'
     BACK = 'back'
     TAB = 'tab'
@@ -274,6 +276,16 @@ class MouseTrail:
     is_over: bool = False
 
 
+class WheelPlace(NamedTuple):
+    """
+    Place of the window where the wheel moves a box of this height.
+    """
+    x: float
+    y: float
+    height: float
+    can_move: bool
+
+
 class ClickPoint(NamedTuple):
     """
     Place of the window where a click reaches a control, on the control itself or on its layer.
@@ -426,6 +438,9 @@ class ValueSource(StoredModel):
         """
         Read the password of 3.1.0: {"length": 14, "has_symbols": false}.
         """
+        if not isinstance(raw_source, dict):
+            return raw_source
+
         if 'length' in raw_source and 'max_length' not in raw_source:
             raw_source = raw_source | {'max_length': raw_source['length']}
         if raw_source.get('has_symbols') is False and 'symbols' not in raw_source:
@@ -486,6 +501,15 @@ class RentedNumber(StoredModel):
     price: float
     is_open: bool = True
     has_message: bool = False
+    # A run of 5.0 has numbers without 'expires'.
+    expires: datetime | None = None
+
+    @property
+    def is_expired(self) -> bool:
+        """
+        Check if the time of the number is over or not known.
+        """
+        return not self.expires or self.expires <= utc_now()
 
 
 class TalkEntry(BaseModel):
@@ -531,6 +555,38 @@ class VerdictAnswer(BaseModel):
         )
 
 
+class PhotoDetail(BaseModel):
+    """
+    Thing that a photo has to show: {"detail": "round case", "shown": "four corners", "fits": "no"}.
+    """
+    detail: Words = ''
+    shown: Words = ''
+    kind: Words = ''
+    fits: Annotated[bool | None, BeforeValidator(_parse_mark)] = None
+
+    @property
+    def mark(self) -> str:
+        """
+        Return if a photo shows the detail in one word: 'yes', 'no', 'not seen'.
+        """
+        if self.fits:
+            return 'yes'
+
+        # A part that is nowhere: {"shown": "no levers are visible", "kind": null, "fits": "no"}.
+        is_other_kind: bool = self.fits is False and bool(self.kind)
+
+        return 'no' if is_other_kind else 'not seen'
+
+
+class PhotoAnswer(BaseModel):
+    """
+    Answer of the model that looks at one photo in full size: {"details": [...]}.
+    """
+    details: Annotated[list[PhotoDetail], BeforeValidator(_drop_words)] = Field(
+        min_length=1,
+    )
+
+
 class LearnedNotes(BaseModel):
     """
     Answer of the model that writes notes: {"task": "...", "sites": {"shop.example": "..."}}.
@@ -560,6 +616,8 @@ class RunEntry(StoredModel):
     seen: str = ''
     is_recalled: bool = False
     picture: str | None = None
+    # What a step has looked closer at: '004-closer.jpg'.
+    close_up: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -652,7 +710,8 @@ class PathTurn(StoredModel):
     """
     page_key: str
     actions: list[PathAction]
-    # The site showed what the task asks to write down: only the model can read it again.
+    # The site showed what the task asks to write down, or a photo decided: only the model can read
+    # it again.
     has_found: bool = False
 
 
@@ -662,6 +721,7 @@ class TaskPath(StoredModel):
     """
     run_id: str = ''
     prompt: str = ''
+    rules_hash: str = ''
     hash_by_name: dict[str, str] = Field(default_factory=dict)
     turns: list[PathTurn] = Field(default_factory=list)
     failure_count: int = 0
@@ -673,6 +733,8 @@ class ResultNames(StoredModel):
     """
     prompt: str = ''
     names: list[str] = Field(default_factory=list)
+    # Marks of the thing to find that only a photo shows: 'round steel case'. None before 5.1.
+    looks: list[str] | None = None
 
 
 class StartPlan(StoredModel):
@@ -738,8 +800,8 @@ class StartPlan(StoredModel):
         """
         Return the first time of the plan after a moment, by the clock of the computer.
         """
-        delay_min: float = random.uniform(0, self.max_delay_min)
-        delay: timedelta = timedelta(minutes=delay_min)
+        max_delay: timedelta = timedelta(minutes=self.max_delay_min)
+        delay_share: float = random.random()
         clock_times: list[time] = self.clock_times
         if self.interval_min:
             clock_times = [self.first_time]
@@ -747,15 +809,24 @@ class StartPlan(StoredModel):
                 clock_times.append(time())
             if self.is_open(after):
                 after += timedelta(minutes=self.interval_min)
-                if self.is_open(after + delay):
-                    return after + delay
+                delayed_at: datetime = after + max_delay * delay_share
+                if self.is_open(delayed_at):
+                    return delayed_at
 
         next_at: datetime | None = self._find_clock_time(
             after=after,
             clock_times=clock_times,
         )
+        if not next_at:
+            return None
 
-        return next_at + delay if next_at else None
+        # Trap: of '09:00, 10:00' and up to 120 minutes later a start at 10:20 skips the second.
+        later_at: datetime = self._find_clock_time(
+            after=next_at,
+            clock_times=clock_times,
+        )
+
+        return next_at + min(max_delay, later_at - next_at) * delay_share
 
 
 class PlannedStart(StoredModel):

@@ -1,3 +1,4 @@
+import json
 import re
 import secrets
 import zoneinfo
@@ -31,7 +32,7 @@ class BrowserKind(StrEnum):
 
 class FingerprintPlatform(StrEnum):
     """
-    Operating system that the identity of abs claims.
+    Operating system that the identity of ABS claims.
     """
     WINDOWS = 'windows'
     MACOS = 'macos'
@@ -40,7 +41,7 @@ class FingerprintPlatform(StrEnum):
 
 class DevicePreset(NamedTuple):
     """
-    Device that the identity of abs claims in place of this computer.
+    Device that the identity of ABS claims in place of this computer.
     """
     name: str
     label: str
@@ -123,6 +124,15 @@ class WindowsVoices(NamedTuple):
     lang: str
     language: str
     names: list[str]
+
+
+class PageScreen(NamedTuple):
+    """
+    Size of a page in CSS pixels and the pixels of the screen in one of them.
+    """
+    width: float
+    height: float
+    pixel_ratio: float
 
 
 class MediaNames(NamedTuple):
@@ -257,6 +267,16 @@ def utc_now() -> datetime:
     Return the current time in UTC.
     """
     return datetime.now(UTC)
+
+
+def replace_half_emoji(record: JsonValue) -> JsonValue:
+    """
+    Replace half of an emoji in every text of a record: 'Shop \\ud83d' -> 'Shop ?'.
+    """
+    # Trap: json.loads() takes '"\ud83d"', no page of the window and no file in UTF-8 takes it.
+    clean_text: bytes = json.dumps(record, ensure_ascii=False).encode(errors='replace')
+
+    return json.loads(clean_text)
 
 
 def parse_language(text: str) -> str | None:
@@ -583,7 +603,16 @@ class StickyStatus(BaseModel):
     )
 
 
-class StickyUpdate(BaseModel):
+class RequestBody(BaseModel):
+    """
+    Body of a request to the local API.
+    """
+    # Workaround: pydantic looks into a text only with a limit, and lets '"\\ud83d"' in: half of an
+    # emoji. A window with it answers 500.
+    model_config = ConfigDict(extra='forbid', str_min_length=0)
+
+
+class StickyUpdate(RequestBody):
     """
     Body of PATCH /api/profiles/{reference}/sticky, a missing field stays as it is.
     """
@@ -648,7 +677,7 @@ class Profile(StoredModel):
     seed: int = Field(default_factory=generate_seed)
     fingerprint_platform: FingerprintPlatform | None = None
     device: str | None = None
-    device_table: int = 4
+    device_table: int = 5
     fingerprint_config: dict[str, JsonValue] = Field(default_factory=dict)
     window_width: int | None = None
     window_height: int | None = None
@@ -918,7 +947,10 @@ class SeenDevice(BaseModel):
         examples=[['de-DE', 'de', 'en-US', 'en']],
     )
     webrtc_ips: list[str] | None = Field(
-        description='IP addresses in WebRTC. Null: no proxy, or WebRTC goes past it.',
+        description=(
+            'IP addresses in WebRTC. Empty: a page gets none. '
+            'Null: no proxy, or WebRTC goes past it.'
+        ),
         examples=[['203.0.113.7']],
     )
 
@@ -966,12 +998,10 @@ class WindowSize(BaseModel):
     height: int = Field(ge=200, le=10000, examples=[900])
 
 
-class ProfileFields(BaseModel):
+class ProfileFields(RequestBody):
     """
     Settings of a profile that a program gives, a missing one stays as it is.
     """
-    model_config = ConfigDict(extra='forbid')
-
     proxy: str | None = Field(
         default=None,
         description=(
@@ -991,14 +1021,14 @@ class ProfileFields(BaseModel):
         default=None,
         description=(
             'Browser of the profile. Without it os, device, seed and fingerprint_config choose '
-            'abs, and any other new profile gets default_browser of GET /api/info.'
+            'ABS, and any other new profile gets default_browser of GET /api/info.'
         ),
         examples=['abs'],
     )
     os: FingerprintPlatform | None = Field(
         default=None,
         description=(
-            'OS that sites see, abs only. Another OS than that of the computer gets a device '
+            'OS that sites see, ABS only. Another OS than that of the computer gets a device '
             'drawn from the seed. Null: the OS of the computer.'
         ),
         examples=['windows'],
@@ -1006,7 +1036,7 @@ class ProfileFields(BaseModel):
     device: str | None = Field(
         default=None,
         description=(
-            'Name of a device from GET /api/devices, abs only. Null: the one that the seed draws. '
+            'Name of a device from GET /api/devices, ABS only. Null: the one that the seed draws. '
             '"host" shows the real Mac on a Mac.'
         ),
         examples=['windows-rtx-3060'],
@@ -1016,14 +1046,14 @@ class ProfileFields(BaseModel):
         ge=1,
         le=2**32 - 1,
         description=(
-            'Number that the device and the noise of canvas and WebGL come from, abs only. A new '
+            'Number that the device and the noise of canvas and WebGL come from, ABS only. A new '
             'profile without it draws a device that no other profile shows.'
         ),
         examples=[1234567],
     )
     fingerprint_config: dict[str, JsonValue] | None = Field(
         default=None,
-        description='Own identity keys of abs, they win over the device. {} takes them away.',
+        description='Own identity keys of ABS, they win over the device. {} takes them away.',
         examples=[{'device_memory': 16}],
     )
     timezone: str | None = Field(
@@ -1526,6 +1556,7 @@ class LaunchPlan(NamedTuple):
     proxy: Proxy | None
     browser_proxy: str | None
     timezone: str | None
+    display_language: str | None
     languages: list[str]
     geolocation: tuple[float, float] | None
     webrtc_ip: str | None
@@ -1536,7 +1567,7 @@ class LaunchPlan(NamedTuple):
     extension_paths: list[str]
     exit_ip: str | None = None
     exit_country: str | None = None
-    proxied_udp: bool = False
+    proxied_udp: bool | None = None
     real_focus: bool = False
     is_first_start: bool = False
     # abs itself says '159.0.8154.113', without the number of its build.
@@ -1544,6 +1575,49 @@ class LaunchPlan(NamedTuple):
     headless_display: HeadlessDisplay | None = None
     host_display: HostDisplay | None = None
     client_hints: ClientHints | None = None
+
+
+class KeyboardTable(BaseModel):
+    """
+    Keyboard layout of `keyboard_layouts.json`, one row for each level of its keys.
+
+    A combining mark in a row is a dead key: `dead` has its own sign and the letters of the mark.
+    """
+    rows: list[str]
+    dead: dict[str, str] = {}
+    keycodes: dict[str, int] = {}
+
+
+class KeyStroke(NamedTuple):
+    """
+    Key of a layout with its modifiers: 'KeyZ', KEY_SHIFT, 'Y' and 89 on a German one.
+    """
+    code: str
+    level: int
+    char: str
+    keycode: int
+
+
+@dataclass
+class PlannedKey:
+    """
+    Key of a plan of myuri, a character or a name: 'a', 'é', 'Enter'.
+    """
+    key: str
+    at_ms: float
+    hold_ms: float
+
+
+class ModifierKey(NamedTuple):
+    """
+    Modifier key as Chrome names it, with the modifiers that only its own events have.
+    """
+    key: str
+    code: str
+    keycode: int
+    location: int
+    down_modifiers: int = 0
+    up_modifiers: int = 0
 
 
 class UpdatePlan(TypedDict):

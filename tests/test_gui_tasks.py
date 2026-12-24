@@ -5,11 +5,12 @@ import sys
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from nicegui import ui
+from nicegui import Client, ui
 from nicegui.testing import User, UserInteraction, user_simulation
 from patchright._impl._errors import TargetClosedError
 
@@ -49,15 +50,18 @@ from antidetect.ai.structures import (
 from antidetect.ai.value_book import ValueBook
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import HEADLESS_TRACE_WARNING
-from antidetect.gui.ai_settings import AiSettings, SourceDialog
+from antidetect.gui.ai_settings import AiSettings, ModelField, SourceDialog
 from antidetect.gui.app import GuiShell
 from antidetect.gui.constants import (
     AFTER_RUN_HINT,
     CARD_WARNING,
+    FOLLOW_STEPS_SCRIPT,
+    LIST_FILE_HINT,
     NUMBER_LIMIT_ROWS,
     TASK_EXAMPLES,
     TRIAL_FAILED_TEXT,
 )
+from antidetect.gui.experience import ExperienceView
 from antidetect.gui.number_panel import NumberPanel
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.state import GuiState
@@ -168,17 +172,30 @@ def save_run(state: GuiState, status: RunStatus, **changes) -> AiRun:
     return run
 
 
-def open_browser(state: GuiState, run_id: str | None = None, tabs: tuple[str, ...] = ()) -> SimpleNamespace:
-    """Открытый браузер профиля p1: чей он и какие вкладки в нём открыл человек."""
+def open_browser(
+    state: GuiState,
+    run_id: str | None = None,
+    tabs: tuple[str, ...] = (),
+    is_headless: bool = False,
+) -> SimpleNamespace:
+    """Открытый браузер профиля p1: чей он, есть ли у него окно и какие вкладки в нём открыл человек."""
     session = SimpleNamespace(
         profile=state.manager.store.get_profile('p1'),
         run_id=run_id,
         list_tabs=lambda: [*tabs],
+        plan=SimpleNamespace(display_language=None, languages=[], headless=is_headless),
         context=None,
     )
     state.manager.determine_state('p1').session = session
 
     return session
+
+
+def find_area(user: User, name: str) -> ui.textarea:
+    """Многострочное поле по имени, которое говорит программа чтения с экрана."""
+    [area] = [area for area in user.find(ui.textarea).elements if area.props.get('aria-label') == name]
+
+    return area
 
 
 def find_icon(user: User, label: str) -> ui.button:
@@ -199,12 +216,27 @@ def test_history_survives_a_restart(state: GuiState):
 
 @pytest.mark.parametrize('file_name', ['ai/t1/task.json', 'ai/t1/r1/run.json'])
 def test_file_cut_inside_letter_is_left_out(tmp_path: Path, file_name: str):
-    """Питание пропало во время записи, файл кончился половиной русской буквы: приложение запускается без этой записи."""
+    """
+    Питание пропало во время записи, файл кончился половиной русской буквы: приложение запускается без этой записи.
+
+    Молча задача не пропадает: окно назовёт её файл.
+    """
     path = tmp_path / file_name
     path.parent.mkdir(parents=True)
     path.write_bytes('{"prompt": "Войди'.encode()[:-1])
     service = AiService(ProfileManager(tmp_path))
     assert (service.task_by_id, service.run_by_id, service.lost_runs) == ({}, {}, [])
+    assert service.manager.store.broken_paths == {path}
+
+
+@pytest.mark.parametrize('file_name', ['ai/t1/task.json', 'ai/t1/r1/run.json'])
+def test_file_with_wrong_value_is_left_out(tmp_path: Path, file_name: str):
+    """Файл правили руками или его записала версия новее этой: приложение запускается без этой записи."""
+    path = tmp_path / file_name
+    path.parent.mkdir(parents=True)
+    path.write_text('{"source_by_name": {"email": "typed"}}', encoding='utf-8')
+    service = AiService(ProfileManager(tmp_path))
+    assert (service.task_by_id, service.run_by_id) == ({}, {})
 
 
 def test_talk_cut_inside_letter_opens(state: GuiState):
@@ -431,7 +463,7 @@ async def test_code_without_a_number(state: GuiState):
         await user.should_see('I type it')
         with user:
             page.form.values._pick_kind('code of the letter', SimpleNamespace(value='code'))
-        await user.should_see('Choose «5sim number» for the phone number too.')
+        await user.should_see('Choose “5sim number” for the phone number too.')
 
 
 async def test_new_service_keeps_the_country(state: GuiState, shop: SimpleNamespace):
@@ -484,6 +516,22 @@ async def test_key_of_5sim_shows_its_money(state, shop, balance: float, error: s
             await settings_page.sim_account._set_key(SimpleNamespace(value=' other-key '))
         await user.should_see(text)
     assert state.manager.store.settings.five_sim_key == 'other-key'
+
+
+async def test_empty_limit_keeps_money(state: GuiState):
+    """Поле «Ask me after» очистили или вписали минус: прежняя сумма остаётся, и пустое поле показывает её снова."""
+    store = state.manager.store
+    store.save_settings(store.settings.model_copy(update={'ai_max_cost_usd': 5.0}))
+    settings_page = AiSettings(state)
+    async with user_simulation(settings_page.render) as user:
+        await user.open('/')
+        for value in (-5, None):
+            settings_page.limit_input.set_value(value)
+            assert store.settings.ai_max_cost_usd == 5.0
+        UserInteraction(user=user, elements={settings_page.limit_input}, target=None).trigger('blur')
+        assert settings_page.limit_input.value == 5.0
+        settings_page.limit_input.set_value(7)
+    assert store.settings.ai_max_cost_usd == 7.0
 
 
 @pytest.mark.parametrize(('balance', 'text'), [
@@ -553,6 +601,7 @@ async def test_results_are_filtered_and_opened(state: GuiState):
     run = save_run(state, status=RunStatus.DONE)
     run.verdict = Verdict.SUCCESS
     run.result_by_name = {'order': 'FB-1'}
+    run.numbers = [RentedNumber(order_id=1, phone='+491510000', product='amazon', country='germany', price=0.48, is_open=False)]
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
@@ -569,6 +618,23 @@ async def test_results_are_filtered_and_opened(state: GuiState):
         with user:
             page.run_view._pick_view('details')
         await user.should_see('Answers of the AI')
+        await user.should_see('germany, amazon, $0.48: cancelled, money returned')
+
+
+async def test_many_results_come_in_pages(state: GuiState):
+    """Строк больше сотни: таблица делит их на страницы. Все разом браузер рисует секундами, и окно теряет связь с приложением."""
+    run = save_run(state, status=RunStatus.DONE)
+    for index in range(119):
+        state.ai.run_by_id[f'r{index}'] = run.model_copy(update={'run_id': f'r{index}'})
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._open_tab('results')
+            table = page.results.table
+            assert (len(table.rows), table.pagination['rowsPerPage'], 'hide-pagination' in table.props) == (120, 100, False)
+            page.results.filter.segments._pick('asking')
+            assert 'hide-pagination' in table.props
 
 
 @pytest.mark.parametrize('view', ['steps', 'details'])
@@ -591,6 +657,27 @@ async def test_files_of_run_are_listed(state: GuiState, monkeypatch: pytest.Monk
         await user.should_see('report.pdf\norders {password}.csv')
         user.find('Open the folder').click()
     open_folder.assert_called_once_with(state.ai.get_files_folder(run))
+
+
+async def test_folder_opens_only_on_this_computer(state: GuiState):
+    """Окно открыто с другого компьютера или из Docker: кнопок «Open the folder» нет, открывать папку там нечем."""
+    connect(state)
+    state.is_local = False
+    state.ai.lists.save(list_name='emails', lines=['ann@mail.example'])
+    run = save_run(state, status=RunStatus.DONE, verdict=Verdict.SUCCESS, files=['report.pdf'])
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.show_run(run)
+        await user.should_see('report.pdf')
+        await user.should_not_see('Open the folder')
+        for list_name in (None, 'emails'):
+            with user:
+                page._open_tab('lists')
+                page.lists.open_list(list_name)
+            await user.should_not_see('Open the folder')
+            await user.should_not_see(LIST_FILE_HINT)
 
 
 async def test_results_add_up_money(state: GuiState):
@@ -851,6 +938,30 @@ async def test_passwords_are_shown_as_dots(state: GuiState):
         await user.should_not_see('Sofa-2')
 
 
+async def test_new_step_leaves_reader_in_place(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Каждый шаг уводил вниз того, кто отлистал к прежним. Теперь вниз идёт только страница, стоявшая в конце."""
+    connect(state)
+    run, other_run = [save_run(state, status=RunStatus.RUNNING) for _ in range(2)]
+    page = TasksPage(state)
+    codes: list[str] = []
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        monkeypatch.setattr(Client, 'run_javascript', lambda self, code, **options: codes.append(code))
+        with user:
+            page.show_run(run)
+            follow = FOLLOW_STEPS_SCRIPT.replace('BOX_ID', str(page.run_view.lines_box.id))
+            codes.clear()
+            run.entries.append(RunEntry(kind=EntryKind.STEP, text='click button "Next"', outcome='ok'))
+            page.run_view.show(run)
+            assert codes == [follow]
+            page.run_view._pick_view('steps')
+            assert 'scrollTo' in codes[-1]
+            assert codes[-1] != follow
+            page.run_view.show(other_run)
+            assert 'scrollTo' in codes[-1]
+            assert codes[-1] != follow
+
+
 async def test_outcome_is_marked_by_person(state: GuiState):
     """«Mark as…» предлагает другие итоги. Отмеченный успехом прогон успешен сразу, и путь к цели остаётся."""
     connect(state)
@@ -892,7 +1003,7 @@ async def test_way_is_kept_without_notes(state: GuiState):
     agent = SimpleNamespace(
         judge=judge,
         learn=AsyncMock(side_effect=ModelError('openrouter.ai does not answer')),
-        path=PathBook(path=TaskPath(), prompt='x', book=ValueBook({})),
+        path=PathBook(path=TaskPath(), prompt='x', rules='', book=ValueBook({})),
         is_led=False,
     )
     with pytest.raises(ModelError):
@@ -987,6 +1098,68 @@ async def test_new_list_keeps_the_one_of_its_name(state: GuiState):
     assert state.ai.lists.list_names() == ['Emails']
 
 
+async def test_list_changed_in_another_tab(state: GuiState):
+    """Список открыт в двух вкладках: строка, удалённая в первой, пропадает и во второй, а с ним самим вторая его закрывает."""
+    state.ai.lists.save('emails', ['ann@mail.example', 'bob@mail.example'])
+    first, second = TasksPage(state), TasksPage(state)
+
+    def render():
+        for page in (first, second):
+            page.render()
+            page._open_tab('lists')
+            page.lists.open_list('emails')
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        with user:
+            second._refresh()
+            first.lists._delete_line('ann@mail.example')
+            second._refresh()
+            assert second.lists.count_label.text == '1 left, the top one goes first'
+            first.lists._delete('emails')
+            second._refresh()
+    assert second.lists.list_name is None
+
+
+async def test_rules_changed_in_another_tab(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Правила из первой вкладки видны во второй, и буква там их не стирает. Не записались на диск: текст остаётся в поле."""
+    first, second = TasksPage(state), TasksPage(state)
+
+    def render():
+        for page in (first, second):
+            page.render()
+            page._open_tab('experience')
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        with user:
+            second._refresh()
+            first.experience.rules_input.set_value('Never subscribe')
+            second._refresh()
+            assert second.experience.rules_input.value == 'Never subscribe'
+            monkeypatch.setattr(state.manager.store, 'save_settings', Mock(side_effect=OSError(28, 'No space')))
+            second.experience.rules_input.set_value('Never subscribe or buy')
+            state.ai.mark_changed()
+            second._refresh()
+            assert second.experience.rules_input.value == 'Never subscribe or buy'
+
+
+async def test_long_paste_keeps_window_alive(state: GuiState):
+    """К списку из 20 тысяч строк добавили ещё 20 тысяч: это доли секунды, а не десять секунд, когда окно и скрипты ждут."""
+    state.ai.lists.save('emails', [f'old-{index}@mail.example' for index in range(20_000)])
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._open_tab('lists')
+            page.lists.open_list('emails')
+            started_at = monotonic()
+            pasted = '\n'.join(f'new-{index}@mail.example' for index in range(20_000))
+            page.lists._add_lines(ui.textarea(value=pasted))
+        assert monotonic() - started_at < 3.0
+    assert len(state.ai.lists.read('emails')) == 40_000
+
+
 async def test_list_in_foreign_letters_is_explained(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Список из Windows на Маке: вкладка не падает, говорит, что сделать, и файл не трогает, а запуск не начинается."""
     monkeypatch.setattr('locale.getencoding', lambda: 'utf-8')
@@ -1040,6 +1213,23 @@ async def test_form_follows_profiles_page(state: GuiState):
     assert page.form.task.profile_ids == ['p1']
 
 
+async def test_form_follows_profile_deleted_elsewhere(state: GuiState):
+    """Профиль удалили в другой вкладке, форма задачи открыта: она сама убирает его, и её переключатели работают."""
+    connect(state)
+    state.manager.store.save_profile(Profile(profile_id='p2', name='bob'))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(make_task(profile_ids=['p1', 'p2'], is_headless=True))
+            page._refresh()
+            state.manager.store.delete_profile('p2')
+            state.mark_changed()
+            page._refresh()
+            assert page.form.task.profile_ids == ['p1']
+            page.form._show_window()
+
+
 async def test_profiles_stand_by_their_names(state: GuiState):
     """Поля значений, список и метки идут по именам с числами, а не в порядке создания или щелчков."""
     connect(state)
@@ -1078,6 +1268,93 @@ async def test_draft_stays_in_the_list(state: GuiState):
             page._save_form()
     saved = AiService(state.manager).task_by_id[task.task_id]
     assert (saved.prompt, saved.notes) == ('Buy bread and milk', 'The shop closes at 8')
+
+
+async def test_form_follows_another_tab(state: GuiState):
+    """Задача открыта в двух вкладках: правка первой видна во второй, и следующая правка второй её не стирает."""
+    connect(state)
+    task = make_task(prompt='Buy bread')
+    state.ai.save_task(task)
+    first, second = TasksPage(state), TasksPage(state)
+
+    def render():
+        for page in (first, second):
+            page.render()
+            page.open_form(task)
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        with user:
+            first.form.prompt_input.set_value('Buy milk')
+            first._refresh()
+            second._refresh()
+            assert second.form.prompt_input.value == 'Buy milk'
+            second.form.task.name = 'Shopping'
+            second._refresh()
+            first._refresh()
+    saved = state.ai.task_by_id[task.task_id]
+    assert (saved.prompt, saved.name) == ('Buy milk', 'Shopping')
+    assert (first.form.task.prompt, first.form.task.name) == ('Buy milk', 'Shopping')
+
+
+async def test_form_stays_while_runs_work(state: GuiState):
+    """Прогон дописал в задачу свой опыт: открытая форма не рисуется заново, курсор остаётся в поле."""
+    connect(state)
+    task = make_task(prompt='Buy bread')
+    state.ai.save_task(task)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+            prompt_input = page.form.prompt_input
+            task.notes = 'The shop closes at 8'
+            state.ai.save_task(task)
+            page._refresh()
+        assert page.form.prompt_input is prompt_input
+
+
+@pytest.mark.parametrize('has_runs', [False, True])
+async def test_task_deleted_in_another_tab(state: GuiState, has_runs: bool):
+    """Задачу удалили в другой вкладке: здесь вместо её формы или прогонов новая задача, и удалённая не записывается снова."""
+    connect(state)
+    if has_runs:
+        task_id = save_run(state, status=RunStatus.DONE).task_id
+    else:
+        task_id = make_task().task_id
+        state.ai.save_task(make_task(task_id=task_id))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task(task_id)
+            assert page.is_form_open is not has_runs
+            page._refresh()
+            await state.ai.delete_task(task_id)
+            page._refresh()
+        await user.should_see('The task was deleted.')
+        assert (page.is_form_open, page.task_id, page.form.task.prompt) == (True, None, '')
+    assert not state.ai.task_by_id
+
+
+async def test_run_deleted_in_another_tab(state: GuiState):
+    """Прогон удалили в другой вкладке: здесь вместо пустой страницы прогон перед ним, а без него форма задачи."""
+    connect(state)
+    runs = [save_run(state, status=RunStatus.DONE, batch_id=batch_id) for batch_id in ('b1', 'b2')]
+    task_id = runs[0].task_id
+    runs[1].task_id = task_id
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task(task_id)
+            assert page.run_id == runs[1].run_id
+            await state.ai.delete_run(runs[1])
+            page._refresh()
+            assert page.run_id == runs[0].run_id
+            await state.ai.delete_run(runs[0])
+            page._refresh()
+        assert (page.is_form_open, page.task_id) == (True, task_id)
 
 
 async def test_runs_of_one_start_are_seen_together(state: GuiState):
@@ -1211,7 +1488,7 @@ def test_rented_number_names_profile(state: GuiState, has_message: bool):
     assert state.manager.store.get_profile('p1').name == run.profile_name
 
 
-@pytest.mark.parametrize('error', ['', 'GitHub has no build of abs'])
+@pytest.mark.parametrize('error', ['', 'GitHub has no build of ABS'])
 async def test_start_downloads_browser(state: GuiState, monkeypatch: pytest.MonkeyPatch, error: str):
     """abs ещё не скачан: Start качает его сам, показывает ход и начинает, а без него профилей не создаёт."""
     connect(state)
@@ -1227,21 +1504,21 @@ async def test_start_downloads_browser(state: GuiState, monkeypatch: pytest.Monk
     monkeypatch.setattr(GuiState, 'install_latest_abs', download)
     monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: True)
     monkeypatch.setattr(GuiState, 'can_download', lambda self, browser: True)
-    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: '' if loaded_browsers else 'abs is not downloaded')
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: '' if loaded_browsers else 'ABS is not downloaded')
     monkeypatch.setattr(state.ai, '_work', AsyncMock())
     state.ai.save_task(make_task(prompt='', uses_new_profiles=True, new_profiles=NewProfiles(browser=BrowserKind.ABS)))
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        user.find('Download abs, then start').click()
+        user.find('Download ABS, then start').click()
         await user.should_see('Write what to do first')
         assert not state.download_by_browser
         user.find(kind=ui.textarea).type('Log in')
-        user.find('Download abs, then start').click()
-        await user.should_see('Downloading abs')
+        user.find('Download ABS, then start').click()
+        await user.should_see('Downloading ABS')
         download_end.set()
         if error:
-            await user.should_see(f'abs did not download: {error}')
+            await user.should_see(f'ABS did not download: {error}')
             assert list(state.manager.store.profile_by_id) == ['p1']
         else:
             await wait_until(lambda: page.run_id, 'прогон не открылся')
@@ -1480,6 +1757,25 @@ async def test_run_closes_only_its_own_browser(state: GuiState, monkeypatch, is_
     assert stop.await_count == (not is_opened_by_person)
 
 
+async def test_full_disk_closes_browser(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Диск кончился посреди прогона, записать его некуда: браузер без окна всё равно закрывается, его никто не видит."""
+    async def work(run: AiRun, **_):
+        open_browser(state, run_id=run.run_id, is_headless=True)
+        full_disk = Mock(side_effect=OSError(28, 'No space left on device'))
+        monkeypatch.setattr(state.manager.store, 'write_atomic', full_disk)
+        raise ActionError('no page')
+
+    connect(state)
+    stop = AsyncMock()
+    monkeypatch.setattr(state.ai, '_work', work)
+    monkeypatch.setattr(state.manager, 'stop', stop)
+    [run] = await state.ai.start(make_task(prompt='Log in', is_headless=True))
+    job = state.ai.job_by_run_id[run.run_id]
+    await asyncio.wait([job])
+    assert isinstance(job.exception(), OSError)
+    stop.assert_awaited_once_with('p1')
+
+
 async def test_refused_run_is_stopped(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """После «No» на вопрос о деньгах прогон остановлен человеком, а не упал сам."""
     connect(state)
@@ -1507,7 +1803,7 @@ async def test_second_click_on_stop_changes_nothing(
     async def work(run: AiRun, slot: RunSlot, is_continued: bool):
         worked_ids.append(run.profile_id)
         if run.profile_id == 'p1':
-            open_browser(state, run_id=run.run_id)
+            open_browser(state, run_id=run.run_id, is_headless=True)
         await asyncio.sleep(60.0)
 
     async def close_browser(profile_id: str):
@@ -1572,8 +1868,8 @@ def test_browser_after_the_run(state: GuiState, headless: bool, after_run: After
     """Окна не копятся: удачный прогон закрывает своё, неудачный оставляет посмотреть."""
     run = save_run(state, status=RunStatus.DONE)
     run.verdict = verdict
-    run.is_headless, run.after_run = headless, after_run
-    open_browser(state, run_id=run.run_id)
+    run.after_run = after_run
+    open_browser(state, run_id=run.run_id, is_headless=headless)
     assert state.ai._is_browser_closed(run) is is_closed
 
 
@@ -1586,8 +1882,8 @@ def test_browser_after_the_run(state: GuiState, headless: bool, after_run: After
 def test_browser_with_tab_of_person_stays(state: GuiState, headless: bool, tabs: tuple[str, ...], is_closed: bool):
     """Прогон закрыл бы за собой окно, но человек открыл в нём почту: оно остаётся открытым."""
     run = save_run(state, status=RunStatus.DONE)
-    run.is_headless, run.after_run = headless, AfterRun.CLOSE
-    open_browser(state, run_id=run.run_id, tabs=tabs)
+    run.after_run = AfterRun.CLOSE
+    open_browser(state, run_id=run.run_id, tabs=tabs, is_headless=headless)
     assert state.ai._is_browser_closed(run) is is_closed
 
 
@@ -1610,10 +1906,24 @@ async def test_window_of_a_run_does_not_follow_the_task(state: GuiState, monkeyp
     monkeypatch.setattr(state.ai, '_work', AsyncMock())
     run = (await state.ai.start(make_task(is_headless=True, after_run=AfterRun.KEEP)))[0]
     state.ai.task_by_id[run.task_id].is_headless = False
-    open_browser(state, run_id=run.run_id)
+    open_browser(state, run_id=run.run_id, is_headless=True)
     assert run.is_headless
     assert state.ai._is_browser_closed(run)
     await state.ai.stop(run)
+
+
+async def test_open_window_outlives_new_setting(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Прогон оставил окно, человек открыл в нём почту, выключил в задаче окна и продолжил прогон: почта не закрывается."""
+    connect(state)
+    monkeypatch.setattr(state.ai, '_work', AsyncMock())
+    stop_browser = AsyncMock()
+    monkeypatch.setattr(state.manager, 'stop', stop_browser)
+    run = save_run(state, status=RunStatus.DONE)
+    open_browser(state, run_id=run.run_id, tabs=('https://mail.example/',))
+    state.ai.task_by_id[run.task_id].is_headless = True
+    state.ai.say(run=run, text='Go on', source_id='s1', model='dear')
+    await state.ai.job_by_run_id[run.run_id]
+    stop_browser.assert_not_awaited()
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='у папок Windows нет таких прав')
@@ -1648,6 +1958,32 @@ async def test_runs_of_one_task_are_compared_by_columns(state: GuiState):
             state.ai.task_by_id.pop(first.task_id)
             page.results.refresh()
         assert page.results.task_id == ''
+
+
+async def test_late_error_of_other_ai_is_dropped(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Прежний AI ответил ошибкой, когда выбран уже другой: под моделями нового её нет."""
+    slow = AiSource(name='Slow', url='http://127.0.0.1:1/v1')
+    is_answered = asyncio.Event()
+
+    async def fetch_models(source: AiSource) -> list:
+        if source is slow:
+            await is_answered.wait()
+            raise ModelError('Slow does not answer')
+
+        return []
+
+    monkeypatch.setattr(state.ai, 'fetch_models', fetch_models)
+    model_field = ModelField(service=state.ai, on_pick=print)
+    async with user_simulation(model_field.render) as user:
+        await user.open('/')
+        with user:
+            model_field.source = slow
+            loading = asyncio.create_task(model_field.load())
+            await asyncio.sleep(0.01)
+            await model_field.show(AiSource(name='Quick', url='http://127.0.0.1:2/v1'), model='m')
+            is_answered.set()
+            await loading
+        assert model_field.problem_label.text == ''
 
 
 async def test_key_does_not_go_to_a_changed_address(state: GuiState):
@@ -1918,6 +2254,63 @@ async def test_notes_of_person_win(state: GuiState, is_early: bool):
     assert state.ai.sites.find_text('bank.example') == 'Asks for a code'
 
 
+@pytest.mark.parametrize(('text', 'is_kept'), [('The code comes in a minute\n', True), ('It comes by email', False), ('', False)])
+async def test_corrected_notes_forget_way(state: GuiState, text: str, is_kept: bool):
+    """Человек поправил или стёр заметки задачи: путь, найденный без них, забыт. Перевод строки в конце не правка."""
+    run = save_run(state, status=RunStatus.DONE)
+    task = state.ai.task_by_id[run.task_id]
+    task.path = TaskPath(run_id=run.run_id)
+    state.ai.save_task(task)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+        user.find('What the AI remembers').click()
+        with user:
+            find_area(user, 'What the AI remembers').set_value(text)
+    saved = AiService(state.manager).task_by_id[run.task_id]
+    assert (saved.notes.strip(), bool(saved.path.run_id)) == (text.strip(), is_kept)
+
+
+@pytest.mark.parametrize('is_deleted', [False, True])
+async def test_corrected_site_notes_forget_ways(state: GuiState, is_deleted: bool):
+    """Заметки о сайте поправлены или удалены: путь забывают задачи, которые его называют или на нём были."""
+    named, visited, other = [
+        make_task(prompt=prompt, path=TaskPath(run_id='r0'))
+        for prompt in ('Buy bread on www.Shop.example', 'Buy bread', 'Read the news on news.example')
+    ]
+    for task in (named, visited, other):
+        state.ai.save_task(task)
+    save_run(state, status=RunStatus.DONE, task_id=visited.task_id, hosts=['shop.example'])
+    state.ai.sites.save(host='shop.example', text='Slow')
+    view = ExperienceView(service=state.ai, store=state.manager.store)
+    async with user_simulation(view.render) as user:
+        await user.open('/')
+        with user:
+            find_area(user, 'Notes about shop.example').set_value('Slow ')
+        assert named.path.run_id == visited.path.run_id == 'r0'
+        if is_deleted:
+            UserInteraction(user=user, elements={find_icon(user, 'Forget shop.example')}, target=None).click()
+        else:
+            with user:
+                find_area(user, 'Notes about shop.example').set_value('Slow, but never reload')
+    saved = AiService(state.manager)
+    assert saved.sites.find_text('shop.example') == ('' if is_deleted else 'Slow, but never reload')
+    assert [saved.task_by_id[task.task_id].path.run_id for task in (named, visited, other)] == ['', '', 'r0']
+
+
+@pytest.mark.parametrize(('start_shift_s', 'is_kept'), [(-1.0, False), (1.0, True)])
+def test_run_during_correction_keeps_no_way(state: GuiState, start_shift_s: float, is_kept: bool):
+    """Заметки поправлены, пока прогон работал: его путь о них не знает. Прогон, начатый после правки, свой путь запоминает."""
+    run = save_run(state, status=RunStatus.DONE, verdict=Verdict.SUCCESS)
+    agent = SimpleNamespace(path=PathBook(path=TaskPath(), prompt='x', rules='', book=ValueBook({})), is_led=False)
+    agent.path.started_at += start_shift_s
+    state.ai.correct_notes(task_id=run.task_id, text='Never pay')
+    state.ai._keep_path(run=run, agent=agent, is_new=True)
+    assert bool(state.ai.task_by_id[run.task_id].path.run_id) is is_kept
+
+
 async def test_rewritten_task_learns_nothing(state: GuiState):
     """Пока прогон работал, задачу переписали: его путь и заметки ей чужие, а о сайте он узнал полезное."""
     run = save_run(state, status=RunStatus.DONE)
@@ -1931,7 +2324,7 @@ async def test_rewritten_task_learns_nothing(state: GuiState):
     agent = SimpleNamespace(
         judge=judge,
         learn=AsyncMock(return_value=LearnedNotes(task='Pay at once', sites={'shop.example': 'Slow'})),
-        path=PathBook(path=TaskPath(), prompt='x', book=ValueBook({})),
+        path=PathBook(path=TaskPath(), prompt='x', rules='', book=ValueBook({})),
         is_led=False,
     )
     run.hosts = ['shop.example']

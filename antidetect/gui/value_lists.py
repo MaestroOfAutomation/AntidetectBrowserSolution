@@ -5,6 +5,7 @@ from nicegui import ui
 from antidetect.ai.service import AiService
 from antidetect.ai.value_lists import ValueListError, ValueLists
 from antidetect.gui.constants import LIST_FILE_HINT, LIST_PLACEHOLDER, LIST_TEXT, SHOWN_LINE_COUNT
+from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, ConfirmDialog, FolderOpener, PropertySheet, Toast
 
 
@@ -13,9 +14,10 @@ class ValueListsView:
     Text files with emails and other values that runs take line by line.
     """
 
-    def __init__(self, service: AiService):
-        self.service: AiService = service
-        self.lists: ValueLists = service.lists
+    def __init__(self, state: GuiState):
+        self.state: GuiState = state
+        self.service: AiService = state.ai
+        self.lists: ValueLists = state.ai.lists
         self.list_name: str | None = None
         self.shown_state: tuple[object, ...] = ()
         self.names_box: ui.element | None = None
@@ -33,7 +35,12 @@ class ValueListsView:
             for line in (text_input.value or '').splitlines()
             if line.strip()
         ]
-        fresh: list[str] = [line for line in dict.fromkeys(pasted) if line not in set(lines)]
+        known_lines: set[str] = set(lines)
+        fresh: list[str] = [
+            line
+            for line in dict.fromkeys(pasted)
+            if line not in known_lines
+        ]
         try:
             self.lists.save(list_name=self.list_name, lines=[*lines, *fresh])
 
@@ -41,6 +48,7 @@ class ValueListsView:
             Toast.error(str(error))
             return
 
+        self.service.mark_changed()
         text_input.set_value('')
         repeated: str = f', {len(pasted) - len(fresh)} repeated' if len(pasted) > len(fresh) else ''
         Toast.show(f'{len(fresh)} added{repeated}.')
@@ -55,6 +63,7 @@ class ValueListsView:
             list_name=self.list_name,
             lines=[other for other in lines if other != line],
         )
+        self.service.mark_changed()
         self.refresh()
 
     def _delete(self, list_name: str):
@@ -62,6 +71,7 @@ class ValueListsView:
         Delete a list.
         """
         self.lists.delete(list_name)
+        self.service.mark_changed()
         self.open_list(None)
 
     def _ask_delete(self):
@@ -90,6 +100,7 @@ class ValueListsView:
             return
 
         dialog.close()
+        self.service.mark_changed()
         self.open_list(found_name or list_name)
 
     def show_new(self):
@@ -154,6 +165,10 @@ class ValueListsView:
             list_name: len(self.lists.read(list_name))
             for list_name in self.lists.list_names()
         }
+        if self.list_name and not self.lists.find_name(self.list_name):
+            self.open_list(None)
+            return
+
         lines: list[str] = []
         problem: str | None = None
         if self.list_name:
@@ -186,7 +201,8 @@ class ValueListsView:
                 with ui.element('div').classes('sheet-line'):
                     Buttons.primary('New list…', on_click=self.show_new, icon='add')
                     self._add_folder_button()
-                ui.label(LIST_FILE_HINT).classes('hint')
+                if self.state.is_local:
+                    ui.label(LIST_FILE_HINT).classes('hint')
             else:
                 with ui.element('div').classes('sheet-line'):
                     PropertySheet.add_title(list_name)
@@ -205,12 +221,13 @@ class ValueListsView:
 
     def _add_folder_button(self):
         """
-        Add the button that shows the files of the lists.
+        Add the button that shows the files of the lists on this computer.
         """
-        Buttons.default(
-            'Open the folder',
-            on_click=partial(FolderOpener.open_folder, self.lists.folder),
-        )
+        if self.state.is_local:
+            Buttons.default(
+                'Open the folder',
+                on_click=partial(FolderOpener.open_folder, self.lists.folder),
+            )
 
     def render(self):
         """

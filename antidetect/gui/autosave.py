@@ -3,6 +3,7 @@ from time import monotonic
 
 from loguru import logger
 
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.structures import FormValues
 from antidetect.store import (
     DuplicateNameError,
@@ -100,7 +101,7 @@ class Autosave:
 
         except SAVE_ERRORS as error:
             logger.warning('Change not saved', error=str(error))
-            self.error = str(error)
+            self.error = Formatter.save_error(error)
             self.due_at = monotonic() + self.retry_interval_s
             return
 
@@ -144,7 +145,7 @@ class Autosave:
             self.write(old_values)
 
         except SAVE_ERRORS as error:
-            self.error = str(error)
+            self.error = Formatter.save_error(error)
             return
 
         self.error = ''

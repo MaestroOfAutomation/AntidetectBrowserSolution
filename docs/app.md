@@ -85,19 +85,20 @@ A switch in Settings → Behaviour turns it off.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-profiles-dark.png">
-  <img alt="The table of profiles with their tags, location, browser and last start" src="screenshots/gui-profiles-light.png">
+  <img alt="The table of profiles with their tags, location and last start" src="screenshots/gui-profiles-light.png">
 </picture>
 </p>
 
 - A profile has its own cookies, logins, visited pages, tabs, proxy, time zone, language, geolocation and
-  WebRTC policy, and on abs its own device. Time zone, language and geolocation follow the exit IP
-  unless you set them.
+  WebRTC policy, and on ABS its own device. Time zone, language and geolocation follow the exit IP
+  unless you set them. A new profile has the languages that Chrome itself starts with in the country of the IP:
+  `ja, en-US, en` in Japan, `es-419, es` in Mexico, `en-GB, en-US, en` in Australia.
 - Many sites keep a login in a cookie that Chrome deletes at its next start. Profiles keep it, with the
   open tabs.
-- A new profile starts on abs where it has a build. Google Chrome and Chromium are one click away, for
+- A new profile starts on ABS where it has a build. Google Chrome and Chromium are one click away, for
   one profile or for all new ones in Settings.
 - Every change saves itself. When a running browser has to start again for it, the editor offers
-  **Restart**. A profile that runs on an older abs than the installed one offers **Restart to update**
+  **Restart**. A profile that runs on an older ABS than the installed one offers **Restart to update**
   in its row.
 - The bar of selected profiles has **Start**, **Stop**, **Proxy…** and **Tag…**, and under **More**
   **Start without a window**, **New fingerprint…**, **Reset browser data…** and **Delete…**.
@@ -210,13 +211,14 @@ checked ones load in this profile. **Add extension…** takes a `.zip`, a `.crx`
 - An extension keeps its id, so its settings and logins stay in the profile. A `.crx` has the id of the
   Chrome Web Store, one from a `.zip` gets an id of its own. Add a newer file and choose **Replace**: the
   id and the data stay.
-- abs loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
+- ABS loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
 - A site can notice an extension that changes its pages, and one that it sees in two profiles links them.
   Load an extension only where you need it. **Settings → Folders** shows which profiles load each one and
   deletes it.
 - In Google Chrome and Chromium an extension with the `proxy` permission can switch the proxy off, and one
-  with `privacy` can open WebRTC past it: both show your real IP. The app warns about them. abs lets an
-  extension do neither.
+  with `privacy` can open WebRTC past it: both show your real IP. Calls and other WebRTC in the own pages of any
+  extension go past the proxy too, as Chrome limits only sites. The app warns about all three. ABS lets an
+  extension do none of this.
 
 ### Profiles with the same device
 
@@ -240,7 +242,7 @@ seen its old device. Google Chrome and Chromium always show this computer.
 
 ### Start without a window
 
-On abs, and on Linux in Google Chrome and Chromium too, a profile can run without a window: **Start without a
+On ABS, and on Linux in Google Chrome and Chromium too, a profile can run without a window: **Start without a
 window** in its menu, or under **More** for all selected ones. **Stop** closes it as usual, a restart keeps it
 without a window.
 
@@ -251,7 +253,7 @@ without a window.
 </picture>
 </p>
 
-A profile of abs shows sites one screen with a window and without. For a profile that shows another Mac the first
+A profile of ABS shows sites one screen with a window and without. For a profile that shows another Mac the first
 start chooses it: the screen of this computer in a window, the screen of that Mac without one. **New
 fingerprint…** and **Reset browser data…** let the next start choose again. A window with the screen of that Mac
 is never larger than it, only full screen fills your monitor. Google Chrome and Chromium get a screen of their
@@ -327,7 +329,7 @@ tasks of our tests cost $0.001 to $0.01 a run with small models.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-task-dark.png">
-  <img alt="A task for four profiles: its text, the city for each profile, the AI, the model and how many run at once" src="screenshots/gui-ai-task-light.png">
+  <img alt="The three steps of a task: the AI with its model, the text with the value {city}, and the four profiles that do it" src="screenshots/gui-ai-task-light.png">
 </picture>
 </p>
 
@@ -409,7 +411,7 @@ the left shows the next start.
 
 ### Start from a script
 
-The button **Start from a script** `</>` above the runs of a task shows the code that starts it, for Python and curl. A
+**Start from a script…** in the menu above the runs of a task shows the code that starts it, for Python and curl. A
 script can also give a task of its own, wait for the result and answer the questions:
 [Python library](library.md#ai-tasks), [API](api.md#let-an-ai-do-a-task). The app has to be open, and such runs show up
 in it as all others do. A script never changes the profiles, the values and the schedule of a task that you have made.
@@ -428,6 +430,10 @@ exit IP, the model and the cost, and **AI talk** every question to the AI with i
 from a letter, a captcha, a choice that costs money, and before a payment, unless the task itself says to pay. Type
 the answer below, Enter sends it. After the end the same field takes what to do next, in the same browser if it is
 still open. A file that a site gives stays in the folder of the run: **Open the folder** under the steps shows it.
+
+A task that finds a thing by its look, "my stolen bike: blue frame, flat handlebar", is decided by photos. The AI looks
+closer at the photo of each ad before it writes to somebody, and the step shows this photo with what the AI saw on it.
+It can still miss a mark that only a small photo shows, and a photo with several bikes can mislead it.
 
 The orange line on a screenshot is the way of the mouse, a ring is a click, and the arrow is where the mouse stands. In
 the window of a profile an orange dot moves with the mouse of the AI. Sites do not see it.
@@ -449,7 +455,7 @@ time that is left and **Stop all**.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-board-dark.png">
-  <img alt="Six runs of one task side by side with their last pages. New York asks which colour to take, as green is sold out. The others are a success" src="screenshots/gui-ai-board-light.png">
+  <img alt="Six runs of one task side by side with their last pages. New York asks which colour to take, as lavender is sold out. Madrid still works, the others are a success" src="screenshots/gui-ai-board-light.png">
 </picture>
 </p>
 
@@ -499,9 +505,9 @@ the fields and the format. Passwords in the file are in plain text.
 
 After a success the app remembers the way. The next run of the task follows it without the AI as long as the
 pages are the same, which is faster and cheaper, and asks the AI where they are not. It forgets the way when one of
-its steps no longer works, or after three failures in a row. The AI also writes short notes
-about the task and about each site. **Experience** shows the notes of sites, and you can correct or delete them.
-**Rules for all tasks** there go into every task, such as *Never subscribe to newsletters*.
+its steps no longer works, when you change the rules for all tasks or the notes of the AI, or after three failures in a
+row. The AI writes short notes about the task and about each site. **Experience** shows the notes of sites, and you can
+correct or delete them. **Rules for all tasks** there go into every task, such as *Never subscribe to newsletters*.
 
 ### Share an automation
 
@@ -542,7 +548,8 @@ into the panel or into **Settings → Phone numbers**.
 The app rents the number when the AI types it into the site, and waits when it types the code. When no message comes,
 the AI asks the site to send it again. Then the app cancels the number, 5sim returns the money, and the AI goes on with
 another one. You set the highest price, both times and how many numbers a run may try. The app asks you before it pays
-more, and when the operator has no numbers left.
+more, and when the operator has no numbers left. When 5sim does not answer at the end of a run, the app gives the number
+back later: it tries every minute until the number expires.
 
 A start in one profile rents by itself, a start in several profiles asks you before each number. We tested this against
 a copy of the 5sim API with its real prices, not with a paid number.
@@ -611,10 +618,10 @@ host:port:user:pass https://provider.example/rotate?key=...    # with a rotation
 Before a start the proxy is checked through itself. When it does not answer and its place is not known yet,
 the start stops. Otherwise the browser opens with the last known place, and its row says that pages will not
 load until the proxy answers. Google Chrome cannot log in to a SOCKS5 proxy, so a small local relay does it;
-abs logs in by itself.
+ABS logs in by itself.
 
 A new profile of Google Chrome downloads about 41 MB through its proxy in its first minute, models and
-components of Google. Chrome without the app does the same, abs downloads none.
+components of Google. Chrome without the app does the same, ABS downloads none.
 
 ### One proxy for many profiles
 
@@ -635,7 +642,7 @@ IP behind it stays, the provider decides.
   proxy, or all. It names the profiles, says whether each gets its own IP, and how many lose another proxy.
 - **Proxy…** on the Profiles page asks the same for the selected profiles.
 - **Create profiles…** makes one profile per selected proxy, or as many as you ask for from one proxy.
-  It warns when several of the proxies lead to one exit IP. On abs you choose their system: this
+  It warns when several of the proxies lead to one exit IP. On ABS you choose their system: this
   computer, Windows, macOS, Linux, or Windows and macOS together. A Windows PC offers only Windows,
   and Linux offers no macOS: sites see there that such a profile is not what it says.
 
@@ -690,7 +697,7 @@ formats come from the documentation of the providers, not from tests with their 
 
 - **Reset browser data…** deletes cookies, logins, visited pages, saved tabs and what extensions keep, such as a
   wallet. The next start has a new exit IP where the proxy has another one. Settings, proxy, tags and **History…** stay. In a terminal it is `antidetect reset shop-1`, and `--keep-ip` keeps the IP.
-- **New fingerprint…** draws the device of an abs profile anew. **Also delete cookies and logins** and **Also
+- **New fingerprint…** draws the device of an ABS profile anew. **Also delete cookies and logins** and **Also
   take a new IP** are switches in its dialog: with the old cookies or the old IP, sites can link the two devices.
   **Change fingerprint** remembers both for the next time.
   With the cookies kept, sites see a login from a new computer and can ask to confirm it. **Bring it back** in
@@ -719,7 +726,7 @@ file has your passwords and keys in plain text: delete it after the import.
 ```bash
 antidetect                                   # GUI, same as: antidetect gui
 antidetect gui --port 8188 --native          # own window, needs: antidetect[native]
-antidetect abs install                       # download abs (Apple silicon, Windows 11, Linux x64)
+antidetect abs install                       # download ABS (Apple silicon, Windows 11, Linux x64)
 antidetect browsers                          # which browsers are ready
 antidetect proxies add proxies.txt --tag mobile
 antidetect proxies check                     # exit IP, country, timezone of every proxy
@@ -752,19 +759,20 @@ docker pull ghcr.io/maestroofautomation/antidetect-browser-solution
 docker stop -t 60 antidetect && docker rm antidetect
 ```
 
-An abs that the app downloads inside the container goes away with the container, a new image has the newer one.
+An ABS that the app downloads inside the container goes away with the container, a new image has the newer one.
 
 `docker stop` closes the browsers first: they write their last cookies. One profile opens in one
 container at a time, a second container on the same volume gets an error with the name of the first.
-In a checkout `docker compose up --build` builds the image and keeps profiles in `./docker-data`.
+In a checkout `docker compose up --build` builds the image and keeps profiles in `./docker-data`. On Linux make this
+folder first, Docker would make it for root: `mkdir docker-data && sudo chown 1000 docker-data`.
 
 Each profile has a window on a virtual display of its own, as large as the screen that its sites see. The image
-has abs, Google Chrome and Chromium. The published image is for amd64: on arm64 build it in a checkout, without abs.
+has ABS, Google Chrome and Chromium. The published image is for amd64: on arm64 build it in a checkout, without ABS.
 
-Without a GPU Google Chrome and Chromium have no WebGL. abs has the WebGL of its device and draws it on the
+Without a GPU Google Chrome and Chromium have no WebGL. ABS has the WebGL of its device and draws it on the
 processor, slower than a graphics card. A site that compares the picture or measures the speed can tell that no
 graphics card drew it. New profiles take PCs with graphics inside the processor first. For many profiles on a server
-choose Windows as their system: abs has 194 such PCs for Windows and 60 for Linux.
+choose Windows as their system: ABS has 194 such PCs for Windows and 60 for Linux.
 
 Without a proxy the clock of the container is UTC: set `TZ` to the zone of the server, or give profiles a proxy.
 
@@ -774,14 +782,16 @@ Without a proxy the clock of the container is UTC: set `TZ` to the zone of the s
   ([details](../antidetect/legacy/README.md)).
 - Google Chrome ignores `--load-extension` since version 137, so the app loads the `extensions` folder in other
   ways. In a profile that also has extensions from the Chrome Web Store, an unpacked one keeps its storage and
-  loses its dynamic `declarativeNetRequest` rules at each start. Chromium and abs keep both.
-- Ubuntu since 23.10 and Docker do not let abs and Chromium make their sandbox, and the profile does not start. On
-  Ubuntu allow it for abs [with one file](abs.md#install-on-linux). In a container of your own set
+  loses its dynamic `declarativeNetRequest` rules at each start. Chromium and ABS keep both.
+- Ubuntu since 23.10 and Docker do not let ABS and Chromium make their sandbox, and the profile does not start. On
+  Ubuntu allow it for ABS [with one file](abs.md#install-on-linux). In a container of your own set
   `ANTIDETECT_NO_SANDBOX=1`, the image of the app has it.
 - A login by NTLM or Kerberos, as some company networks have it, does not work in profiles. Chrome would tell every
   site that asks for it the name of your computer.
-- On macOS Chrome keeps the system UI language for `Intl`. `navigator.languages` and
-  `Accept-Language` follow the proxy.
+- On macOS Google Chrome and Chromium keep the system UI language for `Intl`. `navigator.languages` and
+  `Accept-Language` follow the proxy, always with `en-US, en` in them. On ABS `Intl` follows the proxy too.
+- A profile from before version 5.1 keeps the languages that sites have seen, `ja-JP, ja, en-US, en` in Japan. On
+  ABS **New fingerprint…** and another device give it those of a new profile.
 - Keep the data folder on a disk of the computer. On a Mac Chrome saves no cookies and no site data on a
   network drive (SMB). One computer at a time opens a profile: a second one says which computer has it
   open, but not on every network drive.

@@ -47,6 +47,7 @@ class SnapshotParser:
         self.book: ValueBook = book
         self.secret_boxes: list[Box] = []
         self.nodes: list[SnapshotNode] = []
+        self.children_by_index: list[list[SnapshotNode]] = []
         self.url_by_index: dict[int, str] = {}
         self.placeholder_by_index: dict[int, str] = {}
         self.max_label_px: tuple[float, float] = (400.0, 80.0)
@@ -151,19 +152,21 @@ class SnapshotParser:
                     box = label.box
             name: str = self._clean_text(node_match['name'] or '')
             text: str = self._clean_text(node_match['text'] or '')
-            # A line shows only the start of a long text: a cut password is not found any more.
-            if self.book.has_secret(name) or self.book.has_secret(text):
-                self.secret_boxes.append(box)
-            self.nodes.append(
-                SnapshotNode(
-                    role=node_match['role'],
-                    name=self.book.hide(name),
-                    text=self.book.hide(text),
-                    mark_by_name=mark_by_name,
-                    parent=parent,
-                    box=box,
-                ),
+            node: SnapshotNode = SnapshotNode(
+                role=node_match['role'],
+                name=self.book.hide(name),
+                text=self.book.hide(text),
+                mark_by_name=mark_by_name,
+                parent=parent,
+                box=box,
             )
+            # A line shows only the start of a long text: a cut password is not found any more.
+            if (node.name, node.text) != (name, text):
+                self.secret_boxes.append(box)
+            self.nodes.append(node)
+            self.children_by_index.append([])
+            if parent is not None:
+                self.children_by_index[parent].append(node)
             open_nodes.append((depth, len(self.nodes) - 1))
 
     def _is_framed(self, index: int) -> bool:
@@ -196,7 +199,7 @@ class SnapshotParser:
         """
         Generate the texts inside every node, without what is typed into fields.
         """
-        texts: list[list[str]] = [[] for _ in self.nodes]
+        texts: list[dict[str, None]] = [{} for _ in self.nodes]
         for index, node in enumerate(self.nodes):
             is_field: bool = node.role in FIELD_ROLES
             own_text: str = node.name or ('' if is_field else node.text)
@@ -205,11 +208,10 @@ class SnapshotParser:
 
             ancestor: int | None = index
             while ancestor is not None:
-                if own_text not in texts[ancestor]:
-                    texts[ancestor].append(own_text)
+                texts[ancestor][own_text] = None
                 ancestor = self.nodes[ancestor].parent
 
-        return texts
+        return [list(inner_texts) for inner_texts in texts]
 
     def _is_control(self, index: int) -> bool:
         """
@@ -242,22 +244,23 @@ class SnapshotParser:
             return False
 
         return any(
-            node.parent == index and node.role in CONTROL_ROLES and [node.name] == self.texts[index]
-            for node in self.nodes[index:]
+            child.role in CONTROL_ROLES and [child.name] == self.texts[index]
+            for child in self.children_by_index[index]
         )
 
-    def _find_control_above(self, index: int) -> int | None:
+    def _find_control_above(
+        self,
+        index: int,
+        control_by_index: dict[int, PageElement],
+    ) -> PageElement | None:
         """
         Return the control that a node lies in.
         """
         parent: int | None = self.nodes[index].parent
-        while parent is not None:
-            if parent in self.control_indexes:
-                return parent
-
+        while parent is not None and parent not in control_by_index:
             parent = self.nodes[parent].parent
 
-        return None
+        return control_by_index[parent] if parent is not None else None
 
     def _determine_name(self, index: int) -> str:
         """
@@ -320,12 +323,6 @@ class SnapshotParser:
 
         return nearby[:NEARBY_LENGTH]
 
-    def _list_children(self, index: int) -> list[SnapshotNode]:
-        """
-        Return the nodes right under a node.
-        """
-        return [node for node in self.nodes[index:] if node.parent == index]
-
     def _determine_value(self, index: int, children: list[SnapshotNode]) -> str:
         """
         Return what a field holds: its text, or the chosen option of a <select>.
@@ -374,7 +371,7 @@ class SnapshotParser:
         control_by_index: dict[int, PageElement] = {}
         for index in self.control_indexes:
             node: SnapshotNode = self.nodes[index]
-            children: list[SnapshotNode] = self._list_children(index)
+            children: list[SnapshotNode] = self.children_by_index[index]
             name: str = self._determine_name(index)
             role: str = node.role
             if role not in CONTROL_ROLES:
@@ -423,9 +420,12 @@ class SnapshotParser:
         if self._is_closed_option(index):
             return True
 
-        control: int | None = self._find_control_above(index)
+        control: PageElement | None = self._find_control_above(
+            index=index,
+            control_by_index=control_by_index,
+        )
 
-        return control is not None and text in self._determine_name(control)
+        return control is not None and text in control.name
 
     def parse(self) -> list[PageElement]:
         """

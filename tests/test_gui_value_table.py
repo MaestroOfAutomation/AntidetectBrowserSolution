@@ -167,7 +167,7 @@ async def test_file_chooses_profiles(page: TasksPage, undo_by_text: dict[str, Ca
     async with user_simulation(page.render) as user:
         await user.open('/')
         table = open_task(user, page, make_task(count=1, uses_new_profiles=False))
-        await user.should_see('A file with a column «profile» chooses the profiles')
+        await user.should_see('A file with a column “profile” chooses the profiles')
         [upload] = user.find(ui.upload).elements
         content = b'Profile,E-mail,Phone,Password\nShop 3,c@m.example,1,x3\nShop 1,a@m.example,2,x1\nShop 9,d@m.example,3,x9\n'
         with user:

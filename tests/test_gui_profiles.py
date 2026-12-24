@@ -93,7 +93,7 @@ async def test_new_profile_is_on_its_page(tmp_path: Path):
     ('system', 'offered_names'),
     [
         ('mac', {'Mac', 'Windows'}),
-        ('mac with old abs', set()),
+        ('mac with old ABS', set()),
         ('linux', {'Own Chrome'}),
         ('linux with old Chrome', set()),
     ],

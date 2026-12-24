@@ -55,6 +55,7 @@ class PageReader:
         self.open_fields: set[tuple[str, str]] = set()
         self.dialog: Dialog | None = None
         self.chooser: FileChooser | None = None
+        self.catches_files: bool = False
         self.snapshot_timeout_ms: float = 15000.0
         self.note_timeout_ms: float = 1000.0
         self.settle_timeout_s: float = 8.0
@@ -92,6 +93,7 @@ class PageReader:
         """
         Take the questions of the sites for a file.
         """
+        self.catches_files = True
         # Without a listener Chrome opens the window of the system, and nobody is there to close it.
         for page in self.list_pages():
             page.on('filechooser', self._receive_chooser)
@@ -100,6 +102,7 @@ class PageReader:
         """
         Let the person choose files in the tabs of the task.
         """
+        self.catches_files = False
         for page in self.list_pages():
             page.remove_listener('filechooser', self._receive_chooser)
 
@@ -109,7 +112,8 @@ class PageReader:
         """
         if page not in self.own_pages:
             self.own_pages.append(page)
-            page.on('filechooser', self._receive_chooser)
+            if self.catches_files:
+                page.on('filechooser', self._receive_chooser)
         self.page = page
 
     def _follow(self, page: Page):
@@ -421,12 +425,12 @@ class PageReader:
         async with self.mouse.hide():
             answer: dict = await session.send('Page.captureScreenshot', {'format': 'png'})
         self.mouse.start_trail()
-        viewport: dict = metrics['cssVisualViewport']
+        # Trap: 'clientWidth' leaves out the scroll bar that a screenshot has, 1897 pixels of 1920.
+        pixel_width: float = metrics['visualViewport']['clientWidth']
 
         return PagePicture(
             screenshot=base64.b64decode(answer['data']),
-            width=viewport['clientWidth'],
-            height=viewport['clientHeight'],
+            pixel_ratio=pixel_width / metrics['cssVisualViewport']['clientWidth'],
         )
 
     async def _leave(self, session: CDPSession):
@@ -438,7 +442,18 @@ class PageReader:
                 await session.detach()
 
     @staticmethod
+    def _is_in_window(box: Box, picture: PagePicture) -> bool:
+        """
+        Check if a picture of the window shows a place.
+        """
+        x, y, width, height = (side * picture.scale for side in box)
+        is_beside: bool = x + width <= 0 or x >= picture.size[0]
+        is_above: bool = y + height <= 0 or y >= picture.size[1]
+
+        return not is_beside and not is_above
+
     def _mark_picture(
+        self,
         picture: PagePicture,
         elements: list[PageElement],
         secret_boxes: list[Box],
@@ -454,6 +469,7 @@ class PageReader:
             if element.number is not None
             and element.role not in FIELD_ROLES
             and (element.role == 'icon' or not element.name)
+            and self._is_in_window(box=element.box, picture=picture)
         ]
         for icon in icons:
             others: list[Box] = [other.box for other in icons if other is not icon]

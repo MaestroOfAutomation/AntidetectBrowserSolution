@@ -119,6 +119,21 @@ def test_delay_stays_within_its_limit():
     assert max(delays) - min(delays) > 60
 
 
+def test_delay_leaves_no_time_out():
+    """Времена через полчаса и до двух часов позже: каждый запуск случается, до следующего времени и не в одну минуту."""
+    clock_times = [time(9), time(9, 30), time(10)]
+    plan = StartPlan(week_days=EVERY_DAY, clock_times=clock_times, max_delay_min=120)
+    moment = NOON.astimezone()
+    starts = []
+    for _ in range(300):
+        moment = plan.find_next(moment)
+        starts.append(moment.astimezone().replace(tzinfo=None))
+    for index, start in enumerate(starts):
+        planned_at = datetime.combine(NOON + timedelta(days=1 + index // 3), clock_times[index % 3])
+        assert planned_at <= start < planned_at + timedelta(minutes=120 if index % 3 == 2 else 30)
+    assert len({start.minute for start in starts[::3]}) > 10
+
+
 @needs_posix
 def test_local_clock_counts():
     """Ночью часы перевели на час вперёд, а запуск всё равно в девять по часам."""

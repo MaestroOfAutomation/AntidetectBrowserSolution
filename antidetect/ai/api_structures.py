@@ -5,6 +5,7 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from antidetect.ai.structures import AfterRun, EntryKind
+from antidetect.structures import RequestBody
 
 TASK_EXAMPLE = 'Open https://shop.example and tell the price of {product}'
 MAX_PARALLEL = 50
@@ -31,12 +32,11 @@ class RunState(StrEnum):
         return self in (RunState.WAITING, RunState.RUNNING)
 
 
-class StartRunsRequest(BaseModel):
+class StartRunsRequest(RequestBody):
     """
     Body of POST /api/runs.
     """
     model_config = ConfigDict(
-        extra='forbid',
         coerce_numbers_to_str=True,
         json_schema_extra={
             'examples': [
@@ -91,7 +91,7 @@ class StartRunsRequest(BaseModel):
     headless: bool | None = Field(
         default=None,
         description=(
-            'No window, for profiles on abs, on Linux for the other browsers too. Null: a window, '
+            'No window, for profiles on ABS, on Linux for the other browsers too. Null: a window, '
             'or what the task says.'
         ),
     )
@@ -212,11 +212,11 @@ class RunStep(BaseModel):
     created_at: datetime
 
 
-class AnswerRequest(BaseModel):
+class AnswerRequest(RequestBody):
     """
     Body of POST /api/runs/{run_id}/answer.
     """
-    model_config = ConfigDict(extra='forbid', coerce_numbers_to_str=True)
+    model_config = ConfigDict(coerce_numbers_to_str=True)
 
     text: str = Field(
         min_length=1,
@@ -230,12 +230,10 @@ class AnswerRequest(BaseModel):
     )
 
 
-class ContinueRequest(BaseModel):
+class ContinueRequest(RequestBody):
     """
     Body of POST /api/runs/{run_id}/continue.
     """
-    model_config = ConfigDict(extra='forbid')
-
     text: str = Field(
         default='Go on',
         min_length=1,

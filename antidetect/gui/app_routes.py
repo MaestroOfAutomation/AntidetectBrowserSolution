@@ -113,7 +113,7 @@ class AppRoutes:
             summary='Show the app and its browsers',
             description=(
                 'The version of the app and which browsers a profile can start on. A script that '
-                'needs a Windows or Linux device checks here that abs is ready.'
+                'needs a Windows or Linux device checks here that ABS is ready.'
             ),
             response_description='The app and its browsers.',
             operation_id='getInfo',
@@ -124,7 +124,7 @@ class AppRoutes:
             methods=['GET'],
             summary='List devices',
             description=(
-                'The devices that a profile of abs can show, name goes into its device field. A '
+                'The devices that a profile of ABS can show, name goes into its device field. A '
                 'profile without a device draws one from its seed: the better choice for many '
                 'profiles, because each gets another one.'
             ),

@@ -1,4 +1,5 @@
 import hashlib
+from time import monotonic
 from urllib.parse import urlsplit
 
 from antidetect.ai.structures import (
@@ -30,18 +31,26 @@ class PathBook:
     Way of the last good run: a page that looks the same gets the same actions without the model.
     """
 
-    def __init__(self, path: TaskPath, prompt: str, book: ValueBook):
+    def __init__(
+        self,
+        path: TaskPath,
+        prompt: str,
+        rules: str,
+        book: ValueBook,
+    ):
         self.book: ValueBook = book
         self.prompt: str = prompt
+        self.rules_hash: str = self._generate_hash(rules) if rules else ''
         self.hash_by_name: dict[str, str] = {
             name: self._generate_hash(text)
             for name, text in book.text_by_name.items()
         }
         self.has_new_values: bool = path.hash_by_name != self.hash_by_name
-        self.known_turns: list[PathTurn] = path.turns if self._is_usable(path) else []
+        self.known_turns: list[PathTurn] = self._list_known_turns(path)
         self.next_index: int = 0
         self.has_failed: bool = False
         self.turns: list[PathTurn] = []
+        self.started_at: float = monotonic()
 
     @staticmethod
     def _generate_hash(text: str) -> str:
@@ -54,7 +63,10 @@ class PathBook:
         """
         Check if a path fits the task: a new value is one that the last run has typed as it is.
         """
-        if path.prompt != self.prompt or path.hash_by_name.keys() != self.hash_by_name.keys():
+        if path.prompt != self.prompt or path.rules_hash != self.rules_hash:
+            return False
+
+        if path.hash_by_name.keys() != self.hash_by_name.keys():
             return False
 
         typed_names: set[str] = {
@@ -69,6 +81,23 @@ class PathBook:
             text_hash == path.hash_by_name[name] or name in typed_names
             for name, text_hash in self.hash_by_name.items()
         )
+
+    def _list_known_turns(self, path: TaskPath) -> list[PathTurn]:
+        """
+        Return the turns of a path that fits the task, up to its first question to the person.
+        """
+        if not self._is_usable(path):
+            return []
+
+        known_turns: list[PathTurn] = []
+        for turn in path.turns:
+            # 'Place order' came after 'Yes' of the person, the model has to ask for it again.
+            if any(action.do is ActionKind.ASK for action in turn.actions):
+                break
+
+            known_turns.append(turn)
+
+        return known_turns
 
     def _generate_key(self, view: PageView) -> str:
         """
@@ -213,6 +242,7 @@ class PathBook:
         return TaskPath(
             run_id=run_id,
             prompt=self.prompt,
+            rules_hash=self.rules_hash,
             hash_by_name=self.hash_by_name,
             turns=self.turns,
         )
