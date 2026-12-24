@@ -1891,7 +1891,7 @@ HUMANIZE_PICKER_TYPES: frozenset[str] = frozenset({
     'week',
 })
 HUMANIZE_MISSING_HINT = 'humanize needs myuri: pip install "antidetect[humanize]"'
-HUMANIZE_VIEWPORT_JS = '() => [innerWidth, innerHeight]'
+HUMANIZE_SCREEN_JS = '() => [innerWidth, innerHeight, devicePixelRatio]'
 # The client origin of an element in its frame, null in the top window, whose viewport is the page.
 HUMANIZE_FRAME_ORIGIN_JS = (
     'e => { if (window === window.top) return null; '
@@ -1904,6 +1904,8 @@ HUMANIZE_NEAREST_JS = (
 )
 # Moves sent before waiting for their answers: a path keeps the rate of a mouse, not of frames.
 HUMANIZE_MAX_PENDING_MOVES = 64
+# macOS gives the place of a mouse in parts of a pixel: `clientX` 0.70703125 is 181 of 256.
+MAC_MOUSE_PLACES = 256.0
 # One notch of a mouse is a `wheel` of 100 px in Chrome on Windows and of 120 px on Linux. macOS
 # counts lines of 4.000244140625 px, more of them for a fast roll: 16 px are the slowest of myuri.
 WHEEL_SETTINGS_BY_OS: dict[str, dict[str, float]] = {

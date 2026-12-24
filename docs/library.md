@@ -90,6 +90,9 @@ The wheel is the one of the OS that sites see. On Windows and Linux it turns by 
 much. `mouse.wheel(300, 0)` scrolls sideways without Shift, as a wheel that tilts.
 `humanize={'settings': {'scroll': {'device': 'trackpad'}}}` scrolls by small steps, to the pixel.
 
+The mouse stands on the pixels of the screen. At 125 % its `clientX` goes by 0.8, and `mouse.click(100, 200)` presses
+inside the CSS pixel 100, 200: at 100.0 or 100.8. On a Mac the mouse stands on parts of a pixel.
+
 The keys are those of the layout that the browser names to sites: a German profile types `z` with the key
 `KeyY`, a French one `Ctrl+A` with `KeyQ`. A letter that the layout lacks comes from a second one, and on Windows
 the page sees its Alt+Shift. Emoji and Chinese are inserted without keys.

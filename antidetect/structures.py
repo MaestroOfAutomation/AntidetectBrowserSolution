@@ -126,6 +126,15 @@ class WindowsVoices(NamedTuple):
     names: list[str]
 
 
+class PageScreen(NamedTuple):
+    """
+    Size of a page in CSS pixels and the pixels of the screen in one of them.
+    """
+    width: float
+    height: float
+    pixel_ratio: float
+
+
 class MediaNames(NamedTuple):
     """
     Names of the cameras and of the microphone and speakers pairs of laptops or desktops.

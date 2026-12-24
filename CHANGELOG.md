@@ -53,6 +53,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - AI automation and `humanize=True` turned the wheel by steps of 8 to 60 pixels, which no mouse makes. A site now gets
   the notches of the OS that it sees: 100 pixels on Windows, 120 on Linux. `mouse.wheel(0, 250)` scrolls whole notches.
 - With `humanize` `mouse.wheel(300, 0)` scrolls a Windows or Linux profile on a Mac sideways. The page went down.
+- AI automation and `humanize=True` moved the mouse over whole CSS pixels only. On a screen at 125 % the mouse of a person
+  stands on other places, by 0.8 of a CSS pixel, and on a Mac on parts of a pixel: now the mouse stands there too.
 - When a run of AI automation could not be saved, on a full disk for example, its browser without a window stayed open.
 - On a Linux server without the libraries of Chrome the error names the command that installs them.
 - On a system that is too old for the Playwright driver the error names the systems that it needs.

@@ -1,4 +1,5 @@
 import asyncio
+import math
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
@@ -8,7 +9,7 @@ from patchright._impl._errors import Error as PlaywrightError
 from antidetect.humanize import HumanizeOptions, PageHost, PageHumanizer, _to_impl_params
 from antidetect.keyboard import ProfileKeyboard
 from antidetect.library import LibraryLaunch
-from antidetect.mouse import ProfileMouse
+from antidetect.mouse import PageSide, ProfileMouse
 
 FRENCH_KEYS = {'KeyQ': 'a', 'KeyA': 'q', 'KeyW': 'z', 'KeyZ': 'w', 'Semicolon': 'm', 'Comma': ';'}
 
@@ -137,8 +138,8 @@ async def test_cancelled_click_releases_button():
     ]
 
 
-def make_wheel_humanizer(events: AsyncMock, os: str, is_abs: bool, settings: dict | None = None) -> PageHumanizer:
-    """Страница профиля этой системы, каждый поворот колеса виден в events.mouse.wheel."""
+def make_mouse_humanizer(events: AsyncMock, os: str, is_abs: bool, settings: dict | None = None) -> PageHumanizer:
+    """Страница профиля этой системы, движения и повороты колеса видны в events.mouse."""
     myuri = pytest.importorskip('myuri')
 
     return PageHumanizer(
@@ -170,7 +171,7 @@ async def test_wheel_rolls_by_notches(os: str, is_abs: bool, distance: float, st
     Chrome считает любое событие протокола одним щелчком, поэтому в нём щелчки одного кадра идут порознь.
     """
     events = AsyncMock(_parent=None)
-    rolls = await roll_wheel(make_wheel_humanizer(events, os=os, is_abs=is_abs), events, dx=0.0, dy=distance)
+    rolls = await roll_wheel(make_mouse_humanizer(events, os=os, is_abs=is_abs), events, dx=0.0, dy=distance)
     assert {x for x, _ in rolls} == {0.0}
     assert {y for _, y in rolls} == steps
     assert sum(y for _, y in rolls) == distance
@@ -180,7 +181,7 @@ async def test_wheel_rolls_by_notches(os: str, is_abs: bool, distance: float, st
 async def test_wheel_of_macos(is_abs: bool, line: float):
     """Мак в ABS крутит тачпадом, целыми пикселями. Chrome на Маке слышит мышь: строки по 4.000244140625 px."""
     events = AsyncMock(_parent=None)
-    rolls = await roll_wheel(make_wheel_humanizer(events, os='macos', is_abs=is_abs), events, dx=0.0, dy=960.0)
+    rolls = await roll_wheel(make_mouse_humanizer(events, os='macos', is_abs=is_abs), events, dx=0.0, dy=960.0)
     assert all((y / line).is_integer() for _, y in rolls)
     assert len({y for _, y in rolls}) > 3
     assert sum(y for _, y in rolls) == pytest.approx(960.0, abs=1.0)
@@ -190,7 +191,7 @@ async def test_wheel_of_macos(is_abs: bool, line: float):
 async def test_wheel_rolls_sideways_without_shift(os: str):
     """Shift поворачивает колесо вбок не на каждом компьютере: профиль Windows на Маке ехал вниз."""
     events = AsyncMock(_parent=None)
-    rolls = await roll_wheel(make_wheel_humanizer(events, os=os, is_abs=True), events, dx=-300.0, dy=200.0)
+    rolls = await roll_wheel(make_mouse_humanizer(events, os=os, is_abs=True), events, dx=-300.0, dy=200.0)
     assert [(sum(x), sum(y)) for x, y in [zip(*rolls, strict=True)]] == [(-300.0, 200.0)]
     events.keyboard.down.assert_not_called()
 
@@ -198,16 +199,64 @@ async def test_wheel_rolls_sideways_without_shift(os: str):
 async def test_part_of_notch_is_exact():
     """Меньше половины щелчка уходит одним событием: до строки низкого списка целым щелчком не дойти."""
     events = AsyncMock(_parent=None)
-    assert await roll_wheel(make_wheel_humanizer(events, os='windows', is_abs=True), events, dx=0.0, dy=-36.5) == [
+    assert await roll_wheel(make_mouse_humanizer(events, os='windows', is_abs=True), events, dx=0.0, dy=-36.5) == [
         (0.0, -36.5),
     ]
+
+
+@pytest.mark.parametrize(('os', 'pixel_ratio', 'places', 'is_whole'), [
+    ('windows', 1.25, 1.25, False),
+    ('windows', 1.0, 1.0, True),
+    ('linux', 2.0, 2.0, False),
+    ('macos', 2.0, 256.0, False),
+])
+async def test_mouse_stands_on_places_of_system(os: str, pixel_ratio: float, places: float, is_whole: bool):
+    """
+    Windows и X11 дают целые точки экрана: при 125 % clientX кратен 0,8. macOS даёт доли по 1/256.
+    Раньше мышь стояла только на целых точках CSS: при 125 % из 195 мест на точку экрана попали 11.
+    """
+    events = AsyncMock(_parent=None)
+    events.evaluate.return_value = [1280, 720, pixel_ratio]
+    humanizer = make_mouse_humanizer(events, os=os, is_abs=True)
+    await humanizer.run(owner=None, flow=humanizer.actions.move(521, 133))
+    points = [move.args for move in events.mouse.move.mock_calls]
+    assert len(points) > 10
+    assert all(abs(side * places - round(side * places)) < 0.001 for point in points for side in point)
+    assert all(side % 1 == 0 for point in points for side in point) is is_whole
+    assert [math.floor(side) for side in points[-1]] == [521, 133]
+
+
+async def test_mouse_stays_in_its_pixel():
+    """Мышь уже стоит в этом пикселе CSS, пусть и не в его углу: движения нет, как и у руки."""
+    events = AsyncMock(_parent=None)
+    events.evaluate.return_value = [1280, 720, 1.25]
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    await humanizer.run(owner=None, flow=humanizer.actions.move(521, 133))
+    events.mouse.move.reset_mock()
+    await humanizer.run(owner=None, flow=humanizer.actions.move(521, 133))
+    events.mouse.move.assert_not_called()
+
+
+@pytest.mark.parametrize('draw', [0.0, 0.5, 0.999])
+@pytest.mark.parametrize('places', [1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.625, 256.0])
+def test_place_is_inside_pixel(places: float, draw: float):
+    """Скрипт просит целую точку: clientX клика остаётся ею при любом масштабе и любом выборе места."""
+    side = PageSide(size=2560, places=places)
+    pixels = range(0, 2560, 7)
+    assert [math.floor(side.pick(pixel, rng=lambda: draw) + 1e-6) for pixel in pixels] == list(pixels)
+
+
+@pytest.mark.parametrize(('position', 'place'), [(100.5, 100.8), (5000.0, 1279.2), (-3.5, 0.0)])
+def test_place_of_part_and_of_edge(position: float, place: float):
+    """Доля ложится на ближайшую точку экрана, место вне страницы на её край."""
+    assert PageSide(size=1280, places=1.25).pick(position, rng=lambda: 0.0) == place
 
 
 async def test_script_picks_wheel():
     """Настройка скрипта сильнее системы профиля: тачпад вместо мыши."""
     events = AsyncMock(_parent=None)
     settings = {'device': 'trackpad'}
-    humanizer = make_wheel_humanizer(events, os='windows', is_abs=True, settings=settings)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True, settings=settings)
     assert len(await roll_wheel(humanizer, events, dx=0.0, dy=700.0)) > 20
 
 

@@ -41,7 +41,7 @@ from antidetect.constants import (
     HUMANIZE_MISSING_HINT,
     HUMANIZE_NEAREST_JS,
     HUMANIZE_PICKER_TYPES,
-    HUMANIZE_VIEWPORT_JS,
+    HUMANIZE_SCREEN_JS,
     KEYBOARD_LAYOUT_JS,
     MODIFIER_BY_KEY,
 )
@@ -49,7 +49,7 @@ from antidetect.focus import front, wait_for_paint
 from antidetect.keyboard import ProfileKeyboard, TypedText
 from antidetect.mouse import ProfileMouse
 from antidetect.page_world import is_retried
-from antidetect.structures import KeyStroke
+from antidetect.structures import KeyStroke, PageScreen
 
 Flow = Generator[Any, Any, Any]
 HumanizeSetting = bool | dict[str, Any] | None
@@ -166,6 +166,7 @@ class PageHost:
         self.held_keys: list[str] = []
         self.held_strokes: dict[str, dict[str, JsonValue]] = {}
         self.event_notch_px: float = 0.0
+        self.place: tuple[float, float] | None = None
         self.listener: MouseListener | None = None
         self.session: Any = None
 
@@ -182,6 +183,7 @@ class PageHost:
         """
         Send a move without waiting for its answer.
         """
+        self.place = (x, y)
         if self.listener:
             self.listener.move(x, y)
         self.pending.append(asyncio.ensure_future(self.mouse.move(x, y)))
@@ -335,11 +337,19 @@ class PageHost:
 
         return elements
 
-    async def viewport(self) -> list[float]:
+    async def screen(self) -> PageScreen:
         """
-        Return [width, height] of the page.
+        Return the size of the page and the scale of its screen.
         """
-        return await self.page.evaluate(HUMANIZE_VIEWPORT_JS)
+        return PageScreen(*await self.page.evaluate(HUMANIZE_SCREEN_JS))
+
+    async def viewport(self) -> tuple[float, float]:
+        """
+        Return (width, height) of the page.
+        """
+        screen: PageScreen = await self.screen()
+
+        return screen.width, screen.height
 
     @staticmethod
     def now() -> float:
@@ -377,10 +387,12 @@ class PageHumanizer:
             options.settings,
         )
         self.keyboard: ProfileKeyboard = keyboard
+        self.mouse: ProfileMouse = mouse
         self.is_async: bool = is_async
         self.host: PageHost = PageHost(page)
         self.script_keys: set[str] = set()
         parts: dict[str, Callable] = {
+            'move': self._move,
             'type': self._type,
             'key': self._press_key,
             'wheel': self._roll_wheel,
@@ -410,6 +422,28 @@ class PageHumanizer:
         Check if myuri drives a channel: mouse, keyboard or scroll.
         """
         return self.options.channels[channel]
+
+    async def _move(
+        self,
+        host: PageHost,
+        x: float,
+        y: float,
+        play: Callable[..., Coroutine],
+        rng: Any,
+        **_: Any,
+    ):
+        """
+        Move the mouse along a path into the CSS pixel of a point.
+        """
+        screen: PageScreen = await host.screen()
+        await play(self.mouse.generate_move(
+            start=host.place,
+            x=x,
+            y=y,
+            screen=screen,
+            rng=rng,
+            settings=self.settings,
+        ))
 
     @staticmethod
     def _jump(host: PageHost, x: float, y: float, *, play: Callable, **_: Any) -> Any:
