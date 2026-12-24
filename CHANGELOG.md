@@ -40,6 +40,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A profile or a proxy that a script makes, changes or deletes over the local API shows in the open window at once. It
   took up to 30 seconds.
 - On a full disk the windows of cookies and extensions say `The disk is full, free some space` in place of `[Errno 28]`.
+- Two apps with one data folder, the window and a container for example, no longer undo the settings of each other: each
+  one writes only what you have changed in it.
+- AI automation: the last letters of a task that you typed right before the app or its tab was closed are saved.
+- AI automation: the steps of a run no longer show the advice that the app gives to the model, such as "give it with
+  upload on the same thing".
+- The window names the download of ABS in **Settings** and no longer the command `antidetect abs install`. The API and
+  Python still name both.
+- The theme and **Check all** on the page Proxies are the same in every open tab: **Stop** in one tab stops the check that
+  another one has started.
 
 ## [5.1.0] - 2026-12-24
 
