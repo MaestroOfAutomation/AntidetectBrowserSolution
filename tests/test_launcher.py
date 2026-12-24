@@ -13,6 +13,7 @@ from patchright.async_api import Error as PlaywrightError
 
 from antidetect import Antidetect, AsyncAntidetect
 from antidetect.browser import (
+    BrowserUnavailableError,
     ChromeProcess,
     ChromeSetup,
     FingerprintConfigError,
@@ -381,6 +382,25 @@ async def test_forbidden_sandbox_explained(
     library = AsyncAntidetect if is_async else Antidetect
     session = library(browser=browser, user_data_dir=tmp_path)
     with pytest.raises(PlaywrightError, match=f'^This system does not {advice}.*ANTIDETECT_NO_SANDBOX=1$'):
+        await (session.__aenter__() if is_async else asyncio.to_thread(session.__enter__))
+
+
+@pytest.mark.parametrize('is_async', [True, False])
+async def test_missing_library_explained(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_async: bool):
+    """На сервере без рабочего стола нет библиотек Chrome. Из 20 строк драйвера не понять, что ставить."""
+    playwright = MagicMock(stop=AsyncMock() if is_async else MagicMock())
+    playwright.chromium.launch_persistent_context.side_effect = PlaywrightError(
+        'BrowserType.launch_persistent_context: Target page, context or browser has been closed\nBrowser logs:\n'
+        '[pid=28][err] /home/user/abs/chrome: error while loading shared libraries: libnspr4.so: '
+        'cannot open shared object file: No such file or directory',
+    )
+    monkeypatch.setattr('antidetect.launcher.async_playwright', lambda: MagicMock(start=AsyncMock(return_value=playwright)))
+    monkeypatch.setattr('antidetect.library.sync_playwright', lambda: MagicMock(start=MagicMock(return_value=playwright)))
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
+    library = AsyncAntidetect if is_async else Antidetect
+    session = library(browser='chromium', user_data_dir=tmp_path)
+    advice = f'has no libnspr4.so.* sudo {re.escape(sys.executable)} -m patchright install-deps chromium'
+    with pytest.raises(BrowserUnavailableError, match=advice):
         await (session.__aenter__() if is_async else asyncio.to_thread(session.__enter__))
 
 

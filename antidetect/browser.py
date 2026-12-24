@@ -80,6 +80,8 @@ from antidetect.constants import (
     MAC_SHADER_CACHE_ARG,
     MAC_WINDOW_OFFSET,
     MISSING_EXECUTABLE_TEXT,
+    MISSING_LIBRARY_HINT,
+    MISSING_LIBRARY_PATTERN,
     NETWORK_SANDBOX_FEATURE,
     NETWORK_TIME_FEATURE,
     NO_SANDBOX_ENV,
@@ -978,6 +980,23 @@ class ChromeSetup:
         Return what to do when the system forbids the sandbox of a browser.
         """
         return ABS_SANDBOX_HINT if browser is BrowserKind.ABS else SANDBOX_HINT
+
+    @staticmethod
+    def find_library_problem(error: Exception) -> str | None:
+        """
+        Find in a launch error of patchright which library Linux lacks, None for another error.
+        """
+        missing: re.Match[str] | None = re.search(
+            pattern=MISSING_LIBRARY_PATTERN,
+            string=str(error),
+        )
+        if not missing:
+            return None
+
+        return MISSING_LIBRARY_HINT.format(
+            library=missing[1],
+            python=sys.executable,
+        )
 
     @staticmethod
     def find_identity_problem(error: Exception) -> str | None:

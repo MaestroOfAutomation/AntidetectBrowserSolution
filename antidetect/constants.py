@@ -1849,6 +1849,13 @@ ABS_SANDBOX_HINT = (
     'https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md'
     '#install-on-linux. In a container set ANTIDETECT_NO_SANDBOX=1'
 )
+# '…/chrome: error while loading shared libraries: libnspr4.so: cannot open shared object file'.
+MISSING_LIBRARY_PATTERN = r'error while loading shared libraries: ([^:\s]+)'
+MISSING_LIBRARY_HINT = (
+    'This Linux has no {library}, which the browser needs. On Debian and Ubuntu run '
+    'sudo {python} -m patchright install-deps chromium, on others install Google Chrome: its '
+    'package brings the libraries'
+)
 # PLAYWRIGHT_BROWSERS_PATH moves the browsers of patchright, "0" puts them inside the package.
 BROWSERS_PATH_ENV = 'PLAYWRIGHT_BROWSERS_PATH'
 LIBRARY_PATH_ENV = 'LD_LIBRARY_PATH'

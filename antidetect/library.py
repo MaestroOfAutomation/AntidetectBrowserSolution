@@ -1166,6 +1166,10 @@ class Antidetect(LibraryLaunch):
                 )
                 raise SyncPlaywrightError(sandbox_hint) from error
 
+            library_problem: str | None = setup.find_library_problem(error)
+            if library_problem:
+                raise BrowserUnavailableError(library_problem) from error
+
             identity_problem: str | None = setup.find_identity_problem(error)
             if identity_problem:
                 raise FingerprintConfigError(identity_problem) from error
