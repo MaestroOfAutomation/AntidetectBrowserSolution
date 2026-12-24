@@ -44,11 +44,11 @@ async def test_relay_logs_in_to_socks5_upstream(proxy_host: str):
     upstream, upstream_port = await start_fake_socks5('alice', 's3cret', seen)
     relay = SocksRelay(Proxy(scheme='socks5', host=proxy_host, port=upstream_port, username='alice', password='s3cret'))
     url = await relay.start()
-    reader, writer, status = await connect_through_relay(url, 'localhost', echo_port)
+    reader, writer, status = await connect_through_relay(url, 'shop.example', echo_port)
     assert status == 0
     writer.write(b'ping')
     assert await reader.readexactly(9) == b'echo:ping'
-    assert seen == [('localhost', echo_port)]
+    assert seen == [('shop.example', echo_port)]
     writer.close()
     await relay.stop()
     upstream.close()
@@ -62,7 +62,7 @@ async def test_relay_reports_wrong_socks5_password():
     relay = SocksRelay(Proxy(scheme='socks5', host='127.0.0.1', port=upstream_port, username='alice', password='wrong'))
     relay.on_doubt = Mock()
     url = await relay.start()
-    _, writer, status = await connect_through_relay(url, 'localhost', echo_port)
+    _, writer, status = await connect_through_relay(url, 'shop.example', echo_port)
     assert status != 0
     relay.on_doubt.assert_called_once_with()
     writer.close()
@@ -80,11 +80,11 @@ async def test_relay_logs_in_to_http_upstream(proxy_host: str):
     upstream, upstream_port = await start_fake_http_proxy(token, seen)
     relay = SocksRelay(Proxy(scheme='http', host=proxy_host, port=upstream_port, username='bob', password='pw'))
     url = await relay.start()
-    reader, writer, status = await connect_through_relay(url, 'localhost', echo_port)
+    reader, writer, status = await connect_through_relay(url, 'shop.example', echo_port)
     assert status == 0
     writer.write(b'hi')
     assert await reader.readexactly(7) == b'echo:hi'
-    assert seen[0].startswith(f'CONNECT localhost:{echo_port} HTTP/1.1')
+    assert seen[0].startswith(f'CONNECT shop.example:{echo_port} HTTP/1.1')
     writer.close()
     await relay.stop()
     upstream.close()
@@ -138,7 +138,7 @@ async def test_relay_closes_upstream_after_refusal():
     url = await relay.start()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always', ResourceWarning)
-        _, writer, status = await connect_through_relay(url, 'localhost', 9)
+        _, writer, status = await connect_through_relay(url, 'shop.example', 9)
         await asyncio.wait_for(closed.wait(), 2)
         gc.collect()
     assert status != 0
@@ -181,7 +181,7 @@ async def test_udp_check_follows_proxy_answer():
 async def ask_relay(relay: SocksRelay, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
     """Просит у ретранслятора туннель и не ждёт ответа."""
     reader, writer = await asyncio.open_connection('127.0.0.1', relay.server.sockets[0].getsockname()[1])
-    writer.write(b'\x05\x01\x00\x05\x01\x00\x01\x7f\x00\x00\x01' + struct.pack('!H', port))
+    writer.write(b'\x05\x01\x00\x05\x01\x00\x01\xcb\x00\x71\x07' + struct.pack('!H', port))
 
     return reader, writer
 
@@ -289,7 +289,7 @@ async def test_page_with_many_connections_on_macos():
     resource.setrlimit(resource.RLIMIT_NOFILE, (256, limits[1]))
     try:
         url = await relay.start()
-        tunnels = await asyncio.gather(*(connect_through_relay(url, 'localhost', echo_port) for _ in range(100)))
+        tunnels = await asyncio.gather(*(connect_through_relay(url, 'shop.example', echo_port) for _ in range(100)))
         assert [status for _, _, status in tunnels] == [0] * 100
         for _, writer, _ in tunnels:
             writer.close()
@@ -573,6 +573,18 @@ async def test_silent_proxy_keeps_no_connection(accept_timeouts_s: tuple[float, 
         while relay.tunnels or len(home.received) < home.asked_count:
             await asyncio.sleep(0.01)
     assert not any(home.received)
+    writer.close()
+    await relay.stop()
+
+
+@pytest.mark.parametrize('host', ['127.0.0.1', '127.8.8.8', '::1', 'localhost', 'app.localhost'])
+async def test_own_computer_is_refused_at_once(host: str):
+    """Обычный Chrome отвечает на закрытый порт 127.0.0.1 за 1-3 мс: по ответу через время прокси сайт узнал бы о прокси."""
+    home = FakeHome((9.0,))
+    relay = await home.start()
+    async with asyncio.timeout(1.0):
+        _, writer, status = await connect_through_relay(relay.server_url, host, 54321)
+    assert (status, home.asked_count) == (1, 0)
     writer.close()
     await relay.stop()
 

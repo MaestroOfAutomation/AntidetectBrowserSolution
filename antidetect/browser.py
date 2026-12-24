@@ -76,6 +76,7 @@ from antidetect.constants import (
     LEAN_ARGS,
     LEAN_FIRST_START_ARGS,
     LINUX_VERSION_BY_ABS_VERSION,
+    LOCAL_HOSTS,
     LOGIN_SCHEMES,
     MAC_FEATURES_BY_PLATFORM,
     MAC_SHADER_CACHE_ARG,
@@ -2489,11 +2490,16 @@ class ChromeSetup:
         )
         if plan.client_hints:
             options['user_agent'] = plan.client_hints.user_agent
+        is_abs: bool = plan.profile.browser is BrowserKind.ABS
         if plan.browser_proxy:
             options['proxy'] = {'server': plan.browser_proxy}
+            proxy_host: str | None = urlsplit(plan.browser_proxy).hostname
+            # Playwright sends 'http://127.0.0.1:54321' of a page to the proxy unless it is in this
+            # list. Past the proxy the resolver rule fails it in 1 ms, like a closed port.
+            if proxy_host not in LOCAL_HOSTS and not is_abs:
+                options['proxy']['bypass'] = '127.0.0.1'
         # Windows Chrome ignores TZ: the timezone goes through CDP emulation there. abs takes the
         # timezone and the position from its identity file.
-        is_abs: bool = plan.profile.browser is BrowserKind.ABS
         if plan.timezone and sys.platform == 'win32' and not is_abs:
             options['timezone_id'] = plan.timezone
         if plan.geolocation and not is_abs:

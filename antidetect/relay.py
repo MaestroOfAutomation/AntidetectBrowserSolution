@@ -203,6 +203,17 @@ class SocksRelay:
         return ('\r\n'.join(lines) + '\r\n\r\n').encode()
 
     @staticmethod
+    def _is_own_computer(host: str) -> bool:
+        """
+        Check if a host is this computer: '127.0.0.1', '::1', 'app.localhost'.
+        """
+        try:
+            return ipaddress.ip_address(host).is_loopback
+
+        except ValueError:
+            return host == 'localhost' or host.endswith('.localhost')
+
+    @staticmethod
     async def read_address(
         reader: asyncio.StreamReader,
         address_type: int,
@@ -667,6 +678,12 @@ class SocksRelay:
             client_writer.write(
                 self._generate_reply(SOCKS_REPLY_COMMAND_NOT_SUPPORTED),
             )
+            return
+
+        if self._is_own_computer(host):
+            # Chrome without a proxy fails 'http://127.0.0.1:54321' in 1-3 ms when nothing listens
+            # there: a site would tell the proxy by the time of its answer.
+            client_writer.write(self._generate_reply(SOCKS_REPLY_FAILURE))
             return
 
         if self.allow_tunnel and not await self.allow_tunnel():

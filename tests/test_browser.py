@@ -1517,6 +1517,24 @@ def test_names_not_resolved_past_proxy(tmp_path: Path, browser: BrowserKind, bro
 
 
 @pytest.mark.parametrize(
+    ('browser', 'browser_proxy', 'bypass'),
+    [
+        (BrowserKind.CHROME, 'http://proxy.example:3128', '127.0.0.1'),
+        (BrowserKind.CHROMIUM, 'socks5://[2001:db8::1]:1080', '127.0.0.1'),
+        (BrowserKind.CHROME, 'socks5://127.0.0.1:53211', None),
+        (BrowserKind.ABS, 'socks5://proxy.example:1080', None),
+    ],
+)
+def test_own_computer_asked_past_proxy(tmp_path: Path, browser: BrowserKind, browser_proxy: str, bypass: str | None):
+    """
+    Адрес 127.0.0.1 Chrome не отдаёт прокси, а правило резолвера сразу отвечает ошибкой, как закрытый порт. За
+    ретранслятором правило пускает на 127.0.0.1, там отвечает он сам, а у abs правила нет.
+    """
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), browser_proxy=browser_proxy)
+    assert ChromeSetup(Settings()).generate_options(plan)['proxy'].get('bypass') == bypass
+
+
+@pytest.mark.parametrize(
     ('platform', 'features'),
     [
         (FingerprintPlatform.WINDOWS, ['BarcodeDetector']),
