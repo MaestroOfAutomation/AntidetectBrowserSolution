@@ -307,7 +307,11 @@ class ModelClient:
             return ''
 
         message: dict[str, Any] = choices[0].get('message') or {}
-        answer: str = (message.get('content') or '').strip()
+        content: str | list[dict[str, Any]] | None = message.get('content')
+        # The API of Mistral: [{"type": "thinking", …}, {"type": "text", "text": "ok"}].
+        if isinstance(content, list):
+            content = ''.join(part.get('text', '') for part in content)
+        answer: str = (content or '').strip()
         if answer:
             return answer
 

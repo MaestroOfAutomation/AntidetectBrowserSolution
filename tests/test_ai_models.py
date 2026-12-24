@@ -26,7 +26,7 @@ class FakeProvider:
         self.asked_at: list[float] = []
         self.url: str = ''
 
-    def add_text(self, text: str, **extra):
+    def add_text(self, text: str | list[dict], **extra):
         """Добавляет обычный ответ модели."""
         self.answers.append((200, {'choices': [{'message': {'content': text}}], **extra}))
 
@@ -230,6 +230,16 @@ async def test_answer_among_thoughts_is_taken(provider_api: FakeProvider):
         model.retry_pauses_s = (0.0,)
         assert (await model.ask(prompt='p', text='t')).text == answer
     assert provider_api.answers == []
+
+
+async def test_answer_in_parts_is_taken(provider_api: FakeProvider):
+    """Свой адрес Mistral: думающая модель отдаёт content списком, мысли отдельно от ответа. Прогон падал на .strip()."""
+    provider_api.add_text([
+        {'type': 'thinking', 'thinking': [{'type': 'text', 'text': 'I should click the chair.'}]},
+        {'type': 'text', 'text': '{"do": "click", "on": 4}'},
+    ])
+    async with ModelClient(url=provider_api.url, key='', model='any') as model:
+        assert (await model.ask(prompt='p', text='t')).text == '{"do": "click", "on": 4}'
 
 
 def drop_connection(request: web.Request) -> web.Response:
