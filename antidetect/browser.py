@@ -83,6 +83,7 @@ from antidetect.constants import (
     NETWORK_SANDBOX_FEATURE,
     NETWORK_TIME_FEATURE,
     NO_SANDBOX_ENV,
+    OPEN_ELSEWHERE_TEXT,
     OPEN_IN_CONTAINER_TEXT,
     OPEN_ON_COMPUTER_TEXT,
     OTHER_PROFILES_OFF,
@@ -170,6 +171,12 @@ class OpenOnComputerError(RuntimeError):
 class OpenInContainerError(OpenOnComputerError):
     """
     Another container has the browser of a profile open.
+    """
+
+
+class OpenInProgramError(OpenOnComputerError):
+    """
+    Another program of this computer has the browser of a profile open.
     """
 
 
@@ -319,6 +326,11 @@ class ChromeProcess:
             return
 
         if host == socket.gethostname():
+            if self._has_open_databases():
+                raise OpenInProgramError(
+                    OPEN_ELSEWHERE_TEXT.format(profile='This profile'),
+                )
+
             self._delete_left_lock()
             return
 

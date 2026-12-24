@@ -1,6 +1,8 @@
 import asyncio
 import json
+import os
 import re
+import socket
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +17,7 @@ from antidetect.browser import (
     ChromeSetup,
     FingerprintConfigError,
     OpenInContainerError,
+    OpenInProgramError,
 )
 from antidetect.constants import CHECK_PROXY
 from antidetect.display import VirtualDisplay
@@ -22,6 +25,7 @@ from antidetect.driver import DriverPatcher
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.launcher import LAUNCH_ERRORS, Launcher
 from antidetect.library import LaunchTarget, LoopThread
+from antidetect.manager import ProfileManager, ProfileOpenElsewhereError
 from antidetect.profile_check import KnownLocation
 from antidetect.relay import RelayError
 from antidetect.store import Store
@@ -35,6 +39,8 @@ from antidetect.structures import (
     ProxyCheck,
     Settings,
 )
+from tests.conftest import run_program
+from tests.test_browser import open_databases
 
 
 @pytest.fixture(autouse=True)
@@ -437,6 +443,46 @@ async def test_folder_of_live_container_untouched(tmp_path: Path, monkeypatch: p
     with pytest.raises(OpenInContainerError, match=re.escape(str(browser_path))):
         await asyncio.to_thread(Antidetect('Shop', data_path=tmp_path / 'data', headless=True).__enter__)
     assert not list(browser_path.glob('**/*'))
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='SingletonLock Chrome ставит на macOS и Linux')
+async def test_folder_of_other_program_untouched(tmp_path: Path):
+    """
+    Профиль уже открыт в другой программе: ошибка говорит это словами, а файлы живого браузера целы.
+    Второй запуск стирал его вкладки и порт, переписывал настройки, и только потом Chrome отказывал.
+    """
+    abs_path = tmp_path / 'abs'
+    abs_path.write_text('#!/bin/sh\n', encoding='utf-8')
+    abs_path.chmod(0o755)
+    store = Store(tmp_path / 'data')
+    store.save_settings(Settings(abs_path=str(abs_path)))
+    profile = store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS))
+    browser_path = store.determine_browser_path(profile)
+    text_by_name = {
+        'DevToolsActivePort': '9222\n/devtools/browser/1',
+        'Default/Preferences': '{"browser": {}}',
+        'Default/Sessions/Session_1': 'tabs',
+        'Default/Extension State/LOCK': '',
+    }
+    for name, text in text_by_name.items():
+        path = browser_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+    manager = ProfileManager(tmp_path / 'data')
+    with (
+        run_program(f'--user-data-dir={browser_path.resolve()}') as pid,
+        open_databases(browser_path),
+    ):
+        os.symlink(f'{socket.gethostname()}-{pid}', browser_path / 'SingletonLock')
+        with pytest.raises(OpenInProgramError, match='close it there first'):
+            await AsyncAntidetect('Shop', data_path=tmp_path / 'data', headless=True).__aenter__()
+        with pytest.raises(OpenInProgramError, match='close it there first'):
+            await asyncio.to_thread(Antidetect('Shop', data_path=tmp_path / 'data', headless=True).__enter__)
+        with pytest.raises(ProfileOpenElsewhereError, match='close it there first'):
+            await manager.start(profile.profile_id, headless=True)
+    files = {path for path in browser_path.glob('**/*') if path.is_file()}
+    assert files == {browser_path / name for name in text_by_name}
+    assert all((browser_path / name).read_text(encoding='utf-8') == text for name, text in text_by_name.items())
 
 
 async def test_lost_first_tab_stops_driver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

@@ -24,6 +24,7 @@ from antidetect.browser import (
     ChromeSetup,
     FingerprintConfigError,
     OpenInContainerError,
+    OpenInProgramError,
     OpenOnComputerError,
 )
 from antidetect.constants import (
@@ -2367,7 +2368,8 @@ def test_lock_stays_while_databases_are_open(tmp_path: Path):
         lock_path = leave_lock(tmp_path, pid)
         process = ChromeProcess(tmp_path)
         assert process.is_running()
-        process.take_over_lock()
+        with pytest.raises(OpenInProgramError, match='runs in another program'):
+            process.take_over_lock()
         assert os.path.lexists(lock_path)
 
 
