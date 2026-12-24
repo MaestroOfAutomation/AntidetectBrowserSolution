@@ -311,6 +311,12 @@ Leave it off when you copy the cookies to other programs.
   a leak test finds no IP, and the error of a STUN server comes after 40 seconds. Two connections of one page
   still meet. An ABS before 159.0.8154.113-6 gives the page the exit IP there, but the STUN server of a site
   knows that it got no request.
+- Sites open over HTTP/3 through a SOCKS5 proxy whose UDP leaves from the same IP as its TCP, as in Chrome at
+  home: the first requests to a site over HTTP/2, the next over HTTP/3. The app compares the two IPs at each
+  start. WebTransport works there too. No packet goes past the proxy.
+- Behind any other proxy, and with [Keep one IP](app.md#keep-one-ip), sites open over HTTP/2, and WebTransport
+  fails after 4 seconds, as in a network that blocks UDP. An ABS before 159.0.8154.113-7 has HTTP/2 behind
+  every proxy, and WebTransport fails there at once.
 - A page with access to the microphone sees a home network behind the proxy, such as `192.168.1.37`, never
   the one of your computer.
 - Host names are looked up at the proxy, those of WebRTC servers too. A proxy that has never

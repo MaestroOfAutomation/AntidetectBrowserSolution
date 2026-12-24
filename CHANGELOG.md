@@ -3,6 +3,16 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **ABS opens sites over HTTP/3 through a SOCKS5 proxy that carries UDP**, as Chrome does at home, and WebTransport
+  works there. Behind a proxy every site came over HTTP/2. At each start the app compares the exit IP of the UDP with
+  the one of the TCP: when they differ or the UDP does not answer in 2 seconds, sites get HTTP/2 as before, and so do
+  profiles with **Keep one IP**. Behind any other proxy `new WebTransport()` fails after 4 seconds, as in a network
+  that blocks UDP. It failed at once. It needs ABS 159.0.8154.113-7.
+
 ## [5.1.0] - 2026-12-24
 
 ### Added
