@@ -85,7 +85,7 @@ class TasksPage:
         self.task_id: str | None = None
         self.run_id: str | None = None
         self.batch_id: str | None = None
-        self.shown_state: tuple[int, int] | None = None
+        self.shown_state: tuple[int, int, int] | None = None
         self.view_box: ui.element | None = None
         self.status_label: ui.label | None = None
         self.stop_button: ui.button | None = None
@@ -539,7 +539,11 @@ class TasksPage:
         if self.is_form_open:
             self.form.show_download()
         # '5 min ago' changes without the runs.
-        state: tuple[int, int] = (self.service.version, int(time() // 60))
+        state: tuple[int, int, int] = (
+            self.service.version,
+            self.state.version if self.is_form_open else 0,
+            int(time() // 60),
+        )
         if state == self.shown_state:
             return
 

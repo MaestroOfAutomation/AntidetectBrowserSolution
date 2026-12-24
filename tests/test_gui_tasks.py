@@ -1072,6 +1072,23 @@ async def test_form_follows_profiles_page(state: GuiState):
     assert page.form.task.profile_ids == ['p1']
 
 
+async def test_form_follows_profile_deleted_elsewhere(state: GuiState):
+    """Профиль удалили в другой вкладке, форма задачи открыта: она сама убирает его, и её переключатели работают."""
+    connect(state)
+    state.manager.store.save_profile(Profile(profile_id='p2', name='bob'))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(make_task(profile_ids=['p1', 'p2'], is_headless=True))
+            page._refresh()
+            state.manager.store.delete_profile('p2')
+            state.mark_changed()
+            page._refresh()
+            assert page.form.task.profile_ids == ['p1']
+            page.form._show_window()
+
+
 async def test_profiles_stand_by_their_names(state: GuiState):
     """Поля значений, список и метки идут по именам с числами, а не в порядке создания или щелчков."""
     connect(state)
