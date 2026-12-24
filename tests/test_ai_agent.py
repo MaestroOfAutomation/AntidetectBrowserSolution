@@ -550,11 +550,11 @@ async def test_local_address_needs_a_yes(answer: str, is_open: bool):
 
 
 async def test_file_of_the_computer_never_opens():
-    """Файл и внутренняя страница Chrome не открываются и с согласия."""
+    """Файл и внутренняя страница Chrome не открываются и с согласия, а «[shop]» вместо сайта прогон не роняет."""
     reader = StubReader([HOME_VIEW])
     reader.get_page = lambda: asyncio.sleep(0, result=StubField(url='https://shop.example/'))
     actions = make_actions(reader)
-    for url in ('file:///etc/passwd', 'chrome://settings/'):
+    for url in ('file:///etc/passwd', 'chrome://settings/', 'https://[shop].example/'):
         with pytest.raises(ActionError, match='not open to tasks'):
             await actions.run(action=AgentAction(do='open', text=url), view=HOME_VIEW)
 
@@ -608,6 +608,9 @@ async def test_action_on_a_missing_number(tmp_path: Path, done_actions: list[Age
     ('secret', ['No, not secret.png'], False),
     ('secret', ['Yes, give it'], True),
     ('{missing}', [], False),
+    # Модель описала файл словами: для диска такое имя слишком длинное.
+    ('the photo of the lamp ' * 20, [], False),
+    ('~nobody-has-this-name/photo.png', [], False),
 ])
 async def test_only_named_files_leave_the_computer(tmp_path: Path, text: str, answers: list[str], is_open: bool):
     """Сайт просит чужой файл: без вопроса уходит только тот, который назван в задании."""

@@ -176,7 +176,12 @@ class ActionRunner:
         """
         Check if an address leads to a site and not to a file or to a page of Chrome.
         """
-        return urlsplit(url).scheme in ('http', 'https')
+        try:
+            return urlsplit(url).scheme in ('http', 'https')
+
+        except ValueError:
+            # 'https://[shop].example/' of a model: only an IPv6 address has brackets.
+            return False
 
     def is_open_address(self, url: str) -> bool:
         """
@@ -989,8 +994,14 @@ class ActionRunner:
         # Models write '{photo}' and '{/home/ann/photo.png}'.
         name: str = action.text.strip().strip('{}')
         path_text: str = self.book.text_by_name.get(name, name)
-        path: Path = Path(path_text).expanduser()
-        if not path.is_file():
+        try:
+            path: Path = Path(path_text).expanduser()
+            is_there: bool = path.is_file()
+
+        except (OSError, RuntimeError):
+            # '~nobody/photo.png', or a name of 300 letters: 'File name too long'.
+            is_there = False
+        if not is_there:
             raise ActionError(f'the person has given no file {action.text}')
 
         # A page can ask for any file of this computer.
