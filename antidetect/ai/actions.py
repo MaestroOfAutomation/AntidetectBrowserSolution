@@ -212,8 +212,18 @@ class ActionRunner:
         """
         element: PageElement = self._get_element(action=action, view=view)
         locator: Locator = page.locator(f'aria-ref={element.ref}')
-        if await locator.count():
+        try:
+            is_there: bool = bool(await locator.count())
+
+        except PlaywrightError:
+            # 'Invalid frame in aria-ref selector': the page has loaded once more by itself.
+            is_there = False
+
+        if is_there:
             return locator
+
+        if page.url != view.url:
+            raise ActionError('the page has changed')
 
         matches: list[PageElement] = [
             other

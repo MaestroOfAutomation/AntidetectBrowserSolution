@@ -30,7 +30,10 @@ A copy of the driver of patchright without the traces of automation that pages c
   'Pragma: no-cache' and 'Cache-Control: no-cache' to every request of the page, and the driver
   stopped the request for favicon.ico;
 - go_back and go_forward end when Chrome takes the page from its back/forward cache: such a page
-  has no load event, and the driver waited for it until the timeout;
+  has no load event, and the driver waited for it until the timeout. Chrome does not name the
+  frames of that page again, so the driver asks for them. Its elements get new numbers in
+  aria_snapshot(mode='ai'): the driver refused the old ones with "Invalid frame in aria-ref
+  selector", and the snapshot had no others;
 - the driver starts the Chrome of Apple silicon on Apple silicon: macOS gives the children of a
   process on Rosetta their Intel half, where each new script of a page waits for the translation. A
   native Python and a native driver in between change nothing, and macOS 15 opens an app whose
@@ -155,6 +158,29 @@ FIRST_PAGE = (
     '          const { args } = this._browser.options.originalLaunchOptions || {};\n'
     '          if (args?.includes("--no-startup-window")) this.doCreateNewPage().catch(() => {});\n'
 )
+FRAME_NAVIGATED = '"Page.frameNavigated",\n              '
+FRAME_REQUESTED = '      _onFrameRequestedNavigation(payload) {\n'
+# Chrome names a frame of another site before the page itself, and the driver drops it then.
+ATTACH_RESTORED_FRAMES = (
+    '      async _attachRestoredFrames() {\n'
+    '        const manager = this._page.frameManager, frames = [];\n'
+    '        const tree = await this._client._sendMayFail("Page.getFrameTree");\n'
+    '        for (const child of tree?.frameTree.childFrames || [])\n'
+    '          if (!manager.frame(child.frame.id)) this._handleFrameTree(child, frames);\n'
+    '        const browser = this._crPage._browserContext._browser._session;\n'
+    '        for (const [targetId, session] of this._crPage._sessions) {\n'
+    '          if (manager.frame(targetId)) continue;\n'
+    '          const target = await browser._sendMayFail("Target.getTargetInfo", { targetId });\n'
+    '          const parent = manager.frame(target?.targetInfo.parentFrameId);\n'
+    '          if (!parent || manager.frame(targetId)) continue;\n'
+    '          manager.frameAttached(targetId, parent._id);\n'
+    '          const part = await session._client._sendMayFail("Page.getFrameTree");\n'
+    '          if (part && manager.frame(targetId)?.url() === "")\n'
+    '            session._handleFrameTree(part.frameTree, frames);\n'
+    '        }\n'
+    '        return frames.map((frame) => frame._id);\n'
+    '      }\n'
+)
 # '-arm64 -x86_64' is the order in which arch tries the halves: an old Chrome has the second only.
 SPAWN = 'const spawnedProcess = childProcess.spawn(options.command, options.args || [], '
 # sysctl is universal, as Google Chrome: on Rosetta it answers '1', an Intel Mac has no such name.
@@ -271,19 +297,30 @@ PATCHES: tuple[DriverPatch, ...] = (
         count=1,
     ),
     DriverPatch(
-        old=(
-            '"Page.frameNavigated",\n'
-            '              (event) => this._onFrameNavigated(event.frame, false)\n'
-        ),
+        old=f'{FRAME_NAVIGATED}(event) => this._onFrameNavigated(event.frame, false)\n',
         new=(
-            '"Page.frameNavigated",\n'
-            '              (event) => {\n'
+            f'{FRAME_NAVIGATED}(event) => {{\n'
             '                this._onFrameNavigated(event.frame, false);\n'
-            '                if (event.type === "BackForwardCacheRestore")\n'
-            '                  for (const name of ["domcontentloaded", "load"])\n'
-            '                    this._page.frameManager.frameLifecycleEvent('
-            'event.frame.id, name);\n'
+            '                if (event.type !== "BackForwardCacheRestore") return;\n'
+            '                this._attachRestoredFrames().catch(() => []).then((frameIds) => {\n'
+            '                  for (const frameId of [event.frame.id, ...frameIds])\n'
+            '                    for (const name of ["domcontentloaded", "load"])\n'
+            '                      this._page.frameManager.frameLifecycleEvent(frameId, name);\n'
+            '                });\n'
             '              }\n'
+        ),
+        count=1,
+    ),
+    DriverPatch(
+        old=f'        }}\n      }}\n{FRAME_REQUESTED}',
+        new=f'        }}\n      }}\n{ATTACH_RESTORED_FRAMES}{FRAME_REQUESTED}',
+        count=1,
+    ),
+    DriverPatch(
+        old='ariaRef.name !== ariaNode.name) {\\n    ariaRef = {',
+        new=(
+            'ariaRef.name !== ariaNode.name || '
+            'ariaRef.ref.split("e")[0] !== (options.refPrefix || "")) {\\n    ariaRef = {'
         ),
         count=1,
     ),
