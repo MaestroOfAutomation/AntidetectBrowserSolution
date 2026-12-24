@@ -1,8 +1,8 @@
 import asyncio
 import random
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
@@ -100,6 +100,7 @@ class ActionRunner:
             find_given_text=find_given_text,
         )
         self.stalled: asyncio.Task[str] | None = None
+        self.is_page_idle: bool = False
         self.used_secrets: set[str] = set()
         self.doubted_texts: set[tuple[str, str]] = set()
         self.doubted_presses: set[PressKey] = set()
@@ -205,12 +206,25 @@ class ActionRunner:
             or self.is_allowed_by_place.get(parts.netloc, False)
         )
 
+    @contextmanager
+    def _leave_page(self) -> Iterator[None]:
+        """
+        Mark that an action waits for the person or for a message and not for the page.
+        """
+        self.is_page_idle = True
+        try:
+            yield
+
+        finally:
+            self.is_page_idle = False
+
     async def _ask_leave(self, place: str, question: str, answers: tuple[str, ...], refusal: str):
         """
         Ask the person about a step that the task does not name, a no holds to the end of the run.
         """
         if place not in self.is_allowed_by_place:
-            answer: str = await self.ask_person(question, answers)
+            with self._leave_page():
+                answer: str = await self.ask_person(question, answers)
             self.is_allowed_by_place[place] = self.guard.is_yes(answer)
         if not self.is_allowed_by_place[place]:
             raise ActionError(refusal)
@@ -811,7 +825,11 @@ class ActionRunner:
 
         news: str = ''
         if self.phone:
-            news = await self.phone.prepare(text=action.text, ask_person=self.ask_person)
+            with self._leave_page():
+                news = await self.phone.prepare(
+                    text=action.text,
+                    ask_person=self.ask_person,
+                )
         try:
             await self._type_text(
                 page=page,
@@ -1283,7 +1301,8 @@ class ActionRunner:
                 'field and the browser types it',
             )
 
-        answer: str = await self.ask_person(text)
+        with self._leave_page():
+            answer: str = await self.ask_person(text)
         self.origin.hear()
 
         return f'the person says: {answer}'
@@ -1345,8 +1364,13 @@ class ActionRunner:
         try:
             while not task.done():
                 await asyncio.wait([task], timeout=self.dialog_poll_s)
+                # Sites open alert() by a timer too, while the person thinks about a question.
+                if task.done() or self.is_page_idle:
+                    continue
+
                 # A click that opens an alert() ends only after the answer to it.
-                if self.reader.dialog and action.do is not ActionKind.DIALOG and not task.done():
+                is_covered: bool = bool(self.reader.dialog)
+                if is_covered and action.do is not ActionKind.DIALOG:
                     self.stalled = task
                     return 'the browser shows a window'
 

@@ -549,6 +549,20 @@ async def test_local_address_needs_a_yes(answer: str, is_open: bool):
     assert questions == ['192.168.1.1 is on this computer or in its network. Open it?']
 
 
+async def test_site_window_during_question():
+    """Сайт показал alert, пока человек отвечает: прогон ждёт его слов, а не идёт дальше с невыполненным действием."""
+    reader = StubReader([HOME_VIEW])
+    answer: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+    actions = make_actions(reader, ask_person=lambda question: answer)
+    asking = asyncio.create_task(actions.run(action=AgentAction(do='ask', text='Which size?'), view=HOME_VIEW))
+    await asyncio.sleep(0)
+    reader.dialog = SimpleNamespace(type='alert', message='Your session ends in a minute')
+    await asyncio.wait([asking], timeout=actions.dialog_poll_s * 3)
+    assert not asking.done()
+    answer.set_result('42')
+    assert await asking == 'the person says: 42'
+
+
 async def test_file_of_the_computer_never_opens():
     """Файл и внутренняя страница Chrome не открываются и с согласия, а «[shop]» вместо сайта прогон не роняет."""
     reader = StubReader([HOME_VIEW])
