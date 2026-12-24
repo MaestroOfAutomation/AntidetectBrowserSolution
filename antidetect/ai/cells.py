@@ -65,7 +65,7 @@ class CellReader:
         text: str | None = TextDecoder.decode(content)
         if text is None:
             raise CellFileError(
-                'The letters of this file cannot be read: save it as «CSV UTF-8», or copy its '
+                'The letters of this file cannot be read: save it as “CSV UTF-8”, or copy its '
                 'cells and paste them here',
             )
 

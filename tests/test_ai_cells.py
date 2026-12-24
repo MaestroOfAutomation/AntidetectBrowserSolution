@@ -37,7 +37,7 @@ def test_file_of_spreadsheet(content: bytes, monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.parametrize(('content', 'reason'), [
-    ('city\nKöln\n'.encode('cp1252'), 'save it as «CSV UTF-8»'),
+    ('city\nKöln\n'.encode('cp1252'), 'save it as “CSV UTF-8”'),
     (b'\n,,\n', 'has no cells'),
 ])
 def test_file_that_is_not_read(content: bytes, reason: str, monkeypatch: pytest.MonkeyPatch):

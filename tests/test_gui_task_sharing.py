@@ -181,7 +181,7 @@ async def test_file_instead_of_code(state: GuiState, tmp_path: Path):
     async with open_tasks(make_state(tmp_path / 'bob')) as user:
         user.find('Import automation…').click()
         await give_file(user, content=b'name,email')
-        await user.should_see('This is no automation: its text starts with «abs-automation:».')
+        await user.should_see('This is no automation: its text starts with “abs-automation:”.')
         user.find(ui.upload).trigger('rejected')
         await user.should_see(SHARED_TASK_SIZE_ERROR)
         await give_file(user, content=sharing.generate_file(shared).encode())
