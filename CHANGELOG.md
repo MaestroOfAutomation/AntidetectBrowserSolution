@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+
+- **AI automation looks closer at photos.** When a task finds a thing by its look, "my stolen bike: blue frame, flat
+  handlebar", the AI checks the photo of each ad in full size before it writes to a seller. The small screenshot of the
+  page hid such details, and it wrote to wrong sellers. It reads small text in pictures the same way. The step of a run
+  shows the photo and what the AI saw on it.
+
 ### Changed
 
 - The window, the messages and the guides call the browser ABS. Commands, the API and Python keep `abs`.
@@ -34,6 +41,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   app from opening, also after a restart. The API now refuses such a text and names the field, and the window opens with
   a file that has one already.
 - An answer of an AI that was cut within an emoji no longer loses the result of the run.
+- AI automation: a password at the right edge of a page with a scroll bar is covered on the screenshots from its first
+  letter.
 - A script that is connected to a profile can give a page a file of 13 MB or more from its memory. The connection broke
   before.
 - A script that sends a wrong command to the CDP port gets the error of Chrome. It got no answer before and waited.
