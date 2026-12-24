@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from antidetect.manager import ProfileManager
 from antidetect.structures import AbsBuild, GoogleParts
 from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
 
-# Команда start, у которой браузер подменён, а через 0,1 с после запуска или во время него приходит SIGTERM.
+# Команда start, у которой браузер подменён, а после запуска или во время него приходит SIGTERM.
 START_WITH_SIGTERM = """
 import asyncio, os, signal, sys
 from types import SimpleNamespace
@@ -29,10 +30,11 @@ from antidetect.manager import ProfileManager
 
 
 async def start(self, **_):
-    asyncio.get_running_loop().call_later(0.1, os.kill, os.getpid(), signal.SIGTERM)
+    asyncio.get_running_loop().call_later(float(sys.argv[3]), os.kill, os.getpid(), signal.SIGTERM)
     await asyncio.sleep(float(sys.argv[2]))
     plan = SimpleNamespace(timezone=None, headless=True)
-    return SimpleNamespace(closed=asyncio.Event(), proxy_check=None, cdp_url=None, plan=plan)
+    cdp_url = 'http://127.0.0.1:9222'
+    return SimpleNamespace(closed=asyncio.Event(), proxy_check=None, cdp_url=cdp_url, plan=plan)
 
 
 async def stop(self, profile_id):
@@ -119,13 +121,27 @@ def test_start_closes_browser_on_sigterm(
     """docker stop шлёт SIGTERM: команда закрывает браузер, как по Ctrl+C, и запуск на полпути тоже обрывает."""
     run_cli(monkeypatch, tmp_path, 'create', 'Shop')
     process = subprocess.run(
-        [*shell, sys.executable, '-c', START_WITH_SIGTERM, str(tmp_path), str(start_s)],
+        [*shell, sys.executable, '-c', START_WITH_SIGTERM, str(tmp_path), str(start_s), '0.1'],
         capture_output=True,
         text=True,
         timeout=20,
     )
     assert ('browser closed' in process.stdout) is is_closed, process.stderr
     assert (process.returncode, 'Traceback' in process.stderr) == (130, False)
+
+
+def test_script_reads_address_of_running_browser(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Адрес CDP приходит в трубу сразу, пока браузер открыт, а не когда он закроется."""
+    run_cli(monkeypatch, tmp_path, 'create', 'Shop')
+    command = [sys.executable, '-c', START_WITH_SIGTERM, str(tmp_path), '0', '60']
+    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as process:
+        killer = threading.Timer(15.0, process.kill)
+        killer.start()
+        lines = [process.stdout.readline() for _ in range(2)]
+        killer.cancel()
+        process.kill()
+
+    assert lines[1] == 'CDP: http://127.0.0.1:9222\n'
 
 
 def test_proxies_add_reads_file_not_stdin(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
