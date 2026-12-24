@@ -9,7 +9,7 @@
 
 ### Free antidetect browser with AI automation
 
-Every profile looks like another computer. One sentence makes an AI work in all of them.
+Run as many accounts as you need. Sites see a separate computer in each profile, and AI does the routine work in all of them.
 
 <p>
 <img alt="An animated story: five Instagram accounts on one computer look like one computer. With ABS each account has its own profile and looks like another computer, and one sentence makes the AI reply to every comment in all five" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/five.webp">
@@ -17,7 +17,7 @@ Every profile looks like another computer. One sentence makes an AI work in all 
 
 <sub>An animated story with accounts that we made up, not a test at Instagram, which has nothing to do with this project.</sub>
 
-[Install](#install) · [Detectors](#tests-against-detectors) · [AI automation](#ai-automation) · [Proxies](#an-ip-for-each-profile) · [Scripts](#your-scripts) · [Everything](#everything-in-it) · [Limits](#limits) · [Telegram](https://t.me/maestroofautomation)
+[Install](#install) · [Detectors](#tests-against-detectors) · [AI automation](#ai-automation) · [Proxies](#proxies) · [Scripts](#playwright-puppeteer-and-python) · [Everything](#everything-in-it) · [Limits](#limits) · [Telegram](https://t.me/maestroofautomation)
 
 [![ABS](https://img.shields.io/github/v/release/MaestroOfAutomation/AntidetectBrowserSolution?filter=abs*&display_name=release&label=engine&style=flat-square&labelColor=566067&color=0f5c7a)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md)
 [![PyPI](https://img.shields.io/pypi/v/antidetect?label=pypi&style=flat-square&labelColor=566067&color=0f5c7a)](https://pypi.org/project/antidetect/)
@@ -28,7 +28,7 @@ Every profile looks like another computer. One sentence makes an AI work in all 
 <p>
 <picture>
   <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/features-narrow.webp">
-  <img alt="AI automation: one sentence runs every profile. Every profile is another computer, one of over 19 000 different PCs. An IP for each profile, 36 proxy providers, SMS codes that type themselves in, 14 of 14 detectors passed, work while you sleep, half the AI calls the second time. Free, no account. macOS, Windows, Linux, Docker. Playwright and Puppeteer, results in Excel, CSV and JSON, cookies, extensions" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/features.webp">
+  <img alt="AI runs your profiles: reply to every new comment, in five shops at once. Unlimited profiles for 0 dollars, no plans, no account. 14 of 14 detector sites and 5 of 5 bot protections passed, Cloudflare and Akamai among them. A separate PC for every account. SMS verification: the number is rented, the code is typed. Sticky IPs from one login, 36 providers. No leaks: DNS, WebRTC, time zone. Playwright and Puppeteer connect in one line. macOS, Windows, Linux, Docker" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/features.webp">
 </picture>
 </p>
 
@@ -55,17 +55,17 @@ docker run -d --name antidetect -p 127.0.0.1:8188:8188 --shm-size 2g -v antidete
 ABS, our own build of Chromium, runs on Macs with Apple silicon, on Windows 11 and on x64 Linux. Ubuntu needs
 [one file](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md#install-on-linux) first. [Servers and other ways](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#install)
 
-## Every profile is another computer
+## A separate PC for every account
 
-Sites know your computer by its graphics card, screen, fonts and sound, also without cookies.
+Sites recognize a computer by its graphics card, screen, fonts and sound. Cleared cookies and a new IP do not change that. ABS does.
 
 <p>
 <img alt="Ten profiles in Chrome are one computer to a site. Ten profiles in ABS are ten computers" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/ten.webp">
 </p>
 
-- **Over 19 000 Windows PCs**, 700 Linux PCs and Macs to choose from.
-- **Changed inside the browser**, in its C++ code: a page finds no injected script.
-- **Time zone, language and place** follow the proxy.
+- **Real hardware:** over 19 000 Windows PCs, 700 Linux PCs and Macs. Pick one or let ABS draw it.
+- **No injected scripts:** the change is in the C++ code of the browser, where a page cannot find it.
+- **One story:** time zone, language and location match the IP of the proxy.
 
 <sub>Measured with the open source FingerprintJS 5.3 on one Mac on 24 December 2026: ten profiles of ABS got ten visitor numbers, Google
 Chrome and its incognito window got one. [What a page reads](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md#what-a-windows-profile-answers)</sub>
@@ -104,7 +104,7 @@ each ❌ and how to run the tests yourself: [docs/benchmarks.md](https://github.
 
 ## AI automation
 
-Say what to do. The AI does it in every profile and fills one table.
+Describe the job once. AI does it in every profile you pick and puts the results into one table.
 
 ```text
 Find a new iPhone 17 with 256 GB at {shop} and write down its price.
@@ -117,26 +117,26 @@ Find a new iPhone 17 with 256 GB at {shop} and write down its price.
 <sub>A real run on 24 December 2026, 8 minutes long.</sub>
 
 - **Your AI:** OpenRouter, Venice, any provider with the chat API of OpenAI, or a model on your own computer.
-- **SMS codes:** the app rents a number at 5sim with your key and types the code.
+- **SMS verification:** the app rents a number at 5sim with your key and types the code.
 - **Schedule:** every 10 minutes or every morning at nine, while the app is open.
-- **It learns:** the second run asks the AI about half as often.
-- **It asks you** at a captcha, before a payment that the task does not name, and when a run gets expensive.
-- **It checks itself** and says success, failed or unclear, and why.
-- **Passwords stay with you:** the AI gets only the name `{password}`.
-- **Results** in Excel, CSV or JSON. **Share** a task without your keys and accounts.
+- **Cheaper repeats:** a second run makes about half the AI requests.
+- **You stay in control:** it asks at a captcha, before a payment that the task does not name, and when a run gets expensive.
+- **A verdict for each run:** success, failed or unclear, with the reason.
+- **Passwords stay out of the AI:** it gets only the name `{password}`.
+- **Results** go to Excel, CSV or JSON. **Share** a task without your keys and accounts.
 
 [More about AI automation](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#ai-automation)
 
-## An IP for each profile
+## Proxies
 
-- **One address, many IPs:** paste your proxy once, every profile gets a port or a session of its own.
-- **36 providers** that the app knows. Sessions are experimental.
-- **New IP** with one click, the cookies stay.
-- **Your own IP stays hidden:** names of sites go through the proxy, and WebRTC never shows your address.
+- **Sticky IPs from one login:** paste the proxy once, and each profile gets its own port or session. Sessions are experimental.
+- **36 providers** built in. HTTP, HTTPS and SOCKS5, with or without a password.
+- **A new IP on demand:** one click, cookies stay.
+- **No leaks:** DNS goes through the proxy, and WebRTC never shows your address.
 
 [More about proxies](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#proxies)
 
-## Your profiles
+## Profiles
 
 <p>
 <picture>
@@ -145,16 +145,16 @@ Find a new iPhone 17 with 256 GB at {shop} and write down its price.
 </picture>
 </p>
 
-- **Check** shows what a site sees and repairs what is wrong.
-- **History** says what changed for sites since the last start.
-- **Cookies** go in and out as a file, **extensions** are a `.crx`, a `.zip` or a folder.
-- **Without a window** a profile shows sites the same screen as with one.
+- **Check** shows what sites see and links to the setting that fixes a problem.
+- **History** names what changed for sites since the last start.
+- **Cookies:** import and export as a file. **Extensions:** a `.crx`, a `.zip` or a folder.
+- **Headless** profiles show sites the same screen as profiles with a window.
 
 [More about profiles](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#profiles)
 
-## Your scripts
+## Playwright, Puppeteer and Python
 
-Playwright opens a profile of the app by its address, Puppeteer takes the same one:
+Connect to a profile of the app by its address. Playwright and Puppeteer take the same one:
 
 ```python
 browser = await playwright.chromium.connect_over_cdp(
@@ -173,7 +173,7 @@ async with AsyncAntidetect(os='windows', proxy='user:pass@host:port', headless=T
     await page.goto('https://example.com')
 ```
 
-An AI agent writes your script? Give it `http://127.0.0.1:8188/llms.txt`.
+Does an AI agent write your scripts? Give it `http://127.0.0.1:8188/llms.txt`.
 
 ## Everything in it
 
