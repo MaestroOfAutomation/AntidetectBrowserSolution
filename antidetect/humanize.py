@@ -22,7 +22,7 @@ import asyncio
 import inspect
 import time
 from collections.abc import Callable, Coroutine, Generator
-from functools import wraps
+from functools import partial, wraps
 from typing import Any, Protocol
 
 from patchright._impl._api_structures import FloatRect
@@ -33,6 +33,7 @@ from antidetect.constants import (
     HUMANIZE_FRAME_ORIGIN_JS,
     HUMANIZE_MAX_PENDING_MOVES,
     HUMANIZE_MISSING_HINT,
+    HUMANIZE_NEAREST_JS,
     HUMANIZE_PICKER_TYPES,
     HUMANIZE_VIEWPORT_JS,
 )
@@ -362,17 +363,27 @@ class PageHumanizer:
         """
         from myuri import Missed
 
+        click: Callable[..., Flow] = partial(
+            self.actions.click,
+            target,
+            button=params.get('button') or 'left',
+            click_count=params.get('click_count') or (2 if name == 'dblclick' else 1),
+            modifiers=params.get('modifiers') or (),
+            position=params.get('position'),
+            force=bool(params.get('force')),
+            press=name != 'hover',
+            timeout=timeout,
+        )
         try:
-            yield from self.actions.click(
-                target,
-                button=params.get('button') or 'left',
-                click_count=params.get('click_count') or (2 if name == 'dblclick' else 1),
-                modifiers=params.get('modifiers') or (),
-                position=params.get('position'),
-                force=bool(params.get('force')),
-                press=name != 'hover',
-                timeout=timeout,
-            )
+            return (yield from click(attempts=1))
+
+        except Missed:
+            # Workaround: the wheel of myuri goes up and down only. It does not reach a cell of a
+            # wide table and an element that a frame below the window has to scroll to.
+            yield target.evaluate(HUMANIZE_NEAREST_JS, timeout=timeout)
+
+        try:
+            yield from click()
 
         except Missed as missed:
             raise PlaywrightTimeoutError(

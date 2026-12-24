@@ -74,6 +74,42 @@ async def test_mouse_is_heard():
     assert heard.mock_calls == [call.move(1.0, 2.0), call.press(), call.press(), call.scroll()]
 
 
+async def test_place_out_of_wheel_reached():
+    """
+    Ячейка широкой таблицы и кнопка в прокрученном фрейме ниже окна: колесо крутит только вверх и вниз и
+    до них не доходит. Клик кончался по сроку, а без humanize проходил. Теперь их показывает сам браузер.
+    """
+    myuri = pytest.importorskip('myuri')
+    events = AsyncMock(_parent=None)
+    humanizer = PageHumanizer(
+        page=SimpleNamespace(_impl_obj=events),
+        options=HumanizeOptions(setting=True, seed=1),
+        os='windows',
+        rng=myuri.make_rng(1),
+        is_async=True,
+    )
+    attempts = []
+
+    def click(*_, **options):
+        attempts.append(options.get('attempts'))
+        if not events.cell.evaluate.await_count:
+            raise myuri.Missed('<body> intercepts pointer events')
+
+        yield from ()
+
+    humanizer.actions.click = click
+    flow = humanizer.pointer_flow(
+        target=events.cell,
+        name='click',
+        params={},
+        timeout=1000.0,
+        original=AsyncMock(),
+    )
+    await humanizer.run(owner=None, flow=flow)
+    assert attempts == [1, None]
+    assert 'scrollIntoView' in events.cell.evaluate.await_args.args[0]
+
+
 def make_keyboard_humanizer(events: AsyncMock, settings: dict | None = None) -> PageHumanizer:
     """Страница, у которой myuri ведёт только клавиатуру, все вызовы видны в events."""
     myuri = pytest.importorskip('myuri')

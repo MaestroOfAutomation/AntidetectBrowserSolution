@@ -1888,6 +1888,11 @@ HUMANIZE_FRAME_ORIGIN_JS = (
     'e => { if (window === window.top) return null; '
     'const r = e.getBoundingClientRect(); return [r.x, r.y]; }'
 )
+# Trap: `scroll_into_view_if_needed()` waits for two drawn frames, and Chrome draws none for a frame
+# of another site that is out of the window.
+HUMANIZE_NEAREST_JS = (
+    'e => e.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant"})'
+)
 # Moves sent before waiting for their answers: a path keeps the rate of a mouse, not of frames.
 HUMANIZE_MAX_PENDING_MOVES = 64
 
