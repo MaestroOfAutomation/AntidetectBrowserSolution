@@ -583,6 +583,7 @@ async def test_results_are_filtered_and_opened(state: GuiState):
     run = save_run(state, status=RunStatus.DONE)
     run.verdict = Verdict.SUCCESS
     run.result_by_name = {'order': 'FB-1'}
+    run.numbers = [RentedNumber(order_id=1, phone='+491510000', product='amazon', country='germany', price=0.48, is_open=False)]
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
@@ -599,6 +600,7 @@ async def test_results_are_filtered_and_opened(state: GuiState):
         with user:
             page.run_view._pick_view('details')
         await user.should_see('Answers of the AI')
+        await user.should_see('germany, amazon, $0.48: cancelled, money returned')
 
 
 async def test_many_results_come_in_pages(state: GuiState):

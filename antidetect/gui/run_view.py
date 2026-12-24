@@ -526,7 +526,7 @@ class RunView:
             if number.is_open:
                 fate = 'open'
             number_texts[number.phone] = (
-                f'{number.country}, {number.product}, {number.price:g}: {fate}'
+                f'{number.country}, {number.product}, ${number.price:g}: {fate}'
             )
         self._add_facts(title='Phone numbers', text_by_name=number_texts)
         places: dict[str, str] = {
