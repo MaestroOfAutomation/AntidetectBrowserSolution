@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from patchright.async_api import Error as PlaywrightError
@@ -181,7 +181,7 @@ def make_session(
     )
     session = BrowserSession(
         plan=plan,
-        playwright=AsyncMock(),
+        playwright=MagicMock(),
         context=FakeContext(list(urls)),
         relay=None,
         display=None,

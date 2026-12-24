@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from time import monotonic
+from typing import Any
 
 from loguru import logger
 from patchright.async_api import (
@@ -114,6 +115,8 @@ class BrowserSession:
         self.pages_by_run_id: dict[str, list[Page]] = {}
         self.left_tabs: list[str] | None = None
         context.on('close', lambda _: self.closed.set())
+        transport: Any = playwright._impl_obj._connection._transport
+        transport.on_error_future.add_done_callback(self._on_driver_death)
 
     @property
     def profile(self) -> Profile:
@@ -128,6 +131,18 @@ class BrowserSession:
         Check whether a browser with windows has none of them open.
         """
         return not self.plan.headless and not self.context.pages
+
+    def _on_driver_death(self, failure: asyncio.Future[None]):
+        """
+        Mark the browser as closed when its driver dies.
+        """
+        # Trap: Chrome quits together with the driver, and patchright emits no 'close' for it.
+        logger.warning(
+            'Driver of the browser died',
+            profile=self.profile.name,
+            error=str(failure.exception()),
+        )
+        self.closed.set()
 
     def list_tabs(self) -> list[str]:
         """
