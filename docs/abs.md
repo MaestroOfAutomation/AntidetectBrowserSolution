@@ -95,7 +95,8 @@ from your Google Chrome. Without them protected video does not play, and sites s
 Chrome: install Google Chrome, then press **Add from Google Chrome** under ABS in Settings.
 
 On Linux and in Docker protected video plays in Linux profiles only. Widevine there tells each site in plain words that it
-runs on Linux, so ABS offers it to no site in a profile of another system.
+runs on Linux, so the app turns off **Sites can play protected content** in a profile of another system. Do the same when you
+launch ABS without this package.
 
 ## Devices
 
@@ -139,9 +140,8 @@ In the app the editor of a profile shows what sites see. **New fingerprint** dra
 The menu of a profile has **New fingerprint…** and **Reset browser data…** too, see
 [Start over with a profile](app.md#start-over-with-a-profile).
 
-An update of ABS keeps the canvas of a profile and the widths of its letters, by which sites know it. **New fingerprint**
-brings those of the newest build. A script with a `seed` and no saved profile has them at once,
-`fingerprint_config={'revision': 1}` keeps the old ones and `2` those of the app 5.1.
+An update of ABS keeps the canvas of a profile, by which sites know it. **New fingerprint** brings that of the newest
+build. A script with a `seed` and no saved profile has it at once, `fingerprint_config={'revision': 1}` keeps the old one.
 
 On the OS of your computer:
 
@@ -194,8 +194,8 @@ A detector does not stop at the name of the graphics card. It looks at what come
 
 Pages, frames, workers and HTTP headers all report the same device. A Linux profile answers as Mesa or
 the NVIDIA driver does and has no Web Bluetooth. It carries Liberation and DejaVu, the fonts of a common
-Linux desktop, and draws text with the shapes and the shades of Chrome on Debian and Ubuntu. A new one has the
-panel of Linux Mint at the bottom of its screen. Its version of Chrome is the one that Google released for Linux.
+Linux desktop, and draws text with the shapes and the shades of Chrome on Debian and Ubuntu. Its version of
+Chrome is the one that Google released for Linux.
 
 ## Links between profiles
 
@@ -316,12 +316,6 @@ Leave it off when you copy the cookies to other programs.
   a leak test finds no IP, and the error of a STUN server comes after 40 seconds. Two connections of one page
   still meet. An ABS before 159.0.8154.113-6 gives the page the exit IP there, but the STUN server of a site
   knows that it got no request.
-- Sites open over HTTP/3 through a SOCKS5 proxy whose UDP leaves from the same IP as its TCP, as in Chrome at
-  home: the first requests to a site over HTTP/2, the next over HTTP/3. The app compares the two IPs at each
-  start. WebTransport works there too. No packet goes past the proxy.
-- Behind any other proxy, and with [Keep one IP](app.md#keep-one-ip), sites open over HTTP/2, and WebTransport
-  fails after 4 seconds, as in a network that blocks UDP. An ABS before 160 has HTTP/2 behind
-  every proxy, and WebTransport fails there at once.
 - A page with access to the microphone sees a home network behind the proxy, such as `192.168.1.37`, never
   the one of your computer.
 - Host names are looked up at the proxy, those of WebRTC servers too. A proxy that has never
