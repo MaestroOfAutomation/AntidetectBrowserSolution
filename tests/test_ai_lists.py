@@ -278,7 +278,8 @@ async def test_wheel_rests_between_turns():
     started_at = monotonic()
     for _ in range(3):
         await actions.run(AgentAction(do='scroll', text='down'), view=make_view(page))
-    assert monotonic() - started_at >= 0.1
+    # Часы Windows до Python 3.13 идут шагом 16 мс.
+    assert monotonic() - started_at >= 0.08
 
 
 async def test_text_without_reference_is_shown():

@@ -347,7 +347,8 @@ async def test_modem_link_waits_after_429(families: ProxyFamilies, provider: Pro
     started_at = monotonic()
     await asyncio.gather(*(families.manager.rotate_proxy(entry.proxy_id) for _ in range(2)))
     assert provider.link_statuses.count(200) == 3
-    assert monotonic() - started_at >= 2.0
+    # Часы Windows до Python 3.13 идут шагом 16 мс.
+    assert monotonic() - started_at >= 1.9
 
 
 @pytest.mark.parametrize(
