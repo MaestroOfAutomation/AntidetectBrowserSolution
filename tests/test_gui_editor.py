@@ -104,6 +104,7 @@ def test_wrong_field_keeps_saved_value(manager: ProfileManager, changes: dict, p
     assert values['browser'] is BrowserKind.ABS
 
 
+@needs_posix
 async def test_hidden_buttons_leave_keyboard(
     manager: ProfileManager, editor: ProfileEditor, monkeypatch: pytest.MonkeyPatch,
 ):
