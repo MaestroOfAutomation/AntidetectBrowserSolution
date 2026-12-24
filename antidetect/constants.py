@@ -1517,7 +1517,8 @@ NETWORK_TIME_FEATURE = 'NetworkTimeServiceQuerying'
 # access executable ...\ms-playwright\chromium-1248\...\chrome.exe ... Access is denied. (0x5)".
 # The service starts again without the container, and the first page fails with net::ERR_ABORTED.
 NETWORK_SANDBOX_FEATURE = 'NetworkServiceSandbox'
-# PlayReady of Chrome, which only Windows has: abs offers it to sites with every identity.
+# PlayReady of Chrome, which only Windows has: abs before ABS_PROTECTED_VIDEO_VERSION offers it to
+# sites with every identity.
 PLAYREADY_FEATURE = 'HardwareSecureDecryption'
 HEADLESS_WARNING = (
     'This browser tells sites that it has no window: start it with a window, or with '
@@ -1681,6 +1682,9 @@ ABS_HOME_WEBRTC_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 6)
 # From this build abs draws the canvas of the claimed PC with {"revision": 2}. Without the key its
 # pictures are those of 159.0.8154.113-5, by which sites know an older profile.
 ABS_REVISION_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 6)
+# From this build abs itself hides Widevine on Linux and PlayReady on Windows from the sites of a
+# profile of another OS.
+ABS_PROTECTED_VIDEO_VERSION: tuple[int, ...] = (159, 0, 8154, 113, 7)
 ABS_SOCKS5_PROXY_ENV = 'ABS_SOCKS5_PROXY'
 ABS_WEBRTC_IP_ENV = 'ABS_WEBRTC_IP'
 # Seeds that abs reads as none, and then it ignores the whole identity file.

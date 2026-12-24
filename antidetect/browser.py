@@ -28,6 +28,7 @@ from antidetect.constants import (
     ABS_MISSING_HINT,
     ABS_NO_BUILD_HINT,
     ABS_PATHS_BY_PLATFORM,
+    ABS_PROTECTED_VIDEO_VERSION,
     ABS_PROXY_VERSION,
     ABS_REMOVED_DEFAULT_ARGS,
     ABS_REVISION_VERSION,
@@ -1721,7 +1722,12 @@ class ChromeSetup:
         is_mac_visible: bool = is_identity and not is_native
         if platform and sys.platform == 'darwin' and is_mac_visible:
             features += MAC_FEATURES_BY_PLATFORM[platform]
-        if platform and sys.platform == 'win32' and is_identity:
+        if (
+            platform
+            and sys.platform == 'win32'
+            and is_identity
+            and not self._is_abs_since(ABS_PROTECTED_VIDEO_VERSION)
+        ):
             features.append(PLAYREADY_FEATURE)
 
         return features
@@ -2258,10 +2264,13 @@ class ChromeSetup:
                 )
             )
         if self.is_widevine_revealing(plan.profile):
-            # "Sites can play protected content" of chrome://settings/content/protectedContent.
+            # "Sites can play protected content" of chrome://settings/content/protectedContent. A
+            # newer abs gets it on again, else the profile has no such video after a move to a Mac.
             webkit_preferences: dict = preferences.setdefault('webkit', {})
             web_preferences: dict = webkit_preferences.setdefault('webprefs', {})
-            web_preferences['encrypted_media_enabled'] = False
+            web_preferences['encrypted_media_enabled'] = self._is_abs_since(
+                ABS_PROTECTED_VIDEO_VERSION,
+            )
         # Chrome 158 ignores --force-webrtc-ip-handling-policy, only this preference sets it.
         webrtc_preferences: dict = preferences.setdefault('webrtc', {})
         if self.is_webrtc_restricted(plan):

@@ -761,14 +761,41 @@ def test_widevine_names_no_other_system(
     assert ChromeSetup(Settings()).is_widevine_revealing(profile) is is_revealing
 
 
-@pytest.mark.parametrize('is_revealing', [True, False])
-def test_revealing_widevine_is_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_revealing: bool):
+@pytest.mark.parametrize(
+    ('is_revealing', 'abs_version', 'web_preferences'),
+    [
+        (True, '159.0.8154.113-6', {'encrypted_media_enabled': False}),
+        (False, '159.0.8154.113-6', None),
+        (False, '159.0.8154.113-7', None),
+    ],
+)
+def test_revealing_widevine_is_off(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
+    is_revealing: bool,
+    abs_version: str,
+    web_preferences: dict | None,
+):
     """Защищённое видео выключено там, где Widevine выдаёт систему, и только там."""
+    host_mac(abs_version=abs_version)
     monkeypatch.setattr(ChromeSetup, 'is_widevine_revealing', lambda self, profile: is_revealing)
     ChromeSetup(Settings()).write_preferences(make_plan(tmp_path, Profile(name='Shop')))
     preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
-    is_changed = preferences.get('webkit', {}).get('webprefs') == {'encrypted_media_enabled': False}
-    assert is_changed is is_revealing
+    assert preferences.get('webkit', {}).get('webprefs') == web_preferences
+
+
+def test_new_abs_gets_protected_video_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host_mac: Callable):
+    """Новая сборка abs скрывает Widevine сама: выключенное для старой сборки включается, иначе на Маке видео не пойдёт."""
+    monkeypatch.setattr(ChromeSetup, 'is_widevine_revealing', lambda self, profile: True)
+    plan = make_plan(tmp_path, Profile(name='Shop'))
+    enabled = []
+    for abs_version in ('159.0.8154.113-6', '159.0.8154.113-7'):
+        host_mac(abs_version=abs_version)
+        ChromeSetup(Settings()).write_preferences(plan)
+        preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
+        enabled.append(preferences['webkit']['webprefs']['encrypted_media_enabled'])
+    assert enabled == [False, True]
 
 
 def test_preferences_keep_unknown_keys(tmp_path: Path):
@@ -1455,29 +1482,33 @@ def test_platform_names_of_abs_kept(name: str | None):
 
 
 @pytest.mark.parametrize(
-    ('system', 'browser', 'platform', 'has_playready'),
+    ('system', 'browser', 'platform', 'abs_version', 'is_switched_off'),
     [
-        ('win32', BrowserKind.ABS, FingerprintPlatform.LINUX, False),
-        ('win32', BrowserKind.ABS, FingerprintPlatform.MACOS, False),
-        ('win32', BrowserKind.ABS, FingerprintPlatform.WINDOWS, True),
-        ('win32', BrowserKind.CHROME, None, True),
-        ('linux', BrowserKind.ABS, FingerprintPlatform.WINDOWS, True),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.LINUX, '159.0.8154.113-6', True),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.MACOS, '159.0.8154.113-6', True),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.LINUX, '159.0.8154.113-7', False),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.WINDOWS, '159.0.8154.113-6', False),
+        ('win32', BrowserKind.CHROME, None, '159.0.8154.113-6', False),
+        ('linux', BrowserKind.ABS, FingerprintPlatform.WINDOWS, '159.0.8154.113-6', False),
     ],
 )
 def test_playready_only_for_windows(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
     system: str,
     browser: BrowserKind,
     platform: FingerprintPlatform | None,
-    has_playready: bool,
+    abs_version: str,
+    is_switched_off: bool,
 ):
-    """PlayReady в Chrome есть только на Windows, а abs на Windows предлагает его и профилям Linux и macOS."""
+    """PlayReady в Chrome есть только на Windows, а старый abs на Windows предлагает его и профилям Linux и macOS."""
     profile = Profile(name='Shop', browser=browser, fingerprint_seed=5, fingerprint_platform=platform)
+    host_mac(abs_version=abs_version)
     plan = make_plan(tmp_path, profile)
     monkeypatch.setattr(sys, 'platform', system)
     features = ChromeSetup(Settings()).determine_disabled_features(plan, field_trials=[])
-    assert ('HardwareSecureDecryption' not in features) is has_playready
+    assert ('HardwareSecureDecryption' in features) is is_switched_off
 
 
 def test_default_disable_features_read_from_patchright():
