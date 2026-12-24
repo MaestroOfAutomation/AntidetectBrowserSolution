@@ -277,16 +277,43 @@ async def test_check_gets_what_button_sent():
     ]
 
 
+def leave_empty(view: PageView, *names: str) -> PageView:
+    """Та же страница, где в форме пусты эти поля, а под ней стоит рассылка."""
+    field, button = view.elements
+    empty_fields = [field._replace(ref=name, name=name, value='') for name in (*names, 'News to your e-mail')]
+
+    return view._replace(elements=[field, *empty_fields[:-1], button, empty_fields[-1]])
+
+
 async def test_check_sees_empty_fields():
-    """Поле, которое ИИ пропустил, проверка итога видит, а пустой вход в шапке не делает из заказа вход."""
+    """Поля формы, которые ИИ пропустил, проверка итога видит, рассылку под кнопкой нет, и пустой пароль не делает из заказа вход."""
     hands = Hands()
-    view = make_view()
-    empty_fields = [view.elements[0]._replace(name=name, value='') for name in ('Phone', 'Password')]
-    await hands.press(view._replace(elements=[*view.elements, *empty_fields]))
+    await hands.press(leave_empty(make_view(), 'Phone', 'Password'))
     assert hands.actions.presses.generate_proof() == (
         'click button "Order". fields: textbox "Tickets" = "2"; textbox "Phone" = ""; textbox "Password" = ""'
     )
     assert not hands.actions.presses.last.has_password
+
+
+@pytest.mark.parametrize(('name', 'value', 'field_name', 'steps', 'is_left'), [
+    ('last_name', 'Lee', 'Last name *', 'type Ann in textbox "First name"', True),
+    # Имя и почтовый сайт в шагах есть, самой почты нет.
+    ('email', 'ann@mail.example', 'Your e-mail address', 'open https://mail.example\ntype Ann in textbox "Name"', True),
+    ('password', 'violet-42', 'Password', 'type {password} in textbox "Password"', False),
+    # Имя разошлось по двум полям, а необязательная фирма осталась пустой.
+    ('name', 'Ann Lee', 'Company name', 'type Ann in textbox "First name"\ntype Lee in textbox "Last name"', False),
+    # Сайт вернул форму из-за пустого поля, и ИИ заполнил его по-своему: 9 июня стало «06/09».
+    ('birthday', '9 June', 'Birthday', 'type 06/09 in textbox "Birthday"', False),
+    # В слове Message есть age, но это другое поле. Рассылка под кнопкой к форме не относится.
+    ('age', '31', 'Message', '', False),
+    ('news', 'yes please', 'Message', '', False),
+])
+async def test_value_left_out_of_form(name: str, value: str, field_name: str, steps: str, is_left: bool):
+    """Форма ушла с пустым полем, а значение для него человек дал: без модели видно, какое."""
+    hands = Hands()
+    hands.reader.book.text_by_name[name] = value
+    await hands.press(leave_empty(make_view(), field_name))
+    assert hands.actions.presses.find_left_value(steps) == (name if is_left else None)
 
 
 @pytest.mark.parametrize(('after', 'again', 'is_stopped'), [
