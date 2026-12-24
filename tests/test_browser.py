@@ -172,6 +172,24 @@ def test_kept_languages(tmp_path: Path, host_mac: Callable, country: str, fields
     assert ','.join(plan.languages) == languages
 
 
+@pytest.mark.parametrize(
+    ('platform', 'table', 'display_language', 'languages'),
+    [
+        (FingerprintPlatform.MACOS, DEVICE_TABLE, 'en-US', 'en-US,en'),
+        (FingerprintPlatform.MACOS, 5, 'en-CA', 'en-GB,en-US,en'),
+        (FingerprintPlatform.WINDOWS, DEVICE_TABLE, 'en-CA', 'en-GB,en-US,en'),
+    ],
+)
+def test_english_of_canada(tmp_path: Path, host_mac: Callable, platform: FingerprintPlatform, table: int, display_language: str, languages: str):
+    """На Маке с канадским английским Chrome 160 американский, на Windows британский. Профили со входами не меняются."""
+    host_mac(abs_version='160.0.8195.45-1')
+    geo = BERLIN.model_copy(update={'country_code': 'CA'})
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform, device_table=table)
+    plan = make_plan(tmp_path, profile, geo=geo)
+    assert ','.join(plan.languages) == languages
+    assert ChromeSetup(Settings()).generate_fingerprint(plan)['locale'] == display_language
+
+
 def test_each_country_has_chrome_list():
     """У языка каждой страны есть список Chrome, кроме грузинского."""
     languages = {*(LANGUAGE_BY_COUNTRY | NEW_LANGUAGE_BY_COUNTRY).values()}

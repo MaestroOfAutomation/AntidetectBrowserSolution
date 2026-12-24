@@ -19,16 +19,20 @@ from antidetect.constants import (
     IPV6_EXIT_URL,
     LANGUAGE_BY_COUNTRY,
     LANGUAGES_TABLE,
+    MAC_AMERICAN_COUNTRIES,
+    MAC_ENGLISH_TABLE,
     NEW_LANGUAGE_BY_COUNTRY,
     PROXY_DOWN_ERRORS,
     PROXY_REFUSAL_ERRORS,
     PROXY_REFUSAL_STATUSES,
     START_LANGUAGES,
 )
+from antidetect.device import DeviceCatalog
 from antidetect.structures import (
     BrowserKind,
     ExitFailure,
     ExitProbe,
+    FingerprintPlatform,
     GeoInfo,
     Profile,
     Proxy,
@@ -69,6 +73,16 @@ class GeoLocator:
             return profile.language
 
         country: str = (country_code or '').upper()
+        platform: FingerprintPlatform = DeviceCatalog.determine_platform(
+            profile=profile,
+        )
+        is_new_mac: bool = (
+            platform is FingerprintPlatform.MACOS
+            and profile.device_table >= MAC_ENGLISH_TABLE
+        )
+        if is_new_mac and country in MAC_AMERICAN_COUNTRIES:
+            return 'en-US'
+
         is_new: bool = profile.device_table >= LANGUAGES_TABLE
         if is_new and country in NEW_LANGUAGE_BY_COUNTRY:
             return NEW_LANGUAGE_BY_COUNTRY[country]

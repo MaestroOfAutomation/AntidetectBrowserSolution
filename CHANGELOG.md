@@ -29,6 +29,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   A card of NVIDIA with Windows 10 had levels of H.264 and H.265 that Chrome has since Windows 11 24H2 only. It needs
   ABS 160.
 - The microphone of a new profile takes the settings that Chrome takes on the system of the profile. It needs ABS 160.
+- A new macOS profile in Canada, Rwanda and Sint Maarten speaks `en-US`, as Chrome on a Mac in the English of these
+  countries. It spoke `en-GB`, as on Windows. It needs ABS 160.
 - A new Windows or macOS profile of ABS on a server says that it has Bluetooth, as most computers do. Pages got `false`
   from `navigator.bluetooth.getAvailability()`. It needs ABS 160.
 

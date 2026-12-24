@@ -1401,6 +1401,8 @@ START_LANGUAGES: dict[str, str] = {
     'zh': 'zh-TW,zh,en-US,en',
     'zh-CN': 'zh-CN,zh',
 }
+# On a Mac in the English of these countries Chrome runs as 'en-US', Chrome on Windows as 'en-GB'.
+MAC_AMERICAN_COUNTRIES: frozenset[str] = frozenset({'CA', 'RW', 'SX'})
 
 CHROME_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     'darwin': (
@@ -1923,6 +1925,7 @@ DEVICE_TABLE: int = 6
 AXES_TABLE: int = 4
 LANGUAGES_TABLE: int = 5
 LINUX_PANEL_TABLE: int = 6
+MAC_ENGLISH_TABLE: int = 6
 MAC_MEDIA_TABLE: int = 6
 # The first table of the profiles that have each value of the key "revision" of abs.
 TABLE_BY_REVISION: dict[int, int] = {2: 5, 3: 6}
