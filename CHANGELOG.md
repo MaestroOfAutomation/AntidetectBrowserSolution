@@ -103,7 +103,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Through a proxy that signs its UDP answers with the name of the server no answer of a STUN or TURN server came.
 - AI automation: when a person has answered a question in the last run, the next one asks again. It repeated the click
   that came after the answer, `Place order` for example, without asking.
-- AI automation: new rules for all tasks reach a task that repeats the way of its last run too.
+- AI automation: new rules for all tasks and notes that you correct reach a task that repeats the way of its last run too.
+- AI automation: a double click on an answer no longer answers the next question too. The second click on `Yes` agreed to
+  what the AI asked next, and the second one on `No` started the stopped run again.
+- AI automation: a window with a tab of yours stays open when you set its task to work without a window and go on with the
+  run. The run closed it at the end.
+- AI automation: a phone number that 5sim did not take back at the end of a run goes back later: the app tries every
+  minute until the number expires. It waited for the next start of the app.
 - AI automation: a code of a message replaces a wrong one in a row of fields, one per digit. A code that its field has
   not taken is typed again, and the AI does not wait for another message.
 - AI automation: a code that the AI makes up is not sent to a site while the message with the right one is on its way.
