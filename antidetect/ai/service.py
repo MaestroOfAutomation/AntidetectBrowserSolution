@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import json
 import random
+import re
 import shutil
 from collections import Counter, defaultdict
 from collections.abc import Sequence
@@ -35,6 +36,7 @@ from antidetect.ai.constants import (
     RUN_FILE,
     RUN_FILES_DIR,
     SECRET_ANSWERS,
+    SITE_PATTERN,
     SITES_FILE,
     START_ANSWERS,
     TALK_FILE,
@@ -128,6 +130,7 @@ class AiService:
             asyncio.Lock,
         )
         self.stopping_ids: set[str] = set()
+        self.corrected_at_by_task_id: dict[str, float] = {}
         self.is_closing: bool = False
         self.pauses: PauseBook = PauseBook(
             try_model=self._try_model,
@@ -974,6 +977,52 @@ class AiService:
             self.save_task(task)
         self._save_run(run)
 
+    def list_hosts(self, task: AiTask) -> list[str]:
+        """
+        Return the sites that a task names or its runs have visited.
+        """
+        hosts: list[str] = [
+            host.casefold().removeprefix('www.')
+            for host in re.findall(SITE_PATTERN, task.prompt)
+        ]
+        for run in self.list_runs(task.task_id):
+            hosts += run.hosts
+
+        return list(dict.fromkeys(hosts))
+
+    def _forget_path(self, task: AiTask):
+        """
+        Forget the way of a task that was found without the corrected notes.
+        """
+        self.corrected_at_by_task_id[task.task_id] = monotonic()
+        if task.path.run_id:
+            task.path = TaskPath()
+            self.save_task(task)
+
+    def correct_notes(self, task_id: str, text: str):
+        """
+        Save the notes of a task that the person has changed.
+        """
+        task: AiTask = self.task_by_id[task_id]
+        if text.strip() == task.notes.strip():
+            return
+
+        task.notes = text
+        self.save_task(task)
+        self._forget_path(task)
+
+    def correct_site_notes(self, host: str, text: str):
+        """
+        Save the notes about a site that the person has changed, an empty text deletes them.
+        """
+        if text.strip() == self.sites.find_text(host):
+            return
+
+        self.sites.save(host=host, text=text)
+        for task in self.list_tasks():
+            if host in self.list_hosts(task):
+                self._forget_path(task)
+
     def _is_task_rewritten(self, run: AiRun) -> bool:
         """
         Check if the person has given the task another text since the start of a run.
@@ -989,8 +1038,13 @@ class AiService:
 
         task: AiTask = self.task_by_id[run.task_id]
         if run.verdict is Verdict.SUCCESS:
+            corrected_at: float = self.corrected_at_by_task_id.get(
+                task.task_id,
+                0.0,
+            )
+            is_outdated: bool = corrected_at >= agent.path.started_at
             # Words in the middle of a run are not in the prompt: a repeat must not do them.
-            if is_new and not agent.is_led:
+            if is_new and not agent.is_led and not is_outdated:
                 task.path = agent.path.generate_path(run.run_id)
         elif run.verdict is Verdict.FAILED and run.recalled_count:
             # 'Wrong password' is about the account, three failures in a row are about the way.
@@ -1124,7 +1178,6 @@ class AiService:
         Run a task in the browser of its profile and keep what it has learned.
         """
         settings: Settings = self.manager.store.settings
-        task: AiTask = self.task_by_id[run.task_id]
         async with (
             self._generate_run_model(run=run, slot=slot) as model,
             self.generate_sms_client() as sms,
@@ -1161,7 +1214,7 @@ class AiService:
             phone: PhoneLine | None = self._generate_phone_line(run=run, sms=sms, book=book)
             agent: Agent = Agent(
                 run=run,
-                task=task,
+                task=self.task_by_id[run.task_id],
                 model=model,
                 reader=reader,
                 guard=guard,

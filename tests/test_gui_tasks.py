@@ -59,6 +59,7 @@ from antidetect.gui.constants import (
     TASK_EXAMPLES,
     TRIAL_FAILED_TEXT,
 )
+from antidetect.gui.experience import ExperienceView
 from antidetect.gui.number_panel import NumberPanel
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.state import GuiState
@@ -181,6 +182,13 @@ def open_browser(state: GuiState, run_id: str | None = None, tabs: tuple[str, ..
     state.manager.determine_state('p1').session = session
 
     return session
+
+
+def find_area(user: User, name: str) -> ui.textarea:
+    """Многострочное поле по имени, которое говорит программа чтения с экрана."""
+    [area] = [area for area in user.find(ui.textarea).elements if area.props.get('aria-label') == name]
+
+    return area
 
 
 def find_icon(user: User, label: str) -> ui.button:
@@ -2111,6 +2119,63 @@ async def test_notes_of_person_win(state: GuiState, is_early: bool):
     assert task.notes == ('Pay at once' if is_early else 'Never pay')
     assert state.ai.sites.find_text('shop.example') == ('Very slow' if is_early else 'Fast')
     assert state.ai.sites.find_text('bank.example') == 'Asks for a code'
+
+
+@pytest.mark.parametrize(('text', 'is_kept'), [('The code comes in a minute\n', True), ('It comes by email', False), ('', False)])
+async def test_corrected_notes_forget_way(state: GuiState, text: str, is_kept: bool):
+    """Человек поправил или стёр заметки задачи: путь, найденный без них, забыт. Перевод строки в конце не правка."""
+    run = save_run(state, status=RunStatus.DONE)
+    task = state.ai.task_by_id[run.task_id]
+    task.path = TaskPath(run_id=run.run_id)
+    state.ai.save_task(task)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+        user.find('What the AI remembers').click()
+        with user:
+            find_area(user, 'What the AI remembers').set_value(text)
+    saved = AiService(state.manager).task_by_id[run.task_id]
+    assert (saved.notes.strip(), bool(saved.path.run_id)) == (text.strip(), is_kept)
+
+
+@pytest.mark.parametrize('is_deleted', [False, True])
+async def test_corrected_site_notes_forget_ways(state: GuiState, is_deleted: bool):
+    """Заметки о сайте поправлены или удалены: путь забывают задачи, которые его называют или на нём были."""
+    named, visited, other = [
+        make_task(prompt=prompt, path=TaskPath(run_id='r0'))
+        for prompt in ('Buy bread on www.Shop.example', 'Buy bread', 'Read the news on news.example')
+    ]
+    for task in (named, visited, other):
+        state.ai.save_task(task)
+    save_run(state, status=RunStatus.DONE, task_id=visited.task_id, hosts=['shop.example'])
+    state.ai.sites.save(host='shop.example', text='Slow')
+    view = ExperienceView(service=state.ai, store=state.manager.store)
+    async with user_simulation(view.render) as user:
+        await user.open('/')
+        with user:
+            find_area(user, 'Notes about shop.example').set_value('Slow ')
+        assert named.path.run_id == visited.path.run_id == 'r0'
+        if is_deleted:
+            UserInteraction(user=user, elements={find_icon(user, 'Forget shop.example')}, target=None).click()
+        else:
+            with user:
+                find_area(user, 'Notes about shop.example').set_value('Slow, but never reload')
+    saved = AiService(state.manager)
+    assert saved.sites.find_text('shop.example') == ('' if is_deleted else 'Slow, but never reload')
+    assert [saved.task_by_id[task.task_id].path.run_id for task in (named, visited, other)] == ['', '', 'r0']
+
+
+@pytest.mark.parametrize(('start_shift_s', 'is_kept'), [(-1.0, False), (1.0, True)])
+def test_run_during_correction_keeps_no_way(state: GuiState, start_shift_s: float, is_kept: bool):
+    """Заметки поправлены, пока прогон работал: его путь о них не знает. Прогон, начатый после правки, свой путь запоминает."""
+    run = save_run(state, status=RunStatus.DONE, verdict=Verdict.SUCCESS)
+    agent = SimpleNamespace(path=PathBook(path=TaskPath(), prompt='x', rules='', book=ValueBook({})), is_led=False)
+    agent.path.started_at += start_shift_s
+    state.ai.correct_notes(task_id=run.task_id, text='Never pay')
+    state.ai._keep_path(run=run, agent=agent, is_new=True)
+    assert bool(state.ai.task_by_id[run.task_id].path.run_id) is is_kept
 
 
 async def test_rewritten_task_learns_nothing(state: GuiState):

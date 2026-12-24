@@ -505,9 +505,9 @@ the fields and the format. Passwords in the file are in plain text.
 
 After a success the app remembers the way. The next run of the task follows it without the AI as long as the
 pages are the same, which is faster and cheaper, and asks the AI where they are not. It forgets the way when one of
-its steps no longer works, when your rules for all tasks change, or after three failures in a row. The AI also writes
-short notes about the task and about each site. **Experience** shows the notes of sites, and you can correct or delete them.
-**Rules for all tasks** there go into every task, such as *Never subscribe to newsletters*.
+its steps no longer works, when you change the rules for all tasks or the notes of the AI, or after three failures in a
+row. The AI writes short notes about the task and about each site. **Experience** shows the notes of sites, and you can
+correct or delete them. **Rules for all tasks** there go into every task, such as *Never subscribe to newsletters*.
 
 ### Share an automation
 

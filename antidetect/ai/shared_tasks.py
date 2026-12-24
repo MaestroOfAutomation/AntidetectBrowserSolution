@@ -1,5 +1,4 @@
 import binascii
-import re
 import zlib
 from base64 import b64decode, b64encode
 from collections.abc import Iterable
@@ -13,7 +12,6 @@ from antidetect.ai.constants import (
     SHARED_PROXY_ID,
     SHARED_TASK_FIELDS,
     SHARED_TASK_PREFIX,
-    SITE_PATTERN,
 )
 from antidetect.ai.service import AiService
 from antidetect.ai.site_book import SiteBook
@@ -105,14 +103,8 @@ class TaskSharing:
         """
         Return the notes about the sites that a task names or its runs have visited.
         """
-        hosts: list[str] = [
-            host.casefold().removeprefix('www.')
-            for host in re.findall(SITE_PATTERN, task.prompt)
-        ]
-        for run in self.service.list_runs(task.task_id):
-            hosts += run.hosts
         shared: list[SiteNotes] = []
-        for host in dict.fromkeys(hosts):
+        for host in self.service.list_hosts(task):
             notes: SiteNotes | None = self.sites.notes_by_host.get(host)
             if not notes:
                 continue

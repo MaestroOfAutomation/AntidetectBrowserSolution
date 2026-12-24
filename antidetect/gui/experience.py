@@ -44,7 +44,7 @@ class ExperienceView:
         """
         Save the notes that the person has changed.
         """
-        self.service.sites.save(host=host, text=event.value or '')
+        self.service.correct_site_notes(host=host, text=event.value or '')
         # The field that the person types in stays as it is.
         self.shown_texts = self._list_texts()
 
@@ -52,7 +52,7 @@ class ExperienceView:
         """
         Forget what the AI knows about a site.
         """
-        self.service.sites.save(host=host, text='')
+        self.service.correct_site_notes(host=host, text='')
         self.refresh()
 
     def _add_site(self, notes: SiteNotes):

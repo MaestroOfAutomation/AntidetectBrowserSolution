@@ -1,4 +1,5 @@
 import hashlib
+from time import monotonic
 from urllib.parse import urlsplit
 
 from antidetect.ai.structures import (
@@ -49,6 +50,7 @@ class PathBook:
         self.next_index: int = 0
         self.has_failed: bool = False
         self.turns: list[PathTurn] = []
+        self.started_at: float = monotonic()
 
     @staticmethod
     def _generate_hash(text: str) -> str:

@@ -191,9 +191,7 @@ class TasksPage:
         """
         Save the notes that the person has changed.
         """
-        task: AiTask = self.service.task_by_id[task_id]
-        task.notes = event.value or ''
-        self.service.save_task(task)
+        self.service.correct_notes(task_id=task_id, text=event.value or '')
 
     def _add_notes(self, task: AiTask):
         """
