@@ -23,7 +23,7 @@ API works as is.
 
 ```bash
 pip install antidetect
-antidetect abs install          # abs, on a Mac with Apple silicon or Windows 11
+antidetect abs install          # abs, on a Mac with Apple silicon, Windows 11 or Linux x64
 antidetect browsers --install   # Chromium, only without Google Chrome
 ```
 
@@ -106,7 +106,7 @@ Without `humanize` type key by key too: `locator.press_sequentially(text, delay=
 | `proxy` | Any [proxy format](app.md#proxy-formats) or the dict of Playwright and Camoufox: `{'server': ..., 'username': ..., 'password': ...}`. The exit IP sets the timezone, languages and geolocation |
 | `sticky_session` | Experimental. `True`: keep one exit IP of a rotating proxy, see [Sticky sessions](#sticky-sessions). A string: the login of a provider that the app does not know, `'{user}-session-{session}'`. `False` turns it off for a saved profile |
 | `new_ip` | `True`: another sticky session or port of the proxy at this start, so another exit IP. A warning says when the proxy has none |
-| `headless` | `True`: no window. abs shows the screen of its device, see [Headless](abs.md#headless), Google Chrome and Chromium look [almost as with a window](#google-chrome-and-chromium-without-a-window). `'virtual'`: a normal window on an Xvfb screen (Linux, `apt install xvfb`) |
+| `headless` | `True`: no window. abs shows the screen of its device, see [Headless](abs.md#headless), Google Chrome and Chromium look [almost as with a window](#google-chrome-and-chromium-without-a-window). `'virtual'`: a normal window on an Xvfb screen (Linux, `apt install xvfb`), also the default on Linux without a display |
 | `browser` | `abs`, `chrome` or `chromium`. Default: abs when `os`, `device`, `seed` or `fingerprint_config` is given. Else a new saved profile takes the browser picked in the Settings of the app. When none is picked, and for a start without `profile`, it is abs if it is installed, else Google Chrome, or Chromium without it. `browser='chrome'` takes Google Chrome in any case. A saved profile keeps its browser |
 | `os` | abs: `windows`, `macos` or `linux`, the OS of its device, or a list to draw one from on every start. Default: the OS of this computer |
 | `device` | abs: a model, such as `windows-rtx-3060` or `linux-rtx-3060-ryzen-5-5600`, or a list. It sets `os` too. On Windows take a PC with a card of the vendor of yours and not a newer one, see [Devices](abs.md#devices). `'host'`: the real hardware of this computer. Default: drawn from the seed, a saved profile on Windows keeps the PC that it got first |
@@ -119,7 +119,7 @@ Without `humanize` type key by key too: `locator.press_sequentially(text, delay=
 | `window` | Window size, `(1440, 900)`. Default: a common size, picked once per profile |
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async). It has no filter: pages see a plain Playwright or Puppeteer there. The relay of the app has one, see [CDP relay](api.md#cdp-relay) |
 | `humanize` | `True`: human mouse paths, clicks, scrolling and typing. A dict turns channels off, pins the stream or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
-| `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window and CDP port, else off. With a window it must stay uncovered |
+| `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window or with a virtual one, off with a CDP port or a window on your screen. A window on your screen must stay uncovered |
 | `extension_names` | Unpacked extensions that load: names from [`add_extension`](#profiles), such as `['sample-wallet']`. `[]`: none. Default: a saved profile keeps its choice or loads the `extensions` folder of the app, a throwaway one loads none |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
 | `.identity` | After the start: the identity that abs got, `{'seed': 1234, 'platform': 'windows', ...}` |
@@ -382,12 +382,12 @@ example during `page.wait_for_timeout`.
 
 ## Tabs and focus
 
-Without a window tabs have real focus: a tab in the background is hidden and one tab has focus, with
+Without a window or with a virtual one tabs have real focus: a tab in the background is hidden and one tab has focus, with
 `blur` and `visibilitychange` as for a person. An action on a background tab brings it to the front
 first, as a person switches tabs, and keeps it there until it ends. The tabs of one browser take
 turns, so tabs driven at once all get done; an action that waits for its element keeps its turn
 meanwhile. `wait_for_function` polls by time and waits in the background. A covered or minimized
-window hides all its tabs, so with a window or a CDP port Playwright keeps every tab focused and
+window hides all its tabs, so with a window on your screen or a CDP port Playwright keeps every tab focused and
 visible unless `real_focus=True`.
 
 ## Dialogs

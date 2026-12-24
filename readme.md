@@ -57,7 +57,7 @@ The app on Windows, in PowerShell:
 powershell -ExecutionPolicy ByPass -c "irm https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases/latest/download/install.ps1 | iex"
 ```
 
-abs runs on macOS with Apple silicon and on Windows 11 with an x64 processor. A build for Linux is planned. On
+abs runs on macOS with Apple silicon, on Windows 11 and on Linux with an x64 processor, and the Docker image has it. On
 other systems the app and the library start Google Chrome or Chromium, and sites see your real hardware.
 
 ## AI automation
@@ -147,7 +147,7 @@ New profiles for a task, lists of emails, codes by SMS and costs:
 
 ```bash
 pip install antidetect
-antidetect abs install   # 116 MB on a Mac, 149 MB on Windows
+antidetect abs install   # 116 MB on a Mac, 149 MB on Windows, 139 MB on Linux
 ```
 
 ```python
@@ -187,6 +187,8 @@ On Windows 11 a profile shows another Windows PC close to yours: a graphics card
 one, another processor and memory. On a PC with an RTX 4060 there are 17 of them. The screen, fonts and version of
 Windows stay yours. macOS and Linux profiles are for a Mac: on Windows sites see through them.
 
+On Linux and in Docker a profile shows a Windows or a Linux PC of its own in place of the server.
+
 Codecs, keyboard, picked files and the other details: [docs/abs.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md).
 
 ## Results
@@ -203,7 +205,7 @@ Pro. Protections are the bot checks that sites put in front of their pages, such
 ran earlier in the month: Google Chrome as a profile of this app, the rest with their defaults. Every verdict, and how to run the bench:
 [docs/benchmarks.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/benchmarks.md).</sub>
 
-As a Linux PC abs failed bot.incolumitas.com in one of five runs. The OS of your own computer is the safest choice.
+The OS of your own computer is the safest choice.
 
 On a Windows 11 PC with an RTX 4060, abs as this PC, abs as a PC with an RTX 3060 and Google Chrome got the same
 verdicts from 21 detectors and protections, one visit each: [docs/benchmarks.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/benchmarks.md#on-windows).
@@ -288,7 +290,7 @@ text. `?raw=true` turns it off. All differences and recipes:
   devices there. A PC with an RTX 4060 has five. For more profiles give each one a proxy of its own.
 - The app and abs have no signature. Windows 11 with Smart App Control on can refuse to start them.
 - In a window all macOS profiles share your real display, and on Windows all profiles do.
-- Protected video needs the Widevine module of your own Google Chrome.
+- Protected video needs the Widevine module of your own Google Chrome, and on Linux a Linux profile.
 - A profile on Google Chrome or Chromium shows your real hardware.
 
 ## Docs

@@ -67,18 +67,36 @@ December 2026:
 |---|:-:|:-:|:-:|
 | Fingerprint Pro playground | ✅ | ✅ | ✅ |
 | iphey.com | ✅ trustworthy | ✅ trustworthy | ✅ trustworthy |
-| bot.incolumitas.com | ✅ | ✅ | ✅ \* |
+| bot.incolumitas.com | ✅ | ✅ | ✅ |
 | fingerprint-scan.com | ✅ person, score 15 | ✅ person, score 15 | ✅ person, score 20 |
 | The other 10 sites | ✅ | ✅ | ✅ |
 | **Passed** | **14 of 14** | **14 of 14** | **14 of 14** |
 | Bot protections, table below | 5 of 5 | 5 of 5 | 5 of 5 |
 
-<sub>\* In four of five runs. In the full run its test of the network delay, `connectionRTT`, failed too. As a Mac and
-as a Windows PC it passed five of five.</sub>
-
 On a Mac Fingerprint Pro usually sees no tampering: in five of six Windows profiles made by the app and in the Linux one. We picked
 the sixth because it scored high before. It was flagged with canvas noise and passed without it.
 The picture comes with the fingerprint, so **New fingerprint** gives another one.
+
+## In Docker
+
+The image of the app 5.0 on a computer without a graphics card for it, abs 159.0.8154.113-5, a new profile for each run,
+the IP of a home, December 2026. A Windows and a Linux profile, each with a window on the virtual display and without one:
+
+| Site | Result |
+|---|---|
+| Own probe, bot.sannysoft.com, rebrowser bot-detector, Brotector, Selenium Detector | ✅ 0 fail |
+| CreepJS | ✅ 0 % headless, 0 % stealth |
+| BrowserScan, Pixelscan, deviceandbrowserinfo.com | ✅ normal, consistent, human |
+| Fingerprint Pro playground | ✅ no bot, no tampering |
+| iphey.com, BrowserScan fingerprint | ✅ trustworthy, 100 % |
+| bot.incolumitas.com | ✅ 35 of 36 |
+| fingerprint-scan.com | ✅ person, score 15 for Windows and 20 for Linux |
+| Cloudflare Turnstile, Akamai, HUMAN, AWS WAF | ✅ passed |
+| Cloudflare challenge | ⚠️ passed in three of four, a checkbox in one |
+
+After some twenty more visits within half an hour the Cloudflare challenge showed its checkbox to every browser in the
+image, Google Chrome included. abs on the Mac itself still passed from the same IP. The image ran in emulation there:
+the processor of that Mac is not an x64 one.
 
 ## Bot protections of sites
 

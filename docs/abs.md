@@ -21,7 +21,8 @@ abs itself is free for any use, [see the license](../readme.md#license).
 
 ## Get abs
 
-abs runs on macOS with Apple silicon and on Windows 11 with an x64 processor. A build for Linux is planned.
+abs runs on macOS with Apple silicon, on Windows 11 and on Linux with an x64 processor. The
+[Docker image](app.md#docker) has it.
 
 The app offers abs first and downloads it with the first profile. From a terminal:
 
@@ -55,11 +56,47 @@ The app has no signature either, nor do the Python that uv installs for it and m
 block it too: `install.ps1` warns before it installs anything. We have not tried the app or abs with Smart App Control
 on.
 
+### Install on Linux
+
+The archive is `abs-<version>-linux-x64.tar.xz`, for x64 processors. abs needs the libraries of Google Chrome: the package of
+Chrome brings them.
+
+Ubuntu since 23.10 lets a browser in your home folder make its sandbox only after an administrator allows it. Save this as
+`/etc/apparmor.d/antidetect-abs`:
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+
+profile antidetect-abs @{HOME}/.antidetect-browser-solution/abs/*/chrome flags=(unconfined) {
+  userns,
+}
+```
+
+Then run `sudo apparmor_parser -r /etc/apparmor.d/antidetect-abs`. It is needed once, later versions of abs start too. The
+permission belongs to the path: any program that somebody puts there gets it.
+
+A server without a desktop has few fonts: pages show no emoji and no Chinese, and a site such as Pixelscan does not find
+the fonts of Ubuntu in a Linux profile. The Docker image has them, on a server of your own install them:
+
+```bash
+sudo apt install fonts-dejavu fonts-droid-fallback fonts-freefont-ttf fonts-indic fonts-kacst-one fonts-lao \
+  fonts-liberation fonts-lklug-sinhala fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core fonts-noto-mono \
+  fonts-opensymbol fonts-sarai fonts-sil-abyssinica fonts-sil-padauk fonts-thai-tlwg fonts-tibetan-machine \
+  fonts-ubuntu fonts-urw-base35
+```
+
+In Debian `fonts-ubuntu` is in the `non-free` part. A Windows profile carries its own fonts.
+
 ### Widevine
 
 Google does not let others share its Widevine module and on-device AI library, so abs copies them
 from your Google Chrome. Without them protected video does not play, and sites see a browser unlike
 Chrome: install Google Chrome, then press **Add from Google Chrome** under abs in Settings.
+
+On Linux and in Docker protected video plays in Linux profiles only. Widevine there tells each site in plain words that it
+runs on Linux, so the app turns off **Sites can play protected content** in a profile of another system. Do the same when you
+launch abs without this package.
 
 ## Devices
 
@@ -125,7 +162,8 @@ On the OS of your computer:
   **Change device** picks another one from the same list, or **This PC**: your real PC with noise of its own.
 - `device='windows-rtx-3060'` does the same in a script and takes any PC. When a site can tell it from yours, the
   library warns, and the app shows the reason under the device and at each start. `device='host'` shows your real PC.
-- On Linux a new profile with the OS of your computer shows the real hardware, and profiles differ by their noise.
+- On Linux and in Docker a new profile shows a PC of its own, Linux or Windows, in place of your computer.
+  `device='host'` shows the real hardware.
 - When the language of a profile is not that of your Windows, sites get the voices and the names of the
   microphone and speakers of a Windows in that language. An installed voice speaks for them.
 
@@ -310,7 +348,7 @@ computer shows the displays of your PC, also when it shows another PC.
 | **Device that sites see** | Another Mac, a Windows or a Linux PC per profile, or your computer with noise of its own | Your computer as it is |
 | **Operating system** | The one of your computer, or Windows, macOS or Linux per profile | The one of your computer |
 | **IP, timezone, language, geolocation, WebRTC** | Follow the proxy, set inside the browser | Follow the proxy of the profile |
-| **Runs on** | macOS on Apple silicon, Windows 11 on x64 | Windows, macOS and Linux |
+| **Runs on** | macOS on Apple silicon, Windows 11 and Linux on x64 | Windows, macOS and Linux |
 
 Only abs gives a profile a device of its own. Google Chrome cannot report another graphics card,
 canvas or audio, and a script that changes them in the page can be
@@ -318,8 +356,7 @@ detected itself. Profiles on Google Chrome draw the canvas, audio and WebGL of y
 keeps device fingerprints can link them as one computer.
 
 Google Chrome with this app still makes sense: on the device of your computer it passes the same
-14 detectors as abs. Take it on Linux and servers, where abs has no build yet. A third
-browser, Chromium of patchright, is there for servers.
+14 detectors as abs. A third browser, Chromium of patchright, is there for servers with an ARM processor.
 
 ## Limits
 
@@ -328,6 +365,8 @@ browser, Chromium of patchright, is there for servers.
   Windows 11 it got the [verdicts of Google Chrome](benchmarks.md#on-windows).
 - On Windows take only Windows devices. Sites see through a macOS or a Linux one there: a macOS profile has no WebGPU
   and the audio sums of Windows, a Linux one has the font Segoe UI. The app does not offer them, a script gets a warning.
+- On Linux take Windows or Linux devices. Sites see through a macOS one there: it has the fonts of Linux and none of a
+  Mac. The app does not offer it, a script gets a warning.
 - On Windows your graphics card draws for the one that the profile names. A site that measures the speed of the card, or
   how many workers run at once, can find less than an RTX 4090 with 32 threads has.
 - On Windows abs was checked on one desktop PC with an NVIDIA card. AMD and Intel cards and laptops were not.
@@ -349,9 +388,9 @@ browser, Chromium of patchright, is there for servers.
   **Add extension…** in the editor of the profile or from the Chrome Web Store.
 - In a window all macOS profiles share your real display. On Windows all profiles do, also without a window.
 - A window of a Windows or Linux profile is never larger than the screen of the profile: on a bigger monitor the
-  green button and stretching by hand stop there. Full screen fills the monitor, and a page sees the size of the
-  monitor then. When the screen of the profile is larger than your monitor, a popup stops at the edge of the
-  monitor.
+  green button and stretching by hand stop there, a second click on the button brings the old size back. Full screen
+  from the menu, the keyboard or a page fills the monitor, and a page sees the size of the monitor then. When the
+  screen of the profile is larger than your monitor, a popup stops at the edge of the monitor.
 - A site can offer to bind a login to the browser. On a Mac abs answers only with
   [`bound_keys`](#logins-bound-to-the-browser-experimental), and the key then lies unencrypted in the
   profile folder. On Windows it lies in the TPM of the PC, and the login stays on that PC.
@@ -368,4 +407,5 @@ browser, Chromium of patchright, is there for servers.
   The model of `LanguageDetector` and the hyphenation dictionaries do not arrive then.
 - Launched without this package, a macOS profile shows the real battery of your Mac, the same in every profile. The app
   and the library hide it.
-- Protected video needs the Widevine module of your own Google Chrome, see [Widevine](#widevine).
+- Protected video needs the Widevine module of your own Google Chrome, and on Linux a Linux profile, see
+  [Widevine](#widevine).
