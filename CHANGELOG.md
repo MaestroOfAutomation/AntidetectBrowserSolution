@@ -16,7 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 
 - **Behind a SOCKS5 proxy that sends UDP from another IP than pages, WebRTC of ABS showed sites that second IP.** The app
-  compares the two at each start and keeps the UDP of such a proxy off. **Check** knows this too.
+  compares the two at each start and keeps the UDP of such a proxy off, also when it does not answer in 2 seconds.
+  **Check** knows this too.
 - A profile behind a SOCKS5 proxy that never answers a request for UDP starts up to 8 seconds sooner.
 - AI automation: with two apps on one data folder, such as on ports 8188 and 8189, a task with a schedule started in both,
   and the second app gave back the number of 5sim that a run of the first one waited on.
