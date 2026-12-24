@@ -1112,6 +1112,50 @@ async def test_draft_stays_in_the_list(state: GuiState):
     assert (saved.prompt, saved.notes) == ('Buy bread and milk', 'The shop closes at 8')
 
 
+async def test_form_follows_another_tab(state: GuiState):
+    """Задача открыта в двух вкладках: правка первой видна во второй, и следующая правка второй её не стирает."""
+    connect(state)
+    task = make_task(prompt='Buy bread')
+    state.ai.save_task(task)
+    first, second = TasksPage(state), TasksPage(state)
+
+    def render():
+        for page in (first, second):
+            page.render()
+            page.open_form(task)
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        with user:
+            first.form.prompt_input.set_value('Buy milk')
+            first._refresh()
+            second._refresh()
+            assert second.form.prompt_input.value == 'Buy milk'
+            second.form.task.name = 'Shopping'
+            second._refresh()
+            first._refresh()
+    saved = state.ai.task_by_id[task.task_id]
+    assert (saved.prompt, saved.name) == ('Buy milk', 'Shopping')
+    assert (first.form.task.prompt, first.form.task.name) == ('Buy milk', 'Shopping')
+
+
+async def test_form_stays_while_runs_work(state: GuiState):
+    """Прогон дописал в задачу свой опыт: открытая форма не рисуется заново, курсор остаётся в поле."""
+    connect(state)
+    task = make_task(prompt='Buy bread')
+    state.ai.save_task(task)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+            prompt_input = page.form.prompt_input
+            task.notes = 'The shop closes at 8'
+            state.ai.save_task(task)
+            page._refresh()
+        assert page.form.prompt_input is prompt_input
+
+
 async def test_runs_of_one_start_are_seen_together(state: GuiState):
     """Из трёх прогонов один ждёт человека: это видно в списке, а повторить можно только неудачные."""
     connect(state)

@@ -70,9 +70,8 @@ class ChangeAiDialog:
 
         for task_id in {run.task_id for run in runs}:
             task: AiTask = self.service.task_by_id[task_id]
-            task.source_id = self.source_id
-            task.model = self.model
-            self.service.save_task(task)
+            changes: dict[str, str] = {'source_id': self.source_id, 'model': self.model}
+            self.service.save_task(task.model_copy(update=changes))
         await self.on_change()
 
     async def show(self, pause: SourcePause):

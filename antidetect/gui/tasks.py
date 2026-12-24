@@ -497,6 +497,23 @@ class TasksPage:
         elif self.is_form_open:
             self.form.refresh()
 
+    def _follow_other_tabs(self):
+        """
+        Show the task again after a change in another tab.
+        """
+        saved: AiTask | None = self.service.task_by_id.get(self.task_id)
+        if (
+            saved
+            and self.is_form_open
+            and not self.form.is_starting
+            and self.form.is_outdated()
+        ):
+            self.open_form(
+                task=saved,
+                left_out_ids=self.form.left_out_ids,
+                past_runs=self.form.places.past_runs,
+            )
+
     def _refresh(self):
         """
         Show what has changed since the last look.
@@ -511,6 +528,7 @@ class TasksPage:
             return
 
         self.shown_state = state
+        self._follow_other_tabs()
         self.refresh_tab()
         self.task_list.show(self.task_id)
         if self.is_form_open:
