@@ -1328,6 +1328,21 @@ async def test_full_disk_does_not_stop_quit(state: GuiState, monkeypatch: pytest
     assert not state.ai.task_by_id
 
 
+async def test_step_shows_no_advice_for_model(state: GuiState):
+    """В шаге видно, что вышло, а совет, который дописан для модели, человеку не показан."""
+    connect(state)
+    run = save_run(state, status=RunStatus.DONE)
+    outcome = 'ok, the site asks for a file here: give it with upload on the same thing'
+    run.entries.append(RunEntry(kind=EntryKind.STEP, text='click button "Add a photo"', outcome=outcome))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task(run.task_id)
+        await user.should_see('click button "Add a photo" — ok, the site asks for a file here')
+        await user.should_not_see('give it with upload')
+
+
 async def test_form_stays_while_runs_work(state: GuiState):
     """Прогон дописал в задачу свой опыт: открытая форма не рисуется заново, курсор остаётся в поле."""
     connect(state)

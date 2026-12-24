@@ -9,6 +9,7 @@ from antidetect.gui.constants import (
     DISK_FULL_TEXT,
     IDENTITY_REFUSED_PREFIX,
     IDENTITY_REFUSED_TEXT,
+    MODEL_ADVICE_STARTS,
     NEAR_DAY_TITLE_BY_SHIFT,
     PROXY_DELETED_TEXT,
     PROXY_FAILED_TEXT,
@@ -249,6 +250,16 @@ class Formatter:
         folder: str = f': {Path(error.filename).parent}' if error.filename else ''
 
         return f'{error.strerror}{folder}'
+
+    @staticmethod
+    def hide_advice(outcome: str) -> str:
+        """
+        Return an outcome without its advice: 'ok, but to look for words use find: …' -> 'ok'.
+        """
+        for start in MODEL_ADVICE_STARTS:
+            outcome = outcome.partition(start)[0]
+
+        return outcome
 
     @staticmethod
     def hide_command(text: str) -> str:

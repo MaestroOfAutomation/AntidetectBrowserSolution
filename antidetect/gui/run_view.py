@@ -387,8 +387,9 @@ class RunView:
 
         with ui.element('div').classes('run-line step'):
             ui.icon('sym_o_history' if entry.is_recalled else 'sym_o_chevron_right')
-            outcome: str = '' if entry.outcome in ('', 'ok') else f' — {entry.outcome}'
-            ui.label(f'{entry.text}{outcome}')
+            outcome: str = Formatter.hide_advice(entry.outcome)
+            ending: str = '' if outcome in ('', 'ok') else f' — {outcome}'
+            ui.label(f'{entry.text}{ending}')
             if entry.close_up:
                 self._add_close_up(entry.close_up)
 
