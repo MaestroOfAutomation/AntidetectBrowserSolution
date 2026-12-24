@@ -17,6 +17,7 @@ jobs:
     name: Version
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -25,6 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Compare __version__ with the releases
         id: version
         env:
@@ -40,17 +42,53 @@ jobs:
             echo "is_new=true" >> "$GITHUB_OUTPUT"
           fi
 
-  ci:
-    name: CI
+      # HEAD^2 is the last commit of the pull request. Its files differ from HEAD when main has moved since.
+      - name: Find the green CI run of these files
+        if: steps.version.outputs.is_new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for commit in HEAD 'HEAD^2'; do
+            git diff --quiet HEAD "$commit" || continue
+            run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --status success \
+              --commit "$(git rev-parse "$commit")" --json url --jq '.[0].url // empty')"
+            if [ -n "$run" ]; then
+              echo "Tested in $run"
+              exit 0
+            fi
+          done
+          echo '::error::No green CI run has these files. Run CI on main, then run this job again.'
+          exit 1
+
+  package:
+    name: Package
     needs: version
     if: needs.version.outputs.is_new == 'true'
     permissions:
       contents: read
-    uses: ./.github/workflows/ci.yml
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+      - name: Install build and twine
+        run: python -m pip install build==1.6.1 twine==7.0.0
+      - name: Build the sdist and the wheel
+        run: python -m build
+      - name: Check the metadata
+        run: twine check --strict dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
 
   pypi:
     name: PyPI
-    needs: [version, ci]
+    needs: [version, package]
     runs-on: ubuntu-24.04
     environment:
       name: pypi
@@ -69,7 +107,8 @@ jobs:
 
   docker:
     name: Docker image
-    needs: [version, ci]
+    needs: version
+    if: needs.version.outputs.is_new == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
