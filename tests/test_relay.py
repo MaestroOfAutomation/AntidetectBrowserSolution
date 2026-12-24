@@ -138,6 +138,8 @@ async def test_relay_closes_upstream_after_refusal():
     upstream, upstream_port = await start_server(handle)
     relay = SocksRelay(Proxy(scheme='http', host='127.0.0.1', port=upstream_port, username='bob', password='pw'))
     url = await relay.start()
+    # Мусор прошлых тестов сборщик уносит раньше.
+    gc.collect()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always', ResourceWarning)
         _, writer, status = await connect_through_relay(url, 'shop.example', 9)
