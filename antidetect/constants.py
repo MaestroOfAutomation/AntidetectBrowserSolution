@@ -1537,8 +1537,8 @@ HEADLESS_WARNING = (
     'headless=virtual on Linux'
 )
 HEADLESS_ABS_WARNING = (
-    'This browser tells sites that it has no window: run antidetect abs install once and give the '
-    'profile the browser ABS, or start it with a window'
+    'This browser tells sites that it has no window: download ABS in Settings or run antidetect '
+    'abs install once and give the profile the browser ABS, or start it with a window'
 )
 # Chrome on macOS and Windows takes its client hints from the driver. A request of a page that the
 # user leaves has empty ones: navigator.sendBeacon() of 'pagehide' sends Sec-CH-UA-Arch: "".
@@ -1546,8 +1546,9 @@ HEADLESS_TRACE_WARNING = (
     'Sites can still notice that this browser has no window: start it with a window'
 )
 HEADLESS_TRACE_ABS_WARNING = (
-    'Sites can still notice that this browser has no window, ABS does not show it: run antidetect '
-    'abs install once and give the profile the browser ABS, or start it with a window'
+    'Sites can still notice that this browser has no window, ABS does not show it: download ABS '
+    'in Settings or run antidetect abs install once and give the profile the browser ABS, or start '
+    'it with a window'
 )
 # Extensions that Google Chrome brings itself: video calls, the Google voices, Gemini. A script
 # takes the worker of its own extension as context.service_workers[0].
