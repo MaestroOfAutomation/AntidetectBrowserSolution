@@ -260,7 +260,7 @@ def udp_proxy(monkeypatch: pytest.MonkeyPatch) -> Callable:
         udp_ip: str | None,
         tcp_ip: str | None = EXIT_IP,
         refuses_udp: bool = False,
-        build_number: int = 7,
+        abs_version: str = '159.0.8154.113-7',
         udp_s: float = 0.0,
         location_s: float = 0.0,
         is_located: bool = True,
@@ -275,7 +275,7 @@ def udp_proxy(monkeypatch: pytest.MonkeyPatch) -> Callable:
 
             return ProxyCheck(is_ok=is_located, geo=GeoInfo(ip=EXIT_IP, country_code='DE', timezone='Europe/Berlin'))
 
-        build = AbsBuild(version=f'159.0.8154.113-{build_number}', path=Path('/abs'), binary_path=Path('/abs/abs'))
+        build = AbsBuild(version=abs_version, path=Path('/abs'), binary_path=Path('/abs/abs'))
         get_exit_ip = AsyncMock(return_value=tcp_ip)
         if not tcp_ip:
             get_exit_ip = AsyncMock(side_effect=GeoLookupError('no answer'))
@@ -379,22 +379,22 @@ async def test_old_place_is_no_exit_ip(udp_proxy: Callable):
     assert route.relay
 
 
-@pytest.mark.parametrize(('options', 'build_number', 'has_quic', 'has_webrtc'), [
+@pytest.mark.parametrize(('options', 'abs_version', 'has_quic', 'has_webrtc'), [
     # У липкой сессии каждый ретранслятор UDP может получить другой дом.
-    ({'keeps_ip': True}, 7, False, True),
-    ({'scheme': 'http'}, 7, False, False),
-    ({}, 6, False, True),
-    ({'webrtc': WebRtcPolicy.DISABLED}, 7, True, False),
+    ({'keeps_ip': True}, '159.0.8154.113-7', False, True),
+    ({'scheme': 'http'}, '159.0.8154.113-7', False, False),
+    ({}, '159.0.8154.113-6', False, True),
+    ({'webrtc': WebRtcPolicy.DISABLED}, '159.0.8154.113-7', True, False),
 ])
 async def test_udp_of_proxy_needs_right_launch(
     udp_proxy: Callable,
     options: dict,
-    build_number: int,
+    abs_version: str,
     has_quic: bool,
     has_webrtc: bool,
 ):
     """HTTP/3 не включается у липкой сессии, у прокси HTTP и у старой ABS, а выключенный WebRTC ему не мешает."""
-    udp_proxy(udp_ip=EXIT_IP, build_number=build_number)
+    udp_proxy(udp_ip=EXIT_IP, abs_version=abs_version)
     route = await open_route(**options)
     assert (route.proxied_quic, route.proxied_udp) == (has_quic, has_webrtc)
 
