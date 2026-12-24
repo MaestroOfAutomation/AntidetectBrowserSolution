@@ -202,6 +202,38 @@ def test_grant_of_nothing_and_of_unknown(bundle_text: str, names: list[str], exp
     assert grant_permissions(bundle_text, names) == expected
 
 
+def test_route_leaves_cache_on(bundle_text: str):
+    """Без кэша Chrome шлёт с каждым запросом страницы «Pragma: no-cache»: перехват кэш не трогает."""
+    methods = cut_driver(bundle_text, 'async setRequestInterception(value2) {', 'async setExtraHTTPHeaders(')
+    commands = run_node(f"""
+        const commands = [];
+        const session = {{ send: async (...command) => commands.push(command) }};
+        const network = {{
+          _page: {{ needsRequestInterception: () => true, browserContext: {{ _harRecorders: new Set([1]) }} }},
+          _forEachSession: async callback => callback({{ session }}),
+          {methods.replace('async _update', ', async _update').strip()}
+        }};
+        network.setRequestInterception(true).then(() => console.log(JSON.stringify(commands)));
+    """)
+    assert [command for command in commands if command[0] == 'Network.setCacheDisabled'] == [
+        ['Network.setCacheDisabled', {'cacheDisabled': False}],
+    ] * 2
+    assert 'Fetch.enable' in [method for method, _ in commands]
+
+
+def test_route_lets_site_icon_go(bundle_text: str):
+    """Без запроса favicon.ico сайт видит, что запросы перехватывают."""
+    method = cut_driver(bundle_text, 'requestStarted(request2, route2) {', 'requestReceivedResponse(response2) {')
+    called = run_node(f"""
+        const called = [];
+        const manager = {{ _inflightRequestStarted: () => {{}}, {method} }};
+        const route = new Proxy({{}}, {{ get: (_, name) => async () => called.push(name) }});
+        manager.requestStarted({{ frame: () => null, _isFavicon: true }}, route);
+        console.log(JSON.stringify(called));
+    """)
+    assert called == ['continue']
+
+
 def test_page_hears_no_event_of_driver(bundle_text: str):
     """События DOM из любого мира слышит и страница: драйвер их не шлёт, а слушатели после замены корня ставит заново."""
     methods = cut_driver(bundle_text, 'markTargetElements(markedElements) {', '_setupHitTargetInterceptors() {')

@@ -254,7 +254,8 @@ Do not:
 - Do not drive one profile with two scripts at the same time.
 
 Good to know: console events have only their text and page errors do not come, a screenshot of the
-full page resizes it for a moment, `page.route` turns the cache off.
+full page resizes it for a moment. A route does not hear of a picture that the page still has in its
+memory, and `headers` in `route.continue_()` change the order of the headers: leave them out.
 
 ## Errors
 

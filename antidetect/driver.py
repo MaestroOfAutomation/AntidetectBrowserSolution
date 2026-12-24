@@ -26,6 +26,9 @@ A copy of the driver of patchright without the traces of automation that pages c
 - the driver opens the first tab of a Chrome that starts with --no-startup-window: it waited for a
   tab of Chrome until the timeout;
 - headless Chrome keeps its own fonts: the driver sets Courier for monospace, Chrome has Menlo;
+- a route leaves the cache on and the icon of a site alone. Without the cache Chrome adds
+  'Pragma: no-cache' and 'Cache-Control: no-cache' to every request of the page, and the driver
+  stopped the request for favicon.ico;
 - go_back and go_forward end when Chrome takes the page from its back/forward cache: such a page
   has no load event, and the driver waited for it until the timeout;
 - the driver starts the Chrome of Apple silicon on Apple silicon: macOS gives the children of a
@@ -250,6 +253,21 @@ PATCHES: tuple[DriverPatch, ...] = (
             'promises2.push(this._setDefaultFontFamilies(this._client));'
         ),
         new='',
+        count=1,
+    ),
+    DriverPatch(
+        old='cacheDisabled: this._page.needsRequestInterception()',
+        new='cacheDisabled: false',
+        count=1,
+    ),
+    DriverPatch(
+        old='cacheDisabled: userInterception || hasHarRecorders',
+        new='cacheDisabled: false',
+        count=1,
+    ),
+    DriverPatch(
+        old='route2?.abort("aborted").catch(',
+        new='route2?.continue({}).catch(',
         count=1,
     ),
     DriverPatch(

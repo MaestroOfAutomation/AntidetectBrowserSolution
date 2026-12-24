@@ -9,6 +9,7 @@ A page notices these commands, and every client sends them on its own:
 - a script, a binding or an evaluate without a context id runs in the world of the page;
 - Emulation.setFocusEmulationEnabled, setEmulatedMedia and setDeviceMetricsOverride change what the
   page measures;
+- Network.setCacheDisabled comes with a route: Chrome then adds 'Pragma: no-cache' to each request;
 - Target.setAutoAttach attaches to service workers, and an attached one never stops when idle;
 - a key or a click comes before the page shows anything. In a window Chrome drops it.
 

@@ -940,8 +940,10 @@ What a script does on purpose shows in any case:
   real choice.
 - `fill` sets a text without keys. To type it, click the field first, as a person does: `field.click()`,
   then `field.press_sequentially(text, delay=80)`.
-- `page.route` turns the HTTP cache off. A screenshot of the full page resizes it for a moment, one with `mask`
-  puts an element `x-pw-glass` into it, and so does `highlight()`.
+- `route.continue_(headers=…)` changes the order of the headers of the request. Without `headers` a route
+  leaves no trace. It does not hear of a picture that the page still has in its memory.
+- A screenshot of the full page resizes it for a moment, one with `mask` puts an element `x-pw-glass` into it,
+  and so does `highlight()`.
 - All open tabs of a profile with CDP have the focus.
 
 Selenium connects only to `cdp_url`, without the filter, and its ChromeDriver adds eight `cdc_…`

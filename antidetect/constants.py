@@ -2350,6 +2350,7 @@ CDP_ANSWERED_METHODS: frozenset[str] = frozenset({
     'Emulation.setFocusEmulationEnabled',
     'Emulation.setScrollbarsHidden',
     'Emulation.setTouchEmulationEnabled',
+    'Network.setCacheDisabled',
     'Page.setFontFamilies',
     'Runtime.setAsyncCallStackDepth',
     'Runtime.setCustomObjectFormatterEnabled',
