@@ -43,9 +43,10 @@ class RunPictures:
         number: str = name.partition('.')[0]
         picture: str | None = next(
             (
-                entry.picture
+                picture
                 for entry in entries
-                if entry.picture and entry.picture.partition('.')[0] == number
+                for picture in (entry.picture, entry.close_up)
+                if picture and picture.partition('.')[0] == number
             ),
             None,
         )

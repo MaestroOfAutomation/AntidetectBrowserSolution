@@ -18,6 +18,7 @@ from antidetect.ai.structures import (
     AiRun,
     AiTask,
     EntryKind,
+    ResultNames,
     RunEntry,
     RunStatus,
     TroubleKind,
@@ -50,9 +51,9 @@ SHORT_QUESTION = 'Are you there?'
 class StubAgent(Agent):
     """Агент, у которого вся работа и вся проверка — по одному вопросу модели."""
 
-    async def name_results(self) -> list[str]:
+    async def name_results(self) -> ResultNames:
         """Записывать задача ничего не просит."""
-        return []
+        return ResultNames(prompt=self.run.entries[0].text, looks=[])
 
     async def work(self):
         """Один вопрос, и задача сделана."""
@@ -72,22 +73,26 @@ class StubAgent(Agent):
 
 
 class NamingAgent(StubAgent):
-    """Агент, который помнит, с какими именами итогов он начал работу."""
+    """Агент, который помнит, с какими именами итогов и приметами он начал работу."""
     texts: list[str]
-    names: list[list[str]]
+    names: list[tuple[list[str], list[str]]]
 
-    async def name_results(self) -> list[str]:
+    async def name_results(self) -> ResultNames:
         """Имена придумываются не сразу: остальные прогоны успевают дойти до этого места."""
         self.texts.append(self.run.entries[0].text)
         await asyncio.sleep(0.01)
         if len(self.texts) == 1:
             raise ValueError('no JSON object')
 
-        return ['price', 'delivery cost']
+        return ResultNames(
+            prompt=self.run.entries[0].text,
+            names=['price', 'delivery cost'],
+            looks=['round case'],
+        )
 
     async def work(self):
         """Работа начинается, когда имена уже есть."""
-        self.names.append(self.asked_names)
+        self.names.append((self.asked_names, self.looks))
         await super().work()
 
 
@@ -234,7 +239,7 @@ async def test_one_run_names_results(stand: Stand, monkeypatch: pytest.MonkeyPat
     runs = await stand.start(['p1', 'p2', 'p3', 'p4'], parallel=4, prompt='Write down the price')
     assert await stand.finish(runs) == [GOOD] * 4
     assert NamingAgent.texts == ['Write down the price'] * 2
-    assert NamingAgent.names == [[], *[['price', 'delivery cost']] * 3]
+    assert NamingAgent.names == [([], []), *[(['price', 'delivery cost'], ['round case'])] * 3]
     task = stand.service.task_by_id[runs[0].task_id]
     again = await stand.service.start(task)
     assert await stand.finish(again) == [GOOD] * 4
@@ -243,6 +248,11 @@ async def test_one_run_names_results(stand: Stand, monkeypatch: pytest.MonkeyPat
     [run, *_] = await stand.service.start(task)
     await stand.finish([run])
     assert NamingAgent.texts[2:] == ['Write down the price of the lamp']
+    # Имена остались от версии до 5.1, примет в задаче ещё нет.
+    task.result_names.looks = None
+    [run, *_] = await stand.service.start(task)
+    await stand.finish([run])
+    assert len(NamingAgent.texts) == 4
 
 
 async def test_runs_wait_for_money(stand: Stand):

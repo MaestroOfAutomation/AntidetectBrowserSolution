@@ -42,11 +42,13 @@ from antidetect.ai.five_sim import FiveSimError
 from antidetect.ai.origin_check import OriginCheck
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.phone_line import PhoneLine, PhoneLineError
+from antidetect.ai.picture import PagePicture
 from antidetect.ai.press_book import Press, PressBook, PressKey
 from antidetect.ai.secret_guard import SecretGuard
 from antidetect.ai.structures import (
     ActionKind,
     AgentAction,
+    Box,
     ClickPoint,
     FieldState,
     FieldTraits,
@@ -165,6 +167,10 @@ class ActionRunner:
                 target += f' near: {element.nearby}'
         elif action.x is not None:
             target = f'the point {action.x:g}, {action.y or 0:g}'
+        if action.do is ActionKind.LOOK:
+            wish: str = f' for {action.text}' if action.text else ''
+            return f'look closer at {target}{wish}'
+
         parts: list[str] = [action.do.value.replace('_', ' ')]
         if action.text:
             parts.append(action.text)
@@ -1315,6 +1321,33 @@ class ActionRunner:
 
         return f'the person says: {answer}'
 
+    @staticmethod
+    def cut_place(
+        action: AgentAction,
+        view: PageView,
+        picture: PagePicture | None,
+    ) -> bytes:
+        """
+        Return the place of an action in full size, out of the screenshot that the model has seen.
+        """
+        if not picture:
+            raise ActionError('there is no screenshot of this page')
+
+        element: PageElement | None = view.element_by_number.get(action.on)
+        box: Box
+        if element:
+            box = element.box
+        elif action.x is not None and action.y is not None:
+            box = (action.x / picture.scale, action.y / picture.scale, 0.0, 0.0)
+        else:
+            raise ActionError('a photo without a number needs "x" and "y"')
+
+        image: bytes | None = picture.generate_close_up(box)
+        if not image:
+            raise ActionError('it is not on the screen: scroll to it first')
+
+        return image
+
     async def _run(self, action: AgentAction, view: PageView) -> str:
         """
         Run one action and return its outcome in words.
@@ -1432,6 +1465,10 @@ class ActionRunner:
         """
         if last_action.do is ActionKind.ASK:
             return 'they depend on this answer'
+
+        is_look: bool = action.do is ActionKind.LOOK
+        if is_look != (last_action.do is ActionKind.LOOK):
+            return 'a closer look has an answer of its own'
 
         await self.reader.watch.wait_answer()
         page: Page = await self.reader.get_page()

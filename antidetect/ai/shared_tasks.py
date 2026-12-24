@@ -287,6 +287,7 @@ class TaskSharing:
             'NEW PROFILES': task.new_profiles.name if task.uses_new_profiles else '',
             'VALUES': self._describe_sources(task),
             'WHAT IT WRITES DOWN': ', '.join(task.result_names.names),
+            'WHAT PHOTOS HAVE TO SHOW': ', '.join(task.result_names.looks or []),
             'COLUMNS OF THE EXPORT': ', '.join(task.result_choice.columns),
             'RULES FOR ALL TASKS': shared.rules,
             'WHAT THE AI REMEMBERS': task.notes,

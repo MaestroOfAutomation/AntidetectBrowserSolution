@@ -1,8 +1,9 @@
 import asyncio
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable
+from itertools import pairwise
 from pathlib import Path
 from time import monotonic
 
@@ -19,13 +20,17 @@ from antidetect.ai.constants import (
     EXIT_ANSWERS,
     FIGURE_PATTERN,
     FOUND_EXAMPLE,
+    LATER_WORDS_TEXT,
     LIMIT_ANSWERS,
     LINK_WORDS,
+    LOOK_ACTION,
+    LOOKS_TEXT,
     NAME_FILLERS,
     NAMES_PROMPT,
     NOTES_LANGUAGE,
     NOTES_PROMPT,
     NUMBER_PROMPT,
+    PHOTO_PROMPT,
     SITE_PATTERN,
     START_ANSWERS,
     TALK_FILE,
@@ -54,6 +59,7 @@ from antidetect.ai.structures import (
     MouseTrail,
     PageElement,
     PageView,
+    PhotoAnswer,
     ResultNames,
     RunEntry,
     RunStatus,
@@ -129,6 +135,7 @@ class Agent:
         self.sites: SiteBook = sites
         self.find_result_names: Callable[[], list[str]] = find_result_names
         self.asked_names: list[str] = []
+        self.looks: list[str] = []
         self.run_folder: Path = run_folder
         self.slot: RunSlot = slot
         self.check_exit: Callable[[], Awaitable[None]] = check_exit
@@ -136,6 +143,9 @@ class Agent:
         self.last_picture_name: str | None = None
         self.last_view: PageView | None = None
         self.last_picture: PagePicture | None = None
+        self.seen_photos: set[int] = set()
+        self.shown_looks_by_url: defaultdict[str, set[str]] = defaultdict(set)
+        self.has_looked: bool = False
         self.place_by_name: dict[str, str] = {}
         self.shown_lines: list[str] = []
         self.on_change: Callable[[], None] = on_change
@@ -207,6 +217,17 @@ class Agent:
             if entry.kind is EntryKind.PERSON
         )
 
+    def _list_later_words(self) -> list[str]:
+        """
+        Return what the person has said after the task, without the answers to questions.
+        """
+        return [
+            entry.text
+            for last_entry, entry in pairwise(self.run.entries)
+            if entry.kind is EntryKind.PERSON
+            and last_entry.kind is not EntryKind.QUESTION
+        ]
+
     def _find_given_text(self) -> str:
         """
         Return all words of the person in this run and the rules for all tasks.
@@ -218,7 +239,11 @@ class Agent:
         Generate the rules for the model, with the values and the rented number of the task.
         """
         sms_actions: str = NUMBER_PROMPT if self.actions.phone else ASK_NUMBER_PROMPT
-        prompt: str = AGENT_PROMPT.replace('{sms_actions}', sms_actions)
+        look_action: str = LOOK_ACTION if self.model.can_see else ''
+        prompt: str = AGENT_PROMPT.replace('{sms_actions}', sms_actions).replace(
+            '{look_action}',
+            look_action,
+        )
         names: list[str] = [
             *self.book.text_by_name,
             *(self.actions.phone.number_names if self.actions.phone else ()),
@@ -278,6 +303,13 @@ class Agent:
         """
         return '\n'.join(f'{name}: {text}' for name, text in self.run.result_by_name.items())
 
+    @staticmethod
+    def _generate_list(texts: list[str]) -> str:
+        """
+        Generate a line for each text.
+        """
+        return '\n'.join(f'- {text}' for text in texts)
+
     def _generate_question(self, view: PageView) -> str:
         """
         Generate what the model gets in one turn, the page last.
@@ -304,6 +336,14 @@ class Agent:
                 'NAMES THAT OTHER RUNS OF THIS TASK HAVE IN "found", use the same ones:\n'
                 f'{", ".join(result_names[:12])}',
             )
+        if self.looks and self.model.can_see:
+            looks: str = self._generate_list(self.looks)
+            parts.append(LOOKS_TEXT.format(looks=looks))
+            # Trap: without these lines "write to this seller too" is left undone in 3 runs of 8.
+            later_words: list[str] = self._list_later_words()
+            if later_words:
+                words: str = self._generate_list(later_words)
+                parts.append(LATER_WORDS_TEXT.format(words=words))
         parts.append(f'DONE SO FAR:\n{self.generate_log() or "nothing"}')
         if self.run.result_by_name:
             parts.append(f'WRITTEN DOWN ALREADY:\n{self._generate_found()}')
@@ -326,7 +366,8 @@ class Agent:
         kind: TalkKind,
         prompt: str,
         question: str,
-        picture: PagePicture | None = None,
+        picture: bytes | None = None,
+        temperature: float | None = None,
     ) -> str:
         """
         Ask the model without the secret values and keep the talk.
@@ -336,7 +377,8 @@ class Agent:
             reply: ModelReply = await self.model.ask(
                 prompt=prompt,
                 text=question,
-                picture=picture.generate_square() if picture else None,
+                picture=picture,
+                temperature=temperature,
             )
 
         except ModelError as error:
@@ -393,13 +435,14 @@ class Agent:
         """
         question: str = self._generate_question(view)
         prompt: str = self._generate_prompt()
+        square: bytes | None = picture.generate_square() if picture else None
         problem: str = ''
         for _ in range(self.max_bad_answers):
             answer: str = await self._ask(
                 kind=TalkKind.STEP,
                 prompt=prompt,
                 question=question + problem,
-                picture=picture,
+                picture=square,
             )
             self.run.turn_count += 1
             try:
@@ -420,6 +463,99 @@ class Agent:
         words: str = ' '.join(self.book.hide(answer).split())[:300]
 
         raise ModelError(f'{self.model.model} gave no actions: {words}')
+
+    async def _ask_photo(
+        self,
+        image: bytes,
+        details: list[str],
+    ) -> PhotoAnswer:
+        """
+        Ask the model what a photo alone shows, a second time when its answer has a wrong form.
+        """
+        question: str = (
+            f'TASK:\n{self.run.entries[0].text}\n\n'
+            f'THE DETAILS:\n{self._generate_list(details)}'
+        )
+        for _ in range(2):
+            answer: str = await self._ask(
+                kind=TalkKind.PHOTO,
+                prompt=PHOTO_PROMPT,
+                question=question,
+                picture=image,
+                temperature=0.0,
+            )
+            try:
+                return PhotoAnswer.model_validate(self.parse_json(answer))
+
+            except (ValidationError, ValueError):
+                logger.warning(
+                    'Photo in a wrong form',
+                    answer=self.book.hide(answer)[:300],
+                )
+
+        raise ActionError(f'{self.model.model} did not say what it shows')
+
+    def _list_missing_looks(self, url: str) -> list[str]:
+        """
+        Return the marks of the thing to find that no photo of a page has shown yet.
+        """
+        return [
+            look
+            for look in self.looks
+            if look not in self.shown_looks_by_url[url]
+        ]
+
+    async def _look_closer(
+        self,
+        action: AgentAction,
+        view: PageView,
+        entry: RunEntry,
+    ) -> str:
+        """
+        Return in words what a place of the screenshot shows in full size.
+        """
+        if not self.model.can_see:
+            raise ActionError(f'{self.model.model} takes no pictures')
+
+        # Trap: beside a wish like "is there a lever on the small photo" half of the marks get lost.
+        is_known: bool = not self._list_missing_looks(view.url)
+        details: list[str] = [action.text] if is_known else self.looks
+        if is_known and not action.text:
+            raise ActionError('look needs "text": what to find out there')
+
+        image: bytes = self.actions.cut_place(
+            action=action,
+            view=view,
+            picture=self.last_picture,
+        )
+        # Trap: a model that has seen no levers asks again until an answer says "yes".
+        question_key: int = hash((image, *details))
+        if question_key in self.seen_photos:
+            raise ActionError('you have looked there already: look closer at another photo')
+
+        self.seen_photos.add(question_key)
+        self.has_looked = True
+        entry.close_up = f'{len(self.run.entries) - 1:03}-closer.jpg'
+        (self.run_folder / entry.close_up).write_bytes(image)
+        self.on_change()
+        photo: PhotoAnswer = await self._ask_photo(image=image, details=details)
+        self.shown_looks_by_url[view.url].update(
+            detail.detail
+            for detail in photo.details
+            if detail.fits
+        )
+        shown: str = '; '.join(
+            f'{detail.detail}: {detail.mark}, {detail.shown}'
+            for detail in photo.details
+        )
+        if is_known:
+            return shown
+
+        missing_looks: str = ', '.join(self._list_missing_looks(view.url))
+        if missing_looks:
+            return f'{shown}. No photo of this page has shown yet: {missing_looks}'
+
+        return f'{shown}. The photos of this page have shown every detail'
 
     async def _run_actions(
         self,
@@ -470,10 +606,17 @@ class Agent:
             seen = ''
             picture_name = None
             try:
-                entry.outcome = await self.actions.run(
-                    action=action,
-                    view=view,
-                )
+                if action.do is ActionKind.LOOK:
+                    entry.outcome = await self._look_closer(
+                        action=action,
+                        view=view,
+                        entry=entry,
+                    )
+                else:
+                    entry.outcome = await self.actions.run(
+                        action=action,
+                        view=view,
+                    )
 
             except ACTION_ERRORS as error:
                 # Page.goto fails with the whole address, '?key=…' of a value too.
@@ -755,9 +898,21 @@ class Agent:
             is_recalled=False,
         )
 
-    async def name_results(self) -> list[str]:
+    def _clean_names(self, names: list[str]) -> list[str]:
         """
-        Let the model name what the task asks to write down.
+        Return the first names of an answer without repeats and empty ones.
+        """
+        clean_names: list[str] = [
+            name
+            for name in dict.fromkeys(map(str.strip, names))
+            if name
+        ]
+
+        return clean_names[:self.max_names]
+
+    async def name_results(self) -> ResultNames:
+        """
+        Let the model name what the task asks to write down and the marks of what it has to find.
         """
         question: str = f'TASK:\n{self.run.entries[0].text}'
         used_names: list[str] = self.find_result_names()
@@ -769,13 +924,38 @@ class Agent:
             question=question,
         )
         made: ResultNames = ResultNames.model_validate(self.parse_json(answer))
-        names: list[str] = [
-            name
-            for name in dict.fromkeys(map(str.strip, made.names))
-            if name
-        ]
 
-        return names[:self.max_names]
+        return ResultNames(
+            prompt=self.run.entries[0].text,
+            names=self._clean_names(made.names),
+            looks=self._clean_names(made.looks or []),
+        )
+
+    async def _look_at_photo(self, view: PageView):
+        """
+        Look closer at the big photo of a page before the model decides about it.
+        """
+        if not self.last_picture or not self.model.can_see:
+            return
+
+        photo: PageElement | None = self.last_picture.find_photo(view.elements)
+        if not photo or not self._list_missing_looks(view.url):
+            return
+
+        image: bytes = self.last_picture.generate_close_up(photo.box)
+        if hash((image, *self.looks)) in self.seen_photos:
+            return
+
+        await self._run_actions(
+            turn=AgentTurn(
+                actions=[
+                    AgentAction(do=ActionKind.LOOK, on=photo.number),
+                ],
+            ),
+            view=view,
+            picture_name=None,
+            is_recalled=False,
+        )
 
     async def work(self):
         """
@@ -800,8 +980,14 @@ class Agent:
             if host and host not in self.run.hosts:
                 self.run.hosts.append(host)
             picture_name: str | None = self._save_picture(picture)
-            recalled: AgentTurn | None = self.path.recall(view)
+            recalled: AgentTurn | None = None
+            if not self.has_looked:
+                recalled = self.path.recall(view)
+            if not recalled:
+                await self._look_at_photo(view)
             turn: AgentTurn = recalled or await self._ask_model(view=view, picture=picture)
+            has_looked: bool = self.has_looked
+            self.has_looked = False
             self._keep_found(text_by_name=turn.found, view=view)
             first: AgentAction = turn.actions[0]
             if first.do in FINAL_ACTIONS:
@@ -829,8 +1015,12 @@ class Agent:
             )
             self.path.remember(
                 view=view,
-                actions=good_actions,
-                has_found=bool(turn.found),
+                actions=[
+                    action
+                    for action in good_actions
+                    if action.do is not ActionKind.LOOK
+                ],
+                has_found=bool(turn.found) or has_looked,
             )
             # What the last run did next was right for another answer of the person.
             if any(action.do is ActionKind.ASK for action in good_actions):
@@ -876,12 +1066,15 @@ class Agent:
         Ask the model to check the run, a second time when its answer has a wrong form.
         """
         question: str = self._generate_proof()
+        square: bytes | None = None
+        if self.last_picture:
+            square = self.last_picture.generate_square()
         for _ in range(2):
             answer: str = await self._ask(
                 kind=TalkKind.VERDICT,
                 prompt=VERDICT_PROMPT,
                 question=question,
-                picture=self.last_picture,
+                picture=square,
             )
             try:
                 return VerdictAnswer.model_validate(self.parse_json(answer))

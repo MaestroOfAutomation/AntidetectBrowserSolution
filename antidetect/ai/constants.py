@@ -438,6 +438,7 @@ AGENT_PROMPT = (
     '{"do": "scroll", "text": "down"} or "up", or with "on": N\n'
     '{"do": "find", "text": "Lisbon"} looks for words on the whole page and goes there, an endless '
     'page loads on until they come. Better than many scrolls\n'
+    '{look_action}'
     '{"do": "wait", "text": "5"} seconds, at most 30, only when the page says that it still works '
     'on something: the browser waits by itself until a page has loaded\n'
     '{"do": "back"}\n'
@@ -494,6 +495,23 @@ NUMBER_PROMPT = (
     'it is in use, the next one that you type is another. Not for a late message: the browser '
     'gives such a number back by itself'
 )
+LOOK_ACTION = (
+    '{"do": "look", "x": 120, "y": 440, "text": "the year on the label"} or with "on": N, tells '
+    'what this place of the screenshot shows in full size. For a detail of a photo that decides, '
+    'also of a small photo without a number, and for small text in a picture. No click is needed '
+    'for it\n'
+)
+LOOKS_TEXT = (
+    'THE RIGHT ONE HAS ALL OF THIS, photos show it:\n{looks}\n'
+    'The screenshot is small. "look closer" under DONE SO FAR tells what a photo shows in full '
+    'size: believe it and not the screenshot. Before you write to somebody, buy or confirm, a '
+    'photo has shown each detail or the page says it in words. While one is missing, look closer '
+    'at the other photos of this thing, at the small ones by "x" and "y". When none is left, it is '
+    'another thing that only looks alike: leave it.'
+)
+LATER_WORDS_TEXT = (
+    'THE PERSON HAS SAID LATER, this comes first and needs no photo:\n{words}'
+)
 ASK_NUMBER_PROMPT = (
     'A site that sends a code to a phone: ask the person for the number, then for the code'
 )
@@ -507,7 +525,7 @@ ASKED_NAMES_TEXT = (
 NAMES_PROMPT = (
     'A browser agent does a task in several profiles, and a table shows what each of them has '
     'found. Name the columns of this table. Answer with JSON only: '
-    '{"names": ["price", "delivery cost", "first delivery day"]}\n'
+    '{"names": ["price", "delivery cost", "first delivery day"], "looks": []}\n'
     '- One name for each thing that the task asks to find out, to tell or to write down, in the '
     'order, the language and the words of the task, one to four words each, as a title of a '
     'column.\n'
@@ -517,8 +535,24 @@ NAMES_PROMPT = (
     'cheapest sofas" gives ["three cheapest sofas"], "write down what is broken" gives ["what is '
     'broken"].\n'
     '- What the task tells to type, to choose or to press is no column: the task knows it '
-    'already. Many tasks only do something, their answer is {"names": []}.\n'
-    '- NAMES IN USE are the columns of earlier runs: keep the one that means the same thing.'
+    'already. Many tasks only do something, they have "names": [].\n'
+    '- NAMES IN USE are the columns of earlier runs: keep the one that means the same thing.\n'
+    '- "looks" is for a task that has to find one certain thing by its look: each mark of it that '
+    'a photo can show, in the words of the task. "Find my lost watch: round steel case, cracked '
+    'glass" gives ["round steel case", "cracked glass"]. A task that gives no such marks, and that '
+    'is nearly every task, has "looks": [].'
+)
+# A question with "yes" or "no" alone gets a "yes" for a drop handlebar: the kinds come first.
+PHOTO_PROMPT = (
+    'You see a part of a web page in full size. Say what it really shows. Answer with JSON only:\n'
+    '{"details": [{"detail": "round case", "kinds": ["round", "square", "oval"], "shown": "four '
+    'corners and straight sides", "kind": "square", "fits": "no"}, {"detail": "leather strap", '
+    '"kinds": ["leather", "steel", "rubber"], "shown": "outside of the picture", "kind": null, '
+    '"fits": "not seen"}]}\n'
+    'One line for each of THE DETAILS. "kinds" are the ways this part can look on things of this '
+    'sort. Find the part on the picture, write into "shown" its shape, colour and place as you see '
+    'them in a few words, then choose the kind, null when the picture does not show this part or '
+    'it is too small to tell. "fits": "yes", "no" for another kind, "not seen" for null.'
 )
 NOTES_PROMPT = (
     'A browser agent has worked on a task. Write down what it has learned. Answer with JSON only:\n'

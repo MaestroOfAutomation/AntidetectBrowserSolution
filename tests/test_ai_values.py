@@ -47,7 +47,7 @@ class StubModel:
         self.answers: list[str] = answers
         self.questions: list[str] = []
 
-    async def ask(self, prompt: str, text: str, picture: bytes | None = None) -> ModelReply:
+    async def ask(self, prompt: str, text: str) -> ModelReply:
         """Отдаёт следующий ответ."""
         self.questions.append(text)
 

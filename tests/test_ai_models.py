@@ -160,6 +160,8 @@ async def test_exam(provider_api: FakeProvider, answer: str, can_see: bool, can_
     async with ModelClient(url=provider_api.url, key='', model='any') as model:
         check = await ModelExam(model).run()
     assert (check.can_see, check.can_act) == (can_see, can_act)
+    # Места для '{sms_actions}' и '{look_action}' в правилах чем-то заняты.
+    assert '_action' not in provider_api.bodies[0]['messages'][0]['content']
 
 
 @pytest.mark.parametrize(('status', 'message', 'has_next_picture'), [
@@ -191,6 +193,19 @@ async def test_model_without_pictures(provider_api: FakeProvider, status: int, m
             assert (await model.ask(prompt='p', text='t', picture=PNG_HEAD)).text == 'ok'
     pictures = [isinstance(body['messages'][1]['content'], list) for body in provider_api.bodies]
     assert pictures == [True, status in (429, 502), has_next_picture]
+
+
+async def test_model_with_its_own_temperature(provider_api: FakeProvider):
+    """Температура уходит только с вопросом, который её назвал, и не уходит больше, если модель её не принимает."""
+    message = "Unsupported value: 'temperature' does not support 0 with this model."
+    provider_api.add_text('ok')
+    provider_api.answers.append((400, {'error': {'message': message}}))
+    provider_api.add_text('ok')
+    provider_api.add_text('ok')
+    async with ModelClient(url=provider_api.url, key='', model='any') as model:
+        for temperature in (None, 0.0, 0.0):
+            assert (await model.ask(prompt='p', text='t', temperature=temperature)).text == 'ok'
+    assert [body.get('temperature') for body in provider_api.bodies] == [None, 0.0, None, None]
 
 
 @pytest.mark.parametrize(('extra', 'cost_usd'), [

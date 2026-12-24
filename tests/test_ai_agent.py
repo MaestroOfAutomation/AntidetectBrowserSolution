@@ -115,13 +115,26 @@ class StubModel:
 
     def __init__(self, answers: list[dict | str], cost_usd: float = 0.001):
         self.model: str = 'stub'
+        self.can_see: bool = True
         self.answers: list[dict | str] = answers
         self.cost_usd: float = cost_usd
+        self.prompts: list[str] = []
         self.questions: list[str] = []
+        self.pictures: list[bytes | None] = []
+        self.temperatures: list[float | None] = []
 
-    async def ask(self, prompt: str, text: str, picture: bytes | None = None) -> ModelReply:
+    async def ask(
+        self,
+        prompt: str,
+        text: str,
+        picture: bytes | None = None,
+        temperature: float | None = None,
+    ) -> ModelReply:
         """Отдаёт следующий ответ."""
+        self.prompts.append(prompt)
         self.questions.append(text)
+        self.pictures.append(picture)
+        self.temperatures.append(temperature)
         answer = self.answers.pop(0)
 
         return ModelReply(text=answer if isinstance(answer, str) else json.dumps(answer), cost_usd=self.cost_usd)
@@ -961,13 +974,14 @@ def test_same_thing_has_one_name(
 
 async def test_results_named_by_text(tmp_path: Path, done_actions: list[AgentAction]):
     """Имена итогов взяты из текста задачи: модель пишет под ними, а проверка видит, под каким именем пусто."""
-    names = {'names': ['price', ' delivery cost ', 'price', '']}
+    names = {'names': ['price', ' delivery cost ', 'price', ''], 'looks': ['round case', '', 'round case ']}
     found = {'Cost of delivery': '49 €'}
     model = StubModel([names, LOG_IN | {'found': found}, DONE, {'verdict': 'success', 'reason': 'ok'}])
     agent = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=model)
     agent.find_result_names = lambda: ['delivery to Berlin']
-    agent.asked_names = await agent.name_results()
-    assert agent.asked_names == ['price', 'delivery cost']
+    asked = await agent.name_results()
+    assert (asked.prompt, asked.names, asked.looks) == (PROMPT, ['price', 'delivery cost'], ['round case'])
+    agent.asked_names = asked.names
     await agent.work()
     await agent.judge()
     naming, first_step, _, verdict = model.questions

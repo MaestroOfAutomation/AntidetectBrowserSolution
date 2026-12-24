@@ -268,7 +268,7 @@ class PictureDialog:
         self.index = index
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog history'):
             self.text_label = ui.label().classes('picture-text')
-            self.image = ui.image().classes('run-picture')
+            self.image = ui.image().props('fit=contain').classes('run-picture')
             with ui.element('div').classes('dialog-buttons'):
                 self.count_label = ui.label().classes('hint space')
                 Buttons.default('Previous', on_click=partial(self._move, -1))
@@ -308,12 +308,13 @@ class RunView:
         shown_picture: str = ''
         for entry in self.run.entries:
             shown_picture = entry.picture or shown_picture
-            if not shown_picture:
-                continue
-
-            words: str = '\n'.join(text for text in (entry.seen, entry.text) if text)
-            text: str = text_by_picture.get(shown_picture, '')
-            text_by_picture[shown_picture] = f'{text}\n{words}'.strip()
+            if shown_picture:
+                step: str = '' if entry.close_up else entry.text
+                words: str = '\n'.join(text for text in (entry.seen, step) if text)
+                text: str = text_by_picture.get(shown_picture, '')
+                text_by_picture[shown_picture] = f'{text}\n{words}'.strip()
+            if entry.close_up:
+                text_by_picture[entry.close_up] = f'{entry.text}\n{entry.outcome}'
 
         return text_by_picture
 
@@ -338,6 +339,16 @@ class RunView:
             ui.label(entry.seen or 'The same page as last time').classes('inline')
             if entry.picture:
                 Buttons.link('Screenshot', on_click=partial(self._open_picture, entry.picture))
+
+    def _add_close_up(self, name: str):
+        """
+        Add the picture of what a step has looked closer at.
+        """
+        url: str = RunPictures.generate_url(run=self.run, name=name)
+        tile: ui.element = ui.element('button').classes('picture-tile close-up')
+        tile.on('click', partial(self._open_picture, name))
+        with tile:
+            ui.image(url)
 
     def _add_answers(self, entry: RunEntry):
         """
@@ -367,6 +378,8 @@ class RunView:
             ui.icon('sym_o_history' if entry.is_recalled else 'sym_o_chevron_right')
             outcome: str = '' if entry.outcome in ('', 'ok') else f' — {entry.outcome}'
             ui.label(f'{entry.text}{outcome}')
+            if entry.close_up:
+                self._add_close_up(entry.close_up)
 
     def _switch_secret(self, name: str, label: ui.label):
         """

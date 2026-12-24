@@ -439,7 +439,7 @@ async def test_long_page_does_not_hold_app():
     reader = make_reader(SnapshotPage(f'- list [ref=list] [box=0,0,900,800]:\n{rows}'))
     output = io.BytesIO()
     Image.new('RGB', (1000, 800), 'white').save(output, 'PNG')
-    picture = PagePicture(screenshot=output.getvalue(), width=1000.0, height=800.0)
+    picture = PagePicture(screenshot=output.getvalue(), pixel_ratio=1.0)
     started_at = process_time()
     elements = await reader.read_elements()
     reader._mark_picture(picture=picture, elements=elements, secret_boxes=[])

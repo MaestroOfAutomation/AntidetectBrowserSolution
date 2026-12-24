@@ -1092,18 +1092,18 @@ class AiService:
             if is_asked and agent.answer and not agent.answer.done():
                 agent.answer.set_result(EXIT_DONE_TEXT)
 
-    async def _find_asked_names(self, run: AiRun, agent: Agent) -> list[str]:
+    async def _find_asked_names(self, run: AiRun, agent: Agent) -> ResultNames:
         """
         Return the names for what a task asks to write down, one run makes them for the others.
         """
         prompt: str = run.entries[0].text
         async with self.names_lock_by_task_id[run.task_id]:
             result_names: ResultNames = self.task_by_id[run.task_id].result_names
-            if result_names.prompt == prompt:
-                return result_names.names
+            if result_names.prompt == prompt and result_names.looks is not None:
+                return result_names
 
             try:
-                names: list[str] = await agent.name_results()
+                result_names = await agent.name_results()
 
             except (ModelError, ValueError) as error:
                 logger.warning(
@@ -1111,13 +1111,13 @@ class AiService:
                     run_id=run.run_id,
                     error=str(error)[:300],
                 )
-                return []
+                return ResultNames()
 
             task: AiTask = self.task_by_id[run.task_id]
-            task.result_names = ResultNames(prompt=prompt, names=names)
+            task.result_names = result_names
             self.save_task(task)
 
-            return names
+            return result_names
 
     async def _work(self, run: AiRun, slot: RunSlot, is_continued: bool):
         """
@@ -1187,10 +1187,12 @@ class AiService:
             model.paused_s = 0.0
             started_at: float = monotonic()
             try:
-                agent.asked_names = await self._find_asked_names(
+                asked: ResultNames = await self._find_asked_names(
                     run=run,
                     agent=agent,
                 )
+                agent.asked_names = asked.names
+                agent.looks = asked.looks or []
                 run.is_opening = False
                 await agent.work()
                 await files.wait()

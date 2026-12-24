@@ -100,6 +100,7 @@ class TalkKind(StrEnum):
     VALUES = 'values'
     NAMES = 'names'
     STEP = 'step'
+    PHOTO = 'photo'
     VERDICT = 'verdict'
     NOTES = 'notes'
 
@@ -116,6 +117,7 @@ class ActionKind(StrEnum):
     PRESS = 'press'
     SCROLL = 'scroll'
     FIND = 'find'
+    LOOK = 'look'
     WAIT = 'wait'
     BACK = 'back'
     TAB = 'tab'
@@ -534,6 +536,38 @@ class VerdictAnswer(BaseModel):
         )
 
 
+class PhotoDetail(BaseModel):
+    """
+    Thing that a photo has to show: {"detail": "round case", "shown": "four corners", "fits": "no"}.
+    """
+    detail: Words = ''
+    shown: Words = ''
+    kind: Words = ''
+    fits: Annotated[bool | None, BeforeValidator(_parse_mark)] = None
+
+    @property
+    def mark(self) -> str:
+        """
+        Return if a photo shows the detail in one word: 'yes', 'no', 'not seen'.
+        """
+        if self.fits:
+            return 'yes'
+
+        # A part that is nowhere: {"shown": "no levers are visible", "kind": null, "fits": "no"}.
+        is_other_kind: bool = self.fits is False and bool(self.kind)
+
+        return 'no' if is_other_kind else 'not seen'
+
+
+class PhotoAnswer(BaseModel):
+    """
+    Answer of the model that looks at one photo in full size: {"details": [...]}.
+    """
+    details: Annotated[list[PhotoDetail], BeforeValidator(_drop_words)] = Field(
+        min_length=1,
+    )
+
+
 class LearnedNotes(BaseModel):
     """
     Answer of the model that writes notes: {"task": "...", "sites": {"shop.example": "..."}}.
@@ -563,6 +597,8 @@ class RunEntry(StoredModel):
     seen: str = ''
     is_recalled: bool = False
     picture: str | None = None
+    # What a step has looked closer at: '004-closer.jpg'.
+    close_up: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -655,7 +691,8 @@ class PathTurn(StoredModel):
     """
     page_key: str
     actions: list[PathAction]
-    # The site showed what the task asks to write down: only the model can read it again.
+    # The site showed what the task asks to write down, or a photo decided: only the model can read
+    # it again.
     has_found: bool = False
 
 
@@ -677,6 +714,8 @@ class ResultNames(StoredModel):
     """
     prompt: str = ''
     names: list[str] = Field(default_factory=list)
+    # Marks of the thing to find that only a photo shows: 'round steel case'. None before 5.1.
+    looks: list[str] | None = None
 
 
 class StartPlan(StoredModel):

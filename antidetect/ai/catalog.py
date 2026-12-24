@@ -190,7 +190,7 @@ class ModelExam:
         """
         started_at: float = monotonic()
         reply: ModelReply = await self.model.ask(
-            prompt=AGENT_PROMPT.replace('{sms_actions}\n', ''),
+            prompt=AGENT_PROMPT.replace('{sms_actions}\n', '').replace('{look_action}', ''),
             text=(
                 'TASK:\nWrite the big number of the screenshot into "seen", then press OK\n\n'
                 'DONE SO FAR:\nnothing\n\nTHE PAGE NOW:\nAddress: https://shop.example/\n'

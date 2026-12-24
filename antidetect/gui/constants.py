@@ -235,6 +235,7 @@ TALK_TITLE_BY_KIND: dict[TalkKind, str] = {
     TalkKind.VALUES: 'Make up the values',
     TalkKind.NAMES: 'Name the results',
     TalkKind.STEP: 'What to do on the page',
+    TalkKind.PHOTO: 'What a photo shows',
     TalkKind.VERDICT: 'Check the result',
     TalkKind.NOTES: 'Write down the experience',
 }

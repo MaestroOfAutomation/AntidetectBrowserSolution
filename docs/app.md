@@ -431,6 +431,10 @@ from a letter, a captcha, a choice that costs money, and before a payment, unles
 the answer below, Enter sends it. After the end the same field takes what to do next, in the same browser if it is
 still open. A file that a site gives stays in the folder of the run: **Open the folder** under the steps shows it.
 
+A task that finds a thing by its look, "my stolen bike: blue frame, flat handlebar", is decided by photos. The AI looks
+closer at the photo of each ad before it writes to somebody, and the step shows this photo with what the AI saw on it.
+It can still miss a mark that only a small photo shows, and a photo with several bikes can mislead it.
+
 The orange line on a screenshot is the way of the mouse, a ring is a click, and the arrow is where the mouse stands. In
 the window of a profile an orange dot moves with the mouse of the AI. Sites do not see it.
 

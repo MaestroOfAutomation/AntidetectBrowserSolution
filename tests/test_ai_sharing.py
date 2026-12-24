@@ -179,7 +179,7 @@ def test_everything_that_goes_out_is_shown(ann: GuiState):
         path=make_task().path.model_copy(update={'prompt': f'{PROMPT}, write {{first name}}, {{city}} and the order number'}),
         source_by_name=make_task().source_by_name | {'first name': ValueSource(kind=ValueKind.MADE, wish='a German name')},
         text_by_name_by_profile={'new': {'city': 'Berlin'}, 'new-2': {'city': 'Kiel'}},
-        result_names=ResultNames(prompt=f'{PROMPT}, write {{first name}}, {{city}} and the order number', names=['order number']),
+        result_names=ResultNames(prompt=f'{PROMPT}, write {{first name}}, {{city}} and the order number', names=['order number'], looks=['a red cover']),
         result_choice=ResultChoice(columns=['value: email', 'found: order number']),
     ))
     ann.ai.lists.save(list_name='emails', lines=['user1@mail.example', 'user2@mail.example'])
@@ -187,7 +187,7 @@ def test_everything_that_goes_out_is_shown(ann: GuiState):
     shared = sharing.share(task=ann.ai.task_by_id['0000000a'], has_experience=True, has_values=True)
     texts = list_texts(json.loads(sharing.generate_file(shared)))
     shown = sharing.describe(shared)
-    assert {'Accounts', 'Shop {email}', 'a German name', 'Berlin', 'Kiel', 'order number', 'user2@mail.example'} <= set(texts)
+    assert {'Accounts', 'Shop {email}', 'a German name', 'Berlin', 'Kiel', 'order number', 'a red cover', 'user2@mail.example'} <= set(texts)
     assert [text for text in texts if text not in shown] == []
 
 
@@ -202,7 +202,7 @@ def test_leftovers_of_other_texts_stay_here(ann: GuiState):
             'old mail': ValueSource(kind=ValueKind.LIST, list_name='old list'),
         },
         text_by_name_by_profile={'new': {'email': 'old text', 'old name': 'old text'}},
-        result_names=ResultNames(prompt='old prompt', names=['old result']),
+        result_names=ResultNames(prompt='old prompt', names=['old result'], looks=['old mark']),
         new_profiles=NewProfiles(name='old template'),
         path=TaskPath(prompt='old prompt', turns=make_task().path.turns),
         number=NumberChoice(product='old', service_title='old service'),
