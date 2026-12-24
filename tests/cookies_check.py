@@ -1,5 +1,6 @@
 """
 Cookies закрытого профиля: команда берёт их из файла, страница их видит, команда отдаёт обратно.
+Пока профиль открыт, второй раз он не запускается и ничего не теряет.
 
 python tests/cookies_check.py chrome
 """
@@ -128,6 +129,14 @@ class CookiesCheck:
             assert not different, f'{different}: {seen} is not {cookie}'
             assert int(seen['expires']) == cookie['expires'], f'{seen} is not {cookie}'
 
+    def expect_second_start_refused(self):
+        """Профиль открыт в этой программе: второй его не запустит. Что сессия цела, видно по cookies потом."""
+        completed = self.run_command('start', PROFILE, '--headless')
+        answer = completed.stdout + completed.stderr
+        print(f'  second start: exit code {completed.returncode}, {answer.strip()[-300:]}')
+        assert completed.returncode != 0
+        assert 'runs in another program' in answer, answer
+
     @staticmethod
     def parse_header(header: str) -> dict[str, str]:
         """Разбирает заголовок Cookie на имена и значения."""
@@ -144,6 +153,7 @@ class CookiesCheck:
             # Раздельная cookie видна виджету только внутри магазина.
             await page.goto(f'http://{WIDGET}:{self.port}/alone')
             await page.goto(f'http://{SHOP}:{self.port}/login')
+            await asyncio.to_thread(self.expect_second_start_refused)
         by_address = {
             address: self.parse_header(header)
             for address, header in Site.cookies_by_address.items()

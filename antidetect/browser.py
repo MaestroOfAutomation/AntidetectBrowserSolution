@@ -320,12 +320,31 @@ class ChromeProcess:
             (self.browser_path / CHROME_LOCK_FILE).unlink(missing_ok=True)
             logger.info('Lock of a killed browser deleted', path=str(self.browser_path))
 
+    def _delete_windows_lock(self):
+        """
+        Delete the lock that a power cut has left, refuse the folder of a running browser.
+        """
+        lock_path: Path = self.browser_path / WINDOWS_CHROME_LOCK_FILE
+        try:
+            lock_path.unlink(missing_ok=True)
+
+        except PermissionError as error:
+            # A running Chrome lets nobody delete its lock: '[WinError 32] The process cannot
+            # access the file because it is being used by another process'.
+            raise OpenInProgramError(
+                OPEN_ELSEWHERE_TEXT.format(profile='This profile'),
+            ) from error
+
     def take_over_lock(self):
         """
         Delete the lock of a browser that is gone, refuse the folder of a running one elsewhere.
         """
+        if sys.platform == 'win32':
+            self._delete_windows_lock()
+            return
+
         host, _ = self._read_lock()
-        if not host or sys.platform == 'win32':
+        if not host:
             return
 
         if host == socket.gethostname():

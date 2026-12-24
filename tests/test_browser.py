@@ -2401,6 +2401,18 @@ def test_lock_taken_by_other_start_stays(tmp_path: Path, monkeypatch: pytest.Mon
     assert os.readlink(lock_path).endswith(f'-{os.getpid()}')
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Так файлы держит только Windows')
+def test_windows_lock_of_running_browser(tmp_path: Path):
+    """Профиль открыт в другой программе: Chrome держит lockfile, и удалить его нельзя. После Chrome файла нет."""
+    lock_path = tmp_path / 'lockfile'
+    with lock_path.open('w'), pytest.raises(OpenInProgramError, match='runs in another program'):
+        ChromeProcess(tmp_path).take_over_lock()
+    assert lock_path.exists()
+    ChromeProcess(tmp_path).take_over_lock()
+    assert not lock_path.exists()
+    ChromeProcess(tmp_path).take_over_lock()
+
+
 @pytest.fixture
 def container_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Приложение в новом контейнере, а в папке профиля остались старый замок Chrome и файлы его баз."""
