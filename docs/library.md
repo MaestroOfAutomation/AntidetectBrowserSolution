@@ -85,6 +85,11 @@ device and from the seed of the profile. ABS gives each event the shape of a rea
 faster than the screen merge into one per frame, a press has the pressure of a mouse, a wheel turn
 counts notches.
 
+The wheel is the one of the OS that sites see. On Windows and Linux it turns by whole notches of 100 and 120 pixels:
+`mouse.wheel(0, 250)` scrolls 300 there on Windows and 240 on Linux, and less than half a notch scrolls exactly that
+much. `mouse.wheel(300, 0)` scrolls sideways without Shift, as a wheel that tilts.
+`humanize={'settings': {'scroll': {'device': 'trackpad'}}}` scrolls by small steps, to the pixel.
+
 The keys are those of the layout that the browser names to sites: a German profile types `z` with the key
 `KeyY`, a French one `Ctrl+A` with `KeyQ`. A letter that the layout lacks comes from a second one, and on Windows
 the page sees its Alt+Shift. Emoji and Chinese are inserted without keys.

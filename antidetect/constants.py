@@ -1904,6 +1904,13 @@ HUMANIZE_NEAREST_JS = (
 )
 # Moves sent before waiting for their answers: a path keeps the rate of a mouse, not of frames.
 HUMANIZE_MAX_PENDING_MOVES = 64
+# One notch of a mouse is a `wheel` of 100 px in Chrome on Windows and of 120 px on Linux. macOS
+# counts lines of 4.000244140625 px, more of them for a fast roll: 16 px are the slowest of myuri.
+WHEEL_SETTINGS_BY_OS: dict[str, dict[str, float]] = {
+    'windows': {'px_per_notch': 100},
+    'linux': {'px_per_notch': 120},
+    'macos': {'px_per_line': 16.0009765625},
+}
 
 # The layouts of 'windows' are those of Linux too.
 KEYBOARD_LAYOUTS_PATH: Path = Path(__file__).resolve().parent / 'keyboard_layouts.json'

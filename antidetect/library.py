@@ -671,6 +671,7 @@ class LibraryLaunch:
             os=platform.value,
             seed=self.plan.profile.seed,
             languages=self.plan.languages,
+            is_abs=self.plan.profile.browser is BrowserKind.ABS,
         )
 
     def cleanup(self):

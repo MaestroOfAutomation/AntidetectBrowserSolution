@@ -8,6 +8,7 @@ from patchright._impl._errors import Error as PlaywrightError
 from antidetect.humanize import HumanizeOptions, PageHost, PageHumanizer, _to_impl_params
 from antidetect.keyboard import ProfileKeyboard
 from antidetect.library import LibraryLaunch
+from antidetect.mouse import ProfileMouse
 
 FRENCH_KEYS = {'KeyQ': 'a', 'KeyA': 'q', 'KeyW': 'z', 'KeyZ': 'w', 'Semicolon': 'm', 'Comma': ';'}
 
@@ -95,6 +96,7 @@ async def test_click_tries_again(is_redirect: bool):
         page=SimpleNamespace(_impl_obj=events),
         options=HumanizeOptions(setting=True, seed=1),
         keyboard=ProfileKeyboard(os='windows', languages=['en-US']),
+        mouse=ProfileMouse(os='windows', is_abs=True),
         rng=myuri.make_rng(1),
         is_async=True,
     )
@@ -135,6 +137,80 @@ async def test_cancelled_click_releases_button():
     ]
 
 
+def make_wheel_humanizer(events: AsyncMock, os: str, is_abs: bool, settings: dict | None = None) -> PageHumanizer:
+    """Страница профиля этой системы, каждый поворот колеса виден в events.mouse.wheel."""
+    myuri = pytest.importorskip('myuri')
+
+    return PageHumanizer(
+        page=SimpleNamespace(_impl_obj=events),
+        options=HumanizeOptions({'settings': {'scroll': {'speed_factor': 20.0} | (settings or {})}}, seed=1),
+        keyboard=ProfileKeyboard(os=os, languages=['en-US']),
+        mouse=ProfileMouse(os=os, is_abs=is_abs),
+        rng=myuri.make_rng(1),
+        is_async=True,
+    )
+
+
+async def roll_wheel(humanizer: PageHumanizer, events: AsyncMock, dx: float, dy: float) -> list[tuple[float, float]]:
+    """События колеса на один вызов mouse.wheel()."""
+    await humanizer.run(owner=None, flow=humanizer.actions.wheel(dx, dy))
+
+    return [(roll.kwargs['deltaX'], roll.kwargs['deltaY']) for roll in events.mouse.wheel.mock_calls]
+
+
+@pytest.mark.parametrize(('os', 'is_abs', 'distance', 'steps'), [
+    ('windows', True, 2000.0, {100, 200}),
+    ('windows', False, 2000.0, {100}),
+    ('linux', True, 2400.0, {120, 240}),
+    ('linux', False, -2400.0, {-120}),
+])
+async def test_wheel_rolls_by_notches(os: str, is_abs: bool, distance: float, steps: set[int]):
+    """
+    Щелчок мыши на Windows это 100 px, на Linux 120 px: раньше шли куски по 8-60 px, каких мышь не даёт.
+    Chrome считает любое событие протокола одним щелчком, поэтому в нём щелчки одного кадра идут порознь.
+    """
+    events = AsyncMock(_parent=None)
+    rolls = await roll_wheel(make_wheel_humanizer(events, os=os, is_abs=is_abs), events, dx=0.0, dy=distance)
+    assert {x for x, _ in rolls} == {0.0}
+    assert {y for _, y in rolls} == steps
+    assert sum(y for _, y in rolls) == distance
+
+
+@pytest.mark.parametrize(('is_abs', 'line'), [(True, 1.0), (False, 4.000244140625)])
+async def test_wheel_of_macos(is_abs: bool, line: float):
+    """Мак в ABS крутит тачпадом, целыми пикселями. Chrome на Маке слышит мышь: строки по 4.000244140625 px."""
+    events = AsyncMock(_parent=None)
+    rolls = await roll_wheel(make_wheel_humanizer(events, os='macos', is_abs=is_abs), events, dx=0.0, dy=960.0)
+    assert all((y / line).is_integer() for _, y in rolls)
+    assert len({y for _, y in rolls}) > 3
+    assert sum(y for _, y in rolls) == pytest.approx(960.0, abs=1.0)
+
+
+@pytest.mark.parametrize('os', ['windows', 'macos'])
+async def test_wheel_rolls_sideways_without_shift(os: str):
+    """Shift поворачивает колесо вбок не на каждом компьютере: профиль Windows на Маке ехал вниз."""
+    events = AsyncMock(_parent=None)
+    rolls = await roll_wheel(make_wheel_humanizer(events, os=os, is_abs=True), events, dx=-300.0, dy=200.0)
+    assert [(sum(x), sum(y)) for x, y in [zip(*rolls, strict=True)]] == [(-300.0, 200.0)]
+    events.keyboard.down.assert_not_called()
+
+
+async def test_part_of_notch_is_exact():
+    """Меньше половины щелчка уходит одним событием: до строки низкого списка целым щелчком не дойти."""
+    events = AsyncMock(_parent=None)
+    assert await roll_wheel(make_wheel_humanizer(events, os='windows', is_abs=True), events, dx=0.0, dy=-36.5) == [
+        (0.0, -36.5),
+    ]
+
+
+async def test_script_picks_wheel():
+    """Настройка скрипта сильнее системы профиля: тачпад вместо мыши."""
+    events = AsyncMock(_parent=None)
+    settings = {'device': 'trackpad'}
+    humanizer = make_wheel_humanizer(events, os='windows', is_abs=True, settings=settings)
+    assert len(await roll_wheel(humanizer, events, dx=0.0, dy=700.0)) > 20
+
+
 def make_keyboard_humanizer(
     events: AsyncMock,
     settings: dict | None = None,
@@ -148,6 +224,7 @@ def make_keyboard_humanizer(
         page=SimpleNamespace(_impl_obj=events),
         options=HumanizeOptions({'mouse': False, 'scroll': False, 'settings': settings}, seed=1),
         keyboard=ProfileKeyboard(os='windows', languages=['en-US']),
+        mouse=ProfileMouse(os='windows', is_abs=True),
         rng=myuri.make_rng(1),
         is_async=True,
     )

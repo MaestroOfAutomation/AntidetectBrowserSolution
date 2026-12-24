@@ -47,6 +47,7 @@ from antidetect.constants import (
 )
 from antidetect.focus import front, wait_for_paint
 from antidetect.keyboard import ProfileKeyboard, TypedText
+from antidetect.mouse import ProfileMouse
 from antidetect.page_world import is_retried
 from antidetect.structures import KeyStroke
 
@@ -164,6 +165,7 @@ class PageHost:
         self.pending: list[asyncio.Future] = []
         self.held_keys: list[str] = []
         self.held_strokes: dict[str, dict[str, JsonValue]] = {}
+        self.event_notch_px: float = 0.0
         self.listener: MouseListener | None = None
         self.session: Any = None
 
@@ -223,7 +225,14 @@ class PageHost:
         await self.drain()
         if self.listener:
             self.listener.scroll()
-        await self.mouse.wheel(deltaX=dx, deltaY=dy)
+        event_count: int = 1
+        if self.event_notch_px:
+            event_count = max(1, round(abs(dx + dy) / self.event_notch_px))
+        for _ in range(event_count):
+            await self.mouse.wheel(
+                deltaX=dx / event_count,
+                deltaY=dy / event_count,
+            )
 
     async def key_down(self, key: str):
         """
@@ -357,17 +366,25 @@ class PageHumanizer:
         page: Any,
         options: HumanizeOptions,
         keyboard: ProfileKeyboard,
+        mouse: ProfileMouse,
         rng: Any,
         is_async: bool,
     ):
         from myuri import Actions
 
         self.options: HumanizeOptions = options
+        self.settings: dict[str, Any] = mouse.generate_settings(
+            options.settings,
+        )
         self.keyboard: ProfileKeyboard = keyboard
         self.is_async: bool = is_async
         self.host: PageHost = PageHost(page)
         self.script_keys: set[str] = set()
-        parts: dict[str, Callable] = {'type': self._type, 'key': self._press_key}
+        parts: dict[str, Callable] = {
+            'type': self._type,
+            'key': self._press_key,
+            'wheel': self._roll_wheel,
+        }
         if not options.channels['mouse']:
             parts['move'] = self._jump
         if not options.channels['scroll']:
@@ -376,10 +393,17 @@ class PageHumanizer:
             self.host,
             rng,
             os=keyboard.os,
-            settings=options.settings,
+            settings=self.settings,
             asynchronous=True,
             parts=parts,
         )
+        scroll: Any = self.actions.settings.scroll
+        self.notch_px: float = 0.0
+        if scroll.device == 'mouse' and scroll.wheel.style == 'notched':
+            self.notch_px = scroll.wheel.px_per_notch
+        # Google Chrome gives every event of the protocol the wheelDelta of one notch, -120.
+        if not mouse.is_abs:
+            self.host.event_notch_px = self.notch_px
 
     def drives(self, channel: str) -> bool:
         """
@@ -397,6 +421,42 @@ class PageHumanizer:
     @staticmethod
     def _scroll_into_view(host: PageHost, target: Any, **_: Any) -> Any:
         return target.scroll_into_view_if_needed(timeout=host.timeout)
+
+    async def _roll_wheel(
+        self,
+        host: PageHost,
+        dx: float,
+        dy: float,
+        default: Callable[..., Coroutine],
+        play: Callable[..., Coroutine],
+        rng: Any,
+        **_: Any,
+    ):
+        """
+        Turn the wheel by whole notches, less than half of one is one event of that distance.
+        """
+        from myuri import plan_wheel
+
+        if 0.0 < max(abs(dx), abs(dy)) < self.notch_px / 2:
+            await host.wheel(dx, dy)
+            return
+
+        if dy:
+            await default(0.0, dy)
+        if dx:
+            steps: list[tuple[str, float, float, float]] = plan_wheel(
+                0.0,
+                dx,
+                rng,
+                os=self.keyboard.os,
+                settings=self.settings,
+            )
+            # Trap: with Shift Chrome on a Mac scrolls up and down, elsewhere it scrolls sideways.
+            # A wheel that tilts and a touchpad need no key.
+            await play([
+                (kind, distance, 0.0, at_ms)
+                for kind, _, distance, at_ms in steps
+            ])
 
     async def _meet_keyboard(self):
         """
@@ -691,7 +751,13 @@ class Humanizer:
     Humanize on every page of a browser context, the pages opened later too.
     """
 
-    def __init__(self, options: HumanizeOptions, os: str, languages: list[str]):
+    def __init__(
+        self,
+        options: HumanizeOptions,
+        os: str,
+        languages: list[str],
+        is_abs: bool,
+    ):
         try:
             from myuri import make_rng
 
@@ -703,6 +769,7 @@ class Humanizer:
             os=os,
             languages=languages,
         )
+        self.mouse: ProfileMouse = ProfileMouse(os=os, is_abs=is_abs)
         # One stream for every page, so two pages never replay the same draws.
         self.rng: Any = make_rng(options.seed)
 
@@ -726,6 +793,7 @@ class Humanizer:
             page=page,
             options=self.options,
             keyboard=self.keyboard,
+            mouse=self.mouse,
             rng=self.rng,
             is_async=is_async,
         )
@@ -933,6 +1001,7 @@ def attach_humanize(
     os: str,
     seed: int,
     languages: list[str],
+    is_abs: bool,
 ):
     """
     Turn humanize on for a browser context of patchright: myuri drives its input.
@@ -941,4 +1010,9 @@ def attach_humanize(
         return
 
     options: HumanizeOptions = HumanizeOptions(setting=setting, seed=seed)
-    Humanizer(options=options, os=os, languages=languages).attach(context)
+    Humanizer(
+        options=options,
+        os=os,
+        languages=languages,
+        is_abs=is_abs,
+    ).attach(context)
