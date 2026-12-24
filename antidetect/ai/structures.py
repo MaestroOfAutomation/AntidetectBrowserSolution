@@ -276,6 +276,16 @@ class MouseTrail:
     is_over: bool = False
 
 
+class WheelPlace(NamedTuple):
+    """
+    Place of the window where the wheel moves a box of this height.
+    """
+    x: float
+    y: float
+    height: float
+    can_move: bool
+
+
 class ClickPoint(NamedTuple):
     """
     Place of the window where a click reaches a control, on the control itself or on its layer.

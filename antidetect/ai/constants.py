@@ -186,7 +186,64 @@ MOUSE_ARROW: tuple[tuple[int, int], ...] = (
     (9, 16),
     (16, 16),
 )
-WINDOW_JS = '[innerWidth, innerHeight, document.documentElement.scrollHeight]'
+# Where the wheel moves something: [x, y, height of it, is there anything to move]. Chrome gives the
+# wheel to the nearest box around the place that can still move. A page that scrolls keeps the mouse
+# where it is, an app with panels has it on a menu: there the biggest panel holds the lines.
+WHEEL_PLACE_JS = """([startX, startY, way, isLost]) => {
+  const page = document.scrollingElement;
+  const [x0, y0] = [startX ?? innerWidth / 2, startY ?? innerHeight / 2];
+  const flow = e => e ? getComputedStyle(e).overflowY : '';
+  const isBody = e => e === document.body && flow(document.documentElement) === 'visible';
+  const pageFlow = isBody(document.body) ? flow(document.body) : flow(document.documentElement);
+  const scrolls = e => {
+    if (!e || e.scrollHeight <= e.clientHeight + 1) return false;
+    return e === page ? !/hidden|clip/.test(pageFlow) : /auto|scroll/.test(flow(e)) && !isBody(e);
+  };
+  const moves = e => scrolls(e) && (
+    way > 0 ? e.scrollTop + e.clientHeight < e.scrollHeight - 1 : e.scrollTop > 1
+  );
+  const findMoved = (x, y) => {
+    let e = document.elementFromPoint(x, y);
+    for (; e; e = e.parentElement ?? e.getRootNode().host) {
+      if (e.tagName === 'IFRAME' || moves(e)) return e;
+      if (scrolls(e) && getComputedStyle(e).overscrollBehaviorY !== 'auto') return null;
+    }
+    return null;
+  };
+  const cut = e => {
+    if (e === page) return [0, 0, innerWidth, innerHeight];
+    const box = e.getBoundingClientRect();
+    const [left, top] = [Math.max(box.left, 0), Math.max(box.top, 0)];
+    return [
+      left,
+      top,
+      Math.max(Math.min(box.right, innerWidth) - left, 0),
+      Math.max(Math.min(box.bottom, innerHeight) - top, 0),
+    ];
+  };
+  const area = e => cut(e)[2] * cut(e)[3];
+  const first = isLost ? null : findMoved(x0, y0);
+  if (first && scrolls(page)) return [x0, y0, cut(first)[3], true];
+  const lost = isLost ? document.elementFromPoint(x0, y0) : null;
+  const boxes = [...document.querySelectorAll('*')]
+    .filter(e => moves(e) && area(e) > innerWidth * innerHeight / 10)
+    .sort((a, b) => area(b) - area(a));
+  for (const box of boxes) {
+    const [left, top, width, height] = cut(box);
+    if (box === first) return [x0, y0, height, true];
+    const place = [...Array(64).keys()]
+      .map(n => [
+        left + width * (n % 8 + Math.random()) / 8,
+        top + height * (Math.floor(n / 8) + Math.random()) / 8,
+      ])
+      .sort((a, b) => Math.hypot(a[0] - x0, a[1] - y0) - Math.hypot(b[0] - x0, b[1] - y0))
+      .find(([x, y]) => findMoved(x, y) === box && document.elementFromPoint(x, y) !== lost);
+    if (place) return [...place, height, true];
+  }
+  if (scrolls(page)) return [x0, y0, innerHeight, false];
+  const shift = Math.random() / 5 - 0.1;
+  return [innerWidth * (0.5 + shift), innerHeight * (0.5 - shift), innerHeight, false];
+}"""
 # A site can keep its lines in a box with a scroll bar of its own. The number stays the same at the
 # end, when no more lines come.
 SCROLL_STATE_JS = """() => [...document.querySelectorAll('*')]

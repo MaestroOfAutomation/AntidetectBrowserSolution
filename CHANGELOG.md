@@ -66,6 +66,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   next start of a script or of the app. It stayed on the disk for good.
 - With `humanize` a click reaches a cell of a wide table that is out of the window sideways and an element that a frame
   far down the page has to scroll to. It timed out before.
+- With `humanize` `scroll_into_view_if_needed()` brings an element into the window also when the mouse stands over a list
+  that keeps the wheel to itself. It ended without an error, and the element stayed below the window.
 - With `humanize` a click or a text that a script or **Stop** cancelled left its button or key pressed: with Ctrl held
   the next text did not get into the field, with the button held the mouse dragged things.
 - With `humanize` a click goes on when the page moves to another address while the mouse is on its way.
@@ -106,6 +108,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   not taken is typed again, and the AI does not wait for another message.
 - AI automation: a code that the AI makes up is not sent to a site while the message with the right one is on its way.
 - AI automation: a slider moves to the number that a task names, to its nearest step.
+- AI automation finds words in a list beside a map, in a chat with a list of people at its side and below a frame of
+  another page. The wheel turned over the map, and the AI heard that the page has no such words.
 - AI automation: a page with thousands of rows stopped the window, the API and the proxies of all profiles for up to 24
   seconds.
 - AI automation: a run no longer stands for ever on a page whose script hangs, and an `alert()` of a site while the AI

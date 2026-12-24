@@ -36,7 +36,7 @@ from antidetect.ai.constants import (
     SECRET_ANSWERS,
     SLIDER_STEP_JS,
     TEXT_LENGTH,
-    WINDOW_JS,
+    WHEEL_PLACE_JS,
 )
 from antidetect.ai.five_sim import FiveSimError
 from antidetect.ai.origin_check import OriginCheck
@@ -54,6 +54,7 @@ from antidetect.ai.structures import (
     FieldTraits,
     PageElement,
     PageView,
+    WheelPlace,
 )
 from antidetect.ai.typing_check import TypingCheck
 from antidetect.ai.value_book import ValueBook
@@ -107,6 +108,8 @@ class ActionRunner:
         self.doubted_texts: set[tuple[str, str]] = set()
         self.doubted_presses: set[PressKey] = set()
         self.scroll_count: int = 0
+        self.rolled_at: float = 0.0
+        self.wheel_rest_s: float = 0.5
         self.typed_refs: set[str] = set()
         self.action_timeout_ms: float = 10000.0
         self.reach_timeout_ms: float = 2500.0
@@ -1074,17 +1077,37 @@ class ActionRunner:
             for word in text.split('+')
         )
 
-    async def _take_wheel(self, page: Page) -> float:
+    async def _find_wheel_place(
+        self,
+        page: Page,
+        way: float,
+        is_lost: bool = False,
+    ) -> WheelPlace:
         """
-        Return the height of the window, with the mouse over the lines that the wheel has to move.
+        Find where the wheel moves lines down or up, elsewhere when the last turn has moved nothing.
         """
-        width, height, page_height = await page.evaluate(WINDOW_JS)
-        # Such a site scrolls a box inside the page, the mouse can stand on the menu beside it.
-        if page_height <= height:
-            shift: float = random.uniform(-0.1, 0.1)
-            await page.mouse.move(width * (0.5 + shift), height * (0.5 - shift))
+        x, y = self.reader.mouse.place or (None, None)
+        place: list = await page.evaluate(WHEEL_PLACE_JS, [x, y, way, is_lost])
 
-        return height
+        return WheelPlace(*place)
+
+    async def _roll_wheel(
+        self,
+        page: Page,
+        place: WheelPlace,
+        distance: float,
+    ):
+        """
+        Turn the wheel at a place of the window.
+        """
+        if self.reader.mouse.place != (place.x, place.y):
+            await page.mouse.move(place.x, place.y)
+        # Chrome gives the wheel to the list that it began over until a rest of 500 ms, at the end
+        # of the list too: the page below did not move.
+        rest_s: float = self.rolled_at + self.wheel_rest_s - monotonic()
+        await asyncio.sleep(rest_s)
+        await page.mouse.wheel(0, distance)
+        self.rolled_at = monotonic()
 
     def _list_indexes(
         self,
@@ -1130,13 +1153,40 @@ class ActionRunner:
             await target.scroll_into_view_if_needed(timeout=self.action_timeout_ms)
             return 'ok'
 
-        height: float = await self._take_wheel(page)
-        await page.mouse.wheel(0, height * (-0.8 if action.text == 'up' else 0.8))
+        way: float = -1.0 if action.text == 'up' else 1.0
+        place: WheelPlace = await self._find_wheel_place(page=page, way=way)
+        await self._roll_wheel(
+            page=page,
+            place=place,
+            distance=way * place.height * 0.8,
+        )
         self.scroll_count += 1
         if self.scroll_count == 1:
             return 'ok'
 
         return 'ok, but to look for words use find: one find goes over the whole page'
+
+    async def _show_line(self, page: Page, lines: list[PageElement]):
+        """
+        Bring the first line into the window, by the next ones when a text has no reference.
+        """
+        target: PageElement | None = next(
+            (line for line in lines if line.ref),
+            None,
+        )
+        if target:
+            await page.locator(f'aria-ref={target.ref}').scroll_into_view_if_needed(
+                timeout=self.action_timeout_ms,
+            )
+            return
+
+        way: float = 1.0 if lines[0].box[1] > 0.0 else -1.0
+        place: WheelPlace = await self._find_wheel_place(page=page, way=way)
+        await self._roll_wheel(
+            page=page,
+            place=place,
+            distance=lines[0].box[1] - place.height / 2,
+        )
 
     async def _find(self, page: Page, action: AgentAction) -> str:
         """
@@ -1146,14 +1196,20 @@ class ActionRunner:
         if not words:
             raise ActionError('find needs the words in "text"')
 
-        height: float = await self._take_wheel(page)
         deadline: float = monotonic() + self.max_find_s
+        still_count: int = 0
         last_state: float | None = None
         last_names: set[str] = set()
         elements: list[PageElement] = await self.reader.read_elements()
         while not self._list_indexes(elements=elements, words=words):
             state: float = await page.evaluate(SCROLL_STATE_JS)
-            if state == last_state:
+            still_count = still_count + 1 if state == last_state else 0
+            place: WheelPlace = await self._find_wheel_place(
+                page=page,
+                way=1.0,
+                is_lost=still_count > 0,
+            )
+            if still_count > (1 if place.can_move else 0):
                 raise ActionError(
                     f'the whole page has no {action.text!r}: try other or fewer words',
                 )
@@ -1167,17 +1223,18 @@ class ActionRunner:
             # A site can keep only the rows around the window: a big step jumps over some.
             names: set[str] = {element.name for element in elements}
             is_whole: bool = bool(last_names) and last_names <= names
-            await page.mouse.wheel(0, height * (3.0 if is_whole else 0.9))
+            await self._roll_wheel(
+                page=page,
+                place=place,
+                distance=place.height * (3.0 if is_whole else 0.9),
+            )
             last_state, last_names = state, names
             elements = await self.reader.settle()
         indexes: list[int] = self._list_indexes(elements=elements, words=words)
-        target: PageElement = elements[indexes[0]]
-        if target.ref:
-            await page.locator(f'aria-ref={target.ref}').scroll_into_view_if_needed(
-                timeout=self.action_timeout_ms,
-            )
-        else:
-            await page.mouse.wheel(0, target.box[1] - height / 2)
+        await self._show_line(
+            page=page,
+            lines=elements[indexes[0]:indexes[0] + self.found_line_count],
+        )
         places: list[str] = [
             ', '.join(
                 element.name[:60]
