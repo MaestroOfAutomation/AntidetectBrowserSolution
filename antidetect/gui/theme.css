@@ -181,13 +181,15 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
                  border: 1px solid var(--line); }
 .dialog .dialog-title { font-size: 18px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
 .dialog .dialog-text { white-space: pre-line; overflow-wrap: anywhere; }
+.dialog > .hint { overflow-wrap: anywhere; }
 .dialog.wide { width: 560px; }
 .dialog.connect { width: 780px; }
 .dialog.export { width: 680px; }
 .field-picks { display: flex; flex-wrap: wrap; gap: 6px; }
-.q-btn.field-pick { min-height: 28px; padding: 0 8px; border: 1px solid var(--line-control); font-weight: 400; }
-.field-pick .q-btn__content { gap: 6px; }
-.field-pick .count { order: -1; font-size: 12px; font-weight: 500; color: var(--accent);
+.q-btn.field-pick { min-height: 28px; max-width: 100%; padding: 0 8px; border: 1px solid var(--line-control);
+                    font-weight: 400; }
+.field-pick .q-btn__content { gap: 6px; white-space: normal; overflow-wrap: anywhere; }
+.field-pick .count { flex: none; order: -1; font-size: 12px; font-weight: 500; color: var(--accent);
                      font-variant-numeric: tabular-nums; }
 .field-pick .count:empty { display: none; }
 .q-btn.field-pick:hover { background: var(--hover); }
@@ -273,14 +275,14 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .sheet { width: 100%; display: flex; flex-direction: column; gap: 8px; }
 .sheet-title { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
 .sheet-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: start; }
-.sheet-label { color: var(--text-2); padding: 6px 12px 6px 0; }
+.sheet-label { color: var(--text-2); padding: 6px 12px 6px 0; overflow-wrap: anywhere; }
 .sheet-control { min-width: 0; min-height: 32px; display: flex; flex-direction: column;
                  justify-content: center; gap: 4px; }
 .sheet-control > .q-toggle:first-child, .sheet-control > .sheet-line:first-child { min-height: 32px; }
 .sheet-control > .sheet-line.hidden + .text-line { min-height: 32px; padding-top: 8px; }
 .sheet-line { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; }
 .toggles { gap: 16px; }
-.facts .fact-label { color: var(--text-2); padding: 2px 12px 2px 0; }
+.facts .fact-label { color: var(--text-2); padding: 2px 12px 2px 0; overflow-wrap: anywhere; }
 .facts .fact-value { padding: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .fact-secret { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .fact-secret .fact-value { min-width: 0; margin-right: 4px; }
