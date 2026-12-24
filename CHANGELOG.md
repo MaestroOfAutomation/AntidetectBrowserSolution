@@ -35,7 +35,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   from its cache, and each click failed with "Invalid frame in aria-ref selector", so the AI could only click at a place.
 - After `go_back()` and `go_forward()` a script and the AI see the frames of a page again, also those of other sites.
 - Scripts: a page no longer sees that `page.route` is on. Every request carried `Pragma: no-cache`, and the icon of the
-  site was never asked for.
+  site was never asked for. For a Playwright of your own on the CDP port only the icon was missing.
 - `antidetect start --cdp` gives its address to a script at once. Through a pipe it came when the browser was closed.
 - A request to the API with a text that was cut within an emoji, a label of a proxy for example, kept the window of the
   app from opening, also after a restart. The API now refuses such a text and names the field, and the window opens with

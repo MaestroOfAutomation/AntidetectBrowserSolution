@@ -10,6 +10,7 @@ A page notices these commands, and every client sends them on its own:
 - Emulation.setFocusEmulationEnabled, setEmulatedMedia and setDeviceMetricsOverride change what the
   page measures;
 - Network.setCacheDisabled comes with a route: Chrome then adds 'Pragma: no-cache' to each request;
+- Fetch.failRequest with 'Aborted' is what a route of Playwright does with /favicon.ico;
 - Target.setAutoAttach attaches to service workers, and an attached one never stops when idle;
 - a key or a click comes before the page shows anything. In a window Chrome drops it.
 
@@ -100,6 +101,7 @@ class CdpSession:
     has_lifecycle: bool = False
     paint_timer: asyncio.TimerHandle | None = None
     held_inputs: list[CdpMessage] = field(default_factory=list)
+    icon_request_ids: set[str] = field(default_factory=set)
 
     @property
     def has_documents(self) -> bool:
@@ -168,6 +170,7 @@ class CdpFilter:
             'Browser.grantPermissions': self._grant_permissions,
             'Console.disable': self._disable_console,
             'Console.enable': self._enable_console,
+            'Fetch.failRequest': self._fail_request,
             'Page.addScriptToEvaluateOnNewDocument': self._add_script,
             'Page.createIsolatedWorld': self._create_world,
             'Page.handleJavaScriptDialog': self._answer_dialog,
@@ -188,6 +191,7 @@ class CdpFilter:
             Callable[[CdpSession, CdpMessage, str], None],
         ] = {
             'Console.messageAdded': self._receive_console_entry,
+            'Fetch.requestPaused': self._receive_paused_request,
             'Page.frameAttached': self._receive_frame_attached,
             'Page.frameDetached': self._receive_frame_detached,
             'Page.frameNavigated': self._receive_frame_navigated,
@@ -791,6 +795,32 @@ class CdpFilter:
         Remember whether Chrome reports the paints of a page.
         """
         session.has_lifecycle = message['params']['enabled']
+        self.send_to_browser(json.dumps(message))
+
+    def _receive_paused_request(
+        self,
+        session: CdpSession,
+        event: CdpMessage,
+        text: str,
+    ):
+        """
+        Remember the request for the icon of a site.
+        """
+        params: dict[str, Any] = event['params']
+        if params['request']['url'].endswith('/favicon.ico'):
+            session.icon_request_ids.add(params['requestId'])
+        self.send_to_client(text)
+
+    def _fail_request(self, session: CdpSession, message: CdpMessage):
+        """
+        Stop a request, except the one for the icon that Playwright stops without the script.
+        """
+        request_id: str = message['params']['requestId']
+        is_icon: bool = request_id in session.icon_request_ids
+        session.icon_request_ids.discard(request_id)
+        if is_icon and message['params'].get('errorReason') == 'Aborted':
+            message['method'] = 'Fetch.continueRequest'
+            message['params'] = {'requestId': request_id}
         self.send_to_browser(json.dumps(message))
 
     def _send_input(self, session: CdpSession, message: CdpMessage):

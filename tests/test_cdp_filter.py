@@ -456,6 +456,19 @@ async def test_dialog_answered_at_human_pace(chrome: FakeChrome, monkeypatch: py
     assert chrome.list_sent('Page.handleJavaScriptDialog') == [{'accept': True}]
 
 
+@pytest.mark.parametrize(('url', 'reason', 'method'), [
+    ('https://shop.example/favicon.ico', 'Aborted', 'Fetch.continueRequest'),
+    ('https://shop.example/favicon.ico', 'Failed', 'Fetch.failRequest'),
+    ('https://shop.example/tracker.js', 'Aborted', 'Fetch.failRequest'),
+])
+def test_icon_of_site_is_loaded(chrome: FakeChrome, url: str, reason: str, method: str):
+    """Playwright с route сам обрывает /favicon.ico словом Aborted, и сайт не видел запроса значка."""
+    chrome.emit('Fetch.requestPaused', {'requestId': 'interception-job-1.0', 'request': {'url': url}})
+    message_id = chrome.send('Fetch.failRequest', {'requestId': 'interception-job-1.0', 'errorReason': reason})
+    assert [message['method'] for message in chrome.browser] == [method]
+    assert chrome.find_answer(message_id)['result'] == {}
+
+
 @pytest.mark.parametrize('command', [
     {'id': 1, 'method': 'Page.captureScreenshot', 'params': {'format': 'png'}, 'sessionId': SESSION},
     {'id': 2, 'method': 'Browser.getVersion'},
