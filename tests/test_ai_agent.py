@@ -383,6 +383,27 @@ async def test_no_of_person_stops_repeat(tmp_path: Path, done_actions: list[Agen
     assert [action.do for action in done_actions] == ['ask']
 
 
+async def test_order_after_question_is_not_repeated(tmp_path: Path, done_actions: list[AgentAction]):
+    """В прошлый раз заказ нажали после «Да» человека. Сейчас модель не спросила, а листает: память за неё не заказывает."""
+    cart_view = make_view(('Checkout',), url='https://shop.example/cart')
+    checkout_view = make_view(('Place order',), url='https://shop.example/checkout')
+    opens = {'seen': 'A cart', 'actions': [{'do': 'click', 'on': 1}]}
+    asks = {'seen': 'A checkout', 'actions': [{'do': 'ask', 'text': 'Order the sofa for £679?'}]}
+    orders = {'seen': 'A checkout', 'actions': [{'do': 'click', 'on': 1}]}
+    scrolls = {'seen': 'A checkout', 'actions': [{'do': 'scroll', 'text': 'down'}]}
+    views = [cart_view, checkout_view, checkout_view, HOME_VIEW]
+    task = AiTask(prompt=PROMPT)
+    first = make_agent(tmp_path, views=[*views], model=StubModel([opens, asks, orders, DONE]), task=task)
+    await work_with_answer(first, 'Yes')
+    task.path = first.path.generate_path('r')
+    done_actions.clear()
+    second = make_agent(tmp_path, views=[*views], model=StubModel([scrolls, asks, DONE]), task=task)
+    await work_with_answer(second, 'No')
+    # Шаг до вопроса повторён без модели, шаг после него уже нет.
+    assert [action.do for action in done_actions] == ['click', 'scroll', 'ask']
+    assert second.run.recalled_count == 1
+
+
 async def test_question_waits_for_the_person(tmp_path: Path, done_actions: list[AgentAction]):
     """Вопрос модели останавливает прогон до ответа."""
     question = {'seen': 'A captcha', 'actions': [{'do': 'ask', 'text': 'Solve the captcha, please'}]}

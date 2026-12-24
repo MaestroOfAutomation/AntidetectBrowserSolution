@@ -38,7 +38,7 @@ class PathBook:
             for name, text in book.text_by_name.items()
         }
         self.has_new_values: bool = path.hash_by_name != self.hash_by_name
-        self.known_turns: list[PathTurn] = path.turns if self._is_usable(path) else []
+        self.known_turns: list[PathTurn] = self._list_known_turns(path)
         self.next_index: int = 0
         self.has_failed: bool = False
         self.turns: list[PathTurn] = []
@@ -69,6 +69,23 @@ class PathBook:
             text_hash == path.hash_by_name[name] or name in typed_names
             for name, text_hash in self.hash_by_name.items()
         )
+
+    def _list_known_turns(self, path: TaskPath) -> list[PathTurn]:
+        """
+        Return the turns of a path that fits the task, up to its first question to the person.
+        """
+        if not self._is_usable(path):
+            return []
+
+        known_turns: list[PathTurn] = []
+        for turn in path.turns:
+            # 'Place order' came after 'Yes' of the person, the model has to ask for it again.
+            if any(action.do is ActionKind.ASK for action in turn.actions):
+                break
+
+            known_turns.append(turn)
+
+        return known_turns
 
     def _generate_key(self, view: PageView) -> str:
         """
