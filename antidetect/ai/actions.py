@@ -674,7 +674,7 @@ class ActionRunner:
             )
         self.origin.keep(text)
         if self.phone:
-            self.phone.mark_typed(text)
+            self.phone.mark_number(text)
         await self.reader.wait_suggestions()
         if state:
             self._doubt(
@@ -686,6 +686,8 @@ class ActionRunner:
                     state=state,
                 ),
             )
+        if self.phone:
+            self.phone.mark_code(text)
 
     async def _type(self, page: Page, action: AgentAction, view: PageView) -> str:
         """

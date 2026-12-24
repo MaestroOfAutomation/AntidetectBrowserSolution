@@ -1258,7 +1258,7 @@ async def test_code_comes_while_the_page_waits():
 
         return 'the message: 52797 is your code'
 
-    actions.phone = SimpleNamespace(prepare=prepare, mark_typed=typed.append, names={'code'})
+    actions.phone = SimpleNamespace(prepare=prepare, mark_number=str, mark_code=typed.append, names={'code'})
     outcome = await actions.run(AgentAction(do='type', on=1, text='{code}'), view=LOGIN_VIEW)
     assert outcome == 'ok, the message: 52797 is your code'
     assert ([field.given for field in fields], typed) == ([[], ['52797']], ['52797'])
@@ -1276,7 +1276,7 @@ async def test_doubted_number_is_with_the_site():
 
         return 'rented 7700900123 for $0.07'
 
-    actions.phone = SimpleNamespace(prepare=prepare, mark_typed=typed.append, names={'mobile'})
+    actions.phone = SimpleNamespace(prepare=prepare, mark_number=typed.append, names={'mobile'})
     with pytest.raises(ActionError, match=r'^rented 7700900123 for \$0\.07, but the field holds "770090012"'):
         await actions.run(AgentAction(do='type', on=1, text='{mobile}'), view=LOGIN_VIEW)
     assert typed == ['7700900123']

@@ -320,7 +320,8 @@ class Line:
     async def type(self, text: str) -> str:
         """Модель вводит значение в поле, поле его принимает."""
         news = await self.phone.prepare(text=text, ask_person=self.ask)
-        self.phone.mark_typed(self.book.fill(text))
+        self.phone.mark_number(self.book.fill(text))
+        self.phone.mark_code(self.book.fill(text))
 
         return news
 
@@ -396,6 +397,25 @@ async def test_code_in_two_fields(five_sim: FakeFiveSim, client: FiveSimClient, 
     assert field.given == [code[:3], code[3:]]
     with pytest.raises(PhoneLineError, match='no new message has come'):
         await line.type('{code}')
+
+
+async def test_code_that_field_has_not_taken(five_sim: FakeFiveSim, client: FiveSimClient):
+    """В поле остался прежний код: {code} вводит тот же ещё раз, а новое SMS ждёт только после этого."""
+    line = Line(client)
+    await line.type('{mobile}')
+    five_sim.add_order(1, status='RECEIVED', sms=[CODE_MESSAGE])
+    field = StubField(url='https://shop.example/')
+    field.show, field.has_focus = lambda given: '4821', False
+    actions = make_field_actions(field, answers=[], trusted_hosts=[], task_text='')
+    actions.phone = line.phone
+    actions.book = line.book
+    typing = AgentAction(do='type', on=1, text='{code}')
+    with pytest.raises(ActionError, match='^the message: 52797 is your code, but the field holds "4821"'):
+        await actions.run(typing, view=LOGIN_VIEW)
+    assert await actions.run(typing, view=LOGIN_VIEW) == 'ok'
+    assert field.given == ['52797'] * 2
+    with pytest.raises(PhoneLineError, match='no new message has come'):
+        await actions.run(typing, view=LOGIN_VIEW)
 
 
 @pytest.mark.parametrize('texts', [{}, {'code': '528797'}])

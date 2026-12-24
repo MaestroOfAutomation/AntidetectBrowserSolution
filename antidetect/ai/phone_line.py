@@ -57,6 +57,7 @@ class PhoneLine:
         self.is_number_typed: bool = False
         self.seen_sms_count: int = 0
         self.untyped_code: str = ''
+        self.typed_digits: str = ''
         self.typed_text: str = ''
         self.wait_deadline: float | None = None
         self.is_resend_asked: bool = False
@@ -284,6 +285,7 @@ class PhoneLine:
             )
 
         self.untyped_code = message.code
+        self.typed_text = ''
         for name in self.code_names:
             self.book.text_by_name[name] = message.code
 
@@ -367,17 +369,22 @@ class PhoneLine:
 
         return ''
 
-    def mark_typed(self, text: str):
+    def mark_number(self, text: str):
         """
-        Remember that the site has got the number or the code.
+        Remember that the site has got the number.
         """
-        # A site can have two fields of three for a code, and fields of 3, 3 and 4 for a number.
-        self.typed_text += text
-        typed_digits: str = re.sub(r'\D', '', self.typed_text)
-        if self.order and typed_digits.endswith(self.order.phone[-7:]):
+        # A site can have fields of 3, 3 and 4 for a number.
+        self.typed_digits += re.sub(r'\D', '', text)
+        if self.order and self.typed_digits.endswith(self.order.phone[-7:]):
             self.is_number_typed = True
-            self.typed_text = ''
-        elif self.untyped_code and self.untyped_code in self.typed_text:
+
+    def mark_code(self, text: str):
+        """
+        Remember that the site has got the code, the next one needs another message.
+        """
+        # A site can have two fields of three for a code.
+        self.typed_text += text
+        if self.untyped_code and self.untyped_code in self.typed_text:
             self.untyped_code = ''
 
     async def take_another(self) -> str:
