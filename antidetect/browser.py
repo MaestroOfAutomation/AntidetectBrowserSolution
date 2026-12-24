@@ -70,6 +70,7 @@ from antidetect.constants import (
     FINGERPRINT_PLATFORM_BY_SYSTEM,
     FINGERPRINT_PLATFORM_NAMES,
     FOLDER_KEY_MAJOR_VERSION,
+    GNOME_BAR_HEIGHT,
     HEADLESS_ABS_WARNING,
     HEADLESS_TRACE_ABS_WARNING,
     HEADLESS_TRACE_WARNING,
@@ -80,6 +81,7 @@ from antidetect.constants import (
     INSTALLATION_MARKER_FILE,
     LEAN_ARGS,
     LEAN_FIRST_START_ARGS,
+    LINUX_PANEL_TABLE,
     LINUX_VERSION_BY_ABS_VERSION,
     LOCAL_HOSTS,
     LOGIN_SCHEMES,
@@ -1475,7 +1477,11 @@ class ChromeSetup:
 
         # A page compares the window with the screen: outerWidth > screen.width gives a fake away.
         if screen:
-            taskbar_height: int = TASKBAR_HEIGHT_BY_PLATFORM[self.determine_platform(profile)]
+            platform: FingerprintPlatform = self.determine_platform(profile)
+            taskbar_height: int = TASKBAR_HEIGHT_BY_PLATFORM[platform]
+            is_linux: bool = platform is FingerprintPlatform.LINUX
+            if is_linux and profile.device_table < LINUX_PANEL_TABLE:
+                taskbar_height = GNOME_BAR_HEIGHT
             configured_height: JsonValue = profile.fingerprint_config.get('taskbar_height')
             if isinstance(configured_height, int):
                 taskbar_height = configured_height

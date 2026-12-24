@@ -1345,6 +1345,20 @@ def test_linux_has_panel_of_mint(tmp_path: Path, host_mac: Callable, device_tabl
         assert plan.window[1] <= plan.screen[1] - 40
 
 
+@pytest.mark.parametrize(('device_table', 'seed', 'window'), [
+    (4, 265, (1536, 864)),
+    (5, 273, (1280, 800)),
+    (5, 619, (1280, 720)),
+    (6, 265, (1280, 800)),
+])
+def test_old_linux_profile_keeps_window(tmp_path: Path, host_mac: Callable, device_table: int, seed: int, window: tuple):
+    """На экране 1600x900 панель Mint убирает из выбора самое высокое окно. У прежних профилей размер окна остаётся."""
+    host_mac(abs_version='159.0.8154.113-7')
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, seed=seed, fingerprint_platform=FingerprintPlatform.LINUX, device_table=device_table)
+    plan = make_plan(tmp_path, profile)
+    assert (plan.screen, plan.window) == ((1600, 900), window)
+
+
 @pytest.mark.parametrize('headless', [True, False])
 def test_macbook_scale_on_linux(tmp_path: Path, linux_server: None, headless: bool):
     """У экрана MacBook масштаб 2, другого не бывает: в окне на Xvfb сайт видел бы 1."""

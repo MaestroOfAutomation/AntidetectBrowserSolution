@@ -2025,6 +2025,8 @@ TASKBAR_HEIGHT_BY_PLATFORM: dict[FingerprintPlatform, int] = {
     FingerprintPlatform.MACOS: 95,
     FingerprintPlatform.LINUX: 40,
 }
+# The bar of GNOME, for the windows of older Linux profiles. Sites see their whole screen free.
+GNOME_BAR_HEIGHT: int = 32
 # Keys of the identity file of abs: its --fingerprint-* switches without the prefix.
 FINGERPRINT_KEYS: frozenset[str] = frozenset({
     'accept_lang',
