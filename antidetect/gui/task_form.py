@@ -484,7 +484,7 @@ class ValueFields:
         if number_names:
             ui.label(CODE_HINT.format(number=number_names[0])).classes('hint line')
         else:
-            ui.label('Choose «5sim number» for the phone number too.').classes('hint bad line')
+            ui.label('Choose “5sim number” for the phone number too.').classes('hint bad line')
 
     def _generate_state(self) -> tuple[object, ...]:
         """

@@ -497,7 +497,7 @@ class SettingsPage:
 
         version: str | None = self.state.latest_version
         if version:
-            Toast.show(f'{version} is out: press «Update to {version}» in the menu on the left.')
+            Toast.show(f'{version} is out: press “Update to {version}” in the menu on the left.')
             return
 
         Toast.show(f'{__version__} is the newest version.')

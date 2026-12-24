@@ -166,7 +166,7 @@ VALUE_KIND_TITLES: dict[str, str] = {
 }
 CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
 ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
-NO_RUN_CELLS_HINT = 'A file with a column «profile» chooses the profiles and fills the values:'
+NO_RUN_CELLS_HINT = 'A file with a column “profile” chooses the profiles and fills the values:'
 CELLS_FILE_SIZE_LIMIT = 5_000_000
 CELLS_FILE_ERROR = 'Save the sheet as a CSV file, or copy its cells and paste them here.'
 # A cell that is copied alone ends with a line break too: 'Berlin\r\n'.
@@ -289,7 +289,7 @@ OPENING_RUN_TITLE = 'Opening the browser'
 SECRET_DOTS = '••••••••'
 TRIAL_HINT = 'Starts the first run alone, the others wait until you have seen how it goes'
 TRIAL_FAILED_TEXT = (
-    'The first run did not succeed. Change the task with «Repeat…», or start the others as it is.'
+    'The first run did not succeed. Change the task with “Repeat…”, or start the others as it is.'
 )
 RUN_GROUP_TITLES: dict[str, str] = {
     'all': 'All',
@@ -360,7 +360,7 @@ NUMBER_LIMITS_TEXT = (
 )
 FIVE_SIM_TEXT = (
     'A phone number and the code that comes to it can be values of a task: write {phone} and '
-    '{code} there and choose «5sim number» and «5sim code» for them. The money is yours.'
+    '{code} there and choose “5sim number” and “5sim code” for them. The money is yours.'
 )
 CODE_HINT = 'The code that the site sends to {{{number}}}.'
 NUMBER_RUNS_HINT = 'Several profiles: each run asks you before it rents a number.'
@@ -1197,7 +1197,7 @@ CONFIG_PLANS_TITLE = 'Start the tasks by their schedule on this computer too'
 CONFIG_PROFILES_TEXT = 'Choose profiles of this computer in these tasks: {titles}.'
 CONFIG_BACKUP_TEXT = 'What was here before is in {path}, you can import it too.'
 SHARE_TEXT = (
-    'Another person adds it with «Import automation…» and gets the same task. Your keys, proxies '
+    'Another person adds it with “Import automation…” and gets the same task. Your keys, proxies '
     'and profiles stay here.'
 )
 SHARE_EXPERIENCE_HINT = (

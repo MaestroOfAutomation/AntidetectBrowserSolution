@@ -55,7 +55,7 @@ def test_picked_browser_stays_picked(state: GuiState, page: SettingsPage):
 @pytest.mark.parametrize(
     ('newest_version', 'latest_version', 'shown_text'),
     [
-        ('99.0.0', '99.0.0', '99.0.0 is out: press «Update to 99.0.0» in the menu on the left.'),
+        ('99.0.0', '99.0.0', '99.0.0 is out: press “Update to 99.0.0” in the menu on the left.'),
         (__version__, None, f'{__version__} is the newest version.'),
         ('', None, 'PyPI does not answer: TimeoutError.'),
     ],

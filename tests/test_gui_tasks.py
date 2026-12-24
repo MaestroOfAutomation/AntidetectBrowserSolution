@@ -461,7 +461,7 @@ async def test_code_without_a_number(state: GuiState):
         await user.should_see('I type it')
         with user:
             page.form.values._pick_kind('code of the letter', SimpleNamespace(value='code'))
-        await user.should_see('Choose «5sim number» for the phone number too.')
+        await user.should_see('Choose “5sim number” for the phone number too.')
 
 
 async def test_new_service_keeps_the_country(state: GuiState, shop: SimpleNamespace):
