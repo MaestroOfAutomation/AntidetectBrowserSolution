@@ -109,7 +109,7 @@ class ActionRunner:
         self.doubted_presses: set[PressKey] = set()
         self.scroll_count: int = 0
         self.rolled_at: float = 0.0
-        self.wheel_rest_s: float = 0.5
+        self.wheel_rest_s: float = 0.55
         self.typed_refs: set[str] = set()
         self.action_timeout_ms: float = 10000.0
         self.reach_timeout_ms: float = 2500.0
