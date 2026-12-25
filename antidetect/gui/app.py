@@ -1,5 +1,6 @@
 import asyncio
 import ctypes
+import json
 import logging
 import multiprocessing
 import os
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import aiohttp
 from loguru import logger
-from nicegui import app, background_tasks, ui
+from nicegui import Client, app, background_tasks, ui
 from nicegui.events import GenericEventArguments
 
 from antidetect import __version__
@@ -28,6 +29,9 @@ from antidetect.constants import (
 from antidetect.gui.api import LocalApi
 from antidetect.gui.connect import ConnectDialog
 from antidetect.gui.constants import (
+    APP_CLOSED_TEXT,
+    APP_END_SCRIPT,
+    APP_UPDATES_TEXT,
     BRAND_MARK,
     BRAND_NAME,
     BROKEN_FILES_TEXT,
@@ -129,6 +133,9 @@ class GuiShell:
         self.theme_item: SideItem | None = None
         self.dark: ui.dark_mode | None = None
         self.update_pause_s: float = 1.0
+        self.end_text: str = APP_CLOSED_TEXT
+        # The last word of the app leaves the server before the server ends.
+        self.end_pause_s: float = 0.3
 
     def _count_running(self) -> int:
         """
@@ -196,6 +203,15 @@ class GuiShell:
         self._show_closing(label)
         dialog.open()
 
+    async def _show_end(self):
+        """
+        Cover the page of every open tab with the last word of the app.
+        """
+        script: str = APP_END_SCRIPT.format(text=json.dumps(self.end_text))
+        for client in list(Client.instances.values()):
+            client.run_javascript(script)
+        await asyncio.sleep(self.end_pause_s)
+
     async def _end_app(self, pause_s: float):
         """
         Close every browser, then end the app.
@@ -209,6 +225,7 @@ class GuiShell:
             await self.state.manager.stop_all()
 
         finally:
+            await self._show_end()
             app.shutdown()
 
     def _quit(self, pause_s: float = 0.0):
@@ -264,6 +281,7 @@ class GuiShell:
             return
 
         Toast.show('Updating. The app opens again by itself.')
+        self.end_text = APP_UPDATES_TEXT
         self._quit(pause_s=self.update_pause_s)
 
     def _show_update(self):

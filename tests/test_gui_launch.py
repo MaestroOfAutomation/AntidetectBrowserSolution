@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
-from nicegui import app, ui
+from nicegui import Client, app, ui
 from nicegui.testing import UserInteraction, user_simulation
 
 from antidetect import __version__
@@ -545,7 +545,7 @@ async def test_update_outlives_closed_page(state: GuiState, monkeypatch: pytest.
     open_browser(state, add_profile(state), exit_s=0.3)
     state.latest_version = '99.0.0'
     shell = GuiShell(state=state, api_port=8188, api_token=None)
-    shell.update_pause_s = 0.01
+    shell.update_pause_s = shell.end_pause_s = 0.01
     async with user_simulation(shell._show_update) as user:
         await user.open('/')
         user.find('Update and restart').click()
@@ -553,6 +553,26 @@ async def test_update_outlives_closed_page(state: GuiState, monkeypatch: pytest.
         user.client.delete()
         await asyncio.sleep(0.4)
     assert open_counts == [0]
+
+
+@pytest.mark.parametrize('is_update', [False, True])
+async def test_page_says_that_app_is_closed(state: GuiState, monkeypatch: pytest.MonkeyPatch, is_update: bool):
+    """Вкладка остаётся открытой без приложения: последним словом она говорит, закрыто оно или обновляется."""
+    scripts: list[str] = []
+    monkeypatch.setattr(state.installation, 'determine_update_argv', lambda: ['uv', 'tool', 'upgrade', 'antidetect'])
+    monkeypatch.setattr(state.installation, 'start_update', lambda **fields: None)
+    monkeypatch.setattr(Client, 'run_javascript', lambda client, code: scripts.append(code))
+    monkeypatch.setattr(app, 'shutdown', lambda: scripts.append('shutdown'))
+    state.latest_version = '99.0.0'
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    shell.update_pause_s = shell.end_pause_s = 0.01
+    async with user_simulation(shell._show_update if is_update else shell._confirm_quit) as user:
+        await user.open('/')
+        user.find(kind=ui.button, content='Update and restart' if is_update else 'Quit').click()
+        await wait_until(lambda: 'shutdown' in scripts, 'Приложение не закрылось')
+    text = 'ABS updates itself. This page opens again in a minute.' if is_update else 'ABS is closed. You can close this tab.'
+    assert text in scripts[-2]
+    assert scripts[-1] == 'shutdown'
 
 
 def test_window_ends_with_server():

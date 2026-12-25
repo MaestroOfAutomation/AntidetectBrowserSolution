@@ -995,6 +995,17 @@ document.addEventListener('click', (event) => {
 
 # WKWebView of the app window has no window.Notification, and a page that comes by http from another
 # computer gets 'denied' without a question.
+# The pages of NiceGUI stay open without the app: 'Connection lost. Trying to reconnect...'.
+APP_END_SCRIPT = """
+const box = document.createElement('div');
+box.className = 'app-end';
+box.setAttribute('role', 'alert');
+box.textContent = {text};
+for (const element of document.body.children) element.inert = true;
+document.body.append(box);
+"""
+APP_CLOSED_TEXT = 'ABS is closed. You can close this tab.'
+APP_UPDATES_TEXT = 'ABS updates itself. This page opens again in a minute.'
 NOTICE_SCRIPT = """
 <script>
 function showNotice(notice) {
