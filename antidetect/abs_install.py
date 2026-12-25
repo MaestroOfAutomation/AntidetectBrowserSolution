@@ -661,6 +661,18 @@ class AbsInstallation:
         build_path.rename(left_path)
         shutil.rmtree(left_path, ignore_errors=True)
 
+    def _make_room(self, build_path: Path):
+        """
+        Delete the build that a new one of the same version replaces.
+        """
+        try:
+            self._delete_build(build_path)
+
+        except OSError as error:
+            raise AbsInstallError(
+                f'Another program uses files of ABS {build_path.name}: close it and try again',
+            ) from error
+
     def _is_own(self, build: AbsBuild) -> bool:
         """
         Check if the settings name a build as the ABS to use.
@@ -721,7 +733,7 @@ class AbsInstallation:
             if sys.platform == 'win32':
                 self._open_to_sandbox(app_path)
             if build_path.exists():
-                self._delete_build(build_path)
+                self._make_room(build_path)
             content_path.rename(build_path)
 
         finally:

@@ -421,7 +421,7 @@ def test_same_build_with_open_file_stays(
     """Поверх сборки, файл которой открыт в другой программе, не поставить: она остаётся целой."""
     old_build = make_build(installation.path, VERSION)
     refuse_rename(monkeypatch, name=VERSION)
-    with pytest.raises(PermissionError):
+    with pytest.raises(AbsInstallError, match='close it and try again'):
         installation.install_archive(
             archive_path=make_archive(tmp_path),
             version=VERSION,
