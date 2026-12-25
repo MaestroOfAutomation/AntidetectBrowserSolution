@@ -741,7 +741,8 @@ class AbsInstallation:
         is_cancelled: bool = False
         while not task.done():
             try:
-                await asyncio.shield(task)
+                # Unlike shield(), it does not raise the error of an install that nobody waits for.
+                await asyncio.wait({task})
 
             except asyncio.CancelledError:
                 is_cancelled = True

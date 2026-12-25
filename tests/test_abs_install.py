@@ -570,6 +570,23 @@ async def test_stopped_unpacking_keeps_folder_to_its_end(
     assert list_names(installation.path) == ['.downloads', VERSION]
 
 
+async def test_stop_wins_over_failed_unpacking():
+    """Человек нажал Stop, а распаковка после этого упала: загрузка остановлена, ошибки архива он не видит."""
+    can_fail = asyncio.Event()
+
+    async def fail():
+        await can_fail.wait()
+        raise AbsInstallError('This is no archive')
+
+    installing = asyncio.create_task(AbsInstallation._finish(fail()))
+    await asyncio.sleep(0)
+    installing.cancel()
+    await asyncio.sleep(0)
+    can_fail.set()
+    with pytest.raises(asyncio.CancelledError):
+        await installing
+
+
 @pytest.mark.parametrize(('status', 'reason'), [
     (None, 'GitHub is not reachable, check the internet'),
     (403, 'GitHub takes no more questions from this IP now, wait an hour'),
