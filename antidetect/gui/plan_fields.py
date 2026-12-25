@@ -170,7 +170,7 @@ class PlanFields:
         """
         Parse the hours of a day: '9-24:00' -> (time(9, 0), time(23, 59)), '' is all of it.
         """
-        text = re.sub(r'24([:.]?00)?$', '23:59', text.strip())
+        text = re.sub(r'(?<![\d:.])24([:.]?00)?$', '23:59', text.strip())
         first_text, last_text = re.split(r'[-–—]', text or WHOLE_DAY_TEXT)
 
         return self._parse_time(first_text), self._parse_time(last_text)

@@ -176,6 +176,21 @@ async def test_saved_plan_opens_again(state: GuiState, plan: StartPlan, choice: 
         assert page.form.task.plan == plan
 
 
+async def test_hours_that_end_at_24_minutes(state: GuiState):
+    """Конец в 21:24 это время, а не полночь: сохранённые так часы открываются без ошибки."""
+    plan = StartPlan(week_days=[0], interval_min=30, first_time=time(9), last_time=time(21, 24))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(save_task(state, plan=plan))
+        hours_input = page.form.plan.hours_input
+        assert (hours_input.value, hours_input.error) == ('09:00–21:24', None)
+        with user:
+            hours_input.set_value('9-20.24')
+        assert (hours_input.error, page.form.task.plan.last_time) == (None, time(20, 24))
+
+
 @pytest.mark.parametrize('text', ['9', '9-', '09:00', '09:00–25:00', '09:00–12:00–21:00', 'at night'])
 async def test_wrong_hours_change_nothing(state: GuiState, text: str):
     """Недописанные или неверные часы названы, а расписание остаётся прежним."""
