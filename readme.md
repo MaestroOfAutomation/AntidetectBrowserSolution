@@ -133,7 +133,6 @@ Find a new iPhone 17 with 256 GB at {shop} and write down its price.
 - **36 providers** built in. HTTP, HTTPS and SOCKS5, with or without a password.
 - **A new IP on demand:** one click, cookies stay.
 - **No leaks:** DNS goes through the proxy, and WebRTC never shows your address.
-- **HTTP/3, as at home:** ABS opens sites over it through a SOCKS5 proxy that carries UDP.
 
 [More about proxies](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#proxies)
 
