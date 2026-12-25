@@ -371,6 +371,22 @@ class GuiState:
             for profile_id in self.manager.store.profile_by_id
         )
 
+    def list_dead_proxies(self) -> list[str]:
+        """
+        Return the proxies of open profiles that did not answer at their last check.
+        """
+        used_ids: set[str | None] = {
+            profile.proxy_id
+            for profile_id, profile in self.manager.store.profile_by_id.items()
+            if self.manager.is_running(profile_id)
+        }
+
+        return [
+            proxy_id
+            for proxy_id, entry in self.manager.store.proxy_by_id.items()
+            if proxy_id in used_ids and entry.check and not entry.check.is_ok
+        ]
+
     def find_problem(self, profile_id: str) -> str:
         """
         Return why the last start of a profile failed, empty when it did not.

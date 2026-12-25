@@ -32,6 +32,7 @@ from antidetect.gui.structures import StartRisk
 from antidetect.gui.widgets import Toast
 from antidetect.launcher import ExitMovedError
 from antidetect.manager import ProfileManager
+from antidetect.proxy import ProxyParser
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
@@ -40,6 +41,7 @@ from antidetect.structures import (
     InstallKind,
     Profile,
     ProfileStatus,
+    Proxy,
     ProxyCheck,
     StickyExit,
     utc_now,
@@ -890,6 +892,39 @@ def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.Mon
     server.run(host='127.0.0.1', port=1, native=True, show=False, token=None)
     assert settings == {'ALLOW_DOWNLOADS': True}
     assert window_args['text_select'] is True
+
+
+async def test_dead_proxy_of_open_profile_is_asked_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Прокси открытого профиля ожил: строка перестаёт краснеть сама, а прокси закрытых профилей никто не трогает."""
+    manager = ProfileManager(tmp_path)
+    entries = manager.store.add_proxies(
+        [ProxyParser().parse(f'socks5://198.51.100.{index}:1080') for index in (1, 2)],
+        tags=[],
+    )
+    profiles = [
+        manager.store.save_profile(Profile(name=f'Shop {index}', proxy_id=entry.proxy_id))
+        for index, entry in enumerate(entries)
+    ]
+    for entry in entries:
+        manager.store.save_proxy_check(proxy_id=entry.proxy_id, check=ProxyCheck(is_ok=False, error='timeout'))
+    monkeypatch.setattr(manager, 'is_running', lambda profile_id: profile_id == profiles[0].profile_id)
+    checks = [ProxyCheck(is_ok=True), ProxyCheck(is_ok=False, error='timeout')]
+    asked_hosts: list[str] = []
+
+    async def check_proxy(proxy: Proxy) -> ProxyCheck:
+        asked_hosts.append(proxy.host)
+        return checks.pop()
+
+    monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    server = GuiServer(manager)
+    server.dead_proxy_interval_s = 0.01
+    worker = asyncio.create_task(server.dead_proxy_worker())
+    while checks:
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.1)
+    worker.cancel()
+    assert asked_hosts == ['198.51.100.1'] * 2
+    assert [manager.store.get_proxy(entry.proxy_id).check.is_ok for entry in entries] == [True, False]
 
 
 @pytest.mark.parametrize(('screen', 'place'), [

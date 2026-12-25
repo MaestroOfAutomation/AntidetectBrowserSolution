@@ -606,6 +606,7 @@ class GuiServer:
         self.api_token: str | None = None
         self.update_interval_s: float = 60 * 60 * 4  # 4 hours
         self.folder_interval_s: float = 2.0
+        self.dead_proxy_interval_s: float = 30.0
 
     def _render_index(self):
         """
@@ -666,6 +667,32 @@ class GuiServer:
                 logger.exception('Failed to read the data folder again')
 
             await asyncio.sleep(self.folder_interval_s)
+
+    async def _check_dead_proxy(self, proxy_id: str):
+        """
+        Ask a proxy of an open profile again, its row tells that pages load once it answers.
+        """
+        try:
+            await self.manager.check_proxy(proxy_id=proxy_id, is_watched=False)
+
+        except ProxyNotFoundError:
+            return
+
+        except Exception:
+            logger.exception('Failed to check a proxy again', proxy_id=proxy_id)
+            return
+
+        self.state.mark_changed()
+
+    async def dead_proxy_worker(self):
+        """
+        Ask the proxies of open profiles again until they answer.
+        """
+        while True:
+            await asyncio.sleep(self.dead_proxy_interval_s)
+            await asyncio.gather(
+                *map(self._check_dead_proxy, self.state.list_dead_proxies()),
+            )
 
     @staticmethod
     def _set_default_props():
@@ -771,6 +798,7 @@ class GuiServer:
         app.on_shutdown(self._close_window)
         app.on_startup(self.update_worker)
         app.on_startup(self.folder_worker)
+        app.on_startup(self.dead_proxy_worker)
         app.on_startup(self.manager.throwaway_worker)
         app.on_startup(self.state.ai.left_numbers_worker)
         app.on_startup(self.state.planner.start_worker)
