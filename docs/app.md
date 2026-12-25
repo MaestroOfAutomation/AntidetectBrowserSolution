@@ -588,7 +588,7 @@ a copy of the 5sim API with its real prices, not with a paid number.
 - The provider sees everything else on the page, such as your name or an order. For private accounts take a model on
   this computer.
 - Runs stay in `ai/` of the data folder, for your user only. These files and the exports have the passwords in
-  plain text. **Delete this run** and **Delete the task…** delete them with the screenshots, deleting a profile does not.
+  plain text. **Delete this run…** and **Delete the task…** delete them with the screenshots, deleting a profile does not.
 - The keys of the AI and of 5sim are in `settings.json` in the data folder, for your user only, and in its copies in
   `backups/`. They are in no log and no run, and in no file but the one for
   [another computer](#move-to-another-computer).
