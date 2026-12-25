@@ -201,6 +201,10 @@ class Hands:
         """Сайт, на котором стоит кнопка."""
         return 'shop.example'
 
+    async def count(self) -> int:
+        """Кнопка на странице."""
+        return 1
+
     async def bounding_box(self, timeout: float) -> None:
         """Прокрутить кнопку некуда."""
 

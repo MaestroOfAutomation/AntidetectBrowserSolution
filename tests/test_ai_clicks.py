@@ -27,7 +27,8 @@ class Target:
         self.size: float = size
         self.point: list | None = point
         self.is_free: bool = is_free
-        self.mouse = SimpleNamespace(click=self.click_place, wheel=self.roll_wheel)
+        self.is_gone: bool = False
+        self.mouse = SimpleNamespace(click=self.click_place, move=self.move_mouse, wheel=self.roll_wheel)
         self.done: list[str] = []
 
     def check_cover(self):
@@ -44,6 +45,14 @@ class Target:
         """Вводит текст."""
         self.check_cover()
         self.done.append(f'type {text}')
+
+    async def count(self) -> int:
+        """Сколько таких элементов на странице."""
+        return int(not self.is_gone)
+
+    async def move_mouse(self, x: float, y: float):
+        """Ведёт мышь."""
+        self.done.append(f'move {x:g}, {y:g}')
 
     async def click_place(self, x: float, y: float):
         """Нажимает в точку окна."""
@@ -73,9 +82,14 @@ class Target:
         return answer_by_script.get(script, 'shop.example')
 
 
-async def run(target: Target, **action):
-    """Выполняет действие над элементом."""
+async def run(target: Target, places: list[float] | None = None, **action):
+    """Выполняет действие над элементом, страница рисует его заново на этих местах по высоте."""
     reader = PageReader(context=None, page=None, book=ValueBook({}))
+
+    async def read_elements() -> list[PageElement]:
+        return [element._replace(ref='e2', box=(10.0, places.pop(0), target.size, 40.0))]
+
+    reader.read_elements = read_elements
     reader.get_page = lambda: asyncio.sleep(0, result=target)
     reader.wait_suggestions = lambda: asyncio.sleep(0)
     actions = ActionRunner(
@@ -157,6 +171,19 @@ async def test_banner_of_somebody_else_is_not_clicked(role: str):
     with pytest.raises(PlaywrightTimeoutError, match='intercepts pointer events'):
         await run(target, do='click')
     assert not target.done
+
+
+async def test_button_drawn_again_under_hand():
+    """Цены идут в прямом эфире, и список рисуется заново раньше, чем доходит мышь: клик идёт в место новой кнопки."""
+    target = Target('button', y=300.0, is_free=False)
+    target.is_gone = True
+    await run(target, places=[300.0, 304.0], do='click')
+    assert target.done == ['move 30, 320', 'click 30, 320']
+    # Кнопка за это время уехала: в чужое место приложение не жмёт.
+    target.done.clear()
+    with pytest.raises(ActionError, match='the page moves button "City" all the time'):
+        await run(target, places=[300.0, 400.0], do='click')
+    assert target.done == ['move 30, 320']
 
 
 @pytest.mark.parametrize(('action', 'size', 'point', 'done'), [

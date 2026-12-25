@@ -266,6 +266,20 @@ class ActionRunner:
         if not self.is_allowed_by_place[place]:
             raise ActionError(refusal)
 
+    async def _find_same(self, element: PageElement) -> PageElement:
+        """
+        Return an element of the page as it is now, a site can have drawn it again.
+        """
+        matches: list[PageElement] = [
+            other
+            for other in await self.reader.read_elements()
+            if other.number is not None and self._is_same(element=element, other=other)
+        ]
+        if len(matches) != 1:
+            raise ActionError(f'{element.role} "{element.name}" is gone from the page')
+
+        return matches[0]
+
     async def _locate(self, page: Page, action: AgentAction, view: PageView) -> Locator:
         """
         Return the element of an action, also after the page has drawn it again.
@@ -285,15 +299,9 @@ class ActionRunner:
         if page.url != view.url:
             raise ActionError('the page has changed')
 
-        matches: list[PageElement] = [
-            other
-            for other in await self.reader.read_elements()
-            if other.number is not None and self._is_same(element=element, other=other)
-        ]
-        if len(matches) != 1:
-            raise ActionError(f'{element.role} "{element.name}" is gone from the page')
+        same: PageElement = await self._find_same(element)
 
-        return page.locator(matches[0].selector)
+        return page.locator(same.selector)
 
     async def _read_host(self, page: Page, target: Locator) -> str:
         """
@@ -407,6 +415,19 @@ class ActionRunner:
 
         return ClickPoint(*point) if point else None
 
+    async def _click_in_place(self, page: Page, element: PageElement):
+        """
+        Click where an element is, a page with live prices draws it again before the mouse comes.
+        """
+        x, y, width, height = (await self._find_same(element)).box
+        point: tuple[float, float] = (x + width / 2, y + height / 2)
+        await page.mouse.move(*point)
+        same: PageElement = await self._find_same(element)
+        if not same._replace(box=(*point, 0.0, 0.0)).is_inside(same.box):
+            raise ActionError(f'the page moves {element.role} "{element.name}" all the time')
+
+        await page.mouse.click(*point)
+
     async def _click_element(
         self,
         page: Page,
@@ -429,7 +450,14 @@ class ActionRunner:
             target.click,
             timeout=self.reach_timeout_ms,
         )
-        await self._reach(page=page, target=target, act=click)
+        try:
+            await self._reach(page=page, target=target, act=click)
+
+        except PlaywrightTimeoutError:
+            if await target.count():
+                raise
+
+            await self._click_in_place(page=page, element=element)
 
     async def _click_number(
         self,
