@@ -890,6 +890,17 @@ PROXY_DELETED_TEXT = (
     'This proxy was deleted. Pick another one, the profile does not start without it.'
 )
 PROXY_FAILED_TEXT = 'The proxy does not answer ({reason}). Check it or pick another one.'
+# 'BrowserType.launch_persistent_context: Target page, context or browser has been closed'
+DRIVER_CALL_PATTERN = r'BrowserType\.\w+: '
+BROWSER_ENDED_ERROR = 'browser has been closed'
+# '[pid=7526][err] libnss3.so: cannot open shared object file'
+BROWSER_OUTPUT_PATTERN = r'(?m)^\[pid=\d+\]\[err\] (.+)$'
+BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs.'
+BROWSER_ENDED_WORDS_TEXT = (
+    'The browser closed as soon as it started: {words}. Its whole output is in Logs.'
+)
+# "[Errno 13] Permission denied: '/data/profiles/7945fe87/.tmp-ccpswohk'"
+SYSTEM_ERROR_PATTERN = r"\[(?:Errno|WinError) (\d+)\] (.+?)(?:: '(.+)')?"
 IDENTITY_REFUSED_PREFIX = 'ABS did not take the identity of this profile: '
 IDENTITY_REFUSED_TEXT = 'ABS refused the fingerprint keys: {reason}. Fix them in More settings.'
 NO_PROXY_TEXT = 'Sites see your own IP and location.'

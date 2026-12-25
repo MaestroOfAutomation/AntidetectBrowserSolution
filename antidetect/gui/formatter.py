@@ -5,8 +5,13 @@ from pathlib import Path
 
 from antidetect.constants import ABS_COMMAND_HINT, SESSION_LOGIN_REFUSED
 from antidetect.gui.constants import (
+    BROWSER_ENDED_ERROR,
+    BROWSER_ENDED_TEXT,
+    BROWSER_ENDED_WORDS_TEXT,
+    BROWSER_OUTPUT_PATTERN,
     DATA_CENTER_TEXT,
     DISK_FULL_TEXT,
+    DRIVER_CALL_PATTERN,
     IDENTITY_REFUSED_PREFIX,
     IDENTITY_REFUSED_TEXT,
     MODEL_ADVICE_STARTS,
@@ -14,6 +19,7 @@ from antidetect.gui.constants import (
     PROXY_DELETED_TEXT,
     PROXY_FAILED_TEXT,
     SESSION_LOGIN_REFUSED_TEXT,
+    SYSTEM_ERROR_PATTERN,
 )
 from antidetect.network import NetworkCatalog
 from antidetect.structures import (
@@ -268,6 +274,18 @@ class Formatter:
         """
         return text.replace(ABS_COMMAND_HINT, '')
 
+    def _browser_end(self, error: str) -> str:
+        """
+        Return the last words of a browser that did not open a window.
+        """
+        lines: list[str] = re.findall(BROWSER_OUTPUT_PATTERN, error)
+        if not lines:
+            return BROWSER_ENDED_TEXT
+
+        words: str = self.cut(text=lines[-1], limit=160).rstrip('.')
+
+        return BROWSER_ENDED_WORDS_TEXT.format(words=words)
+
     def start_error(self, error: str) -> str:
         """
         Return why a profile did not start and what to do about its proxy, empty when it did.
@@ -293,8 +311,19 @@ class Formatter:
         if error.startswith('The saved proxy '):
             return PROXY_DELETED_TEXT
 
+        system_error: re.Match[str] | None = re.fullmatch(SYSTEM_ERROR_PATTERN, error)
+        if system_error:
+            code, words, path = system_error.groups()
+
+            return self.save_error(OSError(int(code), words, path))
+
+        if BROWSER_ENDED_ERROR in error:
+            return self._browser_end(error)
+
+        driver_text: str = re.sub(rf'^{DRIVER_CALL_PATTERN}', '', error.strip())
+
         return self.hide_command(
-            next(iter(error.strip().splitlines()), 'Unknown error, see Logs.'),
+            next(iter(driver_text.splitlines()), 'Unknown error, see Logs.'),
         )
 
     def describe_check(self, check: ProxyCheck | None) -> str:

@@ -10,7 +10,7 @@ from antidetect.constants import (
     HEADLESS_ABS_WARNING,
     HEADLESS_TRACE_ABS_WARNING,
 )
-from antidetect.gui.constants import MODEL_ADVICE_STARTS
+from antidetect.gui.constants import DISK_FULL_TEXT, MODEL_ADVICE_STARTS
 from antidetect.gui.formatter import Formatter
 from antidetect.structures import GeoInfo, Proxy, ProxyCheck, ProxyEntry, utc_now
 
@@ -149,6 +149,18 @@ def test_short_ip_keeps_both_ends(ip: str, short_ip: str):
         ),
         ('The saved proxy 12ab34cd does not exist', 'This proxy was deleted. Pick another one, the profile does not start without it.'),
         ('Google Chrome is not installed\nstack of the driver', 'Google Chrome is not installed'),
+        ("[Errno 13] Permission denied: '/data/profiles/7945fe87/.tmp-ccpswohk'", f'Permission denied: {Path("/data/profiles/7945fe87")}'),
+        ('[Errno 28] No space left on device', DISK_FULL_TEXT),
+        (
+            'BrowserType.launch_persistent_context: Target page, context or browser has been closed\nBrowser logs:\n\n'
+            '<launched> pid=7\n[pid=7][err] chrome: libnss3.so: cannot open shared object file\nCall log:\n  - [pid=7][err] chrome',
+            'The browser closed as soon as it started: chrome: libnss3.so: cannot open shared object file. Its whole output is in Logs.',
+        ),
+        (
+            'BrowserType.launch_persistent_context: Target page, context or browser has been closed',
+            'The browser closed as soon as it started. Its output is in Logs.',
+        ),
+        ('BrowserType.launch_persistent_context: Timeout 180000ms exceeded.\nCall log:', 'Timeout 180000ms exceeded.'),
     ],
 )
 def test_start_error_says_what_to_do(error: str, text: str):
