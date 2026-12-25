@@ -556,11 +556,12 @@ def test_target_windows_11_only(monkeypatch: pytest.MonkeyPatch, build: int, tar
 
 
 @pytest.mark.parametrize(
-    ('build_versions', 'installed_versions'),
+    ('build_versions', 'released_version', 'installed_versions'),
     [
-        (['158.0.8127.108'], ['158.0.8127.120']),
-        (['158.0.8127.120'], []),
-        ([], []),
+        (['158.0.8127.108'], '158.0.8127.120', ['158.0.8127.120']),
+        (['159.0.8154.113-6'], '160.0.8195.99-1', ['160.0.8195.99-1']),
+        (['158.0.8127.120'], '158.0.8127.120', []),
+        ([], '158.0.8127.120', []),
     ],
 )
 async def test_abs_update_replaces_only_build(
@@ -568,12 +569,13 @@ async def test_abs_update_replaces_only_build(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     build_versions: list[str],
+    released_version: str,
     installed_versions: list[str],
 ):
     """Проверка обновлений сама ставит новую сборку abs, только если abs уже скачан и релиз новее."""
     for version in build_versions:
         make_build(installation.path, version)
-    release = make_abs_release('158.0.8127.120')
+    release = make_abs_release(released_version)
     data_path = tmp_path / 'data'
     data_path.mkdir()
     server = GuiServer(ProfileManager(data_path))

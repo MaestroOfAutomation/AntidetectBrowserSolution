@@ -1504,6 +1504,35 @@ def test_update_of_abs_keeps_pictures(
     assert revisions == [old_revision, new_revision, old_revision]
 
 
+@pytest.mark.parametrize('platform', [None, FingerprintPlatform.WINDOWS, FingerprintPlatform.LINUX])
+def test_started_profile_outlives_abs_159(tmp_path: Path, host_mac: Callable, platform: FingerprintPlatform | None):
+    """Профиль, который уже видели на ABS 113-6, на ABS 160 отвечает так же. Новый и ни разу не открытый получают ревизию 3."""
+    host_mac(abs_version='159.0.8154.113-6')
+    store = Store(tmp_path / 'data')
+    store.load()
+    fields = {'browser': BrowserKind.ABS, 'fingerprint_platform': platform}
+    started, unseen = (store.save_profile(Profile(name=name, seed=7, **fields)) for name in ('Shop', 'Later'))
+    setup = ChromeSetup(Settings())
+    shown = setup.generate_fingerprint(make_plan(tmp_path, started))
+    started = store.mark_started(
+        profile_id=started.profile_id,
+        device_table=setup.determine_device_table(started),
+        headless=False,
+        has_proxy=False,
+    )
+
+    host_mac(abs_version='160.0.8195.99-1')
+    setup = ChromeSetup(Settings())
+    fingerprints = [
+        setup.generate_fingerprint(make_plan(tmp_path, profile))
+        for profile in (started, unseen, Profile(name='New', seed=8, **fields))
+    ]
+    # Номер Chrome для Linux меняется вместе с браузером.
+    shown.pop('brand_version', None)
+    assert fingerprints[0] == shown
+    assert [fingerprint['revision'] for fingerprint in fingerprints] == [2, 3, 3]
+
+
 def test_old_abs_gets_no_revision(tmp_path: Path, host_mac: Callable):
     """Старый abs рисует по-старому: ключ не пишется, и первый запуск это запоминает."""
     host_mac(abs_version='159.0.8154.113-5')
