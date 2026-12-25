@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from antidetect.constants import STUN_SERVERS
-from antidetect.relay import SocksRelay, TunnelQueue
+from antidetect.relay import KEEP_ALIVE_OPTION, SocksRelay, TunnelQueue
 from antidetect.structures import Proxy
 from tests.conftest import start_echo_server, start_fake_http_proxy, start_fake_socks5, start_server
 
@@ -121,6 +121,31 @@ async def test_relay_keeps_name_of_browser(scheme: str, host: str):
 def test_relay_works_on_loop_of_app(open_site: Callable[[str], Coroutine[None, None, None]], proxy_host: str):
     """Окно и API живут на uvloop, а тесты на asyncio: сайт за прокси с паролем открывается и там."""
     uvloop.run(open_site(proxy_host))
+
+
+async def check_keep_alive(proxy_host: str):
+    """Система сама проверяет тихое соединение с прокси через 45 секунд, как у Chrome."""
+    server, port = await start_echo_server()
+    relay = SocksRelay(Proxy(scheme='http', host=proxy_host, port=port))
+    _, writer = await relay._reach_proxy()
+    connection = writer.get_extra_info('socket')
+    assert connection.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE)
+    assert connection.getsockopt(socket.IPPROTO_TCP, KEEP_ALIVE_OPTION) == 45
+    writer.close()
+    server.close()
+
+
+@pytest.mark.parametrize('proxy_host', ['127.0.0.1', 'localhost'])
+async def test_quiet_tunnel_is_kept_alive(proxy_host: str):
+    """Тихая вкладка: роутер забывал соединение без проверок, и страница ждала ответа вечно."""
+    await check_keep_alive(proxy_host)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='uvloop does not run on Windows')
+@pytest.mark.parametrize('proxy_host', ['127.0.0.1', 'localhost'])
+def test_quiet_tunnel_on_loop_of_app(proxy_host: str):
+    """То же на цикле событий, с которым живёт окно."""
+    uvloop.run(check_keep_alive(proxy_host))
 
 
 async def test_relay_closes_upstream_after_refusal():
