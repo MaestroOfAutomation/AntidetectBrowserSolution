@@ -2785,10 +2785,11 @@ RESTART_FIELDS: tuple[str, ...] = (
     'cdp',
     'lean',
 )
-PROXY_FORMATS_TEXT = (
-    'This is not a proxy. Write socks5://user:pass@host:port, http://host:port, '
-    'host:port:user:pass, user:pass@host:port, or the proxy_id of a saved one.'
+PROXY_FORMATS_HINT = (
+    'Write socks5://user:pass@host:port, http://host:port, host:port:user:pass, '
+    'user:pass@host:port, or the proxy_id of a saved one.'
 )
+PROXY_FORMATS_TEXT = f'This is not a proxy. {PROXY_FORMATS_HINT}'
 ONLY_ABS_FINGERPRINT_TEXT = (
     'Only ABS has a fingerprint of its own, {profile} runs on {browser}: change its browser to ABS'
 )

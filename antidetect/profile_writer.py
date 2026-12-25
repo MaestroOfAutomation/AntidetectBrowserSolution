@@ -11,7 +11,7 @@ from antidetect.constants import (
     GIVEN_PROFILE_FIELDS,
     HIDDEN_PASSWORD_TEXT,
     ONLY_ABS_FINGERPRINT_TEXT,
-    PROXY_FORMATS_TEXT,
+    PROXY_FORMATS_HINT,
 )
 from antidetect.device import DeviceCatalog
 from antidetect.extensions import ExtensionCatalog
@@ -33,6 +33,12 @@ class IdentityConflictError(ValueError):
     """
 
 
+class ProfileNameError(ValueError):
+    """
+    Name that a profile cannot have.
+    """
+
+
 class ProfileWriter:
     """
     Profiles made and changed by a program, with the rules of the editor.
@@ -41,6 +47,20 @@ class ProfileWriter:
     def __init__(self, store: Store):
         self.store: Store = store
         self.extensions: ExtensionCatalog = ExtensionCatalog(store)
+
+    @staticmethod
+    def _parse_name(name: str) -> str:
+        """
+        Return a name without spaces around it, refuse an empty and a long one.
+        """
+        stripped: str = name.strip()
+        if not stripped:
+            raise ProfileNameError('Give the profile a name')
+
+        if len(stripped) > 200:
+            raise ProfileNameError('The name of a profile has at most 200 characters')
+
+        return stripped
 
     @staticmethod
     def _determine_browser(fields: ProfileFields) -> BrowserKind | None:
@@ -189,7 +209,9 @@ class ProfileWriter:
             pasted: PastedProxy = self.store.parser.parse_line(text)
 
         except ProxyFormatError as error:
-            raise ProxyFormatError(PROXY_FORMATS_TEXT) from error
+            raise ProxyFormatError(
+                f'This is not a proxy: {error}. {PROXY_FORMATS_HINT}',
+            ) from error
 
         if pasted.proxy.password == '***':
             raise ProxyFormatError(HIDDEN_PASSWORD_TEXT)
@@ -234,7 +256,8 @@ class ProfileWriter:
         """
         Copy a profile without its browser data and tabs, under a given name or the next number.
         """
-        if name:
+        if name is not None:
+            name = self._parse_name(name)
             self.store.check_name(name=name, profile_id='')
         clone: Profile = self.store.clone_profile(profile.profile_id)
         if not name:
@@ -257,11 +280,11 @@ class ProfileWriter:
         browser: BrowserKind | None = self._determine_browser(fields)
         setup: ChromeSetup = ChromeSetup(self.store.settings)
         draft: Profile = Profile(
-            name=name or '',
+            name='' if name is None else self._parse_name(name),
             browser=browser or setup.determine_default_browser(),
             throwaway=is_throwaway,
         )
-        if not name:
+        if not draft.name:
             draft.name = f'Throwaway {draft.profile_id}'
         changes: dict[str, object] = self._generate_changes(
             fields=fields,
@@ -296,9 +319,12 @@ class ProfileWriter:
         browser: BrowserKind | None = self._determine_browser(fields)
         if browser:
             changes['browser'] = browser
-        if name:
-            self.store.check_name(name=name, profile_id=profile.profile_id)
-            changes['name'] = name
+        if name is not None:
+            changes['name'] = self._parse_name(name)
+            self.store.check_name(
+                name=changes['name'],
+                profile_id=profile.profile_id,
+            )
         if profile.throwaway and is_kept:
             changes['throwaway'] = False
         if 'proxy' in fields.model_fields_set:

@@ -1,10 +1,15 @@
+import re
 import sys
 
 import pytest
 
 from antidetect.browser import FingerprintConfigError
 from antidetect.constants import DEVICE_TABLE
-from antidetect.profile_writer import IdentityConflictError, ProfileWriter
+from antidetect.profile_writer import (
+    IdentityConflictError,
+    ProfileNameError,
+    ProfileWriter,
+)
 from antidetect.proxy import ProxyFormatError
 from antidetect.store import DuplicateNameError, Store
 from antidetect.structures import BrowserKind, Profile, ProfileFields, Settings
@@ -58,6 +63,30 @@ def test_taken_name_saves_nothing(writer: ProfileWriter):
     with pytest.raises(DuplicateNameError):
         writer.create_profile(name='taken', fields=ProfileFields(proxy='203.0.113.10:1080'))
     assert (writer.store.list_profiles(), writer.store.list_proxies()) == ([saved], [])
+
+
+@pytest.mark.parametrize('name', ['', '  ', 'x' * 201])
+def test_bad_name_refused(writer: ProfileWriter, name: str):
+    """Пустая переменная вместо имени: ни безымянного профиля, ни прокси, ни копии."""
+    saved = writer.store.save_profile(Profile(name='shop', seed=7))
+    fields = ProfileFields(proxy='203.0.113.10:1080')
+    with pytest.raises(ProfileNameError):
+        writer.create_profile(name=name, fields=fields)
+    with pytest.raises(ProfileNameError):
+        writer.change_profile(profile=saved, fields=fields, name=name)
+    with pytest.raises(ProfileNameError):
+        writer.clone_profile(profile=saved, name=name)
+    assert (writer.store.list_profiles(), writer.store.list_proxies()) == ([saved], [])
+
+
+@pytest.mark.parametrize(('proxy', 'text'), [
+    ('socks4://203.0.113.10:1080', 'Unsupported proxy type socks4: use http or socks5. Write socks5://'),
+    ('203.0.113.10:99999', 'The port of a proxy is a number from 1 to 65535. Write socks5://'),
+])
+def test_bad_proxy_names_reason(writer: ProfileWriter, proxy: str, text: str):
+    """Ответ называет, что не так с адресом, а не только верные формы."""
+    with pytest.raises(ProxyFormatError, match=re.escape(f'This is not a proxy: {text}')):
+        writer.create_profile(name='shop', fields=ProfileFields(proxy=proxy))
 
 
 @pytest.mark.parametrize(('fields', 'platform', 'device', 'config'), [
