@@ -7,7 +7,7 @@ from patchright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
-from antidetect.ai.actions import ActionError, ActionRunner
+from antidetect.ai.actions import ActionError, ActionRunner, describe_error
 from antidetect.ai.constants import CLICK_POINT_JS, FIELD_STATE_JS, FIELD_TRAITS_JS
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.secret_guard import SecretGuard
@@ -169,3 +169,26 @@ async def test_element_under_banner(action: dict, size: float, point: list | Non
     target = Target('combobox', y=700.0, size=size, point=point)
     await run(target, **action)
     assert target.done == done
+
+
+@pytest.mark.parametrize(('error', 'words'), [
+    (
+        PlaywrightError('Page.goto: net::ERR_SOCKS_CONNECTION_FAILED at https://shop.example/\nCall log:'),
+        'the proxy of the profile does not connect to it (ERR_SOCKS_CONNECTION_FAILED)',
+    ),
+    (PlaywrightTimeoutError('Page.goto: Timeout 45000ms exceeded.'), 'the site does not answer'),
+    (
+        PlaywrightTimeoutError('Timeout 2500ms exceeded: click: <div> intercepts pointer events'),
+        'a window, a banner or another part of the page lies over it',
+    ),
+    (
+        PlaywrightTimeoutError('Timeout 2500ms exceeded: click: element is not enabled'),
+        'it is switched off, the page may wait for something else first',
+    ),
+    # Незнакомая ошибка остаётся как есть, и своя тоже.
+    (PlaywrightError('Locator.fill: Error: Something new\nCall log:'), 'Locator.fill: Error: Something new'),
+    (ActionError('the page has no [7]'), 'the page has no [7]'),
+])
+def test_browser_error_in_plain_words(error: Exception, words: str):
+    """В шагах прогона причина словами, а не «Timeout 2500ms exceeded» и «net::ERR_…»."""
+    assert describe_error(error) == words

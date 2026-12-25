@@ -331,7 +331,8 @@ async def test_secret_in_failed_address(tmp_path: Path, monkeypatch: pytest.Monk
     model = StubModel([{'do': 'open', 'text': 'https://shop.example/?key={password}'}, DONE])
     agent = make_agent(tmp_path, views=[HOME_VIEW, HOME_VIEW], model=model)
     await agent.work()
-    assert 'ERR_CONNECTION_REFUSED at https://shop.example/?key={password}' in model.questions[1]
+    assert 'did not work: the site does not answer (ERR_CONNECTION_REFUSED)' in model.questions[1]
+    assert VALUES['password'] not in model.questions[1]
     assert VALUES['password'] not in agent.run.model_dump_json()
 
 

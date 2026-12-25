@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import contextlib
+import re
 from time import monotonic
 
 from loguru import logger
@@ -20,6 +21,7 @@ from antidetect.ai.constants import (
     BARE_EDITORS_JS,
     BELOW_LINES_LIMIT,
     EDITOR_TEXT_JS,
+    ERROR_CODE_PATTERN,
     ERROR_PAGE_URL,
     FIELD_NOTE_JS,
     FIELD_ROLES,
@@ -30,6 +32,7 @@ from antidetect.ai.constants import (
     SWITCH_ROLES,
     TEXT_LENGTH,
     VALUE_LENGTH,
+    WORDS_BY_ERROR_CODE,
 )
 from antidetect.ai.mouse_watch import MouseWatch
 from antidetect.ai.picture import PagePicture
@@ -586,6 +589,21 @@ class PageReader:
             others: list[Box] = [other.box for other in icons if other is not icon]
             picture.add_number(element=icon, others=others)
 
+    @staticmethod
+    def describe_failure(text: str) -> str:
+        """
+        Return why a page did not open by the code of Chrome in a text, '' for a text without one.
+        """
+        code: re.Match[str] | None = re.search(ERROR_CODE_PATTERN, text)
+        if not code:
+            return ''
+
+        for pattern, words in WORDS_BY_ERROR_CODE.items():
+            if re.match(pattern, code.group()):
+                return f'{words} ({code.group()})'
+
+        return code.group()
+
     async def read(self) -> tuple[PageView, PagePicture | None]:
         """
         Wait until the page is still and return its lines and its picture.
@@ -600,7 +618,12 @@ class PageReader:
             return PageView(url=page.url, text='An empty tab', elements=[]), None
 
         if page.url == ERROR_PAGE_URL:
-            text = 'The page did not open. Try http:// or another address, or ask the person.'
+            words: str = '\n'.join(element.name for element in elements)
+            reason: str = self.describe_failure(words) or 'Chrome does not say why'
+            text = (
+                f'The page did not open: {reason}. Try http:// or another address, or ask the '
+                'person.'
+            )
             return PageView(url=page.url, text=text, elements=[]), None
 
         await self.mouse.follow(page)

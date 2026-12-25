@@ -488,6 +488,34 @@ TASK_FILE = 'task.json'
 RUN_FILE = 'run.json'
 # Chrome shows its own page at this address when a site does not open: 'ERR_NAME_NOT_RESOLVED'.
 ERROR_PAGE_URL = 'chrome-error://chromewebdata/'
+# The address that Chrome gives for a failure, in the errors of Playwright and on its own page:
+# 'Page.goto: net::ERR_NAME_NOT_RESOLVED at https://shop.example/', 'HTTP ERROR 500'.
+ERROR_CODE_PATTERN = r'\b(?:ERR_|DNS_PROBE_)[A-Z_]+|HTTP ERROR \d{3}'
+WORDS_BY_ERROR_CODE: dict[str, str] = {
+    r'DNS_PROBE|ERR_NAME_|ERR_ICANN_NAME': 'there is no site at this address',
+    r'ERR_INTERNET_|ERR_NETWORK_|ERR_ADDRESS_UNREACHABLE': 'there is no internet',
+    r'ERR_(?:PROXY|SOCKS|TUNNEL|MANDATORY_PROXY)': (
+        'the proxy of the profile does not connect to it'
+    ),
+    r'ERR_(?:CONNECTION|EMPTY|TIMED_OUT|HTTP2|QUIC)': 'the site does not answer',
+    r'ERR_(?:CERT|SSL)': 'the site has no safe connection',
+    r'ERR_TOO_MANY_REDIRECTS': 'the site sends the browser in a circle',
+    r'ERR_ABORTED': 'the page was left before it opened',
+    r'ERR_BLOCKED': 'something blocks this address',
+    r'HTTP': 'the site has an error of its own',
+}
+# 'Locator.click: Timeout 2500ms exceeded: click: <div> intercepts pointer events'.
+WORDS_BY_BROWSER_ERROR: dict[str, str] = {
+    r'Cannot navigate to invalid URL': 'this is no address',
+    r'\w+\.go\w+: Timeout': 'the site does not answer',
+    r'is not enabled': 'it is switched off, the page may wait for something else first',
+    r'intercepts pointer events|not at the point|or covered': (
+        'a window, a banner or another part of the page lies over it'
+    ),
+    r'is not visible': 'the page does not show it',
+    r'browser has been closed': 'its tab was closed',
+    r'Timeout [\d.]+ms exceeded': 'the page has drawn it again or does not answer',
+}
 OPENROUTER_HOST = 'openrouter.ai'
 VENICE_HOST = 'api.venice.ai'
 

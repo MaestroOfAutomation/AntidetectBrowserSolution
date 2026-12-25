@@ -12,7 +12,12 @@ from patchright.async_api import Page
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
-from antidetect.ai.actions import ACTION_ERRORS, ActionError, ActionRunner
+from antidetect.ai.actions import (
+    ACTION_ERRORS,
+    ActionError,
+    ActionRunner,
+    describe_error,
+)
 from antidetect.ai.constants import (
     AGENT_PROMPT,
     ASK_NUMBER_PROMPT,
@@ -642,7 +647,7 @@ class Agent:
 
             except ACTION_ERRORS as error:
                 # Page.goto fails with the whole address, '?key=…' of a value too.
-                reason: str = self.book.hide(str(error).splitlines()[0])
+                reason: str = self.book.hide(describe_error(error))
                 entry.outcome = f'did not work: {reason[:600]}'
                 if action.do is ActionKind.ASK:
                     self.run.entries.append(entry)

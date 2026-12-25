@@ -13,7 +13,7 @@ from patchright.async_api import Error as PlaywrightError
 from PIL import Image
 
 from antidetect.ai.actions import ActionRunner
-from antidetect.ai.constants import EDITOR_TEXT_JS
+from antidetect.ai.constants import EDITOR_TEXT_JS, ERROR_PAGE_URL
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.path import PathBook
 from antidetect.ai.picture import PagePicture
@@ -389,6 +389,18 @@ async def test_password_field_in_any_language(label: str):
         page.type_by_ref = {'e1': 'text'}
     assert [box[1] for box in reader.secret_boxes] == [1.0]
     assert page.asked_refs == ['e1', 'e2']
+
+
+async def test_page_that_did_not_open_says_why():
+    """Ссылка никуда не привела, потому что молчит прокси: модель и человек видят причину, а не «попробуй другой адрес»."""
+    page = SnapshotPage(
+        '- heading "This site can’t be reached" [ref=e1]\n- generic [ref=e2]: ERR_PROXY_CONNECTION_FAILED',
+        url=ERROR_PAGE_URL,
+    )
+    view, _ = await make_reader(page).read()
+    assert view.text.startswith(
+        'The page did not open: the proxy of the profile does not connect to it (ERR_PROXY_CONNECTION_FAILED). ',
+    )
 
 
 async def test_message_before_sending_is_shown():

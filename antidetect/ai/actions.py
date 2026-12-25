@@ -38,6 +38,7 @@ from antidetect.ai.constants import (
     SLIDER_STEP_JS,
     TEXT_LENGTH,
     WHEEL_PLACE_JS,
+    WORDS_BY_BROWSER_ERROR,
 )
 from antidetect.ai.five_sim import FiveSimError
 from antidetect.ai.made_up import MadeUpBook
@@ -76,6 +77,25 @@ ACTION_ERRORS: tuple[type[Exception], ...] = (
     PhoneLineError,
     PlaywrightError,
 )
+
+
+def describe_error(error: Exception) -> str:
+    """
+    Return why something did not work, 'net::ERR_CONNECTION_REFUSED at …' in plain words.
+    """
+    text: str = str(error).splitlines()[0]
+    if not isinstance(error, PlaywrightError):
+        return text
+
+    code: str = PageReader.describe_failure(text)
+    if code:
+        return code
+
+    for pattern, words in WORDS_BY_BROWSER_ERROR.items():
+        if re.search(pattern, text):
+            return words
+
+    return text
 
 
 class ActionRunner:
@@ -902,7 +922,7 @@ class ActionRunner:
                 raise
 
             # Trap: a message has lines of its own, 'Your code is 528797.\nNever share it'.
-            reason: str = str(error).splitlines()[0]
+            reason: str = describe_error(error)
             raise ActionError(f'{" ".join(news.split())}, but {reason}') from error
 
         if news:
