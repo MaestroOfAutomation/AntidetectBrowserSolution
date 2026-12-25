@@ -300,6 +300,7 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
                              border-radius: 0; box-shadow: none; container-type: inline-size;
                              display: flex; flex-direction: column; }
 .ledger .q-table__middle { flex: 1 1 0; min-height: 0; overflow-x: hidden; }
+.ledger:has(> .q-table__bottom--nodata) .q-table__middle { flex: none; }
 .ledger .q-table { table-layout: fixed; font-size: 13px; line-height: 20px;
                    font-variant-numeric: tabular-nums; }
 .ledger .q-table thead tr, .ledger .q-table thead th { height: 32px; }
