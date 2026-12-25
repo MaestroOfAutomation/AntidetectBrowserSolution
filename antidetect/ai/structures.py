@@ -641,7 +641,7 @@ class SiteNotes(StoredModel):
 
 class RunEntry(StoredModel):
     """
-    One line of a run, a step has its outcome.
+    One line of a run, a step has its outcome and a note can have other words for the model.
     """
     kind: EntryKind
     text: str

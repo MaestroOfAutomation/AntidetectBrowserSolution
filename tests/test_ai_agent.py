@@ -507,11 +507,12 @@ async def test_same_turn_again_is_told_to_both(tmp_path: Path, done_actions: lis
     """Клик ничего не меняет: в шагах нет упрёка «You did…» человеку, а в конце сказано, почему прогон встал."""
     model = StubModel([{'do': 'click', 'on': 1}] * 6)
     agent = make_agent(tmp_path, views=[HOME_VIEW], model=model)
-    with pytest.raises(ActionError, match='The model did the same 6 times and nothing on the page changed'):
+    with pytest.raises(ActionError, match='The AI did the same 6 times and nothing on the page changed'):
         await agent.work()
     notes = [entry.text for entry in agent.run.entries if entry.kind is EntryKind.NOTE]
-    assert notes[0] == 'The same was done 3 times and nothing changed, it needs another way'
-    assert notes[0] in model.questions[3]
+    assert notes[0] == 'The AI did the same 3 times and nothing changed'
+    assert 'You did the same 3 times and nothing changed: do otherwise' in model.questions[3]
+    assert notes[0] not in model.questions[3]
 
 
 async def test_bad_answer_is_explained_to_model(tmp_path: Path, done_actions: list[AgentAction]):

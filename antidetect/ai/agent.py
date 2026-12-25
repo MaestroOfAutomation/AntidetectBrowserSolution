@@ -316,7 +316,7 @@ class Agent:
             elif entry.kind is EntryKind.RESULT:
                 lines.append(f'You ended: {entry.text}')
             elif entry.kind is EntryKind.NOTE:
-                lines.append(entry.text)
+                lines.append(entry.outcome or entry.text)
 
         return '\n'.join(lines)
 
@@ -1047,7 +1047,7 @@ class Agent:
                 same_count = self._count_same(turn=turn, view=view)
             if same_count >= self.max_same_turns:
                 raise ActionError(
-                    f'The model did the same {same_count} times and nothing on the page changed',
+                    f'The AI did the same {same_count} times and nothing on the page changed',
                 )
 
             good_actions: list[AgentAction] = await self._run_actions(
@@ -1076,9 +1076,10 @@ class Agent:
                 self.add_entry(
                     RunEntry(
                         kind=EntryKind.NOTE,
-                        text=(
-                            f'The same was done {same_count} times and nothing changed, '
-                            'it needs another way'
+                        text=f'The AI did the same {same_count} times and nothing changed',
+                        outcome=(
+                            f'You did the same {same_count} times and nothing changed: '
+                            'do otherwise'
                         ),
                     ),
                 )
