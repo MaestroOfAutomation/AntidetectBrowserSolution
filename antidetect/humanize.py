@@ -4,15 +4,16 @@ paths of cursory, and patchright sends them as ordinary input events.
 
 The wrapped methods of a page that humanize is on:
 
-    mouse     Mouse.move / click / dblclick; click, dblclick, hover, check and uncheck of Page,
-              Frame and Locator, and the click that focuses a field before fill
+    mouse     Mouse.move / click / dblclick; click, dblclick, hover, check, uncheck, set_checked,
+              drag_to and drag_and_drop of Page, Frame, Locator and ElementHandle, and the click
+              that focuses a field before fill
     keyboard  Keyboard.type / press; fill, type, press and press_sequentially
     scroll    Mouse.wheel; Locator.scroll_into_view_if_needed and the scroll into view before
               an action
 
 A click scrolls the element into view with the wheel, picks a point in its visible part, moves
 there along a path, checks in the isolated world that nothing covers the point and presses with a
-hold. ElementHandle methods, tap and drag_and_drop stay Playwright's own.
+hold. tap, select_option and set_input_files stay Playwright's own.
 
 The sync API runs the same flows on the event loop of patchright. Moves and turns of the wheel are
 sent without waiting for the answer to the previous one, so they keep the rate of a mouse instead of
@@ -33,6 +34,8 @@ from patchright._impl._errors import (
     TimeoutError as PlaywrightTimeoutError,
     rewrite_error,
 )
+from patchright.async_api import ElementHandle
+from patchright.sync_api import ElementHandle as SyncElementHandle
 from pydantic import JsonValue
 
 from antidetect.constants import (
@@ -65,6 +68,8 @@ LOCATOR_METHODS: tuple[str, ...] = (
     'hover',
     'check',
     'uncheck',
+    'set_checked',
+    'drag_to',
     'fill',
     'type',
     'press',
@@ -78,6 +83,8 @@ SELECTOR_METHODS: tuple[str, ...] = (
     'hover',
     'check',
     'uncheck',
+    'set_checked',
+    'drag_and_drop',
     'fill',
     'type',
     'press',
@@ -156,6 +163,69 @@ class FrameTarget:
         return await self.handle.evaluate(fn, arg)
 
 
+class HandleTarget:
+    """
+    ElementHandle with the calls of a locator that a flow makes.
+    """
+
+    def __init__(self, handle: Any):
+        self.handle: Any = handle
+        self._selector: str = str(handle)
+
+    async def evaluate(
+        self,
+        fn: str,
+        arg: Any = None,
+        timeout: float | None = None,
+    ) -> Any:
+        """
+        Run a page function on the element.
+        """
+        return await self.handle.evaluate(fn, arg)
+
+    async def element_handle(self, timeout: float | None) -> Any:
+        """
+        Return the element itself.
+        """
+        return self.handle
+
+    async def bounding_box(self, timeout: float | None) -> FloatRect | None:
+        """
+        Return the place of the element in the window.
+        """
+        return await self.handle.bounding_box()
+
+    async def is_checked(self, timeout: float | None) -> bool:
+        """
+        Check if a checkbox is on.
+        """
+        return await self.handle.is_checked()
+
+    async def is_editable(self, timeout: float | None) -> bool:
+        """
+        Check if a field takes a text.
+        """
+        return await self.handle.is_editable()
+
+    async def focus(self, timeout: float | None):
+        """
+        Focus the element.
+        """
+        await self.handle.focus()
+
+    async def select_text(self, force: bool | None, timeout: float | None):
+        """
+        Select the text of a field.
+        """
+        await self.handle.select_text(force=force, timeout=timeout)
+
+    async def scroll_into_view_if_needed(self, timeout: float | None):
+        """
+        Scroll to the element without a wheel.
+        """
+        await self.handle.scroll_into_view_if_needed(timeout=timeout)
+
+
 class PageHost:
     """
     The host myuri drives on one page: every event goes through the patchright page.
@@ -167,6 +237,8 @@ class PageHost:
         self.keyboard: Any = self.page.keyboard
         self.timeout: float | None = None
         self.pending: list[asyncio.Future] = []
+        self.is_button_held: bool = False
+        self.released_at_ms: float = 0.0
         self.held_keys: list[str] = []
         self.held_strokes: dict[str, dict[str, JsonValue]] = {}
         self.event_notch_px: float = 0.0
@@ -198,6 +270,12 @@ class PageHost:
         self.place = (x, y)
         if self.listener:
             self.listener.move(x, y)
+        if self.is_button_held:
+            # Trap: patchright looks for the start of a drag in every move with a button down, and
+            # loses it when it gets the next move before the answer: no `dragover`, no `drop`.
+            await self.mouse.move(x, y)
+            return
+
         await self._send_ahead(self.mouse.move(x, y))
 
     async def click(self, button: str, click_count: int, hold_ms: float):
@@ -213,6 +291,7 @@ class PageHost:
 
         finally:
             await self.mouse.up(button=button, clickCount=click_count)
+            self.released_at_ms = self.now()
 
     async def down(self, button: str):
         """
@@ -221,6 +300,7 @@ class PageHost:
         await self.drain()
         if self.listener:
             self.listener.press()
+        self.is_button_held = True
         await self.mouse.down(button=button)
 
     async def up(self, button: str):
@@ -228,6 +308,7 @@ class PageHost:
         Release a mouse button.
         """
         await self.drain()
+        self.is_button_held = False
         await self.mouse.up(button=button)
 
     async def wheel(self, dx: float, dy: float):
@@ -237,7 +318,6 @@ class PageHost:
         if self.listener:
             self.listener.scroll()
         event_count: int = 1
-        self.is_button_held: bool = False
         if self.event_notch_px:
             event_count = max(1, round(abs(dx + dy) / self.event_notch_px))
         for _ in range(event_count):
@@ -269,12 +349,6 @@ class PageHost:
         for params in reversed(list(self.held_strokes.values())):
             await self.send_key({
                 name: params[name]
-        if self.is_button_held:
-            # Trap: patchright looks for the start of a drag in every move with a button down, and
-            # loses it when it gets the next move before the answer: no `dragover`, no `drop`.
-            await self.mouse.move(x, y)
-            return
-
                 for name in ('key', 'code', 'windowsVirtualKeyCode')
             } | {'type': 'keyUp'})
 
@@ -298,7 +372,6 @@ class PageHost:
         await self.open_session()
         await self.session.send(method, params)
 
-        self.is_button_held = True
     async def wait_for_leave(self):
         """
         Wait until the page has gone where a press sends it.
@@ -306,7 +379,6 @@ class PageHost:
         limit_s: float | None = self.timeout / 1000 if self.timeout else None
         # Chrome holds the commands for a page that leaves until the next page, a 204 or a download
         # comes. Without the wait a script reads the page that it has just left.
-        self.is_button_held = False
         try:
             async with asyncio.timeout(limit_s):
                 await self.send('Page.getLayoutMetrics', {})
@@ -713,6 +785,22 @@ class PageHumanizer:
 
         return original(key)
 
+    def hold_button(self, original: Callable, **kwargs: Any) -> Any:
+        """
+        Press a button of the mouse for a script.
+        """
+        self.host.is_button_held = True
+
+        return original(**kwargs)
+
+    def release_button(self, original: Callable, **kwargs: Any) -> Any:
+        """
+        Release a button of the mouse for a script.
+        """
+        self.host.is_button_held = False
+
+        return original(**kwargs)
+
     def run(self, owner: Any, flow: Flow) -> Any:
         """
         Run a flow: an awaitable in the async API, its result in the sync API.
@@ -745,7 +833,7 @@ class PageHumanizer:
             self.host.timeout = previous
 
     @staticmethod
-    def _named(name: str, flow: Flow) -> Flow:
+    def _named(call_name: str, flow: Flow) -> Flow:
         """
         Run the flow of a method, its errors start with the name that the script has called.
         """
@@ -755,7 +843,7 @@ class PageHumanizer:
         except PlaywrightError as error:
             # 'Locator.evaluate: Timeout 1000ms exceeded.' of a step inside a click.
             reason: str = API_NAME_PATTERN.sub('', error.message)
-            raise rewrite_error(error, f'Locator.{name}: {reason}') from None
+            raise rewrite_error(error, f'{call_name}: {reason}') from None
 
     def _reach(self, target: Any, name: str, params: dict[str, Any], timeout: float) -> Flow:
         """
@@ -783,22 +871,6 @@ class PageHumanizer:
             yield target.evaluate(HUMANIZE_NEAREST_JS, timeout=timeout)
 
         except PlaywrightError as error:
-    def hold_button(self, original: Callable, **kwargs: Any) -> Any:
-        """
-        Press a button of the mouse for a script.
-        """
-        self.host.is_button_held = True
-
-        return original(**kwargs)
-
-    def release_button(self, original: Callable, **kwargs: Any) -> Any:
-        """
-        Release a button of the mouse for a script.
-        """
-        self.host.is_button_held = False
-
-        return original(**kwargs)
-
             # A redirect while the mouse is on its way: 'Execution context was destroyed'.
             if not is_retried(error):
                 raise
@@ -841,6 +913,48 @@ class PageHumanizer:
             raise PlaywrightError(
                 f'Clicking the checkbox did not change its state: {target._selector}',
             )
+
+        return None
+
+    def drag_flow(
+        self,
+        source: Any,
+        target: Any,
+        params: dict[str, Any],
+        timeout: float,
+    ) -> Flow:
+        """
+        drag_to of a locator: press on it, take it to another element and release.
+        """
+        from myuri import plan_click
+
+        yield from self._reach(
+            source,
+            'hover',
+            {'position': params.get('source_position'), 'force': params.get('force')},
+            timeout,
+        )
+        press: dict[str, Any] = plan_click(
+            self.actions.rng,
+            os=self.actions.os,
+        )
+        # ABS counts a press soon after a click as the second one of a double click, as with a real
+        # mouse, and Chrome then selects text instead of dragging.
+        rest_ms: float = self.host.released_at_ms + 600.0 - self.host.now()
+        yield self.host.sleep(max(press['dwell_ms'], rest_ms))
+        yield self.host.down('left')
+        try:
+            # What the mouse drags lies over the target.
+            yield from self._reach(
+                target,
+                'hover',
+                {'position': params.get('target_position'), 'force': True},
+                timeout,
+            )
+            yield self.host.sleep(press['dwell_ms'])
+
+        finally:
+            yield self.host.up('left')
 
         return None
 
@@ -978,7 +1092,10 @@ class Humanizer:
             is_async=is_async,
         )
         setattr(page, PAGE_ATTRIBUTE, humanizer)
+        # An element knows the inner page of patchright only.
+        setattr(page._impl_obj, PAGE_ATTRIBUTE, humanizer)
         self._wrap_locator_class(type(page.locator('html')))
+        self._wrap_locator_class(ElementHandle if is_async else SyncElementHandle)
         self._wrap_frame_class(type(page.main_frame))
         self._wrap_input(page, humanizer)
         for name in SELECTOR_METHODS:
@@ -1019,6 +1136,8 @@ class Humanizer:
         mouse.move = driven('mouse', raw_move, move)
         mouse.click = driven('mouse', raw_click, click)
         mouse.dblclick = driven('mouse', raw_dblclick, dblclick)
+        mouse.down = partial(humanizer.hold_button, mouse.down)
+        mouse.up = partial(humanizer.release_button, mouse.up)
         mouse.wheel = driven(
             'scroll',
             raw_wheel,
@@ -1045,15 +1164,21 @@ class Humanizer:
         original: Callable = getattr(owner, name)
 
         @wraps(original)
-        def method(selector: str, *args: Any, **kwargs: Any) -> Any:
+        def method(*args: Any, **kwargs: Any) -> Any:
             params: dict[str, Any] = dict(
-                inspect.signature(original).bind(selector, *args, **kwargs).arguments,
+                inspect.signature(original).bind(*args, **kwargs).arguments,
             )
-            params.pop('selector')
             strict: bool | None = params.pop('strict', None)
-            locator: Any = owner.locator(selector)
+            is_drag: bool = name == 'drag_and_drop'
+            locator: Any = owner.locator(params.pop('source' if is_drag else 'selector'))
+            if is_drag:
+                target: Any = owner.locator(params['target'])
+                params['target'] = target if strict else target.first
 
-            return getattr(locator if strict else locator.first, name)(**params)
+            return getattr(
+                locator if strict else locator.first,
+                'drag_to' if is_drag else name,
+            )(**params)
 
         return method
 
@@ -1085,12 +1210,19 @@ class Humanizer:
 
         setattr(locator_class, PAGE_ATTRIBUTE, True)
         for name in LOCATOR_METHODS:
-            original: Callable = getattr(locator_class, name)
+            original: Callable | None = getattr(locator_class, name, None)
+            # ElementHandle has no drag_to and press_sequentially.
+            if original is None:
+                continue
 
             def make(original: Callable, name: str) -> Callable:
                 @wraps(original)
                 def method(self: Any, *args: Any, **kwargs: Any) -> Any:
-                    humanizer: PageHumanizer | None = getattr(self.page, PAGE_ATTRIBUTE, None)
+                    humanizer: PageHumanizer | None = getattr(
+                        self._impl_obj._frame._page,
+                        PAGE_ATTRIBUTE,
+                        None,
+                    )
                     params: dict[str, Any] = dict(
                         inspect.signature(original).bind(self, *args, **kwargs).arguments,
                     )
@@ -1121,23 +1253,33 @@ class Humanizer:
         params: dict[str, Any],
     ) -> Flow | None:
         """
-        The flow of a wrapped Locator method, None when humanize drives none of its channels.
+        The flow of a wrapped Locator or ElementHandle method, None when humanize drives none of its
+        channels.
         """
-        target: Any = locator._impl_obj
+        inner: Any = locator._impl_obj
+        is_handle: bool = isinstance(locator, ElementHandle | SyncElementHandle)
+        target: Any = HandleTarget(inner) if is_handle else inner
+        call_name: str = f'{"ElementHandle" if is_handle else "Locator"}.{name}'
         timeout: float = params.get('timeout')
         if timeout is None:
-            timeout = target._frame._page._timeout_settings.timeout()
+            timeout = inner._frame._page._timeout_settings.timeout()
+        if name == 'set_checked':
+            name = 'check' if params['checked'] else 'uncheck'
+            params = {key: value for key, value in params.items() if key != 'checked'}
 
         def call_original() -> Any:
-            return getattr(target, name)(**_to_impl_params(params))
+            return getattr(inner, name)(**_to_impl_params(params))
 
-        mouse.down = partial(humanizer.hold_button, mouse.down)
-        mouse.up = partial(humanizer.release_button, mouse.up)
         if name in ('click', 'dblclick', 'hover', 'check', 'uncheck'):
             if not (humanizer.drives('mouse') or humanizer.drives('scroll')):
                 return None
 
             flow: Flow = humanizer.pointer_flow(target, name, params, timeout, call_original)
+        elif name == 'drag_to':
+            if not humanizer.drives('mouse'):
+                return None
+
+            flow = humanizer.drag_flow(target, params['target']._impl_obj, params, timeout)
         elif name == 'scroll_into_view_if_needed':
             if not humanizer.drives('scroll'):
                 return None
@@ -1151,7 +1293,7 @@ class Humanizer:
 
             flow = humanizer.keys_flow(target, kind, text, params, timeout, call_original)
 
-        return humanizer._timed(timeout, humanizer._named(name, flow))
+        return humanizer._timed(timeout, humanizer._named(call_name, flow))
 
 
 def _to_impl_params(params: dict[str, Any]) -> dict[str, Any]:

@@ -11,6 +11,7 @@ from patchright._impl._errors import (
     Error as PlaywrightError,
     TimeoutError as PlaywrightTimeoutError,
 )
+from patchright.async_api import ElementHandle, Page
 
 from antidetect.humanize import HumanizeOptions, Humanizer, PageHost, PageHumanizer, _to_impl_params
 from antidetect.keyboard import ProfileKeyboard
@@ -190,6 +191,86 @@ async def test_stuck_checkbox_is_playwright_error():
     humanizer.actions.click = lambda *_, **__: (yield events.pressed())
     with pytest.raises(PlaywrightError, match='did not change its state'):
         await humanizer.run(None, humanizer.pointer_flow(events.box, 'check', {}, 1000.0, AsyncMock()))
+
+
+async def test_drag_takes_a_path():
+    """
+    drag_to и page.drag_and_drop при humanize=True переставляли карточку прыжком: мышь оказывалась на месте без пути.
+    Кнопку отпускаем и тогда, когда цели нет.
+    """
+    myuri = pytest.importorskip('myuri')
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    steps = []
+
+    def click(target, **options):
+        steps.append((target, options['press'], options['force']))
+        if len(steps) > 1:
+            raise myuri.Missed('element is not visible')
+
+        yield from ()
+
+    humanizer.actions.click = click
+    flow = humanizer.drag_flow(events.card, events.column, params={}, timeout=1000.0)
+    with pytest.raises(PlaywrightTimeoutError, match='element is not visible'):
+        await humanizer.run(owner=None, flow=flow)
+    assert steps[:2] == [(events.card, False, False), (events.column, False, True)]
+    assert events.mouse.mock_calls == [call.down(button='left'), call.up(button='left')]
+
+
+async def test_drag_after_click_is_no_double_click(monkeypatch: pytest.MonkeyPatch):
+    """
+    drag_to сразу после клика по тому же месту ничего не тащил: ABS, как настоящая мышь, считает нажатие вторым в
+    двойном щелчке, и Chrome выделяет слово.
+    """
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.actions.click = lambda *_, **__: iter(())
+    waits = []
+    monkeypatch.setattr(PageHost, 'sleep', AsyncMock(side_effect=waits.append))
+    await humanizer.host.click(button='left', click_count=1, hold_ms=0.0)
+    await humanizer.run(owner=None, flow=humanizer.drag_flow(events.card, events.column, {}, 1000.0))
+    assert 500.0 < waits[0] <= 600.0
+
+
+@pytest.mark.parametrize(('checked', 'clicks'), [(True, 1), (False, 0)])
+async def test_set_checked_and_element_click(checked: bool, clicks: int):
+    """
+    set_checked и действия элемента из query_selector и wait_for_selector шли мимо humanize: мышь прыгала. Галочка
+    уже снята: второй раз её не нажимают.
+    """
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    pressed = []
+
+    def click(target, **_):
+        pressed.append(target)
+        events.box.is_checked.return_value = True
+        yield from ()
+
+    humanizer.actions.click = click
+    events.box.is_checked.return_value = False
+    box = ElementHandle(events.box)
+    flow = Humanizer._locator_flow(humanizer, box, 'set_checked', {'checked': checked, 'timeout': 1000.0})
+    await humanizer.run(owner=None, flow=flow)
+    assert [target.handle for target in pressed] == [events.box] * clicks
+
+
+@pytest.mark.parametrize('name', ['drag_and_drop', 'click'])
+def test_page_method_takes_names_and_places(name: str):
+    """page.drag_and_drop('#card', '#b') и те же слова с именами доходят до локатора первого элемента."""
+    page = Mock()
+    setattr(page, name, getattr(Page, name).__get__(page))
+    method = Humanizer._route_selector(page, name)
+    if name == 'click':
+        method(selector='#card', timeout=5.0)
+        page.locator.return_value.first.click.assert_called_once_with(timeout=5.0)
+        return
+
+    method('#card', '#b', timeout=5.0)
+    method(source='#card', target='#b', timeout=5.0)
+    first = page.locator.return_value.first
+    assert first.drag_to.mock_calls == [call(target=first, timeout=5.0)] * 2
 
 
 def make_plan(top: float, is_in_view: bool = False) -> dict:
