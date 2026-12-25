@@ -31,6 +31,8 @@ A copy of the driver of patchright without the traces of automation that pages c
 - a route leaves the cache on and the icon of a site alone. Without the cache Chrome adds
   'Pragma: no-cache' and 'Cache-Control: no-cache' to every request of the page, and the driver
   stopped the request for favicon.ico;
+- a click on a link that the site answers with 204 ends, and the page works on: the driver waited
+  for the next page in every later call, until the timeout;
 - go_back and go_forward end when Chrome takes the page from its back/forward cache: such a page
   has no load event, and the driver waited for it until the timeout. Chrome does not name the
   frames of that page again, so the driver asks for them. Its elements get new numbers in
@@ -288,6 +290,11 @@ PATCHES: tuple[DriverPatch, ...] = (
             'promises2.push(this._setDefaultFontFamilies(this._client));'
         ),
         new='',
+        count=1,
+    ),
+    DriverPatch(
+        old='if (response2?.status() === 204) {',
+        new='if (response2?.status() === 204 && !request2.request.isNavigationRequest()) {',
         count=1,
     ),
     DriverPatch(

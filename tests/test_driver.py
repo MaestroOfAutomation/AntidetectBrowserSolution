@@ -335,6 +335,30 @@ def test_covered_click_comes_in_order(bundle_text: str):
     ]
 
 
+@pytest.mark.parametrize(('is_navigation', 'expected'), [(True, 'failed'), (False, 'finished')])
+def test_link_without_content_ends(bundle_text: str, is_navigation: bool, expected: str):
+    """Сайт ответил на ссылку 204, страница осталась прежней: драйвер ждал новую, и вставал каждый следующий вызов."""
+    method = cut_driver(bundle_text, '_onLoadingFailed(sessionInfo, event) {', '_onWebSocketWillSendHandshakeRequest(event)')
+    answer = run_node(f"""
+        const heard = [];
+        const helper = {{ secondsToRoundishMillis: () => 0 }};
+        const manager = new (class {{ {method} }})();
+        const response = {{ status: () => 204, setTransferSize() {{}}, setEncodedBodySize() {{}}, _requestFinished() {{}} }};
+        const request = {{ isNavigationRequest: () => {json.dumps(is_navigation)}, _existingResponse: () => response }};
+        request._setFailureText = () => {{}};
+        Object.assign(manager, {{
+          _responseExtraInfoTracker: {{ loadingFailed() {{}} }},
+          _requestIdToRequest: new Map([['1', {{ request }}]]), _maybeUpdateRequestSession() {{}}, _deleteRequest() {{}},
+          _page: {{ frameManager: {{
+            requestFailed: () => heard.push('failed'), reportRequestFinished: () => heard.push('finished'),
+          }} }},
+        }});
+        manager._onLoadingFailed({{}}, {{ requestId: '1', errorText: 'net::ERR_ABORTED', canceled: true }});
+        console.log(JSON.stringify(heard));
+    """)
+    assert answer == [expected]
+
+
 def test_driver_sends_no_named_event(bundle_text: str):
     """Канарейка: в тексте, который уходит в страницу, нет события с именем Playwright, и в новом patchright тоже."""
     pattern = r"""new CustomEvent\(\\?["']__playwright"""
