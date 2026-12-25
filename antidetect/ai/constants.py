@@ -421,6 +421,10 @@ NO_PROXY_TEXT = (
     'Start with your own?'
 )
 
+SILENT_PROXY_TEXT = (
+    'The proxy of {name} does not work: {reason}. Check it or give the profile another one.'
+)
+
 RUN_FILES_DIR = 'files'
 UNSAFE_NAME_PATTERN: re.Pattern[str] = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
 RESERVED_NAME_PATTERN: re.Pattern[str] = re.compile(

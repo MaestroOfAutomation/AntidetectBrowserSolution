@@ -37,6 +37,7 @@ from antidetect.ai.constants import (
     RUN_FILE,
     RUN_FILES_DIR,
     SECRET_ANSWERS,
+    SILENT_PROXY_TEXT,
     SITE_PATTERN,
     SITES_FILE,
     START_ANSWERS,
@@ -85,6 +86,7 @@ from antidetect.ai.value_book import ValueBook
 from antidetect.ai.value_lists import ValueListError, ValueLists
 from antidetect.ai.value_maker import PasswordMaker, ValueMaker
 from antidetect.browser import ChromeSetup
+from antidetect.geo import GeoLookupError
 from antidetect.humanize import attach_humanize
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError
 from antidetect.manager import (
@@ -98,6 +100,7 @@ from antidetect.store import ProfileNotFoundError
 from antidetect.structures import (
     AiSource,
     BrowserKind,
+    ExitFailure,
     GeoInfo,
     Profile,
     Settings,
@@ -1194,6 +1197,25 @@ class AiService:
         if session.proxy_check and session.proxy_check.geo:
             self._keep_exit(run=run, geo=session.proxy_check.geo)
 
+    async def _check_proxy(self, run: AiRun, session: BrowserSession):
+        """
+        Raise when a proxy that was silent at the start of its browser is silent still.
+        """
+        if not session.proxy_check or session.proxy_check.is_ok:
+            return
+
+        try:
+            await self.manager.locator.get_exit_ip(session.plan.proxy)
+
+        except GeoLookupError as error:
+            # A proxy can refuse the sites that tell an IP and still open the site of the task.
+            if error.failure is ExitFailure.DEAD:
+                return
+
+            raise AiUnavailableError(
+                SILENT_PROXY_TEXT.format(name=run.profile_name, reason=error),
+            ) from error
+
     async def _check_exit(self, run: AiRun):
         """
         Ask the person before a run goes on with a new IP of its profile.
@@ -1290,6 +1312,7 @@ class AiService:
                 slot=slot,
             )
             self._describe_browser(run=run, session=session)
+            await self._check_proxy(run=run, session=session)
             book: ValueBook = ValueBook(
                 run.text_by_name,
                 secret_names=run.secret_names,
