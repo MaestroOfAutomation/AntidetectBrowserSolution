@@ -1,4 +1,5 @@
 import errno
+import re
 
 from antidetect.ai.structures import (
     AfterRun,
@@ -228,6 +229,11 @@ WEEK_DAYS_BY_PLAN: dict[str, tuple[int, ...]] = {
     'days': (0, 1, 2, 3, 4),
 }
 INTERVAL_MIN_BY_PLAN: dict[str, int] = {'minutes': 30, 'hours': 2 * 60}
+# '9', '18:30', '18.30', '1830', '9 pm', '6:30 p.m.'
+CLOCK_TIME_PATTERN: re.Pattern[str] = re.compile(
+    r'(?P<hour>\d{1,2})(?:[:.]?(?P<minute>\d{2}))?\s*(?:(?P<half>[ap])\.?m\.?)?',
+    re.IGNORECASE,
+)
 PLAN_TIMES_PROBLEM = 'Write 09:00 or 09:00, 18:30'
 PLAN_HOURS_PROBLEM = 'Write 09:00–21:00 or leave it empty'
 WHOLE_DAY_TEXT = '00:00–23:59'

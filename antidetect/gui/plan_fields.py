@@ -8,6 +8,7 @@ from nicegui.events import ValueChangeEventArguments
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import AiTask, StartPlan
 from antidetect.gui.constants import (
+    CLOCK_TIME_PATTERN,
     INTERVAL_MIN_BY_PLAN,
     PLAN_HOURS_PROBLEM,
     PLAN_TIMES_PROBLEM,
@@ -101,16 +102,31 @@ class PlanFields:
         self.show()
 
     @staticmethod
-    def _parse_times(text: str) -> list[time]:
+    def _parse_time(text: str) -> time:
         """
-        Parse the times of a day: '18.30, 9:00' -> [time(9, 0), time(18, 30)].
+        Parse a time of the day: '9 pm', '21', '21.00' and '2100' -> time(21, 0).
         """
-        times: set[time] = {
-            datetime.strptime(part.replace('.', ':'), '%H:%M').time()
-            for part in re.split(r'[\s,;]+', text.strip(' ,;'))
-        }
+        time_match: re.Match[str] | None = CLOCK_TIME_PATTERN.fullmatch(text.strip())
+        if not time_match:
+            raise ValueError(f'No time: {text}')
 
-        return sorted(times)
+        hour: int = int(time_match['hour'])
+        half: str = (time_match['half'] or '').lower()
+        if half and not 1 <= hour <= 12:
+            raise ValueError(f'No time: {text}')
+
+        if half:
+            hour = hour % 12 + (12 if half == 'p' else 0)
+
+        return time(hour, int(time_match['minute'] or 0))
+
+    def _parse_times(self, text: str) -> list[time]:
+        """
+        Parse the times of a day: '6:30 pm, 9:00' -> [time(9, 0), time(18, 30)].
+        """
+        parts: list[str] = re.split(r'\s*[,;]\s*|\s+(?=\d)', text.strip(' ,;'))
+
+        return sorted(set(map(self._parse_time, parts)))
 
     def _find_times_problem(self, text: str | None) -> str | None:
         """
@@ -126,15 +142,18 @@ class PlanFields:
 
     def _set_times(self, event: ValueChangeEventArguments):
         """
-        Remember the times, a half typed one changes nothing.
+        Remember the times, an unclear one changes nothing.
         """
         if not self._find_times_problem(event.value):
             self._change({'clock_times': self._parse_times(event.value)})
 
     def _show_times(self):
         """
-        Show the times that count once the person has typed them.
+        Show the times that count once the person has typed them, unclear ones stay as they are.
         """
+        if self.time_input.value and self.time_input.error:
+            return
+
         self.time_input.set_value(
             ', '.join(f'{clock_time:%H:%M}' for clock_time in self.task.plan.clock_times),
         )
@@ -147,18 +166,14 @@ class PlanFields:
             unit_min: int = 60 if self.choice == 'hours' else 1
             self._change({'interval_min': int(event.value) * unit_min})
 
-    @staticmethod
-    def _parse_hours(text: str) -> tuple[time, time]:
+    def _parse_hours(self, text: str) -> tuple[time, time]:
         """
-        Parse the hours of a day: '9:00-24:00' -> (time(9, 0), time(23, 59)), '' is all of it.
+        Parse the hours of a day: '9-24:00' -> (time(9, 0), time(23, 59)), '' is all of it.
         """
-        text = text.strip().replace('.', ':').replace('24:00', '23:59')
-        first_text, last_text = re.split(r'\s*[-–—]\s*', text or WHOLE_DAY_TEXT)
+        text = re.sub(r'24([:.]?00)?$', '23:59', text.strip())
+        first_text, last_text = re.split(r'[-–—]', text or WHOLE_DAY_TEXT)
 
-        return (
-            datetime.strptime(first_text, '%H:%M').time(),
-            datetime.strptime(last_text, '%H:%M').time(),
-        )
+        return self._parse_time(first_text), self._parse_time(last_text)
 
     def _find_hours_problem(self, text: str | None) -> str | None:
         """
@@ -174,7 +189,7 @@ class PlanFields:
 
     def _set_hours(self, event: ValueChangeEventArguments):
         """
-        Remember the hours of a day for the starts, half typed ones change nothing.
+        Remember the hours of a day for the starts, unclear ones change nothing.
         """
         if self._find_hours_problem(event.value):
             return
@@ -184,8 +199,11 @@ class PlanFields:
 
     def _show_hours(self):
         """
-        Show the hours that count once the person has typed them.
+        Show the hours that count once the person has typed them, unclear ones stay as they are.
         """
+        if self.hours_input.error:
+            return
+
         plan: StartPlan = self.task.plan
         text: str = f'{plan.first_time:%H:%M}–{plan.last_time:%H:%M}'
         self.hours_input.set_value('' if text == WHOLE_DAY_TEXT else text)

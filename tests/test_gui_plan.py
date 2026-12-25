@@ -176,7 +176,7 @@ async def test_saved_plan_opens_again(state: GuiState, plan: StartPlan, choice: 
         assert page.form.task.plan == plan
 
 
-@pytest.mark.parametrize('text', ['9', '9-21', '09:00', '09:00–25:00', '09:00–12:00–21:00', 'at night'])
+@pytest.mark.parametrize('text', ['9', '9-', '09:00', '09:00–25:00', '09:00–12:00–21:00', 'at night'])
 async def test_wrong_hours_change_nothing(state: GuiState, text: str):
     """Недописанные или неверные часы названы, а расписание остаётся прежним."""
     task = save_task(state, plan=StartPlan(week_days=[0], interval_min=30, first_time=time(8), last_time=time(20)))
@@ -203,9 +203,67 @@ async def test_empty_hours_are_whole_day(state: GuiState):
         assert page.form.task.plan == StartPlan(week_days=[0], interval_min=30)
 
 
-@pytest.mark.parametrize('text', ['', '9', '25:00', 'at noon', '09:00, 7'])
+@pytest.mark.parametrize(('text', 'times'), [
+    ('9', '09:00'),
+    ('21', '21:00'),
+    ('9 pm', '21:00'),
+    ('9:00 PM', '21:00'),
+    ('12am, 12 p.m.', '00:00, 12:00'),
+    ('2130', '21:30'),
+    ('09:00 7', '07:00, 09:00'),
+])
+async def test_time_is_typed_in_any_way(state: GuiState, text: str, times: str):
+    """«9 pm» и «21» это девять вечера, а не прежние 09:00."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(save_task(state, plan=StartPlan(week_days=[0], clock_times=[time(7)])))
+            plan = page.form.plan
+            plan.time_input.set_value(text)
+            assert plan.time_input.error is None
+            plan._show_times()
+        assert plan.time_input.value == times
+
+
+@pytest.mark.parametrize(('text', 'hours'), [
+    ('9-21', '09:00–21:00'),
+    ('9am – 9:30pm', '09:00–21:30'),
+    ('10-24', '10:00–23:59'),
+])
+async def test_hours_are_typed_in_any_way(state: GuiState, text: str, hours: str):
+    """Часы дня пишут как удобно, поле показывает, что понято."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(save_task(state, plan=StartPlan(week_days=[0], interval_min=30)))
+            plan = page.form.plan
+            plan.hours_input.set_value(text)
+            plan._show_hours()
+        assert plan.hours_input.value == hours
+
+
+@pytest.mark.parametrize('text', ['25:00', 'at noon', '13 pm', '09:00, 90'])
+async def test_wrong_time_stays_in_field(state: GuiState, text: str):
+    """Непонятное время остаётся в поле вместе с ошибкой: прежнее на его месте выглядит принятым."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(save_task(state, plan=StartPlan(week_days=[0], clock_times=[time(7)])))
+            plan = page.form.plan
+            plan.time_input.set_value(text)
+            plan._show_times()
+            plan.hours_input.set_value(text)
+            plan._show_hours()
+        assert (plan.time_input.value, plan.time_input.error) == (text, PLAN_TIMES_PROBLEM)
+        assert (plan.hours_input.value, plan.hours_input.error) == (text, PLAN_HOURS_PROBLEM)
+
+
+@pytest.mark.parametrize('text', ['', '25:00', 'at noon', '09:00, 90'])
 async def test_wrong_time_changes_nothing(state: GuiState, text: str):
-    """Недописанное или неверное время названо, а расписание остаётся прежним."""
+    """Неверное время названо, а расписание остаётся прежним."""
     task = save_task(state, plan=StartPlan(week_days=[0], clock_times=[time(7)]))
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
