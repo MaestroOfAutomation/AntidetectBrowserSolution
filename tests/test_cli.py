@@ -51,7 +51,7 @@ Cli().run(['--data', sys.argv[1], 'start', 'Shop'])
 def run_cli(monkeypatch: pytest.MonkeyPatch, data_path: Path, *argv: str, stdin: str = '') -> str:
     """Запускает команду CLI с отдельной папкой данных и возвращает её вывод."""
     output = io.StringIO()
-    monkeypatch.setattr('sys.stdin', io.StringIO(stdin))
+    monkeypatch.setattr('sys.stdin', io.TextIOWrapper(io.BytesIO(stdin.encode()), encoding='utf-8'))
     monkeypatch.setattr('sys.stdout', output)
     Cli().run(['--data', str(data_path), *argv])
 
