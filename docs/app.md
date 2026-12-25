@@ -741,7 +741,8 @@ file has your passwords and keys in plain text: delete it after the import.
 - What was there before is in `backups/before-import-….json` of the data folder, and you can import it too.
 
 This file has no logins of your profiles. To move one, make a profile on the other computer, give it the same proxy and
-bring the cookies over with **Cookies…** in the menu of both profiles, see [move cookies](#move-cookies).
+bring the cookies over with **Cookies…** in the menu of both profiles. Some sites ask to log in again all the same, see
+[move cookies](#move-cookies).
 
 ## Command line
 
