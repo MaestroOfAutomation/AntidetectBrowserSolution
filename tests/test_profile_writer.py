@@ -85,7 +85,7 @@ def test_bad_name_refused(writer: ProfileWriter, name: str):
 ])
 def test_bad_proxy_names_reason(writer: ProfileWriter, proxy: str, text: str):
     """Ответ называет, что не так с адресом, а не только верные формы."""
-    with pytest.raises(ProxyFormatError, match=re.escape(f'This is not a proxy: {text}')):
+    with pytest.raises(ProxyFormatError, match=re.escape(text)):
         writer.create_profile(name='shop', fields=ProfileFields(proxy=proxy))
 
 

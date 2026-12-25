@@ -209,9 +209,7 @@ class ProfileWriter:
             pasted: PastedProxy = self.store.parser.parse_line(text)
 
         except ProxyFormatError as error:
-            raise ProxyFormatError(
-                f'This is not a proxy: {error}. {PROXY_FORMATS_HINT}',
-            ) from error
+            raise ProxyFormatError(f'{error}. {PROXY_FORMATS_HINT}') from error
 
         if pasted.proxy.password == '***':
             raise ProxyFormatError(HIDDEN_PASSWORD_TEXT)
