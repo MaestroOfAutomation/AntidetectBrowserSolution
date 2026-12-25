@@ -1348,6 +1348,14 @@ class AiService:
             if run.source_by_name.get(name, ValueSource()).kind is ValueKind.OWN
         }
 
+    def _give_back_values(self, run: AiRun):
+        """
+        Return what a run without steps has taken: its lines go back to their lists.
+        """
+        self._forget_unused_values(run)
+        self.profile_maker.rename(run)
+        self.put_lines_back(run)
+
     def _fail(self, run: AiRun, status: RunStatus, text: str):
         """
         Write why a run has ended without a result.
@@ -1368,9 +1376,7 @@ class AiService:
 
         # A run that was stopped in the queue is no failure.
         run.verdict = None if status is RunStatus.STOPPED else Verdict.FAILED
-        self._forget_unused_values(run)
-        self.profile_maker.rename(run)
-        self.put_lines_back(run)
+        self._give_back_values(run)
 
     def _write_stop(self, run: AiRun):
         """
@@ -1911,7 +1917,10 @@ class AiService:
         """
         for run in runs:
             run.is_broken_off = False
-            self._save_run(run)
+            if run.has_steps:
+                self._save_run(run)
+            else:
+                self._give_back_values(run)
 
     async def stop(self, run: AiRun):
         """
