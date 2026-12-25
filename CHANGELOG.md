@@ -5,62 +5,61 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+**This version comes with ABS 160, built on Chrome 160.** The app downloads it by itself, and what this section says
+about profiles needs it. The profiles that you have keep the fonts and the canvas by which sites know them. **New
+profiles** below are the ones that you make from now on and those that get **New fingerprint…**.
+
 ### Added
 
-- **ABS opens sites over HTTP/3 through a SOCKS5 proxy that carries UDP**, as Chrome does at home, and WebTransport
-  works there. Behind a proxy every site came over HTTP/2. At each start the app compares the exit IP of the UDP with
-  the one of the TCP: when they differ or the UDP does not answer in 2 seconds, sites get HTTP/2 as before, and so do
-  profiles with **Keep one IP**. Behind any other proxy `new WebTransport()` fails after 4 seconds, as in a network
-  that blocks UDP. It failed at once. It needs ABS 160.
+- **HTTP/3 through a SOCKS5 proxy that carries UDP.** ABS opens sites over it as Chrome does at home, and WebTransport
+  works there. Behind a proxy every site came over HTTP/2. The app checks at each start that the UDP leaves from the
+  same IP as the pages. When it does not, and with **Keep one IP**, sites stay on HTTP/2.
 
 ### Changed
 
-- **A new Windows profile of ABS on a Mac has the fonts of Windows**, as one in Docker does: Segoe UI, Calibri and Consolas
-  with their Cyrillic and Greek letters, and for a character that a font lacks the next font that Windows takes. More than
-  half of the characters were as wide as on macOS. It needs ABS 160.
-- **The letters of a new Windows profile of ABS on Linux and in Docker are as wide as on Windows to the last digit**, also
-  Cambria, SimSun and MS Gothic in the small sizes that Windows rounds to whole pixels. It needs ABS 160.
-- On a Windows PC the canvas of a new Windows profile has the colors of the processor that the profile names, to the last
-  step. It had those of the processor of the PC. It needs ABS 160.
-- **Raw video frames of a new profile are the ones of its graphics card.** A page that reads the frames of a canvas, of a
-  video or of a call gets their byte order, colors and size in memory as from Chrome on the computer of the profile. A
-  Windows profile on a Mac had those of the Mac, and a server without a graphics card its own. It needs ABS 160.
-- **Calls of a new Windows profile offer the video codecs of its card on its version of Windows**, in the order of Chrome.
-  A card of NVIDIA with Windows 10 had levels of H.264 and H.265 that Chrome has since Windows 11 24H2 only. It needs
-  ABS 160.
-- The microphone of a new profile takes the settings that Chrome takes on the system of the profile. It needs ABS 160.
-- A new macOS profile in Canada, Rwanda and Sint Maarten speaks `en-US`, as Chrome on a Mac in the English of these
-  countries. It spoke `en-GB`, as on Windows. It needs ABS 160.
-- A new Windows or macOS profile of ABS on a server says that it has Bluetooth, as most computers do. Pages got `false`
-  from `navigator.bluetooth.getAvailability()`. It needs ABS 160.
+- **New Windows profiles have the letters of Windows, also on a Mac**: Segoe UI, Calibri, Consolas and the rest, with
+  Cyrillic and Greek, and for a letter that a font lacks the next font that Windows takes. On a Mac nine characters of ten
+  are as wide as on Windows now, it was four of ten. On Linux and in Docker the widths are right to the last digit, also
+  in small sizes, which Windows rounds to whole pixels for Cambria, SimSun and MS Gothic.
+- **Video of new profiles looks as from the graphics card that they name.** A page that reads single frames of a canvas,
+  a video or a call gets the byte order, the colors and the size in memory of that card. It got those of your Mac, or
+  those of a server without a card.
+- New Windows profiles offer in calls the video codecs that their card has on their version of Windows. One with a card
+  of NVIDIA and Windows 10 offered more than Chrome has there.
+- The microphone of new profiles has the settings that Chrome has on their system. Windows and Linux profiles on a Mac
+  answered as a Mac.
+- New profiles on a Mac take the voices, the default fonts and the encoding of pages that name none from the language of
+  the profile. A page could read the language of your Mac in them.
+- On a Windows PC the canvas of a new Windows profile has the colors of the processor that the profile names. It had
+  those of your own processor, by one step in some colors.
+- New Windows and macOS profiles on a server have Bluetooth, as most computers do. Pages got `false` from
+  `navigator.bluetooth.getAvailability()`.
+- New macOS profiles away from a Mac have the camera, the microphone, the speakers and the keyboard of one, and read
+  barcodes. On a server a page saw no devices at all, which no MacBook says.
+- New Linux profiles have the panel of Linux Mint at the bottom of the screen, 40 pixels. The whole screen was free, as
+  on a server.
+- New macOS profiles in Canada, Rwanda and Sint Maarten speak `en-US`, as Chrome on a Mac does there. They spoke
+  `en-GB`.
 
 ### Fixed
 
-- A page that names `Segoe UI Emoji` among its fonts, as many sites do, shows a new Windows profile colored emoji in
-  Docker and on a Linux server too. A part of them was black there. It needs ABS 160.
-- `page.pdf()` of a page with a dozen fonts takes a Windows profile in Docker and on a Linux server no longer gigabytes
-  of memory. It needs ABS 160.
-- A page that asked for the camera in frames and removed them could hang ABS without a window for good. It needs ABS 160.
-- On Windows a turn of the wheel by AI automation could go to the list that it had scrolled just before.
-- With `humanize=True` and in AI automation a click on a button or a link of 12-20 pixels at an edge of the window, such
-  as one in a thin bar at the top, failed with "element is outside of the viewport or covered". When the button stays in
-  place as the page scrolls, the page also moved away.
-- WebGL of ABS holds a page to every limit that it names for the graphics card of the profile. In Docker a shader with
-  four times as many uniforms compiled, and the constants of GLSL named the real numbers of the computer. It needs ABS
-  160.
-- On a server without a graphics card a page got one picture from a canvas in a worker and another one from its
-  `<canvas>` on the page. It needs ABS 160.
-- A click that calls `navigator.share()` closed the tab of a Windows or macOS profile in Docker and on a Linux server. The
-  page gets the answer of the system of the profile now. It needs ABS 160.
-- A new macOS profile of ABS on Linux or Windows reads barcodes with the list of formats that Chrome has on a Mac, and
-  its page sees the keys of a Mac keyboard: `navigator.keyboard.getLayoutMap()` named those of a PC. It needs ABS 160.
-- A page that asks a new profile for a camera which the profile does not have gets its answer at once. On a server it
-  took up to 6 seconds. It needs ABS 160.
-- The whole screen of a Linux profile was free, as on a server. A new one has the panel of Linux Mint at the bottom, 40
-  pixels. It needs ABS 160.
-- A new macOS profile of ABS on Linux, in Docker and on a Windows PC names the camera, the microphone and the speakers of
-  its Mac. On a server `navigator.mediaDevices.enumerateDevices()` was empty, which no MacBook says. It needs ABS
-  160.
+- **A "Share" button no longer closes the tab** of a Windows or macOS profile in Docker and on a Linux server. A click
+  that calls `navigator.share()` did.
+- **A page with many fonts prints.** In Docker and on a Linux server `page.pdf()` of a Windows profile took over 3 GB of
+  memory for a dozen fonts, and a small server closed the browser.
+- A page that asks for the camera in frames and removes them no longer hangs ABS without a window.
+- With `humanize=True` and in AI automation a click on a small button or link at the very edge of the window, such as one
+  in a thin bar at the top, reaches it. It failed with "element is outside of the viewport or covered", and for a button
+  that stays in place the page scrolled away.
+- New Windows profiles in Docker and on a Linux server show colored emoji on pages that name `Segoe UI Emoji`, as many
+  do. A part of them was black.
+- WebGL keeps to every limit that the card of the profile names. In Docker a shader four times over the limit still
+  compiled, and shaders read the limits of the real computer.
+- On a server without a graphics card a page got two pictures of one canvas: one in a worker and another one from the
+  `<canvas>` on the page.
+- In a call `getStats()` of Windows and Linux profiles on a Mac no longer names `VideoToolbox`, the encoder of a Mac.
+- A page that asks a new profile for a camera which it does not have gets its answer at once. On a server it took up to
+  6 seconds.
 
 ## [5.2.1] - 2026-12-25
 

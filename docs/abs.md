@@ -141,7 +141,7 @@ The menu of a profile has **New fingerprint…** and **Reset browser data…** t
 
 An update of ABS keeps the canvas of a profile and the widths of its letters, by which sites know it. **New fingerprint**
 brings those of the newest build. A script with a `seed` and no saved profile has them at once,
-`fingerprint_config={'revision': 1}` keeps the old ones and `2` those of the app 5.1.
+`fingerprint_config={'revision': 1}` keeps the old ones and `2` those of ABS 159.0.8154.113-6.
 
 On the OS of your computer:
 
@@ -392,8 +392,8 @@ Google Chrome with this app still makes sense: on the device of your computer it
 - Another OS than yours also shows to some sites in the TCP/IP of the connection. Behind a proxy, sites
   see the TCP/IP of the proxy server.
 - macOS draws the text of a Windows profile, so its canvas picture is not the one of a Windows PC. The box of a letter
-  in `measureText()` can differ by one to three pixels, and rare characters, such as ★ in Arial, have other widths. The
-  noise makes the picture another one in each profile.
+  in `measureText()` can differ by one to three pixels, and one rare character in ten has another width. In a profile
+  made before ABS 160 there are more of them, such as ★ in Arial. The noise makes the picture another one in each profile.
 - A Windows or Linux profile still runs on the processor of your Mac: a function can call itself 12 to 25 % fewer times
   than in Chrome on a PC. In a profile made before the app 5.1 a few colors of a canvas differ by one step.
 - Bot protections judge the IP address as well as the browser: ABS does not repair a bad proxy.
