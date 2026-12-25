@@ -1532,7 +1532,6 @@ class AiService:
         run.status = RunStatus.WAITING
         run.is_opening = False
         run.is_broken_off = False
-        self._save_run(run)
         job: asyncio.Task[None] = asyncio.create_task(
             self._run_job(
                 run=run,
@@ -1542,6 +1541,8 @@ class AiService:
             ),
         )
         self.job_by_run_id[run.run_id] = job
+        # Trap: a full disk raises here, and a run without its job would wait for ever.
+        self._save_run(run)
 
         return job
 

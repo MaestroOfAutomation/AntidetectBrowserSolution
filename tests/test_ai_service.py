@@ -1,6 +1,6 @@
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -31,8 +31,8 @@ def service(tmp_path) -> AiService:
 def end_run(service: AiService, number: int, **changes) -> tuple[AiRun, RunSlot]:
     """Неудачный прогон, у которого ещё открыт свой браузер, и его место в очереди."""
     entries = [RunEntry(kind=EntryKind.PERSON, text='Log in'), RunEntry(kind=EntryKind.STEP, text='click')]
-    fields = {'run_id': f'r{number}', 'profile_id': f'p{number}', 'profile_name': f'ann {number}', 'verdict': Verdict.FAILED}
-    run = AiRun(task_id='t1', model='m', status=RunStatus.DONE, entries=entries, **(fields | changes))
+    fields = {'run_id': f'r{number}', 'profile_id': f'p{number}', 'profile_name': f'ann {number}', 'verdict': Verdict.FAILED, 'status': RunStatus.DONE}
+    run = AiRun(task_id='t1', model='m', entries=entries, **(fields | changes))
     service._save_run(run)
     session = SimpleNamespace(run_id=run.run_id, list_tabs=list, plan=SimpleNamespace(headless=run.is_headless))
     service.manager.determine_state(run.profile_id).session = session
@@ -57,3 +57,38 @@ async def test_failed_runs_leave_few_windows(service, monkeypatch, changes: dict
         await service._end_job(run=run, slot=slot)
     assert len(closed_ids) == closed_count
     assert (run.entries[-1].text == MANY_WINDOWS_TEXT) is has_note
+
+
+async def test_second_click_on_delete(service: AiService):
+    """Двойной щелчок и вторая вкладка: удалить удалённое не ошибка."""
+    run, _ = end_run(service, number=1)
+    await asyncio.gather(service.delete_run(run), service.delete_run(run))
+    assert service.run_by_id == {}
+    await asyncio.gather(service.delete_task('t1'), service.delete_task('t1'))
+    assert service.task_by_id == {}
+
+
+@pytest.mark.parametrize(('has_steps', 'lines'), [(False, ['ann', 'bob']), (True, ['bob'])])
+def test_killed_run_returns_its_line(service: AiService, has_steps: bool, lines: list[str]):
+    """Приложение убили, человек нажал «Leave as is»: почта прогона, который ничего не сделал, снова в списке, а введённая на сайте нет."""
+    service.lists.save('emails', ['bob'])
+    run, _ = end_run(service, number=1, status=RunStatus.RUNNING, line_by_list={'emails': 'ann'}, text_by_name={'email': 'ann'})
+    if not has_steps:
+        del run.entries[1:]
+        service._save_run(run)
+    after = AiService(ProfileManager(service.manager.store.data_path))
+    broken_runs = after.list_broken_off()
+    assert len(broken_runs) == 1
+    after.leave(broken_runs)
+    assert (after.lists.read('emails'), after.list_broken_off()) == (lines, [])
+
+
+async def test_full_disk_leaves_no_waiting_run(service: AiService, monkeypatch: pytest.MonkeyPatch):
+    """Диск кончился, пока прогон записывался: он не ждёт своей очереди вечно."""
+    run, _ = end_run(service, number=1)
+    monkeypatch.setattr(service.manager.store, 'write_atomic', Mock(side_effect=OSError('No space left on device')))
+    with pytest.raises(OSError, match='No space'):
+        service._start_job(run=run, limit=1, is_continued=False, start_delay_s=0.0)
+    await asyncio.wait([service.job_by_run_id[run.run_id]])
+    assert not service.is_busy(run)
+    assert service.queue.slots[1:] == []
