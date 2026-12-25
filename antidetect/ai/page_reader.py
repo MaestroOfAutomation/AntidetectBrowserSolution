@@ -24,6 +24,7 @@ from antidetect.ai.constants import (
     ERROR_CODE_PATTERN,
     ERROR_PAGE_URL,
     FIELD_NOTE_JS,
+    FORM_BY_PICKER,
     FIELD_ROLES,
     FORM_ROLES,
     NAME_LENGTH,
@@ -411,6 +412,7 @@ class PageReader:
         try:
             note: str = await page.locator(element.selector).evaluate(
                 FIELD_NOTE_JS,
+                FORM_BY_PICKER,
                 timeout=self.note_timeout_ms,
             )
 

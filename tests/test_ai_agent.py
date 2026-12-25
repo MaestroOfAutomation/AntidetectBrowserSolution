@@ -611,6 +611,24 @@ async def test_short_address_is_completed(text: str, url: str):
     assert field.given == [url]
 
 
+@pytest.mark.parametrize(('kind', 'text', 'typed'), [
+    ('date', '1990-03-14', '1990-03-14'),
+    ('date', '14 March 1990', None),
+    ('datetime-local', '2027-02-01 10:30', '2027-02-01T10:30'),
+    ('time', '9:30 PM', None),
+])
+async def test_date_field_names_its_form(kind: str, text: str, typed: str | None):
+    """Поле даты Chrome берёт только 1990-03-14: модель узнаёт вид, а не «Malformed value»."""
+    field = StubField(url='https://shop.example/', kind=kind)
+    form = r'nothing is typed: this field takes it as (1990-03-14|21:30) only'
+    with contextlib.nullcontext() if typed else pytest.raises(ActionError, match=form):
+        await make_field_actions(field, answers=[], trusted_hosts=[], task_text=text).run(
+            action=AgentAction(do='type', on=1, text=text),
+            view=LOGIN_VIEW,
+        )
+    assert field.given == ([typed] if typed else [])
+
+
 async def test_site_window_during_question():
     """Сайт показал alert, пока человек отвечает: прогон ждёт его слов, а не идёт дальше с невыполненным действием."""
     reader = StubReader([HOME_VIEW])

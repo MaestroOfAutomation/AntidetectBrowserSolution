@@ -259,11 +259,20 @@ FIELD_TRAITS_JS = """e => [
     || /^(q|s|query|search.*|keywords?)$/i.test(e.name || ''),
   ),
 ]"""
+# Chrome takes a date only so, whatever its field shows to a person: '14.03.1990', '9:30 PM'.
+FORM_BY_PICKER: dict[str, str] = {
+    'date': '1990-03-14',
+    'datetime-local': '1990-03-14T21:30',
+    'month': '1990-03',
+    'time': '21:30',
+    'week': '1990-W11',
+}
 # A site can refuse a text with a red frame only, the aria snapshot has no word of it.
-FIELD_NOTE_JS = """e => {
+FIELD_NOTE_JS = """(e, forms) => {
   if (e.matches(':user-invalid')) return `REFUSED: ${e.validationMessage} ${e.title}`.trim();
   if (e.type === 'range') return `at ${e.value} of ${e.min || 0} to ${e.max || 100}, type a number`;
-  return e.readOnly ? 'cannot be typed into, click it' : '';
+  if (e.readOnly) return 'cannot be typed into, click it';
+  return forms[e.type] ? `type it as ${forms[e.type]}` : '';
 }"""
 # The aria snapshot leaves out what a chat holds before it is sent: '<div role="textbox">Hi</div>'.
 EDITOR_TEXT_JS = 'e => e.isContentEditable ? e.innerText : null'
@@ -508,6 +517,7 @@ WORDS_BY_ERROR_CODE: dict[str, str] = {
 WORDS_BY_BROWSER_ERROR: dict[str, str] = {
     r'Cannot navigate to invalid URL': 'this is no address',
     r'\w+\.go\w+: Timeout': 'the site does not answer',
+    r'Malformed value': 'the field takes it in another form only',
     r'is not enabled': 'it is switched off, the page may wait for something else first',
     r'intercepts pointer events|not at the point|or covered': (
         'a window, a banner or another part of the page lies over it'

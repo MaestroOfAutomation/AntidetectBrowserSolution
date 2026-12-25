@@ -27,6 +27,7 @@ from antidetect.ai.constants import (
     FIELD_STATE_JS,
     FIELD_TRAITS_JS,
     FILE_ANSWERS,
+    FORM_BY_PICKER,
     KEY_BY_WORD,
     LINE_ROLES,
     NEXT_CELLS,
@@ -632,6 +633,17 @@ class ActionRunner:
         """
         Return a text as its field takes it, a phone without signs where they have no place.
         """
+        form: str | None = FORM_BY_PICKER.get(traits.kind)
+        if form:
+            text = text.strip()
+            if traits.kind == 'datetime-local':
+                text = text.replace(' ', 'T', 1)
+            pattern: str = re.sub(r'\d', r'\\d', form)
+            if not re.fullmatch(rf'{pattern}(:\d\d)?', text):
+                raise ActionError(f'nothing is typed: this field takes it as {form} only')
+
+            return text
+
         has_room: bool = traits.max_length < 0 or len(text) <= traits.max_length
         if TypingCheck.is_phone(text) and (traits.kind == 'number' or not has_room):
             text = re.sub(r'\D', '', text)

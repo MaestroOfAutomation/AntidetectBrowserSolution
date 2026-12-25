@@ -63,7 +63,7 @@ class FormTab:
 
     def locator(self, selector: str) -> SimpleNamespace:
         """Поле по его метке в снимке."""
-        async def evaluate(script: str, timeout: float) -> str | None:
+        async def evaluate(script: str, forms: dict | None = None, timeout: float = 0.0) -> str | None:
             if script == EDITOR_TEXT_JS:
                 return None
 
