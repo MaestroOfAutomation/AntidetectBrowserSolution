@@ -59,7 +59,7 @@ async def test_refusing_proxy_named_in_error():
     proxy = Proxy(scheme='http', host='127.0.0.1', port=port, username='bob', password='wrong')
     with pytest.raises(GeoLookupError) as failure:
         await GeoLocator().get_geo(proxy)
-    assert str(failure.value) == 'wrong username or password: 407 Proxy Authentication Required'
+    assert str(failure.value) == 'wrong login or password: 407 Proxy Authentication Required'
     upstream.close()
 
 
@@ -75,7 +75,7 @@ async def test_refusal_logs_no_password():
     logger.disable('antidetect')
     upstream.close()
     assert not check.is_ok
-    assert 'wrong username or password: 407' in ''.join(lines)
+    assert 'wrong login or password: 407' in ''.join(lines)
     assert 'Secret123' not in ''.join(lines)
     assert base64.b64encode(b'bob:Secret123').decode() not in ''.join(lines)
 
@@ -86,7 +86,7 @@ async def test_socks5_refusal_named_in_error():
     proxy = Proxy(scheme='socks5', host='127.0.0.1', port=port, username='bob', password='wrong')
     with pytest.raises(GeoLookupError) as failure:
         await GeoLocator().get_geo(proxy)
-    assert str(failure.value) == 'wrong username or password'
+    assert str(failure.value) == 'wrong login or password'
     upstream.close()
 
 
@@ -126,7 +126,7 @@ async def test_login_forgotten_in_address(scheme: str):
     proxy = Proxy(scheme=scheme, host='127.0.0.1', port=server.sockets[0].getsockname()[1])
     check = await GeoLocator().check_proxy(proxy)
     server.close()
-    assert check.error.startswith('it needs a username and password')
+    assert check.error.startswith('it needs a login and password')
     assert check.failure is ExitFailure.BAD_LOGIN
 
 
@@ -156,8 +156,8 @@ async def test_unusual_login_reaches_proxy(
 
 
 @pytest.mark.parametrize(('scheme', 'answer', 'reason'), [
-    ('http', b'\x05\xff', 'this is a SOCKS5 proxy, write socks5:// before its address'),
-    ('socks5', b'HTTP/1.1 407 No\r\n\r\n', 'this is an HTTP proxy, write http:// before its address'),
+    ('http', b'\x05\xff', 'write socks5:// before the address, this is a SOCKS5 proxy'),
+    ('socks5', b'HTTP/1.1 407 No\r\n\r\n', 'write http:// before the address, this is an HTTP proxy'),
     ('http', b'SSH-2.0-OpenSSH\r\n', 'connection broke'),
 ])
 async def test_wrong_scheme_named_in_error(scheme: str, answer: bytes, reason: str):

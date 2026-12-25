@@ -952,5 +952,9 @@ class RowGenerator:
         }
         if row['checking']:
             row |= {'location_text': 'Checking…', 'location_class': 'muted'}
+        elif entry.check and not entry.check.is_ok:
+            # The column 'Last check' says 'Failed' already, the reason needs the room.
+            reason: str = self.formatter.proxy_error(entry.check.error)
+            row['location_text'] = reason[0].upper() + reason[1:]
 
         return row

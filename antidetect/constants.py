@@ -464,8 +464,8 @@ GEO_FAILURE_BY_ERROR: dict[type[Exception], str] = {
     AttributeError: 'unexpected answer',
 }
 
-WRONG_LOGIN_TEXT = 'wrong username or password'
-LOGIN_NEEDED_TEXT = 'it needs a username and password'
+WRONG_LOGIN_TEXT = 'wrong login or password'
+LOGIN_NEEDED_TEXT = 'it needs a login and password'
 # A SOCKS5 proxy closes the connection of an HTTP client, 'connection broke'. An HTTP proxy waits
 # for the rest of a SOCKS5 greeting, 'the proxy does not answer'.
 SCHEME_PROBE_BY_SCHEME: dict[str, SchemeProbe] = {
@@ -473,13 +473,13 @@ SCHEME_PROBE_BY_SCHEME: dict[str, SchemeProbe] = {
         failures=frozenset({ExitFailure.DEAD}),
         greeting=b'\x05\x02\x00\x02',
         answer_start=b'\x05',
-        reason='this is a SOCKS5 proxy, write socks5:// before its address',
+        reason='write socks5:// before the address, this is a SOCKS5 proxy',
     ),
     'socks5': SchemeProbe(
         failures=frozenset({ExitFailure.DEAD, ExitFailure.DOWN}),
         greeting=b'CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n',
         answer_start=b'HTTP/',
-        reason='this is an HTTP proxy, write http:// before its address',
+        reason='write http:// before the address, this is an HTTP proxy',
     ),
 }
 
