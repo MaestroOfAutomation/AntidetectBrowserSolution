@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -506,6 +507,43 @@ async def test_second_program_waits_for_install(
     monkeypatch.setattr(installation, '_fetch_archive', fake_fetch)
     build = await installation.install_release(release=release, chrome_path=None)
     assert second.find_newest_build() == build
+
+
+async def test_stopped_unpacking_keeps_folder_to_its_end(
+    installation: AbsInstallation,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Загрузку остановили, когда abs уже распаковывалась, и сразу начали снова: раньше обе портили одну папку, и не ставилась ни одна."""
+    release = make_abs_release(VERSION)
+    archive_path = make_archive(tmp_path)
+    is_unpacking = threading.Event()
+    can_go_on = threading.Event()
+    extract = AbsInstallation._extract
+
+    async def fake_fetch(release: AbsRelease, part_path: Path) -> str:
+        shutil.copyfile(archive_path, part_path)
+        return release.sha256
+
+    def slow_extract(archive_path: Path, partial_path: Path):
+        is_unpacking.set()
+        can_go_on.wait(timeout=10)
+        extract(archive_path=archive_path, partial_path=partial_path)
+
+    monkeypatch.setattr(installation, '_fetch_archive', fake_fetch)
+    monkeypatch.setattr(AbsInstallation, '_extract', staticmethod(slow_extract))
+    download = asyncio.create_task(installation.install_release(release=release, chrome_path=None))
+    await asyncio.to_thread(is_unpacking.wait, 10)
+    for _ in range(2):
+        download.cancel()
+        await asyncio.sleep(0)
+        with pytest.raises(AbsInstallError, match='Another program installs ABS now'):
+            await installation.install_release(release=release, chrome_path=None)
+    can_go_on.set()
+    with pytest.raises(asyncio.CancelledError):
+        await download
+    assert installation.find_newest_build().version == VERSION
+    assert list_names(installation.path) == ['.downloads', VERSION]
 
 
 async def test_download_needs_free_space(installation: AbsInstallation, monkeypatch: pytest.MonkeyPatch):

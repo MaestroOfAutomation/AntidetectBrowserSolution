@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
-from collections.abc import Iterator
+from collections.abc import Coroutine, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
@@ -710,6 +710,27 @@ class AbsInstallation:
                 chrome_path=chrome_path,
             )
 
+    @staticmethod
+    async def _finish(unpacking: Coroutine[None, None, AbsBuild]) -> AbsBuild:
+        """
+        Wait for the end of an install, also when the task that waits for it is cancelled.
+        """
+        # Trap: a cancelled to_thread() leaves its thread at work, and the next install would delete
+        # the folder that it unpacks into.
+        task: asyncio.Task[AbsBuild] = asyncio.create_task(unpacking)
+        is_cancelled: bool = False
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+
+            except asyncio.CancelledError:
+                is_cancelled = True
+
+        if is_cancelled:
+            raise asyncio.CancelledError
+
+        return task.result()
+
     async def install_release(
         self,
         release: AbsRelease,
@@ -723,11 +744,13 @@ class AbsInstallation:
             try:
                 archive_path = await self.download(release)
 
-                return await asyncio.to_thread(
-                    self._unpack_build,
-                    archive_path=archive_path,
-                    version=release.version,
-                    chrome_path=chrome_path,
+                return await self._finish(
+                    asyncio.to_thread(
+                        self._unpack_build,
+                        archive_path=archive_path,
+                        version=release.version,
+                        chrome_path=chrome_path,
+                    ),
                 )
 
             finally:
