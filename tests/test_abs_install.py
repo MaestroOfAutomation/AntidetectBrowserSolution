@@ -386,9 +386,15 @@ def running_build(installation: AbsInstallation) -> Iterator[AbsBuild]:
     """Старая сборка, из которой сейчас работает браузер."""
     build = make_build(installation.path, '158.0.8127.100')
     # Скрипт кончается вместе с каналом: os.killpg на macOS отвечает на умерший процесс PermissionError.
-    build.binary_path.write_text('#!/bin/sh\nread line\n')
+    build.binary_path.write_text('#!/bin/sh\necho started\nread line\n')
     build.binary_path.chmod(0o755)
-    with subprocess.Popen([build.binary_path], stdin=subprocess.PIPE):
+    with subprocess.Popen(
+        [build.binary_path],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as process:
+        # /bin/sh на macOS запускает вместо себя bash, и ps в этот миг не видит папку сборки.
+        process.stdout.readline()
         yield build
 
 
