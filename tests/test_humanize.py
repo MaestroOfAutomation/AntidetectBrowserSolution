@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
 import pytest
+from patchright._impl._dialog import Dialog
 from patchright._impl._driver import compute_driver_executable
 from patchright._impl._errors import (
     Error as PlaywrightError,
@@ -63,7 +64,7 @@ async def test_frames_around_element():
     page = SimpleNamespace(parent_frame=None)
     outer = SimpleNamespace(parent_frame=page, frame_element=AsyncMock())
     inner = SimpleNamespace(parent_frame=outer, frame_element=AsyncMock())
-    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock()))
+    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock(on=Mock())))
     target = AsyncMock()
     target.element_handle.return_value.owner_frame.return_value = page
     assert not await host.frames(target)
@@ -79,7 +80,7 @@ async def test_frames_around_element():
 
 async def test_mouse_is_heard():
     """Кто слушает мышь страницы, узнаёт о движении, нажатии и колесе в их порядке, до ответа браузера."""
-    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock()))
+    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock(on=Mock())))
     host.listener = heard = Mock()
     await host.move(1.0, 2.0)
     await host.click(button='left', click_count=1, hold_ms=0.0)
@@ -99,7 +100,7 @@ async def test_click_tries_again(is_redirect: bool):
     Страница перешла на другой адрес, пока мышь ехала: кнопку ищут на новой, без humanize так и было.
     """
     myuri = pytest.importorskip('myuri')
-    events = AsyncMock(_parent=None)
+    events = AsyncMock(_parent=None, on=Mock(), _objects={})
     humanizer = PageHumanizer(
         page=SimpleNamespace(_impl_obj=events),
         options=HumanizeOptions(setting=True, seed=1),
@@ -271,6 +272,34 @@ def test_page_method_takes_names_and_places(name: str):
     method(source='#card', target='#b', timeout=5.0)
     first = page.locator.return_value.first
     assert first.drag_to.mock_calls == [call(target=first, timeout=5.0)] * 2
+
+
+@pytest.mark.parametrize('is_closed', [False, True])
+async def test_dialog_after_click_ends_wait(is_closed: bool):
+    """
+    Сайт спрашивает `setTimeout(() => confirm('Sure?'))`, а скрипт ждёт окно через `expect_event('dialog')` и отвечает
+    после щелчка: щелчок стоял до своего срока. Закрытое окно ожиданию новой страницы не мешает.
+    """
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.actions.click = lambda *_, **__: (yield events.pressed())
+    dialog = Mock(spec=Dialog)
+    events._objects['dialog'] = dialog
+    if is_closed:
+        humanizer.host.closed_dialogs.append(dialog)
+    left = asyncio.Event()
+
+    async def hold(*_):
+        """Chrome молчит, пока на странице открыто окно или пока она уходит."""
+        await left.wait()
+
+    events.context.new_cdp_session.return_value.send = hold
+    flow = humanizer._timed(60_000.0, humanizer.pointer_flow(events.link, 'click', {}, 60_000.0, AsyncMock()))
+    click = asyncio.create_task(humanizer.run(owner=None, flow=flow))
+    done, _ = await asyncio.wait({click}, timeout=1.0)
+    assert bool(done) is not is_closed
+    left.set()
+    await click
 
 
 def make_plan(top: float, is_in_view: bool = False) -> dict:
@@ -453,7 +482,7 @@ async def test_button_under_bar(bar: tuple[float, ...], region: list[float] | No
 
 async def test_cancelled_click_releases_button():
     """Клик отменили, пока кнопка нажата: она оставалась нажатой, и мышь тянула за собой выделение и карточки."""
-    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock()))
+    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock(on=Mock())))
     click = asyncio.create_task(host.click(button='left', click_count=1, hold_ms=60000.0))
     await asyncio.sleep(0.01)
     click.cancel()
@@ -471,7 +500,7 @@ async def test_moves_with_held_button_wait(is_held: bool):
     Карточка, которую тянут мышью, раз в семь не доезжала: `mousedown dragstart pointercancel` и ни одного `drop`.
     Драйвер ищет начало перетаскивания в каждом движении и терял его, когда следующее шло, не дождавшись ответа.
     """
-    page = SimpleNamespace(_impl_obj=AsyncMock())
+    page = SimpleNamespace(_impl_obj=AsyncMock(on=Mock()))
     host = PageHost(page)
     answer = asyncio.get_running_loop().create_future()
     host.mouse.move = Mock(return_value=answer)
@@ -489,6 +518,7 @@ async def test_moves_with_held_button_wait(is_held: bool):
 def make_mouse_humanizer(events: AsyncMock, os: str, is_abs: bool, settings: dict | None = None) -> PageHumanizer:
     """Страница профиля этой системы, движения и повороты колеса видны в events.mouse."""
     myuri = pytest.importorskip('myuri')
+    events.on, events._objects = lambda *_: None, {}
 
     return PageHumanizer(
         page=SimpleNamespace(_impl_obj=events),
@@ -637,6 +667,7 @@ def make_keyboard_humanizer(
 ) -> PageHumanizer:
     """Страница, у которой myuri ведёт только клавиатуру, все вызовы видны в events."""
     myuri = pytest.importorskip('myuri')
+    events.on, events._objects = lambda *_: None, {}
     events.evaluate.return_value = char_by_code
 
     return PageHumanizer(

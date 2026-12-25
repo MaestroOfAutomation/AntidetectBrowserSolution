@@ -29,6 +29,7 @@ from typing import Any, Protocol
 
 from loguru import logger
 from patchright._impl._api_structures import FloatRect
+from patchright._impl._dialog import Dialog
 from patchright._impl._errors import (
     Error as PlaywrightError,
     TimeoutError as PlaywrightTimeoutError,
@@ -245,6 +246,8 @@ class PageHost:
         self.place: tuple[float, float] | None = None
         self.listener: MouseListener | None = None
         self.session: Any = None
+        self.closed_dialogs: list[Dialog] = []
+        self.page.on('dialogclosed', self.closed_dialogs.append)
 
     async def drain(self):
         """
@@ -372,6 +375,17 @@ class PageHost:
         await self.open_session()
         await self.session.send(method, params)
 
+    def has_dialog(self) -> bool:
+        """
+        Check if an open alert() or confirm() holds the page.
+        """
+        # Trap: patchright counts the listeners of 'dialog', and `DialogGuard` leaves a dialog with
+        # another listener to the script. The object of a closed one stays for a while.
+        return any(
+            isinstance(owned, Dialog) and owned not in self.closed_dialogs
+            for owned in self.page._objects.values()
+        )
+
     async def wait_for_leave(self):
         """
         Wait until the page has gone where a press sends it.
@@ -379,13 +393,24 @@ class PageHost:
         limit_s: float | None = self.timeout / 1000 if self.timeout else None
         # Chrome holds the commands for a page that leaves until the next page, a 204 or a download
         # comes. Without the wait a script reads the page that it has just left.
+        answer: asyncio.Task[None] = asyncio.create_task(
+            self.send('Page.getLayoutMetrics', {}),
+        )
         try:
             async with asyncio.timeout(limit_s):
-                await self.send('Page.getLayoutMetrics', {})
+                # 'setTimeout(() => confirm("Sure?"))' holds them too, and a script that expects the
+                # dialog answers it after the click.
+                while not answer.done() and not self.has_dialog():
+                    await asyncio.wait({answer}, timeout=0.1)
+            if answer.done():
+                await answer
 
         except (PlaywrightError, TimeoutError) as error:
             # 'Target page, context or browser has been closed': the press has closed the tab.
             logger.debug('No answer of a page after a press', error=str(error))
+
+        finally:
+            answer.cancel()
 
     async def send_key(self, params: dict[str, JsonValue]):
         """
