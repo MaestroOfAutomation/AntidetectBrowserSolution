@@ -25,6 +25,7 @@ from antidetect.structures import (
     MediaNames,
     ModifierKey,
     Proxy,
+    SchemeProbe,
     StickyProvider,
     StickyState,
     StrictSession,
@@ -406,6 +407,7 @@ DNS_URLS: tuple[str, ...] = (
 DNS_IPV4_RECORD = 1
 # Through a proxy these come only when the proxy itself does not take the connection.
 PROXY_DOWN_ERRORS: tuple[type[Exception], ...] = (
+    aiohttp.ClientConnectorDNSError,
     aiohttp.ClientProxyConnectionError,
     aiohttp.ConnectionTimeoutError,
     ProxyConnectionError,
@@ -439,6 +441,7 @@ BRIGHT_DATA_USED_UP_CODE = 'client_10100'
 GEO_FAILURE_BY_ERROR: dict[type[Exception], str] = {
     aiohttp.ConnectionTimeoutError: 'the proxy does not answer',
     ProxyTimeoutError: 'the proxy does not answer',
+    aiohttp.ClientConnectorDNSError: 'cannot connect to the proxy',
     aiohttp.ClientProxyConnectionError: 'cannot connect to the proxy',
     ProxyConnectionError: 'cannot connect to the proxy',
     aiohttp.ClientHttpProxyError: 'the proxy refused',
@@ -449,6 +452,25 @@ GEO_FAILURE_BY_ERROR: dict[type[Exception], str] = {
     KeyError: 'unexpected answer',
     TypeError: 'unexpected answer',
     AttributeError: 'unexpected answer',
+}
+
+WRONG_LOGIN_TEXT = 'wrong username or password'
+LOGIN_NEEDED_TEXT = 'it needs a username and password'
+# A SOCKS5 proxy closes the connection of an HTTP client, 'connection broke'. An HTTP proxy waits
+# for the rest of a SOCKS5 greeting, 'the proxy does not answer'.
+SCHEME_PROBE_BY_SCHEME: dict[str, SchemeProbe] = {
+    'http': SchemeProbe(
+        failures=frozenset({ExitFailure.DEAD}),
+        greeting=b'\x05\x02\x00\x02',
+        answer_start=b'\x05',
+        reason='this is a SOCKS5 proxy, write socks5:// before its address',
+    ),
+    'socks5': SchemeProbe(
+        failures=frozenset({ExitFailure.DEAD, ExitFailure.DOWN}),
+        greeting=b'CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n',
+        answer_start=b'HTTP/',
+        reason='this is an HTTP proxy, write http:// before its address',
+    ),
 }
 
 EXIT_CLAIM_FIELDS: frozenset[str] = frozenset({

@@ -1278,6 +1278,16 @@ class Proxy(NamedTuple):
         return self._replace(port=port, last_port=None)
 
 
+class SchemeProbe(NamedTuple):
+    """
+    First bytes of the other scheme for a proxy that failed, and what its answer to them means.
+    """
+    failures: frozenset[ExitFailure]
+    greeting: bytes
+    answer_start: bytes
+    reason: str
+
+
 class CookieFormat(StrEnum):
     """
     Format of a file with cookies.

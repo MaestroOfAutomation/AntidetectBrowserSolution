@@ -59,7 +59,7 @@ async def test_refusing_proxy_named_in_error():
     proxy = Proxy(scheme='http', host='127.0.0.1', port=port, username='bob', password='wrong')
     with pytest.raises(GeoLookupError) as failure:
         await GeoLocator().get_geo(proxy)
-    assert str(failure.value) == 'the proxy refused: 407 Proxy Authentication Required'
+    assert str(failure.value) == 'wrong username or password: 407 Proxy Authentication Required'
     upstream.close()
 
 
@@ -75,7 +75,7 @@ async def test_refusal_logs_no_password():
     logger.disable('antidetect')
     upstream.close()
     assert not check.is_ok
-    assert 'the proxy refused: 407' in ''.join(lines)
+    assert 'wrong username or password: 407' in ''.join(lines)
     assert 'Secret123' not in ''.join(lines)
     assert base64.b64encode(b'bob:Secret123').decode() not in ''.join(lines)
 
@@ -86,7 +86,7 @@ async def test_socks5_refusal_named_in_error():
     proxy = Proxy(scheme='socks5', host='127.0.0.1', port=port, username='bob', password='wrong')
     with pytest.raises(GeoLookupError) as failure:
         await GeoLocator().get_geo(proxy)
-    assert str(failure.value) == 'the proxy refused: Username and password authentication failure'
+    assert str(failure.value) == 'wrong username or password'
     upstream.close()
 
 
@@ -110,6 +110,83 @@ async def test_refused_login_is_sent_once(method_name: str, status: str, is_aske
         await getattr(GeoLocator(), method_name)(proxy)
     server.close()
     assert (len(requests) == 1) is is_asked_once
+
+
+@pytest.mark.parametrize('scheme', ['http', 'socks5'])
+async def test_login_forgotten_in_address(scheme: str):
+    """Прокси просит логин, а в адресе его нет: причина говорит, чего не хватает."""
+
+    async def refuse(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        """Прокси, который без логина никого не пускает."""
+        await reader.readexactly(3)
+        writer.write(b'\x05\xff' if scheme == 'socks5' else b'HTTP/1.1 407 No\r\nConnection: close\r\n\r\n')
+        writer.close()
+
+    server = await asyncio.start_server(refuse, '127.0.0.1', 0)
+    proxy = Proxy(scheme=scheme, host='127.0.0.1', port=server.sockets[0].getsockname()[1])
+    check = await GeoLocator().check_proxy(proxy)
+    server.close()
+    assert check.error.startswith('it needs a username and password')
+    assert check.failure is ExitFailure.BAD_LOGIN
+
+
+@pytest.mark.parametrize('scheme', ['http', 'socks5'])
+@pytest.mark.parametrize(('username', 'password'), [('bob', None), ('боб', 'ключ')])
+async def test_unusual_login_reaches_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+    scheme: str,
+    username: str,
+    password: str | None,
+):
+    """Логин без пароля и не латиницей проверка шлёт так же, как браузер: в UTF-8."""
+    site, site_port = await start_empty_http_server()
+    monkeypatch.setattr('antidetect.geo.GEO_SOURCE_URL_BY_NAME', {'ipwho.is': f'http://geo.example:{site_port}/'})
+    seen = []
+    if scheme == 'socks5':
+        upstream, port = await start_fake_socks5(username, password or '', seen)
+    else:
+        upstream, port = await start_fake_http_proxy('', seen)
+    proxy = Proxy(scheme=scheme, host='127.0.0.1', port=port, username=username, password=password)
+    with pytest.raises(GeoLookupError):
+        await GeoLocator().get_geo(proxy)
+    upstream.close()
+    site.close()
+    token = base64.b64encode(f'{username}:{password or ""}'.encode()).decode()
+    assert ('geo.example', site_port) in seen or f'Basic {token}\r\n' in seen[0]
+
+
+@pytest.mark.parametrize(('scheme', 'answer', 'reason'), [
+    ('http', b'\x05\xff', 'this is a SOCKS5 proxy, write socks5:// before its address'),
+    ('socks5', b'HTTP/1.1 407 No\r\n\r\n', 'this is an HTTP proxy, write http:// before its address'),
+    ('http', b'SSH-2.0-OpenSSH\r\n', 'connection broke'),
+])
+async def test_wrong_scheme_named_in_error(scheme: str, answer: bytes, reason: str):
+    """Продавец не сказал, что это SOCKS5: проверка называет настоящий вид прокси и что дописать."""
+
+    async def answer_own(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        """Прокси, который отвечает только на первые байты своего протокола."""
+        head = await reader.read(4)
+        is_known = head[:1] == b'\x05' if answer[:1] == b'\x05' else head == b'CONN'
+        writer.write(answer if is_known or answer.startswith(b'SSH') else b'')
+        writer.close()
+
+    server = await asyncio.start_server(answer_own, '127.0.0.1', 0)
+    proxy = Proxy(scheme=scheme, host='127.0.0.1', port=server.sockets[0].getsockname()[1])
+    check = await GeoLocator().check_proxy(proxy)
+    server.close()
+    assert check.error == reason
+
+
+async def test_unknown_name_of_proxy(monkeypatch: pytest.MonkeyPatch):
+    """Опечатка в имени HTTP-прокси: он недоступен, а не «connection broke»."""
+
+    async def find_nothing(*options: object, **more: object) -> list:
+        """DNS, который не знает имени."""
+        raise socket.gaierror(8, 'nodename nor servname provided, or not known')
+
+    monkeypatch.setattr(asyncio.get_running_loop(), 'getaddrinfo', find_nothing)
+    check = await GeoLocator().check_proxy(Proxy(scheme='http', host='gate.example', port=8080))
+    assert (check.error, check.failure) == ('cannot connect to the proxy', ExitFailure.DOWN)
 
 
 async def test_socks5_gets_password_and_host_name():
