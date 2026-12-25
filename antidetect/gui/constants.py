@@ -1064,6 +1064,15 @@ NOTICE_COMMAND_BY_PLATFORM: dict[str, tuple[str, ...]] = {
 SHORTCUTS_SCRIPT = """
 <script>
 document.addEventListener('keydown', (event) => {
+  const step = {ArrowDown: 1, ArrowUp: -1}[event.code];
+  const menu = event.target.closest('.q-menu');
+  if (!step || !menu) return;
+  event.preventDefault();
+  const items = [...menu.querySelectorAll('.q-item[tabindex="0"]')];
+  const index = items.indexOf(document.activeElement);
+  items.at((Math.max(index, step > 0 ? -1 : 0) + step) % items.length)?.focus();
+});
+document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
   if (document.querySelector('.q-dialog, .q-menu')) return;
   if (event.code === 'Escape') {

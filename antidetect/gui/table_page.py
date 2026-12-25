@@ -5,7 +5,7 @@ from nicegui import ui
 from nicegui.events import ValueChangeEventArguments
 
 from antidetect.gui.constants import REFRESH_INTERVAL_S
-from antidetect.gui.slots import TABLE_PAGE_SIZE, TABLE_PROPS
+from antidetect.gui.slots import SELECTION_SLOT, TABLE_PAGE_SIZE, TABLE_PROPS
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, Segments
 from antidetect.store import Store
@@ -209,6 +209,7 @@ class TablePage:
             on_select=self.show_bulk_bar,
         )
         self.table.props(TABLE_PROPS).classes('ledger')
+        self.table.add_slot('body-selection', SELECTION_SLOT)
         for column_name, template in slot_by_column.items():
             self.table.add_slot(f'body-cell-{column_name}', template)
         with self.table.add_slot('no-data'), ui.element('div').classes('empty'):

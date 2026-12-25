@@ -4,6 +4,11 @@ TABLE_PROPS = (
     ':table-row-class-fn="(row) => row.row_class"'
 )
 TABLE_PAGE_SIZE = 100
+# Quasar calls every one of them 'Select row'.
+SELECTION_SLOT = """
+  <q-checkbox v-model="props.selected"
+              :aria-label="`Select ${props.row.name || props.row.address}`"></q-checkbox>
+"""
 
 PROFILE_COLUMNS: list[dict] = [
     {
