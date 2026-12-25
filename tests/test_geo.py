@@ -42,6 +42,16 @@ async def test_dead_proxy_fails_at_once(scheme: str):
     assert str(failure.value) == 'cannot connect to the proxy'
 
 
+async def test_impossible_host_is_failed_check(monkeypatch: pytest.MonkeyPatch):
+    """Опечатка 'gw..example' в имени прокси: проверка кончается отказом, а не исключением, и остальные прокси списка проверяются."""
+    locator = GeoLocator()
+    failure = GeoLookupError('unexpected answer', failure=ExitFailure.DEAD)
+    monkeypatch.setattr(locator, 'get_geo', AsyncMock(side_effect=failure))
+    monkeypatch.setattr(asyncio, 'open_connection', AsyncMock(side_effect=UnicodeError('label empty or too long')))
+    check = await locator.check_proxy(Proxy(scheme='http', host='gw..example', port=80))
+    assert (check.is_ok, check.error) == (False, 'unexpected answer')
+
+
 @pytest.mark.parametrize('scheme', ['http', 'socks5'])
 async def test_dead_proxy_fails_other_lookups(scheme: str):
     """Прокси отвалился между проверкой места и следующей: понятный отказ, а запуск профиля идёт дальше."""

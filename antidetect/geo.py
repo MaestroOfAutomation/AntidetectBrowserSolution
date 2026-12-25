@@ -596,7 +596,8 @@ class GeoLocator:
             finally:
                 writer.close()
 
-        except (OSError, TimeoutError):
+        # UnicodeError: 'gw..example' has an empty label.
+        except (OSError, TimeoutError, UnicodeError):
             return None
 
         return probe.reason if answer == probe.answer_start else None
