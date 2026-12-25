@@ -319,8 +319,6 @@ def test_contradicting_identity_arguments_refused(arguments: dict):
         ({'language': 'english'}, 'language: No language code "english". Write one like fr-CA.'),
         ({'window': (10, 900)}, 'window.width: Input should be greater than or equal to 200'),
         ({'window': (1440,)}, 'window.height: Field required'),
-        ({'seed': -5}, 'seed: Input should be greater than or equal to 1'),
-        ({'seed': 2**32}, 'seed: Input should be less than or equal to 4294967295'),
         ({'start_urls': 'example.com'}, 'start_urls: Input should be a valid list'),
         ({'browser': 'firefox'}, "browser: Input should be 'chrome', 'chromium' or 'abs'"),
         ({'os': 'win'}, "os: Input should be 'windows', 'macos' or 'linux'"),
@@ -333,6 +331,12 @@ def test_wrong_argument_is_named(arguments: dict, text: str):
     with pytest.raises(ValueError) as caught:
         LibraryLaunch(**arguments)
     assert str(caught.value) == text
+
+
+@pytest.mark.parametrize('seed', [2**63, -5])
+def test_any_number_is_seed(seed: int):
+    """Скрипт хранит у себя 64-битный seed или берёт его из hash(): он работал и работает с тем же устройством."""
+    assert LibraryLaunch(seed=seed).resolve_target().profile.seed == seed
 
 
 def test_language_argument_written_as_chrome_does(tmp_path: Path):

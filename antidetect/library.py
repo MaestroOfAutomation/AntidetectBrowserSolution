@@ -159,7 +159,6 @@ class LibraryLaunch:
         fields: ProfileFields = self._parse_fields({
             'browser': browser,
             'os': platform,
-            'seed': seed,
             'timezone': timezone,
             'language': language,
             'webrtc': webrtc,

@@ -39,8 +39,9 @@ places work better or say more clearly what is wrong.
 - A schedule understands `9 pm`, `21` and `9-21`. A time that it does not understand stays in the field with the reason.
 - The form of an AI task says that every start makes new profiles. For a task that goes on in one account pick **My
   profiles**.
-- Refusals of the API and of Python say what is wrong and what to do: broken JSON, a wrong proxy, a taken name, a time
-  zone that does not exist. Python took a wrong `timezone`, `language`, `window`, `seed` or `headless` without a word.
+- Refusals of the API and of Python say what is wrong and what to do: broken JSON, a wrong proxy, a taken name. A script
+  with a wrong `timezone`, `language`, `window`, `start_urls` or `headless` stops with one line about it. It went on, and
+  sites could get no time zone at all.
 - `antidetect proxies add` ends with code 1 when no line is a proxy.
 - The arrow keys walk through the menus, and a screen reader hears which profile a checkbox selects.
 
