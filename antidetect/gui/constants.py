@@ -166,7 +166,7 @@ BRAND_MARK = (
     ' 0 22 45.0H44V22.0Z"/></svg>'
 )
 PLACE_TITLES: dict[str, str] = {NEW_PROFILE_ID: 'New profiles', 'own': 'My profiles'}
-NEW_PROFILES_HINT = 'The start creates them, each does the task once. They stay after it.'
+NEW_PROFILES_HINT = 'Every start creates new ones, each does the task once. They stay after it.'
 OWN_PROFILES_HINT = 'Each chosen profile does the task once, with its own cookies and proxy.'
 VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.OWN.value: 'I type it',

@@ -228,6 +228,17 @@ async def test_form_says_why_start_fails(state: GuiState):
         await user.should_see('It could not start now: {email} has no value.')
 
 
+async def test_new_profiles_at_every_start(state: GuiState):
+    """Задача на каждый день в новых профилях: форма говорит, что профили новые каждый раз, а не один раз."""
+    task = save_task(state, uses_new_profiles=True, plan=StartPlan(week_days=[0]))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+        await user.should_see('Every start creates new ones')
+
+
 async def test_start_that_fails_opens_form(state: GuiState):
     """Значения всё ещё нет: Start now говорит, чего не хватает, и открывает форму, где это вписывают."""
     task = save_task(state, name='', prompt='Log in to the shop of the client and check the orders for {email}')

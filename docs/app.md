@@ -412,6 +412,7 @@ the left shows the next start.
 - The app has to be open, and the computer awake. When it was not, a task with times of the day waits for you: the page
   says which one has missed its time, with **Start now**. A task with an interval starts once, as soon as the app is open
   again.
+- **New profiles** makes new ones at every start. A task that has to go on in the same account needs **My profiles**.
 - A start is left out while the runs of the one before still work or wait for your answer. A task with an interval tries
   again at its next time.
 - When a list has run out of lines or a proxy is gone, the page says why the task did not start. The form shows the same
