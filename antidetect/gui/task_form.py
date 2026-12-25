@@ -77,20 +77,19 @@ class ValueFields:
 
     def __init__(
         self,
-        service: AiService,
-        store: Store,
+        state: GuiState,
         list_row_ids: Callable[[], list[str]],
         on_new_list: Callable[[], object],
         on_cells: Callable[[], object],
         on_kind: Callable[[], object],
     ):
-        self.service: AiService = service
+        self.service: AiService = state.ai
         self.list_row_ids: Callable[[], list[str]] = list_row_ids
         self.on_new_list: Callable[[], object] = on_new_list
         self.on_kind: Callable[[], object] = on_kind
-        self.number_panel: NumberPanel = NumberPanel(service=service, on_choose=self._take_number)
+        self.number_panel: NumberPanel = NumberPanel(state=state, on_choose=self._take_number)
         self.table: ValueTable = ValueTable(
-            store=store,
+            store=state.manager.store,
             list_names=partial(self.list_kind_names, ValueKind.OWN),
             list_row_ids=list_row_ids,
             on_change=on_cells,
@@ -904,8 +903,7 @@ class TaskForm:
             on_change=self._show_runs,
         )
         self.values: ValueFields = ValueFields(
-            service=state.ai,
-            store=self.store,
+            state=state,
             list_row_ids=self.list_row_ids,
             on_new_list=on_new_list,
             on_cells=self._take_cells,

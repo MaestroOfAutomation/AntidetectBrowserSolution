@@ -60,6 +60,8 @@ profiles** below are the ones that you make from now on and those that get **New
 - In a call `getStats()` of Windows and Linux profiles on a Mac no longer names `VideoToolbox`, the encoder of a Mac.
 - A page that asks a new profile for a camera which it does not have gets its answer at once. On a server it took up to
   6 seconds.
+- The last letters of a rule, a note, the money for one run or the 5sim key in AI automation were lost when the app or
+  its tab was closed within a second after them.
 
 ## [5.2.1] - 2026-12-25
 

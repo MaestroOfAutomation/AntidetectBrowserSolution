@@ -483,13 +483,14 @@ class AiSettings:
     """
 
     def __init__(self, state: GuiState):
+        self.state: GuiState = state
         self.service: AiService = state.ai
         self.store: Store = state.manager.store
         self.source_dialog: SourceDialog = SourceDialog(
             service=state.ai,
             on_save=self._show_saved,
         )
-        self.sim_account: SimAccount = SimAccount(state.ai)
+        self.sim_account: SimAccount = SimAccount(state)
         self.sources_box: ui.element | None = None
         self.limit_input: ui.number | None = None
 
@@ -543,12 +544,12 @@ class AiSettings:
         """
         self.show_sources()
 
-    def _set_limit(self, event: ValueChangeEventArguments):
+    def _save_limit(self, cost_usd: float | None):
         """
         Save the money after which a run asks, an empty or a wrong field changes nothing.
         """
-        if event.value and event.value > 0:
-            self._change({'ai_max_cost_usd': event.value})
+        if cost_usd and cost_usd > 0:
+            self._change({'ai_max_cost_usd': cost_usd})
 
     def _show_limit(self):
         """
@@ -567,9 +568,12 @@ class AiSettings:
                 min=0.01,
                 step=0.1,
                 prefix='$',
-                on_change=self._set_limit,
             )
-            self.limit_input.props('outlined dense debounce=500').classes('ai-number')
+            self.limit_input.props('outlined dense').classes('ai-number')
+            self.state.typed_saves.follow(
+                control=self.limit_input,
+                save=self._save_limit,
+            )
             self.limit_input.on('blur', self._show_limit)
             PropertySheet.name_control(self.limit_input, 'Money for one run')
             ui.label('A run that costs more stops and asks whether to go on.').classes('hint')

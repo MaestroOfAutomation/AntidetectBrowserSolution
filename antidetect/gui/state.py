@@ -10,7 +10,7 @@ from antidetect.ai.service import AiService
 from antidetect.ai.start_planner import StartPlanner
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import LOGS_DIR, OLD_GUI_LOGS, UPDATE_LOG_FILE
-from antidetect.gui.autosave import Autosave
+from antidetect.gui.autosave import Autosave, TypedSaves
 from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     LOG_LINES_LIMIT,
@@ -64,6 +64,7 @@ class GuiState:
         self.draft_by_run: dict[str, str] = {}
         self.autosaves: list[Autosave] = []
         self.task_saves: list[Callable[[], None]] = []
+        self.typed_saves: TypedSaves = TypedSaves()
         self.installation: Installation = Installation()
         self.latest_version: str | None = None
         self.updated_to: str | None = None
@@ -433,6 +434,7 @@ class GuiState:
         """
         Save the last edits of every open form before the app quits.
         """
+        self.typed_saves.flush()
         for autosave in list(self.autosaves):
             autosave.flush()
         for save_task in self.task_saves:

@@ -1,7 +1,12 @@
+import asyncio
 from collections.abc import Callable
+from functools import partial
 from time import monotonic
 
 from loguru import logger
+from nicegui import app, background_tasks
+from nicegui.elements.mixins.value_element import ValueElement
+from nicegui.events import ValueChangeEventArguments
 
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.structures import FormValues
@@ -19,6 +24,57 @@ SAVE_ERRORS: tuple[type[Exception], ...] = (
     ProfileNotFoundError,
     ProxyNotFoundError,
 )
+
+
+class TypedSaves:
+    """
+    Saves of texts that a person types into a field without a form, after a pause.
+    """
+
+    def __init__(self):
+        self.pause_s: float = 0.7
+        self.value_by_save: dict[Callable[[object], None], object] = {}
+        self.timer: asyncio.Task[None] | None = None
+
+    def flush(self):
+        """
+        Save every typed text now, a full disk does not stop the others.
+        """
+        value_by_save: dict[Callable[[object], None], object] = self.value_by_save
+        self.value_by_save = {}
+        for save, value in value_by_save.items():
+            try:
+                save(value)
+
+            except OSError as error:
+                app.handle_exception(error)
+
+    async def _save_later(self):
+        """
+        Save the typed texts after a pause.
+        """
+        await asyncio.sleep(self.pause_s)
+        self.flush()
+
+    def _keep(self, save: Callable[[object], None], event: ValueChangeEventArguments):
+        """
+        Keep a typed text until the pause.
+        """
+        self.value_by_save[save] = event.value
+        if self.timer:
+            self.timer.cancel()
+        self.timer = background_tasks.create(
+            self._save_later(),
+            context=event.client,
+        )
+
+    def follow(self, control: ValueElement, save: Callable[[object], None]):
+        """
+        Save what the person types into a field.
+        """
+        # Trap: 'debounce' of q-input keeps the last letters in the browser until its pause ends.
+        control.on_value_change(partial(self._keep, save))
+        control.on('blur', self.flush)
 
 
 class Autosave:

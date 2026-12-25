@@ -3,7 +3,7 @@ import math
 from collections.abc import Callable
 from functools import partial
 
-from nicegui import ui
+from nicegui import background_tasks, ui
 from nicegui.events import TableSelectionEventArguments, ValueChangeEventArguments
 
 from antidetect.ai.constants import ANY_OPERATOR
@@ -26,6 +26,7 @@ from antidetect.gui.slots import (
     OPERATOR_COLUMNS,
     SERVICE_COLUMNS,
 )
+from antidetect.gui.state import GuiState
 from antidetect.gui.structures import NumberRow
 from antidetect.gui.widgets import Buttons, PropertySheet
 from antidetect.store import Store
@@ -36,9 +37,10 @@ class SimAccount:
     Key of 5sim with the money on its account.
     """
 
-    def __init__(self, service: AiService, on_load: Callable[[], object] | None = None):
-        self.service: AiService = service
-        self.store: Store = service.manager.store
+    def __init__(self, state: GuiState, on_load: Callable[[], object] | None = None):
+        self.state: GuiState = state
+        self.service: AiService = state.ai
+        self.store: Store = state.manager.store
         self.on_load: Callable[[], object] | None = on_load
         self.balance: float | None = None
         self.label: ui.label | None = None
@@ -79,25 +81,24 @@ class SimAccount:
         if self.on_load:
             self.on_load()
 
-    async def _set_key(self, event: ValueChangeEventArguments):
+    def _save_key(self, key: str):
         """
         Save a typed key and show its account.
         """
-        self.store.update_settings({'five_sim_key': event.value.strip()})
-        await self.load()
+        self.store.update_settings({'five_sim_key': key.strip()})
+        if not self.label.is_deleted:
+            background_tasks.create(self.load(), context=self.label.client)
 
     def render(self):
         """
         Add the key and the money to the current container.
         """
         with ui.element('div').classes('sim-account'):
-            key_input: ui.input = ui.input(
-                value=self.store.settings.five_sim_key,
-                on_change=self._set_key,
-            )
-            key_input.props('outlined dense debounce=500 type=password autocomplete=off')
+            key_input: ui.input = ui.input(value=self.store.settings.five_sim_key)
+            key_input.props('outlined dense type=password autocomplete=off')
             key_input.props['prefix'] = '5sim key'
             PropertySheet.name_control(key_input, '5sim key')
+            self.state.typed_saves.follow(control=key_input, save=self._save_key)
             self.label = ui.label()
             Buttons.icon(icon='refresh', label='Ask for the balance again', on_click=self.load)
             ui.link('Take the key at 5sim', FIVE_SIM_KEY_URL, new_tab=True)
@@ -166,13 +167,13 @@ class NumberPanel:
     Numbers of 5sim: the service, the country and the operator with their prices and rates.
     """
 
-    def __init__(self, service: AiService, on_choose: Callable[[NumberChoice], object]):
-        self.service: AiService = service
+    def __init__(self, state: GuiState, on_choose: Callable[[NumberChoice], object]):
+        self.service: AiService = state.ai
         self.on_choose: Callable[[NumberChoice], object] = on_choose
         self.choice: NumberChoice = NumberChoice()
         self.services: list[ServiceOffer] = []
         self.countries: list[CountryOffer] = []
-        self.account: SimAccount = SimAccount(service=service, on_load=self._show_operators)
+        self.account: SimAccount = SimAccount(state=state, on_load=self._show_operators)
         self.service_table: OfferTable = OfferTable(
             title='Service',
             columns=SERVICE_COLUMNS,

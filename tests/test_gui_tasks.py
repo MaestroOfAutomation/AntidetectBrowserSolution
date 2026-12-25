@@ -469,7 +469,7 @@ async def test_code_without_a_number(state: GuiState):
 async def test_new_service_keeps_the_country(state: GuiState, shop: SimpleNamespace):
     """Сервис сменили: страна и оператор остаются, если номера есть, иначе выбирать нечего."""
     chosen: list[NumberChoice] = []
-    panel = NumberPanel(service=state.ai, on_choose=chosen.append)
+    panel = NumberPanel(state=state, on_choose=chosen.append)
     async with user_simulation(lambda: ui.label('page')) as user:
         await user.open('/')
         with user:
@@ -487,7 +487,7 @@ async def test_new_service_keeps_the_country(state: GuiState, shop: SimpleNamesp
 async def test_limits_of_a_number(state: GuiState, shop: SimpleNamespace):
     """Минуты хранятся секундами, пустое поле и число вне границ ничего не меняют."""
     chosen: list[NumberChoice] = []
-    panel = NumberPanel(service=state.ai, on_choose=chosen.append)
+    panel = NumberPanel(state=state, on_choose=chosen.append)
     async with user_simulation(lambda: ui.label('page')) as user:
         await user.open('/')
         with user:
@@ -513,7 +513,7 @@ async def test_key_of_5sim_shows_its_money(state, shop, balance: float, error: s
     async with user_simulation(settings_page.render) as user:
         await user.open('/')
         with user:
-            await settings_page.sim_account._set_key(SimpleNamespace(value=' other-key '))
+            settings_page.sim_account._save_key(' other-key ')
         await user.should_see(text)
     assert state.manager.store.settings.five_sim_key == 'other-key'
 
@@ -527,10 +527,12 @@ async def test_empty_limit_keeps_money(state: GuiState):
         await user.open('/')
         for value in (-5, None):
             settings_page.limit_input.set_value(value)
+            state.typed_saves.flush()
             assert store.settings.ai_max_cost_usd == 5.0
         UserInteraction(user=user, elements={settings_page.limit_input}, target=None).trigger('blur')
         assert settings_page.limit_input.value == 5.0
         settings_page.limit_input.set_value(7)
+        state.typed_saves.flush()
     assert store.settings.ai_max_cost_usd == 7.0
 
 
@@ -1135,8 +1137,13 @@ async def test_rules_changed_in_another_tab(state: GuiState, monkeypatch: pytest
         with user:
             second._refresh()
             first.experience.rules_input.set_value('Never subscribe')
+            state.typed_saves.flush()
             second._refresh()
             assert second.experience.rules_input.value == 'Never subscribe'
+            first.experience.rules_input.set_value('Never subscribe or pay')
+            state.typed_saves.flush()
+            assert state.manager.store.settings.ai_rules == 'Never subscribe or pay'
+            second._refresh()
             monkeypatch.setattr(state.manager.store, 'save_settings', Mock(side_effect=OSError(28, 'No space')))
             second.experience.rules_input.set_value('Never subscribe or buy')
             state.ai.mark_changed()
@@ -1194,7 +1201,7 @@ async def test_corrected_site_reaches_other_tab(state: GuiState):
 async def test_emptied_site_can_be_forgotten(state: GuiState):
     """Человек стёр заметку о сайте: поле остаётся для новых слов, корзина его убирает, и видно, что заметок нет."""
     state.ai.sites.save(host='shop.example', text='Slow')
-    view = ExperienceView(service=state.ai, store=state.manager.store)
+    view = ExperienceView(state)
     async with user_simulation(view.render) as user:
         await user.open('/')
         await user.should_not_see('Nothing yet')
@@ -1377,6 +1384,47 @@ async def test_last_letters_of_task_are_saved(state: GuiState):
             user.client.delete()
     assert AiService(state.manager).task_by_id[task.task_id].prompt == 'Buy milk and tea'
     assert not state.task_saves
+
+
+@pytest.mark.parametrize('is_app_closed', [True, False])
+async def test_last_letters_of_fields_are_saved(state: GuiState, shop: SimpleNamespace, is_app_closed: bool):
+    """Правила, заметки, сумма и ключ 5sim: приложение или вкладку закрыли сразу после набора, а последние буквы на диске."""
+    state.ai.sites.save(host='shop.example', text='Slow')
+    task = make_task(prompt='Buy bread', notes='The shop closes at 8')
+    state.ai.save_task(task)
+    state.typed_saves.pause_s = 0.05
+    page, settings_page = TasksPage(state), AiSettings(state)
+
+    def render():
+        settings_page.render()
+        page.render()
+        page.open_form(task)
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        with user:
+            field_by_name = {field.props.get('aria-label'): field for field in user.client.elements.values()}
+            for name, value in {
+                'Rules for all tasks': 'Never subscribe',
+                'Notes about shop.example': 'Fast',
+                'What the AI remembers': 'It closes at 9',
+                'Money for one run': 7.5,
+                '5sim key': 'other-key',
+            }.items():
+                # Поле с 'debounce' держит буквы в браузере, и приложение о них не знает.
+                assert 'debounce' not in field_by_name[name].props
+                field_by_name[name].set_value(value)
+            if is_app_closed:
+                state.save_forms()
+            else:
+                user.client.delete()
+        if not is_app_closed:
+            await wait_until(lambda: not state.typed_saves.value_by_save, 'буквы не записались')
+    saved = AiService(ProfileManager(state.manager.store.data_path))
+    settings = saved.manager.store.settings
+    assert (settings.ai_rules, settings.ai_max_cost_usd, settings.five_sim_key) == ('Never subscribe', 7.5, 'other-key')
+    assert saved.sites.find_text('shop.example') == 'Fast'
+    assert saved.task_by_id[task.task_id].notes == 'It closes at 9'
 
 
 async def test_full_disk_does_not_stop_quit(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -2381,6 +2429,7 @@ async def test_corrected_notes_forget_way(state: GuiState, text: str, is_kept: b
         user.find('What the AI remembers').click()
         with user:
             find_area(user, 'What the AI remembers').set_value(text)
+            state.typed_saves.flush()
     saved = AiService(state.manager).task_by_id[run.task_id]
     assert (saved.notes.strip(), bool(saved.path.run_id)) == (text.strip(), is_kept)
 
@@ -2396,17 +2445,19 @@ async def test_corrected_site_notes_forget_ways(state: GuiState, is_deleted: boo
         state.ai.save_task(task)
     save_run(state, status=RunStatus.DONE, task_id=visited.task_id, hosts=['shop.example'])
     state.ai.sites.save(host='shop.example', text='Slow')
-    view = ExperienceView(service=state.ai, store=state.manager.store)
+    view = ExperienceView(state)
     async with user_simulation(view.render) as user:
         await user.open('/')
         with user:
             find_area(user, 'Notes about shop.example').set_value('Slow ')
+            state.typed_saves.flush()
         assert named.path.run_id == visited.path.run_id == 'r0'
         if is_deleted:
             UserInteraction(user=user, elements={find_icon(user, 'Forget shop.example')}, target=None).click()
         else:
             with user:
                 find_area(user, 'Notes about shop.example').set_value('Slow, but never reload')
+                state.typed_saves.flush()
     saved = AiService(state.manager)
     assert saved.sites.find_text('shop.example') == ('' if is_deleted else 'Slow, but never reload')
     assert [saved.task_by_id[task.task_id].path.run_id for task in (named, visited, other)] == ['', '', 'r0']

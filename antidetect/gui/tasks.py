@@ -65,10 +65,7 @@ class TasksPage:
             on_open=self.show_run,
         )
         self.lists: ValueListsView = ValueListsView(state)
-        self.experience: ExperienceView = ExperienceView(
-            service=self.service,
-            store=state.manager.store,
-        )
+        self.experience: ExperienceView = ExperienceView(state)
         self.tabs: Segments = Segments(
             titles=AUTOMATION_TAB_TITLES,
             on_pick=self._show_tab,
@@ -187,11 +184,13 @@ class TasksPage:
         if run:
             await self.service.stop(run)
 
-    def _save_notes(self, task_id: str, event: ValueChangeEventArguments):
+    def _save_notes(self, task_id: str, text: str | None):
         """
         Save the notes that the person has changed.
         """
-        self.service.correct_notes(task_id=task_id, text=event.value or '')
+        # Another tab can delete the task before the pause after the last letter ends.
+        if task_id in self.service.task_by_id:
+            self.service.correct_notes(task_id=task_id, text=text or '')
 
     def _add_notes(self, task: AiTask):
         """
@@ -199,12 +198,13 @@ class TasksPage:
         """
         toggle_box: ui.element = ui.element('div')
         with ui.element('div').classes('sheet') as notes_sheet:
-            notes_input: ui.textarea = ui.textarea(
-                value=task.notes,
-                on_change=partial(self._save_notes, task.task_id),
-            )
-            notes_input.props('outlined dense autogrow debounce=700').classes('w-full')
+            notes_input: ui.textarea = ui.textarea(value=task.notes)
+            notes_input.props('outlined dense autogrow').classes('w-full')
             PropertySheet.name_control(notes_input, 'What the AI remembers')
+            self.state.typed_saves.follow(
+                control=notes_input,
+                save=partial(self._save_notes, task.task_id),
+            )
         with toggle_box:
             PropertySheet.add_toggle('What the AI remembers', sheet=notes_sheet)
 
