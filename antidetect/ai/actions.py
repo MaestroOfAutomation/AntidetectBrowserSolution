@@ -274,7 +274,8 @@ class ActionRunner:
         matches: list[PageElement] = [
             other
             for other in await self.reader.read_elements()
-            if other.number is not None and self._is_same(element=element, other=other)
+            if other.number is not None
+            and self._is_same(element=element, other=other)
         ]
         if len(matches) != 1:
             raise ActionError(f'{element.role} "{element.name}" is gone from the page')
@@ -807,7 +808,8 @@ class ActionRunner:
             )
 
         # '482193' leaves '4' in the first field of a code, '3 pcs' leaves '3' in a number.
-        if len(state.text) == 1 and ' ' not in text.strip():
+        is_cut: bool = len(state.text) == 1 and ' ' not in text.strip()
+        if is_cut:
             return (
                 'the fields after it do not hold the whole text. Look at them and type what is '
                 'missing, one character a field'
@@ -864,7 +866,7 @@ class ActionRunner:
                 text=fitted_text,
             )
         self.origin.keep(text)
-        # A field with a list gets the words of a line with select.
+        # With 'select' a field gets the words of a line that the site has in its list.
         if action.do is ActionKind.TYPE:
             self.made_up.keep(
                 text=text,
@@ -1118,8 +1120,12 @@ class ActionRunner:
         """
         Type the line of a list that Chrome draws outside of the page, return if there is one.
         """
-        field: Locator = await self._locate(page=page, action=action, view=view)
-        lines: list[tuple[str, str]] = await field.evaluate(
+        words_field: Locator = await self._locate(
+            page=page,
+            action=action,
+            view=view,
+        )
+        lines: list[tuple[str, str]] = await words_field.evaluate(
             OUTER_LINES_JS,
             timeout=self.action_timeout_ms,
         )
@@ -1155,14 +1161,22 @@ class ActionRunner:
             return await self._type(page=page, action=action, view=view)
 
         if not element.options:
-            if not await self._select_outer(page=page, action=action, view=view):
+            if not await self._select_outer(
+                page=page,
+                action=action,
+                view=view,
+            ):
                 await self._select_drawn(page=page, action=action, view=view)
 
             return 'ok'
 
-        # The choice of a country fills the list of its states after the model has read the page.
+        # A site fills the list of states for the chosen country after the model has read the page.
         shown: PageElement = next(
-            (other for other in self.reader.elements if other.ref == element.ref),
+            (
+                other
+                for other in self.reader.elements
+                if other.ref == element.ref
+            ),
             element,
         )
         index: int | None = self._find_option(
@@ -1682,9 +1696,15 @@ class ActionRunner:
         editor: PageElement | None = None
         if last_action.do is ActionKind.TYPE:
             typed_words = {word for word in last_action.text.casefold().split() if len(word) > 2}
-            field: PageElement | None = view.element_by_number.get(last_action.on)
+            typed_field: PageElement | None = view.element_by_number.get(
+                last_action.on,
+            )
             editor = next(
-                (element for element in elements if field and element.ref == field.ref),
+                (
+                    element
+                    for element in elements
+                    if typed_field and element.ref == typed_field.ref
+                ),
                 None,
             )
         for element in elements:
@@ -1692,7 +1712,8 @@ class ActionRunner:
                 continue
 
             # An editor shows a typed text as a line of the page: '<p>Hi Ann</p>'.
-            if editor and element.is_inside(editor.box):
+            is_typed: bool = bool(editor) and element.is_inside(editor.box)
+            if is_typed:
                 continue
 
             words: set[str] = set(element.name.casefold().replace(',', ' ').split())

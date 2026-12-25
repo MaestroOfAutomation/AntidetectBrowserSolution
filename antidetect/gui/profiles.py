@@ -544,10 +544,15 @@ class ProfilesPage(TablePage):
         names: list[str] = [
             f'“{Formatter.cut(text=task.title, limit=60)}”'
             for task in self.state.ai.list_tasks()
-            if task.plan.week_days and set(task.row_ids).intersection(profile_ids)
+            if task.plan.week_days
+            and set(task.row_ids).intersection(profile_ids)
         ]
         if names:
-            planned_text: str = DELETE_PLANNED_TEXT if is_single else DELETE_MANY_PLANNED_TEXT
+            planned_text: str = (
+                DELETE_PLANNED_TEXT
+                if is_single
+                else DELETE_MANY_PLANNED_TEXT
+            )
             sentences.append(planned_text.format(names=Formatter.names(names)))
         sentences.append(DELETE_ONE_TEXT if is_single else DELETE_TEXT)
 

@@ -134,7 +134,7 @@ async def test_button_answers_its_question_once(state: GuiState, is_card: bool):
     assert said == ['Yes']
 
 
-async def test_one_answer_for_the_same_question(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+async def test_one_answer_for_same_question(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Двадцать прогонов спросили одно и то же: ответ набирают один раз, остальным он уходит по кнопке."""
     runs = [make_run(state, f'Shop {index}') for index in range(5)]
     for run in runs[:3]:

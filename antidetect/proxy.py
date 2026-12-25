@@ -292,11 +292,13 @@ class ProxyParser:
             raise ProxyFormatError(f'Unknown proxy format: {self.mask_line(text)}')
 
         # The store keeps the URL: 'GW.example:80:bob:' has to equal its 'http://bob:@gw.example:80'.
-        return self._parse_url(proxy.url)
+        saved_url: str = proxy.url
+
+        return self._parse_url(saved_url)
 
     def _is_list(self, text: str) -> bool:
         """
-        Check if a text is several proxies: '1.2.3.4:80 1.2.3.5:80', not '1.2.3.4:80 bob:1234'.
+        Check if a text is several proxies: '1.2.3.4:80 203.0.113.5:80', not '1.2.3.4:80 bob:1234'.
         """
         pieces: list[str] = re.split(PROXY_CELL_PATTERN, text)
         try:
@@ -312,7 +314,7 @@ class ProxyParser:
 
     def _parse_cells(self, text: str) -> Proxy:
         """
-        Parse the cells of a table in the order of any form: 'socks5;1.2.3.4;80;user;pass'.
+        Parse the cells of a table in the order of any form: 'socks5,1.2.3.4,80,user,pass'.
         """
         cells: list[str] = [
             cell.strip('"')
@@ -352,7 +354,7 @@ class ProxyParser:
             return self._parse_cells(text)
 
         except ProxyFormatError as error:
-            # A password can have a space or ';', a tab comes only from a table.
+            # A password can have a space or a semicolon, a tab comes only from a table: '\tuser\t'.
             if '\t' in text:
                 raise
 
@@ -369,7 +371,10 @@ class ProxyParser:
         Parse one proxy: '1.2.3.4:8080:user:pass' -> Proxy('http', '1.2.3.4', 8080, 'user', 'pass').
         """
         address: str = text.translate(INVISIBLE_SIGNS).strip()
-        quoted: re.Match[str] | None = re.fullmatch(QUOTED_PROXY_PATTERN, address)
+        quoted: re.Match[str] | None = re.fullmatch(
+            QUOTED_PROXY_PATTERN,
+            address,
+        )
         if quoted:
             address = quoted[2]
         try:
@@ -381,7 +386,7 @@ class ProxyParser:
 
             return self._parse_spaced(address)
 
-        # 'bob:pw@1.2.3.4:80 bob:pw@1.2.3.5:80' has the password 'pw@1.2.3.4:80 bob:pw' then.
+        # 'bob:pw@1.2.3.4:80 bob:pw@203.0.113.5:80' has the password 'pw@1.2.3.4:80 bob:pw' then.
         is_spaced: bool = bool(re.search(r'\s', address))
 
         return self._parse_spaced(address) if is_spaced else proxy

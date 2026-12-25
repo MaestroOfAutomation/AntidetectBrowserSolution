@@ -392,7 +392,10 @@ class Cli:
         self.write(
             f'Created {profile.name} ({profile.profile_id}) on {browser_title}',
         )
-        is_picked: bool = bool(arguments.browser) or self.manager.store.settings.is_browser_chosen
+        is_picked: bool = (
+            bool(arguments.browser)
+            or self.manager.store.settings.is_browser_chosen
+        )
         if (
                 profile.browser is not BrowserKind.ABS
                 and not is_picked
@@ -914,7 +917,7 @@ class Cli:
         if sys.stderr is None:
             sys.stderr = open(os.devnull, 'w', encoding='utf-8')  # noqa: SIM115
         for output in (sys.stdout, sys.stderr):
-            # Windows writes a file and a pipe in cp1252, a name in Cyrillic has no letters there.
+            # Windows writes a file and a pipe in cp1252, which has no letters for the name 'Анна'.
             if isinstance(output, io.TextIOWrapper):
                 output.reconfigure(errors='backslashreplace')
         if getattr(sys, 'frozen', False):

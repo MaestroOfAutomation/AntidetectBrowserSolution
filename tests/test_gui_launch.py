@@ -941,6 +941,7 @@ async def test_dead_proxy_of_open_profile_is_asked_again(
 
     async def check_proxy(proxy: Proxy) -> ProxyCheck:
         asked_hosts.append(proxy.host)
+
         return checks.pop()
 
     monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)

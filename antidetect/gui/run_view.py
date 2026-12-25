@@ -311,7 +311,6 @@ class RunView:
         self.view: str = 'steps'
         self.shown_text: str = ''
         self.shown_talk_count: int = 0
-        # The text that each box of the chat was drawn from.
         self.shown_steps: list[tuple[str, ui.element]] = []
         self.revealed_names: set[str] = set()
         self.lines_box: ui.element | None = None
@@ -393,7 +392,10 @@ class RunView:
         """
         Check if the run waits for the answer to a line of the chat.
         """
-        return entry is self.run.entries[-1] and self.run.status is RunStatus.ASKING
+        return (
+            entry is self.run.entries[-1]
+            and self.run.status is RunStatus.ASKING
+        )
 
     def _add_entry(self, entry: RunEntry):
         """
@@ -531,7 +533,7 @@ class RunView:
         ]
         texts.append(f'{run.status} {run.result_by_name} {run.made_up_values} {run.files}')
         shown_texts: list[str] = [text for text, _ in self.shown_steps]
-        # Trap: a line that is drawn again loses the words that the person has selected in it.
+        # Trap: Chrome drops the words that the person has selected in a line that is drawn again.
         first_index: int = len(commonprefix([texts, shown_texts]))
         for _, box in self.shown_steps[first_index:]:
             box.delete()

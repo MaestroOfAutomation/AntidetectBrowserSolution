@@ -71,7 +71,7 @@ def test_cookies_go_to_the_jar():
     ('darwin', '/private/etc/ssl/cert.pem', {}, 'certifi'),
     ('darwin', '/private/etc/ssl/cert.pem', {'verify': False}, False),
     # Человек назвал свой файл в SSL_CERT_FILE: его и берём.
-    ('darwin', '/Users/ann/company.pem', {}, None),
+    ('darwin', '/opt/company.pem', {}, None),
     ('linux', '/etc/ssl/cert.pem', {}, None),
 ])
 def test_session_knows_new_roots(

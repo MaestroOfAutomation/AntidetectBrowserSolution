@@ -194,7 +194,7 @@ async def test_stuck_checkbox_is_playwright_error():
         await humanizer.run(None, humanizer.pointer_flow(events.box, 'check', {}, 1000.0, AsyncMock()))
 
 
-async def test_drag_takes_a_path():
+async def test_drag_takes_path():
     """
     drag_to и page.drag_and_drop при humanize=True переставляли карточку прыжком: мышь оказывалась на месте без пути.
     Кнопку отпускаем и тогда, когда цели нет.
@@ -388,7 +388,7 @@ async def measure_button(
     bar: tuple[float, ...] = (0, 0, 0, 0),
     bar_position: str = 'fixed',
     is_in_bar: bool = False,
-    scroll_y: float = 0,
+    scroll_y: float = 0.0,
     is_contents: bool = False,
 ) -> dict:
     """Где myuri нажмёт кнопку и куда покрутит до неё: расчёт идёт в node драйвера, настоящими функциями страницы."""

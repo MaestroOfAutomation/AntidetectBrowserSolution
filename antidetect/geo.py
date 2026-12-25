@@ -59,19 +59,19 @@ class SocksLogin(str):
     Username or password of a SOCKS5 proxy that python_socks sends in UTF-8, an empty one too.
     """
 
-    # Trap: python_socks offers no login without a password, encodes both as ASCII and counts
+    def encode(self, *encodings: str) -> bytes:
+        """
+        Encode in UTF-8 whatever encoding is asked, as Chrome gets it: 'ключ' -> 8 bytes.
+        """
+        return super().encode()
+
+    # Trap: 'python_socks' offers no login without a password, encodes both as ASCII and counts
     # letters, not bytes.
     def __bool__(self) -> bool:
         return True
 
     def __len__(self) -> int:
         return len(self.encode())
-
-    def encode(self, *encodings: str) -> bytes:
-        """
-        Encode in UTF-8 whatever encoding is asked, as Chrome gets it: 'ключ' -> 8 bytes.
-        """
-        return super().encode()
 
 
 class GeoLocator:
@@ -582,7 +582,7 @@ class GeoLocator:
             return None
 
         try:
-            # A dead host takes no connection: a long list of them waits no longer than this.
+            # A dead proxy takes no connection: a long list of them waits no longer than this.
             async with asyncio.timeout(self.scheme_connect_s):
                 reader, writer = await asyncio.open_connection(
                     host=proxy.host,
@@ -596,8 +596,8 @@ class GeoLocator:
             finally:
                 writer.close()
 
-        # UnicodeError: 'gw..example' has an empty label.
         except (OSError, TimeoutError, UnicodeError):
+            # UnicodeError: 'gw..example' has an empty label.
             return None
 
         return probe.reason if answer == probe.answer_start else None

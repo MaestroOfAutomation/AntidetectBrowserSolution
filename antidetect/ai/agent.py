@@ -249,7 +249,7 @@ class Agent:
 
     def _find_shown_text(self) -> str:
         """
-        Return what the person can read before the end: the notes and the questions of this run.
+        Return the notes and the questions of this run, the person can read them before its end.
         """
         questions: list[str] = [
             f'{entry.text} {" ".join(entry.answers)}'
@@ -490,7 +490,7 @@ class Agent:
 
         words: str = ' '.join(self.book.hide(answer).split())[:300]
         if '{' in words or not words:
-            # The person reads why the run has ended, a broken JSON tells nothing.
+            # The person reads why the run has ended, '{"actions": [{"do":' tells nothing.
             raise ModelError(
                 f'{self.model.model} gave {self.max_bad_answers} answers without actions '
                 'that the app can read',

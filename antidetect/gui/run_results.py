@@ -343,7 +343,10 @@ class RunResults:
         if not runs:
             return
 
-        size_bytes: int = await asyncio.to_thread(self.service.measure_runs, runs)
+        size_bytes: int = await asyncio.to_thread(
+            self.service.measure_runs,
+            runs,
+        )
         size_text: str = ''
         if size_bytes >= 1_000_000:
             size_text = f', {BrowserDownload.generate_size_text(size_bytes)} on the disk'

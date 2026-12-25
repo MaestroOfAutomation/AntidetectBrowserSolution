@@ -420,6 +420,12 @@ class Store:
             logger.exception('Skipping a broken file', path=str(path))
             self.broken_paths.add(path)
 
+    def determine_profile_path(self, profile: Profile) -> Path:
+        """
+        Return profiles/<id>, the folder with profile.json.
+        """
+        return self.profiles_path / profile.profile_id
+
     def _take_profile(self, profile_path: Path):
         """
         Load a profile.json that is new or changed, skip a broken one.
@@ -450,11 +456,14 @@ class Store:
         try:
             status: os.stat_result = path.stat()
 
-        # 'profiles/.DS_Store' of Finder is a file.
         except (FileNotFoundError, NotADirectoryError):
+            # 'profiles/.DS_Store' of Finder is a file.
             return None
 
-        return FileStamp(written_at_ns=status.st_mtime_ns, size_bytes=status.st_size)
+        return FileStamp(
+            written_at_ns=status.st_mtime_ns,
+            size_bytes=status.st_size,
+        )
 
     def _set_aside(self, path: Path):
         """
@@ -599,8 +608,8 @@ class Store:
             try:
                 stamp: FileStamp | None = self._find_stamp(path)
 
-            # '[Errno 13] Permission denied' of a folder that root has made tells of no change.
             except OSError:
+                # '[Errno 13] Permission denied' of a folder that root has made tells of no change.
                 stamp = self.stamp_by_path.get(path)
 
             if stamp:
@@ -651,8 +660,9 @@ class Store:
             except FileNotFoundError:
                 continue
 
-            # Windows: an antivirus holds a new file for a moment. The next look reads it again.
             except OSError:
+                # '[Errno 13] Permission denied' on Windows: an antivirus holds a new file for a
+                # moment. The next look reads it again.
                 self._skip_broken(path)
                 continue
 
@@ -885,12 +895,6 @@ class Store:
             index += 1
 
         return f'{base} {index}'
-
-    def determine_profile_path(self, profile: Profile) -> Path:
-        """
-        Return profiles/<id>, the folder with profile.json.
-        """
-        return self.profiles_path / profile.profile_id
 
     def determine_browser_path(self, profile: Profile) -> Path:
         """

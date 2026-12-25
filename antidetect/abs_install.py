@@ -287,7 +287,8 @@ class AbsInstallation:
             return 'GitHub is not reachable, check the internet'
 
         # GitHub answers 60 questions an hour from one IP, then 403 'rate limit exceeded'.
-        if error.status in (403, 429):
+        is_limited: bool = error.status in (403, 429)
+        if is_limited:
             return 'GitHub takes no more questions from this IP now, wait an hour'
 
         return f'GitHub answered {error.status}'
@@ -735,13 +736,14 @@ class AbsInstallation:
         """
         Wait for the end of an install, also when the task that waits for it is cancelled.
         """
-        # Trap: a cancelled to_thread() leaves its thread at work, and the next install would delete
-        # the folder that it unpacks into.
+        # Trap: a cancelled 'asyncio.to_thread()' leaves its thread at work, and the next install
+        # would delete the folder that it unpacks into.
         task: asyncio.Task[AbsBuild] = asyncio.create_task(unpacking)
         is_cancelled: bool = False
         while not task.done():
             try:
-                # Unlike shield(), it does not raise the error of an install that nobody waits for.
+                # Unlike 'asyncio.shield()', 'asyncio.wait()' does not raise the error of an install
+                # that nobody waits for.
                 await asyncio.wait({task})
 
             except asyncio.CancelledError:

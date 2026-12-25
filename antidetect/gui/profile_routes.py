@@ -369,7 +369,7 @@ class ProfileRoutes:
             timeout_s=timeout_s,
         )
         if not is_reached:
-            # A profile that is deleted meanwhile is no longer in any state.
+            # A profile that is deleted meanwhile has no state, the answer is 'profile_not_found'.
             self.store.get_profile(profile.profile_id)
             current: ProfileStatus = self.manager.determine_status(
                 profile.profile_id,

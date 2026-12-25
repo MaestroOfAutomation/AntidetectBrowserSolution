@@ -228,7 +228,8 @@ class ApiRoute(APIRoute):
             for name, value in body.items()
             if name in self.parameter_names and value is not None
         }
-        # The last value of a name counts, the address goes after the body.
+        # FastAPI takes the last value of a repeated name, 'limit=10&limit=5' -> 5: the address goes
+        # after the body.
         parts: list[bytes] = [
             urlencode(value_by_name).encode(),
             request.scope['query_string'],

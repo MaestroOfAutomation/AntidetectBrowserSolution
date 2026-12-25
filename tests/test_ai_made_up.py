@@ -70,7 +70,7 @@ class FormFiller:
         self.origin.follow(view)
         self.book.follow(view)
 
-    def type(
+    def type_text(
         self,
         text: str,
         element: PageElement,
@@ -108,7 +108,7 @@ class FormFiller:
 def test_given_text_in_another_form(text: str):
     """Имя, дата, телефон, число из задачи в другой записи и слово со страницы выдумкой не считаются."""
     form = FormFiller()
-    form.type(text, make_element('Answer'))
+    form.type_text(text, make_element('Answer'))
     assert not form.answers
 
 
@@ -128,7 +128,7 @@ def test_given_text_in_another_form(text: str):
 def test_given_text_in_other_letters(task: str, text: str):
     """Имя кириллицей в задаче и латиницей в форме: это слова человека."""
     form = FormFiller(task=task)
-    form.type(text, make_element('Answer'))
+    form.type_text(text, make_element('Answer'))
     assert not form.answers
 
 
@@ -150,7 +150,7 @@ def test_given_text_in_other_letters(task: str, text: str):
 def test_answer_of_ai_is_kept(text: str, label: str, traits: dict[str, str]):
     """Чего человек не говорил, он видит вместе с полем, логин из своего имени и пароль тоже."""
     form = FormFiller()
-    form.type(text, make_element(label), **traits)
+    form.type_text(text, make_element(label), **traits)
     value = form.book.values[0]
     assert (value.field_name, value.text) == (label.strip('*'), text)
     assert value.host == 'lollyland.example'
@@ -171,14 +171,14 @@ def test_answer_of_ai_is_kept(text: str, label: str, traits: dict[str, str]):
 def test_search_and_code_are_no_answers(element: PageElement, traits: dict[str, bool | int]):
     """Поисковый запрос, код из сообщения и буквы с картинки ИИ набирает сам по праву."""
     form = FormFiller()
-    form.type('red sofa', element, **traits)
+    form.type_text('red sofa', element, **traits)
     assert not form.answers
 
 
 def test_search_is_known_by_address():
     """Поле поиска ничем себя не выдало, но адрес следующей страницы назвал его текст запросом."""
     form = FormFiller()
-    form.type('red sofa', make_element('Goods'))
+    form.type_text('red sofa', make_element('Goods'))
     assert form.answers == [('Goods', 'red sofa')]
 
     form.see(make_view(url='https://lollyland.example/list?page=1&q=red+sofa'))
@@ -198,7 +198,7 @@ def test_text_can_be_words_of_person(task: str, text: str, texts: tuple[str, ...
     """Перевод, «я с женой и сыном», «в следующую пятницу»: код не знает точно и говорит об этом."""
     form = FormFiller(task=task)
     element = make_element('Answer')
-    form.type(text, element, view=make_view(element, url='https://laden.example/', texts=texts))
+    form.type_text(text, element, view=make_view(element, url='https://laden.example/', texts=texts))
     assert [value.is_maybe_given for value in form.book.values] == [True]
 
 
@@ -209,39 +209,39 @@ def test_text_can_be_words_of_person(task: str, text: str, texts: tuple[str, ...
 def test_notes_of_task_are_known(notes: str, answers: list[tuple[str, str]]):
     """Записка, что вкус всегда клубничный, это слова, которые человек видел."""
     form = FormFiller(notes=notes)
-    form.type('Strawberry', make_element('Flavour'))
+    form.type_text('Strawberry', make_element('Flavour'))
     assert form.answers == answers
 
 
 def test_corrected_answer_replaces_old_one():
     """Поле набрали заново: в итогах последнее, а слово из задачи убирает выдумку."""
     form = FormFiller()
-    form.type('Pink', make_element('Colour'))
-    form.type('Blue', make_element('Colour', value='Pink'))
-    form.type('Pink', make_element('Colour', value='Blue'))
-    form.type('Kq7-violet', make_element('Password'), kind='password')
-    form.type('Kq7-violet!', make_element('Password', value='••••'), kind='password')
+    form.type_text('Pink', make_element('Colour'))
+    form.type_text('Blue', make_element('Colour', value='Pink'))
+    form.type_text('Pink', make_element('Colour', value='Blue'))
+    form.type_text('Kq7-violet', make_element('Password'), kind='password')
+    form.type_text('Kq7-violet!', make_element('Password', value='••••'), kind='password')
     assert form.answers == [('Colour', 'Pink'), ('Password', 'Kq7-violet!')]
 
-    form.type('Nora', make_element('Colour', value='Pink'))
+    form.type_text('Nora', make_element('Colour', value='Pink'))
     assert form.answers == [('Password', 'Kq7-violet!')]
 
 
 def test_same_field_of_another_person_stays():
     """Два ребёнка в анкете, у обоих поле «Name»: видны оба имени."""
     form = FormFiller()
-    form.type('Mia', make_element('Name'))
-    form.type('Leo', make_element('Name'))
+    form.type_text('Mia', make_element('Name'))
+    form.type_text('Leo', make_element('Name'))
     assert form.answers == [('Name', 'Mia'), ('Name', 'Leo')]
 
 
 def test_page_repeats_answer_of_ai():
     """Сайт благодарит за Strawberry: на другом сайте это слово всё ещё выдумано."""
     form = FormFiller()
-    form.type('Strawberry', make_element('Flavour'))
+    form.type_text('Strawberry', make_element('Flavour'))
     form.see(make_view(texts=('Thank you, Strawberry it is!',)))
     other = make_element('Taste')
-    form.type('strawberry', other, view=make_view(other, url='https://sweets.example/'))
+    form.type_text('strawberry', other, view=make_view(other, url='https://sweets.example/'))
     assert form.answers == [('Flavour', 'Strawberry'), ('Taste', 'strawberry')]
 
 
@@ -254,7 +254,7 @@ def test_page_repeats_answer_of_ai():
 def test_line_of_list_takes_place(text: str, line: str, answers: list[tuple[str, str]]):
     """Начало слова набрано ради подсказки: в итогах город целиком, город из задачи не помечен."""
     form = FormFiller()
-    form.type(text, make_element('City'))
+    form.type_text(text, make_element('City'))
     button = make_element(line, role='button')
     form.book.pick(button, view=make_view(button))
     assert form.answers == answers
@@ -268,7 +268,7 @@ def test_line_of_list_takes_place(text: str, line: str, answers: list[tuple[str,
 def test_only_line_of_list_takes_place(role: str, url: str, answers: list[tuple[str, str]]):
     """У списка слово бывает и в середине строки. Кнопка следующей страницы с тем же словом не подсказка."""
     form = FormFiller()
-    form.type('Lon', make_element('City'))
+    form.type_text('Lon', make_element('City'))
     line = make_element('Greater London', role=role)
     form.book.pick(line, view=make_view(line, url=url))
     assert form.answers == answers
@@ -320,7 +320,7 @@ def test_answer_stays_in_run_that_goes_on(tmp_path: Path):
     """Прогон продолжен после остановки, страница показывает прежнюю клубнику: она всё ещё выдумана, пока её не назвал человек."""
     run = make_agent(tmp_path, views=[LOGIN_VIEW], model=StubModel([])).run
     form = FormFiller()
-    form.type('Strawberry', make_element('Flavour'))
+    form.type_text('Strawberry', make_element('Flavour'))
     run.made_up_values = form.book.values
     agent = make_agent(tmp_path, views=[LOGIN_VIEW], model=StubModel([]), run=run)
     agent.last_view = view = make_view(make_element('Flavour', value='Strawberry'))

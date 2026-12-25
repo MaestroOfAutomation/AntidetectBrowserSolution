@@ -721,7 +721,11 @@ class AiRun(StoredModel):
         """
         Return what the AI has surely made up.
         """
-        return [value for value in self.made_up_values if not value.is_maybe_given]
+        return [
+            value
+            for value in self.made_up_values
+            if not value.is_maybe_given
+        ]
 
     @property
     def has_steps(self) -> bool:
@@ -817,8 +821,11 @@ class StartPlan(StoredModel):
         local_moment: datetime = moment.astimezone()
         clock_time: time = local_moment.time().replace(second=0, microsecond=0)
         week_day: int = local_moment.weekday()
-        is_after_midnight: bool = self.is_over_midnight and clock_time <= self.last_time
-        # The night of Friday ends on Saturday.
+        is_after_midnight: bool = (
+            self.is_over_midnight
+            and clock_time <= self.last_time
+        )
+        # The night '22:00–06:00' of Friday ends on Saturday.
         if is_after_midnight:
             week_day = (week_day - 1) % 7
         if week_day not in self.week_days:

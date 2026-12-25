@@ -280,7 +280,8 @@ FIELD_NOTE_JS = """(e, forms) => {
 }"""
 # The aria snapshot leaves out what a chat holds before it is sent: '<div role="textbox">Hi</div>'.
 EDITOR_TEXT_JS = 'e => e.isContentEditable ? e.innerText : null'
-# Telegram Web gives its field for a message no role, the snapshot has no line of an empty one.
+# The site of Telegram Web gives its field for a message no role, the aria snapshot has no line of
+# an empty one.
 BARE_EDITORS = (
     ':is([contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"])'
     ':not([role="textbox"], [role="searchbox"], [role="combobox"])'

@@ -134,7 +134,6 @@ class GuiShell:
         self.dark: ui.dark_mode | None = None
         self.update_pause_s: float = 1.0
         self.end_text: str = APP_CLOSED_TEXT
-        # The last word of the app leaves the server before the server ends.
         self.end_pause_s: float = 0.3
 
     def _count_running(self) -> int:
@@ -210,6 +209,7 @@ class GuiShell:
         script: str = APP_END_SCRIPT.format(text=json.dumps(self.end_text))
         for client in list(Client.instances.values()):
             client.run_javascript(script)
+        # Trap: 'run_javascript()' only queues the script, the server has to live until it is sent.
         await asyncio.sleep(self.end_pause_s)
 
     async def _end_app(self, pause_s: float):
@@ -677,8 +677,8 @@ class GuiServer:
                 if await self.manager.take_outside_changes():
                     self.state.mark_changed()
 
-            # A network drive that is not there now: the next look comes in two seconds.
             except OSError as error:
+                # The drive of a file server is not there now, the next look comes in two seconds.
                 logger.debug('Data folder not read', error=str(error))
 
             except Exception:

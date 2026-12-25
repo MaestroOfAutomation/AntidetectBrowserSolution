@@ -246,7 +246,7 @@ def test_closed_pipe_makes_no_noise(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     assert (process.returncode, process.stderr) == (0, b'')
 
 
-def test_create_takes_what_the_window_takes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+def test_create_takes_what_window_takes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """create понимает proxy_id и адрес со ссылкой смены IP, --os выбирает компьютер для сайтов."""
     address = '203.0.113.10:1080:u:p[https://provider.example/rotate]'
     run_cli(monkeypatch, tmp_path, 'create', 'shop-1', '--proxy', address)

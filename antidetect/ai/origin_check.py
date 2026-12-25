@@ -130,11 +130,15 @@ class OriginCheck:
         Check if a text is an email or a phone that was given or stands on a page.
         """
         email: str = text.strip().casefold()
-        words: str = self._generate_words(self.book.fill(self.find_given_text()))
+        given_text: str = self.book.fill(self.find_given_text())
+        words: str = self._generate_words(given_text)
         if re.fullmatch(EMAIL_PATTERN, email):
             return self._is_given_email(email=email, words=words)
 
-        return TypingCheck.is_number(text) and TypingCheck.is_in_words(text=text, words=words)
+        return TypingCheck.is_number(text) and TypingCheck.is_in_words(
+            text=text,
+            words=words,
+        )
 
     def _find_invented(
         self,

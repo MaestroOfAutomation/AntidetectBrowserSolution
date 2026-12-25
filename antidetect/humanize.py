@@ -182,7 +182,8 @@ class HandleTarget:
         """
         Run a page function on the element.
         """
-        # A locator finds the element again, the handle of a removed one never comes back.
+        # A locator of Playwright finds the element again, the handle of a removed one never comes
+        # back.
         if not await self.handle.evaluate('node => node.isConnected'):
             raise PlaywrightError('Element is not attached to the DOM')
 
@@ -605,7 +606,7 @@ class PageHumanizer:
         **_: Any,
     ) -> tuple[float, float]:
         """
-        Pick a point in a box, not past its last pixel: myuri rounds 30.5 of a box 30..31 to 31.
+        Pick a point in a box, not past its last pixel: myuri rounds 30.5 -> 31 in a box 30..31.
         """
         x, y = await default(box, attempt)
 
@@ -953,7 +954,7 @@ class PageHumanizer:
         timeout: float,
     ) -> Flow:
         """
-        drag_to of a locator: press on it, take it to another element and release.
+        Press on an element, take it to another one and release: `card.drag_to(column)`.
         """
         from myuri import plan_click
 
@@ -973,7 +974,7 @@ class PageHumanizer:
         yield self.host.sleep(max(press['dwell_ms'], rest_ms))
         yield self.host.down('left')
         try:
-            # What the mouse drags lies over the target.
+            # Trap: what the mouse drags lies over the target, 'force' leaves out the check of that.
             yield from self._reach(
                 target,
                 'hover',
@@ -1124,7 +1125,9 @@ class Humanizer:
         # An element knows the inner page of patchright only.
         setattr(page._impl_obj, PAGE_ATTRIBUTE, humanizer)
         self._wrap_locator_class(type(page.locator('html')))
-        self._wrap_locator_class(ElementHandle if is_async else SyncElementHandle)
+        self._wrap_locator_class(
+            ElementHandle if is_async else SyncElementHandle,
+        )
         self._wrap_frame_class(type(page.main_frame))
         self._wrap_input(page, humanizer)
         for name in SELECTOR_METHODS:
@@ -1240,7 +1243,7 @@ class Humanizer:
         setattr(locator_class, PAGE_ATTRIBUTE, True)
         for name in LOCATOR_METHODS:
             original: Callable | None = getattr(locator_class, name, None)
-            # ElementHandle has no drag_to and press_sequentially.
+            # ElementHandle has no 'drag_to' and 'press_sequentially'.
             if original is None:
                 continue
 

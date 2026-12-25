@@ -22,7 +22,12 @@ from antidetect.ai.constants import (
     SEARCH_KEY_PATTERN,
 )
 from antidetect.ai.origin_check import OriginCheck
-from antidetect.ai.structures import FieldTraits, MadeUpValue, PageElement, PageView
+from antidetect.ai.structures import (
+    FieldTraits,
+    MadeUpValue,
+    PageElement,
+    PageView,
+)
 from antidetect.ai.typing_check import TypingCheck
 
 
@@ -38,8 +43,8 @@ class GivenWords:
         self.joined_words: str = self.line.replace(' ', '')
         self.initials: str = ''.join(word[0] for word in self.line.split())
         self.numbers: set[Decimal] = self._list_numbers(self.text)
-        # A phone, a card or a tax number that a form takes in parts.
         self.long_numbers: list[str] = [
+            # A form takes the phone '447700900123' in parts: '44' and '7700900123'.
             re.sub(r'\D', '', number)
             for number in re.findall(NUMBER_PATTERN, text)
         ]
@@ -94,7 +99,9 @@ class GivenWords:
                 numbers.add(Decimal(number))
         for pattern, day_shift in DAY_SHIFT_BY_PATTERN.items():
             if re.search(rf'\b(?:{pattern})\b', text):
-                day: datetime = datetime.now().astimezone() + timedelta(days=day_shift)
+                day: datetime = datetime.now().astimezone() + timedelta(
+                    days=day_shift,
+                )
                 numbers.update(map(Decimal, (day.day, day.month, day.year)))
         known_numbers: set[Decimal] = numbers - {None}
         short_years: set[Decimal] = {
@@ -111,7 +118,10 @@ class GivenWords:
         """
         return any(
             self.numbers.issuperset(map(Decimal, date.groups()))
-            for date in (re.fullmatch(pattern, digits) for pattern in DATE_DIGIT_PATTERNS)
+            for date in (
+                re.fullmatch(pattern, digits)
+                for pattern in DATE_DIGIT_PATTERNS
+            )
             if date
         )
 
@@ -121,7 +131,9 @@ class GivenWords:
         """
         number: Decimal = Decimal(digits)
         birth_year: Decimal = datetime.now().astimezone().year - number
-        is_age: bool = number < 120 and not self.numbers.isdisjoint({birth_year, birth_year - 1})
+        is_age: bool = number < 120 and not self.numbers.isdisjoint(
+            {birth_year, birth_year - 1},
+        )
 
         return (
             is_age
@@ -139,14 +151,19 @@ class GivenWords:
         """
         Check if a time was given: '19:00' for '7 pm'.
         """
-        clock: re.Match[str] | None = re.fullmatch(CLOCK_PATTERN, text.casefold().strip())
+        clock: re.Match[str] | None = re.fullmatch(
+            CLOCK_PATTERN,
+            text.casefold().strip(),
+        )
         if not clock:
             return False
 
         hour, minute = map(Decimal, clock.groups())
         is_minute_known: bool = not minute or minute in self.numbers
 
-        return is_minute_known and not self.numbers.isdisjoint({hour, hour - 12, hour + 12})
+        return is_minute_known and not self.numbers.isdisjoint(
+            {hour, hour - 12, hour + 12},
+        )
 
     def _has_word(self, word: str) -> bool:
         """
@@ -161,7 +178,11 @@ class GivenWords:
         if len(word) < 4:
             return False
 
-        similar_words: list[str] = [other for other in self.words if other[0] == word[0]]
+        similar_words: list[str] = [
+            other
+            for other in self.words
+            if other[0] == word[0]
+        ]
 
         return f' {word}' in self.line or bool(
             get_close_matches(word, similar_words, n=1, cutoff=0.8),
@@ -172,10 +193,13 @@ class GivenWords:
         Check if a text was given as a whole, 'AnnLee' for 'Ann Lee' too.
         """
         letters: str = ''.join(self.list_words(text))
-        # Chinese and Japanese have no spaces between their words.
+        # Chinese and Japanese have no spaces between their words: '去北京'.
         is_dense: bool = unicodedata.east_asian_width(letters[0]) == 'W'
         has_letters: bool = any(letter.isalpha() for letter in text)
-        is_amount: bool = not has_letters and TypingCheck.parse_amount(text) in self.numbers
+        is_amount: bool = (
+            not has_letters
+            and TypingCheck.parse_amount(text) in self.numbers
+        )
 
         return (
             is_amount
@@ -221,7 +245,9 @@ class GivenWords:
             unknown_words = [word for word in unknown_words if len(word) > 1]
 
         # '7 years without a claim' for 'no claims in 7 years', a letter has whole sentences more.
-        return not unknown_words or len(unknown_words) < min(word_count / 3, 5)
+        extra_limit: float = min(word_count / 3, 5)
+
+        return not unknown_words or len(unknown_words) < extra_limit
 
     @classmethod
     def _is_near_date(cls, text: str) -> bool:
@@ -237,7 +263,10 @@ class GivenWords:
         for day_shift in range(-1, 367):
             day: datetime = today + timedelta(days=day_shift)
             parts: set[int] = {day.day, day.month}
-            if parts <= numbers and numbers - parts <= {day.year, day.year % 100}:
+            if (
+                parts <= numbers
+                and numbers - parts <= {day.year, day.year % 100}
+            ):
                 return True
 
         return False
@@ -266,7 +295,7 @@ class GivenWords:
 
 class MadeUpBook:
     """
-    Texts that a run has typed into forms by itself: neither the person nor a page has said them.
+    Texts that a run has typed into forms and that neither the person nor a page has said.
     """
 
     def __init__(self, origin: OriginCheck):
@@ -284,7 +313,10 @@ class MadeUpBook:
         Go on with the values of a run, new ones go into the same list.
         """
         self.values = values
-        self.own_lines = {GivenWords.generate_line(value.text) for value in values}
+        self.own_lines = {
+            GivenWords.generate_line(value.text)
+            for value in values
+        }
 
     def follow(self, view: PageView):
         """
@@ -294,14 +326,20 @@ class MadeUpBook:
         words: set[str] = self.words_by_host.setdefault(host, set())
         for page_text in {element.name for element in view.elements} - {''}:
             if page_text not in self.line_by_page_text:
-                self.line_by_page_text[page_text] = GivenWords.generate_line(page_text)
+                self.line_by_page_text[page_text] = GivenWords.generate_line(
+                    page_text,
+                )
             words.update(self.line_by_page_text[page_text].split())
         searches: set[str] = {
             text
             for key, text in parse_qsl(urlsplit(view.url).query)
             if re.fullmatch(SEARCH_KEY_PATTERN, key, re.IGNORECASE)
         }
-        self.values[:] = [value for value in self.values if value.text not in searches]
+        self.values[:] = [
+            value
+            for value in self.values
+            if value.text not in searches
+        ]
 
     def _is_question(self, element: PageElement, traits: FieldTraits) -> bool:
         """
@@ -324,13 +362,19 @@ class MadeUpBook:
         line: str = GivenWords.generate_line(text)
         for page_text in self.origin.page_texts:
             if page_text not in self.line_by_page_text:
-                self.line_by_page_text[page_text] = GivenWords.generate_line(page_text)
+                self.line_by_page_text[page_text] = GivenWords.generate_line(
+                    page_text,
+                )
             page_line: str = self.line_by_page_text[page_text]
             if page_line != line and (len(line) < 5 or line not in page_line):
                 continue
 
             # 'Thank you, Strawberry it is!': a page repeats what the run has made up.
-            if not any(own_line in page_line for own_line in self.own_lines):
+            is_repeated: bool = any(
+                own_line in page_line
+                for own_line in self.own_lines
+            )
+            if not is_repeated:
                 return True
 
         return False
@@ -356,12 +400,14 @@ class MadeUpBook:
 
         given_words: set[str] = set(GivenWords.list_words(given_text))
         page_words: set[str] = self.words_by_host.get(host, set())
+        host_words: set[str] = set(GivenWords.list_words(host))
         shared_words: set[str] = {
             word
-            for word in (given_words & page_words) - set(GivenWords.list_words(host))
+            for word in (given_words & page_words) - host_words
             if len(word) > 1 and word.isalpha()
         }
-        # Measured: 19% and more for one language, up to 9% for English and German or French.
+        # Measured: a text shares 19% of the words and more with a site in its language, up to 9%
+        # for English and German or French.
         limit: float = 0.15 * min(len(given_words), len(page_words))
 
         return len(shared_words) > 3 and len(shared_words) >= limit
@@ -378,10 +424,16 @@ class MadeUpBook:
         Check if a text has words that neither the person nor a page has said.
         """
         line: str = GivenWords.generate_line(text)
-        if not line.strip() or not self._is_question(element=element, traits=traits):
+        if (
+            not line.strip()
+            or not self._is_question(element=element, traits=traits)
+        ):
             return False
 
-        is_seen: bool = self._is_on_page(text) or self.origin.is_given_contact(text)
+        is_seen: bool = (
+            self._is_on_page(text)
+            or self.origin.is_given_contact(text)
+        )
         if is_seen and line not in self.own_lines:
             return False
 
@@ -397,7 +449,10 @@ class MadeUpBook:
         ):
             return text.casefold() not in f'{given.text}\n{notes.text}'
 
-        return not given.has_text(text) and (len(line) < 5 or not notes.has_text(text))
+        return not given.has_text(text) and (
+            len(line) < 5
+            or not notes.has_text(text)
+        )
 
     def keep(
         self,
@@ -436,7 +491,10 @@ class MadeUpBook:
             if (other.host, other.field_name) != (host, name)
             or (
                 traits.kind != 'password'
-                and not TypingCheck.is_kept(text=other.text, kept=element.value or value.text)
+                and not TypingCheck.is_kept(
+                    text=other.text,
+                    kept=element.value or value.text,
+                )
             )
         ]
         self.last_view = view
@@ -448,7 +506,10 @@ class MadeUpBook:
         value.is_maybe_given = (
             given.may_have(text)
             or notes.has_text(text)
-            or (has_letters and not self._is_same_language(text=text, host=host))
+            or (
+                has_letters
+                and not self._is_same_language(text=text, host=host)
+            )
         )
         self.last_value = value
         self.own_lines.add(GivenWords.generate_line(text))
@@ -464,7 +525,10 @@ class MadeUpBook:
             return start in line
 
         # Many sites draw the lines as buttons, 'My account' is none after the size 'M'.
-        is_new: bool = element.name not in {other.name for other in self.last_view.elements}
+        is_new: bool = element.name not in {
+            other.name
+            for other in self.last_view.elements
+        }
 
         return (
             is_new
@@ -478,7 +542,10 @@ class MadeUpBook:
         Take the line of a list in place of the letters that were typed to find it: 'Lon'.
         """
         value: MadeUpValue | None = self.last_value
-        if value not in self.values or not self._is_line(element=element, view=view):
+        if (
+            value not in self.values
+            or not self._is_line(element=element, view=view)
+        ):
             return
 
         self.last_value = None

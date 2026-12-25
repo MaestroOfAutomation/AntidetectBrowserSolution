@@ -264,9 +264,10 @@ class BatchView:
             for run in self.runs
             if run.status is RunStatus.ASKING
             and run.entries[-1].text == question
-            # A run that asks again did not get on with this answer: an old code from an email.
+            # A run asks again when the site did not take this answer: an old code from an email.
             and run.run_id not in self.answered_ids
-            # A question with buttons is about money or a password: each run asks for itself.
+            # A question with buttons is about money or a password, 'Rent another?': each run asks
+            # for itself.
             and not run.entries[-1].answers
         ]
 

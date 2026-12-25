@@ -547,6 +547,7 @@ async def test_stopped_unpacking_keeps_folder_to_its_end(
 
     async def fake_fetch(release: AbsRelease, part_path: Path) -> str:
         shutil.copyfile(archive_path, part_path)
+
         return release.sha256
 
     def slow_extract(archive_path: Path, partial_path: Path):
@@ -722,6 +723,7 @@ async def test_abs_update_leaves_chosen_build(
 
     async def fake_download(release: AbsRelease) -> Path:
         downloads.append(release.version)
+
         return make_archive(tmp_path, version=release.version)
 
     monkeypatch.setattr(server.state.abs_installation, 'fetch_latest_release', fake_fetch)

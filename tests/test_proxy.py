@@ -62,7 +62,7 @@ def test_parse_known_forms(text: str, url: str):
         ('1.2.3.4\t8080\tbob@mail.example\tpass', 'http://bob%40mail.example:pass@1.2.3.4:8080'),
         ('"http://user:pass@1.2.3.4:8080",', 'http://user:pass@1.2.3.4:8080'),
         ('\ufeff1.2.3.4:8080:user:pass\u200b', 'http://user:pass@1.2.3.4:8080'),
-        # Пробел, «;» и «,» внутри пароля остаются его частью.
+        # Пробел, точка с запятой и запятая внутри пароля остаются его частью.
         ('1.2.3.4:8080:user:pa ss', 'http://user:pa%20ss@1.2.3.4:8080'),
         ('user:pa ss@1.2.3.4:8080', 'http://user:pa%20ss@1.2.3.4:8080'),
         ('http://user:pa ss@1.2.3.4:8080', 'http://user:pa%20ss@1.2.3.4:8080'),
@@ -77,10 +77,10 @@ def test_parse_copied_from_table(text: str, url: str):
 @pytest.mark.parametrize(
     'text',
     [
-        'user:pass@1.2.3.4:8080 user:pass@1.2.3.5:8080',
-        '1.2.3.4:8080:user:pass 1.2.3.5:8080:user:pass',
-        '1.2.3.4:8080, 1.2.3.5:8080',
-        'http://user:pass@1.2.3.4:8080\nhttp://user:pass@1.2.3.5:8080/',
+        'user:pass@1.2.3.4:8080 user:pass@203.0.113.5:8080',
+        '1.2.3.4:8080:user:pass 203.0.113.5:8080:user:pass',
+        '1.2.3.4:8080, 203.0.113.5:8080',
+        'http://user:pass@1.2.3.4:8080\nhttp://user:pass@203.0.113.5:8080/',
     ],
 )
 def test_several_proxies_are_not_one(text: str):

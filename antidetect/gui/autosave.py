@@ -40,7 +40,9 @@ class TypedSaves:
         """
         Save every typed text now, a full disk does not stop the others.
         """
-        value_by_save: dict[Callable[[object], None], object] = self.value_by_save
+        value_by_save: dict[Callable[[object], None], object] = (
+            self.value_by_save
+        )
         self.value_by_save = {}
         for save, value in value_by_save.items():
             try:
@@ -56,7 +58,11 @@ class TypedSaves:
         await asyncio.sleep(self.pause_s)
         self.flush()
 
-    def _keep(self, save: Callable[[object], None], event: ValueChangeEventArguments):
+    def _keep(
+        self,
+        save: Callable[[object], None],
+        event: ValueChangeEventArguments,
+    ):
         """
         Keep a typed text until the pause.
         """

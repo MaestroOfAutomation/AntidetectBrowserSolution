@@ -460,8 +460,8 @@ STICKY_TEMPLATE_HINT = (
 RENEWING_IP_TEXT = 'Taking a new IP…'
 NEXT_IP_TEXT = 'New IP {ip} after a restart.'
 DATA_CENTER_TEXT = 'data\u00a0center\u00a0IP'
-# Some providers close the access of an IP that repeats a wrong login. A failed start of a profile
-# saves no kind of failure.
+# Some proxy providers close the access of an IP that repeats a wrong login. A failed start of a
+# profile saves no kind of failure.
 SILENT_FAILURES: frozenset[ExitFailure | None] = frozenset({
     None,
     ExitFailure.DOWN,

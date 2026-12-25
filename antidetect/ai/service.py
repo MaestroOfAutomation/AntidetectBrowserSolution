@@ -816,7 +816,9 @@ class AiService:
             )
 
         except ProfileAlreadyRunningError:
-            opened_session: BrowserSession | None = self.manager.get_session(run.profile_id)
+            opened_session: BrowserSession | None = self.manager.get_session(
+                run.profile_id,
+            )
             if not opened_session:
                 raise
 
@@ -839,7 +841,9 @@ class AiService:
         """
         Return the running browser of a profile, or start it, with the input of a person.
         """
-        session: BrowserSession | None = self.manager.get_session(run.profile_id)
+        session: BrowserSession | None = self.manager.get_session(
+            run.profile_id,
+        )
         if not session:
             session = await self._start_browser(run=run, known_geo=known_geo)
         attach_humanize(
@@ -1410,7 +1414,7 @@ class AiService:
 
     def _give_back_values(self, run: AiRun):
         """
-        Return what a run without steps has taken: its lines go back to their lists.
+        Give the lines that a run without steps has taken back to their lists.
         """
         self._forget_unused_values(run)
         self.profile_maker.rename(run)
@@ -1468,8 +1472,14 @@ class AiService:
         """
         count: int = 0
         for run in self.run_by_id.values():
-            session: BrowserSession | None = self.manager.get_session(run.profile_id)
-            count += bool(session and session.run_id == run.run_id and not self.is_busy(run))
+            session: BrowserSession | None = self.manager.get_session(
+                run.profile_id,
+            )
+            count += bool(
+                session
+                and session.run_id == run.run_id
+                and not self.is_busy(run),
+            )
 
         return count
 
@@ -1496,7 +1506,9 @@ class AiService:
             return True
 
         # A site that lets none of 100 profiles in would leave 100 windows.
-        return self._count_left_windows() >= self.max_left_windows
+        left_count: int = self._count_left_windows()
+
+        return left_count >= self.max_left_windows
 
     def _explain_closed_window(self, run: AiRun, session: BrowserSession):
         """
@@ -1507,15 +1519,21 @@ class AiService:
             and run.verdict is not Verdict.SUCCESS
         )
         if is_usually_left and not session.plan.headless:
-            # The last line of a run says why it has ended.
-            run.entries.insert(-1, RunEntry(kind=EntryKind.NOTE, text=MANY_WINDOWS_TEXT))
+            # The last line of a run says why it has ended: 'The AI did the same 6 times and nothing
+            # on the page changed'.
+            run.entries.insert(
+                -1,
+                RunEntry(kind=EntryKind.NOTE, text=MANY_WINDOWS_TEXT),
+            )
             self._save_run(run)
 
     async def _end_job(self, run: AiRun, slot: RunSlot):
         """
         Close a browser that an ended run has started and give its place to the next one.
         """
-        session: BrowserSession | None = self.manager.get_session(run.profile_id)
+        session: BrowserSession | None = self.manager.get_session(
+            run.profile_id,
+        )
         try:
             if self._is_browser_closed(run):
                 await self.manager.stop(run.profile_id)
@@ -1602,7 +1620,8 @@ class AiService:
             ),
         )
         self.job_by_run_id[run.run_id] = job
-        # Trap: a full disk raises here, and a run without its job would wait for ever.
+        # Trap: a full disk raises '[Errno 28] No space left on device' here, and a run without its
+        # job would wait for ever.
         self._save_run(run)
 
         return job
@@ -2033,7 +2052,11 @@ class AiService:
         await self.stop(run)
         self._forget_run(run)
         self.mark_changed()
-        await asyncio.to_thread(shutil.rmtree, self.get_run_folder(run), ignore_errors=True)
+        await asyncio.to_thread(
+            shutil.rmtree,
+            self.get_run_folder(run),
+            ignore_errors=True,
+        )
 
     def measure_runs(self, runs: list[AiRun]) -> int:
         """
@@ -2042,7 +2065,7 @@ class AiService:
         size_bytes: int = 0
         for run in runs:
             for path in self.get_run_folder(run).rglob('*'):
-                # A run that works now replaces its files.
+                # A run that works now replaces its files: '.tmp-ccpswohk' becomes 'run.json'.
                 with contextlib.suppress(FileNotFoundError):
                     size_bytes += path.stat().st_size
 

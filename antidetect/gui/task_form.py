@@ -87,7 +87,10 @@ class ValueFields:
         self.list_row_ids: Callable[[], list[str]] = list_row_ids
         self.on_new_list: Callable[[], object] = on_new_list
         self.on_kind: Callable[[], object] = on_kind
-        self.number_panel: NumberPanel = NumberPanel(state=state, on_choose=self._take_number)
+        self.number_panel: NumberPanel = NumberPanel(
+            state=state,
+            on_choose=self._take_number,
+        )
         self.table: ValueTable = ValueTable(
             store=state.manager.store,
             list_names=partial(self.list_kind_names, ValueKind.OWN),

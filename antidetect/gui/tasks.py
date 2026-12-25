@@ -191,7 +191,8 @@ class TasksPage:
         """
         Save the notes that the person has changed.
         """
-        # Another tab can delete the task before the pause after the last letter ends.
+        # Trap: another tab can delete the task before the pause after the last letter ends, then
+        # 'task_by_id' has no such task.
         if task_id in self.service.task_by_id:
             self.service.correct_notes(task_id=task_id, text=text or '')
 
@@ -339,48 +340,6 @@ class TasksPage:
         runs: list[AiRun] = self._list_batch()
         if runs:
             await self.service.stop_batch(runs[0])
-
-    async def _delete_runs(self, runs: list[AiRun]):
-        """
-        Delete runs and show the others of their start, or the start before it.
-        """
-        for run in runs:
-            # A second click or another tab was faster.
-            if run.run_id in self.service.run_by_id:
-                await self.service.delete_run(run)
-        # The page draws itself again while the files go, and shows the last start then.
-        self.batch_id = runs[0].batch_id
-        if self._list_batch():
-            self._open_batch(self.batch_id)
-        else:
-            self.open_task(runs[0].task_id)
-
-    def _ask_delete_run(self):
-        """
-        Ask before the shown run goes.
-        """
-        run: AiRun | None = self._find_run()
-        if not run:
-            return
-
-        ConfirmDialog.show(
-            title='Delete this run?',
-            text='Its result and screenshots go too. The task and the profile stay.',
-            button_title='Delete',
-            on_confirm=partial(self._delete_runs, [run]),
-        )
-
-    def _ask_delete_batch(self):
-        """
-        Ask before the runs of the shown start go.
-        """
-        runs: list[AiRun] = self._list_batch()
-        ConfirmDialog.show(
-            title=f'Delete these {len(runs)} runs?',
-            text='Their results and screenshots go too. The task and the profiles stay.',
-            button_title='Delete',
-            on_confirm=partial(self._delete_runs, runs),
-        )
 
     def _list_unsuccessful(self) -> list[AiRun]:
         """
@@ -698,6 +657,49 @@ class TasksPage:
             self._open_run(run_id or batches[0][0].run_id)
         else:
             self._open_batch(batches[0][0].batch_id)
+
+    async def _delete_runs(self, runs: list[AiRun]):
+        """
+        Delete runs and show the others of their start, or the start before it.
+        """
+        for run in runs:
+            # A second click on 'Delete' or another tab was faster.
+            if run.run_id in self.service.run_by_id:
+                await self.service.delete_run(run)
+        # Trap: 'ui.timer' draws the page again while the files go, and shows the last start then.
+        batch_id: str = runs[0].batch_id
+        self.batch_id = batch_id
+        if self._list_batch():
+            self._open_batch(batch_id)
+        else:
+            self.open_task(runs[0].task_id)
+
+    def _ask_delete_run(self):
+        """
+        Ask before the shown run goes.
+        """
+        run: AiRun | None = self._find_run()
+        if not run:
+            return
+
+        ConfirmDialog.show(
+            title='Delete this run?',
+            text='Its result and screenshots go too. The task and the profile stay.',
+            button_title='Delete',
+            on_confirm=partial(self._delete_runs, [run]),
+        )
+
+    def _ask_delete_batch(self):
+        """
+        Ask before the runs of the shown start go.
+        """
+        runs: list[AiRun] = self._list_batch()
+        ConfirmDialog.show(
+            title=f'Delete these {len(runs)} runs?',
+            text='Their results and screenshots go too. The task and the profiles stay.',
+            button_title='Delete',
+            on_confirm=partial(self._delete_runs, runs),
+        )
 
     def _show_tab(self, tab: str):
         """

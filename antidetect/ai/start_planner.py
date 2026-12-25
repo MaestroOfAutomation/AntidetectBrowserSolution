@@ -34,7 +34,7 @@ class StartPlanner:
         with self.service.manager.store.lock_schedule():
             saved: AiTask | None = self.service.find_saved_task(task)
             if not saved:
-                # Another app has deleted it.
+                # Another app with this data folder has deleted its 'task.json'.
                 task.planned = PlannedStart()
                 return False
 

@@ -236,23 +236,6 @@ class SourceDialog:
             and url != AI_PROVIDER_BY_NAME['local'].url
         )
 
-    async def _pick_provider(self, provider_name: str):
-        """
-        Take the address of a provider, an own server keeps its address and gets a field for a key.
-        """
-        provider: AiProvider | None = AI_PROVIDER_BY_NAME.get(provider_name)
-        url: str = provider.url if provider else ''
-        name: str = AI_PROVIDER_TITLES[provider_name]
-        if provider_name == 'other' and self._is_own_server():
-            url = self.source.url
-            name = urlsplit(url).hostname
-        self._change({'url': url, 'key': ''})
-        self._offer_name(name)
-        self._show_access(provider_name)
-        await self._show_models('')
-        if provider_name == 'local':
-            await self._find_local()
-
     async def _find_local(self):
         """
         Look for a model server on this computer.
@@ -297,36 +280,6 @@ class SourceDialog:
 
         return f'{scheme}://{url}'
 
-    async def _take_url(self):
-        """
-        Take an address that the person has finished, the key of another host does not go there.
-        """
-        url: str = self._complete_url((self.url_input.value or '').strip())
-        self.url_input.set_value(url)
-        if url == self.source.url:
-            return
-
-        old_url: str = self.source.url
-        self._change({'url': url})
-        is_other_host: bool = self._determine_origin(url) != self._determine_origin(old_url)
-        has_lost_key: bool = bool(self.source.key and old_url) and is_other_host
-        # 'This computer' has no field for the key of 'https://api.example.com/v1'.
-        is_moved: bool = self.segments.value == 'local' and self.determine_provider(url) == 'other'
-        if has_lost_key:
-            self._change({'key': ''})
-        if has_lost_key or is_moved:
-            self.segments.press('other')
-            self._show_access('other')
-        if self.segments.value == 'other':
-            self._offer_name(urlsplit(url).hostname or AI_PROVIDER_TITLES['other'])
-        if has_lost_key:
-            self.model_field.source = None
-            text: str = AI_KEY_DROPPED_TEXT.format(host=urlsplit(old_url).netloc)
-            self._show_check(text, is_ok=False)
-            return
-
-        await self._show_models(self.source.model)
-
     def _show_access(self, provider_name: str):
         """
         Show the address and the key that a provider needs.
@@ -369,6 +322,59 @@ class SourceDialog:
                     )
                 ui.label(AI_KEY_HINT).classes('hint')
 
+    async def _pick_provider(self, provider_name: str):
+        """
+        Take the address of a provider, an own server keeps its address and gets a field for a key.
+        """
+        provider: AiProvider | None = AI_PROVIDER_BY_NAME.get(provider_name)
+        url: str = provider.url if provider else ''
+        name: str = AI_PROVIDER_TITLES[provider_name]
+        if provider_name == 'other' and self._is_own_server():
+            url = self.source.url
+            name = urlsplit(url).hostname
+        self._change({'url': url, 'key': ''})
+        self._offer_name(name)
+        self._show_access(provider_name)
+        await self._show_models('')
+        if provider_name == 'local':
+            await self._find_local()
+
+    async def _take_url(self):
+        """
+        Take an address that the person has finished, the key of another host does not go there.
+        """
+        url: str = self._complete_url((self.url_input.value or '').strip())
+        self.url_input.set_value(url)
+        if url == self.source.url:
+            return
+
+        old_url: str = self.source.url
+        self._change({'url': url})
+        origin: tuple[str, str] = self._determine_origin(url)
+        is_other_host: bool = origin != self._determine_origin(old_url)
+        has_lost_key: bool = bool(self.source.key and old_url) and is_other_host
+        # 'This computer' has no field for the key of 'https://api.example.com/v1'.
+        is_moved: bool = (
+            self.segments.value == 'local'
+            and self.determine_provider(url) == 'other'
+        )
+        if has_lost_key:
+            self._change({'key': ''})
+        if has_lost_key or is_moved:
+            self.segments.press('other')
+            self._show_access('other')
+        if self.segments.value == 'other':
+            self._offer_name(urlsplit(url).hostname or AI_PROVIDER_TITLES['other'])
+        if has_lost_key:
+            self.model_field.source = None
+            text: str = AI_KEY_DROPPED_TEXT.format(
+                host=urlsplit(old_url).netloc,
+            )
+            self._show_check(text, is_ok=False)
+            return
+
+        await self._show_models(self.source.model)
+
     async def _find_missing(self) -> str:
         """
         Return what the person still has to fill in, empty when the model can be asked.
@@ -379,7 +385,10 @@ class SourceDialog:
         if not self.source.url:
             return 'Type the address first.'
 
-        if not self.service.generate_model(self.source, model=self.source.model).has_access:
+        if not self.service.generate_model(
+            self.source,
+            model=self.source.model,
+        ).has_access:
             return 'Add the key first.'
 
         if not self.source.model:

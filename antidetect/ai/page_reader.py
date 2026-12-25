@@ -288,13 +288,17 @@ class PageReader:
 
         return self._take_text(element=element, raw_text=text)
 
-    async def _list_bare_editors(self, page: Page, count: int) -> list[PageElement]:
+    async def _list_bare_editors(
+        self,
+        page: Page,
+        count: int,
+    ) -> list[PageElement]:
         """
         Return the editors that have no role, their numbers go on after the ones of the snapshot.
         """
-        raw_editors: list[list | None] = await page.locator(BARE_EDITORS).evaluate_all(
-            BARE_EDITORS_JS,
-        )
+        raw_editors: list[list | None] = await page.locator(
+            BARE_EDITORS,
+        ).evaluate_all(BARE_EDITORS_JS)
         editors: list[PageElement] = []
         for index, raw_editor in enumerate(raw_editors):
             if not raw_editor:
@@ -349,9 +353,15 @@ class PageReader:
             logger.debug('Editors not read', error=str(error))
             return elements
 
-        field_by_ref: dict[str, PageElement] = {field.ref: field for field in read_fields}
+        field_by_ref: dict[str, PageElement] = {
+            field.ref: field
+            for field in read_fields
+        }
 
-        return [field_by_ref.get(element.ref, element) for element in elements] + bare
+        return [
+            field_by_ref.get(element.ref, element)
+            for element in elements
+        ] + bare
 
     async def read_elements(self) -> list[PageElement]:
         """
@@ -389,7 +399,10 @@ class PageReader:
         return elements
 
     @staticmethod
-    def _generate_key(element: PageElement, is_clock: bool) -> tuple[str, str, str]:
+    def _generate_key(
+        element: PageElement,
+        is_clock: bool,
+    ) -> tuple[str, str, str]:
         """
         Generate what tells a state of an element from another, '19:59' has the one of '19:58'.
         """
@@ -426,13 +439,15 @@ class PageReader:
                 started_at,
                 self.watch.answered_at,
             )
-            # A clock or a price goes on for ever, a new page draws itself in its first second.
-            generate_key: Callable[[PageElement], tuple[str, str, str]] = partial(
+            # A clock or a price of a site goes on for ever, a new page draws itself in its first
+            # second.
+            generate_key: Callable[[PageElement], tuple[str, ...]] = partial(
                 self._generate_key,
                 is_clock=waited_s > self.clock_pause_s,
             )
-            is_same: bool = [*map(generate_key, elements)] == [*map(generate_key, previous)]
-            is_still: bool = is_same and not self.watch.is_loading()
+            keys: list[tuple[str, ...]] = [*map(generate_key, elements)]
+            old_keys: list[tuple[str, ...]] = [*map(generate_key, previous)]
+            is_still: bool = keys == old_keys and not self.watch.is_loading()
             if (elements and is_still) or self._is_empty_tab():
                 break
 

@@ -37,7 +37,11 @@ class SimAccount:
     Key of 5sim with the money on its account.
     """
 
-    def __init__(self, state: GuiState, on_load: Callable[[], object] | None = None):
+    def __init__(
+        self,
+        state: GuiState,
+        on_load: Callable[[], object] | None = None,
+    ):
         self.state: GuiState = state
         self.service: AiService = state.ai
         self.store: Store = state.manager.store
@@ -94,11 +98,16 @@ class SimAccount:
         Add the key and the money to the current container.
         """
         with ui.element('div').classes('sim-account'):
-            key_input: ui.input = ui.input(value=self.store.settings.five_sim_key)
+            key_input: ui.input = ui.input(
+                value=self.store.settings.five_sim_key,
+            )
             key_input.props('outlined dense type=password autocomplete=off')
             key_input.props['prefix'] = '5sim key'
             PropertySheet.name_control(key_input, '5sim key')
-            self.state.typed_saves.follow(control=key_input, save=self._save_key)
+            self.state.typed_saves.follow(
+                control=key_input,
+                save=self._save_key,
+            )
             self.label = ui.label()
             Buttons.icon(icon='refresh', label='Ask for the balance again', on_click=self.load)
             ui.link('Take the key at 5sim', FIVE_SIM_KEY_URL, new_tab=True)
@@ -167,13 +176,20 @@ class NumberPanel:
     Numbers of 5sim: the service, the country and the operator with their prices and rates.
     """
 
-    def __init__(self, state: GuiState, on_choose: Callable[[NumberChoice], object]):
+    def __init__(
+        self,
+        state: GuiState,
+        on_choose: Callable[[NumberChoice], object],
+    ):
         self.service: AiService = state.ai
         self.on_choose: Callable[[NumberChoice], object] = on_choose
         self.choice: NumberChoice = NumberChoice()
         self.services: list[ServiceOffer] = []
         self.countries: list[CountryOffer] = []
-        self.account: SimAccount = SimAccount(state=state, on_load=self._show_operators)
+        self.account: SimAccount = SimAccount(
+            state=state,
+            on_load=self._show_operators,
+        )
         self.service_table: OfferTable = OfferTable(
             title='Service',
             columns=SERVICE_COLUMNS,

@@ -213,7 +213,7 @@ async def test_task_deleted_in_other_app(service: AiService):
 
 
 @pytest.mark.parametrize('is_locked', [True, False])
-async def test_task_file_locked_for_a_moment(service: AiService, monkeypatch: pytest.MonkeyPatch, is_locked: bool):
+async def test_task_file_locked_for_moment(service: AiService, monkeypatch: pytest.MonkeyPatch, is_locked: bool):
     """Файл задачи держит антивирус или он битый: это не удаление, задача запускается, и расписание живёт дальше."""
     task = save_task(service, minutes_ago=1)
     if is_locked:

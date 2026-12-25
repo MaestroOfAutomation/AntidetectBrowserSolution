@@ -112,6 +112,7 @@ def test_closed_profile_folder_skipped(store: Store, tmp_path, monkeypatch: pyte
     def refuse(path: Path, **options: bool) -> os.stat_result:
         if closed.profile_id in path.parts:
             raise PermissionError(13, 'Permission denied', str(path))
+
         return read_status(path, **options)
 
     monkeypatch.setattr(Path, 'stat', refuse)

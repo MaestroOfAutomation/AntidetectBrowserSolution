@@ -101,11 +101,15 @@ class RunQueue:
         Check if new runs have free places and wait only for the answers of a person.
         """
         limit: int = max(
-            (slot.limit for slot in self.slots if slot.is_waiting or slot.is_held),
+            (
+                slot.limit
+                for slot in self.slots
+                if slot.is_waiting or slot.is_held
+            ),
             default=0,
         )
         held_count: int = sum(slot.is_held for slot in self.slots)
-        # A browser that waits for an answer takes about 0.7 GB of memory.
+        # A Chrome that waits for an answer takes about 0.7 GB of memory.
         asking_count: int = sum(
             slot.has_begun and not slot.is_held and bool(slot.run.browser)
             for slot in self.slots

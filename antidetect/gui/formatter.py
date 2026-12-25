@@ -311,7 +311,10 @@ class Formatter:
         if error.startswith('The saved proxy '):
             return PROXY_DELETED_TEXT
 
-        system_error: re.Match[str] | None = re.fullmatch(SYSTEM_ERROR_PATTERN, error)
+        system_error: re.Match[str] | None = re.fullmatch(
+            SYSTEM_ERROR_PATTERN,
+            error,
+        )
         if system_error:
             code, words, path = system_error.groups()
 

@@ -106,7 +106,9 @@ class PlanFields:
         """
         Parse a time of the day: '9 pm', '21', '21.00' and '2100' -> time(21, 0).
         """
-        time_match: re.Match[str] | None = CLOCK_TIME_PATTERN.fullmatch(text.strip())
+        time_match: re.Match[str] | None = CLOCK_TIME_PATTERN.fullmatch(
+            text.strip(),
+        )
         if not time_match:
             raise ValueError(f'No time: {text}')
 

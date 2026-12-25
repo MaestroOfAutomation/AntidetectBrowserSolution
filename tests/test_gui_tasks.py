@@ -1085,7 +1085,7 @@ async def test_address_is_taken_by_save(state: GuiState, typed_url: str, url: st
     assert source.name == urlsplit(url).hostname
 
 
-async def test_missing_part_of_an_ai_is_named(state: GuiState):
+async def test_missing_part_of_ai_is_named(state: GuiState):
     """«Check» без ключа и без адреса говорит, чего не хватает, а не молчит."""
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
@@ -1637,7 +1637,7 @@ async def test_runs_of_one_start_are_seen_together(state: GuiState):
         await user.should_see('1 success · 1 failed · 1 stopped · Just now')
 
 
-async def test_new_step_leaves_the_earlier_ones(state: GuiState):
+async def test_new_step_leaves_earlier_ones(state: GuiState):
     """Новый шаг не рисует прежние заново: выделенный текст и нажатая кнопка остаются."""
     run = save_run(state, status=RunStatus.RUNNING)
     page = TasksPage(state)

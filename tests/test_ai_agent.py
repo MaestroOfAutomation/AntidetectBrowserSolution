@@ -504,7 +504,7 @@ def test_number_of_line_in_brackets():
     assert [action.on for action in turn.actions] == [7, None]
 
 
-async def test_same_turn_again_is_told_to_both(tmp_path: Path, done_actions: list[AgentAction]):
+async def test_same_actions_again_are_told_to_both(tmp_path: Path, done_actions: list[AgentAction]):
     """Клик ничего не меняет: в шагах нет упрёка «You did…» человеку, а в конце сказано, почему прогон встал."""
     model = StubModel([{'do': 'click', 'on': 1}] * 6)
     agent = make_agent(tmp_path, views=[HOME_VIEW], model=model)

@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import contextlib
 import ipaddress
 import math
 import os
@@ -7,7 +8,6 @@ import socket
 import struct
 import sys
 from collections.abc import Awaitable, Callable
-from contextlib import suppress
 from fnmatch import fnmatch
 from time import monotonic
 
@@ -356,7 +356,7 @@ class SocksRelay:
         # Without probes a router forgets a quiet tunnel, and neither side hears that it is gone.
         # A proxy that has closed the connection already: macOS answers EINVAL, the first read
         # tells why.
-        with suppress(OSError):
+        with contextlib.suppress(OSError):
             self._keep_alive(writer.get_extra_info('socket'))
 
         return reader, writer

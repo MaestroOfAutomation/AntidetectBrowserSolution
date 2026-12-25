@@ -32,7 +32,7 @@ class ExperienceView:
         """
         Save the rules for all tasks.
         """
-        # NiceGUI reports the rules that another tab has changed like typed ones.
+        # NiceGUI reports a text of 'set_value()' like a typed one: the rules of another tab too.
         if text == self.seen_rules:
             return
 
