@@ -908,7 +908,25 @@ async def test_run_changed_while_5sim_answers(five_sim, service, monkeypatch, is
     assert order['status'] == 'CANCELED'
     assert service.get_run_folder(run).exists() is not is_deleted
     assert bool(service.run_by_id) is not is_deleted
-    assert run.text_by_name == {'mobile': '+447700900123'}
+    assert run.text_by_name == ({} if is_deleted else {'mobile': '+447700900123'})
+
+
+@pytest.mark.parametrize('is_task_deleted', [True, False])
+async def test_number_of_deleted_run_goes_back(five_sim, service, monkeypatch, is_task_deleted: bool):
+    """5sim молчал, а человек удалил прогон или всю задачу: номер всё равно возвращён, удалённое не появляется снова."""
+    run = leave_open(service, five_sim=five_sim, monkeypatch=monkeypatch)
+    five_sim.answers = [web.Response(status=503) for _ in range(3)]
+    await service.close_left_numbers(is_start=False)
+    if is_task_deleted:
+        await service.delete_task('t1')
+    else:
+        await service.delete_run(run)
+    await service.close_left_numbers(is_start=False)
+    assert five_sim.order_by_id[1]['status'] == 'CANCELED'
+    assert (service.run_by_id, service.get_run_folder(run).exists()) == ({}, False)
+    asked_count = len(five_sim.paths)
+    await service.close_left_numbers(is_start=False)
+    assert len(five_sim.paths) == asked_count
 
 
 def test_code_of_a_message_is_no_secret():

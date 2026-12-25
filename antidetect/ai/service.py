@@ -123,6 +123,7 @@ class AiService:
         self.task_by_id: dict[str, AiTask] = {}
         self.run_by_id: dict[str, AiRun] = {}
         self.lost_runs: list[AiRun] = []
+        self.deleted_run_by_id: dict[str, AiRun] = {}
         self.agent_by_run_id: dict[str, Agent] = {}
         self.job_by_run_id: dict[str, asyncio.Task[None]] = {}
         self.start_answer_by_run_id: dict[str, asyncio.Future[str]] = {}
@@ -264,8 +265,11 @@ class AiService:
 
     def _save_run(self, run: AiRun):
         """
-        Save a run with all its lines.
+        Save a run with all its lines, one that is deleted stays deleted.
         """
+        if run.run_id in self.deleted_run_by_id:
+            return
+
         if run.task_id in self.task_by_id:
             self.run_by_id[run.run_id] = run
         # Screenshots and the talk hold addresses and phones: other users of the computer see none.
@@ -459,7 +463,11 @@ class AiService:
         """
         return [
             run
-            for run in [*self.run_by_id.values(), *self.lost_runs]
+            for run in (
+                *self.run_by_id.values(),
+                *self.lost_runs,
+                *self.deleted_run_by_id.values(),
+            )
             if run.open_order_ids and not self.is_busy(run)
         ]
 
@@ -1939,12 +1947,20 @@ class AiService:
         """
         await asyncio.gather(*(self.stop(other) for other in self.list_batch(run)))
 
+    def _forget_run(self, run: AiRun):
+        """
+        Forget a run, its number that is still open waits here until 5sim answers.
+        """
+        self.run_by_id.pop(run.run_id, None)
+        if run.open_order_ids:
+            self.deleted_run_by_id[run.run_id] = run
+
     async def delete_run(self, run: AiRun):
         """
         Stop a run and delete it with its screenshots, the task and the experience stay.
         """
         await self.stop(run)
-        del self.run_by_id[run.run_id]
+        self._forget_run(run)
         shutil.rmtree(self.get_run_folder(run), ignore_errors=True)
         self.mark_changed()
 
@@ -1954,8 +1970,8 @@ class AiService:
         """
         for run in self.list_runs(task_id):
             await self.stop(run)
-            del self.run_by_id[run.run_id]
-        del self.task_by_id[task_id]
+            self._forget_run(run)
+        self.task_by_id.pop(task_id, None)
         shutil.rmtree(self._get_task_folder(task_id), ignore_errors=True)
         self.mark_changed()
 
