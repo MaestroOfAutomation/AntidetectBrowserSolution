@@ -1,6 +1,7 @@
 # The app
 
-- [Install](#install), [other ways to install](#other-ways-to-install), [updates](#updates)
+- [Install](#install), [the first profile](#the-first-profile), [other ways to install](#other-ways-to-install),
+  [updates](#updates)
 - [Profiles](#profiles), [check](#check-a-profile), [move cookies](#move-cookies),
   [extensions](#extensions), [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
   [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
@@ -24,6 +25,13 @@ then the app, and adds it to the Start menu and the desktop, Applications or the
 Google Chrome it downloads Chromium. Start the app from there or with `antidetect`: the GUI opens in
 its own window on Windows and macOS, and at http://127.0.0.1:8188 on Linux. Profiles live in
 `~/.antidetect-browser-solution`, and `ANTIDETECT_HOME` moves them.
+
+### The first profile
+
+The first page of the app asks only for a browser and a proxy. Paste the proxy in [any format](#proxy-formats), or leave
+it out: sites see your own IP then. **Download ABS, create and start** downloads ABS once and opens the profile, its row
+shows how much is done. Sign in to your sites in that window. After **Stop** and **Start** the same tabs open again,
+with the logins in place.
 
 ### Other ways to install
 
@@ -731,6 +739,9 @@ file has your passwords and keys in plain text: delete it after the import.
   would do it.
 - What was there before is in `backups/before-import-….json` of the data folder, and you can import it too.
 
+This file has no logins of your profiles. To move one, make a profile on the other computer, give it the same proxy and
+bring the cookies over with **Cookies…** in the menu of both profiles, see [move cookies](#move-cookies).
+
 ## Command line
 
 ```bash
@@ -751,6 +762,9 @@ antidetect list
 antidetect delete shop-1
 antidetect shortcut --remove                 # delete the shortcuts
 ```
+
+`create` takes the browser that you have picked in Settings. Without a pick it takes ABS once that is downloaded, before
+that Google Chrome or Chromium: run `antidetect abs install` first.
 
 In a checkout the same commands run as `python main.py ...`.
 
