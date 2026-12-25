@@ -84,6 +84,7 @@ class GeoLocator:
         self.connect_timeout_s: float = 10.0
         self.ipv6_timeout_s: float = 5.0
         self.probe_size: int = 6
+        self.scheme_connect_s: float = 1.0
         self.scheme_timeout_s: float = 3.0
 
     @staticmethod
@@ -581,17 +582,19 @@ class GeoLocator:
             return None
 
         try:
-            async with asyncio.timeout(self.scheme_timeout_s):
+            # A dead host takes no connection: a long list of them waits no longer than this.
+            async with asyncio.timeout(self.scheme_connect_s):
                 reader, writer = await asyncio.open_connection(
                     host=proxy.host,
                     port=proxy.port,
                 )
-                try:
-                    writer.write(probe.greeting)
+            try:
+                writer.write(probe.greeting)
+                async with asyncio.timeout(self.scheme_timeout_s):
                     answer: bytes = await reader.read(len(probe.answer_start))
 
-                finally:
-                    writer.close()
+            finally:
+                writer.close()
 
         except (OSError, TimeoutError):
             return None

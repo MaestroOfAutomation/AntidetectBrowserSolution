@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import socket
+from time import monotonic
 from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
@@ -175,6 +176,23 @@ async def test_wrong_scheme_named_in_error(scheme: str, answer: bytes, reason: s
     check = await GeoLocator().check_proxy(proxy)
     server.close()
     assert check.error == reason
+
+
+async def test_dead_host_does_not_wait_for_scheme(monkeypatch: pytest.MonkeyPatch):
+    """Мёртвый SOCKS5 не принимает соединение: подсказка о типе не держит длинный список по три секунды на строку."""
+
+    async def hang(**_: object):
+        await asyncio.sleep(30.0)
+
+    monkeypatch.setattr(asyncio, 'open_connection', hang)
+    locator = GeoLocator()
+    locator.scheme_connect_s = 0.05
+    started_at = monotonic()
+    reason = await locator._find_other_scheme(
+        proxy=Proxy(scheme='socks5', host='203.0.113.7', port=1080), failure=ExitFailure.DOWN,
+    )
+    assert reason is None
+    assert monotonic() - started_at < locator.scheme_timeout_s
 
 
 async def test_unknown_name_of_proxy(monkeypatch: pytest.MonkeyPatch):
