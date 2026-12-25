@@ -413,7 +413,7 @@ class GuiState:
         Save the last edits of a form whose tab was closed and forget it.
         """
         if autosave in self.autosaves:
-            autosave.flush()
+            autosave.finish()
             self.autosaves.remove(autosave)
 
     @staticmethod
@@ -440,7 +440,7 @@ class GuiState:
         """
         self.typed_saves.flush()
         for autosave in list(self.autosaves):
-            autosave.flush()
+            autosave.finish()
         for save_task in self.task_saves:
             self._save_task(save_task)
 

@@ -204,6 +204,7 @@ class ProfileEditor:
             write=self._write,
             load=self._load,
             typed_fields=TYPED_PROFILE_FIELDS,
+            take_typed=self._take_typed,
         )
         self.autosave.accept()
         self.save_status: SaveStatus = SaveStatus(self.autosave)
@@ -502,13 +503,20 @@ class ProfileEditor:
         for picker in self.typed_pickers:
             picker.take_typed()
 
-    def _save_all(self) -> bool:
+    def _take_typed(self) -> bool:
         """
-        Save the last edits with a typed tag and proxy, False when the text is not a proxy.
+        Take a tag, a choice and a proxy without Enter, False when the text is not a proxy.
         """
         self.tags_field.take_typed()
         self._take_picked()
-        is_typed_taken: bool = self.proxy_field.take_typed()
+
+        return self.proxy_field.take_typed()
+
+    def _save_all(self) -> bool:
+        """
+        Save the last edits with the typed texts, False when one of them is not a proxy.
+        """
+        is_typed_taken: bool = self._take_typed()
         self._save()
 
         return is_typed_taken
@@ -517,9 +525,7 @@ class ProfileEditor:
         """
         Save the last edits of a closed tab.
         """
-        if self.autosave in self.state.autosaves:
-            self._save_all()
-            self.state.forget_form(self.autosave)
+        self.state.forget_form(self.autosave)
 
     def _close(self):
         """

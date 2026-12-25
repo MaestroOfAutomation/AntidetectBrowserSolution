@@ -230,6 +230,42 @@ async def test_blur_keeps_half_typed_tag(state: GuiState, editor: ProfileEditor)
     assert state.manager.store.get_profile(profile.profile_id).tags == ['wa']
 
 
+@pytest.mark.parametrize('is_app_closed', [True, False])
+async def test_typed_texts_survive_quit(state: GuiState, editor: ProfileEditor, is_app_closed: bool):
+    """Тег и прокси набраны без Enter, и тут закрыли приложение или вкладку: они сохранены."""
+    profile = add_profiles(state=state, proxy_ids=[None])[0]
+    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+        await user.open('/')
+        editor.tags_field.typed_text = 'warm'
+        editor.proxy_field.paste_input.set_value(PROXY_TEXT)
+        if is_app_closed:
+            state.save_forms()
+        else:
+            user.client.delete()
+    saved = state.manager.store.get_profile(profile.profile_id)
+    assert (saved.tags, bool(saved.proxy_id)) == (['warm'], True)
+
+
+@pytest.mark.parametrize(
+    ('text', 'saved_url'),
+    [
+        ('socks5://203.0.113.9:1080', 'socks5://203.0.113.9:1080'),
+        ('socks5://203.0.113', PROXY_TEXT),
+    ],
+)
+async def test_typed_address_survives_quit(state: GuiState, text: str, saved_url: str):
+    """Приложение закрыли при открытом окне прокси: тег и целый адрес сохранены, недописанный адрес не тронул прежний."""
+    proxy_id = add_proxy(state, PROXY_TEXT)
+    dialog = ProxyEditDialog(state)
+    async with user_simulation(lambda: dialog.show(proxy_id)) as user:
+        await user.open('/')
+        dialog.tags_field.typed_text = 'mobile'
+        dialog.form.text = text
+        state.save_forms()
+    entry = state.manager.store.get_proxy(proxy_id)
+    assert (entry.tags, entry.url) == (['mobile'], state.manager.store.parser.parse(saved_url).url)
+
+
 async def test_one_undo_after_new_fingerprint(state: GuiState, editor: ProfileEditor):
     """После нового отпечатка на панели одна кнопка Undo, после следующей правки — обе: они отменяют разное."""
     profile = add_profiles(state=state, proxy_ids=[None], browser='abs', seed=7)[0]

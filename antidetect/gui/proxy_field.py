@@ -217,6 +217,7 @@ class ProxyEditDialog:
             write=self._write,
             load=self._load,
             typed_fields=TYPED_PROXY_FIELDS,
+            take_typed=self._take_typed,
         )
         self.save_status: SaveStatus = SaveStatus(self.autosave)
 
@@ -290,7 +291,7 @@ class ProxyEditDialog:
             self.state.families.keep_one_ip(self.proxy_id)
         self.state.mark_changed()
         if 'url' in changes:
-            ui.timer(0.0, self.state_line.check, once=True)
+            background_tasks.create(self.state_line.check())
 
         return {name: getattr(entry, name) for name in changes}
 
@@ -363,6 +364,13 @@ class ProxyEditDialog:
         self.address = self.form.text or ''
         self._save()
 
+    def _take_typed(self):
+        """
+        Take the tag and the address that wait for Enter.
+        """
+        self.tags_field.take_typed()
+        self.address = self.form.text or ''
+
     def _save_if_due(self):
         """
         Save the form when a change is due, close when the proxy was deleted.
@@ -382,9 +390,6 @@ class ProxyEditDialog:
             return
 
         self.timer.cancel()
-        self.tags_field.take_typed()
-        if self.proxy_id in self.store.proxy_by_id:
-            self._accept_address()
         self.state.forget_form(self.autosave)
         if self.on_changed:
             self.on_changed()

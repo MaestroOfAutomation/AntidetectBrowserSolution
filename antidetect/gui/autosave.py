@@ -88,11 +88,13 @@ class Autosave:
         write: Callable[[dict[str, object]], dict[str, object]],
         load: Callable[[set[str]], None],
         typed_fields: frozenset[str],
+        take_typed: Callable[[], object] | None = None,
     ):
         self.read: Callable[[], FormValues] = read
         self.write: Callable[[dict[str, object]], dict[str, object]] = write
         self.load: Callable[[set[str]], None] = load
         self.typed_fields: frozenset[str] = typed_fields
+        self.take_typed: Callable[[], object] | None = take_typed
         self.pause_s: float = 0.6
         self.retry_interval_s: float = 5.0
         self.saved: dict[str, object] = {}
@@ -173,6 +175,19 @@ class Autosave:
         self.seen_changes = changes
         if changes:
             self._save(changes)
+
+    def finish(self):
+        """
+        Save the form with the texts that wait for Enter before its page goes away.
+        """
+        if self.take_typed:
+            try:
+                self.take_typed()
+
+            except OSError as error:
+                logger.warning('Typed text not saved', error=str(error))
+
+        self.flush()
 
     def save_if_due(self):
         """
