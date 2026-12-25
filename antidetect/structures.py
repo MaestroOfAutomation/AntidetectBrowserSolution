@@ -1186,6 +1186,14 @@ class ProfileFields(RequestBody):
         return code
 
 
+class FileStamp(NamedTuple):
+    """
+    Time and size of a file, other ones after each write.
+    """
+    written_at_ns: int
+    size_bytes: int
+
+
 class FolderVersion(BaseModel):
     """
     Newest version of the app that has opened a data folder.

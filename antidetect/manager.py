@@ -61,6 +61,7 @@ from antidetect.structures import (
     ExitReport,
     ExitState,
     FamilyKind,
+    FileStamp,
     GeoInfo,
     HeadlessMode,
     ParsedCookies,
@@ -1393,6 +1394,22 @@ class ProfileManager:
                 continue
 
         self.store.delete_throwaway_proxies()
+
+    async def take_outside_changes(self) -> bool:
+        """
+        Take what a script or a command has changed in the data folder, False when it is nothing.
+        """
+        stamp_by_path: dict[Path, FileStamp] = await asyncio.to_thread(
+            self.store.read_stamps,
+        )
+        self.store.take_outside_changes(
+            stamp_by_path=stamp_by_path,
+            open_ids=set(filter(self.is_open, self.state_by_id)),
+        )
+        is_changed: bool = self.store.has_outside_changes
+        self.store.has_outside_changes = False
+
+        return is_changed
 
     async def throwaway_worker(self):
         """

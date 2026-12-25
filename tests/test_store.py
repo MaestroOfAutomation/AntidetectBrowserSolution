@@ -84,6 +84,16 @@ def test_save_profile_rejects_duplicate_name(store: Store):
         store.save_profile(Profile(name='WORK'))
 
 
+def test_profile_of_other_program_is_found(store: Store):
+    """Другая программа создала профиль с прокси: его имя уже занято, а поиск находит его вместе с прокси."""
+    other_store = open_store(store.data_path)
+    proxy_id = add_proxy(other_store, 'socks5://203.0.113.5:1080')
+    other_store.save_profile(Profile(name='Shop', proxy_id=proxy_id))
+    with pytest.raises(DuplicateNameError):
+        store.save_profile(Profile(name='shop'))
+    assert store.parse_proxy(store.get_proxy(store.get_profile('Shop').proxy_id)).host == '203.0.113.5'
+
+
 def test_unreadable_profile_skipped(store: Store, tmp_path):
     """profile.json, который не открыть, не мешает загрузить остальные: здесь это папка."""
     store.save_profile(Profile(name='Good'))

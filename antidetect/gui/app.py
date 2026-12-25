@@ -605,6 +605,7 @@ class GuiServer:
         self.api_port: int = manager.store.settings.gui_port
         self.api_token: str | None = None
         self.update_interval_s: float = 60 * 60 * 4  # 4 hours
+        self.folder_interval_s: float = 2.0
 
     def _render_index(self):
         """
@@ -647,6 +648,24 @@ class GuiServer:
                     logger.warning('Failed to update ABS', error=str(error))
 
             await asyncio.sleep(self.update_interval_s)
+
+    async def folder_worker(self):
+        """
+        Show what scripts and commands change in the data folder while the app is open.
+        """
+        while True:
+            try:
+                if await self.manager.take_outside_changes():
+                    self.state.mark_changed()
+
+            # A network drive that is not there now: the next look comes in two seconds.
+            except OSError as error:
+                logger.debug('Data folder not read', error=str(error))
+
+            except Exception:
+                logger.exception('Failed to read the data folder again')
+
+            await asyncio.sleep(self.folder_interval_s)
 
     @staticmethod
     def _set_default_props():
@@ -751,6 +770,7 @@ class GuiServer:
         app.on_shutdown(self.manager.stop_all)
         app.on_shutdown(self._close_window)
         app.on_startup(self.update_worker)
+        app.on_startup(self.folder_worker)
         app.on_startup(self.manager.throwaway_worker)
         app.on_startup(self.state.ai.left_numbers_worker)
         app.on_startup(self.state.planner.start_worker)

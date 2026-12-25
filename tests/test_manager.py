@@ -142,6 +142,40 @@ def test_session_knows_build_of_abs(tmp_path: Path, host_mac: Callable, browser:
     assert session.browser_version == version
 
 
+async def test_changes_of_other_program_are_taken(tmp_path: Path):
+    """Другая программа создаёт, меняет и удаляет профили и прокси: открытое приложение видит всё это, а своё не путает с чужим."""
+    manager, other_store = ProfileManager(tmp_path), ProfileManager(tmp_path).store
+    assert not await manager.take_outside_changes()
+    entry = other_store.add_proxies(proxies=[other_store.parser.parse('socks5://203.0.113.5:1080')], tags=[])[0]
+    profile = other_store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id))
+    assert await manager.take_outside_changes()
+    assert manager.store.get_profile(profile.profile_id) == profile
+    assert manager.store.get_proxy(entry.proxy_id) == entry
+    manager.store.update_profile(profile_id=profile.profile_id, changes={'notes': 'own'})
+    assert not await manager.take_outside_changes()
+    other_store.update_profile(profile_id=profile.profile_id, changes={'tags': ['other']})
+    assert await manager.take_outside_changes()
+    saved = manager.store.get_profile(profile.profile_id)
+    assert (saved.notes, saved.tags) == ('own', ['other'])
+    other_store.delete_profile(profile.profile_id)
+    manager.determine_state(profile.profile_id).status = ProfileStatus.RUNNING
+    assert not await manager.take_outside_changes()
+    assert manager.store.get_profile(profile.profile_id)
+    manager.determine_state(profile.profile_id).status = ProfileStatus.STOPPED
+    assert await manager.take_outside_changes()
+    assert not manager.store.list_profiles()
+
+
+async def test_half_written_proxies_change_nothing(tmp_path: Path):
+    """Файл прокси правят руками, и сейчас это не JSON: список прежний, а файл остаётся на своём месте."""
+    manager = ProfileManager(tmp_path)
+    entry = manager.store.add_proxies(proxies=[manager.store.parser.parse('socks5://203.0.113.5:1080')], tags=[])[0]
+    manager.store.proxies_path.write_text('[{"proxy_id":')
+    assert not await manager.take_outside_changes()
+    assert manager.store.get_proxy(entry.proxy_id) == entry
+    assert manager.store.proxies_path.exists()
+
+
 @pytest.mark.parametrize('is_throwaway', [False, True])
 async def test_deleted_folder_of_open_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_throwaway: bool):
     """Папку открытого профиля удалили руками: вкладки больше не сохраняем, и профиль останавливается без ошибки."""
