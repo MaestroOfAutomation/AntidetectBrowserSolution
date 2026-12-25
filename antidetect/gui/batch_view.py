@@ -116,7 +116,8 @@ class RunCard:
                 name_button: ui.element = ui.element('button').classes('text-button name cut')
                 name_button.on('click', partial(self.on_open, self.run.run_id))
                 with name_button:
-                    ui.label(self.run.profile_name).classes('cut')
+                    name_label: ui.label = ui.label(self.run.profile_name).classes('cut')
+                    name_label.props['title'] = self.run.profile_name
                 self.outcome_label = ui.label()
             self.text_label = ui.label()
             self.answer_box = ui.element('div').classes('run-answer')

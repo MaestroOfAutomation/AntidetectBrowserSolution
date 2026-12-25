@@ -88,7 +88,7 @@ class TaskList:
                 if line.task_id == self.task_id:
                     item.classes('active')
                 with item:
-                    ui.label(line.title).classes('cut')
+                    ui.label(line.title).classes('cut').props['title'] = line.title
                     ui.label(line.text).classes(f'hint {line.look}')
                     ui.label(line.plan_text).classes('hint warn' if line.is_missed else 'hint')
             hidden_count: int = len(self.lines) - self.line_limit

@@ -99,6 +99,16 @@ async def test_name_stands_for_task(state: GuiState):
         await user.should_see('Nothing found.')
 
 
+async def test_cut_title_is_readable_in_full(state: GuiState):
+    """Длинное имя не помещается в список: целиком оно в подсказке."""
+    [task] = save_tasks(state, count=1)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        [item] = page.task_list.box.default_slot.children
+        assert item.default_slot.children[0].props['title'] == task.title
+
+
 @pytest.mark.parametrize(('count', 'has_search', 'line_count'), [(0, False, 1), (7, False, 7), (8, True, 8), (120, True, 101)])
 async def test_long_list_has_search(state: GuiState, count: int, has_search: bool, line_count: int):
     """Поиск появляется, когда список не помещается, а сотни задач не рисуются все сразу."""
