@@ -437,6 +437,14 @@ def test_gui_script_native_with_pywebview(
     assert runs == [argv]
 
 
+@pytest.mark.parametrize('port', ['99999', '0', 'app'])
+def test_wrong_port_explained(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture, port: str):
+    """gui --port 99999 отвечает одной строкой, а не OverflowError с трейсбэком."""
+    with pytest.raises(SystemExit, match='2'):
+        run_cli(monkeypatch, tmp_path, 'gui', '--no-show', '--port', port)
+    assert 'a port is a number from 1 to 65535' in capsys.readouterr().err
+
+
 def test_open_host_needs_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """--host 0.0.0.0 без токена открыл бы профили всей сети: команда отказывает и называет --token."""
     stderr = io.StringIO()

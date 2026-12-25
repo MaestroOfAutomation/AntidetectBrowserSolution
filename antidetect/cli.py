@@ -197,6 +197,16 @@ class Cli:
             help='delete the old cookies of the sites in the file first',
         )
 
+    @staticmethod
+    def _parse_port(text: str) -> int:
+        """
+        Parse the port of the app: '8188' -> 8188.
+        """
+        if not text.isdecimal() or not 0 < int(text) < 65536:
+            raise argparse.ArgumentTypeError('a port is a number from 1 to 65535')
+
+        return int(text)
+
     def _generate_parser(self) -> argparse.ArgumentParser:
         """
         Generate the argument parser with every command.
@@ -228,7 +238,11 @@ class Cli:
             default='127.0.0.1',
             help='0.0.0.0 serves other machines, set --token then',
         )
-        gui.add_argument('--port', type=int)
+        gui.add_argument(
+            '--port',
+            type=self._parse_port,
+            help='default: the port in Settings, 8188',
+        )
         gui.add_argument(
             '--native',
             action='store_true',
@@ -257,7 +271,7 @@ class Cli:
             choices=[platform.value for platform in FingerprintPlatform],
             help='computer that sites see, only on ABS. Default: the one that you have',
         )
-        create.add_argument('--tag', action='append', default=[])
+        create.add_argument('--tag', action='append', default=[], help='repeat it for several')
         create.add_argument(
             '--sticky',
             action='store_true',
@@ -268,7 +282,7 @@ class Cli:
             help='start a profile and wait until its browser closes',
         )
         start.add_argument('name')
-        start.add_argument('--headless', action='store_true')
+        start.add_argument('--headless', action='store_true', help='without a window')
         start.add_argument('--cdp', action='store_true', help='print a CDP address for automation')
         reset = commands.add_parser(
             'reset',
@@ -286,7 +300,7 @@ class Cli:
             nargs='?',
             help='add: a file with one proxy per line, - for stdin',
         )
-        proxies.add_argument('--tag', action='append', default=[])
+        proxies.add_argument('--tag', action='append', default=[], help='add: tag of the proxies')
         sticky = commands.add_parser(
             'sticky',
             help='experimental: keep one exit IP for a profile of a rotating proxy',
