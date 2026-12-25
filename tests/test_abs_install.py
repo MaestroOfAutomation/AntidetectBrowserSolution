@@ -659,6 +659,33 @@ async def test_abs_update_replaces_only_build(
     assert not server.state.is_abs_installing
 
 
+async def test_abs_update_leaves_chosen_build(
+    installation: AbsInstallation,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Человек вернулся на прошлую сборку, указав её путь в настройках: обновление раньше ставило новую и стирало выбранную."""
+    chosen = make_build(installation.path, '159.0.8154.113-6')
+    make_build(installation.path, '160.0.8195.99-1')
+    state = make_state(tmp_path)
+    state.manager.store.save_settings(Settings(abs_path=str(chosen.binary_path)))
+    server = GuiServer(state.manager)
+    downloads: list[str] = []
+
+    async def fake_fetch() -> AbsRelease:
+        return make_abs_release('160.0.8195.99-2')
+
+    async def fake_download(release: AbsRelease) -> Path:
+        downloads.append(release.version)
+        return make_archive(tmp_path, version=release.version)
+
+    monkeypatch.setattr(server.state.abs_installation, 'fetch_latest_release', fake_fetch)
+    monkeypatch.setattr(server.state.abs_installation, 'download', fake_download)
+    await server._update_abs()
+    assert chosen.binary_path.exists()
+    assert downloads == []
+
+
 @pytest.mark.parametrize(
     ('browser', 'system', 'abs_path', 'can_download'),
     [

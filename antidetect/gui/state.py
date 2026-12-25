@@ -113,6 +113,10 @@ class GuiState:
         self.abs_release = release
         self.abs_checked_at = time.time()
         self.abs_update_version = None
+        # An own path can lead to an older build in the folder of ABS, an update deletes such builds.
+        if self.manager.store.settings.abs_path:
+            return
+
         if not release or not self.abs_installation.find_newest_build():
             return
 
