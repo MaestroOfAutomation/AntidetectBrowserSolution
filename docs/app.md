@@ -510,6 +510,9 @@ need, the number on a field is its place. CSV and Excel are for tables, JSON is 
 for each run, such as `ann@mail.example:Kq7-secret`. **Copy** takes the same text without a file. The task remembers
 the fields and the format. Passwords in the file are in plain text.
 
+Runs stay with their screenshots until you delete them, most take less than 1 MB, a long one up to 8 MB. Select the ones
+that you do not need and press **Delete…**, the question says how much space they take.
+
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-export-dark.png">

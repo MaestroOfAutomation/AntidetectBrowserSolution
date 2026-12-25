@@ -2015,8 +2015,21 @@ class AiService:
         """
         await self.stop(run)
         self._forget_run(run)
-        shutil.rmtree(self.get_run_folder(run), ignore_errors=True)
         self.mark_changed()
+        await asyncio.to_thread(shutil.rmtree, self.get_run_folder(run), ignore_errors=True)
+
+    def measure_runs(self, runs: list[AiRun]) -> int:
+        """
+        Return how many bytes the screenshots and the other files of runs take on the disk.
+        """
+        size_bytes: int = 0
+        for run in runs:
+            for path in self.get_run_folder(run).rglob('*'):
+                # A run that works now replaces its files.
+                with contextlib.suppress(FileNotFoundError):
+                    size_bytes += path.stat().st_size
+
+        return size_bytes
 
     async def delete_task(self, task_id: str):
         """

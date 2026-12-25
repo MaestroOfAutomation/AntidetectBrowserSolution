@@ -25,6 +25,7 @@ from antidetect.gui.result_export import ResultExport
 from antidetect.gui.state import GuiState
 from antidetect.gui.tasks import TasksPage
 from antidetect.manager import ProfileManager
+from tests.conftest import wait_until
 from tests.test_gui_cookies import find_button
 
 NAMES = ('ann', 'bob', 'kim')
@@ -239,3 +240,37 @@ async def test_preview_shows_first_runs(state: GuiState):
         user.find('JSON').click()
         [preview] = [label for label in user.find(ui.label).elements if 'export-preview' in label.classes]
     assert [record['password'] for record in json.loads(preview.text)] == ['••••••••'] * 3
+
+
+@pytest.mark.parametrize(('names', 'title', 'left_names'), [
+    (('ann',), 'Delete this run?', ['bob', 'kim']),
+    (('ann', 'kim'), 'Delete these 2 runs?', ['bob']),
+])
+async def test_selected_runs_are_deleted(state: GuiState, names: tuple[str, ...], title: str, left_names: list[str]):
+    """Прогоны со снимками копятся: отмеченные удаляются разом, вопрос говорит, сколько места они занимают."""
+    page = TasksPage(state)
+    folder = state.ai.get_run_folder(state.ai.run_by_id['ann'])
+    (folder / '001.jpg').write_bytes(bytes(3_000_000))
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        await user.should_not_see('Delete')
+        select(page, *names)
+        user.find(f'Delete {len(names)}…').click()
+        await user.should_see(title)
+        await user.should_see('screenshots go too, 3 MB on the disk')
+        await user.should_not_see('is stopped first')
+        button = find_button(user, 'Delete')
+        UserInteraction(user=user, elements={button}, target=None).click()
+        await wait_until(lambda: sorted(state.ai.run_by_id) == left_names, 'прогоны не удалены')
+        await wait_until(lambda: not folder.exists(), 'снимки остались')
+
+
+async def test_working_run_is_stopped_before_delete(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Отмечен прогон, который ещё работает: вопрос предупреждает, что он остановится."""
+    monkeypatch.setattr(state.ai, 'is_busy', lambda run: run.run_id == 'ann')
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        select(page, 'ann')
+        user.find('Delete 1…').click()
+        await user.should_see('What still works is stopped first.')
