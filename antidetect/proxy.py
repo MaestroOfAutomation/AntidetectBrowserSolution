@@ -8,10 +8,12 @@ from antidetect.constants import (
     INVISIBLE_SIGNS,
     LOCAL_HOSTS,
     LOGIN_SIGN_CODES,
+    NOTED_PROXY_PATTERN,
     PLAIN_LOGIN_PATTERN,
     PORT_RANGE_PATTERN,
     PROXY_CELL_PATTERN,
     PROXY_HOST_PATTERN,
+    PROXY_NOTE_PATTERN,
     PROXY_SCHEME_BY_ALIAS,
     PROXY_SCHEMES,
     QUOTED_PROXY_PATTERN,
@@ -130,7 +132,8 @@ class ProxyParser:
                 f'Unknown proxy format: {self.mask_line(text)}',
             ) from None
 
-        if split.scheme.lower() not in PROXY_SCHEMES:
+        # '{"server":"http://1.2.3.4:80"}' has '://' and no scheme.
+        if split.scheme and split.scheme.lower() not in PROXY_SCHEMES:
             raise ProxyPartError(f'Unsupported proxy type {split.scheme}: use http or socks5')
 
         if not split.hostname:
@@ -328,24 +331,37 @@ class ProxyParser:
             # The space is in the password then: 'http://user:pa ss@1.2.3.4:80'.
             raise ProxyFormatError(f'Unknown proxy format: {self.mask_line(text)}')
 
-        return self._parse_checked(address)
+        proxy: Proxy = self._parse_checked(address)
+        if re.fullmatch(PROXY_NOTE_PATTERN, proxy.username or ''):
+            raise ProxyFormatError(f'Unknown proxy format: {self.mask_line(text)}')
+
+        return proxy
 
     def _parse_spaced(self, text: str) -> Proxy:
         """
         Parse a proxy from a text with spaces or other separators.
         """
+        noted: re.Match[str] | None = re.fullmatch(NOTED_PROXY_PATTERN, text)
+        if noted:
+            return self._parse_cells(noted[1])
+
         if self._is_list(text):
             raise ProxyListError('These are several proxies, one is needed here')
 
         try:
             return self._parse_cells(text)
 
-        except ProxyFormatError:
+        except ProxyFormatError as error:
             # A password can have a space or ';', a tab comes only from a table.
             if '\t' in text:
                 raise
 
-        return self._parse_checked(text)
+            try:
+                return self._parse_checked(text)
+
+            except ProxyFormatError:
+                # '8080 US elite' is no port, and the port is not what is wrong.
+                raise error from None
 
     @lru_cache(maxsize=4096)
     def parse(self, text: str) -> Proxy:

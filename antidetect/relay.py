@@ -44,10 +44,6 @@ if sys.platform != 'win32':
     import resource
 
 StreamPair = tuple[asyncio.StreamReader, asyncio.StreamWriter]
-# macOS has another name for the option of Linux and Windows.
-KEEP_ALIVE_OPTION: int = (
-    socket.TCP_KEEPALIVE if sys.platform == 'darwin' else socket.TCP_KEEPIDLE
-)
 
 
 class RelayError(ConnectionError):
@@ -339,18 +335,29 @@ class SocksRelay:
 
         return await asyncio.open_connection(sock=connection)
 
+    @staticmethod
+    def _keep_alive(connection: socket.socket):
+        """
+        Ask the system to probe a silent connection after 45 s, as Chrome does with its own.
+        """
+        connection.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        # Trap: Python on Windows before build 16299, such as Windows Server 2016, has no
+        # 'TCP_KEEPIDLE' in its socket module. Those probes start after 2 hours.
+        if sys.platform == 'darwin':
+            connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPALIVE, 45)
+        elif hasattr(socket, 'TCP_KEEPIDLE'):
+            connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 45)
+
     async def _reach_proxy(self) -> StreamPair:
         """
         Connect to the upstream proxy and keep the connection alive while a site is silent.
         """
         reader, writer = await self._connect_proxy()
-        connection: socket.socket = writer.get_extra_info('socket')
-        # Chrome sends a probe after 45 s on every connection of its own. Without them a router
-        # forgets a quiet tunnel, and neither side hears that it is gone. A proxy that has closed
-        # the connection already: macOS answers EINVAL, the first read tells why.
+        # Without probes a router forgets a quiet tunnel, and neither side hears that it is gone.
+        # A proxy that has closed the connection already: macOS answers EINVAL, the first read
+        # tells why.
         with suppress(OSError):
-            connection.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-            connection.setsockopt(socket.IPPROTO_TCP, KEEP_ALIVE_OPTION, 45)
+            self._keep_alive(writer.get_extra_info('socket'))
 
         return reader, writer
 

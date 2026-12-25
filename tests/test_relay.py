@@ -14,7 +14,7 @@ import pytest
 from loguru import logger
 
 from antidetect.constants import CHECK_PROXY, SOCKS_REPLY_FAILURE, STUN_SERVERS
-from antidetect.relay import KEEP_ALIVE_OPTION, SocksRelay, TunnelQueue
+from antidetect.relay import SocksRelay, TunnelQueue
 from antidetect.structures import Proxy
 from tests.conftest import start_echo_server, start_fake_http_proxy, start_fake_socks5, start_server
 
@@ -131,7 +131,8 @@ async def check_keep_alive(proxy_host: str):
     _, writer = await relay._reach_proxy()
     connection = writer.get_extra_info('socket')
     assert connection.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE)
-    assert connection.getsockopt(socket.IPPROTO_TCP, KEEP_ALIVE_OPTION) == 45
+    option = socket.TCP_KEEPALIVE if sys.platform == 'darwin' else socket.TCP_KEEPIDLE
+    assert connection.getsockopt(socket.IPPROTO_TCP, option) == 45
     writer.close()
     server.close()
 
@@ -140,6 +141,15 @@ async def check_keep_alive(proxy_host: str):
 async def test_quiet_tunnel_is_kept_alive(proxy_host: str):
     """Тихая вкладка: роутер забывал соединение без проверок, и страница ждала ответа вечно."""
     await check_keep_alive(proxy_host)
+
+
+async def test_old_windows_has_no_idle_option(monkeypatch: pytest.MonkeyPatch):
+    """Windows Server 2016: Python убирает TCP_KEEPIDLE из socket, соединение с прокси открывается и без него."""
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.delattr(socket, 'TCP_KEEPIDLE', raising=False)
+    with socket.socket() as connection:
+        SocksRelay._keep_alive(connection)
+        assert connection.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE)
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='uvloop does not run on Windows')

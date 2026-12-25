@@ -248,6 +248,29 @@ def test_password_like_range_stays_password():
     assert (proxy.host, proxy.port, proxy.password, proxy.last_port) == ('proxy.example', 8080, '100-200', None)
 
 
+@pytest.mark.parametrize(('line', 'url'), [
+    ('1.2.3.4:8080 # Germany', 'http://1.2.3.4:8080'),
+    ('1.2.3.4 8080 # fast, checked today', 'http://1.2.3.4:8080'),
+    ('socks5://1.2.3.4:1080 # DE', 'socks5://1.2.3.4:1080'),
+    ('1.2.3.4\t8080\tbob\t#secret', 'http://bob:%23secret@1.2.3.4:8080'),
+    ('1.2.3.4:8080:US:elite', 'http://US:elite@1.2.3.4:8080'),
+])
+def test_note_after_address_is_no_login(line: str, url: str):
+    """Примечание после «#» отрезано, а пароль с «#» и логин из двух букв через двоеточие остаются."""
+    assert ProxyParser().parse(line).url == url
+
+
+@pytest.mark.parametrize('line', [
+    '1.2.3.4:8080 US elite', '1.2.3.4:80 - 120ms', '1.2.3.4,8080,DE,Germany', '1.2.3.4\t8080\tUS\telite',
+    '{"server":"http://1.2.3.4:80"}', '1.2.3.4:8080|https://rot.example/x',
+])
+def test_line_of_free_list_is_refused(line: str):
+    """Страна и скорость из бесплатного списка становились логином и паролем, а пустой тип назывался в ошибке."""
+    with pytest.raises(ProxyFormatError) as failure:
+        ProxyParser().parse(line)
+    assert type(failure.value) is ProxyFormatError
+
+
 @pytest.mark.parametrize('address', ['proxy.example:8080:bob:secret', 'proxy.example\t8080\tbob\tsecret'])
 @pytest.mark.parametrize('separator', [' ', '|', ' | ', ';', '\t', '['])
 def test_parse_line_with_rotation_link(address: str, separator: str):

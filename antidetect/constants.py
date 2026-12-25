@@ -368,6 +368,10 @@ ROTATE_LINK_PATTERN = r'(.+?)[\s|\[,;:]+(https?://[^\s\]/?]+[/?][^\s\]]+)\]?'
 # A spreadsheet copies cells with tabs, its CSV has ';' or ',': '1.2.3.4\t80\tuser\tpass'.
 PROXY_CELL_PATTERN = r'[\s;,|]+'
 PROXY_HOST_PATTERN = r'[\w.-]+'
+# Free lists put notes behind an address: '1.2.3.4:80 # Germany', '1.2.3.4:80 US elite' and
+# '1.2.3.4:80 - 120ms'.
+NOTED_PROXY_PATTERN = r'((?:\w+://)?[\w.-]+[:\s]+\d+)\s+#.*'
+PROXY_NOTE_PATTERN = r'\W+|[A-Z]{2}'
 # A list in Python or JSON: '"http://1.2.3.4:80",'.
 QUOTED_PROXY_PATTERN = r'(["\'])(.+)\1,?'
 # Notepad starts a file with U+FEFF, messengers put the others into a copied text.
