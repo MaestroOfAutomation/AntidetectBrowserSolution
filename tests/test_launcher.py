@@ -648,7 +648,7 @@ async def test_display_known_before_preferences(tmp_path: Path, monkeypatch: pyt
 async def test_folder_of_live_container_untouched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Профиль открыт в соседнем контейнере: его Chrome ещё пишет в папку, и мы не пишем туда ни файла."""
 
-    def refuse(process: ChromeProcess):
+    def refuse(process: ChromeProcess, profile_name: str):
         raise OpenInContainerError(str(process.browser_path))
 
     monkeypatch.setattr(ChromeProcess, 'take_over_lock', refuse)

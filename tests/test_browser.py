@@ -2687,7 +2687,7 @@ def test_left_lock_with_process_of_other_browser(tmp_path: Path):
         lock_path = leave_lock(browser_path, pid)
         process = ChromeProcess(browser_path)
         assert not process.is_running()
-        process.take_over_lock()
+        process.take_over_lock('Shop')
         assert not os.path.lexists(lock_path)
 
 
@@ -2697,7 +2697,7 @@ def test_left_lock_of_dead_process(tmp_path: Path):
     with run_program('--user-data-dir') as pid:
         pass
     lock_path = leave_lock(tmp_path / 'p1', pid)
-    ChromeProcess(tmp_path / 'p1').take_over_lock()
+    ChromeProcess(tmp_path / 'p1').take_over_lock('Shop')
     assert not os.path.lexists(lock_path)
 
 
@@ -2710,7 +2710,7 @@ def test_lock_of_running_browser_stays(tmp_path: Path, monkeypatch: pytest.Monke
         lock_path = leave_lock(browser_path, pid)
         process = ChromeProcess(browser_path)
         assert process.is_running()
-        process.take_over_lock()
+        process.take_over_lock('Shop')
         assert os.path.lexists(lock_path)
 
 
@@ -2724,8 +2724,8 @@ def test_lock_stays_while_databases_are_open(tmp_path: Path):
         lock_path = leave_lock(tmp_path, pid)
         process = ChromeProcess(tmp_path)
         assert process.is_running()
-        with pytest.raises(OpenInProgramError, match='runs in another program'):
-            process.take_over_lock()
+        with pytest.raises(OpenInProgramError, match='Shop runs in another program'):
+            process.take_over_lock('Shop')
         assert os.path.lexists(lock_path)
 
 
@@ -2736,7 +2736,7 @@ def test_lock_stays_with_hidden_command(tmp_path: Path, monkeypatch: pytest.Monk
     lock_path = leave_lock(tmp_path, os.getpid())
     process = ChromeProcess(tmp_path)
     assert process.is_running()
-    process.take_over_lock()
+    process.take_over_lock('Shop')
     assert os.path.lexists(lock_path)
 
 
@@ -2753,7 +2753,7 @@ def test_lock_taken_by_other_start_stays(tmp_path: Path, monkeypatch: pytest.Mon
 
     process = ChromeProcess(tmp_path)
     monkeypatch.setattr(ChromeProcess, '_read_command', staticmethod(read_command))
-    process.take_over_lock()
+    process.take_over_lock('Shop')
     assert os.readlink(lock_path).endswith(f'-{os.getpid()}')
 
 
@@ -2761,12 +2761,12 @@ def test_lock_taken_by_other_start_stays(tmp_path: Path, monkeypatch: pytest.Mon
 def test_windows_lock_of_running_browser(tmp_path: Path):
     """Профиль открыт в другой программе: Chrome держит lockfile, и удалить его нельзя. После Chrome файла нет."""
     lock_path = tmp_path / 'lockfile'
-    with lock_path.open('w'), pytest.raises(OpenInProgramError, match='runs in another program'):
-        ChromeProcess(tmp_path).take_over_lock()
+    with lock_path.open('w'), pytest.raises(OpenInProgramError, match='Shop runs in another program'):
+        ChromeProcess(tmp_path).take_over_lock('Shop')
     assert lock_path.exists()
-    ChromeProcess(tmp_path).take_over_lock()
+    ChromeProcess(tmp_path).take_over_lock('Shop')
     assert not lock_path.exists()
-    ChromeProcess(tmp_path).take_over_lock()
+    ChromeProcess(tmp_path).take_over_lock('Shop')
 
 
 @pytest.fixture
@@ -2805,7 +2805,7 @@ def test_lock_of_removed_container_deleted(container_lock: Path):
     """docker rm -f с открытым профилем: у нового контейнера другое имя, и Chrome выходил с кодом 21."""
     process = ChromeProcess(container_lock.parent)
     assert not process.is_running()
-    process.take_over_lock()
+    process.take_over_lock('Shop')
     assert not os.path.lexists(container_lock)
 
 
@@ -2816,7 +2816,7 @@ def test_folder_of_live_container_refused(container_lock: Path):
     with open_databases(container_lock.parent):
         assert process.is_running()
         with pytest.raises(OpenInContainerError, match='docker stop fa5f29ff77cc'):
-            process.take_over_lock()
+            process.take_over_lock('Shop')
     assert os.path.lexists(container_lock)
 
 
@@ -2833,7 +2833,7 @@ def test_starting_chrome_of_container_waited(container_lock: Path, monkeypatch: 
 
         monkeypatch.setattr('antidetect.browser.sleep', open_later)
         with pytest.raises(OpenInContainerError):
-            ChromeProcess(container_lock.parent).take_over_lock()
+            ChromeProcess(container_lock.parent).take_over_lock('Shop')
     assert 8 < waits_s[0] <= 10
     assert os.path.lexists(container_lock)
 
@@ -2844,7 +2844,7 @@ def test_lock_of_other_computer_stays(container_lock: Path):
     container_lock.unlink()
     os.symlink('MacBook-Pro.local-42', container_lock)
     os.utime(container_lock, (0, 0), follow_symlinks=False)
-    ChromeProcess(container_lock.parent).take_over_lock()
+    ChromeProcess(container_lock.parent).take_over_lock('Shop')
     assert os.path.lexists(container_lock)
 
 
@@ -2858,7 +2858,7 @@ def test_folder_open_under_other_name_refused(container_lock: Path, monkeypatch:
     with open_databases(container_lock.parent):
         assert process.is_running()
         with pytest.raises(OpenOnComputerError, match='The computer MacBook-Pro.local has this profile open'):
-            process.take_over_lock()
+            process.take_over_lock('Shop')
     assert os.path.lexists(container_lock)
 
 
@@ -2874,7 +2874,7 @@ def test_unknown_locks_refuse_nothing(container_lock: Path, monkeypatch: pytest.
         monkeypatch.setattr(Path, 'open', Mock(side_effect=PermissionError(errno.EACCES, 'Permission denied')))
     process = ChromeProcess(container_lock.parent)
     assert not process.is_running()
-    process.take_over_lock()
+    process.take_over_lock('Shop')
     assert os.path.lexists(container_lock)
 
 
@@ -2883,7 +2883,7 @@ def test_lock_of_mac_ignored_on_windows(container_lock: Path, monkeypatch: pytes
     """На Windows нет fcntl: замок, который Мак оставил на общем сетевом диске, запуску не мешает."""
     monkeypatch.setattr(sys, 'platform', 'win32')
     monkeypatch.delattr('antidetect.browser.fcntl')
-    ChromeProcess(container_lock.parent).take_over_lock()
+    ChromeProcess(container_lock.parent).take_over_lock('Shop')
     assert os.path.lexists(container_lock)
 
 
@@ -2891,7 +2891,7 @@ def test_lock_of_mac_ignored_on_windows(container_lock: Path, monkeypatch: pytes
 def test_container_lock_stays_on_host(container_lock: Path, monkeypatch: pytest.MonkeyPatch):
     """Обычный компьютер не видит замков баз контейнера с той же папкой: чужой замок он не трогает."""
     monkeypatch.setattr('antidetect.browser.CONTAINER_MARK_PATHS', ())
-    ChromeProcess(container_lock.parent).take_over_lock()
+    ChromeProcess(container_lock.parent).take_over_lock('Shop')
     assert os.path.lexists(container_lock)
 
 

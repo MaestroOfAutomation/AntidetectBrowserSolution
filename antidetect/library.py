@@ -1140,7 +1140,9 @@ class Antidetect(LibraryLaunch):
         try:
             target = self.loop_thread.run(self.settle_session())
             self.plan = self._prepare_plan(setup=setup, target=target)
-            ChromeProcess(self.plan.user_data_dir).take_over_lock()
+            ChromeProcess(self.plan.user_data_dir).take_over_lock(
+                profile_name=target.profile.name,
+            )
             setup.write_preferences(self.plan)
             setup.write_fingerprint(self.plan)
             setup.forget_windows(self.plan)
