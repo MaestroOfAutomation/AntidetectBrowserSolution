@@ -17,7 +17,6 @@ from antidetect.gui.constants import (
     SYSTEM_TITLE_BY_PLATFORM,
 )
 from antidetect.gui.device import DeviceFields
-from antidetect.gui.formatter import Formatter
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
 from antidetect.gui.widgets import Buttons, Segments
 from antidetect.structures import AbsProgress, BrowserKind
@@ -75,10 +74,12 @@ class BrowserDownload:
         self.button.set_visibility(not is_running)
         self.button.set_text(self._generate_button_title())
         self.progress_box.set_visibility(is_running)
+        self.error_label.set_text(
+            self.state.download_error_by_browser.get(self.browser, ''),
+        )
         if not is_running:
             return
 
-        self.error_label.set_text('')
         self.progress_label.set_text(
             self.state.generate_download_text(self.browser),
         )
@@ -93,14 +94,12 @@ class BrowserDownload:
 
     async def download(self):
         """
-        Download the browser and say what went wrong when it does not work.
+        Download the browser, the state keeps why it did not work for every tab.
         """
-        self.error_label.set_text('')
         try:
             await self.state.ensure_browser(self.browser)
 
-        except DOWNLOAD_ERRORS as error:
-            self.error_label.set_text(f'{Formatter.save_error(error)}. Try again.')
+        except DOWNLOAD_ERRORS:
             return
 
         if self.on_done:

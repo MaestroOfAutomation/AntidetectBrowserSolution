@@ -15,6 +15,7 @@ from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     LOG_LINES_LIMIT,
 )
+from antidetect.gui.formatter import Formatter
 from antidetect.install import Installation
 from antidetect.manager import ProfileEvent, ProfileManager, RuntimeState
 from antidetect.proxy_family import ProxyFamilies
@@ -77,6 +78,7 @@ class GuiState:
         self.abs_update_version: str | None = None
         self.is_abs_installing: bool = False
         self.download_by_browser: dict[BrowserKind, asyncio.Task[None]] = {}
+        self.download_error_by_browser: dict[BrowserKind, str] = {}
         manager.subscribe(self.on_profile_event)
         logger.add(
             self.write_log,
@@ -240,14 +242,20 @@ class GuiState:
 
     async def _download_browser(self, browser: BrowserKind):
         """
-        Download a browser and redraw every tab before and after.
+        Download a browser, redraw every tab before and after and keep why it did not work.
         """
+        self.download_error_by_browser.pop(browser, None)
         self.mark_changed()
         try:
             if browser is BrowserKind.ABS:
                 await self.install_latest_abs()
             else:
                 await self.manager.install_chromium()
+
+        except DOWNLOAD_ERRORS as error:
+            reason: str = Formatter.save_error(error)
+            self.download_error_by_browser[browser] = f'{reason}. Try again.'
+            raise
 
         finally:
             self.download_by_browser.pop(browser, None)

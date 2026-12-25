@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from pathlib import Path
 
@@ -6,7 +7,7 @@ from nicegui import ui
 from nicegui.testing import UserInteraction, user_simulation
 
 from antidetect import __version__
-from antidetect.abs_install import AbsInstallation
+from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
 from antidetect.constants import APP_CONTROL_WARNING, GUI_LOG_FILE
 from antidetect.gui.browser_field import BrowserField
@@ -124,6 +125,35 @@ async def test_new_abs_is_offered_and_installed(state: GuiState, monkeypatch: py
         await user.should_see('160.0.8195.99-1')
         await user.should_not_see('Update, 161 MB')
     assert [build.version for build in builds] == ['160.0.8195.99-1', '159.0.8154.113-6']
+
+
+async def test_failed_download_says_why(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Скачать ABS без сети: причина остаётся в настройках и пропадает, когда сборка скачалась."""
+    builds: list[AbsBuild] = []
+    failures = [AbsInstallError('GitHub did not answer: no network')]
+
+    async def install() -> AbsBuild:
+        if failures:
+            raise failures.pop()
+
+        builds.append(AbsBuild(version='159.0.8154.113-6', path=Path('/abs'), binary_path=Path(sys.executable)))
+
+        return builds[0]
+
+    parts = GoogleParts(widevine_version='4.10.2934.0', has_model_library=True)
+    monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: builds[0] if builds else None)
+    monkeypatch.setattr(AbsInstallation, 'determine_google_parts', lambda _, app_path: parts)
+    monkeypatch.setattr(state, 'install_latest_abs', install)
+    async with user_simulation(SettingsPage(state=state, api_port=3000, api_token=None).render) as user:
+        await user.open('/')
+        user.find(kind=ui.button, content='Download').click()
+        await user.should_see('GitHub did not answer: no network. Try again.')
+        state.mark_changed()
+        await asyncio.sleep(1.2)
+        await user.should_see('GitHub did not answer: no network. Try again.')
+        user.find(kind=ui.button, content='Download').click()
+        await user.should_see('ABS 159.0.8154.113-6')
+        await user.should_not_see('GitHub did not answer: no network. Try again.')
 
 
 def test_opened_settings_save_nothing(state: GuiState, page: SettingsPage):
