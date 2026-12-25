@@ -76,7 +76,7 @@ async def test_import_asks_first(old: GuiState, state: GuiState):
         assert not state.ai.list_tasks()
         press_button(user, title='Import')
         await user.should_see('Imported')
-        await user.should_see('Choose profiles of this computer in these tasks: Read the mail.')
+        await user.should_see('Choose profiles of this computer in these tasks: Read the mail')
         await user.should_see('before-import-')
     assert [task.prompt for task in state.ai.list_tasks()] == ['Read the mail']
 

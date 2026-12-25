@@ -1244,7 +1244,7 @@ CONFIG_IMPORT_TEXT = (
     'is added. Proxies and tasks that you have imported from the same computer before are replaced.'
 )
 CONFIG_PLANS_TITLE = 'Start the tasks by their schedule on this computer too'
-CONFIG_PROFILES_TEXT = 'Choose profiles of this computer in these tasks: {titles}.'
+CONFIG_PROFILES_TEXT = 'Choose profiles of this computer in these tasks: {titles}'
 CONFIG_BACKUP_TEXT = 'What was here before is in {path}, you can import it too.'
 SHARE_TEXT = (
     'Another person adds it with “Import automation…” and gets the same task. Your keys, proxies '

@@ -21,7 +21,7 @@ from antidetect.gui.app import GuiServer
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
 from antidetect.structures import AbsBuild, AbsRelease, BrowserKind, Settings
-from tests.conftest import WindowsVersion, needs_posix, needs_windows
+from tests.conftest import WindowsVersion, needs_posix, needs_windows, start_server
 
 VERSION = '158.0.8127.108'
 FRAMEWORK = 'abs.app/Contents/Frameworks/abs Framework.framework'
@@ -568,6 +568,34 @@ async def test_stopped_unpacking_keeps_folder_to_its_end(
         await download
     assert installation.find_newest_build().version == VERSION
     assert list_names(installation.path) == ['.downloads', VERSION]
+
+
+@pytest.mark.parametrize(('status', 'reason'), [
+    (None, 'GitHub is not reachable, check the internet'),
+    (403, 'GitHub takes no more questions from this IP now, wait an hour'),
+    (502, 'GitHub answered 502'),
+])
+async def test_github_failure_in_plain_words(
+    installation: AbsInstallation,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int | None,
+    reason: str,
+):
+    """Нет интернета, кончились 60 вопросов в час с одного IP или GitHub сломан: сказано словами, а не ошибкой aiohttp."""
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        await reader.readuntil(b'\r\n\r\n')
+        if status:
+            writer.write(f'HTTP/1.1 {status} No\r\nContent-Length: 0\r\n\r\n'.encode())
+        writer.close()
+
+    server, port = await start_server(answer)
+    release = make_abs_release(VERSION)._replace(asset_url=f'http://127.0.0.1:{port}/abs.tar.xz')
+    monkeypatch.setattr(abs_install, 'ABS_RELEASES_URL', f'http://127.0.0.1:{port}/releases')
+    async with server:
+        with pytest.raises(AbsInstallError, match=f'^{reason}$'):
+            await installation.fetch_latest_release()
+        with pytest.raises(AbsInstallError, match=f'^{reason}$'):
+            await installation.download(release)
 
 
 async def test_download_needs_free_space(installation: AbsInstallation, monkeypatch: pytest.MonkeyPatch):

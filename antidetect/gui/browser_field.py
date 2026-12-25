@@ -17,6 +17,7 @@ from antidetect.gui.constants import (
     SYSTEM_TITLE_BY_PLATFORM,
 )
 from antidetect.gui.device import DeviceFields
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
 from antidetect.gui.widgets import Buttons, Segments
 from antidetect.structures import AbsProgress, BrowserKind
@@ -99,7 +100,7 @@ class BrowserDownload:
             await self.state.ensure_browser(self.browser)
 
         except DOWNLOAD_ERRORS as error:
-            self.error_label.set_text(f'{error}. Try again.')
+            self.error_label.set_text(f'{Formatter.save_error(error)}. Try again.')
             return
 
         if self.on_done:

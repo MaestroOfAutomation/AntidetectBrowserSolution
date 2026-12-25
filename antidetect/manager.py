@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import shutil
 import stat
 import sys
@@ -26,7 +27,9 @@ from antidetect.browser import (
 )
 from antidetect.constants import (
     BROWSER_DIR,
+    DRIVER_ERROR_PATTERN,
     EXIT_TEXT_BY_FAILURE,
+    OFFLINE_ERROR_PATTERN,
     OPEN_ELSEWHERE_TEXT,
     RESTART_FIELDS,
     SESSION_LOGIN_REFUSED,
@@ -464,17 +467,25 @@ class ProfileManager:
             stderr=STDOUT,
             env=get_driver_env(),
         )
-        last_line: str = ''
+        reason: str = ''
         async for raw_line in process.stdout:
             # The driver draws a bar of 80 characters: '|■■■■■■■■            |  10% of 168.4 MiB'.
             line: str = raw_line.decode(errors='replace').rpartition('|')[2].strip()
             if not line:
                 continue
 
-            last_line = line
+            error_line: re.Match[str] | None = re.match(
+                pattern=DRIVER_ERROR_PATTERN,
+                string=line,
+            )
+            if error_line:
+                reason = error_line[1]
             logger.info('Chromium download', line=line)
         if await process.wait():
-            raise BrowserUnavailableError(f'Chromium download failed: {last_line}')
+            if re.search(pattern=OFFLINE_ERROR_PATTERN, string=reason):
+                reason = 'The site of Chromium is not reachable, check the internet'
+
+            raise BrowserUnavailableError(reason or 'The download failed, see the log')
 
         logger.info('Chromium downloaded')
 

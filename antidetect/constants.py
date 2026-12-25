@@ -1483,6 +1483,12 @@ APP_CONTROL_WARNING = (
     'Smart App Control of Windows is on. It can block ABS, which has no signature. If ABS does not '
     'start, use Google Chrome.'
 )
+# The driver of patchright prints 'Error: getaddrinfo ENOTFOUND cdn.playwright.dev' or
+# '[Error: ENOSPC: no space left on device, write]', a stack and 'Error: Download failure, code=1'.
+DRIVER_ERROR_PATTERN = r'\[?Error: (?!Download failure|Failed to download)([^\]]+)'
+OFFLINE_ERROR_PATTERN = (
+    r'ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|timed out'
+)
 ABS_BINARY_BY_PLATFORM: dict[str, str] = {
     'darwin': 'abs.app/Contents/MacOS/abs',
     'win32': 'chrome.exe',

@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import shutil
 import socket
 import sys
@@ -17,7 +18,7 @@ from patchright.async_api import (
     async_playwright,
 )
 
-from antidetect.browser import ChromeSetup, OpenInContainerError
+from antidetect.browser import BrowserUnavailableError, ChromeSetup, OpenInContainerError
 from antidetect.constants import REROUTE_S_BY_HOST
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError, Launcher
@@ -1107,3 +1108,29 @@ async def test_chromium_download_logged_without_bars(tmp_path: Path, monkeypatch
         logger.remove(sink_id)
         logger.disable('antidetect')
     assert [line.strip() for line in lines] == ['Downloading Chromium', '10% of 168.4 MiB', 'downloaded']
+
+
+@pytest.mark.parametrize(('error_line', 'reason'), [
+    ('Error: getaddrinfo ENOTFOUND cdn.playwright.dev', 'The site of Chromium is not reachable, check the internet'),
+    ('Error: connect ETIMEDOUT 203.0.113.7:443', 'The site of Chromium is not reachable, check the internet'),
+    ('[Error: ENOSPC: no space left on device, write] {', 'ENOSPC: no space left on device, write'),
+    ("Error: Download failed: server returned code 404 body ''", "Download failed: server returned code 404 body ''"),
+])
+async def test_failed_chromium_download_gives_reason(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error_line: str,
+    reason: str,
+):
+    """Драйвер печатает причину, а за ней стек и итог без причины: раньше человек видел только последнюю строку стека."""
+    driver_lines = [
+        error_line,
+        '    at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:internal/dns/promises:102:17) {',
+        'Failed to install browsers',
+        'Error: Download failure, code=1',
+        '    at ChildProcess._handle.onexit (node:internal/child_process:324:12)',
+    ]
+    script = f'import sys; print({chr(10).join(driver_lines)!r}); sys.exit(1)'
+    monkeypatch.setattr(ChromeSetup, 'generate_install_command', staticmethod(lambda: [sys.executable, '-c', script]))
+    with pytest.raises(BrowserUnavailableError, match=f'^{re.escape(reason)}$'):
+        await ProfileManager(tmp_path).install_chromium()

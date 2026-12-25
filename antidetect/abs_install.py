@@ -277,6 +277,21 @@ class AbsInstallation:
 
         return max(releases, key=lambda release: self.parse_version(release.version))
 
+    @staticmethod
+    def _describe_failure(error: aiohttp.ClientError | TimeoutError) -> str:
+        """
+        Describe a failed request: 'GitHub is not reachable, check the internet'.
+        """
+        logger.warning('Request to GitHub failed', error=str(error))
+        if not isinstance(error, aiohttp.ClientResponseError):
+            return 'GitHub is not reachable, check the internet'
+
+        # GitHub answers 60 questions an hour from one IP, then 403 'rate limit exceeded'.
+        if error.status in (403, 429):
+            return 'GitHub takes no more questions from this IP now, wait an hour'
+
+        return f'GitHub answered {error.status}'
+
     async def fetch_latest_release(self) -> AbsRelease | None:
         """
         Fetch the newest release of abs for this computer, None when GitHub has none for it.
@@ -295,7 +310,7 @@ class AbsInstallation:
                 raw_releases: list[dict] = await response.json()
 
         except (aiohttp.ClientError, TimeoutError) as error:
-            raise AbsInstallError(f'GitHub did not answer: {error}') from error
+            raise AbsInstallError(self._describe_failure(error)) from error
 
         return self._determine_latest_release(raw_releases=raw_releases, target=target)
 
@@ -355,9 +370,7 @@ class AbsInstallation:
                         self.progress.done_bytes += len(chunk)
 
         except (aiohttp.ClientError, TimeoutError) as error:
-            raise AbsInstallError(
-                f'The download of {release.asset_name} failed: {error}',
-            ) from error
+            raise AbsInstallError(self._describe_failure(error)) from error
 
         return digest.hexdigest()
 
