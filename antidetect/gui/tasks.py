@@ -348,6 +348,8 @@ class TasksPage:
             # A second click or another tab was faster.
             if run.run_id in self.service.run_by_id:
                 await self.service.delete_run(run)
+        # The page draws itself again while the files go, and shows the last start then.
+        self.batch_id = runs[0].batch_id
         if self._list_batch():
             self._open_batch(self.batch_id)
         else:
