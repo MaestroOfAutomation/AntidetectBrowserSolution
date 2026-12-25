@@ -177,13 +177,18 @@ async def test_button_drawn_again_under_hand():
     """Цены идут в прямом эфире, и список рисуется заново раньше, чем доходит мышь: клик идёт в место новой кнопки."""
     target = Target('button', y=300.0, is_free=False)
     target.is_gone = True
-    await run(target, places=[300.0, 304.0], do='click')
-    assert target.done == ['move 30, 320', 'click 30, 320']
+    await run(target, places=[1740.0, 300.0, 304.0], do='click')
+    # Кнопка была ниже окна: страница прокручена к ней, и место взято заново.
+    assert target.done == ['wheel 1400', 'move 30, 320', 'click 30, 320']
     # Кнопка за это время уехала: в чужое место приложение не жмёт.
     target.done.clear()
+    target.y = 300.0
     with pytest.raises(ActionError, match='the page moves button "City" all the time'):
-        await run(target, places=[300.0, 400.0], do='click')
+        await run(target, places=[300.0, 300.0, 400.0], do='click')
     assert target.done == ['move 30, 320']
+    # Колесо не довезло кнопку до окна: клик мимо окна Chrome принимает молча.
+    with pytest.raises(ActionError, match='button "City" is outside of the window'):
+        await run(target, places=[1740.0, 1740.0], do='click')
 
 
 @pytest.mark.parametrize(('action', 'size', 'point', 'done'), [
@@ -202,6 +207,10 @@ async def test_element_under_banner(action: dict, size: float, point: list | Non
     (
         PlaywrightError('Page.goto: net::ERR_SOCKS_CONNECTION_FAILED at https://shop.example/\nCall log:'),
         'the proxy of the profile does not connect to it (ERR_SOCKS_CONNECTION_FAILED)',
+    ),
+    (
+        PlaywrightError('Page.goto: net::ERR_NETWORK_CHANGED at https://shop.example/'),
+        'the network of this computer has just changed, try once more (ERR_NETWORK_CHANGED)',
     ),
     (PlaywrightTimeoutError('Page.goto: Timeout 45000ms exceeded.'), 'the site does not answer'),
     (

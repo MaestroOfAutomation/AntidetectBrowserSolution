@@ -1330,6 +1330,8 @@ async def test_field_that_loses_a_digit():
     ('ls', '', True, 'the field is empty after it'),
     ('ann@mail.example, bob@mail.example', 'bob@mail.example', True, 'the field holds "bob@mail.example"'),
     ('52797', '5', False, 'one character a field'),
+    # Поле для числа взяло из текста одну цифру, полей за ним нет.
+    ('3 pcs', '3', True, 'the field holds "3"'),
 ])
 async def test_page_that_takes_the_text_out(text: str, kept: str, has_focus: bool, question: str):
     """Терминал, метки через запятую, код по цифре: второй ввод удвоил бы текст, решает модель."""

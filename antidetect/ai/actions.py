@@ -357,6 +357,21 @@ class ActionRunner:
 
         self.presses.add(press)
 
+    @staticmethod
+    async def _roll_to_middle(page: Page, y: float) -> bool:
+        """
+        Turn the wheel until a place is near the middle of the window, return if the page moves.
+        """
+        height: float = await page.evaluate('window.innerHeight')
+        distance: float = y - height * 0.4
+        if abs(distance) < 60.0:
+            return False
+
+        await page.mouse.wheel(0, distance)
+        await asyncio.sleep(0.4)
+
+        return True
+
     async def _move_to_middle(self, page: Page, target: Locator) -> bool:
         """
         Scroll an element away from a banner at an edge of the window, return if it has moved.
@@ -367,15 +382,7 @@ class ActionRunner:
         if not box:
             return False
 
-        height: float = await page.evaluate('window.innerHeight')
-        distance: float = box['y'] + box['height'] / 2 - height * 0.4
-        if abs(distance) < 60.0:
-            return False
-
-        await page.mouse.wheel(0, distance)
-        await asyncio.sleep(0.4)
-
-        return True
+        return await self._roll_to_middle(page=page, y=box['y'] + box['height'] / 2)
 
     async def _reach(
         self,
@@ -420,8 +427,15 @@ class ActionRunner:
         """
         Click where an element is, a page with live prices draws it again before the mouse comes.
         """
+        _, y, _, height = (await self._find_same(element)).box
+        await self._roll_to_middle(page=page, y=y + height / 2)
         x, y, width, height = (await self._find_same(element)).box
         point: tuple[float, float] = (x + width / 2, y + height / 2)
+        window_height: float = await page.evaluate('window.innerHeight')
+        # Trap: Chrome takes a click below its window without an error, and nothing is pressed.
+        if not 0.0 < point[1] < window_height:
+            raise ActionError(f'{element.role} "{element.name}" is outside of the window')
+
         await page.mouse.move(*point)
         same: PageElement = await self._find_same(element)
         if not same._replace(box=(*point, 0.0, 0.0)).is_inside(same.box):
@@ -792,7 +806,8 @@ class ActionRunner:
                 'again'
             )
 
-        if len(state.text) == 1:
+        # '482193' leaves '4' in the first field of a code, '3 pcs' leaves '3' in a number.
+        if len(state.text) == 1 and ' ' not in text.strip():
             return (
                 'the fields after it do not hold the whole text. Look at them and type what is '
                 'missing, one character a field'

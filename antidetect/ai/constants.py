@@ -273,6 +273,8 @@ OUTER_LINES_JS = 'e => Array.from(e.list?.options ?? [], line => [line.label, li
 FIELD_NOTE_JS = """(e, forms) => {
   if (e.matches(':user-invalid')) return `REFUSED: ${e.validationMessage} ${e.title}`.trim();
   if (e.type === 'range') return `at ${e.value} of ${e.min || 0} to ${e.max || 100}, type a number`;
+  if (e.role === 'slider') return `at ${e.ariaValueText || e.ariaValueNow || '?'} of `
+    + `${e.ariaValueMin || 0} to ${e.ariaValueMax || 100}, click it and press arrow keys`;
   if (e.readOnly) return 'cannot be typed into, click it';
   return forms[e.type] ? `type it as ${forms[e.type]}` : '';
 }"""
@@ -504,6 +506,7 @@ ERROR_PAGE_URL = 'chrome-error://chromewebdata/'
 ERROR_CODE_PATTERN = r'\b(?:ERR_|DNS_PROBE_)[A-Z_]+|HTTP ERROR \d{3}'
 WORDS_BY_ERROR_CODE: dict[str, str] = {
     r'DNS_PROBE|ERR_NAME_|ERR_ICANN_NAME': 'there is no site at this address',
+    r'ERR_NETWORK_CHANGED': 'the network of this computer has just changed, try once more',
     r'ERR_INTERNET_|ERR_NETWORK_|ERR_ADDRESS_UNREACHABLE': 'there is no internet',
     r'ERR_(?:PROXY|SOCKS|TUNNEL|MANDATORY_PROXY)': (
         'the proxy of the profile does not connect to it'
