@@ -1491,7 +1491,8 @@ class AiService:
             and run.verdict is not Verdict.SUCCESS
         )
         if is_usually_left and not session.plan.headless:
-            run.entries.append(RunEntry(kind=EntryKind.NOTE, text=MANY_WINDOWS_TEXT))
+            # The last line of a run says why it has ended.
+            run.entries.insert(-1, RunEntry(kind=EntryKind.NOTE, text=MANY_WINDOWS_TEXT))
             self._save_run(run)
 
     async def _end_job(self, run: AiRun, slot: RunSlot):
@@ -1501,8 +1502,8 @@ class AiService:
         session: BrowserSession | None = self.manager.get_session(run.profile_id)
         try:
             if self._is_browser_closed(run):
-                self._explain_closed_window(run=run, session=session)
                 await self.manager.stop(run.profile_id)
+                self._explain_closed_window(run=run, session=session)
 
         finally:
             slot.leave()

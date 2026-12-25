@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -61,7 +62,22 @@ async def test_failed_runs_leave_few_windows(service, monkeypatch, changes: dict
         service.job_by_run_id = {run.run_id: asyncio.current_task()}
         await service._end_job(run=run, slot=slot)
     assert len(closed_ids) == closed_count
-    assert (run.entries[-1].text == MANY_WINDOWS_TEXT) is has_note
+    assert (run.entries[-2].text == MANY_WINDOWS_TEXT) is has_note
+    # Последняя строка прогона говорит, чем он кончился: её показывает список.
+    assert run.entries[-1].text == 'click'
+
+
+async def test_full_disk_still_closes_browser(service: AiService, monkeypatch: pytest.MonkeyPatch):
+    """Диск полон, пометку о закрытом окне не записать: браузер всё равно закрывается."""
+    monkeypatch.setattr(service, 'max_left_windows', 0)
+    stop = AsyncMock()
+    monkeypatch.setattr(service.manager, 'stop', stop)
+    run, slot = end_run(service, number=1)
+    monkeypatch.setattr(service.manager.store, 'write_atomic', Mock(side_effect=OSError('No space left on device')))
+    with contextlib.suppress(OSError):
+        await service._end_job(run=run, slot=slot)
+    assert stop.await_count == 1
+    assert slot not in service.queue.slots
 
 
 async def test_second_click_on_delete(service: AiService):
