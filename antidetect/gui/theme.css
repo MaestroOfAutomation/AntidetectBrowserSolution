@@ -548,6 +548,7 @@ tr:hover .tag { background: var(--bg); }
                   padding: 4px 16px; border: 1px solid #3a4347; max-width: 480px; }
 .q-notifications__list--bottom { left: 184px; }
 body:has(.start-bar, .run-say) .q-notifications__list--bottom { bottom: 57px; }
+body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220px; }
 .q-notification .q-btn { color: #7cc0da !important; }
 .q-notification__icon { font-size: 18px; color: #ff8a7a; }
 

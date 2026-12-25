@@ -914,6 +914,7 @@ class TaskForm:
         self.left_out_ids: Sequence[str] = ()
         self.awaited_browser: BrowserKind | None = None
         self.kept_text: str = ''
+        self.refused_text: str = ''
         self.seen_task: AiTask | None = None
         self.has_steps: bool = False
         self.is_starting: bool = False
@@ -925,6 +926,7 @@ class TaskForm:
         self.parallel_row: ui.element | None = None
         self.start_button: ui.button | None = None
         self.trial_button: ui.button | None = None
+        self.refusal_label: ui.label | None = None
         self.left_out_box: ui.element | None = None
         self.left_out_label: ui.label | None = None
         self.download_box: ui.element | None = None
@@ -1244,11 +1246,21 @@ class TaskForm:
         """
         self.task.after_run = AfterRun(event.value)
 
+    def show_refusal(self, text: str):
+        """
+        Show beside the button why the task does not start, until the person changes the form.
+        """
+        self.refused_text = self.task.model_dump_json() if text else ''
+        self.refusal_label.set_text(Formatter.hide_command(text))
+        self.refusal_label.set_visibility(bool(text))
+
     def save(self):
         """
         Save what the person has changed since the last time.
         """
         text: str = self.task.model_dump_json()
+        if self.refused_text and text != self.refused_text:
+            self.show_refusal('')
         # Another tab of the app can have the same task open: an untouched form writes nothing.
         if text != self.kept_text and self.task.prompt.strip():
             self.kept_text = text
@@ -1300,6 +1312,8 @@ class TaskForm:
         Show that a start goes on, a second click would start the task twice.
         """
         self.is_starting = pressed_button is not None
+        if self.is_starting:
+            self.show_refusal('')
         for button in (self.start_button, self.trial_button):
             button.set_enabled(pressed_button is None)
             if button is pressed_button:
@@ -1367,6 +1381,8 @@ class TaskForm:
                 on_click=partial(on_start, is_trial=True),
             )
             self.trial_button.props['title'] = TRIAL_HINT
+            self.refusal_label = ui.label().classes('hint bad').props('role=alert')
+            self.refusal_label.set_visibility(False)
             with ui.element('div').classes('sheet-line hint') as self.left_out_box:
                 self.left_out_label = ui.label()
                 Buttons.link('Include them', on_click=self._include_all)

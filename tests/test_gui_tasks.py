@@ -1729,16 +1729,20 @@ async def test_name_of_new_profile_in_form(state: GuiState, monkeypatch: pytest.
         for name, text in {'email': 'ann@mail.example', 'password': 'k7-plum-river'}.items():
             page.form.task.set_typed_text(row_id='new-1', name=name, text=text)
         user.find(kind=ui.button, content='Start').click()
-        await wait_until(lambda: toasts, 'отказа нет')
+        await wait_until(lambda: page.form.refusal_label.text, 'отказа нет')
+        assert page.form.refusal_label.text == 'The name of the profiles has {mail}, the text of the task does not'
         assert not state.ai.run_by_id
         page.form.places.name_input.set_value('testreg {email}')
+        with user:
+            page._refresh()
+        assert not page.form.refusal_label.text
         await user.should_not_see('the text of the task does not')
         user.find(kind=ui.button, content='Start').click()
         await wait_until(lambda: page.run_id, 'прогон не открылся')
         run = state.ai.run_by_id[page.run_id]
         assert run.profile_name == state.manager.store.get_profile(run.profile_id).name == 'testreg ann@mail.example'
         assert page.form.generate_task().new_profiles.name == 'testreg'
-    assert toasts == ['The name of the profiles has {mail}, the text of the task does not']
+    assert not toasts
 
 
 async def test_line_of_list_names_profile(state: GuiState, monkeypatch: pytest.MonkeyPatch):

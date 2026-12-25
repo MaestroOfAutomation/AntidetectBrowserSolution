@@ -155,6 +155,10 @@ class TasksPage:
             )
 
         except AiUnavailableError as error:
+            if self.form.task is task and self.is_form_open:
+                self.form.show_refusal(str(error))
+                return
+
             # Trap: NiceGUI shows no 'Toast' from a button that is gone once the person has left.
             with self.view_box:
                 Toast.error(str(error))
