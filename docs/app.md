@@ -455,7 +455,7 @@ the window of a profile an orange dot moves with the mouse of the AI. Sites do n
 </p>
 
 A run asks before it starts when the proxy comes out in another country than the last time or the profile has lost its
-proxy.
+proxy. A proxy that does not answer ends the run at once, without a question to the AI.
 
 A start in several profiles opens a board: a card for each run with its last page and the last words of the AI. The runs
 that wait for you come first, and you answer right in the card. Above the cards are the outcomes so far, the money, the
@@ -629,6 +629,7 @@ A pasted list in five formats, the last line has 50 ports:
 ```text
 socks5://user:pass@host:port      http://host:port        host:port (http)
 host:port:user:pass               user:pass@host:port     user:pass:host:port
+host port user pass               # a row of a table, also with tabs, commas or semicolons
 socks5://host:port:user:pass      socks5h://...           # comments and blank lines are skipped
 host:10000-10099:user:pass        # a range of ports, one for each profile
 host:port:user:pass https://provider.example/rotate?key=...    # with a rotation link
@@ -755,6 +756,7 @@ antidetect proxies add proxies.txt --tag mobile
 antidetect proxies check                     # exit IP, country, timezone of every proxy
 antidetect create shop-1 --proxy socks5://user:pass@1.2.3.4:1080 --tag shop
 antidetect create shop-2 --browser abs --proxy user:pass@1.2.3.4:8080 --sticky
+antidetect create shop-3 --os windows        # sites see a Windows PC, on ABS
 antidetect sticky shop-2 new-ip              # another exit IP of a rotating proxy
 antidetect reset shop-1 shop-2               # delete cookies and logins, take new exit IPs
 antidetect cookies export shop-1 shop.txt --site shop.example   # .txt: cookies.txt, else JSON
@@ -766,7 +768,7 @@ antidetect shortcut --remove                 # delete the shortcuts
 ```
 
 `create` takes the browser that you have picked in Settings. Without a pick it takes ABS once that is downloaded, before
-that Google Chrome or Chromium: run `antidetect abs install` first.
+that Google Chrome or Chromium: run `antidetect abs install` first. An open app shows the new profile by itself.
 
 In a checkout the same commands run as `python main.py ...`.
 
