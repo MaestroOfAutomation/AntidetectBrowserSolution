@@ -382,6 +382,30 @@ def test_old_builds_keep_previous(installation: AbsInstallation):
     assert [build.version for build in installation.find_builds()] == ['158.0.8127.120', '158.0.8127.108']
 
 
+def test_old_build_that_stays_does_not_spoil_install(
+    installation: AbsInstallation,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Файл самой старой сборки держит антивирус: новая уже стоит, и окно не говорит, что обновление не удалось."""
+    for version in ('158.0.8127.90', '158.0.8127.100'):
+        make_build(installation.path, version)
+    rmtree = shutil.rmtree
+
+    def refuse_old_build(path: Path, ignore_errors: bool = False):
+        if path.name == '158.0.8127.90':
+            raise PermissionError(errno.EACCES, 'Access is denied', str(path))
+        rmtree(path, ignore_errors=ignore_errors)
+
+    monkeypatch.setattr(abs_install.shutil, 'rmtree', refuse_old_build)
+    build = installation.install_archive(
+        archive_path=make_archive(tmp_path),
+        version=VERSION,
+        chrome_path=None,
+    )
+    assert installation.find_newest_build() == build
+
+
 @pytest.fixture
 def running_build(installation: AbsInstallation) -> Iterator[AbsBuild]:
     """Старая сборка, из которой сейчас работает браузер."""

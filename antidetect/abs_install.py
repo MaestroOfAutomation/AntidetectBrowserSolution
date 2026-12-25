@@ -643,8 +643,15 @@ class AbsInstallation:
             if build.version != version
         ]
         for build in other_builds[1:]:
-            if not self.is_in_use(build.path):
+            if self.is_in_use(build.path):
+                continue
+
+            try:
                 shutil.rmtree(build.path)
+
+            except OSError as error:
+                logger.warning('Old build of ABS not deleted', error=str(error))
+                continue
 
     def _unpack_build(
         self,
