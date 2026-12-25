@@ -267,6 +267,8 @@ FORM_BY_PICKER: dict[str, str] = {
     'time': '21:30',
     'week': '1990-W11',
 }
+# '<input list="cities">': Chrome draws the lines of its list outside of the page.
+OUTER_LINES_JS = 'e => Array.from(e.list?.options ?? [], line => [line.label, line.value])'
 # A site can refuse a text with a red frame only, the aria snapshot has no word of it.
 FIELD_NOTE_JS = """(e, forms) => {
   if (e.matches(':user-invalid')) return `REFUSED: ${e.validationMessage} ${e.title}`.trim();

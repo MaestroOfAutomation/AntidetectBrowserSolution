@@ -31,6 +31,7 @@ from antidetect.ai.constants import (
     KEY_BY_WORD,
     LINE_ROLES,
     NEXT_CELLS,
+    OUTER_LINES_JS,
     PICTURE_SIDE,
     POPUP_ROLES,
     ROW_CODE_JS,
@@ -1093,6 +1094,35 @@ class ActionRunner:
         target: Locator = page.locator(line.selector)
         await self._click_element(page=page, target=target, element=line)
 
+    async def _select_outer(
+        self,
+        page: Page,
+        action: AgentAction,
+        view: PageView,
+    ) -> bool:
+        """
+        Type the line of a list that Chrome draws outside of the page, return if there is one.
+        """
+        field: Locator = await self._locate(page=page, action=action, view=view)
+        lines: list[tuple[str, str]] = await field.evaluate(
+            OUTER_LINES_JS,
+            timeout=self.action_timeout_ms,
+        )
+        index: int | None = self._find_option(
+            options=tuple(label for label, _ in lines),
+            text=action.text,
+        )
+        if index is None:
+            return False
+
+        await self._type(
+            page=page,
+            action=action.model_copy(update={'text': lines[index][1]}),
+            view=view,
+        )
+
+        return True
+
     async def _select(
         self,
         page: Page,
@@ -1110,7 +1140,9 @@ class ActionRunner:
             return await self._type(page=page, action=action, view=view)
 
         if not element.options:
-            await self._select_drawn(page=page, action=action, view=view)
+            if not await self._select_outer(page=page, action=action, view=view):
+                await self._select_drawn(page=page, action=action, view=view)
+
             return 'ok'
 
         # The choice of a country fills the list of its states after the model has read the page.
