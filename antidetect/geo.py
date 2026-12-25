@@ -524,7 +524,11 @@ class GeoLocator:
                     if isinstance(error, PROXY_REFUSAL_ERRORS) and not refusals:
                         refusals.append(failure)
                         failure_kind = self._determine_failure(error)
-                    if self._is_login_refused(error):
+                    is_silent: bool = (
+                        isinstance(error, TimeoutError)
+                        and failures.count(failure) > 1
+                    )
+                    if is_silent or self._is_login_refused(error):
                         break
 
                     continue

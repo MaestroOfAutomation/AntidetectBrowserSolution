@@ -253,6 +253,21 @@ def test_owner_of_network(source: str, owner: dict, asn: int | None, network: st
     assert (geo.asn, geo.network) == (asn, network)
 
 
+async def test_silent_proxy_is_not_asked_thrice(monkeypatch: pytest.MonkeyPatch):
+    """Прокси принимает соединение и молчит: третий источник ждал бы ещё 15 секунд впустую."""
+    asked_urls: list[str] = []
+
+    async def stay_silent(_: GeoLocator, client: object, url: str) -> dict:
+        asked_urls.append(url)
+
+        raise TimeoutError
+
+    monkeypatch.setattr(GeoLocator, '_fetch_payload', stay_silent)
+    with pytest.raises(GeoLookupError, match='^timed out$'):
+        await GeoLocator().get_geo(Proxy(scheme='http', host='127.0.0.1', port=1))
+    assert len(asked_urls) == 2
+
+
 @pytest.mark.parametrize('odd', [
     {'timezone': None},
     {'timezone': 'Europe/Berlin'},

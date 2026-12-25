@@ -951,7 +951,12 @@ class RowGenerator:
             **self._generate_session_cells(entry=entry, profiles=profiles),
         }
         if row['checking']:
-            row |= {'location_text': 'Checking…', 'location_class': 'muted'}
+            # A known place stays: the text beside it is cut to 'Chec…'.
+            has_place: bool = bool(entry.check and entry.check.geo)
+            row |= {
+                'location_text': '' if has_place else 'Checking…',
+                'location_class': 'muted',
+            }
         elif entry.check and not entry.check.is_ok:
             # The column 'Last check' says 'Failed' already, the reason needs the room.
             reason: str = self.formatter.proxy_error(entry.check.error)
