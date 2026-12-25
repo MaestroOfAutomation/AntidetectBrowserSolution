@@ -56,12 +56,12 @@ class MessageField:
         self,
         state: GuiState,
         run: AiRun,
-        on_answer: Callable[[str, str], object] | None = None,
+        on_answer: Callable[[AiRun, str, str], object] | None = None,
     ):
         self.state: GuiState = state
         self.service: AiService = state.ai
         self.run: AiRun = run
-        self.on_answer: Callable[[str, str], object] | None = on_answer
+        self.on_answer: Callable[[AiRun, str, str], object] | None = on_answer
         self.source_select: ui.select | None = None
 
     def _keep_draft(self, event: ValueChangeEventArguments):
@@ -107,7 +107,7 @@ class MessageField:
 
         text_input.set_value('')
         if is_answer and self.on_answer:
-            self.on_answer(question, text)
+            self.on_answer(self.run, question, text)
 
     def _add_input(self, placeholder: str) -> ui.textarea:
         """

@@ -162,6 +162,14 @@ async def test_one_answer_for_the_same_question(state: GuiState, monkeypatch: py
         user.find('Send your answer there too').click()
         assert said[1:] == [('Shop 1', 'green'), ('Shop 2', 'green')]
         assert not view.same_box.visible
+        # Код из письма не подошёл, вопрос тот же: прежний ответ второй раз не предлагается, новый можно.
+        with user:
+            for run in runs[:2]:
+                ask(run, 'Which colour?')
+            view.show(runs)
+            assert not view.same_box.visible
+            field._send(SimpleNamespace(value='sand', set_value=print))
+        assert view.same_label.text == '1 more run asks the same.'
 
 
 async def test_answer_in_card_is_not_disturbed(state: GuiState):

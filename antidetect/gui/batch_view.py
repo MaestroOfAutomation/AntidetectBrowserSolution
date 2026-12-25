@@ -26,7 +26,7 @@ class RunCard:
         state: GuiState,
         run: AiRun,
         on_open: Callable[[str], object],
-        on_answer: Callable[[str, str], object],
+        on_answer: Callable[[AiRun, str, str], object],
     ):
         self.run: AiRun = run
         self.words: RunWords = RunWords(state.ai)
@@ -143,6 +143,7 @@ class BatchView:
         self.card_limit: int = 60
         self.shown_limit: int = self.card_limit
         self.last_answer: tuple[str, str] = ('', '')
+        self.answered_ids: set[str] = set()
         self.same_box: ui.element | None = None
         self.same_label: ui.label | None = None
         self.grid: ui.element | None = None
@@ -263,6 +264,8 @@ class BatchView:
             for run in self.runs
             if run.status is RunStatus.ASKING
             and run.entries[-1].text == question
+            # A run that asks again did not get on with this answer: an old code from an email.
+            and run.run_id not in self.answered_ids
             # A question with buttons is about money or a password: each run asks for itself.
             and not run.entries[-1].answers
         ]
@@ -277,11 +280,14 @@ class BatchView:
             '1 more run asks the same.' if count == 1 else f'{count} more runs ask the same.',
         )
 
-    def _offer_answer(self, question: str, answer: str):
+    def _offer_answer(self, run: AiRun, question: str, answer: str):
         """
         Offer an answer to the other runs with the same question.
         """
+        if self.last_answer != (question, answer):
+            self.answered_ids = set()
         self.last_answer = (question, answer)
+        self.answered_ids.add(run.run_id)
         self._show_same()
 
     def _answer_same(self):
@@ -290,6 +296,7 @@ class BatchView:
         """
         _, answer = self.last_answer
         for run in self._list_same():
+            self.answered_ids.add(run.run_id)
             self.state.ai.answer(
                 run=run,
                 question=run.entries[-1],
