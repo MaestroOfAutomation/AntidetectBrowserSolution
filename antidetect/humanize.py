@@ -20,6 +20,7 @@ one event per frame.
 """
 import asyncio
 import inspect
+import math
 import time
 from collections.abc import Callable, Coroutine, Generator
 from functools import partial, wraps
@@ -425,6 +426,7 @@ class PageHumanizer:
         self.script_keys: set[str] = set()
         parts: dict[str, Callable] = {
             'move': self._move,
+            'point': self._aim,
             'type': self._type,
             'key': self._press_key,
             'wheel': self._roll_wheel,
@@ -481,6 +483,24 @@ class PageHumanizer:
             rng=rng,
             settings=self.settings,
         ))
+
+    @staticmethod
+    async def _aim(
+        host: PageHost,
+        box: Any,
+        attempt: int,
+        default: Callable[..., Coroutine],
+        **_: Any,
+    ) -> tuple[float, float]:
+        """
+        Pick a point in a box, not past its last pixel: myuri rounds 30.5 of a box 30..31 to 31.
+        """
+        x, y = await default(box, attempt)
+
+        return (
+            min(x, math.ceil(box.x + box.width) - 1),
+            min(y, math.ceil(box.y + box.height) - 1),
+        )
 
     @staticmethod
     def _jump(host: PageHost, x: float, y: float, *, play: Callable, **_: Any) -> Any:

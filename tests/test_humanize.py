@@ -199,11 +199,12 @@ globalThis.Element = class {
     Object.assign(this, {box, position, parentElement: parent, parentNode: parent, ownerDocument: document});
     this.scrollHeight = this.clientHeight = height;
   }
-  getBoundingClientRect() { return this.box; }
+  getBoundingClientRect() { return page.isContents && this === button ? {width: 0, height: 0} : this.box; }
   getRootNode() { return document; }
 };
+document.createRange = () => ({selectNodeContents() {}, getClientRects: () => [{width: 0, height: 0}, button.box]});
 globalThis.getComputedStyle = ({position}) => ({
-  position, overflowY: 'visible', visibility: 'visible', borderLeftWidth: '0px', borderTopWidth: '0px',
+  display: page.isContents ? 'contents' : 'block', position, overflowY: 'visible', visibility: 'visible', borderLeftWidth: '0px', borderTopWidth: '0px',
 });
 document.documentElement = new Element([0, -scrollY, 1200, 3000], 'static', null);
 document.body = new Element([0, -scrollY, 1200, 3000], 'static', document.documentElement);
@@ -222,6 +223,7 @@ async def measure_button(
     bar_position: str = 'fixed',
     is_in_bar: bool = False,
     scroll_y: float = 0,
+    is_contents: bool = False,
 ) -> dict:
     """Где myuri нажмёт кнопку и куда покрутит до неё: расчёт идёт в node драйвера, настоящими функциями страницы."""
     page = {
@@ -231,6 +233,7 @@ async def measure_button(
         'barPosition': bar_position,
         'isInBar': is_in_bar,
         'scrollY': scroll_y,
+        'isContents': is_contents,
     }
 
     async def evaluate(function: str, argument: dict | None = None, timeout: float | None = None):
@@ -282,6 +285,28 @@ async def test_button_below_rounded_edge(button: list[float], is_rolled: bool):
     """При масштабе 125 % Chrome округляет `innerHeight`: неподвижная кнопка внизу нажималась, но страница уезжала."""
     plan = await measure_button(button)
     assert (abs(plan['deltaY']) >= 1.0) is is_rolled
+
+
+@pytest.mark.parametrize(('button', 'is_contents'), [
+    ([30, 104, 1, 1], False),
+    ([300, 300, 300, 3], False),
+    # Chrome рисует только то, что внутри `display: contents`: своего места у такой ссылки нет.
+    ([300, 300, 80, 30], True),
+])
+async def test_thin_and_boxless_elements(button: list[float], is_contents: bool):
+    """Линия графика в 3 px и ссылка с `display: contents` нажимаются: клик кончался по сроку, без humanize проходил."""
+    plan = await measure_button(button, position='static', is_contents=is_contents)
+    assert plan['inView']
+    assert list(plan['region'].values()) == list(plan['box'].values()) == button
+
+
+async def test_point_of_one_pixel():
+    """Мышь встаёт на сам элемент 1x1: точка 30.5 округлялась до 31, это уже соседний пиксель."""
+    myuri = pytest.importorskip('myuri')
+    humanizer = make_mouse_humanizer(AsyncMock(_parent=None), os='windows', is_abs=True)
+    humanizer.actions.moved(400.0, 400.0)
+    point = await myuri.run_async(humanizer.actions._part('point', myuri.BoundingBox(30.0, 104.0, 1, 1), 0))
+    assert point == (30, 104)
 
 
 async def test_link_of_sticky_bar():

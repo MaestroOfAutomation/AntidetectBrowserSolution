@@ -2209,10 +2209,35 @@ HUMANIZE_NEAREST_JS = (
 # wheel does not move a button of a `position: fixed` or `sticky` bar away from the edge.
 # On a screen with a scale of 125 % a window is 683.2 px high and its `innerHeight` is 683: a button
 # at the bottom edge ends a part of a pixel below it.
+# The plan has no place for a click in an element under 6 px, such as a line of a chart, and calls
+# the box of `display: contents` invisible: Chrome draws only what is inside it.
 HUMANIZE_EDGE_JS = """(e, arg, measure) => {
-  const plan = measure(e, arg);
+  let box = arg.part ?? e.getBoundingClientRect();
+  if (getComputedStyle(e).display === 'contents') {
+    const inside = document.createRange();
+    inside.selectNodeContents(e);
+    box = [...inside.getClientRects()].find(({width, height}) => width && height);
+  }
+  if (!box?.width || !box.height) return null;
+  const spareX = Math.max(0, 6 - box.width) / 2;
+  const spareY = Math.max(0, 6 - box.height) / 2;
+  const part = {
+    x: box.x - spareX,
+    y: box.y - spareY,
+    width: box.width + 2 * spareX,
+    height: box.height + 2 * spareY,
+  };
+  const plan = measure(e, {...arg, part});
   if (!plan) return null;
-  const {region, box, inView} = measure(e, {...arg, pad: 0, edge: 0});
+  const {region, inView} = measure(e, {...arg, part, pad: 0, edge: 0});
+  if (region) {
+    const right = Math.min(region.x + region.width, box.x + box.width);
+    const bottom = Math.min(region.y + region.height, box.y + box.height);
+    region.x = Math.max(region.x, box.x);
+    region.y = Math.max(region.y, box.y);
+    region.width = right - region.x;
+    region.height = bottom - region.y;
+  }
   const hiddenHeight = region ? box.height - region.height : box.height;
   const isShown = inView || (hiddenHeight > 0 && hiddenHeight < 1);
   const isPinned = node => ['fixed', 'sticky'].includes(getComputedStyle(node).position);
@@ -2220,7 +2245,10 @@ HUMANIZE_EDGE_JS = """(e, arg, measure) => {
   while (bar && !(bar instanceof Element && isPinned(bar))) {
     bar = bar.assignedSlot || bar.parentNode || bar.host;
   }
-  return {...plan, region, deltaY: bar && isShown ? 0 : plan.deltaY};
+  return {
+    ...plan, region, box: {x: box.x, y: box.y, width: box.width, height: box.height},
+    deltaY: bar && isShown ? 0 : plan.deltaY,
+  };
 }"""
 # Moves and turns of the wheel sent before waiting for their answers. Chrome answers a `wheel` with
 # the next frame: events that wait for it come every 16.7 ms sharp, those of a person do not.
