@@ -262,7 +262,7 @@
                   "name_taken": {
                     "summary": "Another profile has the name.",
                     "value": {
-                      "detail": "Profile shop-1 exists already",
+                      "detail": "Profile shop-1 exists already: choose another name, PUT /api/profiles/<name> changes the saved one",
                       "code": "name_taken"
                     }
                   }
@@ -537,7 +537,7 @@
                   "name_taken": {
                     "summary": "Another profile has the name.",
                     "value": {
-                      "detail": "Profile shop-1 exists already",
+                      "detail": "Profile shop-1 exists already: choose another name, PUT /api/profiles/<name> changes the saved one",
                       "code": "name_taken"
                     }
                   }
@@ -737,11 +737,11 @@
           }
         ],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PutProfileRequest"
+                "$ref": "#/components/schemas/PutProfileRequest",
+                "default": {}
               }
             }
           }
@@ -981,7 +981,7 @@
                   "name_taken": {
                     "summary": "Another profile has the name.",
                     "value": {
-                      "detail": "Profile shop-1 exists already",
+                      "detail": "Profile shop-1 exists already: choose another name, PUT /api/profiles/<name> changes the saved one",
                       "code": "name_taken"
                     }
                   }

@@ -1,17 +1,20 @@
 from collections.abc import Awaitable, Callable
 from functools import partial
+from urllib.parse import urlencode
 
 from fastapi import Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from antidetect.gui.api_constants import (
     ERROR_CODE_BY_EXIT_FAILURE,
     ERROR_CODE_BY_TYPE,
     ERROR_FACT_BY_CODE,
+    JSON_BODY_TEXT,
     MISSING_PROFILE_HINT,
+    TAKEN_NAME_HINT,
 )
 from antidetect.gui.api_structures import (
     ErrorBody,
@@ -21,7 +24,7 @@ from antidetect.gui.api_structures import (
     InvalidRequestBody,
 )
 from antidetect.sticky import ExitUnavailableError
-from antidetect.store import ProfileNotFoundError
+from antidetect.store import DuplicateNameError, ProfileNotFoundError
 
 
 class ApiError(Exception):
@@ -91,9 +94,13 @@ class ErrorTranslator:
         text: str = problem['msg'].removeprefix('Value error, ')
         if problem['type'] == 'extra_forbidden' and len(loc) == 2:
             text = f'Unknown name. Known: {", ".join(known_names)}'
+        elif problem['type'] == 'json_invalid':
+            text = f'This is not JSON: {problem["ctx"]["error"]}'
         # A body without 'Content-Type: application/json' reaches the model as bytes.
+        elif loc == ['body']:
+            text = JSON_BODY_TEXT
         elif problem['type'] == 'model_attributes_type':
-            text = 'Send a JSON object with the header Content-Type: application/json'
+            text = 'Input should be a JSON object'
 
         return FieldProblem(loc=loc, msg=text, type=problem['type'])
 
@@ -129,6 +136,8 @@ class ErrorTranslator:
         text: str = str(error) or type(error).__name__
         if isinstance(error, ProfileNotFoundError):
             text = f'{text}: {MISSING_PROFILE_HINT}'
+        if isinstance(error, DuplicateNameError):
+            text = f'{text}: {TAKEN_NAME_HINT}'
         if isinstance(error, ExitUnavailableError):
             return ApiError(
                 code=ERROR_CODE_BY_EXIT_FAILURE[error.failure],
@@ -185,6 +194,13 @@ class ApiRoute(APIRoute):
     Route that answers an error with its text and code and refuses unknown parameters.
     """
 
+    @property
+    def parameter_names(self) -> set[str]:
+        """
+        Return the names of the parameters that the address of the route takes.
+        """
+        return {parameter.alias for parameter in self.dependant.query_params}
+
     def _list_body_names(self) -> list[str]:
         """
         List the fields that the body of the route takes.
@@ -194,22 +210,43 @@ class ApiRoute(APIRoute):
 
         return sorted(self.body_field.field_info.annotation.model_fields)
 
+    async def _take_body_parameters(self, request: Request):
+        """
+        Take the parameters that a script sends in the body: '{"headless": true}' of a start.
+        """
+        try:
+            body: JsonValue = await request.json()
+
+        except ValueError:
+            return
+
+        if not isinstance(body, dict):
+            return
+
+        value_by_name: dict[str, str] = {
+            name: str(value)
+            for name, value in body.items()
+            if name in self.parameter_names and value is not None
+        }
+        # The last value of a name counts, the address goes after the body.
+        parts: list[bytes] = [
+            urlencode(value_by_name).encode(),
+            request.scope['query_string'],
+        ]
+        request.scope['query_string'] = b'&'.join(filter(None, parts))
+
     def _check_query(self, request: Request):
         """
         Refuse a parameter that the route does not have: '?tags=shop' in place of '?tag=shop'.
         """
-        known_names: set[str] = {
-            parameter.alias
-            for parameter in self.dependant.query_params
-        }
         problems: list[FieldProblem] = [
             FieldProblem(
                 loc=['query', name],
-                msg=f'Unknown name. Known: {", ".join(sorted(known_names)) or "none"}',
+                msg=f'Unknown name. Known: {", ".join(sorted(self.parameter_names)) or "none"}',
                 type='extra_forbidden',
             )
             for name in request.query_params
-            if name not in known_names and name != 'token'
+            if name not in self.parameter_names and name != 'token'
         ]
         if problems:
             raise ApiError(code=ErrorCode.INVALID_REQUEST, detail=problems)
@@ -223,6 +260,8 @@ class ApiRoute(APIRoute):
         Run a handler and answer its errors.
         """
         try:
+            if not self.body_field:
+                await self._take_body_parameters(request)
             self._check_query(request)
             return await handler(request)
 

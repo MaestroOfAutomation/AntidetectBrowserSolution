@@ -212,9 +212,9 @@ class ProfileRoutes:
     async def put_profile(
         self,
         name: NewProfileName,
-        body: PutProfileRequest,
         request: Request,
         response: Response,
+        body: PutProfileRequest = PutProfileRequest(),
     ) -> ProfileSummary:
         """
         Create a profile, or give an existing one the fields of the body. Repeat it as you like.
@@ -369,6 +369,8 @@ class ProfileRoutes:
             timeout_s=timeout_s,
         )
         if not is_reached:
+            # A profile that is deleted meanwhile is no longer in any state.
+            self.store.get_profile(profile.profile_id)
             current: ProfileStatus = self.manager.determine_status(
                 profile.profile_id,
             )

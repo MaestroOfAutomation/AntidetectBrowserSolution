@@ -37,6 +37,8 @@ FOREIGN_LINK_TEXT = (
 API_PATH = '/api/'
 PROGRAM_PATHS: tuple[str, ...] = (API_PATH, '/cdp')
 MISSING_PROFILE_HINT = 'GET /api/profiles lists all, PUT /api/profiles/<name> makes one'
+JSON_BODY_TEXT = 'Send a JSON object with the header Content-Type: application/json'
+TAKEN_NAME_HINT = 'choose another name, PUT /api/profiles/<name> changes the saved one'
 NAMELESS_ADDRESS_TEXT = (
     'No profile name in the address: write /cdp/<name>, or /cdp without the last slash for a '
     'profile that vanishes with the script'
@@ -112,7 +114,7 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
     ErrorCode.NAME_TAKEN: ErrorFact(
         status_code=400,
         meaning='Another profile has the name.',
-        example='Profile shop-1 exists already',
+        example=f'Profile shop-1 exists already: {TAKEN_NAME_HINT}',
     ),
     ErrorCode.PROXY_TAKEN: ErrorFact(
         status_code=400,
