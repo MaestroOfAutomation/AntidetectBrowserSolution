@@ -390,6 +390,7 @@ def find_features(args: list[str], switch: str) -> list[str]:
         ('160.0.8165.0', True, True, False),
         ('160.0.8169.0', False, True, False),
         ('160.0.8170.0', False, True, True),
+        ('160.0.8195.99', False, True, True),
         ('161.0.8201.99', False, True, True),
         ('161.0.8202.0', False, False, True),
     ],
@@ -414,6 +415,37 @@ def test_field_trials_by_version(
     assert ('GlobalPrivacyControlApi' in enabled) is has_privacy_control
     assert ('IPv6FallbackBasedOnRTT' in enabled) is has_ipv6_fallback
     assert ('FencedFrames' not in find_features(args, '--disable-features=')) is has_fenced_frames
+
+
+@pytest.mark.parametrize('browser', [BrowserKind.CHROME, BrowserKind.ABS])
+@pytest.mark.parametrize(
+    ('system', 'version', 'is_off'),
+    [
+        ('linux', (160, 0, 8195, 99), True),
+        ('linux', (161, 0, 8212, 5), True),
+        ('linux', (161, 0, 8213, 0), False),
+        ('darwin', (160, 0, 8195, 99), False),
+        ('win32', (160, 0, 8195, 99), False),
+    ],
+)
+def test_rust_encoder_off_on_linux(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
+    browser: BrowserKind,
+    system: str,
+    version: tuple[int, ...],
+    is_off: bool,
+):
+    """Google аварийно выключил кодировщик H.264 на Rust у всех на Linux x64, а в коде Chrome 160 он включён."""
+    monkeypatch.setattr(ChromeSetup, '_find_chrome_version', lambda _: version)
+    monkeypatch.setattr(ChromeSetup, '_find_abs_version', lambda _: version)
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser))
+    monkeypatch.setattr(sys, 'platform', system)
+    # На Windows нет os.geteuid.
+    monkeypatch.setattr(os, 'geteuid', lambda: 1000, raising=False)
+    disabled = find_features(ChromeSetup(Settings()).generate_args(plan), '--disable-features=')
+    assert ('RustOpenH264Encoding' in disabled) is is_off
 
 
 @pytest.mark.parametrize(

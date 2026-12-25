@@ -1684,6 +1684,7 @@ class ChromeSetup:
             trial
             for trial in FIELD_TRIALS
             if trial.first_version <= version < trial.end_version
+            and (sys.platform == 'linux' or not trial.is_linux_only)
         ]
 
     def determine_enabled_features(

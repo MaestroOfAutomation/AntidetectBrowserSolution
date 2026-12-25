@@ -1600,7 +1600,7 @@ UPTIME_FEATURE = 'BreakoutBoxPreferCaptureTimestampInVideoFrames'
 # Google turns features of Google Chrome on and off with a variations seed. abs never asks for one,
 # Google Chrome uses it from the second start of a profile on. Without it a page sees 'fence' in
 # window and no navigator.globalPrivacyControl. These studies have 100 % of the stable channel on
-# Windows, macOS and Linux (seed of 18.12.2026).
+# Windows, macOS and Linux (seed of 25.12.2026).
 FIELD_TRIALS: tuple[FieldTrial, ...] = (
     # 'UniversalOptOutSettings', 157.0.8102.0 to 161.0.8201.*.
     FieldTrial(
@@ -1629,6 +1629,15 @@ FIELD_TRIALS: tuple[FieldTrial, ...] = (
         is_enabled=True,
         first_version=(152, 0, 7967),
         end_version=(160, 0, 8165, 1),
+    ),
+    # 'RustOpenH264EncodingKillSwitch', group 'Disabled_EmergencyKillSwitch', 159.0.8147.0 to
+    # 161.0.8212.*, Linux x64 alone. Chrome 160 encodes H.264 there with a port of OpenH264 to Rust.
+    FieldTrial(
+        features=('RustOpenH264Encoding',),
+        is_enabled=False,
+        first_version=(159, 0, 8147),
+        end_version=(161, 0, 8213),
+        is_linux_only=True,
     ),
 )
 # 1601-01-01, the zero of the times that Chrome writes, to 1970-01-01.

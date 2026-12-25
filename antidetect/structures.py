@@ -151,6 +151,7 @@ class FieldTrial(NamedTuple):
     is_enabled: bool
     first_version: tuple[int, ...]
     end_version: tuple[int, ...]
+    is_linux_only: bool = False
 
 
 class AbsRelease(NamedTuple):
