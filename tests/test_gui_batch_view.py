@@ -134,6 +134,36 @@ async def test_button_answers_its_question_once(state: GuiState, is_card: bool):
     assert said == ['Yes']
 
 
+async def test_one_answer_for_the_same_question(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Двадцать прогонов спросили одно и то же: ответ набирают один раз, остальным он уходит по кнопке."""
+    runs = [make_run(state, f'Shop {index}') for index in range(5)]
+    for run in runs[:3]:
+        ask(run, 'Which colour?')
+    ask(runs[3], 'Which size?')
+    ask(runs[4], 'Which colour?', answers=('Green', 'Sand'))
+    said: list[tuple[str, str]] = []
+
+    def say(run: AiRun, text: str, source_id: str, model: str):
+        said.append((run.run_id, text))
+        run.status = RunStatus.RUNNING
+
+    monkeypatch.setattr(state.ai, 'say', say)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task('t1')
+            view = page.batch_view
+            assert not view.same_box.visible
+            field = view.card_by_run_id['Shop 0'].message_field
+            field._send(SimpleNamespace(value='green', set_value=print))
+        assert (said, view.same_box.visible) == ([('Shop 0', 'green')], True)
+        await user.should_see('2 more runs ask the same.')
+        user.find('Send your answer there too').click()
+        assert said[1:] == [('Shop 1', 'green'), ('Shop 2', 'green')]
+        assert not view.same_box.visible
+
+
 async def test_answer_in_card_is_not_disturbed(state: GuiState):
     """Человек набирает ответ, а соседние прогоны идут дальше: его поле и слова остаются теми же."""
     runs = [make_run(state, name) for name in ('Shop 1', 'Shop 2', 'Shop 3')]

@@ -52,10 +52,16 @@ class MessageField:
     Field for the words of the person to a run.
     """
 
-    def __init__(self, state: GuiState, run: AiRun):
+    def __init__(
+        self,
+        state: GuiState,
+        run: AiRun,
+        on_answer: Callable[[str, str], object] | None = None,
+    ):
         self.state: GuiState = state
         self.service: AiService = state.ai
         self.run: AiRun = run
+        self.on_answer: Callable[[str, str], object] | None = on_answer
         self.source_select: ui.select | None = None
 
     def _keep_draft(self, event: ValueChangeEventArguments):
@@ -94,8 +100,14 @@ class MessageField:
         Send the words of the field.
         """
         text: str = (text_input.value or '').strip()
-        if text and self.say(text):
-            text_input.set_value('')
+        question: str = self.run.entries[-1].text
+        is_answer: bool = self.run.status is RunStatus.ASKING
+        if not text or not self.say(text):
+            return
+
+        text_input.set_value('')
+        if is_answer and self.on_answer:
+            self.on_answer(question, text)
 
     def _add_input(self, placeholder: str) -> ui.textarea:
         """

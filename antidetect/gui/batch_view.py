@@ -26,11 +26,16 @@ class RunCard:
         state: GuiState,
         run: AiRun,
         on_open: Callable[[str], object],
+        on_answer: Callable[[str, str], object],
     ):
         self.run: AiRun = run
         self.words: RunWords = RunWords(state.ai)
         self.on_open: Callable[[str], object] = on_open
-        self.message_field: MessageField = MessageField(state=state, run=run)
+        self.message_field: MessageField = MessageField(
+            state=state,
+            run=run,
+            on_answer=on_answer,
+        )
         self.shown_state: tuple[object, ...] = ()
         self.box: ui.element | None = None
         self.image: ui.image | None = None
@@ -136,6 +141,9 @@ class BatchView:
         self.card_by_run_id: dict[str, RunCard] = {}
         self.card_limit: int = 60
         self.shown_limit: int = self.card_limit
+        self.last_answer: tuple[str, str] = ('', '')
+        self.same_box: ui.element | None = None
+        self.same_label: ui.label | None = None
         self.grid: ui.element | None = None
         self.queue_label: ui.label | None = None
         self.more_button: ui.button | None = None
@@ -208,7 +216,12 @@ class BatchView:
         for index, run in enumerate(runs):
             card: RunCard | None = self.card_by_run_id.get(run.run_id)
             if not card:
-                card = RunCard(state=self.state, run=run, on_open=self.on_open)
+                card = RunCard(
+                    state=self.state,
+                    run=run,
+                    on_open=self.on_open,
+                    on_answer=self._offer_answer,
+                )
                 self.card_by_run_id[run.run_id] = card
                 with self.grid:
                     card.render()
@@ -238,11 +251,57 @@ class BatchView:
         self.shown_limit += self.card_limit
         self._show_cards()
 
+    def _list_same(self) -> list[AiRun]:
+        """
+        Return the runs that ask what the person has just answered in another one.
+        """
+        question, _ = self.last_answer
+
+        return [
+            run
+            for run in self.runs
+            if run.status is RunStatus.ASKING
+            and run.entries[-1].text == question
+            # A question with buttons is about money or a password: each run asks for itself.
+            and not run.entries[-1].answers
+        ]
+
+    def _show_same(self):
+        """
+        Show how many runs can take the last answer too.
+        """
+        count: int = len(self._list_same())
+        self.same_box.set_visibility(count > 0)
+        self.same_label.set_text(
+            '1 more run asks the same.' if count == 1 else f'{count} more runs ask the same.',
+        )
+
+    def _offer_answer(self, question: str, answer: str):
+        """
+        Offer an answer to the other runs with the same question.
+        """
+        self.last_answer = (question, answer)
+        self._show_same()
+
+    def _answer_same(self):
+        """
+        Send the last answer to the other runs with the same question.
+        """
+        _, answer = self.last_answer
+        for run in self._list_same():
+            self.state.ai.answer(
+                run=run,
+                question=run.entries[-1],
+                text=answer,
+            )
+        self._show_same()
+
     def show(self, runs: list[AiRun]):
         """
         Show the runs of a start.
         """
         self.runs = runs
+        self._show_same()
         self.filter.show(runs)
         self._show_cards()
 
@@ -252,8 +311,12 @@ class BatchView:
         """
         self.card_by_run_id = {}
         self.shown_limit = self.card_limit
+        self.last_answer = ('', '')
         with ui.element('div').classes('run-tabs'):
             self.filter.render()
+        with ui.element('div').classes('run-offer same') as self.same_box:
+            self.same_label = ui.label()
+            Buttons.default('Send your answer there too', on_click=self._answer_same)
         with ui.element('div').classes('run-lines board'):
             self.grid = ui.element('div').classes('picture-grid')
             self.more_button = Buttons.link('', on_click=self._show_more)
