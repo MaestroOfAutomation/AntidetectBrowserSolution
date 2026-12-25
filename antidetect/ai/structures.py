@@ -261,6 +261,27 @@ class PageElement(NamedTuple):
 
         return f'{title} ({self.placeholder})' if self.placeholder else title
 
+    @property
+    def selector(self) -> str:
+        """
+        Return where a page has the element: 'e12' of its snapshot -> 'aria-ref=e12'.
+        """
+        return self.ref if '=' in self.ref else f'aria-ref={self.ref}'
+
+    def is_inside(self, box: Box) -> bool:
+        """
+        Check if the element lies in a place of the page.
+        """
+        x, y, width, height = self.box
+        left, top, box_width, box_height = box
+
+        return (
+            left <= x
+            and top <= y
+            and x + width <= left + box_width
+            and y + height <= top + box_height
+        )
+
 
 class Point(NamedTuple):
     """

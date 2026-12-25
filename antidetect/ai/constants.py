@@ -265,6 +265,21 @@ FIELD_NOTE_JS = """e => {
   if (e.type === 'range') return `at ${e.value} of ${e.min || 0} to ${e.max || 100}, type a number`;
   return e.readOnly ? 'cannot be typed into, click it' : '';
 }"""
+# The aria snapshot leaves out what a chat holds before it is sent: '<div role="textbox">Hi</div>'.
+EDITOR_TEXT_JS = 'e => e.isContentEditable ? e.innerText : null'
+# Telegram Web gives its field for a message no role, the snapshot has no line of an empty one.
+BARE_EDITORS = (
+    ':is([contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"])'
+    ':not([role="textbox"], [role="searchbox"], [role="combobox"])'
+)
+BARE_EDITORS_JS = """editors => editors.map(e => {
+  const {x, y, width, height} = e.getBoundingClientRect();
+  if (e.parentElement?.isContentEditable || width < 20 || !e.checkVisibility()) return null;
+  const inner = e.querySelector('[data-placeholder]');
+  const placeholder = e.dataset.placeholder || inner?.dataset.placeholder || '';
+  const name = e.ariaLabel || e.ariaPlaceholder || placeholder || e.title;
+  return [name, e.innerText, [x, y, width, height].map(Math.round)];
+})"""
 # Chrome moves an <input type="range"> to the nearest step of a number, a word to the middle.
 SLIDER_STEP_JS = """(e, wanted) => {
   const copy = e.cloneNode();

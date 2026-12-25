@@ -135,6 +135,10 @@ class SlowPage:
         """Строки страницы сейчас."""
         return self.lines
 
+    def locator(self, selector: str) -> SimpleNamespace:
+        """Полей для сообщений на странице нет."""
+        return SimpleNamespace(evaluate_all=lambda script: asyncio.sleep(0, result=[]))
+
 
 async def test_page_is_read_after_answer():
     """Ответ пришёл между двумя снимками: читается страница с ответом, а не прежняя с кнопкой."""

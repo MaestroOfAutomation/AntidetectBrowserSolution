@@ -249,7 +249,7 @@ class ActionRunner:
         Return the element of an action, also after the page has drawn it again.
         """
         element: PageElement = self._get_element(action=action, view=view)
-        locator: Locator = page.locator(f'aria-ref={element.ref}')
+        locator: Locator = page.locator(element.selector)
         try:
             is_there: bool = bool(await locator.count())
 
@@ -271,7 +271,7 @@ class ActionRunner:
         if len(matches) != 1:
             raise ActionError(f'{element.role} "{element.name}" is gone from the page')
 
-        return page.locator(f'aria-ref={matches[0].ref}')
+        return page.locator(matches[0].selector)
 
     async def _read_host(self, page: Page, target: Locator) -> str:
         """
@@ -1029,7 +1029,7 @@ class ActionRunner:
         if not line:
             raise ActionError(f'no line of the list has {action.text!r}, look at what it shows now')
 
-        target: Locator = page.locator(f'aria-ref={line.ref}')
+        target: Locator = page.locator(line.selector)
         await self._click_element(page=page, target=target, element=line)
 
     async def _select(
@@ -1217,7 +1217,7 @@ class ActionRunner:
             None,
         )
         if target:
-            await page.locator(f'aria-ref={target.ref}').scroll_into_view_if_needed(
+            await page.locator(target.selector).scroll_into_view_if_needed(
                 timeout=self.action_timeout_ms,
             )
             return
@@ -1542,10 +1542,20 @@ class ActionRunner:
         """
         known_names: set[str] = {element.name for element in view.element_by_number.values()}
         typed_words: set[str] = set()
+        editor: PageElement | None = None
         if last_action.do is ActionKind.TYPE:
             typed_words = {word for word in last_action.text.casefold().split() if len(word) > 2}
+            field: PageElement | None = view.element_by_number.get(last_action.on)
+            editor = next(
+                (element for element in elements if field and element.ref == field.ref),
+                None,
+            )
         for element in elements:
             if element.number is None or element.name in known_names:
+                continue
+
+            # An editor shows a typed text as a line of the page: '<p>Hi Ann</p>'.
+            if editor and element.is_inside(editor.box):
                 continue
 
             words: set[str] = set(element.name.casefold().replace(',', ' ').split())

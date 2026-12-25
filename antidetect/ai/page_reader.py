@@ -16,11 +16,15 @@ from patchright.async_api import (
 
 from antidetect.ai.constants import (
     ABOVE_LINES_LIMIT,
+    BARE_EDITORS,
+    BARE_EDITORS_JS,
     BELOW_LINES_LIMIT,
+    EDITOR_TEXT_JS,
     ERROR_PAGE_URL,
     FIELD_NOTE_JS,
     FIELD_ROLES,
     FORM_ROLES,
+    NAME_LENGTH,
     OPTIONS_LIMIT,
     SCREEN_LINES_LIMIT,
     SWITCH_ROLES,
@@ -52,6 +56,7 @@ class PageReader:
         self.secret_boxes: list[Box] = []
         self.password_refs: set[str] = set()
         self.unsure_refs: set[str] = set()
+        self.input_refs: set[str] = set()
         self.open_fields: set[tuple[str, str]] = set()
         self.dialog: Dialog | None = None
         self.chooser: FileChooser | None = None
@@ -64,6 +69,7 @@ class PageReader:
         self.type_timeout_ms: float = 1000.0
         self.picture_timeout_s: float = 15.0
         self.detach_timeout_s: float = 2.0
+        self.editor_timeout_s: float = 2.0
 
     def _is_own(self, page: Page) -> bool:
         """
@@ -180,7 +186,7 @@ class PageReader:
         self.unsure_refs = {element.ref for element in fields}
         for element in fields:
             try:
-                field_type: str = await page.locator(f'aria-ref={element.ref}').evaluate(
+                field_type: str = await page.locator(element.selector).evaluate(
                     'e => e.type',
                     timeout=self.type_timeout_ms,
                 )
@@ -206,6 +212,105 @@ class PageReader:
             and not element.options
         )
 
+    def _take_text(self, element: PageElement, raw_text: str) -> PageElement:
+        """
+        Return an editor with its text, the place of a password in it is covered.
+        """
+        text: str = ' '.join(raw_text.split())
+        value: str = self.book.hide(text)
+        if value != text:
+            self.secret_boxes.append(element.box)
+
+        return element._replace(value=value)
+
+    async def _read_editor(
+        self,
+        page: Page,
+        element: PageElement,
+    ) -> PageElement:
+        """
+        Return a field with its text when it is an editor that a page draws of blocks.
+        """
+        try:
+            text: str | None = await page.locator(element.selector).evaluate(
+                EDITOR_TEXT_JS,
+                timeout=self.type_timeout_ms,
+            )
+
+        except PlaywrightError:
+            return element
+
+        if text is None:
+            self.input_refs.add(element.ref)
+            return element
+
+        return self._take_text(element=element, raw_text=text)
+
+    async def _list_bare_editors(self, page: Page, count: int) -> list[PageElement]:
+        """
+        Return the editors that have no role, their numbers go on after the ones of the snapshot.
+        """
+        raw_editors: list[list | None] = await page.locator(BARE_EDITORS).evaluate_all(
+            BARE_EDITORS_JS,
+        )
+        editors: list[PageElement] = []
+        for index, raw_editor in enumerate(raw_editors):
+            if not raw_editor:
+                continue
+
+            name, text, box = raw_editor
+            editor: PageElement = PageElement(
+                number=count + len(editors) + 1,
+                ref=f'{BARE_EDITORS} >> nth={index}',
+                role='textbox',
+                name=self.book.hide(' '.join(name.split()))[:NAME_LENGTH],
+                value='',
+                nearby='',
+                marks=(),
+                options=(),
+                box=tuple(box),
+            )
+            editors.append(self._take_text(element=editor, raw_text=text))
+
+        return editors
+
+    async def _read_editors(
+        self,
+        page: Page,
+        elements: list[PageElement],
+    ) -> list[PageElement]:
+        """
+        Return the elements with all editors of messages and their texts.
+        """
+        fields: list[PageElement] = [
+            element
+            for element in elements
+            if element.role == 'textbox'
+            and element.ref
+            and element.ref not in self.input_refs
+        ]
+        try:
+            async with asyncio.timeout(self.editor_timeout_s):
+                read_fields: list[PageElement] = await asyncio.gather(
+                    *(
+                        self._read_editor(page=page, element=field)
+                        for field in fields
+                    ),
+                )
+                bare: list[PageElement] = await self._list_bare_editors(
+                    page=page,
+                    count=len(elements),
+                )
+
+        except (PlaywrightError, TimeoutError) as error:
+            # The page navigates, or a window of the site or a script holds it.
+            logger.debug('Editors not read', error=str(error))
+            return elements
+
+        field_by_ref: dict[str, PageElement] = {field.ref: field for field in read_fields}
+
+        return [field_by_ref.get(element.ref, element) for element in elements] + bare
+
     async def read_elements(self) -> list[PageElement]:
         """
         Return the controls and texts of the page, none while it navigates.
@@ -224,7 +329,11 @@ class PageReader:
             return []
 
         parser: SnapshotParser = SnapshotParser(snapshot=snapshot, book=self.book)
-        elements: list[PageElement] = parser.parse()
+        self.secret_boxes = parser.secret_boxes
+        elements: list[PageElement] = await self._read_editors(
+            page=page,
+            elements=parser.parse(),
+        )
         await self._find_passwords(page=page, elements=elements)
         # A field for a password can hold one that the person has typed.
         fields: list[Box] = [
@@ -232,7 +341,7 @@ class PageReader:
             for element in elements
             if element.value and self.is_secret_field(element)
         ]
-        self.secret_boxes = parser.secret_boxes + fields
+        self.secret_boxes += fields
         self.elements = elements
 
         return elements
@@ -297,7 +406,7 @@ class PageReader:
             return element
 
         try:
-            note: str = await page.locator(f'aria-ref={element.ref}').evaluate(
+            note: str = await page.locator(element.selector).evaluate(
                 FIELD_NOTE_JS,
                 timeout=self.note_timeout_ms,
             )
@@ -336,6 +445,8 @@ class PageReader:
         value: str = self._hide_value(element)
         if value:
             line += f' = "{value}"'
+        if value != 'filled' and len(element.value) > VALUE_LENGTH:
+            line += f' and {len(element.value) - VALUE_LENGTH} characters more'
         if element.marks:
             line += f' ({", ".join(element.marks)})'
         if element.nearby:

@@ -13,6 +13,7 @@ from patchright.async_api import Error as PlaywrightError
 from PIL import Image
 
 from antidetect.ai.actions import ActionRunner
+from antidetect.ai.constants import EDITOR_TEXT_JS
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.path import PathBook
 from antidetect.ai.picture import PagePicture
@@ -326,6 +327,8 @@ class SnapshotPage:
         self.is_gone: bool = False
         self.is_drawn_again: bool = False
         self.type_by_ref: dict[str, str] = {}
+        self.text_by_editor: dict[str, str] = {}
+        self.bare_editors: list[list | None] = []
         self.asked_refs: list[str] = []
         self.handler_by_event: dict[str, Callable] = {}
         self._impl_obj: SnapshotPage = self
@@ -351,10 +354,16 @@ class SnapshotPage:
 
     def locator(self, selector: str) -> SimpleNamespace:
         """Элемент по номеру из снимка."""
-        return SimpleNamespace(evaluate=partial(self.read_type, selector.removeprefix('aria-ref=')))
+        return SimpleNamespace(
+            evaluate=partial(self.read_type, selector.removeprefix('aria-ref=')),
+            evaluate_all=lambda script: asyncio.sleep(0, result=self.bare_editors),
+        )
 
-    async def read_type(self, ref: str, script: str, timeout: float) -> str:
+    async def read_type(self, ref: str, script: str, timeout: float) -> str | None:
         """Вид поля, о каждом вопросе помнит."""
+        if script == EDITOR_TEXT_JS:
+            return self.text_by_editor.get(ref)
+
         self.asked_refs.append(ref)
         if self.is_drawn_again:
             raise PlaywrightError('Locator.evaluate: Timeout 1000ms exceeded.')
@@ -380,6 +389,54 @@ async def test_password_field_in_any_language(label: str):
         page.type_by_ref = {'e1': 'text'}
     assert [box[1] for box in reader.secret_boxes] == [1.0]
     assert page.asked_refs == ['e1', 'e2']
+
+
+async def test_message_before_sending_is_shown():
+    """В Gmail и Telegram поле письма нарисовано блоками, снимок его текста не отдаёт: модель видит набранное, пароль нет."""
+    page = SnapshotPage(
+        '- textbox "Message" [ref=e1] [box=1,1,900,20]\n'
+        '- textbox "Notes" [ref=e2] [box=1,40,900,20]\n'
+        '- textbox "Email" [ref=e3] [box=1,80,900,20]',
+    )
+    page.text_by_editor = {'e1': 'Hi Ann,\nis it still here?', 'e2': 'My password is Kq7-violet'}
+    reader = PageReader(context=None, page=page, book=ValueBook(ANN))
+    lines = reader._generate_text(elements=await reader.read_elements(), height=900.0).splitlines()
+    assert lines[1:] == [
+        '[1] textbox "Message" = "Hi Ann, is it still here?"',
+        '[2] textbox "Notes" = "My password is {password}"',
+        '[3] textbox "Email"',
+    ]
+    assert [box[1] for box in reader.secret_boxes] == [40.0]
+
+
+async def test_editor_without_role_is_shown():
+    """Telegram Web не говорит, что это поле, и в снимке его нет: модель видит его и печатает в него по номеру."""
+    page = SnapshotPage('- heading "Chat" [ref=e1] [box=1,1,900,20]\n- button "Send" [ref=e2] [box=1,40,90,20]')
+    page.bare_editors = [None, ['Message', 'Hi', [1, 60, 900, 20]]]
+    reader = PageReader(context=None, page=page, book=ValueBook({}))
+    elements = await reader.read_elements()
+    lines = reader._generate_text(elements=elements, height=900.0).splitlines()
+    assert lines[1:] == ['[1] heading "Chat"', '[2] button "Send"', '[3] textbox "Message" = "Hi"']
+    assert elements[2].selector.endswith(' >> nth=1')
+    assert elements[1].selector == 'aria-ref=e2'
+
+
+@pytest.mark.parametrize(('box', 'news'), [
+    # Набранное в поле для сообщения страница показывает абзацем.
+    ((1.0, 60.0, 900.0, 20.0), ''),
+    # А это уже подсказка под полем.
+    ((1.0, 90.0, 900.0, 20.0), 'Lisbon, Portugal'),
+])
+def test_typed_line_of_editor_is_no_news(box: tuple[float, ...], news: str):
+    """После ввода в чат следующее действие, кнопка Send, не отменяется из-за самого набранного."""
+    editor = PageElement(1, 'e1', 'textbox', 'Message', '', '', (), (), (0.0, 60.0, 901.0, 20.0))
+    line = PageElement(2, 'e2', 'text', 'Lisbon, Portugal', '', '', (), (), box)
+    found = ActionRunner._find_news(
+        last_action=AgentAction(do='type', on=1, text='Lisbon'),
+        view=PageView(url='', text='', elements=[editor]),
+        elements=[editor, line],
+    )
+    assert (found.name if found else '') == news
 
 
 async def test_form_drawn_again_hides_its_values():
