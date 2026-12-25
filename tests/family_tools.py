@@ -44,11 +44,9 @@ async def make_parent(families: ProxyFamilies, provider: ProviderProxy, kind: Fa
 
 def add_children(families: ProxyFamilies, entry: ProxyEntry, count: int) -> list[Profile]:
     """Профили, которым раздали один прокси."""
-    first = len(families.store.profile_by_id) + 1
-    profiles = [
-        families.store.save_profile(Profile(name=f'Shop {index}'))
-        for index in range(first, first + count)
-    ]
+    store = families.store
+    # Имя могла занять другая программа на той же папке.
+    profiles = [store.save_profile(Profile(name=store.generate_name('Shop'))) for _ in range(count)]
     families.assign(
         proxy_by_profile={profile.profile_id: entry.proxy_id for profile in profiles},
         keep_one_ip=True,
