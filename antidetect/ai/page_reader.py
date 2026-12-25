@@ -604,6 +604,16 @@ class PageReader:
 
         return code.group()
 
+    def describe_window(self) -> str:
+        """
+        Return what the window over the page says, 'Delete the order?' of a confirm().
+        """
+        if self.dialog.type == 'beforeunload':
+            # Chrome gives no words of its 'Leave site?' window.
+            return 'Leave this page? What was typed here can be lost'
+
+        return self.book.hide(' '.join(self.dialog.message.split()))
+
     async def read(self) -> tuple[PageView, PagePicture | None]:
         """
         Wait until the page is still and return its lines and its picture.
@@ -611,7 +621,7 @@ class PageReader:
         elements: list[PageElement] = await self.settle()
         page: Page = await self.get_page()
         if self.dialog:
-            text: str = f'The page shows a {self.dialog.type} window: {self.dialog.message}'
+            text: str = f'The page shows a {self.dialog.type} window: {self.describe_window()}'
             return PageView(url=page.url, text=text, elements=[]), None
 
         if page.url == 'about:blank' and not elements:

@@ -37,6 +37,7 @@ from antidetect.ai.constants import (
     SECRET_ANSWERS,
     SLIDER_STEP_JS,
     TEXT_LENGTH,
+    VALUE_LENGTH,
     WHEEL_PLACE_JS,
     WORDS_BY_BROWSER_ERROR,
 )
@@ -1528,6 +1529,14 @@ class ActionRunner:
 
         return 'ok'
 
+    def _describe_window(self) -> str:
+        """
+        Return why an action waits: 'the browser shows a window: Delete the order?'.
+        """
+        words: str = self.reader.describe_window()
+
+        return f'the browser shows a window: {words[:VALUE_LENGTH]}'
+
     async def run(self, action: AgentAction, view: PageView) -> str:
         """
         Run one action, stop waiting for it when the browser shows a window over the page.
@@ -1556,7 +1565,7 @@ class ActionRunner:
                 is_covered: bool = bool(self.reader.dialog)
                 if is_covered and action.do is not ActionKind.DIALOG:
                     self.stalled = task
-                    return 'the browser shows a window'
+                    return self._describe_window()
 
                 if monotonic() - started_at > limit_s:
                     # Chrome never answers to a click while a script of the page runs in a circle.
@@ -1619,7 +1628,7 @@ class ActionRunner:
         await self.reader.watch.wait_answer()
         page: Page = await self.reader.get_page()
         if self.reader.dialog:
-            return 'the browser shows a window'
+            return self._describe_window()
 
         if page.url != view.url:
             return 'the page has changed'

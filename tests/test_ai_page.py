@@ -17,6 +17,7 @@ from antidetect.ai.constants import EDITOR_TEXT_JS, ERROR_PAGE_URL
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.path import PathBook
 from antidetect.ai.picture import PagePicture
+from antidetect.ai.secret_guard import SecretGuard
 from antidetect.ai.service import AiService
 from antidetect.ai.snapshot import SnapshotParser
 from antidetect.ai.structures import (
@@ -693,6 +694,31 @@ async def test_window_of_site_during_picture():
     assert await is_ended(reading, timeout_s=2.0)
     view, picture = reading.result()
     assert (view.text, picture) == ('The page shows a confirm window: Leave the page?', None)
+
+
+@pytest.mark.parametrize(('kind', 'message', 'words'), [
+    ('confirm', 'Delete the order?', 'Delete the order?'),
+    ('prompt', 'Is Kq7-violet\nyour password?', 'Is {password} your password?'),
+    ('beforeunload', '', 'Leave this page? What was typed here can be lost'),
+])
+async def test_step_names_window_of_site(kind: str, message: str, words: str):
+    """Клик открыл окно сайта: в шаге видно, о чём оно, а не только что оно есть."""
+    page = SnapshotPage('- button "Delete" [ref=e1] [box=1,1,9,9]')
+    reader = PageReader(context=None, page=page, book=ValueBook(ANN))
+    actions = ActionRunner(
+        task_text='',
+        reader=reader,
+        guard=SecretGuard(book=reader.book, find_trusted_hosts=list, on_trust=print),
+        phone=None,
+        ask_person=None,
+        find_given_text=str,
+    )
+    actions._run = lambda action, view: asyncio.Event().wait()
+    reader.dialog = SimpleNamespace(type=kind, message=message)
+    view = PageView(url=page.url, text='', elements=[])
+    outcome = await actions.run(action=AgentAction(do='click', on=1), view=view)
+    assert outcome == f'the browser shows a window: {words}'
+    actions.stalled.cancel()
 
 
 async def test_continued_run_takes_its_own_tab(tmp_path: Path):
