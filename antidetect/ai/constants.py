@@ -462,6 +462,7 @@ KEY_BY_WORD: dict[str, str] = {
 }
 
 BROKEN_OFF_TEXT = 'The app was closed before the run ended'
+MANY_WINDOWS_TEXT = 'This window is closed: 20 windows of other runs are open already'
 
 AI_DIR = 'ai'
 TASK_FILE = 'task.json'

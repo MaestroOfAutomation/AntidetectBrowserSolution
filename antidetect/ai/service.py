@@ -31,6 +31,7 @@ from antidetect.ai.constants import (
     EXIT_ANSWERS,
     EXIT_DONE_TEXT,
     EXIT_TEXT,
+    MANY_WINDOWS_TEXT,
     MOVED_EXIT_TEXT,
     NO_PROXY_TEXT,
     RUN_FILE,
@@ -147,6 +148,7 @@ class AiService:
         self.sites: SiteBook = SiteBook(self.folder / SITES_FILE)
         self.version: int = 0
         self.max_start_delay_s: float = 4.0
+        self.max_left_windows: int = 20
         self._load()
         manager.subscribe(self._hear_profile)
 
@@ -1386,6 +1388,17 @@ class AiService:
 
         return str(error).splitlines()[0]
 
+    def _count_left_windows(self) -> int:
+        """
+        Count the browsers that ended runs have left open.
+        """
+        count: int = 0
+        for run in self.run_by_id.values():
+            session: BrowserSession | None = self.manager.get_session(run.profile_id)
+            count += bool(session and session.run_id == run.run_id and not self.is_busy(run))
+
+        return count
+
     def _is_browser_closed(self, run: AiRun) -> bool:
         """
         Check if an ended run closes a browser, only the one that it has opened itself.
@@ -1402,17 +1415,35 @@ class AiService:
         if session.list_tabs():
             return False
 
-        return run.after_run is AfterRun.CLOSE or (
+        if run.after_run is not AfterRun.KEEP_UNSUCCESSFUL:
+            return run.after_run is AfterRun.CLOSE
+
+        if run.verdict is Verdict.SUCCESS:
+            return True
+
+        # A site that lets none of 100 profiles in would leave 100 windows.
+        return self._count_left_windows() >= self.max_left_windows
+
+    def _explain_closed_window(self, run: AiRun, session: BrowserSession):
+        """
+        Write into an unsuccessful run why its window does not stay as the person has chosen.
+        """
+        is_usually_left: bool = (
             run.after_run is AfterRun.KEEP_UNSUCCESSFUL
-            and run.verdict is Verdict.SUCCESS
+            and run.verdict is not Verdict.SUCCESS
         )
+        if is_usually_left and not session.plan.headless:
+            run.entries.append(RunEntry(kind=EntryKind.NOTE, text=MANY_WINDOWS_TEXT))
+            self._save_run(run)
 
     async def _end_job(self, run: AiRun, slot: RunSlot):
         """
         Close a browser that an ended run has started and give its place to the next one.
         """
+        session: BrowserSession | None = self.manager.get_session(run.profile_id)
         try:
             if self._is_browser_closed(run):
+                self._explain_closed_window(run=run, session=session)
                 await self.manager.stop(run.profile_id)
 
         finally:
