@@ -60,8 +60,11 @@ class AbsInstallation:
     Builds of abs in the abs folder of the app and their releases on GitHub.
     """
 
-    def __init__(self):
+    def __init__(self, own_path: str | None = None):
         self.path: Path = ABS_INSTALL_PATH
+        self.own_path: Path | None = None
+        if own_path:
+            self.own_path = Path(own_path).expanduser()
         self.progress: AbsProgress = AbsProgress()
         self.timeout_s: float = 10.0
 
@@ -647,9 +650,26 @@ class AbsInstallation:
 
         return f'{folder_path}/' in completed.stdout
 
+    def _delete_build(self, build_path: Path):
+        """
+        Delete the whole folder of a build, or leave the whole folder.
+        """
+        # Trap: 'shutil.rmtree()' on Windows deletes 'chrome.exe' and stops at an open
+        # 'locales/ru.pak', and nothing finds the rest of the folder. Windows does not rename a
+        # folder with an open file.
+        left_path: Path = self.path / f'{ABS_PARTIAL_PREFIX}{build_path.name}-old'
+        build_path.rename(left_path)
+        shutil.rmtree(left_path, ignore_errors=True)
+
+    def _is_own(self, build: AbsBuild) -> bool:
+        """
+        Check if the settings name a build as the ABS to use.
+        """
+        return bool(self.own_path) and self.own_path.is_relative_to(build.path)
+
     def remove_old_builds(self, version: str):
         """
-        Delete the builds that no browser runs from, except a version and the newest of the others.
+        Delete the builds that nothing uses, except a version and the newest of the others.
         """
         other_builds: list[AbsBuild] = [
             build
@@ -657,11 +677,11 @@ class AbsInstallation:
             if build.version != version
         ]
         for build in other_builds[1:]:
-            if self.is_in_use(build.path):
+            if self._is_own(build) or self.is_in_use(build.path):
                 continue
 
             try:
-                shutil.rmtree(build.path)
+                self._delete_build(build.path)
 
             except OSError as error:
                 logger.warning('Old build of ABS not deleted', error=str(error))
@@ -700,7 +720,8 @@ class AbsInstallation:
                 )
             if sys.platform == 'win32':
                 self._open_to_sandbox(app_path)
-            shutil.rmtree(build_path, ignore_errors=True)
+            if build_path.exists():
+                self._delete_build(build_path)
             content_path.rename(build_path)
 
         finally:

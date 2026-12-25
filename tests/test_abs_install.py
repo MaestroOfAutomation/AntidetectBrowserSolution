@@ -99,6 +99,19 @@ def make_build(path: Path, version: str) -> AbsBuild:
     return AbsBuild(version=version, path=path / version, binary_path=binary)
 
 
+def refuse_rename(monkeypatch: pytest.MonkeyPatch, name: str):
+    """Windows не переименовывает папку, в которой другая программа держит файл."""
+    rename = Path.rename
+
+    def refuse(path: Path, target: Path) -> Path:
+        if path.name == name:
+            raise PermissionError(errno.EACCES, 'Access is denied', str(path))
+
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, 'rename', refuse)
+
+
 def list_names(path: Path) -> list[str]:
     """Что лежит в папке сборок, без файла блокировки: он остаётся навсегда."""
     return sorted(child.name for child in path.iterdir() if child.name != '.install.lock')
@@ -387,23 +400,45 @@ def test_old_build_that_stays_does_not_spoil_install(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Файл самой старой сборки держит антивирус: новая уже стоит, и окно не говорит, что обновление не удалось."""
+    """Файл самой старой сборки держит антивирус: новая уже стоит, а старая цела, и её удалит следующее обновление."""
     for version in ('158.0.8127.90', '158.0.8127.100'):
         make_build(installation.path, version)
-    rmtree = shutil.rmtree
-
-    def refuse_old_build(path: Path, ignore_errors: bool = False):
-        if path.name == '158.0.8127.90':
-            raise PermissionError(errno.EACCES, 'Access is denied', str(path))
-        rmtree(path, ignore_errors=ignore_errors)
-
-    monkeypatch.setattr(abs_install.shutil, 'rmtree', refuse_old_build)
+    refuse_rename(monkeypatch, name='158.0.8127.90')
     build = installation.install_archive(
         archive_path=make_archive(tmp_path),
         version=VERSION,
         chrome_path=None,
     )
-    assert installation.find_newest_build() == build
+    versions = [found.version for found in installation.find_builds()]
+    assert versions == [build.version, '158.0.8127.100', '158.0.8127.90']
+
+
+def test_same_build_with_open_file_stays(
+    installation: AbsInstallation,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Поверх сборки, файл которой открыт в другой программе, не поставить: она остаётся целой."""
+    old_build = make_build(installation.path, VERSION)
+    refuse_rename(monkeypatch, name=VERSION)
+    with pytest.raises(PermissionError):
+        installation.install_archive(
+            archive_path=make_archive(tmp_path),
+            version=VERSION,
+            chrome_path=None,
+        )
+    assert installation.find_builds() == [old_build]
+    assert list_names(installation.path) == [VERSION]
+
+
+@pytest.mark.parametrize('own_path', ['158.0.8127.90', '158.0.8127.90/abs.app'])
+def test_own_build_is_kept(installation: AbsInstallation, own_path: str):
+    """В настройках выбрана старая сборка из папки ABS: установка новой её не удаляет."""
+    versions = ['158.0.8127.120', '158.0.8127.108', '158.0.8127.100', '158.0.8127.90']
+    for version in versions:
+        make_build(installation.path, version)
+    AbsInstallation(own_path=str(installation.path / own_path)).remove_old_builds(versions[0])
+    assert [build.version for build in installation.find_builds()] == [*versions[:2], versions[3]]
 
 
 @pytest.fixture
