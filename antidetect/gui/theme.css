@@ -453,6 +453,7 @@ tr:hover .tag { background: var(--bg); }
 .result-tools .result-task { flex: 0 1 260px; min-width: 80px; }
 .ledger.results th:nth-child(2) { padding-left: 8px; }
 .ledger.results .q-table tbody td { height: 44px; padding-top: 4px; padding-bottom: 4px; }
+.ledger.results tbody .q-checkbox { position: relative; top: -4px; }
 .ledger.values.q-table__container { flex: none; max-height: 420px; border: 1px solid var(--line-control);
                                     border-radius: 6px; }
 .ledger.values .q-table__middle { flex: 0 1 auto; overflow: auto; }
