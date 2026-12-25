@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
+from loguru import logger
 from patchright.async_api import (
     Error as PlaywrightError,
     async_playwright,
@@ -1090,3 +1091,19 @@ async def test_renamed_throwaway_stays(tmp_path: Path, monkeypatch: pytest.Monke
     assert (kept.profile_id, kept.throwaway) == (profile.profile_id, False)
     assert manager.store.determine_browser_path(kept).exists()
     assert manager.store.list_proxies()[0].proxy_id == kept.proxy_id
+
+
+async def test_chromium_download_logged_without_bars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Драйвер рисует полосу из 80 знаков на каждые 10 %: в терминале install.sh и на странице Logs остаются одни числа."""
+    driver_lines = ['Downloading Chromium', f'|{"■" * 8}{" " * 72}|  10% of 168.4 MiB', '', 'downloaded']
+    script = f'import sys; sys.stdout.reconfigure(encoding="utf-8"); print({chr(10).join(driver_lines)!r})'
+    monkeypatch.setattr(ChromeSetup, 'generate_install_command', staticmethod(lambda: [sys.executable, '-c', script]))
+    lines: list[str] = []
+    logger.enable('antidetect')
+    sink_id = logger.add(lines.append, format='{extra[line]}', filter=lambda record: 'line' in record['extra'])
+    try:
+        await ProfileManager(tmp_path).install_chromium()
+    finally:
+        logger.remove(sink_id)
+        logger.disable('antidetect')
+    assert [line.strip() for line in lines] == ['Downloading Chromium', '10% of 168.4 MiB', 'downloaded']

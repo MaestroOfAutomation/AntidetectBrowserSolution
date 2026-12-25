@@ -466,7 +466,8 @@ class ProfileManager:
         )
         last_line: str = ''
         async for raw_line in process.stdout:
-            line: str = raw_line.decode(errors='replace').strip()
+            # The driver draws a bar of 80 characters: '|■■■■■■■■            |  10% of 168.4 MiB'.
+            line: str = raw_line.decode(errors='replace').rpartition('|')[2].strip()
             if not line:
                 continue
 
