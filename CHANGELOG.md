@@ -5,66 +5,109 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
-**This version comes with ABS 160, built on Chrome 160.** The app downloads it by itself, and what this section says
-about profiles needs it. The profiles that you have keep the fonts and the canvas by which sites know them. **New
-profiles** below are the ones that you make from now on and those that get **New fingerprint…**.
+This version goes through the whole app: AI automation, proxies, the window, scripts, the installation. About a hundred
+places work better or say more clearly what is wrong.
 
 ### Added
 
-- **HTTP/3 through a SOCKS5 proxy that carries UDP.** ABS opens sites over it as Chrome does at home, and WebTransport
-  works there. Behind a proxy every site came over HTTP/2. The app checks at each start that the UDP leaves from the
-  same IP as the pages. When it does not, and with **Keep one IP**, sites stay on HTTP/2.
+- **AI automation writes in Telegram Web** and sees what is typed into the message fields of chats and mail before it is
+  sent.
+- **Paste proxies as you have them**: cells of a spreadsheet, a CSV, lines of a script or JSON. A line that is no proxy
+  says why, and the app says how many of the list are saved already.
 - **A run of AI automation shows what the AI has filled in by itself**: the field and the text, such as `Flavour` and
   `Strawberry`, when your task, values and notes and the pages do not have it. The table of results names the number of
   such fields, and the export and the `made_up` of a run in the API list them.
+- Selected runs of AI tasks can be deleted together on the page Results. The question says how much disk space they
+  take.
+- **Select all** takes the profiles or the proxies of every page of a long table.
+- One answer goes to all runs of a start that ask the same question.
+- `antidetect create` takes the id of a saved proxy, an address with a rotation link and `--os`, and says which browser
+  the profile got. `PUT /api/profiles/<name>` makes a profile without a body.
+- With `humanize=True` the mouse also moves for `set_checked`, `drag_to`, `drag_and_drop` and the elements of
+  `query_selector`. It jumped there.
+- The guide has the first profile step by step and says how to take a login to another computer.
 
 ### Changed
 
-- **New Windows profiles have the letters of Windows, also on a Mac**: Segoe UI, Calibri, Consolas and the rest, with
-  Cyrillic and Greek, and for a letter that a font lacks the next font that Windows takes. On a Mac nine characters of ten
-  are as wide as on Windows now, it was four of ten. On Linux and in Docker the widths are right to the last digit, also
-  in small sizes, which Windows rounds to whole pixels for Cambria, SimSun and MS Gothic.
-- **Video of new profiles looks as from the graphics card that they name.** A page that reads single frames of a canvas,
-  a video or a call gets the byte order, the colors and the size in memory of that card. It got those of your Mac, or
-  those of a server without a card.
-- New Windows profiles offer in calls the video codecs that their card has on their version of Windows. One with a card
-  of NVIDIA and Windows 10 offered more than Chrome has there.
-- The microphone of new profiles has the settings that Chrome has on their system. Windows and Linux profiles on a Mac
-  answered as a Mac.
-- New profiles on a Mac take the voices, the default fonts and the encoding of pages that name none from the language of
-  the profile. A page could read the language of your Mac in them.
-- On a Windows PC the canvas of a new Windows profile has the colors of the processor that the profile names. It had
-  those of your own processor, by one step in some colors.
-- New Windows and macOS profiles on a server have Bluetooth, as most computers do. Pages got `false` from
-  `navigator.bluetooth.getAvailability()`.
-- New macOS profiles away from a Mac have the camera, the microphone, the speakers and the keyboard of one, and read
-  barcodes. On a server a page saw no devices at all, which no MacBook says.
-- New Linux profiles have the panel of Linux Mint at the bottom of the screen, 40 pixels. The whole screen was free, as
-  on a server.
-- New macOS profiles in Canada, Rwanda and Sint Maarten speak `en-US`, as Chrome on a Mac does there. They spoke
-  `en-GB`.
+- **A check of a proxy says what to do**: the login or the password is wrong, a login is missing, or `socks5://` belongs
+  before the address. A proxy that takes the connection and stays silent is given up after 35 seconds, it was 47.
+- The steps of a run say in plain words why something did not work, such as "the site does not answer" or "a banner lies
+  over it", and what a window of the site asks, such as "Delete the order?".
+- A browser that does not open says why: its last output, or the folder that takes no files.
+- The question before a delete names the open browser and the AI tasks with a schedule that lose the profile. A run of
+  an AI task asks before it is deleted too.
+- A schedule understands `9 pm`, `21` and `9-21`. A time that it does not understand stays in the field with the reason.
+- The form of an AI task says that every start makes new profiles. For a task that goes on in one account pick **My
+  profiles**.
+- Refusals of the API and of Python say what is wrong and what to do: broken JSON, a wrong proxy, a taken name, a time
+  zone that does not exist. Python took a wrong `timezone`, `language`, `window`, `seed` or `headless` without a word.
+- `antidetect proxies add` ends with code 1 when no line is a proxy.
+- The arrow keys walk through the menus, and a screen reader hears which profile a checkbox selects.
 
 ### Fixed
 
-- **A "Share" button no longer closes the tab** of a Windows or macOS profile in Docker and on a Linux server. A click
-  that calls `navigator.share()` did.
-- **A page with many fonts prints.** In Docker and on a Linux server `page.pdf()` of a Windows profile took over 3 GB of
-  memory for a dozen fonts, and a small server closed the browser.
-- A page that asks for the camera in frames and removes them no longer hangs ABS without a window.
-- With `humanize=True` and in AI automation a click on a small button or link at the very edge of the window, such as one
-  in a thin bar at the top, reaches it. It failed with "element is outside of the viewport or covered", and for a button
-  that stays in place the page scrolled away.
-- New Windows profiles in Docker and on a Linux server show colored emoji on pages that name `Segoe UI Emoji`, as many
-  do. A part of them was black.
-- WebGL keeps to every limit that the card of the profile names. In Docker a shader four times over the limit still
-  compiled, and shaders read the limits of the real computer.
-- On a server without a graphics card a page got two pictures of one canvas: one in a worker and another one from the
-  `<canvas>` on the page.
-- In a call `getStats()` of Windows and Linux profiles on a Mac no longer names `VideoToolbox`, the encoder of a Mac.
-- A page that asks a new profile for a camera which it does not have gets its answer at once. On a server it took up to
-  6 seconds.
-- The last letters of a rule, a note, the money for one run or the 5sim key in AI automation were lost when the app or
-  its tab was closed within a second after them.
+**Profiles and data**
+
+- **Profiles and proxies that a script or a command makes, changes or deletes show up in the open window** within two
+  seconds. They came after a restart only, and a script could make a second profile with the same name and no proxy.
+- `POST …/start` and other calls take their options from JSON too: `{"headless": true}` was ignored and a window opened.
+- A tag, a proxy or a proxy address typed without Enter is no longer lost when the app closes.
+- After **Quit** the browser tab says that ABS is closed. It said "Trying to reconnect" for ever.
+- An empty name no longer makes a profile, from the command line or from Python.
+- `antidetect list` and `create` no longer fail on names in Cyrillic when Windows writes the output into a file.
+- Examples that change or delete profiles use names of their own and no longer touch `shop-1` and `shop-2`.
+
+**Installation**
+
+- An update of ABS deleted the build that your own path in Settings named, and profiles stopped opening. With an own
+  path ABS no longer updates by itself.
+- Stopping the download of ABS while it unpacks and starting it again broke both: neither was installed.
+- An old build of ABS that Windows could not delete made an installed update look failed.
+- Without internet the download of ABS or Chromium says so, also in Settings.
+
+**Proxies**
+
+- The check takes a SOCKS5 proxy with a login without a password, and logins and passwords in any alphabet. It called
+  such a working proxy broken.
+- Two proxies pasted into the proxy field of a profile no longer become one with a wrong password, and a rotation link
+  after the address is kept.
+- A quiet connection to a proxy gets a keep-alive probe after 45 seconds, as in Chrome.
+- The row of an open profile stops calling its proxy dead once the proxy answers again.
+
+**AI automation**
+
+- A run whose proxy goes silent waits half a minute for it, then ends and says so. It paid the AI for questions about
+  the error page.
+- A run goes on when its tab crashes: it opens the page again.
+- A hundred runs that wait for your answer or end without success leave 20 browsers open at most, not a hundred.
+- A schedule with hours over midnight belongs to the day on which the night begins: `22:00–06:00` on Friday goes on
+  until Saturday morning.
+- Dates go into the date fields of Chrome, a country and its region are chosen in one step, and an address such as
+  `/cart` opens on the site of the page.
+- Pages with a clock or live prices no longer slow a run down by eight seconds a step, and their buttons are clicked.
+- The 5sim number of a deleted run is given back.
+- A run no longer fails when you open its profile at the same moment, and a full disk no longer leaves a run that waits
+  for ever.
+- Connecting an AI: the address works without `https://`, the key stays when the address is typed after it, and a
+  refused key has a **Change the key…** button.
+- The steps of a working run stay in place: you can select and copy their text.
+- The last letters of a rule, a note, the money for one run or the 5sim key were lost when the app or its tab was closed
+  within a second after them.
+
+**Scripts**
+
+- A link that a site answers with an empty `204` no longer hangs the page of a script.
+- With `humanize=True` a click waits for the page that it opens: `page.url` and `title()` right after it were those of
+  the old page.
+- With `humanize=True` a card dragged with `mouse.down`, `move` and `up` always arrives. It was lost 3 times of 20.
+- With `humanize=True` and in AI automation a click reaches thin elements and small buttons at the very edge of the
+  window. It failed with "element is outside of the viewport or covered".
+- When something covers a button at the last moment, a page no longer hears a click without `mousedown`, which no person
+  can make. This holds in the library and over the CDP port.
+- Puppeteer: a screenshot of a tab that has just opened no longer fails with "Unable to capture screenshot".
+- An error of `humanize=True` names your call and the element, such as `Locator.click: Timeout 5000ms exceeded: #buy`. A
+  checkbox that does not change gives the `Error` of Playwright, it was a `RuntimeError`.
+- `http_identity().session()` on a Mac opens the sites that the browser opens.
 
 ## [5.2.1] - 2026-12-25
 
