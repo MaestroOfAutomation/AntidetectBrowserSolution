@@ -10,8 +10,8 @@ places work better or say more clearly what is wrong.
 
 ### Added
 
-- **AI automation writes in Telegram Web** and sees what is typed into the message fields of chats and mail before it is
-  sent.
+- **AI automation finds the message fields of chats and mail** on sites that build them in their own way, and sees what is
+  typed there before it is sent.
 - **Paste proxies as you have them**: cells of a spreadsheet, a CSV, lines of a script or JSON. A line that is no proxy
   says why, and the app says how many of the list are saved already.
 - **A run of AI automation shows what the AI has filled in by itself**: the field and the text, such as `Flavour` and
