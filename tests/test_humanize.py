@@ -1,9 +1,12 @@
 import asyncio
+import json
 import math
+import subprocess
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
 import pytest
+from patchright._impl._driver import compute_driver_executable
 from patchright._impl._errors import Error as PlaywrightError
 
 from antidetect.humanize import HumanizeOptions, PageHost, PageHumanizer, _to_impl_params
@@ -154,6 +157,116 @@ async def test_button_below_list_is_shown(plans: list[dict | None], roll_count: 
     await humanizer._roll_into_view(host=humanizer.host, target=target, default=roll)
     assert roll.await_count == roll_count
     assert target.evaluate.await_count == is_script
+
+
+# Окно 1200x700 на странице в 3000 px. Элементы идут снизу вверх: верхний закрывает остальных.
+WINDOW_JS = """
+const window = Object.assign(globalThis, {innerWidth: 1200, innerHeight: 700, scrollY: page.scrollY});
+window.top = window;
+const document = globalThis.document = {defaultView: window};
+globalThis.Element = class {
+  constructor([x, y, width, height], position, parent) {
+    const box = {x, y, width, height, left: x, top: y, right: x + width, bottom: y + height};
+    Object.assign(this, {box, position, parentElement: parent, parentNode: parent, ownerDocument: document});
+    this.scrollHeight = this.clientHeight = height;
+  }
+  getBoundingClientRect() { return this.box; }
+  getRootNode() { return document; }
+};
+globalThis.getComputedStyle = ({position}) => ({
+  position, overflowY: 'visible', visibility: 'visible', borderLeftWidth: '0px', borderTopWidth: '0px',
+});
+document.documentElement = new Element([0, -scrollY, 1200, 3000], 'static', null);
+document.body = new Element([0, -scrollY, 1200, 3000], 'static', document.documentElement);
+const bar = new Element(page.bar, page.barPosition, document.body);
+const button = new Element(page.button, page.position, page.isInBar ? bar : document.body);
+const isAt = ({box}, x, y) => x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+const drawn = page.isInBar ? [button, bar, document.body] : [bar, button, document.body];
+document.elementFromPoint = (x, y) => drawn.find(element => isAt(element, x, y)) ?? null;
+"""
+
+
+async def measure_button(
+    button: list[float],
+    position: str = 'fixed',
+    bar: tuple[float, ...] = (0, 0, 0, 0),
+    bar_position: str = 'fixed',
+    is_in_bar: bool = False,
+    scroll_y: float = 0,
+) -> dict:
+    """Где myuri нажмёт кнопку и куда покрутит до неё: расчёт идёт в node драйвера, настоящими функциями страницы."""
+    page = {
+        'button': button,
+        'position': position,
+        'bar': bar,
+        'barPosition': bar_position,
+        'isInBar': is_in_bar,
+        'scrollY': scroll_y,
+    }
+
+    async def evaluate(function: str, argument: dict | None = None, timeout: float | None = None):
+        script = (
+            f'const page = {json.dumps(page)};{WINDOW_JS}'
+            f'console.log(JSON.stringify(({function})(button, {json.dumps(argument)})))'
+        )
+        node, _ = compute_driver_executable()
+        completed = subprocess.run([node, '-e', script], capture_output=True, check=True, timeout=30)
+
+        return json.loads(completed.stdout)
+
+    events, target = AsyncMock(_parent=None), AsyncMock()
+    events.evaluate.return_value = [1200, 700, 1]
+    target.evaluate = evaluate
+    target.element_handle.return_value.owner_frame.return_value = None
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+
+    return await humanizer._measure(target)
+
+
+@pytest.mark.parametrize(('button', 'position', 'is_rolled'), [
+    ([300, 0, 80, 12], 'fixed', False),
+    ([300, 688, 80, 12], 'fixed', False),
+    ([0, 300, 12, 40], 'fixed', False),
+    ([1188, 300, 12, 40], 'fixed', False),
+    ([1188, 688, 12, 12], 'fixed', False),
+    # Ссылка в самом верху страницы: выше страницу не прокрутить.
+    ([300, 3, 80, 14], 'static', False),
+    # Страницу под этой кнопкой колесо сдвинет, и мышь уйдёт от края, как и раньше.
+    ([300, 680, 80, 14], 'static', True),
+])
+async def test_small_button_at_edge(button: list[float], position: str, is_rolled: bool):
+    """
+    Кнопка в 12-20 px у края окна: клик кончался ошибкой «outside of the viewport or covered», а страница из-за
+    неподвижной кнопки уезжала до конца. Нажать можно в любом месте кнопки, а не в полоске подальше от края.
+    """
+    plan = await measure_button(button, position=position)
+    assert list(plan['region'].values()) == button
+    assert (abs(plan['deltaY']) >= 1.0) is is_rolled
+
+
+async def test_link_of_sticky_bar():
+    """Страницу прокрутили, меню прилипло к верху: ради ссылки в нём она уезжала к началу."""
+    plan = await measure_button(
+        [300, 3, 80, 14],
+        position='static',
+        bar=(0, 0, 1200, 24),
+        bar_position='sticky',
+        is_in_bar=True,
+        scroll_y=900,
+    )
+    assert list(plan['region'].values()) == [300, 3, 80, 14]
+    assert plan['deltaY'] == 0
+
+
+@pytest.mark.parametrize(('bar', 'region'), [
+    # Под шапкой в 30 px от кнопки остались нижние 10, ещё 2 px myuri оставляет самой шапке.
+    ((0, 0, 1200, 30), [300, 32, 80, 8]),
+    ((0, 0, 1200, 60), None),
+])
+async def test_button_under_bar(bar: tuple[float, ...], region: list[float] | None):
+    """Клик приходит в открытую часть кнопки, а у закрытой целиком нажимать нечего."""
+    plan = await measure_button([300, 16, 80, 24], bar=bar)
+    assert (plan['region'] and list(plan['region'].values())) == region
 
 
 async def test_cancelled_click_releases_button():

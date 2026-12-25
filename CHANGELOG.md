@@ -42,6 +42,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   of memory. It needs ABS 160.
 - A page that asked for the camera in frames and removed them could hang ABS without a window for good. It needs ABS 160.
 - On Windows a turn of the wheel by AI automation could go to the list that it had scrolled just before.
+- With `humanize=True` and in AI automation a click on a button or a link of 12-20 pixels at an edge of the window, such
+  as one in a thin bar at the top, failed with "element is outside of the viewport or covered". When the button stays in
+  place as the page scrolls, the page also moved away.
 - WebGL of ABS holds a page to every limit that it names for the graphics card of the profile. In Docker a shader with
   four times as many uniforms compiled, and the constants of GLSL named the real numbers of the computer. It needs ABS
   160.

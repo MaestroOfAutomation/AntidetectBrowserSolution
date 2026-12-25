@@ -36,6 +36,7 @@ from pydantic import JsonValue
 from antidetect.constants import (
     FOCUS_CHECK_TIMEOUT_S,
     HUMANIZE_CHANNELS,
+    HUMANIZE_EDGE_JS,
     HUMANIZE_FRAME_ORIGIN_JS,
     HUMANIZE_MAX_PENDING_EVENTS,
     HUMANIZE_MISSING_HINT,
@@ -308,7 +309,12 @@ class PageHost:
         """
         Run the page function (el, arg) => ... on the element, in the isolated world.
         """
+        from myuri.page_functions import SCROLL_PLAN_JS
+
         await self.drain()
+        if fn == SCROLL_PLAN_JS:
+            fn = f'(e, arg) => ({HUMANIZE_EDGE_JS})(e, arg, {SCROLL_PLAN_JS})'
+
         return await target.evaluate(fn, arg, timeout=self.timeout)
 
     async def offset(self, target: Any) -> tuple[float, float] | None:
