@@ -419,6 +419,7 @@ async def test_new_fingerprint_names_what_is_deleted(manager: ProfileManager, mo
         await user.should_see(RENEW_RUNNING_TEXT)
 
 
+@needs_posix
 async def test_new_fingerprint_skips_deleted_profile(manager: ProfileManager):
     """Один из выбранных профилей удалили в другом окне, пока вопрос открыт: остальные всё равно получают отпечаток."""
     shop, mail = (
