@@ -210,6 +210,14 @@ class AgentAction(BaseModel):
         validation_alias=AliasChoices('values', 'found'),
     )
 
+    @field_validator('on', mode='before')
+    @classmethod
+    def _drop_brackets(cls, raw_number: JsonValue) -> JsonValue:
+        """
+        Return the number of a line as the page shows it: '[7]' -> '7'.
+        """
+        return raw_number.strip('[] ') or None if isinstance(raw_number, str) else raw_number
+
     @field_validator('text', mode='before')
     @classmethod
     def _replace_null(cls, raw_text: JsonValue) -> JsonValue:

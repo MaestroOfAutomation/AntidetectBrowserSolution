@@ -486,6 +486,12 @@ class Agent:
                 problem = f'\n\nYour last answer was no valid JSON with actions: {reason}'
 
         words: str = ' '.join(self.book.hide(answer).split())[:300]
+        if '{' in words or not words:
+            # The person reads why the run has ended, a broken JSON tells nothing.
+            raise ModelError(
+                f'{self.model.model} gave {self.max_bad_answers} answers without actions '
+                'that the app can read',
+            )
 
         raise ModelError(f'{self.model.model} gave no actions: {words}')
 
@@ -1032,7 +1038,9 @@ class Agent:
             if not self.reader.watch.is_unanswered():
                 same_count = self._count_same(turn=turn, view=view)
             if same_count >= self.max_same_turns:
-                raise ActionError('the model does the same again and again')
+                raise ActionError(
+                    f'The model did the same {same_count} times and nothing on the page changed',
+                )
 
             good_actions: list[AgentAction] = await self._run_actions(
                 turn=turn,
@@ -1057,8 +1065,15 @@ class Agent:
                 if len(good_actions) < len(recalled.actions):
                     self.path.break_off()
             if same_count >= 3:
-                text: str = f'You did the same {same_count} times and nothing changed: do otherwise'
-                self.add_entry(RunEntry(kind=EntryKind.NOTE, text=text))
+                self.add_entry(
+                    RunEntry(
+                        kind=EntryKind.NOTE,
+                        text=(
+                            f'The same was done {same_count} times and nothing changed, '
+                            'it needs another way'
+                        ),
+                    ),
+                )
 
     def _generate_proof(self) -> str:
         """

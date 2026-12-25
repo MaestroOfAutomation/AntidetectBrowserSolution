@@ -487,6 +487,32 @@ async def test_refusal_is_shown_as_it_is(tmp_path: Path):
         await agent.work()
 
 
+@pytest.mark.parametrize('answer', ['', '{"seen": "A form", "actions": [{"do": "fill"'])
+async def test_broken_answers_end_with_words(tmp_path: Path, answer: str):
+    """Три ответа пустые или оборваны: человек читает, что случилось, а не кусок JSON."""
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=StubModel([answer] * 3))
+    with pytest.raises(ModelError) as failure:
+        await agent.work()
+    assert str(failure.value) == 'stub gave 3 answers without actions that the app can read'
+
+
+def test_number_of_line_in_brackets():
+    """Строки страницы начинаются с «[7]», и модель так и пишет номер: это тот же номер, а не третий неверный ответ."""
+    turn = Agent.parse_turn('{"actions": [{"do": "click", "on": "[7]"}, {"do": "press", "on": "", "text": "Enter"}]}')
+    assert [action.on for action in turn.actions] == [7, None]
+
+
+async def test_same_turn_again_is_told_to_both(tmp_path: Path, done_actions: list[AgentAction]):
+    """Клик ничего не меняет: в шагах нет упрёка «You did…» человеку, а в конце сказано, почему прогон встал."""
+    model = StubModel([{'do': 'click', 'on': 1}] * 6)
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=model)
+    with pytest.raises(ActionError, match='The model did the same 6 times and nothing on the page changed'):
+        await agent.work()
+    notes = [entry.text for entry in agent.run.entries if entry.kind is EntryKind.NOTE]
+    assert notes[0] == 'The same was done 3 times and nothing changed, it needs another way'
+    assert notes[0] in model.questions[3]
+
+
 async def test_bad_answer_is_explained_to_model(tmp_path: Path, done_actions: list[AgentAction]):
     """Ответ неверного вида: модель слышит, какое поле исправить, а не ссылку на сайт pydantic."""
     model = StubModel([{'seen': 'A form', 'actions': [{'do': 'fill', 'on': 1}]}, 'Sure, one moment', DONE])
