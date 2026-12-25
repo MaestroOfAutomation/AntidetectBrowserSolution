@@ -8,6 +8,7 @@ from pathlib import Path
 from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
+from urllib.parse import urlsplit
 
 import pytest
 from nicegui import Client, ui
@@ -1053,6 +1054,71 @@ async def test_ai_connected_from_a_task_is_chosen(state: GuiState):
         user.find('Save').click()
         await wait_until(lambda: page.form.task.source_id == dialog.source.source_id, 'the old AI stays')
     assert page.form.task.model == 'qwen-4-35b-a3b'
+
+
+@pytest.mark.parametrize(('typed_url', 'url'), [
+    ('api.example.com/v1', 'https://api.example.com/v1'),
+    ('https://api.example.com/v1', 'https://api.example.com/v1'),
+    ('192.168.1.10:1234/v1', 'http://192.168.1.10:1234/v1'),
+])
+async def test_address_is_taken_by_save(state: GuiState, typed_url: str, url: str):
+    """
+    Ключ введён раньше адреса, адрес без «https://», и сразу «Save»: AI сохранён с ключом и зовётся именем сервера.
+
+    Chrome сообщает, что человек ушёл с адреса, уже после щелчка по «Save».
+    """
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        user.find('Connect an AI…').click()
+        await user.should_see('Create a key at Venice')
+        dialog = page.form.source_field.source_dialog
+        user.find('Other').click()
+        await user.should_see('Address')
+        with user:
+            await dialog._set_key(SimpleNamespace(value='k2'))
+            dialog.url_input.set_value(typed_url)
+        user.find('Save').click()
+        await wait_until(lambda: state.manager.store.settings.ai_sources, 'the AI is not saved')
+    [source] = state.manager.store.settings.ai_sources
+    assert (source.url, source.key, source.model) == (url, 'k2', 'qwen-4-35b-a3b')
+    assert source.name == urlsplit(url).hostname
+
+
+async def test_missing_part_of_an_ai_is_named(state: GuiState):
+    """«Check» без ключа и без адреса говорит, чего не хватает, а не молчит."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        user.find('Connect an AI…').click()
+        await user.should_see('Create a key at Venice')
+        [check_button] = [button for button in user.find(ui.button).elements if button.text == 'Check']
+        UserInteraction(user=user, elements={check_button}, target=None).click()
+        await user.should_see('Add the key first.')
+        user.find('Other').click()
+        await user.should_see('Address')
+        UserInteraction(user=user, elements={check_button}, target=None).click()
+        await user.should_see('Type the address first.')
+
+
+async def test_key_of_own_server_can_be_changed(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Свой сервер не принял ключ: форма даёт кнопку, а в окне есть и адрес, и поле ключа."""
+    connect(state, name='LiteLLM', url='http://127.0.0.1:4000/v1', model='')
+    monkeypatch.setattr(ModelCatalog, 'fetch', AsyncMock(side_effect=ModelError('LiteLLM does not accept the API key')))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        await user.should_see('does not accept the API key')
+        user.find('Change the key…').click()
+        await user.should_see('API key')
+        dialog = page.form.source_field.source_dialog
+        assert dialog.url_input.value == 'http://127.0.0.1:4000/v1'
+        with user:
+            await dialog._pick_provider('local')
+            dialog.url_input.set_value('http://127.0.0.1:4000/v1')
+            await dialog._take_url()
+            await dialog._pick_provider('other')
+        assert dialog.url_input.value == 'http://127.0.0.1:4000/v1'
 
 
 async def test_email_from_list_comes_without_password(state: GuiState):
@@ -2189,9 +2255,11 @@ async def test_key_does_not_go_to_a_changed_address(state: GuiState):
         dialog = page.source_dialog
         with user:
             dialog.show(source)
-            await dialog._set_url(SimpleNamespace(value='https://api.foobar.example/v2'))
+            dialog.url_input.set_value('https://api.foobar.example/v2')
+            await dialog._take_url()
             assert [(other.url, other.key) for other in asked] == [('https://api.foobar.example/v2', 'k1')]
-            await dialog._set_url(SimpleNamespace(value='https://api.foob.example/v2'))
+            dialog.url_input.set_value('https://api.foob.example/v2')
+            await dialog._take_url()
         await user.should_see('The key was for api.foobar.example.')
         assert dialog.source.key == ''
         assert all(other.url.startswith('https://api.foobar.example') for other in asked)

@@ -23,6 +23,7 @@ from antidetect.gui.constants import (
 from antidetect.gui.number_panel import SimAccount
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, ConfirmDialog, PropertySheet, Segments
+from antidetect.network import NetworkCatalog
 from antidetect.store import Store
 from antidetect.structures import AiSource, Settings
 
@@ -32,13 +33,20 @@ class ModelField:
     Choice of a model of one connected AI, with the price and the privacy of each.
     """
 
-    def __init__(self, service: AiService, on_pick: Callable[[str], object]):
+    def __init__(
+        self,
+        service: AiService,
+        on_pick: Callable[[str], object],
+        on_change_key: Callable[[], object] | None = None,
+    ):
         self.service: AiService = service
         self.on_pick: Callable[[str], object] = on_pick
+        self.on_change_key: Callable[[], object] | None = on_change_key
         self.source: AiSource | None = None
         self.model: str = ''
         self.is_loaded: bool = False
         self.select: ui.select | None = None
+        self.problem_box: ui.element | None = None
         self.problem_label: ui.label | None = None
 
     @staticmethod
@@ -76,6 +84,13 @@ class ModelField:
             self.model = event.value
             self.on_pick(event.value)
 
+    def _show_problem(self, text: str):
+        """
+        Show why there are no models, empty when they are there.
+        """
+        self.problem_label.set_text(text)
+        self.problem_box.set_visibility(bool(text))
+
     async def load(self):
         """
         Show the models of the AI, the first one is chosen when nothing is.
@@ -89,14 +104,14 @@ class ModelField:
 
         except ModelError as error:
             if source is self.source and not self.problem_label.is_deleted:
-                self.problem_label.set_text(str(error))
+                self._show_problem(str(error))
             return
 
         # Another AI was chosen, or the page was closed, while this one answered.
         if source is not self.source or self.select.is_deleted:
             return
 
-        self.problem_label.set_text('')
+        self._show_problem('')
         self.is_loaded = True
         title_by_id: dict[str, str] = {
             model.model_id: self._generate_title(model)
@@ -123,7 +138,7 @@ class ModelField:
         self.source = source
         self.model = model
         self.is_loaded = False
-        self.problem_label.set_text('')
+        self._show_problem('')
         self.select.set_options({model: model} if model else {}, value=model or None)
         # Without a key nobody works with this AI yet: the app does not call it by itself.
         if source and self.service.generate_model(source, model=model).has_access:
@@ -136,7 +151,11 @@ class ModelField:
         self.select = ui.select({}, with_input=True, on_change=self._pick)
         self.select.props('outlined dense options-dense').classes('ai-model')
         PropertySheet.name_control(self.select, 'Model')
-        self.problem_label = ui.label().classes('hint bad')
+        with ui.element('div').classes('sheet-line tag-links') as self.problem_box:
+            self.problem_label = ui.label().classes('hint bad')
+            if self.on_change_key:
+                Buttons.link('Change the key…', on_click=self.on_change_key)
+        self.problem_box.set_visibility(False)
         self.select.on('focus', self._load_opened)
 
 
@@ -154,7 +173,13 @@ class SourceDialog:
             service=service,
             on_pick=lambda model: self._change({'model': model}),
         )
+        self.segments: Segments = Segments(
+            titles=AI_PROVIDER_TITLES,
+            on_pick=self._pick_provider,
+            label='Provider',
+        )
         self.name_input: ui.input | None = None
+        self.url_input: ui.input | None = None
         self.access_box: ui.element | None = None
         self.check_label: ui.label | None = None
 
@@ -192,15 +217,37 @@ class SourceDialog:
         self.check_label.set_text('')
         await self.model_field.show(source=self.source, model=model)
 
+    def _offer_name(self, name: str):
+        """
+        Name the AI until the person has typed a name.
+        """
+        if not self.is_name_typed:
+            self.name_input.set_value(name)
+            self.is_name_typed = False
+
+    def _is_own_server(self) -> bool:
+        """
+        Check if the address is a server of this computer that the person has typed.
+        """
+        url: str = self.source.url
+
+        return (
+            self.determine_provider(url) == 'local'
+            and url != AI_PROVIDER_BY_NAME['local'].url
+        )
+
     async def _pick_provider(self, provider_name: str):
         """
-        Take the address of a provider.
+        Take the address of a provider, an own server keeps its address and gets a field for a key.
         """
         provider: AiProvider | None = AI_PROVIDER_BY_NAME.get(provider_name)
-        self._change({'url': provider.url if provider else '', 'key': ''})
-        if not self.is_name_typed:
-            self.name_input.set_value(AI_PROVIDER_TITLES[provider_name])
-            self.is_name_typed = False
+        url: str = provider.url if provider else ''
+        name: str = AI_PROVIDER_TITLES[provider_name]
+        if provider_name == 'other' and self._is_own_server():
+            url = self.source.url
+            name = urlsplit(url).hostname
+        self._change({'url': url, 'key': ''})
+        self._offer_name(name)
         self._show_access(provider_name)
         await self._show_models('')
         if provider_name == 'local':
@@ -237,27 +284,48 @@ class SourceDialog:
         if '://' in self.source.url:
             await self._show_models(self.source.model)
 
-    async def _set_url(self, url_input: ui.input):
+    @staticmethod
+    def _complete_url(url: str) -> str:
+        """
+        Add the scheme that people leave out: 'api.example.com/v1' -> 'https://api.example.com/v1'.
+        """
+        if not url or '://' in url:
+            return url
+
+        host: str = urlsplit(f'//{url}').hostname or ''
+        scheme: str = 'http' if NetworkCatalog.is_local_host(host) else 'https'
+
+        return f'{scheme}://{url}'
+
+    async def _take_url(self):
         """
         Take an address that the person has finished, the key of another host does not go there.
         """
-        url: str = (url_input.value or '').strip()
+        url: str = self._complete_url((self.url_input.value or '').strip())
+        self.url_input.set_value(url)
         if url == self.source.url:
             return
 
         old_url: str = self.source.url
         self._change({'url': url})
         is_other_host: bool = self._determine_origin(url) != self._determine_origin(old_url)
-        if self.source.key and is_other_host:
+        has_lost_key: bool = bool(self.source.key and old_url) and is_other_host
+        # 'This computer' has no field for the key of 'https://api.example.com/v1'.
+        is_moved: bool = self.segments.value == 'local' and self.determine_provider(url) == 'other'
+        if has_lost_key:
             self._change({'key': ''})
-            self._show_access(self.determine_provider(url))
+        if has_lost_key or is_moved:
+            self.segments.press('other')
+            self._show_access('other')
+        if self.segments.value == 'other':
+            self._offer_name(urlsplit(url).hostname or AI_PROVIDER_TITLES['other'])
+        if has_lost_key:
             self.model_field.source = None
             text: str = AI_KEY_DROPPED_TEXT.format(host=urlsplit(old_url).netloc)
             self._show_check(text, is_ok=False)
             return
 
-        if '://' in url:
-            await self._show_models(self.source.model)
+        await self._show_models(self.source.model)
 
     def _show_access(self, provider_name: str):
         """
@@ -266,19 +334,20 @@ class SourceDialog:
         is_local: bool = provider_name == 'local'
         provider: AiProvider | None = AI_PROVIDER_BY_NAME.get(provider_name)
         self.access_box.clear()
+        self.url_input = None
         with self.access_box:
             if is_local or provider_name == 'other':
                 with PropertySheet.add_row('Address'):
                     with ui.element('div').classes('typed-line'):
-                        url_input: ui.input = ui.input(
+                        self.url_input = ui.input(
                             value=self.source.url,
                             placeholder='https://api.example.com/v1',
                         )
-                        url_input.props('outlined dense spellcheck=false')
+                        self.url_input.props('outlined dense spellcheck=false')
                         # A half typed address can belong to somebody else.
-                        url_input.on('blur', partial(self._set_url, url_input))
-                        url_input.on('keydown.enter', partial(self._set_url, url_input))
-                        PropertySheet.name_control(url_input, 'Address')
+                        self.url_input.on('blur', self._take_url)
+                        self.url_input.on('keydown.enter', self._take_url)
+                        PropertySheet.name_control(self.url_input, 'Address')
                         if is_local:
                             Buttons.default('Find it', on_click=self._find_local)
                     ui.label(AI_LOCAL_TEXT if is_local else AI_OTHER_TEXT).classes('hint')
@@ -300,16 +369,35 @@ class SourceDialog:
                     )
                 ui.label(AI_KEY_HINT).classes('hint')
 
+    async def _find_missing(self) -> str:
+        """
+        Return what the person still has to fill in, empty when the model can be asked.
+        """
+        # Trap: Quasar reports 'blur' of the address after the click that has taken the focus.
+        if self.url_input:
+            await self._take_url()
+        if not self.source.url:
+            return 'Type the address first.'
+
+        if not self.service.generate_model(self.source, model=self.source.model).has_access:
+            return 'Add the key first.'
+
+        if not self.source.model:
+            await self.model_field.load()
+
+        return '' if self.source.model else 'Choose a model first.'
+
     async def _check(self, button: ui.button):
         """
         Let the model do a small task and show how it went.
         """
-        if not self.service.generate_model(self.source, model=self.source.model).is_ready:
-            self._show_check('Add the key and choose a model first.', is_ok=False)
-            return
-
         button.props('loading')
         try:
+            missing_text: str = await self._find_missing()
+            if missing_text:
+                self._show_check(missing_text, is_ok=False)
+                return
+
             check: ModelCheck = await self.service.check_model(
                 source=self.source,
                 model=self.source.model,
@@ -340,8 +428,9 @@ class SourceDialog:
         """
         Save the source and close the dialog.
         """
-        if not self.service.generate_model(self.source, model=self.source.model).is_ready:
-            self._show_check('Add the key and choose a model first.', is_ok=False)
+        missing_text: str = await self._find_missing()
+        if missing_text:
+            self._show_check(missing_text, is_ok=False)
             return
 
         name: str = self.source.name.strip() or urlsplit(self.source.url).hostname
@@ -360,15 +449,13 @@ class SourceDialog:
         )
         self.is_name_typed = source is not None
         provider_name: str = self.determine_provider(self.source.url)
+        if provider_name == 'local' and self.source.key:
+            provider_name = 'other'
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog wide'):
             ui.label('Change the AI' if source else 'Connect an AI').classes('dialog-title')
             with ui.element('div').classes('sheet'):
                 with PropertySheet.add_row('Provider'):
-                    Segments(
-                        titles=AI_PROVIDER_TITLES,
-                        on_pick=self._pick_provider,
-                        label='Provider',
-                    ).render(provider_name)
+                    self.segments.render(provider_name)
                 self.access_box = ui.element('div').classes('sheet')
                 with PropertySheet.add_row('Model'):
                     self.model_field.render()
@@ -416,9 +503,16 @@ class SourceField:
         self.model_field: ModelField = ModelField(
             service=service,
             on_pick=self._take_model,
+            on_change_key=self._change_key,
         )
         self.select: ui.select | None = None
         self.model_box: ui.element | None = None
+
+    def _change_key(self):
+        """
+        Open the chosen AI, its address or its key is wrong.
+        """
+        self.source_dialog.show(self.service.find_source(self.source_id))
 
     def _take_model(self, model: str):
         """
