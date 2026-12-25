@@ -11,6 +11,7 @@ from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import (
     AiRun,
     EntryKind,
+    MadeUpValue,
     RunEntry,
     RunStatus,
     TalkEntry,
@@ -20,6 +21,7 @@ from antidetect.ai.value_book import ValueBook
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.constants import (
     FOLLOW_STEPS_SCRIPT,
+    MADE_UP_HINT,
     RUN_VIEW_TITLES,
     SECRET_DOTS,
     SEND_HINT,
@@ -440,12 +442,33 @@ class RunView:
                 else:
                     ui.label(text).classes('fact-value')
 
+    def _add_made_up(self):
+        """
+        Add what the AI has typed into the fields of sites without words of the person for them.
+        """
+        values: list[MadeUpValue] = self.run.made_up_values
+        if not values:
+            return
+
+        has_sites: bool = len({value.host for value in values}) > 1
+        PropertySheet.add_title('Filled in by the AI itself')
+        with ui.element('div').classes('facts'):
+            for value in values:
+                site: str = f', {value.host}' if has_sites else ''
+                ui.label(f'{value.field_name}{site}').classes('fact-label')
+                with ui.element('div').classes('fact-value'):
+                    ui.label(value.text)
+                    if value.is_maybe_given:
+                        ui.label('Maybe your words in another form').classes('hint')
+        ui.label(MADE_UP_HINT).classes('hint')
+
     def _add_found(self):
         """
         Add what the run has found and the files that it has downloaded.
         """
         run: AiRun = self.run
         self._add_facts(title='Found', text_by_name=run.result_by_name)
+        self._add_made_up()
         if not run.files:
             return
 

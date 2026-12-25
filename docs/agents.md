@@ -161,7 +161,8 @@ curl "127.0.0.1:8188/api/runs/${RUN_ID}/wait?timeout_s=600"
 ```
 
 The first answer is a list with a `run_id` for each profile, the second one the run: `status`, `result` such as
-`{"price": "24.90 €"}`, `reason`, `question`, `files`, `cost_usd`.
+`{"price": "24.90 €"}`, `reason`, `question`, `files`, `cost_usd`. `made_up` lists what the AI has typed into forms by
+itself, as the prompt did not say it: show it to the person.
 
 | `status` | What to do |
 |---|---|

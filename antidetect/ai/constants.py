@@ -254,6 +254,10 @@ FIELD_TRAITS_JS = """e => [
   e.maxLength ?? -1,
   e.autocomplete || '',
   Boolean(e.readOnly || e.disabled),
+  Boolean(
+    e.type === 'search' || e.enterKeyHint === 'search' || e.closest('search, [role="search"]')
+    || /^(q|s|query|search.*|keywords?)$/i.test(e.name || ''),
+  ),
 ]"""
 # A site can refuse a text with a red frame only, the aria snapshot has no word of it.
 FIELD_NOTE_JS = """e => {
@@ -308,6 +312,72 @@ CODE_FIELD_PATTERN = (
     r'^(?!.*(?:post|zip|area|country|promo|coupon|discount|voucher|gift|индекс|промо))'
     r'.*(?:code|otp|c[óo]digo|codice|\bкод)'
 )
+# Most sites give their search a field of plain text: 'What are you looking for?'.
+SEARCH_FIELD_PATTERN = (
+    r'\bsearch|looking\sfor\W*$|^find\b|\bsuch(?:e|en|st|wort|begriff)\b|cherche|recherche|'
+    r'\bbusc|pesquis|procura|\bcerc[ah]|\bzoek|szuka|поиск|искать|\bищ|найти|пошук|検索|搜索|검색'
+)
+# 'google.com/search?q=', 'youtube.com/results?search_query=', 'ebay.com/sch/i.html?_nkw='.
+SEARCH_KEY_PATTERN = r'q|s|k|wd|_nkw|text|term|keywords?|search.*|.*(?:query|search)'
+LOGIN_FIELD_PATTERN = (
+    r'user\s?name|\blogin\b|nick\s?name|benutzername|usuario|usu[áa]rio|utilisateur|pseudo\b|'
+    r'nome\sutente|логин|никнейм|имя\sпользователя'
+)
+# The model reads the letters off the screenshot: 'Type the characters you see in the picture'.
+PICTURE_FIELD_PATTERN = (
+    r'captcha|characters\s(?:you|from|in|shown|above|below)|(?:from|in)\sthe\s(?:picture|image)|'
+    r'(?:aus|im)\sbild|(?:с|на)\sкартинк'
+)
+# One spelling for the letters of all alphabets that are close to Latin: 'Алексей', 'Alexey'.
+LATIN_BY_LETTER: dict[int, str] = str.maketrans({
+    'c': 'k', 'j': 'i', 'q': 'k', 'w': 'v', 'x': 'ks', 'y': 'i',
+    'æ': 'a', 'œ': 'o', 'ø': 'o', 'ł': 'l', 'đ': 'd', 'ð': 'd', 'þ': 'th', 'ı': 'i',
+    'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'ґ': 'g', 'д': 'd', 'е': 'e', 'є': 'ie', 'ж': 'zh',
+    'з': 'z', 'и': 'i', 'і': 'i', 'к': 'k', 'л': 'l', 'м': 'm', 'н': 'n', 'о': 'o', 'п': 'p',
+    'р': 'r', 'с': 's', 'т': 't', 'у': 'u', 'ф': 'f', 'х': 'kh', 'ц': 'ts', 'ч': 'kh', 'ш': 'sh',
+    'щ': 'shkh', 'ъ': '', 'ы': 'i', 'ь': '', 'э': 'e', 'ю': 'iu', 'я': 'ia',
+})
+MONTH_PATTERNS: tuple[str, ...] = (
+    r'jan(?:uary|uar|v|vier|eiro)?|enero|gennaio|янв(?:ар[ьяе])?',
+    r'feb(?:ruary|ruar|rero|braio)?|f[ée]v(?:r|rier|ereiro)?|фев(?:рал[ьяе])?',
+    r'mar(?:ch|s|zo|ço)?|m[äa]rz|март?[ае]?',
+    r'apr(?:il|ile)?|avr(?:il)?|abr(?:il)?|апр(?:ел[ьяе])?',
+    r'may|mai|mayo|maggio|maio|ма[йяе]',
+    r'june?|juni|juin|junio|giugno|junho|июн[ьяе]?',
+    r'july?|juli|juil(?:let)?|julio|luglio|julho|июл[ьяе]?',
+    r'aug(?:ust)?|ao[ûu]t|agosto|авг(?:уст[ае]?)?',
+    r'sept?(?:ember|embre|iembre)?|settembre|setembro|сент?(?:ябр[ьяе])?',
+    r'o[ck]t(?:ober|obre|ubre)?|ottobre|outubro|окт(?:ябр[ьяе])?',
+    r'nov(?:ember|embre|iembre|embro)?|ноя(?:б|бр[ьяе])?',
+    r'dec(?:ember)?|dez(?:ember|embro)?|d[ée]c(?:embre)?|dic(?:iembre|embre)?|дек(?:абр[ьяе])?',
+)
+# 'A table for two at seven' goes into a form as 2 and 19:00.
+NUMBER_WORD_PATTERNS: tuple[str, ...] = (
+    r'one|eine?[nmrs]?|une?|un[ao]|од(?:ин|н[ауо]|ного)',
+    r'two|both|zwei|deux|dos|дв(?:а|е|ух|оих|ое|умя)|оба|обе',
+    r'three|drei|trois|tres|tre|тр(?:и|[её]х|ое|оих|емя)',
+    r'four|vier|quatre|cuatro|quattro|quatro|четыр(?:е|[её]х)|четверо',
+    r'five|fünf|cinq|cinco|cinque|пят(?:ь|и|еро)',
+    r'six|sechs|seis|sei|шест(?:ь|и|еро)',
+    r'seven|sieben|sept|siete|sette|sete|сем(?:ь|и|еро)',
+    r'eight|acht|huit|ocho|otto|oito|вос(?:емь|ьми)',
+    r'nine|neun|neuf|nueve|nove|девят(?:ь|и)',
+    r'ten|zehn|dix|diez|dieci|dez|десят(?:ь|и)',
+    r'eleven|elf|onze|undici|одиннадцат(?:ь|и)',
+    r'twelve|noon|zwölf|douze|doce|dodici|doze|двенадцат(?:ь|и)|полдень',
+)
+DAY_SHIFT_BY_PATTERN: dict[str, int] = {
+    r"today|heute|aujourd['’]hui|hoy|oggi|hoje|сегодня": 0,
+    r'tomorrow|morgen|demain|mañana|domani|amanhã|завтра': 1,
+}
+# A field with a mask gets a date without its signs: '09061996', '19960609', '090696', '0906'.
+DATE_DIGIT_PATTERNS: tuple[str, ...] = (
+    r'(\d\d)(\d\d)(\d{4})',
+    r'(\d{4})(\d\d)(\d\d)',
+    r'(\d\d)(\d\d)(\d\d)',
+    r'(\d\d)(\d\d)',
+)
+CLOCK_PATTERN = r'(\d{1,2})[:.](\d{2})(?::00)?(?:\s?[ap]\.?m\.?)?'
 # The person leaves an email or a phone to the model: 'make up the rest', 'any email will do'.
 MADE_UP_PATTERN = (
     r'\b(?:random|fake|invent|made\sup|make\s(?:\w+\s){0,3}up)|'

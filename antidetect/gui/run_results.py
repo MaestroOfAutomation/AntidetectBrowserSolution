@@ -120,6 +120,7 @@ class RunResults:
             *run.hosts,
             *run.text_by_name.values(),
             *run.result_by_name.values(),
+            *(value.text for value in run.made_up_values),
             *(number.phone for number in run.numbers),
         ]).casefold()
 
@@ -206,6 +207,11 @@ class RunResults:
             'outcome': outcome,
             'look': look,
             'reason': reason,
+            'own_count': len(run.own_answers),
+            'own_answers': ', '.join(
+                f'{value.field_name}: {value.text}'
+                for value in run.own_answers
+            ),
             'task': self._find_task_name(run) or run.entries[0].text,
             'task_text': run.entries[0].text,
             'profile': run.profile_name,

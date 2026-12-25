@@ -14,6 +14,9 @@ profiles** below are the ones that you make from now on and those that get **New
 - **HTTP/3 through a SOCKS5 proxy that carries UDP.** ABS opens sites over it as Chrome does at home, and WebTransport
   works there. Behind a proxy every site came over HTTP/2. The app checks at each start that the UDP leaves from the
   same IP as the pages. When it does not, and with **Keep one IP**, sites stay on HTTP/2.
+- **A run of AI automation shows what the AI has filled in by itself**: the field and the text, such as `Flavour` and
+  `Strawberry`, when your task, values and notes and the pages do not have it. The table of results names the number of
+  such fields, and the export and the `made_up` of a run in the API list them.
 
 ### Changed
 

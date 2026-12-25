@@ -9,13 +9,14 @@ from fastapi import FastAPI, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from antidetect import AiTaskError, AiTasks
-from antidetect.ai.api_structures import RunState, TaskRun
+from antidetect.ai.api_structures import MadeUpAnswer, RunState, TaskRun
 from antidetect.ai.pause_book import SourcePause
 from antidetect.ai.structures import (
     AfterRun,
     AiRun,
     AiTask,
     EntryKind,
+    MadeUpValue,
     PlannedStart,
     RunEntry,
     RunStatus,
@@ -45,6 +46,7 @@ class PricingAgent(StubAgent):
             self.answers.append(await self.ask_person(question, ready_answers))
         await super().work()
         self.run.result_by_name = {'price': '24.90 €'}
+        self.run.made_up_values = [MadeUpValue(field_name='Colour', text='Pink', host='shop.example')]
 
 
 @pytest.fixture
@@ -74,6 +76,7 @@ async def test_script_gets_result(ai: AiTasks, stand: Stand):  # noqa: F811
     run = await ai.run(profile='ann 1', prompt=PROMPT, values=LAMP)
     assert (run.status, run.result, run.profile) == (RunState.SUCCESS, {'price': '24.90 €'}, 'ann 1')
     assert (run.ai, run.model, run.question) == ('Venice', 'venice-1', None)
+    assert run.made_up == [MadeUpAnswer(field='Colour', text='Pink', site='shop.example', maybe_given=False)]
     assert stand.opened_ids == ['p1']
     assert await ai.read_values(run) == LAMP
     kept: AiRun = stand.service.run_by_id[run.run_id]

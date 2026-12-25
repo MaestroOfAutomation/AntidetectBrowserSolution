@@ -120,6 +120,8 @@ class Agent:
         )
         # A run that goes on has given the site a login of its own before.
         self.actions.origin.typed_texts.update(run.result_by_name.values())
+        self.actions.made_up.restore(run.made_up_values)
+        self.actions.made_up.find_shown_text = self._find_shown_text
         self.path: PathBook = PathBook(
             path=task.path,
             prompt=run.entries[0].text,
@@ -236,6 +238,19 @@ class Agent:
         Return all words of the person in this run and the rules for all tasks.
         """
         return f'{self._list_orders()}\n{self.rules}'
+
+    def _find_shown_text(self) -> str:
+        """
+        Return what the person can read before the end: the notes and the questions of this run.
+        """
+        questions: list[str] = [
+            f'{entry.text} {" ".join(entry.answers)}'
+            for entry in self.run.entries
+            if entry.kind is EntryKind.QUESTION
+        ]
+        host: str = SiteBook.determine_host(self.last_view.url)
+
+        return '\n'.join((self.notes, self.sites.find_text(host), *questions))
 
     def _generate_prompt(self) -> str:
         """

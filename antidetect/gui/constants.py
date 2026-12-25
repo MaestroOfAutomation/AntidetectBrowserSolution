@@ -141,6 +141,10 @@ SEND_KEY_HANDLER = """(event) => {
   event.preventDefault();
   emit();
 }"""
+MADE_UP_HINT = (
+    'Your task, values and notes do not say this, the AI has typed it by itself. Check that it '
+    'fits you.'
+)
 SEND_HINT = 'Enter sends, Shift+Enter starts a new line'
 STEPS_SCROLL_HANDLER = """(event) => {
   const box = event.target;

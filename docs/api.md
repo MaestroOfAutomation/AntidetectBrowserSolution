@@ -472,6 +472,8 @@ for run in runs:
 - `POST /api/runs/{run_id}/continue` with `{"text": "Now open the last order"}` gives an ended run its next words.
   Start it with `"after_run": "keep"`, and the browser stays open between the two.
 - `GET /api/runs/{run_id}/values` gives what the run has typed, with the passwords that the app has made.
+- `made_up` of a run lists what the AI has typed into forms by itself, such as `{"field": "Size", "text": "M"}`.
+  `maybe_given` is true for a text that can be a translation or a date of the prompt.
 - An answer to a question about money spends the money: a phone number for several profiles, a run that costs more than
   **Ask me after** in Settings. Let a person decide.
 - `parallel` is how many work at once, for all starts together. `headless` starts them

@@ -101,23 +101,40 @@ class OriginCheck:
 
         return is_here and name in logins
 
-    def _is_known_email(self, email: str, words: str) -> bool:
+    def _is_given_email(self, email: str, words: str) -> bool:
         """
         Check if an address was given, 'ann+shop@mail.example' for 'ann@mail.example' too.
         """
         name, _, host = email.partition('@')
         known_emails: set[str] = set(re.findall(EMAIL_PATTERN, words))
-        # The person or the site leaves the name open: 'any address at @shop.example'.
+
+        return (
+            email in known_emails
+            or f'{name.partition("+")[0]}@{host}' in known_emails
+            or self._is_own_mailbox(name=name, host=host)
+        )
+
+    def _is_known_email(self, email: str, words: str) -> bool:
+        """
+        Check if an address was given, or only its host: 'any address at @shop.example'.
+        """
+        host: str = email.partition('@')[2]
         has_host: bool = bool(
             re.search(rf'(?<![\w.+-])@{re.escape(host)}(?![\w.-]*\w)', words),
         )
 
-        return (
-            has_host
-            or email in known_emails
-            or f'{name.partition("+")[0]}@{host}' in known_emails
-            or self._is_own_mailbox(name=name, host=host)
-        )
+        return has_host or self._is_given_email(email=email, words=words)
+
+    def is_given_contact(self, text: str) -> bool:
+        """
+        Check if a text is an email or a phone that was given or stands on a page.
+        """
+        email: str = text.strip().casefold()
+        words: str = self._generate_words(self.book.fill(self.find_given_text()))
+        if re.fullmatch(EMAIL_PATTERN, email):
+            return self._is_given_email(email=email, words=words)
+
+        return TypingCheck.is_number(text) and TypingCheck.is_in_words(text=text, words=words)
 
     def _find_invented(
         self,

@@ -682,6 +682,10 @@ RESULT_BODY_SLOT = """
   </q-td>
   <q-td key="outcome" :props="props">
     <span :class="props.row.look" :title="props.row.reason">{{ props.row.outcome }}</span>
+    <div v-if="props.row.own_count" class="hint cut"
+         :title="'Filled in by the AI itself: ' + props.row.own_answers">
+      {{ props.row.own_count === 1 ? '1 field' : props.row.own_count + ' fields' }} by AI
+    </div>
   </q-td>
   <q-td key="task" :props="props">
     <div class="cut" :title="props.row.task_text">{{ props.row.task }}</div>

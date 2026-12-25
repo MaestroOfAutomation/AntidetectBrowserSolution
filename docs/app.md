@@ -491,6 +491,11 @@ what it asks. Pick one task, and its table has a column for each thing that its 
 all runs. The buttons above pick the runs that need you, work or have failed. Passwords are dots in the app, a button
 beside them shows or copies one.
 
+A form can ask for what your task does not say, a favourite flavour or a size. **2 fields by AI** under the outcome means
+that the AI has typed its own answers, and the run lists them in **Filled in by the AI itself**. *Maybe your words in
+another form* stands under a text that can be a translation or a date of your task. What the AI picks from a list of the
+page is not there.
+
 **Export…** writes the runs that you see, or only those that you have selected in the table. Press the fields that you
 need, the number on a field is its place. CSV and Excel are for tables, JSON is for scripts, and **Lines** gives a line
 for each run, such as `ann@mail.example:Kq7-secret`. **Copy** takes the same text without a file. The task remembers

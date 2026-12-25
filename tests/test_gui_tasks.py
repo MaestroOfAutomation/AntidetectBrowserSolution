@@ -31,6 +31,7 @@ from antidetect.ai.structures import (
     CountryOffer,
     EntryKind,
     LearnedNotes,
+    MadeUpValue,
     ModelInfo,
     NewProfiles,
     NumberChoice,
@@ -621,6 +622,31 @@ async def test_results_are_filtered_and_opened(state: GuiState):
             page.run_view._pick_view('details')
         await user.should_see('Answers of the AI')
         await user.should_see('germany, amazon, $0.48: cancelled, money returned')
+
+
+async def test_answers_of_ai_are_shown(state: GuiState):
+    """Вкус и цвет ИИ выбрал сам: число полей в таблице, сами ответы в прогоне. Сомнительный ответ в числе не стоит."""
+    connect(state)
+    run = save_run(state, status=RunStatus.DONE, verdict=Verdict.SUCCESS)
+    run.made_up_values = [
+        MadeUpValue(field_name='Flavour', text='Strawberry', host='sweets.example'),
+        MadeUpValue(field_name='Colour', text='Pink', host='shop.example'),
+        MadeUpValue(field_name='Guests', text='2', host='shop.example', is_maybe_given=True),
+    ]
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._open_tab('results')
+            [row] = page.results.table.rows
+            assert (row['own_count'], row['own_answers']) == (2, 'Flavour: Strawberry, Colour: Pink')
+            page.show_run(run)
+        for text in ('Filled in by the AI itself', 'Flavour, sweets.example', 'Strawberry', 'Guests, shop.example'):
+            await user.should_see(text)
+        await user.should_see('Maybe your words in another form')
+        with user:
+            page.run_view.show(save_run(state, status=RunStatus.DONE))
+        await user.should_not_see('Filled in by the AI itself')
 
 
 async def test_many_results_come_in_pages(state: GuiState):

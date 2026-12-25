@@ -40,6 +40,7 @@ from antidetect.ai.constants import (
     WHEEL_PLACE_JS,
 )
 from antidetect.ai.five_sim import FiveSimError
+from antidetect.ai.made_up import MadeUpBook
 from antidetect.ai.origin_check import OriginCheck
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.phone_line import PhoneLine, PhoneLineError
@@ -103,6 +104,7 @@ class ActionRunner:
             book=reader.book,
             find_given_text=find_given_text,
         )
+        self.made_up: MadeUpBook = MadeUpBook(self.origin)
         self.stalled: asyncio.Task[str] | None = None
         self.is_page_idle: bool = False
         self.used_secrets: set[str] = set()
@@ -459,6 +461,10 @@ class ActionRunner:
             await self._click_place(page=page, action=action, view=view)
         else:
             await self._click_number(page=page, action=action, view=view)
+            self.made_up.pick(
+                element=self._get_element(action=action, view=view),
+                view=view,
+            )
         # Chrome tells that a site asks for a file 1-2 ms after the click.
         await asyncio.sleep(0.05)
         if self.reader.chooser:
@@ -781,6 +787,14 @@ class ActionRunner:
                 text=fitted_text,
             )
         self.origin.keep(text)
+        # A field with a list gets the words of a line with select.
+        if action.do is ActionKind.TYPE:
+            self.made_up.keep(
+                text=text,
+                element=element,
+                traits=traits,
+                view=view,
+            )
         if self.phone:
             self.phone.mark_number(text)
         await self.reader.wait_suggestions()
@@ -857,10 +871,16 @@ class ActionRunner:
                 host=await self._read_host(page=page, target=field),
             )
         if traits.kind == 'range':
-            return await self._move_slider(
-                slider=field,
-                text=self.book.fill(action.text),
+            amount: str = self.book.fill(action.text)
+            outcome: str = await self._move_slider(slider=field, text=amount)
+            self.made_up.keep(
+                text=amount,
+                element=element,
+                traits=traits,
+                view=view,
             )
+
+            return outcome
 
         news: str = ''
         if self.phone:
@@ -1478,6 +1498,7 @@ class ActionRunner:
         """
         self.presses.follow(view)
         self.origin.follow(view)
+        self.made_up.follow(view)
         task: asyncio.Task[str] = asyncio.create_task(
             self._run(action=action, view=view),
         )

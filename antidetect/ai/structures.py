@@ -308,6 +308,7 @@ class FieldTraits(NamedTuple):
     max_length: int
     purpose: str = ''
     is_locked: bool = False
+    is_search: bool = False
 
 
 class FieldState(NamedTuple):
@@ -626,6 +627,17 @@ class RunEntry(StoredModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+class MadeUpValue(StoredModel):
+    """
+    Text that the AI has typed into a field by itself: 'Flavour', 'Strawberry'.
+    """
+    field_name: str
+    text: str
+    host: str = ''
+    # 'Blau' on a German site for 'blue' in the task, 2 guests for 'me and my wife'.
+    is_maybe_given: bool = False
+
+
 class AiRun(StoredModel):
     """
     One go of a task in a profile.
@@ -668,11 +680,19 @@ class AiRun(StoredModel):
     files: list[str] = Field(default_factory=list)
     entries: list[RunEntry] = Field(default_factory=list)
     result_by_name: dict[str, str] = Field(default_factory=dict)
+    made_up_values: list[MadeUpValue] = Field(default_factory=list)
     turn_count: int = 0
     recalled_count: int = 0
     cost_usd: float = 0.0
     duration_s: float = 0.0
     created_at: datetime = Field(default_factory=utc_now)
+
+    @property
+    def own_answers(self) -> list[MadeUpValue]:
+        """
+        Return what the AI has surely made up.
+        """
+        return [value for value in self.made_up_values if not value.is_maybe_given]
 
     @property
     def has_steps(self) -> bool:

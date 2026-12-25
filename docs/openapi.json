@@ -8216,6 +8216,49 @@
         "description": "Error answer with the wrong fields of a request."
       },
       "JsonValue": {},
+      "MadeUpAnswer": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field",
+            "description": "Name of the field.",
+            "examples": [
+              "Favourite flavour"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "examples": [
+              "Strawberry"
+            ]
+          },
+          "site": {
+            "type": "string",
+            "title": "Site",
+            "examples": [
+              "shop.example"
+            ]
+          },
+          "maybe_given": {
+            "type": "boolean",
+            "title": "Maybe Given",
+            "description": "It can be words of the task in another form, such as a translation.",
+            "examples": [
+              false
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "text",
+          "site",
+          "maybe_given"
+        ],
+        "title": "MadeUpAnswer",
+        "description": "Text that the AI has typed into a field of a site without words of the task for it."
+      },
       "ProfileCheck": {
         "properties": {
           "profile_id": {
@@ -10295,6 +10338,14 @@
                 "price": "24.90 €"
               }
             ]
+          },
+          "made_up": {
+            "items": {
+              "$ref": "#/components/schemas/MadeUpAnswer"
+            },
+            "type": "array",
+            "title": "Made Up",
+            "description": "What the AI has typed by itself, as neither the task, the values and the notes nor the pages have it."
           },
           "question": {
             "anyOf": [
