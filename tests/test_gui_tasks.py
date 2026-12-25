@@ -1109,7 +1109,7 @@ async def test_key_of_own_server_can_be_changed(state: GuiState, monkeypatch: py
     async with user_simulation(page.render) as user:
         await user.open('/')
         await user.should_see('does not accept the API key')
-        user.find('Change the key…').click()
+        user.find('Change this AI…').click()
         await user.should_see('API key')
         dialog = page.form.source_field.source_dialog
         assert dialog.url_input.value == 'http://127.0.0.1:4000/v1'

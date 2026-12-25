@@ -154,7 +154,7 @@ class ModelField:
         with ui.element('div').classes('sheet-line tag-links') as self.problem_box:
             self.problem_label = ui.label().classes('hint bad')
             if self.on_change_key:
-                Buttons.link('Change the key…', on_click=self.on_change_key)
+                Buttons.link('Change this AI…', on_click=self.on_change_key)
         self.problem_box.set_visibility(False)
         self.select.on('focus', self._load_opened)
 

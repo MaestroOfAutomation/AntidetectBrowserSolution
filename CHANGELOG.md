@@ -88,8 +88,8 @@ places work better or say more clearly what is wrong.
 - The 5sim number of a deleted run is given back.
 - A run no longer fails when you open its profile at the same moment, and a full disk no longer leaves a run that waits
   for ever.
-- Connecting an AI: the address works without `https://`, the key stays when the address is typed after it, and a
-  refused key has a **Change the key…** button.
+- Connecting an AI: the address works without `https://`, the key stays when the address is typed after it, and an AI that
+  does not answer or refuses the key has a **Change this AI…** button.
 - The steps of a working run stay in place: you can select and copy their text.
 - The last letters of a rule, a note, the money for one run or the 5sim key were lost when the app or its tab was closed
   within a second after them.
