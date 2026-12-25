@@ -237,6 +237,7 @@ class PageHost:
         if self.listener:
             self.listener.scroll()
         event_count: int = 1
+        self.is_button_held: bool = False
         if self.event_notch_px:
             event_count = max(1, round(abs(dx + dy) / self.event_notch_px))
         for _ in range(event_count):
@@ -268,6 +269,12 @@ class PageHost:
         for params in reversed(list(self.held_strokes.values())):
             await self.send_key({
                 name: params[name]
+        if self.is_button_held:
+            # Trap: patchright looks for the start of a drag in every move with a button down, and
+            # loses it when it gets the next move before the answer: no `dragover`, no `drop`.
+            await self.mouse.move(x, y)
+            return
+
                 for name in ('key', 'code', 'windowsVirtualKeyCode')
             } | {'type': 'keyUp'})
 
@@ -291,6 +298,7 @@ class PageHost:
         await self.open_session()
         await self.session.send(method, params)
 
+        self.is_button_held = True
     async def wait_for_leave(self):
         """
         Wait until the page has gone where a press sends it.
@@ -298,6 +306,7 @@ class PageHost:
         limit_s: float | None = self.timeout / 1000 if self.timeout else None
         # Chrome holds the commands for a page that leaves until the next page, a 204 or a download
         # comes. Without the wait a script reads the page that it has just left.
+        self.is_button_held = False
         try:
             async with asyncio.timeout(limit_s):
                 await self.send('Page.getLayoutMetrics', {})
@@ -774,6 +783,22 @@ class PageHumanizer:
             yield target.evaluate(HUMANIZE_NEAREST_JS, timeout=timeout)
 
         except PlaywrightError as error:
+    def hold_button(self, original: Callable, **kwargs: Any) -> Any:
+        """
+        Press a button of the mouse for a script.
+        """
+        self.host.is_button_held = True
+
+        return original(**kwargs)
+
+    def release_button(self, original: Callable, **kwargs: Any) -> Any:
+        """
+        Release a button of the mouse for a script.
+        """
+        self.host.is_button_held = False
+
+        return original(**kwargs)
+
             # A redirect while the mouse is on its way: 'Execution context was destroyed'.
             if not is_retried(error):
                 raise
@@ -1106,6 +1131,8 @@ class Humanizer:
         def call_original() -> Any:
             return getattr(target, name)(**_to_impl_params(params))
 
+        mouse.down = partial(humanizer.hold_button, mouse.down)
+        mouse.up = partial(humanizer.release_button, mouse.up)
         if name in ('click', 'dblclick', 'hover', 'check', 'uncheck'):
             if not (humanizer.drives('mouse') or humanizer.drives('scroll')):
                 return None

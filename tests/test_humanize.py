@@ -384,6 +384,27 @@ async def test_cancelled_click_releases_button():
     ]
 
 
+@pytest.mark.parametrize('is_held', [False, True])
+async def test_moves_with_held_button_wait(is_held: bool):
+    """
+    Карточка, которую тянут мышью, раз в семь не доезжала: `mousedown dragstart pointercancel` и ни одного `drop`.
+    Драйвер ищет начало перетаскивания в каждом движении и терял его, когда следующее шло, не дождавшись ответа.
+    """
+    page = SimpleNamespace(_impl_obj=AsyncMock())
+    host = PageHost(page)
+    answer = asyncio.get_running_loop().create_future()
+    host.mouse.move = Mock(return_value=answer)
+    if is_held:
+        await host.down('left')
+    moves = asyncio.create_task(host.move(1, 1))
+    await asyncio.sleep(0)
+    assert moves.done() is not is_held
+    answer.set_result(None)
+    await moves
+    await host.up('left')
+    assert not host.is_button_held
+
+
 def make_mouse_humanizer(events: AsyncMock, os: str, is_abs: bool, settings: dict | None = None) -> PageHumanizer:
     """Страница профиля этой системы, движения и повороты колеса видны в events.mouse."""
     myuri = pytest.importorskip('myuri')
