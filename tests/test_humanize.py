@@ -127,6 +127,35 @@ async def test_click_tries_again(is_redirect: bool):
     assert is_shown is not is_redirect
 
 
+@pytest.mark.parametrize(('name', 'params', 'is_waited'), [
+    ('click', {}, True),
+    ('dblclick', {}, True),
+    ('press', {}, True),
+    ('click', {'no_wait_after': True}, False),
+    ('press', {'no_wait_after': True}, False),
+    ('hover', {}, False),
+])
+async def test_press_waits_for_next_page(name: str, params: dict, is_waited: bool):
+    """
+    Нажали ссылку или Enter: скрипт тут же читал старую страницу, `page.url` и `title()` были от неё, без humanize
+    такого не было. Chrome отвечает на команду только на новой странице. Нажатие могло и закрыть вкладку: не ошибка.
+    """
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.actions.click = humanizer.press = lambda *_, **__: (yield events.pressed())
+    session = events.context.new_cdp_session.return_value
+    session.send.side_effect = PlaywrightError('Target page, context or browser has been closed')
+    method = humanizer.keys_flow if name == 'press' else humanizer.pointer_flow
+    arguments = ('press', 'Enter') if name == 'press' else (name,)
+    flow = method(events.link, *arguments, params, 1000.0, AsyncMock())
+    await humanizer.run(owner=None, flow=flow)
+    calls = [step[0] for step in events.mock_calls]
+    assert ('context.new_cdp_session().send' in calls) is is_waited
+    if is_waited:
+        assert calls.index('context.new_cdp_session') < calls.index('pressed')
+        assert calls.index('pressed') < calls.index('context.new_cdp_session().send')
+
+
 def make_plan(top: float, is_in_view: bool = False) -> dict:
     """Где кнопка и сколько до неё крутить, как отвечает myuri."""
     return {'inView': is_in_view, 'deltaY': 0.0 if is_in_view else top, 'box': {'x': 0.0, 'y': top, 'width': 90.0, 'height': 30.0}}

@@ -274,13 +274,34 @@ class PageHost:
         """
         await self.keyboard.insert_text(text)
 
-    async def send(self, method: str, params: dict[str, JsonValue]):
+    async def open_session(self):
         """
-        Send an event that patchright has no method for, through a protocol session of its own.
+        Open the protocol session of the page, once.
         """
         if self.session is None:
             self.session = await self.page.context.new_cdp_session(self.page)
+
+    async def send(self, method: str, params: dict[str, JsonValue]):
+        """
+        Send a command that patchright has no method for.
+        """
+        await self.open_session()
         await self.session.send(method, params)
+
+    async def wait_for_leave(self):
+        """
+        Wait until the page has gone where a press sends it.
+        """
+        limit_s: float | None = self.timeout / 1000 if self.timeout else None
+        # Chrome holds the commands for a page that leaves until the next page, a 204 or a download
+        # comes. Without the wait a script reads the page that it has just left.
+        try:
+            async with asyncio.timeout(limit_s):
+                await self.send('Page.getLayoutMetrics', {})
+
+        except (PlaywrightError, TimeoutError) as error:
+            # 'Target page, context or browser has been closed': the press has closed the tab.
+            logger.debug('No answer of a page after a press', error=str(error))
 
     async def send_key(self, params: dict[str, JsonValue]):
         """
@@ -750,7 +771,12 @@ class PageHumanizer:
         if is_checkbox and (yield target.is_checked(timeout=timeout)) == wanted:
             return None
 
+        can_leave: bool = name in ('click', 'dblclick') and not params.get('no_wait_after')
+        if can_leave:
+            yield self.host.open_session()
         yield from self._reach(target, name, params, timeout)
+        if can_leave:
+            yield self.host.wait_for_leave()
         if is_checkbox and (yield target.is_checked(timeout=timeout)) != wanted:
             raise RuntimeError(f'Clicking the checkbox did not change its state ({name})')
 
@@ -821,7 +847,11 @@ class PageHumanizer:
 
         yield target.focus(timeout=timeout)
         if kind == 'press':
-            return (yield from self.press(text))
+            yield self.host.open_session()
+            yield from self.press(text)
+            if not params.get('no_wait_after'):
+                yield self.host.wait_for_leave()
+            return None
 
         if kind == 'fill':
             # Typing replaces what the field held, as fill() does.
