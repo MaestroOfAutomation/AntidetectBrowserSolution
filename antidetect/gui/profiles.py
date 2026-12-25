@@ -616,7 +616,9 @@ class ProfilesPage(TablePage):
             for tag in profile.tags
         }
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
-            ui.label(f'Tag {len(self.table.selected)} profiles').classes('dialog-title')
+            count: int = len(self.table.selected)
+            noun: str = 'profile' if count == 1 else 'profiles'
+            ui.label(f'Tag {count} {noun}').classes('dialog-title')
             tag_input: ui.input = ui.input(autocomplete=sorted(tags)).classes('w-full')
             tag_input.props('autofocus')
             PropertySheet.name_control(control=tag_input, title='Tag')

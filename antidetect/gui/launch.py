@@ -198,8 +198,8 @@ class ProfileStarter:
         except GeoLookupError as error:
             self._save_dead_proxy(profile=profile, error=error)
 
-        except ProfileNotFoundError as error:
-            Toast.error(str(error))
+        except ProfileNotFoundError:
+            Toast.show(f'{profile.name} was deleted before it opened.')
 
         except LAUNCH_ERRORS:
             return None

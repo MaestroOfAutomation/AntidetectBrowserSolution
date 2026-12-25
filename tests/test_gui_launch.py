@@ -731,13 +731,12 @@ async def test_dead_start_marks_proxy(
     assert is_proxy_ok or check.error == 'Timed out'
 
 
-async def test_start_of_profile_deleted_elsewhere(state: GuiState, ready_abs: None, monkeypatch: pytest.MonkeyPatch):
-    """Профиль удалила другая программа: запуск говорит об этом."""
-    errors: list[str] = []
-    monkeypatch.setattr(Toast, 'error', errors.append)
-    state.manager.start_error = ProfileNotFoundError('No profile Shop: another program deleted it')
-    assert not await ProfileStarter(state).start(add_profile(state).profile_id)
-    assert errors == ['No profile Shop: another program deleted it']
+async def test_start_of_profile_deleted_elsewhere(state: GuiState, ready_abs: None, toasts: list[str]):
+    """Профиль удалили, пока он ждал запуска: сказано его имя, а не номер папки."""
+    profile = add_profile(state)
+    state.manager.start_error = ProfileNotFoundError(f'No profile {profile.profile_id}')
+    assert not await ProfileStarter(state).start(profile.profile_id)
+    assert toasts == [f'{profile.name} was deleted before it opened.']
 
 
 def add_seen_profile(state: GuiState, name: str, **fields) -> Profile:
