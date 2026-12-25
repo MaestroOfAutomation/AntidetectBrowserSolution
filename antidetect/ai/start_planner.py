@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from loguru import logger
 
 from antidetect.ai.service import AiService, AiUnavailableError
-from antidetect.ai.structures import AiRun, AiTask, StartPlan
+from antidetect.ai.structures import AiRun, AiTask, PlannedStart, StartPlan
 from antidetect.structures import utc_now
 
 
@@ -29,12 +29,18 @@ class StartPlanner:
 
     def _claim(self, task: AiTask, next_at: datetime | None) -> bool:
         """
-        Move a task to its next start, one that another app has moved stays as that app left it.
+        Move a task to its next start, one that another app has changed is taken as it is there.
         """
         with self.service.manager.store.lock_schedule():
-            saved: AiTask | None = self.service.find_saved_task(task.task_id)
-            if saved and saved.planned.next_at != task.planned.next_at:
+            saved: AiTask | None = self.service.find_saved_task(task)
+            if not saved:
+                # Another app has deleted it.
+                task.planned = PlannedStart()
+                return False
+
+            if saved != task:
                 self.service.task_by_id[task.task_id] = saved
+            if saved.planned.next_at != task.planned.next_at:
                 return False
 
             self._save(task=task, changes={'next_at': next_at})
@@ -104,6 +110,7 @@ class StartPlanner:
             if not self._claim(task=task, next_at=next_at):
                 continue
 
+            task = self.service.task_by_id[task.task_id]
             if now - due_at <= self.late_limit:
                 problem: str = await self._start(task)
             else:

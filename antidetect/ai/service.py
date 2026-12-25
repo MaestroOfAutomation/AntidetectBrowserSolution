@@ -233,17 +233,21 @@ class AiService:
                 run.number = self.task_by_id[run.task_id].number
             self.run_by_id[run.run_id] = run
 
-    def find_saved_task(self, task_id: str) -> AiTask | None:
+    def find_saved_task(self, task: AiTask) -> AiTask | None:
         """
-        Read a task as it is on the disk, None when its file is gone or broken.
+        Read a task as another open app has left it, None when it is deleted there.
         """
-        task_file: Path = self._get_task_folder(task_id) / TASK_FILE
+        task_file: Path = self._get_task_folder(task.task_id) / TASK_FILE
         try:
             return AiTask.model_validate_json(task_file.read_bytes())
 
-        except (OSError, ValidationError) as error:
-            logger.warning('Task not read', path=str(task_file), error=str(error))
+        except FileNotFoundError:
             return None
+
+        except (OSError, ValidationError) as error:
+            # Windows: an antivirus holds a file for a moment, '[Errno 13] Permission denied'.
+            logger.warning('Task not read', path=str(task_file), error=str(error))
+            return task
 
     def save_task(self, task: AiTask):
         """
