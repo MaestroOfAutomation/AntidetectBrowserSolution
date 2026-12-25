@@ -24,6 +24,7 @@ from antidetect.structures import (
     ProfileFields,
     ProfileStatus,
     RequestBody,
+    TagList,
     WebRtcPolicy,
     WindowSize,
 )
@@ -616,7 +617,7 @@ class AddProxiesRequest(RequestBody):
         ),
         examples=[['socks5://user:pass@203.0.113.10:1080', '203.0.113.11:8080:user:pass']],
     )
-    tags: list[str] = Field(
+    tags: TagList = Field(
         default_factory=list,
         description='Tags of the new proxies.',
         examples=[['mobile']],
@@ -657,7 +658,7 @@ class UpdateProxyRequest(RequestBody):
         examples=['socks5://user:pass@203.0.113.12:1080'],
     )
     label: str | None = Field(default=None, examples=['Berlin 1'])
-    tags: list[str] | None = Field(default=None, examples=[['mobile']])
+    tags: TagList | None = Field(default=None, examples=[['mobile']])
     rotate_url: str | None = Field(
         default=None,
         pattern=r'^https?://\S+$',
