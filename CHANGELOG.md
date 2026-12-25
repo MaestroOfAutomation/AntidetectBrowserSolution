@@ -3,7 +3,7 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [5.3.0] - 2026-12-25
 
 This version goes through the whole app: AI automation, proxies, the window, scripts, the installation. About a hundred
 places work better or say more clearly what is wrong.
