@@ -87,6 +87,7 @@ class StubReader:
         self.dialog = None
         self.chooser = None
         self.catches_files: bool = True
+        self.is_opened_again: bool = False
         self.shown: PageView = views[0]
 
     async def read(self) -> tuple[PageView, None]:

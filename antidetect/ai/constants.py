@@ -523,6 +523,7 @@ WORDS_BY_BROWSER_ERROR: dict[str, str] = {
         'a window, a banner or another part of the page lies over it'
     ),
     r'is not visible': 'the page does not show it',
+    r'(?:Page|Target) crashed': 'its tab has crashed',
     r'browser has been closed': 'its tab was closed',
     r'Timeout [\d.]+ms exceeded': 'the page has drawn it again or does not answer',
 }

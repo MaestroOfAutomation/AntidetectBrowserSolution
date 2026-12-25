@@ -341,6 +341,10 @@ class SnapshotPage:
         """Закрыта ли вкладка."""
         return self.is_gone
 
+    async def close(self):
+        """Закрывает вкладку."""
+        self.is_gone = True
+
     def on(self, event: str, handler: Callable):
         """Подписывает на событие."""
         self.handler_by_event[event] = handler
@@ -628,16 +632,15 @@ async def test_files_are_asked_from_run():
     assert reader.chooser == 'passport'
     assert [bool(page.handler_by_event) for page in (own, offer, mailbox)] == [True, True, False]
     reader.release_choosers()
-    assert not own.handler_by_event
-    assert not offer.handler_by_event
+    assert [list(page.handler_by_event) for page in (own, offer)] == [['crash'], ['crash']]
     offer.is_gone = True
     # Человек сам открыл вкладку, где сайт просит файл.
     upload = reader.context.open(SnapshotPage(url='https://shop.example/upload', opener=own))
-    assert not upload.handler_by_event
+    assert 'filechooser' not in upload.handler_by_event
     reader.catch_choosers()
-    assert own.handler_by_event
-    assert upload.handler_by_event
-    assert not offer.handler_by_event
+    assert 'filechooser' in own.handler_by_event
+    assert 'filechooser' in upload.handler_by_event
+    assert 'filechooser' not in offer.handler_by_event
     reader.detach()
     assert not own.handler_by_event
 
@@ -680,6 +683,35 @@ async def test_crashed_tab_does_not_hold_run(is_stopped: bool):
     if not is_stopped:
         with pytest.raises(PlaywrightError, match='has crashed'):
             reading.result()
+
+
+async def test_crashed_tab_is_opened_again():
+    """«Aw, Snap!» посреди прогона: страница открывается заново в новой вкладке, а падение за падением её не держит."""
+    own = SnapshotPage(url='https://shop.example/cart')
+    reader = make_reader(own)
+    opened: list[SnapshotPage] = []
+
+    async def new_page() -> SnapshotPage:
+        page = SnapshotPage(url='about:blank')
+
+        async def goto(url: str, wait_until: str):
+            page.url = url
+
+        page.goto = goto
+        opened.append(page)
+
+        return page
+
+    reader.context.new_page = new_page
+    own.handler_by_event['crash'](own)
+    assert await reader.get_page() is opened[0]
+    assert (opened[0].url, own.is_gone, reader.is_opened_again) == ('https://shop.example/cart', True, True)
+    assert reader.list_pages() == opened
+    reader.max_crashes = 2
+    opened[0].handler_by_event['crash'](opened[0])
+    with pytest.raises(PlaywrightError, match='crashed 2 times, the computer may have too little free memory'):
+        await reader.get_page()
+    assert await reader.get_page() is opened[1]
 
 
 async def test_window_of_site_during_picture():

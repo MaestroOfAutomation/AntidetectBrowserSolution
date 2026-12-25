@@ -24,8 +24,8 @@ from antidetect.ai.constants import (
     ERROR_CODE_PATTERN,
     ERROR_PAGE_URL,
     FIELD_NOTE_JS,
-    FORM_BY_PICKER,
     FIELD_ROLES,
+    FORM_BY_PICKER,
     FORM_ROLES,
     NAME_LENGTH,
     OPTIONS_LIMIT,
@@ -53,6 +53,9 @@ class PageReader:
         self.page: Page = page
         self.own_pages: list[Page] = [page]
         self.opened_page: Page | None = None
+        self.crashed_pages: list[Page] = []
+        self.is_opened_again: bool = False
+        self.max_crashes: int = 3
         self.book: ValueBook = book
         self.watch: SiteWatch = SiteWatch(context=context, is_own=self._is_own)
         self.mouse: MouseWatch = MouseWatch(context)
@@ -93,6 +96,12 @@ class PageReader:
         """
         return [page for page in self.own_pages if not page.is_closed()]
 
+    def _receive_crash(self, page: Page):
+        """
+        Remember a tab that shows 'Aw, Snap!', Chrome does nothing in it any more.
+        """
+        self.crashed_pages.append(page)
+
     def _receive_chooser(self, chooser: FileChooser):
         """
         Keep the question of a site for a file.
@@ -122,6 +131,7 @@ class PageReader:
         """
         if page not in self.own_pages:
             self.own_pages.append(page)
+            page.on('crash', self._receive_crash)
             if self.catches_files:
                 page.on('filechooser', self._receive_chooser)
         self.page = page
@@ -154,6 +164,8 @@ class PageReader:
         """
         self.context.on('page', self._follow)
         self.context.on('dialog', self._receive_dialog)
+        for page in self.list_pages():
+            page.on('crash', self._receive_crash)
         self.catch_choosers()
         self.watch.attach()
 
@@ -163,13 +175,36 @@ class PageReader:
         """
         self.context.remove_listener('page', self._follow)
         self.context.remove_listener('dialog', self._receive_dialog)
+        for page in self.list_pages():
+            page.remove_listener('crash', self._receive_crash)
         self.release_choosers()
         self.watch.detach()
+
+    async def _open_again(self):
+        """
+        Open the page of a crashed tab in a new one, a page that crashes each time ends the run.
+        """
+        crashed_page: Page = self.page
+        address: str = crashed_page.url
+        page: Page = await self.context.new_page()
+        await crashed_page.close()
+        self._take(page)
+        if len(self.crashed_pages) >= self.max_crashes:
+            raise PlaywrightError(
+                f'The tab has crashed {len(self.crashed_pages)} times, the computer may have too '
+                'little free memory',
+            )
+
+        self.is_opened_again = True
+        with contextlib.suppress(PlaywrightError):
+            await page.goto(address, wait_until='domcontentloaded')
 
     async def get_page(self) -> Page:
         """
         Return the tab of the task, its last open one when it was closed.
         """
+        if self.page in self.crashed_pages and not self.page.is_closed():
+            await self._open_again()
         if self.page.is_closed():
             pages: list[Page] = self.list_pages()
             self._take(pages[-1] if pages else await self.context.new_page())
@@ -654,7 +689,7 @@ class PageReader:
 
         except TimeoutError as error:
             # confirm() can open between the lines of a page and its picture.
-            if self.dialog:
+            if self.dialog or page in self.crashed_pages:
                 return await self.read()
 
             raise PlaywrightError('The tab does not answer, it has crashed') from error

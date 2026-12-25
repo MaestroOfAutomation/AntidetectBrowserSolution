@@ -1002,6 +1002,14 @@ class Agent:
             await self._check_limits()
             await self.check_exit()
             view, picture = await self.reader.read()
+            if self.reader.is_opened_again:
+                self.reader.is_opened_again = False
+                self.add_entry(
+                    RunEntry(
+                        kind=EntryKind.NOTE,
+                        text='The tab has crashed, its page was opened again in a new one',
+                    ),
+                )
             if not self.actions.is_open_address(view.url):
                 raise ActionError(f'{self.book.hide(view.url)} is not open to tasks')
 
