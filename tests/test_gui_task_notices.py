@@ -315,6 +315,18 @@ async def test_words_say_what_run_waits_for(state: GuiState, changes: dict, word
         assert run_words.describe(waiting)[0] == 'Waiting'
 
 
+async def test_run_waits_for_answers_of_others(state: GuiState):
+    """Мест хватает, но слишком много браузеров уже ждут человека: новый прогон говорит, что дело за ответами."""
+    asking = make_run(state, 1, status=RunStatus.ASKING, browser='abs 160')
+    state.ai.queue.join(run=asking, limit=1, is_continued=False).has_begun = True
+    waiting = make_run(state, 2, profile_id='p2')
+    job = asyncio.create_task(state.ai.queue.join(run=waiting, limit=1, is_continued=False).acquire())
+    state.ai.queue.max_open_count = 1
+    await asyncio.sleep(0)
+    assert RunWords(state.ai).generate_text(waiting) == 'Waits until you answer other runs'
+    job.cancel()
+
+
 async def test_check_that_waits_is_not_done(state: GuiState):
     """Дело сделано, а проверка ждёт денег: прогон среди ждущих, в счёт готовых он не входит."""
     runs = [make_run(state, 1, status=RunStatus.DONE), make_run(state, 2, status=RunStatus.DONE, verdict=Verdict.SUCCESS)]

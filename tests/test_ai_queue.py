@@ -107,6 +107,7 @@ async def test_unanswered_runs_do_not_fill_memory(places: Places, browser: str, 
             slot.release()
         begun += names
     assert len(begun) == count
+    assert places.queue.needs_answers() is (count < 50)
     places.jobs.append(asyncio.create_task(places.work(slots[0])))
     assert await places.find_begun() == ['a0']
     slots[0].leave()

@@ -96,6 +96,26 @@ class RunQueue:
 
         return None
 
+    def needs_answers(self) -> bool:
+        """
+        Check if new runs have free places and wait only for the answers of a person.
+        """
+        limit: int = max(
+            (slot.limit for slot in self.slots if slot.is_waiting or slot.is_held),
+            default=0,
+        )
+        held_count: int = sum(slot.is_held for slot in self.slots)
+        # A browser that waits for an answer takes about 0.7 GB of memory.
+        asking_count: int = sum(
+            slot.has_begun and not slot.is_held and bool(slot.run.browser)
+            for slot in self.slots
+        )
+
+        return held_count < limit and held_count + asking_count >= max(
+            self.max_open_count,
+            limit,
+        )
+
     def _find_next(self) -> RunSlot | None:
         """
         Return the run that gets a free place, one that has begun goes first.
@@ -107,17 +127,10 @@ class RunQueue:
         ]
         working: list[RunSlot] = [slot for slot in self.slots if slot.is_held]
         limits: list[int] = [slot.limit for slot in (*waiting, *working)]
-        max_working_count: int = max(limits, default=0)
-        if len(working) >= max_working_count:
+        if len(working) >= max(limits, default=0):
             return None
 
-        # A browser that waits for an answer of the person takes 300 to 600 MB of memory.
-        open_count: int = sum(
-            slot.is_held or bool(slot.has_begun and slot.run.browser)
-            for slot in self.slots
-        )
-        can_begin: bool = open_count < max(self.max_open_count, max_working_count)
-
+        can_begin: bool = not self.needs_answers()
         count_by_batch: Counter[str] = Counter(
             slot.run.batch_id
             for slot in working

@@ -48,6 +48,9 @@ class RunWords:
             return ''
 
         blocking_run: AiRun | None = self.service.find_blocking_run(run)
+        if not blocking_run and self.service.queue.needs_answers():
+            return 'Waits until you answer other runs'
+
         if not blocking_run:
             return 'Waits for its turn'
 
