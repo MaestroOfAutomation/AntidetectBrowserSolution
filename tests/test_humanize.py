@@ -7,9 +7,12 @@ from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 from patchright._impl._driver import compute_driver_executable
-from patchright._impl._errors import Error as PlaywrightError
+from patchright._impl._errors import (
+    Error as PlaywrightError,
+    TimeoutError as PlaywrightTimeoutError,
+)
 
-from antidetect.humanize import HumanizeOptions, PageHost, PageHumanizer, _to_impl_params
+from antidetect.humanize import HumanizeOptions, Humanizer, PageHost, PageHumanizer, _to_impl_params
 from antidetect.keyboard import ProfileKeyboard
 from antidetect.library import LibraryLaunch
 from antidetect.mouse import PageSide, ProfileMouse
@@ -154,6 +157,38 @@ async def test_press_waits_for_next_page(name: str, params: dict, is_waited: boo
     if is_waited:
         assert calls.index('context.new_cdp_session') < calls.index('pressed')
         assert calls.index('pressed') < calls.index('context.new_cdp_session().send')
+
+
+@pytest.mark.parametrize(('error', 'expected'), [
+    (
+        PlaywrightTimeoutError('Locator.evaluate: Timeout 9ms exceeded.\nCall log:\n  - waiting for locator("#buy")'),
+        'Locator.click: Timeout 9ms exceeded.\nCall log:\n  - waiting for locator("#buy")',
+    ),
+    (None, 'Locator.click: Timeout 1000ms exceeded: #buy: <div> intercepts pointer events'),
+])
+async def test_error_names_call_and_locator(error: PlaywrightError | None, expected: str):
+    """
+    Скрипт звал click, а ошибка говорила про Locator.evaluate, или не говорила, какую из кнопок закрыл <div>.
+    """
+    myuri = pytest.importorskip('myuri')
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.actions.click = Mock(side_effect=error or myuri.Missed('<div> intercepts pointer events'))
+    events.link._selector = '#buy'
+    flow = Humanizer._locator_flow(humanizer, SimpleNamespace(_impl_obj=events.link), 'click', {'timeout': 1000.0})
+    with pytest.raises(PlaywrightTimeoutError) as raised:
+        await humanizer.run(owner=None, flow=flow)
+    assert str(raised.value) == expected
+
+
+async def test_stuck_checkbox_is_playwright_error():
+    """Флажок не переключился: скрипт с `except Error` падал, ошибка была RuntimeError, без humanize это Error."""
+    events = AsyncMock(_parent=None)
+    events.box.is_checked.return_value = False
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.actions.click = lambda *_, **__: (yield events.pressed())
+    with pytest.raises(PlaywrightError, match='did not change its state'):
+        await humanizer.run(None, humanizer.pointer_flow(events.box, 'check', {}, 1000.0, AsyncMock()))
 
 
 def make_plan(top: float, is_in_view: bool = False) -> dict:

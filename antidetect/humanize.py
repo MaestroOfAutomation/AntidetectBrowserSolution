@@ -31,10 +31,12 @@ from patchright._impl._api_structures import FloatRect
 from patchright._impl._errors import (
     Error as PlaywrightError,
     TimeoutError as PlaywrightTimeoutError,
+    rewrite_error,
 )
 from pydantic import JsonValue
 
 from antidetect.constants import (
+    API_NAME_PATTERN,
     FOCUS_CHECK_TIMEOUT_S,
     HUMANIZE_CHANNELS,
     HUMANIZE_EDGE_JS,
@@ -733,6 +735,19 @@ class PageHumanizer:
         finally:
             self.host.timeout = previous
 
+    @staticmethod
+    def _named(name: str, flow: Flow) -> Flow:
+        """
+        Run the flow of a method, its errors start with the name that the script has called.
+        """
+        try:
+            return (yield from flow)
+
+        except PlaywrightError as error:
+            # 'Locator.evaluate: Timeout 1000ms exceeded.' of a step inside a click.
+            reason: str = API_NAME_PATTERN.sub('', error.message)
+            raise rewrite_error(error, f'Locator.{name}: {reason}') from None
+
     def _reach(self, target: Any, name: str, params: dict[str, Any], timeout: float) -> Flow:
         """
         Click, double-click or, for hover, move onto an element; a miss raises Playwright's timeout.
@@ -768,7 +783,7 @@ class PageHumanizer:
 
         except Missed as missed:
             raise PlaywrightTimeoutError(
-                f'Timeout {timeout:g}ms exceeded: {name}: {missed}',
+                f'Timeout {timeout:g}ms exceeded: {target._selector}: {missed}',
             ) from None
 
     def pointer_flow(
@@ -798,7 +813,9 @@ class PageHumanizer:
         if can_leave:
             yield self.host.wait_for_leave()
         if is_checkbox and (yield target.is_checked(timeout=timeout)) != wanted:
-            raise RuntimeError(f'Clicking the checkbox did not change its state ({name})')
+            raise PlaywrightError(
+                f'Clicking the checkbox did not change its state: {target._selector}',
+            )
 
         return None
 
@@ -1107,7 +1124,7 @@ class Humanizer:
 
             flow = humanizer.keys_flow(target, kind, text, params, timeout, call_original)
 
-        return humanizer._timed(timeout, flow)
+        return humanizer._timed(timeout, humanizer._named(name, flow))
 
 
 def _to_impl_params(params: dict[str, Any]) -> dict[str, Any]:
