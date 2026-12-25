@@ -1,6 +1,6 @@
 import pytest
 
-from antidetect.proxy import ProxyFormatError, ProxyParser
+from antidetect.proxy import ProxyFormatError, ProxyListError, ProxyParser
 
 
 @pytest.mark.parametrize(
@@ -46,8 +46,59 @@ def test_parse_known_forms(text: str, url: str):
 
 
 @pytest.mark.parametrize(
+    ('text', 'url'),
+    [
+        ('1.2.3.4\t8080\tuser\tpass', 'http://user:pass@1.2.3.4:8080'),
+        ('1.2.3.4:8080\tuser\tpass', 'http://user:pass@1.2.3.4:8080'),
+        ('1.2.3.4 8080 user pass', 'http://user:pass@1.2.3.4:8080'),
+        ('1.2.3.4:8080 user:pass', 'http://user:pass@1.2.3.4:8080'),
+        ('1.2.3.4:8080 user:1234', 'http://user:1234@1.2.3.4:8080'),
+        ('1.2.3.4;8080;user;pass', 'http://user:pass@1.2.3.4:8080'),
+        ('"1.2.3.4","8080","user","pass"', 'http://user:pass@1.2.3.4:8080'),
+        ('1.2.3.4\t1080\tuser\tpass\tSOCKS5', 'socks5://user:pass@1.2.3.4:1080'),
+        ('socks5 1.2.3.4:1080', 'socks5://1.2.3.4:1080'),
+        ('socks5://1.2.3.4:1080\tuser\tpass', 'socks5://user:pass@1.2.3.4:1080'),
+        ('1.2.3.4\t8080\t\t', 'http://1.2.3.4:8080'),
+        ('1.2.3.4\t8080\tbob@mail.example\tpass', 'http://bob%40mail.example:pass@1.2.3.4:8080'),
+        ('"http://user:pass@1.2.3.4:8080",', 'http://user:pass@1.2.3.4:8080'),
+        ('\ufeff1.2.3.4:8080:user:pass\u200b', 'http://user:pass@1.2.3.4:8080'),
+        # Пробел, «;» и «,» внутри пароля остаются его частью.
+        ('1.2.3.4:8080:user:pa ss', 'http://user:pa%20ss@1.2.3.4:8080'),
+        ('user:pa ss@1.2.3.4:8080', 'http://user:pa%20ss@1.2.3.4:8080'),
+        ('http://user:pa ss@1.2.3.4:8080', 'http://user:pa%20ss@1.2.3.4:8080'),
+        ('user:pa;s,s@1.2.3.4:8080', 'http://user:pa%3Bs%2Cs@1.2.3.4:8080'),
+    ],
+)
+def test_parse_copied_from_table(text: str, url: str):
+    """Строка из таблицы, CSV, списка Python и мессенджера читается, как если бы её набрали руками."""
+    assert ProxyParser().parse(text).url == url
+
+
+@pytest.mark.parametrize(
     'text',
     [
+        'user:pass@1.2.3.4:8080 user:pass@1.2.3.5:8080',
+        '1.2.3.4:8080:user:pass 1.2.3.5:8080:user:pass',
+        '1.2.3.4:8080, 1.2.3.5:8080',
+        'http://user:pass@1.2.3.4:8080\nhttp://user:pass@1.2.3.5:8080/',
+    ],
+)
+def test_several_proxies_are_not_one(text: str):
+    """Однострочное поле склеивает вставленные строки пробелом: это список, а не прокси с длинным паролем."""
+    with pytest.raises(ProxyListError):
+        ProxyParser().parse_line(text)
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        '"1.2.3.4:8080',
+        '1. 1.2.3.4:8080:user:pass',
+        '- 1.2.3.4:8080',
+        'DE 1.2.3.4:8080:user:pass',
+        '1.2.3.4:8080:user:pass\tGermany',
+        '1.2.3.4\t8080\tuser\tpass\tGermany',
+        'ssh://user:pass@1.2.3.4:22',
         'not a proxy',
         '[2001:db8::1]',
         'ftp://1.2.3.4:21',
@@ -197,11 +248,12 @@ def test_password_like_range_stays_password():
     assert (proxy.host, proxy.port, proxy.password, proxy.last_port) == ('proxy.example', 8080, '100-200', None)
 
 
+@pytest.mark.parametrize('address', ['proxy.example:8080:bob:secret', 'proxy.example\t8080\tbob\tsecret'])
 @pytest.mark.parametrize('separator', [' ', '|', ' | ', ';', '\t', '['])
-def test_parse_line_with_rotation_link(separator: str):
+def test_parse_line_with_rotation_link(address: str, separator: str):
     """Ссылка смены IP после прокси отделяется в любой записи продавцов."""
     link = 'https://modem.example/change?key=a:b@c'
-    line = f'proxy.example:8080:bob:secret{separator}{link}' + (']' if separator == '[' else '')
+    line = f'{address}{separator}{link}' + (']' if separator == '[' else '')
     pasted = ProxyParser().parse_line(line)
     assert pasted.proxy.url == 'http://bob:secret@proxy.example:8080'
     assert pasted.rotate_url == link

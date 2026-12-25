@@ -35,7 +35,7 @@ from antidetect.gui.widgets import (
     TagsField,
     Toast,
 )
-from antidetect.proxy import ProxyFormatError
+from antidetect.proxy import ProxyFormatError, ProxyListError, ProxyPartError
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import (
     StickySessionError,
@@ -43,7 +43,13 @@ from antidetect.sticky import (
     StickyTemplateError,
 )
 from antidetect.store import ProxyNotFoundError, Store
-from antidetect.structures import Profile, Proxy, ProxyCheck, ProxyEntry
+from antidetect.structures import (
+    PastedProxy,
+    Profile,
+    Proxy,
+    ProxyCheck,
+    ProxyEntry,
+)
 
 
 class ProxyActions:
@@ -660,14 +666,22 @@ class ProxyField:
             return True
 
         try:
-            proxy: Proxy = self.store.parser.parse(self.typed_text)
+            pasted: PastedProxy = self.store.parser.parse_line(self.typed_text)
+
+        except ProxyListError:
+            self.paste_input.error = PROXY_LIST_ERROR
+            return False
+
+        except ProxyPartError as error:
+            self.paste_input.error = f'{error}.'
+            return False
 
         except ProxyFormatError:
             self.paste_input.error = PROXY_FORMAT_ERROR
             return False
 
         known_ids: set[str] = set(self.store.proxy_by_id)
-        entry: ProxyEntry = self.store.add_proxies(proxies=[proxy], tags=[])[0]
+        entry: ProxyEntry = self.store.add_pasted(pasted=[pasted], tags=[])[0]
         self.paste_input.error = None
         self.paste_input.set_value('')
         self.form.proxy_id = entry.proxy_id

@@ -363,7 +363,17 @@ SAVED_PORT_RANGE_PATTERN = r'(.+:\d+)-(\d+)'
 DELETED_PROXY_URL = 'http://deleted.invalid:1'
 BROKEN_PROXY_URL = 'http://not-a-proxy.invalid:1'
 # '1.2.3.4:80:user:pass https://a.example/change', '1.2.3.4:80:user:pass[https://a.example/change]'.
-ROTATE_LINK_PATTERN = r'(\S+?)[\s|\[,;:]+(https?://[^\s\]]+)\]?'
+# An address without a path is another proxy: '1.2.3.4:80 http://1.2.3.5:80'.
+ROTATE_LINK_PATTERN = r'(.+?)[\s|\[,;:]+(https?://[^\s\]/?]+[/?][^\s\]]+)\]?'
+# A spreadsheet copies cells with tabs, its CSV has ';' or ',': '1.2.3.4\t80\tuser\tpass'.
+PROXY_CELL_PATTERN = r'[\s;,|]+'
+PROXY_HOST_PATTERN = r'[\w.-]+'
+# A list in Python or JSON: '"http://1.2.3.4:80",'.
+QUOTED_PROXY_PATTERN = r'(["\'])(.+)\1,?'
+# Notepad starts a file with U+FEFF, messengers put the others into a copied text.
+INVISIBLE_SIGNS: dict[int, None] = dict.fromkeys(
+    map(ord, '\ufeff\u200b\u200c\u200d\u200e\u200f\u2060'),
+)
 PLAIN_LOGIN_PATTERN = r'(?:\w+://)?[\w.-]*'
 # urlsplit ends the address of 'http://bob:pa#ss@1.2.3.4:80' at the '#'.
 LOGIN_SIGN_CODES: dict[int, str] = str.maketrans({
