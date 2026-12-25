@@ -16,11 +16,11 @@ The browser comes from the app: skip `playwright install`. The scripts in `libra
 
 | Task | File | Command |
 |---|---|---|
+| Create a profile once, use it again on every run | [keep_profile.py](python/keep_profile.py) | `python examples/python/keep_profile.py` |
 | Connect with Playwright, Python | [connect_playwright.py](python/connect_playwright.py) | `python examples/python/connect_playwright.py` |
 | Connect with Playwright, Node | [connect_playwright.mjs](node/connect_playwright.mjs) | `node examples/node/connect_playwright.mjs` |
 | Connect with Puppeteer | [connect_puppeteer.mjs](node/connect_puppeteer.mjs) | `node examples/node/connect_puppeteer.mjs` |
 | Start and stop a profile with curl | [start_stop.sh](bash/start_stop.sh) | `bash examples/bash/start_stop.sh` |
-| Create a profile once, use it again on every run | [keep_profile.py](python/keep_profile.py) | `python examples/python/keep_profile.py` |
 | Create, list, copy and delete profiles with curl | [profiles.sh](bash/profiles.sh) | `bash examples/bash/profiles.sh` |
 | One job in many profiles, three browsers at a time | [many_profiles.py](python/many_profiles.py) | `python examples/python/many_profiles.py` |
 | The same in Node | [many_profiles.mjs](node/many_profiles.mjs) | `node examples/node/many_profiles.mjs` |
@@ -38,8 +38,9 @@ The browser comes from the app: skip `playwright install`. The scripts in `libra
 | Python library: many profiles at once, async | [many_profiles.py](library/many_profiles.py) | `python examples/library/many_profiles.py` |
 | Python library: make, find, copy, reset, delete | [manage_profiles.py](library/manage_profiles.py) | `python examples/library/manage_profiles.py` |
 
-- `connect_*` and `start_stop.sh` open the profile `shop-1`. Make it in the app or run `keep_profile.py`
-  first.
+- Most scripts open the profile `shop-1`. Make it in the app or run `keep_profile.py` first.
+- `profiles.sh`, `retry_proxy.*` and `manage_profiles.py` make their own profiles, `demo-1` and others,
+  behind a proxy that does not work. Put your proxy there, or delete the profiles after a look.
 - `headless=true` is for profiles on `abs`, on Linux for Google Chrome and Chromium too. On macOS and
   Windows sites can notice that those two have no window: take it out of the address there.
   `headless=virtual` opens a window that nobody sees, on a Linux server.

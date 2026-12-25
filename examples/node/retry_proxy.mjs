@@ -23,7 +23,7 @@ async function openProfile() {
     await sleep(pause);
     try {
       return await puppeteer.connect({
-        browserWSEndpoint: `ws://${host}/cdp/shop-1?start=true&headless=true&stop=true`,
+        browserWSEndpoint: `ws://${host}/cdp/demo-1?start=true&headless=true&stop=true`,
         headers,
         defaultViewport: null, // the window size of the profile
       });
@@ -36,9 +36,9 @@ async function openProfile() {
   throw new Error('The proxy does not work');
 }
 
-const profile = await call('PUT', '/api/profiles/shop-1', { proxy });
+const profile = await call('PUT', '/api/profiles/demo-1', { proxy });
 // An open browser keeps its old proxy.
-if (profile.needs_restart) await call('POST', '/api/profiles/shop-1/stop');
+if (profile.needs_restart) await call('POST', '/api/profiles/demo-1/stop');
 
 const browser = await openProfile();
 const page = await browser.newPage();

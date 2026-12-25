@@ -11,11 +11,11 @@ call() {
 }
 
 # PUT creates a profile or changes the given fields of an old one, so the script can run again.
-call -X PUT "$API/profiles/shop-1" -d '{"tags": ["shop"], "proxy": "socks5://user:pass@203.0.113.10:1080"}'
-call -X PUT "$API/profiles/shop-2" -d '{"tags": ["shop"], "proxy": "203.0.113.11:8080:user:pass"}'
-call "$API/profiles?tag=shop"
+call -X PUT "$API/profiles/demo-1" -d '{"tags": ["demo"], "proxy": "socks5://user:pass@203.0.113.10:1080"}'
+call -X PUT "$API/profiles/demo-2" -d '{"tags": ["demo"], "proxy": "203.0.113.11:8080:user:pass"}'
+call "$API/profiles?tag=demo"
 call "$API/proxies"
 
-# The copy has the settings of shop-1, its own fingerprint and no cookies.
-call -X POST "$API/profiles/shop-1/clone" -d '{"name": "shop-3"}'
-call -X DELETE "$API/profiles/shop-3"
+# The copy has the settings of demo-1, its own fingerprint and no cookies.
+call -X POST "$API/profiles/demo-1/clone" -d '{"name": "demo-copy"}'
+call -X DELETE "$API/profiles/demo-copy"
