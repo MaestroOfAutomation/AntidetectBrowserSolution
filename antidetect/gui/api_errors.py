@@ -217,7 +217,7 @@ class ApiRoute(APIRoute):
         try:
             body: JsonValue = await request.json()
 
-        except ValueError:
+        except (RecursionError, ValueError):
             return
 
         if not isinstance(body, dict):

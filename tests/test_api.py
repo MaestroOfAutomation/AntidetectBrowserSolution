@@ -506,6 +506,13 @@ def test_start_takes_parameters_of_body(client, manager, monkeypatch, address: s
     assert start.await_args.kwargs['headless'] == headless
 
 
+@pytest.mark.parametrize('content', [b'', b'{', b'\xff', b'[' * 200_000])
+def test_odd_body_of_path_without_one_ignored(client, content: bytes):
+    """Путь, который тела не ждёт, не падает на любом: ни на обрывке, ни на скобках без конца."""
+    client.put('/api/profiles/shop-1')
+    assert client.post('/api/profiles/shop-1/stop', content=content).status_code == 200
+
+
 def test_lists_saved_as_window_saves_them(client):
     """Пробелы вокруг меток и адресов, пустые строки и повторы не сохраняются: по ' shop' ничего не найти."""
     given = {'tags': [' shop', 'shop', ''], 'start_urls': ['https://a.example ', '  ']}
