@@ -1637,6 +1637,28 @@ async def test_runs_of_one_start_are_seen_together(state: GuiState):
         await user.should_see('1 success · 1 failed · 1 stopped · Just now')
 
 
+async def test_run_in_check_is_no_failure(state: GuiState):
+    """Один прогон кончился, ИИ ещё проверяет второй: повторять нечего, «Stop all» на месте."""
+    connect(state)
+    first_run = save_run(state, status=RunStatus.DONE, batch_id='b1', verdict=Verdict.SUCCESS)
+    second_run = save_run(state, status=RunStatus.DONE, batch_id='b1', task_id=first_run.task_id)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task(first_run.task_id)
+        assert (page.stop_button.visible, page.repeat_button.visible) == (True, False)
+        with user:
+            page._open_run(second_run.run_id)
+        assert page.stop_button.visible
+        second_run.verdict = Verdict.UNCLEAR
+        with user:
+            page._show_run()
+            assert not page.stop_button.visible
+            page.open_task(first_run.task_id)
+        assert (page.stop_button.visible, page.repeat_button.visible) == (False, True)
+
+
 async def test_runs_of_start_keep_order_on_slow_clock(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Часы стоят на месте, как в Windows: прогоны одного запуска идут в своём порядке и после перезапуска."""
     connect(state)

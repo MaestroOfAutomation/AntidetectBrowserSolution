@@ -1,5 +1,6 @@
 from collections import Counter
 
+from antidetect.ai.constants import ACTIVE_STATUSES
 from antidetect.ai.pause_book import SourcePause
 from antidetect.ai.service import AiService
 from antidetect.ai.structures import AiRun, AiTask, EntryKind, RunStatus
@@ -22,6 +23,15 @@ class RunWords:
 
     def __init__(self, service: AiService):
         self.service: AiService = service
+
+    @staticmethod
+    def is_working(run: AiRun) -> bool:
+        """
+        Check if a run has no outcome yet, the check of its result belongs to the work.
+        """
+        is_in_check: bool = run.status is RunStatus.DONE and not run.verdict
+
+        return run.status in ACTIVE_STATUSES or is_in_check
 
     def generate_wait(self, run: AiRun) -> str:
         """

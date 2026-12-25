@@ -5,7 +5,6 @@ from time import time
 from nicegui import ui
 from nicegui.events import ValueChangeEventArguments
 
-from antidetect.ai.constants import ACTIVE_STATUSES
 from antidetect.ai.forecast import RunForecast
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import AiRun, AiTask, Verdict
@@ -370,7 +369,7 @@ class TasksPage:
         return [
             run
             for run in self._list_batch()
-            if run.status not in ACTIVE_STATUSES
+            if not self.words.is_working(run)
             and run.verdict is not Verdict.SUCCESS
         ]
 
@@ -458,7 +457,7 @@ class TasksPage:
             parallel=self.service.task_by_id[self.task_id].parallel,
         )
         self._show_status(text=summary, look='muted')
-        is_active: bool = any(run.status in ACTIVE_STATUSES for run in runs)
+        is_active: bool = any(map(self.words.is_working, runs))
         self.stop_button.set_visibility(is_active)
         unsuccessful_count: int = len(self._list_unsuccessful())
         self.repeat_button.set_visibility(
@@ -481,7 +480,7 @@ class TasksPage:
             text=self._describe_run(run),
             look=self.words.describe(run)[1],
         )
-        self.stop_button.set_visibility(run.status in ACTIVE_STATUSES)
+        self.stop_button.set_visibility(self.words.is_working(run))
 
     def refresh_tab(self):
         """
