@@ -15,6 +15,7 @@ from aiohappyeyeballs import AddrInfoType, start_connection
 from loguru import logger
 
 from antidetect.constants import (
+    CHECK_PROXY,
     HTTPS_PORT,
     REROUTE_S_BY_HOST,
     SOCKS_ADDRESS_DOMAIN,
@@ -740,7 +741,11 @@ class SocksRelay:
             RelayError,
             asyncio.IncompleteReadError,
         ) as error:
-            logger.warning(
+            # The copy of a profile check has a dead proxy on purpose, Chrome still asks through it
+            # for 'www.google.com:443' and 'accounts.google.com:443' at each start.
+            level: str = 'DEBUG' if self.upstream == CHECK_PROXY else 'WARNING'
+            logger.log(
+                level,
                 'Relay failed to reach a host',
                 host=host,
                 port=port,

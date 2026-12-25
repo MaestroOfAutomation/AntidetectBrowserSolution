@@ -11,8 +11,9 @@ from ipaddress import ip_address
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from loguru import logger
 
-from antidetect.constants import STUN_SERVERS
+from antidetect.constants import CHECK_PROXY, SOCKS_REPLY_FAILURE, STUN_SERVERS
 from antidetect.relay import KEEP_ALIVE_OPTION, SocksRelay, TunnelQueue
 from antidetect.structures import Proxy
 from tests.conftest import start_echo_server, start_fake_http_proxy, start_fake_socks5, start_server
@@ -146,6 +147,24 @@ async def test_quiet_tunnel_is_kept_alive(proxy_host: str):
 def test_quiet_tunnel_on_loop_of_app(proxy_host: str):
     """То же на цикле событий, с которым живёт окно."""
     uvloop.run(check_keep_alive(proxy_host))
+
+
+@pytest.mark.parametrize(('upstream', 'level'), [
+    (CHECK_PROXY, 'DEBUG'),
+    (Proxy(scheme='http', host='127.0.0.1', port=1, username='bob', password='pw'), 'WARNING'),
+])
+async def test_closed_proxy_of_check_is_no_warning(upstream: Proxy, level: str):
+    """Копия для «Check» и cookies нарочно без сети: удачный экспорт печатал пять предупреждений о прокси."""
+    levels: list[str] = []
+    logger.enable('antidetect')
+    sink_id = logger.add(lambda message: levels.append(message.record['level'].name), level='DEBUG')
+    relay = SocksRelay(upstream)
+    _, writer, status = await connect_through_relay(await relay.start(), 'example.com', 443)
+    logger.remove(sink_id)
+    logger.disable('antidetect')
+    assert (status, levels) == (SOCKS_REPLY_FAILURE, [level])
+    writer.close()
+    await relay.stop()
 
 
 async def test_relay_closes_upstream_after_refusal():
