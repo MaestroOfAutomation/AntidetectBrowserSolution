@@ -630,6 +630,24 @@ async def test_date_field_names_its_form(kind: str, text: str, typed: str | None
     assert field.given == ([typed] if typed else [])
 
 
+async def test_list_filled_by_choice_before_it():
+    """Страна и её провинция выбраны одним ответом: провинция ищется в списке, который заполнила страна."""
+    chosen: list[int] = []
+    regions = PageElement(1, 'e1', 'combobox', 'Region', 'Ohio', '', (), ('Ohio', 'Texas'), (0.0, 0.0, 9.0, 9.0))
+    reader = StubReader([HOME_VIEW])
+    actions = make_actions(reader)
+
+    async def select_option(index: int, timeout: float):
+        chosen.append(index)
+
+    field = SimpleNamespace(select_option=select_option)
+    actions._locate = lambda **_: asyncio.sleep(0, result=field)
+    reader.elements = [regions._replace(options=('Alberta', 'Ontario', 'Ohio Falls'))]
+    view = PageView(url='https://shop.example/', text='', elements=[regions])
+    await actions.run(action=AgentAction(do='select', on=1, text='Ontario'), view=view)
+    assert chosen == [1]
+
+
 async def test_site_window_during_question():
     """Сайт показал alert, пока человек отвечает: прогон ждёт его слов, а не идёт дальше с невыполненным действием."""
     reader = StubReader([HOME_VIEW])

@@ -1113,8 +1113,13 @@ class ActionRunner:
             await self._select_drawn(page=page, action=action, view=view)
             return 'ok'
 
+        # The choice of a country fills the list of its states after the model has read the page.
+        shown: PageElement = next(
+            (other for other in self.reader.elements if other.ref == element.ref),
+            element,
+        )
         index: int | None = self._find_option(
-            options=element.options,
+            options=shown.options or element.options,
             text=action.text,
         )
         if index is None:
