@@ -45,6 +45,7 @@ from antidetect.constants import (
     CDP_INPUT_METHODS,
     CDP_MISSING_NAME_HINT,
     CDP_MISSING_NAME_PATTERN,
+    CDP_NO_SCREENSHOT_TEXT,
     CDP_PAGE_WORLD,
     CDP_PAINT_LIMIT_S,
     CDP_REFUSED_METHODS,
@@ -177,6 +178,7 @@ class CdpFilter:
             'Console.enable': self._enable_console,
             'Fetch.failRequest': self._fail_request,
             'Page.addScriptToEvaluateOnNewDocument': self._add_script,
+            'Page.captureScreenshot': self._capture_screenshot,
             'Page.createIsolatedWorld': self._create_world,
             'Page.handleJavaScriptDialog': self._answer_dialog,
             'Page.setLifecycleEventsEnabled': self._enable_lifecycle,
@@ -784,6 +786,51 @@ class CdpFilter:
             ),
             on_answer=partial(self._run_waiting_script, session, message),
         )
+
+    def _capture_screenshot(
+        self,
+        session: CdpSession,
+        message: CdpMessage,
+        attempts: int = 5,
+    ):
+        """
+        Take a screenshot, again when Chrome has not drawn the new page yet.
+        """
+        # With 'CDPScreenshotNewSurface' of Playwright Chrome 159 answers 'Unable to capture
+        # screenshot' in one of four tabs that have just loaded. Playwright waits for two frames of
+        # the page first, Puppeteer does not.
+        self._request(
+            session=session,
+            method=message['method'],
+            params=message['params'],
+            on_answer=partial(
+                self._receive_screenshot,
+                session,
+                message,
+                attempts,
+            ),
+        )
+
+    def _receive_screenshot(
+        self,
+        session: CdpSession,
+        message: CdpMessage,
+        attempts: int,
+        answer: CdpMessage,
+    ):
+        """
+        Give the client a screenshot, ask Chrome again for a failed one.
+        """
+        error_text: str = answer.get('error', {}).get('message', '')
+        if error_text == CDP_NO_SCREENSHOT_TEXT and attempts > 1:
+            self._capture_screenshot(
+                session=session,
+                message=message,
+                attempts=attempts - 1,
+            )
+            return
+
+        self.send_to_client(json.dumps(answer | {'id': message['id']}))
 
     @staticmethod
     def _finish_attach(session: CdpSession, _: CdpMessage):
