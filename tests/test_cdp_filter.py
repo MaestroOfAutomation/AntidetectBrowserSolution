@@ -328,6 +328,15 @@ def test_events_of_client_renamed(chrome: FakeChrome, event_name: str, quote: st
     assert call == {'functionDeclaration': renamed, 'objectId': '1.5.1', 'arguments': [{'value': renamed}, {'value': 1}]}
 
 
+def test_covered_click_of_client_comes_in_order(chrome: FakeChrome):
+    """Обычный Playwright через порт останавливает нажатие, под которое выехала шторка: mousedown страница слышит и тут."""
+    source = (Path(compute_driver_executable()[1]).parent / BUNDLE).read_text(encoding='utf-8').replace('\\n', '\n')
+    chrome.send('Runtime.evaluate', {'expression': source, 'contextId': 5})
+    sent = chrome.list_sent('Runtime.evaluate')[0]['expression']
+    assert sent.count('if (event.type !== "pointerdown") event.preventDefault();') == 1
+    assert 'event.preventDefault();\n        event.stopPropagation();' not in sent
+
+
 def test_client_sends_no_named_event(chrome: FakeChrome):
     """Канарейка: скрипты установленного patchright уходят в страницу без событий с именем Playwright."""
     source = (Path(compute_driver_executable()[1]).parent / BUNDLE).read_text(encoding='utf-8')

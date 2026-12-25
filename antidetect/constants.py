@@ -2967,6 +2967,13 @@ CDP_DESCRIPTOR_BY_PERMISSION: dict[str, dict[str, str | bool]] = {
 # Playwright runs this part of its script before a screenshot: it sets caret-color in the style of
 # each input, and a MutationObserver of the page sees it.
 CDP_HIDE_CARET = 'if (hideCaret)'
+# Playwright stops a click that something has covered at the last moment, and a trial click. Chrome
+# sends no `mousedown` after a stopped `pointerdown`: the page heard `click` without a press.
+STOPPED_PRESS = 'event.preventDefault();\n        event.stopPropagation();'
+STOPPED_PRESS_IN_ORDER = (
+    'event.stopPropagation();\n'
+    '        if (event.type !== "pointerdown") event.preventDefault();'
+)
 # Playwright sends these events into the document around its actions, and a page hears the events of
 # every world: document.addEventListener('__playwright_mark_target__', event => event.target).
 CDP_CLIENT_EVENTS: tuple[str, ...] = (

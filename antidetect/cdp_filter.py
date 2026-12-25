@@ -53,6 +53,8 @@ from antidetect.constants import (
     CDP_TARGET_LIMIT_S,
     DIALOG_ANSWER_MAX_S,
     DIALOG_ANSWER_MIN_S,
+    STOPPED_PRESS,
+    STOPPED_PRESS_IN_ORDER,
 )
 
 CdpMessage = dict[str, Any]
@@ -651,6 +653,7 @@ class CdpFilter:
         Return a script of the client without its traces in the page.
         """
         source = source.replace(CDP_HIDE_CARET, 'if (false)')
+        source = source.replace(STOPPED_PRESS, STOPPED_PRESS_IN_ORDER)
         for event_name, hidden_name in self.hidden_name_by_event.items():
             source = source.replace(event_name, hidden_name)
 

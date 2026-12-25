@@ -311,6 +311,30 @@ def test_page_hears_no_event_of_driver(bundle_text: str):
     assert heard == ['listeners']
 
 
+def test_covered_click_comes_in_order(bundle_text: str):
+    """
+    В последний миг под мышь выехала шторка, и Playwright останавливает нажатие. После остановленного pointerdown Chrome
+    не шлёт mousedown: страница слышала click без нажатия, у человека так не бывает. Щелчок всё так же остановлен.
+    """
+    lines = cut_driver(bundle_text, 'let listener = (event) => {', 'const stop = () => {')
+    heard = run_node(f"""
+        const events = new Set(['pointerdown', 'mousedown', 'click']), result = {{}}, blockAllEvents = false;
+        const listen = eval('(function () {{ {lines} return listener; }})').call({{ window: {{}} }});
+        console.log(JSON.stringify([...events].map((type) => {{
+          const calls = [];
+          const event = {{ type, isTrusted: true, preventDefault: () => calls.push('default') }};
+          event.stopPropagation = event.stopImmediatePropagation = () => calls.push('stop');
+          listen(event);
+          return [type, ...calls];
+        }})));
+    """)
+    assert heard == [
+        ['pointerdown', 'stop', 'stop'],
+        ['mousedown', 'stop', 'default', 'stop'],
+        ['click', 'stop', 'default', 'stop'],
+    ]
+
+
 def test_driver_sends_no_named_event(bundle_text: str):
     """Канарейка: в тексте, который уходит в страницу, нет события с именем Playwright, и в новом patchright тоже."""
     pattern = r"""new CustomEvent\(\\?["']__playwright"""
