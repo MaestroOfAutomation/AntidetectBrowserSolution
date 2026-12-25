@@ -153,6 +153,8 @@ class AiService:
         self.version: int = 0
         self.max_start_delay_s: float = 4.0
         self.max_left_windows: int = 20
+        self.proxy_waits: int = 3
+        self.proxy_pause_s: float = 10.0
         self._load()
         manager.subscribe(self._hear_profile)
 
@@ -1199,9 +1201,9 @@ class AiService:
 
     async def _check_proxy(self, run: AiRun, session: BrowserSession):
         """
-        Raise when a proxy that was silent at the start of its browser is silent still.
+        Raise when the proxy of a run takes no connections.
         """
-        if not session.proxy_check or session.proxy_check.is_ok:
+        if not session.plan.proxy:
             return
 
         try:
@@ -1215,6 +1217,18 @@ class AiService:
             raise AiUnavailableError(
                 SILENT_PROXY_TEXT.format(name=run.profile_name, reason=error),
             ) from error
+
+    async def _wait_proxy(self, run: AiRun, session: BrowserSession):
+        """
+        Give a proxy that has gone silent in the middle of a run some time to come back.
+        """
+        for _ in range(self.proxy_waits):
+            with contextlib.suppress(AiUnavailableError):
+                await self._check_proxy(run=run, session=session)
+                return
+
+            await asyncio.sleep(self.proxy_pause_s)
+        await self._check_proxy(run=run, session=session)
 
     async def _check_exit(self, run: AiRun):
         """
@@ -1312,7 +1326,8 @@ class AiService:
                 slot=slot,
             )
             self._describe_browser(run=run, session=session)
-            await self._check_proxy(run=run, session=session)
+            if session.proxy_check and not session.proxy_check.is_ok:
+                await self._check_proxy(run=run, session=session)
             book: ValueBook = ValueBook(
                 run.text_by_name,
                 secret_names=run.secret_names,
@@ -1346,6 +1361,7 @@ class AiService:
                 run_folder=self.get_run_folder(run),
                 slot=slot,
                 check_exit=partial(self._check_exit, run),
+                wait_proxy=partial(self._wait_proxy, run=run, session=session),
                 on_change=partial(self._save_run, run),
             )
             self.agent_by_run_id[run.run_id] = agent

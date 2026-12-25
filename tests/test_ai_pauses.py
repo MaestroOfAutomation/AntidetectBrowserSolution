@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 from collections.abc import AsyncIterator, Callable
 from functools import partial
 from pathlib import Path
@@ -14,7 +15,7 @@ from antidetect.ai.model import ModelClient, ProviderError
 from antidetect.ai.pause_book import PauseBook, SourcePause
 from antidetect.ai.run_model import RunModel
 from antidetect.ai.run_queue import RunSlot
-from antidetect.ai.service import AiService
+from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import (
     AiRun,
     AiTask,
@@ -261,6 +262,19 @@ async def test_silent_proxy_costs_no_question(
         assert run.entries[-1].text == (
             'The proxy of ann 1 does not work: cannot connect to the proxy. Check it or give the profile another one.'
         )
+
+
+@pytest.mark.parametrize(('silent_count', 'is_ok'), [(2, True), (9, False)])
+async def test_proxy_silent_in_middle_of_run(stand: Stand, monkeypatch: pytest.MonkeyPatch, silent_count: int, is_ok: bool):
+    """Прокси замолчал посреди прогона: его ждут, и если он вернулся, прогон идёт дальше, а не кончается."""
+    error = GeoLookupError('cannot connect to the proxy', failure=ExitFailure.DOWN)
+    answers = [error] * silent_count + ['203.0.113.7']
+    monkeypatch.setattr(stand.service.manager.locator, 'get_exit_ip', AsyncMock(side_effect=answers))
+    stand.service.proxy_pause_s = 0.0
+    run = AiRun(task_id='t1', profile_id='p1', profile_name='ann 1', model='m')
+    session = SimpleNamespace(plan=SimpleNamespace(proxy='proxy'))
+    with contextlib.nullcontext() if is_ok else pytest.raises(AiUnavailableError, match='The proxy of ann 1 does not'):
+        await stand.service._wait_proxy(run=run, session=session)
 
 
 async def test_one_run_names_results(stand: Stand, monkeypatch: pytest.MonkeyPatch):

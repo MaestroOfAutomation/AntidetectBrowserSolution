@@ -22,6 +22,7 @@ from antidetect.ai.constants import (
     AGENT_PROMPT,
     ASK_NUMBER_PROMPT,
     ASKED_NAMES_TEXT,
+    ERROR_PAGE_URL,
     EXIT_ANSWERS,
     FIGURE_PATTERN,
     FOUND_EXAMPLE,
@@ -107,6 +108,7 @@ class Agent:
         run_folder: Path,
         slot: RunSlot,
         check_exit: Callable[[], Awaitable[None]],
+        wait_proxy: Callable[[], Awaitable[None]],
         on_change: Callable[[], None],
     ):
         self.run: AiRun = run
@@ -149,6 +151,7 @@ class Agent:
         self.run_folder: Path = run_folder
         self.slot: RunSlot = slot
         self.check_exit: Callable[[], Awaitable[None]] = check_exit
+        self.wait_proxy: Callable[[], Awaitable[None]] = wait_proxy
         self.last_seen: str = ''
         self.last_picture_name: str | None = None
         self.last_view: PageView | None = None
@@ -1013,6 +1016,8 @@ class Agent:
             if not self.actions.is_open_address(view.url):
                 raise ActionError(f'{self.book.hide(view.url)} is not open to tasks')
 
+            if view.url == ERROR_PAGE_URL:
+                await self.wait_proxy()
             self.last_view = view
             self.last_picture = picture
             host: str = SiteBook.determine_host(view.url)

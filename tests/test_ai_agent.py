@@ -195,6 +195,7 @@ def make_agent(
         run_folder=tmp_path / 'run',
         slot=queue.join(run=run, limit=1, is_continued=False),
         check_exit=AsyncMock(),
+        wait_proxy=AsyncMock(),
         on_change=lambda: None,
     )
 
@@ -647,6 +648,17 @@ async def test_list_filled_by_choice_before_it():
     view = PageView(url='https://shop.example/', text='', elements=[regions])
     await actions.run(action=AgentAction(do='select', on=1, text='Ontario'), view=view)
     assert chosen == [1]
+
+
+async def test_silent_proxy_ends_run_without_questions(tmp_path: Path, done_actions: list[AgentAction]):
+    """Прокси умер посреди прогона: вместо сайта страница ошибки, и модель за деньги о ней не спрашивают."""
+    model = StubModel([{'do': 'click', 'on': 1}, DONE])
+    error_view = make_view(('The page did not open.',), url=ERROR_PAGE_URL)
+    agent = make_agent(tmp_path, views=[HOME_VIEW, error_view], model=model)
+    agent.wait_proxy = AsyncMock(side_effect=RuntimeError('The proxy of ann does not work'))
+    with pytest.raises(RuntimeError, match='The proxy of ann does not work'):
+        await agent.work()
+    assert len(model.questions) == 1
 
 
 async def test_site_window_during_question():
