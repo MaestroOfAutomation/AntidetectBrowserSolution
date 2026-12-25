@@ -787,11 +787,16 @@ class StartPlan(StoredModel):
         """
         local_moment: datetime = moment.astimezone()
         clock_time: time = local_moment.time().replace(second=0, microsecond=0)
-        if local_moment.weekday() not in self.week_days:
+        week_day: int = local_moment.weekday()
+        is_after_midnight: bool = self.is_over_midnight and clock_time <= self.last_time
+        # The night of Friday ends on Saturday.
+        if is_after_midnight:
+            week_day = (week_day - 1) % 7
+        if week_day not in self.week_days:
             return False
 
         if self.is_over_midnight:
-            return clock_time >= self.first_time or clock_time <= self.last_time
+            return is_after_midnight or clock_time >= self.first_time
 
         return self.first_time <= clock_time <= self.last_time
 
@@ -830,8 +835,6 @@ class StartPlan(StoredModel):
         clock_times: list[time] = self.clock_times
         if self.interval_min:
             clock_times = [self.first_time]
-            if self.is_over_midnight:
-                clock_times.append(time())
             if self.is_open(after):
                 after += timedelta(minutes=self.interval_min)
                 delayed_at: datetime = after + max_delay * delay_share

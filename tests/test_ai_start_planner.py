@@ -82,7 +82,11 @@ def test_next_start(week_days: list[int], clock_times: list[time], days: int, cl
     (NOON, 30, (time(22), time(6)), EVERY_DAY, datetime(2027, 3, 9, 22)),
     (datetime(2027, 3, 9, 23, 50), 30, (time(22), time(6)), EVERY_DAY, datetime(2027, 3, 10, 0, 20)),
     (datetime(2027, 3, 9, 5, 50), 30, (time(22), time(6)), EVERY_DAY, datetime(2027, 3, 9, 22)),
-    (datetime(2027, 3, 9, 23, 50), 30, (time(22), time(6)), [1, 3], datetime(2027, 3, 11)),
+    # Отмечен вторник: ночь со вторника идёт до утра среды, а ночь с понедельника не его.
+    (datetime(2027, 3, 9, 23, 50), 30, (time(22), time(6)), [1, 3], datetime(2027, 3, 10, 0, 20)),
+    (datetime(2027, 3, 10, 5, 50), 30, (time(22), time(6)), [1, 3], datetime(2027, 3, 11, 22)),
+    (datetime(2027, 3, 9, 2), 30, (time(22), time(6)), [1, 3], datetime(2027, 3, 9, 22)),
+    (datetime(2027, 3, 8, 5), 30, (time(22), time(6)), [6], datetime(2027, 3, 8, 5, 30)),
 ])
 def test_next_start_after_interval(
     after: datetime,
