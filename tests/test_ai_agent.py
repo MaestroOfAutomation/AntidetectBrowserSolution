@@ -569,6 +569,22 @@ async def test_local_address_needs_a_yes(answer: str, is_open: bool):
     assert questions == ['192.168.1.1 is on this computer or in its network. Open it?']
 
 
+@pytest.mark.parametrize(('text', 'url'), [
+    ('/cart?step=2', 'https://shop.example/cart?step=2'),
+    ('?page=2', 'https://shop.example/list/?page=2'),
+    ('mail.example', 'https://mail.example'),
+    ('mail.example:8443/in', 'https://mail.example:8443/in'),
+    ('mail.example/?next=https://shop.example/', 'https://mail.example/?next=https://shop.example/'),
+])
+async def test_short_address_is_completed(text: str, url: str):
+    """Модель взяла адрес из ссылки страницы: «/cart» открывалось как сайт «cart» и спрашивало о домашней сети."""
+    field = StubField(url='https://shop.example/list/')
+    reader = StubReader([HOME_VIEW])
+    reader.get_page = lambda: asyncio.sleep(0, result=field)
+    await make_actions(reader).run(action=AgentAction(do='open', text=text), view=HOME_VIEW)
+    assert field.given == [url]
+
+
 async def test_site_window_during_question():
     """Сайт показал alert, пока человек отвечает: прогон ждёт его слов, а не идёт дальше с невыполненным действием."""
     reader = StubReader([HOME_VIEW])
@@ -606,7 +622,7 @@ async def test_file_of_the_computer_never_opens():
     reader = StubReader([HOME_VIEW])
     reader.get_page = lambda: asyncio.sleep(0, result=StubField(url='https://shop.example/'))
     actions = make_actions(reader)
-    for url in ('file:///etc/passwd', 'chrome://settings/', 'https://[shop].example/'):
+    for url in ('file:///etc/passwd', 'chrome://settings/', 'https://[shop].example/', 'javascript:alert(1)'):
         with pytest.raises(ActionError, match='not open to tasks'):
             await actions.run(action=AgentAction(do='open', text=url), view=HOME_VIEW)
 

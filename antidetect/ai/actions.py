@@ -7,7 +7,7 @@ from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from time import monotonic
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from patchright.async_api import (
     Dialog,
@@ -1375,6 +1375,19 @@ class ActionRunner:
             'browser waits for it'
         )
 
+    @staticmethod
+    def _generate_address(text: str, page_url: str) -> str:
+        """
+        Return a whole address: '/cart' on https://shop.example/ -> 'https://shop.example/cart'.
+        """
+        if text.startswith(('/', '?', '#')):
+            return urljoin(page_url, text)
+
+        # 'javascript:' and 'mailto:' lead to no site, 'shop.example:8080' has a port.
+        has_scheme: bool = bool(re.match(r'[a-z][a-z\d+.-]*:(?!\d)', text, re.IGNORECASE))
+
+        return text if has_scheme else f'https://{text}'
+
     async def _open(self, page: Page, action: AgentAction) -> str:
         """
         Open an address, one of this computer or its network only when the person agrees.
@@ -1386,8 +1399,11 @@ class ActionRunner:
         if self.guard.list_secrets(action.text) and not is_named:
             raise ActionError('only the task can put a secret value into an address')
 
-        text: str = self.book.fill(action.text)
-        url: str = text if '://' in text else f'https://{text}'
+        text: str = self.book.fill(action.text).strip()
+        if not text:
+            raise ActionError('there is no address to open')
+
+        url: str = self._generate_address(text=text, page_url=page.url)
         if not self._is_site(url):
             raise ActionError('this address is not open to tasks')
 
