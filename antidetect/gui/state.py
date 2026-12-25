@@ -272,6 +272,13 @@ class GuiState:
         download: asyncio.Task[None] | None = self.download_by_browser.get(
             browser,
         )
+        if download and download.cancelling():
+            # Trap: a stopped 'asyncio.to_thread()' unpacks ABS to its end, and then the browser is
+            # there.
+            await asyncio.wait([download])
+            await self.ensure_browser(browser)
+            return
+
         if not download:
             download = asyncio.create_task(self._download_browser(browser))
             self.download_by_browser[browser] = download

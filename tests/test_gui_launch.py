@@ -14,7 +14,7 @@ from nicegui.testing import UserInteraction, user_simulation
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
-from antidetect.browser import ChromeSetup
+from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import DISPLAY_ENVS, HEADLESS_ABS_WARNING
 from antidetect.geo import GeoLookupError
 from antidetect.gui.app import GuiServer, GuiShell
@@ -197,6 +197,35 @@ async def test_cancel_while_abs_downloads(state: GuiState, monkeypatch: pytest.M
     await starter.stop(profile.profile_id)
     assert not await start
     assert 'start' not in state.manager.calls
+
+
+async def test_download_after_stop_waits_for_unpacking(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Stop во время распаковки её не прерывает: новый запуск ждёт готовую ABS, а не получает ошибку «stopped»."""
+    unpacked = asyncio.Event()
+    installs: list[str] = []
+
+    async def install() -> None:
+        installs.append('abs')
+        try:
+            await unpacked.wait()
+
+        except asyncio.CancelledError:
+            await unpacked.wait()
+            raise
+
+    monkeypatch.setattr(state, 'install_latest_abs', install)
+    monkeypatch.setattr(state, 'is_download_needed', lambda browser: not unpacked.is_set())
+    first = asyncio.create_task(state.ensure_browser(BrowserKind.ABS))
+    await asyncio.sleep(0.01)
+    state.cancel_download(BrowserKind.ABS)
+    second = asyncio.create_task(state.ensure_browser(BrowserKind.ABS))
+    await asyncio.sleep(0.01)
+    assert not second.done()
+    unpacked.set()
+    await second
+    with pytest.raises(BrowserUnavailableError, match='was stopped'):
+        await first
+    assert installs == ['abs']
 
 
 @pytest.mark.parametrize(('is_stopped', 'calls'), [(False, ['stop', 'start']), (True, ['stop', 'stop'])])
