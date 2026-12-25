@@ -244,6 +244,17 @@ async def test_small_button_at_edge(button: list[float], position: str, is_rolle
     assert (abs(plan['deltaY']) >= 1.0) is is_rolled
 
 
+@pytest.mark.parametrize(('button', 'is_rolled'), [
+    ([300, 688.2, 80, 12], False),
+    # На целую точку дальше: это уже не округление, кнопка и правда уходит под край.
+    ([300, 689.2, 80, 12], True),
+])
+async def test_button_below_rounded_edge(button: list[float], is_rolled: bool):
+    """При масштабе 125 % Chrome округляет `innerHeight`: неподвижная кнопка внизу нажималась, но страница уезжала."""
+    plan = await measure_button(button)
+    assert (abs(plan['deltaY']) >= 1.0) is is_rolled
+
+
 async def test_link_of_sticky_bar():
     """Страницу прокрутили, меню прилипло к верху: ради ссылки в нём она уезжала к началу."""
     plan = await measure_button(

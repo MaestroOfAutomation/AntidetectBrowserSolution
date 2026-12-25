@@ -2165,16 +2165,20 @@ HUMANIZE_NEAREST_JS = (
 # Trap: a scroll plan of myuri keeps clicks 20 px away from the top and the bottom of the window and
 # 10 px from its sides. A link of 14 px at the top of a page has no place left for a click, and the
 # wheel does not move a button of a `position: fixed` or `sticky` bar away from the edge.
+# On a screen with a scale of 125 % a window is 683.2 px high and its `innerHeight` is 683: a button
+# at the bottom edge ends a part of a pixel below it.
 HUMANIZE_EDGE_JS = """(e, arg, measure) => {
   const plan = measure(e, arg);
   if (!plan) return null;
-  const {region, inView} = measure(e, {...arg, pad: 0, edge: 0});
+  const {region, box, inView} = measure(e, {...arg, pad: 0, edge: 0});
+  const hiddenHeight = region ? box.height - region.height : box.height;
+  const isShown = inView || (hiddenHeight > 0 && hiddenHeight < 1);
   const isPinned = node => ['fixed', 'sticky'].includes(getComputedStyle(node).position);
   let bar = e;
   while (bar && !(bar instanceof Element && isPinned(bar))) {
     bar = bar.assignedSlot || bar.parentNode || bar.host;
   }
-  return {...plan, region, deltaY: bar && inView ? 0 : plan.deltaY};
+  return {...plan, region, deltaY: bar && isShown ? 0 : plan.deltaY};
 }"""
 # Moves and turns of the wheel sent before waiting for their answers. Chrome answers a `wheel` with
 # the next frame: events that wait for it come every 16.7 ms sharp, those of a person do not.
