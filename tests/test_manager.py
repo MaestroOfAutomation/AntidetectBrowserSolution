@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import os
 import re
 import shutil
@@ -174,6 +175,34 @@ async def test_half_written_proxies_change_nothing(tmp_path: Path):
     assert not await manager.take_outside_changes()
     assert manager.store.get_proxy(entry.proxy_id) == entry
     assert manager.store.proxies_path.exists()
+
+
+async def test_held_file_is_read_later(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Антивирус Windows держит новые файлы профиля и прокси одно мгновение: следующий взгляд читает их, и испорченными они не названы."""
+    manager, other_store = ProfileManager(tmp_path), ProfileManager(tmp_path).store
+    entry = other_store.add_proxies(proxies=[other_store.parser.parse('socks5://203.0.113.5:1080')], tags=[])[0]
+    profile = other_store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id))
+    with monkeypatch.context() as held:
+        held.setattr(Path, 'read_text', Mock(side_effect=PermissionError(13, 'Permission denied')))
+        assert not await manager.take_outside_changes()
+    assert await manager.take_outside_changes()
+    assert manager.store.get_profile(profile.profile_id) == profile
+    assert manager.store.get_proxy(entry.proxy_id) == entry
+    assert not manager.store.broken_paths
+
+
+async def test_drive_that_goes_away_forgets_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Сетевой диск пропал между списком папок и чтением файлов: профили остаются, а не считаются удалёнными."""
+    manager = ProfileManager(tmp_path / 'drive')
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    assert not await manager.take_outside_changes()
+    folder_names = os.listdir(manager.store.profiles_path)
+    (tmp_path / 'drive').rename(tmp_path / 'gone')
+    with monkeypatch.context() as leaving:
+        leaving.setattr(os, 'listdir', Mock(return_value=folder_names))
+        with contextlib.suppress(OSError):
+            await manager.take_outside_changes()
+    assert manager.store.list_profiles() == [profile]
 
 
 @pytest.mark.parametrize('is_throwaway', [False, True])

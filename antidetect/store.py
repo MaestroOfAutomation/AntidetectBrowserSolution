@@ -412,6 +412,14 @@ class Store:
 
         return profile
 
+    def _skip_broken(self, path: Path):
+        """
+        Remember a file that does not load and log it once.
+        """
+        if path not in self.broken_paths:
+            logger.exception('Skipping a broken file', path=str(path))
+            self.broken_paths.add(path)
+
     def _take_profile(self, profile_path: Path):
         """
         Load a profile.json that is new or changed, skip a broken one.
@@ -419,14 +427,11 @@ class Store:
         try:
             profile: Profile = self._read_profile(profile_path)
 
-        except FileNotFoundError:
+        except ValueError:
+            self._skip_broken(profile_path)
             return
 
-        except (OSError, ValueError):
-            logger.exception('Skipping a broken profile file', path=str(profile_path))
-            self.broken_paths.add(profile_path)
-            return
-
+        self.broken_paths.discard(profile_path)
         own_path: Path = self.determine_profile_path(profile) / PROFILE_FILE
         # The user has copied 'profiles/1a2b3c4d' to 'profiles/1a2b3c4d copy' with the same id.
         if own_path != profile_path and own_path.exists():
@@ -572,10 +577,11 @@ class Store:
         try:
             proxy_by_id: dict[str, ProxyEntry] = self._read_proxies()
 
-        except (OSError, ValueError, TypeError, KeyError) as error:
+        except (ValueError, TypeError, KeyError) as error:
             logger.warning('File of proxies not read', error=type(error).__name__)
             return
 
+        self.broken_paths.discard(self.proxies_path)
         if proxy_by_id != self.proxy_by_id:
             self.proxy_by_id = proxy_by_id
             self.has_outside_changes = True
@@ -588,16 +594,19 @@ class Store:
             self.profiles_path / folder_name / PROFILE_FILE
             for folder_name in os.listdir(self.profiles_path)
         ]
-        stamp_by_path: dict[Path, FileStamp | None] = {
-            path: self._find_stamp(path)
-            for path in [self.proxies_path, *paths]
-        }
+        stamp_by_path: dict[Path, FileStamp] = {}
+        for path in [self.proxies_path, *paths]:
+            try:
+                stamp: FileStamp | None = self._find_stamp(path)
 
-        return {
-            path: stamp
-            for path, stamp in stamp_by_path.items()
-            if stamp
-        }
+            # '[Errno 13] Permission denied' of a folder that root has made tells of no change.
+            except OSError:
+                stamp = self.stamp_by_path.get(path)
+
+            if stamp:
+                stamp_by_path[path] = stamp
+
+        return stamp_by_path
 
     def _forget_deleted(
         self,
@@ -607,6 +616,10 @@ class Store:
         """
         Forget the profiles whose files are gone, those with an open browser stay until it closes.
         """
+        # A network drive that has gone answers 'No such file' for every profile.
+        if not self.profiles_path.exists():
+            return
+
         for path in self.stamp_by_path.keys() - stamp_by_path.keys():
             profile_id: str = path.parent.name
             if path.exists() or profile_id in open_ids:
@@ -629,11 +642,21 @@ class Store:
             if self.stamp_by_path.get(path) == stamp:
                 continue
 
+            try:
+                if path == self.proxies_path:
+                    self._take_proxies()
+                else:
+                    self._take_profile(path)
+
+            except FileNotFoundError:
+                continue
+
+            # Windows: an antivirus holds a new file for a moment. The next look reads it again.
+            except OSError:
+                self._skip_broken(path)
+                continue
+
             self.stamp_by_path[path] = stamp
-            if path == self.proxies_path:
-                self._take_proxies()
-            else:
-                self._take_profile(path)
 
     def _load_new_profiles(self):
         """

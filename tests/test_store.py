@@ -103,6 +103,23 @@ def test_unreadable_profile_skipped(store: Store, tmp_path):
     assert [profile.name for profile in reloaded.list_profiles()] == ['Good']
 
 
+def test_closed_profile_folder_skipped(store: Store, tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """Папку одного профиля создал root, и другому пользователю она закрыта: приложение открывается с остальными профилями."""
+    closed = store.save_profile(Profile(name='Closed'))
+    store.save_profile(Profile(name='Good'))
+    read_status = Path.stat
+
+    def refuse(path: Path, **options: bool) -> os.stat_result:
+        if closed.profile_id in path.parts:
+            raise PermissionError(13, 'Permission denied', str(path))
+        return read_status(path, **options)
+
+    monkeypatch.setattr(Path, 'stat', refuse)
+    reloaded = Store(tmp_path)
+    reloaded.load()
+    assert [profile.name for profile in reloaded.list_profiles()] == ['Good']
+
+
 def test_profiles_and_proxies_survive_reload(store: Store, tmp_path):
     """После перезапуска профили, пул прокси и проверки на месте."""
     proxy_id = add_proxy(store, 'socks5://u:p@1.2.3.4:1080', tags=['mobile'])
