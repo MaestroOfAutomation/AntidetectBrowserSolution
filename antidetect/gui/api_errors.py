@@ -96,11 +96,11 @@ class ErrorTranslator:
             text = f'Unknown name. Known: {", ".join(known_names)}'
         elif problem['type'] == 'json_invalid':
             text = f'This is not JSON: {problem["ctx"]["error"]}'
-        # A body without 'Content-Type: application/json' reaches the model as bytes.
-        elif loc == ['body']:
+        elif loc == ['body'] and problem['type'] == 'missing':
             text = JSON_BODY_TEXT
         elif problem['type'] == 'model_attributes_type':
-            text = 'Input should be a JSON object'
+            # A body without 'Content-Type: application/json' reaches the model as bytes.
+            text = JSON_BODY_TEXT if loc == ['body'] else 'Input should be a JSON object'
 
         return FieldProblem(loc=loc, msg=text, type=problem['type'])
 

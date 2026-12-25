@@ -469,14 +469,16 @@ def test_body_without_json_header_explained(client):
     assert 'Content-Type: application/json' in answer.json()['detail'][0]['msg']
 
 
-@pytest.mark.parametrize(('content', 'text'), [
-    ("'{tags:", 'This is not JSON: Expecting value'),
-    ('["shop"]', 'Send a JSON object with the header Content-Type: application/json'),
-    ('{"window": "1440x900"}', 'Input should be a JSON object'),
+@pytest.mark.parametrize(('method', 'path', 'content', 'text'), [
+    ('PUT', 'profiles/shop-1', "'{tags:", 'This is not JSON: Expecting value'),
+    ('PUT', 'profiles/shop-1', '["shop"]', 'Send a JSON object with the header Content-Type: application/json'),
+    ('PUT', 'profiles/shop-1', '{"window": "1440x900"}', 'Input should be a JSON object'),
+    ('POST', 'proxies', '', 'Send a JSON object with the header Content-Type: application/json'),
+    ('POST', 'runs', '{}', 'Send prompt with what to do, or task with the name of one'),
 ])
-def test_wrong_body_explained(client, content: str, text: str):
+def test_wrong_body_explained(client, method: str, path: str, content: str, text: str):
     """cmd.exe не знает одинарных кавычек, и curl шлёт обрывок JSON. Совет про заголовок только всему телу."""
-    answer = client.put('/api/profiles/shop-1', content=content, headers={'Content-Type': 'application/json'})
+    answer = client.request(method, f'/api/{path}', content=content, headers={'Content-Type': 'application/json'})
     assert answer.status_code == 422
     assert answer.json()['detail'][0]['msg'].startswith(text)
 
