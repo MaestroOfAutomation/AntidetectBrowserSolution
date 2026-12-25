@@ -164,6 +164,7 @@ async def test_press_waits_for_next_page(name: str, params: dict, is_waited: boo
         PlaywrightTimeoutError('Locator.evaluate: Timeout 9ms exceeded.\nCall log:\n  - waiting for locator("#buy")'),
         'Locator.click: Timeout 9ms exceeded.\nCall log:\n  - waiting for locator("#buy")',
     ),
+    (PlaywrightTimeoutError(': Timeout 9ms exceeded.'), 'Locator.click: Timeout 9ms exceeded.'),
     (None, 'Locator.click: Timeout 1000ms exceeded: #buy: <div> intercepts pointer events'),
 ])
 async def test_error_names_call_and_locator(error: PlaywrightError | None, expected: str):

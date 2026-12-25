@@ -2192,8 +2192,9 @@ HUMANIZE_PICKER_TYPES: frozenset[str] = frozenset({
     'time',
     'week',
 })
-# patchright starts an error with the call: 'Locator.evaluate: Timeout 1000ms exceeded.'
-API_NAME_PATTERN: re.Pattern[str] = re.compile(r'^[A-Z][A-Za-z]+\.[a-z_]+: ')
+# patchright starts an error with the call: 'Locator.evaluate: Timeout 1000ms exceeded.', or with ': '
+# for a call from inside of it.
+API_NAME_PATTERN: re.Pattern[str] = re.compile(r'^(?:[A-Z][A-Za-z]+\.[a-z_]+)?: ')
 HUMANIZE_MISSING_HINT = 'humanize needs myuri: pip install "antidetect[humanize]"'
 HUMANIZE_SCREEN_JS = '() => [innerWidth, innerHeight, devicePixelRatio]'
 # The client origin of an element in its frame, null in the top window, whose viewport is the page.
