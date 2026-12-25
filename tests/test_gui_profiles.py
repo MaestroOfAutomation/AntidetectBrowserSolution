@@ -139,6 +139,24 @@ async def test_headless_start_is_for_hidden_browsers(
             assert toasts == [WINDOW_NEEDED_TEXT.format(count=4 - len(offered_names))]
 
 
+async def test_rows_of_all_pages_are_selected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Профилей больше, чем на одной странице таблицы: одна кнопка выбирает всех, кого показывает поиск."""
+    monkeypatch.setattr('antidetect.gui.table_page.TABLE_PAGE_SIZE', 2)
+    manager = ProfileManager(tmp_path)
+    for index in range(5):
+        manager.store.save_profile(Profile(name=f'Shop {index}', tags=['new'] if index < 3 else []))
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        page.table.selected = page.table.rows[:2]
+        page.show_bulk_bar()
+        assert (page.all_button.visible, page.all_button.text) == (True, 'Select all 5')
+        page.search_input.set_value('new')
+        page.select_all()
+        names = {manager.store.get_profile(profile_id).name for profile_id in page.list_selected_ids()}
+        assert (names, page.all_button.visible) == ({'Shop 0', 'Shop 1', 'Shop 2'}, False)
+
+
 async def test_clone_tries_own_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Копия профиля на адресе с id получает в окне свой id, и его сразу пробуют."""
     tried_ids: list[str] = []
