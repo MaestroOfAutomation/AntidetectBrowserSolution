@@ -794,6 +794,38 @@ class AiService:
                     f'{run.profile_name} was not started with another IP',
                 )
 
+    async def _start_browser(
+        self,
+        run: AiRun,
+        known_geo: GeoInfo | None,
+    ) -> BrowserSession:
+        """
+        Start the browser of a run, or return the one that a person opened a moment earlier.
+        """
+        try:
+            session: BrowserSession = await self.manager.start(
+                profile_id=run.profile_id,
+                headless=run.is_headless,
+                opens_pages=False,
+                known_geo=known_geo,
+            )
+
+        except ProfileAlreadyRunningError:
+            opened_session: BrowserSession | None = self.manager.get_session(run.profile_id)
+            if not opened_session:
+                raise
+
+            return opened_session
+
+        session.run_id = run.run_id
+        if self.manager.store.settings.stops_pages_on_new_ip:
+            self.manager.sticky.guard_pages(
+                session=session,
+                on_stop=self.mark_changed,
+            )
+
+        return session
+
     async def _open_browser(
         self,
         run: AiRun,
@@ -804,18 +836,7 @@ class AiService:
         """
         session: BrowserSession | None = self.manager.get_session(run.profile_id)
         if not session:
-            session = await self.manager.start(
-                profile_id=run.profile_id,
-                headless=run.is_headless,
-                opens_pages=False,
-                known_geo=known_geo,
-            )
-            session.run_id = run.run_id
-            if self.manager.store.settings.stops_pages_on_new_ip:
-                self.manager.sticky.guard_pages(
-                    session=session,
-                    on_stop=self.mark_changed,
-                )
+            session = await self._start_browser(run=run, known_geo=known_geo)
         attach_humanize(
             context=session.context,
             setting=True,

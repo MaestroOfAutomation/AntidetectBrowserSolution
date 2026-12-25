@@ -16,7 +16,12 @@ from antidetect.ai.structures import (
     RunStatus,
     Verdict,
 )
-from antidetect.manager import ProfileManager
+from antidetect.manager import (
+    ProfileAlreadyRunningError,
+    ProfileManager,
+    ProfileOpenElsewhereError,
+)
+from antidetect.structures import Profile
 
 
 @pytest.fixture
@@ -92,3 +97,27 @@ async def test_full_disk_leaves_no_waiting_run(service: AiService, monkeypatch: 
     await asyncio.wait([service.job_by_run_id[run.run_id]])
     assert not service.is_busy(run)
     assert service.queue.slots[1:] == []
+
+
+async def test_run_takes_browser_opened_meanwhile(service: AiService, monkeypatch: pytest.MonkeyPatch):
+    """Человек запускал профиль в тот же миг: прогон работает в его браузере и не считает его своим."""
+    profile = service.manager.store.save_profile(Profile(profile_id='p1', name='ann'))
+    run = AiRun(task_id='t1', profile_id='p1', profile_name='ann', model='m')
+    session = SimpleNamespace(profile=profile, run_id=None, context=None, plan=SimpleNamespace(display_language=None, languages=[]))
+
+    async def start(**options):
+        service.manager.determine_state('p1').session = session
+        raise ProfileAlreadyRunningError('Profile ann is running already')
+
+    monkeypatch.setattr('antidetect.ai.service.attach_humanize', Mock())
+    monkeypatch.setattr(service.manager, 'start', start)
+    assert await service._open_browser(run, known_geo=None) is session
+    assert session.run_id is None
+
+
+async def test_run_of_profile_open_in_other_app(service: AiService, monkeypatch: pytest.MonkeyPatch):
+    """Профиль открыт в другом приложении: браузера здесь нет, прогон говорит об этом."""
+    run = AiRun(task_id='t1', profile_id='p1', profile_name='ann', model='m')
+    monkeypatch.setattr(service.manager, 'start', AsyncMock(side_effect=ProfileOpenElsewhereError('Open elsewhere')))
+    with pytest.raises(ProfileOpenElsewhereError):
+        await service._open_browser(run, known_geo=None)
