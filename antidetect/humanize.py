@@ -182,6 +182,10 @@ class HandleTarget:
         """
         Run a page function on the element.
         """
+        # A locator finds the element again, the handle of a removed one never comes back.
+        if not await self.handle.evaluate('node => node.isConnected'):
+            raise PlaywrightError('Element is not attached to the DOM')
+
         return await self.handle.evaluate(fn, arg)
 
     async def element_handle(self, timeout: float | None) -> Any:

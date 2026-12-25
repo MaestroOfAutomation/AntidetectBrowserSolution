@@ -257,6 +257,26 @@ async def test_set_checked_and_element_click(checked: bool, clicks: int):
     assert [target.handle for target in pressed] == [events.box] * clicks
 
 
+@pytest.mark.parametrize('name', ['click', 'hover', 'scroll_into_view_if_needed'])
+async def test_removed_element_is_error_at_once(name: str):
+    """
+    Сайт перерисовал список, элемента из query_selector больше нет: щелчок стоял весь срок и писал «not visible», а
+    прокрутка молчала. Без humanize ошибка приходит сразу.
+    """
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+
+    async def evaluate(fn: str, *_):
+        """Ответ элемента, который удалили со страницы: размеров у него нет."""
+        return None if 'isConnected' not in fn else False
+
+    events.box.evaluate = evaluate
+    flow = Humanizer._locator_flow(humanizer, ElementHandle(events.box), name, {'timeout': 60_000.0})
+    with pytest.raises(PlaywrightError, match=f'ElementHandle.{name}: Element is not attached to the DOM'):
+        async with asyncio.timeout(3.0):
+            await humanizer.run(owner=None, flow=flow)
+
+
 @pytest.mark.parametrize('name', ['drag_and_drop', 'click'])
 def test_page_method_takes_names_and_places(name: str):
     """page.drag_and_drop('#card', '#b') и те же слова с именами доходят до локатора первого элемента."""
