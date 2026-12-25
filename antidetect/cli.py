@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import locale
 import os
 import signal
 import stat
@@ -611,17 +612,26 @@ class Cli:
         address: str = f'{self.manager.store.parse_proxy(entry).masked:<44}'
         self.write(f'{entry.proxy_id}  {address} {state}')
 
+    @staticmethod
+    def _decode_proxies(content: bytes) -> str:
+        """
+        Decode a list of proxies that another program has saved.
+        """
+        # PowerShell 5.1 writes UTF-16 with '>', a note of Notepad can be in windows-1251.
+        try:
+            return content.decode(json.detect_encoding(content))
+
+        except UnicodeDecodeError:
+            return content.decode(locale.getencoding(), errors='replace')
+
     async def _run_proxies(self, arguments: argparse.Namespace):
         """
         List, add or check saved proxies.
         """
         store: Store = self.manager.store
         if arguments.action == 'add':
-            content: bytes = self._read_source(arguments.source)
-            # PowerShell 5.1 writes UTF-16 with '>', a note of Notepad can be in windows-1251.
-            source_text: str = content.decode(
-                encoding=json.detect_encoding(content),
-                errors='replace',
+            source_text: str = self._decode_proxies(
+                self._read_source(arguments.source),
             )
             pasted, bad_lines = store.parser.parse_lines(source_text)
             entries: list[ProxyEntry] = store.add_pasted(
@@ -785,7 +795,9 @@ class Cli:
         """
         Install abs with its progress and write the build.
         """
-        installation: AbsInstallation = AbsInstallation()
+        installation: AbsInstallation = AbsInstallation(
+            own_path=self.manager.store.settings.abs_path,
+        )
         self._write_app_control(installation)
         chrome_path: str | None = ChromeSetup(self.manager.store.settings).find_chrome_path()
         progress_task: asyncio.Task = asyncio.create_task(self._write_abs_progress(installation))

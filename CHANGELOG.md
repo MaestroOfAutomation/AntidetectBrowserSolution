@@ -63,13 +63,15 @@ places work better or say more clearly what is wrong.
 - An update of ABS deleted the build that your own path in Settings named, and profiles stopped opening. With an own
   path ABS no longer updates by itself.
 - Stopping the download of ABS while it unpacks and starting it again broke both: neither was installed.
-- An old build of ABS that Windows could not delete made an installed update look failed.
+- An old build of ABS that Windows could not delete made an installed update look failed, or stayed on the disk in
+  pieces.
 - Without internet the download of ABS or Chromium says so, also in Settings.
 
 **Proxies**
 
 - The check takes a SOCKS5 proxy with a login without a password, and logins and passwords in any alphabet. It called
   such a working proxy broken.
+- `antidetect proxies add` keeps a password in Cyrillic from a file of Notepad. It saved question marks instead.
 - Two proxies pasted into the proxy field of a profile no longer become one with a wrong password, and a rotation link
   after the address is kept.
 - A quiet connection to a proxy gets a keep-alive probe after 45 seconds, as in Chrome.

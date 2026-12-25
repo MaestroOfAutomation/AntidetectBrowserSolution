@@ -211,6 +211,20 @@ def test_proxies_add_reads_any_encoding(monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert added == 'Saved 1 proxies, skipped 0 lines\n'
 
 
+@pytest.mark.parametrize(('code_page', 'passwords'), [('cp1251', ['pass', 'ключ']), ('utf-8', ['pass'])])
+def test_proxy_password_letters_are_not_lost(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, code_page: str, passwords: list[str],
+):
+    """Пароль кириллицей из файла Блокнота: на русской Windows он верный, а где букв не прочитать, строка пропущена."""
+    monkeypatch.setattr('locale.getencoding', lambda: code_page)
+    proxies_path = tmp_path / 'proxies.txt'
+    proxies_path.write_bytes('203.0.113.10:1080:ann:pass\n203.0.113.11:1080:bob:ключ\n'.encode('cp1251'))
+    added = run_cli(monkeypatch, tmp_path / 'data', 'proxies', 'add', str(proxies_path))
+    assert f'Saved {len(passwords)} proxies, skipped {2 - len(passwords)} lines' in added
+    store = ProfileManager(tmp_path / 'data').store
+    assert sorted(store.parse_proxy(entry).password for entry in store.list_proxies()) == passwords
+
+
 def test_list_without_proxies_exits_1(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture,
 ):

@@ -436,10 +436,18 @@ class ProxyParser:
                 continue
 
             try:
-                pasted.append(self.parse_line(stripped))
+                pasted_proxy: PastedProxy = self.parse_line(stripped)
 
             except ProxyFormatError:
                 bad_lines.append(stripped)
                 continue
+
+            proxy: Proxy = pasted_proxy.proxy
+            if '\ufffd' in f'{proxy.username}{proxy.password}':
+                # Python reads the password 'ключ' of a windows-1251 file as four '\ufffd'.
+                bad_lines.append(stripped)
+                continue
+
+            pasted.append(pasted_proxy)
 
         return pasted, bad_lines
