@@ -1536,6 +1536,9 @@ NETWORK_SANDBOX_FEATURE = 'NetworkServiceSandbox'
 # PlayReady of Chrome, which only Windows has: abs before ABS_PROTECTED_VIDEO_VERSION offers it to
 # sites with every identity.
 PLAYREADY_FEATURE = 'HardwareSecureDecryption'
+# Chrome 160 on Linux keeps slight hinting at a device scale above 1. macOS hints no letters: with
+# it '18px Arial' at the scale 2 has actualBoundingBoxAscent 13, without it 14.
+HINTING_FEATURE = 'SlightHintingWithSubpixelPositioning'
 HEADLESS_WARNING = (
     'This browser tells sites that it has no window: start it with a window, or with '
     'headless=virtual on Linux'

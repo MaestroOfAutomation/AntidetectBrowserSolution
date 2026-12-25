@@ -1579,6 +1579,35 @@ def test_playready_only_for_windows(
     assert ('HardwareSecureDecryption' in features) is is_switched_off
 
 
+@pytest.mark.parametrize(
+    ('system', 'browser', 'platform', 'is_switched_off'),
+    [
+        ('linux', BrowserKind.ABS, FingerprintPlatform.MACOS, True),
+        ('linux', BrowserKind.ABS, FingerprintPlatform.WINDOWS, False),
+        ('linux', BrowserKind.ABS, FingerprintPlatform.LINUX, False),
+        ('linux', BrowserKind.CHROME, None, False),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.MACOS, False),
+        ('darwin', BrowserKind.ABS, FingerprintPlatform.MACOS, False),
+    ],
+)
+def test_hinting_off_for_macos_on_linux(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
+    system: str,
+    browser: BrowserKind,
+    platform: FingerprintPlatform | None,
+    is_switched_off: bool,
+):
+    """Chrome 160 на Linux подгоняет буквы к пикселям и при масштабе 2, а macOS этого не делает."""
+    profile = Profile(name='Shop', browser=browser, fingerprint_seed=5, fingerprint_platform=platform)
+    host_mac(abs_version='160.0.8195.45-1')
+    plan = make_plan(tmp_path, profile)
+    monkeypatch.setattr(sys, 'platform', system)
+    features = ChromeSetup(Settings()).determine_disabled_features(plan, field_trials=[])
+    assert ('SlightHintingWithSubpixelPositioning' in features) is is_switched_off
+
+
 def test_default_disable_features_read_from_patchright():
     """Список --disable-features patchright читается из его бандла, MediaRouter в нём нет."""
     switch = ChromeSetup.determine_default_disable_features()

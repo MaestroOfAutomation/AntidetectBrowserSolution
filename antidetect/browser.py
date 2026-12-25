@@ -75,6 +75,7 @@ from antidetect.constants import (
     HEADLESS_TRACE_ABS_WARNING,
     HEADLESS_TRACE_WARNING,
     HEADLESS_WARNING,
+    HINTING_FEATURE,
     HOST_DEVICE,
     IDENTITY_PROBLEM_TEXT,
     IDENTITY_REFUSED_PATTERN,
@@ -1752,6 +1753,8 @@ class ChromeSetup:
             and not self._is_abs_since(ABS_PROTECTED_VIDEO_VERSION)
         ):
             features.append(PLAYREADY_FEATURE)
+        if platform is FingerprintPlatform.MACOS and sys.platform == 'linux' and is_identity:
+            features.append(HINTING_FEATURE)
 
         return features
 
