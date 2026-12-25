@@ -1637,6 +1637,38 @@ async def test_runs_of_one_start_are_seen_together(state: GuiState):
         await user.should_see('1 success · 1 failed · 1 stopped · Just now')
 
 
+async def test_new_step_leaves_the_earlier_ones(state: GuiState):
+    """Новый шаг не рисует прежние заново: выделенный текст и нажатая кнопка остаются."""
+    run = save_run(state, status=RunStatus.RUNNING)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task(run.task_id)
+            box = page.run_view.lines_box
+            first_ids = [child.id for child in box.default_slot.children]
+            run.entries[-1].outcome = 'the button is grey'
+            run.entries.append(RunEntry(kind=EntryKind.QUESTION, text='Which size?', answers=['Small', 'Medium']))
+            run.status = RunStatus.ASKING
+            page._show_run()
+        await user.should_see('the button is grey')
+        await user.should_see('Which size?')
+        assert [child.id for child in box.default_slot.children][:1] == first_ids[:1]
+        kept_ids = [child.id for child in box.default_slot.children][:2]
+        with user:
+            run.entries.append(RunEntry(kind=EntryKind.PERSON, text='The small one'))
+            run.status = RunStatus.FAILED
+            page._show_run()
+        await user.should_not_see('Medium')
+        await user.should_see('Go on')
+        assert [child.id for child in box.default_slot.children][:2] == kept_ids
+        assert len(box.default_slot.children) == 5
+        with user:
+            page.run_view._pick_view('details')
+            page.run_view._pick_view('steps')
+        assert len(box.default_slot.children) == 5
+
+
 async def test_run_in_check_is_no_failure(state: GuiState):
     """Один прогон кончился, ИИ ещё проверяет второй: повторять нечего, «Stop all» на месте."""
     connect(state)
