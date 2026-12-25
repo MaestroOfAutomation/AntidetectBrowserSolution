@@ -60,6 +60,7 @@ class RunQueue:
         self.slots: list[RunSlot] = []
         self.given_count: int = 0
         self.last_given_by_batch: dict[str, int] = {}
+        self.max_open_count: int = 20
 
     def join(self, run: AiRun, limit: int, is_continued: bool) -> RunSlot:
         """
@@ -106,8 +107,16 @@ class RunQueue:
         ]
         working: list[RunSlot] = [slot for slot in self.slots if slot.is_held]
         limits: list[int] = [slot.limit for slot in (*waiting, *working)]
-        if len(working) >= max(limits, default=0):
+        max_working_count: int = max(limits, default=0)
+        if len(working) >= max_working_count:
             return None
+
+        # A browser that waits for an answer of the person takes 300 to 600 MB of memory.
+        open_count: int = sum(
+            slot.is_held or bool(slot.has_begun and slot.run.browser)
+            for slot in self.slots
+        )
+        can_begin: bool = open_count < max(self.max_open_count, max_working_count)
 
         count_by_batch: Counter[str] = Counter(
             slot.run.batch_id
@@ -122,7 +131,10 @@ class RunQueue:
             slot
             for slot in waiting
             if count_by_batch[slot.run.batch_id] < slot.limit
-            and (slot.has_begun or slot.run.profile_id not in used_ids)
+            and (
+                slot.has_begun
+                or (can_begin and slot.run.profile_id not in used_ids)
+            )
         ]
 
         return min(
