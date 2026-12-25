@@ -17,10 +17,15 @@ and the one that new profiles get. `antidetect gui --no-show` starts the app wit
 
 ## Connect
 
-One address starts the profile, connects to it and closes it after the script. The profile has to
-exist: make it with one [PUT call](#profiles). Its answer names the `browser`. On macOS and Windows take
-`headless=true` out of the address when that is not `abs`: sites can notice Google Chrome and Chromium
-without a window there.
+Make the profile, a second call changes nothing. Its settings, such as a proxy: [Profiles](#profiles).
+
+```bash
+curl -X PUT 127.0.0.1:8188/api/profiles/shop-1
+```
+
+One address then starts it, connects to it and closes it after the script. The answer of `PUT` names the
+`browser`. On macOS and Windows take `headless=true` out of the address when that is not `abs`: sites can
+notice Google Chrome and Chromium without a window there.
 
 Python, `pip install playwright`:
 
@@ -157,6 +162,7 @@ is enough. `GET /api/ai` lists the connected AIs. An empty list: ask the person 
 curl -X POST 127.0.0.1:8188/api/runs -H 'content-type: application/json' -d '{
   "prompt": "Open https://shop.example and tell the price of {product}",
   "profiles": ["shop-1"], "values": {"product": "desk lamp"}}'
+RUN_ID=1f3c9a7e  # the run_id of the first answer
 curl "127.0.0.1:8188/api/runs/${RUN_ID}/wait?timeout_s=600"
 ```
 
