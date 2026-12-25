@@ -215,7 +215,7 @@ async def test_model_asks_about_any_place(tmp_path: Path, done_actions: list[Age
     assert list_outcomes(agent) == ['the year on the label: yes, 1984', 'ok']
     assert [entry.text for entry in agent.run.entries][1:3] == [
         'look closer at the point 185, 278 for the year on the label',
-        '1 planned actions left out: a closer look has an answer of its own',
+        '1 planned action left out: a closer look has an answer of its own',
     ]
 
 

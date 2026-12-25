@@ -601,10 +601,12 @@ class Agent:
                     view=view,
                 )
                 if change:
+                    left_count: int = len(turn.actions) - index
+                    ending: str = '' if left_count == 1 else 's'
                     self.add_entry(
                         RunEntry(
                             kind=EntryKind.NOTE,
-                            text=f'{len(turn.actions) - index} planned actions left out: {change}',
+                            text=f'{left_count} planned action{ending} left out: {change}',
                         ),
                     )
                     break

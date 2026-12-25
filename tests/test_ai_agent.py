@@ -647,7 +647,7 @@ async def test_action_on_a_missing_number(tmp_path: Path, done_actions: list[Age
     agent = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=StubModel([wrong, DONE]))
     await agent.work()
     assert agent.run.status is RunStatus.DONE
-    assert '1 planned actions left out: the page has no [77]' in [entry.text for entry in agent.run.entries]
+    assert '1 planned action left out: the page has no [77]' in [entry.text for entry in agent.run.entries]
 
 
 @pytest.mark.parametrize(('text', 'answers', 'is_open'), [
