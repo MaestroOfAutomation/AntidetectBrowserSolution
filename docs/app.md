@@ -361,11 +361,12 @@ The name can have values of the task: `Shop {email}` becomes *Shop ann@mail.exam
 Passwords and codes stay out of it.
 
 **At once** is how many run at the same time, for all tasks together. A run that waits for you gives its place to the
-next one. A profile does one task at a time: the run of another task in it waits and says for which one.
+next one, until 20 browsers wait. A profile does one task at a time: the run of another task in it waits and says for
+which one.
 
 **Work without a window** hides the browsers. Where sites can notice it, the form names the profiles: start them with a
-window. With a window you choose what stays open after the run, for example only the ones without success. A window
-that was open before the run, or has a tab of yours, stays open in any case.
+window. With a window you choose what stays open after the run, for example only the ones without success, 20 of them at
+most. A window that was open before the run, or has a tab of yours, stays open in any case.
 
 **Try one first** starts the first run alone. When it has ended, its page has the button for the others with the money
 and the time that they need, such as *Start the other 29: about $0.03, 4 min*.
@@ -396,7 +397,8 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
 **Schedule** in the form starts a task by itself:
 
 - **Every N minutes** and **Every N hours**, on the days that you tick, all day or only within some hours, such as
-  `09:00–21:00`;
+  `09:00–21:00`. Hours over midnight belong to the day on which they begin: `22:00–06:00` on Friday ends on Saturday
+  morning;
 - **Every day** and **On chosen days**, at one time or at several, such as `09:00, 18:30`.
 
 <p>
