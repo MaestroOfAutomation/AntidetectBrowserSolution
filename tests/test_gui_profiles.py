@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from nicegui.testing import user_simulation
 
+from antidetect.ai.structures import AiTask, StartPlan
 from antidetect.gui.constants import WINDOW_NEEDED_TEXT
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxy_field import ProxyActions
@@ -155,6 +156,39 @@ async def test_rows_of_all_pages_are_selected(tmp_path: Path, monkeypatch: pytes
         page.select_all()
         names = {manager.store.get_profile(profile_id).name for profile_id in page.list_selected_ids()}
         assert (names, page.all_button.visible) == ({'Shop 0', 'Shop 1', 'Shop 2'}, False)
+
+
+@pytest.mark.parametrize(
+    ('names', 'is_shown'),
+    [
+        (['Shop 0'], [True, True]),
+        (['Shop 1'], [False, False]),
+        (['Shop 0', 'Shop 1'], [True, True]),
+    ],
+)
+async def test_delete_names_what_it_breaks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    names: list[str],
+    is_shown: list[bool],
+):
+    """Перед удалением видно, что закроется открытый браузер и что профиль занят в задаче по расписанию."""
+    state = GuiState(ProfileManager(tmp_path))
+    for index in range(2):
+        state.manager.store.save_profile(Profile(profile_id=f'p{index}', name=f'Shop {index}'))
+    monkeypatch.setattr(state.manager, 'is_open', lambda profile_id: profile_id == 'p0')
+    for prompt, plan in (('Daily check', StartPlan(week_days=[0])), ('By hand', StartPlan())):
+        task = AiTask(prompt=prompt, profile_ids=['p0'], plan=plan)
+        state.ai.task_by_id[task.task_id] = task
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._confirm_delete([state.manager.store.find_profile(name).profile_id for name in names])
+        text = page._generate_delete_text([state.manager.store.find_profile(name).profile_id for name in names])
+        await user.should_see(text)
+    assert [' close' in text, '“Daily check”' in text] == is_shown
+    assert 'By hand' not in text
 
 
 async def test_clone_tries_own_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

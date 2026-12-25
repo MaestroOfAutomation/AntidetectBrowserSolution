@@ -1,3 +1,6 @@
+from collections.abc import Awaitable, Callable
+from functools import partial
+
 from nicegui import ui
 
 from antidetect.browser import ChromeSetup
@@ -14,6 +17,7 @@ from antidetect.gui.constants import (
     EXAMPLES_URL,
     NO_WINDOW_TEXT,
 )
+from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ScriptExample
 from antidetect.gui.widgets import Buttons, CodeBlock, Segments
@@ -35,6 +39,7 @@ class ConnectDialog:
         self.profile_id: str = ''
         self.address_label: ui.label | None = None
         self.copy_button: ui.button | None = None
+        self.stop_line: ui.element | None = None
         self.code_box: ui.element | None = None
 
     def _fill_example(self, example: str) -> str:
@@ -73,7 +78,16 @@ class ConnectDialog:
         self.client = client
         self._show_code()
 
-    def _add_address(self, session: BrowserSession | None):
+    def _show_stop(self):
+        """
+        Show that no script can connect while the profile is open without a CDP port.
+        """
+        session: BrowserSession | None = self.state.manager.get_session(
+            self.profile_id,
+        )
+        self.stop_line.set_visibility(bool(session and not session.cdp_url))
+
+    def _add_address(self, profile_id: str):
         """
         Add the CDP address with a button that copies it.
         """
@@ -86,8 +100,15 @@ class ConnectDialog:
             )
             self.copy_button.props['data-copy-note'] = 'Copied the CDP address'
         ui.label(CDP_ADDRESS_HINT).classes('hint')
-        if session and not session.cdp_url:
-            ui.label(CONNECT_STOP_TEXT)
+        with ui.element('div').classes('sheet-line') as self.stop_line:
+            ui.label(CONNECT_STOP_TEXT).classes('hint warn')
+            stop: Callable[[], Awaitable[None]] = partial(
+                ProfileStarter(self.state).stop,
+                profile_id,
+            )
+            Buttons.link('Stop it', on_click=stop)
+        self._show_stop()
+        ui.timer(0.5, self._show_stop)
 
     def _add_headless_switch(self, profile: Profile):
         """
@@ -108,16 +129,13 @@ class ConnectDialog:
         Show the script for a profile.
         """
         profile: Profile = self.state.manager.store.get_profile(profile_id)
-        session: BrowserSession | None = self.state.manager.get_session(
-            profile_id,
-        )
         self.profile_id = profile_id
         self.host = ui.context.client.request.headers['host']
         self.is_headless = False
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog connect'):
             ui.label(f'Connect a script to {profile.name}').classes('dialog-title')
             with ui.element('div').classes('sheet'):
-                self._add_address(session)
+                self._add_address(profile_id)
             Segments(
                 titles={client: client for client in EXAMPLE_BY_CLIENT},
                 on_pick=self._pick_client,

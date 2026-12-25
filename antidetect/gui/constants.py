@@ -583,7 +583,7 @@ SEARCHED_CELLS: tuple[str, ...] = (
     'city',
     'ip',
 )
-MEMORY_LIMIT_NOTE = ', the most Chrome tells'
+MEMORY_LIMIT_NOTE = ', Chrome never shows more'
 HOST_MAC_HINT = 'Every profile with this choice shows the same computer, sites can link them.'
 OTHER_PC_HINT = (
     'Sites see its graphics card, processor and memory, and the screen of this computer. '
@@ -724,10 +724,10 @@ FEW_DEVICES_TEXT = 'This computer has new devices for {count} of these profiles.
 CHROME_LEFT_TEXT = 'Not in the list: {count} on Chrome or Chromium, they always show this computer.'
 CDP_ADDRESS = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true'
 CDP_ADDRESS_HINT = (
-    'The profile opens when a script connects and closes when it leaves. One that was open before '
-    'stays open. Pages do not see the script, with the debugging port of Chrome they do.'
+    'The profile opens when a script connects and closes when it leaves. '
+    'Pages cannot tell that a script is connected.'
 )
-CONNECT_STOP_TEXT = 'The profile is open now without a CDP port. Stop it before you connect.'
+CONNECT_STOP_TEXT = 'The profile is open without a CDP port, no script can connect to it now.'
 CONNECT_TOKEN_TEXT = 'This app has a token: set ANTIDETECT_TOKEN before you run the script.'
 NO_WINDOW_TEXT = (
     'In a window sites see the screen of this computer, without one a drawn screen. Use one way '
@@ -861,6 +861,10 @@ DELETE_ONE_TEXT = (
     'Its cookies, logins and what extensions keep, such as a wallet, are deleted from this '
     'computer. There is no undo.'
 )
+DELETE_OPEN_TEXT = 'Its open browser closes.'
+DELETE_MANY_OPEN_TEXT = 'Open browsers that close: {count}.'
+DELETE_PLANNED_TEXT = 'AI tasks with a schedule lose it: {names}.'
+DELETE_MANY_PLANNED_TEXT = 'AI tasks with a schedule lose them: {names}.'
 LEGACY_FOLDER_TEXT = 'The 1.x folder stays on disk, the profile gets a new empty one.'
 LEAN_HINT = 'About a fifth less with many tabs of one site.'
 WEBRTC_TITLE_BY_POLICY: dict[WebRtcPolicy, str] = {

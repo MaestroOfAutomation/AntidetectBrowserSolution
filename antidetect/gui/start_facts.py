@@ -396,7 +396,7 @@ class StartFactsGenerator:
             line.title: line.value
             for line in lines
         }
-        # '16 cores, 32 GB memory, the most Chrome tells'
+        # '16 cores, 32 GB memory, Chrome never shows more'
         cores, memory = value_by_title['Processor'].split(', ')[:2]
 
         return StartGroup(
