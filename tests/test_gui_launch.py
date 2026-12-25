@@ -36,6 +36,7 @@ from antidetect.proxy import ProxyParser
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
+    ExitFailure,
     GeoInfo,
     HeadlessMode,
     InstallKind,
@@ -913,8 +914,13 @@ def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.Mon
     assert window_args['text_select'] is True
 
 
-async def test_dead_proxy_of_open_profile_is_asked_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Прокси открытого профиля ожил: строка перестаёт краснеть сама, а прокси закрытых профилей никто не трогает."""
+@pytest.mark.parametrize('last_failure', [None, ExitFailure.BAD_LOGIN, ExitFailure.NO_TRAFFIC])
+async def test_dead_proxy_of_open_profile_is_asked_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    last_failure: ExitFailure | None,
+):
+    """Прокси открытого профиля спрашивают, пока он молчит: ожил или отказал в логине, и вопросы кончились."""
     manager = ProfileManager(tmp_path)
     entries = manager.store.add_proxies(
         [ProxyParser().parse(f'socks5://198.51.100.{index}:1080') for index in (1, 2)],
@@ -927,7 +933,10 @@ async def test_dead_proxy_of_open_profile_is_asked_again(tmp_path: Path, monkeyp
     for entry in entries:
         manager.store.save_proxy_check(proxy_id=entry.proxy_id, check=ProxyCheck(is_ok=False, error='timeout'))
     monkeypatch.setattr(manager, 'is_running', lambda profile_id: profile_id == profiles[0].profile_id)
-    checks = [ProxyCheck(is_ok=True), ProxyCheck(is_ok=False, error='timeout')]
+    checks = [
+        ProxyCheck(is_ok=not failure, error=failure or '', failure=failure)
+        for failure in (last_failure, ExitFailure.DOWN)
+    ]
     asked_hosts: list[str] = []
 
     async def check_proxy(proxy: Proxy) -> ProxyCheck:
@@ -943,7 +952,7 @@ async def test_dead_proxy_of_open_profile_is_asked_again(tmp_path: Path, monkeyp
     await asyncio.sleep(0.1)
     worker.cancel()
     assert asked_hosts == ['198.51.100.1'] * 2
-    assert [manager.store.get_proxy(entry.proxy_id).check.is_ok for entry in entries] == [True, False]
+    assert [manager.store.get_proxy(entry.proxy_id).check.is_ok for entry in entries] == [not last_failure, False]
 
 
 @pytest.mark.parametrize(('screen', 'place'), [

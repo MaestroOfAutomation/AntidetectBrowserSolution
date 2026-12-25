@@ -14,6 +14,7 @@ from antidetect.gui.autosave import Autosave, TypedSaves
 from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     LOG_LINES_LIMIT,
+    SILENT_FAILURES,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.install import Installation
@@ -373,7 +374,7 @@ class GuiState:
 
     def list_dead_proxies(self) -> list[str]:
         """
-        Return the proxies of open profiles that did not answer at their last check.
+        Return the silent proxies of open profiles, without those that refused the login.
         """
         used_ids: set[str | None] = {
             profile.proxy_id
@@ -384,7 +385,10 @@ class GuiState:
         return [
             proxy_id
             for proxy_id, entry in self.manager.store.proxy_by_id.items()
-            if proxy_id in used_ids and entry.check and not entry.check.is_ok
+            if proxy_id in used_ids
+            and entry.check
+            and not entry.check.is_ok
+            and entry.check.failure in SILENT_FAILURES
         ]
 
     def find_problem(self, profile_id: str) -> str:
