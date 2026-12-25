@@ -458,8 +458,8 @@ A run asks before it starts when the proxy comes out in another country than the
 proxy. A proxy that does not answer ends the run at once, without a question to the AI.
 
 A start in several profiles opens a board: a card for each run with its last page and the last words of the AI. The runs
-that wait for you come first, and you answer right in the card. Above the cards are the outcomes so far, the money, the
-time that is left and **Stop all**.
+that wait for you come first, and you answer right in the card. When others ask the same, **Send your answer there too**
+answers them all. Above the cards are the outcomes so far, the money, the time that is left and **Stop all**.
 
 <p>
 <picture>
