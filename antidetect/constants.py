@@ -2793,6 +2793,10 @@ PROXY_FORMATS_TEXT = f'This is not a proxy. {PROXY_FORMATS_HINT}'
 ONLY_ABS_FINGERPRINT_TEXT = (
     'Only ABS has a fingerprint of its own, {profile} runs on {browser}: change its browser to ABS'
 )
+OWN_DEVICE_HINT = (
+    'All profiles on {browser} show this computer, so sites can link them. For new profiles with '
+    'a device of their own run: antidetect abs install'
+)
 HIDDEN_PASSWORD_TEXT = (
     'The password of this proxy is hidden behind ***: send its proxy_id or the whole address.'
 )

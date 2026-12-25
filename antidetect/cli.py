@@ -31,6 +31,8 @@ from antidetect.constants import (
     ORIGINAL_LIBRARY_PATH_ENV,
     STORAGE_LEFT_OUT_TEXT,
     TOKEN_ENV,
+    OWN_DEVICE_HINT,
+    PROXY_FORMATS_TEXT,
 )
 from antidetect.cookie_files import (
     CookieFileParser,
@@ -40,9 +42,11 @@ from antidetect.cookie_files import (
 from antidetect.cookie_jar import CookieJar, UnreadableCookiesError
 from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
+from antidetect.gui.constants import BROWSER_TITLE_BY_KIND
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
 from antidetect.proxy import ProxyFormatError
 from antidetect.sticky import StickySessionError, StickyTemplateError
+from antidetect.profile_writer import IdentityConflictError, ProfileNameError
 from antidetect.store import DuplicateNameError, ProfileNotFoundError, Store
 from antidetect.structures import (
     AbsBuild,
@@ -53,10 +57,11 @@ from antidetect.structures import (
     ExitChange,
     GeoInfo,
     GoogleParts,
+    FingerprintPlatform,
     ParsedCookies,
     Profile,
     ProfileCookies,
-    Proxy,
+    ProfileFields,
     ProxyEntry,
     SavedCookies,
     StickyStatus,
@@ -247,6 +252,11 @@ class Cli:
         start.add_argument('--cdp', action='store_true', help='print a CDP address for automation')
         reset = commands.add_parser(
             'reset',
+        create.add_argument(
+            '--os',
+            choices=[platform.value for platform in FingerprintPlatform],
+            help='computer that sites see, only on ABS. Default: the one that you have',
+        )
             help='delete the cookies, logins and tabs of profiles and take a new exit IP',
         )
         reset.add_argument('names', nargs='+', metavar='name')
@@ -339,31 +349,27 @@ class Cli:
         """
         Create a profile with an optional proxy.
         """
-        store: Store = self.manager.store
-        proxy: Proxy | None = store.parser.parse_optional(arguments.proxy)
-        setup: ChromeSetup = ChromeSetup(store.settings)
-        browser: BrowserKind = setup.determine_default_browser()
-        if arguments.browser:
-            browser = BrowserKind(arguments.browser)
-        store.check_name(name=arguments.name, profile_id='')
-        proxy_id: str | None = None
-        if proxy:
-            entries: list[ProxyEntry] = store.add_proxies(
-                proxies=[proxy],
-                tags=[],
-            )
-            proxy_id = entries[0].proxy_id
-        # The device of a new profile is one that is free on its proxy.
-        profile: Profile = store.save_profile(
-            Profile(
-                name=arguments.name,
-                browser=browser,
+        profile: Profile = self.manager.writer.create_profile(
+            name=arguments.name,
+            fields=ProfileFields(
+                proxy=arguments.proxy,
+                browser=arguments.browser,
+                os=arguments.os,
                 tags=arguments.tag,
-                proxy_id=proxy_id,
                 sticky_session=arguments.sticky,
             ),
         )
-        self.write(f'Created {profile.name} ({profile.profile_id})')
+        browser_title: str = BROWSER_TITLE_BY_KIND[profile.browser]
+        self.write(
+            f'Created {profile.name} ({profile.profile_id}) on {browser_title}',
+        )
+        is_picked: bool = bool(arguments.browser) or self.manager.store.settings.is_browser_chosen
+        if (
+                profile.browser is not BrowserKind.ABS
+                and not is_picked
+                and AbsInstallation().determine_target()
+        ):
+            self.write_note(OWN_DEVICE_HINT.format(browser=browser_title))
 
     async def _start_profile(self, arguments: argparse.Namespace):
         """
@@ -907,3 +913,5 @@ class Cli:
 
         except (asyncio.CancelledError, KeyboardInterrupt):
             raise SystemExit(130) from None
+            IdentityConflictError,
+            ProfileNameError,
