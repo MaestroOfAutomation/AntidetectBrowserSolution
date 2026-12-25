@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import contextlib
 import ipaddress
 import math
 import os
@@ -14,6 +15,7 @@ from aiohappyeyeballs import AddrInfoType, start_connection
 from loguru import logger
 
 from antidetect.constants import (
+    CHECK_PROXY,
     HTTPS_PORT,
     REROUTE_S_BY_HOST,
     SOCKS_ADDRESS_DOMAIN,
@@ -309,7 +311,7 @@ class SocksRelay:
                 f'Upstream SOCKS5 proxy answered {reply} for {host}:{port}',
             )
 
-    async def _reach_proxy(self) -> StreamPair:
+    async def _connect_proxy(self) -> StreamPair:
         """
         Connect to the upstream proxy by the first address of its name that answers.
         """
@@ -332,6 +334,32 @@ class SocksRelay:
         )
 
         return await asyncio.open_connection(sock=connection)
+
+    @staticmethod
+    def _keep_alive(connection: socket.socket):
+        """
+        Ask the system to probe a silent connection after 45 s, as Chrome does with its own.
+        """
+        connection.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        # Trap: Python on Windows before build 16299, such as Windows Server 2016, has no
+        # 'TCP_KEEPIDLE' in its socket module. Those probes start after 2 hours.
+        if sys.platform == 'darwin':
+            connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPALIVE, 45)
+        elif hasattr(socket, 'TCP_KEEPIDLE'):
+            connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 45)
+
+    async def _reach_proxy(self) -> StreamPair:
+        """
+        Connect to the upstream proxy and keep the connection alive while a site is silent.
+        """
+        reader, writer = await self._connect_proxy()
+        # Without probes a router forgets a quiet tunnel, and neither side hears that it is gone.
+        # A proxy that has closed the connection already: macOS answers EINVAL, the first read
+        # tells why.
+        with contextlib.suppress(OSError):
+            self._keep_alive(writer.get_extra_info('socket'))
+
+        return reader, writer
 
     async def _request_udp_relay(
         self,
@@ -720,7 +748,11 @@ class SocksRelay:
             RelayError,
             asyncio.IncompleteReadError,
         ) as error:
-            logger.warning(
+            # The copy of a profile check has a dead proxy on purpose, Chrome still asks through it
+            # for 'www.google.com:443' and 'accounts.google.com:443' at each start.
+            level: str = 'DEBUG' if self.upstream == CHECK_PROXY else 'WARNING'
+            logger.log(
+                level,
                 'Relay failed to reach a host',
                 host=host,
                 port=port,

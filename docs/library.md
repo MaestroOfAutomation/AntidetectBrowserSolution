@@ -79,6 +79,9 @@ with Antidetect(profile='shop', humanize=True) as context:
     page.fill('#q', 'Hello!')  # a click into the field, then keys with Shift and pauses
 ```
 
+`locator.drag_to()`, `page.drag_and_drop()`, `set_checked()` and the elements of `query_selector()` move
+the mouse the same way. `select_option()` and `set_input_files()` stay those of Playwright.
+
 [myuri](https://github.com/JWriter20/Myuri) plans every move, click, wheel turn and key with the
 mouse paths that [cursory](https://github.com/Vinyzu/cursory) took from people, for the OS of the
 device and from the seed of the profile. ABS gives each event the shape of a real device: moves

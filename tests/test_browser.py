@@ -172,6 +172,24 @@ def test_kept_languages(tmp_path: Path, host_mac: Callable, country: str, fields
     assert ','.join(plan.languages) == languages
 
 
+@pytest.mark.parametrize(
+    ('platform', 'table', 'display_language', 'languages'),
+    [
+        (FingerprintPlatform.MACOS, DEVICE_TABLE, 'en-US', 'en-US,en'),
+        (FingerprintPlatform.MACOS, 5, 'en-CA', 'en-GB,en-US,en'),
+        (FingerprintPlatform.WINDOWS, DEVICE_TABLE, 'en-CA', 'en-GB,en-US,en'),
+    ],
+)
+def test_english_of_canada(tmp_path: Path, host_mac: Callable, platform: FingerprintPlatform, table: int, display_language: str, languages: str):
+    """На Маке с канадским английским Chrome 160 американский, на Windows британский. Профили со входами не меняются."""
+    host_mac(abs_version='160.0.8195.45-1')
+    geo = BERLIN.model_copy(update={'country_code': 'CA'})
+    profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform, device_table=table)
+    plan = make_plan(tmp_path, profile, geo=geo)
+    assert ','.join(plan.languages) == languages
+    assert ChromeSetup(Settings()).generate_fingerprint(plan)['locale'] == display_language
+
+
 def test_each_country_has_chrome_list():
     """У языка каждой страны есть список Chrome, кроме грузинского."""
     languages = {*(LANGUAGE_BY_COUNTRY | NEW_LANGUAGE_BY_COUNTRY).values()}
@@ -372,6 +390,7 @@ def find_features(args: list[str], switch: str) -> list[str]:
         ('160.0.8165.0', True, True, False),
         ('160.0.8169.0', False, True, False),
         ('160.0.8170.0', False, True, True),
+        ('160.0.8195.99', False, True, True),
         ('161.0.8201.99', False, True, True),
         ('161.0.8202.0', False, False, True),
     ],
@@ -396,6 +415,37 @@ def test_field_trials_by_version(
     assert ('GlobalPrivacyControlApi' in enabled) is has_privacy_control
     assert ('IPv6FallbackBasedOnRTT' in enabled) is has_ipv6_fallback
     assert ('FencedFrames' not in find_features(args, '--disable-features=')) is has_fenced_frames
+
+
+@pytest.mark.parametrize('browser', [BrowserKind.CHROME, BrowserKind.ABS])
+@pytest.mark.parametrize(
+    ('system', 'version', 'is_off'),
+    [
+        ('linux', (160, 0, 8195, 99), True),
+        ('linux', (161, 0, 8212, 5), True),
+        ('linux', (161, 0, 8213, 0), False),
+        ('darwin', (160, 0, 8195, 99), False),
+        ('win32', (160, 0, 8195, 99), False),
+    ],
+)
+def test_rust_encoder_off_on_linux(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
+    browser: BrowserKind,
+    system: str,
+    version: tuple[int, ...],
+    is_off: bool,
+):
+    """Google аварийно выключил кодировщик H.264 на Rust у всех на Linux x64, а в коде Chrome 160 он включён."""
+    monkeypatch.setattr(ChromeSetup, '_find_chrome_version', lambda _: version)
+    monkeypatch.setattr(ChromeSetup, '_find_abs_version', lambda _: version)
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser))
+    monkeypatch.setattr(sys, 'platform', system)
+    # На Windows нет os.geteuid.
+    monkeypatch.setattr(os, 'geteuid', lambda: 1000, raising=False)
+    disabled = find_features(ChromeSetup(Settings()).generate_args(plan), '--disable-features=')
+    assert ('RustOpenH264Encoding' in disabled) is is_off
 
 
 @pytest.mark.parametrize(
@@ -1454,6 +1504,35 @@ def test_update_of_abs_keeps_pictures(
     assert revisions == [old_revision, new_revision, old_revision]
 
 
+@pytest.mark.parametrize('platform', [None, FingerprintPlatform.WINDOWS, FingerprintPlatform.LINUX])
+def test_started_profile_outlives_abs_159(tmp_path: Path, host_mac: Callable, platform: FingerprintPlatform | None):
+    """Профиль, который уже видели на ABS 113-6, на ABS 160 отвечает так же. Новый и ни разу не открытый получают ревизию 3."""
+    host_mac(abs_version='159.0.8154.113-6')
+    store = Store(tmp_path / 'data')
+    store.load()
+    fields = {'browser': BrowserKind.ABS, 'fingerprint_platform': platform}
+    started, unseen = (store.save_profile(Profile(name=name, seed=7, **fields)) for name in ('Shop', 'Later'))
+    setup = ChromeSetup(Settings())
+    shown = setup.generate_fingerprint(make_plan(tmp_path, started))
+    started = store.mark_started(
+        profile_id=started.profile_id,
+        device_table=setup.determine_device_table(started),
+        headless=False,
+        has_proxy=False,
+    )
+
+    host_mac(abs_version='160.0.8195.99-1')
+    setup = ChromeSetup(Settings())
+    fingerprints = [
+        setup.generate_fingerprint(make_plan(tmp_path, profile))
+        for profile in (started, unseen, Profile(name='New', seed=8, **fields))
+    ]
+    # Номер Chrome для Linux меняется вместе с браузером.
+    shown.pop('brand_version', None)
+    assert fingerprints[0] == shown
+    assert [fingerprint['revision'] for fingerprint in fingerprints] == [2, 3, 3]
+
+
 def test_old_abs_gets_no_revision(tmp_path: Path, host_mac: Callable):
     """Старый abs рисует по-старому: ключ не пишется, и первый запуск это запоминает."""
     host_mac(abs_version='159.0.8154.113-5')
@@ -1559,6 +1638,35 @@ def test_playready_only_for_windows(
     monkeypatch.setattr(sys, 'platform', system)
     features = ChromeSetup(Settings()).determine_disabled_features(plan, field_trials=[])
     assert ('HardwareSecureDecryption' in features) is is_switched_off
+
+
+@pytest.mark.parametrize(
+    ('system', 'browser', 'platform', 'is_switched_off'),
+    [
+        ('linux', BrowserKind.ABS, FingerprintPlatform.MACOS, True),
+        ('linux', BrowserKind.ABS, FingerprintPlatform.WINDOWS, False),
+        ('linux', BrowserKind.ABS, FingerprintPlatform.LINUX, False),
+        ('linux', BrowserKind.CHROME, None, False),
+        ('win32', BrowserKind.ABS, FingerprintPlatform.MACOS, False),
+        ('darwin', BrowserKind.ABS, FingerprintPlatform.MACOS, False),
+    ],
+)
+def test_hinting_off_for_macos_on_linux(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
+    system: str,
+    browser: BrowserKind,
+    platform: FingerprintPlatform | None,
+    is_switched_off: bool,
+):
+    """Chrome 160 на Linux подгоняет буквы к пикселям и при масштабе 2, а macOS этого не делает."""
+    profile = Profile(name='Shop', browser=browser, fingerprint_seed=5, fingerprint_platform=platform)
+    host_mac(abs_version='160.0.8195.45-1')
+    plan = make_plan(tmp_path, profile)
+    monkeypatch.setattr(sys, 'platform', system)
+    features = ChromeSetup(Settings()).determine_disabled_features(plan, field_trials=[])
+    assert ('SlightHintingWithSubpixelPositioning' in features) is is_switched_off
 
 
 def test_default_disable_features_read_from_patchright():
@@ -2579,7 +2687,7 @@ def test_left_lock_with_process_of_other_browser(tmp_path: Path):
         lock_path = leave_lock(browser_path, pid)
         process = ChromeProcess(browser_path)
         assert not process.is_running()
-        process.take_over_lock()
+        process.take_over_lock('Shop')
         assert not os.path.lexists(lock_path)
 
 
@@ -2589,7 +2697,7 @@ def test_left_lock_of_dead_process(tmp_path: Path):
     with run_program('--user-data-dir') as pid:
         pass
     lock_path = leave_lock(tmp_path / 'p1', pid)
-    ChromeProcess(tmp_path / 'p1').take_over_lock()
+    ChromeProcess(tmp_path / 'p1').take_over_lock('Shop')
     assert not os.path.lexists(lock_path)
 
 
@@ -2602,7 +2710,7 @@ def test_lock_of_running_browser_stays(tmp_path: Path, monkeypatch: pytest.Monke
         lock_path = leave_lock(browser_path, pid)
         process = ChromeProcess(browser_path)
         assert process.is_running()
-        process.take_over_lock()
+        process.take_over_lock('Shop')
         assert os.path.lexists(lock_path)
 
 
@@ -2616,8 +2724,8 @@ def test_lock_stays_while_databases_are_open(tmp_path: Path):
         lock_path = leave_lock(tmp_path, pid)
         process = ChromeProcess(tmp_path)
         assert process.is_running()
-        with pytest.raises(OpenInProgramError, match='runs in another program'):
-            process.take_over_lock()
+        with pytest.raises(OpenInProgramError, match='Shop runs in another program'):
+            process.take_over_lock('Shop')
         assert os.path.lexists(lock_path)
 
 
@@ -2628,7 +2736,7 @@ def test_lock_stays_with_hidden_command(tmp_path: Path, monkeypatch: pytest.Monk
     lock_path = leave_lock(tmp_path, os.getpid())
     process = ChromeProcess(tmp_path)
     assert process.is_running()
-    process.take_over_lock()
+    process.take_over_lock('Shop')
     assert os.path.lexists(lock_path)
 
 
@@ -2645,7 +2753,7 @@ def test_lock_taken_by_other_start_stays(tmp_path: Path, monkeypatch: pytest.Mon
 
     process = ChromeProcess(tmp_path)
     monkeypatch.setattr(ChromeProcess, '_read_command', staticmethod(read_command))
-    process.take_over_lock()
+    process.take_over_lock('Shop')
     assert os.readlink(lock_path).endswith(f'-{os.getpid()}')
 
 
@@ -2653,12 +2761,12 @@ def test_lock_taken_by_other_start_stays(tmp_path: Path, monkeypatch: pytest.Mon
 def test_windows_lock_of_running_browser(tmp_path: Path):
     """Профиль открыт в другой программе: Chrome держит lockfile, и удалить его нельзя. После Chrome файла нет."""
     lock_path = tmp_path / 'lockfile'
-    with lock_path.open('w'), pytest.raises(OpenInProgramError, match='runs in another program'):
-        ChromeProcess(tmp_path).take_over_lock()
+    with lock_path.open('w'), pytest.raises(OpenInProgramError, match='Shop runs in another program'):
+        ChromeProcess(tmp_path).take_over_lock('Shop')
     assert lock_path.exists()
-    ChromeProcess(tmp_path).take_over_lock()
+    ChromeProcess(tmp_path).take_over_lock('Shop')
     assert not lock_path.exists()
-    ChromeProcess(tmp_path).take_over_lock()
+    ChromeProcess(tmp_path).take_over_lock('Shop')
 
 
 @pytest.fixture
@@ -2697,7 +2805,7 @@ def test_lock_of_removed_container_deleted(container_lock: Path):
     """docker rm -f с открытым профилем: у нового контейнера другое имя, и Chrome выходил с кодом 21."""
     process = ChromeProcess(container_lock.parent)
     assert not process.is_running()
-    process.take_over_lock()
+    process.take_over_lock('Shop')
     assert not os.path.lexists(container_lock)
 
 
@@ -2708,7 +2816,7 @@ def test_folder_of_live_container_refused(container_lock: Path):
     with open_databases(container_lock.parent):
         assert process.is_running()
         with pytest.raises(OpenInContainerError, match='docker stop fa5f29ff77cc'):
-            process.take_over_lock()
+            process.take_over_lock('Shop')
     assert os.path.lexists(container_lock)
 
 
@@ -2725,7 +2833,7 @@ def test_starting_chrome_of_container_waited(container_lock: Path, monkeypatch: 
 
         monkeypatch.setattr('antidetect.browser.sleep', open_later)
         with pytest.raises(OpenInContainerError):
-            ChromeProcess(container_lock.parent).take_over_lock()
+            ChromeProcess(container_lock.parent).take_over_lock('Shop')
     assert 8 < waits_s[0] <= 10
     assert os.path.lexists(container_lock)
 
@@ -2736,7 +2844,7 @@ def test_lock_of_other_computer_stays(container_lock: Path):
     container_lock.unlink()
     os.symlink('MacBook-Pro.local-42', container_lock)
     os.utime(container_lock, (0, 0), follow_symlinks=False)
-    ChromeProcess(container_lock.parent).take_over_lock()
+    ChromeProcess(container_lock.parent).take_over_lock('Shop')
     assert os.path.lexists(container_lock)
 
 
@@ -2750,7 +2858,7 @@ def test_folder_open_under_other_name_refused(container_lock: Path, monkeypatch:
     with open_databases(container_lock.parent):
         assert process.is_running()
         with pytest.raises(OpenOnComputerError, match='The computer MacBook-Pro.local has this profile open'):
-            process.take_over_lock()
+            process.take_over_lock('Shop')
     assert os.path.lexists(container_lock)
 
 
@@ -2766,7 +2874,7 @@ def test_unknown_locks_refuse_nothing(container_lock: Path, monkeypatch: pytest.
         monkeypatch.setattr(Path, 'open', Mock(side_effect=PermissionError(errno.EACCES, 'Permission denied')))
     process = ChromeProcess(container_lock.parent)
     assert not process.is_running()
-    process.take_over_lock()
+    process.take_over_lock('Shop')
     assert os.path.lexists(container_lock)
 
 
@@ -2775,7 +2883,7 @@ def test_lock_of_mac_ignored_on_windows(container_lock: Path, monkeypatch: pytes
     """На Windows нет fcntl: замок, который Мак оставил на общем сетевом диске, запуску не мешает."""
     monkeypatch.setattr(sys, 'platform', 'win32')
     monkeypatch.delattr('antidetect.browser.fcntl')
-    ChromeProcess(container_lock.parent).take_over_lock()
+    ChromeProcess(container_lock.parent).take_over_lock('Shop')
     assert os.path.lexists(container_lock)
 
 
@@ -2783,7 +2891,7 @@ def test_lock_of_mac_ignored_on_windows(container_lock: Path, monkeypatch: pytes
 def test_container_lock_stays_on_host(container_lock: Path, monkeypatch: pytest.MonkeyPatch):
     """Обычный компьютер не видит замков баз контейнера с той же папкой: чужой замок он не трогает."""
     monkeypatch.setattr('antidetect.browser.CONTAINER_MARK_PATHS', ())
-    ChromeProcess(container_lock.parent).take_over_lock()
+    ChromeProcess(container_lock.parent).take_over_lock('Shop')
     assert os.path.lexists(container_lock)
 
 

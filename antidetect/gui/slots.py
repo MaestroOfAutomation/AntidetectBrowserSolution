@@ -4,6 +4,11 @@ TABLE_PROPS = (
     ':table-row-class-fn="(row) => row.row_class"'
 )
 TABLE_PAGE_SIZE = 100
+# Quasar calls every one of them 'Select row'.
+SELECTION_SLOT = """
+  <q-checkbox v-model="props.selected"
+              :aria-label="`Select ${props.row.name || props.row.address}`"></q-checkbox>
+"""
 
 PROFILE_COLUMNS: list[dict] = [
     {
@@ -682,6 +687,10 @@ RESULT_BODY_SLOT = """
   </q-td>
   <q-td key="outcome" :props="props">
     <span :class="props.row.look" :title="props.row.reason">{{ props.row.outcome }}</span>
+    <div v-if="props.row.own_count" class="hint cut"
+         :title="'Filled in by the AI itself: ' + props.row.own_answers">
+      {{ props.row.own_count === 1 ? '1 field' : props.row.own_count + ' fields' }} by AI
+    </div>
   </q-td>
   <q-td key="task" :props="props">
     <div class="cut" :title="props.row.task_text">{{ props.row.task }}</div>

@@ -49,7 +49,7 @@ from antidetect.structures import (
     ProxyCheck,
     utc_now,
 )
-from tests.conftest import add_browser_data, needs_posix
+from tests.conftest import add_browser_data, needs_posix, wait_until
 
 PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
 SESSION_URL = 'http://customer-bob:secret@pr.oxylabs.io:7777'
@@ -417,6 +417,22 @@ async def test_new_fingerprint_names_what_is_deleted(manager: ProfileManager, mo
         await user.open('/')
         await user.should_see('Also delete cookies and logins of 2 profiles')
         await user.should_see(RENEW_RUNNING_TEXT)
+
+
+@needs_posix
+async def test_new_fingerprint_skips_deleted_profile(manager: ProfileManager):
+    """Один из выбранных профилей удалили в другом окне, пока вопрос открыт: остальные всё равно получают отпечаток."""
+    shop, mail = (
+        manager.store.save_profile(Profile(name=name, browser=BrowserKind.ABS))
+        for name in ('Shop', 'Mail')
+    )
+    seed = mail.seed
+    actions = FingerprintActions(GuiState(manager))
+    async with user_simulation(lambda: actions.show_renew([shop.profile_id, mail.profile_id])) as user:
+        await user.open('/')
+        await manager.delete_profile(shop.profile_id)
+        user.find('Change fingerprint').click()
+        await wait_until(lambda: manager.store.get_profile(mail.profile_id).seed != seed, 'Отпечаток не сменился')
 
 
 def test_summary_seed_off_says_real_device(manager: ProfileManager):

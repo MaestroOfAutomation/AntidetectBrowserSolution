@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
-from collections.abc import Iterator
+from collections.abc import Coroutine, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
@@ -60,8 +60,11 @@ class AbsInstallation:
     Builds of abs in the abs folder of the app and their releases on GitHub.
     """
 
-    def __init__(self):
+    def __init__(self, own_path: str | None = None):
         self.path: Path = ABS_INSTALL_PATH
+        self.own_path: Path | None = None
+        if own_path:
+            self.own_path = Path(own_path).expanduser()
         self.progress: AbsProgress = AbsProgress()
         self.timeout_s: float = 10.0
 
@@ -277,6 +280,22 @@ class AbsInstallation:
 
         return max(releases, key=lambda release: self.parse_version(release.version))
 
+    @staticmethod
+    def _describe_failure(error: aiohttp.ClientError | TimeoutError) -> str:
+        """
+        Describe a failed request: 'GitHub is not reachable, check the internet'.
+        """
+        logger.warning('Request to GitHub failed', error=str(error))
+        if not isinstance(error, aiohttp.ClientResponseError):
+            return 'GitHub is not reachable, check the internet'
+
+        # GitHub answers 60 questions an hour from one IP, then 403 'rate limit exceeded'.
+        is_limited: bool = error.status in (403, 429)
+        if is_limited:
+            return 'GitHub takes no more questions from this IP now, wait an hour'
+
+        return f'GitHub answered {error.status}'
+
     async def fetch_latest_release(self) -> AbsRelease | None:
         """
         Fetch the newest release of abs for this computer, None when GitHub has none for it.
@@ -295,7 +314,7 @@ class AbsInstallation:
                 raw_releases: list[dict] = await response.json()
 
         except (aiohttp.ClientError, TimeoutError) as error:
-            raise AbsInstallError(f'GitHub did not answer: {error}') from error
+            raise AbsInstallError(self._describe_failure(error)) from error
 
         return self._determine_latest_release(raw_releases=raw_releases, target=target)
 
@@ -355,9 +374,7 @@ class AbsInstallation:
                         self.progress.done_bytes += len(chunk)
 
         except (aiohttp.ClientError, TimeoutError) as error:
-            raise AbsInstallError(
-                f'The download of {release.asset_name} failed: {error}',
-            ) from error
+            raise AbsInstallError(self._describe_failure(error)) from error
 
         return digest.hexdigest()
 
@@ -633,9 +650,38 @@ class AbsInstallation:
 
         return f'{folder_path}/' in completed.stdout
 
+    def _delete_build(self, build_path: Path):
+        """
+        Delete the whole folder of a build, or leave the whole folder.
+        """
+        # Trap: 'shutil.rmtree()' on Windows deletes 'chrome.exe' and stops at an open
+        # 'locales/ru.pak', and nothing finds the rest of the folder. Windows does not rename a
+        # folder with an open file.
+        left_path: Path = self.path / f'{ABS_PARTIAL_PREFIX}{build_path.name}-old'
+        build_path.rename(left_path)
+        shutil.rmtree(left_path, ignore_errors=True)
+
+    def _make_room(self, build_path: Path):
+        """
+        Delete the build that a new one of the same version replaces.
+        """
+        try:
+            self._delete_build(build_path)
+
+        except OSError as error:
+            raise AbsInstallError(
+                f'Another program uses files of ABS {build_path.name}: close it and try again',
+            ) from error
+
+    def _is_own(self, build: AbsBuild) -> bool:
+        """
+        Check if the settings name a build as the ABS to use.
+        """
+        return bool(self.own_path) and self.own_path.is_relative_to(build.path)
+
     def remove_old_builds(self, version: str):
         """
-        Delete the builds that no browser runs from, except a version and the newest of the others.
+        Delete the builds that nothing uses, except a version and the newest of the others.
         """
         other_builds: list[AbsBuild] = [
             build
@@ -643,8 +689,15 @@ class AbsInstallation:
             if build.version != version
         ]
         for build in other_builds[1:]:
-            if not self.is_in_use(build.path):
-                shutil.rmtree(build.path)
+            if self._is_own(build) or self.is_in_use(build.path):
+                continue
+
+            try:
+                self._delete_build(build.path)
+
+            except OSError as error:
+                logger.warning('Old build of ABS not deleted', error=str(error))
+                continue
 
     def _unpack_build(
         self,
@@ -679,7 +732,8 @@ class AbsInstallation:
                 )
             if sys.platform == 'win32':
                 self._open_to_sandbox(app_path)
-            shutil.rmtree(build_path, ignore_errors=True)
+            if build_path.exists():
+                self._make_room(build_path)
             content_path.rename(build_path)
 
         finally:
@@ -710,6 +764,29 @@ class AbsInstallation:
                 chrome_path=chrome_path,
             )
 
+    @staticmethod
+    async def _finish(unpacking: Coroutine[None, None, AbsBuild]) -> AbsBuild:
+        """
+        Wait for the end of an install, also when the task that waits for it is cancelled.
+        """
+        # Trap: a cancelled 'asyncio.to_thread()' leaves its thread at work, and the next install
+        # would delete the folder that it unpacks into.
+        task: asyncio.Task[AbsBuild] = asyncio.create_task(unpacking)
+        is_cancelled: bool = False
+        while not task.done():
+            try:
+                # Unlike 'asyncio.shield()', 'asyncio.wait()' does not raise the error of an install
+                # that nobody waits for.
+                await asyncio.wait({task})
+
+            except asyncio.CancelledError:
+                is_cancelled = True
+
+        if is_cancelled:
+            raise asyncio.CancelledError
+
+        return task.result()
+
     async def install_release(
         self,
         release: AbsRelease,
@@ -723,11 +800,13 @@ class AbsInstallation:
             try:
                 archive_path = await self.download(release)
 
-                return await asyncio.to_thread(
-                    self._unpack_build,
-                    archive_path=archive_path,
-                    version=release.version,
-                    chrome_path=chrome_path,
+                return await self._finish(
+                    asyncio.to_thread(
+                        self._unpack_build,
+                        archive_path=archive_path,
+                        version=release.version,
+                        chrome_path=chrome_path,
+                    ),
                 )
 
             finally:

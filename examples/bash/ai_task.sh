@@ -10,7 +10,9 @@ TASK='{
   "values": {"part": "title"}
 }'
 
-RUN_ID=$(curl -sS --fail-with-body -X POST -H "$TOKEN" -H 'content-type: application/json' -d "$TASK" "$API/runs" \
-  | sed -n 's/^\[{"run_id":"\([0-9a-f]*\)".*/\1/p')
+# A refusal says what to do: {"detail":"Choose an AI first, …","code":"task_not_ready"}.
+RUNS=$(curl -sS --fail-with-body -X POST -H "$TOKEN" -H 'content-type: application/json' -d "$TASK" "$API/runs") \
+  || { echo "$RUNS"; exit 1; }
+RUN_ID=$(sed -n 's/^\[{"run_id":"\([0-9a-f]*\)".*/\1/p' <<< "$RUNS")
 # Answers when the run has ended or asks something: see "status", "result" and "question".
 curl -sS --fail-with-body -H "$TOKEN" "$API/runs/${RUN_ID}/wait?timeout_s=600"

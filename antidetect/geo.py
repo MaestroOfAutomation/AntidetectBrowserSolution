@@ -19,20 +19,28 @@ from antidetect.constants import (
     IPV6_EXIT_URL,
     LANGUAGE_BY_COUNTRY,
     LANGUAGES_TABLE,
+    LOGIN_NEEDED_TEXT,
+    MAC_AMERICAN_COUNTRIES,
+    MAC_ENGLISH_TABLE,
     NEW_LANGUAGE_BY_COUNTRY,
     PROXY_DOWN_ERRORS,
     PROXY_REFUSAL_ERRORS,
     PROXY_REFUSAL_STATUSES,
+    SCHEME_PROBE_BY_SCHEME,
     START_LANGUAGES,
+    WRONG_LOGIN_TEXT,
 )
+from antidetect.device import DeviceCatalog
 from antidetect.structures import (
     BrowserKind,
     ExitFailure,
     ExitProbe,
+    FingerprintPlatform,
     GeoInfo,
     Profile,
     Proxy,
     ProxyCheck,
+    SchemeProbe,
 )
 
 
@@ -46,6 +54,26 @@ class GeoLookupError(ConnectionError):
         self.failure: ExitFailure = failure
 
 
+class SocksLogin(str):
+    """
+    Username or password of a SOCKS5 proxy that python_socks sends in UTF-8, an empty one too.
+    """
+
+    def encode(self, *encodings: str) -> bytes:
+        """
+        Encode in UTF-8 whatever encoding is asked, as Chrome gets it: 'ключ' -> 8 bytes.
+        """
+        return super().encode()
+
+    # Trap: 'python_socks' offers no login without a password, encodes both as ASCII and counts
+    # letters, not bytes.
+    def __bool__(self) -> bool:
+        return True
+
+    def __len__(self) -> int:
+        return len(self.encode())
+
+
 class GeoLocator:
     """
     Lookup of the exit IP of a proxy and the location that goes with it.
@@ -56,6 +84,8 @@ class GeoLocator:
         self.connect_timeout_s: float = 10.0
         self.ipv6_timeout_s: float = 5.0
         self.probe_size: int = 6
+        self.scheme_connect_s: float = 1.0
+        self.scheme_timeout_s: float = 3.0
 
     @staticmethod
     def determine_display_language(
@@ -69,6 +99,16 @@ class GeoLocator:
             return profile.language
 
         country: str = (country_code or '').upper()
+        platform: FingerprintPlatform = DeviceCatalog.determine_platform(
+            profile=profile,
+        )
+        is_new_mac: bool = (
+            platform is FingerprintPlatform.MACOS
+            and profile.device_table >= MAC_ENGLISH_TABLE
+        )
+        if is_new_mac and country in MAC_AMERICAN_COUNTRIES:
+            return 'en-US'
+
         is_new: bool = profile.device_table >= LANGUAGES_TABLE
         if is_new and country in NEW_LANGUAGE_BY_COUNTRY:
             return NEW_LANGUAGE_BY_COUNTRY[country]
@@ -213,19 +253,32 @@ class GeoLocator:
         )
 
     @staticmethod
-    def _describe_failure(error: Exception) -> str:
+    def _is_login_refused(error: Exception) -> bool:
         """
-        Return why a lookup failed: ClientHttpProxyError(407) -> 'the proxy refused: 407 …'.
+        Check if a proxy refused the login itself, its 403 can be a rule for one site.
+        """
+        if isinstance(error, aiohttp.ClientHttpProxyError):
+            return error.status == 407
+
+        return isinstance(error, ProxyError) and 'authentication' in str(error)
+
+    @classmethod
+    def _describe_failure(cls, proxy: Proxy, error: Exception) -> str:
+        """
+        Return why a lookup failed: ClientHttpProxyError(502) -> 'the proxy refused: 502 …'.
         """
         reason: str = next(
             reason
             for error_type, reason in GEO_FAILURE_BY_ERROR.items()
             if isinstance(error, error_type)
         )
+        is_login: bool = cls._is_login_refused(error)
+        if is_login:
+            reason = WRONG_LOGIN_TEXT if proxy.has_auth else LOGIN_NEEDED_TEXT
         if isinstance(error, aiohttp.ClientHttpProxyError):
             return f'{reason}: {error.status} {error.message}'
 
-        if isinstance(error, ProxyError):
+        if isinstance(error, ProxyError) and not is_login:
             return f'{reason}: {error}'
 
         return reason
@@ -259,16 +312,6 @@ class GeoLocator:
             else ExitFailure.BAD_LOGIN
         )
 
-    @staticmethod
-    def _is_login_refused(error: Exception) -> bool:
-        """
-        Check if a proxy refused the login itself, its 403 can be a rule for one site.
-        """
-        if isinstance(error, aiohttp.ClientHttpProxyError):
-            return error.status == 407
-
-        return isinstance(error, ProxyError) and 'authentication' in str(error)
-
     def _generate_session(self, proxy: Proxy) -> aiohttp.ClientSession:
         """
         Generate an HTTP session that goes through the proxy.
@@ -280,8 +323,11 @@ class GeoLocator:
         headers: dict[str, str] = {'Accept': 'application/json'}
         if proxy.scheme == 'socks5':
             # Chrome sends host names to a SOCKS5 proxy and lets it resolve them.
-            connector: ProxyConnector = ProxyConnector.from_url(
-                proxy.url,
+            connector: ProxyConnector = ProxyConnector(
+                host=proxy.host,
+                port=proxy.port,
+                username=SocksLogin(proxy.username) if proxy.has_auth else None,
+                password=SocksLogin(proxy.password or ''),
                 rdns=True,
             )
 
@@ -291,8 +337,14 @@ class GeoLocator:
                 headers=headers,
             )
 
+        # Trap: aiohttp sends the login of a proxy as Latin-1, 'ключ' raises UnicodeEncodeError.
+        spelled_proxy: Proxy = proxy._replace(
+            username=(proxy.username or '').encode().decode('latin-1'),
+            password=(proxy.password or '').encode().decode('latin-1'),
+        )
+
         return aiohttp.ClientSession(
-            proxy=proxy.url,
+            proxy=spelled_proxy.url,
             timeout=timeout,
             headers=headers,
         )
@@ -356,7 +408,9 @@ class GeoLocator:
                     TimeoutError,
                     ValueError,
                 ) as error:
-                    failures.append(self._describe_failure(error))
+                    failures.append(
+                        self._describe_failure(proxy=proxy, error=error),
+                    )
                     failure_kind = self._determine_failure(error)
                     if self._is_login_refused(error):
                         break
@@ -443,7 +497,10 @@ class GeoLocator:
                     if spare_geo:
                         break
 
-                    reason: str = self._describe_failure(error)
+                    reason: str = self._describe_failure(
+                        proxy=proxy,
+                        error=error,
+                    )
                     raise GeoLookupError(
                         reason,
                         failure=ExitFailure.DOWN,
@@ -459,13 +516,20 @@ class GeoLocator:
                     AttributeError,
                 ) as error:
                     # repr() of an aiohttp error prints the proxy address with its password.
-                    failure: str = self._describe_failure(error)
+                    failure: str = self._describe_failure(
+                        proxy=proxy,
+                        error=error,
+                    )
                     logger.warning('Geo source failed', source=source, error=failure)
                     failures.append(failure)
                     if isinstance(error, PROXY_REFUSAL_ERRORS) and not refusals:
                         refusals.append(failure)
                         failure_kind = self._determine_failure(error)
-                    if self._is_login_refused(error):
+                    is_silent: bool = (
+                        isinstance(error, TimeoutError)
+                        and failures.count(failure) > 1
+                    )
+                    if is_silent or self._is_login_refused(error):
                         break
 
                     continue
@@ -505,6 +569,39 @@ class GeoLocator:
 
         return None
 
+    async def _find_other_scheme(
+        self,
+        proxy: Proxy,
+        failure: ExitFailure,
+    ) -> str | None:
+        """
+        Find why a proxy failed when it answers the first bytes of the other scheme.
+        """
+        probe: SchemeProbe = SCHEME_PROBE_BY_SCHEME[proxy.scheme]
+        if failure not in probe.failures:
+            return None
+
+        try:
+            # A dead proxy takes no connection: a long list of them waits no longer than this.
+            async with asyncio.timeout(self.scheme_connect_s):
+                reader, writer = await asyncio.open_connection(
+                    host=proxy.host,
+                    port=proxy.port,
+                )
+            try:
+                writer.write(probe.greeting)
+                async with asyncio.timeout(self.scheme_timeout_s):
+                    answer: bytes = await reader.read(len(probe.answer_start))
+
+            finally:
+                writer.close()
+
+        except (OSError, TimeoutError, UnicodeError):
+            # UnicodeError: 'gw..example' has an empty label.
+            return None
+
+        return probe.reason if answer == probe.answer_start else None
+
     async def check_proxy(self, proxy: Proxy) -> ProxyCheck:
         """
         Fetch the location through the proxy and time it.
@@ -514,9 +611,14 @@ class GeoLocator:
             geo: GeoInfo = await self.get_geo(proxy)
 
         except GeoLookupError as error:
+            other_scheme: str | None = await self._find_other_scheme(
+                proxy=proxy,
+                failure=error.failure,
+            )
+
             return ProxyCheck(
                 is_ok=False,
-                error=str(error),
+                error=other_scheme or str(error),
                 failure=error.failure,
             )
 

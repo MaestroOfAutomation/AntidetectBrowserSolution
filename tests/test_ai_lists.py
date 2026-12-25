@@ -11,6 +11,7 @@ from antidetect.ai.constants import (
     CLICK_POINT_JS,
     FIELD_STATE_JS,
     FIELD_TRAITS_JS,
+    OUTER_LINES_JS,
     SCROLL_STATE_JS,
     WHEEL_PLACE_JS,
 )
@@ -32,6 +33,7 @@ class LivePage:
         self.opened: list[Line] = opened or []
         self.typed: list[Line] = typed or []
         self.kind: str = kind
+        self.outer_lines: list[Line] = []
         self.is_open: bool = False
         self.text: str = ''
         self.wheels: list[float] = []
@@ -69,7 +71,12 @@ class LivePage:
             self.text = text
 
         async def evaluate(script: str, timeout: float = 0.0) -> object:
-            answer_by_script = {CLICK_POINT_JS: None, FIELD_TRAITS_JS: [self.kind, -1], FIELD_STATE_JS: None}
+            answer_by_script = {
+                CLICK_POINT_JS: None,
+                FIELD_TRAITS_JS: [self.kind, -1],
+                FIELD_STATE_JS: None,
+                OUTER_LINES_JS: self.outer_lines,
+            }
 
             return answer_by_script.get(script, 'shop.example')
 
@@ -174,6 +181,14 @@ async def test_doubtful_line_is_left_to_model(page: LivePage, done: list[str], r
         await make_actions(page).run(AgentAction(do='select', on=1, text='Port'), view=make_view(page))
     assert page.done == done
     assert page.is_open
+
+
+async def test_line_of_list_outside_of_page():
+    """Список `<datalist>` рисует сам Chrome, в снимке его строк нет: в поле идёт значение нужной строки."""
+    page = LivePage([('combobox', 'Airport')])
+    page.outer_lines = [('Lisbon', 'LIS'), ('London Heathrow', 'LHR')]
+    await make_actions(page).run(AgentAction(do='select', on=1, text='Heathrow'), view=make_view(page))
+    assert page.done == ['type LHR']
 
 
 async def test_password_is_not_typed_into_list():

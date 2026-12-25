@@ -51,7 +51,7 @@ Cli().run(['--data', sys.argv[1], 'start', 'Shop'])
 def run_cli(monkeypatch: pytest.MonkeyPatch, data_path: Path, *argv: str, stdin: str = '') -> str:
     """Запускает команду CLI с отдельной папкой данных и возвращает её вывод."""
     output = io.StringIO()
-    monkeypatch.setattr('sys.stdin', io.StringIO(stdin))
+    monkeypatch.setattr('sys.stdin', io.TextIOWrapper(io.BytesIO(stdin.encode()), encoding='utf-8'))
     monkeypatch.setattr('sys.stdout', output)
     Cli().run(['--data', str(data_path), *argv])
 
@@ -104,6 +104,22 @@ def test_created_profile_takes_default_browser(monkeypatch: pytest.MonkeyPatch, 
         abs_state(has_abs=has_abs)
         run_cli(monkeypatch, tmp_path / browser, 'create', 'Shop')
         assert f' {browser} ' in run_cli(monkeypatch, tmp_path / browser, 'list')
+
+
+@pytest.mark.parametrize(('has_abs', 'argv', 'line', 'has_hint'), [
+    (False, (), 'on Google Chrome', True),
+    (False, ('--browser', 'chrome'), 'on Google Chrome', False),
+    (True, (), 'on ABS', False),
+])
+def test_create_names_browser(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, abs_state, capsys: pytest.CaptureFixture,
+    has_abs: bool, argv: tuple[str, ...], line: str, has_hint: bool,
+):
+    """Профили Google Chrome показывают один компьютер: команда говорит это сразу, если браузер выбрала сама."""
+    abs_state(has_abs=has_abs)
+    created = run_cli(monkeypatch, tmp_path, 'create', 'Shop', *argv)
+    assert created.endswith(f') {line}\n')
+    assert ('antidetect abs install' in capsys.readouterr().err) is has_hint
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='в Windows chmod не закрывает папку от записи')
@@ -182,11 +198,89 @@ def test_proxies_add_reads_file_not_stdin(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert '5.6.7.8' not in listed
 
 
+@pytest.mark.parametrize('content', [
+    '# мои прокси\nsocks5://u:p@203.0.113.10:1080\n'.encode('cp1251'),
+    'socks5://u:p@203.0.113.10:1080\r\n'.encode('utf-16'),
+    b'\xef\xbb\xbfsocks5://u:p@203.0.113.10:1080\n',
+])
+def test_proxies_add_reads_any_encoding(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, content: bytes):
+    """Блокнот пишет комментарий в windows-1251, PowerShell 5.1 пишет UTF-16: прокси всё равно читаются."""
+    proxies_path = tmp_path / 'proxies.txt'
+    proxies_path.write_bytes(content)
+    added = run_cli(monkeypatch, tmp_path / 'data', 'proxies', 'add', str(proxies_path))
+    assert added == 'Saved 1 proxies, skipped 0 lines\n'
+
+
+@pytest.mark.parametrize(('code_page', 'passwords'), [('cp1251', ['pass', 'ключ']), ('utf-8', ['pass'])])
+def test_proxy_password_letters_are_not_lost(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, code_page: str, passwords: list[str],
+):
+    """Пароль кириллицей из файла Блокнота: на русской Windows он верный, а где букв не прочитать, строка пропущена."""
+    monkeypatch.setattr('locale.getencoding', lambda: code_page)
+    proxies_path = tmp_path / 'proxies.txt'
+    proxies_path.write_bytes('203.0.113.10:1080:ann:pass\n203.0.113.11:1080:bob:ключ\n'.encode('cp1251'))
+    added = run_cli(monkeypatch, tmp_path / 'data', 'proxies', 'add', str(proxies_path))
+    assert f'Saved {len(passwords)} proxies, skipped {2 - len(passwords)} lines' in added
+    store = ProfileManager(tmp_path / 'data').store
+    assert sorted(store.parse_proxy(entry).password for entry in store.list_proxies()) == passwords
+
+
+def test_list_without_proxies_exits_1(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture,
+):
+    """Ни одна строка не подошла: код 1 и верные формы, как у cookies import."""
+    with pytest.raises(SystemExit, match='1'):
+        run_cli(monkeypatch, tmp_path, 'proxies', 'add', stdin='nonsense\n')
+    assert 'Write socks5://user:pass@host:port' in capsys.readouterr().err
+
+
+def test_name_outside_code_page_written(tmp_path: Path):
+    """Вывод в файл на английской Windows идёт в cp1252: list падал на имени кириллицей с трейсбэком."""
+    command = [sys.executable, '-m', 'antidetect', '--data', str(tmp_path)]
+    env = os.environ | {'PYTHONIOENCODING': 'cp1252'}
+    created = subprocess.run([*command, 'create', 'Магазин'], env=env, capture_output=True, check=True)
+    listed = subprocess.run([*command, 'list'], env=env, capture_output=True, check=True)
+    escaped = 'Магазин'.encode('cp1252', errors='backslashreplace')
+    assert escaped in created.stdout
+    assert escaped in listed.stdout
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='в Windows закрытая труба даёт другую ошибку')
+def test_closed_pipe_makes_no_noise(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """antidetect list | head закрывает трубу раньше конца списка: ни трейсбэка, ни кода 120."""
+    run_cli(monkeypatch, tmp_path, 'create', 'Shop')
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    process = subprocess.run(
+        [sys.executable, '-m', 'antidetect', '--data', str(tmp_path), 'list'],
+        stdout=write_end,
+        stderr=subprocess.PIPE,
+    )
+    os.close(write_end)
+    assert (process.returncode, process.stderr) == (0, b'')
+
+
+def test_create_takes_what_window_takes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """create понимает proxy_id и адрес со ссылкой смены IP, --os выбирает компьютер для сайтов."""
+    address = '203.0.113.10:1080:u:p[https://provider.example/rotate]'
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-1', '--proxy', address)
+    [entry] = ProfileManager(tmp_path).store.list_proxies()
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-2', '--proxy', entry.proxy_id, '--os', 'windows')
+    store = ProfileManager(tmp_path).store
+    profile = store.get_profile('shop-2')
+    assert entry.rotate_url == 'https://provider.example/rotate'
+    assert (profile.proxy_id, profile.fingerprint_platform, profile.browser) == (entry.proxy_id, 'windows', 'abs')
+    assert len(store.list_proxies()) == 1
+
+
 @pytest.mark.parametrize(
     ('argv', 'error'),
     [
+        (('create', ''), 'error: Give the profile a name\n'),
+        (('create', 'Shop', '--proxy', 'http://u:***@203.0.113.10:80'), 'hidden behind ***'),
+        (('create', 'Shop', '--browser', 'chrome', '--os', 'windows'), 'error: '),
         (('start', 'missing'), 'error: No profile missing\n'),
-        (('create', 'Shop', '--proxy', 'socks4://1.2.3.4:1080'), 'error: Unsupported proxy type socks4'),
+        (('create', 'Shop', '--proxy', 'socks4://1.2.3.4:1080'), 'Unsupported proxy type socks4: use http or socks5'),
         (('sticky', 'missing'), 'error: No profile missing\n'),
     ],
 )
@@ -355,6 +449,14 @@ def test_gui_script_native_with_pywebview(
     monkeypatch.setattr(Cli, 'run', lambda cli, arguments: runs.append(arguments))
     main_gui()
     assert runs == [argv]
+
+
+@pytest.mark.parametrize('port', ['99999', '0', 'app'])
+def test_wrong_port_explained(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture, port: str):
+    """gui --port 99999 отвечает одной строкой, а не OverflowError с трейсбэком."""
+    with pytest.raises(SystemExit, match='2'):
+        run_cli(monkeypatch, tmp_path, 'gui', '--no-show', '--port', port)
+    assert 'a port is a number from 1 to 65535' in capsys.readouterr().err
 
 
 def test_open_host_needs_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

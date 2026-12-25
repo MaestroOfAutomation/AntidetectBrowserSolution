@@ -11,8 +11,9 @@ from ipaddress import ip_address
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from loguru import logger
 
-from antidetect.constants import STUN_SERVERS
+from antidetect.constants import CHECK_PROXY, SOCKS_REPLY_FAILURE, STUN_SERVERS
 from antidetect.relay import SocksRelay, TunnelQueue
 from antidetect.structures import Proxy
 from tests.conftest import start_echo_server, start_fake_http_proxy, start_fake_socks5, start_server
@@ -121,6 +122,59 @@ async def test_relay_keeps_name_of_browser(scheme: str, host: str):
 def test_relay_works_on_loop_of_app(open_site: Callable[[str], Coroutine[None, None, None]], proxy_host: str):
     """Окно и API живут на uvloop, а тесты на asyncio: сайт за прокси с паролем открывается и там."""
     uvloop.run(open_site(proxy_host))
+
+
+async def check_keep_alive(proxy_host: str):
+    """Система сама проверяет тихое соединение с прокси через 45 секунд, как у Chrome."""
+    server, port = await start_echo_server()
+    relay = SocksRelay(Proxy(scheme='http', host=proxy_host, port=port))
+    _, writer = await relay._reach_proxy()
+    connection = writer.get_extra_info('socket')
+    assert connection.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE)
+    option = socket.TCP_KEEPALIVE if sys.platform == 'darwin' else socket.TCP_KEEPIDLE
+    assert connection.getsockopt(socket.IPPROTO_TCP, option) == 45
+    writer.close()
+    server.close()
+
+
+@pytest.mark.parametrize('proxy_host', ['127.0.0.1', 'localhost'])
+async def test_quiet_tunnel_is_kept_alive(proxy_host: str):
+    """Тихая вкладка: роутер забывал соединение без проверок, и страница ждала ответа вечно."""
+    await check_keep_alive(proxy_host)
+
+
+async def test_old_windows_has_no_idle_option(monkeypatch: pytest.MonkeyPatch):
+    """Windows Server 2016: Python убирает TCP_KEEPIDLE из socket, соединение с прокси открывается и без него."""
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.delattr(socket, 'TCP_KEEPIDLE', raising=False)
+    with socket.socket() as connection:
+        SocksRelay._keep_alive(connection)
+        assert connection.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='uvloop does not run on Windows')
+@pytest.mark.parametrize('proxy_host', ['127.0.0.1', 'localhost'])
+def test_quiet_tunnel_on_loop_of_app(proxy_host: str):
+    """То же на цикле событий, с которым живёт окно."""
+    uvloop.run(check_keep_alive(proxy_host))
+
+
+@pytest.mark.parametrize(('upstream', 'level'), [
+    (CHECK_PROXY, 'DEBUG'),
+    (Proxy(scheme='http', host='127.0.0.1', port=1, username='bob', password='pw'), 'WARNING'),
+])
+async def test_closed_proxy_of_check_is_no_warning(upstream: Proxy, level: str):
+    """Копия для «Check» и cookies нарочно без сети: удачный экспорт печатал пять предупреждений о прокси."""
+    levels: list[str] = []
+    logger.enable('antidetect')
+    sink_id = logger.add(lambda message: levels.append(message.record['level'].name), level='DEBUG')
+    relay = SocksRelay(upstream)
+    _, writer, status = await connect_through_relay(await relay.start(), 'example.com', 443)
+    logger.remove(sink_id)
+    logger.disable('antidetect')
+    assert (status, levels) == (SOCKS_REPLY_FAILURE, [level])
+    writer.close()
+    await relay.stop()
 
 
 async def test_relay_closes_upstream_after_refusal():

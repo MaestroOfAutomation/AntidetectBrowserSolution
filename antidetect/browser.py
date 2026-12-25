@@ -75,6 +75,7 @@ from antidetect.constants import (
     HEADLESS_TRACE_ABS_WARNING,
     HEADLESS_TRACE_WARNING,
     HEADLESS_WARNING,
+    HINTING_FEATURE,
     HOST_DEVICE,
     IDENTITY_PROBLEM_TEXT,
     IDENTITY_REFUSED_PATTERN,
@@ -331,7 +332,7 @@ class ChromeProcess:
             (self.browser_path / CHROME_LOCK_FILE).unlink(missing_ok=True)
             logger.info('Lock of a killed browser deleted', path=str(self.browser_path))
 
-    def _delete_windows_lock(self):
+    def _delete_windows_lock(self, profile_name: str):
         """
         Delete the lock that a power cut has left, refuse the folder of a running browser.
         """
@@ -343,15 +344,15 @@ class ChromeProcess:
             # A running Chrome lets nobody delete its lock: '[WinError 32] The process cannot
             # access the file because it is being used by another process'.
             raise OpenInProgramError(
-                OPEN_ELSEWHERE_TEXT.format(profile='This profile'),
+                OPEN_ELSEWHERE_TEXT.format(profile=profile_name),
             ) from error
 
-    def take_over_lock(self):
+    def take_over_lock(self, profile_name: str):
         """
         Delete the lock of a browser that is gone, refuse the folder of a running one elsewhere.
         """
         if sys.platform == 'win32':
-            self._delete_windows_lock()
+            self._delete_windows_lock(profile_name)
             return
 
         host, _ = self._read_lock()
@@ -361,7 +362,7 @@ class ChromeProcess:
         if host == socket.gethostname():
             if self._has_open_databases():
                 raise OpenInProgramError(
-                    OPEN_ELSEWHERE_TEXT.format(profile='This profile'),
+                    OPEN_ELSEWHERE_TEXT.format(profile=profile_name),
                 )
 
             self._delete_left_lock()
@@ -1683,6 +1684,7 @@ class ChromeSetup:
             trial
             for trial in FIELD_TRIALS
             if trial.first_version <= version < trial.end_version
+            and (sys.platform == 'linux' or not trial.is_linux_only)
         ]
 
     def determine_enabled_features(
@@ -1752,6 +1754,8 @@ class ChromeSetup:
             and not self._is_abs_since(ABS_PROTECTED_VIDEO_VERSION)
         ):
             features.append(PLAYREADY_FEATURE)
+        if platform is FingerprintPlatform.MACOS and sys.platform == 'linux' and is_identity:
+            features.append(HINTING_FEATURE)
 
         return features
 

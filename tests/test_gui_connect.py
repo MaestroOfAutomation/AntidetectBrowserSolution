@@ -1,4 +1,5 @@
 """Диалог Connect a script…: код как в examples/, свой адрес, подсказки по делу."""
+import asyncio
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -145,6 +146,29 @@ async def test_address_stays_on_top(
             await user.should_not_see(text)
         if client != 'curl':
             await user.should_see(f"'{address}'")
+
+
+async def test_open_profile_is_stopped_from_dialog(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Профиль открыт без порта: «Stop it» закрывает его, и предупреждение уходит само."""
+    profile = state.manager.store.save_profile(Profile(name='Shop'))
+    sessions = [SimpleNamespace(cdp_url=None)]
+    stopped_ids: list[str] = []
+
+    async def stop(profile_id: str):
+        stopped_ids.append(profile_id)
+        sessions.clear()
+
+    monkeypatch.setattr(state.manager, 'get_session', lambda profile_id: sessions[0] if sessions else None)
+    monkeypatch.setattr(state.manager, 'stop', stop)
+    dialog = ConnectDialog(state=state, has_token=False)
+    async with user_simulation(lambda: ui.button('Connect', on_click=lambda: dialog.show(profile.profile_id))) as user:
+        await user.open('/')
+        user.find('Connect').click()
+        await user.should_see(CONNECT_STOP_TEXT)
+        user.find('Stop it').click()
+        await asyncio.sleep(0.7)
+        await user.should_not_see(CONNECT_STOP_TEXT)
+    assert stopped_ids == [profile.profile_id]
 
 
 @pytest.mark.parametrize('window', ['profile', 'task', 'update'])

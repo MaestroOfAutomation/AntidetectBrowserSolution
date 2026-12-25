@@ -7,10 +7,11 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from string import ascii_lowercase, digits
-from typing import Literal, NamedTuple, TypedDict
+from typing import Annotated, Literal, NamedTuple, TypedDict
 from urllib.parse import quote
 
 from pydantic import (
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -151,6 +152,7 @@ class FieldTrial(NamedTuple):
     is_enabled: bool
     first_version: tuple[int, ...]
     end_version: tuple[int, ...]
+    is_linux_only: bool = False
 
 
 class AbsRelease(NamedTuple):
@@ -293,6 +295,24 @@ def parse_language(text: str) -> str | None:
     language, script, region = code.groups(default='')
 
     return '-'.join(filter(None, (language, script.title(), region.upper())))
+
+
+def clean_lines(lines: list[str]) -> list[str]:
+    """
+    Return the texts of a list as the window saves them: [' https://a.example ', ''].
+    """
+    return [line.strip() for line in lines if line.strip()]
+
+
+def clean_tags(tags: list[str]) -> list[str]:
+    """
+    Return the tags of a list as the window saves them: ['shop ', 'shop', ''] -> ['shop'].
+    """
+    return list(dict.fromkeys(clean_lines(tags)))
+
+
+LineList = Annotated[list[str], AfterValidator(clean_lines)]
+TagList = Annotated[list[str], AfterValidator(clean_tags)]
 
 
 class StoredModel(BaseModel):
@@ -1082,7 +1102,7 @@ class ProfileFields(RequestBody):
         ),
         examples=['proxy_only'],
     )
-    start_urls: list[str] | None = Field(
+    start_urls: LineList | None = Field(
         default=None,
         description=(
             'Pages that open with the browser. The app and POST …/start open the saved tabs '
@@ -1116,7 +1136,7 @@ class ProfileFields(RequestBody):
         ),
         examples=[['sample-wallet']],
     )
-    tags: list[str] | None = Field(default=None, examples=[['shop']])
+    tags: TagList | None = Field(default=None, examples=[['shop']])
     notes: str | None = Field(default=None, examples=['Paid until March'])
 
     @model_validator(mode='before')
@@ -1164,6 +1184,14 @@ class ProfileFields(RequestBody):
             raise ValueError(f'No language code "{language}". Write one like fr-CA.')
 
         return code
+
+
+class FileStamp(NamedTuple):
+    """
+    Time and size of a file, other ones after each write.
+    """
+    written_at_ns: int
+    size_bytes: int
 
 
 class FolderVersion(BaseModel):
@@ -1275,6 +1303,16 @@ class Proxy(NamedTuple):
         Return the proxy on one port of its range.
         """
         return self._replace(port=port, last_port=None)
+
+
+class SchemeProbe(NamedTuple):
+    """
+    First bytes of the other scheme for a proxy that failed, and what its answer to them means.
+    """
+    failures: frozenset[ExitFailure]
+    greeting: bytes
+    answer_start: bytes
+    reason: str
 
 
 class CookieFormat(StrEnum):

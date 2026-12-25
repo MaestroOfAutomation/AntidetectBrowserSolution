@@ -870,7 +870,10 @@ class Launcher:
             raise BrowserUnavailableError(missing)
 
         self.setup.check_identity(profile)
-        await asyncio.to_thread(ChromeProcess(user_data_dir).take_over_lock)
+        await asyncio.to_thread(
+            ChromeProcess(user_data_dir).take_over_lock,
+            profile_name=profile.name,
+        )
         route: ProxyRoute = await self.open_route(
             profile=profile,
             proxy=proxy,

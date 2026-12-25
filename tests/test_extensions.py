@@ -276,8 +276,9 @@ def make_zip_of_newer_version() -> bytes:
         (b'Cr24', 'This .crx is damaged'),
         (make_crx(b'cut off'), 'This is not a .zip or .crx file.'),
     ],
-    # Windows не берёт переменную длиннее 32767 знаков, а pytest пишет туда имя теста.
-    ids=lambda value: str(value)[:40],
+    # Windows не берёт переменную длиннее 32767 знаков, а pytest пишет туда имя теста. В архиве стоит время его сборки:
+    # с ним процессы pytest-xdist называют один тест по-разному, и прогон не начинается.
+    ids=lambda value: value[:40] if isinstance(value, str) else f'{len(value)} bytes',
 )
 def test_bad_archive_refused(catalog: ExtensionCatalog, store: Store, content: bytes, reason: str):
     """Негодный или опасный файл: одна понятная фраза, на диске ничего."""

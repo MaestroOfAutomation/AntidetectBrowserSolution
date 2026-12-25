@@ -51,7 +51,7 @@ def read_text(name: str) -> str:
 
 def blank_names(path: str) -> str:
     """Убирает имена из пути: '/api/profiles/{PROFILE}/start' -> '/api/profiles/*/start'."""
-    return re.sub(r'\$?\{\w+\}|shop-\d', '*', path)
+    return re.sub(r'\$?\{\w+\}|shop-\d|demo-\w+', '*', path)
 
 
 @pytest.fixture

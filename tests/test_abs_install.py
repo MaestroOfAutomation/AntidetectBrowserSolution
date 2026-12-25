@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,7 +21,7 @@ from antidetect.gui.app import GuiServer
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
 from antidetect.structures import AbsBuild, AbsRelease, BrowserKind, Settings
-from tests.conftest import WindowsVersion, needs_posix, needs_windows
+from tests.conftest import WindowsVersion, needs_posix, needs_windows, start_server
 
 VERSION = '158.0.8127.108'
 FRAMEWORK = 'abs.app/Contents/Frameworks/abs Framework.framework'
@@ -96,6 +97,19 @@ def make_build(path: Path, version: str) -> AbsBuild:
     binary.parent.mkdir(parents=True)
     binary.write_bytes(b'abs')
     return AbsBuild(version=version, path=path / version, binary_path=binary)
+
+
+def refuse_rename(monkeypatch: pytest.MonkeyPatch, name: str):
+    """Windows не переименовывает папку, в которой другая программа держит файл."""
+    rename = Path.rename
+
+    def refuse(path: Path, target: Path) -> Path:
+        if path.name == name:
+            raise PermissionError(errno.EACCES, 'Access is denied', str(path))
+
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, 'rename', refuse)
 
 
 def list_names(path: Path) -> list[str]:
@@ -381,14 +395,66 @@ def test_old_builds_keep_previous(installation: AbsInstallation):
     assert [build.version for build in installation.find_builds()] == ['158.0.8127.120', '158.0.8127.108']
 
 
+def test_old_build_that_stays_does_not_spoil_install(
+    installation: AbsInstallation,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Файл самой старой сборки держит антивирус: новая уже стоит, а старая цела, и её удалит следующее обновление."""
+    for version in ('158.0.8127.90', '158.0.8127.100'):
+        make_build(installation.path, version)
+    refuse_rename(monkeypatch, name='158.0.8127.90')
+    build = installation.install_archive(
+        archive_path=make_archive(tmp_path),
+        version=VERSION,
+        chrome_path=None,
+    )
+    versions = [found.version for found in installation.find_builds()]
+    assert versions == [build.version, '158.0.8127.100', '158.0.8127.90']
+
+
+def test_same_build_with_open_file_stays(
+    installation: AbsInstallation,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Поверх сборки, файл которой открыт в другой программе, не поставить: она остаётся целой."""
+    old_build = make_build(installation.path, VERSION)
+    refuse_rename(monkeypatch, name=VERSION)
+    with pytest.raises(AbsInstallError, match='close it and try again'):
+        installation.install_archive(
+            archive_path=make_archive(tmp_path),
+            version=VERSION,
+            chrome_path=None,
+        )
+    assert installation.find_builds() == [old_build]
+    assert list_names(installation.path) == [VERSION]
+
+
+@pytest.mark.parametrize('own_path', ['158.0.8127.90', '158.0.8127.90/abs.app'])
+def test_own_build_is_kept(installation: AbsInstallation, own_path: str):
+    """В настройках выбрана старая сборка из папки ABS: установка новой её не удаляет."""
+    versions = ['158.0.8127.120', '158.0.8127.108', '158.0.8127.100', '158.0.8127.90']
+    for version in versions:
+        make_build(installation.path, version)
+    AbsInstallation(own_path=str(installation.path / own_path)).remove_old_builds(versions[0])
+    assert [build.version for build in installation.find_builds()] == [*versions[:2], versions[3]]
+
+
 @pytest.fixture
 def running_build(installation: AbsInstallation) -> Iterator[AbsBuild]:
     """Старая сборка, из которой сейчас работает браузер."""
     build = make_build(installation.path, '158.0.8127.100')
     # Скрипт кончается вместе с каналом: os.killpg на macOS отвечает на умерший процесс PermissionError.
-    build.binary_path.write_text('#!/bin/sh\nread line\n')
+    build.binary_path.write_text('#!/bin/sh\necho started\nread line\n')
     build.binary_path.chmod(0o755)
-    with subprocess.Popen([build.binary_path], stdin=subprocess.PIPE):
+    with subprocess.Popen(
+        [build.binary_path],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as process:
+        # /bin/sh на macOS запускает вместо себя bash, и ps в этот миг не видит папку сборки.
+        process.stdout.readline()
         yield build
 
 
@@ -502,6 +568,89 @@ async def test_second_program_waits_for_install(
     assert second.find_newest_build() == build
 
 
+async def test_stopped_unpacking_keeps_folder_to_its_end(
+    installation: AbsInstallation,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Загрузку остановили, когда abs уже распаковывалась, и сразу начали снова: раньше обе портили одну папку, и не ставилась ни одна."""
+    release = make_abs_release(VERSION)
+    archive_path = make_archive(tmp_path)
+    is_unpacking = threading.Event()
+    can_go_on = threading.Event()
+    extract = AbsInstallation._extract
+
+    async def fake_fetch(release: AbsRelease, part_path: Path) -> str:
+        shutil.copyfile(archive_path, part_path)
+
+        return release.sha256
+
+    def slow_extract(archive_path: Path, partial_path: Path):
+        is_unpacking.set()
+        can_go_on.wait(timeout=10)
+        extract(archive_path=archive_path, partial_path=partial_path)
+
+    monkeypatch.setattr(installation, '_fetch_archive', fake_fetch)
+    monkeypatch.setattr(AbsInstallation, '_extract', staticmethod(slow_extract))
+    download = asyncio.create_task(installation.install_release(release=release, chrome_path=None))
+    await asyncio.to_thread(is_unpacking.wait, 10)
+    for _ in range(2):
+        download.cancel()
+        await asyncio.sleep(0)
+        with pytest.raises(AbsInstallError, match='Another program installs ABS now'):
+            await installation.install_release(release=release, chrome_path=None)
+    can_go_on.set()
+    with pytest.raises(asyncio.CancelledError):
+        await download
+    assert installation.find_newest_build().version == VERSION
+    assert list_names(installation.path) == ['.downloads', VERSION]
+
+
+async def test_stop_wins_over_failed_unpacking():
+    """Человек нажал Stop, а распаковка после этого упала: загрузка остановлена, ошибки архива он не видит."""
+    can_fail = asyncio.Event()
+
+    async def fail():
+        await can_fail.wait()
+        raise AbsInstallError('This is no archive')
+
+    installing = asyncio.create_task(AbsInstallation._finish(fail()))
+    await asyncio.sleep(0)
+    installing.cancel()
+    await asyncio.sleep(0)
+    can_fail.set()
+    with pytest.raises(asyncio.CancelledError):
+        await installing
+
+
+@pytest.mark.parametrize(('status', 'reason'), [
+    (None, 'GitHub is not reachable, check the internet'),
+    (403, 'GitHub takes no more questions from this IP now, wait an hour'),
+    (502, 'GitHub answered 502'),
+])
+async def test_github_failure_in_plain_words(
+    installation: AbsInstallation,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int | None,
+    reason: str,
+):
+    """Нет интернета, кончились 60 вопросов в час с одного IP или GitHub сломан: сказано словами, а не ошибкой aiohttp."""
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        await reader.readuntil(b'\r\n\r\n')
+        if status:
+            writer.write(f'HTTP/1.1 {status} No\r\nContent-Length: 0\r\n\r\n'.encode())
+        writer.close()
+
+    server, port = await start_server(answer)
+    release = make_abs_release(VERSION)._replace(asset_url=f'http://127.0.0.1:{port}/abs.tar.xz')
+    monkeypatch.setattr(abs_install, 'ABS_RELEASES_URL', f'http://127.0.0.1:{port}/releases')
+    async with server:
+        with pytest.raises(AbsInstallError, match=f'^{reason}$'):
+            await installation.fetch_latest_release()
+        with pytest.raises(AbsInstallError, match=f'^{reason}$'):
+            await installation.download(release)
+
+
 async def test_download_needs_free_space(installation: AbsInstallation, monkeypatch: pytest.MonkeyPatch):
     """На диске нет места для архива и распакованной abs: загрузка не начинается и говорит, сколько нужно."""
     release = make_abs_release(VERSION)._replace(size_bytes=113_000_000)
@@ -550,11 +699,12 @@ def test_target_windows_11_only(monkeypatch: pytest.MonkeyPatch, build: int, tar
 
 
 @pytest.mark.parametrize(
-    ('build_versions', 'installed_versions'),
+    ('build_versions', 'released_version', 'installed_versions'),
     [
-        (['158.0.8127.108'], ['158.0.8127.120']),
-        (['158.0.8127.120'], []),
-        ([], []),
+        (['158.0.8127.108'], '158.0.8127.120', ['158.0.8127.120']),
+        (['159.0.8154.113-6'], '160.0.8195.99-1', ['160.0.8195.99-1']),
+        (['158.0.8127.120'], '158.0.8127.120', []),
+        ([], '158.0.8127.120', []),
     ],
 )
 async def test_abs_update_replaces_only_build(
@@ -562,12 +712,13 @@ async def test_abs_update_replaces_only_build(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     build_versions: list[str],
+    released_version: str,
     installed_versions: list[str],
 ):
     """Проверка обновлений сама ставит новую сборку abs, только если abs уже скачан и релиз новее."""
     for version in build_versions:
         make_build(installation.path, version)
-    release = make_abs_release('158.0.8127.120')
+    release = make_abs_release(released_version)
     data_path = tmp_path / 'data'
     data_path.mkdir()
     server = GuiServer(ProfileManager(data_path))
@@ -587,6 +738,34 @@ async def test_abs_update_replaces_only_build(
     assert installed == installed_versions
     assert server.state.abs_update_version is None
     assert not server.state.is_abs_installing
+
+
+async def test_abs_update_leaves_chosen_build(
+    installation: AbsInstallation,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Человек вернулся на прошлую сборку, указав её путь в настройках: обновление раньше ставило новую и стирало выбранную."""
+    chosen = make_build(installation.path, '159.0.8154.113-6')
+    make_build(installation.path, '160.0.8195.99-1')
+    state = make_state(tmp_path)
+    state.manager.store.save_settings(Settings(abs_path=str(chosen.binary_path)))
+    server = GuiServer(state.manager)
+    downloads: list[str] = []
+
+    async def fake_fetch() -> AbsRelease:
+        return make_abs_release('160.0.8195.99-2')
+
+    async def fake_download(release: AbsRelease) -> Path:
+        downloads.append(release.version)
+
+        return make_archive(tmp_path, version=release.version)
+
+    monkeypatch.setattr(server.state.abs_installation, 'fetch_latest_release', fake_fetch)
+    monkeypatch.setattr(server.state.abs_installation, 'download', fake_download)
+    await server._update_abs()
+    assert chosen.binary_path.exists()
+    assert downloads == []
 
 
 @pytest.mark.parametrize(

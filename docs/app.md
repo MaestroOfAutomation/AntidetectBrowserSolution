@@ -1,6 +1,7 @@
 # The app
 
-- [Install](#install), [other ways to install](#other-ways-to-install), [updates](#updates)
+- [Install](#install), [the first profile](#the-first-profile), [other ways to install](#other-ways-to-install),
+  [updates](#updates)
 - [Profiles](#profiles), [check](#check-a-profile), [move cookies](#move-cookies),
   [extensions](#extensions), [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
   [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
@@ -24,6 +25,13 @@ then the app, and adds it to the Start menu and the desktop, Applications or the
 Google Chrome it downloads Chromium. Start the app from there or with `antidetect`: the GUI opens in
 its own window on Windows and macOS, and at http://127.0.0.1:8188 on Linux. Profiles live in
 `~/.antidetect-browser-solution`, and `ANTIDETECT_HOME` moves them.
+
+### The first profile
+
+The first page of the app asks only for a browser and a proxy. Paste the proxy in [any format](#proxy-formats), or leave
+it out: sites see your own IP then. **Download ABS, create and start** downloads ABS once and opens the profile, its row
+shows how much is done. Sign in to your sites in that window. After **Stop** and **Start** the same tabs open again,
+with the logins in place.
 
 ### Other ways to install
 
@@ -353,11 +361,12 @@ The name can have values of the task: `Shop {email}` becomes *Shop ann@mail.exam
 Passwords and codes stay out of it.
 
 **At once** is how many run at the same time, for all tasks together. A run that waits for you gives its place to the
-next one. A profile does one task at a time: the run of another task in it waits and says for which one.
+next one, until 20 browsers wait. A profile does one task at a time: the run of another task in it waits and says for
+which one.
 
 **Work without a window** hides the browsers. Where sites can notice it, the form names the profiles: start them with a
-window. With a window you choose what stays open after the run, for example only the ones without success. A window
-that was open before the run, or has a tab of yours, stays open in any case.
+window. With a window you choose what stays open after the run, for example only the ones without success, 20 of them at
+most. A window that was open before the run, or has a tab of yours, stays open in any case.
 
 **Try one first** starts the first run alone. When it has ended, its page has the button for the others with the money
 and the time that they need, such as *Start the other 29: about $0.03, 4 min*.
@@ -388,7 +397,8 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
 **Schedule** in the form starts a task by itself:
 
 - **Every N minutes** and **Every N hours**, on the days that you tick, all day or only within some hours, such as
-  `09:00–21:00`;
+  `09:00–21:00`. Hours over midnight belong to the day on which they begin: `22:00–06:00` on Friday ends on Saturday
+  morning;
 - **Every day** and **On chosen days**, at one time or at several, such as `09:00, 18:30`.
 
 <p>
@@ -404,6 +414,7 @@ the left shows the next start.
 - The app has to be open, and the computer awake. When it was not, a task with times of the day waits for you: the page
   says which one has missed its time, with **Start now**. A task with an interval starts once, as soon as the app is open
   again.
+- **New profiles** makes new ones at every start. A task that has to go on in the same account needs **My profiles**.
 - A start is left out while the runs of the one before still work or wait for your answer. A task with an interval tries
   again at its next time.
 - When a list has run out of lines or a proxy is gone, the page says why the task did not start. The form shows the same
@@ -446,11 +457,11 @@ the window of a profile an orange dot moves with the mouse of the AI. Sites do n
 </p>
 
 A run asks before it starts when the proxy comes out in another country than the last time or the profile has lost its
-proxy.
+proxy. A proxy that does not answer ends the run at once, without a question to the AI.
 
 A start in several profiles opens a board: a card for each run with its last page and the last words of the AI. The runs
-that wait for you come first, and you answer right in the card. Above the cards are the outcomes so far, the money, the
-time that is left and **Stop all**.
+that wait for you come first, and you answer right in the card. When others ask the same, **Send your answer there too**
+answers them all. Above the cards are the outcomes so far, the money, the time that is left and **Stop all**.
 
 <p>
 <picture>
@@ -491,10 +502,18 @@ what it asks. Pick one task, and its table has a column for each thing that its 
 all runs. The buttons above pick the runs that need you, work or have failed. Passwords are dots in the app, a button
 beside them shows or copies one.
 
+A form can ask for what your task does not say, a favourite flavour or a size. **2 fields by AI** under the outcome means
+that the AI has typed its own answers, and the run lists them in **Filled in by the AI itself**. *Maybe your words in
+another form* stands under a text that can be a translation or a date of your task. What the AI picks from a list of the
+page is not there.
+
 **Export…** writes the runs that you see, or only those that you have selected in the table. Press the fields that you
 need, the number on a field is its place. CSV and Excel are for tables, JSON is for scripts, and **Lines** gives a line
 for each run, such as `ann@mail.example:Kq7-secret`. **Copy** takes the same text without a file. The task remembers
 the fields and the format. Passwords in the file are in plain text.
+
+Runs stay with their screenshots until you delete them, most take less than 1 MB, a long one up to 8 MB. Select the ones
+that you do not need and press **Delete…**, the question says how much space they take.
 
 <p>
 <picture>
@@ -575,7 +594,7 @@ a copy of the 5sim API with its real prices, not with a paid number.
 - The provider sees everything else on the page, such as your name or an order. For private accounts take a model on
   this computer.
 - Runs stay in `ai/` of the data folder, for your user only. These files and the exports have the passwords in
-  plain text. **Delete this run** and **Delete the task…** delete them with the screenshots, deleting a profile does not.
+  plain text. **Delete this run…** and **Delete the task…** delete them with the screenshots, deleting a profile does not.
 - The keys of the AI and of 5sim are in `settings.json` in the data folder, for your user only, and in its copies in
   `backups/`. They are in no log and no run, and in no file but the one for
   [another computer](#move-to-another-computer).
@@ -615,6 +634,7 @@ A pasted list in five formats, the last line has 50 ports:
 ```text
 socks5://user:pass@host:port      http://host:port        host:port (http)
 host:port:user:pass               user:pass@host:port     user:pass:host:port
+host port user pass               # a row of a table, also with tabs, commas or semicolons
 socks5://host:port:user:pass      socks5h://...           # comments and blank lines are skipped
 host:10000-10099:user:pass        # a range of ports, one for each profile
 host:port:user:pass https://provider.example/rotate?key=...    # with a rotation link
@@ -726,6 +746,10 @@ file has your passwords and keys in plain text: delete it after the import.
   would do it.
 - What was there before is in `backups/before-import-….json` of the data folder, and you can import it too.
 
+This file has no logins of your profiles. To move one, make a profile on the other computer, give it the same proxy and
+bring the cookies over with **Cookies…** in the menu of both profiles. Some sites ask to log in again all the same, see
+[move cookies](#move-cookies).
+
 ## Command line
 
 ```bash
@@ -737,6 +761,7 @@ antidetect proxies add proxies.txt --tag mobile
 antidetect proxies check                     # exit IP, country, timezone of every proxy
 antidetect create shop-1 --proxy socks5://user:pass@1.2.3.4:1080 --tag shop
 antidetect create shop-2 --browser abs --proxy user:pass@1.2.3.4:8080 --sticky
+antidetect create shop-3 --os windows        # sites see a Windows PC, on ABS
 antidetect sticky shop-2 new-ip              # another exit IP of a rotating proxy
 antidetect reset shop-1 shop-2               # delete cookies and logins, take new exit IPs
 antidetect cookies export shop-1 shop.txt --site shop.example   # .txt: cookies.txt, else JSON
@@ -746,6 +771,9 @@ antidetect list
 antidetect delete shop-1
 antidetect shortcut --remove                 # delete the shortcuts
 ```
+
+`create` takes the browser that you have picked in Settings. Without a pick it takes ABS once that is downloaded, before
+that Google Chrome or Chromium: run `antidetect abs install` first. An open app shows the new profile by itself.
 
 In a checkout the same commands run as `python main.py ...`.
 

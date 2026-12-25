@@ -210,6 +210,14 @@ class AgentAction(BaseModel):
         validation_alias=AliasChoices('values', 'found'),
     )
 
+    @field_validator('on', mode='before')
+    @classmethod
+    def _drop_brackets(cls, raw_number: JsonValue) -> JsonValue:
+        """
+        Return the number of a line as the page shows it: '[7]' -> '7'.
+        """
+        return raw_number.strip('[] ') or None if isinstance(raw_number, str) else raw_number
+
     @field_validator('text', mode='before')
     @classmethod
     def _replace_null(cls, raw_text: JsonValue) -> JsonValue:
@@ -261,6 +269,27 @@ class PageElement(NamedTuple):
 
         return f'{title} ({self.placeholder})' if self.placeholder else title
 
+    @property
+    def selector(self) -> str:
+        """
+        Return where a page has the element: 'e12' of its snapshot -> 'aria-ref=e12'.
+        """
+        return self.ref if '=' in self.ref else f'aria-ref={self.ref}'
+
+    def is_inside(self, box: Box) -> bool:
+        """
+        Check if the element lies in a place of the page.
+        """
+        x, y, width, height = self.box
+        left, top, box_width, box_height = box
+
+        return (
+            left <= x
+            and top <= y
+            and x + width <= left + box_width
+            and y + height <= top + box_height
+        )
+
 
 class Point(NamedTuple):
     """
@@ -308,6 +337,7 @@ class FieldTraits(NamedTuple):
     max_length: int
     purpose: str = ''
     is_locked: bool = False
+    is_search: bool = False
 
 
 class FieldState(NamedTuple):
@@ -611,7 +641,7 @@ class SiteNotes(StoredModel):
 
 class RunEntry(StoredModel):
     """
-    One line of a run, a step has its outcome.
+    One line of a run, a step has its outcome and a note can have other words for the model.
     """
     kind: EntryKind
     text: str
@@ -624,6 +654,17 @@ class RunEntry(StoredModel):
     # What a step has looked closer at: '004-closer.jpg'.
     close_up: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
+
+
+class MadeUpValue(StoredModel):
+    """
+    Text that the AI has typed into a field by itself: 'Flavour', 'Strawberry'.
+    """
+    field_name: str
+    text: str
+    host: str = ''
+    # 'Blau' on a German site for 'blue' in the task, 2 guests for 'me and my wife'.
+    is_maybe_given: bool = False
 
 
 class AiRun(StoredModel):
@@ -668,11 +709,23 @@ class AiRun(StoredModel):
     files: list[str] = Field(default_factory=list)
     entries: list[RunEntry] = Field(default_factory=list)
     result_by_name: dict[str, str] = Field(default_factory=dict)
+    made_up_values: list[MadeUpValue] = Field(default_factory=list)
     turn_count: int = 0
     recalled_count: int = 0
     cost_usd: float = 0.0
     duration_s: float = 0.0
     created_at: datetime = Field(default_factory=utc_now)
+
+    @property
+    def own_answers(self) -> list[MadeUpValue]:
+        """
+        Return what the AI has surely made up.
+        """
+        return [
+            value
+            for value in self.made_up_values
+            if not value.is_maybe_given
+        ]
 
     @property
     def has_steps(self) -> bool:
@@ -767,11 +820,19 @@ class StartPlan(StoredModel):
         """
         local_moment: datetime = moment.astimezone()
         clock_time: time = local_moment.time().replace(second=0, microsecond=0)
-        if local_moment.weekday() not in self.week_days:
+        week_day: int = local_moment.weekday()
+        is_after_midnight: bool = (
+            self.is_over_midnight
+            and clock_time <= self.last_time
+        )
+        # The night '22:00–06:00' of Friday ends on Saturday.
+        if is_after_midnight:
+            week_day = (week_day - 1) % 7
+        if week_day not in self.week_days:
             return False
 
         if self.is_over_midnight:
-            return clock_time >= self.first_time or clock_time <= self.last_time
+            return is_after_midnight or clock_time >= self.first_time
 
         return self.first_time <= clock_time <= self.last_time
 
@@ -810,8 +871,6 @@ class StartPlan(StoredModel):
         clock_times: list[time] = self.clock_times
         if self.interval_min:
             clock_times = [self.first_time]
-            if self.is_over_midnight:
-                clock_times.append(time())
             if self.is_open(after):
                 after += timedelta(minutes=self.interval_min)
                 delayed_at: datetime = after + max_delay * delay_share

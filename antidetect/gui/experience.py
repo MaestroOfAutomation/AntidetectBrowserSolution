@@ -1,12 +1,12 @@
 from functools import partial
 
 from nicegui import ui
-from nicegui.events import ValueChangeEventArguments
 
 from antidetect.ai.service import AiService
 from antidetect.ai.structures import SiteNotes
 from antidetect.gui.constants import EXPERIENCE_TEXT, RULES_HINT, RULES_PLACEHOLDER
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, PropertySheet
 from antidetect.store import Store
 
@@ -16,22 +16,27 @@ class ExperienceView:
     What all tasks share: the rules of the person and the notes about sites.
     """
 
-    def __init__(self, service: AiService, store: Store):
-        self.service: AiService = service
-        self.store: Store = store
+    def __init__(self, state: GuiState):
+        self.state: GuiState = state
+        self.service: AiService = state.ai
+        self.store: Store = state.manager.store
         self.formatter: Formatter = Formatter()
-        self.seen_rules: str = store.settings.ai_rules
+        self.seen_rules: str = self.store.settings.ai_rules
         self.shown_texts: dict[str, str] = {}
         self.box_by_host: dict[str, ui.element] = {}
         self.rules_input: ui.textarea | None = None
         self.empty_label: ui.label | None = None
         self.sites_box: ui.element | None = None
 
-    def _save_rules(self, event: ValueChangeEventArguments):
+    def _save_rules(self, text: str | None):
         """
         Save the rules for all tasks.
         """
-        self.store.update_settings({'ai_rules': event.value or ''})
+        # NiceGUI reports a text of 'set_value()' like a typed one: the rules of another tab too.
+        if text == self.seen_rules:
+            return
+
+        self.store.update_settings({'ai_rules': text or ''})
         self.seen_rules = self.store.settings.ai_rules
         self.service.mark_changed()
 
@@ -53,11 +58,11 @@ class ExperienceView:
             for host, notes in self.service.sites.notes_by_host.items()
         }
 
-    def _save_notes(self, host: str, event: ValueChangeEventArguments):
+    def _save_notes(self, host: str, text: str | None):
         """
         Save the notes that the person has changed.
         """
-        self.service.correct_site_notes(host=host, text=event.value or '')
+        self.service.correct_site_notes(host=host, text=text or '')
         # The field that the person types in stays as it is.
         self.shown_texts[host] = self.service.sites.find_text(host)
 
@@ -83,12 +88,13 @@ class ExperienceView:
                     label=f'Forget {notes.host}',
                     on_click=partial(self._delete, notes.host),
                 )
-            notes_input: ui.textarea = ui.textarea(
-                value=notes.text,
-                on_change=partial(self._save_notes, notes.host),
-            )
-            notes_input.props('outlined dense autogrow debounce=700').classes('w-full')
+            notes_input: ui.textarea = ui.textarea(value=notes.text)
+            notes_input.props('outlined dense autogrow').classes('w-full')
             PropertySheet.name_control(notes_input, f'Notes about {notes.host}')
+            self.state.typed_saves.follow(
+                control=notes_input,
+                save=partial(self._save_notes, notes.host),
+            )
         self.box_by_host[notes.host] = site_box
         site_box.move(target_index=sorted(self.box_by_host).index(notes.host))
 
@@ -96,6 +102,7 @@ class ExperienceView:
         """
         Show again the sites that a run or another tab has changed, no other one.
         """
+        self.state.typed_saves.flush()
         self._show_rules()
         texts: dict[str, str] = self._list_texts()
         for host in texts.keys() | self.shown_texts.keys():
@@ -118,11 +125,13 @@ class ExperienceView:
             self.rules_input = ui.textarea(
                 value=self.seen_rules,
                 placeholder=RULES_PLACEHOLDER,
-                on_change=self._save_rules,
             )
-            self.rules_input.props('outlined dense autogrow debounce=700')
-            self.rules_input.classes('w-full')
+            self.rules_input.props('outlined dense autogrow').classes('w-full')
             PropertySheet.name_control(self.rules_input, 'Rules for all tasks')
+            self.state.typed_saves.follow(
+                control=self.rules_input,
+                save=self._save_rules,
+            )
             ui.label(RULES_HINT).classes('hint')
             PropertySheet.add_title('What the AI knows about sites')
             ui.label(EXPERIENCE_TEXT).classes('hint')

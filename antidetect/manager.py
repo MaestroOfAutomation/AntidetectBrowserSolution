@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import shutil
 import stat
 import sys
@@ -26,7 +27,9 @@ from antidetect.browser import (
 )
 from antidetect.constants import (
     BROWSER_DIR,
+    DRIVER_ERROR_PATTERN,
     EXIT_TEXT_BY_FAILURE,
+    OFFLINE_ERROR_PATTERN,
     OPEN_ELSEWHERE_TEXT,
     RESTART_FIELDS,
     SESSION_LOGIN_REFUSED,
@@ -58,6 +61,7 @@ from antidetect.structures import (
     ExitReport,
     ExitState,
     FamilyKind,
+    FileStamp,
     GeoInfo,
     HeadlessMode,
     ParsedCookies,
@@ -464,16 +468,25 @@ class ProfileManager:
             stderr=STDOUT,
             env=get_driver_env(),
         )
-        last_line: str = ''
+        reason: str = ''
         async for raw_line in process.stdout:
-            line: str = raw_line.decode(errors='replace').strip()
+            # The driver draws a bar of 80 characters: '|■■■■■■■■            |  10% of 168.4 MiB'.
+            line: str = raw_line.decode(errors='replace').rpartition('|')[2].strip()
             if not line:
                 continue
 
-            last_line = line
+            error_line: re.Match[str] | None = re.match(
+                pattern=DRIVER_ERROR_PATTERN,
+                string=line,
+            )
+            if error_line:
+                reason = error_line[1]
             logger.info('Chromium download', line=line)
         if await process.wait():
-            raise BrowserUnavailableError(f'Chromium download failed: {last_line}')
+            if re.search(pattern=OFFLINE_ERROR_PATTERN, string=reason):
+                reason = 'The site of Chromium is not reachable, check the internet'
+
+            raise BrowserUnavailableError(reason or 'The download failed, see the log')
 
         logger.info('Chromium downloaded')
 
@@ -1381,6 +1394,22 @@ class ProfileManager:
                 continue
 
         self.store.delete_throwaway_proxies()
+
+    async def take_outside_changes(self) -> bool:
+        """
+        Take what a script or a command has changed in the data folder, False when it is nothing.
+        """
+        stamp_by_path: dict[Path, FileStamp] = await asyncio.to_thread(
+            self.store.read_stamps,
+        )
+        self.store.take_outside_changes(
+            stamp_by_path=stamp_by_path,
+            open_ids=set(filter(self.is_open, self.state_by_id)),
+        )
+        is_changed: bool = self.store.has_outside_changes
+        self.store.has_outside_changes = False
+
+        return is_changed
 
     async def throwaway_worker(self):
         """

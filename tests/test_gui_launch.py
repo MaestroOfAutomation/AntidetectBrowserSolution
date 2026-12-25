@@ -9,12 +9,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
-from nicegui import app, ui
+from nicegui import Client, app, ui
 from nicegui.testing import UserInteraction, user_simulation
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
-from antidetect.browser import ChromeSetup
+from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import DISPLAY_ENVS, HEADLESS_ABS_WARNING
 from antidetect.geo import GeoLookupError
 from antidetect.gui.app import GuiServer, GuiShell
@@ -32,14 +32,17 @@ from antidetect.gui.structures import StartRisk
 from antidetect.gui.widgets import Toast
 from antidetect.launcher import ExitMovedError
 from antidetect.manager import ProfileManager
+from antidetect.proxy import ProxyParser
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
+    ExitFailure,
     GeoInfo,
     HeadlessMode,
     InstallKind,
     Profile,
     ProfileStatus,
+    Proxy,
     ProxyCheck,
     StickyExit,
     utc_now,
@@ -194,6 +197,35 @@ async def test_cancel_while_abs_downloads(state: GuiState, monkeypatch: pytest.M
     await starter.stop(profile.profile_id)
     assert not await start
     assert 'start' not in state.manager.calls
+
+
+async def test_download_after_stop_waits_for_unpacking(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Stop во время распаковки её не прерывает: новый запуск ждёт готовую ABS, а не получает ошибку «stopped»."""
+    unpacked = asyncio.Event()
+    installs: list[str] = []
+
+    async def install() -> None:
+        installs.append('abs')
+        try:
+            await unpacked.wait()
+
+        except asyncio.CancelledError:
+            await unpacked.wait()
+            raise
+
+    monkeypatch.setattr(state, 'install_latest_abs', install)
+    monkeypatch.setattr(state, 'is_download_needed', lambda browser: not unpacked.is_set())
+    first = asyncio.create_task(state.ensure_browser(BrowserKind.ABS))
+    await asyncio.sleep(0.01)
+    state.cancel_download(BrowserKind.ABS)
+    second = asyncio.create_task(state.ensure_browser(BrowserKind.ABS))
+    await asyncio.sleep(0.01)
+    assert not second.done()
+    unpacked.set()
+    await second
+    with pytest.raises(BrowserUnavailableError, match='was stopped'):
+        await first
+    assert installs == ['abs']
 
 
 @pytest.mark.parametrize(('is_stopped', 'calls'), [(False, ['stop', 'start']), (True, ['stop', 'stop'])])
@@ -543,7 +575,7 @@ async def test_update_outlives_closed_page(state: GuiState, monkeypatch: pytest.
     open_browser(state, add_profile(state), exit_s=0.3)
     state.latest_version = '99.0.0'
     shell = GuiShell(state=state, api_port=8188, api_token=None)
-    shell.update_pause_s = 0.01
+    shell.update_pause_s = shell.end_pause_s = 0.01
     async with user_simulation(shell._show_update) as user:
         await user.open('/')
         user.find('Update and restart').click()
@@ -551,6 +583,26 @@ async def test_update_outlives_closed_page(state: GuiState, monkeypatch: pytest.
         user.client.delete()
         await asyncio.sleep(0.4)
     assert open_counts == [0]
+
+
+@pytest.mark.parametrize('is_update', [False, True])
+async def test_page_says_that_app_is_closed(state: GuiState, monkeypatch: pytest.MonkeyPatch, is_update: bool):
+    """Вкладка остаётся открытой без приложения: последним словом она говорит, закрыто оно или обновляется."""
+    scripts: list[str] = []
+    monkeypatch.setattr(state.installation, 'determine_update_argv', lambda: ['uv', 'tool', 'upgrade', 'antidetect'])
+    monkeypatch.setattr(state.installation, 'start_update', lambda **fields: None)
+    monkeypatch.setattr(Client, 'run_javascript', lambda client, code: scripts.append(code))
+    monkeypatch.setattr(app, 'shutdown', lambda: scripts.append('shutdown'))
+    state.latest_version = '99.0.0'
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    shell.update_pause_s = shell.end_pause_s = 0.01
+    async with user_simulation(shell._show_update if is_update else shell._confirm_quit) as user:
+        await user.open('/')
+        user.find(kind=ui.button, content='Update and restart' if is_update else 'Quit').click()
+        await wait_until(lambda: 'shutdown' in scripts, 'Приложение не закрылось')
+    text = 'ABS updates itself. This page opens again in a minute.' if is_update else 'ABS is closed. You can close this tab.'
+    assert text in scripts[-2]
+    assert scripts[-1] == 'shutdown'
 
 
 def test_window_ends_with_server():
@@ -709,13 +761,12 @@ async def test_dead_start_marks_proxy(
     assert is_proxy_ok or check.error == 'Timed out'
 
 
-async def test_start_of_profile_deleted_elsewhere(state: GuiState, ready_abs: None, monkeypatch: pytest.MonkeyPatch):
-    """Профиль удалила другая программа: запуск говорит об этом."""
-    errors: list[str] = []
-    monkeypatch.setattr(Toast, 'error', errors.append)
-    state.manager.start_error = ProfileNotFoundError('No profile Shop: another program deleted it')
-    assert not await ProfileStarter(state).start(add_profile(state).profile_id)
-    assert errors == ['No profile Shop: another program deleted it']
+async def test_start_of_profile_deleted_elsewhere(state: GuiState, ready_abs: None, toasts: list[str]):
+    """Профиль удалили, пока он ждал запуска: сказано его имя, а не номер папки."""
+    profile = add_profile(state)
+    state.manager.start_error = ProfileNotFoundError(f'No profile {profile.profile_id}')
+    assert not await ProfileStarter(state).start(profile.profile_id)
+    assert toasts == [f'{profile.name} was deleted before it opened.']
 
 
 def add_seen_profile(state: GuiState, name: str, **fields) -> Profile:
@@ -890,6 +941,48 @@ def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.Mon
     server.run(host='127.0.0.1', port=1, native=True, show=False, token=None)
     assert settings == {'ALLOW_DOWNLOADS': True}
     assert window_args['text_select'] is True
+
+
+@pytest.mark.parametrize('last_failure', [None, ExitFailure.BAD_LOGIN, ExitFailure.NO_TRAFFIC])
+async def test_dead_proxy_of_open_profile_is_asked_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    last_failure: ExitFailure | None,
+):
+    """Прокси открытого профиля спрашивают, пока он молчит: ожил или отказал в логине, и вопросы кончились."""
+    manager = ProfileManager(tmp_path)
+    entries = manager.store.add_proxies(
+        [ProxyParser().parse(f'socks5://198.51.100.{index}:1080') for index in (1, 2)],
+        tags=[],
+    )
+    profiles = [
+        manager.store.save_profile(Profile(name=f'Shop {index}', proxy_id=entry.proxy_id))
+        for index, entry in enumerate(entries)
+    ]
+    for entry in entries:
+        manager.store.save_proxy_check(proxy_id=entry.proxy_id, check=ProxyCheck(is_ok=False, error='timeout'))
+    monkeypatch.setattr(manager, 'is_running', lambda profile_id: profile_id == profiles[0].profile_id)
+    checks = [
+        ProxyCheck(is_ok=not failure, error=failure or '', failure=failure)
+        for failure in (last_failure, ExitFailure.DOWN)
+    ]
+    asked_hosts: list[str] = []
+
+    async def check_proxy(proxy: Proxy) -> ProxyCheck:
+        asked_hosts.append(proxy.host)
+
+        return checks.pop()
+
+    monkeypatch.setattr(manager.locator, 'check_proxy', check_proxy)
+    server = GuiServer(manager)
+    server.dead_proxy_interval_s = 0.01
+    worker = asyncio.create_task(server.dead_proxy_worker())
+    while checks:
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.1)
+    worker.cancel()
+    assert asked_hosts == ['198.51.100.1'] * 2
+    assert [manager.store.get_proxy(entry.proxy_id).check.is_ok for entry in entries] == [not last_failure, False]
 
 
 @pytest.mark.parametrize(('screen', 'place'), [

@@ -87,6 +87,7 @@ class StubReader:
         self.dialog = None
         self.chooser = None
         self.catches_files: bool = True
+        self.is_opened_again: bool = False
         self.shown: PageView = views[0]
 
     async def read(self) -> tuple[PageView, None]:
@@ -194,6 +195,7 @@ def make_agent(
         run_folder=tmp_path / 'run',
         slot=queue.join(run=run, limit=1, is_continued=False),
         check_exit=AsyncMock(),
+        wait_proxy=AsyncMock(),
         on_change=lambda: None,
     )
 
@@ -331,7 +333,8 @@ async def test_secret_in_failed_address(tmp_path: Path, monkeypatch: pytest.Monk
     model = StubModel([{'do': 'open', 'text': 'https://shop.example/?key={password}'}, DONE])
     agent = make_agent(tmp_path, views=[HOME_VIEW, HOME_VIEW], model=model)
     await agent.work()
-    assert 'ERR_CONNECTION_REFUSED at https://shop.example/?key={password}' in model.questions[1]
+    assert 'did not work: the site does not answer (ERR_CONNECTION_REFUSED)' in model.questions[1]
+    assert VALUES['password'] not in model.questions[1]
     assert VALUES['password'] not in agent.run.model_dump_json()
 
 
@@ -486,6 +489,33 @@ async def test_refusal_is_shown_as_it_is(tmp_path: Path):
         await agent.work()
 
 
+@pytest.mark.parametrize('answer', ['', '{"seen": "A form", "actions": [{"do": "fill"'])
+async def test_broken_answers_end_with_words(tmp_path: Path, answer: str):
+    """Три ответа пустые или оборваны: человек читает, что случилось, а не кусок JSON."""
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=StubModel([answer] * 3))
+    with pytest.raises(ModelError) as failure:
+        await agent.work()
+    assert str(failure.value) == 'stub gave 3 answers without actions that the app can read'
+
+
+def test_number_of_line_in_brackets():
+    """Строки страницы начинаются с «[7]», и модель так и пишет номер: это тот же номер, а не третий неверный ответ."""
+    turn = Agent.parse_turn('{"actions": [{"do": "click", "on": "[7]"}, {"do": "press", "on": "", "text": "Enter"}]}')
+    assert [action.on for action in turn.actions] == [7, None]
+
+
+async def test_same_actions_again_are_told_to_both(tmp_path: Path, done_actions: list[AgentAction]):
+    """Клик ничего не меняет: в шагах нет упрёка «You did…» человеку, а в конце сказано, почему прогон встал."""
+    model = StubModel([{'do': 'click', 'on': 1}] * 6)
+    agent = make_agent(tmp_path, views=[HOME_VIEW], model=model)
+    with pytest.raises(ActionError, match='The AI did the same 6 times and nothing on the page changed'):
+        await agent.work()
+    notes = [entry.text for entry in agent.run.entries if entry.kind is EntryKind.NOTE]
+    assert notes[0] == 'The AI did the same 3 times and nothing changed'
+    assert 'You did the same 3 times and nothing changed: do otherwise' in model.questions[3]
+    assert notes[0] not in model.questions[3]
+
+
 async def test_bad_answer_is_explained_to_model(tmp_path: Path, done_actions: list[AgentAction]):
     """Ответ неверного вида: модель слышит, какое поле исправить, а не ссылку на сайт pydantic."""
     model = StubModel([{'seen': 'A form', 'actions': [{'do': 'fill', 'on': 1}]}, 'Sure, one moment', DONE])
@@ -568,6 +598,69 @@ async def test_local_address_needs_a_yes(answer: str, is_open: bool):
     assert questions == ['192.168.1.1 is on this computer or in its network. Open it?']
 
 
+@pytest.mark.parametrize(('text', 'url'), [
+    ('/cart?step=2', 'https://shop.example/cart?step=2'),
+    ('?page=2', 'https://shop.example/list/?page=2'),
+    ('mail.example', 'https://mail.example'),
+    ('mail.example:8443/in', 'https://mail.example:8443/in'),
+    ('mail.example/?next=https://shop.example/', 'https://mail.example/?next=https://shop.example/'),
+])
+async def test_short_address_is_completed(text: str, url: str):
+    """Модель взяла адрес из ссылки страницы: «/cart» открывалось как сайт «cart» и спрашивало о домашней сети."""
+    field = StubField(url='https://shop.example/list/')
+    reader = StubReader([HOME_VIEW])
+    reader.get_page = lambda: asyncio.sleep(0, result=field)
+    await make_actions(reader).run(action=AgentAction(do='open', text=text), view=HOME_VIEW)
+    assert field.given == [url]
+
+
+@pytest.mark.parametrize(('kind', 'text', 'typed'), [
+    ('date', '1990-03-14', '1990-03-14'),
+    ('date', '14 March 1990', None),
+    ('datetime-local', '2027-02-01 10:30', '2027-02-01T10:30'),
+    ('time', '9:30 PM', None),
+])
+async def test_date_field_names_its_form(kind: str, text: str, typed: str | None):
+    """Поле даты Chrome берёт только 1990-03-14: модель узнаёт вид, а не «Malformed value»."""
+    field = StubField(url='https://shop.example/', kind=kind)
+    form = r'nothing is typed: this field takes it as (1990-03-14|21:30) only'
+    with contextlib.nullcontext() if typed else pytest.raises(ActionError, match=form):
+        await make_field_actions(field, answers=[], trusted_hosts=[], task_text=text).run(
+            action=AgentAction(do='type', on=1, text=text),
+            view=LOGIN_VIEW,
+        )
+    assert field.given == ([typed] if typed else [])
+
+
+async def test_list_filled_by_choice_before_it():
+    """Страна и её провинция выбраны одним ответом: провинция ищется в списке, который заполнила страна."""
+    chosen: list[int] = []
+    regions = PageElement(1, 'e1', 'combobox', 'Region', 'Ohio', '', (), ('Ohio', 'Texas'), (0.0, 0.0, 9.0, 9.0))
+    reader = StubReader([HOME_VIEW])
+    actions = make_actions(reader)
+
+    async def select_option(index: int, timeout: float):
+        chosen.append(index)
+
+    field = SimpleNamespace(select_option=select_option)
+    actions._locate = lambda **_: asyncio.sleep(0, result=field)
+    reader.elements = [regions._replace(options=('Alberta', 'Ontario', 'Ohio Falls'))]
+    view = PageView(url='https://shop.example/', text='', elements=[regions])
+    await actions.run(action=AgentAction(do='select', on=1, text='Ontario'), view=view)
+    assert chosen == [1]
+
+
+async def test_silent_proxy_ends_run_without_questions(tmp_path: Path, done_actions: list[AgentAction]):
+    """Прокси умер посреди прогона: вместо сайта страница ошибки, и модель за деньги о ней не спрашивают."""
+    model = StubModel([{'do': 'click', 'on': 1}, DONE])
+    error_view = make_view(('The page did not open.',), url=ERROR_PAGE_URL)
+    agent = make_agent(tmp_path, views=[HOME_VIEW, error_view], model=model)
+    agent.wait_proxy = AsyncMock(side_effect=RuntimeError('The proxy of ann does not work'))
+    with pytest.raises(RuntimeError, match='The proxy of ann does not work'):
+        await agent.work()
+    assert len(model.questions) == 1
+
+
 async def test_site_window_during_question():
     """Сайт показал alert, пока человек отвечает: прогон ждёт его слов, а не идёт дальше с невыполненным действием."""
     reader = StubReader([HOME_VIEW])
@@ -605,7 +698,7 @@ async def test_file_of_the_computer_never_opens():
     reader = StubReader([HOME_VIEW])
     reader.get_page = lambda: asyncio.sleep(0, result=StubField(url='https://shop.example/'))
     actions = make_actions(reader)
-    for url in ('file:///etc/passwd', 'chrome://settings/', 'https://[shop].example/'):
+    for url in ('file:///etc/passwd', 'chrome://settings/', 'https://[shop].example/', 'javascript:alert(1)'):
         with pytest.raises(ActionError, match='not open to tasks'):
             await actions.run(action=AgentAction(do='open', text=url), view=HOME_VIEW)
 
@@ -647,7 +740,7 @@ async def test_action_on_a_missing_number(tmp_path: Path, done_actions: list[Age
     agent = make_agent(tmp_path, views=[LOGIN_VIEW, HOME_VIEW], model=StubModel([wrong, DONE]))
     await agent.work()
     assert agent.run.status is RunStatus.DONE
-    assert '1 planned actions left out: the page has no [77]' in [entry.text for entry in agent.run.entries]
+    assert '1 planned action left out: the page has no [77]' in [entry.text for entry in agent.run.entries]
 
 
 @pytest.mark.parametrize(('text', 'answers', 'is_open'), [
@@ -1249,6 +1342,8 @@ async def test_field_that_loses_a_digit():
     ('ls', '', True, 'the field is empty after it'),
     ('ann@mail.example, bob@mail.example', 'bob@mail.example', True, 'the field holds "bob@mail.example"'),
     ('52797', '5', False, 'one character a field'),
+    # Поле для числа взяло из текста одну цифру, полей за ним нет.
+    ('3 pcs', '3', True, 'the field holds "3"'),
 ])
 async def test_page_that_takes_the_text_out(text: str, kept: str, has_focus: bool, question: str):
     """Терминал, метки через запятую, код по цифре: второй ввод удвоил бы текст, решает модель."""

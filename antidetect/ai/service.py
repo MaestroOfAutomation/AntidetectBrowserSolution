@@ -31,11 +31,13 @@ from antidetect.ai.constants import (
     EXIT_ANSWERS,
     EXIT_DONE_TEXT,
     EXIT_TEXT,
+    MANY_WINDOWS_TEXT,
     MOVED_EXIT_TEXT,
     NO_PROXY_TEXT,
     RUN_FILE,
     RUN_FILES_DIR,
     SECRET_ANSWERS,
+    SILENT_PROXY_TEXT,
     SITE_PATTERN,
     SITES_FILE,
     START_ANSWERS,
@@ -84,6 +86,7 @@ from antidetect.ai.value_book import ValueBook
 from antidetect.ai.value_lists import ValueListError, ValueLists
 from antidetect.ai.value_maker import PasswordMaker, ValueMaker
 from antidetect.browser import ChromeSetup
+from antidetect.geo import GeoLookupError
 from antidetect.humanize import attach_humanize
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError
 from antidetect.manager import (
@@ -97,6 +100,7 @@ from antidetect.store import ProfileNotFoundError
 from antidetect.structures import (
     AiSource,
     BrowserKind,
+    ExitFailure,
     GeoInfo,
     Profile,
     Settings,
@@ -122,6 +126,7 @@ class AiService:
         self.task_by_id: dict[str, AiTask] = {}
         self.run_by_id: dict[str, AiRun] = {}
         self.lost_runs: list[AiRun] = []
+        self.deleted_run_by_id: dict[str, AiRun] = {}
         self.agent_by_run_id: dict[str, Agent] = {}
         self.job_by_run_id: dict[str, asyncio.Task[None]] = {}
         self.start_answer_by_run_id: dict[str, asyncio.Future[str]] = {}
@@ -147,6 +152,9 @@ class AiService:
         self.sites: SiteBook = SiteBook(self.folder / SITES_FILE)
         self.version: int = 0
         self.max_start_delay_s: float = 4.0
+        self.max_left_windows: int = 20
+        self.proxy_waits: int = 3
+        self.proxy_pause_s: float = 10.0
         self._load()
         manager.subscribe(self._hear_profile)
 
@@ -233,17 +241,21 @@ class AiService:
                 run.number = self.task_by_id[run.task_id].number
             self.run_by_id[run.run_id] = run
 
-    def find_saved_task(self, task_id: str) -> AiTask | None:
+    def find_saved_task(self, task: AiTask) -> AiTask | None:
         """
-        Read a task as it is on the disk, None when its file is gone or broken.
+        Read a task as another open app has left it, None when it is deleted there.
         """
-        task_file: Path = self._get_task_folder(task_id) / TASK_FILE
+        task_file: Path = self._get_task_folder(task.task_id) / TASK_FILE
         try:
             return AiTask.model_validate_json(task_file.read_bytes())
 
-        except (OSError, ValidationError) as error:
-            logger.warning('Task not read', path=str(task_file), error=str(error))
+        except FileNotFoundError:
             return None
+
+        except (OSError, ValidationError) as error:
+            # Windows: an antivirus holds a file for a moment, '[Errno 13] Permission denied'.
+            logger.warning('Task not read', path=str(task_file), error=str(error))
+            return task
 
     def save_task(self, task: AiTask):
         """
@@ -258,8 +270,11 @@ class AiService:
 
     def _save_run(self, run: AiRun):
         """
-        Save a run with all its lines.
+        Save a run with all its lines, one that is deleted stays deleted.
         """
+        if run.run_id in self.deleted_run_by_id:
+            return
+
         if run.task_id in self.task_by_id:
             self.run_by_id[run.run_id] = run
         # Screenshots and the talk hold addresses and phones: other users of the computer see none.
@@ -453,7 +468,11 @@ class AiService:
         """
         return [
             run
-            for run in [*self.run_by_id.values(), *self.lost_runs]
+            for run in (
+                *self.run_by_id.values(),
+                *self.lost_runs,
+                *self.deleted_run_by_id.values(),
+            )
             if run.open_order_ids and not self.is_busy(run)
         ]
 
@@ -780,6 +799,40 @@ class AiService:
                     f'{run.profile_name} was not started with another IP',
                 )
 
+    async def _start_browser(
+        self,
+        run: AiRun,
+        known_geo: GeoInfo | None,
+    ) -> BrowserSession:
+        """
+        Start the browser of a run, or return the one that a person opened a moment earlier.
+        """
+        try:
+            session: BrowserSession = await self.manager.start(
+                profile_id=run.profile_id,
+                headless=run.is_headless,
+                opens_pages=False,
+                known_geo=known_geo,
+            )
+
+        except ProfileAlreadyRunningError:
+            opened_session: BrowserSession | None = self.manager.get_session(
+                run.profile_id,
+            )
+            if not opened_session:
+                raise
+
+            return opened_session
+
+        session.run_id = run.run_id
+        if self.manager.store.settings.stops_pages_on_new_ip:
+            self.manager.sticky.guard_pages(
+                session=session,
+                on_stop=self.mark_changed,
+            )
+
+        return session
+
     async def _open_browser(
         self,
         run: AiRun,
@@ -788,20 +841,11 @@ class AiService:
         """
         Return the running browser of a profile, or start it, with the input of a person.
         """
-        session: BrowserSession | None = self.manager.get_session(run.profile_id)
+        session: BrowserSession | None = self.manager.get_session(
+            run.profile_id,
+        )
         if not session:
-            session = await self.manager.start(
-                profile_id=run.profile_id,
-                headless=run.is_headless,
-                opens_pages=False,
-                known_geo=known_geo,
-            )
-            session.run_id = run.run_id
-            if self.manager.store.settings.stops_pages_on_new_ip:
-                self.manager.sticky.guard_pages(
-                    session=session,
-                    on_stop=self.mark_changed,
-                )
+            session = await self._start_browser(run=run, known_geo=known_geo)
         attach_humanize(
             context=session.context,
             setting=True,
@@ -1159,6 +1203,37 @@ class AiService:
         if session.proxy_check and session.proxy_check.geo:
             self._keep_exit(run=run, geo=session.proxy_check.geo)
 
+    async def _check_proxy(self, run: AiRun, session: BrowserSession):
+        """
+        Raise when the proxy of a run takes no connections.
+        """
+        if not session.plan.proxy:
+            return
+
+        try:
+            await self.manager.locator.get_exit_ip(session.plan.proxy)
+
+        except GeoLookupError as error:
+            # A proxy can refuse the sites that tell an IP and still open the site of the task.
+            if error.failure is ExitFailure.DEAD:
+                return
+
+            raise AiUnavailableError(
+                SILENT_PROXY_TEXT.format(name=run.profile_name, reason=error),
+            ) from error
+
+    async def _wait_proxy(self, run: AiRun, session: BrowserSession):
+        """
+        Give a proxy that has gone silent in the middle of a run some time to come back.
+        """
+        for _ in range(self.proxy_waits):
+            with contextlib.suppress(AiUnavailableError):
+                await self._check_proxy(run=run, session=session)
+                return
+
+            await asyncio.sleep(self.proxy_pause_s)
+        await self._check_proxy(run=run, session=session)
+
     async def _check_exit(self, run: AiRun):
         """
         Ask the person before a run goes on with a new IP of its profile.
@@ -1255,6 +1330,8 @@ class AiService:
                 slot=slot,
             )
             self._describe_browser(run=run, session=session)
+            if session.proxy_check and not session.proxy_check.is_ok:
+                await self._check_proxy(run=run, session=session)
             book: ValueBook = ValueBook(
                 run.text_by_name,
                 secret_names=run.secret_names,
@@ -1288,6 +1365,7 @@ class AiService:
                 run_folder=self.get_run_folder(run),
                 slot=slot,
                 check_exit=partial(self._check_exit, run),
+                wait_proxy=partial(self._wait_proxy, run=run, session=session),
                 on_change=partial(self._save_run, run),
             )
             self.agent_by_run_id[run.run_id] = agent
@@ -1334,6 +1412,14 @@ class AiService:
             if run.source_by_name.get(name, ValueSource()).kind is ValueKind.OWN
         }
 
+    def _give_back_values(self, run: AiRun):
+        """
+        Give the lines that a run without steps has taken back to their lists.
+        """
+        self._forget_unused_values(run)
+        self.profile_maker.rename(run)
+        self.put_lines_back(run)
+
     def _fail(self, run: AiRun, status: RunStatus, text: str):
         """
         Write why a run has ended without a result.
@@ -1354,9 +1440,7 @@ class AiService:
 
         # A run that was stopped in the queue is no failure.
         run.verdict = None if status is RunStatus.STOPPED else Verdict.FAILED
-        self._forget_unused_values(run)
-        self.profile_maker.rename(run)
-        self.put_lines_back(run)
+        self._give_back_values(run)
 
     def _write_stop(self, run: AiRun):
         """
@@ -1382,6 +1466,23 @@ class AiService:
 
         return str(error).splitlines()[0]
 
+    def _count_left_windows(self) -> int:
+        """
+        Count the browsers that ended runs have left open.
+        """
+        count: int = 0
+        for run in self.run_by_id.values():
+            session: BrowserSession | None = self.manager.get_session(
+                run.profile_id,
+            )
+            count += bool(
+                session
+                and session.run_id == run.run_id
+                and not self.is_busy(run),
+            )
+
+        return count
+
     def _is_browser_closed(self, run: AiRun) -> bool:
         """
         Check if an ended run closes a browser, only the one that it has opened itself.
@@ -1398,18 +1499,45 @@ class AiService:
         if session.list_tabs():
             return False
 
-        return run.after_run is AfterRun.CLOSE or (
+        if run.after_run is not AfterRun.KEEP_UNSUCCESSFUL:
+            return run.after_run is AfterRun.CLOSE
+
+        if run.verdict is Verdict.SUCCESS:
+            return True
+
+        # A site that lets none of 100 profiles in would leave 100 windows.
+        left_count: int = self._count_left_windows()
+
+        return left_count >= self.max_left_windows
+
+    def _explain_closed_window(self, run: AiRun, session: BrowserSession):
+        """
+        Write into an unsuccessful run why its window does not stay as the person has chosen.
+        """
+        is_usually_left: bool = (
             run.after_run is AfterRun.KEEP_UNSUCCESSFUL
-            and run.verdict is Verdict.SUCCESS
+            and run.verdict is not Verdict.SUCCESS
         )
+        if is_usually_left and not session.plan.headless:
+            # The last line of a run says why it has ended: 'The AI did the same 6 times and nothing
+            # on the page changed'.
+            run.entries.insert(
+                -1,
+                RunEntry(kind=EntryKind.NOTE, text=MANY_WINDOWS_TEXT),
+            )
+            self._save_run(run)
 
     async def _end_job(self, run: AiRun, slot: RunSlot):
         """
         Close a browser that an ended run has started and give its place to the next one.
         """
+        session: BrowserSession | None = self.manager.get_session(
+            run.profile_id,
+        )
         try:
             if self._is_browser_closed(run):
                 await self.manager.stop(run.profile_id)
+                self._explain_closed_window(run=run, session=session)
 
         finally:
             slot.leave()
@@ -1483,7 +1611,6 @@ class AiService:
         run.status = RunStatus.WAITING
         run.is_opening = False
         run.is_broken_off = False
-        self._save_run(run)
         job: asyncio.Task[None] = asyncio.create_task(
             self._run_job(
                 run=run,
@@ -1493,6 +1620,9 @@ class AiService:
             ),
         )
         self.job_by_run_id[run.run_id] = job
+        # Trap: a full disk raises '[Errno 28] No space left on device' here, and a run without its
+        # job would wait for ever.
+        self._save_run(run)
 
         return job
 
@@ -1868,7 +1998,10 @@ class AiService:
         """
         for run in runs:
             run.is_broken_off = False
-            self._save_run(run)
+            if run.has_steps:
+                self._save_run(run)
+            else:
+                self._give_back_values(run)
 
     async def stop(self, run: AiRun):
         """
@@ -1904,14 +2037,39 @@ class AiService:
         """
         await asyncio.gather(*(self.stop(other) for other in self.list_batch(run)))
 
+    def _forget_run(self, run: AiRun):
+        """
+        Forget a run, its number that is still open waits here until 5sim answers.
+        """
+        self.run_by_id.pop(run.run_id, None)
+        if run.open_order_ids:
+            self.deleted_run_by_id[run.run_id] = run
+
     async def delete_run(self, run: AiRun):
         """
         Stop a run and delete it with its screenshots, the task and the experience stay.
         """
         await self.stop(run)
-        del self.run_by_id[run.run_id]
-        shutil.rmtree(self.get_run_folder(run), ignore_errors=True)
+        self._forget_run(run)
         self.mark_changed()
+        await asyncio.to_thread(
+            shutil.rmtree,
+            self.get_run_folder(run),
+            ignore_errors=True,
+        )
+
+    def measure_runs(self, runs: list[AiRun]) -> int:
+        """
+        Return how many bytes the screenshots and the other files of runs take on the disk.
+        """
+        size_bytes: int = 0
+        for run in runs:
+            for path in self.get_run_folder(run).rglob('*'):
+                # A run that works now replaces its files: '.tmp-ccpswohk' becomes 'run.json'.
+                with contextlib.suppress(FileNotFoundError):
+                    size_bytes += path.stat().st_size
+
+        return size_bytes
 
     async def delete_task(self, task_id: str):
         """
@@ -1919,8 +2077,8 @@ class AiService:
         """
         for run in self.list_runs(task_id):
             await self.stop(run)
-            del self.run_by_id[run.run_id]
-        del self.task_by_id[task_id]
+            self._forget_run(run)
+        self.task_by_id.pop(task_id, None)
         shutil.rmtree(self._get_task_folder(task_id), ignore_errors=True)
         self.mark_changed()
 

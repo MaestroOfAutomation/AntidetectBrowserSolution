@@ -134,6 +134,44 @@ async def test_button_answers_its_question_once(state: GuiState, is_card: bool):
     assert said == ['Yes']
 
 
+async def test_one_answer_for_same_question(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Двадцать прогонов спросили одно и то же: ответ набирают один раз, остальным он уходит по кнопке."""
+    runs = [make_run(state, f'Shop {index}') for index in range(5)]
+    for run in runs[:3]:
+        ask(run, 'Which colour?')
+    ask(runs[3], 'Which size?')
+    ask(runs[4], 'Which colour?', answers=('Green', 'Sand'))
+    said: list[tuple[str, str]] = []
+
+    def say(run: AiRun, text: str, source_id: str, model: str):
+        said.append((run.run_id, text))
+        run.status = RunStatus.RUNNING
+
+    monkeypatch.setattr(state.ai, 'say', say)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task('t1')
+            view = page.batch_view
+            assert not view.same_box.visible
+            field = view.card_by_run_id['Shop 0'].message_field
+            field._send(SimpleNamespace(value='green', set_value=print))
+        assert (said, view.same_box.visible) == ([('Shop 0', 'green')], True)
+        await user.should_see('2 more runs ask the same.')
+        user.find('Send your answer there too').click()
+        assert said[1:] == [('Shop 1', 'green'), ('Shop 2', 'green')]
+        assert not view.same_box.visible
+        # Код из письма не подошёл, вопрос тот же: прежний ответ второй раз не предлагается, новый можно.
+        with user:
+            for run in runs[:2]:
+                ask(run, 'Which colour?')
+            view.show(runs)
+            assert not view.same_box.visible
+            field._send(SimpleNamespace(value='sand', set_value=print))
+        assert view.same_label.text == '1 more run asks the same.'
+
+
 async def test_answer_in_card_is_not_disturbed(state: GuiState):
     """Человек набирает ответ, а соседние прогоны идут дальше: его поле и слова остаются теми же."""
     runs = [make_run(state, name) for name in ('Shop 1', 'Shop 2', 'Shop 3')]
@@ -190,11 +228,30 @@ async def test_runs_of_start_are_deleted_together(state: GuiState):
         await user.open('/')
         with user:
             page.open_task('t1')
-            await page._delete_batch(batch)
+            await page._delete_runs(batch)
         assert (page.run_id, list(state.ai.run_by_id)) == ('Old', ['Old'])
+        [title] = user.find('Delete this run…').elements
+        UserInteraction(user=user, elements={title.parent_slot.parent}, target=None).click()
+        await user.should_see('Its result and screenshots go too.')
+        assert list(state.ai.run_by_id) == ['Old']
+        user.find(kind=ui.button, content='Delete').click()
+        await user.should_see('Say in your words')
+        assert (page.is_form_open, state.ai.run_by_id) == (True, {})
+
+
+async def test_run_of_earlier_start_is_deleted(state: GuiState):
+    """Удалён прогон из прошлого запуска: открыты остальные прогоны того же запуска, а не последний запуск."""
+    batch = [make_run(state, name, batch_id='b1', status=RunStatus.STOPPED) for name in ('Shop 1', 'Shop 2', 'Shop 3')]
+    make_run(state, 'New', batch_id='b2', status=RunStatus.STOPPED)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
         with user:
-            await page._delete_run()
-        assert page.is_form_open
+            page.open_task('t1', run_id='Shop 2')
+            await page._delete_runs([batch[1]])
+            # Второй щелчок по «Delete».
+            await page._delete_runs([batch[1]])
+        assert (page.batch_id, list_names(page.batch_view)) == ('b1', ['Shop 1', 'Shop 3'])
 
 
 async def test_board_of_big_start_grows_by_hand(state: GuiState):

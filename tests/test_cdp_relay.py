@@ -227,7 +227,7 @@ async def test_client_leaves_during_start(relay_url: str, chrome, http, manager,
     ('/shop-1?start=true', 500, 'proxy_failed', 'does not work'),
     ('?os=windows', 500, 'proxy_failed', 'does not work'),
     ('?os=windows&device=linux-uhd-770-i7-12700', 400, 'bad_identity', 'is a linux device'),
-    ('?proxy=nonsense:secret', 400, 'bad_proxy', 'This is not a proxy'),
+    ('?proxy=nonsense:secret', 400, 'bad_proxy', 'Write socks5://user:pass@host:port'),
 ])
 async def test_refusal_has_reason(
     relay_url: str, chrome, http, manager, path: str, status: int, code: str, text: str,

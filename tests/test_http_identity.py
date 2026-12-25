@@ -1,3 +1,5 @@
+import sys
+
 import pytest
 
 from antidetect.http_identity import HttpIdentity
@@ -63,3 +65,22 @@ def test_cookies_go_to_the_jar():
 
     identity._fill_cookies(Jar())
     assert calls == [(('sid', '1'), {'domain': '.example.com', 'path': '/a', 'secure': True})]
+
+
+@pytest.mark.parametrize(('system', 'default', 'options', 'expected'), [
+    ('darwin', '/private/etc/ssl/cert.pem', {}, 'certifi'),
+    ('darwin', '/private/etc/ssl/cert.pem', {'verify': False}, False),
+    # Человек назвал свой файл в SSL_CERT_FILE: его и берём.
+    ('darwin', '/opt/company.pem', {}, None),
+    ('linux', '/etc/ssl/cert.pem', {}, None),
+])
+def test_session_knows_new_roots(
+    monkeypatch: pytest.MonkeyPatch, system: str, default: str, options: dict, expected: str | bool | None,
+):
+    """Сессия на Маке не открывала example.com, а браузер открывал: в списке корней macOS нет новых."""
+    certifi = pytest.importorskip('certifi')
+    curl = pytest.importorskip('curl_cffi.curl')
+    monkeypatch.setattr(sys, 'platform', system)
+    monkeypatch.setattr(curl, 'DEFAULT_CACERT', default)
+    verify = HttpIdentity._add_certificates(options).get('verify')
+    assert verify == (certifi.where() if expected == 'certifi' else expected)

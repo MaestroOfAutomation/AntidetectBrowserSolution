@@ -3,6 +3,115 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [5.3.0] - 2026-12-25
+
+This version goes through the whole app: AI automation, proxies, the window, scripts, the installation. About a hundred
+places work better or say more clearly what is wrong.
+
+### Added
+
+- **AI automation finds the message fields of chats and mail** on sites that build them in their own way, and sees what is
+  typed there before it is sent.
+- **Paste proxies as you have them**: cells of a spreadsheet, a CSV, lines of a script or JSON. A line that is no proxy
+  says why, and the app says how many of the list are saved already.
+- **A run of AI automation shows what the AI has filled in by itself**: the field and the text, such as `Flavour` and
+  `Strawberry`, when your task, values and notes and the pages do not have it. The table of results names the number of
+  such fields, and the export and the `made_up` of a run in the API list them.
+- Selected runs of AI tasks can be deleted together on the page Results. The question says how much disk space they
+  take.
+- **Select all** takes the profiles or the proxies of every page of a long table.
+- One answer goes to all runs of a start that ask the same question.
+- `antidetect create` takes the id of a saved proxy, an address with a rotation link and `--os`, and says which browser
+  the profile got. `PUT /api/profiles/<name>` makes a profile without a body.
+- With `humanize=True` the mouse also moves for `set_checked`, `drag_to`, `drag_and_drop` and the elements of
+  `query_selector`. It jumped there.
+- The guide has the first profile step by step and says how to take a login to another computer.
+
+### Changed
+
+- **A check of a proxy says what to do**: the login or the password is wrong, a login is missing, or `socks5://` belongs
+  before the address. A proxy that takes the connection and stays silent is given up after 35 seconds, it was 47.
+- The steps of a run say in plain words why something did not work, such as "the site does not answer" or "a banner lies
+  over it", and what a window of the site asks, such as "Delete the order?".
+- A browser that does not open says why: its last output, or the folder that takes no files.
+- The question before a delete names the open browser and the AI tasks with a schedule that lose the profile. A run of
+  an AI task asks before it is deleted too.
+- A schedule understands `9 pm`, `21` and `9-21`. A time that it does not understand stays in the field with the reason.
+- The form of an AI task says that every start makes new profiles. For a task that goes on in one account pick **My
+  profiles**.
+- Refusals of the API and of Python say what is wrong and what to do: broken JSON, a wrong proxy, a taken name. A script
+  with a wrong `timezone`, `language`, `window`, `start_urls` or `headless` stops with one line about it. It went on, and
+  sites could get no time zone at all.
+- `antidetect proxies add` ends with code 1 when no line is a proxy.
+- The arrow keys walk through the menus, and a screen reader hears which profile a checkbox selects.
+
+### Fixed
+
+**Profiles and data**
+
+- **Profiles and proxies that a script or a command makes, changes or deletes show up in the open window** within two
+  seconds. They came after a restart only, and a script could make a second profile with the same name and no proxy.
+- `POST …/start` and other calls take their options from JSON too: `{"headless": true}` was ignored and a window opened.
+- A tag, a proxy or a proxy address typed without Enter is no longer lost when the app closes.
+- After **Quit** the browser tab says that ABS is closed. It said "Trying to reconnect" for ever.
+- An empty name no longer makes a profile, from the command line or from Python.
+- `antidetect list` and `create` no longer fail on names in Cyrillic when Windows writes the output into a file.
+- Examples that change or delete profiles use names of their own and no longer touch `shop-1` and `shop-2`.
+
+**Installation**
+
+- An update of ABS deleted the build that your own path in Settings named, and profiles stopped opening. With an own
+  path ABS no longer updates by itself.
+- Stopping the download of ABS while it unpacks and starting it again broke both: neither was installed.
+- An old build of ABS that Windows could not delete made an installed update look failed, or stayed on the disk in
+  pieces.
+- Without internet the download of ABS or Chromium says so, also in Settings.
+
+**Proxies**
+
+- The check takes a SOCKS5 proxy with a login without a password, and logins and passwords in any alphabet. It called
+  such a working proxy broken.
+- `antidetect proxies add` keeps a password in Cyrillic from a file of Notepad. It saved question marks instead.
+- Two proxies pasted into the proxy field of a profile no longer become one with a wrong password, and a rotation link
+  after the address is kept.
+- A quiet connection to a proxy gets a keep-alive probe after 45 seconds, as in Chrome.
+- The row of an open profile stops calling its proxy dead once the proxy answers again.
+
+**AI automation**
+
+- A run whose proxy goes silent waits half a minute for it, then ends and says so. It paid the AI for questions about
+  the error page.
+- A run goes on when its tab crashes: it opens the page again.
+- A hundred runs that wait for your answer or end without success leave 20 browsers open at most, not a hundred.
+- A schedule with hours over midnight belongs to the day on which the night begins: `22:00–06:00` on Friday goes on
+  until Saturday morning.
+- Dates go into the date fields of Chrome, a country and its region are chosen in one step, and an address such as
+  `/cart` opens on the site of the page.
+- Pages with a clock or live prices no longer slow a run down by eight seconds a step, and their buttons are clicked.
+- The 5sim number of a deleted run is given back.
+- A run no longer fails when you open its profile at the same moment, and a full disk no longer leaves a run that waits
+  for ever.
+- Connecting an AI: the address works without `https://`, the key stays when the address is typed after it, and an AI that
+  does not answer or refuses the key has a **Change this AI…** button.
+- The steps of a working run stay in place: you can select and copy their text.
+- The last letters of a rule, a note, the money for one run or the 5sim key were lost when the app or its tab was closed
+  within a second after them.
+
+**Scripts**
+
+- A link that a site answers with an empty `204` no longer hangs the page of a script.
+- With `humanize=True` a click waits for the page that it opens: `page.url` and `title()` right after it were those of
+  the old page.
+- With `humanize=True` a card dragged with `mouse.down`, `move` and `up` always arrives. It was lost 3 times of 20.
+- With `humanize=True` and in AI automation a click reaches thin elements and small buttons at the very edge of the
+  window. It failed with "element is outside of the viewport or covered".
+- When something covers a button at the last moment, a page no longer hears a click without `mousedown`, which no person
+  can make. This holds in the library and over the CDP port.
+- Puppeteer: a screenshot of a tab that has just opened no longer fails with "Unable to capture screenshot".
+- An error of `humanize=True` names your call and the element, such as `Locator.click: Timeout 5000ms exceeded: #buy`. A
+  checkbox that does not change gives the `Error` of Playwright, it was a `RuntimeError`.
+- `http_identity().session()` on a Mac opens the sites that the browser opens.
+
 ## [5.2.1] - 2026-12-25
 
 ### Fixed

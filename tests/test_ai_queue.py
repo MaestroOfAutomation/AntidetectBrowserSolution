@@ -95,6 +95,25 @@ async def test_answered_run_goes_first(places: Places):
     assert await places.find_begun() == ['a0']
 
 
+@pytest.mark.parametrize(('browser', 'limit', 'count'), [('abs 159', 1, 20), ('abs 159', 30, 30), ('', 1, 50)])
+async def test_unanswered_runs_do_not_fill_memory(places: Places, browser: str, limit: int, count: int):
+    """Каждый прогон открыл браузер, спросил и ждёт человека: после двадцати новые не открываются. Без браузера ждать можно любому числу."""
+    slots = [places.add(name=f'a{number}', batch='a', limit=limit) for number in range(50)]
+    begun = []
+    while names := await places.find_begun():
+        for name in names:
+            slot = slots[int(name[1:])]
+            slot.run.browser = browser
+            slot.release()
+        begun += names
+    assert len(begun) == count
+    assert places.queue.needs_answers() is (count < 50)
+    places.jobs.append(asyncio.create_task(places.work(slots[0])))
+    assert await places.find_begun() == ['a0']
+    slots[0].leave()
+    assert await places.find_begun() == ([f'a{count}'] if browser else [])
+
+
 async def test_continued_run_goes_first(places: Places):
     """Человек нажал «Go on» и ждёт у экрана: место достаётся этому прогону первым."""
     slots = [places.add(name=f'a{number}', batch='a', limit=1) for number in range(3)]

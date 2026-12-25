@@ -614,7 +614,8 @@ class Toast:
             icon='sym_o_error',
             multi_line=True,
             timeout=0,
-            close_button='Close',
+            # Quasar writes the text of 'closeBtn' in capitals: 'CLOSE'.
+            actions=[{'label': 'Close', 'noCaps': True}],
         )
 
     @staticmethod

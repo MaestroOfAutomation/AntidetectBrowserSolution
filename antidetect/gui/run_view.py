@@ -1,5 +1,6 @@
 from collections.abc import Callable, Collection
 from functools import partial
+from os.path import commonprefix
 from pathlib import Path
 
 from nicegui import ui
@@ -11,6 +12,7 @@ from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import (
     AiRun,
     EntryKind,
+    MadeUpValue,
     RunEntry,
     RunStatus,
     TalkEntry,
@@ -20,6 +22,7 @@ from antidetect.ai.value_book import ValueBook
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.constants import (
     FOLLOW_STEPS_SCRIPT,
+    MADE_UP_HINT,
     RUN_VIEW_TITLES,
     SECRET_DOTS,
     SEND_HINT,
@@ -49,10 +52,16 @@ class MessageField:
     Field for the words of the person to a run.
     """
 
-    def __init__(self, state: GuiState, run: AiRun):
+    def __init__(
+        self,
+        state: GuiState,
+        run: AiRun,
+        on_answer: Callable[[AiRun, str, str], object] | None = None,
+    ):
         self.state: GuiState = state
         self.service: AiService = state.ai
         self.run: AiRun = run
+        self.on_answer: Callable[[AiRun, str, str], object] | None = on_answer
         self.source_select: ui.select | None = None
 
     def _keep_draft(self, event: ValueChangeEventArguments):
@@ -91,8 +100,14 @@ class MessageField:
         Send the words of the field.
         """
         text: str = (text_input.value or '').strip()
-        if text and self.say(text):
-            text_input.set_value('')
+        question: str = self.run.entries[-1].text
+        is_answer: bool = self.run.status is RunStatus.ASKING
+        if not text or not self.say(text):
+            return
+
+        text_input.set_value('')
+        if is_answer and self.on_answer:
+            self.on_answer(self.run, question, text)
 
     def _add_input(self, placeholder: str) -> ui.textarea:
         """
@@ -296,6 +311,7 @@ class RunView:
         self.view: str = 'steps'
         self.shown_text: str = ''
         self.shown_talk_count: int = 0
+        self.shown_steps: list[tuple[str, ui.element]] = []
         self.revealed_names: set[str] = set()
         self.lines_box: ui.element | None = None
         self.verdict_box: ui.element | None = None
@@ -372,6 +388,15 @@ class RunView:
                     ),
                 )
 
+    def _is_open_question(self, entry: RunEntry) -> bool:
+        """
+        Check if the run waits for the answer to a line of the chat.
+        """
+        return (
+            entry is self.run.entries[-1]
+            and self.run.status is RunStatus.ASKING
+        )
+
     def _add_entry(self, entry: RunEntry):
         """
         Add a line of the chat.
@@ -381,7 +406,7 @@ class RunView:
         if entry.kind is not EntryKind.STEP:
             with ui.element('div').classes(f'run-line {entry.kind}'):
                 ui.label(entry.text)
-                if entry is self.run.entries[-1] and self.run.status is RunStatus.ASKING:
+                if self._is_open_question(entry):
                     self._add_answers(entry)
             return
 
@@ -440,12 +465,33 @@ class RunView:
                 else:
                     ui.label(text).classes('fact-value')
 
+    def _add_made_up(self):
+        """
+        Add what the AI has typed into the fields of sites without words of the person for them.
+        """
+        values: list[MadeUpValue] = self.run.made_up_values
+        if not values:
+            return
+
+        has_sites: bool = len({value.host for value in values}) > 1
+        PropertySheet.add_title('Filled in by the AI itself')
+        with ui.element('div').classes('facts'):
+            for value in values:
+                site: str = f', {value.host}' if has_sites else ''
+                ui.label(f'{value.field_name}{site}').classes('fact-label')
+                with ui.element('div').classes('fact-value'):
+                    ui.label(value.text)
+                    if value.is_maybe_given:
+                        ui.label('Maybe your words in another form').classes('hint')
+        ui.label(MADE_UP_HINT).classes('hint')
+
     def _add_found(self):
         """
         Add what the run has found and the files that it has downloaded.
         """
         run: AiRun = self.run
         self._add_facts(title='Found', text_by_name=run.result_by_name)
+        self._add_made_up()
         if not run.files:
             return
 
@@ -464,12 +510,10 @@ class RunView:
                 on_click=partial(FolderOpener.open_folder, folder),
             )
 
-    def _show_steps(self):
+    def _add_ending(self):
         """
-        Show the chat of the run.
+        Add what the run has found and the button that lets an ended run go on.
         """
-        for entry in self.run.entries:
-            self._add_entry(entry)
         self._add_found()
         if self.run.status in (RunStatus.FAILED, RunStatus.STOPPED):
             with ui.element('div').classes('sheet-line'):
@@ -477,6 +521,31 @@ class RunView:
                 ui.label(
                     'Go on from here, say what to do next, or repeat it with another model.',
                 ).classes('hint')
+
+    def _show_steps(self):
+        """
+        Show the chat of the run from its first changed line on.
+        """
+        run: AiRun = self.run
+        texts: list[str] = [
+            f'{entry.model_dump_json()} {self._is_open_question(entry)}'
+            for entry in run.entries
+        ]
+        texts.append(f'{run.status} {run.result_by_name} {run.made_up_values} {run.files}')
+        shown_texts: list[str] = [text for text, _ in self.shown_steps]
+        # Trap: Chrome drops the words that the person has selected in a line that is drawn again.
+        first_index: int = len(commonprefix([texts, shown_texts]))
+        for _, box in self.shown_steps[first_index:]:
+            box.delete()
+        del self.shown_steps[first_index:]
+        with self.lines_box:
+            for index, text in enumerate(texts[first_index:], first_index):
+                with ui.element('div').classes('run-entry') as box:
+                    if index < len(run.entries):
+                        self._add_entry(run.entries[index])
+                    else:
+                        self._add_ending()
+                self.shown_steps.append((text, box))
 
     def _show_pictures(self):
         """
@@ -653,6 +722,8 @@ class RunView:
             self.revealed_names = set()
         self.run = run
         self.shown_text = shown_text
+        if self.view != 'steps' or not is_same_run:
+            self.shown_steps = []
         self._show_verdict()
         self._show_page()
         if self.view == 'talk':
@@ -660,7 +731,8 @@ class RunView:
             return
 
         self.shown_talk_count = 0
-        self.lines_box.clear()
+        if not self.shown_steps:
+            self.lines_box.clear()
         with self.lines_box:
             if self.view == 'steps':
                 self._show_steps()
@@ -689,6 +761,7 @@ class RunView:
         """
         self.shown_text = ''
         self.shown_talk_count = 0
+        self.shown_steps = []
         with ui.element('div').classes('run-tabs'):
             Segments(
                 titles=RUN_VIEW_TITLES,

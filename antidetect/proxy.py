@@ -5,12 +5,18 @@ from urllib.parse import unquote, urlsplit
 from patchright.sync_api import ProxySettings
 
 from antidetect.constants import (
+    INVISIBLE_SIGNS,
     LOCAL_HOSTS,
     LOGIN_SIGN_CODES,
+    NOTED_PROXY_PATTERN,
     PLAIN_LOGIN_PATTERN,
     PORT_RANGE_PATTERN,
+    PROXY_CELL_PATTERN,
+    PROXY_HOST_PATTERN,
+    PROXY_NOTE_PATTERN,
     PROXY_SCHEME_BY_ALIAS,
     PROXY_SCHEMES,
+    QUOTED_PROXY_PATTERN,
     ROTATE_LINK_PATTERN,
 )
 from antidetect.structures import PastedProxy, Proxy
@@ -19,6 +25,18 @@ from antidetect.structures import PastedProxy, Proxy
 class ProxyFormatError(ValueError):
     """
     Proxy string in no known format.
+    """
+
+
+class ProxyPartError(ProxyFormatError):
+    """
+    Port or type that no proxy of the app can have.
+    """
+
+
+class ProxyListError(ProxyFormatError):
+    """
+    Several proxies in place of one.
     """
 
 
@@ -42,7 +60,7 @@ class ProxyParser:
         Parse a TCP port: '1080' -> 1080.
         """
         if not self._is_port(raw_port):
-            raise ProxyFormatError('The port of a proxy is a number from 1 to 65535')
+            raise ProxyPartError('The port of a proxy is a number from 1 to 65535')
 
         return int(raw_port)
 
@@ -65,7 +83,7 @@ class ProxyParser:
             for raw_port in raw_ports.split('-')
         ]
         if first_port >= last_port:
-            raise ProxyFormatError('The first port of a range is the lowest one: 10000-10099')
+            raise ProxyPartError('The first port of a range is the lowest one: 10000-10099')
 
         return first_port, last_port
 
@@ -114,8 +132,9 @@ class ProxyParser:
                 f'Unknown proxy format: {self.mask_line(text)}',
             ) from None
 
-        if split.scheme.lower() not in PROXY_SCHEMES:
-            raise ProxyFormatError(f'Unsupported proxy type {split.scheme}: use http or socks5')
+        # '{"server":"http://1.2.3.4:80"}' has '://' and no scheme.
+        if split.scheme and split.scheme.lower() not in PROXY_SCHEMES:
+            raise ProxyPartError(f'Unsupported proxy type {split.scheme}: use http or socks5')
 
         if not split.hostname:
             raise ProxyFormatError(f'Unknown proxy format: {self.mask_line(text)}')
@@ -263,15 +282,114 @@ class ProxyParser:
 
         return self._parse_at_form(text)
 
+    def _parse_checked(self, text: str) -> Proxy:
+        """
+        Parse a proxy as it comes back from the store.
+        """
+        proxy: Proxy = self._parse_form(text)
+        # urlsplit() takes '- 1.2.3.4' and '"1.2.3.4' for the name of a host too.
+        if ':' not in proxy.host and not re.fullmatch(PROXY_HOST_PATTERN, proxy.host):
+            raise ProxyFormatError(f'Unknown proxy format: {self.mask_line(text)}')
+
+        # The store keeps the URL: 'GW.example:80:bob:' has to equal its 'http://bob:@gw.example:80'.
+        saved_url: str = proxy.url
+
+        return self._parse_url(saved_url)
+
+    def _is_list(self, text: str) -> bool:
+        """
+        Check if a text is several proxies: '1.2.3.4:80 203.0.113.5:80', not '1.2.3.4:80 bob:1234'.
+        """
+        pieces: list[str] = re.split(PROXY_CELL_PATTERN, text)
+        try:
+            hosts: list[str] = [
+                self._parse_checked(piece).host
+                for piece in pieces
+            ]
+
+        except ProxyFormatError:
+            return False
+
+        return len(hosts) > 1 and all(re.search(r'[.:]', host) for host in hosts)
+
+    def _parse_cells(self, text: str) -> Proxy:
+        """
+        Parse the cells of a table in the order of any form: 'socks5,1.2.3.4,80,user,pass'.
+        """
+        cells: list[str] = [
+            cell.strip('"')
+            for cell in re.split(PROXY_CELL_PATTERN, text)
+            if cell
+        ]
+        schemes: list[str] = [
+            cell
+            for cell in cells
+            if cell.lower() in PROXY_SCHEMES
+        ]
+        address: str = ':'.join(cell for cell in cells if cell not in schemes)
+        if '://' not in address:
+            address = f'{(schemes or ["http"])[0]}:{address}'
+        elif '@' in address:
+            # The space is in the password then: 'http://user:pa ss@1.2.3.4:80'.
+            raise ProxyFormatError(f'Unknown proxy format: {self.mask_line(text)}')
+
+        proxy: Proxy = self._parse_checked(address)
+        if re.fullmatch(PROXY_NOTE_PATTERN, proxy.username or ''):
+            raise ProxyFormatError(f'Unknown proxy format: {self.mask_line(text)}')
+
+        return proxy
+
+    def _parse_spaced(self, text: str) -> Proxy:
+        """
+        Parse a proxy from a text with spaces or other separators.
+        """
+        noted: re.Match[str] | None = re.fullmatch(NOTED_PROXY_PATTERN, text)
+        if noted:
+            return self._parse_cells(noted[1])
+
+        if self._is_list(text):
+            raise ProxyListError('These are several proxies, one is needed here')
+
+        try:
+            return self._parse_cells(text)
+
+        except ProxyFormatError as error:
+            # A password can have a space or a semicolon, a tab comes only from a table: '\tuser\t'.
+            if '\t' in text:
+                raise
+
+            try:
+                return self._parse_checked(text)
+
+            except ProxyFormatError:
+                # '8080 US elite' is no port, and the port is not what is wrong.
+                raise error from None
+
     @lru_cache(maxsize=4096)
     def parse(self, text: str) -> Proxy:
         """
         Parse one proxy: '1.2.3.4:8080:user:pass' -> Proxy('http', '1.2.3.4', 8080, 'user', 'pass').
         """
-        # The store keeps the URL: 'GW.example:80:bob:' has to equal its 'http://bob:@gw.example:80'.
-        proxy: Proxy = self._parse_form(text.strip())
+        address: str = text.translate(INVISIBLE_SIGNS).strip()
+        quoted: re.Match[str] | None = re.fullmatch(
+            QUOTED_PROXY_PATTERN,
+            address,
+        )
+        if quoted:
+            address = quoted[2]
+        try:
+            proxy: Proxy = self._parse_checked(address)
 
-        return self._parse_url(proxy.url)
+        except ProxyFormatError:
+            if not re.search(PROXY_CELL_PATTERN, address):
+                raise
+
+            return self._parse_spaced(address)
+
+        # 'bob:pw@1.2.3.4:80 bob:pw@203.0.113.5:80' has the password 'pw@1.2.3.4:80 bob:pw' then.
+        is_spaced: bool = bool(re.search(r'\s', address))
+
+        return self._parse_spaced(address) if is_spaced else proxy
 
     def parse_settings(self, settings: ProxySettings) -> Proxy:
         """
@@ -318,10 +436,18 @@ class ProxyParser:
                 continue
 
             try:
-                pasted.append(self.parse_line(stripped))
+                pasted_proxy: PastedProxy = self.parse_line(stripped)
 
             except ProxyFormatError:
                 bad_lines.append(stripped)
                 continue
+
+            proxy: Proxy = pasted_proxy.proxy
+            if '\ufffd' in f'{proxy.username}{proxy.password}':
+                # Python reads the password 'ключ' of a windows-1251 file as four '\ufffd'.
+                bad_lines.append(stripped)
+                continue
+
+            pasted.append(pasted_proxy)
 
         return pasted, bad_lines

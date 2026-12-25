@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from nicegui.testing import user_simulation
 
+from antidetect.ai.structures import AiTask, StartPlan
 from antidetect.gui.constants import WINDOW_NEEDED_TEXT
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxy_field import ProxyActions
@@ -137,6 +138,57 @@ async def test_headless_start_is_for_hidden_browsers(
             await page._start_headless(page.list_selected_ids())
             assert starts == [(offered_names, True)]
             assert toasts == [WINDOW_NEEDED_TEXT.format(count=4 - len(offered_names))]
+
+
+async def test_rows_of_all_pages_are_selected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Профилей больше, чем на одной странице таблицы: одна кнопка выбирает всех, кого показывает поиск."""
+    monkeypatch.setattr('antidetect.gui.table_page.TABLE_PAGE_SIZE', 2)
+    manager = ProfileManager(tmp_path)
+    for index in range(5):
+        manager.store.save_profile(Profile(name=f'Shop {index}', tags=['new'] if index < 3 else []))
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        page.table.selected = page.table.rows[:2]
+        page.show_bulk_bar()
+        assert (page.all_button.visible, page.all_button.text) == (True, 'Select all 5')
+        page.search_input.set_value('new')
+        page.select_all()
+        names = {manager.store.get_profile(profile_id).name for profile_id in page.list_selected_ids()}
+        assert (names, page.all_button.visible) == ({'Shop 0', 'Shop 1', 'Shop 2'}, False)
+
+
+@pytest.mark.parametrize(
+    ('names', 'is_shown'),
+    [
+        (['Shop 0'], [True, True]),
+        (['Shop 1'], [False, False]),
+        (['Shop 0', 'Shop 1'], [True, True]),
+    ],
+)
+async def test_delete_names_what_it_breaks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    names: list[str],
+    is_shown: list[bool],
+):
+    """Перед удалением видно, что закроется открытый браузер и что профиль занят в задаче по расписанию."""
+    state = GuiState(ProfileManager(tmp_path))
+    for index in range(2):
+        state.manager.store.save_profile(Profile(profile_id=f'p{index}', name=f'Shop {index}'))
+    monkeypatch.setattr(state.manager, 'is_open', lambda profile_id: profile_id == 'p0')
+    for prompt, plan in (('Daily check', StartPlan(week_days=[0])), ('By hand', StartPlan())):
+        task = AiTask(prompt=prompt, profile_ids=['p0'], plan=plan)
+        state.ai.task_by_id[task.task_id] = task
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._confirm_delete([state.manager.store.find_profile(name).profile_id for name in names])
+        text = page._generate_delete_text([state.manager.store.find_profile(name).profile_id for name in names])
+        await user.should_see(text)
+    assert [' close' in text, '“Daily check”' in text] == is_shown
+    assert 'By hand' not in text
 
 
 async def test_clone_tries_own_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

@@ -1,5 +1,7 @@
 import asyncio
+import contextlib
 import os
+import re
 import shutil
 import socket
 import sys
@@ -11,12 +13,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
+from loguru import logger
 from patchright.async_api import (
     Error as PlaywrightError,
     async_playwright,
 )
 
-from antidetect.browser import ChromeSetup, OpenInContainerError
+from antidetect.browser import BrowserUnavailableError, ChromeSetup, OpenInContainerError
 from antidetect.constants import REROUTE_S_BY_HOST
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError, Launcher
@@ -138,6 +141,68 @@ def test_session_knows_build_of_abs(tmp_path: Path, host_mac: Callable, browser:
     host_mac(abs_version='159.0.8154.113-2')
     session = make_session(tmp_path, Profile(name='Shop', browser=browser), pages=[], headless=False)
     assert session.browser_version == version
+
+
+async def test_changes_of_other_program_are_taken(tmp_path: Path):
+    """Другая программа создаёт, меняет и удаляет профили и прокси: открытое приложение видит всё это, а своё не путает с чужим."""
+    manager, other_store = ProfileManager(tmp_path), ProfileManager(tmp_path).store
+    assert not await manager.take_outside_changes()
+    entry = other_store.add_proxies(proxies=[other_store.parser.parse('socks5://203.0.113.5:1080')], tags=[])[0]
+    profile = other_store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id))
+    assert await manager.take_outside_changes()
+    assert manager.store.get_profile(profile.profile_id) == profile
+    assert manager.store.get_proxy(entry.proxy_id) == entry
+    manager.store.update_profile(profile_id=profile.profile_id, changes={'notes': 'own'})
+    assert not await manager.take_outside_changes()
+    other_store.update_profile(profile_id=profile.profile_id, changes={'tags': ['other']})
+    assert await manager.take_outside_changes()
+    saved = manager.store.get_profile(profile.profile_id)
+    assert (saved.notes, saved.tags) == ('own', ['other'])
+    other_store.delete_profile(profile.profile_id)
+    manager.determine_state(profile.profile_id).status = ProfileStatus.RUNNING
+    assert not await manager.take_outside_changes()
+    assert manager.store.get_profile(profile.profile_id)
+    manager.determine_state(profile.profile_id).status = ProfileStatus.STOPPED
+    assert await manager.take_outside_changes()
+    assert not manager.store.list_profiles()
+
+
+async def test_half_written_proxies_change_nothing(tmp_path: Path):
+    """Файл прокси правят руками, и сейчас это не JSON: список прежний, а файл остаётся на своём месте."""
+    manager = ProfileManager(tmp_path)
+    entry = manager.store.add_proxies(proxies=[manager.store.parser.parse('socks5://203.0.113.5:1080')], tags=[])[0]
+    manager.store.proxies_path.write_text('[{"proxy_id":')
+    assert not await manager.take_outside_changes()
+    assert manager.store.get_proxy(entry.proxy_id) == entry
+    assert manager.store.proxies_path.exists()
+
+
+async def test_held_file_is_read_later(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Антивирус Windows держит новые файлы профиля и прокси одно мгновение: следующий взгляд читает их, и испорченными они не названы."""
+    manager, other_store = ProfileManager(tmp_path), ProfileManager(tmp_path).store
+    entry = other_store.add_proxies(proxies=[other_store.parser.parse('socks5://203.0.113.5:1080')], tags=[])[0]
+    profile = other_store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id))
+    with monkeypatch.context() as held:
+        held.setattr(Path, 'read_text', Mock(side_effect=PermissionError(13, 'Permission denied')))
+        assert not await manager.take_outside_changes()
+    assert await manager.take_outside_changes()
+    assert manager.store.get_profile(profile.profile_id) == profile
+    assert manager.store.get_proxy(entry.proxy_id) == entry
+    assert not manager.store.broken_paths
+
+
+async def test_drive_that_goes_away_forgets_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Сетевой диск пропал между списком папок и чтением файлов: профили остаются, а не считаются удалёнными."""
+    manager = ProfileManager(tmp_path / 'drive')
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    assert not await manager.take_outside_changes()
+    folder_names = os.listdir(manager.store.profiles_path)
+    (tmp_path / 'drive').rename(tmp_path / 'gone')
+    with monkeypatch.context() as leaving:
+        leaving.setattr(os, 'listdir', Mock(return_value=folder_names))
+        with contextlib.suppress(OSError):
+            await manager.take_outside_changes()
+    assert manager.store.list_profiles() == [profile]
 
 
 @pytest.mark.parametrize('is_throwaway', [False, True])
@@ -1090,3 +1155,45 @@ async def test_renamed_throwaway_stays(tmp_path: Path, monkeypatch: pytest.Monke
     assert (kept.profile_id, kept.throwaway) == (profile.profile_id, False)
     assert manager.store.determine_browser_path(kept).exists()
     assert manager.store.list_proxies()[0].proxy_id == kept.proxy_id
+
+
+async def test_chromium_download_logged_without_bars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Драйвер рисует полосу из 80 знаков на каждые 10 %: в терминале install.sh и на странице Logs остаются одни числа."""
+    driver_lines = ['Downloading Chromium', f'|{"■" * 8}{" " * 72}|  10% of 168.4 MiB', '', 'downloaded']
+    script = f'import sys; sys.stdout.reconfigure(encoding="utf-8"); print({chr(10).join(driver_lines)!r})'
+    monkeypatch.setattr(ChromeSetup, 'generate_install_command', staticmethod(lambda: [sys.executable, '-c', script]))
+    lines: list[str] = []
+    logger.enable('antidetect')
+    sink_id = logger.add(lines.append, format='{extra[line]}', filter=lambda record: 'line' in record['extra'])
+    try:
+        await ProfileManager(tmp_path).install_chromium()
+    finally:
+        logger.remove(sink_id)
+        logger.disable('antidetect')
+    assert [line.strip() for line in lines] == ['Downloading Chromium', '10% of 168.4 MiB', 'downloaded']
+
+
+@pytest.mark.parametrize(('error_line', 'reason'), [
+    ('Error: getaddrinfo ENOTFOUND cdn.playwright.dev', 'The site of Chromium is not reachable, check the internet'),
+    ('Error: connect ETIMEDOUT 203.0.113.7:443', 'The site of Chromium is not reachable, check the internet'),
+    ('[Error: ENOSPC: no space left on device, write] {', 'ENOSPC: no space left on device, write'),
+    ("Error: Download failed: server returned code 404 body ''", "Download failed: server returned code 404 body ''"),
+])
+async def test_failed_chromium_download_gives_reason(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error_line: str,
+    reason: str,
+):
+    """Драйвер печатает причину, а за ней стек и итог без причины: раньше человек видел только последнюю строку стека."""
+    driver_lines = [
+        error_line,
+        '    at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:internal/dns/promises:102:17) {',
+        'Failed to install browsers',
+        'Error: Download failure, code=1',
+        '    at ChildProcess._handle.onexit (node:internal/child_process:324:12)',
+    ]
+    script = f'import sys; print({chr(10).join(driver_lines)!r}); sys.exit(1)'
+    monkeypatch.setattr(ChromeSetup, 'generate_install_command', staticmethod(lambda: [sys.executable, '-c', script]))
+    with pytest.raises(BrowserUnavailableError, match=f'^{re.escape(reason)}$'):
+        await ProfileManager(tmp_path).install_chromium()

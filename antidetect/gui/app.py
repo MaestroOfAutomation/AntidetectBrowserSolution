@@ -1,5 +1,6 @@
 import asyncio
 import ctypes
+import json
 import logging
 import multiprocessing
 import os
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import aiohttp
 from loguru import logger
-from nicegui import app, background_tasks, ui
+from nicegui import Client, app, background_tasks, ui
 from nicegui.events import GenericEventArguments
 
 from antidetect import __version__
@@ -28,6 +29,9 @@ from antidetect.constants import (
 from antidetect.gui.api import LocalApi
 from antidetect.gui.connect import ConnectDialog
 from antidetect.gui.constants import (
+    APP_CLOSED_TEXT,
+    APP_END_SCRIPT,
+    APP_UPDATES_TEXT,
     BRAND_MARK,
     BRAND_NAME,
     BROKEN_FILES_TEXT,
@@ -129,6 +133,8 @@ class GuiShell:
         self.theme_item: SideItem | None = None
         self.dark: ui.dark_mode | None = None
         self.update_pause_s: float = 1.0
+        self.end_text: str = APP_CLOSED_TEXT
+        self.end_pause_s: float = 0.3
 
     def _count_running(self) -> int:
         """
@@ -196,6 +202,16 @@ class GuiShell:
         self._show_closing(label)
         dialog.open()
 
+    async def _show_end(self):
+        """
+        Cover the page of every open tab with the last word of the app.
+        """
+        script: str = APP_END_SCRIPT.format(text=json.dumps(self.end_text))
+        for client in list(Client.instances.values()):
+            client.run_javascript(script)
+        # Trap: 'run_javascript()' only queues the script, the server has to live until it is sent.
+        await asyncio.sleep(self.end_pause_s)
+
     async def _end_app(self, pause_s: float):
         """
         Close every browser, then end the app.
@@ -209,6 +225,7 @@ class GuiShell:
             await self.state.manager.stop_all()
 
         finally:
+            await self._show_end()
             app.shutdown()
 
     def _quit(self, pause_s: float = 0.0):
@@ -264,6 +281,7 @@ class GuiShell:
             return
 
         Toast.show('Updating. The app opens again by itself.')
+        self.end_text = APP_UPDATES_TEXT
         self._quit(pause_s=self.update_pause_s)
 
     def _show_update(self):
@@ -605,6 +623,8 @@ class GuiServer:
         self.api_port: int = manager.store.settings.gui_port
         self.api_token: str | None = None
         self.update_interval_s: float = 60 * 60 * 4  # 4 hours
+        self.folder_interval_s: float = 2.0
+        self.dead_proxy_interval_s: float = 30.0
 
     def _render_index(self):
         """
@@ -647,6 +667,50 @@ class GuiServer:
                     logger.warning('Failed to update ABS', error=str(error))
 
             await asyncio.sleep(self.update_interval_s)
+
+    async def folder_worker(self):
+        """
+        Show what scripts and commands change in the data folder while the app is open.
+        """
+        while True:
+            try:
+                if await self.manager.take_outside_changes():
+                    self.state.mark_changed()
+
+            except OSError as error:
+                # The drive of a file server is not there now, the next look comes in two seconds.
+                logger.debug('Data folder not read', error=str(error))
+
+            except Exception:
+                logger.exception('Failed to read the data folder again')
+
+            await asyncio.sleep(self.folder_interval_s)
+
+    async def _check_dead_proxy(self, proxy_id: str):
+        """
+        Ask a proxy of an open profile again, its row tells that pages load once it answers.
+        """
+        try:
+            await self.manager.check_proxy(proxy_id=proxy_id, is_watched=False)
+
+        except ProxyNotFoundError:
+            return
+
+        except Exception:
+            logger.exception('Failed to check a proxy again', proxy_id=proxy_id)
+            return
+
+        self.state.mark_changed()
+
+    async def dead_proxy_worker(self):
+        """
+        Ask the proxies of open profiles again until they answer.
+        """
+        while True:
+            await asyncio.sleep(self.dead_proxy_interval_s)
+            await asyncio.gather(
+                *map(self._check_dead_proxy, self.state.list_dead_proxies()),
+            )
 
     @staticmethod
     def _set_default_props():
@@ -751,6 +815,8 @@ class GuiServer:
         app.on_shutdown(self.manager.stop_all)
         app.on_shutdown(self._close_window)
         app.on_startup(self.update_worker)
+        app.on_startup(self.folder_worker)
+        app.on_startup(self.dead_proxy_worker)
         app.on_startup(self.manager.throwaway_worker)
         app.on_startup(self.state.ai.left_numbers_worker)
         app.on_startup(self.state.planner.start_worker)

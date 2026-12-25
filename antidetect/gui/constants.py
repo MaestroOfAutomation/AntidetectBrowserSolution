@@ -1,4 +1,5 @@
 import errno
+import re
 
 from antidetect.ai.structures import (
     AfterRun,
@@ -24,6 +25,7 @@ from antidetect.gui.structures import (
 from antidetect.structures import (
     BrowserKind,
     CookieFormat,
+    ExitFailure,
     FamilyKind,
     FindingCode,
     FindingFix,
@@ -141,6 +143,10 @@ SEND_KEY_HANDLER = """(event) => {
   event.preventDefault();
   emit();
 }"""
+MADE_UP_HINT = (
+    'Your task, values and notes do not say this, the AI has typed it by itself. Check that it '
+    'fits you.'
+)
 SEND_HINT = 'Enter sends, Shift+Enter starts a new line'
 STEPS_SCROLL_HANDLER = """(event) => {
   const box = event.target;
@@ -162,7 +168,7 @@ BRAND_MARK = (
     ' 0 22 45.0H44V22.0Z"/></svg>'
 )
 PLACE_TITLES: dict[str, str] = {NEW_PROFILE_ID: 'New profiles', 'own': 'My profiles'}
-NEW_PROFILES_HINT = 'The start creates them, each does the task once. They stay after it.'
+NEW_PROFILES_HINT = 'Every start creates new ones, each does the task once. They stay after it.'
 OWN_PROFILES_HINT = 'Each chosen profile does the task once, with its own cookies and proxy.'
 VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.OWN.value: 'I type it',
@@ -224,6 +230,11 @@ WEEK_DAYS_BY_PLAN: dict[str, tuple[int, ...]] = {
     'days': (0, 1, 2, 3, 4),
 }
 INTERVAL_MIN_BY_PLAN: dict[str, int] = {'minutes': 30, 'hours': 2 * 60}
+# '9', '18:30', '18.30', '1830', '9 pm', '6:30 p.m.'
+CLOCK_TIME_PATTERN: re.Pattern[str] = re.compile(
+    r'(?P<hour>\d{1,2})(?:[:.]?(?P<minute>\d{2}))?\s*(?:(?P<half>[ap])\.?m\.?)?',
+    re.IGNORECASE,
+)
 PLAN_TIMES_PROBLEM = 'Write 09:00 or 09:00, 18:30'
 PLAN_HOURS_PROBLEM = 'Write 09:00–21:00 or leave it empty'
 WHOLE_DAY_TEXT = '00:00–23:59'
@@ -449,6 +460,13 @@ STICKY_TEMPLATE_HINT = (
 RENEWING_IP_TEXT = 'Taking a new IP…'
 NEXT_IP_TEXT = 'New IP {ip} after a restart.'
 DATA_CENTER_TEXT = 'data\u00a0center\u00a0IP'
+# Some proxy providers close the access of an IP that repeats a wrong login. A failed start of a
+# profile saves no kind of failure.
+SILENT_FAILURES: frozenset[ExitFailure | None] = frozenset({
+    None,
+    ExitFailure.DOWN,
+    ExitFailure.DEAD,
+})
 DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
 AI_WORKS_TEXT = 'AI works here'
@@ -573,7 +591,7 @@ SEARCHED_CELLS: tuple[str, ...] = (
     'city',
     'ip',
 )
-MEMORY_LIMIT_NOTE = ', the most Chrome tells'
+MEMORY_LIMIT_NOTE = ', Chrome never shows more'
 HOST_MAC_HINT = 'Every profile with this choice shows the same computer, sites can link them.'
 OTHER_PC_HINT = (
     'Sites see its graphics card, processor and memory, and the screen of this computer. '
@@ -714,10 +732,10 @@ FEW_DEVICES_TEXT = 'This computer has new devices for {count} of these profiles.
 CHROME_LEFT_TEXT = 'Not in the list: {count} on Chrome or Chromium, they always show this computer.'
 CDP_ADDRESS = 'ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true'
 CDP_ADDRESS_HINT = (
-    'The profile opens when a script connects and closes when it leaves. One that was open before '
-    'stays open. Pages do not see the script, with the debugging port of Chrome they do.'
+    'The profile opens when a script connects and closes when it leaves. '
+    'Pages cannot tell that a script is connected.'
 )
-CONNECT_STOP_TEXT = 'The profile is open now without a CDP port. Stop it before you connect.'
+CONNECT_STOP_TEXT = 'The profile is open without a CDP port, no script can connect to it now.'
 CONNECT_TOKEN_TEXT = 'This app has a token: set ANTIDETECT_TOKEN before you run the script.'
 NO_WINDOW_TEXT = (
     'In a window sites see the screen of this computer, without one a drawn screen. Use one way '
@@ -851,6 +869,10 @@ DELETE_ONE_TEXT = (
     'Its cookies, logins and what extensions keep, such as a wallet, are deleted from this '
     'computer. There is no undo.'
 )
+DELETE_OPEN_TEXT = 'Its open browser closes.'
+DELETE_MANY_OPEN_TEXT = 'Open browsers that close: {count}.'
+DELETE_PLANNED_TEXT = 'AI tasks with a schedule lose it: {names}.'
+DELETE_MANY_PLANNED_TEXT = 'AI tasks with a schedule lose them: {names}.'
 LEGACY_FOLDER_TEXT = 'The 1.x folder stays on disk, the profile gets a new empty one.'
 LEAN_HINT = 'About a fifth less with many tabs of one site.'
 WEBRTC_TITLE_BY_POLICY: dict[WebRtcPolicy, str] = {
@@ -868,6 +890,17 @@ PROXY_DELETED_TEXT = (
     'This proxy was deleted. Pick another one, the profile does not start without it.'
 )
 PROXY_FAILED_TEXT = 'The proxy does not answer ({reason}). Check it or pick another one.'
+# 'BrowserType.launch_persistent_context: Target page, context or browser has been closed'
+DRIVER_CALL_PATTERN = r'BrowserType\.\w+: '
+BROWSER_ENDED_ERROR = 'browser has been closed'
+# '[pid=7526][err] libnss3.so: cannot open shared object file'
+BROWSER_OUTPUT_PATTERN = r'(?m)^\[pid=\d+\]\[err\] (.+)$'
+BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs.'
+BROWSER_ENDED_WORDS_TEXT = (
+    'The browser closed as soon as it started: {words}. Its whole output is in Logs.'
+)
+# "[Errno 13] Permission denied: '/data/profiles/7945fe87/.tmp-ccpswohk'"
+SYSTEM_ERROR_PATTERN = r"\[(?:Errno|WinError) (\d+)\] (.+?)(?:: '(.+)')?"
 IDENTITY_REFUSED_PREFIX = 'ABS did not take the identity of this profile: '
 IDENTITY_REFUSED_TEXT = 'ABS refused the fingerprint keys: {reason}. Fix them in More settings.'
 NO_PROXY_TEXT = 'Sites see your own IP and location.'
@@ -985,6 +1018,17 @@ document.addEventListener('click', (event) => {
 
 # WKWebView of the app window has no window.Notification, and a page that comes by http from another
 # computer gets 'denied' without a question.
+# The pages of NiceGUI stay open without the app: 'Connection lost. Trying to reconnect...'.
+APP_END_SCRIPT = """
+const box = document.createElement('div');
+box.className = 'app-end';
+box.setAttribute('role', 'alert');
+box.textContent = {text};
+for (const element of document.body.children) element.inert = true;
+document.body.append(box);
+"""
+APP_CLOSED_TEXT = 'ABS is closed. You can close this tab.'
+APP_UPDATES_TEXT = 'ABS updates itself. This page opens again in a minute.'
 NOTICE_SCRIPT = """
 <script>
 function showNotice(notice) {
@@ -1030,6 +1074,15 @@ NOTICE_COMMAND_BY_PLATFORM: dict[str, tuple[str, ...]] = {
 # event.key depends on the keyboard layout, event.code finds "/" and "N" in any of them.
 SHORTCUTS_SCRIPT = """
 <script>
+document.addEventListener('keydown', (event) => {
+  const step = {ArrowDown: 1, ArrowUp: -1}[event.code];
+  const menu = event.target.closest('.q-menu');
+  if (!step || !menu) return;
+  event.preventDefault();
+  const items = [...menu.querySelectorAll('.q-item[tabindex="0"]')];
+  const index = items.indexOf(document.activeElement);
+  items.at((Math.max(index, step > 0 ? -1 : 0) + step) % items.length)?.focus();
+});
 document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
   if (document.querySelector('.q-dialog, .q-menu')) return;
@@ -1240,7 +1293,7 @@ CONFIG_IMPORT_TEXT = (
     'is added. Proxies and tasks that you have imported from the same computer before are replaced.'
 )
 CONFIG_PLANS_TITLE = 'Start the tasks by their schedule on this computer too'
-CONFIG_PROFILES_TEXT = 'Choose profiles of this computer in these tasks: {titles}.'
+CONFIG_PROFILES_TEXT = 'Choose profiles of this computer in these tasks: {titles}'
 CONFIG_BACKUP_TEXT = 'What was here before is in {path}, you can import it too.'
 SHARE_TEXT = (
     'Another person adds it with “Import automation…” and gets the same task. Your keys, proxies '

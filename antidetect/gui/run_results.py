@@ -1,4 +1,6 @@
+import asyncio
 from collections.abc import Callable
+from functools import partial
 
 from nicegui import ui
 from nicegui.events import GenericEventArguments, ValueChangeEventArguments
@@ -7,6 +9,7 @@ from antidetect.ai.service import AiService
 from antidetect.ai.structures import AiRun, AiTask, RunStatus
 from antidetect.ai.value_book import ValueBook
 from antidetect.gui.ai_settings import ModelField
+from antidetect.gui.browser_field import BrowserDownload
 from antidetect.gui.constants import (
     OPENING_RUN_TITLE,
     RUN_GROUP_TITLES,
@@ -23,7 +26,7 @@ from antidetect.gui.slots import (
     TABLE_PROPS,
 )
 from antidetect.gui.table_page import TablePage
-from antidetect.gui.widgets import Buttons, Segments
+from antidetect.gui.widgets import Buttons, ConfirmDialog, Segments
 
 
 class RunFilter:
@@ -95,6 +98,7 @@ class RunResults:
         self.task_select: ui.select | None = None
         self.table: ui.table | None = None
         self.export_button: ui.button | None = None
+        self.delete_button: ui.button | None = None
         self.empty_label: ui.label | None = None
 
     def _find_task_name(self, run: AiRun) -> str:
@@ -120,6 +124,7 @@ class RunResults:
             *run.hosts,
             *run.text_by_name.values(),
             *run.result_by_name.values(),
+            *(value.text for value in run.made_up_values),
             *(number.phone for number in run.numbers),
         ]).casefold()
 
@@ -206,6 +211,11 @@ class RunResults:
             'outcome': outcome,
             'look': look,
             'reason': reason,
+            'own_count': len(run.own_answers),
+            'own_answers': ', '.join(
+                f'{value.field_name}: {value.text}'
+                for value in run.own_answers
+            ),
             'task': self._find_task_name(run) or run.entries[0].text,
             'task_text': run.entries[0].text,
             'profile': run.profile_name,
@@ -305,6 +315,8 @@ class RunResults:
         count: int = len(self.table.selected)
         self.export_button.set_text(f'Export {count}…' if count else 'Export…')
         self.export_button.set_enabled(bool(self.table.rows))
+        self.delete_button.set_text(f'Delete {count}…')
+        self.delete_button.set_visibility(bool(count))
 
     def _export(self):
         """
@@ -315,6 +327,45 @@ class RunResults:
             runs=self._list_shown(),
             selected_runs=self._list_selected(),
         ).show()
+
+    async def _delete(self, runs: list[AiRun]):
+        """
+        Delete runs with their screenshots.
+        """
+        for run in runs:
+            await self.service.delete_run(run)
+
+    async def _ask_delete(self):
+        """
+        Ask before the runs of the selected rows go.
+        """
+        runs: list[AiRun] = self._list_selected()
+        if not runs:
+            return
+
+        size_bytes: int = await asyncio.to_thread(
+            self.service.measure_runs,
+            runs,
+        )
+        size_text: str = ''
+        if size_bytes >= 1_000_000:
+            size_text = f', {BrowserDownload.generate_size_text(size_bytes)} on the disk'
+        title: str = 'Delete this run?'
+        text: str = f'Its result and screenshots go too{size_text}. The task and the profile stay.'
+        if len(runs) > 1:
+            title = f'Delete these {len(runs)} runs?'
+            text = (
+                f'Their results and screenshots go too{size_text}. '
+                'The tasks and the profiles stay.'
+            )
+        if any(self.service.is_busy(run) for run in runs):
+            text = f'What still works is stopped first. {text}'
+        ConfirmDialog.show(
+            title=title,
+            text=text,
+            button_title='Delete',
+            on_confirm=partial(self._delete, runs),
+        )
 
     def render(self):
         """
@@ -338,6 +389,7 @@ class RunResults:
                 )
                 search_input.props('outlined dense clearable debounce=300').classes('search')
                 search_input.props['aria-label'] = 'Search the results'
+                self.delete_button = Buttons.default('Delete…', on_click=self._ask_delete)
                 self.export_button = Buttons.default('Export…', on_click=self._export)
         self.table = ui.table(
             columns=RESULT_COLUMNS,

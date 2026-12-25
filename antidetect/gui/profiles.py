@@ -15,7 +15,11 @@ from antidetect.gui.constants import (
     ALIKE_CHROME_TEXT,
     ALIKE_TEXT,
     BROWSER_TITLE_BY_KIND,
+    DELETE_MANY_OPEN_TEXT,
+    DELETE_MANY_PLANNED_TEXT,
     DELETE_ONE_TEXT,
+    DELETE_OPEN_TEXT,
+    DELETE_PLANNED_TEXT,
     DELETE_TEXT,
     SEARCHED_CELLS,
     WINDOW_NEEDED_TEXT,
@@ -524,18 +528,46 @@ class ProfilesPage(TablePage):
             count_text = f'{len(reasons)} of {len(profile_ids)} profiles were not deleted. '
         Toast.error(f'{count_text}{reasons[0]}.')
 
+    def _generate_delete_text(self, profile_ids: list[str]) -> str:
+        """
+        Generate what a delete takes away, with the open browsers and the planned AI tasks.
+        """
+        is_single: bool = len(profile_ids) == 1
+        sentences: list[str] = []
+        open_count: int = sum(map(self.state.manager.is_open, profile_ids))
+        if open_count:
+            sentences.append(
+                DELETE_OPEN_TEXT
+                if is_single
+                else DELETE_MANY_OPEN_TEXT.format(count=open_count),
+            )
+        names: list[str] = [
+            f'“{Formatter.cut(text=task.title, limit=60)}”'
+            for task in self.state.ai.list_tasks()
+            if task.plan.week_days
+            and set(task.row_ids).intersection(profile_ids)
+        ]
+        if names:
+            planned_text: str = (
+                DELETE_PLANNED_TEXT
+                if is_single
+                else DELETE_MANY_PLANNED_TEXT
+            )
+            sentences.append(planned_text.format(names=Formatter.names(names)))
+        sentences.append(DELETE_ONE_TEXT if is_single else DELETE_TEXT)
+
+        return ' '.join(sentences)
+
     def _confirm_delete(self, profile_ids: list[str]):
         """
         Ask before deleting profiles with their browser data.
         """
         title: str = f'Delete {len(profile_ids)} profiles?'
-        text: str = DELETE_TEXT
         if len(profile_ids) == 1:
             title = f'Delete {self.store.get_profile(profile_ids[0]).name}?'
-            text = DELETE_ONE_TEXT
         ConfirmDialog.show(
             title=title,
-            text=text,
+            text=self._generate_delete_text(profile_ids),
             button_title='Delete',
             on_confirm=partial(self._delete_profiles, profile_ids),
         )
@@ -589,7 +621,9 @@ class ProfilesPage(TablePage):
             for tag in profile.tags
         }
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
-            ui.label(f'Tag {len(self.table.selected)} profiles').classes('dialog-title')
+            count: int = len(self.table.selected)
+            noun: str = 'profile' if count == 1 else 'profiles'
+            ui.label(f'Tag {count} {noun}').classes('dialog-title')
             tag_input: ui.input = ui.input(autocomplete=sorted(tags)).classes('w-full')
             tag_input.props('autofocus')
             PropertySheet.name_control(control=tag_input, title='Tag')

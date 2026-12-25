@@ -6,6 +6,7 @@ curl_cffi gives a client the TLS and HTTP/2 fingerprint of Chrome and its other 
 order; the identity replaces the User-Agent, the Client Hints and Accept-Language with the values
 the browser sends, so requests outside the browser come from the same person.
 """
+import sys
 from typing import Any, NamedTuple
 
 from antidetect.constants import (
@@ -80,6 +81,21 @@ class HttpIdentity(NamedTuple):
 
         return url
 
+    @staticmethod
+    def _add_certificates(options: dict[str, Any]) -> dict[str, Any]:
+        """
+        Add the root certificates of certifi to the options of a session on a Mac.
+        """
+        import certifi
+        from curl_cffi.curl import DEFAULT_CACERT
+
+        # Workaround: curl_cffi takes the '/etc/ssl/cert.pem' of macOS. It lacks new roots, such as
+        # 'SSL.com TLS ECC Root CA 2022' of https://example.com, and Chrome opens those sites.
+        if sys.platform != 'darwin' or not DEFAULT_CACERT.endswith('/etc/ssl/cert.pem'):
+            return options
+
+        return {'verify': certifi.where()} | options
+
     def session(self, **kwargs: Any) -> Any:
         """
         Return a curl_cffi Session with the identity, needs antidetect[http].
@@ -94,7 +110,7 @@ class HttpIdentity(NamedTuple):
             impersonate=self.impersonate,
             headers=self.headers,
             proxy=self.proxy,
-            **kwargs,
+            **self._add_certificates(kwargs),
         )
         self._fill_cookies(session.cookies)
 
@@ -114,7 +130,7 @@ class HttpIdentity(NamedTuple):
             impersonate=self.impersonate,
             headers=self.headers,
             proxy=self.proxy,
-            **kwargs,
+            **self._add_certificates(kwargs),
         )
         self._fill_cookies(session.cookies)
 

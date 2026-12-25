@@ -25,6 +25,7 @@ from antidetect.structures import (
     MediaNames,
     ModifierKey,
     Proxy,
+    SchemeProbe,
     StickyProvider,
     StickyState,
     StrictSession,
@@ -362,7 +363,21 @@ SAVED_PORT_RANGE_PATTERN = r'(.+:\d+)-(\d+)'
 DELETED_PROXY_URL = 'http://deleted.invalid:1'
 BROKEN_PROXY_URL = 'http://not-a-proxy.invalid:1'
 # '1.2.3.4:80:user:pass https://a.example/change', '1.2.3.4:80:user:pass[https://a.example/change]'.
-ROTATE_LINK_PATTERN = r'(\S+?)[\s|\[,;:]+(https?://[^\s\]]+)\]?'
+# An address without a path is another proxy: '1.2.3.4:80 http://203.0.113.5:80'.
+ROTATE_LINK_PATTERN = r'(.+?)[\s|\[,;:]+(https?://[^\s\]/?]+[/?][^\s\]]+)\]?'
+# A spreadsheet copies cells with tabs: '1.2.3.4\t80\tuser\tpass'. Its CSV has semicolons or commas.
+PROXY_CELL_PATTERN = r'[\s;,|]+'
+PROXY_HOST_PATTERN = r'[\w.-]+'
+# Free lists put notes behind an address: '1.2.3.4:80 # Germany', '1.2.3.4:80 US elite' and
+# '1.2.3.4:80 - 120ms'.
+NOTED_PROXY_PATTERN = r'((?:\w+://)?[\w.-]+[:\s]+\d+)\s+#.*'
+PROXY_NOTE_PATTERN = r'\W+|[A-Z]{2}'
+# A list in Python or JSON: '"http://1.2.3.4:80",'.
+QUOTED_PROXY_PATTERN = r'(["\'])(.+)\1,?'
+# Notepad starts a file with '\ufeff', messengers put the others into a copied text.
+INVISIBLE_SIGNS: dict[int, None] = dict.fromkeys(
+    map(ord, '\ufeff\u200b\u200c\u200d\u200e\u200f\u2060'),
+)
 PLAIN_LOGIN_PATTERN = r'(?:\w+://)?[\w.-]*'
 # urlsplit ends the address of 'http://bob:pa#ss@1.2.3.4:80' at the '#'.
 LOGIN_SIGN_CODES: dict[int, str] = str.maketrans({
@@ -406,6 +421,7 @@ DNS_URLS: tuple[str, ...] = (
 DNS_IPV4_RECORD = 1
 # Through a proxy these come only when the proxy itself does not take the connection.
 PROXY_DOWN_ERRORS: tuple[type[Exception], ...] = (
+    aiohttp.ClientConnectorDNSError,
     aiohttp.ClientProxyConnectionError,
     aiohttp.ConnectionTimeoutError,
     ProxyConnectionError,
@@ -439,6 +455,7 @@ BRIGHT_DATA_USED_UP_CODE = 'client_10100'
 GEO_FAILURE_BY_ERROR: dict[type[Exception], str] = {
     aiohttp.ConnectionTimeoutError: 'the proxy does not answer',
     ProxyTimeoutError: 'the proxy does not answer',
+    aiohttp.ClientConnectorDNSError: 'cannot connect to the proxy',
     aiohttp.ClientProxyConnectionError: 'cannot connect to the proxy',
     ProxyConnectionError: 'cannot connect to the proxy',
     aiohttp.ClientHttpProxyError: 'the proxy refused',
@@ -449,6 +466,25 @@ GEO_FAILURE_BY_ERROR: dict[type[Exception], str] = {
     KeyError: 'unexpected answer',
     TypeError: 'unexpected answer',
     AttributeError: 'unexpected answer',
+}
+
+WRONG_LOGIN_TEXT = 'wrong login or password'
+LOGIN_NEEDED_TEXT = 'it needs a login and password'
+# A SOCKS5 proxy closes the connection of an HTTP client, 'connection broke'. An HTTP proxy waits
+# for the rest of a SOCKS5 greeting, 'the proxy does not answer'.
+SCHEME_PROBE_BY_SCHEME: dict[str, SchemeProbe] = {
+    'http': SchemeProbe(
+        failures=frozenset({ExitFailure.DEAD}),
+        greeting=b'\x05\x02\x00\x02',
+        answer_start=b'\x05',
+        reason='write socks5:// before the address, this is a SOCKS5 proxy',
+    ),
+    'socks5': SchemeProbe(
+        failures=frozenset({ExitFailure.DEAD, ExitFailure.DOWN}),
+        greeting=b'CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n',
+        answer_start=b'HTTP/',
+        reason='write http:// before the address, this is an HTTP proxy',
+    ),
 }
 
 EXIT_CLAIM_FIELDS: frozenset[str] = frozenset({
@@ -1401,6 +1437,8 @@ START_LANGUAGES: dict[str, str] = {
     'zh': 'zh-TW,zh,en-US,en',
     'zh-CN': 'zh-CN,zh',
 }
+# On a Mac in the English of these countries Chrome runs as 'en-US', Chrome on Windows as 'en-GB'.
+MAC_AMERICAN_COUNTRIES: frozenset[str] = frozenset({'CA', 'RW', 'SX'})
 
 CHROME_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     'darwin': (
@@ -1481,6 +1519,12 @@ APP_CONTROL_WARNING = (
     'Smart App Control of Windows is on. It can block ABS, which has no signature. If ABS does not '
     'start, use Google Chrome.'
 )
+# The driver of patchright prints 'Error: getaddrinfo ENOTFOUND cdn.playwright.dev' or
+# '[Error: ENOSPC: no space left on device, write]', a stack and 'Error: Download failure, code=1'.
+DRIVER_ERROR_PATTERN = r'\[?Error: (?!Download failure|Failed to download)([^\]]+)'
+OFFLINE_ERROR_PATTERN = (
+    r'ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|timed out'
+)
 ABS_BINARY_BY_PLATFORM: dict[str, str] = {
     'darwin': 'abs.app/Contents/MacOS/abs',
     'win32': 'chrome.exe',
@@ -1534,6 +1578,9 @@ NETWORK_SANDBOX_FEATURE = 'NetworkServiceSandbox'
 # PlayReady of Chrome, which only Windows has: abs before ABS_PROTECTED_VIDEO_VERSION offers it to
 # sites with every identity.
 PLAYREADY_FEATURE = 'HardwareSecureDecryption'
+# Chrome 160 on Linux keeps slight hinting at a device scale above 1. macOS hints no letters: with
+# it '18px Arial' at the scale 2 has actualBoundingBoxAscent 13, without it 14.
+HINTING_FEATURE = 'SlightHintingWithSubpixelPositioning'
 HEADLESS_WARNING = (
     'This browser tells sites that it has no window: start it with a window, or with '
     'headless=virtual on Linux'
@@ -1595,7 +1642,7 @@ UPTIME_FEATURE = 'BreakoutBoxPreferCaptureTimestampInVideoFrames'
 # Google turns features of Google Chrome on and off with a variations seed. abs never asks for one,
 # Google Chrome uses it from the second start of a profile on. Without it a page sees 'fence' in
 # window and no navigator.globalPrivacyControl. These studies have 100 % of the stable channel on
-# Windows, macOS and Linux (seed of 18.12.2026).
+# Windows, macOS and Linux (seed of 25.12.2026).
 FIELD_TRIALS: tuple[FieldTrial, ...] = (
     # 'UniversalOptOutSettings', 157.0.8102.0 to 161.0.8201.*.
     FieldTrial(
@@ -1624,6 +1671,15 @@ FIELD_TRIALS: tuple[FieldTrial, ...] = (
         is_enabled=True,
         first_version=(152, 0, 7967),
         end_version=(160, 0, 8165, 1),
+    ),
+    # 'RustOpenH264EncodingKillSwitch', group 'Disabled_EmergencyKillSwitch', 159.0.8147.0 to
+    # 161.0.8212.*, Linux x64 alone. Chrome 160 encodes H.264 there with a port of OpenH264 to Rust.
+    FieldTrial(
+        features=('RustOpenH264Encoding',),
+        is_enabled=False,
+        first_version=(159, 0, 8147),
+        end_version=(161, 0, 8213),
+        is_linux_only=True,
     ),
 )
 # 1601-01-01, the zero of the times that Chrome writes, to 1970-01-01.
@@ -1923,6 +1979,7 @@ DEVICE_TABLE: int = 6
 AXES_TABLE: int = 4
 LANGUAGES_TABLE: int = 5
 LINUX_PANEL_TABLE: int = 6
+MAC_ENGLISH_TABLE: int = 6
 MAC_MEDIA_TABLE: int = 6
 # The first table of the profiles that have each value of the key "revision" of abs.
 TABLE_BY_REVISION: dict[int, int] = {2: 5, 3: 6}
@@ -2135,6 +2192,9 @@ HUMANIZE_PICKER_TYPES: frozenset[str] = frozenset({
     'time',
     'week',
 })
+# patchright starts an error with the call: 'Locator.evaluate: Timeout 1000ms exceeded.' A call from
+# inside of it has no name: ': Timeout 1000ms exceeded.'
+API_NAME_PATTERN: re.Pattern[str] = re.compile(r'^(?:[A-Z][A-Za-z]+\.[a-z_]+)?: ')
 HUMANIZE_MISSING_HINT = 'humanize needs myuri: pip install "antidetect[humanize]"'
 HUMANIZE_SCREEN_JS = '() => [innerWidth, innerHeight, devicePixelRatio]'
 # The client origin of an element in its frame, null in the top window, whose viewport is the page.
@@ -2147,6 +2207,52 @@ HUMANIZE_FRAME_ORIGIN_JS = (
 HUMANIZE_NEAREST_JS = (
     'e => e.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant"})'
 )
+# Trap: a scroll plan of myuri keeps clicks 20 px away from the top and the bottom of the window and
+# 10 px from its sides. A link of 14 px at the top of a page has no place left for a click, and the
+# wheel does not move a button of a `position: fixed` or `sticky` bar away from the edge.
+# On a screen with a scale of 125 % a window is 683.2 px high and its `innerHeight` is 683: a button
+# at the bottom edge ends a part of a pixel below it.
+# The plan has no place for a click in an element under 6 px, such as a line of a chart, and calls
+# the box of `display: contents` invisible: Chrome draws only what is inside it.
+HUMANIZE_EDGE_JS = """(e, arg, measure) => {
+  let box = arg.part ?? e.getBoundingClientRect();
+  if (getComputedStyle(e).display === 'contents') {
+    const inside = document.createRange();
+    inside.selectNodeContents(e);
+    box = [...inside.getClientRects()].find(({width, height}) => width && height);
+  }
+  if (!box?.width || !box.height) return null;
+  const spareX = Math.max(0, 6 - box.width) / 2;
+  const spareY = Math.max(0, 6 - box.height) / 2;
+  const part = {
+    x: box.x - spareX,
+    y: box.y - spareY,
+    width: box.width + 2 * spareX,
+    height: box.height + 2 * spareY,
+  };
+  const plan = measure(e, {...arg, part});
+  if (!plan) return null;
+  const {region, inView} = measure(e, {...arg, part, pad: 0, edge: 0});
+  if (region) {
+    const right = Math.min(region.x + region.width, box.x + box.width);
+    const bottom = Math.min(region.y + region.height, box.y + box.height);
+    region.x = Math.max(region.x, box.x);
+    region.y = Math.max(region.y, box.y);
+    region.width = right - region.x;
+    region.height = bottom - region.y;
+  }
+  const hiddenHeight = region ? box.height - region.height : box.height;
+  const isShown = inView || (hiddenHeight > 0 && hiddenHeight < 1);
+  const isPinned = node => ['fixed', 'sticky'].includes(getComputedStyle(node).position);
+  let bar = e;
+  while (bar && !(bar instanceof Element && isPinned(bar))) {
+    bar = bar.assignedSlot || bar.parentNode || bar.host;
+  }
+  return {
+    ...plan, region, box: {x: box.x, y: box.y, width: box.width, height: box.height},
+    deltaY: bar && isShown ? 0 : plan.deltaY,
+  };
+}"""
 # Moves and turns of the wheel sent before waiting for their answers. Chrome answers a `wheel` with
 # the next frame: events that wait for it come every 16.7 ms sharp, those of a person do not.
 HUMANIZE_MAX_PENDING_EVENTS = 64
@@ -2710,12 +2816,17 @@ RESTART_FIELDS: tuple[str, ...] = (
     'cdp',
     'lean',
 )
-PROXY_FORMATS_TEXT = (
-    'This is not a proxy. Write socks5://user:pass@host:port, http://host:port, '
-    'host:port:user:pass, user:pass@host:port, or the proxy_id of a saved one.'
+PROXY_FORMATS_HINT = (
+    'Write socks5://user:pass@host:port, http://host:port, host:port:user:pass, '
+    'user:pass@host:port, or the proxy_id of a saved one.'
 )
+PROXY_FORMATS_TEXT = f'This is not a proxy. {PROXY_FORMATS_HINT}'
 ONLY_ABS_FINGERPRINT_TEXT = (
     'Only ABS has a fingerprint of its own, {profile} runs on {browser}: change its browser to ABS'
+)
+OWN_DEVICE_HINT = (
+    'All profiles on {browser} show this computer, so sites can link them. For new profiles with '
+    'a device of their own run: antidetect abs install'
 )
 HIDDEN_PASSWORD_TEXT = (
     'The password of this proxy is hidden behind ***: send its proxy_id or the whole address.'
@@ -2859,6 +2970,14 @@ CDP_DESCRIPTOR_BY_PERMISSION: dict[str, dict[str, str | bool]] = {
 # Playwright runs this part of its script before a screenshot: it sets caret-color in the style of
 # each input, and a MutationObserver of the page sees it.
 CDP_HIDE_CARET = 'if (hideCaret)'
+CDP_NO_SCREENSHOT_TEXT = 'Unable to capture screenshot'
+# Playwright stops a click that something has covered at the last moment, and a trial click. Chrome
+# sends no `mousedown` after a stopped `pointerdown`: the page heard `click` without a press.
+STOPPED_PRESS = 'event.preventDefault();\n        event.stopPropagation();'
+STOPPED_PRESS_IN_ORDER = (
+    'event.stopPropagation();\n'
+    '        if (event.type !== "pointerdown") event.preventDefault();'
+)
 # Playwright sends these events into the document around its actions, and a page hears the events of
 # every world: document.addEventListener('__playwright_mark_target__', event => event.target).
 CDP_CLIENT_EVENTS: tuple[str, ...] = (

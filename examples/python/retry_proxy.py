@@ -11,7 +11,7 @@ from playwright.async_api import Browser, Error, Playwright, async_playwright
 
 HOST = '127.0.0.1:8188'
 HEADERS = {'X-Token': os.environ.get('ANTIDETECT_TOKEN', '')}
-PROFILE = 'shop-1'
+PROFILE = 'demo-1'
 PROXIES = ['socks5://user:pass@203.0.113.10:1080', 'http://user:pass@203.0.113.11:8080']
 PAUSES_S = [0, 5, 20]
 

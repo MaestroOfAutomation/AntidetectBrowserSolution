@@ -13,9 +13,11 @@ from patchright.async_api import Error as PlaywrightError
 from PIL import Image
 
 from antidetect.ai.actions import ActionRunner
+from antidetect.ai.constants import EDITOR_TEXT_JS, ERROR_PAGE_URL
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.path import PathBook
 from antidetect.ai.picture import PagePicture
+from antidetect.ai.secret_guard import SecretGuard
 from antidetect.ai.service import AiService
 from antidetect.ai.snapshot import SnapshotParser
 from antidetect.ai.structures import (
@@ -326,6 +328,8 @@ class SnapshotPage:
         self.is_gone: bool = False
         self.is_drawn_again: bool = False
         self.type_by_ref: dict[str, str] = {}
+        self.text_by_editor: dict[str, str] = {}
+        self.bare_editors: list[list | None] = []
         self.asked_refs: list[str] = []
         self.handler_by_event: dict[str, Callable] = {}
         self._impl_obj: SnapshotPage = self
@@ -336,6 +340,10 @@ class SnapshotPage:
     def is_closed(self) -> bool:
         """Закрыта ли вкладка."""
         return self.is_gone
+
+    async def close(self):
+        """Закрывает вкладку."""
+        self.is_gone = True
 
     def on(self, event: str, handler: Callable):
         """Подписывает на событие."""
@@ -351,10 +359,16 @@ class SnapshotPage:
 
     def locator(self, selector: str) -> SimpleNamespace:
         """Элемент по номеру из снимка."""
-        return SimpleNamespace(evaluate=partial(self.read_type, selector.removeprefix('aria-ref=')))
+        return SimpleNamespace(
+            evaluate=partial(self.read_type, selector.removeprefix('aria-ref=')),
+            evaluate_all=lambda script: asyncio.sleep(0, result=self.bare_editors),
+        )
 
-    async def read_type(self, ref: str, script: str, timeout: float) -> str:
+    async def read_type(self, ref: str, script: str, timeout: float) -> str | None:
         """Вид поля, о каждом вопросе помнит."""
+        if script == EDITOR_TEXT_JS:
+            return self.text_by_editor.get(ref)
+
         self.asked_refs.append(ref)
         if self.is_drawn_again:
             raise PlaywrightError('Locator.evaluate: Timeout 1000ms exceeded.')
@@ -380,6 +394,66 @@ async def test_password_field_in_any_language(label: str):
         page.type_by_ref = {'e1': 'text'}
     assert [box[1] for box in reader.secret_boxes] == [1.0]
     assert page.asked_refs == ['e1', 'e2']
+
+
+async def test_page_that_did_not_open_says_why():
+    """Ссылка никуда не привела, потому что молчит прокси: модель и человек видят причину, а не «попробуй другой адрес»."""
+    page = SnapshotPage(
+        '- heading "This site can’t be reached" [ref=e1]\n- generic [ref=e2]: ERR_PROXY_CONNECTION_FAILED',
+        url=ERROR_PAGE_URL,
+    )
+    view, _ = await make_reader(page).read()
+    assert view.text.startswith(
+        'The page did not open: the proxy of the profile does not connect to it (ERR_PROXY_CONNECTION_FAILED). ',
+    )
+
+
+async def test_message_before_sending_is_shown():
+    """В Gmail и Telegram поле письма нарисовано блоками, снимок его текста не отдаёт: модель видит набранное, пароль нет."""
+    page = SnapshotPage(
+        '- textbox "Message" [ref=e1] [box=1,1,900,20]\n'
+        '- textbox "Notes" [ref=e2] [box=1,40,900,20]\n'
+        '- textbox "Email" [ref=e3] [box=1,80,900,20]',
+    )
+    page.text_by_editor = {'e1': 'Hi Ann,\nis it still here?', 'e2': 'My password is Kq7-violet'}
+    reader = PageReader(context=None, page=page, book=ValueBook(ANN))
+    lines = reader._generate_text(elements=await reader.read_elements(), height=900.0).splitlines()
+    assert lines[1:] == [
+        '[1] textbox "Message" = "Hi Ann, is it still here?"',
+        '[2] textbox "Notes" = "My password is {password}"',
+        '[3] textbox "Email"',
+    ]
+    assert [box[1] for box in reader.secret_boxes] == [40.0]
+
+
+async def test_editor_without_role_is_shown():
+    """Telegram Web не говорит, что это поле, и в снимке его нет: модель видит его и печатает в него по номеру."""
+    page = SnapshotPage('- heading "Chat" [ref=e1] [box=1,1,900,20]\n- button "Send" [ref=e2] [box=1,40,90,20]')
+    page.bare_editors = [None, ['Message', 'Hi', [1, 60, 900, 20]]]
+    reader = PageReader(context=None, page=page, book=ValueBook({}))
+    elements = await reader.read_elements()
+    lines = reader._generate_text(elements=elements, height=900.0).splitlines()
+    assert lines[1:] == ['[1] heading "Chat"', '[2] button "Send"', '[3] textbox "Message" = "Hi"']
+    assert elements[2].selector.endswith(' >> nth=1')
+    assert elements[1].selector == 'aria-ref=e2'
+
+
+@pytest.mark.parametrize(('box', 'news'), [
+    # Набранное в поле для сообщения страница показывает абзацем.
+    ((1.0, 60.0, 900.0, 20.0), ''),
+    # А это уже подсказка под полем.
+    ((1.0, 90.0, 900.0, 20.0), 'Lisbon, Portugal'),
+])
+def test_typed_line_of_editor_is_no_news(box: tuple[float, ...], news: str):
+    """После ввода в чат следующее действие, кнопка Send, не отменяется из-за самого набранного."""
+    editor = PageElement(1, 'e1', 'textbox', 'Message', '', '', (), (), (0.0, 60.0, 901.0, 20.0))
+    line = PageElement(2, 'e2', 'text', 'Lisbon, Portugal', '', '', (), (), box)
+    found = ActionRunner._find_news(
+        last_action=AgentAction(do='type', on=1, text='Lisbon'),
+        view=PageView(url='', text='', elements=[editor]),
+        elements=[editor, line],
+    )
+    assert (found.name if found else '') == news
 
 
 async def test_form_drawn_again_hides_its_values():
@@ -523,6 +597,28 @@ async def test_empty_tab_is_not_waited_for():
     assert [element.name for element in await asyncio.wait_for(settling, timeout=1.0)] == ['Buy']
 
 
+@pytest.mark.parametrize(('text', 'is_waited'), [('Ends in 19:{:02}', False), ('Row {}', False), ('{}', True)])
+async def test_clock_of_page_is_not_waited_for(text: str, is_waited: bool):
+    """На странице идут часы или цена: каждый ход ждал её 8 секунд. Страницу, которая ещё рисуется, прогон ждёт."""
+    page = SnapshotPage()
+    reader = make_reader(page)
+    reader.settle_interval_s = reader.clock_pause_s = 0.02
+    count = 0
+
+    async def draw(mode: str, boxes: bool, timeout: float) -> str:
+        nonlocal count
+        count += 1
+        line = text.format('Sofa ' * count if is_waited else count)
+
+        return f'- text: {line}'
+
+    page.aria_snapshot = draw
+    settling = asyncio.create_task(reader.settle())
+    await asyncio.wait([settling], timeout=0.5)
+    assert settling.done() is not is_waited
+    settling.cancel()
+
+
 @pytest.mark.parametrize('url', ['https://mail.example/inbox', 'chrome://new-tab-page/'])
 async def test_tab_of_person_is_left_alone(url: str):
     """Человек открыл почту или пустую вкладку: прогон остаётся в своей и чужой не видит."""
@@ -558,16 +654,15 @@ async def test_files_are_asked_from_run():
     assert reader.chooser == 'passport'
     assert [bool(page.handler_by_event) for page in (own, offer, mailbox)] == [True, True, False]
     reader.release_choosers()
-    assert not own.handler_by_event
-    assert not offer.handler_by_event
+    assert [list(page.handler_by_event) for page in (own, offer)] == [['crash'], ['crash']]
     offer.is_gone = True
     # Человек сам открыл вкладку, где сайт просит файл.
     upload = reader.context.open(SnapshotPage(url='https://shop.example/upload', opener=own))
-    assert not upload.handler_by_event
+    assert 'filechooser' not in upload.handler_by_event
     reader.catch_choosers()
-    assert own.handler_by_event
-    assert upload.handler_by_event
-    assert not offer.handler_by_event
+    assert 'filechooser' in own.handler_by_event
+    assert 'filechooser' in upload.handler_by_event
+    assert 'filechooser' not in offer.handler_by_event
     reader.detach()
     assert not own.handler_by_event
 
@@ -612,6 +707,35 @@ async def test_crashed_tab_does_not_hold_run(is_stopped: bool):
             reading.result()
 
 
+async def test_crashed_tab_is_opened_again():
+    """«Aw, Snap!» посреди прогона: страница открывается заново в новой вкладке, а падение за падением её не держит."""
+    own = SnapshotPage(url='https://shop.example/cart')
+    reader = make_reader(own)
+    opened: list[SnapshotPage] = []
+
+    async def new_page() -> SnapshotPage:
+        page = SnapshotPage(url='about:blank')
+
+        async def goto(url: str, wait_until: str):
+            page.url = url
+
+        page.goto = goto
+        opened.append(page)
+
+        return page
+
+    reader.context.new_page = new_page
+    own.handler_by_event['crash'](own)
+    assert await reader.get_page() is opened[0]
+    assert (opened[0].url, own.is_gone, reader.is_opened_again) == ('https://shop.example/cart', True, True)
+    assert reader.list_pages() == opened
+    reader.max_crashes = 2
+    opened[0].handler_by_event['crash'](opened[0])
+    with pytest.raises(PlaywrightError, match='crashed 2 times, the computer may have too little free memory'):
+        await reader.get_page()
+    assert await reader.get_page() is opened[1]
+
+
 async def test_window_of_site_during_picture():
     """confirm() открылся, пока снимали страницу: снимок не придёт, а модель видит окно и отвечает."""
     page = SnapshotPage('- button "Buy" [ref=e1] [box=1,1,9,9]')
@@ -624,6 +748,31 @@ async def test_window_of_site_during_picture():
     assert await is_ended(reading, timeout_s=2.0)
     view, picture = reading.result()
     assert (view.text, picture) == ('The page shows a confirm window: Leave the page?', None)
+
+
+@pytest.mark.parametrize(('kind', 'message', 'words'), [
+    ('confirm', 'Delete the order?', 'Delete the order?'),
+    ('prompt', 'Is Kq7-violet\nyour password?', 'Is {password} your password?'),
+    ('beforeunload', '', 'Leave this page? What was typed here can be lost'),
+])
+async def test_step_names_window_of_site(kind: str, message: str, words: str):
+    """Клик открыл окно сайта: в шаге видно, о чём оно, а не только что оно есть."""
+    page = SnapshotPage('- button "Delete" [ref=e1] [box=1,1,9,9]')
+    reader = PageReader(context=None, page=page, book=ValueBook(ANN))
+    actions = ActionRunner(
+        task_text='',
+        reader=reader,
+        guard=SecretGuard(book=reader.book, find_trusted_hosts=list, on_trust=print),
+        phone=None,
+        ask_person=None,
+        find_given_text=str,
+    )
+    actions._run = lambda action, view: asyncio.Event().wait()
+    reader.dialog = SimpleNamespace(type=kind, message=message)
+    view = PageView(url=page.url, text='', elements=[])
+    outcome = await actions.run(action=AgentAction(do='click', on=1), view=view)
+    assert outcome == f'the browser shows a window: {words}'
+    actions.stalled.cancel()
 
 
 async def test_continued_run_takes_its_own_tab(tmp_path: Path):

@@ -1,12 +1,20 @@
 import asyncio
+import json
 import math
+import subprocess
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
 import pytest
-from patchright._impl._errors import Error as PlaywrightError
+from patchright._impl._dialog import Dialog
+from patchright._impl._driver import compute_driver_executable
+from patchright._impl._errors import (
+    Error as PlaywrightError,
+    TimeoutError as PlaywrightTimeoutError,
+)
+from patchright.async_api import ElementHandle, Page
 
-from antidetect.humanize import HumanizeOptions, PageHost, PageHumanizer, _to_impl_params
+from antidetect.humanize import HumanizeOptions, Humanizer, PageHost, PageHumanizer, _to_impl_params
 from antidetect.keyboard import ProfileKeyboard
 from antidetect.library import LibraryLaunch
 from antidetect.mouse import PageSide, ProfileMouse
@@ -56,7 +64,7 @@ async def test_frames_around_element():
     page = SimpleNamespace(parent_frame=None)
     outer = SimpleNamespace(parent_frame=page, frame_element=AsyncMock())
     inner = SimpleNamespace(parent_frame=outer, frame_element=AsyncMock())
-    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock()))
+    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock(on=Mock())))
     target = AsyncMock()
     target.element_handle.return_value.owner_frame.return_value = page
     assert not await host.frames(target)
@@ -72,7 +80,7 @@ async def test_frames_around_element():
 
 async def test_mouse_is_heard():
     """Кто слушает мышь страницы, узнаёт о движении, нажатии и колесе в их порядке, до ответа браузера."""
-    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock()))
+    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock(on=Mock())))
     host.listener = heard = Mock()
     await host.move(1.0, 2.0)
     await host.click(button='left', click_count=1, hold_ms=0.0)
@@ -92,7 +100,7 @@ async def test_click_tries_again(is_redirect: bool):
     Страница перешла на другой адрес, пока мышь ехала: кнопку ищут на новой, без humanize так и было.
     """
     myuri = pytest.importorskip('myuri')
-    events = AsyncMock(_parent=None)
+    events = AsyncMock(_parent=None, on=Mock(), _objects={})
     humanizer = PageHumanizer(
         page=SimpleNamespace(_impl_obj=events),
         options=HumanizeOptions(setting=True, seed=1),
@@ -122,6 +130,196 @@ async def test_click_tries_again(is_redirect: bool):
     assert attempts == [1, None]
     is_shown = any('scrollIntoView' in str(step) for step in events.cell.evaluate.await_args_list)
     assert is_shown is not is_redirect
+
+
+@pytest.mark.parametrize(('name', 'params', 'is_waited'), [
+    ('click', {}, True),
+    ('dblclick', {}, True),
+    ('press', {}, True),
+    ('click', {'no_wait_after': True}, False),
+    ('press', {'no_wait_after': True}, False),
+    ('hover', {}, False),
+])
+async def test_press_waits_for_next_page(name: str, params: dict, is_waited: bool):
+    """
+    Нажали ссылку или Enter: скрипт тут же читал старую страницу, `page.url` и `title()` были от неё, без humanize
+    такого не было. Chrome отвечает на команду только на новой странице. Нажатие могло и закрыть вкладку: не ошибка.
+    """
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.actions.click = humanizer.press = lambda *_, **__: (yield events.pressed())
+    session = events.context.new_cdp_session.return_value
+    session.send.side_effect = PlaywrightError('Target page, context or browser has been closed')
+    method = humanizer.keys_flow if name == 'press' else humanizer.pointer_flow
+    arguments = ('press', 'Enter') if name == 'press' else (name,)
+    flow = method(events.link, *arguments, params, 1000.0, AsyncMock())
+    await humanizer.run(owner=None, flow=flow)
+    calls = [step[0] for step in events.mock_calls]
+    assert ('context.new_cdp_session().send' in calls) is is_waited
+    if is_waited:
+        assert calls.index('context.new_cdp_session') < calls.index('pressed')
+        assert calls.index('pressed') < calls.index('context.new_cdp_session().send')
+
+
+@pytest.mark.parametrize(('error', 'expected'), [
+    (
+        PlaywrightTimeoutError('Locator.evaluate: Timeout 9ms exceeded.\nCall log:\n  - waiting for locator("#buy")'),
+        'Locator.click: Timeout 9ms exceeded.\nCall log:\n  - waiting for locator("#buy")',
+    ),
+    (PlaywrightTimeoutError(': Timeout 9ms exceeded.'), 'Locator.click: Timeout 9ms exceeded.'),
+    (None, 'Locator.click: Timeout 1000ms exceeded: #buy: <div> intercepts pointer events'),
+])
+async def test_error_names_call_and_locator(error: PlaywrightError | None, expected: str):
+    """
+    Скрипт звал click, а ошибка говорила про Locator.evaluate, или не говорила, какую из кнопок закрыл <div>.
+    """
+    myuri = pytest.importorskip('myuri')
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.actions.click = Mock(side_effect=error or myuri.Missed('<div> intercepts pointer events'))
+    events.link._selector = '#buy'
+    flow = Humanizer._locator_flow(humanizer, SimpleNamespace(_impl_obj=events.link), 'click', {'timeout': 1000.0})
+    with pytest.raises(PlaywrightTimeoutError) as raised:
+        await humanizer.run(owner=None, flow=flow)
+    assert str(raised.value) == expected
+
+
+async def test_stuck_checkbox_is_playwright_error():
+    """Флажок не переключился: скрипт с `except Error` падал, ошибка была RuntimeError, без humanize это Error."""
+    events = AsyncMock(_parent=None)
+    events.box.is_checked.return_value = False
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.actions.click = lambda *_, **__: (yield events.pressed())
+    with pytest.raises(PlaywrightError, match='did not change its state'):
+        await humanizer.run(None, humanizer.pointer_flow(events.box, 'check', {}, 1000.0, AsyncMock()))
+
+
+async def test_drag_takes_path():
+    """
+    drag_to и page.drag_and_drop при humanize=True переставляли карточку прыжком: мышь оказывалась на месте без пути.
+    Кнопку отпускаем и тогда, когда цели нет.
+    """
+    myuri = pytest.importorskip('myuri')
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    steps = []
+
+    def click(target, **options):
+        steps.append((target, options['press'], options['force']))
+        if len(steps) > 1:
+            raise myuri.Missed('element is not visible')
+
+        yield from ()
+
+    humanizer.actions.click = click
+    flow = humanizer.drag_flow(events.card, events.column, params={}, timeout=1000.0)
+    with pytest.raises(PlaywrightTimeoutError, match='element is not visible'):
+        await humanizer.run(owner=None, flow=flow)
+    assert steps[:2] == [(events.card, False, False), (events.column, False, True)]
+    assert events.mouse.mock_calls == [call.down(button='left'), call.up(button='left')]
+
+
+async def test_drag_after_click_is_no_double_click(monkeypatch: pytest.MonkeyPatch):
+    """
+    drag_to сразу после клика по тому же месту ничего не тащил: ABS, как настоящая мышь, считает нажатие вторым в
+    двойном щелчке, и Chrome выделяет слово.
+    """
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.actions.click = lambda *_, **__: iter(())
+    waits = []
+    monkeypatch.setattr(PageHost, 'sleep', AsyncMock(side_effect=waits.append))
+    await humanizer.host.click(button='left', click_count=1, hold_ms=0.0)
+    await humanizer.run(owner=None, flow=humanizer.drag_flow(events.card, events.column, {}, 1000.0))
+    assert 500.0 < waits[0] <= 600.0
+
+
+@pytest.mark.parametrize(('checked', 'clicks'), [(True, 1), (False, 0)])
+async def test_set_checked_and_element_click(checked: bool, clicks: int):
+    """
+    set_checked и действия элемента из query_selector и wait_for_selector шли мимо humanize: мышь прыгала. Галочка
+    уже снята: второй раз её не нажимают.
+    """
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    pressed = []
+
+    def click(target, **_):
+        pressed.append(target)
+        events.box.is_checked.return_value = True
+        yield from ()
+
+    humanizer.actions.click = click
+    events.box.is_checked.return_value = False
+    box = ElementHandle(events.box)
+    flow = Humanizer._locator_flow(humanizer, box, 'set_checked', {'checked': checked, 'timeout': 1000.0})
+    await humanizer.run(owner=None, flow=flow)
+    assert [target.handle for target in pressed] == [events.box] * clicks
+
+
+@pytest.mark.parametrize('name', ['click', 'hover', 'scroll_into_view_if_needed'])
+async def test_removed_element_is_error_at_once(name: str):
+    """
+    Сайт перерисовал список, элемента из query_selector больше нет: щелчок стоял весь срок и писал «not visible», а
+    прокрутка молчала. Без humanize ошибка приходит сразу.
+    """
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+
+    async def evaluate(fn: str, *_):
+        """Ответ элемента, который удалили со страницы: размеров у него нет."""
+        return None if 'isConnected' not in fn else False
+
+    events.box.evaluate = evaluate
+    flow = Humanizer._locator_flow(humanizer, ElementHandle(events.box), name, {'timeout': 60_000.0})
+    with pytest.raises(PlaywrightError, match=f'ElementHandle.{name}: Element is not attached to the DOM'):
+        async with asyncio.timeout(3.0):
+            await humanizer.run(owner=None, flow=flow)
+
+
+@pytest.mark.parametrize('name', ['drag_and_drop', 'click'])
+def test_page_method_takes_names_and_places(name: str):
+    """page.drag_and_drop('#card', '#b') и те же слова с именами доходят до локатора первого элемента."""
+    page = Mock()
+    setattr(page, name, getattr(Page, name).__get__(page))
+    method = Humanizer._route_selector(page, name)
+    if name == 'click':
+        method(selector='#card', timeout=5.0)
+        page.locator.return_value.first.click.assert_called_once_with(timeout=5.0)
+        return
+
+    method('#card', '#b', timeout=5.0)
+    method(source='#card', target='#b', timeout=5.0)
+    first = page.locator.return_value.first
+    assert first.drag_to.mock_calls == [call(target=first, timeout=5.0)] * 2
+
+
+@pytest.mark.parametrize('is_closed', [False, True])
+async def test_dialog_after_click_ends_wait(is_closed: bool):
+    """
+    Сайт спрашивает `setTimeout(() => confirm('Sure?'))`, а скрипт ждёт окно через `expect_event('dialog')` и отвечает
+    после щелчка: щелчок стоял до своего срока. Закрытое окно ожиданию новой страницы не мешает.
+    """
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.actions.click = lambda *_, **__: (yield events.pressed())
+    dialog = Mock(spec=Dialog)
+    events._objects['dialog'] = dialog
+    if is_closed:
+        humanizer.host.closed_dialogs.append(dialog)
+    left = asyncio.Event()
+
+    async def hold(*_):
+        """Chrome молчит, пока на странице открыто окно или пока она уходит."""
+        await left.wait()
+
+    events.context.new_cdp_session.return_value.send = hold
+    flow = humanizer._timed(60_000.0, humanizer.pointer_flow(events.link, 'click', {}, 60_000.0, AsyncMock()))
+    click = asyncio.create_task(humanizer.run(owner=None, flow=flow))
+    done, _ = await asyncio.wait({click}, timeout=1.0)
+    assert bool(done) is not is_closed
+    left.set()
+    await click
 
 
 def make_plan(top: float, is_in_view: bool = False) -> dict:
@@ -156,9 +354,155 @@ async def test_button_below_list_is_shown(plans: list[dict | None], roll_count: 
     assert target.evaluate.await_count == is_script
 
 
+# Окно 1200x700 на странице в 3000 px. Элементы идут снизу вверх: верхний закрывает остальных.
+WINDOW_JS = """
+const window = Object.assign(globalThis, {innerWidth: 1200, innerHeight: 700, scrollY: page.scrollY});
+window.top = window;
+const document = globalThis.document = {defaultView: window};
+globalThis.Element = class {
+  constructor([x, y, width, height], position, parent) {
+    const box = {x, y, width, height, left: x, top: y, right: x + width, bottom: y + height};
+    Object.assign(this, {box, position, parentElement: parent, parentNode: parent, ownerDocument: document});
+    this.scrollHeight = this.clientHeight = height;
+  }
+  getBoundingClientRect() { return page.isContents && this === button ? {width: 0, height: 0} : this.box; }
+  getRootNode() { return document; }
+};
+document.createRange = () => ({selectNodeContents() {}, getClientRects: () => [{width: 0, height: 0}, button.box]});
+globalThis.getComputedStyle = ({position}) => ({
+  display: page.isContents ? 'contents' : 'block', position, overflowY: 'visible', visibility: 'visible', borderLeftWidth: '0px', borderTopWidth: '0px',
+});
+document.documentElement = new Element([0, -scrollY, 1200, 3000], 'static', null);
+document.body = new Element([0, -scrollY, 1200, 3000], 'static', document.documentElement);
+const bar = new Element(page.bar, page.barPosition, document.body);
+const button = new Element(page.button, page.position, page.isInBar ? bar : document.body);
+const isAt = ({box}, x, y) => x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+const drawn = page.isInBar ? [button, bar, document.body] : [bar, button, document.body];
+document.elementFromPoint = (x, y) => drawn.find(element => isAt(element, x, y)) ?? null;
+"""
+
+
+async def measure_button(
+    button: list[float],
+    position: str = 'fixed',
+    bar: tuple[float, ...] = (0, 0, 0, 0),
+    bar_position: str = 'fixed',
+    is_in_bar: bool = False,
+    scroll_y: float = 0.0,
+    is_contents: bool = False,
+) -> dict:
+    """Где myuri нажмёт кнопку и куда покрутит до неё: расчёт идёт в node драйвера, настоящими функциями страницы."""
+    page = {
+        'button': button,
+        'position': position,
+        'bar': bar,
+        'barPosition': bar_position,
+        'isInBar': is_in_bar,
+        'scrollY': scroll_y,
+        'isContents': is_contents,
+    }
+
+    async def evaluate(function: str, argument: dict | None = None, timeout: float | None = None):
+        script = (
+            f'const page = {json.dumps(page)};{WINDOW_JS}'
+            f'console.log(JSON.stringify(({function})(button, {json.dumps(argument)})))'
+        )
+        node, _ = compute_driver_executable()
+        completed = subprocess.run([node, '-e', script], capture_output=True, check=True, timeout=30)
+
+        return json.loads(completed.stdout)
+
+    events, target = AsyncMock(_parent=None), AsyncMock()
+    events.evaluate.return_value = [1200, 700, 1]
+    target.evaluate = evaluate
+    target.element_handle.return_value.owner_frame.return_value = None
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+
+    return await humanizer._measure(target)
+
+
+@pytest.mark.parametrize(('button', 'position', 'is_rolled'), [
+    ([300, 0, 80, 12], 'fixed', False),
+    ([300, 688, 80, 12], 'fixed', False),
+    ([0, 300, 12, 40], 'fixed', False),
+    ([1188, 300, 12, 40], 'fixed', False),
+    ([1188, 688, 12, 12], 'fixed', False),
+    # Ссылка в самом верху страницы: выше страницу не прокрутить.
+    ([300, 3, 80, 14], 'static', False),
+    # Страницу под этой кнопкой колесо сдвинет, и мышь уйдёт от края, как и раньше.
+    ([300, 680, 80, 14], 'static', True),
+])
+async def test_small_button_at_edge(button: list[float], position: str, is_rolled: bool):
+    """
+    Кнопка в 12-20 px у края окна: клик кончался ошибкой «outside of the viewport or covered», а страница из-за
+    неподвижной кнопки уезжала до конца. Нажать можно в любом месте кнопки, а не в полоске подальше от края.
+    """
+    plan = await measure_button(button, position=position)
+    assert list(plan['region'].values()) == button
+    assert (abs(plan['deltaY']) >= 1.0) is is_rolled
+
+
+@pytest.mark.parametrize(('button', 'is_rolled'), [
+    ([300, 688.2, 80, 12], False),
+    # На целую точку дальше: это уже не округление, кнопка и правда уходит под край.
+    ([300, 689.2, 80, 12], True),
+])
+async def test_button_below_rounded_edge(button: list[float], is_rolled: bool):
+    """При масштабе 125 % Chrome округляет `innerHeight`: неподвижная кнопка внизу нажималась, но страница уезжала."""
+    plan = await measure_button(button)
+    assert (abs(plan['deltaY']) >= 1.0) is is_rolled
+
+
+@pytest.mark.parametrize(('button', 'is_contents'), [
+    ([30, 104, 1, 1], False),
+    ([300, 300, 300, 3], False),
+    # Chrome рисует только то, что внутри `display: contents`: своего места у такой ссылки нет.
+    ([300, 300, 80, 30], True),
+])
+async def test_thin_and_boxless_elements(button: list[float], is_contents: bool):
+    """Линия графика в 3 px и ссылка с `display: contents` нажимаются: клик кончался по сроку, без humanize проходил."""
+    plan = await measure_button(button, position='static', is_contents=is_contents)
+    assert plan['inView']
+    assert list(plan['region'].values()) == list(plan['box'].values()) == button
+
+
+async def test_point_of_one_pixel():
+    """Мышь встаёт на сам элемент 1x1: точка 30.5 округлялась до 31, это уже соседний пиксель."""
+    myuri = pytest.importorskip('myuri')
+    humanizer = make_mouse_humanizer(AsyncMock(_parent=None), os='windows', is_abs=True)
+    humanizer.actions.moved(400.0, 400.0)
+    point = await myuri.run_async(humanizer.actions._part('point', myuri.BoundingBox(30.0, 104.0, 1, 1), 0))
+    assert point == (30, 104)
+
+
+async def test_link_of_sticky_bar():
+    """Страницу прокрутили, меню прилипло к верху: ради ссылки в нём она уезжала к началу."""
+    plan = await measure_button(
+        [300, 3, 80, 14],
+        position='static',
+        bar=(0, 0, 1200, 24),
+        bar_position='sticky',
+        is_in_bar=True,
+        scroll_y=900,
+    )
+    assert list(plan['region'].values()) == [300, 3, 80, 14]
+    assert plan['deltaY'] == 0
+
+
+@pytest.mark.parametrize(('bar', 'region'), [
+    # Под шапкой в 30 px от кнопки остались нижние 10, ещё 2 px myuri оставляет самой шапке.
+    ((0, 0, 1200, 30), [300, 32, 80, 8]),
+    ((0, 0, 1200, 60), None),
+])
+async def test_button_under_bar(bar: tuple[float, ...], region: list[float] | None):
+    """Клик приходит в открытую часть кнопки, а у закрытой целиком нажимать нечего."""
+    plan = await measure_button([300, 16, 80, 24], bar=bar)
+    assert (plan['region'] and list(plan['region'].values())) == region
+
+
 async def test_cancelled_click_releases_button():
     """Клик отменили, пока кнопка нажата: она оставалась нажатой, и мышь тянула за собой выделение и карточки."""
-    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock()))
+    host = PageHost(SimpleNamespace(_impl_obj=AsyncMock(on=Mock())))
     click = asyncio.create_task(host.click(button='left', click_count=1, hold_ms=60000.0))
     await asyncio.sleep(0.01)
     click.cancel()
@@ -170,9 +514,31 @@ async def test_cancelled_click_releases_button():
     ]
 
 
+@pytest.mark.parametrize('is_held', [False, True])
+async def test_moves_with_held_button_wait(is_held: bool):
+    """
+    Карточка, которую тянут мышью, раз в семь не доезжала: `mousedown dragstart pointercancel` и ни одного `drop`.
+    Драйвер ищет начало перетаскивания в каждом движении и терял его, когда следующее шло, не дождавшись ответа.
+    """
+    page = SimpleNamespace(_impl_obj=AsyncMock(on=Mock()))
+    host = PageHost(page)
+    answer = asyncio.get_running_loop().create_future()
+    host.mouse.move = Mock(return_value=answer)
+    if is_held:
+        await host.down('left')
+    moves = asyncio.create_task(host.move(1, 1))
+    await asyncio.sleep(0)
+    assert moves.done() is not is_held
+    answer.set_result(None)
+    await moves
+    await host.up('left')
+    assert not host.is_button_held
+
+
 def make_mouse_humanizer(events: AsyncMock, os: str, is_abs: bool, settings: dict | None = None) -> PageHumanizer:
     """Страница профиля этой системы, движения и повороты колеса видны в events.mouse."""
     myuri = pytest.importorskip('myuri')
+    events.on, events._objects = lambda *_: None, {}
 
     return PageHumanizer(
         page=SimpleNamespace(_impl_obj=events),
@@ -321,6 +687,7 @@ def make_keyboard_humanizer(
 ) -> PageHumanizer:
     """Страница, у которой myuri ведёт только клавиатуру, все вызовы видны в events."""
     myuri = pytest.importorskip('myuri')
+    events.on, events._objects = lambda *_: None, {}
     events.evaluate.return_value = char_by_code
 
     return PageHumanizer(

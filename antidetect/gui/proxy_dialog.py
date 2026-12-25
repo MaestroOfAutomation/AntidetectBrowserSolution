@@ -279,7 +279,7 @@ class ProxyDialog:
             ]
 
         try:
-            proxy: Proxy = self.store.parser.parse(typed_text)
+            proxy: Proxy = self.store.parser.parse_line(typed_text).proxy
 
         except ProxyFormatError:
             return []

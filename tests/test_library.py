@@ -313,6 +313,42 @@ def test_contradicting_identity_arguments_refused(arguments: dict):
 
 
 @pytest.mark.parametrize(
+    ('arguments', 'text'),
+    [
+        ({'timezone': 'Paris'}, 'timezone: No time zone "Paris". Write one like Europe/Berlin.'),
+        ({'language': 'english'}, 'language: No language code "english". Write one like fr-CA.'),
+        ({'window': (10, 900)}, 'window.width: Input should be greater than or equal to 200'),
+        ({'window': (1440,)}, 'window.height: Field required'),
+        ({'start_urls': 'example.com'}, 'start_urls: Input should be a valid list'),
+        ({'browser': 'firefox'}, "browser: Input should be 'chrome', 'chromium' or 'abs'"),
+        ({'os': 'win'}, "os: Input should be 'windows', 'macos' or 'linux'"),
+        ({'headless': 'new'}, "headless is True, False or 'virtual', not 'new'"),
+        ({'profile': '  '}, 'profile is a name, not a space'),
+    ],
+)
+def test_wrong_argument_is_named(arguments: dict, text: str):
+    """Опечатка в аргументе останавливает скрипт одной строкой: раньше сайт получал пояс undefined или открывалось окно."""
+    with pytest.raises(ValueError) as caught:
+        LibraryLaunch(**arguments)
+    assert str(caught.value) == text
+
+
+@pytest.mark.parametrize('seed', [2**63, -5])
+def test_any_number_is_seed(seed: int):
+    """Скрипт хранит у себя 64-битный seed или берёт его из hash(): он работал и работает с тем же устройством."""
+    assert LibraryLaunch(seed=seed).resolve_target().profile.seed == seed
+
+
+def test_language_argument_written_as_chrome_does(tmp_path: Path):
+    """fr_ca уходит сайтам как fr-CA, а пустая строка возвращает профилю язык и пояс его прокси."""
+    launch = LibraryLaunch(profile='work', language='fr_ca', timezone='Europe/Paris', data_path=tmp_path)
+    assert launch.resolve_target().profile.language == 'fr-CA'
+    launch = LibraryLaunch(profile='work', language='', timezone='', data_path=tmp_path)
+    profile = launch.resolve_target().profile
+    assert (profile.language, profile.timezone) == ('', '')
+
+
+@pytest.mark.parametrize(
     ('device', 'abs_version', 'is_ignored'),
     [
         ('macbook-air-136-m2-16', '159.0.8154.59-7', True),

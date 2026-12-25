@@ -1,3 +1,5 @@
+import asyncio
+import sys
 from pathlib import Path
 
 import pytest
@@ -5,7 +7,7 @@ from nicegui import ui
 from nicegui.testing import UserInteraction, user_simulation
 
 from antidetect import __version__
-from antidetect.abs_install import AbsInstallation
+from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
 from antidetect.constants import APP_CONTROL_WARNING, GUI_LOG_FILE
 from antidetect.gui.browser_field import BrowserField
@@ -13,7 +15,14 @@ from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ProfileForm
 from antidetect.manager import ProfileManager
-from antidetect.structures import BrowserKind, Settings, StartPageKind
+from antidetect.structures import (
+    AbsBuild,
+    AbsRelease,
+    BrowserKind,
+    GoogleParts,
+    Settings,
+    StartPageKind,
+)
 
 
 @pytest.fixture
@@ -80,6 +89,71 @@ async def test_version_is_checked_by_button(
         user.find('Check now').click()
         await user.should_see(shown_text)
     assert state.latest_version == latest_version
+
+
+async def test_new_abs_is_offered_and_installed(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """«Check for updates» находит ABS 160 рядом с прежней сборкой, а «Update» ставит её."""
+    builds = [AbsBuild(version='159.0.8154.113-6', path=Path('/abs'), binary_path=Path(sys.executable))]
+    release = AbsRelease(
+        version='160.0.8195.99-1',
+        asset_name='abs-160.0.8195.99-1-macos-arm64.tar.xz',
+        asset_url='https://github.com/o/r/releases/download/abs/x.tar.xz',
+        size_bytes=161_000_000,
+        sha256='ab12',
+        page_url='https://github.com/o/r/releases/tag/abs',
+    )
+
+    async def fake_fetch() -> AbsRelease:
+        return release
+
+    async def fake_install(release: AbsRelease, chrome_path: str | None) -> AbsBuild:
+        builds.insert(0, builds[0]._replace(version=release.version))
+
+        return builds[0]
+
+    parts = GoogleParts(widevine_version='4.10.2934.0', has_model_library=True)
+    monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: builds[0])
+    monkeypatch.setattr(AbsInstallation, 'determine_google_parts', lambda _, app_path: parts)
+    monkeypatch.setattr(state.abs_installation, 'fetch_latest_release', fake_fetch)
+    monkeypatch.setattr(state.abs_installation, 'install_release', fake_install)
+    async with user_simulation(SettingsPage(state=state, api_port=3000, api_token=None).render) as user:
+        await user.open('/')
+        # Так же начинается надпись переключателя.
+        user.find(kind=ui.button, content='Check for updates').click()
+        await user.should_see('Update, 161 MB')
+        user.find('Update, 161 MB').click()
+        await user.should_see('160.0.8195.99-1')
+        await user.should_not_see('Update, 161 MB')
+    assert [build.version for build in builds] == ['160.0.8195.99-1', '159.0.8154.113-6']
+
+
+async def test_failed_download_says_why(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Скачать ABS без сети: причина остаётся в настройках и пропадает, когда сборка скачалась."""
+    builds: list[AbsBuild] = []
+    failures = [AbsInstallError('GitHub did not answer: no network')]
+
+    async def install() -> AbsBuild:
+        if failures:
+            raise failures.pop()
+
+        builds.append(AbsBuild(version='159.0.8154.113-6', path=Path('/abs'), binary_path=Path(sys.executable)))
+
+        return builds[0]
+
+    parts = GoogleParts(widevine_version='4.10.2934.0', has_model_library=True)
+    monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: builds[0] if builds else None)
+    monkeypatch.setattr(AbsInstallation, 'determine_google_parts', lambda _, app_path: parts)
+    monkeypatch.setattr(state, 'install_latest_abs', install)
+    async with user_simulation(SettingsPage(state=state, api_port=3000, api_token=None).render) as user:
+        await user.open('/')
+        user.find(kind=ui.button, content='Download').click()
+        await user.should_see('GitHub did not answer: no network. Try again.')
+        state.mark_changed()
+        await asyncio.sleep(1.2)
+        await user.should_see('GitHub did not answer: no network. Try again.')
+        user.find(kind=ui.button, content='Download').click()
+        await user.should_see('ABS 159.0.8154.113-6')
+        await user.should_not_see('GitHub did not answer: no network. Try again.')
 
 
 def test_opened_settings_save_nothing(state: GuiState, page: SettingsPage):

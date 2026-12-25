@@ -151,6 +151,19 @@ class RunQuestion(BaseModel):
     )
 
 
+class MadeUpAnswer(BaseModel):
+    """
+    Text that the AI has typed into a field of a site without words of the task for it.
+    """
+    field: str = Field(description='Name of the field.', examples=['Favourite flavour'])
+    text: str = Field(examples=['Strawberry'])
+    site: str = Field(examples=['shop.example'])
+    maybe_given: bool = Field(
+        description='It can be words of the task in another form, such as a translation.',
+        examples=[False],
+    )
+
+
 class TaskRun(BaseModel):
     """
     Run of a task in one profile.
@@ -178,6 +191,13 @@ class TaskRun(BaseModel):
     result: dict[str, str] = Field(
         description='What the task has asked for, by its name.',
         examples=[{'price': '24.90 €'}],
+    )
+    made_up: list[MadeUpAnswer] = Field(
+        default_factory=list,
+        description=(
+            'What the AI has typed by itself, as neither the task, the values and the notes nor '
+            'the pages have it.'
+        ),
     )
     question: RunQuestion | None = Field(description='Only with the status asking.')
     files: list[str] = Field(

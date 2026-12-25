@@ -2,6 +2,9 @@ import argparse
 import asyncio
 import contextlib
 import importlib.util
+import io
+import json
+import locale
 import os
 import signal
 import stat
@@ -29,6 +32,8 @@ from antidetect.constants import (
     NATIVE_WINDOW_PLATFORMS,
     OPEN_HOST_HINT,
     ORIGINAL_LIBRARY_PATH_ENV,
+    OWN_DEVICE_HINT,
+    PROXY_FORMATS_TEXT,
     STORAGE_LEFT_OUT_TEXT,
     TOKEN_ENV,
 )
@@ -38,9 +43,11 @@ from antidetect.cookie_files import (
     CookieFormatError,
 )
 from antidetect.cookie_jar import CookieJar, UnreadableCookiesError
+from antidetect.gui.constants import BROWSER_TITLE_BY_KIND
 from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
+from antidetect.profile_writer import IdentityConflictError, ProfileNameError
 from antidetect.proxy import ProxyFormatError
 from antidetect.sticky import StickySessionError, StickyTemplateError
 from antidetect.store import DuplicateNameError, ProfileNotFoundError, Store
@@ -51,12 +58,13 @@ from antidetect.structures import (
     BrowserKind,
     CookieFormat,
     ExitChange,
+    FingerprintPlatform,
     GeoInfo,
     GoogleParts,
     ParsedCookies,
     Profile,
     ProfileCookies,
-    Proxy,
+    ProfileFields,
     ProxyEntry,
     SavedCookies,
     StickyStatus,
@@ -74,9 +82,22 @@ class Cli:
     @staticmethod
     def write(text: str):
         """
-        Write a line to stdout.
+        Write a line to stdout, 'antidetect list | head -1' closes it early.
         """
-        sys.stdout.write(f'{text}\n')
+        with contextlib.suppress(BrokenPipeError):
+            sys.stdout.write(f'{text}\n')
+
+    @staticmethod
+    def flush_output():
+        """
+        Send the written lines to a pipe or a file.
+        """
+        try:
+            sys.stdout.flush()
+
+        except BrokenPipeError:
+            # Python flushes stdout again at exit and writes 'Exception ignored' for a closed pipe.
+            sys.stdout = open(os.devnull, 'w', encoding='utf-8')  # noqa: SIM115
 
     @staticmethod
     def write_note(text: str):
@@ -177,6 +198,16 @@ class Cli:
             help='delete the old cookies of the sites in the file first',
         )
 
+    @staticmethod
+    def _parse_port(text: str) -> int:
+        """
+        Parse the port of the app: '8188' -> 8188.
+        """
+        if not text.isdecimal() or not 0 < int(text) < 65536:
+            raise argparse.ArgumentTypeError('a port is a number from 1 to 65535')
+
+        return int(text)
+
     def _generate_parser(self) -> argparse.ArgumentParser:
         """
         Generate the argument parser with every command.
@@ -208,7 +239,11 @@ class Cli:
             default='127.0.0.1',
             help='0.0.0.0 serves other machines, set --token then',
         )
-        gui.add_argument('--port', type=int)
+        gui.add_argument(
+            '--port',
+            type=self._parse_port,
+            help='default: the port in Settings, 8188',
+        )
         gui.add_argument(
             '--native',
             action='store_true',
@@ -232,7 +267,12 @@ class Cli:
             choices=[kind.value for kind in BrowserKind],
             help='default: the browser of new profiles in Settings',
         )
-        create.add_argument('--tag', action='append', default=[])
+        create.add_argument(
+            '--os',
+            choices=[platform.value for platform in FingerprintPlatform],
+            help='computer that sites see, only on ABS. Default: the one that you have',
+        )
+        create.add_argument('--tag', action='append', default=[], help='repeat it for several')
         create.add_argument(
             '--sticky',
             action='store_true',
@@ -243,7 +283,7 @@ class Cli:
             help='start a profile and wait until its browser closes',
         )
         start.add_argument('name')
-        start.add_argument('--headless', action='store_true')
+        start.add_argument('--headless', action='store_true', help='without a window')
         start.add_argument('--cdp', action='store_true', help='print a CDP address for automation')
         reset = commands.add_parser(
             'reset',
@@ -261,7 +301,7 @@ class Cli:
             nargs='?',
             help='add: a file with one proxy per line, - for stdin',
         )
-        proxies.add_argument('--tag', action='append', default=[])
+        proxies.add_argument('--tag', action='append', default=[], help='add: tag of the proxies')
         sticky = commands.add_parser(
             'sticky',
             help='experimental: keep one exit IP for a profile of a rotating proxy',
@@ -339,31 +379,30 @@ class Cli:
         """
         Create a profile with an optional proxy.
         """
-        store: Store = self.manager.store
-        proxy: Proxy | None = store.parser.parse_optional(arguments.proxy)
-        setup: ChromeSetup = ChromeSetup(store.settings)
-        browser: BrowserKind = setup.determine_default_browser()
-        if arguments.browser:
-            browser = BrowserKind(arguments.browser)
-        store.check_name(name=arguments.name, profile_id='')
-        proxy_id: str | None = None
-        if proxy:
-            entries: list[ProxyEntry] = store.add_proxies(
-                proxies=[proxy],
-                tags=[],
-            )
-            proxy_id = entries[0].proxy_id
-        # The device of a new profile is one that is free on its proxy.
-        profile: Profile = store.save_profile(
-            Profile(
-                name=arguments.name,
-                browser=browser,
+        profile: Profile = self.manager.writer.create_profile(
+            name=arguments.name,
+            fields=ProfileFields(
+                proxy=arguments.proxy,
+                browser=arguments.browser,
+                os=arguments.os,
                 tags=arguments.tag,
-                proxy_id=proxy_id,
                 sticky_session=arguments.sticky,
             ),
         )
-        self.write(f'Created {profile.name} ({profile.profile_id})')
+        browser_title: str = BROWSER_TITLE_BY_KIND[profile.browser]
+        self.write(
+            f'Created {profile.name} ({profile.profile_id}) on {browser_title}',
+        )
+        is_picked: bool = (
+            bool(arguments.browser)
+            or self.manager.store.settings.is_browser_chosen
+        )
+        if (
+                profile.browser is not BrowserKind.ABS
+                and not is_picked
+                and AbsInstallation().determine_target()
+        ):
+            self.write_note(OWN_DEVICE_HINT.format(browser=browser_title))
 
     async def _start_profile(self, arguments: argparse.Namespace):
         """
@@ -394,7 +433,7 @@ class Cli:
             self.write(f'CDP: {session.cdp_url}')
         try:
             # Trap: stdout of a pipe waits for 8 KB, a script gets the address when Chrome closes.
-            sys.stdout.flush()
+            self.flush_output()
             # A script takes the first tab of a browser with a CDP port.
             if not arguments.cdp and not arguments.headless:
                 # Workaround: NiceGUI imports for about a second, other commands skip it.
@@ -523,15 +562,25 @@ class Cli:
             left_out_count=left_out_count,
         )
 
+    def _read_source(self, source: str | None) -> bytes:
+        """
+        Read a file, or stdin for '-' and for a command without a file.
+        """
+        if source not in (None, '-'):
+            return Path(source).read_bytes()
+
+        if sys.stdin.isatty():
+            keys: str = 'Ctrl+Z and Enter' if sys.platform == 'win32' else 'Ctrl+D'
+            self.write_note(f'Paste the text here, press Enter and then {keys}')
+
+        return sys.stdin.buffer.read()
+
     async def _import_cookies(self, arguments: argparse.Namespace):
         """
         Add the cookies of a file or of stdin to a profile and write which ones it did not take.
         """
         profile: Profile = self.manager.store.get_profile(arguments.name)
-        if arguments.file == '-':
-            content: bytes = sys.stdin.buffer.read()
-        else:
-            content = Path(arguments.file).read_bytes()
+        content: bytes = self._read_source(arguments.file)
         parsed: ParsedCookies = CookieFileParser().parse_file(content)
         saved: SavedCookies = await self.manager.save_cookies(
             profile_id=profile.profile_id,
@@ -563,16 +612,27 @@ class Cli:
         address: str = f'{self.manager.store.parse_proxy(entry).masked:<44}'
         self.write(f'{entry.proxy_id}  {address} {state}')
 
+    @staticmethod
+    def _decode_proxies(content: bytes) -> str:
+        """
+        Decode a list of proxies that another program has saved.
+        """
+        # PowerShell 5.1 writes UTF-16 with '>', a note of Notepad can be in windows-1251.
+        try:
+            return content.decode(json.detect_encoding(content))
+
+        except UnicodeDecodeError:
+            return content.decode(locale.getencoding(), errors='replace')
+
     async def _run_proxies(self, arguments: argparse.Namespace):
         """
         List, add or check saved proxies.
         """
         store: Store = self.manager.store
         if arguments.action == 'add':
-            if arguments.source in (None, '-'):
-                source_text: str = sys.stdin.read()
-            else:
-                source_text = Path(arguments.source).read_text(encoding='utf-8-sig')
+            source_text: str = self._decode_proxies(
+                self._read_source(arguments.source),
+            )
             pasted, bad_lines = store.parser.parse_lines(source_text)
             entries: list[ProxyEntry] = store.add_pasted(
                 pasted=pasted,
@@ -583,6 +643,9 @@ class Cli:
             )
             for bad_line in bad_lines:
                 self.write(f'  ? {store.parser.mask_line(bad_line)}')
+            if bad_lines and not entries:
+                raise ProxyFormatError(PROXY_FORMATS_TEXT)
+
             return
 
         entries = store.list_proxies()
@@ -732,7 +795,9 @@ class Cli:
         """
         Install abs with its progress and write the build.
         """
-        installation: AbsInstallation = AbsInstallation()
+        installation: AbsInstallation = AbsInstallation(
+            own_path=self.manager.store.settings.abs_path,
+        )
         self._write_app_control(installation)
         chrome_path: str | None = ChromeSetup(self.manager.store.settings).find_chrome_path()
         progress_task: asyncio.Task = asyncio.create_task(self._write_abs_progress(installation))
@@ -863,6 +928,10 @@ class Cli:
             sys.stdout = open(os.devnull, 'w', encoding='utf-8')  # noqa: SIM115
         if sys.stderr is None:
             sys.stderr = open(os.devnull, 'w', encoding='utf-8')  # noqa: SIM115
+        for output in (sys.stdout, sys.stderr):
+            # Windows writes a file and a pipe in cp1252, which has no letters for the name 'Анна'.
+            if isinstance(output, io.TextIOWrapper):
+                output.reconfigure(errors='backslashreplace')
         if getattr(sys, 'frozen', False):
             self.prepare_frozen_env()
         logger.remove()
@@ -888,11 +957,14 @@ class Cli:
             self.write_note(f'Converted 1.x profile {profile.name}')
         try:
             self._run_command(arguments)
+            self.flush_output()
 
         except (
             ProfileNotFoundError,
             ProfileAlreadyRunningError,
             DuplicateNameError,
+            IdentityConflictError,
+            ProfileNameError,
             ProxyFormatError,
             ShortcutError,
             StickySessionError,

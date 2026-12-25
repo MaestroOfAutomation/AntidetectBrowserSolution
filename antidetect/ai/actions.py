@@ -7,7 +7,7 @@ from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from time import monotonic
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from patchright.async_api import (
     Dialog,
@@ -27,9 +27,11 @@ from antidetect.ai.constants import (
     FIELD_STATE_JS,
     FIELD_TRAITS_JS,
     FILE_ANSWERS,
+    FORM_BY_PICKER,
     KEY_BY_WORD,
     LINE_ROLES,
     NEXT_CELLS,
+    OUTER_LINES_JS,
     PICTURE_SIDE,
     POPUP_ROLES,
     ROW_CODE_JS,
@@ -37,9 +39,12 @@ from antidetect.ai.constants import (
     SECRET_ANSWERS,
     SLIDER_STEP_JS,
     TEXT_LENGTH,
+    VALUE_LENGTH,
     WHEEL_PLACE_JS,
+    WORDS_BY_BROWSER_ERROR,
 )
 from antidetect.ai.five_sim import FiveSimError
+from antidetect.ai.made_up import MadeUpBook
 from antidetect.ai.origin_check import OriginCheck
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.phone_line import PhoneLine, PhoneLineError
@@ -77,6 +82,25 @@ ACTION_ERRORS: tuple[type[Exception], ...] = (
 )
 
 
+def describe_error(error: Exception) -> str:
+    """
+    Return why something did not work, 'net::ERR_CONNECTION_REFUSED at …' in plain words.
+    """
+    text: str = str(error).splitlines()[0]
+    if not isinstance(error, PlaywrightError):
+        return text
+
+    code: str = PageReader.describe_failure(text)
+    if code:
+        return code
+
+    for pattern, words in WORDS_BY_BROWSER_ERROR.items():
+        if re.search(pattern, text):
+            return words
+
+    return text
+
+
 class ActionRunner:
     """
     Hands of a task: runs the actions of a model with the mouse and the keys of humanize.
@@ -103,6 +127,7 @@ class ActionRunner:
             book=reader.book,
             find_given_text=find_given_text,
         )
+        self.made_up: MadeUpBook = MadeUpBook(self.origin)
         self.stalled: asyncio.Task[str] | None = None
         self.is_page_idle: bool = False
         self.used_secrets: set[str] = set()
@@ -242,12 +267,27 @@ class ActionRunner:
         if not self.is_allowed_by_place[place]:
             raise ActionError(refusal)
 
+    async def _find_same(self, element: PageElement) -> PageElement:
+        """
+        Return an element of the page as it is now, a site can have drawn it again.
+        """
+        matches: list[PageElement] = [
+            other
+            for other in await self.reader.read_elements()
+            if other.number is not None
+            and self._is_same(element=element, other=other)
+        ]
+        if len(matches) != 1:
+            raise ActionError(f'{element.role} "{element.name}" is gone from the page')
+
+        return matches[0]
+
     async def _locate(self, page: Page, action: AgentAction, view: PageView) -> Locator:
         """
         Return the element of an action, also after the page has drawn it again.
         """
         element: PageElement = self._get_element(action=action, view=view)
-        locator: Locator = page.locator(f'aria-ref={element.ref}')
+        locator: Locator = page.locator(element.selector)
         try:
             is_there: bool = bool(await locator.count())
 
@@ -261,15 +301,9 @@ class ActionRunner:
         if page.url != view.url:
             raise ActionError('the page has changed')
 
-        matches: list[PageElement] = [
-            other
-            for other in await self.reader.read_elements()
-            if other.number is not None and self._is_same(element=element, other=other)
-        ]
-        if len(matches) != 1:
-            raise ActionError(f'{element.role} "{element.name}" is gone from the page')
+        same: PageElement = await self._find_same(element)
 
-        return page.locator(f'aria-ref={matches[0].ref}')
+        return page.locator(same.selector)
 
     async def _read_host(self, page: Page, target: Locator) -> str:
         """
@@ -324,6 +358,21 @@ class ActionRunner:
 
         self.presses.add(press)
 
+    @staticmethod
+    async def _roll_to_middle(page: Page, y: float) -> bool:
+        """
+        Turn the wheel until a place is near the middle of the window, return if the page moves.
+        """
+        height: float = await page.evaluate('window.innerHeight')
+        distance: float = y - height * 0.4
+        if abs(distance) < 60.0:
+            return False
+
+        await page.mouse.wheel(0, distance)
+        await asyncio.sleep(0.4)
+
+        return True
+
     async def _move_to_middle(self, page: Page, target: Locator) -> bool:
         """
         Scroll an element away from a banner at an edge of the window, return if it has moved.
@@ -334,15 +383,7 @@ class ActionRunner:
         if not box:
             return False
 
-        height: float = await page.evaluate('window.innerHeight')
-        distance: float = box['y'] + box['height'] / 2 - height * 0.4
-        if abs(distance) < 60.0:
-            return False
-
-        await page.mouse.wheel(0, distance)
-        await asyncio.sleep(0.4)
-
-        return True
+        return await self._roll_to_middle(page=page, y=box['y'] + box['height'] / 2)
 
     async def _reach(
         self,
@@ -383,6 +424,26 @@ class ActionRunner:
 
         return ClickPoint(*point) if point else None
 
+    async def _click_in_place(self, page: Page, element: PageElement):
+        """
+        Click where an element is, a page with live prices draws it again before the mouse comes.
+        """
+        _, y, _, height = (await self._find_same(element)).box
+        await self._roll_to_middle(page=page, y=y + height / 2)
+        x, y, width, height = (await self._find_same(element)).box
+        point: tuple[float, float] = (x + width / 2, y + height / 2)
+        window_height: float = await page.evaluate('window.innerHeight')
+        # Trap: Chrome takes a click below its window without an error, and nothing is pressed.
+        if not 0.0 < point[1] < window_height:
+            raise ActionError(f'{element.role} "{element.name}" is outside of the window')
+
+        await page.mouse.move(*point)
+        same: PageElement = await self._find_same(element)
+        if not same._replace(box=(*point, 0.0, 0.0)).is_inside(same.box):
+            raise ActionError(f'the page moves {element.role} "{element.name}" all the time')
+
+        await page.mouse.click(*point)
+
     async def _click_element(
         self,
         page: Page,
@@ -405,7 +466,14 @@ class ActionRunner:
             target.click,
             timeout=self.reach_timeout_ms,
         )
-        await self._reach(page=page, target=target, act=click)
+        try:
+            await self._reach(page=page, target=target, act=click)
+
+        except PlaywrightTimeoutError:
+            if await target.count():
+                raise
+
+            await self._click_in_place(page=page, element=element)
 
     async def _click_number(
         self,
@@ -459,6 +527,10 @@ class ActionRunner:
             await self._click_place(page=page, action=action, view=view)
         else:
             await self._click_number(page=page, action=action, view=view)
+            self.made_up.pick(
+                element=self._get_element(action=action, view=view),
+                view=view,
+            )
         # Chrome tells that a site asks for a file 1-2 ms after the click.
         await asyncio.sleep(0.05)
         if self.reader.chooser:
@@ -605,6 +677,17 @@ class ActionRunner:
         """
         Return a text as its field takes it, a phone without signs where they have no place.
         """
+        form: str | None = FORM_BY_PICKER.get(traits.kind)
+        if form:
+            text = text.strip()
+            if traits.kind == 'datetime-local':
+                text = text.replace(' ', 'T', 1)
+            pattern: str = re.sub(r'\d', r'\\d', form)
+            if not re.fullmatch(rf'{pattern}(:\d\d)?', text):
+                raise ActionError(f'nothing is typed: this field takes it as {form} only')
+
+            return text
+
         has_room: bool = traits.max_length < 0 or len(text) <= traits.max_length
         if TypingCheck.is_phone(text) and (traits.kind == 'number' or not has_room):
             text = re.sub(r'\D', '', text)
@@ -724,7 +807,9 @@ class ActionRunner:
                 'again'
             )
 
-        if len(state.text) == 1:
+        # '482193' leaves '4' in the first field of a code, '3 pcs' leaves '3' in a number.
+        is_cut: bool = len(state.text) == 1 and ' ' not in text.strip()
+        if is_cut:
             return (
                 'the fields after it do not hold the whole text. Look at them and type what is '
                 'missing, one character a field'
@@ -781,6 +866,14 @@ class ActionRunner:
                 text=fitted_text,
             )
         self.origin.keep(text)
+        # With 'select' a field gets the words of a line that the site has in its list.
+        if action.do is ActionKind.TYPE:
+            self.made_up.keep(
+                text=text,
+                element=element,
+                traits=traits,
+                view=view,
+            )
         if self.phone:
             self.phone.mark_number(text)
         await self.reader.wait_suggestions()
@@ -857,10 +950,16 @@ class ActionRunner:
                 host=await self._read_host(page=page, target=field),
             )
         if traits.kind == 'range':
-            return await self._move_slider(
-                slider=field,
-                text=self.book.fill(action.text),
+            amount: str = self.book.fill(action.text)
+            outcome: str = await self._move_slider(slider=field, text=amount)
+            self.made_up.keep(
+                text=amount,
+                element=element,
+                traits=traits,
+                view=view,
             )
+
+            return outcome
 
         news: str = ''
         if self.phone:
@@ -882,7 +981,7 @@ class ActionRunner:
                 raise
 
             # Trap: a message has lines of its own, 'Your code is 528797.\nNever share it'.
-            reason: str = str(error).splitlines()[0]
+            reason: str = describe_error(error)
             raise ActionError(f'{" ".join(news.split())}, but {reason}') from error
 
         if news:
@@ -1009,8 +1108,41 @@ class ActionRunner:
         if not line:
             raise ActionError(f'no line of the list has {action.text!r}, look at what it shows now')
 
-        target: Locator = page.locator(f'aria-ref={line.ref}')
+        target: Locator = page.locator(line.selector)
         await self._click_element(page=page, target=target, element=line)
+
+    async def _select_outer(
+        self,
+        page: Page,
+        action: AgentAction,
+        view: PageView,
+    ) -> bool:
+        """
+        Type the line of a list that Chrome draws outside of the page, return if there is one.
+        """
+        words_field: Locator = await self._locate(
+            page=page,
+            action=action,
+            view=view,
+        )
+        lines: list[tuple[str, str]] = await words_field.evaluate(
+            OUTER_LINES_JS,
+            timeout=self.action_timeout_ms,
+        )
+        index: int | None = self._find_option(
+            options=tuple(label for label, _ in lines),
+            text=action.text,
+        )
+        if index is None:
+            return False
+
+        await self._type(
+            page=page,
+            action=action.model_copy(update={'text': lines[index][1]}),
+            view=view,
+        )
+
+        return True
 
     async def _select(
         self,
@@ -1029,11 +1161,26 @@ class ActionRunner:
             return await self._type(page=page, action=action, view=view)
 
         if not element.options:
-            await self._select_drawn(page=page, action=action, view=view)
+            if not await self._select_outer(
+                page=page,
+                action=action,
+                view=view,
+            ):
+                await self._select_drawn(page=page, action=action, view=view)
+
             return 'ok'
 
+        # A site fills the list of states for the chosen country after the model has read the page.
+        shown: PageElement = next(
+            (
+                other
+                for other in self.reader.elements
+                if other.ref == element.ref
+            ),
+            element,
+        )
         index: int | None = self._find_option(
-            options=element.options,
+            options=shown.options or element.options,
             text=action.text,
         )
         if index is None:
@@ -1197,7 +1344,7 @@ class ActionRunner:
             None,
         )
         if target:
-            await page.locator(f'aria-ref={target.ref}').scroll_into_view_if_needed(
+            await page.locator(target.selector).scroll_into_view_if_needed(
                 timeout=self.action_timeout_ms,
             )
             return
@@ -1335,6 +1482,19 @@ class ActionRunner:
             'browser waits for it'
         )
 
+    @staticmethod
+    def _generate_address(text: str, page_url: str) -> str:
+        """
+        Return a whole address: '/cart' on https://shop.example/ -> 'https://shop.example/cart'.
+        """
+        if text.startswith(('/', '?', '#')):
+            return urljoin(page_url, text)
+
+        # 'javascript:' and 'mailto:' lead to no site, 'shop.example:8080' has a port.
+        has_scheme: bool = bool(re.match(r'[a-z][a-z\d+.-]*:(?!\d)', text, re.IGNORECASE))
+
+        return text if has_scheme else f'https://{text}'
+
     async def _open(self, page: Page, action: AgentAction) -> str:
         """
         Open an address, one of this computer or its network only when the person agrees.
@@ -1346,8 +1506,11 @@ class ActionRunner:
         if self.guard.list_secrets(action.text) and not is_named:
             raise ActionError('only the task can put a secret value into an address')
 
-        text: str = self.book.fill(action.text)
-        url: str = text if '://' in text else f'https://{text}'
+        text: str = self.book.fill(action.text).strip()
+        if not text:
+            raise ActionError('there is no address to open')
+
+        url: str = self._generate_address(text=text, page_url=page.url)
         if not self._is_site(url):
             raise ActionError('this address is not open to tasks')
 
@@ -1472,12 +1635,21 @@ class ActionRunner:
 
         return 'ok'
 
+    def _describe_window(self) -> str:
+        """
+        Return why an action waits: 'the browser shows a window: Delete the order?'.
+        """
+        words: str = self.reader.describe_window()
+
+        return f'the browser shows a window: {words[:VALUE_LENGTH]}'
+
     async def run(self, action: AgentAction, view: PageView) -> str:
         """
         Run one action, stop waiting for it when the browser shows a window over the page.
         """
         self.presses.follow(view)
         self.origin.follow(view)
+        self.made_up.follow(view)
         task: asyncio.Task[str] = asyncio.create_task(
             self._run(action=action, view=view),
         )
@@ -1499,7 +1671,7 @@ class ActionRunner:
                 is_covered: bool = bool(self.reader.dialog)
                 if is_covered and action.do is not ActionKind.DIALOG:
                     self.stalled = task
-                    return 'the browser shows a window'
+                    return self._describe_window()
 
                 if monotonic() - started_at > limit_s:
                     # Chrome never answers to a click while a script of the page runs in a circle.
@@ -1521,10 +1693,27 @@ class ActionRunner:
         """
         known_names: set[str] = {element.name for element in view.element_by_number.values()}
         typed_words: set[str] = set()
+        editor: PageElement | None = None
         if last_action.do is ActionKind.TYPE:
             typed_words = {word for word in last_action.text.casefold().split() if len(word) > 2}
+            typed_field: PageElement | None = view.element_by_number.get(
+                last_action.on,
+            )
+            editor = next(
+                (
+                    element
+                    for element in elements
+                    if typed_field and element.ref == typed_field.ref
+                ),
+                None,
+            )
         for element in elements:
             if element.number is None or element.name in known_names:
+                continue
+
+            # An editor shows a typed text as a line of the page: '<p>Hi Ann</p>'.
+            is_typed: bool = bool(editor) and element.is_inside(editor.box)
+            if is_typed:
                 continue
 
             words: set[str] = set(element.name.casefold().replace(',', ' ').split())
@@ -1552,7 +1741,7 @@ class ActionRunner:
         await self.reader.watch.wait_answer()
         page: Page = await self.reader.get_page()
         if self.reader.dialog:
-            return 'the browser shows a window'
+            return self._describe_window()
 
         if page.url != view.url:
             return 'the page has changed'

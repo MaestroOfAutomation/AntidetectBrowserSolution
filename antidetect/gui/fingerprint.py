@@ -509,6 +509,15 @@ class FingerprintActions:
             for field_name, switch in switch_by_field.items()
         }
         self.store.update_settings(choice)
+        profiles = [
+            profile
+            for profile in profiles
+            if profile.profile_id in self.store.profile_by_id
+        ]
+        if not profiles:
+            Toast.error('This profile is deleted already.')
+            return
+
         is_ip_renewed: bool = choice.get('renew_takes_ip', False)
         if choice.get('renew_deletes_data'):
             await self._reset_many(

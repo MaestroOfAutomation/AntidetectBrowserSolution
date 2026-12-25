@@ -3,9 +3,11 @@ import subprocess
 import sys
 from datetime import datetime, time, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
+from antidetect.ai.constants import AI_DIR, TASK_FILE
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.start_planner import StartPlanner
 from antidetect.ai.structures import AiRun, AiTask, PlannedStart, RunStatus, StartPlan
@@ -80,7 +82,11 @@ def test_next_start(week_days: list[int], clock_times: list[time], days: int, cl
     (NOON, 30, (time(22), time(6)), EVERY_DAY, datetime(2027, 3, 9, 22)),
     (datetime(2027, 3, 9, 23, 50), 30, (time(22), time(6)), EVERY_DAY, datetime(2027, 3, 10, 0, 20)),
     (datetime(2027, 3, 9, 5, 50), 30, (time(22), time(6)), EVERY_DAY, datetime(2027, 3, 9, 22)),
-    (datetime(2027, 3, 9, 23, 50), 30, (time(22), time(6)), [1, 3], datetime(2027, 3, 11)),
+    # Отмечен вторник: ночь со вторника идёт до утра среды, а ночь с понедельника не его.
+    (datetime(2027, 3, 9, 23, 50), 30, (time(22), time(6)), [1, 3], datetime(2027, 3, 10, 0, 20)),
+    (datetime(2027, 3, 10, 5, 50), 30, (time(22), time(6)), [1, 3], datetime(2027, 3, 11, 22)),
+    (datetime(2027, 3, 9, 2), 30, (time(22), time(6)), [1, 3], datetime(2027, 3, 9, 22)),
+    (datetime(2027, 3, 8, 5), 30, (time(22), time(6)), [6], datetime(2027, 3, 8, 5, 30)),
 ])
 def test_next_start_after_interval(
     after: datetime,
@@ -183,6 +189,40 @@ async def test_plan_changed_in_other_app(service: AiService):
     await planner.start_due()
     assert service.started == []
     assert not AiService(service.manager).task_by_id[task.task_id].plan.week_days
+
+
+async def test_text_changed_in_other_app(service: AiService):
+    """В другом приложении задаче дали новый текст, а запускает её это: новый текст и идёт в дело, и остаётся на диске."""
+    task = save_task(service, minutes_ago=1)
+    other = AiService(ProfileManager(service.manager.store.data_path))
+    other.save_form(other.task_by_id[task.task_id].model_copy(update={'prompt': 'Open new.example'}))
+    await StartPlanner(service).start_due()
+    assert service.started == [task.task_id]
+    assert service.task_by_id[task.task_id].prompt == 'Open new.example'
+    assert AiService(service.manager).task_by_id[task.task_id].prompt == 'Open new.example'
+
+
+async def test_task_deleted_in_other_app(service: AiService):
+    """Задачу удалили в другом приложении: по старому расписанию она не запускается и на диск не возвращается."""
+    task = save_task(service, minutes_ago=1)
+    other = AiService(ProfileManager(service.manager.store.data_path))
+    await other.delete_task(task.task_id)
+    await StartPlanner(service).start_due()
+    assert service.started == []
+    assert not AiService(service.manager).task_by_id
+
+
+@pytest.mark.parametrize('is_locked', [True, False])
+async def test_task_file_locked_for_moment(service: AiService, monkeypatch: pytest.MonkeyPatch, is_locked: bool):
+    """Файл задачи держит антивирус или он битый: это не удаление, задача запускается, и расписание живёт дальше."""
+    task = save_task(service, minutes_ago=1)
+    if is_locked:
+        monkeypatch.setattr(Path, 'read_bytes', Mock(side_effect=PermissionError(13, 'Permission denied')))
+    else:
+        (service.manager.store.data_path / AI_DIR / task.task_id / TASK_FILE).write_text('{')
+    await StartPlanner(service).start_due()
+    assert service.started == [task.task_id]
+    assert task.planned.next_at > utc_now()
 
 
 async def test_task_missed_by_hours_waits(service: AiService):

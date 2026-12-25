@@ -10,11 +10,13 @@ from antidetect.ai.service import AiService
 from antidetect.ai.start_planner import StartPlanner
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import LOGS_DIR, OLD_GUI_LOGS, UPDATE_LOG_FILE
-from antidetect.gui.autosave import Autosave
+from antidetect.gui.autosave import Autosave, TypedSaves
 from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     LOG_LINES_LIMIT,
+    SILENT_FAILURES,
 )
+from antidetect.gui.formatter import Formatter
 from antidetect.install import Installation
 from antidetect.manager import ProfileEvent, ProfileManager, RuntimeState
 from antidetect.proxy_family import ProxyFamilies
@@ -64,6 +66,7 @@ class GuiState:
         self.draft_by_run: dict[str, str] = {}
         self.autosaves: list[Autosave] = []
         self.task_saves: list[Callable[[], None]] = []
+        self.typed_saves: TypedSaves = TypedSaves()
         self.installation: Installation = Installation()
         self.latest_version: str | None = None
         self.updated_to: str | None = None
@@ -76,6 +79,7 @@ class GuiState:
         self.abs_update_version: str | None = None
         self.is_abs_installing: bool = False
         self.download_by_browser: dict[BrowserKind, asyncio.Task[None]] = {}
+        self.download_error_by_browser: dict[BrowserKind, str] = {}
         manager.subscribe(self.on_profile_event)
         logger.add(
             self.write_log,
@@ -112,6 +116,10 @@ class GuiState:
         self.abs_release = release
         self.abs_checked_at = time.time()
         self.abs_update_version = None
+        # 'abs_path' can lead to an older build in the folder of ABS: an update deletes such.
+        if self.manager.store.settings.abs_path:
+            return
+
         if not release or not self.abs_installation.find_newest_build():
             return
 
@@ -235,14 +243,20 @@ class GuiState:
 
     async def _download_browser(self, browser: BrowserKind):
         """
-        Download a browser and redraw every tab before and after.
+        Download a browser, redraw every tab before and after and keep why it did not work.
         """
+        self.download_error_by_browser.pop(browser, None)
         self.mark_changed()
         try:
             if browser is BrowserKind.ABS:
                 await self.install_latest_abs()
             else:
                 await self.manager.install_chromium()
+
+        except DOWNLOAD_ERRORS as error:
+            reason: str = Formatter.save_error(error)
+            self.download_error_by_browser[browser] = f'{reason}. Try again.'
+            raise
 
         finally:
             self.download_by_browser.pop(browser, None)
@@ -258,6 +272,13 @@ class GuiState:
         download: asyncio.Task[None] | None = self.download_by_browser.get(
             browser,
         )
+        if download and download.cancelling():
+            # Trap: a stopped 'asyncio.to_thread()' unpacks ABS to its end, and then the browser is
+            # there.
+            await asyncio.wait([download])
+            await self.ensure_browser(browser)
+            return
+
         if not download:
             download = asyncio.create_task(self._download_browser(browser))
             self.download_by_browser[browser] = download
@@ -358,6 +379,25 @@ class GuiState:
             for profile_id in self.manager.store.profile_by_id
         )
 
+    def list_dead_proxies(self) -> list[str]:
+        """
+        Return the silent proxies of open profiles, without those that refused the login.
+        """
+        used_ids: set[str | None] = {
+            profile.proxy_id
+            for profile_id, profile in self.manager.store.profile_by_id.items()
+            if self.manager.is_running(profile_id)
+        }
+
+        return [
+            proxy_id
+            for proxy_id, entry in self.manager.store.proxy_by_id.items()
+            if proxy_id in used_ids
+            and entry.check
+            and not entry.check.is_ok
+            and entry.check.failure in SILENT_FAILURES
+        ]
+
     def find_problem(self, profile_id: str) -> str:
         """
         Return why the last start of a profile failed, empty when it did not.
@@ -408,7 +448,7 @@ class GuiState:
         Save the last edits of a form whose tab was closed and forget it.
         """
         if autosave in self.autosaves:
-            autosave.flush()
+            autosave.finish()
             self.autosaves.remove(autosave)
 
     @staticmethod
@@ -433,8 +473,9 @@ class GuiState:
         """
         Save the last edits of every open form before the app quits.
         """
+        self.typed_saves.flush()
         for autosave in list(self.autosaves):
-            autosave.flush()
+            autosave.finish()
         for save_task in self.task_saves:
             self._save_task(save_task)
 

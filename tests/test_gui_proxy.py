@@ -188,6 +188,34 @@ async def test_close_with_typed_proxy(
     assert bool(state.manager.store.get_profile(profile.profile_id).proxy_id) is has_proxy
 
 
+async def test_field_takes_rotation_link(state: GuiState, editor: ProfileEditor):
+    """В поле профиля вставлена строка продавца со ссылкой смены IP: прокси сохранён вместе с ней, как на странице Proxies."""
+    profile = add_profiles(state=state, proxy_ids=[None])[0]
+    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+        await user.open('/')
+        editor.proxy_field.paste_input.set_value(f'{PROXY_TEXT} https://modem.example/change?key=1')
+        editor._close()
+    store = state.manager.store
+    entry = store.get_proxy(store.get_profile(profile.profile_id).proxy_id)
+    assert entry.rotate_url == 'https://modem.example/change?key=1'
+
+
+@pytest.mark.parametrize(('text', 'reason'), [
+    ('bob:secret@203.0.113.7:80 bob:secret@203.0.113.8:80', 'These are several proxies.'),
+    ('socks4://203.0.113.7:1080', 'Unsupported proxy type socks4'),
+    ('203.0.113.7:99999', 'The port of a proxy is a number'),
+    ('nonsense', 'This is not a proxy address.'),
+])
+async def test_field_says_what_is_wrong(state: GuiState, editor: ProfileEditor, text: str, reason: str):
+    """Две строки в поле для одного прокси, чужой тип, неверный порт: под полем своя причина, ничего не сохранено."""
+    async with user_simulation(lambda: editor.show(None)) as user:
+        await user.open('/')
+        editor.proxy_field.paste_input.set_value(text)
+        assert not editor.proxy_field.take_typed()
+        assert editor.proxy_field.paste_input.error.startswith(reason)
+    assert not state.manager.store.proxy_by_id
+
+
 async def test_blur_keeps_half_typed_tag(state: GuiState, editor: ProfileEditor):
     """Запоздалый blur соседнего поля сохраняет форму, но недописанный тег не трогает."""
     profile = add_profiles(state=state, proxy_ids=[None])[0]
@@ -200,6 +228,42 @@ async def test_blur_keeps_half_typed_tag(state: GuiState, editor: ProfileEditor)
         assert (saved.notes, saved.tags) == ('typed', [])
         editor._save_all()
     assert state.manager.store.get_profile(profile.profile_id).tags == ['wa']
+
+
+@pytest.mark.parametrize('is_app_closed', [True, False])
+async def test_typed_texts_survive_quit(state: GuiState, editor: ProfileEditor, is_app_closed: bool):
+    """Тег и прокси набраны без Enter, и тут закрыли приложение или вкладку: они сохранены."""
+    profile = add_profiles(state=state, proxy_ids=[None])[0]
+    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+        await user.open('/')
+        editor.tags_field.typed_text = 'warm'
+        editor.proxy_field.paste_input.set_value(PROXY_TEXT)
+        if is_app_closed:
+            state.save_forms()
+        else:
+            user.client.delete()
+    saved = state.manager.store.get_profile(profile.profile_id)
+    assert (saved.tags, bool(saved.proxy_id)) == (['warm'], True)
+
+
+@pytest.mark.parametrize(
+    ('text', 'saved_url'),
+    [
+        ('socks5://203.0.113.9:1080', 'socks5://203.0.113.9:1080'),
+        ('socks5://203.0.113', PROXY_TEXT),
+    ],
+)
+async def test_typed_address_survives_quit(state: GuiState, text: str, saved_url: str):
+    """Приложение закрыли при открытом окне прокси: тег и целый адрес сохранены, недописанный адрес не тронул прежний."""
+    proxy_id = add_proxy(state, PROXY_TEXT)
+    dialog = ProxyEditDialog(state)
+    async with user_simulation(lambda: dialog.show(proxy_id)) as user:
+        await user.open('/')
+        dialog.tags_field.typed_text = 'mobile'
+        dialog.form.text = text
+        state.save_forms()
+    entry = state.manager.store.get_proxy(proxy_id)
+    assert (entry.tags, entry.url) == (['mobile'], state.manager.store.parser.parse(saved_url).url)
 
 
 async def test_one_undo_after_new_fingerprint(state: GuiState, editor: ProfileEditor):

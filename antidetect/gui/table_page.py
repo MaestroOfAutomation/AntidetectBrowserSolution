@@ -5,7 +5,7 @@ from nicegui import ui
 from nicegui.events import ValueChangeEventArguments
 
 from antidetect.gui.constants import REFRESH_INTERVAL_S
-from antidetect.gui.slots import TABLE_PAGE_SIZE, TABLE_PROPS
+from antidetect.gui.slots import SELECTION_SLOT, TABLE_PAGE_SIZE, TABLE_PROPS
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, Segments
 from antidetect.store import Store
@@ -30,6 +30,7 @@ class TablePage:
         self.header: ui.element | None = None
         self.bulk_bar: ui.element | None = None
         self.count_label: ui.label | None = None
+        self.all_button: ui.button | None = None
         self.no_match_label: ui.label | None = None
 
     def list_selected_ids(self) -> list[str]:
@@ -60,8 +61,23 @@ class TablePage:
         """
         selected_count: int = len(self.table.selected)
         self.count_label.set_text(f'{selected_count} selected')
+        row_count: int = len(self.table.rows)
+        self.all_button.set_text(f'Select all {row_count}')
+        self.all_button.set_visibility(
+            TABLE_PAGE_SIZE < row_count > selected_count,
+        )
         self.bulk_bar.set_visibility(bool(selected_count))
         self.header.set_visibility(not selected_count)
+
+    def select_all(self):
+        """
+        Select the shown rows of every page, the checkbox of the header selects one page.
+        """
+        self.table.selected = [
+            {self.row_key: row[self.row_key]}
+            for row in self.table.rows
+        ]
+        self.show_bulk_bar()
 
     def clear_selection(self):
         """
@@ -170,6 +186,8 @@ class TablePage:
         """
         with ui.element('div').classes('page-header bulk') as self.bulk_bar:
             self.count_label = ui.label().classes('section-title mr-2')
+            self.all_button = Buttons.link('Select all', on_click=self.select_all)
+            self.all_button.classes('mr-2')
             for title, handler in actions:
                 Buttons.quiet(title, on_click=handler)
             more_place: ui.element = ui.element('div')
@@ -191,6 +209,7 @@ class TablePage:
             on_select=self.show_bulk_bar,
         )
         self.table.props(TABLE_PROPS).classes('ledger')
+        self.table.add_slot('body-selection', SELECTION_SLOT)
         for column_name, template in slot_by_column.items():
             self.table.add_slot(f'body-cell-{column_name}', template)
         with self.table.add_slot('no-data'), ui.element('div').classes('empty'):

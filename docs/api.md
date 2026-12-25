@@ -128,6 +128,8 @@ curl -X PUT 127.0.0.1:8188/api/profiles/shop-1 -H 'content-type: application/jso
   -d '{"tags": ["shop"]}'
 ```
 
+`cmd.exe` of Windows takes no single quotes: write `-d "{\"tags\": [\"shop\"]}"` there.
+
 ### Make a profile or find it
 
 ```python
@@ -139,7 +141,8 @@ print(profile['profile_id'], profile['status'])  # 3f9a1c2e stopped
 ```
 
 `PUT` makes the profile, or gives the old one these [fields](#profile-fields) and keeps the others. A
-script can send it on each run. `POST /api/profiles` only makes: a name that is taken is an error.
+script can send it on each run. Without a body it makes a profile with the settings of the app, and
+leaves an old one as it is. `POST /api/profiles` only makes: a name that is taken is an error.
 
 An open browser takes a change when it starts again. `needs_restart` in the answer tells about that:
 
@@ -472,6 +475,8 @@ for run in runs:
 - `POST /api/runs/{run_id}/continue` with `{"text": "Now open the last order"}` gives an ended run its next words.
   Start it with `"after_run": "keep"`, and the browser stays open between the two.
 - `GET /api/runs/{run_id}/values` gives what the run has typed, with the passwords that the app has made.
+- `made_up` of a run lists what the AI has typed into forms by itself, such as `{"field": "Size", "text": "M"}`.
+  `maybe_given` is true for a text that can be a translation or a date of the prompt.
 - An answer to a question about money spends the money: a phone number for several profiles, a run that costs more than
   **Ask me after** in Settings. Let a person decide.
 - `parallel` is how many work at once, for all starts together. `headless` starts them
@@ -749,7 +754,8 @@ address. More about it: [access](#access).
 
 ## Endpoints
 
-`{reference}` is the `profile_id` or the name of a profile.
+`{reference}` is the `profile_id` or the name of a profile. The parameters after `?` of a `POST`
+without a body of its own can come as JSON too: `{"headless": true}`.
 
 | Method and path | Does |
 |---|---|

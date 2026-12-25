@@ -1,5 +1,6 @@
 from collections import Counter
 
+from antidetect.ai.constants import ACTIVE_STATUSES
 from antidetect.ai.pause_book import SourcePause
 from antidetect.ai.service import AiService
 from antidetect.ai.structures import AiRun, AiTask, EntryKind, RunStatus
@@ -23,6 +24,15 @@ class RunWords:
     def __init__(self, service: AiService):
         self.service: AiService = service
 
+    @staticmethod
+    def is_working(run: AiRun) -> bool:
+        """
+        Check if a run has no outcome yet, the check of its result belongs to the work.
+        """
+        is_in_check: bool = run.status is RunStatus.DONE and not run.verdict
+
+        return run.status in ACTIVE_STATUSES or is_in_check
+
     def generate_wait(self, run: AiRun) -> str:
         """
         Generate what a run waits for: 'Waits for OpenRouter', empty for one that works.
@@ -38,6 +48,9 @@ class RunWords:
             return ''
 
         blocking_run: AiRun | None = self.service.find_blocking_run(run)
+        if not blocking_run and self.service.queue.needs_answers():
+            return 'Waits until you answer other runs'
+
         if not blocking_run:
             return 'Waits for its turn'
 

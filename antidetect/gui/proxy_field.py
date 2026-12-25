@@ -35,7 +35,7 @@ from antidetect.gui.widgets import (
     TagsField,
     Toast,
 )
-from antidetect.proxy import ProxyFormatError
+from antidetect.proxy import ProxyFormatError, ProxyListError, ProxyPartError
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import (
     StickySessionError,
@@ -43,7 +43,13 @@ from antidetect.sticky import (
     StickyTemplateError,
 )
 from antidetect.store import ProxyNotFoundError, Store
-from antidetect.structures import Profile, Proxy, ProxyCheck, ProxyEntry
+from antidetect.structures import (
+    PastedProxy,
+    Profile,
+    Proxy,
+    ProxyCheck,
+    ProxyEntry,
+)
 
 
 class ProxyActions:
@@ -211,6 +217,7 @@ class ProxyEditDialog:
             write=self._write,
             load=self._load,
             typed_fields=TYPED_PROXY_FIELDS,
+            take_typed=self._take_typed,
         )
         self.save_status: SaveStatus = SaveStatus(self.autosave)
 
@@ -284,7 +291,7 @@ class ProxyEditDialog:
             self.state.families.keep_one_ip(self.proxy_id)
         self.state.mark_changed()
         if 'url' in changes:
-            ui.timer(0.0, self.state_line.check, once=True)
+            background_tasks.create(self.state_line.check())
 
         return {name: getattr(entry, name) for name in changes}
 
@@ -357,6 +364,13 @@ class ProxyEditDialog:
         self.address = self.form.text or ''
         self._save()
 
+    def _take_typed(self):
+        """
+        Take the tag and the address that wait for Enter.
+        """
+        self.tags_field.take_typed()
+        self.address = self.form.text or ''
+
     def _save_if_due(self):
         """
         Save the form when a change is due, close when the proxy was deleted.
@@ -376,9 +390,6 @@ class ProxyEditDialog:
             return
 
         self.timer.cancel()
-        self.tags_field.take_typed()
-        if self.proxy_id in self.store.proxy_by_id:
-            self._accept_address()
         self.state.forget_form(self.autosave)
         if self.on_changed:
             self.on_changed()
@@ -660,14 +671,22 @@ class ProxyField:
             return True
 
         try:
-            proxy: Proxy = self.store.parser.parse(self.typed_text)
+            pasted: PastedProxy = self.store.parser.parse_line(self.typed_text)
+
+        except ProxyListError:
+            self.paste_input.error = PROXY_LIST_ERROR
+            return False
+
+        except ProxyPartError as error:
+            self.paste_input.error = f'{error}.'
+            return False
 
         except ProxyFormatError:
             self.paste_input.error = PROXY_FORMAT_ERROR
             return False
 
         known_ids: set[str] = set(self.store.proxy_by_id)
-        entry: ProxyEntry = self.store.add_proxies(proxies=[proxy], tags=[])[0]
+        entry: ProxyEntry = self.store.add_pasted(pasted=[pasted], tags=[])[0]
         self.paste_input.error = None
         self.paste_input.set_value('')
         self.form.proxy_id = entry.proxy_id

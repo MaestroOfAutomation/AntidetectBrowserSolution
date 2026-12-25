@@ -60,6 +60,7 @@ class RunQueue:
         self.slots: list[RunSlot] = []
         self.given_count: int = 0
         self.last_given_by_batch: dict[str, int] = {}
+        self.max_open_count: int = 20
 
     def join(self, run: AiRun, limit: int, is_continued: bool) -> RunSlot:
         """
@@ -95,6 +96,30 @@ class RunQueue:
 
         return None
 
+    def needs_answers(self) -> bool:
+        """
+        Check if new runs have free places and wait only for the answers of a person.
+        """
+        limit: int = max(
+            (
+                slot.limit
+                for slot in self.slots
+                if slot.is_waiting or slot.is_held
+            ),
+            default=0,
+        )
+        held_count: int = sum(slot.is_held for slot in self.slots)
+        # A Chrome that waits for an answer takes about 0.7 GB of memory.
+        asking_count: int = sum(
+            slot.has_begun and not slot.is_held and bool(slot.run.browser)
+            for slot in self.slots
+        )
+
+        return held_count < limit and held_count + asking_count >= max(
+            self.max_open_count,
+            limit,
+        )
+
     def _find_next(self) -> RunSlot | None:
         """
         Return the run that gets a free place, one that has begun goes first.
@@ -109,6 +134,7 @@ class RunQueue:
         if len(working) >= max(limits, default=0):
             return None
 
+        can_begin: bool = not self.needs_answers()
         count_by_batch: Counter[str] = Counter(
             slot.run.batch_id
             for slot in working
@@ -122,7 +148,10 @@ class RunQueue:
             slot
             for slot in waiting
             if count_by_batch[slot.run.batch_id] < slot.limit
-            and (slot.has_begun or slot.run.profile_id not in used_ids)
+            and (
+                slot.has_begun
+                or (can_begin and slot.run.profile_id not in used_ids)
+            )
         ]
 
         return min(

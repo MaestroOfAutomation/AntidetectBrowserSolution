@@ -22,7 +22,11 @@ from antidetect.gui.api_structures import (
     ProfileSummary,
     ProxySummary,
 )
-from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
+from antidetect.manager import (
+    ProfileAlreadyRunningError,
+    ProfileManager,
+    ProfileStartCancelledError,
+)
 from antidetect.sticky import ExitUnavailableError
 from antidetect.store import ProxyNotFoundError
 from antidetect.structures import (
@@ -465,6 +469,59 @@ def test_body_without_json_header_explained(client):
     assert 'Content-Type: application/json' in answer.json()['detail'][0]['msg']
 
 
+@pytest.mark.parametrize(('method', 'path', 'content', 'text'), [
+    ('PUT', 'profiles/shop-1', "'{tags:", 'This is not JSON: Expecting value'),
+    ('PUT', 'profiles/shop-1', '["shop"]', 'Send a JSON object with the header Content-Type: application/json'),
+    ('PUT', 'profiles/shop-1', '{"window": "1440x900"}', 'Input should be a JSON object'),
+    ('POST', 'proxies', '', 'Send a JSON object with the header Content-Type: application/json'),
+    ('POST', 'runs', '{}', 'Send prompt with what to do, or task with the name of one'),
+])
+def test_wrong_body_explained(client, method: str, path: str, content: str, text: str):
+    """cmd.exe не знает одинарных кавычек, и curl шлёт обрывок JSON. Совет про заголовок только всему телу."""
+    answer = client.request(method, f'/api/{path}', content=content, headers={'Content-Type': 'application/json'})
+    assert answer.status_code == 422
+    assert answer.json()['detail'][0]['msg'].startswith(text)
+
+
+def test_put_makes_profile_without_body(client):
+    """curl -X PUT без тела создаёт профиль с настройками по умолчанию, второй такой же запрос его не меняет."""
+    created, repeated = (client.put('/api/profiles/shop-1') for _ in range(2))
+    assert (created.status_code, repeated.status_code) == (201, 200)
+    assert repeated.json() == created.json()
+
+
+@pytest.mark.parametrize(('address', 'body', 'headless'), [
+    ('start', {'headless': True}, True),
+    ('start', {'headless': 'virtual', 'other': [1]}, 'virtual'),
+    ('start?headless=false', {'headless': True}, False),
+    ('start', {'headless': None}, False),
+    ('start', ['headless'], False),
+])
+def test_start_takes_parameters_of_body(client, manager, monkeypatch, address: str, body: object, headless: object):
+    """{"headless": true} в теле пропадал молча, и браузер открывался с окном. Адрес главнее тела."""
+    start = AsyncMock(side_effect=ProfileStartCancelledError('stopped'))
+    monkeypatch.setattr(manager, 'start', start)
+    client.put('/api/profiles/shop-1')
+    client.post(f'/api/profiles/shop-1/{address}', json=body)
+    assert start.await_args.kwargs['headless'] == headless
+
+
+@pytest.mark.parametrize('content', [b'', b'{', b'\xff', b'[' * 200_000])
+def test_odd_body_of_path_without_one_ignored(client, content: bytes):
+    """Путь, который тела не ждёт, не падает на любом: ни на обрывке, ни на скобках без конца."""
+    client.put('/api/profiles/shop-1')
+    assert client.post('/api/profiles/shop-1/stop', content=content).status_code == 200
+
+
+def test_lists_saved_as_window_saves_them(client):
+    """Пробелы вокруг меток и адресов, пустые строки и повторы не сохраняются: по ' shop' ничего не найти."""
+    given = {'tags': [' shop', 'shop', ''], 'start_urls': ['https://a.example ', '  ']}
+    shown = client.put('/api/profiles/shop-1', json=given).json()
+    added = client.post('/api/proxies', json={'proxies': ['203.0.113.10:1080'], 'tags': ['de ', '']}).json()
+    assert (shown['tags'], shown['settings']['start_urls']) == (['shop'], ['https://a.example'])
+    assert added['proxies'][0]['tags'] == ['de']
+
+
 @pytest.mark.parametrize('proxy', ['bob:s3cret', 'socks5://bob:s3cret@', 'socks5://bob:***@203.0.113.10:1080'])
 def test_bad_proxy_hides_password(client, manager, proxy: str):
     """Негодный прокси и скрытый пароль из ответа API: 400 без самого адреса, ничего не создано."""
@@ -870,6 +927,25 @@ def test_wait_answers(client, query: str, status: int):
             'detail': 'shop-1 is stopped after 0.05 seconds, not running or starting',
             'code': 'wait_timeout',
         }
+
+
+def test_wait_for_deleted_profile(client, manager, monkeypatch):
+    """Профиль удалили, пока его ждали: 404, а не «shop-1 is stopped»."""
+    client.put('/api/profiles/shop-1')
+    profile = manager.store.get_profile('shop-1')
+    monkeypatch.setattr(manager, 'wait_status', AsyncMock(
+        side_effect=lambda **_: manager.store.delete_profile(profile.profile_id),
+    ))
+    answer = client.get('/api/profiles/shop-1/wait?status=running')
+    assert (answer.status_code, answer.json()['code']) == (404, 'profile_not_found')
+
+
+def test_taken_name_says_what_to_do(client):
+    """Второй POST с тем же именем: ответ называет путь, который меняет сохранённый профиль."""
+    client.put('/api/profiles/shop-1')
+    answer = client.post('/api/profiles', json={'name': 'shop-1'})
+    assert (answer.status_code, answer.json()['code']) == (400, 'name_taken')
+    assert 'PUT /api/profiles/<name>' in answer.json()['detail']
 
 
 def test_guide_has_address_of_app(manager, tmp_path: Path):

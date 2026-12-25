@@ -136,6 +136,21 @@ async def test_paste_says_how_many_ips(state: GuiState, page: ProxiesPage):
     ]
 
 
+async def test_bad_lines_are_explained(page: ProxiesPage):
+    """Под списком видно номер каждой негодной строки, и у чужого типа и порта сказано, что не так."""
+    paste = ProxyPaste(page)
+    async with user_simulation(paste.render) as user:
+        await user.open('/')
+        paste.area.set_value('203.0.113.7:8080\n\nsocks4://203.0.113.8:1080\nhello\nhello\n203.0.113.9:0')
+        assert paste.add_button.text == 'Add 1 proxy'
+        assert paste.bad_label.text.splitlines() == [
+            'Line 3 is not a proxy: socks4://203.0.113.8:1080. Unsupported proxy type socks4: use http or socks5.',
+            'Line 4 is not a proxy: hello',
+            'Line 5 is not a proxy: hello',
+            '1 more line is not a proxy.',
+        ]
+
+
 async def test_repeated_line_is_one_proxy(state: GuiState, page: ProxiesPage, monkeypatch: pytest.MonkeyPatch):
     """Одна строка дважды — один прокси: и в кнопке, и в проверке после добавления."""
     checked_ids: list[str] = []
@@ -152,6 +167,30 @@ async def test_repeated_line_is_one_proxy(state: GuiState, page: ProxiesPage, mo
         assert (paste.add_button.text, paste.exits_label.text) == ('Add 1 proxy', '')
         await paste._add()
     assert checked_ids == list(state.manager.store.proxy_by_id)
+
+
+@pytest.mark.parametrize(('hosts', 'text'), [
+    (['203.0.113.8'], 'This proxy is saved already.'),
+    (['203.0.113.8', '203.0.113.9'], 'All 2 proxies are saved already.'),
+    (['203.0.113.8', '203.0.113.9', '203.0.113.10'], 'Added 1 new, 2 saved already.'),
+    (['203.0.113.10'], None),
+])
+async def test_paste_says_what_is_saved_already(
+    state: GuiState, page: ProxiesPage, monkeypatch: pytest.MonkeyPatch, hosts: list[str], text: str | None,
+):
+    """Список вставлен второй раз: окно закрывалось молча, и человек не знал, почему прокси не прибавилось."""
+    texts: list[str] = []
+    monkeypatch.setattr(Toast, 'show', texts.append)
+    for host in ('203.0.113.8', '203.0.113.9'):
+        add_proxy(state, f'{host}:8080:bob:secret')
+    paste = ProxyPaste(page)
+    with page.table:
+        page.open_add_dialog()
+        paste.render()
+        paste.form.check_after_add = False
+        paste.area.set_value('\n'.join(f'{host}:8080:bob:secret' for host in hosts))
+        await paste._add()
+    assert texts == ([text] if text else [])
 
 
 @pytest.mark.parametrize(

@@ -10,6 +10,7 @@ from PIL import Image
 
 from antidetect.ai.actions import ActionError
 from antidetect.ai.constants import (
+    EDITOR_TEXT_JS,
     FIELD_NOTE_JS,
     FIELD_TRAITS_JS,
     ROW_CODE_JS,
@@ -62,7 +63,10 @@ class FormTab:
 
     def locator(self, selector: str) -> SimpleNamespace:
         """Поле по его метке в снимке."""
-        async def evaluate(script: str, timeout: float) -> str:
+        async def evaluate(script: str, forms: dict | None = None, timeout: float = 0.0) -> str | None:
+            if script == EDITOR_TEXT_JS:
+                return None
+
             if script != FIELD_NOTE_JS:
                 return 'text'
 
@@ -73,7 +77,10 @@ class FormTab:
 
             return NOTE_BY_REF[ref]
 
-        return SimpleNamespace(evaluate=evaluate)
+        return SimpleNamespace(
+            evaluate=evaluate,
+            evaluate_all=lambda script: asyncio.sleep(0, result=[]),
+        )
 
     async def send(self, method: str, params: dict | None = None) -> dict:
         """Размер окна, его снимок и заголовок вкладки."""

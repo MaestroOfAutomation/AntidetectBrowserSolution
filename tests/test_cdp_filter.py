@@ -328,6 +328,38 @@ def test_events_of_client_renamed(chrome: FakeChrome, event_name: str, quote: st
     assert call == {'functionDeclaration': renamed, 'objectId': '1.5.1', 'arguments': [{'value': renamed}, {'value': 1}]}
 
 
+@pytest.mark.parametrize(('failures', 'asked', 'answer'), [
+    (0, 1, {'result': {'data': 'iVBO'}}),
+    (2, 3, {'result': {'data': 'iVBO'}}),
+    (9, 5, {'error': {'code': -32000, 'message': 'Unable to capture screenshot'}}),
+])
+def test_screenshot_of_new_tab_asked_again(chrome: FakeChrome, failures: int, asked: int, answer: dict[str, Any]):
+    """
+    Puppeteer снимал только что открытую вкладку, и раз из четырёх Chrome отвечал «Unable to capture screenshot»:
+    страница ещё не нарисована.
+    """
+    answers = [{'error': {'code': -32000, 'message': 'Unable to capture screenshot'}}] * failures
+    answers += [{'result': {'data': 'iVBO'}}]
+    params = {'format': 'png'}
+    command = {'id': 7, 'method': 'Page.captureScreenshot', 'params': params, 'sessionId': SESSION}
+    chrome.filter.receive_from_client(json.dumps(command))
+    for index in range(asked):
+        sent = chrome.browser[-1]
+        chrome.filter.receive_from_browser(json.dumps(answers[index] | {'id': sent['id'], 'sessionId': SESSION}))
+    assert chrome.list_sent('Page.captureScreenshot') == [params] * asked
+    assert chrome.client[-1] == answer | {'id': 7, 'sessionId': SESSION}
+    assert sum('id' in message for message in chrome.client) == 1
+
+
+def test_covered_click_of_client_comes_in_order(chrome: FakeChrome):
+    """Обычный Playwright через порт останавливает нажатие, под которое выехала шторка: mousedown страница слышит и тут."""
+    source = (Path(compute_driver_executable()[1]).parent / BUNDLE).read_text(encoding='utf-8').replace('\\n', '\n')
+    chrome.send('Runtime.evaluate', {'expression': source, 'contextId': 5})
+    sent = chrome.list_sent('Runtime.evaluate')[0]['expression']
+    assert sent.count('if (event.type !== "pointerdown") event.preventDefault();') == 1
+    assert 'event.preventDefault();\n        event.stopPropagation();' not in sent
+
+
 def test_client_sends_no_named_event(chrome: FakeChrome):
     """Канарейка: скрипты установленного patchright уходят в страницу без событий с именем Playwright."""
     source = (Path(compute_driver_executable()[1]).parent / BUNDLE).read_text(encoding='utf-8')
@@ -576,7 +608,7 @@ def test_icon_of_site_is_loaded(chrome: FakeChrome, url: str, reason: str, metho
 
 
 @pytest.mark.parametrize('command', [
-    {'id': 1, 'method': 'Page.captureScreenshot', 'params': {'format': 'png'}, 'sessionId': SESSION},
+    {'id': 1, 'method': 'Page.printToPDF', 'params': {'format': 'png'}, 'sessionId': SESSION},
     {'id': 2, 'method': 'Browser.getVersion'},
     {'id': 3, 'method': 'Runtime.addBinding', 'params': {}, 'sessionId': SESSION},
     {'id': 4, 'method': 'Runtime.enable', 'params': {}, 'sessionId': 'closed'},

@@ -12,11 +12,17 @@ from patchright.async_api import Page
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
-from antidetect.ai.actions import ACTION_ERRORS, ActionError, ActionRunner
+from antidetect.ai.actions import (
+    ACTION_ERRORS,
+    ActionError,
+    ActionRunner,
+    describe_error,
+)
 from antidetect.ai.constants import (
     AGENT_PROMPT,
     ASK_NUMBER_PROMPT,
     ASKED_NAMES_TEXT,
+    ERROR_PAGE_URL,
     EXIT_ANSWERS,
     FIGURE_PATTERN,
     FOUND_EXAMPLE,
@@ -102,6 +108,7 @@ class Agent:
         run_folder: Path,
         slot: RunSlot,
         check_exit: Callable[[], Awaitable[None]],
+        wait_proxy: Callable[[], Awaitable[None]],
         on_change: Callable[[], None],
     ):
         self.run: AiRun = run
@@ -120,6 +127,8 @@ class Agent:
         )
         # A run that goes on has given the site a login of its own before.
         self.actions.origin.typed_texts.update(run.result_by_name.values())
+        self.actions.made_up.restore(run.made_up_values)
+        self.actions.made_up.find_shown_text = self._find_shown_text
         self.path: PathBook = PathBook(
             path=task.path,
             prompt=run.entries[0].text,
@@ -142,6 +151,7 @@ class Agent:
         self.run_folder: Path = run_folder
         self.slot: RunSlot = slot
         self.check_exit: Callable[[], Awaitable[None]] = check_exit
+        self.wait_proxy: Callable[[], Awaitable[None]] = wait_proxy
         self.last_seen: str = ''
         self.last_picture_name: str | None = None
         self.last_view: PageView | None = None
@@ -237,6 +247,19 @@ class Agent:
         """
         return f'{self._list_orders()}\n{self.rules}'
 
+    def _find_shown_text(self) -> str:
+        """
+        Return the notes and the questions of this run, the person can read them before its end.
+        """
+        questions: list[str] = [
+            f'{entry.text} {" ".join(entry.answers)}'
+            for entry in self.run.entries
+            if entry.kind is EntryKind.QUESTION
+        ]
+        host: str = SiteBook.determine_host(self.last_view.url)
+
+        return '\n'.join((self.notes, self.sites.find_text(host), *questions))
+
     def _generate_prompt(self) -> str:
         """
         Generate the rules for the model, with the values and the rented number of the task.
@@ -296,7 +319,7 @@ class Agent:
             elif entry.kind is EntryKind.RESULT:
                 lines.append(f'You ended: {entry.text}')
             elif entry.kind is EntryKind.NOTE:
-                lines.append(entry.text)
+                lines.append(entry.outcome or entry.text)
 
         return '\n'.join(lines)
 
@@ -466,6 +489,12 @@ class Agent:
                 problem = f'\n\nYour last answer was no valid JSON with actions: {reason}'
 
         words: str = ' '.join(self.book.hide(answer).split())[:300]
+        if '{' in words or not words:
+            # The person reads why the run has ended, '{"actions": [{"do":' tells nothing.
+            raise ModelError(
+                f'{self.model.model} gave {self.max_bad_answers} answers without actions '
+                'that the app can read',
+            )
 
         raise ModelError(f'{self.model.model} gave no actions: {words}')
 
@@ -586,10 +615,12 @@ class Agent:
                     view=view,
                 )
                 if change:
+                    left_count: int = len(turn.actions) - index
+                    ending: str = '' if left_count == 1 else 's'
                     self.add_entry(
                         RunEntry(
                             kind=EntryKind.NOTE,
-                            text=f'{len(turn.actions) - index} planned actions left out: {change}',
+                            text=f'{left_count} planned action{ending} left out: {change}',
                         ),
                     )
                     break
@@ -625,7 +656,7 @@ class Agent:
 
             except ACTION_ERRORS as error:
                 # Page.goto fails with the whole address, '?key=…' of a value too.
-                reason: str = self.book.hide(str(error).splitlines()[0])
+                reason: str = self.book.hide(describe_error(error))
                 entry.outcome = f'did not work: {reason[:600]}'
                 if action.do is ActionKind.ASK:
                     self.run.entries.append(entry)
@@ -974,9 +1005,19 @@ class Agent:
             await self._check_limits()
             await self.check_exit()
             view, picture = await self.reader.read()
+            if self.reader.is_opened_again:
+                self.reader.is_opened_again = False
+                self.add_entry(
+                    RunEntry(
+                        kind=EntryKind.NOTE,
+                        text='The tab has crashed, its page was opened again in a new one',
+                    ),
+                )
             if not self.actions.is_open_address(view.url):
                 raise ActionError(f'{self.book.hide(view.url)} is not open to tasks')
 
+            if view.url == ERROR_PAGE_URL:
+                await self.wait_proxy()
             self.last_view = view
             self.last_picture = picture
             host: str = SiteBook.determine_host(view.url)
@@ -1010,7 +1051,9 @@ class Agent:
             if not self.reader.watch.is_unanswered():
                 same_count = self._count_same(turn=turn, view=view)
             if same_count >= self.max_same_turns:
-                raise ActionError('the model does the same again and again')
+                raise ActionError(
+                    f'The AI did the same {same_count} times and nothing on the page changed',
+                )
 
             good_actions: list[AgentAction] = await self._run_actions(
                 turn=turn,
@@ -1035,8 +1078,16 @@ class Agent:
                 if len(good_actions) < len(recalled.actions):
                     self.path.break_off()
             if same_count >= 3:
-                text: str = f'You did the same {same_count} times and nothing changed: do otherwise'
-                self.add_entry(RunEntry(kind=EntryKind.NOTE, text=text))
+                self.add_entry(
+                    RunEntry(
+                        kind=EntryKind.NOTE,
+                        text=f'The AI did the same {same_count} times and nothing changed',
+                        outcome=(
+                            f'You did the same {same_count} times and nothing changed: '
+                            'do otherwise'
+                        ),
+                    ),
+                )
 
     def _generate_proof(self) -> str:
         """

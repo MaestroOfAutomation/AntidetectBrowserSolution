@@ -26,7 +26,7 @@ from patchright.sync_api import (
     ProxySettings,
     sync_playwright,
 )
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 from antidetect.browser import (
     BrowserUnavailableError,
@@ -78,6 +78,7 @@ from antidetect.structures import (
     LaunchOptions,
     LaunchPlan,
     Profile,
+    ProfileFields,
     Proxy,
     ProxyCheck,
     ProxyEntry,
@@ -141,6 +142,29 @@ class LibraryLaunch:
         new_ip: bool = False,
         extension_names: list[str] | None = None,
     ):
+        if profile and not profile.strip():
+            raise ValueError('profile is a name, not a space')
+
+        if headless not in (True, False, None, 'virtual'):
+            raise ValueError(f"headless is True, False or 'virtual', not {headless!r}")
+
+        if os and fingerprint_platform:
+            raise IdentityArgumentError(
+                'os and fingerprint_platform name one OS: pass one of them',
+            )
+
+        platform: FingerprintPlatform | str | None = os or fingerprint_platform
+        if isinstance(os, list):
+            platform = random.choice(os)
+        fields: ProfileFields = self._parse_fields({
+            'browser': browser,
+            'os': platform,
+            'timezone': timezone,
+            'language': language,
+            'webrtc': webrtc,
+            'start_urls': start_urls,
+            'window': window and dict(zip(('width', 'height'), window, strict=False)),
+        })
         self.profile_reference: str | None = profile
         self.proxy: Proxy | None = None
         if isinstance(proxy, dict):
@@ -148,30 +172,14 @@ class LibraryLaunch:
         else:
             self.proxy = ProxyParser().parse_optional(proxy)
         self.headless: HeadlessMode = VirtualDisplay.determine_mode(headless)
-        self.browser: BrowserKind | None = None
-        if browser:
-            self.browser = BrowserKind(browser)
+        self.browser: BrowserKind | None = fields.browser
         self.timezone: str | None = timezone
-        self.language: str | None = language
-        self.webrtc: WebRtcPolicy | None = None
-        if webrtc:
-            self.webrtc = WebRtcPolicy(webrtc)
-        if os and fingerprint_platform:
-            raise IdentityArgumentError(
-                'os and fingerprint_platform name one OS: pass one of them',
-            )
-
+        self.language: str | None = fields.language or language
+        self.webrtc: WebRtcPolicy | None = fields.webrtc
         self.device: str | None = device
         if isinstance(device, list):
             self.device = random.choice(device)
-        platform: FingerprintPlatform | str | None = fingerprint_platform
-        if isinstance(os, list):
-            platform = random.choice(os)
-        elif os:
-            platform = os
-        self.fingerprint_platform: FingerprintPlatform | None = None
-        if platform:
-            self.fingerprint_platform = FingerprintPlatform(platform)
+        self.fingerprint_platform: FingerprintPlatform | None = fields.os
         if self.device:
             self.fingerprint_platform = self._determine_device_platform()
         self.seed: int | None = seed
@@ -228,6 +236,26 @@ class LibraryLaunch:
         self.target: LaunchTarget | None = None
         self.plan: LaunchPlan | None = None
         self.failed_url_by_page: dict[SyncPage, str] = {}
+
+    @staticmethod
+    def _parse_fields(raw_fields: dict[str, object]) -> ProfileFields:
+        """
+        Parse the arguments that a profile has too, an empty one gives the profile its default back.
+        """
+        try:
+            return ProfileFields.model_validate({
+                field_name: value
+                for field_name, value in raw_fields.items()
+                if value
+            })
+
+        except ValidationError as error:
+            problems: list[str] = []
+            for problem in error.errors():
+                field_name: str = '.'.join(map(str, problem['loc']))
+                text: str = problem['msg'].removeprefix('Value error, ')
+                problems.append(f'{field_name}: {text}')
+            raise ValueError('\n'.join(problems)) from None
 
     def _determine_device_platform(self) -> FingerprintPlatform:
         """
@@ -1111,7 +1139,9 @@ class Antidetect(LibraryLaunch):
         try:
             target = self.loop_thread.run(self.settle_session())
             self.plan = self._prepare_plan(setup=setup, target=target)
-            ChromeProcess(self.plan.user_data_dir).take_over_lock()
+            ChromeProcess(self.plan.user_data_dir).take_over_lock(
+                profile_name=target.profile.name,
+            )
             setup.write_preferences(self.plan)
             setup.write_fingerprint(self.plan)
             setup.forget_windows(self.plan)

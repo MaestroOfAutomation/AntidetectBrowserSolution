@@ -145,6 +145,19 @@ class ResultTable:
 
         return cell_by_column
 
+    def _generate_own_answers(self, run: AiRun) -> str:
+        """
+        Generate the cell of what the AI has made up, with a password only when they are wanted.
+        """
+        answers: list[str] = []
+        for value in run.own_answers:
+            text: str = value.text
+            if self.secret_text and ValueBook.is_secret_name(value.field_name):
+                text = self.secret_text
+            answers.append(f'{value.field_name}: {text}')
+
+        return ', '.join(answers)
+
     def _generate_line(self, run: AiRun) -> dict[str, Cell]:
         """
         Generate the cells of a run by their columns.
@@ -166,6 +179,7 @@ class ResultTable:
             'seconds': round(run.duration_s),
             'last page': run.last_url,
             'files': ', '.join(run.files),
+            'filled in by the ai itself': self._generate_own_answers(run),
         }
         self.title_by_run_column = {name: name for name in outcome | about}
         line: dict[str, Cell] = (

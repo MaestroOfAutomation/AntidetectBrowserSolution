@@ -208,6 +208,30 @@ def fail_check(state: GuiState, profile: Profile):
     )
 
 
+def test_place_stays_while_proxy_is_checked(state: GuiState):
+    """Повторная проверка не прячет город и IP под обрезанным «Chec…», новый прокси говорит «Checking…»."""
+    store = state.manager.store
+    known, new = store.add_proxies(
+        proxies=[store.parser.parse(f'203.0.113.{number}:8080') for number in (9, 10)], tags=[],
+    )
+    geo = GeoInfo(ip='198.51.100.7', country_code='BR', timezone='America/Sao_Paulo', city='São Paulo')
+    known = store.save_proxy_check(known.proxy_id, ProxyCheck(is_ok=True, geo=geo))
+    state.checking_proxy_ids.update({known.proxy_id, new.proxy_id})
+    rows = [RowGenerator(state).generate_proxy_row(entry=entry, profiles=[], children=[]) for entry in (known, new)]
+    assert [(row['checking'], row['location_text']) for row in rows] == [(True, ''), (True, 'Checking…')]
+    assert (rows[0]['city'], rows[0]['ip']) == ('São Paulo', '198.51.100.7')
+
+
+def test_failed_proxy_starts_with_reason(state: GuiState):
+    """На странице Proxies «Failed» уже стоит в столбце Last check: место в строке отдано причине, иначе её обрезает."""
+    store = state.manager.store
+    entry = store.add_proxies(proxies=[store.parser.parse('203.0.113.9:8080:bob:pass')], tags=[])[0]
+    entry = store.save_proxy_check(entry.proxy_id, ProxyCheck(is_ok=False, error='wrong login or password: 407 No'))
+    row = RowGenerator(state).generate_proxy_row(entry=entry, profiles=[], children=[])
+    assert row['location_text'] == 'Wrong login or password: 407 No'
+    assert row['check_text'].startswith('Failed')
+
+
 @pytest.mark.parametrize('ip', ['198.51.100.7', None])
 def test_failed_session_is_problem(state: GuiState, entry: ProxyEntry, ip: str | None):
     """Свой выход профиля не отвечает: это видно в таблице, в Problems и на панели, даже если раньше он работал."""

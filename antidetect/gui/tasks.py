@@ -5,7 +5,6 @@ from time import time
 from nicegui import ui
 from nicegui.events import ValueChangeEventArguments
 
-from antidetect.ai.constants import ACTIVE_STATUSES
 from antidetect.ai.forecast import RunForecast
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import AiRun, AiTask, Verdict
@@ -65,10 +64,7 @@ class TasksPage:
             on_open=self.show_run,
         )
         self.lists: ValueListsView = ValueListsView(state)
-        self.experience: ExperienceView = ExperienceView(
-            service=self.service,
-            store=state.manager.store,
-        )
+        self.experience: ExperienceView = ExperienceView(state)
         self.tabs: Segments = Segments(
             titles=AUTOMATION_TAB_TITLES,
             on_pick=self._show_tab,
@@ -159,6 +155,10 @@ class TasksPage:
             )
 
         except AiUnavailableError as error:
+            if self.form.task is task and self.is_form_open:
+                self.form.show_refusal(str(error))
+                return
+
             # Trap: NiceGUI shows no 'Toast' from a button that is gone once the person has left.
             with self.view_box:
                 Toast.error(str(error))
@@ -187,11 +187,14 @@ class TasksPage:
         if run:
             await self.service.stop(run)
 
-    def _save_notes(self, task_id: str, event: ValueChangeEventArguments):
+    def _save_notes(self, task_id: str, text: str | None):
         """
         Save the notes that the person has changed.
         """
-        self.service.correct_notes(task_id=task_id, text=event.value or '')
+        # Trap: another tab can delete the task before the pause after the last letter ends, then
+        # 'task_by_id' has no such task.
+        if task_id in self.service.task_by_id:
+            self.service.correct_notes(task_id=task_id, text=text or '')
 
     def _add_notes(self, task: AiTask):
         """
@@ -199,12 +202,13 @@ class TasksPage:
         """
         toggle_box: ui.element = ui.element('div')
         with ui.element('div').classes('sheet') as notes_sheet:
-            notes_input: ui.textarea = ui.textarea(
-                value=task.notes,
-                on_change=partial(self._save_notes, task.task_id),
-            )
-            notes_input.props('outlined dense autogrow debounce=700').classes('w-full')
+            notes_input: ui.textarea = ui.textarea(value=task.notes)
+            notes_input.props('outlined dense autogrow').classes('w-full')
             PropertySheet.name_control(notes_input, 'What the AI remembers')
+            self.state.typed_saves.follow(
+                control=notes_input,
+                save=partial(self._save_notes, task.task_id),
+            )
         with toggle_box:
             PropertySheet.add_toggle('What the AI remembers', sheet=notes_sheet)
 
@@ -295,9 +299,12 @@ class TasksPage:
         """
         Ask before a task goes with its history.
         """
+        text: str = 'Its runs, results, screenshots and notes go too. The profiles stay.'
+        if task.plan.week_days:
+            text = f'It does not start by itself any more. {text}'
         ConfirmDialog.show(
             title='Delete this task?',
-            text='Its runs, results, screenshots and notes go too. The profiles stay.',
+            text=text,
             button_title='Delete',
             on_confirm=partial(self._delete, task.task_id),
         )
@@ -334,35 +341,6 @@ class TasksPage:
         if runs:
             await self.service.stop_batch(runs[0])
 
-    async def _delete_run(self):
-        """
-        Delete the shown run and show the others of its start, or the one before it.
-        """
-        run: AiRun | None = self._find_run()
-        if run:
-            await self.service.delete_run(run)
-            self.open_task(run.task_id)
-
-    async def _delete_batch(self, runs: list[AiRun]):
-        """
-        Delete the runs of a start and show the start before it.
-        """
-        for run in runs:
-            await self.service.delete_run(run)
-        self.open_task(runs[0].task_id)
-
-    def _ask_delete_batch(self):
-        """
-        Ask before the runs of the shown start go.
-        """
-        runs: list[AiRun] = self._list_batch()
-        ConfirmDialog.show(
-            title=f'Delete these {len(runs)} runs?',
-            text='Their results and screenshots go too. The task and the profiles stay.',
-            button_title='Delete',
-            on_confirm=partial(self._delete_batch, runs),
-        )
-
     def _list_unsuccessful(self) -> list[AiRun]:
         """
         Return the runs of the shown start that did not succeed.
@@ -370,7 +348,7 @@ class TasksPage:
         return [
             run
             for run in self._list_batch()
-            if run.status not in ACTIVE_STATUSES
+            if not self.words.is_working(run)
             and run.verdict is not Verdict.SUCCESS
         ]
 
@@ -458,7 +436,7 @@ class TasksPage:
             parallel=self.service.task_by_id[self.task_id].parallel,
         )
         self._show_status(text=summary, look='muted')
-        is_active: bool = any(run.status in ACTIVE_STATUSES for run in runs)
+        is_active: bool = any(map(self.words.is_working, runs))
         self.stop_button.set_visibility(is_active)
         unsuccessful_count: int = len(self._list_unsuccessful())
         self.repeat_button.set_visibility(
@@ -481,7 +459,7 @@ class TasksPage:
             text=self._describe_run(run),
             look=self.words.describe(run)[1],
         )
-        self.stop_button.set_visibility(run.status in ACTIVE_STATUSES)
+        self.stop_button.set_visibility(self.words.is_working(run))
 
     def refresh_tab(self):
         """
@@ -630,8 +608,8 @@ class TasksPage:
                 self.stop_button = Buttons.default('Stop', on_click=self._stop)
                 Buttons.default('Repeat…', on_click=self._open_repeat)
                 self._add_task_buttons(
-                    delete_title='Delete this run',
-                    on_delete=self._delete_run,
+                    delete_title='Delete this run…',
+                    on_delete=self._ask_delete_run,
                 )
 
     def _open_run(self, run_id: str):
@@ -679,6 +657,49 @@ class TasksPage:
             self._open_run(run_id or batches[0][0].run_id)
         else:
             self._open_batch(batches[0][0].batch_id)
+
+    async def _delete_runs(self, runs: list[AiRun]):
+        """
+        Delete runs and show the others of their start, or the start before it.
+        """
+        for run in runs:
+            # A second click on 'Delete' or another tab was faster.
+            if run.run_id in self.service.run_by_id:
+                await self.service.delete_run(run)
+        # Trap: 'ui.timer' draws the page again while the files go, and shows the last start then.
+        batch_id: str = runs[0].batch_id
+        self.batch_id = batch_id
+        if self._list_batch():
+            self._open_batch(batch_id)
+        else:
+            self.open_task(runs[0].task_id)
+
+    def _ask_delete_run(self):
+        """
+        Ask before the shown run goes.
+        """
+        run: AiRun | None = self._find_run()
+        if not run:
+            return
+
+        ConfirmDialog.show(
+            title='Delete this run?',
+            text='Its result and screenshots go too. The task and the profile stay.',
+            button_title='Delete',
+            on_confirm=partial(self._delete_runs, [run]),
+        )
+
+    def _ask_delete_batch(self):
+        """
+        Ask before the runs of the shown start go.
+        """
+        runs: list[AiRun] = self._list_batch()
+        ConfirmDialog.show(
+            title=f'Delete these {len(runs)} runs?',
+            text='Their results and screenshots go too. The task and the profiles stay.',
+            button_title='Delete',
+            on_confirm=partial(self._delete_runs, runs),
+        )
 
     def _show_tab(self, tab: str):
         """

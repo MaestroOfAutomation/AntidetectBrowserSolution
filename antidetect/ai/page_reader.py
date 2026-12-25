@@ -1,6 +1,9 @@
 import asyncio
 import base64
 import contextlib
+import re
+from collections.abc import Callable
+from functools import partial
 from time import monotonic
 
 from loguru import logger
@@ -16,16 +19,23 @@ from patchright.async_api import (
 
 from antidetect.ai.constants import (
     ABOVE_LINES_LIMIT,
+    BARE_EDITORS,
+    BARE_EDITORS_JS,
     BELOW_LINES_LIMIT,
+    EDITOR_TEXT_JS,
+    ERROR_CODE_PATTERN,
     ERROR_PAGE_URL,
     FIELD_NOTE_JS,
     FIELD_ROLES,
+    FORM_BY_PICKER,
     FORM_ROLES,
+    NAME_LENGTH,
     OPTIONS_LIMIT,
     SCREEN_LINES_LIMIT,
     SWITCH_ROLES,
     TEXT_LENGTH,
     VALUE_LENGTH,
+    WORDS_BY_ERROR_CODE,
 )
 from antidetect.ai.mouse_watch import MouseWatch
 from antidetect.ai.picture import PagePicture
@@ -45,6 +55,9 @@ class PageReader:
         self.page: Page = page
         self.own_pages: list[Page] = [page]
         self.opened_page: Page | None = None
+        self.crashed_pages: list[Page] = []
+        self.is_opened_again: bool = False
+        self.max_crashes: int = 3
         self.book: ValueBook = book
         self.watch: SiteWatch = SiteWatch(context=context, is_own=self._is_own)
         self.mouse: MouseWatch = MouseWatch(context)
@@ -52,6 +65,7 @@ class PageReader:
         self.secret_boxes: list[Box] = []
         self.password_refs: set[str] = set()
         self.unsure_refs: set[str] = set()
+        self.input_refs: set[str] = set()
         self.open_fields: set[tuple[str, str]] = set()
         self.dialog: Dialog | None = None
         self.chooser: FileChooser | None = None
@@ -60,10 +74,12 @@ class PageReader:
         self.note_timeout_ms: float = 1000.0
         self.settle_timeout_s: float = 8.0
         self.settle_interval_s: float = 0.35
+        self.clock_pause_s: float = 1.5
         self.suggestion_pause_s: float = 0.55
         self.type_timeout_ms: float = 1000.0
         self.picture_timeout_s: float = 15.0
         self.detach_timeout_s: float = 2.0
+        self.editor_timeout_s: float = 2.0
 
     def _is_own(self, page: Page) -> bool:
         """
@@ -82,6 +98,12 @@ class PageReader:
         Return the open tabs of the task, the ones of the person are not among them.
         """
         return [page for page in self.own_pages if not page.is_closed()]
+
+    def _receive_crash(self, page: Page):
+        """
+        Remember a tab that shows 'Aw, Snap!', Chrome does nothing in it any more.
+        """
+        self.crashed_pages.append(page)
 
     def _receive_chooser(self, chooser: FileChooser):
         """
@@ -112,6 +134,7 @@ class PageReader:
         """
         if page not in self.own_pages:
             self.own_pages.append(page)
+            page.on('crash', self._receive_crash)
             if self.catches_files:
                 page.on('filechooser', self._receive_chooser)
         self.page = page
@@ -144,6 +167,8 @@ class PageReader:
         """
         self.context.on('page', self._follow)
         self.context.on('dialog', self._receive_dialog)
+        for page in self.list_pages():
+            page.on('crash', self._receive_crash)
         self.catch_choosers()
         self.watch.attach()
 
@@ -153,13 +178,36 @@ class PageReader:
         """
         self.context.remove_listener('page', self._follow)
         self.context.remove_listener('dialog', self._receive_dialog)
+        for page in self.list_pages():
+            page.remove_listener('crash', self._receive_crash)
         self.release_choosers()
         self.watch.detach()
+
+    async def _open_again(self):
+        """
+        Open the page of a crashed tab in a new one, a page that crashes each time ends the run.
+        """
+        crashed_page: Page = self.page
+        address: str = crashed_page.url
+        page: Page = await self.context.new_page()
+        await crashed_page.close()
+        self._take(page)
+        if len(self.crashed_pages) >= self.max_crashes:
+            raise PlaywrightError(
+                f'The tab has crashed {len(self.crashed_pages)} times, the computer may have too '
+                'little free memory',
+            )
+
+        self.is_opened_again = True
+        with contextlib.suppress(PlaywrightError):
+            await page.goto(address, wait_until='domcontentloaded')
 
     async def get_page(self) -> Page:
         """
         Return the tab of the task, its last open one when it was closed.
         """
+        if self.page in self.crashed_pages and not self.page.is_closed():
+            await self._open_again()
         if self.page.is_closed():
             pages: list[Page] = self.list_pages()
             self._take(pages[-1] if pages else await self.context.new_page())
@@ -180,7 +228,7 @@ class PageReader:
         self.unsure_refs = {element.ref for element in fields}
         for element in fields:
             try:
-                field_type: str = await page.locator(f'aria-ref={element.ref}').evaluate(
+                field_type: str = await page.locator(element.selector).evaluate(
                     'e => e.type',
                     timeout=self.type_timeout_ms,
                 )
@@ -206,6 +254,115 @@ class PageReader:
             and not element.options
         )
 
+    def _take_text(self, element: PageElement, raw_text: str) -> PageElement:
+        """
+        Return an editor with its text, the place of a password in it is covered.
+        """
+        text: str = ' '.join(raw_text.split())
+        value: str = self.book.hide(text)
+        if value != text:
+            self.secret_boxes.append(element.box)
+
+        return element._replace(value=value)
+
+    async def _read_editor(
+        self,
+        page: Page,
+        element: PageElement,
+    ) -> PageElement:
+        """
+        Return a field with its text when it is an editor that a page draws of blocks.
+        """
+        try:
+            text: str | None = await page.locator(element.selector).evaluate(
+                EDITOR_TEXT_JS,
+                timeout=self.type_timeout_ms,
+            )
+
+        except PlaywrightError:
+            return element
+
+        if text is None:
+            self.input_refs.add(element.ref)
+            return element
+
+        return self._take_text(element=element, raw_text=text)
+
+    async def _list_bare_editors(
+        self,
+        page: Page,
+        count: int,
+    ) -> list[PageElement]:
+        """
+        Return the editors that have no role, their numbers go on after the ones of the snapshot.
+        """
+        raw_editors: list[list | None] = await page.locator(
+            BARE_EDITORS,
+        ).evaluate_all(BARE_EDITORS_JS)
+        editors: list[PageElement] = []
+        for index, raw_editor in enumerate(raw_editors):
+            if not raw_editor:
+                continue
+
+            name, text, box = raw_editor
+            editor: PageElement = PageElement(
+                number=count + len(editors) + 1,
+                ref=f'{BARE_EDITORS} >> nth={index}',
+                role='textbox',
+                name=self.book.hide(' '.join(name.split()))[:NAME_LENGTH],
+                value='',
+                nearby='',
+                marks=(),
+                options=(),
+                box=tuple(box),
+            )
+            editors.append(self._take_text(element=editor, raw_text=text))
+
+        return editors
+
+    async def _read_editors(
+        self,
+        page: Page,
+        elements: list[PageElement],
+    ) -> list[PageElement]:
+        """
+        Return the elements with all editors of messages and their texts.
+        """
+        fields: list[PageElement] = [
+            element
+            for element in elements
+            if element.role == 'textbox'
+            and element.ref
+            and element.ref not in self.input_refs
+        ]
+        try:
+            async with asyncio.timeout(self.editor_timeout_s):
+                read_fields: list[PageElement] = await asyncio.gather(
+                    *(
+                        self._read_editor(page=page, element=field)
+                        for field in fields
+                    ),
+                )
+                bare: list[PageElement] = await self._list_bare_editors(
+                    page=page,
+                    count=len(elements),
+                )
+
+        except (PlaywrightError, TimeoutError) as error:
+            # The page navigates, or a window of the site or a script holds it.
+            logger.debug('Editors not read', error=str(error))
+            return elements
+
+        field_by_ref: dict[str, PageElement] = {
+            field.ref: field
+            for field in read_fields
+        }
+
+        return [
+            field_by_ref.get(element.ref, element)
+            for element in elements
+        ] + bare
+
     async def read_elements(self) -> list[PageElement]:
         """
         Return the controls and texts of the page, none while it navigates.
@@ -224,7 +381,11 @@ class PageReader:
             return []
 
         parser: SnapshotParser = SnapshotParser(snapshot=snapshot, book=self.book)
-        elements: list[PageElement] = parser.parse()
+        self.secret_boxes = parser.secret_boxes
+        elements: list[PageElement] = await self._read_editors(
+            page=page,
+            elements=parser.parse(),
+        )
         await self._find_passwords(page=page, elements=elements)
         # A field for a password can hold one that the person has typed.
         fields: list[Box] = [
@@ -232,17 +393,22 @@ class PageReader:
             for element in elements
             if element.value and self.is_secret_field(element)
         ]
-        self.secret_boxes = parser.secret_boxes + fields
+        self.secret_boxes += fields
         self.elements = elements
 
         return elements
 
     @staticmethod
-    def _generate_key(elements: list[PageElement]) -> list[tuple[str, str, str]]:
+    def _generate_key(
+        element: PageElement,
+        is_clock: bool,
+    ) -> tuple[str, str, str]:
         """
-        Generate what tells one state of a page from another.
+        Generate what tells a state of an element from another, '19:59' has the one of '19:58'.
         """
-        return [(element.role, element.name, element.value) for element in elements]
+        name: str = re.sub(r'\d+', '0', element.name) if is_clock else element.name
+
+        return element.role, name, element.value
 
     async def wait_suggestions(self):
         """
@@ -268,13 +434,20 @@ class PageReader:
         while not self.dialog:
             previous: list[PageElement] = elements
             elements = await self.read_elements()
-            is_same: bool = self._generate_key(elements) == self._generate_key(previous)
-            is_still: bool = is_same and not self.watch.is_loading()
             # The answer of a slow site brings a new page, which needs its own time.
             waited_s: float = monotonic() - max(
                 started_at,
                 self.watch.answered_at,
             )
+            # A clock or a price of a site goes on for ever, a new page draws itself in its first
+            # second.
+            generate_key: Callable[[PageElement], tuple[str, ...]] = partial(
+                self._generate_key,
+                is_clock=waited_s > self.clock_pause_s,
+            )
+            keys: list[tuple[str, ...]] = [*map(generate_key, elements)]
+            old_keys: list[tuple[str, ...]] = [*map(generate_key, previous)]
+            is_still: bool = keys == old_keys and not self.watch.is_loading()
             if (elements and is_still) or self._is_empty_tab():
                 break
 
@@ -297,8 +470,9 @@ class PageReader:
             return element
 
         try:
-            note: str = await page.locator(f'aria-ref={element.ref}').evaluate(
+            note: str = await page.locator(element.selector).evaluate(
                 FIELD_NOTE_JS,
+                FORM_BY_PICKER,
                 timeout=self.note_timeout_ms,
             )
 
@@ -336,6 +510,8 @@ class PageReader:
         value: str = self._hide_value(element)
         if value:
             line += f' = "{value}"'
+        if value != 'filled' and len(element.value) > VALUE_LENGTH:
+            line += f' and {len(element.value) - VALUE_LENGTH} characters more'
         if element.marks:
             line += f' ({", ".join(element.marks)})'
         if element.nearby:
@@ -475,6 +651,31 @@ class PageReader:
             others: list[Box] = [other.box for other in icons if other is not icon]
             picture.add_number(element=icon, others=others)
 
+    @staticmethod
+    def describe_failure(text: str) -> str:
+        """
+        Return why a page did not open by the code of Chrome in a text, '' for a text without one.
+        """
+        code: re.Match[str] | None = re.search(ERROR_CODE_PATTERN, text)
+        if not code:
+            return ''
+
+        for pattern, words in WORDS_BY_ERROR_CODE.items():
+            if re.match(pattern, code.group()):
+                return f'{words} ({code.group()})'
+
+        return code.group()
+
+    def describe_window(self) -> str:
+        """
+        Return what the window over the page says, 'Delete the order?' of a confirm().
+        """
+        if self.dialog.type == 'beforeunload':
+            # Chrome gives no words of its 'Leave site?' window.
+            return 'Leave this page? What was typed here can be lost'
+
+        return self.book.hide(' '.join(self.dialog.message.split()))
+
     async def read(self) -> tuple[PageView, PagePicture | None]:
         """
         Wait until the page is still and return its lines and its picture.
@@ -482,14 +683,19 @@ class PageReader:
         elements: list[PageElement] = await self.settle()
         page: Page = await self.get_page()
         if self.dialog:
-            text: str = f'The page shows a {self.dialog.type} window: {self.dialog.message}'
+            text: str = f'The page shows a {self.dialog.type} window: {self.describe_window()}'
             return PageView(url=page.url, text=text, elements=[]), None
 
         if page.url == 'about:blank' and not elements:
             return PageView(url=page.url, text='An empty tab', elements=[]), None
 
         if page.url == ERROR_PAGE_URL:
-            text = 'The page did not open. Try http:// or another address, or ask the person.'
+            words: str = '\n'.join(element.name for element in elements)
+            reason: str = self.describe_failure(words) or 'Chrome does not say why'
+            text = (
+                f'The page did not open: {reason}. Try http:// or another address, or ask the '
+                'person.'
+            )
             return PageView(url=page.url, text=text, elements=[]), None
 
         await self.mouse.follow(page)
@@ -508,7 +714,7 @@ class PageReader:
 
         except TimeoutError as error:
             # confirm() can open between the lines of a page and its picture.
-            if self.dialog:
+            if self.dialog or page in self.crashed_pages:
                 return await self.read()
 
             raise PlaywrightError('The tab does not answer, it has crashed') from error

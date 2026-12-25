@@ -17,6 +17,7 @@ from antidetect.ai.api_structures import (
     ContinueRequest,
     DeletedRun,
     DeletedTask,
+    MadeUpAnswer,
     RunQuestion,
     RunState,
     RunStep,
@@ -173,6 +174,15 @@ class AiRoutes:
             status=state,
             reason=self._find_reason(run=run, state=state),
             result=run.result_by_name,
+            made_up=[
+                MadeUpAnswer(
+                    field=value.field_name,
+                    text=value.text,
+                    site=value.host,
+                    maybe_given=value.is_maybe_given,
+                )
+                for value in run.made_up_values
+            ],
             question=self._find_question(run),
             files=run.files,
             ai=run.source_name,

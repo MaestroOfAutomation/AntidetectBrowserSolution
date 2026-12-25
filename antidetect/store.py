@@ -6,7 +6,7 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Set
 from contextlib import contextmanager
 from itertools import chain
 from pathlib import Path
@@ -60,6 +60,7 @@ from antidetect.device import DeviceCatalog
 from antidetect.metal_cache import MetalCache
 from antidetect.proxy import ProxyFormatError, ProxyParser
 from antidetect.structures import (
+    FileStamp,
     FolderVersion,
     OldFingerprint,
     PastedProxy,
@@ -174,6 +175,8 @@ class Store:
         self.profile_by_id: dict[str, Profile] = {}
         self.proxy_by_id: dict[str, ProxyEntry] = {}
         self.broken_paths: set[Path] = set()
+        self.stamp_by_path: dict[Path, FileStamp] = {}
+        self.has_outside_changes: bool = False
         self.app_lock: BinaryIO | None = None
         self.settings: Settings = Settings()
         self.parser: ProxyParser = ProxyParser()
@@ -409,29 +412,58 @@ class Store:
 
         return profile
 
-    def _load_profiles(self):
+    def _skip_broken(self, path: Path):
         """
-        Load every profiles/<id>/profile.json, skipping broken files.
+        Remember a file that does not load and log it once.
         """
-        profile_paths: list[Path] = sorted(
-            self.profiles_path.glob(f'*/{PROFILE_FILE}'),
-        )
-        for profile_path in profile_paths:
-            try:
-                profile: Profile = self._read_profile(profile_path)
+        if path not in self.broken_paths:
+            logger.exception('Skipping a broken file', path=str(path))
+            self.broken_paths.add(path)
 
-            except (OSError, ValueError):
-                logger.exception('Skipping a broken profile file', path=str(profile_path))
-                self.broken_paths.add(profile_path)
-                continue
+    def determine_profile_path(self, profile: Profile) -> Path:
+        """
+        Return profiles/<id>, the folder with profile.json.
+        """
+        return self.profiles_path / profile.profile_id
 
-            own_path: Path = self.determine_profile_path(profile) / PROFILE_FILE
-            # The user has copied 'profiles/1a2b3c4d' to 'profiles/1a2b3c4d copy' with the same id.
-            if own_path != profile_path and own_path.exists():
-                logger.warning('Copy of a profile folder left out', path=str(profile_path))
-                continue
+    def _take_profile(self, profile_path: Path):
+        """
+        Load a profile.json that is new or changed, skip a broken one.
+        """
+        try:
+            profile: Profile = self._read_profile(profile_path)
 
+        except ValueError:
+            self._skip_broken(profile_path)
+            return
+
+        self.broken_paths.discard(profile_path)
+        own_path: Path = self.determine_profile_path(profile) / PROFILE_FILE
+        # The user has copied 'profiles/1a2b3c4d' to 'profiles/1a2b3c4d copy' with the same id.
+        if own_path != profile_path and own_path.exists():
+            logger.warning('Copy of a profile folder left out', path=str(profile_path))
+            return
+
+        if self.profile_by_id.get(profile.profile_id) != profile:
             self.profile_by_id[profile.profile_id] = profile
+            self.has_outside_changes = True
+
+    @staticmethod
+    def _find_stamp(path: Path) -> FileStamp | None:
+        """
+        Return the time and the size of a file, None for a missing one.
+        """
+        try:
+            status: os.stat_result = path.stat()
+
+        except (FileNotFoundError, NotADirectoryError):
+            # 'profiles/.DS_Store' of Finder is a file.
+            return None
+
+        return FileStamp(
+            written_at_ns=status.st_mtime_ns,
+            size_bytes=status.st_size,
+        )
 
     def _set_aside(self, path: Path):
         """
@@ -510,33 +542,147 @@ class Store:
 
         return raw_entry
 
+    def _read_proxies(self) -> dict[str, ProxyEntry]:
+        """
+        Read the proxies of proxies.json without the deleted ones.
+        """
+        raw_entries: list[dict] = self._read_json(self.proxies_path)
+        extra_by_id: dict[str, dict] = self._read_extra(self.proxies_path)
+        entries: list[ProxyEntry] = [
+            self._parse_entry(
+                raw_entry=raw_entry,
+                extra=extra_by_id.get(raw_entry['proxy_id'], {}),
+            )
+            for raw_entry in raw_entries
+        ]
+
+        return {
+            entry.proxy_id: entry
+            for entry in entries
+            if entry.url != DELETED_PROXY_URL
+        }
+
     def _load_proxies(self):
         """
         Load proxies.json, keeping the loaded proxies when the file is missing or broken.
         """
-        if not self.proxies_path.exists():
+        stamp: FileStamp | None = self._find_stamp(self.proxies_path)
+        if not stamp:
             return
 
         try:
-            raw_entries: list[dict] = self._read_json(self.proxies_path)
-            extra_by_id: dict[str, dict] = self._read_extra(self.proxies_path)
-            entries: list[ProxyEntry] = [
-                self._parse_entry(
-                    raw_entry=raw_entry,
-                    extra=extra_by_id.get(raw_entry['proxy_id'], {}),
-                )
-                for raw_entry in raw_entries
-            ]
+            self.proxy_by_id = self._read_proxies()
 
         except (ValueError, TypeError, KeyError):
             self._set_aside(self.proxies_path)
             return
 
-        self.proxy_by_id = {
-            entry.proxy_id: entry
-            for entry in entries
-            if entry.url != DELETED_PROXY_URL
-        }
+        self.stamp_by_path[self.proxies_path] = stamp
+
+    def _take_proxies(self):
+        """
+        Load proxies.json after another program has written it, a broken one changes nothing.
+        """
+        try:
+            proxy_by_id: dict[str, ProxyEntry] = self._read_proxies()
+
+        except (ValueError, TypeError, KeyError) as error:
+            logger.warning('File of proxies not read', error=type(error).__name__)
+            return
+
+        self.broken_paths.discard(self.proxies_path)
+        if proxy_by_id != self.proxy_by_id:
+            self.proxy_by_id = proxy_by_id
+            self.has_outside_changes = True
+
+    def read_stamps(self) -> dict[Path, FileStamp]:
+        """
+        Return the time and the size of proxies.json and of each profile.json.
+        """
+        paths: list[Path] = [
+            self.profiles_path / folder_name / PROFILE_FILE
+            for folder_name in os.listdir(self.profiles_path)
+        ]
+        stamp_by_path: dict[Path, FileStamp] = {}
+        for path in [self.proxies_path, *paths]:
+            try:
+                stamp: FileStamp | None = self._find_stamp(path)
+
+            except OSError:
+                # '[Errno 13] Permission denied' of a folder that root has made tells of no change.
+                stamp = self.stamp_by_path.get(path)
+
+            if stamp:
+                stamp_by_path[path] = stamp
+
+        return stamp_by_path
+
+    def _forget_deleted(
+        self,
+        stamp_by_path: dict[Path, FileStamp],
+        open_ids: Set[str],
+    ):
+        """
+        Forget the profiles whose files are gone, those with an open browser stay until it closes.
+        """
+        # A network drive that has gone answers 'No such file' for every profile.
+        if not self.profiles_path.exists():
+            return
+
+        for path in self.stamp_by_path.keys() - stamp_by_path.keys():
+            profile_id: str = path.parent.name
+            if path.exists() or profile_id in open_ids:
+                continue
+
+            del self.stamp_by_path[path]
+            self.profile_by_id.pop(profile_id, None)
+            self.has_outside_changes = True
+
+    def take_outside_changes(
+        self,
+        stamp_by_path: dict[Path, FileStamp],
+        open_ids: Set[str],
+    ):
+        """
+        Take what another program has changed in the profiles and the proxies since the last look.
+        """
+        self._forget_deleted(stamp_by_path=stamp_by_path, open_ids=open_ids)
+        for path, stamp in sorted(stamp_by_path.items()):
+            if self.stamp_by_path.get(path) == stamp:
+                continue
+
+            try:
+                if path == self.proxies_path:
+                    self._take_proxies()
+                else:
+                    self._take_profile(path)
+
+            except FileNotFoundError:
+                continue
+
+            except OSError:
+                # '[Errno 13] Permission denied' on Windows: an antivirus holds a new file for a
+                # moment. The next look reads it again.
+                self._skip_broken(path)
+                continue
+
+            self.stamp_by_path[path] = stamp
+
+    def _load_new_profiles(self):
+        """
+        Load the profiles that another program has made since the last look.
+        """
+        try:
+            folder_names: list[str] = os.listdir(self.profiles_path)
+
+        except OSError:
+            return
+
+        if set(folder_names) - self.profile_by_id.keys():
+            self.take_outside_changes(
+                stamp_by_path=self.read_stamps(),
+                open_ids=self.profile_by_id.keys(),
+            )
 
     def _load_settings(self):
         """
@@ -674,8 +820,11 @@ class Store:
         except OSError as error:
             logger.warning('Profiles not copied before the update', error=str(error))
         self._load_settings()
-        self._load_profiles()
         self._load_proxies()
+        self.take_outside_changes(
+            stamp_by_path=self.read_stamps(),
+            open_ids=frozenset(),
+        )
 
     def save_settings(self, settings: Settings) -> Settings:
         """
@@ -703,9 +852,9 @@ class Store:
             key=lambda profile: profile.created_at,
         )
 
-    def find_profile(self, name: str) -> Profile | None:
+    def _find_loaded(self, name: str) -> Profile | None:
         """
-        Return the profile with this name in any case.
+        Return the loaded profile with this name in any case.
         """
         folded_name: str = name.strip().casefold()
         for profile in self.profile_by_id.values():
@@ -713,6 +862,17 @@ class Store:
                 return profile
 
         return None
+
+    def find_profile(self, name: str) -> Profile | None:
+        """
+        Return the profile with this name, also one that another program has just made.
+        """
+        profile: Profile | None = self._find_loaded(name)
+        if not profile:
+            self._load_new_profiles()
+            profile = self._find_loaded(name)
+
+        return profile
 
     def get_profile(self, reference: str) -> Profile:
         """
@@ -735,12 +895,6 @@ class Store:
             index += 1
 
         return f'{base} {index}'
-
-    def determine_profile_path(self, profile: Profile) -> Path:
-        """
-        Return profiles/<id>, the folder with profile.json.
-        """
-        return self.profiles_path / profile.profile_id
 
     def determine_browser_path(self, profile: Profile) -> Path:
         """

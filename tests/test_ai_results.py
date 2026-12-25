@@ -14,6 +14,7 @@ from antidetect.ai.result_files import ResultTable
 from antidetect.ai.structures import (
     AiRun,
     EntryKind,
+    MadeUpValue,
     ResultChoice,
     ResultFormat,
     RunEntry,
@@ -155,3 +156,18 @@ def test_passwords_are_known_and_hidden():
     assert 'Kq7' not in text
     assert 'Vx9' not in text
     assert 'A-1' in text
+
+
+@pytest.mark.parametrize(('secret_text', 'cell'), [
+    ('', 'Flavour: Strawberry, Password: Vx9'),
+    ('•••', 'Flavour: Strawberry, Password: •••'),
+])
+def test_answers_of_ai_are_in_file(secret_text: str, cell: str):
+    """В файле видно, что ИИ заполнил сам. Без паролей нет и придуманного, а сомнительное туда не идёт."""
+    values = [
+        MadeUpValue(field_name='Flavour', text='Strawberry'),
+        MadeUpValue(field_name='Password', text='Vx9'),
+        MadeUpValue(field_name='Guests', text='2', is_maybe_given=True),
+    ]
+    table = ResultTable([make_run(made_up_values=values)], secret_text=secret_text)
+    assert table.lines[0]['filled in by the ai itself'] == cell

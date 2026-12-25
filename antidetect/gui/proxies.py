@@ -35,6 +35,7 @@ from antidetect.gui.widgets import (
     TagsField,
     Toast,
 )
+from antidetect.proxy import ProxyFormatError, ProxyPartError
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import StickySessions
 from antidetect.store import (
@@ -86,6 +87,20 @@ class ProxyPaste:
 
         return '\n'.join(shown_lines)
 
+    def _describe_bad_line(self, number: int, line: str) -> str:
+        """
+        Return which line is not a proxy and why: 'Line 3 is not a proxy: socks4://1.2.3.4:80. …'.
+        """
+        text: str = f'Line {number} is not a proxy: {line[:60]}'
+        try:
+            self.page.store.parser.parse_line(line)
+
+        except ProxyPartError as error:
+            return f'{text}. {error}.'
+
+        except ProxyFormatError:
+            return text
+
     def _show_count(self):
         """
         Show how many proxies the text has, their IPs and the lines that are not proxies.
@@ -100,12 +115,36 @@ class ProxyPaste:
         self.exits_label.set_text(self._generate_exits_text(pasted))
         text_lines: list[str] = [line.strip() for line in (self.form.text or '').splitlines()]
         shown_lines: list[str] = [
-            f'Line {text_lines.index(line.strip()) + 1} is not a proxy: {line.strip()[:60]}'
-            for line in bad_lines[:3]
-        ]
-        if len(bad_lines) > 3:
-            shown_lines.append(f'{len(bad_lines) - 3} more lines are not proxies.')
+            self._describe_bad_line(number=number, line=line)
+            for number, line in enumerate(text_lines, start=1)
+            if line in bad_lines
+        ][:3]
+        left_count: int = len(bad_lines) - len(shown_lines)
+        if left_count == 1:
+            shown_lines.append('1 more line is not a proxy.')
+        elif left_count:
+            shown_lines.append(f'{left_count} more lines are not proxies.')
         self.bad_label.set_text('\n'.join(shown_lines))
+
+    @staticmethod
+    def _report_repeats(saved_ids: set[str], added_ids: set[str]):
+        """
+        Say how many of the pasted proxies the app has had already.
+        """
+        repeat_count: int = len(added_ids & saved_ids)
+        if not repeat_count:
+            return
+
+        new_count: int = len(added_ids) - repeat_count
+        if new_count:
+            Toast.show(f'Added {new_count} new, {repeat_count} saved already.')
+            return
+
+        Toast.show(
+            'This proxy is saved already.'
+            if repeat_count == 1
+            else f'All {repeat_count} proxies are saved already.',
+        )
 
     async def _add(self):
         """
@@ -116,9 +155,14 @@ class ProxyPaste:
         if not pasted:
             return
 
+        saved_ids: set[str] = set(self.page.store.proxy_by_id)
         entries: list[ProxyEntry] = self.page.store.add_pasted(
             pasted=pasted,
             tags=self.form.tags,
+        )
+        self._report_repeats(
+            saved_ids=saved_ids,
+            added_ids={entry.proxy_id for entry in entries},
         )
         is_checked: bool = self.form.check_after_add
         self.area.set_value('')
