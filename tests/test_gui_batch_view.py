@@ -190,11 +190,30 @@ async def test_runs_of_start_are_deleted_together(state: GuiState):
         await user.open('/')
         with user:
             page.open_task('t1')
-            await page._delete_batch(batch)
+            await page._delete_runs(batch)
         assert (page.run_id, list(state.ai.run_by_id)) == ('Old', ['Old'])
+        [title] = user.find('Delete this run…').elements
+        UserInteraction(user=user, elements={title.parent_slot.parent}, target=None).click()
+        await user.should_see('Its result and screenshots go too.')
+        assert list(state.ai.run_by_id) == ['Old']
+        user.find(kind=ui.button, content='Delete').click()
+        await user.should_see('Say in your words')
+        assert (page.is_form_open, state.ai.run_by_id) == (True, {})
+
+
+async def test_run_of_earlier_start_is_deleted(state: GuiState):
+    """Удалён прогон из прошлого запуска: открыты остальные прогоны того же запуска, а не последний запуск."""
+    batch = [make_run(state, name, batch_id='b1', status=RunStatus.STOPPED) for name in ('Shop 1', 'Shop 2', 'Shop 3')]
+    make_run(state, 'New', batch_id='b2', status=RunStatus.STOPPED)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
         with user:
-            await page._delete_run()
-        assert page.is_form_open
+            page.open_task('t1', run_id='Shop 2')
+            await page._delete_runs([batch[1]])
+            # Второй щелчок по «Delete».
+            await page._delete_runs([batch[1]])
+        assert (page.batch_id, list_names(page.batch_view)) == ('b1', ['Shop 1', 'Shop 3'])
 
 
 async def test_board_of_big_start_grows_by_hand(state: GuiState):

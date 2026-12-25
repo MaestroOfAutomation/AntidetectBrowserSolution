@@ -294,9 +294,12 @@ class TasksPage:
         """
         Ask before a task goes with its history.
         """
+        text: str = 'Its runs, results, screenshots and notes go too. The profiles stay.'
+        if task.plan.week_days:
+            text = f'It does not start by itself any more. {text}'
         ConfirmDialog.show(
             title='Delete this task?',
-            text='Its runs, results, screenshots and notes go too. The profiles stay.',
+            text=text,
             button_title='Delete',
             on_confirm=partial(self._delete, task.task_id),
         )
@@ -333,22 +336,33 @@ class TasksPage:
         if runs:
             await self.service.stop_batch(runs[0])
 
-    async def _delete_run(self):
+    async def _delete_runs(self, runs: list[AiRun]):
         """
-        Delete the shown run and show the others of its start, or the one before it.
-        """
-        run: AiRun | None = self._find_run()
-        if run:
-            await self.service.delete_run(run)
-            self.open_task(run.task_id)
-
-    async def _delete_batch(self, runs: list[AiRun]):
-        """
-        Delete the runs of a start and show the start before it.
+        Delete runs and show the others of their start, or the start before it.
         """
         for run in runs:
-            await self.service.delete_run(run)
-        self.open_task(runs[0].task_id)
+            # A second click or another tab was faster.
+            if run.run_id in self.service.run_by_id:
+                await self.service.delete_run(run)
+        if self._list_batch():
+            self._open_batch(self.batch_id)
+        else:
+            self.open_task(runs[0].task_id)
+
+    def _ask_delete_run(self):
+        """
+        Ask before the shown run goes.
+        """
+        run: AiRun | None = self._find_run()
+        if not run:
+            return
+
+        ConfirmDialog.show(
+            title='Delete this run?',
+            text='Its result and screenshots go too. The task and the profile stay.',
+            button_title='Delete',
+            on_confirm=partial(self._delete_runs, [run]),
+        )
 
     def _ask_delete_batch(self):
         """
@@ -359,7 +373,7 @@ class TasksPage:
             title=f'Delete these {len(runs)} runs?',
             text='Their results and screenshots go too. The task and the profiles stay.',
             button_title='Delete',
-            on_confirm=partial(self._delete_batch, runs),
+            on_confirm=partial(self._delete_runs, runs),
         )
 
     def _list_unsuccessful(self) -> list[AiRun]:
@@ -629,8 +643,8 @@ class TasksPage:
                 self.stop_button = Buttons.default('Stop', on_click=self._stop)
                 Buttons.default('Repeat…', on_click=self._open_repeat)
                 self._add_task_buttons(
-                    delete_title='Delete this run',
-                    on_delete=self._delete_run,
+                    delete_title='Delete this run…',
+                    on_delete=self._ask_delete_run,
                 )
 
     def _open_run(self, run_id: str):
