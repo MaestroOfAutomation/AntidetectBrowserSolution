@@ -169,6 +169,30 @@ async def test_repeated_line_is_one_proxy(state: GuiState, page: ProxiesPage, mo
     assert checked_ids == list(state.manager.store.proxy_by_id)
 
 
+@pytest.mark.parametrize(('hosts', 'text'), [
+    (['203.0.113.8'], 'This proxy is saved already.'),
+    (['203.0.113.8', '203.0.113.9'], 'All 2 proxies are saved already.'),
+    (['203.0.113.8', '203.0.113.9', '203.0.113.10'], 'Added 1 new, 2 saved already.'),
+    (['203.0.113.10'], None),
+])
+async def test_paste_says_what_is_saved_already(
+    state: GuiState, page: ProxiesPage, monkeypatch: pytest.MonkeyPatch, hosts: list[str], text: str | None,
+):
+    """Список вставлен второй раз: окно закрывалось молча, и человек не знал, почему прокси не прибавилось."""
+    texts: list[str] = []
+    monkeypatch.setattr(Toast, 'show', texts.append)
+    for host in ('203.0.113.8', '203.0.113.9'):
+        add_proxy(state, f'{host}:8080:bob:secret')
+    paste = ProxyPaste(page)
+    with page.table:
+        page.open_add_dialog()
+        paste.render()
+        paste.form.check_after_add = False
+        paste.area.set_value('\n'.join(f'{host}:8080:bob:secret' for host in hosts))
+        await paste._add()
+    assert texts == ([text] if text else [])
+
+
 @pytest.mark.parametrize(
     ('proxy_count', 'profile_count', 'text'),
     [

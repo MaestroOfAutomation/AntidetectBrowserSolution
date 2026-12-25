@@ -126,6 +126,26 @@ class ProxyPaste:
             shown_lines.append(f'{left_count} more lines are not proxies.')
         self.bad_label.set_text('\n'.join(shown_lines))
 
+    @staticmethod
+    def _report_repeats(saved_ids: set[str], added_ids: set[str]):
+        """
+        Say how many of the pasted proxies the app has had already.
+        """
+        repeat_count: int = len(added_ids & saved_ids)
+        if not repeat_count:
+            return
+
+        new_count: int = len(added_ids) - repeat_count
+        if new_count:
+            Toast.show(f'Added {new_count} new, {repeat_count} saved already.')
+            return
+
+        Toast.show(
+            'This proxy is saved already.'
+            if repeat_count == 1
+            else f'All {repeat_count} proxies are saved already.',
+        )
+
     async def _add(self):
         """
         Save the pasted proxies and check them.
@@ -135,9 +155,14 @@ class ProxyPaste:
         if not pasted:
             return
 
+        saved_ids: set[str] = set(self.page.store.proxy_by_id)
         entries: list[ProxyEntry] = self.page.store.add_pasted(
             pasted=pasted,
             tags=self.form.tags,
+        )
+        self._report_repeats(
+            saved_ids=saved_ids,
+            added_ids={entry.proxy_id for entry in entries},
         )
         is_checked: bool = self.form.check_after_add
         self.area.set_value('')
