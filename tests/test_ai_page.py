@@ -597,6 +597,28 @@ async def test_empty_tab_is_not_waited_for():
     assert [element.name for element in await asyncio.wait_for(settling, timeout=1.0)] == ['Buy']
 
 
+@pytest.mark.parametrize(('text', 'is_waited'), [('Ends in 19:{:02}', False), ('Row {}', False), ('{}', True)])
+async def test_clock_of_page_is_not_waited_for(text: str, is_waited: bool):
+    """На странице идут часы или цена: каждый ход ждал её 8 секунд. Страницу, которая ещё рисуется, прогон ждёт."""
+    page = SnapshotPage()
+    reader = make_reader(page)
+    reader.settle_interval_s = reader.clock_pause_s = 0.02
+    count = 0
+
+    async def draw(mode: str, boxes: bool, timeout: float) -> str:
+        nonlocal count
+        count += 1
+        line = text.format('Sofa ' * count if is_waited else count)
+
+        return f'- text: {line}'
+
+    page.aria_snapshot = draw
+    settling = asyncio.create_task(reader.settle())
+    await asyncio.wait([settling], timeout=0.5)
+    assert settling.done() is not is_waited
+    settling.cancel()
+
+
 @pytest.mark.parametrize('url', ['https://mail.example/inbox', 'chrome://new-tab-page/'])
 async def test_tab_of_person_is_left_alone(url: str):
     """Человек открыл почту или пустую вкладку: прогон остаётся в своей и чужой не видит."""

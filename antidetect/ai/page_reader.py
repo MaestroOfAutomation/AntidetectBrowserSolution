@@ -2,6 +2,8 @@ import asyncio
 import base64
 import contextlib
 import re
+from collections.abc import Callable
+from functools import partial
 from time import monotonic
 
 from loguru import logger
@@ -72,6 +74,7 @@ class PageReader:
         self.note_timeout_ms: float = 1000.0
         self.settle_timeout_s: float = 8.0
         self.settle_interval_s: float = 0.35
+        self.clock_pause_s: float = 1.5
         self.suggestion_pause_s: float = 0.55
         self.type_timeout_ms: float = 1000.0
         self.picture_timeout_s: float = 15.0
@@ -386,11 +389,13 @@ class PageReader:
         return elements
 
     @staticmethod
-    def _generate_key(elements: list[PageElement]) -> list[tuple[str, str, str]]:
+    def _generate_key(element: PageElement, is_clock: bool) -> tuple[str, str, str]:
         """
-        Generate what tells one state of a page from another.
+        Generate what tells a state of an element from another, '19:59' has the one of '19:58'.
         """
-        return [(element.role, element.name, element.value) for element in elements]
+        name: str = re.sub(r'\d+', '0', element.name) if is_clock else element.name
+
+        return element.role, name, element.value
 
     async def wait_suggestions(self):
         """
@@ -416,13 +421,18 @@ class PageReader:
         while not self.dialog:
             previous: list[PageElement] = elements
             elements = await self.read_elements()
-            is_same: bool = self._generate_key(elements) == self._generate_key(previous)
-            is_still: bool = is_same and not self.watch.is_loading()
             # The answer of a slow site brings a new page, which needs its own time.
             waited_s: float = monotonic() - max(
                 started_at,
                 self.watch.answered_at,
             )
+            # A clock or a price goes on for ever, a new page draws itself in its first second.
+            generate_key: Callable[[PageElement], tuple[str, str, str]] = partial(
+                self._generate_key,
+                is_clock=waited_s > self.clock_pause_s,
+            )
+            is_same: bool = [*map(generate_key, elements)] == [*map(generate_key, previous)]
+            is_still: bool = is_same and not self.watch.is_loading()
             if (elements and is_still) or self._is_empty_tab():
                 break
 
