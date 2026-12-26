@@ -184,7 +184,7 @@ async def test_waiting_warm_up_lets_person_work(stand):
     session = await stand.manager.start(waiting.profile_id)
     await stand.service.stop(busy.profile_id)
     await stand.service.wait(waiting.profile_id)
-    assert (run.status, run.reason) == (WarmUpStatus.FAILED, 'b is open: close it before a warm-up')
+    assert (run.status, run.reason) == (WarmUpStatus.STOPPED, 'b is open: close it before a warm-up')
     assert stand.manager.get_session(waiting.profile_id) is session
 
 
@@ -261,6 +261,33 @@ async def test_warm_up_without_pages_fails(stand):
     assert read_warm_ups(stand, run) == []
 
 
+@pytest.mark.parametrize(('is_done', 'status', 'reason'), [
+    (False, WarmUpStatus.STOPPED, 'Its browser was closed'),
+    (True, WarmUpStatus.DONE, ''),
+])
+async def test_dead_driver_is_closed_browser(
+    stand,
+    monkeypatch: pytest.MonkeyPatch,
+    is_done: bool,
+    status: WarmUpStatus,
+    reason: str,
+):
+    """Приложение живёт на uvloop, и запись в трубу закончившего драйвера бросает там RuntimeError вместо ошибки patchright."""
+    run = stand.start(stand.add_profile('Shop'))
+    await stand.wait_for(run, WarmUpStatus.WORKING)
+    session = stand.manager.get_session(run.profile_id)
+    WarmPage(session.context, url='https://mail.example/')
+    error = RuntimeError('unable to perform operation on <WriteUnixTransport closed=True>; the handler is closed')
+    monkeypatch.setattr(CookieJar, 'list_open', AsyncMock(side_effect=error))
+    monkeypatch.setattr(WarmPage, 'close', AsyncMock(side_effect=error))
+    if is_done:
+        stand.ending.set()
+    else:
+        session.closed.set()
+    await stand.service.wait(run.profile_id)
+    assert (run.status, run.reason) == (status, reason)
+
+
 @pytest.mark.parametrize('is_whole_window', [True, False])
 async def test_closed_window_is_no_error(stand, is_whole_window: bool):
     """Человек закрыл окно или вкладку прогрева: он так и хотел, журнал ошибок чист."""
@@ -287,11 +314,16 @@ async def test_closed_window_is_no_error(stand, is_whole_window: bool):
 
 @pytest.mark.parametrize('is_headless', [False, True])
 async def test_tabs_of_person_keep_window(stand, is_headless: bool):
-    """Человек открыл в окне прогрева свою вкладку: закрываются только вкладки прогрева. Без окна человека там нет."""
-    run = stand.start(stand.add_profile('Shop'), headless=is_headless)
+    """Человек открыл в окне прогрева свою вкладку: она остаётся и сохранена к прежним. Без окна человека там нет."""
+    run = stand.start(stand.add_profile('Shop', tabs=['https://shop.example/']), headless=is_headless)
     await stand.wait_for(run, WarmUpStatus.WORKING)
     context = stand.manager.get_session(run.profile_id).context
     page = WarmPage(context, url='https://mail.example/')
+    if not is_headless:
+        await wait_until(
+            lambda: stand.manager.store.get_profile(run.profile_id).tabs == ['https://shop.example/', 'https://mail.example/'],
+            message='The tab of the person is not saved',
+        )
     await stand.finish(run)
     assert run.status is WarmUpStatus.DONE
     assert context.pages == [page] or is_headless

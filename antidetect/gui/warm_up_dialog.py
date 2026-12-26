@@ -9,6 +9,8 @@ from pydantic import ValidationError
 
 from antidetect.geo import GeoLocator
 from antidetect.gui.constants import (
+    WARM_UP_CHECK_TEXT,
+    WARM_UP_CHECKS_TEXT,
     WARM_UP_EXITS_TEXT,
     WARM_UP_HINT,
     WARM_UP_LINES_ERROR,
@@ -68,6 +70,7 @@ class WarmUpDialog:
         self.cost_label: ui.label | None = None
         self.window_label: ui.label | None = None
         self.login_label: ui.label | None = None
+        self.progress_label: ui.label | None = None
         self.wishes_toggle: ui.button | None = None
         self.wishes_sheet: ui.element | None = None
 
@@ -265,6 +268,19 @@ class WarmUpDialog:
                     sheet=self.wishes_sheet,
                 )
 
+    def _show_progress(self, checked_count: int, proxy_count: int):
+        """
+        Show how many proxies of the profiles have been checked.
+        """
+        text: str = WARM_UP_CHECK_TEXT
+        if proxy_count > 1:
+            text = WARM_UP_CHECKS_TEXT.format(
+                checked_count=checked_count,
+                proxy_count=proxy_count,
+            )
+        self.progress_label.set_text(text)
+        self.progress_label.set_visibility(True)
+
     async def _confirm(self, button: ui.button):
         """
         Check the form and the proxies, then close the dialog and warm up.
@@ -279,8 +295,12 @@ class WarmUpDialog:
             return
 
         button.props('loading')
+        self.dialog.props('persistent')
         change_by_profile: dict[str, StartChange] = (
-            await self.warm_up_starter.find_changes(self.profiles)
+            await self.warm_up_starter.find_changes(
+                profiles=self.profiles,
+                show_progress=self._show_progress,
+            )
         )
         if self.dialog.is_deleted or not self.dialog.value:
             return
@@ -384,6 +404,8 @@ class WarmUpDialog:
             self._add_wishes()
             self.login_label = ui.label().classes('hint warn')
             self.login_label.set_visibility(False)
+            self.progress_label = ui.label().classes('hint').props('role=status')
+            self.progress_label.set_visibility(False)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet('Cancel', on_click=self.dialog.close)
                 button: ui.button = Buttons.primary(

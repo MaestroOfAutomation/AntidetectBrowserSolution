@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Set
+from collections.abc import Callable, Set
 from functools import partial
 
 from antidetect.browser import BrowserUnavailableError
@@ -29,24 +29,38 @@ class WarmUpStarter:
         self.store: Store = state.manager.store
         self.service: WarmUpService = state.warm_up
         self.starter: ProfileStarter = starter
-        self.check_slots: asyncio.Semaphore = asyncio.Semaphore(10)
+        self.check_slots: asyncio.Semaphore = asyncio.Semaphore(
+            self.manager.check_concurrency,
+        )
+        self.check_wait_s: float = 10.0
 
-    async def _find_move(self, profile: Profile) -> StartChange | None:
+    def _find_proxy(self, profile: Profile) -> Proxy | None:
         """
-        Check the proxy of a profile and find if its exit is in another country than before.
+        Return the proxy of a profile, None without one.
         """
-        known_geo: GeoInfo | None = self.manager.find_known_geo(profile)
-        if not known_geo or not profile.proxy_id:
-            return None
-
         try:
-            proxy: Proxy | None = self.manager.determine_proxy(profile)[0]
+            return self.manager.determine_proxy(profile)[0]
 
         except ProxyNotFoundError:
             return None
 
-        async with self.check_slots:
-            check: ProxyCheck = await self.manager.locator.check_proxy(proxy)
+    async def _find_move(
+        self,
+        proxy: Proxy,
+        known_geo: GeoInfo,
+    ) -> StartChange | None:
+        """
+        Check a proxy and find if its exit is in another country than before.
+        """
+        try:
+            async with self.check_slots, asyncio.timeout(self.check_wait_s):
+                check: ProxyCheck = (
+                    await self.manager.locator.check_proxy(proxy)
+                )
+
+        except TimeoutError:
+            return None
+
         if not check.geo or not check.geo.is_moved_from(known_geo):
             return None
 
@@ -56,19 +70,51 @@ class WarmUpStarter:
             before=Formatter.place(known_geo),
         )
 
+    async def _find_moves(
+        self,
+        profiles: list[Profile],
+        show_progress: Callable[[int, int], None],
+    ) -> dict[str, StartChange]:
+        """
+        Find the profiles whose proxy is in another country now.
+        """
+        checks: dict[str, asyncio.Task[StartChange | None]] = {}
+        for profile in profiles:
+            known_geo: GeoInfo | None = self.manager.find_known_geo(profile)
+            proxy: Proxy | None = self._find_proxy(profile)
+            if known_geo and proxy:
+                checks[profile.profile_id] = asyncio.create_task(
+                    self._find_move(proxy=proxy, known_geo=known_geo),
+                )
+        for checked_count, check in enumerate(
+            asyncio.as_completed(checks.values()),
+        ):
+            show_progress(checked_count, len(checks))
+            await check
+
+        return {
+            profile_id: check.result()
+            for profile_id, check in checks.items()
+            if check.result()
+        }
+
     async def find_changes(
         self,
         profiles: list[Profile],
+        show_progress: Callable[[int, int], None],
     ) -> dict[str, StartChange]:
         """
         Find the profiles that sites would see with their own IP or in another country.
         """
-        moves: list[StartChange | None] = await asyncio.gather(
-            *map(self._find_move, profiles),
+        move_by_profile: dict[str, StartChange] = await self._find_moves(
+            profiles=profiles,
+            show_progress=show_progress,
         )
         change_by_profile: dict[str, StartChange] = {}
-        for profile, move in zip(profiles, moves, strict=True):
-            change: StartChange | None = move or self.starter.find_change(
+        for profile in profiles:
+            change: StartChange | None = move_by_profile.get(
+                profile.profile_id,
+            ) or self.starter.find_change(
                 profile=profile,
                 agreed_risks=frozenset(),
             )

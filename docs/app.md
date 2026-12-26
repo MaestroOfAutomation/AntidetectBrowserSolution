@@ -289,8 +289,9 @@ The journal stays until you close the app. **History…** keeps the numbers with
 - **You need the profile now?** Press **Stop**, then **Start**. A script or an AI task that opens the profile ends the
   warm-up by itself. What the profile has got until then stays, and so do its saved tabs.
 - **Many profiles:** select them and take **More → Warm up…**. **At once** is how many browsers work together, 3 unless
-  you change it, the others wait for their turn. A line above the table counts them and has **Stop all**. Behind one IP
-  all profiles together make at most 30 searches an hour, then they go on with sites and videos.
+  you change it, the others wait for their turn. You can open one that waits: its warm-up is left out unless you close
+  the browser before its turn. A line above the table counts them and has **Stop all**. Behind one IP all profiles
+  together make at most 30 searches an hour, then they go on with sites and videos.
 - **A profile that is signed in to Google** leaves the searches and videos in the history of that account. The window
   says so before the start.
 - After you make or copy a profile the app offers a warm-up, until you have started the first one. **Quit** names the

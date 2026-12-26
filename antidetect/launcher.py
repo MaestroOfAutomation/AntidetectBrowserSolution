@@ -65,6 +65,12 @@ from antidetect.structures import (
     utc_now,
 )
 
+# Trap: uvloop answers a call to a driver that has ended with 'RuntimeError: unable to perform
+# operation on <WriteUnixTransport closed=True reading=False 0x10d2f6260>'.
+DEAD_BROWSER_ERRORS: tuple[type[Exception], ...] = (
+    PlaywrightError,
+    RuntimeError,
+)
 LAUNCH_ERRORS: tuple[type[Exception], ...] = (
     BrowserUnavailableError,
     FingerprintConfigError,

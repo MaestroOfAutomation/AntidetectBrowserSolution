@@ -1,4 +1,5 @@
 from antidetect.gui.constants import (
+    WARM_UP_BLOCKED_TEXT,
     WARM_UP_STARTS_TEXT,
     WARM_UP_WAITS_TEXT,
 )
@@ -34,6 +35,18 @@ class WarmUpWords:
 
         return 'YouTube' if deed.kind is DeedKind.VIDEO else deed.text
 
+    def _describe_wait(self, run: WarmUpRun) -> str:
+        """
+        Describe why a warm-up does not work yet.
+        """
+        if run.profile_id in self.state.manager.warm_up_stop_by_id:
+            return WARM_UP_STARTS_TEXT
+
+        if self.state.manager.is_open(run.profile_id):
+            return WARM_UP_BLOCKED_TEXT
+
+        return WARM_UP_WAITS_TEXT
+
     @staticmethod
     def generate_progress(run: WarmUpRun) -> str:
         """
@@ -57,8 +70,7 @@ class WarmUpWords:
         Generate the state of a warm-up: 'Warming up, 4 of 10 min: chefkoch.de'.
         """
         if run.status is WarmUpStatus.WAITING:
-            is_open: bool = self.state.manager.is_open(run.profile_id)
-            return WARM_UP_STARTS_TEXT if is_open else WARM_UP_WAITS_TEXT
+            return self._describe_wait(run)
 
         if run.status is WarmUpStatus.WORKING:
             text: str = f'Warming up, {self.generate_progress(run)}'

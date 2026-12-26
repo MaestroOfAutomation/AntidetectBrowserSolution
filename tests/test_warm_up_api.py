@@ -72,6 +72,15 @@ async def test_stop_waits_for_browser(api: WarmUpApi):
         assert not api.stand.manager.is_open(profile.profile_id)
 
 
+async def test_stop_of_profile_empties_queue(api: WarmUpApi):
+    """Скрипт остановил профиль, который ждал прогрева: через минуту его браузер сам не откроется."""
+    runs = [api.stand.start(api.stand.add_profile(name), parallel=1) for name in ('Shop', 'Mail')]
+    await api.stand.wait_for(runs[0], WarmUpStatus.WORKING)
+    async with api.session.post('/api/profiles/Mail/stop') as answer:
+        assert (answer.status, (await answer.json())['status']) == (200, 'stopped')
+    assert [run.status for run in runs] == [WarmUpStatus.WORKING, WarmUpStatus.STOPPED]
+
+
 @pytest.mark.parametrize(('method', 'path'), [('GET', ''), ('GET', '/wait'), ('POST', '/stop')])
 async def test_profile_without_warm_up(api: WarmUpApi, method: str, path: str):
     """Нет профиля и нет прогрева: два разных отказа."""

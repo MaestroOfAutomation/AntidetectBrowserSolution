@@ -936,6 +936,18 @@ def test_server_of_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name:
     assert fake_ui.run.call_args.kwargs[name] == value
 
 
+def test_quit_ends_queues_before_browsers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Выход и Ctrl+C: сначала кончаются очереди прогрева и AI, иначе вместо закрытого браузера открылся бы следующий."""
+    fake_app = MagicMock()
+    monkeypatch.setattr('antidetect.gui.app.app', fake_app)
+    for name in ('ui', 'LocalApi'):
+        monkeypatch.setattr(f'antidetect.gui.app.{name}', MagicMock())
+    server = GuiServer(ProfileManager(tmp_path))
+    server.run(host='127.0.0.1', port=1, native=False, show=False, token=None)
+    ends = [call.args[0] for call in fake_app.on_shutdown.call_args_list]
+    assert max(map(ends.index, (server.state.warm_up.stop_all, server.state.ai.stop_all))) < ends.index(server.manager.stop_all)
+
+
 def test_silent_page_waits_for_days(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Свёрнутое окно молчит минутами: сервер забывал его через 30 с, и с возвратом открывались профили."""
     fake_ui = MagicMock()

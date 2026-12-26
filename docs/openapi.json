@@ -1262,7 +1262,7 @@
           "profiles"
         ],
         "summary": "Stop a profile",
-        "description": "Close the browser of a profile and cancel a start that still runs. Its cookies and tabs are saved. A profile without a browser is no error.",
+        "description": "Close the browser of a profile, cancel a start that still runs and end its warm-up, also one that waits for its turn. Its cookies and tabs are saved. A profile without a browser is no error.",
         "operationId": "stopProfile",
         "parameters": [
           {

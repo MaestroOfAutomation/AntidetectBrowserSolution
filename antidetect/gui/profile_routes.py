@@ -63,6 +63,7 @@ from antidetect.structures import (
     WindowSize,
 )
 from antidetect.visit_files import VisitFileParser
+from antidetect.warm_up.service import WarmUpService
 
 
 class ProfileRoutes:
@@ -70,8 +71,9 @@ class ProfileRoutes:
     REST routes of profiles.
     """
 
-    def __init__(self, manager: ProfileManager):
+    def __init__(self, manager: ProfileManager, warm_up: WarmUpService):
         self.manager: ProfileManager = manager
+        self.warm_up: WarmUpService = warm_up
         self.store: Store = manager.store
         self.writer: ProfileWriter = manager.writer
         self.summarizer: FingerprintSummarizer = FingerprintSummarizer(manager)
@@ -287,9 +289,10 @@ class ProfileRoutes:
         request: Request,
     ) -> ProfileSummary:
         """
-        Close the browser of a profile and save its cookies. A closed one stays closed.
+        Close the browser of a profile, save its cookies and end its warm-up, also a waiting one.
         """
         profile: Profile = self.store.get_profile(reference)
+        await self.warm_up.stop(profile.profile_id)
         await self.manager.stop(profile.profile_id)
 
         return self.generate_summary(
@@ -729,8 +732,9 @@ class ProfileRoutes:
             methods=['POST'],
             summary='Stop a profile',
             description=(
-                'Close the browser of a profile and cancel a start that still runs. Its cookies '
-                'and tabs are saved. A profile without a browser is no error.'
+                'Close the browser of a profile, cancel a start that still runs and end its '
+                'warm-up, also one that waits for its turn. Its cookies and tabs are saved. A '
+                'profile without a browser is no error.'
             ),
             response_description='The stopped profile.',
             operation_id='stopProfile',

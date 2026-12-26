@@ -757,7 +757,8 @@ The body can be left out. Every answer is the warm-up, here one that has just be
   not count. The warm-up goes on after it, only four in a row end it.
 - An open profile is refused with `profile_open`: stop it first. When a script or an AI task opens the profile later,
   the warm-up is `stopped`, and what the profile has got stays.
-- `POST /api/profiles/shop-1/warm-up/stop` ends it, or takes the profile out of the queue.
+- `POST /api/profiles/shop-1/warm-up/stop` ends it, or takes the profile out of the queue. So does
+  `POST /api/profiles/shop-1/stop`.
 - `GET /api/profiles/shop-1/warm-up` shows the last one until the app closes. The numbers stay in the
   [history](#see-what-sites-saw), without the names of sites.
 
@@ -860,7 +861,7 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `PATCH /api/profiles/{reference}` | Change its given fields, `name` too. |
 | `DELETE /api/profiles/{reference}` | Close its browser, delete it with its data. |
 | `POST /api/profiles/{reference}/start` | Open its browser. `?headless=true`, `false` or `virtual`. An open one is returned as it is. |
-| `POST /api/profiles/{reference}/stop` | Close its browser or cancel its start. A closed profile is no error. |
+| `POST /api/profiles/{reference}/stop` | Close its browser, cancel its start or end its warm-up. A closed profile is no error. |
 | `GET /api/profiles/{reference}/wait` | Wait for a state. `?status=stopped&timeout_s=60`. |
 | `GET /api/profiles/{reference}/identity` | Show what sites see. |
 | `GET /api/profiles/{reference}/history` | Show [what sites saw](#see-what-sites-saw) at each start. |

@@ -1,5 +1,6 @@
 """Прогрев из командной строки и из Python: своя служба в той же папке данных, браузеры подставные."""
 import signal
+import sys
 import threading
 from collections.abc import Iterator
 from functools import partial
@@ -90,12 +91,21 @@ def interrupt_key() -> Iterator[None]:
 
 
 @pytest.mark.usefixtures('interrupt_key')
-def test_interrupted_command_closes_browsers(stand: WarmUpStand, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Ctrl+C посреди прогрева: открытый браузер закрыт, ждавший профиль не открылся, код как у других команд."""
+@pytest.mark.parametrize('signal_name', [
+    'SIGINT',
+    pytest.param('SIGTERM', marks=pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no SIGTERM of another program')),
+])
+def test_interrupted_command_closes_browsers(
+    stand: WarmUpStand,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    signal_name: str,
+):
+    """Ctrl+C и docker stop посреди прогрева: открытый браузер закрыт, ждавший профиль не открылся, код как у других команд."""
     stand.ending.clear()
     for name in ('shop-1', 'shop-2'):
         stand.add_profile(name)
-    monkeypatch.setattr(stand, 'on_work', partial(signal.raise_signal, signal.SIGINT))
+    monkeypatch.setattr(stand, 'on_work', partial(signal.raise_signal, signal.Signals[signal_name]))
     with pytest.raises(SystemExit, match='130'):
         run_cli(monkeypatch, tmp_path, 'warm-up', 'shop-1', 'shop-2', '--parallel', '1')
     assert [launch['name'] for launch in stand.launches] == ['shop-1']

@@ -1,6 +1,6 @@
 """Прогрев в окне: пожелания, вопросы, строка профиля, журнал, строка очереди и сообщение в конце."""
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from types import SimpleNamespace
@@ -16,6 +16,7 @@ from antidetect.constants import AI_WORKS_THERE_TEXT, HEADLESS_TRACE_WARNING
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.gui.app import GuiShell
 from antidetect.gui.constants import (
+    WARM_UP_BLOCKED_TEXT,
     WARM_UP_LINES_ERROR,
     WARM_UP_LOGIN_TEXT,
     WARM_UP_LOGINS_TEXT,
@@ -28,9 +29,10 @@ from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.run_news import WarmUpNews
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import RunNotice
+from antidetect.gui.warm_up_starter import WarmUpStarter
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
-from antidetect.structures import Profile, ProxyCheck, utc_now
+from antidetect.structures import Profile, Proxy, ProxyCheck, utc_now
 from antidetect.warm_up.structures import (
     Deed,
     Persona,
@@ -145,7 +147,7 @@ async def test_row_says_what_profile_does(stand, deeds: list[Deed], text: str):
 
 
 async def test_row_before_work_starts(stand):
-    """В очереди профиль закрыт, и его можно открыть. Потом открывается его браузер."""
+    """В очереди профиль закрыт, и его можно открыть: тогда прогрев ждёт человека. Потом открывается его браузер."""
     stand.launching.clear()
     opening, waiting = (stand.start(stand.add_profile(name), parallel=1) for name in ('Shop', 'Mail'))
     await wait_until(lambda: stand.launches, message='The browser does not start')
@@ -153,6 +155,10 @@ async def test_row_before_work_starts(stand):
         for run, text, is_busy in ((opening, 'Warm-up starts', True), (waiting, 'Warm-up waits for its turn', False)):
             row = visitor.find_row(stand.manager.store.get_profile(run.profile_id))
             assert (row['reason'], row['is_busy']) == (text, is_busy)
+        stand.launching.set()
+        await stand.manager.start(waiting.profile_id)
+        row = visitor.find_row(stand.manager.store.get_profile(waiting.profile_id))
+        assert (row['reason'], row['reason_class']) == (WARM_UP_BLOCKED_TEXT, 'muted')
 
 
 @pytest.mark.parametrize(('launch_error', 'error', 'text', 'text_class'), [
@@ -189,8 +195,8 @@ async def test_stop_leaves_no_words(stand):
     runs = [stand.start(profile, parallel=1) for profile in (working, waiting)]
     await stand.wait_for(runs[0], WarmUpStatus.WORKING)
     async with open_page(stand) as visitor:
-        await visitor.press_row('stop', working)
         await visitor.page.starter.stop_many([waiting.profile_id])
+        await visitor.press_row('stop', working)
         assert [run.status for run in runs] == [WarmUpStatus.STOPPED] * 2
         assert [visitor.find_row(profile)['reason'] for profile in (working, waiting)] == ['', '']
     assert len(stand.launches) == 1
@@ -276,6 +282,33 @@ async def test_window_without_videos_costs_less(stand):
         visitor.press('Warm up')
         await wait_until(lambda: stand.visitors, message='The warm-up has not begun')
     assert not stand.service.run_by_profile[profile.profile_id].plan.videos
+
+
+async def test_window_shows_browser(stand):
+    """Человек захотел смотреть на прогрев: браузер открывается с окном."""
+    profile = stand.add_profile('Shop')
+    async with open_page(stand) as visitor:
+        await visitor.press_row('warm_up', profile)
+        [window_switch] = [element for element in visitor.user.find(ui.switch).elements if element.text == 'Show the browser']
+        window_switch.set_value(True)
+        visitor.press('Warm up')
+        await wait_until(lambda: stand.launches, message='The warm-up has not begun')
+    assert [launch['headless'] for launch in stand.launches] == [False]
+
+
+async def test_missing_browser_is_downloaded_first(stand, monkeypatch: pytest.MonkeyPatch):
+    """Первый прогрев на новом компьютере: ABS ещё качается, и профиль ждёт её, а не отказывает."""
+    downloaded = asyncio.Event()
+    monkeypatch.setattr(stand.state, 'is_download_needed', lambda _browser: not downloaded.is_set())
+    monkeypatch.setattr(stand.state, 'ensure_browser', lambda _browser: downloaded.wait())
+    profile = stand.add_profile('Shop')
+    async with open_page(stand) as visitor:
+        await visitor.press_row('warm_up', profile)
+        visitor.press('Warm up')
+        await wait_until(lambda: stand.state.waiting_profile_ids, message='Nothing waits for the browser')
+        assert stand.service.queue == []
+        downloaded.set()
+        await wait_until(lambda: stand.visitors, message='The warm-up has not begun')
 
 
 async def test_window_warns_of_missing_window(stand, monkeypatch: pytest.MonkeyPatch):
@@ -374,6 +407,38 @@ async def test_steady_exit_asks_nothing(stand, monkeypatch: pytest.MonkeyPatch):
         await wait_until(lambda: stand.visitors, message='The warm-up has not begun')
         await visitor.user.should_not_see('another country')
     check.assert_awaited_once()
+
+
+async def test_silent_proxy_is_given_up(stand, monkeypatch: pytest.MonkeyPatch):
+    """Прокси молчит полминуты: окно говорит, сколько проверено, и не держит остальных. Страну прогрев сверит в свой ход."""
+    find_changes = WarmUpStarter.find_changes
+
+    def find_soon(starter: WarmUpStarter, **options) -> Coroutine:
+        starter.check_wait_s = 0.2
+
+        return find_changes(starter, **options)
+
+    async def check(_locator: GeoLocator, proxy: Proxy) -> ProxyCheck:
+        await asyncio.sleep(60 if proxy.port == 8081 else 0)
+
+        return ProxyCheck(is_ok=True, geo=BERLIN)
+
+    monkeypatch.setattr(WarmUpStarter, 'find_changes', find_soon)
+    monkeypatch.setattr(GeoLocator, 'check_proxy', check)
+    profiles = [
+        stand.add_profile(name, geo=BERLIN, proxy_id=stand.add_proxy(f'http://203.0.113.1:{port}'))
+        for name, port in (('Shop', 8080), ('Mail', 8081))
+    ]
+    async with open_page(stand) as visitor:
+        with visitor.user:
+            visitor.page._open_warm_up([profile.profile_id for profile in profiles])
+        visitor.press('Warm up')
+        await visitor.user.should_see('Checking the proxies: 1 of 2')
+        # Щелчок мимо окна отменил бы всё без слова, «Cancel» работает.
+        [dialog] = [element for element in visitor.user.client.elements.values() if isinstance(element, ui.dialog) and element.value]
+        assert 'persistent' in dialog.props
+        await wait_until(lambda: len(stand.service.queue) == 2, message='The silent proxy holds the warm-ups')
+        await visitor.user.should_not_see('another country')
 
 
 async def test_profile_deleted_under_window(stand, toasts: list[str]):

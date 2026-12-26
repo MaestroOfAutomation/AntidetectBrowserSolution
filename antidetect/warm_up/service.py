@@ -7,10 +7,7 @@ from functools import partial
 from typing import NamedTuple
 
 from loguru import logger
-from patchright.async_api import (
-    Error as PlaywrightError,
-    Page,
-)
+from patchright.async_api import Page
 
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
@@ -27,7 +24,12 @@ from antidetect.constants import (
     WARM_UP_GOES_ON_TEXT,
 )
 from antidetect.humanize import attach_humanize
-from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError
+from antidetect.launcher import (
+    DEAD_BROWSER_ERRORS,
+    LAUNCH_ERRORS,
+    BrowserSession,
+    ExitMovedError,
+)
 from antidetect.manager import (
     ProfileAlreadyRunningError,
     ProfileManager,
@@ -388,7 +390,7 @@ class WarmUpService:
                     await self.manager.cookie_jar.list_open(session)
                 )
 
-        except (PlaywrightError, TimeoutError) as error:
+        except (*DEAD_BROWSER_ERRORS, TimeoutError) as error:
             logger.debug('Cookies of a warm-up not counted', error=str(error))
             return None
 
@@ -471,7 +473,8 @@ class WarmUpService:
             return
 
         for page in session.pages_by_run_id.get(run.run_id, []):
-            await page.close()
+            with contextlib.suppress(*DEAD_BROWSER_ERRORS):
+                await page.close()
 
     async def _warm_up(self, run: WarmUpRun, allow_new_exit: bool):
         """
@@ -517,6 +520,8 @@ class WarmUpService:
         ):
             status = WarmUpStatus.STOPPED
             reason = CLOSED_WARM_UP_TEXT
+        elif isinstance(error, ProfileOpenError):
+            status = WarmUpStatus.STOPPED
         self._end(run=run, status=status, reason=reason)
 
     async def _run_job(self, run: WarmUpRun, request: WarmUpRequest):
