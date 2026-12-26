@@ -3,10 +3,10 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [5.4.0] - 2026-12-26
 
-Profiles warm themselves up now: they google things, read sites and watch YouTube while you do something else. They take
-over the browsing history of another browser, and in every start they move the mouse and type in another way.
+Profiles warm themselves up now: they google things, read sites and watch YouTube while you do something else. They can
+take over the browsing history of another browser, and at every start they move the mouse and type in another way.
 
 ### Added
 
@@ -27,14 +27,17 @@ over the browsing history of another browser, and in every start they move the m
   few lines each, and a click opens all changes of a version. **What is new…** in the Help menu, in Settings and in the
   message after an update has every version. The text comes from GitHub, and without internet the app shows the last one
   that it has. The links led to a page of GitHub before.
-- **Every profile has a hand of its own** with `humanize=True` and in AI automation: how fast it moves and types, how
-  long it presses and rests on a button, which keys it holds longer. The hand comes from the seed of the profile. It
-  stays the same from day to day, and another profile has another one. Your `settings` win over it.
+- **Every profile moves the mouse and types in its own way** with `humanize=True` and in AI automation: how fast it
+  moves and types, how long it presses and rests on a button, which keys it holds longer. These habits come from the
+  seed of the profile. They stay the same from day to day, and another profile has other ones. Your `settings` win over
+  them.
 
 ### Changed
 
 - With `humanize` the `delay` of `click` and `press` holds the button or the key that long, for a menu that opens at a
   long press.
+- `press` calls one after another come with the pauses of a person under `humanize`: an arrow key takes about 0.18
+  seconds, it was 0.11. `humanize={'settings': {'typing': {'pauses': {'rate': 0}}}}` turns these pauses off.
 
 ### Fixed
 
@@ -45,16 +48,20 @@ over the browsing history of another browser, and in every start they move the m
 - **The window no longer flickers.** In the dark theme it opened white. The page and the screenshots of a running task
   went dark at every step. "Connection lost" flashed for a second after the computer woke up, now it shows after five
   seconds without the app.
-- **Every start moves the mouse and types in its own way.** With `humanize=True` and in AI automation a profile that did
-  the same at two starts pressed the same pixels and typed with the same pauses, to 4 ms. A `seed` of your own,
-  `humanize={'seed': 7}`, still repeats a start.
+- **No start repeats the one before.** With `humanize=True` and in AI automation a profile that did the same at two
+  starts pressed the same pixels and typed with the same pauses, to 4 ms. A `seed` of your own, `humanize={'seed': 7}`,
+  still repeats a start.
 - **A click with `humanize` and in AI automation does what a click of Playwright does.** It could land on another cell
   of a row, on the link inside a label, on the arrows of a number field or beside the button that a picture or a frame
   shows in its middle.
+- `humanize` and AI automation press **Accept all**, the cross of a dialog or a chat button that stands over the fixed
+  header or footer of a site. They called it covered and waited until the timeout.
 - The form of an AI task without a connected AI no longer jumps while it opens.
 - On Windows a profile behind a proxy with a password closes at once. Its closing often took two seconds more and wrote
   `ConnectionResetError: [WinError 10054]` into the console of a script.
 - The menu of a profile fits into the window: **Delete…** was below its edge in the middle of the list.
+- **Stop** in the very moment when a browser opens closes it too. Its window could stay open, and the app did not know
+  about it.
 - **Guide**, **Telegram group** and **Source code** under **Help** open in the app window on macOS. They did nothing
   there.
 - A double click on the location or the address in a row opened two windows on top of each other.
