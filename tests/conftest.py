@@ -5,6 +5,7 @@ import socket
 import struct
 import subprocess
 import sys
+import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from ipaddress import ip_address
@@ -70,7 +71,10 @@ def add_browser_data(store: Store, profile: Profile) -> Path:
 @contextmanager
 def run_program(argument: str) -> Iterator[int]:
     """Программа с таким доводом в командной строке, как --user-data-dir у браузера."""
-    with subprocess.Popen([sys.executable, '-c', 'input()', argument], stdin=subprocess.PIPE) as program:
+    command = [sys.executable, '-c', 'print(flush=True); input()', argument]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as program:
+        # В Linux /proc/<pid>/cmdline первое мгновение после запуска пуст: 34 раза из 400.
+        program.stdout.readline()
         yield program.pid
         program.communicate(b'\n')
 
@@ -344,13 +348,14 @@ async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
 
 
 async def wait_until(condition: Callable[[], object], message: str):
-    """Ждёт условия до пяти секунд: на занятой машине ответ приходит позже."""
-    for _ in range(500):
-        if condition():
-            return
+    """Ждёт условия до десяти секунд: на занятой машине ответ приходит позже."""
+    # Шаги здесь не считают: в Windows часы asyncio до Python 3.13 ходят по 15,6 мс, и паузы по 10 мс проскакивают.
+    deadline = time.monotonic() + 10.0
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError(message)
 
         await asyncio.sleep(0.01)
-    raise AssertionError(message)
 
 
 @asynccontextmanager

@@ -15,6 +15,7 @@ from patchright._impl._page import Page as PageImpl
 
 from antidetect.constants import DRIVER_PATCHED_MARKER, DRIVER_USED_FILE
 from antidetect.driver import BUNDLE, PATCHES, BrowserContextRoute, DriverPatcher
+from tests.conftest import run_program
 
 INSTALLED_BUNDLE: Path = Path(compute_driver_executable()[1]).parent / BUNDLE
 
@@ -483,12 +484,9 @@ def test_unused_copies_deleted(tmp_path: Path):
 def test_copy_of_running_driver_stays(tmp_path: Path):
     """Браузер открыт дольше месяца: копия, из которой работает его драйвер, остаётся."""
     package = make_old_copy(tmp_path, name='old', age_days=40)
-    argv = [sys.executable, '-c', 'input()', str(package / 'cli.js')]
-    with subprocess.Popen(argv, stdin=subprocess.PIPE) as driver:
+    with run_program(str(package / 'cli.js')):
         DriverPatcher(tmp_path).delete_unused()
-        is_kept = package.is_dir()
-        driver.communicate(b'\n')
-    assert is_kept
+        assert package.is_dir()
     DriverPatcher(tmp_path).delete_unused()
     assert not package.parent.exists()
 

@@ -25,7 +25,7 @@ from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
 from antidetect.proxy import ProxyParser
 from antidetect.structures import BrowserKind, Extension, Profile
-from tests.conftest import needs_posix
+from tests.conftest import needs_posix, wait_until
 from tests.test_extensions import MANIFEST, make_folder, make_zip, open_wallet
 from tests.test_gui_cookies import find_button, make_patient, wait_for
 
@@ -92,11 +92,7 @@ def read_choice(manager: ProfileManager) -> tuple[list[str] | None, bool]:
 
 async def wait_choice(manager: ProfileManager, names: list[str] | None, is_on: bool = True):
     """Ждёт, пока редактор запишет выбор."""
-    for _ in range(60):
-        if read_choice(manager) == (names, is_on):
-            return
-        await asyncio.sleep(0.05)
-    assert read_choice(manager) == (names, is_on)
+    await wait_until(lambda: read_choice(manager) == (names, is_on), f'Выбор не записан: {names}, {is_on}')
 
 
 async def test_choice_in_editor(manager: ProfileManager):

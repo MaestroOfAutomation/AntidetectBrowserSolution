@@ -2666,15 +2666,13 @@ def test_driver_leaves_signals_to_app(tmp_path: Path):
 async def test_exit_waited_after_lock_is_gone(tmp_path: Path):
     """Chrome снимает SingletonLock раньше, чем дописывает куки: ждём сам процесс."""
     lock_path = tmp_path / 'SingletonLock'
-    command = [sys.executable, '-c', 'input()', f'--user-data-dir={tmp_path.resolve()}']
-    with subprocess.Popen(command, stdin=subprocess.PIPE) as chrome:
-        os.symlink(f'{socket.gethostname()}-{chrome.pid}', lock_path)
+    with run_program(f'--user-data-dir={tmp_path.resolve()}') as pid:
+        os.symlink(f'{socket.gethostname()}-{pid}', lock_path)
         process = ChromeProcess(tmp_path)
         lock_path.unlink()
         process.exit_timeout_s = 0.1
         await process.wait_exit()
         assert process.is_running()
-        chrome.communicate(b'\n')
     await process.wait_exit()
     assert not process.is_running()
 
