@@ -770,6 +770,19 @@ class ProfileManager:
             started_at=session.started_at,
         )
 
+    async def _close_unused(self, session: BrowserSession):
+        """
+        Close a browser whose start did not come to its end.
+        """
+        try:
+            await Launcher.close(session)
+
+        finally:
+            self.history.add_stop(
+                profile_id=session.profile.profile_id,
+                started_at=session.started_at,
+            )
+
     async def _launch(
         self,
         profile: Profile,
@@ -855,14 +868,7 @@ class ProfileManager:
             )
 
         except BaseException:
-            try:
-                await Launcher.close(session)
-
-            finally:
-                self.history.add_stop(
-                    profile_id=profile.profile_id,
-                    started_at=session.started_at,
-                )
+            await self._close_unused(session)
             raise
 
         return session
@@ -1074,11 +1080,19 @@ class ProfileManager:
                 session: BrowserSession = await state.launch
 
             except asyncio.CancelledError:
-                self._emit(
-                    profile_id=profile.profile_id,
-                    status=ProfileStatus.STOPPED,
-                    message='',
-                )
+                launch: asyncio.Task[BrowserSession] = state.launch
+                try:
+                    # Trap: 'Task.cancel()' does not reach a launch that has just ended, its open
+                    # browser belongs to nobody then.
+                    if not launch.cancelled() and not launch.exception():
+                        await self._close_unused(launch.result())
+
+                finally:
+                    self._emit(
+                        profile_id=profile.profile_id,
+                        status=ProfileStatus.STOPPED,
+                        message='',
+                    )
                 if asyncio.current_task().cancelling():
                     raise
 

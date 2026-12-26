@@ -657,6 +657,29 @@ async def test_start_that_failed_late_has_end(tmp_path: Path, monkeypatch: pytes
     assert [bool(event.stopped_at) for event in manager.history.list_events(profile.profile_id)] == [True]
 
 
+async def test_cancel_behind_open_browser_closes_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    Браузер уже открылся, а start() ещё не проснулся, и тут запуск отменили: браузер закрывается.
+    Иначе его окно осталось бы без хозяина, а запуск в истории без конца.
+    """
+    manager = ProfileManager(tmp_path)
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    session = make_session(tmp_path, profile, pages=[], headless=True)
+    monkeypatch.setattr(Launcher, 'launch', AsyncMock(return_value=session))
+    monkeypatch.setattr(Launcher, 'open_pages', AsyncMock())
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
+    state = manager.determine_state(profile.profile_id)
+    start = asyncio.create_task(manager.start(profile.profile_id, headless=True))
+    while not state.launch or not state.launch.done():
+        await asyncio.sleep(0)
+    start.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await start
+    assert session.context.is_closed
+    assert not manager.is_running(profile.profile_id)
+    assert [bool(event.stopped_at) for event in manager.history.list_events(profile.profile_id)] == [True]
+
+
 @pytest.mark.parametrize(('state', 'pages_stopped', 'ips'), [
     (ExitState.SILENT, False, []),
     (ExitState.CHANGED, True, []),
