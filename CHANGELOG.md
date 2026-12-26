@@ -38,6 +38,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - On Windows a profile behind a proxy with a password closes at once. Its closing often took two seconds more and wrote
   `ConnectionResetError: [WinError 10054]` into the console of a script.
 - The menu of a profile fits into the window: **Delete…** was below its edge in the middle of the list.
+- **Guide**, **Telegram group** and **Source code** under **Help** open in the app window on macOS. They did nothing there.
 - A double click on the location or the address in a row opened two windows on top of each other.
 
 ## [5.3.0] - 2026-12-25

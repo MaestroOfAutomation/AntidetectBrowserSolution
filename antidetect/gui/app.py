@@ -612,10 +612,11 @@ class GuiShell:
                     on_click=self.changelog_dialog.show,
                 )
                 for title, url in HELP_LINKS:
-                    ui.menu_item(
-                        title,
-                        on_click=partial(ui.navigate.to, url, new_tab=True),
-                    )
+                    # Trap: the app window on macOS opens a link that is clicked, never
+                    # 'window.open()'.
+                    link_item: ui.menu_item = ui.menu_item(title)
+                    link_item.props['href'] = url
+                    link_item.props['target'] = '_blank'
             if self.state.is_local:
                 SideItem(
                     title='Quit',

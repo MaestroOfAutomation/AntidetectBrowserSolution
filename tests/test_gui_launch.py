@@ -21,6 +21,7 @@ from antidetect.gui.app import GuiServer, GuiShell
 from antidetect.gui.constants import (
     DARK_MODE_BY_THEME,
     DARK_PAGE_COLOR,
+    HELP_LINKS,
     OLD_LOGS_TEXT,
     OWN_IP_PLACE,
     RISK_TEXT_BY_NAME,
@@ -613,6 +614,14 @@ def test_window_ends_with_server():
     GuiServer._close_window()
     window.join(timeout=5.0)
     assert window.exitcode
+
+
+async def test_help_opens_links(state: GuiState):
+    """Меню Help ведёт на сайты настоящими ссылками: окно приложения на Маке не слушает window.open()."""
+    async with user_simulation(lambda: GuiShell(state=state, api_port=8188, api_token=None).render()) as user:
+        await user.open('/')
+        items = [item for item in user.find(kind=ui.menu_item).elements if 'href' in item.props]
+        assert {(item.props['href'], item.props['target']) for item in items} == {(url, '_blank') for _, url in HELP_LINKS}
 
 
 async def test_double_click_updates_once(state: GuiState, monkeypatch: pytest.MonkeyPatch):

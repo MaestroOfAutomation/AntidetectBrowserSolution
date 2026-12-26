@@ -168,7 +168,8 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .q-menu .q-item { min-height: 32px; padding: 4px 12px; font-size: 13px; line-height: 20px;
                   color: var(--text); }
 .q-menu .q-item.bad { color: var(--bad); }
-.q-menu .q-item:hover, .q-menu .q-item.q-manual-focusable--focused { background: var(--hover); }
+.q-menu .q-item:hover, .q-menu .q-item.q-manual-focusable--focused { background: var(--hover);
+                                                                      text-decoration: none; }
 .q-menu .q-item.disabled { font-size: 12px; color: var(--text-2); }
 .q-menu .q-item--active { background: var(--selected); }
 .q-menu .q-item__label { line-height: 20px !important; }
