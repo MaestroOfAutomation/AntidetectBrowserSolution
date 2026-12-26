@@ -128,7 +128,7 @@ and wheel turns of the library wait for it, at most 3 seconds after the first by
 Without `humanize` type key by key too: `locator.press_sequentially(text, delay=80)`.
 
 A script that connects to a profile of the running app gets the same input from `attach_humanize`. Take `patchright` for
-it, it comes with the library. An ordinary Playwright or Puppeteer lacks the calls that it needs:
+it, which comes with the library: the input is tested with Patchright only.
 
 ```python
 import asyncio

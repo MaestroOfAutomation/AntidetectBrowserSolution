@@ -2370,6 +2370,89 @@ HUMANIZE_HIT_JS = '(e, at, test) => {' + HUMANIZE_REACH_JS + """
   const miss = test(e, at);
   return miss && at && hosts.length && holds(e, reach([at.x, at.y])) ? null : miss;
 }"""
+# Playwright presses the first piece of a line that `DOM.getContentQuads` of Chrome names: the
+# checkbox of `<label><input type="checkbox"> I accept the <a>terms</a></label>`. The middle of the
+# whole label is a link there. `<a><img></a>` is as high as a line of text, not as its picture.
+HUMANIZE_PIECE_JS = '(e, region, test) => {' + HUMANIZE_REACH_JS + """
+  const isLine = node => (
+    node instanceof HTMLElement
+    && ['inline', 'contents'].includes(getComputedStyle(node).display)
+    && !node.matches('audio, canvas, embed, iframe, img, object, video')
+  );
+  const listParts = node => {
+    const words = node.matches('slot') ? node.assignedNodes() : [];
+    return words.length ? words : [...(node.shadowRoot ?? node).childNodes];
+  };
+  const isSeen = ({left, top, right, bottom}) => (
+    right > left && bottom > top && (right - left) * (bottom - top) > 0.99
+  );
+  const cut = (box, edge) => ({
+    left: Math.max(box.left, edge.left),
+    top: Math.max(box.top, edge.top),
+    right: Math.min(box.right, edge.right),
+    bottom: Math.min(box.bottom, edge.bottom),
+  });
+  // Chrome counts `::before` as the first child, a script gets no rectangle of it. A press on it
+  // hits the node itself, also when a float or a negative margin puts it before the line.
+  const listDrawn = (node, boxes) => {
+    const [line] = node.getClientRects();
+    const {content, display, width, height} = getComputedStyle(node, '::before');
+    const isDrawn = display === 'inline'
+      ? !['none', 'normal', '""'].includes(content)
+      : parseFloat(width) * parseFloat(height) > 0.99;
+    if (!line || !isDrawn) return [];
+    const isRightToLeft = getComputedStyle(node).direction === 'rtl';
+    const beside = boxes.filter(box => isSeen(cut(box, line)));
+    const start = isRightToLeft
+      ? Math.max(line.left, ...beside.map(({right}) => right))
+      : Math.min(line.right, ...beside.map(({left}) => left));
+    const middle = (line.top + line.bottom) / 2;
+    const corner = {left: start - 1, top: middle - 1, right: start + 1, bottom: middle + 1};
+    if (!isSeen(cut(corner, region))) return [];
+    const places = Array.from({length: 20}, (_, number) => 4 * number + 2)
+      .map(step => (isRightToLeft ? start + step : start - step))
+      .filter(x => reach([x, middle]) === node);
+    const x = places[places.length >> 1];
+    const drawn = {left: x - 2, top: line.top, right: x + 2, bottom: line.bottom, isDrawn: true};
+    return places.length ? [drawn] : [];
+  };
+  const listBoxes = node => {
+    if (node instanceof Text) {
+      const range = new Range();
+      range.selectNodeContents(node);
+      return [...range.getClientRects()];
+    }
+    if (!(node instanceof Element)) return [];
+    const parts = isLine(node) ? listParts(node) : [];
+    if (!parts.length) return [...node.getClientRects()];
+    const boxes = parts.flatMap(listBoxes);
+    return [...listDrawn(node, boxes), ...boxes];
+  };
+  if (!isLine(e)) return null;
+  const findMiddle = ({left, top, right, bottom}) => [(left + right) / 2, (top + bottom) / 2];
+  const isReached = box => {
+    const [x, y] = findMiddle(box);
+    return !test(e, {x, y, pressing: false});
+  };
+  // A page can show a part of a frame only, the frame itself does not know which.
+  const shown = window === window.top
+    ? {left: 0, top: 0, right: innerWidth, bottom: innerHeight}
+    : region;
+  const pieces = listBoxes(e)
+    .flatMap(box => (box.isDrawn ? [box] : [cut(box, shown), cut(box, region)]))
+    .filter(isSeen);
+  const piece = pieces.find(isReached) ?? pieces[0];
+  if (!piece) return null;
+  const control = findPressed(reach(findMiddle(piece)));
+  const isInside = control && control !== e && holds(e, control);
+  const box = isInside ? cut(control.getBoundingClientRect(), shown) : {
+    left: Math.min(piece.left, region.left),
+    top: Math.min(piece.top, region.top),
+    right: Math.max(piece.right, region.right),
+    bottom: Math.max(piece.bottom, region.bottom),
+  };
+  return [...findMiddle(piece), box.left, box.top, box.right - box.left, box.bottom - box.top];
+}"""
 # Playwright presses the middle of an element, and scripts count on what is there: the button that a
 # <canvas> draws, the end of a short text in a field, one cell of a row. The cross of a tab and the
 # arrows of a number field are a few pixels away from it.
@@ -2475,7 +2558,9 @@ HUMANIZE_NEAREST_JS = (
 # at the bottom edge ends a part of a pixel below it.
 # The plan has no place for a click in an element under 6 px, such as a line of a chart, and calls
 # the box of `display: contents` invisible: Chrome draws only what is inside it.
-HUMANIZE_EDGE_JS = """(e, arg, measure) => {
+# It takes the whole height of a fixed bar away, also from the cross of a dialog that stands over
+# this bar.
+HUMANIZE_EDGE_JS = '(e, arg, measure) => {' + HUMANIZE_REACH_JS + """
   let box = arg.part ?? e.getBoundingClientRect();
   if (getComputedStyle(e).display === 'contents') {
     const inside = document.createRange();
@@ -2493,7 +2578,24 @@ HUMANIZE_EDGE_JS = """(e, arg, measure) => {
   };
   const plan = measure(e, {...arg, part});
   if (!plan) return null;
-  const {region, inView} = measure(e, {...arg, part, pad: 0, edge: 0});
+  const findUncovered = () => {
+    const view = {x: 0, y: 0, width: innerWidth, height: innerHeight};
+    const edges = [part, view, arg.page ?? view, arg.clip ?? view];
+    const x = Math.max(...edges.map(edge => edge.x));
+    const y = Math.max(...edges.map(edge => edge.y));
+    const width = Math.min(...edges.map(edge => edge.x + edge.width)) - x;
+    const height = Math.min(...edges.map(edge => edge.y + edge.height)) - y;
+    const places = [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.2], [0.5, 0.8]];
+    const isUncovered = Math.min(width, height) >= 6 && places.every(
+      ([across, down]) => holds(e, reach([x + across * width, y + down * height]))
+    );
+    return isUncovered ? {x, y, width, height} : null;
+  };
+  let {region, inView} = measure(e, {...arg, part, pad: 0, edge: 0});
+  if (!region) {
+    region = findUncovered();
+    inView = Boolean(region);
+  }
   if (region) {
     const right = Math.min(region.x + region.width, box.x + box.width);
     const bottom = Math.min(region.y + region.height, box.y + box.height);

@@ -34,6 +34,13 @@ def make_person(setting: bool | dict = True, seed: int | None = 5) -> Humanizer:
     )
 
 
+def test_empty_setting_keeps_habit():
+    """None в настройках скрипта значит «как у профиля», в том числе у целого раздела."""
+    for settings in ({'overshoot': None}, {'overshoot': {'threshold': None}, 'typing': {'wpm': None}}):
+        assert list_habits(make_hand(settings=settings)) == list_habits(make_hand())
+        assert make_hand(settings=settings).overshoot_share == make_hand().overshoot_share
+
+
 def list_habits(hand: ProfileHand) -> list[float]:
     """Привычки руки числами: чем больше число, тем дольше или быстрее обычного."""
     return [

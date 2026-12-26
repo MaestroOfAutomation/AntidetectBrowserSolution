@@ -119,6 +119,7 @@ Find a new iPhone 17 with 256 GB at {shop} and write down its price.
 - **Your AI:** OpenRouter, Venice, any provider with the chat API of OpenAI, or a model on your own computer.
 - **SMS verification:** the app rents a number at 5sim with your key and types the code.
 - **Schedule:** every 10 minutes or every morning at nine, while the app is open.
+- **Like a person:** each profile moves the mouse and types in its own way, and never the same way twice.
 - **Cheaper repeats:** a second run makes about half the AI requests.
 - **You stay in control:** it asks at a captcha, before a payment that the task does not name, and when a run gets expensive.
 - **A verdict for each run:** success, failed or unclear, with the reason.
@@ -171,7 +172,10 @@ The Python library needs no app: `pip install antidetect`, then `antidetect abs 
 ```python
 from antidetect import AsyncAntidetect
 
-async with AsyncAntidetect(os='windows', proxy='user:pass@host:port', headless=True) as context:
+async with AsyncAntidetect(
+    os='windows', proxy='user:pass@host:port', headless=True,
+    humanize=True,  # clicks and types like a person
+) as context:
     page = await context.new_page()
     await page.goto('https://example.com')
 ```

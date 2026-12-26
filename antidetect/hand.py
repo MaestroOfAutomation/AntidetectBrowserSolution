@@ -49,7 +49,8 @@ class ProfileHand:
         self.overshoot_share: float = (
             OVERSHOOT_SHARE * self._draw_factor('overshoot')
         )
-        if 'threshold' in settings.get('overshoot', {}):
+        own_overshoot: dict[str, Any] | None = settings.get('overshoot')
+        if own_overshoot and own_overshoot.get('threshold') is not None:
             self.overshoot_share = 1.0
         habits: dict[str, Any] = asdict(
             profile_from_seed(

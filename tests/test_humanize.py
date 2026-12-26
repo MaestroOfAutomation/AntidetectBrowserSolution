@@ -429,7 +429,7 @@ document.body = new Element([0, -scrollY, 1200, 3000], 'static', document.docume
 const bar = new Element(page.bar, page.barPosition, document.body);
 const button = new Element(page.button, page.position, page.isInBar ? bar : document.body);
 const isAt = ({box}, x, y) => x >= box.left && x < box.right && y >= box.top && y < box.bottom;
-const drawn = page.isInBar ? [button, bar, document.body] : [bar, button, document.body];
+const drawn = page.isInBar || page.isOverBar ? [button, bar, document.body] : [bar, button, document.body];
 document.elementFromPoint = (x, y) => drawn.find(element => isAt(element, x, y)) ?? null;
 """
 
@@ -440,6 +440,7 @@ async def measure_button(
     bar: tuple[float, ...] = (0, 0, 0, 0),
     bar_position: str = 'fixed',
     is_in_bar: bool = False,
+    is_over_bar: bool = False,
     scroll_y: float = 0.0,
     is_contents: bool = False,
 ) -> dict:
@@ -450,6 +451,7 @@ async def measure_button(
         'bar': bar,
         'barPosition': bar_position,
         'isInBar': is_in_bar,
+        'isOverBar': is_over_bar,
         'scrollY': scroll_y,
         'isContents': is_contents,
     }
@@ -522,7 +524,7 @@ async def test_point_of_one_pixel():
     """Мышь встаёт на сам элемент 1x1: точка 30.5 округлялась до 31, это уже соседний пиксель."""
     myuri = pytest.importorskip('myuri')
     humanizer = make_mouse_humanizer(AsyncMock(_parent=None), os='windows', is_abs=True)
-    TARGET.set(AsyncMock(evaluate=AsyncMock(side_effect=[None, 0])))
+    TARGET.set(AsyncMock(evaluate=AsyncMock(side_effect=[None, None, 0])))
     humanizer.actions.moved(400.0, 400.0)
     point = await myuri.run_async(humanizer.actions._part('point', myuri.BoundingBox(30.0, 104.0, 1, 1), 0))
     assert point == (30, 104)
@@ -551,6 +553,14 @@ async def test_button_under_bar(bar: tuple[float, ...], region: list[float] | No
     """Клик приходит в открытую часть кнопки, а у закрытой целиком нажимать нечего."""
     plan = await measure_button([300, 16, 80, 24], bar=bar)
     assert (plan['region'] and list(plan['region'].values())) == region
+
+
+@pytest.mark.parametrize('position', ['fixed', 'static'])
+async def test_button_over_bar(position: str):
+    """Крестик окна и «Accept all» лежат поверх липкой шапки: клик ждал до срока и называл кнопку закрытой."""
+    button = [300, 16, 80, 24]
+    plan = await measure_button(button, position=position, bar=(0, 0, 1200, 60), is_over_bar=True)
+    assert (list(plan['region'].values()), plan['deltaY']) == (button, 0)
 
 
 async def test_cancelled_click_releases_button():
@@ -1044,7 +1054,7 @@ async def test_delay_of_press_holds_key(clock: SimpleNamespace, key: str):
 async def pick_point(humanizer: PageHumanizer, box: tuple[float, ...], index: int = 0) -> tuple[float, float]:
     """Точка нажатия в этой рамке, страница годной назвала точку с этим номером."""
     myuri = pytest.importorskip('myuri')
-    TARGET.set(AsyncMock(evaluate=AsyncMock(side_effect=[None, index])))
+    TARGET.set(AsyncMock(evaluate=AsyncMock(side_effect=[None, None, index])))
 
     return await myuri.run_async(humanizer.actions._part('point', myuri.BoundingBox(*box), 0))
 
@@ -1086,7 +1096,8 @@ async def test_knob_is_taken_by_middle(position: dict | None):
     myuri = pytest.importorskip('myuri')
     events = AsyncMock(_parent=None)
     events.evaluate.return_value = [1280, 720, 1]
-    events.knob.evaluate.side_effect = [None, 1]
+    events.knob.evaluate.side_effect = [None, None, 1]
+    events.track.evaluate.return_value = None
     humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
     points = []
 
@@ -1096,7 +1107,7 @@ async def test_knob_is_taken_by_middle(position: dict | None):
     humanizer.actions.click = click
     params = {'target_position': position}
     await humanizer.run(owner=None, flow=humanizer.drag_flow(events.knob, events.track, params, 1000.0))
-    assert (events.knob.evaluate.await_count == 0) is bool(position)
+    assert (events.knob.evaluate.await_count == 2) is bool(position)
     assert points[0] == (114, 114) or not position
 
 

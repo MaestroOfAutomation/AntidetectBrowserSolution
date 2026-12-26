@@ -56,6 +56,7 @@ from antidetect.constants import (
     HUMANIZE_MISSING_HINT,
     HUMANIZE_NEAREST_JS,
     HUMANIZE_PICKER_TYPES,
+    HUMANIZE_PIECE_JS,
     HUMANIZE_POINT_WAY_JS,
     HUMANIZE_SCREEN_JS,
     HUMANIZE_WAY_JS,
@@ -897,6 +898,37 @@ class PageHumanizer:
             min(y, math.ceil(box.y + box.height) - 1),
         )
 
+    @staticmethod
+    async def _find_piece(
+        host: PageHost,
+        box: Any,
+        offset: tuple[float, float],
+        hit_test: str,
+    ) -> tuple[Any, tuple[int, int]]:
+        """
+        Find the part of an element that Playwright presses, return its box and the pixel.
+        """
+        from myuri import BoundingBox
+
+        left, top = offset
+        piece: list[float] | None = await host.evaluate(
+            TARGET.get(),
+            f'(e, arg) => ({HUMANIZE_PIECE_JS})(e, arg, {hit_test})',
+            {
+                'left': box.x - left,
+                'top': box.y - top,
+                'right': box.x - left + box.width,
+                'bottom': box.y - top + box.height,
+            },
+        )
+        x: float = box.x + box.width / 2
+        y: float = box.y + box.height / 2
+        if piece:
+            x, y = piece[0] + left, piece[1] + top
+            box = BoundingBox(piece[2] + left, piece[3] + top, *piece[4:])
+
+        return box, (math.floor(x), math.floor(y))
+
     async def _aim(
         self,
         host: PageHost,
@@ -911,9 +943,16 @@ class PageHumanizer:
         """
         from myuri.page_functions import HIT_TEST_JS
 
-        middle_x: int = math.floor(box.x + box.width / 2)
-        middle_y: int = math.floor(box.y + box.height / 2)
-        middle: tuple[int, int] = (middle_x, middle_y)
+        hit_test: str = f'(e, at) => ({HUMANIZE_HIT_JS})(e, at, {HIT_TEST_JS})'
+        target: Any = TARGET.get()
+        left, top = await host.offset(target) or (0.0, 0.0)
+        box, middle = await self._find_piece(
+            host=host,
+            box=box,
+            offset=(left, top),
+            hit_test=hit_test,
+        )
+        middle_x, middle_y = middle
         if host.is_button_held:
             # Trap: Chrome gives no `drop` without a `dragover`, that one comes with a move only.
             is_there: bool = middle == tuple(map(math.floor, host.place or ()))
@@ -942,16 +981,9 @@ class PageHumanizer:
         if self._is_double_click():
             points = self._leave_place(points)
             near_points = [*self._leave_place(near_points), host.place]
-        target: Any = TARGET.get()
-        offset: tuple[float, float] | None = await host.offset(target)
-        if offset is None:
-            return middle
-
-        left, top = offset
         index: int = await host.evaluate(
             target,
-            f'(e, arg) => ({HUMANIZE_AIM_JS})(e, arg, '
-            f'(e, at) => ({HUMANIZE_HIT_JS})(e, at, {HIT_TEST_JS}))',
+            f'(e, arg) => ({HUMANIZE_AIM_JS})(e, arg, {hit_test})',
             {
                 'points': [[x - left, y - top] for x, y in (*points, *near_points)],
                 'wideCount': len(points),

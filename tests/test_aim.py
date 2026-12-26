@@ -10,6 +10,7 @@ from antidetect.constants import (
     HUMANIZE_FILLED_JS,
     HUMANIZE_HIT_JS,
     HUMANIZE_LEAVE_JS,
+    HUMANIZE_PIECE_JS,
     HUMANIZE_POINT_WAY_JS,
     HUMANIZE_WAY_JS,
 )
@@ -18,16 +19,29 @@ from antidetect.constants import (
 PAGE_JS = """
 globalThis.innerWidth = 1000;
 globalThis.innerHeight = 700;
-const isAt = ({box}, x, y) => x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+const isIn = (box, x, y) => x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+const isAt = ({box, drawn}, x, y) => isIn(box, x, y) || Boolean(drawn) && isIn(measure(drawn), x, y);
 const fits = (element, selector) => selector.split(',').some(part => {
   const [, tag, name, value] = part.trim().match(/^([a-z]*)(?:\\[([a-z-]+)(?:=([a-z-]+))?\\])?$/);
   const own = element.attributes[name];
   return (!tag || tag === element.tag) && (!name || (value ? own === value : own !== undefined));
 });
+globalThis.Text = class {
+  constructor(boxes) { this.boxes = boxes; }
+};
+globalThis.Range = class {
+  selectNodeContents(text) { this.boxes = text.boxes; }
+  getClientRects() { return this.boxes.map(measure); }
+};
+const measure = ([x, y, width, height]) => (
+  {x, y, width, height, left: x, top: y, right: x + width, bottom: y + height}
+);
 globalThis.Element = class {
-  constructor({name, tag = 'div', box, parent, cursor, text, attributes = {}, isEditable = false}) {
+  constructor({name, tag = 'div', box, parent, cursor, text, attributes = {}, isEditable = false, lines = [], ...own}) {
     const [x, y, width, height] = box;
-    Object.assign(this, {name, tag, cursor, text, attributes, box: {x, y, width, height}});
+    Object.assign(this, {name, tag, cursor, text, attributes, box: {x, y, width, height}}, own);
+    this.childNodes = lines.map(line => new Text([line]));
+    elements[parent]?.childNodes.push(this);
     Object.assign(this, {parentNode: elements[parent] ?? document, ownerDocument: document, isContentEditable: isEditable});
     if (tag === 'input') this.type = attributes.type ?? 'text';
     if (tag === 'textarea') this.type = tag;
@@ -36,11 +50,11 @@ globalThis.Element = class {
   matches(selector) { return fits(this, selector); }
   closest(selector) { return this.matches(selector) ? this : this.parentNode.closest?.(selector) ?? null; }
   getRootNode() { return document; }
-  getBoundingClientRect() {
-    const {x, y, width, height} = this.box;
-    return {x, y, width, height, left: x, top: y, right: x + width, bottom: y + height};
-  }
+  getBoundingClientRect() { return measure(Object.values(this.box)); }
+  getClientRects() { return [this.getBoundingClientRect()]; }
 };
+globalThis.HTMLElement = Element;
+globalThis.window = globalThis.top = globalThis;
 const elements = {};
 const document = {
   elementFromPoint: (x, y) => Object.values(elements).reverse().find(element => isAt(element, x, y)) ?? null,
@@ -49,10 +63,15 @@ const document = {
     return {offsetNode: field, offset: Math.min(Math.round((x - field.box.x) / 8), field.text?.length ?? 0)};
   },
 };
-globalThis.getComputedStyle = node => {
+globalThis.getComputedStyle = (node, part) => {
+  if (part) {
+    const [, , width, height] = node.drawn ?? [];
+    return {content: node.drawn ? '""' : 'none', display: width ? 'block' : 'inline', width: `${width}px`, height: `${height}px`};
+  }
   let owner = node;
   while (owner !== document && !owner.cursor) owner = owner.parentNode;
-  return {cursor: owner.cursor ?? 'auto', paddingLeft: '2px', paddingRight: '2px'};
+  const {display = 'block', direction = 'ltr'} = node;
+  return {cursor: owner.cursor ?? 'auto', paddingLeft: '2px', paddingRight: '2px', display, direction};
 };
 for (const element of page) elements[element.name] = new Element(element);
 document.body = elements.body;
@@ -130,6 +149,38 @@ CELLS = [{'name': f'cell {number}', 'tag': 'td', 'box': [100 + 200 * number, 100
 def test_point_does_what_middle_does(elements: list[dict], target: str, points: list, expected: list | None):
     """Нажатие в стороне от середины делает то же, что нажатие Playwright в середину."""
     assert aim([BODY, *elements], target=target, points=points) == expected
+
+
+CHECKBOX = {'name': 'checkbox', 'tag': 'input', 'box': [100, 103, 13, 13], 'parent': 'label'}
+PICTURE = {'name': 'picture', 'tag': 'img', 'box': [100, 20, 300, 100], 'parent': 'label'}
+TERMS = {'name': 'terms', 'tag': 'a', 'box': [230, 100, 170, 20], 'parent': 'label', 'display': 'inline'}
+
+
+@pytest.mark.parametrize(('own', 'inner', 'expected'), [
+    # Галочка, слова и ссылка на правила: в середине подписи ссылка, Playwright жмёт галочку.
+    ({}, [CHECKBOX, TERMS], [106.5, 109.5, 100, 103, 13, 13]),
+    # Галочка спрятана, её рисует сайт: первыми идут слова.
+    ({'lines': [[120, 100, 110, 20]]}, [TERMS], [175, 110, 100, 100, 300, 20]),
+    # Ссылка на две строки: в середине её рамки чужой текст.
+    ({'box': [100, 80, 300, 40], 'lines': [[300, 80, 100, 20], [100, 100, 60, 20]]}, [], [350, 90, 100, 80, 300, 40]),
+    # Рамка ссылки с картинкой высотой в строку текста, а не в саму картинку.
+    ({}, [PICTURE], [250, 70, 100, 20, 300, 100]),
+    # Галочку рисует `::before`, за ней ссылка на всю подпись. Щелчок по ссылке открыл бы правила.
+    ({'drawn': [100, 100, 20, 20]}, [TERMS | {'box': [130, 100, 270, 20]}], [112, 110, 100, 100, 300, 20]),
+    # Отрицательный отступ или float ставит нарисованную галочку перед строкой, письмо справа налево после неё.
+    ({'box': [130, 100, 270, 20], 'drawn': [100, 100, 20, 20]}, [TERMS | {'box': [130, 100, 270, 20]}], [108, 110, 106, 100, 294, 20]),
+    ({'drawn': [380, 100, 20, 20], 'direction': 'rtl'}, [TERMS | {'box': [100, 100, 270, 20]}], [384, 110, 100, 100, 300, 20]),
+    # Пустой `::before` ничего не рисует, слева от кнопки только отступ.
+    ({'drawn': [100, 100, 0, 0]}, [CHECKBOX | {'box': [130, 103, 13, 13]}], [136.5, 109.5, 130, 103, 13, 13]),
+    # У блока Playwright жмёт середину всей рамки.
+    ({'display': 'block', 'lines': [[100, 100, 60, 20]]}, [], None),
+])
+def test_first_piece_of_line_is_pressed(own: dict, inner: list[dict], expected: list | None):
+    """Строчный элемент Playwright нажимает в первый кусок строки: у подписи галочки со ссылкой внутри это сама галочка."""
+    label = {'name': 'label', 'tag': 'label', 'box': [100, 100, 300, 20], 'display': 'inline'} | own
+    left, top, width, height = label['box']
+    region = {'left': left, 'top': top, 'right': left + width, 'bottom': top + height}
+    assert run_on_page(HUMANIZE_PIECE_JS, elements=[label, *inner], target='label', argument=region) == expected
 
 
 @pytest.mark.parametrize('tag', ['canvas', 'iframe', 'video'])
