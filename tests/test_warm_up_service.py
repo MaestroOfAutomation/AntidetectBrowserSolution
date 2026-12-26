@@ -9,14 +9,18 @@ from pydantic import ValidationError
 
 from antidetect.ai.service import AiService
 from antidetect.ai.structures import AiRun, AiTask
-from antidetect.constants import NEW_IP_WARM_UP_TEXT
-from antidetect.launcher import ExitMovedError
+from antidetect.constants import DELETED_WARM_UP_TEXT, NEW_IP_WARM_UP_TEXT
+from antidetect.cookie_jar import CookieJar
+from antidetect.launcher import BrowserSession, ExitMovedError
 from antidetect.manager import ProfileOpenElsewhereError, ProfileOpenError
 from antidetect.store import ProfileNotFoundError
 from antidetect.structures import HistoryEventKind, SiteCookie, utc_now
 from antidetect.warm_up.service import NewExitError, ProfileBusyError
 from antidetect.warm_up.structures import (
+    Deed,
     DeedCounts,
+    DeedKind,
+    WarmUpPlan,
     WarmUpRequest,
     WarmUpRun,
     WarmUpStatus,
@@ -188,7 +192,7 @@ async def test_refused_profile_has_no_warm_up(stand):
     """Занятый профиль: причина сразу, прежний прогрев не забыт."""
     profile = stand.add_profile('Shop')
     stand.manager.importing_ids.append(profile.profile_id)
-    with pytest.raises(ProfileBusyError, match='Shop takes cookies or history'):
+    with pytest.raises(ProfileBusyError, match='Shop takes cookies or browsing history'):
         stand.start(profile)
     stand.manager.importing_ids.clear()
     stand.service.has_task = lambda profile_id: profile_id == profile.profile_id
@@ -302,6 +306,27 @@ async def test_hung_page_ends_in_time(stand):
     assert (run.status, run.reason) == (WarmUpStatus.DONE, '')
 
 
+@pytest.mark.parametrize('silent_calls', [{1}, {2}])
+@pytest.mark.parametrize('is_hung', [False, True])
+async def test_uncounted_cookies_are_no_new_ones(stand, monkeypatch: pytest.MonkeyPatch, silent_calls: set[int], is_hung: bool):
+    """Браузер не отдал cookies до прогрева или после: старые не выдаём за новые, сам прогрев удался."""
+    stand.service.cookies_wait_s = 0.02
+    calls: list[int] = []
+
+    async def list_open(_jar: CookieJar, _session: BrowserSession) -> list[SiteCookie]:
+        calls.append(len(calls) + 1)
+        if calls[-1] not in silent_calls:
+            return [SiteCookie(name='SID', value='x', domain='shop.example')]
+
+        if is_hung:
+            await asyncio.sleep(60)
+        raise PlaywrightError('Target page, context or browser has been closed')
+
+    monkeypatch.setattr(CookieJar, 'list_open', list_open)
+    run = await stand.finish(stand.start(stand.add_profile('Shop')))
+    assert (run.status, run.new_cookie_count, len(calls)) == (WarmUpStatus.DONE, 0, 2)
+
+
 @pytest.mark.parametrize('is_on', [True, False])
 async def test_new_ip_ends_warm_up(stand, monkeypatch: pytest.MonkeyPatch, is_on: bool):
     """Провайдер сменил IP. Человек велел останавливать страницы: прогрев на чужом IP не продолжается."""
@@ -347,6 +372,22 @@ async def test_unsaved_mark_stops_no_warm_up(stand, monkeypatch: pytest.MonkeyPa
     assert run.status is WarmUpStatus.DONE
 
 
+def test_left_wishes_share_line():
+    """Свои сайты не поместились в минуты: одна строка о всех, а не полсотни. Сделанное стоит по одному со своим временем."""
+    sites = [Deed(kind=DeedKind.SITE, text=name, host=name) for name in ('chefkoch.de', 'wetter.com')]
+    dead = Deed(kind=DeedKind.SITE, text='dead.example', host='dead.example', problem='does not answer')
+    left = [Deed(kind=DeedKind.SEARCH, text='camping with a dog', problem='no time left')]
+    left += [Deed(kind=DeedKind.SITE, text=f'shop-{number}.example', problem='no time left') for number in range(5)]
+    run = WarmUpRun(profile_id='p1', profile_name='Shop', plan=WarmUpPlan(), deeds=[*sites, dead, *left])
+    assert run.list_lines() == [
+        (sites[0].at, 'Read chefkoch.de', False),
+        (sites[1].at, 'Read wetter.com', False),
+        (dead.at, 'Skipped dead.example: does not answer', True),
+        (left[0].at, 'Skipped camping with a dog, shop-0.example, shop-1.example and 3 more: no time left', True),
+    ]
+    assert [line.text for line in run.list_lines(start=8)] == ['Skipped shop-4.example: no time left']
+
+
 @pytest.mark.parametrize(('text', 'site'), [
     ('shop.example', 'shop.example'),
     (' HTTPS://Shop.Example/sale?page=2#top ', 'shop.example'),
@@ -376,6 +417,18 @@ async def test_deleted_profile_ends_warm_up(stand):
     await stand.service.wait(run.profile_id)
     assert run.status is WarmUpStatus.STOPPED
     assert not (stand.manager.store.profiles_path / run.profile_id).exists()
+
+
+async def test_deleted_profile_leaves_queue(stand):
+    """Профиль удалили, пока прогрев ждал очереди: браузер не открывается, следующий идёт дальше."""
+    runs = [stand.start(stand.add_profile(name), parallel=1) for name in 'abc']
+    await stand.wait_for(runs[0], WarmUpStatus.WORKING)
+    await stand.manager.delete_profile(runs[1].profile_id)
+    await stand.service.stop(runs[0].profile_id)
+    await stand.wait_for(runs[2], WarmUpStatus.WORKING)
+    assert (runs[1].status, runs[1].reason) == (WarmUpStatus.STOPPED, DELETED_WARM_UP_TEXT)
+    assert [launch['name'] for launch in stand.launches] == ['a', 'c']
+    assert not (stand.manager.store.profiles_path / runs[1].profile_id).exists()
 
 
 async def test_profiles_of_one_exit_share_searches(stand):

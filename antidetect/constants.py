@@ -652,7 +652,9 @@ UNKNOWN_TIMEZONE_TEXT = 'no service knows the time zone of its IP, set one in th
 OPEN_ELSEWHERE_TEXT = '{profile} runs in another program: close it there first'
 OPEN_PROFILE_WARM_UP_TEXT = '{profile} is open: close it before a warm-up'
 WARM_UP_GOES_ON_TEXT = '{profile} is warming up already'
-IMPORT_GOES_ON_TEXT = '{profile} takes cookies or history from a file now: try again in a moment'
+IMPORT_GOES_ON_TEXT = (
+    '{profile} takes cookies or browsing history from a file now: try again in a moment'
+)
 AI_WORKS_THERE_TEXT = '{profile} has a task of AI automation: warm it up after the task'
 NO_PROXY_WARM_UP_TEXT = (
     '{profile} has no proxy now, and sites know it from {place}: give it a proxy or allow a new '

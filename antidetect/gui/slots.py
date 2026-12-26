@@ -424,7 +424,7 @@ PROFILE_ACTIONS_SLOT = """
            @click="() => $parent.$emit('start', props.row)"></q-btn>
     <q-btn flat icon="sym_o_more_vert" class="btn-icon"
            :aria-label="'More actions for ' + props.row.name">
-      <q-menu auto-close anchor="bottom right" self="top right">
+      <q-menu auto-close anchor="center left" self="center right">
         <q-list style="min-width: 200px">
           <q-item v-if="props.row.is_restart_needed || props.row.is_restart_offered" clickable
                   @click="() => $parent.$emit('restart', props.row)">
@@ -447,6 +447,9 @@ PROFILE_ACTIONS_SLOT = """
                   @click="() => $parent.$emit('start_headless', props.row)">
             <q-item-section>Start without a window</q-item-section>
           </q-item>
+          <q-item clickable @click="() => $parent.$emit('warm_up', props.row)">
+            <q-item-section>Warm up…</q-item-section>
+          </q-item>
           <q-item clickable @click="() => $parent.$emit('proxy', props.row)">
             <q-item-section>Change proxy…</q-item-section>
           </q-item>
@@ -466,9 +469,6 @@ PROFILE_ACTIONS_SLOT = """
           </q-item>
           <q-item clickable @click="() => $parent.$emit('visits', props.row)">
             <q-item-section>Import browsing history…</q-item-section>
-          </q-item>
-          <q-item clickable @click="() => $parent.$emit('warm_up', props.row)">
-            <q-item-section>Warm up…</q-item-section>
           </q-item>
           <q-item v-if="props.row.cdp_path" clickable :data-copy="props.row.cdp_path"
                   data-copy-origin="ws" data-copy-note="Copied the CDP address">

@@ -375,12 +375,12 @@ class WarmUpService:
         if not any(run.counts):
             raise WarmUpError(EMPTY_WARM_UP_TEXT)
 
-    async def _list_cookie_keys(
+    async def _find_cookie_keys(
         self,
         session: BrowserSession,
-    ) -> set[tuple[object, ...]]:
+    ) -> set[tuple[object, ...]] | None:
         """
-        Return the cookies of a browser without their values, none of a closed one.
+        Return the cookies of a browser without their values, None when it does not answer.
         """
         try:
             async with asyncio.timeout(self.cookies_wait_s):
@@ -390,7 +390,7 @@ class WarmUpService:
 
         except (PlaywrightError, TimeoutError) as error:
             logger.debug('Cookies of a warm-up not counted', error=str(error))
-            return set()
+            return None
 
         return {cookie.key for cookie in cookies}
 
@@ -398,17 +398,18 @@ class WarmUpService:
         """
         Warm a profile up and count the cookies that it has got.
         """
-        old_keys: set[tuple[object, ...]] = await self._list_cookie_keys(
-            session,
+        old_keys: set[tuple[object, ...]] | None = (
+            await self._find_cookie_keys(session)
         )
         try:
             await self._work(run=run, session=session)
 
         finally:
-            new_keys: set[tuple[object, ...]] = (
-                await self._list_cookie_keys(session)
+            new_keys: set[tuple[object, ...]] | None = (
+                await self._find_cookie_keys(session)
             )
-            run.new_cookie_count = len(new_keys - old_keys)
+            if old_keys is not None and new_keys is not None:
+                run.new_cookie_count = len(new_keys - old_keys)
 
     def _end(
         self,

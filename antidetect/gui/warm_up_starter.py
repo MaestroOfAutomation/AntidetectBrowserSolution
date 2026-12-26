@@ -113,7 +113,7 @@ class WarmUpStarter:
 
         count_text: str = ''
         if len(profile_ids) > 1:
-            count_text = f'{len(reasons)} of {len(profile_ids)} profiles do not warm up. '
+            count_text = f'{len(reasons)} of {len(profile_ids)} did not start. '
         Toast.error(f'{count_text}{reasons[0]}.')
 
     async def _start_agreed(

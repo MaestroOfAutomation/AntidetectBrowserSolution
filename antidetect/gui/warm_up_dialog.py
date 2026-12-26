@@ -16,6 +16,7 @@ from antidetect.gui.constants import (
     WARM_UP_LOGINS_TEXT,
     WARM_UP_LONG_ERROR,
     WARM_UP_MB_PER_MINUTE,
+    WARM_UP_MB_WITHOUT_VIDEOS,
     WARM_UP_NEW_EXIT_TEXT,
     WARM_UP_NO_PROXY_TEXT,
     WARM_UP_NUMBER_ERROR,
@@ -165,10 +166,13 @@ class WarmUpDialog:
 
     def _describe_traffic(self) -> str:
         """
-        Describe what all profiles load: '200 MB', '1.4 GB'.
+        Describe what all profiles load: '250 MB', '1.2 GB'.
         """
+        mb_per_minute: int = WARM_UP_MB_PER_MINUTE
+        if not self.form.videos:
+            mb_per_minute = WARM_UP_MB_WITHOUT_VIDEOS
         size_mb: float = (
-            len(self.profiles) * self.form.minutes * WARM_UP_MB_PER_MINUTE
+            len(self.profiles) * self.form.minutes * mb_per_minute
         )
         if size_mb < 1000.0:
             return f'{size_mb:.0f} MB'
@@ -196,7 +200,7 @@ class WarmUpDialog:
 
     def _show_notes(self):
         """
-        Show what the time, the number at once and the choice of the window lead to.
+        Show what the time, the videos and a browser without a window lead to.
         """
         self.cost_label.set_text(self._describe_costs())
         window_text: str = ''
@@ -351,7 +355,7 @@ class WarmUpDialog:
                     ).classes('path')
                 with (
                     PropertySheet.add_row('Time'),
-                    ui.element('div').classes('sheet-line'),
+                    ui.element('div').classes('sheet-line long'),
                 ):
                     self._add_number(
                         field_name='minutes',
@@ -363,6 +367,7 @@ class WarmUpDialog:
                 with PropertySheet.add_row('Videos'):
                     videos_switch: ui.switch = ui.switch('Watch YouTube').props('dense')
                     videos_switch.bind_value(self.form, 'videos')
+                    videos_switch.on_value_change(self._show_notes)
                 with PropertySheet.add_row('Window'):
                     window_switch: ui.switch = ui.switch('Show the browser')
                     window_switch.bind_value(self.form, 'shows_browser')

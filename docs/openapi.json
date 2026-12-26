@@ -11923,7 +11923,7 @@
             "maximum": 120.0,
             "minimum": 1.0,
             "title": "Minutes",
-            "description": "How long the browser searches, reads and watches. 10 minutes load about 200 MB.",
+            "description": "How long the browser searches, reads and watches. 10 minutes load about 250 MB, 130 MB without videos.",
             "default": 10
           },
           "videos": {
@@ -11941,7 +11941,7 @@
             "type": "array",
             "maxItems": 50,
             "title": "Searches",
-            "description": "Your own searches, the profile adds them to its own.",
+            "description": "Your own searches, each takes about a minute. The profile adds them to its own.",
             "default": [],
             "examples": [
               [
@@ -11957,7 +11957,7 @@
             "type": "array",
             "maxItems": 50,
             "title": "Sites",
-            "description": "Your own sites, the profile adds them to its own.",
+            "description": "Your own sites, each takes about a minute. The profile adds them to its own.",
             "default": [],
             "examples": [
               [
@@ -11978,7 +11978,7 @@
             "maximum": 120.0,
             "minimum": 1.0,
             "title": "Minutes",
-            "description": "How long the browser searches, reads and watches. 10 minutes load about 200 MB.",
+            "description": "How long the browser searches, reads and watches. 10 minutes load about 250 MB, 130 MB without videos.",
             "default": 10
           },
           "videos": {
@@ -11996,7 +11996,7 @@
             "type": "array",
             "maxItems": 50,
             "title": "Searches",
-            "description": "Your own searches, the profile adds them to its own.",
+            "description": "Your own searches, each takes about a minute. The profile adds them to its own.",
             "default": [],
             "examples": [
               [
@@ -12012,7 +12012,7 @@
             "type": "array",
             "maxItems": 50,
             "title": "Sites",
-            "description": "Your own sites, the profile adds them to its own.",
+            "description": "Your own sites, each takes about a minute. The profile adds them to its own.",
             "default": [],
             "examples": [
               [

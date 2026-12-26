@@ -1,4 +1,7 @@
+from datetime import datetime
 from enum import StrEnum
+from itertools import groupby
+from operator import attrgetter
 from typing import Annotated, NamedTuple
 
 from pydantic import (
@@ -83,7 +86,8 @@ class WarmUpPlan(BaseModel):
         ge=1,
         le=120,
         description=(
-            'How long the browser searches, reads and watches. 10 minutes load about 200 MB.'
+            'How long the browser searches, reads and watches. 10 minutes load about 250 MB, '
+            '130 MB without videos.'
         ),
     )
     videos: bool = Field(
@@ -93,13 +97,17 @@ class WarmUpPlan(BaseModel):
     searches: list[SearchText] = Field(
         default=[],
         max_length=50,
-        description='Your own searches, the profile adds them to its own.',
+        description=(
+            'Your own searches, each takes about a minute. The profile adds them to its own.'
+        ),
         examples=[['camping with a dog']],
     )
     sites: list[SiteAddress] = Field(
         default=[],
         max_length=50,
-        description='Your own sites, the profile adds them to its own.',
+        description=(
+            'Your own sites, each takes about a minute. The profile adds them to its own.'
+        ),
         examples=[['shop.example']],
     )
 
@@ -182,14 +190,33 @@ class Deed(BaseModel):
         examples=['', 'asks for a captcha'],
     )
 
+    @staticmethod
+    def describe_skipped(deeds: list['Deed']) -> str:
+        """
+        Describe what one problem has stopped: 'Skipped a.example, b.example: no time left'.
+        """
+        names: list[str] = [deed.host or deed.text for deed in deeds]
+        rest: str = f' and {len(names) - 3} more' if len(names) > 3 else ''
+
+        return f'Skipped {", ".join(names[:3])}{rest}: {deeds[0].problem}'
+
     def describe(self) -> str:
         """
         Describe a deed: 'Read chefkoch.de', 'Skipped shop.example: asks for a captcha'.
         """
         if self.problem:
-            return f'Skipped {self.host or self.text}: {self.problem}'
+            return self.describe_skipped([self])
 
         return f'{VERB_BY_DEED[self.kind]} {self.text}'
+
+
+class DeedLine(NamedTuple):
+    """
+    Line about a deed, or about all that one problem has stopped in a row.
+    """
+    at: datetime
+    text: str
+    has_problem: bool
 
 
 class WarmUpRun(BaseModel):
@@ -248,6 +275,32 @@ class WarmUpRun(BaseModel):
             sites=kinds.count(DeedKind.SITE),
             videos=kinds.count(DeedKind.VIDEO),
         )
+
+    def list_lines(self, start: int = 0) -> list[DeedLine]:
+        """
+        Describe the deeds from a place on, those with one problem in a row share a line.
+        """
+        lines: list[DeedLine] = []
+        for problem, group in groupby(
+            self.deeds[start:],
+            key=attrgetter('problem'),
+        ):
+            deeds: list[Deed] = list(group)
+            if problem:
+                deed_line: DeedLine = DeedLine(
+                    at=deeds[0].at,
+                    text=Deed.describe_skipped(deeds),
+                    has_problem=True,
+                )
+                lines.append(deed_line)
+                continue
+
+            lines += [
+                DeedLine(at=deed.at, text=deed.describe(), has_problem=False)
+                for deed in deeds
+            ]
+
+        return lines
 
     @computed_field(description='Searches that have worked out.')
     @property

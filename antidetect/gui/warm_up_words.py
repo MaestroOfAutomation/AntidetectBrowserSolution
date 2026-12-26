@@ -95,12 +95,12 @@ class WarmUpWords:
     @staticmethod
     def describe_queue(runs: list[WarmUpRun]) -> str:
         """
-        Describe how the warm-ups of a queue have ended: '38 warmed up, 2 not, 1 stopped'.
+        Describe how the warm-ups of a queue have ended: '38 warmed up, 2 failed, 1 stopped'.
         """
         statuses: list[WarmUpStatus] = [run.status for run in runs]
         counts: list[tuple[int, str]] = [
             (statuses.count(WarmUpStatus.DONE), 'warmed up'),
-            (statuses.count(WarmUpStatus.FAILED), 'not'),
+            (statuses.count(WarmUpStatus.FAILED), 'failed'),
             (statuses.count(WarmUpStatus.STOPPED), 'stopped'),
         ]
         if counts[0][0] == len(runs):

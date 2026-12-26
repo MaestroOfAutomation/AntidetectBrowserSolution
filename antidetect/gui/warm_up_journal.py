@@ -9,7 +9,7 @@ from antidetect.gui.warm_up_words import WarmUpWords
 from antidetect.gui.widgets import Buttons
 from antidetect.structures import Profile
 from antidetect.warm_up.service import WarmUpService
-from antidetect.warm_up.structures import Deed, WarmUpRun, WarmUpStatus
+from antidetect.warm_up.structures import DeedLine, WarmUpRun, WarmUpStatus
 
 
 class WarmUpJournal:
@@ -55,12 +55,14 @@ class WarmUpJournal:
         return self.words.generate_text(self.run)
 
     @staticmethod
-    def _add_deed(deed: Deed):
+    def _add_line(deed_line: DeedLine):
         """
         Add a line about a deed with its time.
         """
-        ui.label(f'{deed.at.astimezone():%H:%M}').classes('mono muted')
-        ui.label(deed.describe()).classes('path muted' if deed.problem else 'path')
+        ui.label(f'{deed_line.at.astimezone():%H:%M}').classes('mono muted')
+        text_label: ui.label = ui.label(deed_line.text).classes('path')
+        if deed_line.has_problem:
+            text_label.classes('muted')
 
     def _refresh(self):
         """
@@ -74,8 +76,8 @@ class WarmUpJournal:
         self.warning_label.set_visibility(bool(self.run.warnings))
         self.scroll_box.set_visibility(is_busy or bool(self.run.deeds))
         with self.deed_box:
-            for deed in self.run.deeds[self.shown_count:]:
-                self._add_deed(deed)
+            for deed_line in self.run.list_lines(self.shown_count):
+                self._add_line(deed_line)
         self.shown_count = len(self.run.deeds)
 
     def _repeat(self):

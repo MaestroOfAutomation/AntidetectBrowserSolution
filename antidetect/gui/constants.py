@@ -1304,9 +1304,11 @@ WARM_UP_NEW_ONES_TEXT = (
 WARM_UP_OPEN_TEXT = (
     'A warm-up opens the browser itself and closes it at the end. Close this one first.'
 )
-# Sites, Google and YouTube sent 164, 187 and 251 MB to three profiles in 10 minutes.
-WARM_UP_MB_PER_MINUTE = 20
-WARM_UP_NO_PROXY_TEXT = 'Your own: the profile has no proxy'
+# Sites, Google and YouTube sent 164, 251 and 308 MB to three profiles in 10 minutes, and
+# 115 and 135 MB to two without videos.
+WARM_UP_MB_PER_MINUTE = 25
+WARM_UP_MB_WITHOUT_VIDEOS = 13
+WARM_UP_NO_PROXY_TEXT = 'Yours: the profile has no proxy'
 WARM_UP_NEW_EXIT_TEXT = 'Known after the first check of the proxy'
 WARM_UP_EXITS_TEXT = 'Each profile has its own: {counts}'
 WARM_UP_LOGIN_TEXT = (
@@ -1317,7 +1319,9 @@ WARM_UP_LOGINS_TEXT = (
     '{names}: signed in to Google. The searches and videos will be in the history of those '
     'accounts.'
 )
-WARM_UP_WISHES_HINT = 'One per line. The profile adds them to its own.'
+WARM_UP_WISHES_HINT = (
+    'One per line, each takes about a minute. The profile adds them to its own.'
+)
 WARM_UP_NUMBER_ERROR = 'Write a number from 1 to {limit}.'
 WARM_UP_LINES_ERROR = 'At most 50 lines.'
 WARM_UP_LONG_ERROR = 'At most 200 characters in a line.'

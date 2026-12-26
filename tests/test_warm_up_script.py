@@ -1,5 +1,7 @@
 """Прогрев из командной строки и из Python: своя служба в той же папке данных, браузеры подставные."""
+import signal
 import threading
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -10,7 +12,7 @@ from antidetect.profiles import Profiles
 from antidetect.store import ProfileNotFoundError
 from antidetect.structures import BrowserKind, SiteCookie
 from antidetect.warm_up.service import ProfileBusyError
-from antidetect.warm_up.structures import WarmUpStatus
+from antidetect.warm_up.structures import Deed, DeedKind, WarmUpStatus
 from antidetect.warm_up.visitor import WarmUpError
 from tests.test_cli import run_cli
 from tests.warm_up_browser import BERLIN, WarmUpStand
@@ -28,6 +30,7 @@ def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> WarmUpStand:
 def test_command_tells_what_profiles_do(stand: WarmUpStand, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Каждое дело своей строкой с именем профиля, в конце итог. Настройки доходят до прогрева."""
     stand.cookies = [SiteCookie(name=name, value='x', domain='shop.example') for name in ('old', 'SID', 'PREF')]
+    stand.deeds += [Deed(kind=DeedKind.SITE, text=name, problem='no time left') for name in ('a.example', 'b.example')]
     stand.add_profile('shop-1')
     output = run_cli(
         monkeypatch, tmp_path, 'warm-up', 'shop-1', '--minutes', '5', '--headless', '--no-videos',
@@ -38,6 +41,7 @@ def test_command_tells_what_profiles_do(stand: WarmUpStand, tmp_path: Path, monk
         'shop-1: Read chefkoch.de',
         'shop-1: Skipped shop.example: asks for a captcha',
         'shop-1: Watched How to tie a tie',
+        'shop-1: Skipped a.example, b.example: no time left',
         'shop-1: Done: 1 search, 1 site, 1 video, 2 new cookies',
     ]
     assert stand.launches[0]['headless'] is True
@@ -74,6 +78,18 @@ def test_command_reports_failure(stand: WarmUpStand, tmp_path: Path, monkeypatch
     with pytest.raises(SystemExit, match='1'):
         run_cli(monkeypatch, tmp_path, 'warm-up', 'shop-1')
     assert 'error: shop-1: Nothing opens: net::ERR_TUNNEL_CONNECTION_FAILED' in capsys.readouterr().err.splitlines()
+
+
+def test_interrupted_command_closes_browsers(stand: WarmUpStand, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Ctrl+C посреди прогрева: открытый браузер закрыт, ждавший профиль не открылся, код как у других команд."""
+    stand.ending.clear()
+    for name in ('shop-1', 'shop-2'):
+        stand.add_profile(name)
+    monkeypatch.setattr(stand, 'on_work', partial(signal.raise_signal, signal.SIGINT))
+    with pytest.raises(SystemExit, match='130'):
+        run_cli(monkeypatch, tmp_path, 'warm-up', 'shop-1', 'shop-2', '--parallel', '1')
+    assert [launch['name'] for launch in stand.launches] == ['shop-1']
+    assert [session.closed.is_set() for session in stand.session_by_profile.values()] == [True]
 
 
 @pytest.mark.parametrize(('argv', 'text'), [

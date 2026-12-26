@@ -10,13 +10,15 @@ import pytest
 from nicegui import ui
 from nicegui.testing import User, UserInteraction, user_simulation
 
+from antidetect.ai.structures import AiRun, RunStatus
 from antidetect.browser import ChromeSetup
-from antidetect.constants import HEADLESS_TRACE_WARNING
+from antidetect.constants import AI_WORKS_THERE_TEXT, HEADLESS_TRACE_WARNING
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.gui.app import GuiShell
 from antidetect.gui.constants import (
     WARM_UP_LINES_ERROR,
     WARM_UP_LOGIN_TEXT,
+    WARM_UP_LOGINS_TEXT,
     WARM_UP_LONG_ERROR,
     WARM_UP_NEW_EXIT_TEXT,
     WARM_UP_NO_PROXY_TEXT,
@@ -219,7 +221,7 @@ async def test_window_asks_nothing(stand):
         await visitor.press_row('warm_up', profile)
         await visitor.user.should_see('Warm up Shop')
         await visitor.user.should_see('DE Berlin, de-DE: chefkoch.de, kicker.de, wetter.com and others')
-        await visitor.user.should_see('About 200 MB of traffic')
+        await visitor.user.should_see('About 250 MB of traffic')
         visitor.press('Warm up')
         await wait_until(lambda: stand.visitors, message='The warm-up has not begun')
     run = stand.service.run_by_profile[profile.profile_id]
@@ -253,13 +255,27 @@ async def test_window_for_several(stand):
             visitor.page._open_warm_up([profile.profile_id for profile in profiles])
         await visitor.user.should_see('Warm up 5 profiles')
         await visitor.user.should_see('Each profile has its own: DE 2, FR 1, not known 2')
-        await visitor.user.should_see('About 20 min and 1 GB of traffic for all')
+        await visitor.user.should_see('About 20 min and 1.2 GB of traffic for all')
         visitor.find_field('Minutes').set_value(30)
         visitor.find_field('Profiles at once').set_value(5)
-        await visitor.user.should_see('About 30 min and 3 GB of traffic for all')
+        await visitor.user.should_see('About 30 min and 3.8 GB of traffic for all')
         visitor.press('Warm up')
         await wait_until(lambda: len(stand.visitors) == 5, message='Not all five work')
         assert {run.plan.minutes for run in stand.service.queue} == {30}
+
+
+async def test_window_without_videos_costs_less(stand):
+    """Ролики это половина трафика: без них число меньше, и прогрев идёт без YouTube."""
+    profile = stand.add_profile('Shop')
+    async with open_page(stand) as visitor:
+        await visitor.press_row('warm_up', profile)
+        await visitor.user.should_see('About 250 MB of traffic')
+        [videos_switch] = [element for element in visitor.user.find(ui.switch).elements if element.text == 'Watch YouTube']
+        videos_switch.set_value(False)
+        await visitor.user.should_see('About 130 MB of traffic')
+        visitor.press('Warm up')
+        await wait_until(lambda: stand.visitors, message='The warm-up has not begun')
+    assert not stand.service.run_by_profile[profile.profile_id].plan.videos
 
 
 async def test_window_warns_of_missing_window(stand, monkeypatch: pytest.MonkeyPatch):
@@ -320,6 +336,56 @@ async def test_window_warns_of_google_account(stand, name: str, domain: str, is_
         else:
             await asyncio.sleep(0.05)
             await visitor.user.should_not_see(WARM_UP_LOGIN_TEXT)
+
+
+async def test_window_names_google_accounts(stand):
+    """В пачке названы только те профили, где вход есть."""
+    profiles = [stand.add_profile(name) for name in ('Shop', 'Mail', 'Ads')]
+    for profile in profiles[:2]:
+        write_cookies(stand.manager.store.determine_browser_path(profile) / OLD_FILE, [make_cookie('SID', '.google.com')])
+    async with open_page(stand) as visitor:
+        with visitor.user:
+            visitor.page._open_warm_up([profile.profile_id for profile in profiles])
+        await visitor.user.should_see(WARM_UP_LOGINS_TEXT.format(names='Shop, Mail'))
+
+
+async def test_lost_proxy_is_told(stand):
+    """Прокси профиля удалён из списка: окно открывается, а прогрев не начинается с чужим выходом и говорит почему."""
+    profile = stand.add_profile('Shop', geo=BERLIN, proxy_id='gone')
+    async with open_page(stand) as visitor:
+        await visitor.press_row('warm_up', profile)
+        await visitor.user.should_see('Warm up Shop')
+        visitor.press('Warm up')
+        await wait_until(lambda: stand.service.run_by_profile, message='Nothing has happened')
+        await stand.service.wait(profile.profile_id)
+        assert visitor.find_row(profile)['reason'].startswith('Not warmed up. This proxy was deleted. Pick another one')
+    assert stand.launches == []
+
+
+async def test_steady_exit_asks_nothing(stand, monkeypatch: pytest.MonkeyPatch):
+    """Прокси проверен перед стартом, страна прежняя: вопроса нет."""
+    check = AsyncMock(return_value=ProxyCheck(is_ok=True, geo=BERLIN))
+    monkeypatch.setattr(GeoLocator, 'check_proxy', check)
+    stand.geo = BERLIN
+    profile = stand.add_profile('Shop', geo=BERLIN, proxy_id=stand.add_proxy('http://203.0.113.1:8080'))
+    async with open_page(stand) as visitor:
+        await visitor.press_row('warm_up', profile)
+        visitor.press('Warm up')
+        await wait_until(lambda: stand.visitors, message='The warm-up has not begun')
+        await visitor.user.should_not_see('another country')
+    check.assert_awaited_once()
+
+
+async def test_profile_deleted_under_window(stand, toasts: list[str]):
+    """Один из выбранных удалили, пока окно было открыто: он не мешает остальным, об ошибке не говорят."""
+    gone, calm = stand.add_profile('Shop'), stand.add_profile('Mail')
+    async with open_page(stand) as visitor:
+        with visitor.user:
+            visitor.page._open_warm_up([gone.profile_id, calm.profile_id])
+        await stand.manager.delete_profile(gone.profile_id)
+        visitor.press('Warm up')
+        await wait_until(lambda: stand.visitors, message='The warm-up has not begun')
+    assert (list(stand.service.run_by_profile), toasts) == ([calm.profile_id], [])
 
 
 @pytest.mark.parametrize('content', [None, b'', b'not a database'])
@@ -403,8 +469,27 @@ async def test_refused_profiles_are_told(stand, toasts: list[str]):
             visitor.page._open_warm_up([busy.profile_id, calm.profile_id])
         visitor.press('Warm up')
         await wait_until(lambda: toasts, message='Nothing is told')
-    assert toasts == ['1 of 2 profiles do not warm up. Shop is open: close it before a warm-up.']
+    assert toasts == ['1 of 2 did not start. Shop is open: close it before a warm-up.']
     assert list(stand.service.run_by_profile) == [calm.profile_id]
+
+
+@pytest.mark.parametrize(('status', 'is_busy'), [
+    (RunStatus.WAITING, True),
+    (RunStatus.ASKING, True),
+    (RunStatus.DONE, False),
+])
+async def test_task_of_ai_keeps_its_profile(stand, toasts: list[str], status: RunStatus, is_busy: bool):
+    """Задаче AI профиль нужен и пока она ждёт очереди или ответа. Кончилась или идёт в другом профиле: прогрев можно."""
+    profile, calm = stand.add_profile('Shop'), stand.add_profile('Mail')
+    ai_run = AiRun(task_id='t1', profile_id=profile.profile_id, profile_name='Shop', model='m', status=status)
+    stand.state.ai.run_by_id[ai_run.run_id] = ai_run
+    async with open_page(stand) as visitor:
+        with visitor.user:
+            visitor.page._open_warm_up([profile.profile_id, calm.profile_id])
+        visitor.press('Warm up')
+        await wait_until(lambda: len(stand.visitors) == 2 - is_busy, message='The warm-ups have not begun')
+    assert (profile.profile_id in stand.service.run_by_profile) is not is_busy
+    assert toasts == [f'1 of 2 did not start. {AI_WORKS_THERE_TEXT.format(profile="Shop")}.'] * is_busy
 
 
 async def test_journal_follows_warm_up(stand):
@@ -421,6 +506,8 @@ async def test_journal_follows_warm_up(stand):
         await visitor.user.should_see('Searched how to cook salmon')
         run.deeds.append(DEEDS[2])
         await visitor.user.should_see('Skipped shop.example: asks for a captcha')
+        run.deeds += [DEEDS[2].model_copy(update={'host': name, 'problem': 'no time left'}) for name in 'abcd']
+        await visitor.user.should_see('Skipped a, b, c and 1 more: no time left')
         visitor.press('Stop')
         await visitor.user.should_see('Stopped. 1 search')
         assert run.status is WarmUpStatus.STOPPED
@@ -465,7 +552,7 @@ async def test_bar_tells_of_queue(stand):
         assert (bar.label.text, bar.problems_button.visible) == ('3 profiles warmed up', False)
         runs[0].status, runs[1].status = WarmUpStatus.FAILED, WarmUpStatus.STOPPED
         bar.refresh()
-        assert bar.label.text == '1 warmed up, 1 not, 1 stopped'
+        assert bar.label.text == '1 warmed up, 1 failed, 1 stopped'
         visitor.press('Show')
         assert (visitor.page.shown_filter, [row['name'] for row in visitor.page.table.rows]) == ('problems', ['a'])
         visitor.press('Close')

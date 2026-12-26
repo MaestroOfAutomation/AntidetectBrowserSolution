@@ -254,9 +254,13 @@ class Cli:
             '--minutes',
             type=int,
             default=10,
-            help='time of each profile, 1 to 120, default 10: about 200 MB of traffic',
+            help='time of each profile, 1 to 120, default 10: about 250 MB of traffic',
         )
-        warm_up.add_argument('--no-videos', action='store_true', help='without YouTube')
+        warm_up.add_argument(
+            '--no-videos',
+            action='store_true',
+            help='without YouTube: 10 minutes are about 130 MB of traffic',
+        )
         warm_up.add_argument(
             '--search',
             action='append',
@@ -738,8 +742,9 @@ class Cli:
         while runs:
             await asyncio.sleep(0.2)
             for run in runs:
-                for deed in run.deeds[written_count_by_id[run.run_id]:]:
-                    self.write(f'{run.profile_name}: {deed.describe()}')
+                written_count: int = written_count_by_id[run.run_id]
+                for deed_line in run.list_lines(written_count):
+                    self.write(f'{run.profile_name}: {deed_line.text}')
                 written_count_by_id[run.run_id] = len(run.deeds)
             busy_runs: list[WarmUpRun] = [
                 run
