@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -119,6 +120,8 @@ class WarmUpStand:
         self.ending = asyncio.Event()
         monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
         monkeypatch.setattr(Launcher, 'launch', lambda _, **options: self.launch(**options))
+        # Windows и Linux: первый запуск профиля ещё открывает страницу настроек Chrome.
+        monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
         monkeypatch.setattr('antidetect.warm_up.service.attach_humanize', lambda **options: self.inputs.append(options))
         monkeypatch.setattr('antidetect.warm_up.service.PersonaMaker', lambda: SimpleNamespace(draw=self.draw))
         monkeypatch.setattr('antidetect.warm_up.service.Visitor', self.make_visitor)

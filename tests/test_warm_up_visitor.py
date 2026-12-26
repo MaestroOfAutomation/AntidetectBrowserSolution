@@ -26,13 +26,34 @@ PERSONA = Persona(
 )
 
 
+class WarmUpTime:
+    """
+    Часы прогрева, которые переводят вперёд вместо ожидания: на Windows пауза в 1 мс длится 16 мс, и дел
+    за то же время выходило в десять раз меньше.
+    """
+
+    passed_s = 0.0
+
+    @classmethod
+    def now(cls) -> float:
+        """Настоящее время и всё, что прошло без ожидания."""
+        return monotonic() + cls.passed_s
+
+    @classmethod
+    async def wait(cls, pause_s: float):
+        """Пауза длиной в один оборот цикла."""
+        cls.passed_s += pause_s
+        await asyncio.sleep(0)
+
+
 @pytest.fixture(autouse=True)
 def no_pauses(monkeypatch: pytest.MonkeyPatch):
-    """Человеческие паузы в тестах длятся один оборот цикла."""
+    """Человеческие паузы в тестах никто не ждёт."""
     async def pause(self: Clock, least_s: float, most_s: float):
-        await asyncio.sleep(0.001)
+        await WarmUpTime.wait(0.001)
 
     monkeypatch.setattr(Clock, 'pause', pause)
+    monkeypatch.setattr('antidetect.warm_up.clock.monotonic', WarmUpTime.now)
 
 
 def make_visitor(work_s: float = 0.4, gate: SearchGate | None = None, **plan) -> Visitor:
@@ -74,7 +95,7 @@ def replace_deeds(visitor: Visitor, do: Callable[[DeedKind, str], Awaitable[None
 def add_deed(visitor: Visitor) -> Callable[[DeedKind, str], Awaitable[None]]:
     """Дело, которое всегда удаётся."""
     async def do(kind: DeedKind, wish: str):
-        await asyncio.sleep(0.002)
+        await WarmUpTime.wait(0.002)
         visitor._add_deed(Deed(kind=kind, text=wish))
 
     return do
@@ -253,17 +274,18 @@ async def test_own_sites_are_dead():
 
 
 async def test_one_failure_changes_nothing():
-    """Через раз что-то не открывается: прогрев идёт до конца."""
+    """Каждый второй сайт не открывается: прогрев идёт до конца."""
     visitor = make_visitor()
     do = add_deed(visitor)
 
-    async def fail_on_odd_sites(kind: DeedKind, wish: str):
-        if len(visitor.run.deeds) % 2 and kind is DeedKind.SITE:
+    async def fail_on_second_sites(kind: DeedKind, wish: str):
+        is_site = kind is DeedKind.SITE
+        if is_site and len([kind for kind, _ in asked if kind is DeedKind.SITE]) % 2 == 0:
             raise PlaywrightError('Page.goto: Timeout 30000ms exceeded')
 
         await do(kind, wish)
 
-    replace_deeds(visitor, fail_on_odd_sites)
+    asked = replace_deeds(visitor, fail_on_second_sites)
     await visitor.work()
     assert visitor.run.counts.sites
     problems = {deed.problem for deed in visitor.run.deeds if deed.problem}

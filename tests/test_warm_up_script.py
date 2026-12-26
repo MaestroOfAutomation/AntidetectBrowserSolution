@@ -1,6 +1,7 @@
 """Прогрев из командной строки и из Python: своя служба в той же папке данных, браузеры подставные."""
 import signal
 import threading
+from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
 
@@ -80,6 +81,15 @@ def test_command_reports_failure(stand: WarmUpStand, tmp_path: Path, monkeypatch
     assert 'error: shop-1: Nothing opens: net::ERR_TUNNEL_CONNECTION_FAILED' in capsys.readouterr().err.splitlines()
 
 
+@pytest.fixture
+def interrupt_key() -> Iterator[None]:
+    """Ctrl+C работает, даже если тесты запущены в фоне: оболочка отключает его у фонового процесса."""
+    handler = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, handler)
+
+
+@pytest.mark.usefixtures('interrupt_key')
 def test_interrupted_command_closes_browsers(stand: WarmUpStand, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Ctrl+C посреди прогрева: открытый браузер закрыт, ждавший профиль не открылся, код как у других команд."""
     stand.ending.clear()
