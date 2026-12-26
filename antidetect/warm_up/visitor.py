@@ -16,7 +16,10 @@ from antidetect.warm_up.clock import Clock
 from antidetect.warm_up.constants import (
     CLOSED_BROWSER_TEXT,
     CLOSED_TAB_TEXT,
+    ENOUGH_SEARCHES_TEXT,
+    NO_ENGINE_TEXT,
     NO_INPUT_TEXT,
+    NO_TIME_TEXT,
     NOTHING_OPENS_TEXT,
     SILENT_TEXT,
     SITE_URL,
@@ -291,6 +294,44 @@ class Visitor:
 
         return PageReader.describe_failure(str(error)) or SILENT_TEXT
 
+    def _describe_left(self, kind: DeedKind) -> str:
+        """
+        Return why nobody got to a wish: 'no time left'.
+        """
+        if self._is_possible(kind):
+            return NO_TIME_TEXT
+
+        if self.searcher.gate.has_place():
+            return NO_ENGINE_TEXT
+
+        return ENOUGH_SEARCHES_TEXT
+
+    def _write_problem(self, kind: DeedKind, wish: str, reason: str):
+        """
+        Write down a wish that did not work out.
+        """
+        host: str = self._get_host(kind=kind, wish=wish)
+        self._add_deed(
+            Deed(
+                kind=kind,
+                text=host if kind is DeedKind.SITE else wish.strip(),
+                host=host,
+                problem=reason,
+            ),
+        )
+
+    def _write_left_wishes(self):
+        """
+        Write down what a person has asked for and nobody got to.
+        """
+        for kind, wishes in self.wishes_by_kind.items():
+            for wish in wishes.own:
+                self._write_problem(
+                    kind=kind,
+                    wish=wish,
+                    reason=self._describe_left(kind),
+                )
+
     def _receive_failure(
         self,
         kind: DeedKind,
@@ -319,14 +360,7 @@ class Visitor:
             return
 
         if not new_deeds:
-            self._add_deed(
-                Deed(
-                    kind=kind,
-                    text=wish.strip().removeprefix('www.'),
-                    host=self._get_host(kind=kind, wish=wish),
-                    problem=reason,
-                ),
-            )
+            self._write_problem(kind=kind, wish=wish, reason=reason)
         self.failures_in_row += 1
         self.failures_by_kind[kind] += 1
         if self.failures_in_row >= self.max_failures_in_row:
@@ -383,3 +417,4 @@ class Visitor:
         finally:
             self.tabs.detach()
             self.context.remove_listener('close', self._receive_close)
+        self._write_left_wishes()

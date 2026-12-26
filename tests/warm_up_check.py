@@ -1,6 +1,7 @@
 """
 Прогрев профиля в настоящем браузере. Поисковики, YouTube и сайты поддельные, все на этом
-компьютере, поэтому в сеть ничего не уходит. Два прогрева одного профиля по три минуты.
+компьютере, поэтому в сеть ничего не уходит. Два прогрева одного профиля по три минуты, третий, где
+поисковики и YouTube его не пускают, две.
 
 python tests/warm_up_check.py abs
 python tests/warm_up_check.py chrome window 5
@@ -20,12 +21,15 @@ from window_check import Journal
 
 from antidetect import AsyncAntidetect
 from antidetect.warm_up import search, videos, visitor
+from antidetect.warm_up.clock import Clock
 from antidetect.warm_up.persona import PersonaMaker
 from antidetect.warm_up.search_gate import SearchGate
+from antidetect.warm_up.site_windows import SiteWindows
 from antidetect.warm_up.structures import DeedKind, WarmUpPlan, WarmUpRun
 
 PROFILE = 'Warm-up'
 OWN_SEARCH = 'camping with a dog'
+ANSWERS_BY_SITE = {'music': {'letter refused'}, 'cars': {'cookies true', 'letter refused'}}
 PROBLEM_BY_SITE = {'shield': 'asks for a captcha', 'silent': 'does not answer', 'recipes': ''}
 
 
@@ -51,7 +55,7 @@ class WarmUpCheck:
         )
         visitor.SITE_URL = self.web.make_url('{host}')
         videos.YOUTUBE_URL = self.web.make_url('youtube')
-        videos.YOUTUBE_HOST = 'youtube.localhost'
+        videos.YOUTUBE_HOST = visitor.YOUTUBE_HOST = 'youtube.localhost'
 
     async def open_mail(self, context: BrowserContext) -> Page:
         """Открывает вкладку человека: прогрев идёт рядом и её не трогает."""
@@ -59,6 +63,27 @@ class WarmUpCheck:
         await page.goto(self.web.make_url('mail'))
 
         return page
+
+    async def check_windows(self, context: BrowserContext):
+        """Открывает сайты по одному: на куки прогрев согласен, рассылку закрывает."""
+        clock = Clock()
+        clock.start(300.0)
+        windows = SiteWindows(clock)
+        page = await context.new_page()
+        for name in SITES:
+            await page.goto(self.web.make_url(name))
+            # Часть окон приходит через несколько секунд после страницы.
+            await asyncio.sleep(4.0)
+            await windows.accept_cookies(page)
+            await windows.close_window(page=page, holds_page=False)
+            await asyncio.sleep(0.3)
+            said = self.web.said_by_host['consent.films' if name == 'films' else name]
+            answers = {answer for answer in said if answer != 'cookies?'}
+            self.journal.expect('windows', name, answers == ANSWERS_BY_SITE.get(name, {'cookies true'}), said)
+        # Реклама открывается от первого щелчка по news, закрывает её сам прогрев.
+        for page in context.pages[1:]:
+            await page.close()
+        await context.clear_cookies()
 
     async def warm_up(self, context: BrowserContext, plan: WarmUpPlan) -> list[Page]:
         """Греет профиль и отдаёт вкладки прогрева."""
@@ -77,8 +102,10 @@ class WarmUpCheck:
             gate=SearchGate(),
             on_change=lambda: print(f'  {run.deeds[-1].describe()}', flush=True),
         )
-        # За три минуты должно случиться всё: чтение короче, молчащий сайт ждут не полминуты.
+        # За три минуты должно случиться всё: чтение короче, до ролика дело доходит быстрее,
+        # молчащий сайт ждут не полминуты.
         guest.pace = 0.3
+        guest.new_kind_factor = 100.0
         guest.reader.open_timeout_ms = 6000.0
         started_at = monotonic()
         await guest.work()
@@ -101,8 +128,10 @@ class WarmUpCheck:
         # Реклама открывается только сама, рядом с первым щелчком по news.
         ads = sum(name == 'ads' for name, _ in visits)
         self.journal.expect(who, 'no ad was clicked', ads <= sum(name == 'news' for name, _ in visits), ads)
+        # Минуты могли выйти, пока последний сайт ещё спрашивал.
+        last_host = visits[-1][0]
         for host, said in self.web.said_by_host.items():
-            if 'cookies?' in said:
+            if 'cookies?' in said and host != last_host:
                 self.journal.expect(who, f'{host}: cookies are accepted with a real click', 'cookies true' in said, said)
 
     def check_events(self, who: str):
@@ -111,16 +140,17 @@ class WarmUpCheck:
         self.journal.expect(who, 'every event is trusted', all(event.is_trusted for event in events), len(events))
         names = {event.name for event in events}
         self.journal.expect(who, 'mouse, wheel and keys are there', {'mousemove', 'click', 'wheel', 'keydown'} <= names, sorted(names))
-        by_host = defaultdict(list)
+        # Вкладки одного сайта шлют события вперемежку.
+        by_page = defaultdict(list)
         for event in events:
-            by_host[event.host].append(event)
-        for host, seen in by_host.items():
+            by_page[event.page].append(event)
+        for seen in by_page.values():
             for before, event in pairwise(event for event in seen if event.name != 'keydown'):
                 if event.name != 'mousedown':
                     continue
 
                 jump_px = math.dist((before.x, before.y), (event.x, event.y))
-                self.journal.expect(who, f'{host}: the mouse comes to the click', jump_px < 4, [before, event])
+                self.journal.expect(who, f'{event.host}: the mouse comes to the click', jump_px < 4, [before, event])
 
     def check_own_wishes(self, run: WarmUpRun):
         """Сверяет дела с тем, что просил человек: сделано всё, а чего не вышло, названо."""
@@ -129,11 +159,24 @@ class WarmUpCheck:
         expected = {OWN_SEARCH: '', **PROBLEM_BY_SITE}
         self.journal.expect('first', 'own search and own sites', own == expected, own)
 
+    def check_refusals(self, run: WarmUpRun):
+        """
+        Google держит своё окно, Bing не пускает, YouTube просит войти: прогрев дошёл до конца по
+        сайтам, а журнал называет каждый отказ.
+        """
+        self.journal.expect('refused', 'only sites', run.counts.sites > 1 and sum(run.counts) == run.counts.sites, run.counts)
+        problems = {deed.host: deed.problem for deed in run.deeds if deed.problem}
+        self.journal.expect('refused', 'reasons', problems.get('bing.localhost') == 'does not let the browser in'
+            and problems.get('youtube.localhost') == 'does not play videos'
+            and problems.get('google.localhost'), problems)
+        searches = {deed.text for deed in run.deeds if deed.kind is DeedKind.SEARCH}
+        self.journal.expect('refused', 'both own searches are named', {OWN_SEARCH, 'tent for two'} <= searches, sorted(searches))
+
     def compare_runs(self):
         """Сверяет два прогрева одного профиля: ни порядок дел, ни мышь не повторяются."""
         deeds = [deed for run in self.runs for deed in run.deeds]
-        kinds = {deed.kind for deed in deeds if not deed.problem}
-        self.journal.expect('both', 'searches, sites and videos', kinds == set(DeedKind), kinds)
+        kinds = sorted({deed.kind.value for deed in deeds if not deed.problem})
+        self.journal.expect('both', 'searches, sites and videos', len(kinds) == len(DeedKind), kinds)
         texts = [deed.text for deed in deeds]
         self.journal.expect('both', 'no unwanted search', 'pregnan' not in ' '.join(texts), texts)
         orders = [[deed.text for deed in run.deeds] for run in self.runs]
@@ -148,6 +191,7 @@ class WarmUpCheck:
     async def check(self, context: BrowserContext):
         """Греет профиль дважды, во второй раз Google просит капчу."""
         self.replace_sites()
+        await self.check_windows(context)
         mail = await self.open_mail(context)
         plan = WarmUpPlan(minutes=self.minutes, searches=[OWN_SEARCH])
         pages = await self.warm_up(
@@ -174,6 +218,13 @@ class WarmUpCheck:
             'bing.localhost': '',
         }, engines)
         self.compare_runs()
+        self.web.refuses_robots = True
+        await self.warm_up(
+            context=context,
+            plan=WarmUpPlan(minutes=2, searches=[OWN_SEARCH, 'tent for two']),
+        )
+        self.check_visits('refused')
+        self.check_refusals(self.runs[2])
         self.journal.expect('mail', 'the tab of a person stays', mail.url == self.web.make_url('mail'), mail.url)
         # Когда вкладка выходит вперёд, Chrome шлёт ей мышь самого экрана: та стоит на месте.
         touches = {

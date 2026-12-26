@@ -187,7 +187,7 @@ SPACELESS_PATTERN = r'[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]'
 # 'Just a moment…' of Cloudflare, DataDome, HUMAN and the captcha of Google.
 CHALLENGE_JS = """() => {
   const words = (document.body?.innerText || '').split(/\\s+/).length;
-  if (words > 220) return false;
+  if (words > 220) return '';
   const frames = [...document.querySelectorAll('iframe')].map(frame => frame.src).join(' ');
   const parts = '#challenge-form, #challenge-running, #challenge-error-text, .cf-turnstile, '
     + '#cf-wrapper, #px-captcha, #captcha-form, #sec-if-cpt-container, #captcha-container, '
@@ -195,11 +195,11 @@ CHALLENGE_JS = """() => {
     + 'script[src*="captcha-delivery.com"], [id^="cf-chl"], .anomaly-modal__title';
   const hosts = ['challenges.cloudflare.com', 'captcha-delivery.com', 'hcaptcha.com',
     'arkoselabs.com', 'recaptcha'];
+  if (hosts.some(host => frames.includes(host)) || document.querySelector(parts)) return 'captcha';
   const titles = ['access denied', 'access to this page has been denied', 'attention required',
     'pardon our interruption', 'robot check', '403 forbidden', 'you have been blocked'];
   const title = document.title.trim().toLowerCase();
-  return hosts.some(host => frames.includes(host)) || !!document.querySelector(parts)
-    || titles.some(start => title.startsWith(start));
+  return titles.some(start => title.startsWith(start)) ? 'refusal' : '';
 }"""
 
 # Buttons of the usual consent windows, 'accept all' of each.
@@ -287,10 +287,14 @@ CONSENT_ALL_PATTERN = (
 )
 # 'OK', 'Got it' and 'Verstanden' of a window that gives no choice.
 CONSENT_PLAIN_PATTERN = (
+    r'(?:ok(?:ay|ej)?[,!]? )?'
     r'(?:ok(?:ay|ej)?|got it|that.?s (?:ok|fine)|(?:i )?understand|understood|continue|sounds good|'
-    r'yes|close|verstanden|weiter|schlie(?:ß|ss)en|continuer|compris|fermer|entendido|continuar|'
-    r'cerrar|entendi|prosseguir|fechar|ho capito|continua|chiudi|begrepen|prima|doorgaan|sluiten|'
-    r'rozumiem|zamknij|хорошо|понятно|ясно|ок|окей|продолжить|закрыть|зрозуміло|добре|закрити|'
+    r'yes|close|verstanden|weiter|in ordnung|alles klar|schlie(?:ß|ss)en|continuer|compris|'
+    r'd.accord|j.ai compris|je comprends|pour moi|fermer|entendido|vale|de acuerdo|continuar|'
+    r'cerrar|entendi|(?:estou )?ciente|prosseguir|fechar|ho capito|va bene|d.accordo|continua|'
+    r'chiudi|begrepen|ik snap het|prima|doorgaan|sluiten|'
+    r'rozumiem|w porządku|zgoda|zamknij|хорошо|понятно|ясно|ок|окей|продолжить|закрыть|зрозуміло|'
+    r'добре|закрити|'
     r'anlad[ıi]m|tamam|kapat|rozum[íi]m|v po[řr]ádku|zav[řr][íi]t|rozumiem|zavrie[ťt]|am înțeles|'
     r'închide|rendben|értem|bez[áa]r|jag förstår|stäng|forstået|luk|jeg forstår|lukk|selvä|'
     r'ymmärrän|sulje|εντάξει|κατάλαβα|κλείσιμο|了解|閉じる|확인|닫기|好的|知道了|关闭|關閉|đóng|'
@@ -367,10 +371,15 @@ CONSENT_JS = """([selectors, words, isWholePage]) => {
     return topic.test(text) && (/cookie/i.test(text) || !other.test(text))
       && ![...box.querySelectorAll(fields)].some(isShown);
   };
-  const findWindow = e => {
-    if (isWholePage) return document.body;
-    while (e && !isWindow(e)) e = e.parentElement || e.getRootNode().host;
-    return e;
+  // 'Accept all' of Ketch lies in a sticky box of its own inside of the window.
+  const isAsked = (e, buttonRank) => {
+    if (isWholePage) return asksForCookies(document.body);
+    for (; e; e = e.parentElement || e.getRootNode().host) {
+      if (!isWindow(e)) continue;
+      if (asksForCookies(e)) return true;
+      if (buttonRank < 2) return false;
+    }
+    return false;
   };
   const rank = text => {
     if (!text || text.length > 60 || refusal.test(text)) return 0;
@@ -384,8 +393,7 @@ CONSENT_JS = """([selectors, words, isWholePage]) => {
     const text = button.innerText || button.value || button.getAttribute('aria-label') || '';
     const buttonRank = rank(text.trim().replace(/\\s+/g, ' '));
     if (buttonRank <= bestRank || !isShown(button)) continue;
-    const box = findWindow(button);
-    if (box && asksForCookies(box)) [best, bestRank] = [button, buttonRank];
+    if (isAsked(button, buttonRank)) [best, bestRank] = [button, buttonRank];
   }
   return best;
 }"""
@@ -438,17 +446,28 @@ CLOSE_PATTERNS_JS: tuple[str, ...] = tuple(
     for pattern in (CLOSE_WORDS_PATTERN, CLOSE_MARKS_PATTERN)
 )
 # A window with a dark page of the site behind it holds the wheel and every click.
-CLOSE_WINDOW_JS = """([wordsPattern, marksPattern]) => {
+CLOSE_WINDOW_JS = """([wordsPattern, marksPattern, holdsPage, isFrame]) => {
   const isWindow = e => getComputedStyle(e).position === 'fixed'
     || e.matches('dialog, [role=dialog], [role=alertdialog], [aria-modal=true]');
   const findWindow = e => {
+    if (isFrame) return document.body;
     while (e && !isWindow(e)) e = e.parentElement || e.getRootNode().host;
     return e;
   };
-  const isCovered = [0.35, 0.5, 0.65].some(
-    share => findWindow(document.elementFromPoint(innerWidth / 2, innerHeight * share)),
-  );
-  if (!isCovered) return null;
+  const lookInto = (e, point) => {
+    const inner = e?.shadowRoot?.elementFromPoint(...point);
+    return inner && e.shadowRoot.contains(inner) ? lookInto(inner, point) : e;
+  };
+  const covers = [0.35, 0.5, 0.65].map(share => {
+    const point = [innerWidth / 2, innerHeight * share];
+    return lookInto(document.elementFromPoint(...point), point);
+  }).filter(findWindow);
+  if (!covers.length) return null;
+  const text = findWindow(covers[0]).innerText || '';
+  // 'Are you 18 or older?' needs an answer.
+  if (/\\b(?:18|21)\\b(?!\\s?%)/.test(text)) return null;
+  // The whole page of some sites stands in one fixed box, a window has the page behind it.
+  if (!holdsPage && text.length * 2 > document.body.innerText.length) return null;
   const hosts = [...document.querySelectorAll('*')].filter(e => e.shadowRoot);
   const roots = [document, ...hosts.map(host => host.shadowRoot)];
   const isOnTop = (e, root) => {
@@ -469,7 +488,11 @@ CLOSE_WINDOW_JS = """([wordsPattern, marksPattern]) => {
   for (const [e, root] of buttons) {
     if (readText(e).length < 3 && marks.test(readMarks(e)) && isOnTop(e, root)) return e;
   }
-  return null;
+  // 'Get 10% off' of many shops lies in a frame of another site.
+  const ads = /google_ads|doubleclick|googlesyndication|adnxs|taboola|outbrain|advert|\\bads?\\b/i;
+  const frame = covers.find(e => e.localName === 'iframe');
+  if (isFrame || !frame) return null;
+  return ads.test(`${frame.id} ${frame.name} ${frame.className} ${frame.src}`) ? null : frame;
 }"""
 
 YOUTUBE_URL = 'https://www.youtube.com/'
@@ -526,9 +549,12 @@ CLOSED_TAB_TEXT = 'its tab was closed'
 NOTHING_OPENS_TEXT = 'Nothing opens. {place}: {reason}'
 NO_INPUT_TEXT = 'Turn the human input on before a warm-up: attach_humanize(context=…)'
 CHALLENGE_TEXT = 'asks for a captcha'
+BLOCKED_TEXT = 'does not let the browser in'
 REFUSED_TEXT = 'does not let the browser in (HTTP {status})'
 SILENT_TEXT = 'does not answer'
 NO_ENGINE_TEXT = 'no search engine answers'
+ENOUGH_SEARCHES_TEXT = 'this IP has searched enough for now'
+NO_TIME_TEXT = 'no time left'
 NO_FIELD_TEXT = 'shows no search field'
 NO_RESULTS_TEXT = 'shows no results'
 NO_VIDEO_TEXT = 'does not play videos'

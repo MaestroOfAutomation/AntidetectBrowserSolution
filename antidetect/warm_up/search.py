@@ -4,6 +4,7 @@ from collections import Counter
 from collections.abc import Callable
 from time import monotonic
 
+from loguru import logger
 from patchright.async_api import (
     Error as PlaywrightError,
     JSHandle,
@@ -254,7 +255,10 @@ class Searcher:
             return None
 
         self._write_site(LinkFilter.get_host(opened.url))
-        await self.reader.browse(page=opened, limit_s=limit_s)
+        await self.reader.browse(
+            page=opened,
+            limit_s=max(limit_s, random.uniform(5.0, 14.0)),
+        )
 
         return opened
 
@@ -389,6 +393,11 @@ class Searcher:
                 if page.is_closed():
                     raise
 
+                logger.debug(
+                    'Search engine failed',
+                    engine=engine.name,
+                    error=str(error.__cause__ or error),
+                )
                 self.failures_by_name[engine.name] += 1
                 self._write_search(
                     engine=engine,

@@ -36,7 +36,7 @@ class FakePage:
         self.word_count = word_count
         self.top_px = 0.0
         self.is_stuck = False
-        self.challenges: list[bool] = []
+        self.challenges: list[str] = []
         self.steps_px: list[float] = []
         self.keys: list[str] = []
         self.text = ''
@@ -55,7 +55,7 @@ class FakePage:
 
         assert script == CHALLENGE_JS
 
-        return self.challenges.pop(0) if self.challenges else False
+        return self.challenges.pop(0) if self.challenges else ''
 
     async def wheel(self, _: float, step_px: float):
         """Прокручивает страницу."""
@@ -100,8 +100,18 @@ async def test_page_is_read_to_its_end(reader: SiteReader):
     assert len(set(page.steps_px)) == len(page.steps_px)
     assert any(step_px < 0 for step_px in page.steps_px)
     assert max(page.steps_px) < 800.0
-    # Окно про куки у многих сайтов приходит позже страницы.
-    assert reader.windows.accept_cookies.await_count == 3
+    # Окна многих сайтов приходят позже страницы: их ждут на каждом экране.
+    assert reader.windows.accept_cookies.await_count > len(page.steps_px)
+    assert reader.windows.close_window.await_count > len(page.steps_px)
+
+
+async def test_cookies_are_accepted_once(reader: SiteReader):
+    """Согласие дано: дальше страницу про куки не спрашивают."""
+    reader.windows.accept_cookies.side_effect = [False, True]
+    page = FakePage(page_height_px=20000.0)
+    await reader.read(page=page, limit_s=30.0)
+    assert len(page.steps_px) > 2
+    assert reader.windows.accept_cookies.await_count == 2
 
 
 async def test_short_page_is_not_scrolled(reader: SiteReader):
@@ -117,7 +127,8 @@ async def test_page_that_does_not_scroll(reader: SiteReader):
     page.is_stuck = True
     await reader.read(page=page, limit_s=30.0)
     assert len(page.steps_px) == 3
-    assert reader.windows.close_window.await_count == 3
+    held = [call.kwargs['holds_page'] for call in reader.windows.close_window.await_args_list]
+    assert held == [False, True] * 3 + [False]
     assert page.keys == ['Escape'] * 3
 
 
@@ -159,11 +170,15 @@ async def test_error_page_of_chrome(reader: SiteReader):
         await reader.arrive(page)
 
 
-async def test_page_with_captcha(reader: SiteReader):
+@pytest.mark.parametrize(('challenge', 'reason'), [
+    ('captcha', 'asks for a captcha'),
+    ('refusal', 'does not let the browser in'),
+])
+async def test_page_with_captcha(reader: SiteReader, challenge: str, reason: str):
     """Проверка не ушла сама за несколько секунд: прогрев её не решает, а уходит."""
     page = FakePage()
-    page.challenges = [True, True]
-    with pytest.raises(ChallengeError, match='asks for a captcha'):
+    page.challenges = [challenge] * 2
+    with pytest.raises(ChallengeError, match=f'^{reason}$'):
         await reader.arrive(page)
     reader.windows.accept_cookies.assert_not_awaited()
 
@@ -171,7 +186,7 @@ async def test_page_with_captcha(reader: SiteReader):
 async def test_page_that_checks_and_lets_in(reader: SiteReader):
     """«Just a moment…» Cloudflare пропускает сам: сайт читается."""
     page = FakePage()
-    page.challenges = [True, False]
+    page.challenges = ['captcha', '']
     await reader.arrive(page)
     reader.windows.accept_cookies.assert_awaited_once()
 

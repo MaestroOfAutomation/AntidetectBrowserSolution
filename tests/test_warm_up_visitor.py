@@ -1,5 +1,6 @@
 import asyncio
 import random
+import re
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from time import monotonic
@@ -9,6 +10,7 @@ from patchright.async_api import Error as PlaywrightError
 
 from antidetect.humanize import PAGE_ATTRIBUTE
 from antidetect.warm_up.clock import Clock
+from antidetect.warm_up.constants import SEARCH_ENGINES
 from antidetect.warm_up.reading import VisitError
 from antidetect.warm_up.search_gate import SearchGate
 from antidetect.warm_up.structures import Deed, DeedKind, Persona, WarmUpPlan, WarmUpRun
@@ -127,6 +129,43 @@ async def test_short_warm_up_does_own_wishes():
         await visitor.work()
         assert sorted(wish for _, wish in asked[:3]) == sorted(own)
         assert len(asked) > 3
+
+
+async def test_own_wishes_without_time():
+    """До трёх своих сайтов из четырёх дело не дошло: каждый назван, в счёт они не идут."""
+    visitor = make_visitor(
+        work_s=0.2,
+        sites=[f'www.shop{number}.example' for number in range(4)],
+    )
+
+    async def read_for_long(kind: DeedKind, wish: str):
+        visitor._add_deed(Deed(kind=kind, text=wish))
+        await asyncio.sleep(30.0)
+
+    replace_deeds(visitor, read_for_long)
+    await visitor.work()
+    left = [deed.describe() for deed in visitor.run.deeds[1:]]
+    assert len(left) == 3
+    assert all(re.fullmatch(r'Skipped shop\d\.example: no time left', text) for text in left)
+    assert sum(visitor.run.counts) == 1
+
+
+@pytest.mark.parametrize(('is_full', 'reason'), [
+    (True, 'this IP has searched enough for now'),
+    (False, 'no search engine answers'),
+])
+async def test_own_search_without_engines(is_full: bool, reason: str):
+    """Искать негде: свой запрос человека не пропадает молча, прогрев называет причину."""
+    gate = SearchGate()
+    for engine in SEARCH_ENGINES:
+        gate.close(engine.name)
+    for _ in range(gate.max_searches * is_full):
+        gate.add_search()
+    visitor = make_visitor(gate=gate, searches=['camping with a dog'])
+    replace_deeds(visitor, add_deed(visitor))
+    await visitor.work()
+    deed = visitor.run.deeds[-1]
+    assert (deed.kind, deed.text, deed.problem) == (DeedKind.SEARCH, 'camping with a dog', reason)
 
 
 async def test_plan_without_videos():

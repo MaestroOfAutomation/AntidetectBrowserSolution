@@ -204,6 +204,7 @@ REFUSALS = (
     (ACCEPT_ALL, 3),
     (('Accept', 'I agree', 'Zustimmen und weiter', 'J’accepte', 'Принять', '同意する'), 2),
     (('OK', 'Got it!', 'Verstanden', 'Compris', 'Понятно', 'Zamknij', '확인'), 1),
+    (('Ciente', 'OK, entendi', 'D’accord', 'Vale', 'Okay, verstanden', 'In Ordnung', 'Zgoda'), 1),
     (REFUSALS, 0),
     (('Subscribe', 'Sign in', 'Buy now', 'Privacy Policy', 'Подписаться'), 0),
 ])

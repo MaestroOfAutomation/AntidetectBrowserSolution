@@ -1,5 +1,4 @@
 import asyncio
-from collections import Counter
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -74,38 +73,48 @@ def play(watcher: VideoWatcher, *states: PlayerState | None):
 async def test_video_is_watched_as_long_as_wanted(watcher: VideoWatcher):
     """Смотреть столько секунд ролика, сколько захотелось, не меньше."""
     play(watcher, None, *(make_state(second * 3.0) for second in range(1, 40)))
-    await watcher._watch(page=None, wanted_s=60.0)
+    await watcher._watch(page=None, title='Pasta', wanted_s=60.0)
     assert watcher._move_a_little.await_count == 20
     assert set(watcher.pressed) == {YOUTUBE_WINDOW_BUTTONS}
+    assert [(deed.text, deed.host) for deed in watcher.deeds] == [('Pasta', 'youtube.com')]
 
 
 async def test_ad_is_skipped(watcher: VideoWatcher):
     """Секунды рекламы не считаются роликом, «Skip» нажимается, пока реклама идёт."""
     ad = make_state(position_s=900.0, is_ad=True)
     play(watcher, ad, ad, make_state(1.0), make_state(40.0))
-    await watcher._watch(page=None, wanted_s=30.0)
+    await watcher._watch(page=None, title='Pasta', wanted_s=30.0)
     assert watcher.pressed.count(SKIP_AD_BUTTON) == 2
 
 
 async def test_endless_ad(watcher: VideoWatcher):
-    """Реклама не кончается: зритель уходит, а не сидит перед ней до конца прогрева."""
+    """
+    Реклама не кончается: зритель уходит, а не сидит перед ней до конца прогрева. Ролика он не
+    видел, поэтому в журнале его нет.
+    """
     watcher.max_ad_s = 0.05
     play(watcher, make_state(is_ad=True))
-    await asyncio.wait_for(watcher._watch(page=None, wanted_s=0.05), timeout=2.0)
+    with pytest.raises(VisitError, match='does not play videos'):
+        await asyncio.wait_for(
+            watcher._watch(page=None, title='Pasta', wanted_s=0.05),
+            timeout=2.0,
+        )
+    assert not watcher.deeds
 
 
 async def test_paused_video_goes_on(watcher: VideoWatcher):
     """Ролик стоит: нажимается кнопка «Play»."""
     play(watcher, make_state(is_paused=True), make_state(40.0))
-    await watcher._watch(page=None, wanted_s=30.0)
+    await watcher._watch(page=None, title='Pasta', wanted_s=30.0)
     assert watcher.pressed.count(PLAY_BUTTON) == 1
 
 
 async def test_short_video_ends(watcher: VideoWatcher):
     """Ролик кончился раньше, чем надоел."""
     play(watcher, make_state(12.0), make_state(14.0, is_paused=True, has_ended=True))
-    await watcher._watch(page=None, wanted_s=60.0)
+    await watcher._watch(page=None, title='Pasta', wanted_s=60.0)
     assert PLAY_BUTTON not in watcher.pressed
+    assert len(watcher.deeds) == 1
 
 
 async def test_player_refuses_twice(watcher: VideoWatcher):
@@ -113,8 +122,9 @@ async def test_player_refuses_twice(watcher: VideoWatcher):
     play(watcher, make_state(has_error=True))
     for is_open in (True, False):
         with pytest.raises(VisitError, match='does not play videos'):
-            await watcher._watch(page=None, wanted_s=60.0)
+            await watcher._watch(page=None, title='Pasta', wanted_s=60.0)
         assert watcher.can_watch() is is_open
+    assert not watcher.deeds
 
 
 async def test_player_stands_still(watcher: VideoWatcher):
@@ -122,7 +132,7 @@ async def test_player_stands_still(watcher: VideoWatcher):
     watcher.max_silence_s = 0.05
     play(watcher, make_state())
     with pytest.raises(VisitError, match='does not play videos'):
-        await watcher._watch(page=None, wanted_s=60.0)
+        await watcher._watch(page=None, title='Pasta', wanted_s=60.0)
 
 
 def show_videos(
@@ -156,9 +166,8 @@ async def test_choice_of_video(watcher: VideoWatcher, monkeypatch: pytest.Monkey
         ('Bread at home', 700.0),
         ('Soup', 90.0),
     ])
-    lengths_s = [await watcher._open_video(page=page, selector=YOUTUBE_RESULT) for _ in range(3)]
-    assert sorted(lengths_s) == [90.0, 600.0, 700.0]
-    assert Counter(deed.host for deed in watcher.deeds) == {'youtube.com': 3}
+    videos = [await watcher._open_video(page=page, selector=YOUTUBE_RESULT) for _ in range(3)]
+    assert sorted(video.length_s for video in videos) == [90.0, 600.0, 700.0]
     with pytest.raises(VisitError, match='shows no results'):
         await watcher._open_video(page=page, selector=YOUTUBE_RESULT)
 
@@ -169,4 +178,3 @@ async def test_list_without_videos(watcher: VideoWatcher):
     page = SimpleNamespace(locator=lambda _: SimpleNamespace(first=first))
     with pytest.raises(VisitError, match='shows no results'):
         await watcher._open_video(page=page, selector=YOUTUBE_RESULT)
-    assert not watcher.deeds

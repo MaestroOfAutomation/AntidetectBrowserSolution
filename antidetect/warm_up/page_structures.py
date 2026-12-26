@@ -55,6 +55,14 @@ class PageSight(NamedTuple):
         return self.top_px + self.height_px > self.page_height_px - 40.0
 
 
+class VideoCard(NamedTuple):
+    """
+    Video of a list on YouTube.
+    """
+    title: str
+    length_s: float
+
+
 class PlayerState(NamedTuple):
     """
     State of the player of YouTube.

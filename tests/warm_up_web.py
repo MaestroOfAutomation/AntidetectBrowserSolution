@@ -29,7 +29,7 @@ WATCH_SCRIPT = """
     event.clientY ?? 0, event.isTrusted, event.key || event.deltaY || event.button || '',
   ]), {capture: true, passive: true});
   const send = () => events.length
-    && navigator.sendBeacon('/events', JSON.stringify(events.splice(0)));
+    && navigator.sendBeacon('/events', JSON.stringify([performance.timeOrigin, events.splice(0)]));
   setInterval(send, 1000);
   addEventListener('pagehide', send);
   const say = what => navigator.sendBeacon('/said', what);
@@ -111,6 +111,7 @@ PLAYER_SCRIPT = """
 class SiteEvent(NamedTuple):
     """Событие, которое увидел сайт."""
     host: str
+    page: float
     name: str
     at_ms: int
     x: float
@@ -129,6 +130,7 @@ class FakeWeb(ThreadingHTTPServer):
         self.events: list[SiteEvent] = []
         self.said_by_host: dict[str, list[str]] = defaultdict(list)
         self.is_google_blocked = False
+        self.refuses_robots = False
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
     def handle_error(self, request, client_address):
@@ -192,6 +194,11 @@ class FakeSite(BaseHTTPRequestHandler):
         if path == '/sorry/index':
             return '<title>Sorry</title><form id=captcha-form>Unusual traffic</form>'
 
+        if self.server.refuses_robots:
+            # Кнопки окна не работают, поле под ним не нажать.
+            wall = '<div class=shade></div><div class=window role=dialog>Before you continue. Cookies'
+            return self.make_search_page('/search?q=', entry, f'{wall}<button>Accept all</button></div>')
+
         if path != '/search':
             wall = '' if not self.asks_for_cookies() else (
                 '<div class=shade></div><div class=window role=dialog>Before you continue. Cookies'
@@ -241,6 +248,12 @@ class FakeSite(BaseHTTPRequestHandler):
         """YouTube: согласие, список с рекламой и эфиром, ролик с рекламой и окном Premium."""
         entry = f'<input name=search_query DATA value="{escape(words)}">'
         page = self.make_search_page('/results?search_query=', entry)
+        if path == '/watch' and self.server.refuses_robots:
+            return (
+                f'{page}<div id=movie_player><video muted width=640></video><div class=ytp-error>'
+                'Sign in to confirm you’re not a bot</div></div>'
+            )
+
         if path == '/watch':
             related = ''.join(
                 f'<yt-lockup-view-model><a href="/watch?v=r{number}" class=Title>Next {number}</a>'
@@ -316,8 +329,8 @@ class FakeSite(BaseHTTPRequestHandler):
                 'OK</button></div>`), 3500);</script>'
             ),
             'cars': (
-                '<div class=window>This site uses cookies.'
-                f'<button onclick="{close}">Got it!</button></div>'
+                '<div class=window id=wall>This site uses cookies.<button onclick="accept(event);'
+                'document.querySelector(\'#wall\').remove()">Got it!</button></div>'
             ),
             'music': """<script>setTimeout(() => document.body.insertAdjacentHTML('beforeend', `
                 <div class=shade></div><div class=window style="bottom: 40%">Get our newsletter
@@ -346,6 +359,14 @@ class FakeSite(BaseHTTPRequestHandler):
             'garden': (
                 '<script>setTimeout(() => alert("Hello"), 6000);'
                 'addEventListener("beforeunload", event => event.preventDefault());</script>'
+            ),
+            # Окно магазина в рамке чужого сайта, вместо слов на кнопке крестик.
+            'cars': (
+                '<script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", '
+                f'`<iframe class=window id=letter src="{self.server.make_url("letters")}" '
+                'style="bottom: 40%; width: 60%; height: 200px"></iframe>`), 2500);'
+                'addEventListener("message", event => {say(event.data);'
+                'document.querySelector("#letter").remove();});</script>'
             ),
         }
         # Окно travel и music приходит позже страницы: вкладку к тому времени могли закрыть.
@@ -377,6 +398,8 @@ class FakeSite(BaseHTTPRequestHandler):
             page = self.make_google(address.path, words)
             if page:
                 self.answer(page)
+        elif name == 'bing' and self.server.refuses_robots:
+            self.answer('<title>Access Denied</title>You have no permission to access it', status=403)
         elif name == 'bing':
             self.answer(self.make_bing(address.path, words))
         elif name == 'youtube':
@@ -385,6 +408,12 @@ class FakeSite(BaseHTTPRequestHandler):
             self.answer(
                 '<body>Cookies<button>Reject</button><button onclick="parent.postMessage('
                 'event.isTrusted, \'*\')">Accept All</button>',
+            )
+        elif name == 'letters':
+            self.answer(
+                '<body>Get 10% off<input placeholder=Email><button>Subscribe</button><button '
+                'aria-label=Close style="width: 40px; height: 40px" onclick="parent.postMessage('
+                '\'letter refused\', \'*\')"></button>',
             )
         elif name == 'films' and 'consent=yes' not in self.headers.get('Cookie', ''):
             # Сайт уводит нового гостя на страницу согласия под чужим именем.
@@ -413,7 +442,8 @@ class FakeSite(BaseHTTPRequestHandler):
         """Записывает, что увидела страница."""
         body = self.rfile.read(int(self.headers['Content-Length'])).decode()
         if self.path == '/events':
-            self.server.events += [SiteEvent(self.name, *event) for event in json.loads(body)]
+            page, events = json.loads(body)
+            self.server.events += [SiteEvent(self.name, page, *event) for event in events]
         else:
             self.server.said_by_host[self.name].append(body)
         self.answer('')

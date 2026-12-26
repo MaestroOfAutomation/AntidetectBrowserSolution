@@ -32,7 +32,7 @@ from antidetect.warm_up.constants import (
 )
 from antidetect.warm_up.links import LinkFilter
 from antidetect.warm_up.page_scripts import PageScripts
-from antidetect.warm_up.page_structures import PlayerState
+from antidetect.warm_up.page_structures import PlayerState, VideoCard
 from antidetect.warm_up.reading import SiteReader, VisitError
 from antidetect.warm_up.search_field import SearchField
 from antidetect.warm_up.search_gate import SearchGate
@@ -123,9 +123,9 @@ class VideoWatcher:
 
         await self._wait_for_address(page=page, old_url=old_url)
 
-    async def _open_video(self, page: Page, selector: str) -> float:
+    async def _open_video(self, page: Page, selector: str) -> VideoCard:
         """
-        Open one of the videos of a list and return its length in seconds.
+        Open one of the videos of a list and return what the list says about it.
         """
         try:
             await page.locator(selector).first.wait_for(
@@ -141,18 +141,21 @@ class VideoWatcher:
             script=VIDEOS_JS,
             argument=selector,
         )
-        facts: list[tuple[str, float]] = await PageScripts.read(
-            owner=links,
-            script=VIDEO_FACTS_JS,
-        )
+        cards: list[VideoCard] = [
+            VideoCard(*fact)
+            for fact in await PageScripts.read(
+                owner=links,
+                script=VIDEO_FACTS_JS,
+            )
+        ]
         # The picture of a live video on YouTube says 'LIVE' and no length.
         indexes: list[int] = [
             index
-            for index, (title, length_s) in enumerate(facts)
-            if title
-            and length_s
-            and title not in self.seen_titles
-            and self.search_field.word_filter.is_wanted(title)
+            for index, card in enumerate(cards)
+            if card.title
+            and card.length_s
+            and card.title not in self.seen_titles
+            and self.search_field.word_filter.is_wanted(card.title)
         ]
         if not indexes:
             raise VisitError(NO_RESULTS_TEXT)
@@ -161,8 +164,7 @@ class VideoWatcher:
             indexes,
             [1 / (index + 2) for index in indexes],
         )[0]
-        title, length_s = facts[index]
-        self.seen_titles.add(title)
+        self.seen_titles.add(cards[index].title)
         link: ElementHandle | None = await PageScripts.find_element(
             owner=links,
             script=LINK_AT_JS,
@@ -171,11 +173,8 @@ class VideoWatcher:
         old_url: str = page.url
         await link.click(timeout=self.click_timeout_ms)
         await self._wait_for_address(page=page, old_url=old_url)
-        self.on_deed(
-            Deed(kind=DeedKind.VIDEO, text=title, host=YOUTUBE_HOST),
-        )
 
-        return length_s
+        return cards[index]
 
     async def _move_a_little(self, page: Page):
         """
@@ -213,7 +212,7 @@ class VideoWatcher:
 
         raise VisitError(NO_VIDEO_TEXT)
 
-    async def _watch(self, page: Page, wanted_s: float):
+    async def _watch(self, page: Page, title: str, wanted_s: float):
         """
         Watch a video for some time, with its ads and the windows that YouTube puts over it.
         """
@@ -234,14 +233,27 @@ class VideoWatcher:
             if state.is_ad:
                 played_at = monotonic()
                 await self._press_shown(page=page, selector=SKIP_AD_BUTTON)
-            elif state.has_ended:
-                return
-            elif state.is_paused:
-                await self._press_shown(page=page, selector=PLAY_BUTTON)
-            elif state.position_s > position_s:
+                continue
+
+            if state.position_s > position_s:
+                if not position_s:
+                    self.on_deed(
+                        Deed(
+                            kind=DeedKind.VIDEO,
+                            text=title,
+                            host=YOUTUBE_HOST,
+                        ),
+                    )
                 played_at = monotonic()
                 position_s = state.position_s
                 await self._move_a_little(page)
+            if state.has_ended:
+                return
+
+            if state.is_paused:
+                await self._press_shown(page=page, selector=PLAY_BUTTON)
+        if not position_s:
+            self._raise_refusal()
 
     async def watch(self, page: Page, search: str, limit_s: float):
         """
@@ -251,16 +263,21 @@ class VideoWatcher:
         await self._search(page=page, search=search)
         selector: str = YOUTUBE_RESULT
         while True:
-            length_s: float = await self._open_video(
+            video: VideoCard = await self._open_video(
                 page=page,
                 selector=selector,
             )
+            left_s: float = max(
+                ends_at - monotonic(),
+                random.uniform(12.0, 25.0),
+            )
             await self._watch(
                 page=page,
+                title=video.title,
                 wanted_s=min(
                     random.triangular(30.0, 180.0, 75.0),
-                    length_s,
-                    ends_at - monotonic(),
+                    video.length_s,
+                    left_s,
                 ),
             )
             self.refusal_count = 0

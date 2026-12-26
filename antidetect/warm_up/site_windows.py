@@ -134,16 +134,40 @@ class SiteWindows:
 
         return False
 
-    async def close_window(self, page: Page) -> bool:
+    @staticmethod
+    async def _find_cross(
+        owner: Page | Frame,
+        holds_page: bool,
+        is_frame: bool,
+    ) -> ElementHandle | None:
+        """
+        Return what closes a window: 'No thanks', a cross or the frame that has them.
+        """
+        return await PageScripts.find_element(
+            owner=owner,
+            script=CLOSE_WINDOW_JS,
+            argument=[*CLOSE_PATTERNS_JS, holds_page, is_frame],
+        )
+
+    async def close_window(self, page: Page, holds_page: bool) -> bool:
         """
         Close a window in the middle of a page, return if there was one.
         """
         try:
-            button: ElementHandle | None = await PageScripts.find_element(
+            button: ElementHandle | None = await self._find_cross(
                 owner=page,
-                script=CLOSE_WINDOW_JS,
-                argument=list(CLOSE_PATTERNS_JS),
+                holds_page=holds_page,
+                is_frame=False,
             )
+            frame: Frame | None = None
+            if button:
+                frame = await button.content_frame()
+            if frame:
+                button = await self._find_cross(
+                    owner=frame,
+                    holds_page=True,
+                    is_frame=True,
+                )
             if not button:
                 return False
 

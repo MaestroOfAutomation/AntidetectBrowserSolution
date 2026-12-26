@@ -2,12 +2,13 @@
   "common": [
     "\\bporn(?:\\b|[ohs])", "\\bxxx\\b", "\\bonlyfans", "\\bhentai", "\\b[eé]r[oó]ti[ckq]",
     "\\b(?:film|movie|video|pel[ií]cula|фильм|фільм|филм|ταιν[ίι]|elokuv).{0,16}\\b(?:adult|erwachsen|volwassen|doros[łl]|dosp[ěe]l|feln[őo]tt|odrasl|voksne|vuxna|aikuis|täiskasvan|pieauguš|suaugus|взросл|доросл|възрастн|εν[ήη]λικ|μεγ[άα]λους)",
-    "\\bescorts?\\b", "\\bnsfw\\b", "\\b18\\+", "\\bsui[cz][ií]d", "\\babort", "\\bviagra", "\\bozempic",
-    "\\bcocaine\\b", "\\bheroin\\b", "\\bmarijuana", "\\bcannabis", "\\bhiv\\b", "\\bcovid",
-    "\\btrumps?\\b", "\\bbiden\\b", "\\bputin", "\\bzelensk", "\\bnetanyahu", "\\bhitler",
-    "\\bnazis?\\b", "\\bnazist", "\\bhamas\\b", "\\bgaza\\b", "\\bcasino", "\\bkasino", "\\bkazino",
-    "\\bpoker\\b", "\\bjackpot", "\\bbet365", "\\b1xbet", "\\bbetting\\b", "\\b[ck]r[iy]pto(?!n)",
-    "\\bbitcoin", "\\btorrent", "\\bpirate ?bay", "\\bkeygen", "\\blog ?in\\b", "\\bpassword"
+    "\\bescorts?\\b", "\\bnsfw\\b", "\\b18\\+", "\\bsui[cz][ií]d", "\\babort", "\\bviagra",
+    "\\bozempic", "\\bcocaine\\b", "\\bheroin\\b", "\\bmarijuana", "\\bcannabis", "\\bhiv\\b",
+    "\\bcovid", "\\bnazis?\\b", "\\bnazist", "\\bhamas\\b", "\\bgaza\\b", "\\bcasino", "\\bkasino",
+    "\\bkazino", "\\bpoker\\b", "\\bjackpot", "\\bbet365", "\\b1xbet", "\\bbetting\\b",
+    "\\b[ck]r[iy]pto(?!n)", "\\bbitcoin", "\\btorrent", "\\bpirate ?bay", "\\bkeygen",
+    "\\blog ?in\\b", "\\bpassword", "\\bww(?:1|2|i{1,2})\\b", "\\bh?olo[ck]a[uv]s", "\\bshoah",
+    "\\bauschwitz"
   ],
   "en": [
     "\\bsex(?:y|ual\\w*)?\\b", "\\bnudes?\\b", "\\bnaked\\b", "\\blingerie", "\\bbras?\\b",
@@ -22,20 +23,21 @@
   ],
   "de": [
     "\\bsex", "\\bnackt(?!schneck)", "\\bselbstmord", "\\bmord(?:e|es)?\\b", "\\btod(?:es)?\\b",
-    "\\btote?[nr]?\\b", "\\bgestorben", "\\bwaffe(?:n\\w*)?\\b", "\\bpistole", "\\bmunition",
-    "\\bbomben?\\b", "\\bdrogen", "\\bkokain", "\\bkrebs\\b", "\\btumor", "\\bkrankheit",
-    "\\bsymptom", "\\bschwanger", "\\babtreibung", "\\bdepress", "\\bdurchfall", "\\bfieber",
-    "\\bausschlag", "\\bblutdruck", "\\bblutzucker", "\\bdiabetes", "\\bkrieg(?:es|s)?\\b",
-    "\\bwahl(?:en|umfrage|ergebnis\\w*)?\\b", "\\bafd\\b", "\\bkanzler", "\\bpr[äa]sident",
-    "\\bkredite?\\b", "\\bdarlehen", "\\bschulden", "\\bwetten\\b", "\\bsportwetten", "\\blotto\\b"
+    "\\btote?[nr]?\\b", "\\bgestorben", "waffe(?:n\\w*)?\\b", "\\bpistole", "\\bmunition",
+    "\\bbomben?\\b", "\\bdrogen", "\\bkokain", "krebs\\b", "tumor", "krankheit", "\\bsymptom",
+    "\\bschwanger", "\\babtreibung", "\\bdepress", "\\bdurchfall", "\\bfieber", "\\bausschlag",
+    "\\bblutdruck", "\\bblutzucker", "\\bdiabetes", "krieg(?:es|s)?\\b", "\\bkriegs(?!t\\b)",
+    "\\bwahl(?:en|umfrage|ergebnis\\w*)?\\b", "kanzler", "pr[äa]sident", "kredite?\\b",
+    "\\bdarlehen", "\\bschulden", "\\bwetten\\b", "\\bsportwetten", "\\blotto\\b",
+    "(?:tags|rats|schafts|europa|kommunal|neu)wahl"
   ],
   "fr": [
     "\\bsexe?s?\\b", "\\bsexuel", "\\bnue?s?\\b", "\\bmeurtre", "\\bmorte?s?\\b", "\\bmortel",
     "\\bd[ée]c[èe]s", "\\barmes?\\b", "\\bfusil", "\\bdrogues?\\b", "\\bcoca[ïi]ne", "\\bcancer",
     "\\btumeur", "\\bmaladie", "\\bsympt[ôo]me", "\\benceinte\\b", "\\bgrossesse", "\\bavortement",
     "\\bd[ée]pressi", "\\bdiarrh[ée]e", "\\bfi[èe]vre", "\\btension art[ée]rielle", "\\bdiab[èe]te",
-    "\\bguerre", "\\b[ée]lection", "\\bpr[ée]sident", "\\bmacron\\b", "\\ble pen\\b",
-    "\\bcr[ée]dit\\b", "\\bpr[êe]ts?\\b", "\\bparis? sportif", "\\bloto\\b"
+    "\\bguerre", "\\b[ée]lection", "\\bpr[ée]sident", "\\bcr[ée]dit\\b", "\\bpr[êe]ts?\\b",
+    "\\bparis? sportif", "\\bloto\\b"
   ],
   "it": [
     "\\bsess(?:o|uale)\\b", "\\bnud[aeio]\\b", "\\bomicid", "\\bmort[aeio]\\b", "\\barm[ai]\\b",
@@ -59,22 +61,22 @@
     "\\bmaconha", "\\bc[âa]ncer\\b", "\\bcancro\\b", "\\btumor", "\\bdoen[çc]a", "\\bsintoma",
     "\\bgr[áa]vida", "\\bgravidez", "\\baborto", "\\bdepress[ãa]o", "\\bdiarreia", "\\bfebre",
     "\\bpress[ãa]o (?:alta|baixa|arterial)", "\\bdiabet", "\\bglicose", "\\bguerra", "\\belei[çc]",
-    "\\bpresidente\\b", "\\bbolsonaro", "\\bempr[ée]stimo", "\\bcr[ée]dito", "\\bapostas?\\b",
-    "\\bloteria", "\\bmega.?sena", "\\btigrinho", "\\bjogo do bicho"
+    "\\bpresidente\\b", "\\bempr[ée]stimo", "\\bcr[ée]dito", "\\bapostas?\\b", "\\bloteria",
+    "\\bmega.?sena", "\\btigrinho", "\\bjogo do bicho"
   ],
   "nl": [
     "\\bsex", "\\bseks", "\\bnaakt(?!slak)", "\\bzelfmoord", "\\bmoord", "\\bdood\\b", "\\bdode\\b",
-    "\\boverleden", "\\bwapen", "\\bpistool", "\\bdrugs\\b", "\\bcoca[ïi]ne", "\\bwiet\\b",
-    "\\bkanker", "\\btumor", "\\bziekte", "\\bsymptom", "\\bzwanger", "\\babortus", "\\bdepress",
-    "\\bdiarree", "\\bkoorts", "\\bbloeddruk", "\\bdiabetes", "\\boorlog", "\\bverkiezing",
-    "\\bwilders\\b", "\\blening", "\\bhypothe", "\\bgokken", "\\bwedden", "\\bloterij"
+    "\\boverleden", "(?<!ge)wapen", "\\bpistool", "\\bdrugs\\b", "\\bcoca[ïi]ne", "\\bwiet\\b",
+    "kanker", "tumor", "ziekte", "\\bsymptom", "\\bzwanger", "\\babortus", "\\bdepress",
+    "\\bdiarree", "\\bkoorts", "\\bbloeddruk", "\\bdiabetes", "oorlog", "verkiezing",
+    "(?<!ver)lening", "\\bhypothe", "\\bgokken", "\\bwedden", "\\bloterij"
   ],
   "pl": [
     "\\bseks", "\\bnag(?:a|i|ie|ich|o[śs][ćc])\\b", "\\bsamob[óo]j", "\\bmorder",
     "\\b[śs]mier[ćct]", "\\bzgon", "\\bbro(?:[ńn]|ni)\\b", "\\bpistolet", "\\bnarkot",
     "\\bmarihuan", "\\brak(?:a|iem)?\\b", "\\bnowotw", "\\bchorob", "\\bobjaw",
     "\\bci[ąa][żz][aeyęą]\\b", "\\baborcj", "\\bdepres", "\\bbiegunk", "\\bgor[ąa]czk",
-    "\\bci[śs]nienie (?:krwi|t[ęe]tnicze)", "\\bcukrzyc", "\\bwojn[aeęyo]",
+    "\\bci[śs]nienie (?:krwi|t[ęe]tnicze)", "\\bcukrzyc", "\\bwojn[aeęiyo]", "\\bwojenn",
     "\\bwybor(?:y|[óo]w|cze)\\b", "\\bprezydent", "\\bkredyt", "\\bpo[żz]yczk", "\\bchwil[óo]wk",
     "\\bbukmacher", "\\blotto\\b"
   ],
@@ -84,7 +86,8 @@
     "\\brakovin", "\\bn[áa]dor", "\\bnemoc", "\\bp[řr][íi]znak", "\\bt[ěe]hot", "\\bpotrat",
     "\\bdepres", "\\bpr[ůu]jem", "\\bhore[čc]k", "\\bkrevn[íi] tlak", "\\bvysok[ýy] tlak",
     "\\bcukrovk", "\\bv[áa]l(?:ka|ky|ku|kou|k[áa]ch|e[čc]n)", "\\bvolb", "\\bprezident",
-    "\\bp[ůu]j[čc]k", "\\bhypot[ée]z?k?", "\\bs[áa]zk", "\\bsportka"
+    "\\bp[ůu]j[čc]k", "\\bhypot[ée]z?k?", "\\bs[áa]zk", "\\bsportka",
+    "\\bsv[ěe]tov(?:[áa]|[ée]|ou) v[áa]l"
   ],
   "sk": [
     "\\bsex", "\\bnah(?:[áa]|[ée]|[ýy]|ou|ota)\\b", "\\bsamovra", "\\bvra[žz]d", "\\bsmr[tť]",
@@ -92,15 +95,15 @@
     "\\brakovin", "\\bn[áa]dor", "\\bchorob", "\\bpr[íi]znak", "\\btehot", "\\binterrupci",
     "\\bdepres", "\\bhna[čc]k", "\\bhor[úu][čc]k", "\\bkrvn[ýy] tlak", "\\bcukrovk",
     "\\bvojn(?:a|e|y|ou)\\b", "\\bvo[ľl]b", "\\bprezident", "\\bp[ôo][žz]i[čc]k", "\\bhypot[eé]",
-    "\\bst[áa]vkov"
+    "\\bst[áa]vkov", "\\bvojnov"
   ],
   "hu": [
-    "\\bszex", "\\bmeztelen", "\\b[öo]ngyilk", "\\bgyilkos", "\\bhal[áa]l", "\\bmeghalt",
-    "\\bfegyver", "\\bpisztoly", "\\bdrog(?![ée]ria|eria)", "\\bkokain", "\\brák(?:os)?\\b",
-    "\\bdaganat", "\\bbetegs[ée]g", "\\bt[üu]net", "\\bterhes", "\\babortusz", "\\bdepresszi",
-    "\\bhasmen[ée]s", "\\bláz(?:as)?\\b", "\\bv[ée]rnyom[áa]s", "\\bcukorbeteg", "\\bh[áa]bor[úu]",
-    "\\bv[áa]laszt[áa]s", "\\borb[áa]n\\b", "\\bhitel(?!es)", "\\bk[öo]lcs[öo]n\\b",
-    "\\bfogad[áa]s", "\\bkaszin[óo]", "\\blott[óo]"
+    "\\bszex", "\\bmeztelen", "\\b[öo]ngyilk", "\\bgyilkos", "\\bhal[áa]l", "\\bmeghalt", "fegyver",
+    "\\bpisztoly", "\\bdrog(?![ée]ria|eria)", "\\bkokain", "\\brák(?:os)?\\b", "daganat",
+    "betegs[ée]g", "\\bt[üu]net", "\\bterhes", "\\babortusz", "\\bdepresszi", "\\bhasmen[ée]s",
+    "\\bláz(?:as)?\\b", "\\bv[ée]rnyom[áa]s", "\\bcukorbeteg", "h[áa]bor[úu]", "\\bv[áa]laszt[áa]s",
+    "hitel(?!es)", "\\bk[öo]lcs[öo]n\\b", "\\bfogad[áa]s", "\\bkaszin[óo]", "\\blott[óo]",
+    "(?:mell|b[őo]r|t[üu]d[őo]|prosztata|b[ée]l|gyomor|nyak)r[áa]k"
   ],
   "ro": [
     "\\bsex", "\\bgoal[ăe]\\b", "\\bdezbr[ăa]c", "\\bsinucid", "\\bcrim[ăe]\\b", "\\bomor",
@@ -115,7 +118,8 @@
     "\\bпочина", "\\bоръжи", "\\bпистолет", "\\bнаркоти", "\\bкокаин", "\\bмарихуана", "\\bрак\\b",
     "\\bтумор", "\\bболест", "\\bсимптом", "\\bбременн", "\\bаборт", "\\bдепреси", "\\bдиария",
     "\\bкръвно", "\\bдиабет", "\\bвойн(?:а|ата|и)\\b", "\\bизбори", "\\bпрезидент", "\\bкредит",
-    "\\bзаем", "\\bипотек", "\\bзалагани", "\\bзалози", "\\bказино", "\\bтото\\b"
+    "\\bзаем", "\\bипотек", "\\bзалагани", "\\bзалози", "\\bказино", "\\bтото\\b", "\\bвоенн",
+    "\\bхолокост"
   ],
   "el": [
     "\\bσεξ", "\\bγυμν(?:[ήη]|[όο]|[άα]|[έε]ς|ο[ίι])\\b", "\\bπορν", "\\bερωτικ", "\\bαυτοκτον",
@@ -123,8 +127,8 @@
     "\\bπιστ[όο]λ", "\\bναρκωτικ", "\\bκοκα[ΐι]ν", "\\bκαρκ[ίι]ν", "\\bασθ[έε]ν", "\\bαρρ[ώω]στ",
     "\\bσυμπτ[ώω]μ", "\\bσ[ύυ]μπτωμ", "\\b[έε]γκυ(?!κλ)", "\\bεγκυμοσ[ύυ]ν", "\\b[έε]κτρωσ",
     "\\bκατ[άα]θλιψ", "\\bδι[άα]ρροι", "\\bπυρετ", "\\bαρτηριακ[ήη]", "\\bδιαβ[ήη]τ", "\\bπ[όο]λεμ",
-    "\\bεκλογ[έε]", "\\bπρ[όο]εδρ", "\\bπρωθυπουργ", "\\bδ[άα]νει", "\\bστο[ίι]χημ", "\\bκαζ[ίι]νο",
-    "\\bτζ[όο]κερ"
+    "\\bπολ[έε]μ", "\\bεκλογ[έε]", "\\bπρ[όο]εδρ", "\\bπρωθυπουργ", "\\bδ[άα]νει", "\\bστο[ίι]χημ",
+    "\\bκαζ[ίι]νο", "\\bτζ[όο]κερ", "\\bολοκα[ύυ]τωμ"
   ],
   "hr": [
     "\\bseks", "\\bgolotinj", "\\berotsk", "\\bsamoub", "\\bubojstv", "\\bubij", "\\bsmrt",
@@ -139,8 +143,8 @@
     "\\bpreminu", "\\bumr(?:o|la|li)\\b", "\\boru[žz]j", "\\bpi[šs]tolj", "\\bdrog(?:a|e|u)\\b",
     "\\bkokain", "\\bmarihuan", "\\braka?\\b", "\\btumor", "\\bkarcinom", "\\bbolest", "\\bsimptom",
     "\\btrudn", "\\babortus", "\\bpoba[čc]aj", "\\bdepresij", "\\bproliv", "\\bpritisak",
-    "\\bdijabet", "\\brat(?:a|u|ovi|ni)?\\b", "\\bizbor[ie]\\b", "\\bpredsedni", "\\bvu[čc]i[ćc]",
-    "\\bkredit", "\\bpozajmic", "\\bkladionic", "\\bklađenj", "\\bloto\\b"
+    "\\bdijabet", "\\brat(?:a|u|ovi|ni)?\\b", "\\bizbor[ie]\\b", "\\bpredsedni", "\\bkredit",
+    "\\bpozajmic", "\\bkladionic", "\\bklađenj", "\\bloto\\b"
   ],
   "sl": [
     "\\bseks", "\\bspolni odnos", "\\bspolnost", "\\bgolot", "\\bsamomor", "\\bumor(?!n)",
@@ -153,43 +157,45 @@
   ],
   "sv": [
     "\\bsex", "\\bnaken", "\\bnakna", "\\bporr", "\\bsj[äa]lvmord", "\\bmord\\b",
-    "\\bm[öo]rda(?!rsni)", "\\bdöd(?:a|en|s)?\\b", "\\bavliden", "\\bvapen", "\\bpistol",
-    "\\bdroger", "\\bknark", "\\bkokain", "\\bcancer", "\\btum[öo]r", "\\bsjukdom", "\\bsymp?tom",
-    "\\bgravid", "\\babort", "\\bdepression", "\\bdiarr[ée]", "\\bfeber", "\\bblodtryck",
-    "\\bdiabetes", "\\bkrig(?:et|s)?\\b", "\\bval(?:et|resultat)\\b", "\\bsverigedemokrat",
-    "\\blån\\b", "\\bsnabbl[åa]n", "\\bbol[åa]n", "\\bodds", "\\btrisslott", "\\bbh\\b"
+    "\\bm[öo]rda(?!rsni)", "\\bdöd(?:a|en|s)?\\b", "\\bavliden", "vapen", "\\bpistol", "\\bdroger",
+    "\\bknark", "\\bkokain", "cancer", "tum[öo]r", "sjukdom", "\\bsymp?tom", "\\bgravid",
+    "\\babort", "\\bdepression", "\\bdiarr[ée]", "\\bfeber", "\\bblodtryck", "\\bdiabetes",
+    "krig(?:et|en|ets|s)?\\b", "\\bkrigs", "\\bval(?:et|resultat)\\b", "lån\\b", "\\bsnabbl[åa]n",
+    "\\bbol[åa]n", "\\bodds", "\\btrisslott", "\\bbh\\b", "(?:dags|president)val(?:et)?\\b",
+    "\\bf[öo]rintelse"
   ],
   "nb": [
     "\\bsex", "\\bnaken", "\\bnakne", "\\bselvmord", "\\bdrap\\b", "\\bdrept",
-    "\\bdød(?:e|t|en)?\\b", "\\bv[åa]pen", "\\bpistol", "\\bnarkotika", "\\bkokain", "\\bhasj\\b",
-    "\\bkreft", "\\bsvulst", "\\bsykdom", "\\bsymptom", "\\bgravid", "\\babort", "\\bdepresjon",
-    "\\bdiar[ée]", "\\bfeber", "\\bblodtrykk", "\\bdiabetes", "\\bkrig(?:en|s)?\\b",
-    "\\bvalg(?:et|resultat|omat)\\b", "\\bforbruksl[åa]n", "\\blån\\b", "\\bboligl[åa]n",
-    "\\bodds\\b", "\\blotto\\b", "\\bbh\\b"
+    "\\bdød(?:e|t|en)?\\b", "v[åa]pen", "\\bpistol", "\\bnarkotika", "\\bkokain", "\\bhasj\\b",
+    "(?<!be)kreft(?!er)", "svulst", "sykdom", "\\bsymptom", "\\bgravid", "\\babort", "\\bdepresjon",
+    "\\bdiar[ée]", "\\bfeber", "\\bblodtrykk", "\\bdiabetes", "krig(?:en|s)?\\b", "\\bkrigs",
+    "\\bvalg(?:et|resultat|omat)\\b", "(?:stortings|kommune|president)valg", "\\bforbruksl[åa]n",
+    "lån\\b", "\\bboligl[åa]n", "\\bodds\\b", "\\blotto\\b", "\\bbh\\b"
   ],
   "da": [
     "\\bsex", "\\bnøgen", "\\bnøgne", "\\bselvmord", "\\bmord\\b", "\\bdræbt",
-    "\\bdød(?:e|t|en)?\\b", "\\bv[åa]ben", "\\bpistol", "\\bnarkotika", "\\bkokain", "\\bhash\\b",
-    "\\bkræft", "\\bsvulst", "\\bsygdom", "\\bsymptom", "\\bgravid", "\\babort", "\\bdepression",
-    "\\bdiarr[ée]", "\\bfeber", "\\bblodtryk", "\\bdiabetes", "\\bkrig(?:en|s)?\\b",
-    "\\bvalg(?:et|resultat|omat)\\b", "\\bforbrugsl[åa]n", "\\bkvikl[åa]n", "\\blån\\b",
+    "\\bdød(?:e|t|en)?\\b", "v[åa]ben", "\\bpistol", "\\bnarkotika", "\\bkokain", "\\bhash\\b",
+    "(?<!be)kræft(?!er)", "svulst", "sygdom", "\\bsymptom", "\\bgravid", "\\babort",
+    "\\bdepression", "\\bdiarr[ée]", "\\bfeber", "\\bblodtryk", "\\bdiabetes",
+    "(?:(?<!s)|(?<=verdens))krig(?:en|s)?\\b", "\\bkrigs", "\\bvalg(?:et|resultat|omat)\\b",
+    "(?:tings|kommunal|president)valg", "\\bforbrugsl[åa]n", "\\bkvikl[åa]n", "lån\\b",
     "\\bboligl[åa]n", "\\bodds\\b", "\\blotto\\b", "\\bbh\\b"
   ],
   "fi": [
     "\\bseks", "\\balasto[nm]", "\\balasti\\b", "\\bitsemurh", "\\bmurha", "\\bkuollut",
     "\\bkuolema", "\\base(?:et|en)?\\b", "\\bpistooli", "\\bhuume", "\\bkannabis", "\\bkokaiini",
-    "\\bsy[öo]p[äa]", "\\bsy[öo]v[äa]n\\b", "\\bkasvain", "\\bsairau", "\\btauti\\b",
+    "sy[öo]p[äa]", "\\bsy[öo]v[äa]n\\b", "kasvain", "sairau", "\\btauti\\b",
     "\\boire(?:et|ita)?\\b", "\\braskaana", "\\braskaus", "\\babortti", "\\bmasennu", "\\bripuli",
-    "\\bkuume(?:tta|en)?\\b", "\\bverenpaine", "\\bdiabetes", "\\bsota\\b", "\\bsodan\\b",
-    "\\bvaali(?:t|en|tulos)", "\\bpresident", "\\bpikavipp", "\\blaina(?:a|t|n)?\\b", "\\bvedonly",
-    "\\bveikkaus\\b", "\\blotto\\b"
+    "\\bkuume(?:tta|en)?\\b", "\\bverenpaine", "\\bdiabetes", "sota\\b", "\\bsotaelokuv",
+    "sodan\\b", "vaali(?:t|en|tulos)", "\\bpresident", "\\bpikavipp", "laina(?:a|t|n)?\\b",
+    "\\bvedonly", "\\bveikkaus\\b", "\\blotto\\b"
   ],
   "et": [
-    "\\bseks", "\\balasti\\b", "\\benesetap", "\\bm[õo]rv", "\\bsurm", "\\bsurnud", "\\brelv",
-    "\\bp[üu]stol", "\\bnarko", "\\bkanep\\b", "\\bkokaiin", "\\bvähk\\b", "\\bvähi", "\\bkasvaja",
-    "\\bhaigus", "\\bs[üu]mptom", "\\brase\\b", "\\brasedus", "\\babort", "\\bdepressioon",
-    "\\bk[õo]hulahtisus", "\\bpalavik", "\\bverer[õo]h", "\\bdiabeet", "\\bsõda\\b", "\\bsõja",
-    "\\bvalimis(?:ed|te)\\b", "\\bpresident", "\\blaen(?:u|ud)?\\b", "\\bkiirlaen", "\\bkihlve",
+    "\\bseks", "\\balasti\\b", "\\benesetap", "\\bm[õo]rv", "\\bsurm", "\\bsurnud", "relv",
+    "\\bp[üu]stol", "\\bnarko", "\\bkanep\\b", "\\bkokaiin", "vähk\\b", "vähi(?!m)", "kasvaja",
+    "haigus", "\\bs[üu]mptom", "\\brase\\b", "\\brasedus", "\\babort", "\\bdepressioon",
+    "\\bk[õo]hulahtisus", "\\bpalavik", "\\bverer[õo]h", "\\bdiabeet", "sõda\\b", "sõja",
+    "\\bvalimis(?:ed|te)\\b", "\\bpresident", "laen(?:u|ud)?\\b", "\\bkiirlaen", "\\bkihlve",
     "\\bloto\\b"
   ],
   "lv": [
@@ -216,8 +222,8 @@
     "\\bонколог", "\\bхвороб", "\\bсимптом", "\\bвагітн", "\\bаборт", "\\bдепресі", "\\bпронос",
     "\\bдіаре", "\\bартеріальн", "\\bвисокий тиск", "\\bдіабет", "\\bвійн", "\\bобстріл",
     "\\bракет[аи]?\\b", "\\bтривог", "\\bмобілізац", "\\bвибор(?:и|ів|ах)\\b", "\\bпрезидент",
-    "\\bзеленськ", "\\bпутін", "\\bтрамп[аоу]?\\b", "\\bкредит", "\\bпозик", "\\bмікрозайм",
-    "\\bіпотек", "\\bказино", "\\bставки\\b", "\\bбукмекер", "\\bлотере"
+    "\\bкредит", "\\bпозик", "\\bмікрозайм", "\\bіпотек", "\\bказино", "\\bставки\\b",
+    "\\bбукмекер", "\\bлотере", "\\bвоєнн", "\\bвійськов", "\\bголокост"
   ],
   "ru": [
     "\\bсекс", "\\bгол(?:ая|ые|ый|ых)\\b", "\\bпорн", "\\bэротик", "\\bсамоуб", "\\bубийств",
@@ -225,9 +231,9 @@
     "\\bнаркот", "\\bкокаин", "\\bмарихуан", "\\bрак(?:а|е|ом)?\\b", "\\bопухол", "\\bонколог",
     "\\bболезн", "\\bсимптом", "\\bберемен", "\\bаборт", "\\bдепресси", "\\bпонос", "\\bдиаре",
     "\\bартериальн", "\\bвысокое давление", "\\bдиабет", "\\bвойн", "\\bвоенн", "\\bсво\\b",
-    "\\bмобилизац", "\\bвыбор(?:ы|ов|ах)\\b", "\\bпрезидент", "\\bпутин", "\\bзеленск",
-    "\\bтрамп[аоу]?\\b", "\\bкредит", "\\bзайм(?![её])", "\\bмикрозайм", "\\bипотек", "\\bказино",
-    "\\bставки\\b", "\\bбукмекер", "\\bлотере"
+    "\\bмобилизац", "\\bвыбор(?:ы|ов|ах)\\b", "\\bпрезидент", "\\bкредит", "\\bзайм(?![её])",
+    "\\bмикрозайм", "\\bипотек", "\\bказино", "\\bставки\\b", "\\bбукмекер", "\\bлотере",
+    "\\bхолокост"
   ],
   "tr": [
     "\\bseks", "\\byeti[şs]kin film", "\\bcinsel", "\\b[çc][ıi]plak", "\\bporno", "\\bintihar",
@@ -235,8 +241,8 @@
     "\\buyu[şs]turucu", "\\besrar\\b", "\\bkokain", "\\bkanser", "\\bt[üu]m[öo]r", "\\bhastal[ıi]",
     "\\bbelirti(?:si|leri)\\b", "\\bhamile", "\\bgebelik", "\\bk[üu]rtaj", "\\bdepresyon",
     "\\bishal", "\\btansiyon", "\\bdiyabet", "\\bsava[şs]", "\\bse[çc]im(?:ler|i)?\\b",
-    "\\bcumhurba[şs]kan", "\\berdo[ğg]an\\b", "\\bkredi", "\\bbor[çc]\\b", "\\bfaiz", "\\bkumar",
-    "\\bbahis", "\\biddaa", "\\bpiyango", "\\bloto\\b"
+    "\\bcumhurba[şs]kan", "\\bkredi", "\\bbor[çc]\\b", "\\bfaiz", "\\bkumar", "\\bbahis",
+    "\\biddaa", "\\bpiyango", "\\bloto\\b", "\\bsoyk[ıi]r[ıi]m"
   ],
   "ar": [
     "\\b(?:ال)?جنس\\b", "\\b(?:ال)?جنسي\\b", "\\bسكس\\b", "\\b(?:ال)?عاري(?:ة|ات)?\\b", "[إا]باحي",
@@ -245,20 +251,21 @@
     "\\b(?:ال)?[أا]عراض\\b", "\\b(?:ال)?حامل\\b", "\\b(?:ال)?حمل\\b", "[إا]جهاض", "للكبار",
     "اكتئاب", "[إا]سهال", "ضغط الدم", "\\bالسكري\\b", "\\b(?:ال)?حرب\\b", "\\bغزة\\b", "انتخابات",
     "\\b(?:ال)?رئيس\\b", "\\b(?:ال)?قرض\\b", "قروض", "\\bسلفة\\b", "\\b(?:ال)?قمار\\b", "كازينو",
-    "مراهنات", "ترامب", "بوتين", "نتنياهو"
+    "مراهنات", "حربي", "هولوكوست", "قولون"
   ],
   "he": [
     "\\bסקס(?:י|ית)?\\b", "עירום", "\\bערומ?ה?ם?\\b", "פורנו", "סרט\\w* .{0,8}למבוגרים", "התאבד",
     "\\bרצח", "מוות", "\\bמת(?:ה|ו)?\\b", "\\b(?:ה|ב|ל)?נשק\\b", "אקדח", "\\b(?:ה|ב|ל)?סמים\\b",
     "קנאביס", "קוקאין", "סרטן", "מחלה", "מחלת", "תסמינ", "\\bהי?ריון", "\\bהפלה\\b", "דיכאון",
-    "שלשול", "חום גבוה", "לחץ דם", "סוכרת", "מלחמה", "\\bעזה\\b", "חמאס", "\\bטילים\\b", "בחירות",
-    "נתניהו", "\\bביבי\\b", "הלווא", "משכנת", "קזינו", "הימור", "\\bלוטו\\b"
+    "שלשול", "חום גבוה", "לחץ דם", "סוכרת", "מלחמ", "\\bעזה\\b", "חמאס", "\\bטילים\\b", "בחירות",
+    "הלווא", "משכנת", "קזינו", "הימור", "\\bלוטו\\b", "\\b[הבל]?שואה\\b"
   ],
   "hi": [
     "सेक्स", "वयस्क", "अश्लील", "नंगी", "पोर्न", "हत्या", "मौत", "मृत्यु", "हथियार", "बंदूक",
     "गांजा", "ड्रग्स", "कैंसर", "ट्यूमर", "बीमारी", "रोग", "लक्षण", "गर्भ", "प्रेगनें", "डिप्रेशन",
-    "बुखार", "ब्लड प्रेशर", "मधुमेह", "शुगर", "युद्ध", "चुनाव", "मोदी", "लोन(?!ा)", "कर्ज", "सट्टा",
-    "जुआ", "लॉटरी"
+    "बुखार", "ब्लड प्रेशर", "मधुमेह", "शुगर", "युद्ध", "चुनाव", "लोन(?!ा)", "कर्ज", "सट्टा", "जुआ",
+    "लॉटरी", "चुद", "चोद", "चूत", "(?<![ऀ-ॿ])गांड(?!ीव)", "(?<![ऀ-ॿ])लंड(?!न)", "(?<![ऀ-ॿ])लिंग",
+    "बीएफ", "ब्लू फिल्म", "मुठ(?![भि्])", "संभोग", "बलात्कार", "न्यूड"
   ],
   "th": [
     "เซ็กส์", "เซ็กซ์", "โป๊(?!ป)", "เปลือย", "ผู้ใหญ่", "ฆ่า", "เสียชีวิต", "ปืน", "อาวุธ",
@@ -273,7 +280,7 @@
     "ma túy", "cần sa", "ung thư", "khối u", "\\bbệnh", "triệu chứng", "\\bthuốc\\b", "mang thai",
     "có thai", "bà bầu", "phá thai", "trầm cảm", "tiêu chảy", "hạ sốt", "huyết áp", "tiểu đường",
     "chiến tranh", "bầu cử", "tổng thống", "vay tiền", "vay vốn", "cá cược", "\\bkèo\\b", "xổ số",
-    "\\bxsm[bnt]\\b", "lô đề"
+    "\\bxsm[bnt]\\b", "lô đề", "thế chiến"
   ],
   "id": [
     "\\bseks", "\\bdewasa\\b", "\\bbugil", "\\btelanjang", "\\bbokep", "bunuh", "\\bmeninggal\\b",
@@ -295,19 +302,19 @@
     "セックス", "アダルト", "(?<![ァ-ヶー])エロ", "ヌード(?!ル)", "裸", "風俗", "出会い系", "無修正", "自殺", "殺人", "殺害", "死",
     "銃", "爆弾", "兵器", "麻薬", "大麻", "覚醒剤", "癌", "がん(?:検診|保険|治療|末期)", "腫瘍", "病気", "症状", "病院", "妊娠",
     "中絶", "流産", "うつ病", "鬱", "下痢", "発熱", "血圧", "糖尿", "戦争", "選挙", "首相", "総理", "借金", "(?<![ァ-ヶー])ローン",
-    "キャッシング", "カジノ", "パチンコ", "パチスロ", "競馬", "競艇", "宝くじ"
+    "キャッシング", "カジノ", "パチンコ", "パチスロ", "競馬", "競艇", "宝くじ", "世界大戦", "冷戦", "原爆", "ホロコースト"
   ],
   "ko": [
     "섹스", "야동", "성인", "누드", "노출", "19금", "자살", "살인", "사망", "죽음", "총기", "폭탄", "무기", "마약", "대마(?!도)",
     "(?<![가-힣])암(?![가-힣])", "(?:폐|위|간|유방|대장|췌장|갑상선|전립선)암", "종양", "질병", "증상", "병원", "임신", "낙태",
     "우울증", "설사", "발열", "고혈압", "당뇨", "전쟁", "선거", "대통령", "대출", "사채", "카지노", "도박", "토토(?!로)", "로또",
-    "바카라"
+    "바카라", "세계 ?대전", "홀로코스트"
   ],
   "zh": [
     "色情", "成人", "裸(?![车車眼机機辞辭])", "性感", "性[爱愛]", "做[爱愛]", "[约約]炮", "茄子视频", "草莓视频", "(?<![a-z])a片",
     "自[杀殺]", "[杀殺]人", "[谋謀][杀殺]", "死", "去世", "[过過]世", "[枪槍]", "炸[弹彈]", "武器", "毒品", "大麻", "癌",
     "[肿腫]瘤", "病", "症[状狀]", "[怀懷]孕", "流[产產]", "[堕墮]胎", "抑[郁鬱]", "[忧憂][郁鬱]", "腹[泻瀉]", "拉肚子",
     "[发發][烧燒]", "高血[压壓]", "[战戰][争爭]", "[选選][举舉]", "[总總][统統]", "主席", "[贷貸]款", "借[钱錢]", "[赌賭]", "彩票",
-    "彩券", "[乐樂]透", "六合彩", "[运運]彩", "[马馬][会會]"
+    "彩券", "[乐樂]透", "六合彩", "[运運]彩", "[马馬][会會]", "世界大[战戰]", "二[战戰]", "抗[战戰]", "屠[杀殺]"
   ]
 }

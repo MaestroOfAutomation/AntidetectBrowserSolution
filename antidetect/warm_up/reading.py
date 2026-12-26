@@ -16,6 +16,7 @@ from antidetect.ai.constants import ERROR_PAGE_URL
 from antidetect.ai.page_reader import PageReader
 from antidetect.warm_up.clock import Clock
 from antidetect.warm_up.constants import (
+    BLOCKED_TEXT,
     CHALLENGE_JS,
     CHALLENGE_TEXT,
     LINK_AT_JS,
@@ -42,7 +43,7 @@ class VisitError(RuntimeError):
 
 class ChallengeError(VisitError):
     """
-    Page that asks for a captcha.
+    Page that takes its guest for a robot.
     """
 
 
@@ -64,6 +65,7 @@ class SiteReader:
         self.word_filter: WordFilter = word_filter
         self.open_timeout_ms: float = 30000.0
         self.step_timeout_s: float = 60.0
+        self.wheel_timeout_s: float = 15.0
         self.words_per_s: float = 4.2
         self.least_rest_s: float = 1.6
         self.max_rest_s: float = 12.0
@@ -88,15 +90,23 @@ class SiteReader:
 
     async def _raise_if_challenged(self, page: Page):
         """
-        Raise when a page asks to prove that a person looks at it.
+        Raise when a page asks for a captcha or says 'Access Denied'.
         """
         if not await PageScripts.read(owner=page, script=CHALLENGE_JS):
             return
 
         # 'Just a moment…' of Cloudflare lets a browser in by itself after some seconds.
         await self.clock.pause(6.0, 10.0)
-        if await PageScripts.read(owner=page, script=CHALLENGE_JS):
-            raise ChallengeError(CHALLENGE_TEXT)
+        challenge: str = await PageScripts.read(
+            owner=page,
+            script=CHALLENGE_JS,
+        )
+        if challenge:
+            raise ChallengeError(
+                CHALLENGE_TEXT
+                if challenge == 'captcha'
+                else BLOCKED_TEXT,
+            )
 
     async def arrive(self, page: Page):
         """
@@ -209,7 +219,9 @@ class SiteReader:
         """
         Turn the wheel once and return what is in front of the person then.
         """
-        await page.mouse.wheel(0.0, self._choose_step(sight))
+        # patchright waits for a page that hangs in its 'wheel' without an end.
+        async with asyncio.timeout(self.wheel_timeout_s):
+            await page.mouse.wheel(0.0, self._choose_step(sight))
 
         return await self.look(page)
 
@@ -221,6 +233,7 @@ class SiteReader:
         attention: float = random.triangular(0.05, 0.6, 0.15)
         still_count: int = 0
         screen_count: int = 0
+        has_accepted: bool = False
         sight: PageSight = await self.look(page)
         while monotonic() < ends_at:
             async with asyncio.timeout(self.step_timeout_s):
@@ -230,9 +243,10 @@ class SiteReader:
                     attention=attention,
                     limit_s=ends_at - monotonic(),
                 )
-                if screen_count < 3:
-                    # The window about cookies of many sites comes some seconds after the page.
-                    await self.windows.accept_cookies(page)
+                # The windows of many sites come some seconds after the page.
+                if not has_accepted:
+                    has_accepted = await self.windows.accept_cookies(page)
+                await self.windows.close_window(page=page, holds_page=False)
                 if sight.is_at_end or still_count == 3:
                     return
 
@@ -246,7 +260,10 @@ class SiteReader:
                     continue
 
                 still_count += 1
-                if not await self.windows.close_window(page):
+                if not await self.windows.close_window(
+                    page=page,
+                    holds_page=True,
+                ):
                     await page.keyboard.press('Escape')
 
     @staticmethod
@@ -313,7 +330,7 @@ class SiteReader:
             except PlaywrightError as error:
                 # '<div class="backdrop"> intercepts pointer events'.
                 logger.debug('A link could not be clicked', error=error.message)
-                await self.windows.close_window(page)
+                await self.windows.close_window(page=page, holds_page=True)
                 continue
 
             if opened:

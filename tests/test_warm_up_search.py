@@ -192,6 +192,19 @@ async def test_results_for_guests(searcher: Searcher, monkeypatch: pytest.Monkey
     assert found[2] is None
 
 
+async def test_opened_result_is_read(searcher: Searcher):
+    """Время поиска вышло, пока открывался сайт: на него всё равно смотрят, а не сразу уходят."""
+    opened = SimpleNamespace(url='https://shop.example/soup')
+    result = SimpleNamespace(link=None, host='shop.example')
+    searcher._choose_result = AsyncMock(return_value=result)
+    searcher.tabs.follow = AsyncMock(return_value=opened)
+    searcher.reader = SimpleNamespace(arrive=AsyncMock(), browse=AsyncMock())
+    for limit_s in (-3.0, 40.0):
+        assert await searcher._open_result(page=opened, engine=GOOGLE, limit_s=limit_s) is opened
+        read_s = searcher.reader.browse.await_args.kwargs['limit_s']
+        assert max(limit_s, 5.0) <= read_s <= max(limit_s, 14.0)
+
+
 class FakeEntry:
     """Поле поиска: помнит набранное."""
 
