@@ -424,7 +424,7 @@ PROFILE_ACTIONS_SLOT = """
            @click="() => $parent.$emit('start', props.row)"></q-btn>
     <q-btn flat icon="sym_o_more_vert" class="btn-icon"
            :aria-label="'More actions for ' + props.row.name">
-      <q-menu auto-close anchor="center left" self="center right">
+      <q-menu auto-close anchor="center left" self="center right" max-height="95vh">
         <q-list style="min-width: 200px">
           <q-item v-if="props.row.is_restart_needed || props.row.is_restart_offered" clickable
                   @click="() => $parent.$emit('restart', props.row)">
