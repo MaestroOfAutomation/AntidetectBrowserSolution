@@ -64,7 +64,7 @@ An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: th
 [give a task to an AI](#let-an-ai-do-a-task) ·
 [proxies](#add-and-check-proxies) · [what sites see](#see-what-sites-see) ·
 [what sites saw](#see-what-sites-saw) · [cookies](#move-cookies) ·
-[browsing history](#import-browsing-history) ·
+[browsing history](#import-browsing-history) · [warm up](#warm-up-a-profile) ·
 [read a page as text](#read-a-page-as-text) · [try again](#try-again-after-an-error) ·
 [token](#use-a-token-or-another-computer)
 
@@ -594,6 +594,9 @@ The newest event is the first one. Each has the same fields:
   "extension_names": [],
   "cookie_count": null,
   "visit_count": null,
+  "search_count": null,
+  "site_count": null,
+  "video_count": null,
   "changes": [{"code": "country", "before": "PL Warsaw"}]
 }
 ```
@@ -604,6 +607,7 @@ The newest event is the first one. Each has the same fields:
 | `exit_changed` | The exit IP changed while the browser was open. |
 | `cookies_imported` | `cookie_count` cookies came from a file. |
 | `visits_imported` | `visit_count` visits came from the [browsing history](#import-browsing-history) of another browser. |
+| `warmed_up` | A [warm-up](#warm-up-a-profile) has ended: `search_count`, `site_count`, `video_count`, and in `cookie_count` the new cookies. |
 | `reset` | Cookies, logins and tabs were deleted. |
 
 `code` of a change is `country`, `own_ip`, `proxy`, `device`, `fingerprint`, `browser`, `window` or
@@ -692,6 +696,70 @@ with open('places.sqlite', 'rb') as file:
 - `chrome://history` lists the pages with their old dates, and the address bar suggests those that were typed,
   opened often or in the last days. Sites cannot read any of it, they know a visitor by the
   [cookies](#move-cookies).
+
+### Warm up a profile
+
+A new profile has no cookies and no history. A [warm-up](app.md#warm-up-a-profile) gives it both: its browser searches
+Google, reads sites of its country and watches YouTube, then it closes. `POST` answers at once, `wait` when it has
+ended:
+
+```python
+call('POST', '/profiles/shop-1/warm-up', json={'minutes': 10, 'headless': True})
+run = call('GET', '/profiles/shop-1/warm-up/wait', params={'timeout_s': 900}, timeout=920)
+print(run['status'], run['reason'])  # done
+for deed in run['deeds']:
+    print(deed['kind'], deed['text'], deed['problem'])  # search how to cook salmon
+```
+
+| Field of `POST` | Meaning |
+|---|---|
+| `minutes` | 1 to 120, by default 10. They load about 250 MB, 130 MB without videos: count that when the traffic of the proxy costs money. |
+| `videos` | `false`: no YouTube. |
+| `searches`, `sites` | Your own ones, at most 50 of each: `{"searches": ["desk lamp"], "sites": ["shop.example"]}`. Each takes about a minute, the profile adds them to its own. |
+| `headless` | `true`: without a window. Good for profiles on `abs`, on Linux for Google Chrome and Chromium too. |
+| `parallel` | How many profiles warm up at once, by default 3. The others are `waiting`. |
+| `allow_new_exit` | `true`: go on without the proxy or from another country than before. By default a profile that has lost its proxy is refused with `new_exit`, and one that goes out in another country is `failed` before a page opens. |
+
+The body can be left out. Every answer is the warm-up, here one that has just begun:
+
+```json
+{
+  "run_id": "5b0d2c44",
+  "profile_id": "3f9a1c2e",
+  "profile_name": "shop-1",
+  "plan": {"minutes": 10, "videos": true, "searches": [], "sites": []},
+  "headless": true,
+  "status": "working",
+  "created_at": "2026-12-26T12:13:01.636629Z",
+  "started_at": "2026-12-26T12:13:02.282788Z",
+  "ended_at": null,
+  "deeds": [
+    {
+      "kind": "search",
+      "text": "how to cook salmon",
+      "host": "google.com",
+      "at": "2026-12-26T12:13:36.269645Z",
+      "problem": ""
+    }
+  ],
+  "reason": "",
+  "new_cookie_count": 0,
+  "warnings": [],
+  "search_count": 1,
+  "site_count": 0,
+  "video_count": 0
+}
+```
+
+- `status` is `waiting`, `working`, `done`, `stopped` or `failed`. A failed warm-up is no error of the call: the answer
+  is `200`, and `reason` says why, such as a proxy that does not answer.
+- `kind` is `search`, `site` or `video`. One with a `problem`, such as `asks for a captcha`, did not work out and does
+  not count. The warm-up goes on after it, only four in a row end it.
+- An open profile is refused with `profile_open`: stop it first. When a script or an AI task opens the profile later,
+  the warm-up is `stopped`, and what the profile has got stays.
+- `POST /api/profiles/shop-1/warm-up/stop` ends it, or takes the profile out of the queue.
+- `GET /api/profiles/shop-1/warm-up` shows the last one until the app closes. The numbers stay in the
+  [history](#see-what-sites-saw), without the names of sites.
 
 ### Read a page as text
 
@@ -800,6 +868,10 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/profiles/{reference}/cookies` | Read its [cookies](#move-cookies). `?site=shop.example`, `?format=playwright`, `json` or `netscape`. |
 | `PUT /api/profiles/{reference}/cookies` | Add cookies: `{"cookies": […], "replace": false}`. |
 | `PUT /api/profiles/{reference}/browsing-history` | Add the [browsing history](#import-browsing-history) of another browser, the body is its file. |
+| `POST /api/profiles/{reference}/warm-up` | Let it search, read and watch: a [warm-up](#warm-up-a-profile), `{"minutes": 10, "headless": true}`. |
+| `GET /api/profiles/{reference}/warm-up` | Show its last warm-up. |
+| `GET /api/profiles/{reference}/warm-up/wait` | Wait until the warm-up has ended. `?timeout_s=60`. |
+| `POST /api/profiles/{reference}/warm-up/stop` | Stop the warm-up. An ended one is no error. |
 | `POST /api/profiles/{reference}/fingerprint/renew` | Draw another device, `abs` only. |
 | `POST /api/profiles/{reference}/reset` | Delete the browser data, take a new exit IP. `?new_fingerprint=true`, `?keep_exit=true`. |
 | `POST /api/profiles/{reference}/clone` | Copy the settings into a new profile. |
@@ -1163,6 +1235,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `proxy_not_found` | 404 | No saved proxy with this id. |
 | `task_not_found` | 404 | No task with this id or name: `GET /api/tasks` lists them. |
 | `run_not_found` | 404 | No run with this id, or it is deleted. |
+| `warm_up_not_found` | 404 | The profile has had no warm-up since the app started. |
 | `file_not_found` | 404 | The run has no file with this name, `files` of the run has them. |
 | `path_not_found` | 404 | The API has no such path. |
 | `method_not_allowed` | 405 | The path takes another method. `detail` names it. |
@@ -1171,6 +1244,8 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `profile_without_cdp` | 409 | The browser runs without CDP: stop the profile, then connect with `start=true`. |
 | `needs_restart` | 409 | The browser is open with its old proxy: stop the profile, then connect again. |
 | `profile_open` | 409 | The browser of the profile is open, and this needs it closed: stop the profile first. |
+| `profile_busy` | 409 | The profile warms up already, takes a file or has a task of AI automation. `detail` says which: wait for its end. |
+| `new_exit` | 409 | Sites know the profile by the exit of a proxy that it does not have any more. Give it a proxy, or send `"allow_new_exit": true`. |
 | `open_elsewhere` | 409 | Another program has this profile open, such as the library or a second app. Close it there. |
 | `start_cancelled` | 409 | Somebody stopped or deleted the profile while it started. |
 | `task_not_ready` | 409 | The task lacks an AI, a model, a browser, a value or a line of a list. `detail` names it. |

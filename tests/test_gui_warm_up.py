@@ -711,7 +711,7 @@ async def test_quit_names_warm_ups(stand, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(shell, '_show_end', AsyncMock())
     runs = [stand.start(stand.add_profile(name), parallel=1) for name in ('Shop', 'Mail')]
     await stand.wait_for(runs[0], WarmUpStatus.WORKING)
-    assert shell._generate_running_text() == '1 open browser will close. Warming up: Shop, Mail. Quitting stops it.'
+    assert shell._generate_running_text() == '1 open browser will close. Quitting ends the warm-up of Shop, Mail.'
     await shell._end_app(pause_s=0.0)
     assert [run.status for run in runs] == [WarmUpStatus.STOPPED] * 2
     assert len(stand.launches) == 1

@@ -1327,7 +1327,7 @@ WARM_UP_LINES_ERROR = 'At most 50 lines.'
 WARM_UP_LONG_ERROR = 'At most 200 characters in a line.'
 WARM_UP_WAITS_TEXT = 'Warm-up waits for its turn'
 WARM_UP_STARTS_TEXT = 'Warm-up starts'
-WARM_UPS_STOP_TEXT = 'Warming up: {names}. Quitting stops it.'
+WARM_UPS_STOP_TEXT = 'Quitting ends the warm-up of {names}.'
 
 CONFIG_TEXT = (
     'Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it '

@@ -357,7 +357,7 @@ class FakeSite(BaseHTTPRequestHandler):
                 '{once: true});</script>'
             ),
             'garden': (
-                '<script>setTimeout(() => alert("Hello"), 6000);'
+                '<script>setTimeout(() => alert("Hello"), 9000);'
                 'addEventListener("beforeunload", event => event.preventDefault());</script>'
             ),
             # Окно магазина в рамке чужого сайта, вместо слов на кнопке крестик.

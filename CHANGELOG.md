@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- **Automatic warm-up: a profile googles things, reads sites and watches YouTube by itself.** A new one gets cookies
+  and history that way while you do something else. **Warm up…** in its menu, or under **More** for all selected ones,
+  starts it, for 10 minutes or as long as you say. The sites fit the country of the profile, and you can add searches
+  and sites of your own. A journal shows what each profile has done. It signs in nowhere, buys and likes nothing, clicks
+  no ads and solves no captchas. When you, a script or an AI task need the profile, the warm-up ends, and what it has
+  got stays. Scripts have `POST /api/profiles/<name>/warm-up`, `Profiles().warm_up()` and `antidetect warm-up`. More in
+  [docs/app.md](docs/app.md#warm-up-a-profile).
 - **Import the browsing history of another browser** into a closed profile: **Import browsing history…** in its menu
   takes it from Google Chrome, Edge, Brave, Opera, Vivaldi, Yandex Browser, Chromium or Firefox of this computer, from
   their files, or from the export of Google Takeout or Safari. The address bar then suggests these pages, and

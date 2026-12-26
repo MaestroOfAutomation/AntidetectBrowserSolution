@@ -133,6 +133,7 @@ curl -X PUT 127.0.0.1:8188/api/profiles/shop-1 -H 'content-type: application/jso
 | Copy it with its tags, without cookies | `POST /api/profiles/shop-1/clone` with `{"name": "shop-2"}` |
 | Give its logins to another profile | `GET /api/profiles/shop-1/cookies`, the answer is the body of `PUT /api/profiles/shop-2/cookies` |
 | Give it the browsing history of another browser, sites cannot read it | `PUT /api/profiles/shop-1/browsing-history`, the body is the file `History` of Chrome or `places.sqlite` of Firefox. Stop the profile first |
+| Give it cookies and history like a cookie robot: it searches Google, reads sites and watches YouTube | `POST /api/profiles/shop-1/warm-up` with `{"minutes": 10, "headless": true}`, then `GET /api/profiles/shop-1/warm-up/wait?timeout_s=900`. Stop the profile first. 10 minutes load about 250 MB through the proxy of the person, `"videos": false` makes it 130 MB |
 | Load an extension in it | `PATCH /api/profiles/shop-1` with `{"extension_names": ["sample-wallet"]}`, names from `GET /api/extensions` |
 | New visitor: no cookies, other IP and device | `POST /api/profiles/shop-1/reset?new_fingerprint=true` |
 | Other device, same cookies | `POST /api/profiles/shop-1/fingerprint/renew` |
@@ -282,6 +283,8 @@ whole message.
 | `invalid_request` | `detail` names the wrong field or parameter |
 | `bad_proxy`, `bad_identity` | Change the field that `detail` names |
 | `no_other_exit` | The proxy has one IP or no `sticky_session`: turn it on or take another proxy |
+| `profile_open`, `profile_busy` | Stop the profile, or wait until its AI task, import or warm-up has ended |
+| `new_exit` | The profile has lost the proxy that sites know it by: give it one. `"allow_new_exit": true` goes on without it, ask the person first |
 | `open_elsewhere` | Another program has the profile open: close it there |
 | `browser_missing` | Run `antidetect abs install` or install Google Chrome |
 | `token_required` | Set `ANTIDETECT_TOKEN` to the token of the app. Puppeteer shows only `401` |

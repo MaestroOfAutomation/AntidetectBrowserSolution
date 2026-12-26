@@ -8,6 +8,7 @@ API works as is.
 - [Input like a person](#input-like-a-person)
 - [Arguments](#arguments)
 - [Profiles](#profiles)
+- [Warm up profiles](#warm-up-profiles)
 - [AI tasks](#ai-tasks)
 - [Sticky sessions](#sticky-sessions)
 - [Traces of Playwright](#traces-of-playwright)
@@ -224,8 +225,7 @@ profiles.delete('shop-2')
 - `history` has the starts of the app and of scripts, 200 events of the last 90 days. Its fields are
   in [docs/api.md](api.md#see-what-sites-saw).
 - A profile that is open does not reset and is not deleted: close its browser first.
-- The app reads the list of profiles when it starts. While it runs, change them over its
-  [local API](api.md), not here.
+- The window of the running app shows within two seconds what a script has changed here.
 
 Many profiles at once, three browsers at a time:
 
@@ -242,6 +242,29 @@ async def main():
     names = [profile.name for profile in Profiles() if 'shop' in profile.tags]
     print(await asyncio.gather(*(visit(limit, name) for name in names)))
 ```
+
+## Warm up profiles
+
+A new profile has no cookies and no history. A [warm-up](app.md#warm-up-a-profile) gives it both: its browser searches
+Google, reads sites of its country and watches YouTube, then it closes. The app does not have to run:
+
+```python
+from antidetect.profiles import Profiles
+
+for run in Profiles().warm_up('shop-1', 'shop-2', minutes=10, headless=True):
+    print(run.profile_name, run.status.value, run.reason)
+    for deed in run.deeds:
+        print('-', deed.describe())   # - Read chefkoch.de
+```
+
+- The call ends with the last profile. Three work at once, `parallel` changes that. Ctrl+C closes their browsers.
+- `videos=False` leaves YouTube out. `searches=['desk lamp']` and `sites=['shop.example']` are your own ones, each takes
+  about a minute. 10 minutes load about 250 MB, 130 MB without videos.
+- `headless=True` is for ABS, on Linux for Google Chrome and Chromium too. On macOS and Windows sites can
+  [notice](#google-chrome-and-chromium-without-a-window) that those two have no window.
+- A wrong name, an open profile or one that has lost the proxy that sites know it by is an error before the first
+  browser starts. What goes wrong later, such as a proxy that does not answer, ends only its own warm-up: `status` is
+  `failed`, and `reason` says why. `allow_new_exit=True` goes on without the proxy or from another country.
 
 ## AI tasks
 
