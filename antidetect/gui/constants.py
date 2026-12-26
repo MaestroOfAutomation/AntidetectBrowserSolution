@@ -17,6 +17,7 @@ from antidetect.constants import (
 )
 from antidetect.gui.structures import (
     NumberRow,
+    PagePlace,
     ScriptExample,
     StartRisk,
     SummaryNote,
@@ -577,6 +578,14 @@ DARK_MODE_BY_THEME: dict[GuiTheme, bool | None] = {
     GuiTheme.LIGHT: False,
     GuiTheme.DARK: True,
 }
+WINDOWS_THEME_KEY = r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+# Trap: Quasar adds 'body--dark' with its scripts, the first frames of a dark page are white.
+DARK_START_CSS = f'body:not(.body--light) {{ --bg: {DARK_PAGE_COLOR}; }}'
+START_CSS_BY_THEME: dict[GuiTheme, str] = {
+    GuiTheme.SYSTEM: f'@media (prefers-color-scheme: dark) {{ {DARK_START_CSS} }}',
+    GuiTheme.LIGHT: '',
+    GuiTheme.DARK: DARK_START_CSS,
+}
 BROWSER_TITLE_BY_KIND: dict[BrowserKind, str] = {
     BrowserKind.ABS: 'ABS',
     BrowserKind.CHROME: 'Google Chrome',
@@ -1045,13 +1054,23 @@ DOUBLE_CLICK_SCRIPT = """
 document.addEventListener('click', (event) => {
   if (event.detail < 2) return;
   const button = event.target.closest('button, .q-item');
-  const isOnce = button?.matches('.page-main-action, .dialog-buttons button');
-  if (!isOnce && !button?.innerText.trim().endsWith('…')) return;
+  const isOnce = button?.matches('.page-main-action, .cell-button, .dialog-buttons button');
+  const texts = [button?.innerText.trim(), button?.title];
+  if (!isOnce && !texts.some((text) => text?.endsWith('…'))) return;
   event.preventDefault();
   event.stopImmediatePropagation();
 }, true);
 </script>
 """
+
+# The address of a tab leaves these out: '/?page=tasks&tab=results', '/' for the first page.
+USUAL_PLACE: PagePlace = PagePlace(
+    page='profiles',
+    tab='tasks',
+    shown_filter='all',
+    table_page='1',
+    view='steps',
+)
 
 # WKWebView of the app window has no window.Notification, and a page that comes by http from another
 # computer gets 'denied' without a question.
@@ -1066,6 +1085,29 @@ document.body.append(box);
 """
 APP_CLOSED_TEXT = 'ABS is closed. You can close this tab.'
 APP_UPDATES_TEXT = 'ABS updates itself. This page opens again in a minute.'
+PAGE_CLOSED_SCRIPT = """
+<script>
+addEventListener('pagehide', (event) => {
+  if (!event.persisted) emitEvent('page_closed');
+});
+</script>
+"""
+# Trap: the first frame after a sleep counts the sleep too. The 2 s that the styles of NiceGUI wait
+# with 'Connection lost' are over at once then, a timer starts at the end of the sleep.
+CONNECTION_LOST_SCRIPT = """
+<script>
+addEventListener('DOMContentLoaded', () => {
+  const popup = document.getElementById('popup');
+  let timer = 0;
+  new MutationObserver(() => {
+    clearTimeout(timer);
+    popup.classList.remove('shown');
+    if (popup.ariaHidden === 'true') return;
+    timer = setTimeout(() => popup.classList.add('shown'), 5000);
+  }).observe(popup, {attributeFilter: ['aria-hidden']});
+});
+</script>
+"""
 NOTICE_SCRIPT = """
 <script>
 function showNotice(notice) {

@@ -121,6 +121,22 @@ async def test_hidden_buttons_leave_keyboard(
 
 
 @needs_posix
+async def test_equal_facts_are_not_drawn_again(manager: ProfileManager, editor: ProfileEditor):
+    """Рядом запустили профиль или меняют имя: «What sites see» не мигает, а от другого языка строится заново."""
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+        await user.open('/')
+        facts = list(editor.summary_box)
+        editor.state.mark_changed()
+        editor.form.name = 'Shop 2'
+        editor._refresh()
+        assert list(editor.summary_box) == facts
+        editor.form.language = 'de-DE'
+        editor._refresh()
+        assert not set(editor.summary_box) & set(facts)
+
+
+@needs_posix
 async def test_older_mac_profile_gets_own_mac(manager: ProfileManager, editor: ProfileEditor):
     """Профиль старой версии показан как «этот Мак», его выбор Мака поднимает таблицу, а Undo возвращает всё назад."""
     profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, device_table=3))

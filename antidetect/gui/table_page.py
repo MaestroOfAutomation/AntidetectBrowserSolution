@@ -1,5 +1,6 @@
 import re
 from collections.abc import Callable
+from math import ceil
 
 from nicegui import ui
 from nicegui.events import ValueChangeEventArguments
@@ -7,6 +8,7 @@ from nicegui.events import ValueChangeEventArguments
 from antidetect.gui.constants import REFRESH_INTERVAL_S
 from antidetect.gui.slots import SELECTION_SLOT, TABLE_PAGE_SIZE, TABLE_PROPS
 from antidetect.gui.state import GuiState
+from antidetect.gui.structures import PagePlace
 from antidetect.gui.widgets import Buttons, Segments
 from antidetect.store import Store
 
@@ -151,6 +153,59 @@ class TablePage:
         self.filters.press('all')
         self.search_input.set_value('')
         self.refresh()
+
+    @staticmethod
+    def read_order(table: ui.table, usual_sort: str) -> PagePlace:
+        """
+        Return the page of a table and its order when it is not the usual one: '-last_started'.
+        """
+        sign: str = '-' if table.pagination.get('descending') else ''
+        sort_by: str = f'{sign}{table.pagination["sortBy"]}'
+
+        return PagePlace(
+            sort_by=sort_by if sort_by != usual_sort else '',
+            table_page=str(table.pagination.get('page', 1)),
+        )
+
+    @staticmethod
+    def open_order(table: ui.table, place: PagePlace):
+        """
+        Show the rows of a table in the order and at the page of a place.
+        """
+        changes: dict[str, object] = {}
+        if 'sort_by' in place:
+            changes['sortBy'] = place['sort_by'].removeprefix('-')
+            changes['descending'] = place['sort_by'].startswith('-')
+        if place.get('table_page', '').isdecimal():
+            # Trap: QTable with 130 rows is empty at '{"page": 3, "rowsPerPage": 100}'.
+            last_page: int = ceil(len(table.rows) / TABLE_PAGE_SIZE)
+            changes['page'] = min(int(place['table_page']), last_page)
+        # Trap: 'table.pagination = …' shows the buttons of the pages under a short table too.
+        table.props['pagination'] = table.pagination | changes
+
+    def read_place(self) -> PagePlace:
+        """
+        Return which rows the page shows and in which order.
+        """
+        return PagePlace(
+            search=self.search,
+            shown_filter=self.shown_filter,
+            **self.read_order(
+                table=self.table,
+                usual_sort=self.table.columns[0]['name'],
+            ),
+        )
+
+    def open_place(self, place: PagePlace):
+        """
+        Show the rows of a place in its order.
+        """
+        shown_filter: str = place.get('shown_filter', '')
+        if shown_filter in self.filters.titles:
+            self.filters.press(shown_filter)
+            self._set_filter(shown_filter)
+        self.search_input.set_value(place.get('search', ''))
+        self.open_order(table=self.table, place=place)
 
     def add_filters(self, titles: dict[str, str]):
         """

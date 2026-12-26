@@ -135,10 +135,11 @@ class ModelField:
         """
         Show the models of another AI.
         """
+        if source != self.source:
+            self._show_problem('')
         self.source = source
         self.model = model
         self.is_loaded = False
-        self._show_problem('')
         self.select.set_options({model: model} if model else {}, value=model or None)
         # Without a key nobody works with this AI yet: the app does not call it by itself.
         if source and self.service.generate_model(source, model=model).has_access:
@@ -529,6 +530,14 @@ class SourceField:
         """
         self.on_change(self.source_id, model)
 
+    def _show_rows(self):
+        """
+        Show the choice of an AI and of its model once an AI is connected.
+        """
+        has_sources: bool = bool(self.service.manager.store.settings.ai_sources)
+        self.select.set_visibility(has_sources)
+        self.model_box.set_visibility(has_sources)
+
     async def show(self, source_id: str, model: str):
         """
         Show the connected AIs, the first one is chosen when nothing is.
@@ -545,8 +554,7 @@ class SourceField:
             {source.source_id: source.name for source in sources},
             value=self.source_id or None,
         )
-        self.select.set_visibility(bool(sources))
-        self.model_box.set_visibility(bool(sources))
+        self._show_rows()
         await self.model_field.show(source=source, model=model)
 
     async def take(self, source: AiSource):
@@ -578,6 +586,7 @@ class SourceField:
             )
         with PropertySheet.add_row('Model') as self.model_box:
             self.model_field.render()
+        self._show_rows()
 
 
 class AiSettings:

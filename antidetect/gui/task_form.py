@@ -989,6 +989,10 @@ class TaskForm:
         """
         Show the connected AIs with the one of the task.
         """
+        # Trap: 'The parent slot of Select(id=308) has been deleted' when a run has its place.
+        if self.source_field.select.is_deleted:
+            return
+
         await self.source_field.show(
             source_id=self.task.source_id,
             model=self.task.model,

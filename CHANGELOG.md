@@ -25,6 +25,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   message after an update has every version. The text comes from GitHub, and without internet the app shows the last one
   that it has. The links led to a page of GitHub before.
 
+### Fixed
+
+- **The app comes back to where you left it.** A window that had been minimized for some minutes, a tab that the browser
+  had put to sleep, a reload of the page and an update opened **Profiles**. The same page, task or run is there now,
+  with its search, filter, order and open panel, and a new profile that is not created yet keeps its fields through a
+  reload. Each tab of a browser keeps its own place.
+- **The window no longer flickers.** In the dark theme it opened white. The page and the screenshots of a running task
+  went dark at every step. "Connection lost" flashed for a second after the computer woke up, now it shows after five
+  seconds without the app.
+- The form of an AI task without a connected AI no longer jumps while it opens.
+- On Windows a profile behind a proxy with a password closes at once. Its closing often took two seconds more and wrote
+  `ConnectionResetError: [WinError 10054]` into the console of a script.
+- The menu of a profile fits into the window: **Delete…** was below its edge in the middle of the list.
+- A double click on the location or the address in a row opened two windows on top of each other.
+
 ## [5.3.0] - 2026-12-25
 
 This version goes through the whole app: AI automation, proxies, the window, scripts, the installation. About a hundred

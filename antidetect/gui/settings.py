@@ -281,7 +281,7 @@ class SettingsPage:
             reason: str = Formatter.save_error(error)
             Toast.error(f'The parts of Google Chrome were not added: {reason}.')
 
-        self.state.mark_changed()
+        self.state.google_parts_at = time.time()
 
     def _add_missing_parts(self, build: AbsBuild):
         """
@@ -375,8 +375,8 @@ class SettingsPage:
             self.installation.is_app_control_on(),
             self.state.abs_release,
             self.state.abs_checked_at,
+            self.state.google_parts_at,
             self.form.default_browser,
-            self.state.version,
         )
         if shown_key == self.shown_key:
             return

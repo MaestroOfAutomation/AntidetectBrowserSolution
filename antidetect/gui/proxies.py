@@ -27,7 +27,7 @@ from antidetect.gui.proxy_field import ProxyActions, ProxyEditDialog
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.slots import PROXY_BODY_SLOT, PROXY_COLUMNS
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import ExitNotice, ProxyForm
+from antidetect.gui.structures import ExitNotice, PagePlace, ProxyForm
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.warm_up_hint import WarmUpHint
 from antidetect.gui.widgets import (
@@ -379,6 +379,27 @@ class ProxiesPage(TablePage):
             if entry.proxy_id in shown_ids
         ]
         self.show_rows([row for row in rows if row])
+
+    def read_place(self) -> PagePlace:
+        """
+        Return which proxies the page shows, the open ones and the profile in the open panel.
+        """
+        return super().read_place() | PagePlace(
+            expanded_ids=','.join(sorted(self.expanded_ids)),
+            profile_id=self.editor.opened_id,
+        )
+
+    def open_place(self, place: PagePlace):
+        """
+        Show the proxies of a place with the profiles that were open there.
+        """
+        self.expanded_ids = set(place.get('expanded_ids', '').split(',')) & set(
+            self.store.proxy_by_id,
+        )
+        if self.expanded_ids:
+            self.refresh()
+        super().open_place(place)
+        self.editor.open_again(place.get('profile_id', ''))
 
     async def _check_in_line(
         self,

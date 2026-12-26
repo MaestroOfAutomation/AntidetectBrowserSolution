@@ -382,6 +382,7 @@ tr:hover .tag { background: var(--bg); }
                                  background: transparent !important; }
   .q-btn.btn-default.btn-stopping.disabled { border-color: var(--line) !important; }
 }
+#popup:not(.shown) { display: none; }
 .app-end { position: fixed; inset: 0; z-index: 10001; display: grid; place-content: center;
            padding: 24px; font-size: 16px; line-height: 24px; text-align: center;
            background: var(--bg); color: var(--text); }

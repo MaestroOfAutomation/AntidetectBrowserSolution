@@ -13,6 +13,7 @@ from antidetect.gui.batch_view import BatchView
 from antidetect.gui.constants import (
     AUTOMATION_TAB_TITLES,
     REFRESH_INTERVAL_S,
+    RUN_VIEW_TITLES,
 )
 from antidetect.gui.experience import ExperienceView
 from antidetect.gui.formatter import Formatter
@@ -20,6 +21,7 @@ from antidetect.gui.run_results import RunResults
 from antidetect.gui.run_view import MessageField, RunView, TrialOffer
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.state import GuiState
+from antidetect.gui.structures import PagePlace
 from antidetect.gui.task_form import TaskForm
 from antidetect.gui.task_list import TaskList
 from antidetect.gui.task_notices import TaskNotices
@@ -762,6 +764,85 @@ class TasksPage:
         """
         self._open_tab('tasks')
         self.open_form(self.form.generate_task())
+
+    def _read_task(self) -> PagePlace:
+        """
+        Return the task that the tab of the tasks shows, with its run, its start or its form.
+        """
+        place: PagePlace = PagePlace(
+            task_id=self.task_id or '',
+            batch_id=self.batch_id or '',
+            run_id=self.run_id or '',
+        )
+        if self.run_id:
+            place['view'] = self.run_view.view
+        elif self.batch_id:
+            place['shown_filter'] = self.batch_view.filter.segments.value
+        elif self.form.places.past_runs:
+            place['batch_id'] = self.form.places.past_runs[0].batch_id
+        if self.is_form_open and self.task_id:
+            place['view'] = 'repeat' if self.form.left_out_ids else 'form'
+
+        return place
+
+    def read_place(self) -> PagePlace:
+        """
+        Return what the open tab of the page shows.
+        """
+        place: PagePlace = PagePlace(tab=self.tabs.value)
+        if self.tabs.value == 'tasks':
+            place |= self._read_task()
+        elif self.tabs.value == 'results':
+            place |= self.results.read_place()
+        elif self.tabs.value == 'lists':
+            place['list_name'] = self.lists.list_name or ''
+
+        return place
+
+    def _open_task_place(self, place: PagePlace):
+        """
+        Show the run, the start or the form of a place, the last start in place of a deleted one.
+        """
+        view: str = place.get('view', '')
+        if view in RUN_VIEW_TITLES:
+            self.run_view.view = view
+        run: AiRun | None = self.service.run_by_id.get(place.get('run_id', ''))
+        if run:
+            self.open_task(task_id=run.task_id, run_id=run.run_id)
+            return
+
+        task: AiTask | None = self.service.task_by_id.get(place.get('task_id', ''))
+        if not task:
+            return
+
+        self.task_id = task.task_id
+        self.batch_id = place.get('batch_id')
+        runs: list[AiRun] = self._list_batch()
+        if view == 'form':
+            self.open_form(task=task, past_runs=runs)
+        elif view == 'repeat' and self._list_unsuccessful():
+            self._repeat_unsuccessful()
+        elif runs:
+            self._open_batch(self.batch_id)
+            self.batch_view.filter.press(place.get('shown_filter', 'all'))
+        else:
+            self.open_task(task.task_id)
+
+    def open_place(self, place: PagePlace):
+        """
+        Show the tab of a place with its task, its results or its list.
+        """
+        tab: str = place.get('tab', 'tasks')
+        if tab not in AUTOMATION_TAB_TITLES:
+            return
+
+        self._open_tab(tab)
+        if tab == 'tasks':
+            self._open_task_place(place)
+        elif tab == 'results':
+            self.results.open_place(place)
+        elif tab == 'lists':
+            self.lists.open_list(self.lists.lists.find_name(place.get('list_name', '')))
 
     async def show_opened(self):
         """

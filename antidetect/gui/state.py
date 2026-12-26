@@ -80,6 +80,7 @@ class GuiState:
         self.problem_by_profile: dict[str, str] = {}
         self.settled_run_ids: set[str] = set()
         self.draft_by_run: dict[str, str] = {}
+        self.draft_by_profile: dict[str, Profile] = {}
         self.autosaves: list[Autosave] = []
         self.task_saves: list[Callable[[], None]] = []
         self.typed_saves: TypedSaves = TypedSaves()
@@ -94,6 +95,7 @@ class GuiState:
         self.abs_target: str | None = self.abs_installation.determine_target()
         self.abs_release: AbsRelease | None = None
         self.abs_checked_at: float | None = None
+        self.google_parts_at: float | None = None
         self.abs_update_version: str | None = None
         self.is_abs_installing: bool = False
         self.download_by_browser: dict[BrowserKind, asyncio.Task[None]] = {}

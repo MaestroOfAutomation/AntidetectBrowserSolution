@@ -13,7 +13,7 @@ import pytest
 
 from antidetect import __version__, install
 from antidetect.abs_install import AbsInstallation
-from antidetect.constants import REOPEN_ENV, UPDATED_TO_ENV, UPDATER_PATH
+from antidetect.constants import PAGE_ENV, REOPEN_ENV, UPDATED_TO_ENV, UPDATER_PATH
 from antidetect.device import HostDevice
 from antidetect.install import Installation, ShortcutError
 from antidetect.structures import InstallKind
@@ -558,6 +558,7 @@ def test_update_waits_for_app_to_quit(monkeypatch: pytest.MonkeyPatch, tmp_path:
         version='2.2.0',
         log_path=log_path,
         profile_ids=[],
+        page_address='./',
     )
     time.sleep(1.0)
     assert not log_path.exists()
@@ -598,11 +599,16 @@ def test_update_plan_is_json(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         version='2.2.0',
         log_path=tmp_path / 'update.log',
         profile_ids=['1a2b3c4d', '5e6f7a8b'],
+        page_address='./?page=tasks&tab=results',
     )
     command = commands[0]
     assert command[:3] == [sys.executable, '-I', str(UPDATER_PATH)]
     plan = json.loads(command[3])
     assert plan['update'] == ['uv', 'tool', 'upgrade', 'antidetect']
     assert plan['start'] == ['start', '2.2.0']
-    assert plan['env'] == {UPDATED_TO_ENV: '2.2.0', REOPEN_ENV: '1a2b3c4d,5e6f7a8b'}
+    assert plan['env'] == {
+        UPDATED_TO_ENV: '2.2.0',
+        PAGE_ENV: './?page=tasks&tab=results',
+        REOPEN_ENV: '1a2b3c4d,5e6f7a8b',
+    }
     assert plan['log_path'] == str(tmp_path / 'update.log')

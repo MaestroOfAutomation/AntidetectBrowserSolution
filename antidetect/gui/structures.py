@@ -309,6 +309,26 @@ class TaskLine(NamedTuple):
     is_missed: bool
 
 
+class PagePlace(TypedDict, total=False):
+    """
+    Place that a tab shows, as its address names it: '?page=tasks&tab=results&search=shop'.
+    """
+    page: str
+    search: str
+    shown_filter: str
+    tags: str
+    sort_by: str
+    table_page: str
+    expanded_ids: str
+    profile_id: str
+    tab: str
+    task_id: str
+    batch_id: str
+    run_id: str
+    view: str
+    list_name: str
+
+
 class NumberRow(NamedTuple):
     """
     Field for a number, unit_s is how much of the saved value one unit has.

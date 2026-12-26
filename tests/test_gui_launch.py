@@ -15,11 +15,12 @@ from nicegui.testing import UserInteraction, user_simulation
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
-from antidetect.constants import DISPLAY_ENVS, HEADLESS_ABS_WARNING
+from antidetect.constants import DISPLAY_ENVS, HEADLESS_ABS_WARNING, PAGE_ENV
 from antidetect.geo import GeoLookupError
 from antidetect.gui.app import GuiServer, GuiShell
 from antidetect.gui.constants import (
     DARK_MODE_BY_THEME,
+    DARK_PAGE_COLOR,
     OLD_LOGS_TEXT,
     OWN_IP_PLACE,
     RISK_TEXT_BY_NAME,
@@ -37,6 +38,7 @@ from antidetect.structures import (
     BrowserKind,
     ExitFailure,
     GeoInfo,
+    GuiTheme,
     HeadlessMode,
     InstallKind,
     Profile,
@@ -46,7 +48,7 @@ from antidetect.structures import (
     StickyExit,
     utc_now,
 )
-from tests.conftest import add_browser_data, wait_until
+from tests.conftest import add_browser_data, needs_posix, needs_windows, wait_until
 
 PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
 BERLIN = GeoInfo(ip='198.51.100.1', country_code='DE', city='Berlin', timezone='Europe/Berlin')
@@ -925,6 +927,95 @@ def test_server_of_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name:
     assert fake_ui.run.call_args.kwargs[name] == value
 
 
+def test_silent_page_waits_for_days(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Свёрнутое окно молчит минутами: сервер забывал его через 30 с, и с возвратом открывались профили."""
+    fake_ui = MagicMock()
+    monkeypatch.setattr('antidetect.gui.app.ui', fake_ui)
+    for module_name in ('app', 'LocalApi'):
+        monkeypatch.setattr(f'antidetect.gui.app.{module_name}', MagicMock())
+    GuiServer(ProfileManager(tmp_path)).run(host='127.0.0.1', port=1, native=False, show=False, token=None)
+    [call] = fake_ui.page.call_args_list
+    assert call.args == ('/',)
+    assert call.kwargs['reconnect_timeout'] >= 60 * 60 * 24  # 1 day
+
+
+def run_window(monkeypatch: pytest.MonkeyPatch, manager: ProfileManager) -> dict[str, object]:
+    """Аргументы, с которыми приложение открывает своё окно."""
+    window_args: dict[str, object] = {}
+    fake_app = MagicMock()
+    fake_app.native.window_args = window_args
+    monkeypatch.setattr('antidetect.gui.app.app', fake_app)
+    for name in ('ui', 'LocalApi'):
+        monkeypatch.setattr(f'antidetect.gui.app.{name}', MagicMock())
+    GuiServer(manager).run(host='127.0.0.1', port=1, native=True, show=False, token=None)
+
+    return window_args
+
+
+def test_updated_app_opens_same_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Приложение обновилось и открылось само: его окно показывает то место, где человек нажал «Update»."""
+    monkeypatch.setenv(PAGE_ENV, './?page=tasks&tab=results')
+    assert run_window(monkeypatch, ProfileManager(tmp_path))['url'] == 'http://127.0.0.1:1/?page=tasks&tab=results'
+    assert 'url' not in run_window(monkeypatch, ProfileManager(tmp_path))
+
+
+@pytest.mark.parametrize(('theme', 'system', 'is_system_dark', 'is_dark'), [
+    (GuiTheme.DARK, 'linux', False, True),
+    (GuiTheme.LIGHT, 'darwin', True, False),
+    (GuiTheme.SYSTEM, 'darwin', True, True),
+    (GuiTheme.SYSTEM, 'darwin', False, False),
+    pytest.param(GuiTheme.SYSTEM, 'linux', True, False, marks=needs_posix),
+])
+def test_dark_window_opens_dark(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    theme: GuiTheme,
+    system: str,
+    is_system_dark: bool,
+    is_dark: bool,
+):
+    """Окно pywebview белое, пока страницы нет: тёмное приложение открывалось белой вспышкой."""
+    manager = ProfileManager(tmp_path)
+    manager.store.settings.theme = theme
+    monkeypatch.setattr('sys.platform', system)
+    monkeypatch.setattr(
+        'antidetect.gui.app.subprocess.run',
+        lambda command, **options: SimpleNamespace(returncode=0 if is_system_dark else 1),
+    )
+    assert run_window(monkeypatch, manager).get('background_color') == (DARK_PAGE_COLOR if is_dark else None)
+
+
+async def test_new_picture_shows_at_once():
+    """QImg убирал прежнюю картинку и проявлял новую из пустоты: на каждом шаге задачи страница запуска темнела."""
+    images: list[ui.image] = []
+
+    def render():
+        GuiServer._set_default_props()
+        images.append(ui.image('/run-pictures/r1/001.jpg'))
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+    assert {'no-transition', 'no-spinner'} <= set(images[0].props)
+
+
+@needs_windows
+@pytest.mark.parametrize(('answer', 'is_dark'), [
+    ((0, 4), True),
+    ((1, 4), False),
+    (FileNotFoundError(2, 'No such value'), False),
+])
+def test_dark_windows_opens_dark(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: tuple[int, int] | FileNotFoundError,
+    is_dark: bool,
+):
+    """Тему Windows знает её реестр, а без записи в нём Windows светлая."""
+    monkeypatch.setattr('antidetect.gui.app.winreg.QueryValueEx', Mock(side_effect=[answer]))
+    window_args = run_window(monkeypatch, ProfileManager(tmp_path))
+    assert window_args.get('background_color') == (DARK_PAGE_COLOR if is_dark else None)
+
+
 def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Окно pywebview само по себе молча бросает файл от Download и не даёт выделить текст: код не скопировать частью."""
     settings: dict[str, bool] = {}
@@ -1004,6 +1095,7 @@ def test_app_window_on_windows(
     monkeypatch.setattr('antidetect.gui.app.LocalApi', MagicMock())
     monkeypatch.setattr('ctypes.windll', fake_windll, raising=False)
     server = GuiServer(ProfileManager(tmp_path))
+    server.manager.store.settings.theme = GuiTheme.LIGHT
     monkeypatch.setattr('sys.platform', 'win32')
     server.run(host='127.0.0.1', port=1, native=True, show=False, token=None)
     assert fake_app.native.window_args == {'text_select': True} | place

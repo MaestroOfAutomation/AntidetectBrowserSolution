@@ -50,7 +50,7 @@ from antidetect.gui.sticky_field import (
     SessionStateLine,
     StickyActions,
 )
-from antidetect.gui.structures import ProfileForm
+from antidetect.gui.structures import PagePlace, ProfileForm
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.visits import VisitsDialog
 from antidetect.gui.warm_up_bar import WarmUpBar
@@ -482,6 +482,27 @@ class ProfilesPage(TablePage):
         self.shown_filter = 'problems'
         self.filters.press('problems')
         self.refresh()
+
+    def read_place(self) -> PagePlace:
+        """
+        Return which profiles the page shows and the one in the open panel.
+        """
+        return super().read_place() | PagePlace(
+            tags='\n'.join(self.tag_filter),
+            profile_id=self.editor.opened_id,
+        )
+
+    def open_place(self, place: PagePlace):
+        """
+        Show the profiles of a place and the panel that was open there.
+        """
+        self.tag_select.set_value([
+            tag
+            for tag in place.get('tags', '').split('\n')
+            if tag in self.tag_select.options
+        ])
+        super().open_place(place)
+        self.editor.open_again(place.get('profile_id', ''))
 
     def _show_created(self, profile_id: str):
         """

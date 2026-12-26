@@ -25,6 +25,7 @@ from antidetect.gui.slots import (
     TABLE_PAGE_SIZE,
     TABLE_PROPS,
 )
+from antidetect.gui.structures import PagePlace
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.widgets import Buttons, ConfirmDialog, Segments
 
@@ -49,6 +50,14 @@ class RunFilter:
         Report that another button is pressed.
         """
         self.on_pick()
+
+    def press(self, group: str):
+        """
+        Press the button of a state, a name without a button changes nothing.
+        """
+        if group in self.segments.titles:
+            self.segments.press(group)
+            self.on_pick()
 
     def list_picked(self, runs: list[AiRun]) -> list[AiRun]:
         """
@@ -96,6 +105,7 @@ class RunResults:
         )
         self.cost_label: ui.label | None = None
         self.task_select: ui.select | None = None
+        self.search_input: ui.input | None = None
         self.table: ui.table | None = None
         self.export_button: ui.button | None = None
         self.delete_button: ui.button | None = None
@@ -262,6 +272,27 @@ class RunResults:
         self.table.set_visibility(bool(rows))
         self.empty_label.set_visibility(not rows)
 
+    def read_place(self) -> PagePlace:
+        """
+        Return which runs the table shows and in which order.
+        """
+        return PagePlace(
+            search=self.search_input.value or '',
+            shown_filter=self.filter.segments.value,
+            task_id=self.task_id,
+            **TablePage.read_order(table=self.table, usual_sort='-started'),
+        )
+
+    def open_place(self, place: PagePlace):
+        """
+        Show the runs of a place in its order.
+        """
+        if place.get('task_id') in self.service.task_by_id:
+            self.task_id = place['task_id']
+        self.search_input.set_value(place.get('search', ''))
+        self.filter.press(place.get('shown_filter', 'all'))
+        TablePage.open_order(table=self.table, place=place)
+
     def _generate_tasks(self) -> dict[str, str]:
         """
         Generate the choice of the tasks that have runs, without one that was deleted.
@@ -383,12 +414,12 @@ class RunResults:
                 )
                 self.task_select.props('outlined dense options-dense').classes('result-task')
                 self.task_select.props['aria-label'] = 'Task'
-                search_input: ui.input = ui.input(
+                self.search_input = ui.input(
                     placeholder='Search',
                     on_change=self._set_search,
                 )
-                search_input.props('outlined dense clearable debounce=300').classes('search')
-                search_input.props['aria-label'] = 'Search the results'
+                self.search_input.props('outlined dense clearable debounce=300').classes('search')
+                self.search_input.props['aria-label'] = 'Search the results'
                 self.delete_button = Buttons.default('Delete…', on_click=self._ask_delete)
                 self.export_button = Buttons.default('Export…', on_click=self._export)
         self.table = ui.table(
