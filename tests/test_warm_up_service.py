@@ -87,7 +87,9 @@ async def test_queue_keeps_order_and_limit(stand):
     await stand.wait_for(runs[2], WarmUpStatus.WORKING)
     assert runs[3].status is WarmUpStatus.WAITING
     await stand.finish(runs[3])
-    assert [launch['name'] for launch in stand.launches] == list('abcd')
+    names = [launch['name'] for launch in stand.launches]
+    # Первые два запускаются разом, кто из них откроется раньше, решает система.
+    assert (sorted(names[:2]), names[2:]) == (['a', 'b'], ['c', 'd'])
 
 
 async def test_stop_of_waiting_opens_nothing(stand):

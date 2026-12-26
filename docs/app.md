@@ -252,8 +252,8 @@ read, and watches something on YouTube. Then it closes, and the cookies and the 
 
 - **Time** is 10 minutes, you can type up to 120. 10 minutes load about 250 MB, or 130 MB without videos. The window
   shows the number for your choice: look at it when you pay for the traffic of your proxy.
-- **Videos** turns YouTube off. **Window** lets you watch the browser. It is off on ABS and on Linux, as sites cannot
-  notice there that a window is missing.
+- **Videos** turns YouTube off. **Window** lets you watch the browser, and you can minimize it while it works. It is off
+  on ABS and on Linux, as sites cannot notice there that a window is missing.
 - **Your own searches and sites** take one line each, and each needs about a minute. They come first, in between the
   profile does things of its own.
 

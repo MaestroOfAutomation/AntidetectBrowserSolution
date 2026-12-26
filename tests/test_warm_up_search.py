@@ -318,6 +318,28 @@ async def test_letter_after_beginning(language: str, letters: str):
     assert typed.removeprefix('a ') in letters
 
 
+async def test_every_search_is_counted(searcher: Searcher):
+    """Запрос и похожий поиск под выдачей оба идут в счёт этого IP, а без места похожего поиска нет: Google встретил бы капчей и человека."""
+    searcher.search_field = SimpleNamespace(
+        ask=AsyncMock(),
+        word_filter=SimpleNamespace(is_wanted=bool),
+        click_timeout_ms=1.0,
+    )
+    searcher.reader = SimpleNamespace(read=AsyncMock())
+    searcher._wait_for_answer = searcher._find_results = AsyncMock()
+    searcher._read_words = AsyncMock(return_value='tea')
+    related = FakeSuggestions(['green tea'])
+    page = SimpleNamespace(url='https://www.google.com/', locator=lambda _: related)
+    engine = GOOGLE._replace(questions='')
+    await searcher._search_with(page=page, engine=engine, search='tea')
+    assert len(searcher.gate.searched_at) == 1
+    await searcher._ask_further(page=page, engine=engine)
+    assert len(searcher.gate.searched_at) == 2
+    searcher.gate.max_searches = 2
+    await searcher._ask_further(page=page, engine=engine)
+    assert related.clicked == ['green tea']
+
+
 async def test_searches_of_one_address(monkeypatch: pytest.MonkeyPatch):
     """За час с одного IP уходит тридцать поисков, через час места снова есть."""
     now = SimpleNamespace(s=1000.0)

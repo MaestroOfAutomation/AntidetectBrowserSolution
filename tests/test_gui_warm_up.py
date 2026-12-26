@@ -619,6 +619,8 @@ async def test_bar_tells_of_queue(stand):
         assert not bar.box.visible
         runs = [stand.start(profile, parallel=2) for profile in profiles]
         await stand.wait_for(runs[1], WarmUpStatus.WORKING)
+        for run in runs[:2]:
+            run.started_at -= timedelta(seconds=5)
         bar.refresh()
         # Второй круг на минуту начнётся, когда кончится первый: осталось почти две.
         assert (bar.label.text, bar.box.visible) == ('Warming up: 0 of 3 done, about 1 min left', True)

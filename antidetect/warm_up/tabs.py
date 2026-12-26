@@ -60,8 +60,9 @@ class Tabs:
             'Browser.getWindowForTarget',
         )
         await devtools.detach()
+        self.was_minimized = window['bounds']['windowState'] == 'minimized'
 
-        return window['bounds']['windowState'] == 'minimized'
+        return self.was_minimized
 
     async def _minimize(self, page: Page):
         """
@@ -88,26 +89,34 @@ class Tabs:
         self.jobs.add(job)
         job.add_done_callback(self.jobs.discard)
 
-    @staticmethod
-    async def _close_popup(page: Page):
+    async def _close_popup(self, page: Page):
         """
         Close a window that a site has opened by itself.
         """
+        was_minimized: bool = self.was_minimized
         await asyncio.sleep(random.uniform(0.7, 2.0))
         with contextlib.suppress(PlaywrightError):
             await page.close()
+        for other in self.list_open()[-1:]:
+            if was_minimized:
+                await self._minimize(other)
 
-    @staticmethod
-    async def _answer(dialog: Dialog):
+    async def _answer(self, dialog: Dialog):
         """
         Close an alert() or a 'Leave site?' after the time that a person needs to read it.
         """
-        await asyncio.sleep(random.uniform(0.8, 2.4))
+        was_minimized: bool = self.was_minimized
+        is_leaving: bool = dialog.type == 'beforeunload'
+        # Chrome puts a minimized window back on the screen for 'Leave site?' until the answer.
+        if not (is_leaving and was_minimized):
+            await asyncio.sleep(random.uniform(0.8, 2.4))
         with contextlib.suppress(PlaywrightError):
-            if dialog.type == 'beforeunload':
+            if is_leaving:
                 await dialog.accept()
             else:
                 await dialog.dismiss()
+        if was_minimized and dialog.page:
+            await self._minimize(dialog.page)
 
     @staticmethod
     async def _refuse(download: Download):
@@ -164,7 +173,7 @@ class Tabs:
             return
 
         self._take(page)
-        if self.is_clicking and self.was_minimized:
+        if self.was_minimized:
             self._start_job(asyncio.ensure_future(self._minimize(page)))
         if self.is_clicking:
             self.opened_pages.append(page)
@@ -245,7 +254,7 @@ class Tabs:
             (
                 page
                 for page in self.context.pages
-                if page.url in START_URLS and page not in self.pages
+                if page.url in START_URLS and not self.pages
             ),
             None,
         )
@@ -295,7 +304,7 @@ class Tabs:
         Click a link and return the tab where its page opens, None when it leads nowhere.
         """
         self.opened_pages = []
-        self.was_minimized = await self._is_minimized(page)
+        await self._is_minimized(page)
         self.is_clicking = True
         self.opens_own_tab = in_new_tab
         try:

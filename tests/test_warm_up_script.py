@@ -109,7 +109,7 @@ def test_interrupted_command_closes_browsers(
     with pytest.raises(SystemExit, match='130'):
         run_cli(monkeypatch, tmp_path, 'warm-up', 'shop-1', 'shop-2', '--parallel', '1')
     assert [launch['name'] for launch in stand.launches] == ['shop-1']
-    assert [session.closed.is_set() for session in stand.session_by_profile.values()] == [True]
+    assert [session.context.is_closed for session in stand.session_by_profile.values()] == [True]
 
 
 @pytest.mark.parametrize(('argv', 'text'), [
@@ -135,7 +135,7 @@ def test_script_gets_warm_ups(stand: WarmUpStand, tmp_path: Path):
         ('shop-2', WarmUpStatus.DONE, 1),
         ('shop-1', WarmUpStatus.DONE, 1),
     ]
-    assert all(session.closed.is_set() for session in stand.session_by_profile.values())
+    assert all(session.context.is_closed for session in stand.session_by_profile.values())
 
 
 def test_script_starts_all_or_nothing(stand: WarmUpStand, tmp_path: Path):
@@ -148,7 +148,7 @@ def test_script_starts_all_or_nothing(stand: WarmUpStand, tmp_path: Path):
         profiles.warm_up('shop-1', minuts=5)
     with pytest.raises(ProfileBusyError, match='shop-1 is warming up already'):
         profiles.warm_up('shop-1', 'shop-1')
-    assert all(session.closed.is_set() for session in stand.session_by_profile.values())
+    assert all(session.context.is_closed for session in stand.session_by_profile.values())
 
 
 def test_interrupted_script_closes_browsers(stand: WarmUpStand, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -170,4 +170,4 @@ def test_interrupted_script_closes_browsers(stand: WarmUpStand, tmp_path: Path, 
     with pytest.raises(KeyboardInterrupt):
         Profiles(tmp_path).warm_up('shop-1')
     [session] = stand.session_by_profile.values()
-    assert session.closed.is_set()
+    assert session.context.is_closed

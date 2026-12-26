@@ -318,6 +318,9 @@ class GuiShell:
         """
         profile_ids: list[str] = []
         for profile_id in self.store.profile_by_id:
+            if self.state.warm_up.is_busy(profile_id):
+                continue
+
             session: BrowserSession | None = self.state.manager.get_session(
                 profile_id,
             )
@@ -750,14 +753,16 @@ class GuiShell:
         PageTimers()
         ui.timer(REFRESH_INTERVAL_S, self._show_state)
         # A timer runs only once a browser has connected to the page: 'curl /' is no reader.
+        # Trap: a page that is closed takes its timers along, and the news of the update can be the
+        # last thing that somebody reads there.
+        if self.state.reopen_ids:
+            ui.timer(0.1, self._reopen_profiles, once=True)
         if self.state.updated_to:
             ui.timer(0.1, self._show_update_result, once=True)
         if self.state.newer_version:
             ui.timer(0.1, self._show_newer_version, once=True)
         if self.store.broken_paths:
             ui.timer(0.1, self._show_broken_files, once=True)
-        if self.state.reopen_ids:
-            ui.timer(0.5, self._reopen_profiles, once=True)
 
 
 class GuiServer:

@@ -10,6 +10,7 @@ import pytest
 
 from antidetect.browser import ChromeSetup
 from antidetect.cookie_jar import CookieJar
+from antidetect.display import VirtualDisplay
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.manager import ProfileManager
 from antidetect.structures import GeoInfo, Profile, ProxyCheck, SiteCookie, StickyExit
@@ -120,6 +121,8 @@ class WarmUpStand:
         self.ending = asyncio.Event()
         monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
         monkeypatch.setattr(Launcher, 'launch', lambda _, **options: self.launch(**options))
+        # На сервере без экрана окно открылось бы на виртуальном: headless='virtual'.
+        monkeypatch.setattr(VirtualDisplay, 'determine_mode', lambda headless: headless)
         # Windows и Linux: первый запуск профиля ещё открывает страницу настроек Chrome.
         monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
         monkeypatch.setattr('antidetect.warm_up.service.attach_humanize', lambda **options: self.inputs.append(options))

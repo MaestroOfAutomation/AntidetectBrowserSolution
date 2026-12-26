@@ -537,13 +537,14 @@ async def test_quit_names_running_import(state: GuiState):
 
 
 async def test_update_reopens_visible_browsers(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """После обновления снова открываются профили, у которых было окно, кроме удалённых за это время."""
+    """После обновления снова открываются профили, у которых было окно, кроме удалённых за это время и тех, что грелись."""
     monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
     monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: True)
     shell = GuiShell(state=state, api_port=8188, api_token=None)
-    visible, headless, virtual, stopped = [add_profile(state, name=f'Shop {index}') for index in range(4)]
-    for profile in (visible, headless, virtual):
+    visible, headless, virtual, warming, stopped = [add_profile(state, name=f'Shop {index}') for index in range(5)]
+    for profile in (visible, headless, virtual, warming):
         open_browser(state, profile)
+    monkeypatch.setattr(state.warm_up, 'is_busy', lambda profile_id: profile_id == warming.profile_id)
     state.manager.get_session(headless.profile_id).plan.headless = True
     state.manager.get_session(virtual.profile_id).display = SimpleNamespace(name=':99')
     assert shell._list_visible_ids() == [visible.profile_id]
@@ -566,6 +567,20 @@ async def test_reopening_outlives_closed_page(state: GuiState, ready_abs: None):
         await wait_until(lambda: state.manager.calls.count('start') >= 3, 'Первые три профиля не открылись')
         user.client.delete()
         await wait_until(lambda: state.manager.calls.count('start') == 5, 'Остальные два профиля не открылись')
+
+
+async def test_page_closed_at_news_reopens_profiles(state: GuiState, ready_abs: None, monkeypatch: pytest.MonkeyPatch):
+    """Вкладку закрыли, едва она сказала об обновлении: профили, которые оно закрыло, всё равно открываются."""
+    notices: list[str] = []
+    monkeypatch.setattr(Toast, 'show_button', lambda text, **_: notices.append(text))
+    state.updated_to = __version__
+    state.reopen_ids = [add_profile(state).profile_id]
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await wait_until(lambda: notices, 'Страница не сказала об обновлении')
+        user.client.delete()
+        await wait_until(lambda: state.manager.calls == ['start'], 'Профиль не открылся')
 
 
 async def test_update_outlives_closed_page(state: GuiState, monkeypatch: pytest.MonkeyPatch):

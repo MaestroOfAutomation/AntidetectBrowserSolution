@@ -77,6 +77,14 @@ async def test_foreign_tab_is_left_alone(tabs: Tabs, browser: FakeBrowser):
     assert not letter.is_closed()
 
 
+async def test_new_tab_of_person_is_theirs(tabs: Tabs, browser: FakeBrowser):
+    """Человек нажал Ctrl+T и ещё набирает адрес: прогрев открывает свою вкладку, а эту не трогает."""
+    await tabs.open_new()
+    empty = browser.open_tab(FakeTab(url='chrome://newtab/'))
+    assert await tabs.open_new() is not empty
+    assert empty not in tabs.pages
+
+
 async def test_pop_up_is_closed(tabs: Tabs, browser: FakeBrowser):
     """Окно, которое сайт открыл сам, закрывается."""
     page = await tabs.open_new()
@@ -117,6 +125,20 @@ async def test_dialog_is_answered(tabs: Tabs, kind: str, expected: str):
     await finish_jobs(tabs)
     answers = {'accept': dialog.accept.await_count, 'dismiss': dialog.dismiss.await_count}
     assert answers == {'accept': 0, 'dismiss': 0} | {expected: 1}
+
+
+@pytest.mark.parametrize('state', ['minimized', 'normal'])
+async def test_leave_question_minimizes_window_again(tabs: Tabs, browser: FakeBrowser, state: str):
+    """«Уйти со страницы?» возвращает свёрнутое окно на экран: прогрев отвечает и сворачивает его снова."""
+    page = await tabs.open_new()
+    browser.window.state = state
+    await tabs.show(page)
+    browser.window.state = 'normal'
+    dialog = SimpleNamespace(type='beforeunload', accept=AsyncMock(), page=page)
+    page.send('dialog', dialog)
+    await finish_jobs(tabs)
+    dialog.accept.assert_awaited_once()
+    assert browser.window.state == state
 
 
 async def test_download_is_refused(tabs: Tabs):
@@ -196,6 +218,19 @@ async def test_link_minimizes_window_again(tabs: Tabs, browser: FakeBrowser, sta
     await finish_jobs(tabs)
     assert browser.window.state == state
     assert site.shown_count == (state == 'normal')
+
+
+@pytest.mark.parametrize('state', ['minimized', 'normal'])
+async def test_popup_minimizes_window_again(tabs: Tabs, browser: FakeBrowser, state: str):
+    """Сайт сам открыл окно через секунду после щелчка: оно закрывается, а свёрнутое прогрев сворачивает снова."""
+    page = await tabs.open_new()
+    browser.window.state = state
+    assert await follow(tabs, page, Link(partial(go, page, SITE_URL))) is page
+    browser.window.state = 'normal'
+    popup = browser.open_tab(FakeTab(url='https://ads.example/', opener=page))
+    await finish_jobs(tabs)
+    assert popup.is_closed()
+    assert browser.window.state == state
 
 
 async def test_ad_beside_link_is_closed(tabs: Tabs, browser: FakeBrowser):

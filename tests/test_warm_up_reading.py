@@ -219,6 +219,8 @@ async def test_status_of_site(
 @pytest.mark.parametrize(('error', 'expected'), [
     (PlaywrightTimeoutError('Page.goto: Timeout 30000ms exceeded'), 'does not answer'),
     (PlaywrightError('Page.goto: net::ERR_INTERNET_DISCONNECTED at …'), 'there is no internet'),
+    # Сайт ответил кодом 500 без текста.
+    (PlaywrightError('Page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at …'), 'has an error of its own'),
 ])
 async def test_site_that_does_not_open(reader: SiteReader, error: Exception, expected: str):
     """Причина названа словами, а не текстом Playwright."""

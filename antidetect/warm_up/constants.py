@@ -354,9 +354,18 @@ CONSENT_JS = """([selectors, words, isWholePage]) => {
     return box.width > 16 && box.height > 10 && !e.disabled
       && e.checkVisibility({opacityProperty: true, visibilityProperty: true});
   };
+  // The window of Google lies over that of CookieYes on some sites.
+  const isReached = button => {
+    const box = button.getBoundingClientRect();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    return button.contains(button.getRootNode().elementFromPoint(x, y));
+  };
+  let covered = null;
   for (const selector of selectors) for (const root of roots) {
-    const button = [...root.querySelectorAll(selector)].find(isShown);
+    const buttons = [...root.querySelectorAll(selector)].filter(isShown);
+    const button = buttons.find(isReached);
     if (button) return button;
+    covered ??= buttons[0];
   }
   const [accept, refusal, all, topic, other] = words.slice(0, 5)
     .map(word => new RegExp(word, 'iu'));
@@ -395,7 +404,7 @@ CONSENT_JS = """([selectors, words, isWholePage]) => {
     if (buttonRank <= bestRank || !isShown(button)) continue;
     if (isAsked(button, buttonRank)) [best, bestRank] = [button, buttonRank];
   }
-  return best;
+  return best ?? covered;
 }"""
 
 # 'https://www.bbc.com/#google_vignette' is an ad of Google between a click and the next page.
