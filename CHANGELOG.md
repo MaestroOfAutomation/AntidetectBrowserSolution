@@ -36,8 +36,10 @@ take over the browsing history of another browser, and at every start they move 
 
 - With `humanize` the `delay` of `click` and `press` holds the button or the key that long, for a menu that opens at a
   long press.
-- `press` calls one after another come with the pauses of a person under `humanize`: an arrow key takes about 0.18
-  seconds, it was 0.11. `humanize={'settings': {'typing': {'pauses': {'rate': 0}}}}` turns these pauses off.
+- Under `humanize` the hand takes its time between two actions, as a person does: about 0.3 seconds from the mouse to
+  the keys and from a click to the wheel, and an arrow key takes 0.18 seconds, it was 0.11. A short script that goes
+  between the mouse and the keys takes 10 to 20 percent longer, a row of many clicks up to one and a half times as long.
+  `humanize={'settings': {'typing': {'pauses': {'rate': 0}}}}` turns these pauses off.
 
 ### Fixed
 
