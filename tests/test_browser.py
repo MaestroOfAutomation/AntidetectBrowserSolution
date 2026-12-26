@@ -606,6 +606,18 @@ def test_paint_holding_without_window(tmp_path: Path, host_mac: Callable, browse
 
 @pytest.mark.parametrize('browser', list(BrowserKind))
 @pytest.mark.parametrize('headless', [True, False])
+def test_sound_is_off_only_on_request(tmp_path: Path, host_mac: Callable, browser: BrowserKind, headless: bool):
+    """Прогрев смотрит видео без звука. patchright вырезает '--mute-audio' дословно, а '--mute-audio=1' доходит до Chrome."""
+    setup = ChromeSetup(Settings())
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), headless=headless)
+    assert not [argument for argument in setup.generate_options(plan)['args'] if 'mute' in argument]
+    options = setup.generate_options(plan._replace(muted=True))
+    assert '--mute-audio=1' in options['args']
+    assert '--mute-audio=1' not in options['ignore_default_args']
+
+
+@pytest.mark.parametrize('browser', list(BrowserKind))
+@pytest.mark.parametrize('headless', [True, False])
 def test_early_input_without_window(tmp_path: Path, host_mac: Callable, browser: BrowserKind, headless: bool):
     """До первой отрисовки Chrome выбрасывает клавиши и клики. В окне так и надо: там их шлёт человек."""
     plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), headless=headless)

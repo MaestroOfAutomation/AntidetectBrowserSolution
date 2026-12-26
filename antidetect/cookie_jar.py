@@ -30,6 +30,7 @@ from antidetect.constants import (
     COOKIES_COPY_DIR,
     COOKIES_REFUSED_ERROR,
     DAMAGED_COOKIES_TEXT,
+    GOOGLE_LOGIN_QUERY,
     LOST_COOKIE_REASON,
     NETWORK_FOLDER_MARK,
     OPEN_ELSEWHERE_TEXT,
@@ -177,6 +178,33 @@ class CookieJar:
                 return path
 
         return None
+
+    def is_signed_in(self, profile: Profile) -> bool:
+        """
+        Check if a closed profile has a login of Google.
+        """
+        path: Path | None = self._find_file(
+            self.store.determine_browser_path(profile),
+        )
+        if not path:
+            return False
+
+        # Chrome encrypts the value of a cookie, its name and its site stay readable.
+        try:
+            with closing(
+                sqlite3.connect(f'{path.as_uri()}?mode=ro', uri=True),
+            ) as connection:
+                return bool(
+                    connection.execute(GOOGLE_LOGIN_QUERY).fetchone(),
+                )
+
+        except sqlite3.Error as error:
+            logger.debug(
+                'Login of Google not looked up',
+                profile=profile.name,
+                error=str(error),
+            )
+            return False
 
     @staticmethod
     def _has_bound_logins(browser_path: Path) -> bool:

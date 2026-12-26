@@ -111,6 +111,17 @@ def test_firefox_file(tmp_path: Path):
     ]
 
 
+def test_title_that_firefox_cuts(tmp_path: Path):
+    """Firefox режет заголовок после 4096 байт, бывает и посреди буквы: из-за одного такого не пропадает весь файл."""
+    cut_title = f'x{"Л" * 4096}'.encode()[:4096]
+    with closing(sqlite3.connect(tmp_path / 'places.sqlite')) as connection:
+        write_firefox(connection, [('https://long.example/', 'Long', 1, 0), ('https://shop.example/', 'Shop', 1, 0)])
+        connection.execute('UPDATE moz_places SET title = CAST(? AS TEXT) WHERE id = 1', (cut_title,))
+        connection.commit()
+    visits = VisitFileParser().parse_file(tmp_path / 'places.sqlite').visits
+    assert [visit.title for visit in visits] == [f'x{"Л" * 2047}\ufffd', 'Shop']
+
+
 @pytest.mark.parametrize(
     ('content', 'visits'),
     [
@@ -251,6 +262,17 @@ def test_cut_database(tmp_path: Path):
     assert refuse(tmp_path / 'cut') == DAMAGED_VISITS_TEXT
 
 
+def test_damaged_database(tmp_path: Path):
+    """Чужой байт в имени таблицы, которое SQLite пишет в свою ошибку, и время не числом: тот же отказ, а не сбой."""
+    write_chrome(tmp_path / 'History', [make_visit('https://shop.example/')])
+    content = (tmp_path / 'History').read_bytes()
+    (tmp_path / 'name').write_bytes(content.replace(b'tablevisits', b'tablev\xffsits'))
+    assert refuse(tmp_path / 'name') == DAMAGED_VISITS_TEXT
+    with closing(sqlite3.connect(tmp_path / 'History')) as connection, connection:
+        connection.execute("UPDATE visits SET visit_time = 'never'")
+    assert refuse(tmp_path / 'History') == DAMAGED_VISITS_TEXT
+
+
 def test_folder_in_place_of_file(tmp_path: Path):
     """Выбрали папку профиля браузера вместо файла в ней."""
     assert refuse(tmp_path) == VISIT_FOLDER_TEXT
@@ -258,8 +280,11 @@ def test_folder_in_place_of_file(tmp_path: Path):
 
 def test_encrypted_takeout(tmp_path: Path):
     """С паролем синхронизации Google вместо страниц пишет одну фразу: нужен файл самого браузера."""
-    (tmp_path / 'History.json').write_text(json.dumps(ENCRYPTED_TAKEOUT), encoding='utf-8')
+    content = json.dumps(ENCRYPTED_TAKEOUT)
+    (tmp_path / 'History.json').write_text(content, encoding='utf-8')
     assert refuse(tmp_path / 'History.json') == ENCRYPTED_VISITS_TEXT
+    path = write_zip(tmp_path / 'takeout.zip', {'Takeout/Chrome/History.json': content})
+    assert refuse(path) == ENCRYPTED_VISITS_TEXT
 
 
 def test_takeout_without_visits(tmp_path: Path):
@@ -279,6 +304,29 @@ def test_archives_that_do_not_open(tmp_path: Path):
     content[content.index(b'PK\x01\x02') + 8] |= 1
     (tmp_path / 'secret.zip').write_bytes(content)
     assert refuse(tmp_path / 'secret.zip') == VISIT_ARCHIVE_TEXT
+
+
+def test_damaged_archive(tmp_path: Path):
+    """Испорчено имя файла внутри и место списка файлов: тот же отказ, а не сбой."""
+    name = 'Takeout/Chrome/История.json'
+    content = write_zip(tmp_path / 'takeout.zip', {name: make_takeout(make_page())}).read_bytes()
+    (tmp_path / 'name.zip').write_bytes(content.replace(name.encode(), b'\xff' * len(name.encode())))
+    assert refuse(tmp_path / 'name.zip') == VISIT_ARCHIVE_TEXT
+    # Через 16 байт от начала последней записи архива стоит место списка файлов, 4 байта.
+    place = content.index(b'PK\x05\x06') + 16
+    wrong_place = len(content).to_bytes(4, 'little')
+    (tmp_path / 'list.zip').write_bytes(content[:place] + wrong_place + content[place + 4:])
+    assert refuse(tmp_path / 'list.zip') == VISIT_ARCHIVE_TEXT
+
+
+def test_huge_file_of_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """В Takeout рядом с историей бывают гигабайты других выгрузок: такой файл не читается в память."""
+    monkeypatch.setattr('antidetect.visit_files.VISIT_FILE_SIZE_LIMIT', 1000)
+    path = write_zip(tmp_path / 'takeout.zip', {
+        'Takeout/History.json': make_takeout(make_page()),
+        'Takeout/Records.json': make_takeout(make_page(f'https://huge.example/{"x" * 1000}')),
+    })
+    assert [visit.url for visit in VisitFileParser().parse_file(path).visits] == ['https://shop.example/']
 
 
 def test_archive_without_history(tmp_path: Path):
@@ -303,6 +351,19 @@ def test_file_of_open_chrome(tmp_path: Path):
     with closing(sqlite3.connect(tmp_path / 'History', isolation_level=None)) as chrome:
         chrome.execute('BEGIN EXCLUSIVE')
         assert len(VisitFileParser().parse_file(tmp_path / 'History').visits) == 1
+
+
+def test_file_in_middle_of_write(tmp_path: Path):
+    """Браузер посреди записи: в файле уже новые страницы, прежние в History-journal. Берутся только прежние."""
+    write_chrome(tmp_path / 'History', [make_visit(f'https://shop.example/{number}', 'Whole') for number in range(300)])
+    with closing(sqlite3.connect(tmp_path / 'History', isolation_level=None)) as chrome:
+        # С таким кешем SQLite кладёт страницы в файл, не дожидаясь конца записи.
+        chrome.execute('PRAGMA cache_size = 5')
+        chrome.execute('BEGIN IMMEDIATE')
+        chrome.execute("UPDATE urls SET title = 'Half'")
+        assert b'Half' in (tmp_path / 'History').read_bytes()
+        visits = VisitFileParser().parse_file(tmp_path / 'History').visits
+    assert [visit.title for visit in visits] == ['Whole'] * 300
 
 
 def test_file_that_system_does_not_give(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

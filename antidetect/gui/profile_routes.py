@@ -11,6 +11,7 @@ from antidetect.gui.api_constants import (
     FONT_TABLE_KEYS,
     HISTORY_ERROR_CODES,
     HISTORY_FILE_BODY,
+    HISTORY_FORM_TEXT,
     MEDIA_TYPE_BY_COOKIE_FORMAT,
     NO_STORE_HEADERS,
     START_DESCRIPTION,
@@ -579,6 +580,14 @@ class ProfileRoutes:
         """
         Add the browsing history of another browser to a closed profile.
         """
+        # 'requests.put(url, files=...)' and 'curl -F' wrap a file into a form.
+        content_type: str = request.headers.get('content-type', '')
+        if content_type.lower().startswith('multipart/'):
+            raise ApiError(
+                code=ErrorCode.BAD_HISTORY,
+                detail=HISTORY_FORM_TEXT,
+            )
+
         profile: Profile = self.store.get_profile(reference)
         parsed: ParsedVisits = await VisitFileParser().parse_chunks(
             request.stream(),
@@ -885,12 +894,12 @@ class ProfileRoutes:
                 'Add the pages of another browser to a closed profile, also to one that has never '
                 'run. The body is the file itself: `History` of Chrome, Edge, Brave or Opera, '
                 '`places.sqlite` of Firefox, or the export of Google Takeout or Safari. The same '
-                'visits are not added twice, and those older than 90 days are left out: a browser '
-                'deletes such by itself. Sites cannot read the history, only the address bar and '
-                'the history page use it. Logins move with the cookies.'
+                'visits are not added twice, and those older than 90 days are left out, the '
+                'browser keeps nothing older. Sites cannot read the history, only the address bar '
+                'and the history page use it. Logins move with the cookies.'
             ),
             response_description='How many visits the profile has got.',
-            operation_id='importHistory',
+            operation_id='importBrowsingHistory',
             openapi_extra=HISTORY_FILE_BODY,
             responses=responses(*HISTORY_ERROR_CODES),
         )

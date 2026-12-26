@@ -684,8 +684,8 @@ with open('places.sqlite', 'rb') as file:
   Google Takeout or Safari, a `.zip` or its `.json`. Close Firefox before: an open one keeps the last
   pages in another file.
 - The same file again adds nothing: `known` counts the visits that the profile has already. Those
-  older than 90 days are `old` and left out, as a browser deletes such by itself. `wrong` ones have no web
-  address or no right time.
+  older than 90 days are `old` and left out, the browser keeps nothing older. `wrong` ones have no web address
+  or no right time.
 - An open browser keeps its history to itself, so an open profile is refused with `profile_open`: stop it
   first. One that has never run takes the history too. Its browser starts for 1–3 seconds in another
   folder, without a window and a network.

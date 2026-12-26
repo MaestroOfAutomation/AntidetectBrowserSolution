@@ -258,6 +258,7 @@ BOUND_LOGIN_FILES: tuple[str, ...] = (
 VISITS_FILE = 'Default/History'
 # Chrome deletes visits older than 90 days a moment after its start.
 VISIT_AGE_LIMIT_US = 90 * 24 * 60 * 60 * 1_000_000  # 90 days
+VISIT_FILE_SIZE_LIMIT = 500_000_000
 DATABASE_MARK = b'SQLite format 3\x00'
 ARCHIVE_MARK = b'PK\x03\x04'
 # The low byte of 'transition' of Chrome: 0 a link, 1 a typed address, 2 a bookmark, 3 and 4 frames,
@@ -329,6 +330,7 @@ CHROMIUM_FOLDERS_BY_PLATFORM: dict[str, dict[str, str]] = {
         'Vivaldi': '~/.config/vivaldi',
         'Yandex Browser': '~/.config/yandex-browser',
         'Chromium': '~/.config/chromium',
+        'Chromium (snap)': '~/snap/chromium/common/chromium',
     },
     'win32': {
         'Google Chrome': '${LOCALAPPDATA}/Google/Chrome/User Data',
@@ -358,6 +360,10 @@ JOIN meta ON meta.key = 'version' AND CAST(meta.value AS INTEGER) > 22
 WHERE has_expires = 0 OR expires_utc > ?
 """
 COOKIE_COUNT_QUERY = 'SELECT count(*) FROM cookies WHERE last_update_utc >= ?'
+# A visitor who is not signed in has 'NID' and 'AEC' there, a sign-out deletes 'SID'.
+GOOGLE_LOGIN_QUERY = """
+SELECT 1 FROM cookies WHERE host_key = '.google.com' AND name = 'SID'
+"""
 # 'Storage.setCookies' leaves 0 here, and Chrome deletes such cookies first when it has over 3300.
 COOKIE_ACCESS_QUERY = """
 UPDATE cookies SET last_access_utc = creation_utc WHERE last_access_utc = 0
@@ -644,6 +650,23 @@ SAME_IP_TEXT = '{name} has the same IP: take a new one.'
 SESSION_LOGIN_REFUSED = ' refused the login with a session id: turn the sticky session off.'
 UNKNOWN_TIMEZONE_TEXT = 'no service knows the time zone of its IP, set one in the profile'
 OPEN_ELSEWHERE_TEXT = '{profile} runs in another program: close it there first'
+OPEN_PROFILE_WARM_UP_TEXT = '{profile} is open: close it before a warm-up'
+WARM_UP_GOES_ON_TEXT = '{profile} is warming up already'
+IMPORT_GOES_ON_TEXT = '{profile} takes cookies or history from a file now: try again in a moment'
+AI_WORKS_THERE_TEXT = '{profile} has a task of AI automation: warm it up after the task'
+NO_PROXY_WARM_UP_TEXT = (
+    '{profile} has no proxy now, and sites know it from {place}: give it a proxy or allow a new '
+    'exit'
+)
+MOVED_EXIT_WARM_UP_TEXT = (
+    'The exit of {profile} is in {place} now, and sites know it from {old_place}: check the '
+    'proxy or allow a new exit'
+)
+OPENED_WARM_UP_TEXT = 'The profile was opened for other work'
+CLOSED_WARM_UP_TEXT = 'Its browser was closed'
+DELETED_WARM_UP_TEXT = 'The profile was deleted'
+NEW_IP_WARM_UP_TEXT = 'The exit IP has changed'
+EMPTY_WARM_UP_TEXT = 'No page has opened'
 COOKIES_BUSY_TEXT = (
     'Another program works with the cookies of {profile}: try again in a moment'
 )

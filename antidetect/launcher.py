@@ -861,6 +861,7 @@ class Launcher:
         waits_for_person: bool = False,
         known_geo: GeoInfo | None = None,
         keeps_ip: bool = False,
+        muted: bool = False,
     ) -> BrowserSession:
         """
         Start Chrome for a profile and return its session.
@@ -896,6 +897,7 @@ class Launcher:
                 proxied_quic=route.proxied_quic,
                 real_focus=real_focus,
                 is_virtual=headless == 'virtual',
+                muted=muted,
             )
             if headless == 'virtual':
                 screen: str = self.setup.determine_virtual_screen(plan)

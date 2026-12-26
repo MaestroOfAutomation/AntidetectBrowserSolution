@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import NamedTuple, TypedDict
@@ -39,6 +39,7 @@ class RunNotice(NamedTuple):
     text: str
     tag: str
     run_id: str
+    page: str = 'tasks'
 
 
 class ExitNotice(NamedTuple):
@@ -119,6 +120,19 @@ class SettingsForm:
     check_updates: bool = True
 
 
+@dataclass
+class WarmUpForm:
+    """
+    Fields of the warm-up dialog bound to its widgets.
+    """
+    minutes: float | None = 10
+    videos: bool = True
+    shows_browser: bool = False
+    parallel: float | None = 3
+    searches: str = ''
+    sites: str = ''
+
+
 class StartRisk(StrEnum):
     """
     Way of a start in which sites can take a profile for another visitor than before.
@@ -136,6 +150,14 @@ class StartChange(NamedTuple):
     before: str
 
 
+class StartWish(NamedTuple):
+    """
+    Button that a person has pressed for profiles, its word and what follows a yes.
+    """
+    verb: str
+    go_on: Callable[..., Awaitable[None]]
+
+
 class StartQuestion(NamedTuple):
     """
     Question before profiles start with a risk.
@@ -143,6 +165,7 @@ class StartQuestion(NamedTuple):
     profile_ids: list[str]
     title: str
     text: str
+    button_title: str
     on_confirm: Callable[[], object]
 
 

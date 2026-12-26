@@ -593,8 +593,8 @@ def test_history_of_other_browser(monkeypatch, tmp_path: Path, pages_path: Path)
         make_visit('https://old.example/', days=95.0),
         make_visit('chrome://settings/'),
     ])
-    argv = ('history', 'import', 'shop-1', str(tmp_path / 'History'))
-    left_out = '  left out 1: older than 90 days, a browser deletes such by itself\n  left out 1: without a web address or a time\n'
+    argv = ('browsing-history', 'import', 'shop-1', str(tmp_path / 'History'))
+    left_out = '  left out 1: older than 90 days, the browser keeps nothing older\n  left out 1: without a web address or a time\n'
     assert run_cli(monkeypatch, tmp_path, *argv) == f'Saved 2 visits in shop-1\n{left_out}'
     assert run_cli(monkeypatch, tmp_path, *argv) == f'Saved 0 visits in shop-1\n  left out 2: known already\n{left_out}'
     assert list(read_pages(pages_path)) == ['https://shop.example/', 'https://news.example/']
@@ -614,7 +614,7 @@ def test_failed_history_import_exits_1(tmp_path: Path, capsys: pytest.CaptureFix
         path.write_text(content, encoding='utf-8')
     capsys.readouterr()
     with pytest.raises(SystemExit) as stop:
-        Cli().run(['--data', str(tmp_path), 'history', 'import', name, str(path)])
+        Cli().run(['--data', str(tmp_path), 'browsing-history', 'import', name, str(path)])
     captured = capsys.readouterr()
     assert stop.value.code == 1
     assert text in captured.out + captured.err

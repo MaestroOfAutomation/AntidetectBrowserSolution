@@ -35,6 +35,7 @@ class BrowsingHistory:
     def __init__(self, store: Store):
         self.store: Store = store
         self.copy_browser: CopyBrowser = CopyBrowser(store)
+        self.copy_slots: asyncio.Semaphore = asyncio.Semaphore(3)
         self.lock_wait_s: float = 1.0
 
     @staticmethod
@@ -210,9 +211,12 @@ class BrowsingHistory:
         copy_path: Path = Path(tempfile.mkdtemp(prefix=CHECK_COPY_PREFIX))
         try:
             # Chrome makes 'Default/History' at its start, each version with other columns.
-            async with self.copy_browser.open_copy(
-                profile=profile,
-                copy_path=copy_path,
+            async with (
+                self.copy_slots,
+                self.copy_browser.open_copy(
+                    profile=profile,
+                    copy_path=copy_path,
+                ),
             ):
                 pass
             copied_path: Path = copy_path / VISITS_FILE

@@ -71,7 +71,8 @@ async def test_create_takes_typed_proxy(state: GuiState, editor: ProfileEditor):
         editor.form.name = 'Shop'
         editor.tags_field.typed_text = 'warm'
         editor.proxy_field.paste_input.set_value(PROXY_TEXT)
-        await editor._create(is_started=False)
+        with user:
+            await editor._create(is_started=False)
     profile = state.manager.store.find_profile('Shop')
     assert profile.proxy_id == add_proxy(state)
     assert profile.tags == ['warm']
@@ -84,7 +85,8 @@ async def test_typed_proxy_turns_session_on(state: GuiState, editor: ProfileEdit
         await user.open('/')
         editor.form.name = 'Shop'
         editor.proxy_field.paste_input.set_value(text)
-        await editor._create(is_started=False)
+        with user:
+            await editor._create(is_started=False)
     profile = state.manager.store.find_profile('Shop')
     assert profile.proxy_id
     assert profile.sticky_session is is_sticky

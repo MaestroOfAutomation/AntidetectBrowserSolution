@@ -363,6 +363,8 @@ PROFILE_NAME_SLOT = """
             @click="() => $parent.$emit('renew_ip', props.row)">New IP</button>
     <button v-else-if="props.row.run_title" type="button" class="text-button link"
             @click="() => $parent.$emit('open_run', props.row)">{{ props.row.run_title }}</button>
+    <button v-else-if="props.row.has_warm_up" type="button" class="text-button link"
+            @click="() => $parent.$emit('warm_up_journal', props.row)">Show</button>
   </div>
 </q-td>
 """
@@ -463,7 +465,10 @@ PROFILE_ACTIONS_SLOT = """
             <q-item-section>Cookies…</q-item-section>
           </q-item>
           <q-item clickable @click="() => $parent.$emit('visits', props.row)">
-            <q-item-section>Import history…</q-item-section>
+            <q-item-section>Import browsing history…</q-item-section>
+          </q-item>
+          <q-item clickable @click="() => $parent.$emit('warm_up', props.row)">
+            <q-item-section>Warm up…</q-item-section>
           </q-item>
           <q-item v-if="props.row.cdp_path" clickable :data-copy="props.row.cdp_path"
                   data-copy-origin="ws" data-copy-note="Copied the CDP address">

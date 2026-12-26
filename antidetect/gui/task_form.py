@@ -24,8 +24,7 @@ from antidetect.ai.structures import (
 )
 from antidetect.ai.value_book import ValueBook
 from antidetect.ai.value_maker import PasswordMaker
-from antidetect.browser import ChromeSetup
-from antidetect.constants import HEADLESS_TRACE_WARNING, NEW_PROFILE_ID
+from antidetect.constants import NEW_PROFILE_ID
 from antidetect.gui.ai_settings import SourceField
 from antidetect.gui.constants import (
     AFTER_RUN_HINT,
@@ -54,7 +53,6 @@ from antidetect.gui.constants import (
     TASKS_TEXT,
     TRIAL_HINT,
     VALUE_KIND_TITLES,
-    WINDOWLESS_PROFILES_TEXT,
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
@@ -1009,19 +1007,8 @@ class TaskForm:
         ]
         if self.task.uses_new_profiles:
             profiles = [Profile(name='', browser=self.task.new_profiles.browser)]
-        setup: ChromeSetup = ChromeSetup(self.store.settings)
-        names: list[str] = [
-            profile.name
-            for profile in profiles
-            if not setup.is_headless_hidden(profile)
-        ]
-        if not names:
-            return ''
 
-        if len(names) == len(profiles):
-            return HEADLESS_TRACE_WARNING
-
-        return WINDOWLESS_PROFILES_TEXT.format(names=Formatter.names(names))
+        return self.state.describe_windowless(profiles)
 
     def _show_window(self):
         """

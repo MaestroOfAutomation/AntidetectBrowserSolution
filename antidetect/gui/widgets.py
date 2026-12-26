@@ -668,13 +668,14 @@ class Toast:
         text: str,
         button_title: str,
         on_click: Callable[[], None],
+        timeout_ms: int = 0,
     ):
         """
-        Show a notice with a button until it is closed.
+        Show a notice with a button, without a time limit it stays until it is closed.
         """
         cls._create(
             text=text,
-            timeout_ms=0,
+            timeout_ms=timeout_ms,
             script_by_title={
                 button_title: cls._generate_event(on_click),
                 'Close': '{}',

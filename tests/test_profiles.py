@@ -139,7 +139,7 @@ async def test_history_file_from_script(profiles, tmp_path: Path, is_text: bool)
     write_chrome(path, [])
     write_chrome(tmp_path / 'History', [make_visit('https://shop.example/', 'Shop'), make_visit('https://old.example/', days=95.0)])
     file_path = tmp_path / 'History'
-    saved = profiles.import_history('shop-1', str(file_path) if is_text else file_path)
+    saved = profiles.import_browsing_history('shop-1', str(file_path) if is_text else file_path)
     assert (saved.saved, saved.old) == (1, 1)
     assert list(read_pages(path)) == ['https://shop.example/']
 

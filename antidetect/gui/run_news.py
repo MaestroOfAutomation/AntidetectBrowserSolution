@@ -16,6 +16,10 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import RunNotice
+from antidetect.gui.warm_up_words import WarmUpWords
+from antidetect.gui.widgets import Toast
+from antidetect.warm_up.service import WarmUpService
+from antidetect.warm_up.structures import WarmUpRun, WarmUpStatus
 
 
 class RunNews:
@@ -219,6 +223,60 @@ class RunNews:
         """
         for notice in self.take():
             ui.run_javascript(f'showNotice({json.dumps(notice._asdict())})')
+
+
+class WarmUpNews:
+    """
+    Message about warm-ups, one for all that were in the queue together.
+    """
+
+    def __init__(self, state: GuiState):
+        self.service: WarmUpService = state.warm_up
+        self.words: WarmUpWords = WarmUpWords(state)
+        self.told_id: str = self._find_ended_id()
+
+    def _find_ended_id(self) -> str:
+        """
+        Return the last warm-up of a queue that has ended, empty while one goes on.
+        """
+        if not self.service.queue or self.service.list_busy_runs():
+            return ''
+
+        return self.service.queue[-1].run_id
+
+    def take(self) -> RunNotice | None:
+        """
+        Return the message about a queue that has ended since the last call.
+        """
+        ended_id: str = self._find_ended_id()
+        if not ended_id or ended_id == self.told_id:
+            return None
+
+        self.told_id = ended_id
+        runs: list[WarmUpRun] = self.service.queue
+        if all(run.status is WarmUpStatus.STOPPED for run in runs):
+            return None
+
+        title, text = self.words.describe_end(runs)
+
+        return RunNotice(
+            title=title,
+            text=text,
+            tag='warm-up',
+            run_id='',
+            page='profiles',
+        )
+
+    def show(self):
+        """
+        Show the message in the page, and by the system unless the person looks at it.
+        """
+        notice: RunNotice | None = self.take()
+        if not notice:
+            return
+
+        Toast.show(f'{notice.title}: {notice.text}')
+        ui.run_javascript(f'showNotice({json.dumps(notice._asdict())})')
 
 
 class SystemNotice:

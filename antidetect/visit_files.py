@@ -8,6 +8,7 @@ import zipfile
 import zlib
 from collections.abc import AsyncIterable, Iterable, Iterator
 from contextlib import closing
+from functools import partial
 from pathlib import Path
 from time import time
 
@@ -29,6 +30,7 @@ from antidetect.constants import (
     VISIT_AGE_LIMIT_US,
     VISIT_ARCHIVE_TEXT,
     VISIT_BY_FIREFOX_TYPE,
+    VISIT_FILE_SIZE_LIMIT,
     VISIT_FOLDER_TEXT,
     VISIT_KIND_MASK,
     WEB_ADDRESS_PATTERN,
@@ -173,11 +175,24 @@ class VisitFileParser:
                         file_path,
                         copy_path.with_name(f'{copy_path.name}{suffix}'),
                     )
+            # A damaged file has a time that is no number, or a wrong byte in the name of a table,
+            # which SQLite puts into its error: "'utf-8' codec can't decode byte 0xff".
             try:
                 with closing(sqlite3.connect(copy_path)) as connection:
+                    # Firefox cuts a title after 4096 bytes, also in half of a letter: b'\xd0'.
+                    connection.text_factory = partial(
+                        str,
+                        encoding='utf-8',
+                        errors='replace',
+                    )
+
                     return self._parse_tables(connection)
 
-            except sqlite3.DatabaseError as error:
+            except (
+                sqlite3.DatabaseError,
+                TypeError,
+                UnicodeDecodeError,
+            ) as error:
                 raise VisitFormatError(DAMAGED_VISITS_TEXT) from error
 
     @staticmethod
@@ -293,13 +308,14 @@ class VisitFileParser:
         # An archive with a password: 'RuntimeError: File is encrypted, password required'.
         try:
             with zipfile.ZipFile(path) as archive:
-                names: list[str] = [
-                    name
-                    for name in archive.namelist()
-                    if name.lower().endswith('.json')
-                ]
                 # Google Takeout can have gigabytes of JSON of other products beside Chrome, and
                 # Safari has a history for each of its profiles.
+                names: list[str] = [
+                    item.filename
+                    for item in archive.infolist()
+                    if item.filename.lower().endswith('.json')
+                    and item.file_size <= VISIT_FILE_SIZE_LIMIT
+                ]
                 chrome_names: list[str] = [
                     name
                     for name in names
@@ -311,7 +327,17 @@ class VisitFileParser:
                     for name in chrome_names or names
                 )
 
-        except (zipfile.BadZipFile, zlib.error, RuntimeError) as error:
+        except VisitFormatError:
+            raise
+
+        except (
+            EOFError,
+            OSError,
+            RuntimeError,
+            ValueError,
+            zipfile.BadZipFile,
+            zlib.error,
+        ) as error:
             raise VisitFormatError(VISIT_ARCHIVE_TEXT) from error
 
     def parse_file(self, path: Path) -> ParsedVisits:

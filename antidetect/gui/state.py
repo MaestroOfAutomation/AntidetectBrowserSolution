@@ -9,12 +9,18 @@ from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.ai.service import AiService
 from antidetect.ai.start_planner import StartPlanner
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
-from antidetect.constants import LOGS_DIR, OLD_GUI_LOGS, UPDATE_LOG_FILE
+from antidetect.constants import (
+    HEADLESS_TRACE_WARNING,
+    LOGS_DIR,
+    OLD_GUI_LOGS,
+    UPDATE_LOG_FILE,
+)
 from antidetect.gui.autosave import Autosave, TypedSaves
 from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     LOG_LINES_LIMIT,
     SILENT_FAILURES,
+    WINDOWLESS_PROFILES_TEXT,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.install import Installation
@@ -31,6 +37,8 @@ from antidetect.structures import (
     ProfileStatus,
     ProxyEntry,
 )
+from antidetect.warm_up.service import WarmUpService
+from antidetect.warm_up.structures import WarmUpRun, WarmUpStatus
 
 DOWNLOAD_ERRORS: tuple[type[Exception], ...] = (
     AbsInstallError,
@@ -49,6 +57,10 @@ class GuiState:
         self.families: ProxyFamilies = ProxyFamilies(manager)
         self.ai: AiService = AiService(manager)
         self.planner: StartPlanner = StartPlanner(self.ai)
+        self.warm_up: WarmUpService = WarmUpService(
+            manager=manager,
+            has_task=self.ai.has_run,
+        )
         self.version: int = 0
         self.is_local: bool = True
         self.log_lines: list[str] = []
@@ -63,6 +75,7 @@ class GuiState:
         self.restarting_profile_ids: set[str] = set()
         self.renewing_profile_ids: set[str] = set()
         self.problem_by_profile: dict[str, str] = {}
+        self.settled_run_ids: set[str] = set()
         self.draft_by_run: dict[str, str] = {}
         self.autosaves: list[Autosave] = []
         self.task_saves: list[Callable[[], None]] = []
@@ -183,6 +196,24 @@ class GuiState:
             for browser in BrowserKind
             if setup.is_headless_hidden(Profile(name='', browser=browser))
         )
+
+    def describe_windowless(self, profiles: list[Profile]) -> str:
+        """
+        Describe which browsers sites would recognize without a window, empty when none.
+        """
+        setup: ChromeSetup = ChromeSetup(self.manager.store.settings)
+        names: list[str] = [
+            profile.name
+            for profile in profiles
+            if not setup.is_headless_hidden(profile)
+        ]
+        if not names:
+            return ''
+
+        if len(names) == len(profiles):
+            return HEADLESS_TRACE_WARNING
+
+        return WINDOWLESS_PROFILES_TEXT.format(names=Formatter.names(names))
 
     def determine_default_browser(self) -> BrowserKind:
         """
@@ -433,10 +464,33 @@ class GuiState:
 
         return report
 
+    def find_warm_up(self, profile_id: str) -> WarmUpRun | None:
+        """
+        Return the warm-up of a profile that goes on or is the last thing that it has done.
+        """
+        run: WarmUpRun | None = self.warm_up.run_by_profile.get(profile_id)
+        if not run or self.warm_up.is_busy(profile_id):
+            return run
+
+        runtime: RuntimeState = self.manager.determine_state(profile_id)
+        is_started_since: bool = (
+            runtime.changed_at is not None
+            and runtime.changed_at > run.ended_at
+        )
+        is_settled: bool = (
+            run.status is WarmUpStatus.STOPPED
+            or run.run_id in self.settled_run_ids
+        )
+
+        return None if is_started_since or is_settled else run
+
     def forget_problem(self, profile_id: str):
         """
-        Forget why the last start of a changed profile failed.
+        Forget why the last start or the last warm-up of a changed profile failed.
         """
+        run: WarmUpRun | None = self.find_warm_up(profile_id)
+        if run and run.status is WarmUpStatus.FAILED:
+            self.settled_run_ids.add(run.run_id)
         self.problem_by_profile.pop(profile_id, None)
         runtime: RuntimeState = self.manager.determine_state(profile_id)
         if runtime.status is ProfileStatus.FAILED:

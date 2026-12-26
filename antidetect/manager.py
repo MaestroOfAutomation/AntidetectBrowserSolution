@@ -5,7 +5,7 @@ import shutil
 import stat
 import sys
 from asyncio.subprocess import PIPE, STDOUT, Process
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -170,6 +170,7 @@ class ProfileManager:
         self.leftovers: Leftovers = Leftovers(self.store)
         self.jobs: set[asyncio.Task[object]] = set()
         self.importing_ids: list[str] = []
+        self.warm_up_stop_by_id: dict[str, Callable[[], Awaitable[None]]] = {}
         self.history: ProfileHistory = ProfileHistory(self.store)
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
@@ -777,6 +778,7 @@ class ProfileManager:
         restore_tabs: bool,
         opens_pages: bool,
         known_geo: GeoInfo | None,
+        muted: bool,
     ) -> BrowserSession:
         """
         Start the browser of a profile and open its tabs or its start pages.
@@ -801,6 +803,7 @@ class ProfileManager:
                 waits_for_person=headless is False,
                 known_geo=known_geo,
                 keeps_ip=self.sticky.keeps_ip(profile),
+                muted=muted,
             )
 
         except GeoLookupError as error:
@@ -1004,6 +1007,16 @@ class ProfileManager:
 
         return profile.sticky_exit.geo
 
+    async def end_warm_up(self, profile_id: str):
+        """
+        End the warm-up of a profile and close its browser for somebody else.
+        """
+        stop_warm_up: Callable[[], Awaitable[None]] | None = (
+            self.warm_up_stop_by_id.get(profile_id)
+        )
+        if stop_warm_up:
+            await stop_warm_up()
+
     async def start(
         self,
         profile_id: str,
@@ -1012,11 +1025,14 @@ class ProfileManager:
         restore_tabs: bool = True,
         opens_pages: bool = True,
         known_geo: GeoInfo | None = None,
+        is_warm_up: bool = False,
     ) -> BrowserSession:
         """
         Start the browser of a profile, with its tabs or without, in the country of `known_geo`.
         """
         profile: Profile = self.store.get_profile(profile_id)
+        if not is_warm_up:
+            await self.end_warm_up(profile.profile_id)
         state: RuntimeState = self.determine_state(profile.profile_id)
         stop_count: int = state.stop_count
         async with state.lock:
@@ -1051,6 +1067,7 @@ class ProfileManager:
                     restore_tabs=restore_tabs,
                     opens_pages=opens_pages,
                     known_geo=known_geo,
+                    muted=is_warm_up,
                 ),
             )
             try:

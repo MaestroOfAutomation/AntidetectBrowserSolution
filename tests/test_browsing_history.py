@@ -104,6 +104,16 @@ async def test_visit_as_chrome_writes_it(manager: ProfileManager, path: Path):
     assert visits == [(times[0], 0, 0x30000001, 0, 0), (times[1], 0, 0x30000000, 0, 0)]
 
 
+async def test_older_visits_of_own_page(manager: ProfileManager, path: Path):
+    """Старые посещения не отодвигают назад последнее посещение своей страницы."""
+    own_visit = make_visit('https://shop.example/', 'My shop', days=0.5)
+    write_chrome(path, [own_visit])
+    await import_visits(manager, SHOP_VISITS[:2])
+    with closing(sqlite3.connect(path)) as connection:
+        [last_visit_time] = connection.execute('SELECT last_visit_time FROM urls').fetchone()
+    assert last_visit_time == own_visit.time_us + CHROME_EPOCH_OFFSET_US
+
+
 async def test_same_file_twice(manager: ProfileManager, path: Path):
     """Повторный импорт ничего не удваивает, и повторы внутри самого файла тоже."""
     write_chrome(path, [])
@@ -125,6 +135,20 @@ async def test_never_started_profile(manager: ProfileManager, browser: FakeHisto
     assert list(read_pages(path)) == ['https://shop.example/', 'https://news.example/']
     if sys.platform != 'win32':
         assert path.stat().st_mode & 0o777 == 0o600
+
+
+async def test_many_new_profiles_at_once(manager: ProfileManager, browser: FakeHistoryBrowser):
+    """Скрипт раздаёт историю двадцати новым профилям: одновременно открыты не больше трёх браузеров."""
+    browser.gate.clear()
+    profiles = [manager.store.save_profile(Profile(name=f'New {number}')) for number in range(20)]
+    imports = [
+        asyncio.create_task(manager.save_visits(profile_id=profile.profile_id, parsed=ParsedVisits(visits=SHOP_VISITS)))
+        for profile in profiles
+    ]
+    await asyncio.sleep(0.2)
+    assert len(browser.launches) == 3
+    browser.gate.set()
+    assert await asyncio.gather(*imports) == [SavedVisits(saved=3)] * 20
 
 
 async def test_journal_of_deleted_history(manager: ProfileManager, path: Path):

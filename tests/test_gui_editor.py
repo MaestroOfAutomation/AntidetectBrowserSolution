@@ -431,7 +431,8 @@ async def test_new_profile_stays_draft(manager: ProfileManager, editor: ProfileE
         editor._refresh()
         assert not manager.store.list_profiles()
         editor.form.name = 'Shop'
-        await editor._create(is_started=False)
+        with user:
+            await editor._create(is_started=False)
     profile = manager.store.find_profile('Shop')
     assert (profile.browser, profile.device) == (BrowserKind.ABS, None)
 

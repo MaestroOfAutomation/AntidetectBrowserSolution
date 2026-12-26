@@ -7,12 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
-- **Import the browsing history of another browser** into a closed profile: **Import history…** in its menu takes it
-  from Google Chrome, Edge, Brave, Opera, Vivaldi, Yandex Browser, Chromium or Firefox of this computer, from their
-  files, or from the export of Google Takeout or Safari. The address bar then suggests the pages as the old browser
-  did, and `chrome://history` lists them with their old dates. Sites cannot read them: a login moves with the cookies,
-  and the window leads there. Scripts have `PUT /api/profiles/<name>/browsing-history`, `profiles.import_history()`
-  and `antidetect history import`.
+- **Import the browsing history of another browser** into a closed profile: **Import browsing history…** in its menu
+  takes it from Google Chrome, Edge, Brave, Opera, Vivaldi, Yandex Browser, Chromium or Firefox of this computer, from
+  their files, or from the export of Google Takeout or Safari. The address bar then suggests these pages, and
+  `chrome://history` lists them with their old dates. Sites cannot read them. Logins move with the cookies, and the
+  window has a link to their import. Scripts have `PUT /api/profiles/<name>/browsing-history`,
+  `profiles.import_browsing_history()` and `antidetect browsing-history import`.
 
 ## [5.3.0] - 2026-12-25
 

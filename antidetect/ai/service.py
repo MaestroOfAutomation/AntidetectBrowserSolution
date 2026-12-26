@@ -555,6 +555,15 @@ class AiService:
         """
         return sum(self.is_busy(run) for run in self.run_by_id.values())
 
+    def has_run(self, profile_id: str) -> bool:
+        """
+        Check if a run works in a profile or waits for its turn there.
+        """
+        return any(
+            run.profile_id == profile_id and self.is_busy(run)
+            for run in self.run_by_id.values()
+        )
+
     def list_working_runs(self) -> list[AiRun]:
         """
         Return the runs whose browsers are open or opening.
@@ -868,6 +877,7 @@ class AiService:
         """
         Open the browser of a run, in another country or without its proxy only after a yes.
         """
+        await self.manager.end_warm_up(run.profile_id)
         profile: Profile = self.manager.store.get_profile(run.profile_id)
         known_geo: GeoInfo | None = self.manager.find_known_geo(profile)
         is_open: bool = self.manager.get_session(run.profile_id) is not None

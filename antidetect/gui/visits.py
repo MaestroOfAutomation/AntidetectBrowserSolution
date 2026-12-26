@@ -9,7 +9,11 @@ from loguru import logger
 from nicegui import Client, background_tasks, ui
 from nicegui.events import UploadEventArguments, ValueChangeEventArguments
 
-from antidetect.constants import VISIT_FILES_TEXT, VISIT_FOLDER_TEXT
+from antidetect.constants import (
+    VISIT_FILE_SIZE_LIMIT,
+    VISIT_FILES_TEXT,
+    VISIT_FOLDER_TEXT,
+)
 from antidetect.gui.constants import (
     FILE_PICK_HANDLER,
     KNOWN_VISITS_TEXT,
@@ -18,7 +22,6 @@ from antidetect.gui.constants import (
     UPLOAD_RESET_HANDLER,
     VISIT_FILE_LOST_ERROR,
     VISIT_FILE_SIZE_ERROR,
-    VISIT_FILE_SIZE_LIMIT,
     VISITS_HINT,
     VISITS_OPEN_TEXT,
     WRONG_VISITS_TEXT,
@@ -77,6 +80,7 @@ class VisitImport:
         on_save: Callable[[ParsedVisits], Awaitable[None]],
         on_reset: Callable[[str], None],
         on_cookies: Callable[[], Awaitable[None]],
+        generate_reason: Callable[[Exception], str],
     ):
         self.found: list[FoundHistory] = found
         self.dialog: ui.dialog = dialog
@@ -84,6 +88,7 @@ class VisitImport:
         self.on_save: Callable[[ParsedVisits], Awaitable[None]] = on_save
         self.on_reset: Callable[[str], None] = on_reset
         self.on_cookies: Callable[[], Awaitable[None]] = on_cookies
+        self.generate_reason: Callable[[Exception], str] = generate_reason
         self.parser: VisitFileParser = VisitFileParser()
         self.is_reading: bool = False
         self.box: ui.element | None = None
@@ -183,9 +188,9 @@ class VisitImport:
                 parsed=parsed,
             )
 
-        except (OSError, VisitFormatError) as error:
+        except Exception as error:
+            reason: str = self.generate_reason(error)
             if not self.box.is_deleted:
-                reason: str = Formatter.save_error(error)
                 self.on_reset(f'{title}: {reason.removesuffix(VISIT_FILES_TEXT)}')
             return
 
@@ -437,6 +442,7 @@ class VisitsDialog:
                 state=self.state,
                 starter=self.starter,
                 profile=self.profile,
+                opens_import=True,
             )
             await cookies_dialog.show()
 
@@ -474,7 +480,9 @@ class VisitsDialog:
 
         self.card.clear()
         with self.card:
-            title: ui.label = ui.label(f'Import history into {self.profile.name}')
+            title: ui.label = ui.label(
+                f'Import browsing history into {self.profile.name}',
+            )
             title.classes('dialog-title')
             self.import_view = VisitImport(
                 found=self.found,
@@ -483,6 +491,7 @@ class VisitsDialog:
                 on_save=self._save,
                 on_reset=self._show_first,
                 on_cookies=self._open_cookies,
+                generate_reason=self._generate_reason,
             )
             self.import_view.render(problem)
 

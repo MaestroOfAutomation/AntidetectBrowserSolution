@@ -480,8 +480,8 @@ STOP_RUNS_TEXT = (
 OLD_ABS_TEXT = 'Old ABS build'
 OLD_ABS_TITLE = 'Runs on ABS {old_version}, {new_version} is installed.'
 RISK_TITLE_BY_NAME: dict[StartRisk, str] = {
-    StartRisk.OWN_IP: 'Start {subject} without a proxy?',
-    StartRisk.COUNTRY: 'Start {subject} from another country?',
+    StartRisk.OWN_IP: '{verb} {subject} without a proxy?',
+    StartRisk.COUNTRY: '{verb} {subject} from another country?',
 }
 RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: (
@@ -1038,7 +1038,7 @@ function showNotice(notice) {
     message.onclick = () => {
       window.focus();
       message.close();
-      emitEvent('open_notice', notice.run_id);
+      emitEvent('open_notice', notice);
     };
   } else if (window.pywebview) {
     emitEvent('system_notice', notice);
@@ -1275,7 +1275,6 @@ FILE_DROP_HANDLER = """(event) => {
   if (files.length > 1) emit(files[0].name);
   getElement(UPLOAD_ID).$refs.qRef.addFiles(files);
 }"""
-VISIT_FILE_SIZE_LIMIT = 500_000_000
 VISIT_FILE_SIZE_ERROR = (
     'The file is over 500 MB. Unpack the archive and choose only the file with the history.'
 )
@@ -1288,11 +1287,43 @@ VISITS_HINT = (
     'read them: they know you by your cookies.'
 )
 VISITS_OPEN_TEXT = 'An open browser keeps its history file to itself. Close it for the import.'
-OLD_VISITS_TEXT = 'Left out: {count} older than 90 days. A browser deletes such by itself.'
+OLD_VISITS_TEXT = 'Left out: {count} older than 90 days. The browser keeps nothing older.'
 WRONG_VISITS_TEXT = 'Left out: {count} without a web address or a right time.'
-KNOWN_VISITS_TEXT = '{count} were there already.'
+KNOWN_VISITS_TEXT = 'Already there: {count}.'
 FILE_PICK_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.pickFiles()'
 UPLOAD_RESET_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.reset()'
+
+WARM_UP_HINT = (
+    'The browser searches, reads sites and watches videos by itself. Cookies and history stay in '
+    'the profile.'
+)
+WARM_UP_NEW_TEXT = '{profile} is new and empty. A warm-up gives it cookies and history.'
+WARM_UP_NEW_ONES_TEXT = (
+    'Created {count} profiles. They are empty, a warm-up gives them cookies and history.'
+)
+WARM_UP_OPEN_TEXT = (
+    'A warm-up opens the browser itself and closes it at the end. Close this one first.'
+)
+# Sites, Google and YouTube sent 164, 187 and 251 MB to three profiles in 10 minutes.
+WARM_UP_MB_PER_MINUTE = 20
+WARM_UP_NO_PROXY_TEXT = 'Your own: the profile has no proxy'
+WARM_UP_NEW_EXIT_TEXT = 'Known after the first check of the proxy'
+WARM_UP_EXITS_TEXT = 'Each profile has its own: {counts}'
+WARM_UP_LOGIN_TEXT = (
+    'This profile is signed in to Google. The searches and videos will be in the history of that '
+    'account.'
+)
+WARM_UP_LOGINS_TEXT = (
+    '{names}: signed in to Google. The searches and videos will be in the history of those '
+    'accounts.'
+)
+WARM_UP_WISHES_HINT = 'One per line. The profile adds them to its own.'
+WARM_UP_NUMBER_ERROR = 'Write a number from 1 to {limit}.'
+WARM_UP_LINES_ERROR = 'At most 50 lines.'
+WARM_UP_LONG_ERROR = 'At most 200 characters in a line.'
+WARM_UP_WAITS_TEXT = 'Warm-up waits for its turn'
+WARM_UP_STARTS_TEXT = 'Warm-up starts'
+WARM_UPS_STOP_TEXT = 'Warming up: {names}. Quitting stops it.'
 
 CONFIG_TEXT = (
     'Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it '

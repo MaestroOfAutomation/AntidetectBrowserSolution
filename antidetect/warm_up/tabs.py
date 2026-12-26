@@ -1,0 +1,274 @@
+import asyncio
+import contextlib
+import random
+from collections.abc import Callable
+from time import monotonic
+
+from patchright._impl._page import Page as PageImpl
+from patchright.async_api import (
+    BrowserContext,
+    Dialog,
+    Download,
+    ElementHandle,
+    Error as PlaywrightError,
+    Page,
+)
+
+from antidetect.ai.constants import ERROR_PAGE_URL
+from antidetect.warm_up.constants import FULL_PAGE_AD_MARK, START_URLS
+from antidetect.warm_up.site_windows import SiteWindows
+
+
+class Tabs:
+    """
+    Tabs of a warm-up, the ones of a person are left alone.
+    """
+
+    def __init__(self, context: BrowserContext, windows: SiteWindows):
+        self.context: BrowserContext = context
+        self.windows: SiteWindows = windows
+        self.pages: list[Page] = []
+        self.dead_pages: list[Page] = []
+        self.opened_pages: list[Page] = []
+        self.is_clicking: bool = False
+        self.opens_own_tab: bool = False
+        self.jobs: set[asyncio.Task[None]] = set()
+        self.max_tabs: int = 5
+        self.leave_timeout_s: float = 15.0
+        self.click_timeout_ms: float = 8000.0
+
+    def list_open(self) -> list[Page]:
+        """
+        Return the tabs that still work, the one in front goes last.
+        """
+        return [
+            page
+            for page in self.pages
+            if not page.is_closed() and page not in self.dead_pages
+        ]
+
+    def _start_job(self, job: asyncio.Task[None]):
+        """
+        Hold a small job until it is done, asyncio itself forgets it.
+        """
+        self.jobs.add(job)
+        job.add_done_callback(self.jobs.discard)
+
+    @staticmethod
+    async def _close_popup(page: Page):
+        """
+        Close a window that a site has opened by itself.
+        """
+        await asyncio.sleep(random.uniform(0.7, 2.0))
+        with contextlib.suppress(PlaywrightError):
+            await page.close()
+
+    @staticmethod
+    async def _answer(dialog: Dialog):
+        """
+        Close an alert() or a 'Leave site?' after the time that a person needs to read it.
+        """
+        await asyncio.sleep(random.uniform(0.8, 2.4))
+        with contextlib.suppress(PlaywrightError):
+            if dialog.type == 'beforeunload':
+                await dialog.accept()
+            else:
+                await dialog.dismiss()
+
+    @staticmethod
+    async def _refuse(download: Download):
+        """
+        Cancel a file that a page sends by itself.
+        """
+        with contextlib.suppress(PlaywrightError):
+            await download.cancel()
+
+    def _receive_crash(self, page: Page):
+        """
+        Remember a tab that shows 'Aw, Snap!', Chrome does nothing in it any more.
+        """
+        self.dead_pages.append(page)
+
+    def _receive_dialog(self, dialog: Dialog):
+        """
+        Answer a window of a page, in a browser with a window nobody else does it.
+        """
+        self._start_job(asyncio.ensure_future(self._answer(dialog)))
+
+    def _receive_download(self, download: Download):
+        """
+        Refuse a file.
+        """
+        self._start_job(asyncio.ensure_future(self._refuse(download)))
+
+    def _take(self, page: Page):
+        """
+        Add a tab to the ones of the warm-up.
+        """
+        self.pages.append(page)
+        page.on('crash', self._receive_crash)
+        page.on('dialog', self._receive_dialog)
+        page.on('download', self._receive_download)
+
+    def _is_own(self, opener: PageImpl | None) -> bool:
+        """
+        Check if a new tab comes from the warm-up and not from a person.
+        """
+        if not opener:
+            # Chrome names no opener for a tab of the middle button, as for Ctrl+T of a person.
+            return self.opens_own_tab
+
+        return any(opener is page._impl_obj for page in self.pages)
+
+    def _receive_page(self, page: Page):
+        """
+        Take a new tab of the warm-up, close it when a site opens it by itself.
+        """
+        # The event of a tab calls a plain function, and page.opener() of patchright is a coroutine.
+        opener: PageImpl | None = page._impl_obj._opener
+        if page in self.pages or not self._is_own(opener):
+            return
+
+        self._take(page)
+        if self.is_clicking:
+            self.opened_pages.append(page)
+        elif opener:
+            self._start_job(asyncio.ensure_future(self._close_popup(page)))
+
+    def attach(self):
+        """
+        Listen to new tabs of the browser.
+        """
+        self.context.on('page', self._receive_page)
+
+    def detach(self):
+        """
+        Stop to listen.
+        """
+        self.context.remove_listener('page', self._receive_page)
+        for job in self.jobs:
+            job.cancel()
+
+    async def show(self, page: Page):
+        """
+        Put a tab in front.
+        """
+        self.pages.remove(page)
+        self.pages.append(page)
+        await page.bring_to_front()
+
+    async def close(self, page: Page):
+        """
+        Close a tab and show the one that was seen before it.
+        """
+        with contextlib.suppress(PlaywrightError):
+            await page.close()
+        for other in self.list_open()[-1:]:
+            await self.show(other)
+
+    def give_up(self, page: Page):
+        """
+        Leave a tab that shows nothing to a guest, the next new tab closes it.
+        """
+        if page not in self.dead_pages:
+            self.dead_pages.append(page)
+
+    async def _close_spare(self):
+        """
+        Close the tabs that show nothing and the oldest ones over the limit.
+        """
+        # Chrome without tabs ends itself on Windows and Linux: a new tab comes before this.
+        open_pages: list[Page] = self.list_open()
+        spare_pages: list[Page] = [
+            page
+            for page in self.dead_pages
+            if not page.is_closed()
+        ]
+        for page in [*spare_pages, *open_pages[:-self.max_tabs]]:
+            with contextlib.suppress(PlaywrightError):
+                await page.close()
+
+    async def open_new(self) -> Page:
+        """
+        Open a tab, or take the empty one that a browser starts with.
+        """
+        page: Page | None = next(
+            (
+                page
+                for page in self.context.pages
+                if page.url in START_URLS and page not in self.pages
+            ),
+            None,
+        )
+        if page:
+            self._take(page)
+        else:
+            self.opens_own_tab = True
+            try:
+                page = await self.context.new_page()
+
+            finally:
+                self.opens_own_tab = False
+        await self.show(page)
+        await self._close_spare()
+
+        return page
+
+    async def _wait_for_place(
+        self,
+        page: Page,
+        is_there: Callable[[str], bool],
+    ) -> Page | None:
+        """
+        Return the tab where a link has opened, None when it leads nowhere.
+        """
+        ends_at: float = monotonic() + self.leave_timeout_s
+        while monotonic() < ends_at:
+            if page.url.endswith(FULL_PAGE_AD_MARK):
+                await self.windows.close_ad(page)
+            for tab in (page, *self.opened_pages):
+                is_failed: bool = tab.url.startswith(ERROR_PAGE_URL)
+                if not tab.is_closed() and (is_failed or is_there(tab.url)):
+                    return tab
+
+            await asyncio.sleep(0.1)
+
+        return None
+
+    async def follow(
+        self,
+        page: Page,
+        link: ElementHandle,
+        in_new_tab: bool,
+        is_there: Callable[[str], bool],
+    ) -> Page | None:
+        """
+        Click a link and return the tab where its page opens, None when it leads nowhere.
+        """
+        self.opened_pages = []
+        self.is_clicking = True
+        self.opens_own_tab = in_new_tab
+        try:
+            # Chrome on a Mac opens a menu for Ctrl and a click.
+            await link.click(
+                button='middle' if in_new_tab else 'left',
+                timeout=self.click_timeout_ms,
+            )
+            opened: Page | None = await self._wait_for_place(
+                page=page,
+                is_there=is_there,
+            )
+
+        finally:
+            self.is_clicking = False
+            self.opens_own_tab = False
+        for tab in self.opened_pages:
+            # A click on a site with ads opens one of them too.
+            if tab is not opened:
+                self._start_job(asyncio.ensure_future(self._close_popup(tab)))
+        if opened and opened is not page:
+            await asyncio.sleep(random.uniform(0.2, 1.2))
+            await self.show(opened)
+            await self._close_spare()
+
+        return opened

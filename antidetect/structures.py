@@ -779,6 +779,7 @@ class HistoryEventKind(StrEnum):
     EXIT_CHANGED = 'exit_changed'
     COOKIES_IMPORTED = 'cookies_imported'
     VISITS_IMPORTED = 'visits_imported'
+    WARMED_UP = 'warmed_up'
     RESET = 'reset'
 
 
@@ -818,13 +819,14 @@ class HistoryChange(BaseModel):
 
 class HistoryEvent(StoredModel):
     """
-    Start of a profile with what sites saw, a new exit IP of a running one, an import or a reset.
+    Start of a profile with what sites saw, a new exit IP, an import, a warm-up or a reset.
     """
     event: HistoryEventKind = Field(
         description=(
             'started: the browser opened. exit_changed: the exit IP changed while it was open. '
             'cookies_imported: cookies came from a file. visits_imported: the browsing history of '
-            'another browser came. reset: cookies, logins and tabs were deleted.'
+            'another browser came. warmed_up: a warm-up ended, by itself or before its time. '
+            'reset: cookies, logins and tabs were deleted.'
         ),
     )
     at: AwareDatetime
@@ -877,11 +879,17 @@ class HistoryEvent(StoredModel):
         description='Folders of the unpacked extensions that the browser loaded.',
         examples=[['sample-wallet']],
     )
-    cookie_count: int | None = Field(default=None, description='Imported cookies.')
+    cookie_count: int | None = Field(
+        default=None,
+        description='Imported cookies, or the new ones after a warm-up.',
+    )
     visit_count: int | None = Field(
         default=None,
         description='Imported visits of the browsing history.',
     )
+    search_count: int | None = Field(default=None, description='Searches of a warm-up.')
+    site_count: int | None = Field(default=None, description='Sites of a warm-up.')
+    video_count: int | None = Field(default=None, description='Videos of a warm-up.')
     changes: list[HistoryChange] = Field(
         default=[],
         description=(
@@ -1236,6 +1244,7 @@ class Settings(StoredModel):
     renew_takes_ip: bool = True
     stops_pages_on_new_ip: bool = False
     legacy_converted: int = 0
+    is_warm_up_known: bool = False
     ai_sources: list[AiSource] = Field(default_factory=list)
     ai_rules: str = ''
     ai_max_cost_usd: float = 0.5
@@ -1537,7 +1546,7 @@ class SavedVisits(BaseModel):
     old: int = Field(
         default=0,
         description=(
-            'Visits older than 90 days, left out: a browser deletes such at its next start.'
+            'Visits older than 90 days, left out: the browser keeps nothing older.'
         ),
         examples=[958],
     )
@@ -1673,6 +1682,7 @@ class LaunchPlan(NamedTuple):
     headless_display: HeadlessDisplay | None = None
     host_display: HostDisplay | None = None
     client_hints: ClientHints | None = None
+    muted: bool = False
 
 
 class KeyboardTable(BaseModel):

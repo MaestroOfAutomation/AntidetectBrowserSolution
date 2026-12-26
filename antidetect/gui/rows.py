@@ -20,6 +20,7 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ChildCounts, ExitNotice
+from antidetect.gui.warm_up_words import WarmUpWords
 from antidetect.launcher import BrowserSession
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import StickySessions
@@ -39,6 +40,7 @@ from antidetect.structures import (
     StickyState,
     StickyStatus,
 )
+from antidetect.warm_up.structures import WarmUpRun, WarmUpStatus
 
 
 class RowGenerator:
@@ -52,6 +54,7 @@ class RowGenerator:
         self.sticky: StickySessions = state.manager.sticky
         self.families: ProxyFamilies = state.families
         self.texts: SessionText = SessionText(state)
+        self.warm_up_words: WarmUpWords = WarmUpWords(state)
         self.formatter: Formatter = Formatter()
 
     @staticmethod
@@ -221,9 +224,13 @@ class RowGenerator:
 
     def is_problem(self, profile: Profile) -> bool:
         """
-        Check if a profile did not start, or its proxy is dead, deleted or gave it another IP.
+        Check if a profile did not start or warm up, or its proxy is dead or has another IP.
         """
         if self.state.find_problem(profile.profile_id):
+            return True
+
+        warm_up: WarmUpRun | None = self.state.find_warm_up(profile.profile_id)
+        if warm_up and warm_up.status is WarmUpStatus.FAILED:
             return True
 
         if not profile.proxy_id:
@@ -302,6 +309,10 @@ class RowGenerator:
                 'is_new_ip_offered': news.pages_stopped and not is_proxy_changed,
                 'is_renew_offered': is_silent and bool(status),
             }
+
+        warm_up: WarmUpRun | None = self.state.find_warm_up(profile_id)
+        if warm_up and warm_up.status is WarmUpStatus.FAILED:
+            return self.warm_up_words.generate_cells(warm_up)
 
         reason: str = self.formatter.start_error(
             self.state.find_problem(profile_id),
@@ -498,6 +509,11 @@ class RowGenerator:
                 run=run,
                 is_windowless=is_windowless,
             )
+        warm_up: WarmUpRun | None = self.state.find_warm_up(
+            profile.profile_id,
+        )
+        if warm_up and not row['reason']:
+            row |= self.warm_up_words.generate_cells(warm_up)
         if not row['reason']:
             row |= self._generate_update_cells(profile.profile_id)
         if is_windowless and not row['reason']:

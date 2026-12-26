@@ -13,6 +13,7 @@ from antidetect.gui.api import LocalApi
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager
 from antidetect.structures import HeadlessMode, Profile, ProfileFields, ProfileStatus
+from antidetect.warm_up.service import WarmUpService
 from tests.conftest import serve, wait_until
 from tests.test_manager import FakePage, make_session
 
@@ -83,7 +84,7 @@ def manager(tmp_path) -> ProfileManager:
 async def relay_url(manager, chrome):
     """Адрес реле на настоящем порту, сервер такой же, как у приложения."""
     app = FastAPI()
-    LocalApi(manager=manager, ai=AiService(manager)).register(app=app, token=None)
+    LocalApi(manager=manager, ai=AiService(manager), warm_up=WarmUpService(manager)).register(app=app, token=None)
     async with serve(app) as port:
         yield f'ws://127.0.0.1:{port}/cdp'
 

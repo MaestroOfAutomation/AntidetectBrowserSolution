@@ -9,14 +9,16 @@ import os
 import signal
 import stat
 import sys
+from collections import Counter
 from functools import partial
 from pathlib import Path
 
 from loguru import logger
+from pydantic import ValidationError
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
-from antidetect.browser import ChromeSetup
+from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
     APP_CONTROL_WARNING,
     APP_TITLE,
@@ -72,6 +74,16 @@ from antidetect.structures import (
     StickyStatus,
 )
 from antidetect.visit_files import VisitFileParser, VisitFormatError
+from antidetect.warm_up.service import (
+    NewExitError,
+    ProfileBusyError,
+    WarmUpService,
+)
+from antidetect.warm_up.structures import (
+    WarmUpRequest,
+    WarmUpRun,
+    WarmUpStatus,
+)
 
 
 class Cli:
@@ -207,7 +219,7 @@ class Cli:
         Add the command that takes the browsing history of another browser.
         """
         history: argparse.ArgumentParser = commands.add_parser(
-            'history',
+            'browsing-history',
             help='import the browsing history of another browser into a profile',
         )
         actions: argparse._SubParsersAction = history.add_subparsers(
@@ -226,6 +238,48 @@ class Cli:
                 'History of Chrome, Edge, Brave or Opera, places.sqlite of Firefox, or the export '
                 'of Google Takeout or Safari'
             ),
+        )
+
+    @staticmethod
+    def _add_warm_up_command(commands: argparse._SubParsersAction):
+        """
+        Add the command that lets profiles live by themselves for a time.
+        """
+        warm_up: argparse.ArgumentParser = commands.add_parser(
+            'warm-up',
+            help='let closed profiles search, read sites and watch videos by themselves',
+        )
+        warm_up.add_argument('names', nargs='+', metavar='name')
+        warm_up.add_argument(
+            '--minutes',
+            type=int,
+            default=10,
+            help='time of each profile, 1 to 120, default 10: about 200 MB of traffic',
+        )
+        warm_up.add_argument('--no-videos', action='store_true', help='without YouTube')
+        warm_up.add_argument(
+            '--search',
+            action='append',
+            default=[],
+            help='a search of your own, repeat it for several',
+        )
+        warm_up.add_argument(
+            '--site',
+            action='append',
+            default=[],
+            help='a site of your own, shop.example, repeat it for several',
+        )
+        warm_up.add_argument(
+            '--parallel',
+            type=int,
+            default=3,
+            help='profiles that warm up at once, default 3',
+        )
+        warm_up.add_argument('--headless', action='store_true', help='without a window')
+        warm_up.add_argument(
+            '--allow-new-exit',
+            action='store_true',
+            help='go on in another country than before, or without the proxy of before',
         )
 
     @staticmethod
@@ -325,6 +379,7 @@ class Cli:
         delete.add_argument('name')
         self._add_cookie_commands(commands)
         self._add_history_commands(commands)
+        self._add_warm_up_command(commands)
         proxies = commands.add_parser('proxies', help='list, add or check saved proxies')
         proxies.add_argument('action', choices=['list', 'add', 'check'], nargs='?', default='list')
         proxies.add_argument(
@@ -435,18 +490,25 @@ class Cli:
         ):
             self.write_note(OWN_DEVICE_HINT.format(browser=browser_title))
 
+    @staticmethod
+    def _end_on_sigterm():
+        """
+        Make SIGTERM cancel the running command as Ctrl+C does.
+        """
+        if sys.platform != 'win32':
+            command: asyncio.Task = asyncio.current_task()
+            # 'docker stop' sends SIGTERM and then kills Chrome, before it saves the last cookies.
+            asyncio.get_running_loop().add_signal_handler(
+                signal.SIGTERM,
+                command.cancel,
+            )
+
     async def _start_profile(self, arguments: argparse.Namespace):
         """
         Start a profile and wait until its browser closes or Ctrl+C.
         """
         profile: Profile = self.manager.store.get_profile(arguments.name)
-        if sys.platform != 'win32':
-            start_task: asyncio.Task = asyncio.current_task()
-            # 'docker stop' sends SIGTERM and then kills Chrome, before it saves the last cookies.
-            asyncio.get_running_loop().add_signal_handler(
-                signal.SIGTERM,
-                start_task.cancel,
-            )
+        self._end_on_sigterm()
         session: BrowserSession = await self.manager.start(
             profile_id=profile.profile_id,
             headless=arguments.headless,
@@ -643,12 +705,116 @@ class Cli:
         self.write(f'Saved {parser.describe_count(saved.saved)} in {profile.name}')
         for count, reason in (
             (saved.known, 'known already'),
-            (saved.old, 'older than 90 days, a browser deletes such by itself'),
+            (saved.old, 'older than 90 days, the browser keeps nothing older'),
             (saved.wrong, 'without a web address or a time'),
         ):
             if count:
                 self.write(f'  left out {count:,}: {reason}')
         if not saved.saved and not saved.known:
+            raise SystemExit(1)
+
+    def _write_warm_up_end(self, run: WarmUpRun):
+        """
+        Write how a warm-up has ended.
+        """
+        if run.status is WarmUpStatus.FAILED:
+            self.write_error(f'{run.profile_name}: {run.reason}')
+            return
+
+        title: str = 'Done' if run.status is WarmUpStatus.DONE else 'Stopped'
+        counts: str = run.counts.describe(run.new_cookie_count)
+        end_text: str = ', '.join(filter(None, (run.reason, counts)))
+        self.write(f'{run.profile_name}: {title}: {end_text}')
+
+    async def _follow_warm_ups(
+        self,
+        service: WarmUpService,
+        runs: list[WarmUpRun],
+    ):
+        """
+        Write what profiles do in their warm-ups until the last one has ended.
+        """
+        written_count_by_id: Counter[str] = Counter()
+        while runs:
+            await asyncio.sleep(0.2)
+            for run in runs:
+                for deed in run.deeds[written_count_by_id[run.run_id]:]:
+                    self.write(f'{run.profile_name}: {deed.describe()}')
+                written_count_by_id[run.run_id] = len(run.deeds)
+            busy_runs: list[WarmUpRun] = [
+                run
+                for run in runs
+                if service.is_busy(run.profile_id)
+            ]
+            for run in runs:
+                if run not in busy_runs:
+                    self._write_warm_up_end(run)
+            runs = busy_runs
+            self.flush_output()
+
+    def _generate_warm_up_request(
+        self,
+        arguments: argparse.Namespace,
+    ) -> WarmUpRequest:
+        """
+        Generate the wishes for a warm-up, or write which option is wrong.
+        """
+        try:
+            return WarmUpRequest(
+                minutes=arguments.minutes,
+                videos=not arguments.no_videos,
+                searches=arguments.search,
+                sites=arguments.site,
+                headless=arguments.headless,
+                parallel=arguments.parallel,
+                allow_new_exit=arguments.allow_new_exit,
+            )
+
+        except ValidationError as error:
+            for problem in error.errors():
+                text: str = problem['msg'].removeprefix('Value error, ')
+                self.write_error(f'{problem["loc"][0]}: {text}')
+            raise SystemExit(1) from error
+
+    async def _warm_up(self, arguments: argparse.Namespace):
+        """
+        Warm profiles up and write what they do until the last one has ended.
+        """
+        request: WarmUpRequest = self._generate_warm_up_request(arguments)
+        profiles: list[Profile] = [
+            self.manager.store.get_profile(name)
+            for name in arguments.names
+        ]
+        self._end_on_sigterm()
+        service: WarmUpService = WarmUpService(self.manager)
+        runs: list[WarmUpRun] = []
+        for profile in profiles:
+            try:
+                run: WarmUpRun = service.start(
+                    profile_id=profile.profile_id,
+                    request=request,
+                )
+
+            except BrowserUnavailableError as error:
+                self.write_error(f'{profile.name}: {error}')
+                continue
+
+            except (NewExitError, ProfileBusyError) as error:
+                self.write_error(str(error))
+                continue
+
+            runs.append(run)
+        try:
+            await self._follow_warm_ups(service=service, runs=runs)
+
+        finally:
+            await service.stop_all()
+        done_runs: list[WarmUpRun] = [
+            run
+            for run in runs
+            if run.status is WarmUpStatus.DONE
+        ]
+        if len(done_runs) < len(profiles):
             raise SystemExit(1)
 
     def _write_proxy(self, entry: ProxyEntry):
@@ -956,8 +1122,10 @@ class Cli:
             asyncio.run(self._export_cookies(arguments))
         elif arguments.command == 'cookies':
             asyncio.run(self._import_cookies(arguments))
-        elif arguments.command == 'history':
+        elif arguments.command == 'browsing-history':
             asyncio.run(self._import_history(arguments))
+        elif arguments.command == 'warm-up':
+            asyncio.run(self._warm_up(arguments))
         elif arguments.command == 'proxies':
             asyncio.run(self._run_proxies(arguments))
         elif arguments.command == 'sticky':

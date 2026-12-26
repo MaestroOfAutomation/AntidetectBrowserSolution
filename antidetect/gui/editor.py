@@ -50,6 +50,7 @@ from antidetect.gui.structures import (
     FormValues,
     ProfileForm,
 )
+from antidetect.gui.warm_up_hint import WarmUpHint
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
@@ -92,6 +93,10 @@ class ProfileEditor:
             state.manager,
         )
         self.actions: FingerprintActions = FingerprintActions(state)
+        self.warm_up_hint: WarmUpHint = WarmUpHint(
+            state=state,
+            starter=starter,
+        )
         self.check_dialog: CheckDialog = CheckDialog(
             state=state,
             open_editor=lambda _, names: self._open_problems(names),
@@ -588,6 +593,8 @@ class ProfileEditor:
         self.on_created(profile.profile_id)
         if is_started:
             await self.starter.start(profile.profile_id)
+        else:
+            self.warm_up_hint.show([profile.profile_id])
 
     async def _start(self):
         """

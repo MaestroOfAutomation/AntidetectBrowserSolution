@@ -55,13 +55,14 @@ from antidetect.gui.constants import (
     RELEASES_URL,
     SHORTCUTS_SCRIPT,
     THEME_TITLE_BY_NAME,
+    WARM_UPS_STOP_TEXT,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
-from antidetect.gui.run_news import RunNews, SystemNotice
+from antidetect.gui.run_news import RunNews, SystemNotice, WarmUpNews
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
@@ -71,6 +72,7 @@ from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import AbsBuild, AbsRelease, GuiTheme
+from antidetect.warm_up.structures import WarmUpRun
 
 
 class SideItem(ui.button):
@@ -126,6 +128,7 @@ class GuiShell:
         self.logs_page: LogsPage = LogsPage(state)
         self.item_by_page: dict[str, SideItem] = {}
         self.run_news: RunNews = RunNews(state)
+        self.warm_up_news: WarmUpNews = WarmUpNews(state)
         self.shown_asking_count: int = 0
         self.running_label: ui.label | None = None
         self.asking_label: ui.label | None = None
@@ -179,6 +182,10 @@ class GuiShell:
         import_text: str = self._generate_import_text()
         if import_text:
             sentences.append(import_text)
+        warm_ups: list[WarmUpRun] = self.state.warm_up.list_busy_runs()
+        if warm_ups:
+            names: str = Formatter.names([run.profile_name for run in warm_ups])
+            sentences.append(WARM_UPS_STOP_TEXT.format(names=names))
 
         return ' '.join(sentences)
 
@@ -221,6 +228,7 @@ class GuiShell:
         self.state.cancel_starts(self.store.profile_by_id)
         try:
             # Trap: a run whose browser closes ends as failed, and the next one of its queue starts.
+            await self.state.warm_up.stop_all()
             await self.state.ai.stop_all()
             await self.state.manager.stop_all()
 
@@ -414,6 +422,7 @@ class GuiShell:
             self.shown_asking_count = asking_count
             ui.page_title(f'({asking_count}) {BRAND_NAME}' if asking_count else BRAND_NAME)
         self.run_news.show()
+        self.warm_up_news.show()
         self.update_item.set_visibility(bool(self.state.latest_version))
         self.update_item.show_title(f'Update to {self.state.latest_version}')
 
@@ -519,7 +528,10 @@ class GuiShell:
         """
         Add the pages, one shown at a time.
         """
-        self.proxies_page = ProxiesPage(self.state)
+        self.proxies_page = ProxiesPage(
+            state=self.state,
+            open_profiles=partial(self._open_page, 'profiles'),
+        )
         with ui.element('main').classes('main'):
             self.panels = ui.tab_panels(value='profiles', animated=False, keep_alive=True)
         with self.panels:
@@ -543,8 +555,8 @@ class GuiShell:
         """
         Show the page of a message that the person has clicked, with its run if it has one.
         """
-        self._open_page('tasks')
-        run: AiRun | None = self.state.ai.run_by_id.get(event.args)
+        self._open_page(event.args['page'])
+        run: AiRun | None = self.state.ai.run_by_id.get(event.args['run_id'])
         if run:
             self.tasks_page.open_start(run)
 
@@ -803,7 +815,11 @@ class GuiServer:
 
         # 'http://127.0.0.1:8188/cpd?proxy=http://user:pass@… not found' for a wrong path.
         logging.getLogger('nicegui').addFilter(self.cut_parameters)
-        api: LocalApi = LocalApi(manager=self.manager, ai=self.state.ai)
+        api: LocalApi = LocalApi(
+            manager=self.manager,
+            ai=self.state.ai,
+            warm_up=self.state.warm_up,
+        )
         api.register(app=app, token=token)
         app.add_middleware(ChangeMarker, on_change=self.state.mark_changed)
         RunPictures(self.state.ai).register(app)
@@ -811,6 +827,7 @@ class GuiServer:
         app.on_shutdown(
             lambda: self.state.cancel_starts(self.manager.store.profile_by_id),
         )
+        app.on_shutdown(self.state.warm_up.stop_all)
         app.on_shutdown(self.state.ai.stop_all)
         app.on_shutdown(self.manager.stop_all)
         app.on_shutdown(self._close_window)

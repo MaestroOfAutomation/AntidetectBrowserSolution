@@ -1,9 +1,10 @@
-"""Окно «Import history…»: откуда берётся история, что человек видит до импорта и чем он кончается."""
+"""Окно «Import browsing history…»: откуда берётся история, что человек видит до импорта и чем он кончается."""
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from nicegui import ui
@@ -24,7 +25,14 @@ from antidetect.gui.visits import VisitsDialog
 from antidetect.gui.widgets import Toast
 from antidetect.history_finder import HistoryFinder
 from antidetect.manager import ProfileManager
-from antidetect.structures import FoundHistory, Profile, ProfileStatus
+from antidetect.structures import (
+    FoundHistory,
+    Profile,
+    ProfileCookies,
+    ProfileStatus,
+)
+from antidetect.visit_files import VisitFileParser
+from tests.cookie_browser import make_cookie
 from tests.test_manager import make_session
 from tests.visit_browser import (
     FakeHistoryBrowser,
@@ -143,14 +151,14 @@ async def test_browser_of_this_computer(manager: ProfileManager, found: list[Fou
         FoundHistory(browser='Firefox', person='default-release', path=tmp_path / 'nothing'),
     ]
     async with open_window(manager) as user:
-        await user.should_see('Import history into Shop')
+        await user.should_see('Import browsing history into Shop')
         await user.should_see(VISITS_HINT)
         choice = find_one(user, ui.select)
         assert choice.options == {0: 'Google Chrome, Ann', 1: 'Google Chrome, Work', 2: 'Firefox'}
         choice.set_value(0)
         await user.should_see('Google Chrome, Ann: 3 visits of 2 pages')
         await user.should_see('video.example 2 · shop.example 1')
-        await user.should_see('Left out: 1 older than 90 days. A browser deletes such by itself.')
+        await user.should_see('Left out: 1 older than 90 days. The browser keeps nothing older.')
         await user.should_see('Left out: 1 without a web address or a right time.')
         assert not count_visits(pages_path)
         press_button(user, 'Import 3 visits')
@@ -173,7 +181,7 @@ async def test_file_and_way_back(manager: ProfileManager, pages_path: Path):
         await user.should_see('site0.example 1 · site1.example 1 · site2.example 1 · 2 more')
         press_button(user, 'Change')
         await user.should_see('Choose a file…')
-        for text in ('5 visits saved in Shop', '5 visits were there already.'):
+        for text in ('5 visits saved in Shop', 'Already there: 5 visits.'):
             await give_file(user, content)
             await user.should_see('Import 5 visits')
             press_button(user, 'Import 5 visits')
@@ -181,7 +189,7 @@ async def test_file_and_way_back(manager: ProfileManager, pages_path: Path):
             press_button(user, 'Close')
             user.find(ui.dialog).trigger('hide')
             user.find('Open').click()
-            await user.should_see('Import history into Shop')
+            await user.should_see('Import browsing history into Shop')
     assert count_visits(pages_path) == 5
 
 
@@ -212,6 +220,16 @@ async def test_wrong_file_says_why(manager: ProfileManager, toasts: list[str]):
         await user.should_see(VISIT_FOLDER_TEXT)
         user.find(ui.dialog).trigger('drop', 'one.json')
     assert toasts == ['One file at a time: one.json is taken.']
+
+
+async def test_reading_that_breaks(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
+    """Сбой, которого приложение не знает: окно говорит о нём и снова даёт выбрать файл, а не молчит."""
+    monkeypatch.setattr(VisitFileParser, 'parse_file', Mock(side_effect=RuntimeError('broken pipe')))
+    async with open_window(manager) as user:
+        await user.should_see(ui.upload)
+        await give_file(user, b'{}')
+        await user.should_see('History.json: An error that the app does not know: broken pipe. The page Logs has its details.')
+        await user.should_see('Choose a file…')
 
 
 @pytest.mark.parametrize('is_whole', [True, False])
@@ -276,7 +294,7 @@ async def test_open_profile_is_closed_first(manager: ProfileManager, monkeypatch
         await user.should_see(VISITS_OPEN_TEXT)
         await user.should_not_see('Choose a file…')
         press_button(user, 'Stop the browser')
-        await user.should_see('Import history into Shop')
+        await user.should_see('Import browsing history into Shop')
         await user.should_see('Choose a file…')
 
 
@@ -363,9 +381,13 @@ async def test_profile_deleted_before_import(manager: ProfileManager, toasts: li
     assert toasts == ['Shop was deleted.']
 
 
-async def test_way_to_cookies(manager: ProfileManager):
-    """Сайты узнают по cookies, а не по истории: их импорт в одном нажатии отсюда."""
+@pytest.mark.parametrize('cookies', [[], [make_cookie('sid')]], ids=['no cookies', 'own cookies'])
+async def test_way_to_cookies(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch, cookies: list[dict]):
+    """Сайты узнают по cookies, а не по истории: их импорт в одном нажатии отсюда, и когда в профиле есть свои."""
+    read_cookies = ProfileCookies(cookies=cookies, bound_sites=[])
+    monkeypatch.setattr(manager, 'read_cookies', AsyncMock(return_value=read_cookies))
     async with open_window(manager) as user:
         await user.should_see(ui.upload)
         press_button(user, 'Import cookies…')
         await user.should_see('Cookies of Shop')
+        await user.should_see(ui.textarea)

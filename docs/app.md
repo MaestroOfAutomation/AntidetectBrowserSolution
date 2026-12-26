@@ -210,14 +210,15 @@ logged in. The export names the tied ones.
 
 ### Import browsing history
 
-**Import history…** in the menu of a closed profile brings in the pages that another browser remembers:
+**Import browsing history…** in the menu of a closed profile brings in the pages that another browser remembers:
 
 - Pick a browser of this computer: Google Chrome, Edge, Brave, Opera, Vivaldi, Yandex Browser, Chromium or
   Firefox. It can stay open.
 - Or drop a file on the window: `History` from the folder that `chrome://version` calls Profile Path,
-  `places.sqlite` of Firefox, or the export of Google Takeout or Safari.
+  `places.sqlite` of Firefox, or the export of Google Takeout or Safari. Close Firefox before you take its file:
+  an open one keeps the last pages in another file.
 - Before anything changes the window says how many visits of which sites there are. Visits older than 90 days are
-  left out, as a browser deletes such by itself. The same file again adds nothing.
+  left out, the browser keeps nothing older. The same file again adds nothing.
 
 `chrome://history` then lists the pages with their old dates, and the address bar suggests those that you typed,
 opened often or in the last days. Sites cannot read any of it, so a profile does not look older to them. They know
@@ -781,7 +782,7 @@ antidetect sticky shop-2 new-ip              # another exit IP of a rotating pro
 antidetect reset shop-1 shop-2               # delete cookies and logins, take new exit IPs
 antidetect cookies export shop-1 shop.txt --site shop.example   # .txt: cookies.txt, else JSON
 antidetect cookies import shop-2 shop.txt    # --replace deletes the old ones of these sites first
-antidetect history import shop-2 places.sqlite   # pages of Firefox, or the file History of Chrome
+antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or the file History of Chrome
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list
 antidetect delete shop-1

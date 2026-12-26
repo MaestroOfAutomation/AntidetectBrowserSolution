@@ -15,6 +15,7 @@ from antidetect.gui.api import LocalApi
 from antidetect.gui.api_structures import ErrorCode, RelayOptions
 from antidetect.manager import ProfileManager
 from antidetect.structures import ProfileFields
+from antidetect.warm_up.service import WarmUpService
 
 REPO_PATH = Path(__file__).parents[1]
 EXAMPLES_PATH = REPO_PATH / 'examples'
@@ -59,7 +60,7 @@ def parameters_by_call(tmp_path) -> dict[tuple[str, str], set[str]]:
     """Контракт приложения: параметры адреса по методу и пути."""
     app = FastAPI()
     manager = ProfileManager(tmp_path)
-    LocalApi(manager=manager, ai=AiService(manager)).register(app=app, token=None)
+    LocalApi(manager=manager, ai=AiService(manager), warm_up=WarmUpService(manager)).register(app=app, token=None)
     contract = TestClient(app, base_url='http://127.0.0.1:8188').get('/api/openapi.json').json()
 
     return {

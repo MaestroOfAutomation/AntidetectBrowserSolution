@@ -17,7 +17,10 @@ from antidetect.ai.structures import AiRun, AiTask
 from antidetect.browser import BrowserUnavailableError
 from antidetect.constants import BROKEN_PROXY_URL, HEADLESS_ABS_WARNING
 from antidetect.gui.api import LocalApi
-from antidetect.gui.api_constants import ERROR_FACT_BY_CODE
+from antidetect.gui.api_constants import (
+    ERROR_FACT_BY_CODE,
+    HISTORY_FORM_TEXT,
+)
 from antidetect.gui.api_structures import (
     AppInfo,
     CreateProfileRequest,
@@ -45,6 +48,8 @@ from antidetect.structures import (
     StickyStatus,
     StorageState,
 )
+from antidetect.warm_up.service import WarmUpService
+from antidetect.warm_up.structures import WarmUpPlan, WarmUpRun
 from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
 from tests.test_manager import make_session
 from tests.visit_browser import (
@@ -77,10 +82,16 @@ def ai(manager) -> AiService:
 
 
 @pytest.fixture
-def client(manager, ai) -> TestClient:
+def warm_up(manager) -> WarmUpService:
+    """Прогревы того же приложения."""
+    return WarmUpService(manager)
+
+
+@pytest.fixture
+def client(manager, ai, warm_up) -> TestClient:
     """API без токена на адресе 127.0.0.1."""
     app = FastAPI()
-    LocalApi(manager=manager, ai=ai).register(app=app, token=None)
+    LocalApi(manager=manager, ai=ai, warm_up=warm_up).register(app=app, token=None)
 
     return TestClient(app, base_url='http://127.0.0.1:8188')
 
@@ -646,12 +657,14 @@ def test_wrong_address_explained(client, method: str, path: str, status: int, co
     assert text in answer.json()['detail']
 
 
-def test_no_get_changes_anything(client, manager, ai, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+def test_no_get_changes_anything(client, manager, ai, warm_up, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """
     Картинка с адресом API на чужом сайте приходит без Origin и проходит охрану, поэтому ни один GET
     ничего не создаёт, не запускает и не пишет на диск.
     """
     client.put('/api/profiles/shop-1', json={'os': 'windows', 'proxy': '203.0.113.10:1080:bob:pw'})
+    profile_id = manager.store.get_profile('shop-1').profile_id
+    warm_up.run_by_profile[profile_id] = WarmUpRun(profile_id=profile_id, profile_name='shop-1', plan=WarmUpPlan())
     monkeypatch.setattr(manager, 'start', None)
     monkeypatch.setattr(manager, 'stop', None)
     task = AiTask(prompt='Log in')
@@ -960,7 +973,7 @@ def test_taken_name_says_what_to_do(client):
 
 def test_guide_has_address_of_app(manager, tmp_path: Path):
     """/llms.txt отдаёт гайд обычным текстом с тем адресом, по которому приложение открыли."""
-    api = LocalApi(manager=manager, ai=AiService(manager))
+    api = LocalApi(manager=manager, ai=AiService(manager), warm_up=WarmUpService(manager))
     api.guide_path = tmp_path / 'agents.md'
     api.guide_path.write_text('# Guide — start\nhttp://127.0.0.1:8188/api/info\n', encoding='utf-8')
     app = FastAPI()
@@ -1206,6 +1219,13 @@ def test_wrong_history_file_explained(client, pages_path: Path):
         assert 'places.sqlite of Firefox' in answer.json()['detail']
     answer = client.put('/api/profiles/shop-1/browsing-history?replace=true', content=b'')
     assert (answer.status_code, answer.json()['code']) == (422, 'invalid_request')
+    assert not count_visits(pages_path)
+
+
+def test_history_in_form(client, pages_path: Path):
+    """requests.put(files=...) и curl -F кладут файл в форму: ответ говорит, как послать сам файл."""
+    answer = client.put('/api/profiles/shop-1/browsing-history', files={'file': b'{"Browser History": []}'})
+    assert (answer.status_code, answer.json()) == (400, {'code': 'bad_history', 'detail': HISTORY_FORM_TEXT})
     assert not count_visits(pages_path)
 
 

@@ -1,5 +1,6 @@
 import asyncio
 import dataclasses
+from collections.abc import Callable
 from functools import partial
 
 from nicegui import ui
@@ -28,6 +29,7 @@ from antidetect.gui.slots import PROXY_BODY_SLOT, PROXY_COLUMNS
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ExitNotice, ProxyForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.warm_up_hint import WarmUpHint
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
@@ -202,15 +204,21 @@ class ProxiesPage(TablePage):
     Saved proxies with checks, their profiles and bulk actions.
     """
 
-    def __init__(self, state: GuiState):
+    def __init__(self, state: GuiState, open_profiles: Callable[[], None]):
         super().__init__(state=state, row_key='proxy_id', noun='proxy')
+        starter: ProfileStarter = ProfileStarter(state)
         self.rows: RowGenerator = RowGenerator(state)
         self.actions: ProxyActions = ProxyActions(state)
         self.child_actions: ChildActions = ChildActions(state)
         self.editor: ProfileEditor = ProfileEditor(
             state=state,
-            starter=ProfileStarter(state),
+            starter=starter,
             on_created=lambda profile_id: state.mark_changed(),
+        )
+        self.warm_up_hint: WarmUpHint = WarmUpHint(
+            state=state,
+            starter=starter,
+            open_profiles=open_profiles,
         )
         self.expanded_ids: set[str] = set()
         self.header_tools: list[ui.element] = []
@@ -598,6 +606,9 @@ class ProxiesPage(TablePage):
         self.clear_selection()
         if problem:
             Toast.error(problem)
+        if self.warm_up_hint.show(list(proxy_by_profile)):
+            return
+
         noun: str = 'profile' if len(proxy_by_profile) == 1 else 'profiles'
         Toast.show(f'Created {len(proxy_by_profile)} {noun}.')
 

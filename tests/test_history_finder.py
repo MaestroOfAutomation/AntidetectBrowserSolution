@@ -52,8 +52,15 @@ def add_file(home: Path, name: str, hours: float = 1.0) -> Path:
                 '.mozilla/firefox/x1y2z3a4.default/places.sqlite',
                 'snap/firefox/common/.mozilla/firefox/b5c6d7e8.default/places.sqlite',
                 '.config/BraveSoftware/Brave-Browser/Default/History',
+                'snap/chromium/common/chromium/Default/History',
             ],
-            [('Google Chrome', 'Profile 2'), ('Firefox', 'default'), ('Firefox', 'default'), ('Brave', 'Default')],
+            [
+                ('Google Chrome', 'Profile 2'),
+                ('Firefox', 'default'),
+                ('Firefox', 'default'),
+                ('Brave', 'Default'),
+                ('Chromium (snap)', 'Default'),
+            ],
         ),
         (
             'win32',
