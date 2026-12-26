@@ -517,6 +517,11 @@ class SocksRelay:
         """
         Open a tunnel through the upstream proxy of any scheme.
         """
+        # Windows calls a closed port closed only after 2 s. The browser of a copy ends before that,
+        # and asyncio prints 'ConnectionResetError: [WinError 10054]' for each tunnel.
+        if self.upstream == CHECK_PROXY:
+            raise RelayError('A copy of a profile has no network')
+
         target_host: str = host
         if self.resolver:
             target_host = await self.resolver.resolve(host)

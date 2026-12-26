@@ -177,6 +177,16 @@ async def test_closed_proxy_of_check_is_no_warning(upstream: Proxy, level: str):
     await relay.stop()
 
 
+async def test_copy_without_network_asks_no_proxy(monkeypatch: pytest.MonkeyPatch):
+    """Windows отвечает «порт закрыт» через 2 с: браузер копии закрывался раньше, и импорт печатал трассировку asyncio."""
+    monkeypatch.setattr(SocksRelay, '_reach_proxy', lambda relay: asyncio.sleep(30))
+    relay = SocksRelay(CHECK_PROXY)
+    _, writer, status = await asyncio.wait_for(connect_through_relay(await relay.start(), 'example.com', 443), 5)
+    assert status == SOCKS_REPLY_FAILURE
+    writer.close()
+    await relay.stop()
+
+
 async def test_relay_closes_upstream_after_refusal():
     """Прокси отказал в туннеле: ретранслятор сам закрывает соединение с ним, не оставляя его сборщику мусора."""
     closed = asyncio.Event()
