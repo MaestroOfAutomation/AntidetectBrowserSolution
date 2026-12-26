@@ -25,12 +25,14 @@ from antidetect.browser import (
     ChromeSetup,
     OpenOnComputerError,
 )
+from antidetect.browsing_history import BrowsingHistory, VisitsLockedError
 from antidetect.constants import (
     BROWSER_DIR,
     DRIVER_ERROR_PATTERN,
     EXIT_TEXT_BY_FAILURE,
     OFFLINE_ERROR_PATTERN,
     OPEN_ELSEWHERE_TEXT,
+    OPEN_PROFILE_VISITS_TEXT,
     RESTART_FIELDS,
     SESSION_LOGIN_REFUSED,
     SINGLE_EXIT_TEXT,
@@ -65,6 +67,7 @@ from antidetect.structures import (
     GeoInfo,
     HeadlessMode,
     ParsedCookies,
+    ParsedVisits,
     Profile,
     ProfileCheck,
     ProfileCookies,
@@ -73,6 +76,7 @@ from antidetect.structures import (
     ProxyCheck,
     ProxyEntry,
     SavedCookies,
+    SavedVisits,
     Settings,
     StickyLogin,
     StickyState,
@@ -84,6 +88,12 @@ from antidetect.structures import (
 class ProfileAlreadyRunningError(RuntimeError):
     """
     Profile has a browser open already.
+    """
+
+
+class ProfileOpenError(ProfileAlreadyRunningError):
+    """
+    Work that needs a closed profile, and its browser is open.
     """
 
 
@@ -155,6 +165,7 @@ class ProfileManager:
             sticky=self.sticky,
         )
         self.cookie_jar: CookieJar = CookieJar(self.store)
+        self.browsing_history: BrowsingHistory = BrowsingHistory(self.store)
         self.writer: ProfileWriter = ProfileWriter(self.store)
         self.leftovers: Leftovers = Leftovers(self.store)
         self.jobs: set[asyncio.Task[object]] = set()
@@ -1223,7 +1234,7 @@ class ProfileManager:
                 try:
                     yield None
 
-                except CookiesLockedError as error:
+                except (CookiesLockedError, VisitsLockedError) as error:
                     raise ProfileOpenElsewhereError(str(error)) from error
 
     async def read_cookies(
@@ -1291,6 +1302,50 @@ class ProfileManager:
             )
 
         return saved
+
+    async def save_visits(
+        self,
+        profile_id: str,
+        parsed: ParsedVisits,
+    ) -> SavedVisits:
+        """
+        Add the browsing history of another browser to a closed profile.
+        """
+        profile: Profile = self.store.get_profile(profile_id)
+        saved_count: int = 0
+        self.importing_ids.append(profile.profile_id)
+        try:
+            async with self._hold_browser(profile.profile_id) as session:
+                if session:
+                    raise ProfileOpenError(
+                        OPEN_PROFILE_VISITS_TEXT.format(profile=profile.name),
+                    )
+
+                if parsed.visits:
+                    saved_count = await self.browsing_history.save(
+                        profile=self.store.get_profile(profile.profile_id),
+                        visits=parsed.visits,
+                    )
+
+        finally:
+            self.importing_ids.remove(profile.profile_id)
+        logger.info(
+            'Browsing history saved',
+            profile=profile.name,
+            count=saved_count,
+        )
+        if saved_count:
+            self.history.add_visits(
+                profile_id=profile.profile_id,
+                visit_count=saved_count,
+            )
+
+        return SavedVisits(
+            saved=saved_count,
+            known=len(parsed.visits) - saved_count,
+            old=parsed.old_count,
+            wrong=parsed.wrong_count,
+        )
 
     async def reset_browser_data(
         self,

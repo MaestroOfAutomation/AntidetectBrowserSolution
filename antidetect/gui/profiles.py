@@ -52,6 +52,7 @@ from antidetect.gui.sticky_field import (
 )
 from antidetect.gui.structures import ProfileForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.visits import VisitsDialog
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
@@ -704,6 +705,12 @@ class ProfilesPage(TablePage):
                 starter=self.starter,
                 profile=self.store.get_profile(profile_id),
             ).show()
+        elif event_name == 'visits':
+            VisitsDialog(
+                state=self.state,
+                starter=self.starter,
+                profile=self.store.get_profile(profile_id),
+            ).show()
         elif event_name == 'renew_ip':
             await self._renew_ip(self.store.get_profile(profile_id))
         elif event_name == 'fingerprint':
@@ -857,6 +864,7 @@ class ProfilesPage(TablePage):
             'proxy',
             'connect',
             'cookies',
+            'visits',
             'renew_ip',
             'fingerprint',
             'reset',

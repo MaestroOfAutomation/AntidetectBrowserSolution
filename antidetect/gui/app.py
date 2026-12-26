@@ -35,7 +35,6 @@ from antidetect.gui.constants import (
     BRAND_MARK,
     BRAND_NAME,
     BROKEN_FILES_TEXT,
-    COOKIE_IMPORT_STOPS_TEXT,
     COPY_SCRIPT,
     DARK_MODE_BY_THEME,
     DARK_PAGE_COLOR,
@@ -44,6 +43,7 @@ from antidetect.gui.constants import (
     DISK_ERROR_CODES,
     DOUBLE_CLICK_SCRIPT,
     HELP_LINKS,
+    IMPORT_STOPS_TEXT,
     LIGHT_ACCENT_COLOR,
     LIGHT_BAD_COLOR,
     LIGHT_OK_COLOR,
@@ -147,7 +147,7 @@ class GuiShell:
 
     def _generate_import_text(self) -> str:
         """
-        Generate which imports of cookies a quit stops.
+        Generate which imports a quit stops.
         """
         names: list[str] = [
             profile.name
@@ -157,7 +157,7 @@ class GuiShell:
         if not names:
             return ''
 
-        return COOKIE_IMPORT_STOPS_TEXT.format(
+        return IMPORT_STOPS_TEXT.format(
             title=names[0] if len(names) == 1 else f'{len(names)} profiles',
         )
 

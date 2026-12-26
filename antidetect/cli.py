@@ -62,13 +62,16 @@ from antidetect.structures import (
     GeoInfo,
     GoogleParts,
     ParsedCookies,
+    ParsedVisits,
     Profile,
     ProfileCookies,
     ProfileFields,
     ProxyEntry,
     SavedCookies,
+    SavedVisits,
     StickyStatus,
 )
+from antidetect.visit_files import VisitFileParser, VisitFormatError
 
 
 class Cli:
@@ -199,6 +202,33 @@ class Cli:
         )
 
     @staticmethod
+    def _add_history_commands(commands: argparse._SubParsersAction):
+        """
+        Add the command that takes the browsing history of another browser.
+        """
+        history: argparse.ArgumentParser = commands.add_parser(
+            'history',
+            help='import the browsing history of another browser into a profile',
+        )
+        actions: argparse._SubParsersAction = history.add_subparsers(
+            dest='action',
+            required=True,
+        )
+        import_command: argparse.ArgumentParser = actions.add_parser(
+            'import',
+            help='add the pages of a history file to a closed profile',
+        )
+        import_command.add_argument('name')
+        import_command.add_argument(
+            'file',
+            type=Path,
+            help=(
+                'History of Chrome, Edge, Brave or Opera, places.sqlite of Firefox, or the export '
+                'of Google Takeout or Safari'
+            ),
+        )
+
+    @staticmethod
     def _parse_port(text: str) -> int:
         """
         Parse the port of the app: '8188' -> 8188.
@@ -294,6 +324,7 @@ class Cli:
         delete = commands.add_parser('delete', help='delete a profile with its browser data')
         delete.add_argument('name')
         self._add_cookie_commands(commands)
+        self._add_history_commands(commands)
         proxies = commands.add_parser('proxies', help='list, add or check saved proxies')
         proxies.add_argument('action', choices=['list', 'add', 'check'], nargs='?', default='list')
         proxies.add_argument(
@@ -596,6 +627,28 @@ class Cli:
         if parsed.storage_count:
             self.write(STORAGE_LEFT_OUT_TEXT)
         if not saved.saved:
+            raise SystemExit(1)
+
+    async def _import_history(self, arguments: argparse.Namespace):
+        """
+        Add the pages of a history file to a profile and write which ones it did not take.
+        """
+        profile: Profile = self.manager.store.get_profile(arguments.name)
+        parser: VisitFileParser = VisitFileParser()
+        parsed: ParsedVisits = parser.parse_file(arguments.file)
+        saved: SavedVisits = await self.manager.save_visits(
+            profile_id=profile.profile_id,
+            parsed=parsed,
+        )
+        self.write(f'Saved {parser.describe_count(saved.saved)} in {profile.name}')
+        for count, reason in (
+            (saved.known, 'known already'),
+            (saved.old, 'older than 90 days, a browser deletes such by itself'),
+            (saved.wrong, 'without a web address or a time'),
+        ):
+            if count:
+                self.write(f'  left out {count:,}: {reason}')
+        if not saved.saved and not saved.known:
             raise SystemExit(1)
 
     def _write_proxy(self, entry: ProxyEntry):
@@ -903,6 +956,8 @@ class Cli:
             asyncio.run(self._export_cookies(arguments))
         elif arguments.command == 'cookies':
             asyncio.run(self._import_cookies(arguments))
+        elif arguments.command == 'history':
+            asyncio.run(self._import_history(arguments))
         elif arguments.command == 'proxies':
             asyncio.run(self._run_proxies(arguments))
         elif arguments.command == 'sticky':
@@ -972,6 +1027,7 @@ class Cli:
             AbsInstallError,
             CookieFormatError,
             UnreadableCookiesError,
+            VisitFormatError,
             *LAUNCH_ERRORS,
         ) as error:
             self.write_error(str(error))

@@ -21,6 +21,7 @@ from antidetect.constants import APP_CONTROL_WARNING
 from antidetect.manager import ProfileManager
 from antidetect.structures import AbsBuild, GoogleParts
 from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
+from tests.visit_browser import make_visit, read_pages, write_chrome
 
 # Команда start, у которой браузер подменён, а после запуска или во время него приходит SIGTERM.
 START_WITH_SIGTERM = """
@@ -571,6 +572,52 @@ def test_wrong_cookie_command_explained(monkeypatch, tmp_path: Path, browser: Fa
         Cli().run(['--data', str(tmp_path), 'cookies', *argv])
     assert stop.value.code == 1
     assert text in capsys.readouterr().err
+
+
+@pytest.fixture
+def pages_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Файл истории профиля shop-1, пока пустой."""
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
+    manager = ProfileManager(tmp_path)
+    path = manager.store.determine_browser_path(manager.store.find_profile('shop-1')) / 'Default' / 'History'
+    write_chrome(path, [])
+
+    return path
+
+
+def test_history_of_other_browser(monkeypatch, tmp_path: Path, pages_path: Path):
+    """Команда пишет, сколько посещений в профиле и почему не взяты остальные, повторный импорт не ошибка."""
+    write_chrome(tmp_path / 'History', [
+        make_visit('https://shop.example/', 'Shop'),
+        make_visit('https://news.example/', 'News'),
+        make_visit('https://old.example/', days=95.0),
+        make_visit('chrome://settings/'),
+    ])
+    argv = ('history', 'import', 'shop-1', str(tmp_path / 'History'))
+    left_out = '  left out 1: older than 90 days, a browser deletes such by itself\n  left out 1: without a web address or a time\n'
+    assert run_cli(monkeypatch, tmp_path, *argv) == f'Saved 2 visits in shop-1\n{left_out}'
+    assert run_cli(monkeypatch, tmp_path, *argv) == f'Saved 0 visits in shop-1\n  left out 2: known already\n{left_out}'
+    assert list(read_pages(pages_path)) == ['https://shop.example/', 'https://news.example/']
+
+
+@pytest.mark.parametrize(('name', 'content', 'text'), [
+    ('shop-1', 'sid=1', 'error: There is no browsing history in this file. Choose the file History of Chrome'),
+    ('shop-1', None, 'History.json'),
+    ('shop-1', '{"Browser History": []}', 'Saved 0 visits in shop-1'),
+    ('shop-9', '{"Browser History": []}', 'error: No profile shop-9'),
+])
+@pytest.mark.usefixtures('pages_path')
+def test_failed_history_import_exits_1(tmp_path: Path, capsys: pytest.CaptureFixture, name: str, content: str | None, text: str):
+    """Ничего не сохранено: строка с причиной и код 1."""
+    path = tmp_path / 'History.json'
+    if content is not None:
+        path.write_text(content, encoding='utf-8')
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as stop:
+        Cli().run(['--data', str(tmp_path), 'history', 'import', name, str(path)])
+    captured = capsys.readouterr()
+    assert stop.value.code == 1
+    assert text in captured.out + captured.err
 
 
 def test_replace_deletes_old_cookies_of_site(monkeypatch, tmp_path: Path, browser: FakeBrowser):

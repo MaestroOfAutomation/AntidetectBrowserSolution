@@ -64,6 +64,7 @@ An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: th
 [give a task to an AI](#let-an-ai-do-a-task) ·
 [proxies](#add-and-check-proxies) · [what sites see](#see-what-sites-see) ·
 [what sites saw](#see-what-sites-saw) · [cookies](#move-cookies) ·
+[browsing history](#import-browsing-history) ·
 [read a page as text](#read-a-page-as-text) · [try again](#try-again-after-an-error) ·
 [token](#use-a-token-or-another-computer)
 
@@ -592,6 +593,7 @@ The newest event is the first one. Each has the same fields:
   "ip_changes": null,
   "extension_names": [],
   "cookie_count": null,
+  "visit_count": null,
   "changes": [{"code": "country", "before": "PL Warsaw"}]
 }
 ```
@@ -601,6 +603,7 @@ The newest event is the first one. Each has the same fields:
 | `started` | The browser opened. `stopped_at` is `null` while it runs, or when the app or the script quit before it. |
 | `exit_changed` | The exit IP changed while the browser was open. |
 | `cookies_imported` | `cookie_count` cookies came from a file. |
+| `visits_imported` | `visit_count` visits came from the [browsing history](#import-browsing-history) of another browser. |
 | `reset` | Cookies, logins and tabs were deleted. |
 
 `code` of a change is `country`, `own_ip`, `proxy`, `device`, `fingerprint`, `browser`, `window` or
@@ -666,6 +669,29 @@ for cookie in saved['skipped']:
   cannot read them. An import into such a profile is refused with `cookies_unreadable`.
 - A site that keeps its login in localStorage asks for it again. Playwright reads localStorage of the
   sites that are open: `browser.contexts[0].storage_state(path='shop-1.json')`.
+
+### Import browsing history
+
+`PUT` adds the pages that another browser remembers to a closed profile. The body is the file itself:
+
+```python
+with open('places.sqlite', 'rb') as file:
+    print(call('PUT', '/profiles/shop-1/browsing-history', data=file))
+    # {'saved': 4120, 'known': 0, 'old': 958, 'wrong': 3}
+```
+
+- The file is `History` of Chrome, Edge, Brave or Opera, `places.sqlite` of Firefox, or the export of
+  Google Takeout or Safari, a `.zip` or its `.json`. Close Firefox before: an open one keeps the last
+  pages in another file.
+- The same file again adds nothing: `known` counts the visits that the profile has already. Those
+  older than 90 days are `old` and left out, as a browser deletes such by itself. `wrong` ones have no web
+  address or no right time.
+- An open browser keeps its history to itself, so an open profile is refused with `profile_open`: stop it
+  first. One that has never run takes the history too. Its browser starts for 1–3 seconds in another
+  folder, without a window and a network.
+- `chrome://history` lists the pages with their old dates, and the address bar suggests those that were typed,
+  opened often or in the last days. Sites cannot read any of it, they know a visitor by the
+  [cookies](#move-cookies).
 
 ### Read a page as text
 
@@ -773,6 +799,7 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `POST /api/profiles/{reference}/check` | Open a page in a copy of the profile and tell what does not fit. |
 | `GET /api/profiles/{reference}/cookies` | Read its [cookies](#move-cookies). `?site=shop.example`, `?format=playwright`, `json` or `netscape`. |
 | `PUT /api/profiles/{reference}/cookies` | Add cookies: `{"cookies": […], "replace": false}`. |
+| `PUT /api/profiles/{reference}/browsing-history` | Add the [browsing history](#import-browsing-history) of another browser, the body is its file. |
 | `POST /api/profiles/{reference}/fingerprint/renew` | Draw another device, `abs` only. |
 | `POST /api/profiles/{reference}/reset` | Delete the browser data, take a new exit IP. `?new_fingerprint=true`, `?keep_exit=true`. |
 | `POST /api/profiles/{reference}/clone` | Copy the settings into a new profile. |
@@ -1125,6 +1152,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `bad_identity` | 400 | The device, OS, browser or identity keys do not fit together. |
 | `bad_template` | 400 | The session template needs `{session}` and knows no other names than `{user}` and `{password}`. |
 | `bad_cookies` | 400 | The text has no cookies in a known format. `detail` says what is wrong with it. |
+| `bad_history` | 400 | The file has no browsing history in a known format. `detail` says what is wrong with it. |
 | `bad_extension` | 400 | The app has no extension with this name. `detail` lists those that it has. |
 | `name_taken` | 400 | Another profile has this name. `PUT` takes it over. |
 | `proxy_taken` | 400 | Another saved proxy has this address already. |
@@ -1142,6 +1170,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `profile_not_running` | 409 | The browser is closed: add `start=true`. |
 | `profile_without_cdp` | 409 | The browser runs without CDP: stop the profile, then connect with `start=true`. |
 | `needs_restart` | 409 | The browser is open with its old proxy: stop the profile, then connect again. |
+| `profile_open` | 409 | The browser of the profile is open, and this needs it closed: stop the profile first. |
 | `open_elsewhere` | 409 | Another program has this profile open, such as the library or a second app. Close it there. |
 | `start_cancelled` | 409 | Somebody stopped or deleted the profile while it started. |
 | `task_not_ready` | 409 | The task lacks an AI, a model, a browser, a value or a line of a list. `detail` names it. |

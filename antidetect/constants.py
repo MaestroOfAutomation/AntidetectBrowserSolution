@@ -255,6 +255,102 @@ BOUND_LOGIN_FILES: tuple[str, ...] = (
     'Default/Network/Device Bound Sessions',
     'Default/Device Bound Sessions',
 )
+VISITS_FILE = 'Default/History'
+# Chrome deletes visits older than 90 days a moment after its start.
+VISIT_AGE_LIMIT_US = 90 * 24 * 60 * 60 * 1_000_000  # 90 days
+DATABASE_MARK = b'SQLite format 3\x00'
+ARCHIVE_MARK = b'PK\x03\x04'
+# The low byte of 'transition' of Chrome: 0 a link, 1 a typed address, 2 a bookmark, 3 and 4 frames,
+# 10 the word of a search engine. 0x10000000 and 0x20000000 mark the first and the last page of a
+# redirect: a click on a link is 805306368.
+LINK_VISIT = 0x30000000
+TYPED_VISIT = 0x30000001
+BOOKMARK_VISIT = 0x30000002
+VISIT_KIND_MASK = 0xFF
+CHROME_VISITS_QUERY = """
+SELECT urls.url, urls.title, visits.visit_time, visits.transition
+FROM visits JOIN urls ON urls.id = visits.url
+WHERE visits.transition & 536870912 AND visits.transition & 255 NOT IN (3, 4, 10)
+"""
+# Firefox hides the first page of a redirect. 'visit_type': 1 a link, 2 a typed address, 3 a
+# bookmark, 4 and 8 frames, 5 and 6 the last page of a redirect, 7 a download, 9 a reload.
+FIREFOX_VISITS_QUERY = """
+SELECT moz_places.url, moz_places.title, moz_historyvisits.visit_date, moz_historyvisits.visit_type
+FROM moz_historyvisits JOIN moz_places ON moz_places.id = moz_historyvisits.place_id
+WHERE moz_places.hidden = 0 AND moz_historyvisits.visit_type NOT IN (4, 7, 8, 9)
+"""
+VISIT_BY_FIREFOX_TYPE: dict[int, int] = {2: TYPED_VISIT, 3: BOOKMARK_VISIT}
+# 'https://shop.example/item?id=7': the scheme, the host with its port, the rest. Half of an emoji,
+# '\ud83d' in JSON, goes into no database.
+WEB_ADDRESS_PATTERN = r'(https?)://([^\s/?#\ud800-\udfff]+)([/?#][^\s\ud800-\udfff]*)?'
+VISIT_FILES_TEXT = (
+    'Choose the file History of Chrome, Edge, Brave or Opera, places.sqlite of Firefox, or the '
+    'export of Google Takeout or Safari.'
+)
+NO_VISITS_TEXT = f'There is no browsing history in this file. {VISIT_FILES_TEXT}'
+VISIT_FOLDER_TEXT = 'This is a folder. Choose the file with the history in it.'
+VISIT_ARCHIVE_TEXT = 'This archive does not open. Unpack it and choose the file with the history.'
+CLOSED_VISITS_TEXT = (
+    'This file cannot be read: {reason}. Close its browser and try again, or choose a copy of the '
+    'file.'
+)
+ENCRYPTED_VISITS_TEXT = (
+    'Google has no pages in this file: "Your data is encrypted and cannot be exported". Take the '
+    'file History of the browser itself.'
+)
+DAMAGED_VISITS_TEXT = (
+    'This history file is damaged, or its browser was writing it. Close the browser and try again.'
+)
+DAMAGED_OWN_VISITS_TEXT = (
+    'The history file of {profile} is damaged. Delete it and try again: {path}'
+)
+NO_VISITS_MADE_TEXT = (
+    'The browser of {profile} has made no history file. Start the profile, stop it and try again.'
+)
+OPEN_PROFILE_VISITS_TEXT = (
+    '{profile} is open, and an open browser keeps its history file to itself: close it first'
+)
+# Folders of browsers with a folder for each person inside: 'Google/Chrome/Profile 1/History'.
+CHROMIUM_FOLDERS_BY_PLATFORM: dict[str, dict[str, str]] = {
+    'darwin': {
+        'Google Chrome': '~/Library/Application Support/Google/Chrome',
+        'Microsoft Edge': '~/Library/Application Support/Microsoft Edge',
+        'Brave': '~/Library/Application Support/BraveSoftware/Brave-Browser',
+        'Opera': '~/Library/Application Support/com.operasoftware.Opera',
+        'Vivaldi': '~/Library/Application Support/Vivaldi',
+        'Yandex Browser': '~/Library/Application Support/Yandex/YandexBrowser',
+        'Chromium': '~/Library/Application Support/Chromium',
+    },
+    'linux': {
+        'Google Chrome': '~/.config/google-chrome',
+        'Microsoft Edge': '~/.config/microsoft-edge',
+        'Brave': '~/.config/BraveSoftware/Brave-Browser',
+        'Opera': '~/.config/opera',
+        'Vivaldi': '~/.config/vivaldi',
+        'Yandex Browser': '~/.config/yandex-browser',
+        'Chromium': '~/.config/chromium',
+    },
+    'win32': {
+        'Google Chrome': '${LOCALAPPDATA}/Google/Chrome/User Data',
+        'Microsoft Edge': '${LOCALAPPDATA}/Microsoft/Edge/User Data',
+        'Brave': '${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data',
+        'Opera': '${APPDATA}/Opera Software/Opera Stable',
+        'Vivaldi': '${LOCALAPPDATA}/Vivaldi/User Data',
+        'Yandex Browser': '${LOCALAPPDATA}/Yandex/YandexBrowser/User Data',
+        'Chromium': '${LOCALAPPDATA}/Chromium/User Data',
+    },
+}
+PROFILES_OF_NOBODY: frozenset[str] = frozenset({'Guest Profile', 'System Profile'})
+# Ubuntu gives Firefox as a snap with a home of its own, '~/snap/firefox/common'.
+FIREFOX_FOLDERS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
+    'darwin': ('~/Library/Application Support/Firefox/Profiles',),
+    'linux': (
+        '~/.mozilla/firefox',
+        '~/.config/mozilla/firefox',
+        '~/snap/firefox/common/.mozilla/firefox',
+    ),
+    'win32': ('${APPDATA}/Mozilla/Firefox/Profiles',),
+}
 # Chrome 159 deletes a file of version 22 (March 2024) or older with every cookie in it.
 COOKIE_DOMAINS_QUERY = """
 SELECT host_key FROM cookies

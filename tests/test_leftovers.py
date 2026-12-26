@@ -1,3 +1,4 @@
+import asyncio
 import os
 import tempfile
 import threading
@@ -7,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from antidetect.launcher import Launcher
+from antidetect.leftovers import finish
 from antidetect.library import LibraryLaunch
 from antidetect.manager import ProfileManager
 from antidetect.structures import Profile
@@ -112,3 +114,39 @@ async def test_fresh_cookies_copy_of_profile_goes(manager: ProfileManager, monke
     else:
         await manager.reset_browser_data(profile.profile_id)
     assert not copy_path.exists()
+
+
+async def test_finish_gives_outcome():
+    """Работа, которую нельзя бросить, отдаёт свой итог, а её ошибка доходит как есть."""
+    async def count() -> int:
+        return 5
+
+    async def fail():
+        raise OSError('No space left on device')
+
+    assert await finish(count()) == 5
+    with pytest.raises(OSError, match='No space left'):
+        await finish(fail())
+
+
+async def test_finish_outlives_cancel():
+    """Отменили дважды: работа всё равно дошла до конца, и отмена видна тому, кто ждал."""
+    is_begun = asyncio.Event()
+    gate = asyncio.Event()
+    steps: list[str] = []
+
+    async def write():
+        is_begun.set()
+        await gate.wait()
+        steps.append('written')
+
+    waiting = asyncio.create_task(finish(write()))
+    await is_begun.wait()
+    for _ in range(2):
+        waiting.cancel()
+        await asyncio.sleep(0)
+    assert not waiting.done()
+    gate.set()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+    assert steps == ['written']

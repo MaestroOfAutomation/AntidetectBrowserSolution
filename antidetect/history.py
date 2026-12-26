@@ -280,6 +280,7 @@ class ProfileHistory:
         """
         if event.changes or event.event in {
             HistoryEventKind.COOKIES_IMPORTED,
+            HistoryEventKind.VISITS_IMPORTED,
             HistoryEventKind.RESET,
         }:
             return 2
@@ -449,6 +450,20 @@ class ProfileHistory:
             event=HistoryEventKind.COOKIES_IMPORTED,
             at=utc_now(),
             cookie_count=cookie_count,
+        )
+        self._change(
+            profile_id=profile_id,
+            change=partial(self._append, event),
+        )
+
+    def add_visits(self, profile_id: str, visit_count: int):
+        """
+        Add an import of browsing history.
+        """
+        event: HistoryEvent = HistoryEvent(
+            event=HistoryEventKind.VISITS_IMPORTED,
+            at=utc_now(),
+            visit_count=visit_count,
         )
         self._change(
             profile_id=profile_id,

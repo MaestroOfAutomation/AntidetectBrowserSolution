@@ -15,12 +15,15 @@ from antidetect.structures import (
     Extension,
     HistoryEvent,
     ParsedCookies,
+    ParsedVisits,
     Profile,
     ProfileCookies,
     ProfileFields,
     SavedCookies,
+    SavedVisits,
     StorageState,
 )
+from antidetect.visit_files import VisitFileParser
 
 
 class Profiles:
@@ -154,6 +157,16 @@ class Profiles:
                 parsed=parsed,
                 replace=replace,
             ),
+        )
+
+    def import_history(self, reference: str, path: str | Path) -> SavedVisits:
+        """
+        Add the browsing history of another browser from its file to a closed profile.
+        """
+        parsed: ParsedVisits = VisitFileParser().parse_file(Path(path))
+
+        return self._run(
+            self.manager.save_visits(profile_id=reference, parsed=parsed),
         )
 
     def list_extensions(self) -> list[Extension]:

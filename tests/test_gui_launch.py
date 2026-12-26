@@ -522,15 +522,15 @@ async def test_quit_counts_every_open_browser(state: GuiState):
 
 
 async def test_quit_names_running_import(state: GuiState):
-    """Выход обрывает импорт cookies: вопрос называет профиль, а когда их несколько, говорит сколько."""
+    """Выход обрывает импорт cookies или истории: вопрос называет профиль, а когда их несколько, говорит сколько."""
     shell = GuiShell(state=state, api_port=8188, api_token=None)
     profiles = [add_profile(state, name=f'Wallet {index}') for index in range(1, 3)]
     state.manager.importing_ids = [profiles[0].profile_id]
-    assert shell._generate_running_text() == 'Cookies are being imported into Wallet 1. Quitting stops it.'
+    assert shell._generate_running_text() == 'An import into Wallet 1 is not finished. Quitting stops it.'
     open_browser(state, profiles[1])
     state.manager.importing_ids.append(profiles[1].profile_id)
     assert shell._generate_running_text() == (
-        '1 open browser will close. Cookies are being imported into 2 profiles. Quitting stops it.'
+        '1 open browser will close. An import into 2 profiles is not finished. Quitting stops it.'
     )
 
 

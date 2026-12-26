@@ -279,11 +279,12 @@ def test_imported_cookies_are_no_start(store: Store, file_names: list[str], has_
         (['Local State'], False),
         (['Local State', 'Default/Cookies'], True),
         (['Local State', 'Default/Network/Cookies'], True),
+        (['Default/History'], True),
         (['Last Version'], True),
     ],
 )
-def test_imported_cookies_can_be_deleted(store: Store, file_names: list[str], has_data: bool):
-    """Сброс данных доступен и до первого запуска, если в профиль уже вставили cookies: ошибочный импорт можно убрать."""
+def test_import_can_be_deleted(store: Store, file_names: list[str], has_data: bool):
+    """Сброс данных доступен и до первого запуска, если в профиль уже вставили cookies или историю: ошибочный импорт можно убрать."""
     profile = store.save_profile(Profile(name='Shop'))
     for file_name in file_names:
         file_path = store.determine_browser_path(profile) / file_name

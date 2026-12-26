@@ -19,6 +19,7 @@ from antidetect.gui.widgets import Buttons
 from antidetect.history import ProfileHistory
 from antidetect.store import Store
 from antidetect.structures import HistoryEvent, HistoryEventKind, Profile
+from antidetect.visit_files import VisitFileParser
 
 
 class HistoryDialog:
@@ -134,6 +135,11 @@ class HistoryDialog:
         if event.event is HistoryEventKind.COOKIES_IMPORTED:
             noun: str = 'cookie' if event.cookie_count == 1 else 'cookies'
             row['text'] = f'{event.cookie_count} {noun} imported'
+            return row
+
+        if event.event is HistoryEventKind.VISITS_IMPORTED:
+            count: str = VisitFileParser.describe_count(event.visit_count)
+            row['text'] = f'{count} of another browser imported'
             return row
 
         row |= self._generate_exit_cells(event)

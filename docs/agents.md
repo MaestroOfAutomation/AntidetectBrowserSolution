@@ -132,6 +132,7 @@ curl -X PUT 127.0.0.1:8188/api/profiles/shop-1 -H 'content-type: application/jso
 | See why a site asks to log in again | `GET /api/profiles/shop-1/history`, `changes` of the first event |
 | Copy it with its tags, without cookies | `POST /api/profiles/shop-1/clone` with `{"name": "shop-2"}` |
 | Give its logins to another profile | `GET /api/profiles/shop-1/cookies`, the answer is the body of `PUT /api/profiles/shop-2/cookies` |
+| Give it the browsing history of another browser, sites cannot read it | `PUT /api/profiles/shop-1/browsing-history`, the body is the file `History` of Chrome or `places.sqlite` of Firefox. Stop the profile first |
 | Load an extension in it | `PATCH /api/profiles/shop-1` with `{"extension_names": ["sample-wallet"]}`, names from `GET /api/extensions` |
 | New visitor: no cookies, other IP and device | `POST /api/profiles/shop-1/reset?new_fingerprint=true` |
 | Other device, same cookies | `POST /api/profiles/shop-1/fingerprint/renew` |

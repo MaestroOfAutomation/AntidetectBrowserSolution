@@ -462,6 +462,9 @@ PROFILE_ACTIONS_SLOT = """
           <q-item clickable @click="() => $parent.$emit('cookies', props.row)">
             <q-item-section>Cookies…</q-item-section>
           </q-item>
+          <q-item clickable @click="() => $parent.$emit('visits', props.row)">
+            <q-item-section>Import history…</q-item-section>
+          </q-item>
           <q-item v-if="props.row.cdp_path" clickable :data-copy="props.row.cdp_path"
                   data-copy-origin="ws" data-copy-note="Copied the CDP address">
             <q-item-section>Copy CDP address</q-item-section>

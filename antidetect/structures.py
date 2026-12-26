@@ -778,6 +778,7 @@ class HistoryEventKind(StrEnum):
     STARTED = 'started'
     EXIT_CHANGED = 'exit_changed'
     COOKIES_IMPORTED = 'cookies_imported'
+    VISITS_IMPORTED = 'visits_imported'
     RESET = 'reset'
 
 
@@ -817,14 +818,13 @@ class HistoryChange(BaseModel):
 
 class HistoryEvent(StoredModel):
     """
-    Start of a profile with what sites saw, a new exit IP of a running one, an import of cookies or
-    a reset.
+    Start of a profile with what sites saw, a new exit IP of a running one, an import or a reset.
     """
     event: HistoryEventKind = Field(
         description=(
             'started: the browser opened. exit_changed: the exit IP changed while it was open. '
-            'cookies_imported: cookies came from a file. reset: cookies, logins and tabs were '
-            'deleted.'
+            'cookies_imported: cookies came from a file. visits_imported: the browsing history of '
+            'another browser came. reset: cookies, logins and tabs were deleted.'
         ),
     )
     at: AwareDatetime
@@ -878,6 +878,10 @@ class HistoryEvent(StoredModel):
         examples=[['sample-wallet']],
     )
     cookie_count: int | None = Field(default=None, description='Imported cookies.')
+    visit_count: int | None = Field(
+        default=None,
+        description='Imported visits of the browsing history.',
+    )
     changes: list[HistoryChange] = Field(
         default=[],
         description=(
@@ -1496,6 +1500,61 @@ class ProfileCookies(NamedTuple):
     cookies: list[SiteCookie]
     bound_sites: list[str]
     unreadable_count: int = 0
+
+
+class SiteVisit(NamedTuple):
+    """
+    Visit of a page that a browser remembers, `transition` as Chrome writes it.
+    """
+    url: str
+    title: str
+    time_us: int
+    transition: int
+
+
+class ParsedVisits(NamedTuple):
+    """
+    Visits of a history file with the count of those that no browser keeps.
+    """
+    visits: list[SiteVisit]
+    old_count: int = 0
+    wrong_count: int = 0
+
+
+class SavedVisits(BaseModel):
+    """
+    Result of an import of browsing history.
+    """
+    saved: int = Field(
+        description='How many visits the history of the profile has got.',
+        examples=[4120],
+    )
+    known: int = Field(
+        default=0,
+        description='Visits that it had already.',
+        examples=[0],
+    )
+    old: int = Field(
+        default=0,
+        description=(
+            'Visits older than 90 days, left out: a browser deletes such at its next start.'
+        ),
+        examples=[958],
+    )
+    wrong: int = Field(
+        default=0,
+        description='Entries without a web address or a right time, left out.',
+        examples=[3],
+    )
+
+
+class FoundHistory(NamedTuple):
+    """
+    History file of a browser on this computer.
+    """
+    browser: str
+    person: str
+    path: Path
 
 
 class PastedProxy(NamedTuple):

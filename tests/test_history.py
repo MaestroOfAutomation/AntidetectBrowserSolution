@@ -250,14 +250,16 @@ def test_start_without_saved_exit(history: ProfileHistory):
     assert history.list_events('shop')[0].geo == BERLIN
 
 
-def test_imported_cookies_leave_event(history: ProfileHistory):
-    """Импорт cookies: число без имён сайтов, следующий запуск сравнивают с тем, что было до него."""
+def test_imports_leave_events(history: ProfileHistory):
+    """Импорт cookies и истории: число без имён сайтов, следующий запуск сравнивают с тем, что было до них."""
     start(history)
     history.add_cookies(profile_id='shop', cookie_count=211)
+    history.add_visits(profile_id='shop', visit_count=4120)
     start(history, geo=WARSAW)
-    imported = history.list_events('shop')[1]
-    assert (imported.event.value, imported.cookie_count) == ('cookies_imported', 211)
-    assert list_codes(history) == [[], [], ['country']]
+    visits, cookies = history.list_events('shop')[1:3]
+    assert (cookies.event.value, cookies.cookie_count) == ('cookies_imported', 211)
+    assert (visits.event.value, visits.visit_count) == ('visits_imported', 4120)
+    assert list_codes(history) == [[], [], [], ['country']]
 
 
 def test_dead_proxy_keeps_known_exit(history: ProfileHistory):
@@ -323,10 +325,11 @@ def test_old_events_go_but_last_start(history: ProfileHistory, history_path: Pat
 
 def test_limit_spares_changes(history: ProfileHistory):
     """Сверх предела первыми уходят другие IP той же страны, за ними запуски без перемен."""
-    history.max_count = 5
+    history.max_count = 6
     start(history)
     start(history, geo=WARSAW)
     history.add_cookies(profile_id='shop', cookie_count=3)
+    history.add_visits(profile_id='shop', visit_count=8)
     for _ in range(3):
         history.add_exit(profile_id='shop', geo=WARSAW.model_copy(update={'ip': '198.51.100.8'}))
         history.add_exit(profile_id='shop', geo=WARSAW)
@@ -334,14 +337,16 @@ def test_limit_spares_changes(history: ProfileHistory):
         'started',
         'started',
         'cookies_imported',
+        'visits_imported',
         'exit_changed',
         'exit_changed',
     ]
-    for _ in range(5):
+    for _ in range(6):
         start(history, geo=WARSAW)
     events = list_oldest_first(history)
-    assert [event.cookie_count for event in events] == [None, 3, None, None, None]
-    assert list_codes(history) == [['country'], [], [], [], []]
+    assert [event.cookie_count for event in events] == [None, 3, None, None, None, None]
+    assert [event.visit_count for event in events] == [None, None, 8, None, None, None]
+    assert list_codes(history) == [['country'], [], [], [], [], []]
 
 
 def test_limit_after_clock_is_set_back(history: ProfileHistory):

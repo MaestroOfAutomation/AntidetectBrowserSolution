@@ -193,6 +193,9 @@ for path in Path('old-browser').glob('*.json'):
     saved = profiles.save_cookies(path.stem, path)
     print(path.stem, saved.saved, [(cookie.name, cookie.reason) for cookie in saved.skipped])
 
+# Add the pages that another browser remembers. The profile has to be closed.
+print(profiles.import_history('shop-1', 'places.sqlite').saved)
+
 # Load an extension in one profile only: a folder, a .zip or a .crx.
 wallet = profiles.add_extension('wallet.crx')
 profiles.save('shop-1', extension_names=[wallet.name])
@@ -209,6 +212,9 @@ profiles.delete('shop-2')
 - `read_cookies` and `save_cookies` know JSON of browser extensions, `storage_state` and `cookies.txt`.
   `replace=True` deletes the old cookies of the same sites first. More in
   [docs/api.md](api.md#move-cookies).
+- `import_history` takes `History` of Chrome, Edge, Brave or Opera, `places.sqlite` of Firefox, and the
+  export of Google Takeout or Safari. `chrome://history` lists the pages and the address bar suggests them,
+  sites cannot read them. More in [docs/api.md](api.md#import-browsing-history).
 - `add_extension` changes nothing when the app has the same files, a script can call it at each start. It
   puts a new version in place of the old one: the id and the data in the profiles stay, but the profiles
   that load it have to be closed. An extension without a `key` in its manifest is a version of the one

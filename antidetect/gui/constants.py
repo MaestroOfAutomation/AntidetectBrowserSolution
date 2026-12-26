@@ -1235,9 +1235,7 @@ COOKIE_FORMAT_HINT_BY_NAME: dict[CookieFormat, str] = {
     ),
 }
 PROFILE_COUNT_ERROR = 'Write a number from 1 to 500.'
-COOKIE_IMPORT_STOPS_TEXT = (
-    'Cookies are being imported into {title}. Quitting stops it.'
-)
+IMPORT_STOPS_TEXT = 'An import into {title} is not finished. Quitting stops it.'
 COOKIE_SITE_ERROR = 'The profile has no cookies of this site.'
 COOKIE_FILE_SIZE_LIMIT = 50_000_000
 COOKIE_FILE_SIZE_ERROR = 'The file is over 50 MB. Export only the sites that you need.'
@@ -1277,7 +1275,24 @@ FILE_DROP_HANDLER = """(event) => {
   if (files.length > 1) emit(files[0].name);
   getElement(UPLOAD_ID).$refs.qRef.addFiles(files);
 }"""
+VISIT_FILE_SIZE_LIMIT = 500_000_000
+VISIT_FILE_SIZE_ERROR = (
+    'The file is over 500 MB. Unpack the archive and choose only the file with the history.'
+)
+VISIT_FILE_LOST_ERROR = (
+    'The file did not arrive. Close the browser that it belongs to, check the free space of the '
+    'disk and try again.'
+)
+VISITS_HINT = (
+    'The pages come up in the address bar and on the history page of the browser. Sites cannot '
+    'read them: they know you by your cookies.'
+)
+VISITS_OPEN_TEXT = 'An open browser keeps its history file to itself. Close it for the import.'
+OLD_VISITS_TEXT = 'Left out: {count} older than 90 days. A browser deletes such by itself.'
+WRONG_VISITS_TEXT = 'Left out: {count} without a web address or a right time.'
+KNOWN_VISITS_TEXT = '{count} were there already.'
 FILE_PICK_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.pickFiles()'
+UPLOAD_RESET_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.reset()'
 
 CONFIG_TEXT = (
     'Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it '

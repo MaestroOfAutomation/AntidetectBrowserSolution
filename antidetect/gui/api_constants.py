@@ -1,8 +1,14 @@
 from patchright.async_api import Error as PlaywrightError
+from pydantic import JsonValue
 
 from antidetect.ai.service import AiUnavailableError
 from antidetect.browser import BrowserUnavailableError, FingerprintConfigError
-from antidetect.constants import TOKEN_COOKIE, TOKEN_ENV
+from antidetect.constants import (
+    NO_VISITS_TEXT,
+    OPEN_PROFILE_VISITS_TEXT,
+    TOKEN_COOKIE,
+    TOKEN_ENV,
+)
 from antidetect.cookie_files import CookieFormatError
 from antidetect.cookie_jar import UnreadableCookiesError
 from antidetect.display import VirtualDisplayError
@@ -12,6 +18,7 @@ from antidetect.gui.api_structures import ErrorCode, ErrorFact
 from antidetect.gui.constants import REPOSITORY_URL
 from antidetect.manager import (
     ProfileAlreadyRunningError,
+    ProfileOpenError,
     ProfileStartCancelledError,
 )
 from antidetect.profile_writer import IdentityConflictError
@@ -26,6 +33,7 @@ from antidetect.store import (
     ProxyPortsTakenError,
 )
 from antidetect.structures import CookieFormat, ExitFailure
+from antidetect.visit_files import VisitFormatError
 
 TOKEN_REQUIRED_TEXT = (
     'Token required: send the X-Token header or open this address with ?token=<token> once.'
@@ -55,11 +63,13 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (FingerprintConfigError, ErrorCode.BAD_IDENTITY),
     (StickyTemplateError, ErrorCode.BAD_TEMPLATE),
     (CookieFormatError, ErrorCode.BAD_COOKIES),
+    (VisitFormatError, ErrorCode.BAD_HISTORY),
     (UnreadableCookiesError, ErrorCode.COOKIES_UNREADABLE),
     (ExtensionNotFoundError, ErrorCode.BAD_EXTENSION),
     (AiUnavailableError, ErrorCode.TASK_NOT_READY),
     (StickySessionError, ErrorCode.NO_OTHER_EXIT),
     (ProfileStartCancelledError, ErrorCode.START_CANCELLED),
+    (ProfileOpenError, ErrorCode.PROFILE_OPEN),
     (ProfileAlreadyRunningError, ErrorCode.OPEN_ELSEWHERE),
     (BrowserUnavailableError, ErrorCode.BROWSER_MISSING),
     (GeoLookupError, ErrorCode.PROXY_FAILED),
@@ -105,6 +115,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
             'This is a Cookie header: it does not say which site a cookie belongs to. Export '
             'JSON or cookies.txt.'
         ),
+    ),
+    ErrorCode.BAD_HISTORY: ErrorFact(
+        status_code=400,
+        meaning='The file has no browsing history in a known format.',
+        example=NO_VISITS_TEXT,
     ),
     ErrorCode.BAD_EXTENSION: ErrorFact(
         status_code=400,
@@ -202,6 +217,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
             'IP. Only /cdp/{reference}?start=true answers this.'
         ),
         example='shop-1 is open with its old proxy: POST /api/profiles/shop-1/stop first',
+    ),
+    ErrorCode.PROFILE_OPEN: ErrorFact(
+        status_code=409,
+        meaning='The browser of the profile is open, and this needs it closed.',
+        example=OPEN_PROFILE_VISITS_TEXT.format(profile='shop-1'),
     ),
     ErrorCode.OPEN_ELSEWHERE: ErrorFact(
         status_code=409,
@@ -316,6 +336,17 @@ MEDIA_TYPE_BY_COOKIE_FORMAT: dict[CookieFormat, str] = {
     CookieFormat.JSON: 'application/json',
     CookieFormat.NETSCAPE: 'text/plain; charset=utf-8',
 }
+HISTORY_FILE_BODY: dict[str, JsonValue] = {
+    'requestBody': {
+        'required': True,
+        'description': 'The history file as it is.',
+        'content': {
+            'application/octet-stream': {
+                'schema': {'type': 'string', 'format': 'binary'},
+            },
+        },
+    },
+}
 FONT_TABLE_KEYS: frozenset[str] = frozenset({'font_aliases', 'fonts'})
 API_METHODS: tuple[str, ...] = (
     'GET',
@@ -348,6 +379,15 @@ COOKIE_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.PROFILE_NOT_FOUND,
     ErrorCode.OPEN_ELSEWHERE,
     ErrorCode.COOKIES_UNREADABLE,
+    ErrorCode.BROWSER_MISSING,
+    ErrorCode.LAUNCH_FAILED,
+    ErrorCode.DISK_ERROR,
+)
+HISTORY_ERROR_CODES: tuple[ErrorCode, ...] = (
+    ErrorCode.BAD_HISTORY,
+    ErrorCode.PROFILE_NOT_FOUND,
+    ErrorCode.PROFILE_OPEN,
+    ErrorCode.OPEN_ELSEWHERE,
     ErrorCode.BROWSER_MISSING,
     ErrorCode.LAUNCH_FAILED,
     ErrorCode.DISK_ERROR,

@@ -10,6 +10,7 @@ from antidetect.store import ProfileNotFoundError
 from antidetect.structures import FingerprintPlatform, Profile
 from tests.conftest import add_browser_data
 from tests.cookie_browser import SECRET, fake_launches, make_cookie
+from tests.visit_browser import make_visit, read_pages, write_chrome
 
 PROXY = 'socks5://user:pass@203.0.113.10:1080'
 
@@ -128,6 +129,19 @@ def test_cookies_from_any_source(profiles, tmp_path, monkeypatch: pytest.MonkeyP
         profiles.save(f'shop-{number}')
         assert profiles.save_cookies(f'shop-{number}', source).saved == 1
         assert profiles.read_cookies(f'shop-{number}')['cookies'] == [cookie]
+
+
+@pytest.mark.parametrize('is_text', [False, True])
+async def test_history_file_from_script(profiles, tmp_path: Path, is_text: bool):
+    """Файл другого браузера путём и строкой, в том числе там, где уже крутится цикл событий."""
+    profile = profiles.save('shop-1')
+    path = profiles.store.determine_browser_path(profile) / 'Default' / 'History'
+    write_chrome(path, [])
+    write_chrome(tmp_path / 'History', [make_visit('https://shop.example/', 'Shop'), make_visit('https://old.example/', days=95.0)])
+    file_path = tmp_path / 'History'
+    saved = profiles.import_history('shop-1', str(file_path) if is_text else file_path)
+    assert (saved.saved, saved.old) == (1, 1)
+    assert list(read_pages(path)) == ['https://shop.example/']
 
 
 def test_cookies_move_with_nothing_in_them(profiles, monkeypatch: pytest.MonkeyPatch):

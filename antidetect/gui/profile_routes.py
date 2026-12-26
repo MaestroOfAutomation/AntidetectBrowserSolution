@@ -9,6 +9,8 @@ from antidetect.gui.api_constants import (
     COMMON_ERROR_CODES,
     COOKIE_ERROR_CODES,
     FONT_TABLE_KEYS,
+    HISTORY_ERROR_CODES,
+    HISTORY_FILE_BODY,
     MEDIA_TYPE_BY_COOKIE_FORMAT,
     NO_STORE_HEADERS,
     START_DESCRIPTION,
@@ -46,17 +48,20 @@ from antidetect.structures import (
     HistoryEvent,
     LaunchPlan,
     ParsedCookies,
+    ParsedVisits,
     Profile,
     ProfileCheck,
     ProfileCookies,
     ProfileStatus,
     ProxyEntry,
     SavedCookies,
+    SavedVisits,
     StickyStatus,
     StickyUpdate,
     StorageState,
     WindowSize,
 )
+from antidetect.visit_files import VisitFileParser
 
 
 class ProfileRoutes:
@@ -566,6 +571,24 @@ class ProfileRoutes:
             replace=body.replace,
         )
 
+    async def import_history(
+        self,
+        reference: ProfileReference,
+        request: Request,
+    ) -> SavedVisits:
+        """
+        Add the browsing history of another browser to a closed profile.
+        """
+        profile: Profile = self.store.get_profile(reference)
+        parsed: ParsedVisits = await VisitFileParser().parse_chunks(
+            request.stream(),
+        )
+
+        return await self.manager.save_visits(
+            profile_id=profile.profile_id,
+            parsed=parsed,
+        )
+
     def _add_profile_routes(self, router: APIRouter):
         """
         Add the routes that read and write profiles.
@@ -817,7 +840,7 @@ class ProfileRoutes:
 
     def _add_cookie_routes(self, router: APIRouter):
         """
-        Add the routes that move cookies between a profile and other browsers.
+        Add the routes that move cookies and history between a profile and other browsers.
         """
         responses = ErrorTranslator.generate_responses
         router.add_api_route(
@@ -852,6 +875,24 @@ class ProfileRoutes:
             response_description='How many cookies the profile has got.',
             operation_id='saveCookies',
             responses=responses(ErrorCode.BAD_COOKIES, *COOKIE_ERROR_CODES),
+        )
+        router.add_api_route(
+            '/{reference}/browsing-history',
+            self.import_history,
+            methods=['PUT'],
+            summary='Import browsing history into a profile',
+            description=(
+                'Add the pages of another browser to a closed profile, also to one that has never '
+                'run. The body is the file itself: `History` of Chrome, Edge, Brave or Opera, '
+                '`places.sqlite` of Firefox, or the export of Google Takeout or Safari. The same '
+                'visits are not added twice, and those older than 90 days are left out: a browser '
+                'deletes such by itself. Sites cannot read the history, only the address bar and '
+                'the history page use it. Logins move with the cookies.'
+            ),
+            response_description='How many visits the profile has got.',
+            operation_id='importHistory',
+            openapi_extra=HISTORY_FILE_BODY,
+            responses=responses(*HISTORY_ERROR_CODES),
         )
 
     def _add_sticky_routes(self, router: APIRouter):

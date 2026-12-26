@@ -21,7 +21,6 @@ from antidetect.browser import ChromeProcess
 from antidetect.constants import (
     BOUND_LOGIN_FILES,
     BROWSER_SHORT_TITLE_BY_KIND,
-    CHECK_PROXY,
     CHROME_EPOCH_OFFSET_US,
     COOKIE_ACCESS_QUERY,
     COOKIE_COUNT_QUERY,
@@ -38,9 +37,9 @@ from antidetect.constants import (
     UNREADABLE_COOKIES_TEXT,
     UNREADABLE_IMPORT_TEXT,
 )
-from antidetect.launcher import BrowserSession, Launcher
+from antidetect.copy_browser import CopyBrowser
+from antidetect.launcher import BrowserSession
 from antidetect.leftovers import Leftovers, finish
-from antidetect.profile_check import KnownLocation
 from antidetect.store import Store
 from antidetect.structures import (
     ParsedCookies,
@@ -150,6 +149,7 @@ class CookieJar:
 
     def __init__(self, store: Store):
         self.store: Store = store
+        self.copy_browser: CopyBrowser = CopyBrowser(store)
         self.leftovers: Leftovers = Leftovers(store)
         self.copy_slots: asyncio.Semaphore = asyncio.Semaphore(3)
         self.bound_wait_s: float = 2.0
@@ -480,32 +480,6 @@ class CookieJar:
                     asyncio.to_thread(Leftovers.delete_copy, copy_path),
                 )
 
-    @asynccontextmanager
-    async def _open_browser(
-        self,
-        profile: Profile,
-        copy_path: Path,
-    ) -> AsyncIterator[BrowserSession]:
-        """
-        Start the browser of a profile in a copy without a window and a network, then close it.
-        """
-        launcher: Launcher = Launcher(self.store.settings)
-        launcher.locator = KnownLocation(None)
-        session: BrowserSession = await launcher.launch(
-            profile=profile.model_copy(update={'cdp': False}),
-            user_data_dir=copy_path,
-            proxy=CHECK_PROXY,
-            last_geo=None,
-            headless=True,
-            cdp=False,
-            extension_paths=[],
-        )
-        try:
-            yield session
-
-        finally:
-            await finish(launcher.close(session))
-
     @staticmethod
     def _check_copy(
         source: sqlite3.Connection,
@@ -742,7 +716,7 @@ class CookieJar:
             )
             since_us: int = self._determine_now_us()
             async with (
-                self._open_browser(
+                self.copy_browser.open_copy(
                     profile=profile,
                     copy_path=copy_path,
                 ) as session,
@@ -812,7 +786,7 @@ class CookieJar:
             if not domains and not has_bound_logins:
                 return ProfileCookies(cookies=[], bound_sites=[])
 
-            async with self._open_browser(
+            async with self.copy_browser.open_copy(
                 profile=profile,
                 copy_path=copy_path,
             ) as copy_session:

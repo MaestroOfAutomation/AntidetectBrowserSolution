@@ -55,6 +55,7 @@ from antidetect.constants import (
     SETTINGS_FILE,
     SETTINGS_LOCK_FILE,
     VERSION_FILE,
+    VISITS_FILE,
 )
 from antidetect.device import DeviceCatalog
 from antidetect.metal_cache import MetalCache
@@ -929,13 +930,13 @@ class Store:
 
     def has_saved_data(self, profile: Profile) -> bool:
         """
-        Check if a profile has data to delete, imported cookies without a start are data too.
+        Check if a profile has data to delete, an import without a start is data too.
         """
         browser_path: Path = self.determine_browser_path(profile)
 
         return self.is_browser_started(browser_path) or any(
             (browser_path / name).exists()
-            for name in COOKIE_FILES
+            for name in (*COOKIE_FILES, VISITS_FILE)
         )
 
     def is_fingerprint_seen(self, profile: Profile) -> bool:
