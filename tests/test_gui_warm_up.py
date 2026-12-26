@@ -22,6 +22,7 @@ from antidetect.gui.constants import (
     WARM_UP_LOGINS_TEXT,
     WARM_UP_LONG_ERROR,
     WARM_UP_NEW_EXIT_TEXT,
+    WARM_UP_NO_PROXIES_TEXT,
     WARM_UP_NO_PROXY_TEXT,
     WARM_UP_OPEN_TEXT,
 )
@@ -251,7 +252,8 @@ async def test_window_without_known_country(stand, address: str | None, text: st
 
 async def test_window_for_several(stand):
     """Для пачки видно, откуда профили, сколько времени и трафика уйдёт на всех. Разом греется, сколько сказано."""
-    profiles = [stand.add_profile('Shop'), stand.add_profile('Mail')]
+    new_proxy_id = stand.add_proxy('http://203.0.113.9:8080')
+    profiles = [stand.add_profile('Shop'), stand.add_profile('Mail', proxy_id=new_proxy_id)]
     for number, geo in enumerate((BERLIN, BERLIN, PARIS)):
         proxy_id = stand.add_proxy(f'http://203.0.113.{number + 1}:8080')
         stand.manager.store.save_proxy_check(proxy_id=proxy_id, check=ProxyCheck(is_ok=True, geo=geo))
@@ -260,7 +262,7 @@ async def test_window_for_several(stand):
         with visitor.user:
             visitor.page._open_warm_up([profile.profile_id for profile in profiles])
         await visitor.user.should_see('Warm up 5 profiles')
-        await visitor.user.should_see('Each profile has its own: DE 2, FR 1, not known 2')
+        await visitor.user.should_see('Each profile has its own: DE 2, FR 1, yours 1, not known 1')
         await visitor.user.should_see('About 20 min and 1.2 GB of traffic for all')
         visitor.find_field('Minutes').set_value(30)
         visitor.find_field('Profiles at once').set_value(5)
@@ -268,6 +270,15 @@ async def test_window_for_several(stand):
         visitor.press('Warm up')
         await wait_until(lambda: len(stand.visitors) == 5, message='Not all five work')
         assert {run.plan.minutes for run in stand.service.queue} == {30}
+
+
+async def test_window_for_several_without_proxies(stand):
+    """Без прокси страна у всех своя, а не «not known 2»."""
+    profiles = [stand.add_profile('Shop'), stand.add_profile('Mail')]
+    async with open_page(stand) as visitor:
+        with visitor.user:
+            visitor.page._open_warm_up([profile.profile_id for profile in profiles])
+        await visitor.user.should_see(WARM_UP_NO_PROXIES_TEXT)
 
 
 async def test_window_without_videos_costs_less(stand):

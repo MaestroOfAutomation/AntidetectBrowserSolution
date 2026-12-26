@@ -1388,6 +1388,7 @@ WARM_UP_OPEN_TEXT = (
 WARM_UP_MB_PER_MINUTE = 25
 WARM_UP_MB_WITHOUT_VIDEOS = 13
 WARM_UP_NO_PROXY_TEXT = 'Yours: the profile has no proxy'
+WARM_UP_NO_PROXIES_TEXT = 'Yours: these profiles have no proxy'
 WARM_UP_NEW_EXIT_TEXT = 'Known after the first check of the proxy'
 WARM_UP_EXITS_TEXT = 'Each profile has its own: {counts}'
 WARM_UP_LOGIN_TEXT = (

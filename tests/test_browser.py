@@ -2470,9 +2470,9 @@ def test_cpu_tier_follows_device(
 
 
 @pytest.mark.parametrize('browser', list(BrowserKind))
-def test_host_traces_closed_in_every_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser: BrowserKind):
+def test_host_traces_closed_in_every_browser(tmp_path: Path, host_mac: Callable, browser: BrowserKind):
     """Кадр камеры не несёт uptime компьютера, а кеш шейдеров macOS не общий для профилей."""
-    monkeypatch.setattr(sys, 'platform', 'darwin')
+    host_mac(abs_version='159.0.8154.59-7')
     args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, Profile(name='Shop', browser=browser)))
     assert any(arg.startswith('--disable-features=') and UPTIME_FEATURE in arg for arg in args)
     assert '--disable-metal-shader-cache' in args
@@ -2489,12 +2489,12 @@ def test_host_traces_closed_in_every_browser(tmp_path: Path, monkeypatch: pytest
 )
 def test_editing_follows_platform(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
     platform: FingerprintPlatform | None,
     behavior: list[str],
 ):
     """Правый клик выделяет слово только на macOS: у личности Windows или Linux правка текста как на её ОС."""
-    monkeypatch.setattr(sys, 'platform', 'darwin')
+    host_mac(abs_version='159.0.8154.59-7')
     profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform)
     args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile))
     assert [arg for arg in args if arg.startswith('--blink-settings')] == behavior

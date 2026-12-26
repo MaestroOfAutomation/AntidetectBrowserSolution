@@ -3,10 +3,12 @@ import contextlib
 import random
 from collections.abc import Callable
 from time import monotonic
+from typing import Any
 
 from patchright._impl._page import Page as PageImpl
 from patchright.async_api import (
     BrowserContext,
+    CDPSession,
     Dialog,
     Download,
     ElementHandle,
@@ -15,6 +17,7 @@ from patchright.async_api import (
 )
 
 from antidetect.ai.constants import ERROR_PAGE_URL
+from antidetect.launcher import Launcher
 from antidetect.warm_up.constants import FULL_PAGE_AD_MARK, START_URLS
 from antidetect.warm_up.site_windows import SiteWindows
 
@@ -31,6 +34,7 @@ class Tabs:
         self.dead_pages: list[Page] = []
         self.opened_pages: list[Page] = []
         self.is_clicking: bool = False
+        self.was_minimized: bool = False
         self.opens_own_tab: bool = False
         self.jobs: set[asyncio.Task[None]] = set()
         self.max_tabs: int = 5
@@ -46,6 +50,36 @@ class Tabs:
             for page in self.pages
             if not page.is_closed() and page not in self.dead_pages
         ]
+
+    async def _is_minimized(self, page: Page) -> bool:
+        """
+        Check if a person has minimized the window of a tab.
+        """
+        devtools: CDPSession = await self.context.new_cdp_session(page)
+        window: dict[str, Any] = await devtools.send(
+            'Browser.getWindowForTarget',
+        )
+        await devtools.detach()
+
+        return window['bounds']['windowState'] == 'minimized'
+
+    async def _minimize(self, page: Page):
+        """
+        Minimize a window again that Chrome has put back on the screen for a new tab of a link.
+        """
+        with contextlib.suppress(PlaywrightError):
+            devtools: CDPSession = await self.context.new_cdp_session(page)
+            window: dict[str, Any] = await devtools.send(
+                'Browser.getWindowForTarget',
+            )
+            await devtools.send(
+                'Browser.setWindowBounds',
+                {
+                    'windowId': window['windowId'],
+                    'bounds': {'windowState': 'minimized'},
+                },
+            )
+            await devtools.detach()
 
     def _start_job(self, job: asyncio.Task[None]):
         """
@@ -130,6 +164,8 @@ class Tabs:
             return
 
         self._take(page)
+        if self.is_clicking and self.was_minimized:
+            self._start_job(asyncio.ensure_future(self._minimize(page)))
         if self.is_clicking:
             self.opened_pages.append(page)
         elif opener:
@@ -155,7 +191,9 @@ class Tabs:
         """
         self.pages.remove(page)
         self.pages.append(page)
-        await page.bring_to_front()
+        # Chrome puts a minimized window back on the screen for it.
+        if not await self._is_minimized(page):
+            await page.bring_to_front()
 
     async def close(self, page: Page):
         """
@@ -188,6 +226,17 @@ class Tabs:
             with contextlib.suppress(PlaywrightError):
                 await page.close()
 
+    async def _open_blank(self) -> Page:
+        """
+        Open a blank tab, a window that a person has minimized stays so.
+        """
+        for page in self.list_open()[-1:]:
+            with contextlib.suppress(PlaywrightError):
+                if await self._is_minimized(page):
+                    return await Launcher.open_tab_behind(page)
+
+        return await self.context.new_page()
+
     async def open_new(self) -> Page:
         """
         Open a tab, or take the empty one that a browser starts with.
@@ -205,7 +254,7 @@ class Tabs:
         else:
             self.opens_own_tab = True
             try:
-                page = await self.context.new_page()
+                page = await self._open_blank()
 
             finally:
                 self.opens_own_tab = False
@@ -246,6 +295,7 @@ class Tabs:
         Click a link and return the tab where its page opens, None when it leads nowhere.
         """
         self.opened_pages = []
+        self.was_minimized = await self._is_minimized(page)
         self.is_clicking = True
         self.opens_own_tab = in_new_tab
         try:

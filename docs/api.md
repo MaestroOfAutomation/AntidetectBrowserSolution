@@ -1046,6 +1046,8 @@ What a script does on purpose shows in any case:
   real choice.
 - `fill` sets a text without keys. To type it, click the field first, as a person does: `field.click()`,
   then `field.press_sequentially(text, delay=80)`.
+- `click` jumps to the middle of an element and holds the button for 0 ms, the same at every start. A Python script with
+  Patchright moves the mouse like a person with [`attach_humanize`](library.md#input-like-a-person).
 - `route.continue_(headers=…)` changes the order of the headers of the request. Without `headers` a route
   leaves no trace. It does not hear of a picture that the page still has in its memory.
 - A screenshot of the full page resizes it for a moment, one with `mask` puts an element `x-pw-glass` into it,

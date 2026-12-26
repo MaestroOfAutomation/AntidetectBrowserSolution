@@ -61,6 +61,7 @@ over the browsing history of another browser, and in every start they move the m
 - A menu with lists inside lists stays open while the mouse goes to a line of it.
 - Sliders stop where a script drags them, and cards fall into the place that Playwright gives them.
 - A code with a field for each digit gets every digit into its own field.
+- An arrow key or Enter after typing comes as late as from a person. It came at once, before the hints of a search field.
 - Two `click()` calls in a row are two clicks. Chrome could take them for a double click.
 - Two actions of one page at once, as in `asyncio.gather`, take turns. Their letters came mixed up.
 

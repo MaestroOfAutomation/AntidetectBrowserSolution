@@ -565,7 +565,7 @@ class Launcher:
         await page.close()
 
     @staticmethod
-    async def _open_tab_behind(first_page: Page) -> Page:
+    async def open_tab_behind(first_page: Page) -> Page:
         """
         Open a blank tab behind the first one.
         """
@@ -607,7 +607,7 @@ class Launcher:
         Open a blank tab in place of the first one, with the cursor in the address bar.
         """
         first_page: Page = context.pages[0]
-        page: Page = await self._open_tab_behind(first_page)
+        page: Page = await self.open_tab_behind(first_page)
         devtools: CDPSession = await context.new_cdp_session(page)
         # Chrome puts the cursor in the address bar of a tab that has the New Tab page when it
         # comes to the front. With another page a typed address goes into that page and is lost.

@@ -43,6 +43,28 @@ async def test_first_tab_is_taken(tabs: Tabs, browser: FakeBrowser):
     assert browser.pages == [first, second] == tabs.pages
 
 
+async def test_minimized_window_stays_so(tabs: Tabs, browser: FakeBrowser, monkeypatch: pytest.MonkeyPatch):
+    """Chrome разворачивает свёрнутое окно ради новой вкладки и ради показа прежней: человек его свернул не для этого."""
+    first = await tabs.open_new()
+    assert first.shown_count == 1
+
+    async def open_behind(page: FakeTab) -> FakeTab:
+        assert page is first
+
+        return browser.open_tab(FakeTab())
+
+    monkeypatch.setattr('antidetect.warm_up.tabs.Launcher.open_tab_behind', open_behind)
+    monkeypatch.setattr(browser, 'new_page', AsyncMock(side_effect=AssertionError('Окно развернулось')))
+    browser.window.state = 'minimized'
+    second = await tabs.open_new()
+    await tabs.show(first)
+    assert (first.shown_count, second.shown_count) == (1, 0)
+    assert tabs.list_open() == [second, first]
+    browser.window.state = 'normal'
+    await tabs.show(second)
+    assert second.shown_count == 1
+
+
 async def test_foreign_tab_is_left_alone(tabs: Tabs, browser: FakeBrowser):
     """Вкладка, которую открыл человек, и её окна прогреву не принадлежат."""
     await tabs.open_new()
@@ -157,6 +179,23 @@ async def test_link_opens_in_new_tab(tabs: Tabs, browser: FakeBrowser):
     assert site.shown_count == 1
     late = browser.open_tab(FakeTab(url=SITE_URL))
     assert late not in tabs.pages
+
+
+@pytest.mark.parametrize('state', ['minimized', 'normal'])
+async def test_link_minimizes_window_again(tabs: Tabs, browser: FakeBrowser, state: str):
+    """Щелчок по ссылке, которая открывает вкладку, возвращает окно на экран: свёрнутое сворачивается снова."""
+    page = await tabs.open_new()
+    site = FakeTab(url=SITE_URL, opener=page)
+
+    def open_site():
+        browser.window.state = 'normal'
+        browser.open_tab(site)
+
+    browser.window.state = state
+    assert await follow(tabs, page, Link(open_site)) is site
+    await finish_jobs(tabs)
+    assert browser.window.state == state
+    assert site.shown_count == (state == 'normal')
 
 
 async def test_ad_beside_link_is_closed(tabs: Tabs, browser: FakeBrowser):

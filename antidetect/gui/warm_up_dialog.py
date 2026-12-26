@@ -20,6 +20,7 @@ from antidetect.gui.constants import (
     WARM_UP_MB_PER_MINUTE,
     WARM_UP_MB_WITHOUT_VIDEOS,
     WARM_UP_NEW_EXIT_TEXT,
+    WARM_UP_NO_PROXIES_TEXT,
     WARM_UP_NO_PROXY_TEXT,
     WARM_UP_NUMBER_ERROR,
     WARM_UP_OPEN_TEXT,
@@ -148,8 +149,15 @@ class WarmUpDialog:
 
     def _describe_countries(self) -> str:
         """
-        Describe where profiles live: 'Each profile has its own: DE 7, FR 3, not known 2'.
+        Describe where profiles live: 'Each profile has its own: DE 7, FR 3, yours 1, not known 2'.
         """
+        own_count: int = sum(
+            not profile.proxy_id
+            for profile in self.profiles
+        )
+        if own_count == len(self.profiles):
+            return WARM_UP_NO_PROXIES_TEXT
+
         geos: list[GeoInfo | None] = list(
             map(self._find_geo, self.profiles),
         )
@@ -162,8 +170,11 @@ class WarmUpDialog:
             f'{country_code} {count}'
             for country_code, count in count_by_country.most_common()
         ]
-        if None in geos:
-            parts.append(f'not known {geos.count(None)}')
+        if own_count:
+            parts.append(f'yours {own_count}')
+        unknown_count: int = geos.count(None) - own_count
+        if unknown_count:
+            parts.append(f'not known {unknown_count}')
 
         return WARM_UP_EXITS_TEXT.format(counts=', '.join(parts))
 

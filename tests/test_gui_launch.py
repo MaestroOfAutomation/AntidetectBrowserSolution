@@ -1001,7 +1001,7 @@ def test_dark_window_opens_dark(
     monkeypatch.setattr('sys.platform', system)
     monkeypatch.setattr(
         'antidetect.gui.app.subprocess.run',
-        lambda command, **options: SimpleNamespace(returncode=0 if is_system_dark else 1),
+        lambda command, **options: SimpleNamespace(returncode=0 if is_system_dark else 1, stdout=''),
     )
     assert run_window(monkeypatch, manager).get('background_color') == (DARK_PAGE_COLOR if is_dark else None)
 

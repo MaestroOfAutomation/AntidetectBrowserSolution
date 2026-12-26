@@ -43,12 +43,34 @@ class FakeTab:
         self.shown_count += 1
 
 
+class FakeWindow:
+    """Окно браузера, каким его видит протокол: на экране или свёрнуто."""
+
+    def __init__(self):
+        self.state = 'normal'
+
+    async def send(self, method: str, params: dict | None = None) -> dict:
+        """Называет состояние окна или меняет его."""
+        if method == 'Browser.setWindowBounds':
+            self.state = params['bounds']['windowState']
+
+        return {'windowId': 1, 'bounds': {'windowState': self.state}}
+
+    async def detach(self):
+        """Заканчивает разговор."""
+
+
 class FakeBrowser(FakeTab):
     """Браузер с одной пустой вкладкой."""
 
     def __init__(self):
         super().__init__()
         self.pages = [FakeTab()]
+        self.window = FakeWindow()
+
+    async def new_cdp_session(self, page: FakeTab) -> FakeWindow:
+        """Открывает разговор с окном вкладки."""
+        return self.window
 
     def open_tab(self, tab: FakeTab) -> FakeTab:
         """Открывает вкладку, о которой узнают слушатели."""
