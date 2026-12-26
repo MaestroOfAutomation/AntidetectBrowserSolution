@@ -20,6 +20,8 @@ from antidetect.structures import (
     FindingCode,
     FindingFix,
     FingerprintPlatform,
+    HandPause,
+    HandTrait,
     InstallKind,
     MacBase,
     MediaNames,
@@ -2324,6 +2326,143 @@ HUMANIZE_FRAME_ORIGIN_JS = (
     'e => { if (window === window.top) return null; '
     'const r = e.getBoundingClientRect(); return [r.x, r.y]; }'
 )
+# Chrome says '' for the value of `<input type="number">` with '12e' in it.
+HUMANIZE_FILLED_JS = 'e => e.value !== "" || e.validity.badInput'
+# What Chrome draws at a point, what holds a node and what a press on it presses.
+# Trap: `elementFromPoint` names <fancy-button> for the words in the <slot> of its own <button>.
+HUMANIZE_REACH_JS = """
+  const page = e.ownerDocument;
+  const shadowRoots = [];
+  for (let root = e.getRootNode(); root.host; root = root.host.getRootNode()) {
+    shadowRoots.push(root);
+  }
+  const hosts = shadowRoots.map(root => root.host);
+  const holder = node => node.assignedSlot || node.parentNode || node.host;
+  const holds = (outer, node) => {
+    while (node && node !== outer) node = holder(node);
+    return Boolean(node);
+  };
+  const reach = ([x, y]) => {
+    let node = page.elementFromPoint(x, y);
+    while (node?.shadowRoot) {
+      const inner = node.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === node) break;
+      node = inner;
+    }
+    if (!hosts.includes(node)) return node;
+    return e.getRootNode().elementsFromPoint(x, y).find(inner => !hosts.includes(inner));
+  };
+  const hasHand = node => (
+    node instanceof Element && getComputedStyle(node).cursor === 'pointer'
+  );
+  const findPressed = node => {
+    while (node && !(node instanceof Element && (
+      node.matches(`a, area, audio, button, embed, iframe, input, label, object, option, select,
+        summary, textarea, video, [contenteditable], [draggable=true], [onclick], [role=button],
+        [role=checkbox], [role=link], [role=menuitem], [role=option], [role=radio], [role=slider],
+        [role=switch], [role=tab]`)
+      || (hasHand(node) && !hasHand(holder(node)))
+    ))) node = holder(node);
+    return node;
+  };
+"""
+HUMANIZE_HIT_JS = '(e, at, test) => {' + HUMANIZE_REACH_JS + """
+  const miss = test(e, at);
+  return miss && at && hosts.length && holds(e, reach([at.x, at.y])) ? null : miss;
+}"""
+# Playwright presses the middle of an element, and scripts count on what is there: the button that a
+# <canvas> draws, the end of a short text in a field, one cell of a row. The cross of a tab and the
+# arrows of a number field are a few pixels away from it.
+HUMANIZE_AIM_JS = '(e, {points, wideCount, middle}, test) => {' + HUMANIZE_REACH_JS + """
+  const isReached = ([x, y]) => !test(e, {x, y, pressing: false});
+  if (!isReached(middle)) {
+    const wanted = findPressed(e);
+    return points.findIndex(point => isReached(point) && findPressed(reach(point)) === wanted);
+  }
+  const findPart = point => {
+    const node = reach(point);
+    return node.ownerSVGElement ?? node;
+  };
+  const part = findPart(middle);
+  if (part.matches(`[role=slider], [type=range], [type=date], [type=datetime-local], [type=month],
+    [type=time], [type=week]`)) return -1;
+  const box = part.getBoundingClientRect();
+  const isPlaced = part.matches('audio, canvas, embed, iframe, object, video')
+    || (part.matches('svg') && box.width > 60);
+  const control = findPressed(part);
+  const cell = part.closest('td, th, [role=cell], [role=gridcell]');
+  const bare = cell && (!control || holds(control, cell)) ? cell : control;
+  const isTyped = part.isContentEditable || [
+    'email', 'number', 'password', 'search', 'tel', 'text', 'textarea', 'url',
+  ].includes(part.type);
+  const findCaret = ([x, y]) => page.caretPositionFromPoint(x, y, {shadowRoots});
+  const isSameCaret = point => {
+    const [one, other] = [findCaret(middle), findCaret(point)];
+    return one?.offsetNode === other?.offsetNode && one?.offset === other?.offset;
+  };
+  const {paddingLeft, paddingRight} = getComputedStyle(part);
+  const isPastButtons = ([x]) => (
+    x > box.left + parseFloat(paddingLeft) + 20 && x < box.right - parseFloat(paddingRight) - 20
+  );
+  const hasButtons = part.matches('[type=number], [type=search], [list]');
+  return points.findIndex((point, index) => (
+    (!isPlaced || index >= wideCount)
+    && isReached(point)
+    && [part, bare].includes(findPart(point))
+    && (!isTyped || isSameCaret(point))
+    && (!hasButtons || isPastButtons(point))
+  ));
+}"""
+# `li:hover > ul` closes the list of a menu as soon as the mouse is over another line of it, and a
+# panel of a site closes on `mouseleave`. React draws some lists at the end of the <body>, away from
+# their button.
+HUMANIZE_WAY_JS = '(e, {ways, place, isHover}) => {' + HUMANIZE_REACH_JS + """
+  const start = reach(place);
+  if (!start) return 0;
+  const isWide = node => {
+    if (!(node instanceof Element)) return node === page;
+    const {width, height} = node.getBoundingClientRect();
+    return node === page.body || 2 * width * height > innerWidth * innerHeight;
+  };
+  let menu = start;
+  while (!holds(menu, e)) menu = holder(menu);
+  let parts = [menu];
+  if (isWide(menu)) {
+    if (!isHover) return 0;
+    let list = e;
+    while (!isWide(holder(list))) list = holder(list);
+    parts = [list, findPressed(start)];
+  }
+  const isOpen = point => {
+    const node = reach(point);
+    return node === start || parts.some(part => part && holds(part, node));
+  };
+  return ways.findIndex(way => way.every(isOpen));
+}"""
+# The same for `mouse.move(x, y)`: the element is the one that Chrome draws at the point.
+HUMANIZE_POINT_WAY_JS = f"""arg => {{
+  const e = document.elementFromPoint(...arg.ways[0].at(-1));
+  return e ? ({HUMANIZE_WAY_JS})(e, arg) : 0;
+}}"""
+# A mouse that crosses the menu of a site on its way opens a panel over the element it goes to.
+HUMANIZE_LEAVE_JS = '(e, {place}) => {' + HUMANIZE_REACH_JS + """
+  const cover = reach(place);
+  const box = e.getBoundingClientRect();
+  const over = reach([box.x + box.width / 2, box.y + box.height / 2]);
+  if (!cover || !over || holds(e, over) || holds(cover, e)) return null;
+  let panel = cover;
+  while (!holds(holder(panel), e)) panel = holder(panel);
+  if (!holds(panel, over)) return null;
+  const measure = ([x, y]) => Math.hypot(x - place[0], y - place[1]);
+  const free = [];
+  for (let x = 10; x < innerWidth; x += 20) {
+    for (let y = 10; y < innerHeight; y += 20) {
+      const node = reach([x, y]);
+      if (node && !holds(panel, node) && !findPressed(node)) free.push([x, y]);
+    }
+  }
+  return free.sort((one, other) => measure(one) - measure(other))[0] ?? null;
+}"""
 # Trap: `scroll_into_view_if_needed()` waits for two drawn frames, and Chrome draws none for a frame
 # of another site that is out of the window.
 HUMANIZE_NEAREST_JS = (
@@ -2387,6 +2526,81 @@ WHEEL_SETTINGS_BY_OS: dict[str, dict[str, float]] = {
     'linux': {'px_per_notch': 120},
     'macos': {'px_per_line': 16.0009765625},
 }
+
+# Source of the spreads between people, those of a logarithm: SapiMouse (120 people with a mouse),
+# CMU (51 people, one password 400 times each) and Dhakal (2018, 168,960 people, own texts). Nobody
+# gets slower than 0.85: a site and a script have timeouts.
+HAND_TRAITS: dict[str, HandTrait] = {
+    'move_speed': HandTrait(spread=0.2, low=0.85, high=1.5, drift=0.06),
+    'path_bend': HandTrait(
+        median=1.15,
+        spread=0.25,
+        low=0.7,
+        high=1.6,
+        drift=0.06,
+    ),
+    'overshoot': HandTrait(spread=0.4, low=0.4, high=2.0, drift=0.1),
+    'press_rest': HandTrait(spread=0.5, low=0.5, high=2.5, drift=0.2),
+    'press_hold': HandTrait(
+        median=0.86,
+        spread=0.25,
+        low=0.5,
+        high=1.25,
+        drift=0.06,
+    ),
+    'scroll_speed': HandTrait(spread=0.2, low=0.8, high=1.5, drift=0.06),
+    'typing_speed': HandTrait(spread=0.25, low=0.85, high=1.6, drift=0.06),
+    'key_hold': HandTrait(spread=0.25, low=0.6, high=1.7, drift=0.06),
+    'pause': HandTrait(spread=0.25, low=0.65, high=1.5, drift=0.06),
+}
+# Source: CMU, a person holds some keys longer than others and takes longer between some of them,
+# the same ones every week.
+OWN_KEY_SPREAD = 0.16
+OWN_PAIR_SPREAD = 0.3
+# Source: SapiMouse, 19 to 28 % of the moves of people go past their end. Half of the overshoots of
+# myuri do, the others stop short of it.
+OVERSHOOT_SHARE = 0.35
+# A list of hints of a site closes 150 ms after the `blur` that the press gives its field.
+MAX_PRESS_MS = 130.0
+# Source: Burns and Ritter (2016), 45 people at their work, for the way between the mouse and the
+# keyboard, SapiMouse and Balabit for the rest after a press.
+MOUSE_TO_KEYS: HandPause = HandPause(
+    median_ms=280.0,
+    spread=0.5,
+    low_ms=80.0,
+    high_ms=900.0,
+)
+KEYS_TO_MOUSE: HandPause = HandPause(
+    median_ms=120.0,
+    spread=0.6,
+    low_ms=30.0,
+    high_ms=600.0,
+)
+# Source: CMU, 160 ms from the last letter of a password to Enter, 20 to 100 from letter to letter.
+TEXT_TO_KEY: HandPause = HandPause(
+    median_ms=160.0,
+    spread=0.5,
+    low_ms=50.0,
+    high_ms=600.0,
+)
+KEY_TO_KEY: HandPause = HandPause(
+    median_ms=60.0,
+    spread=0.5,
+    low_ms=15.0,
+    high_ms=160.0,
+)
+PRESS_TO_MOVE: HandPause = HandPause(
+    median_ms=80.0,
+    spread=0.6,
+    low_ms=20.0,
+    high_ms=450.0,
+)
+PRESS_TO_WHEEL: HandPause = HandPause(
+    median_ms=250.0,
+    spread=0.5,
+    low_ms=80.0,
+    high_ms=800.0,
+)
 
 # The layouts of 'windows' are those of Linux too.
 KEYBOARD_LAYOUTS_PATH: Path = Path(__file__).resolve().parent / 'keyboard_layouts.json'

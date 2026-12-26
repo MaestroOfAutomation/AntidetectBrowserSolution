@@ -136,6 +136,27 @@ class PageScreen(NamedTuple):
     pixel_ratio: float
 
 
+class HandTrait(NamedTuple):
+    """
+    Habit of a hand as a factor of the average of myuri, with its spreads between people and starts.
+    """
+    spread: float
+    low: float
+    high: float
+    drift: float
+    median: float = 1.0
+
+
+class HandPause(NamedTuple):
+    """
+    Pause of a hand between two actions, the spread is that of its logarithm.
+    """
+    median_ms: float
+    spread: float
+    low_ms: float
+    high_ms: float
+
+
 class MediaNames(NamedTuple):
     """
     Names of the cameras and of the microphone and speakers pairs of laptops or desktops.

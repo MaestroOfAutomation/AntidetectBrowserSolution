@@ -83,11 +83,30 @@ with Antidetect(profile='shop', humanize=True) as context:
 `locator.drag_to()`, `page.drag_and_drop()`, `set_checked()` and the elements of `query_selector()` move
 the mouse the same way. `select_option()` and `set_input_files()` stay those of Playwright.
 
-[myuri](https://github.com/JWriter20/Myuri) plans every move, click, wheel turn and key with the
+A click takes 0.8 s on average, a word of ten letters about 2 s. Without `humanize` Playwright does both in
+milliseconds: turn it on where a site watches the input, such as a login or a signup.
+
+Every start moves, clicks and types in its own way, with the hand of the profile: some people are quick and press
+short, others rest on a button, and a profile stays the same person from day to day. The hand comes from the seed of
+the profile, so nothing has to be set. Your settings win over it:
+
+| `humanize=` | Does |
+|---|---|
+| `{'seed': 7}` | Repeats a start exactly, for a test or to look for an error. Without `profile` give the device a `seed` too: another one has another window |
+| `{'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` | Sets a habit, the others stay those of the profile |
+| `{'settings': {'typing': {'pauses': {'rate': 0}}}}` | No stops while typing and none between two actions |
+| `{'settings': {'variation': 0}}` | The average person for every profile |
+| `{'scroll': False}` | The wheel stays that of Playwright. `mouse` and `keyboard` turn off the same way |
+
+A click lands where one of Playwright does the same thing: on the same cell of a row and never on the cross of a tab.
+A slider, a canvas, a frame and a video are pressed in the middle. `click(position=...)` and `mouse.click(x, y)` press
+exactly there, and `delay` holds the button or the key that long. Two actions of one page at once, with
+`asyncio.gather`, take turns.
+
+[myuri](https://github.com/JWriter20/Myuri) plans the moves, clicks, wheel turns and keys with the
 mouse paths that [cursory](https://github.com/Vinyzu/cursory) took from people, for the OS of the
-device and from the seed of the profile. ABS gives each event the shape of a real device: moves
-faster than the screen merge into one per frame, a press has the pressure of a mouse, a wheel turn
-counts notches.
+device. ABS gives each event the shape of a real device: moves faster than the screen merge into one
+per frame, a press has the pressure of a mouse, a wheel turn counts notches.
 
 The wheel is the one of the OS that sites see. On Windows and Linux it turns by whole notches of 100 and 120 pixels:
 `mouse.wheel(0, 250)` scrolls 300 there on Windows and 240 on Linux, and less than half a notch scrolls exactly that
@@ -107,6 +126,54 @@ Backspace after it. A field that takes only digits drops the wrong letter, and t
 Chrome drops keys and clicks that come before a page shows its first text or picture. Keys, clicks
 and wheel turns of the library wait for it, at most 3 seconds after the first byte of the page.
 Without `humanize` type key by key too: `locator.press_sequentially(text, delay=80)`.
+
+A script that connects to a profile of the running app gets the same input from `attach_humanize`. Take `patchright` for
+it, it comes with the library. An ordinary Playwright or Puppeteer lacks the calls that it needs:
+
+```python
+import asyncio
+import json
+from urllib.request import urlopen
+
+from patchright.async_api import async_playwright
+
+from antidetect.humanize import attach_humanize
+
+APP = '127.0.0.1:8188'
+PROFILE = 'shop-1'
+
+
+def read(path=''):
+    with urlopen(f'http://{APP}/api/profiles/{PROFILE}{path}') as answer:
+        return json.load(answer)
+
+
+async def main():
+    profile = read()
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.connect_over_cdp(
+            f'ws://{APP}/cdp/{PROFILE}?start=true&stop=true',
+            timeout=120_000,
+        )
+        context = browser.contexts[0]
+        attach_humanize(
+            context,
+            setting=True,
+            os=profile['os'] or 'macos',  # without an os it shows the computer: name yours
+            seed=profile['seed'],
+            languages=read('/identity')['languages'],
+            is_abs=profile['browser'] == 'abs',
+        )
+        page = await context.new_page()
+        await page.goto('https://example.com')
+        await page.click('a')
+        await browser.close()
+
+
+asyncio.run(main())
+```
+
+`setting` is what `humanize` takes above, `os` is `windows`, `macos` or `linux`.
 
 <p align="center">
   <img width="640" alt="humanize on ABS: a test page draws the path of the mouse, a dot per event, the clicks with their hold, the wheel and the keys" src="screenshots/humanize-demo.gif">
@@ -134,7 +201,7 @@ Without `humanize` type key by key too: `locator.press_sequentially(text, delay=
 | `restore_tabs` | `True`: open the tabs that a saved profile had at its last stop and keep them at the exit, as the GUI does. Default: `False` |
 | `window` | Window size, `(1440, 900)`. Default: a common size, picked once per profile |
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async). It has no filter: pages see a plain Playwright or Puppeteer there. The relay of the app has one, see [CDP relay](api.md#cdp-relay) |
-| `humanize` | `True`: human mouse paths, clicks, scrolling and typing. A dict turns channels off, pins the stream or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
+| `humanize` | `True`: human mouse paths, clicks, scrolling and typing, others at every start. A dict turns channels off, repeats the same ones with a `seed` or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
 | `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window or with a virtual one, off with a CDP port or a window on your screen. A window on your screen must stay uncovered |
 | `extension_names` | Unpacked extensions that load: names from [`add_extension`](#profiles), such as `['sample-wallet']`. `[]`: none. Default: a saved profile keeps its choice or loads the `extensions` folder of the app, a throwaway one loads none |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |

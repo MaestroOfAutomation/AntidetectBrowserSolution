@@ -7,9 +7,10 @@ layout has 'z' on KeyY. The browser names one layout, letters that it lacks come
 import json
 import math
 import sys
+from bisect import bisect_right
 from collections.abc import Awaitable, Callable, Container
 from functools import lru_cache, partial
-from operator import itemgetter
+from operator import attrgetter, itemgetter
 from typing import Any
 from unicodedata import normalize
 
@@ -35,6 +36,7 @@ from antidetect.constants import (
     SHIFT_MODIFIER,
     TYPING_ORDER,
 )
+from antidetect.hand import ProfileHand
 from antidetect.structures import (
     KeyboardTable,
     KeyStroke,
@@ -200,6 +202,10 @@ class ProfileKeyboard:
             'macos' if os == 'macos' else 'windows',
         )
         self.us_layout: KeyboardLayout = layout_by_name['en-US']
+        self.us_code_by_char: dict[str, str] = {
+            char: strokes[0].code
+            for char, strokes in self.us_layout.strokes_by_char.items()
+        }
         own_names: list[str] = [
             self._find_name(language=language, names=layout_by_name)
             for language in (*languages, 'en-US')
@@ -319,6 +325,170 @@ class ProfileKeyboard:
             if char.isprintable()
         )
 
+    @staticmethod
+    def _list_presses(steps: list[tuple[float, str, str]]) -> list[PlannedKey]:
+        """
+        List the presses of a plan, those of the modifiers aside.
+        """
+        presses: list[PlannedKey] = []
+        press_by_key: dict[str, PlannedKey] = {}
+        for at_ms, action, key in steps:
+            if key in MODIFIER_BY_KEY:
+                continue
+
+            if action == 'up':
+                press_by_key[key].hold_ms = at_ms - press_by_key[key].at_ms
+                continue
+
+            press_by_key[key] = PlannedKey(key=key, at_ms=at_ms, hold_ms=0.0)
+            presses.append(press_by_key[key])
+
+        return presses
+
+    @staticmethod
+    def _pace_presses(
+        presses: list[PlannedKey],
+        other_presses: list[PlannedKey],
+        hand: ProfileHand,
+    ) -> list[PlannedKey]:
+        """
+        Pace the presses of a plan with the rhythm of a hand.
+        """
+        paced_presses: list[PlannedKey] = []
+        for index, (press, other_press) in enumerate(
+            zip(presses, other_presses, strict=True),
+        ):
+            paced_ms: float = press.at_ms
+            if index:
+                previous: PlannedKey = presses[index - 1]
+                gap_ms: float = press.at_ms - previous.at_ms
+                other_gap_ms: float = (
+                    other_press.at_ms - other_presses[index - 1].at_ms
+                )
+                # Source: `plan_type`, the geometric middle of two of its gaps is 6 % lower than
+                # their average. A stop to think keeps its length.
+                if 0.2 < gap_ms / other_gap_ms < 5.0:
+                    gap_ms = 1.06 * math.sqrt(gap_ms * other_gap_ms)
+                own_gap: float = hand.determine_key_gap(
+                    previous_key=previous.key,
+                    key=press.key,
+                )
+                paced_ms = paced_presses[-1].at_ms + gap_ms * own_gap
+            paced_presses.append(
+                PlannedKey(
+                    key=press.key,
+                    at_ms=paced_ms,
+                    hold_ms=math.sqrt(press.hold_ms * other_press.hold_ms),
+                ),
+            )
+
+        return paced_presses
+
+    @staticmethod
+    def _pace_modifier(
+        at_ms: float,
+        presses: list[PlannedKey],
+        paced_presses: list[PlannedKey],
+    ) -> float:
+        """
+        Move an event of a modifier with the presses around it.
+        """
+        index: int = bisect_right(
+            presses,
+            at_ms,
+            key=attrgetter('at_ms'),
+        )
+        if not index:
+            return at_ms
+
+        start_ms: float = presses[index - 1].at_ms
+        paced_ms: float = paced_presses[index - 1].at_ms
+        pace: float = 1.0
+        if index < len(presses):
+            pace = (
+                (paced_presses[index].at_ms - paced_ms)
+                / (presses[index].at_ms - start_ms)
+            )
+
+        return paced_ms + pace * (at_ms - start_ms)
+
+    def pace_keys(
+        self,
+        steps: list[tuple[float, str, str]],
+        other_steps: list[tuple[float, str, str]],
+        hand: ProfileHand,
+    ) -> list[tuple[float, str, str]]:
+        """
+        Give a plan of myuri the rhythm of a hand, its times in the middle of those of two plans.
+        """
+        # Source: CMU, the rhythm of a person is alike by 0.7 from day to day. The noise of one plan
+        # leaves 0.4 of it.
+        presses: list[PlannedKey] = self._list_presses(steps)
+        other_presses: list[PlannedKey] = self._list_presses(other_steps)
+        keys: list[str] = [press.key for press in presses]
+        if keys != [press.key for press in other_presses]:
+            other_presses = presses
+        paced_presses: list[PlannedKey] = self._pace_presses(
+            presses=presses,
+            other_presses=other_presses,
+            hand=hand,
+        )
+        paced_steps: list[tuple[float, str, str]] = []
+        press_by_key: dict[str, PlannedKey] = {}
+        press_count: int = 0
+        for at_ms, action, key in steps:
+            if key in MODIFIER_BY_KEY:
+                paced_ms: float = self._pace_modifier(
+                    at_ms=at_ms,
+                    presses=presses,
+                    paced_presses=paced_presses,
+                )
+            elif action == 'up':
+                paced_ms = press_by_key[key].at_ms + press_by_key[key].hold_ms
+            else:
+                press_by_key[key] = paced_presses[press_count]
+                paced_ms = press_by_key[key].at_ms
+                press_count += 1
+            paced_steps.append((paced_ms, action, key))
+
+        return paced_steps
+
+    def hold_keys(
+        self,
+        steps: list[tuple[float, str, str]],
+        hand: ProfileHand,
+    ) -> list[tuple[float, str, str]]:
+        """
+        Hold the keys of a plan for a US layout as long as a hand does.
+        """
+        held_steps: list[tuple[float, str, str]] = []
+        up_ms_by_key: dict[str, float] = {}
+        press_ms_by_code: dict[str, float] = {}
+        next_ms: float = math.inf
+        for at_ms, action, key in reversed(steps):
+            if key in MODIFIER_BY_KEY or action == 'insert':
+                held_steps.append((at_ms, action, key))
+                continue
+
+            if action == 'up':
+                up_ms_by_key[key] = at_ms
+                continue
+
+            code: str = self.us_code_by_char.get(key, key)
+            hold_ms: float = up_ms_by_key[key] - at_ms
+            up_ms: float = at_ms + hold_ms * hand.determine_key_hold(code)
+            last_ms: float = press_ms_by_code.get(code, math.inf)
+            # A site with a field for each digit of a code goes to the next one on `keyup`.
+            if code.startswith('Digit'):
+                last_ms = next_ms
+            held_steps.append((min(up_ms, last_ms - 8.0), 'up', key))
+            held_steps.append((at_ms, 'down', key))
+            press_ms_by_code[code] = next_ms = at_ms
+        held_steps.reverse()
+        held_steps.sort(key=itemgetter(0))
+
+        return held_steps
+
     def find_moved_letter(self, char: str) -> KeyStroke | None:
         """
         Find the key of a letter that the first layout has at another place than that of the US.
@@ -341,10 +511,12 @@ class TypedText:
         self,
         host: Any,
         keyboard: ProfileKeyboard,
+        hand: ProfileHand,
         rng: Callable[[], float],
     ):
         self.host: Any = host
         self.keyboard: ProfileKeyboard = keyboard
+        self.hand: ProfileHand = hand
         self.rng: Callable[[], float] = rng
         self.is_mac: bool = keyboard.os == 'macos'
         self.events: list[tuple[float, Callable[[], Awaitable[None]]]] = []
@@ -514,7 +686,8 @@ class TypedText:
 
         return at_ms
 
-    def _hold_key(self, code: str, up_ms: float):
+    def _hold_key(self, code: str, at_ms: float, hold_ms: float):
+        up_ms: float = at_ms + hold_ms * self.hand.determine_key_hold(code)
         self.held_keys.append((up_ms, code))
         self.last_up_ms = max(self.last_up_ms, up_ms)
 
@@ -531,6 +704,14 @@ class TypedText:
         for up_ms, code in self.held_keys:
             if code == stroke.code:
                 at_ms = max(at_ms, up_ms + 8.0)
+        # A site with a field for each digit of a code goes to the next one on `keyup`.
+        held_keys: list[tuple[float, str]] = [
+            (min(up_ms, at_ms - 8.0), code)
+            if code.startswith('Digit')
+            else (up_ms, code)
+            for up_ms, code in self.held_keys
+        ]
+        self.held_keys = held_keys
         at_ms = self._start_key(level=stroke.level, at_ms=at_ms)
         sign: str = self.keyboard.active.dead.get(stroke.char, '')[:1]
         if self.is_mac and (sign or letter):
@@ -575,7 +756,7 @@ class TypedText:
                 key=letter,
                 text=letter,
             )
-        self._hold_key(code=stroke.code, up_ms=at_ms + hold_ms)
+        self._hold_key(code=stroke.code, at_ms=at_ms, hold_ms=hold_ms)
 
         return at_ms
 
@@ -689,7 +870,11 @@ class TypedText:
                 at_ms = self._start_key(level=0, at_ms=at_ms)
                 press: Callable = partial(self.host.key_down, planned.key)
                 self.events.append((at_ms, press))
-                self._hold_key(code=planned.key, up_ms=at_ms + planned.hold_ms)
+                self._hold_key(
+                    code=planned.key,
+                    at_ms=at_ms,
+                    hold_ms=planned.hold_ms,
+                )
             else:
                 at_ms = self._start_key(level=0, at_ms=at_ms)
                 self._add_input(

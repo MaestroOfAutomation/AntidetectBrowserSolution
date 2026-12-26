@@ -333,15 +333,31 @@ second run finds the same profile with its cookies. Some seconds after it
 `abs` after `antidetect abs install` on a Mac with Apple silicon, Windows 11 or Linux x64:
 
 ```python
-from antidetect import Antidetect
+import asyncio
 
-with Antidetect(profile='shop-1', proxy='socks5://user:pass@203.0.113.10:1080') as context:
-    page = context.new_page()
-    page.goto('https://example.com')
-    print(page.title())
+from antidetect import AsyncAntidetect
+
+
+async def main():
+    async with AsyncAntidetect(
+        profile='shop-1',
+        proxy='socks5://user:pass@203.0.113.10:1080',
+        humanize=True,  # clicks and types like a person
+    ) as context:
+        page = await context.new_page()
+        await page.goto('https://shop.example/login')
+        await page.fill('#email', 'user@example.com')
+        await page.click('#next')
+
+
+asyncio.run(main())
 ```
 
-In asyncio: `async with AsyncAntidetect(profile='shop-1') as context`. A profile that does not exist is
+Keep `humanize=True` where the script clicks or types: a site sees the path of a mouse, holds and pauses, other ones at
+every start. A click takes about 0.8 s and ten letters 2 s, so leave it out of a script that only reads pages. `fill`
+types by keys then.
+
+Without asyncio: `with Antidetect(profile='shop-1') as context`. A profile that does not exist is
 made, and without `profile` everything is gone at the end. `new_ip=True` takes another exit IP.
 `os='windows'` and `device='...'` are only for `abs`. `headless=True` starts without a window. On macOS and
 Windows sites can notice that in Google Chrome and Chromium.

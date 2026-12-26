@@ -540,6 +540,7 @@ async def test_own_browser_stops_on_new_ip(
     await service._open_browser(AiRun(task_id='t', profile_id='p1', profile_name='ann', model='m'), known_geo=None)
     assert guard_pages.called is is_guarded
     assert attach_humanize.call_args.kwargs['languages'] == ['de-CH', 'de-DE']
+    assert attach_humanize.call_args.kwargs['seed'] == store.get_profile('p1').seed
 
 
 def give_known_exit(stand: Stand, monkeypatch: pytest.MonkeyPatch, proxy_id: str | None):

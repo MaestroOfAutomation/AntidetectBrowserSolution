@@ -245,8 +245,7 @@ class WarmUpService:
         run.warnings = session.warnings
         attach_humanize(
             context=session.context,
-            # Trap: with the seed of the profile a site sees one path of the mouse in each warm-up.
-            setting={'seed': int(run.run_id, 16)},
+            setting=True,
             os=ChromeSetup.determine_platform(session.profile).value,
             seed=session.profile.seed,
             languages=[

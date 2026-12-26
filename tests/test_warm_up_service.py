@@ -68,14 +68,13 @@ async def test_warm_up_goes_whole_way(stand):
     assert (stand.service.list_busy_runs(), stand.manager.warm_up_stop_by_id) == ([], {})
 
 
-async def test_mouse_differs_in_each_warm_up(stand):
-    """С зерном профиля мышь в каждом прогреве шла бы одной дорожкой."""
+async def test_warm_up_has_hand_of_profile(stand):
+    """Рука та же, что у задач AI и скриптов этого профиля. Своего зерна запуску не дают: с ним мышь шла бы одной дорожкой."""
     profile = stand.add_profile('Shop')
     stand.ending.set()
-    runs = [await stand.finish(stand.start(profile)) for _ in range(2)]
-    assert [options['setting'] for options in stand.inputs] == [{'seed': int(run.run_id, 16)} for run in runs]
-    assert stand.inputs[0]['setting'] != stand.inputs[1]['setting']
-    assert {options['seed'] for options in stand.inputs} == {profile.seed}
+    for _ in range(2):
+        await stand.finish(stand.start(profile))
+    assert [(options['setting'], options['seed']) for options in stand.inputs] == [(True, profile.seed)] * 2
 
 
 async def test_queue_keeps_order_and_limit(stand):

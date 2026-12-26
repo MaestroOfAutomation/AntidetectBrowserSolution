@@ -773,3 +773,16 @@ def test_humanize_types_on_layouts_of_plan(monkeypatch: pytest.MonkeyPatch):
     launch.plan = SimpleNamespace(profile=Profile(name='ann'), display_language='de-CH', languages=['de-DE', 'de'])
     launch.attach_humanize(context=None)
     assert attach_humanize.call_args.kwargs['languages'] == ['de-CH', 'de-DE', 'de']
+
+
+@pytest.mark.parametrize(('options', 'is_known'), [({'profile': 'ann'}, True), ({'seed': 5}, True), ({}, False)])
+def test_hand_belongs_to_kept_seed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, options: dict, is_known: bool):
+    """Рука сохранённого профиля идёт из его зерна. У одноразового зерно новое каждый раз, его повторяет свой seed."""
+    attach_humanize = Mock()
+    monkeypatch.setattr('antidetect.library.attach_humanize', attach_humanize)
+    launch = LibraryLaunch(humanize={'seed': 7}, data_path=tmp_path, **options)
+    if options.get('profile'):
+        launch.resolve_target()
+    launch.plan = SimpleNamespace(profile=Profile(name='ann', seed=5), display_language='en-US', languages=[])
+    launch.attach_humanize(context=None)
+    assert attach_humanize.call_args.kwargs['seed'] == (5 if is_known else None)
