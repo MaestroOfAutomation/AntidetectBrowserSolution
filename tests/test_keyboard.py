@@ -5,6 +5,7 @@ from statistics import mean
 import pytest
 
 from antidetect.constants import KEYBOARD_CODES
+from antidetect.hand import ProfileHand
 from antidetect.keyboard import ProfileKeyboard, TypedText, load_layouts
 
 plan_type: Callable = pytest.importorskip('myuri').plan_type
@@ -48,7 +49,8 @@ class FakeHost:
 async def type_text(keyboard: ProfileKeyboard, text: str, seed: int = 1) -> FakeHost:
     """Печатает текст на странице без браузера."""
     host, rng = FakeHost(), make_rng(seed)
-    typed_text = TypedText(host=host, keyboard=keyboard, rng=rng)
+    hand = ProfileHand(seed=1, start_seed=seed, os=keyboard.os, settings={'variation': 0})
+    typed_text = TypedText(host=host, keyboard=keyboard, hand=hand, rng=rng)
     typed_text.lay_out(plan_type(text, rng, os=keyboard.os, mistake_multiplier=0.0))
     await typed_text.play()
 

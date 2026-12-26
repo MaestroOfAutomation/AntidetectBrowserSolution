@@ -3,18 +3,27 @@ import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+import aiohttp
 from loguru import logger
 
+from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.ai.service import AiService
 from antidetect.ai.start_planner import StartPlanner
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
-from antidetect.constants import LOGS_DIR, OLD_GUI_LOGS, UPDATE_LOG_FILE
+from antidetect.constants import (
+    HEADLESS_TRACE_WARNING,
+    LOGS_DIR,
+    OLD_GUI_LOGS,
+    UPDATE_LOG_FILE,
+)
 from antidetect.gui.autosave import Autosave, TypedSaves
+from antidetect.gui.changelog import Changelog
 from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     LOG_LINES_LIMIT,
     SILENT_FAILURES,
+    WINDOWLESS_PROFILES_TEXT,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.install import Installation
@@ -31,6 +40,8 @@ from antidetect.structures import (
     ProfileStatus,
     ProxyEntry,
 )
+from antidetect.warm_up.service import WarmUpService
+from antidetect.warm_up.structures import WarmUpRun, WarmUpStatus
 
 DOWNLOAD_ERRORS: tuple[type[Exception], ...] = (
     AbsInstallError,
@@ -49,6 +60,10 @@ class GuiState:
         self.families: ProxyFamilies = ProxyFamilies(manager)
         self.ai: AiService = AiService(manager)
         self.planner: StartPlanner = StartPlanner(self.ai)
+        self.warm_up: WarmUpService = WarmUpService(
+            manager=manager,
+            has_task=self.ai.has_run,
+        )
         self.version: int = 0
         self.is_local: bool = True
         self.log_lines: list[str] = []
@@ -63,12 +78,16 @@ class GuiState:
         self.restarting_profile_ids: set[str] = set()
         self.renewing_profile_ids: set[str] = set()
         self.problem_by_profile: dict[str, str] = {}
+        self.settled_run_ids: set[str] = set()
         self.draft_by_run: dict[str, str] = {}
+        self.draft_by_profile: dict[str, Profile] = {}
         self.autosaves: list[Autosave] = []
         self.task_saves: list[Callable[[], None]] = []
         self.typed_saves: TypedSaves = TypedSaves()
         self.installation: Installation = Installation()
         self.latest_version: str | None = None
+        self.changelog: Changelog = Changelog(manager.store.data_path)
+        self.changelog_load: asyncio.Task[None] | None = None
         self.updated_to: str | None = None
         self.newer_version: str | None = None
         self.reopen_ids: list[str] = []
@@ -76,6 +95,7 @@ class GuiState:
         self.abs_target: str | None = self.abs_installation.determine_target()
         self.abs_release: AbsRelease | None = None
         self.abs_checked_at: float | None = None
+        self.google_parts_at: float | None = None
         self.abs_update_version: str | None = None
         self.is_abs_installing: bool = False
         self.download_by_browser: dict[BrowserKind, asyncio.Task[None]] = {}
@@ -94,6 +114,22 @@ class GuiState:
         Return the log of the last update that the app ran by itself.
         """
         return self.manager.store.data_path / LOGS_DIR / UPDATE_LOG_FILE
+
+    @property
+    def newest_version(self) -> str:
+        """
+        Return the newest version of the app that is known to be out.
+        """
+        return self.latest_version or __version__
+
+    @property
+    def is_changelog_loading(self) -> bool:
+        """
+        Check if GitHub is asked for the changes of the versions now.
+        """
+        load: asyncio.Task[None] | None = self.changelog_load
+
+        return load is not None and not load.done()
 
     def list_old_logs(self) -> list[Path]:
         """
@@ -145,13 +181,47 @@ class GuiState:
 
         return build
 
-    async def check_version(self):
+    async def _find_latest_version(self):
         """
         Remember the version on PyPI when it is newer than the running one.
         """
         version: str = await self.installation.fetch_latest_version()
         if self.installation.is_newer(version):
             self.latest_version = version
+
+    async def _load_changelog(self):
+        """
+        Load the changes from GitHub, a version that only they name can be on PyPI now.
+        """
+        await self.changelog.fetch()
+        if self.changelog.list_releases(after=self.newest_version):
+            try:
+                await self._find_latest_version()
+
+            except (aiohttp.ClientError, TimeoutError) as error:
+                logger.warning('Failed to check for a new version', error=str(error))
+
+    def load_changelog(self):
+        """
+        Load the changes from GitHub unless that goes on already.
+        """
+        if not self.is_changelog_loading:
+            self.changelog_load = asyncio.create_task(self._load_changelog())
+
+    def refresh_changelog(self):
+        """
+        Load the changes from GitHub when they are old or do not name the newest version.
+        """
+        if self.changelog.is_due(self.newest_version):
+            self.load_changelog()
+
+    async def check_version(self):
+        """
+        Remember the version on PyPI when it is newer than the running one, with its changes.
+        """
+        await self._find_latest_version()
+        if not self.changelog.names(self.newest_version):
+            self.refresh_changelog()
 
     async def install_latest_abs(self) -> AbsBuild:
         """
@@ -183,6 +253,24 @@ class GuiState:
             for browser in BrowserKind
             if setup.is_headless_hidden(Profile(name='', browser=browser))
         )
+
+    def describe_windowless(self, profiles: list[Profile]) -> str:
+        """
+        Describe which browsers sites would recognize without a window, empty when none.
+        """
+        setup: ChromeSetup = ChromeSetup(self.manager.store.settings)
+        names: list[str] = [
+            profile.name
+            for profile in profiles
+            if not setup.is_headless_hidden(profile)
+        ]
+        if not names:
+            return ''
+
+        if len(names) == len(profiles):
+            return HEADLESS_TRACE_WARNING
+
+        return WINDOWLESS_PROFILES_TEXT.format(names=Formatter.names(names))
 
     def determine_default_browser(self) -> BrowserKind:
         """
@@ -433,10 +521,33 @@ class GuiState:
 
         return report
 
+    def find_warm_up(self, profile_id: str) -> WarmUpRun | None:
+        """
+        Return the warm-up of a profile that goes on or is the last thing that it has done.
+        """
+        run: WarmUpRun | None = self.warm_up.run_by_profile.get(profile_id)
+        if not run or self.warm_up.is_busy(profile_id):
+            return run
+
+        runtime: RuntimeState = self.manager.determine_state(profile_id)
+        is_started_since: bool = (
+            runtime.changed_at is not None
+            and runtime.changed_at > run.ended_at
+        )
+        is_settled: bool = (
+            run.status is WarmUpStatus.STOPPED
+            or run.run_id in self.settled_run_ids
+        )
+
+        return None if is_started_since or is_settled else run
+
     def forget_problem(self, profile_id: str):
         """
-        Forget why the last start of a changed profile failed.
+        Forget why the last start or the last warm-up of a changed profile failed.
         """
+        run: WarmUpRun | None = self.find_warm_up(profile_id)
+        if run and run.status is WarmUpStatus.FAILED:
+            self.settled_run_ids.add(run.run_id)
         self.problem_by_profile.pop(profile_id, None)
         runtime: RuntimeState = self.manager.determine_state(profile_id)
         if runtime.status is ProfileStatus.FAILED:

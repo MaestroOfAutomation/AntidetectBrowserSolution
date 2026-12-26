@@ -1,5 +1,6 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import date
 from enum import StrEnum
 from typing import NamedTuple, TypedDict
 
@@ -18,6 +19,42 @@ class ScriptExample(NamedTuple):
     """
     language: str
     code: str
+
+
+class ChangelogNote(NamedTuple):
+    """
+    Change of a version, or a line of text between the changes, in Markdown.
+    """
+    text: str
+    is_change: bool
+
+
+class ChangelogSection(NamedTuple):
+    """
+    Notes below a title such as 'Added', the ones above the first title have none.
+    """
+    title: str
+    notes: list[ChangelogNote]
+
+
+class ChangelogRelease(NamedTuple):
+    """
+    Released version of the app with its changes.
+    """
+    version: str
+    released_on: date | None
+    sections: list[ChangelogSection]
+
+    @property
+    def change_count(self) -> int:
+        """
+        Return how many changes a version has.
+        """
+        return sum(
+            note.is_change
+            for section in self.sections
+            for note in section.notes
+        )
 
 
 class TaskExample(NamedTuple):
@@ -39,6 +76,7 @@ class RunNotice(NamedTuple):
     text: str
     tag: str
     run_id: str
+    page: str = 'tasks'
 
 
 class ExitNotice(NamedTuple):
@@ -119,6 +157,19 @@ class SettingsForm:
     check_updates: bool = True
 
 
+@dataclass
+class WarmUpForm:
+    """
+    Fields of the warm-up dialog bound to its widgets.
+    """
+    minutes: float | None = 10
+    videos: bool = True
+    shows_browser: bool = False
+    parallel: float | None = 3
+    searches: str = ''
+    sites: str = ''
+
+
 class StartRisk(StrEnum):
     """
     Way of a start in which sites can take a profile for another visitor than before.
@@ -136,6 +187,14 @@ class StartChange(NamedTuple):
     before: str
 
 
+class StartWish(NamedTuple):
+    """
+    Button that a person has pressed for profiles, its word and what follows a yes.
+    """
+    verb: str
+    go_on: Callable[..., Awaitable[None]]
+
+
 class StartQuestion(NamedTuple):
     """
     Question before profiles start with a risk.
@@ -143,6 +202,7 @@ class StartQuestion(NamedTuple):
     profile_ids: list[str]
     title: str
     text: str
+    button_title: str
     on_confirm: Callable[[], object]
 
 
@@ -247,6 +307,26 @@ class TaskLine(NamedTuple):
     look: str
     plan_text: str
     is_missed: bool
+
+
+class PagePlace(TypedDict, total=False):
+    """
+    Place that a tab shows, as its address names it: '?page=tasks&tab=results&search=shop'.
+    """
+    page: str
+    search: str
+    shown_filter: str
+    tags: str
+    sort_by: str
+    table_page: str
+    expanded_ids: str
+    profile_id: str
+    tab: str
+    task_id: str
+    batch_id: str
+    run_id: str
+    view: str
+    list_name: str
 
 
 class NumberRow(NamedTuple):

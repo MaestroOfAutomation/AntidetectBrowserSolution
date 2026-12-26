@@ -3,7 +3,8 @@
 - [Install](#install), [the first profile](#the-first-profile), [other ways to install](#other-ways-to-install),
   [updates](#updates)
 - [Profiles](#profiles), [check](#check-a-profile), [move cookies](#move-cookies),
-  [extensions](#extensions), [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
+  [browsing history](#import-browsing-history), [warm up](#warm-up-a-profile), [extensions](#extensions),
+  [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
   [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
 - [AI automation](#ai-automation), [connect an AI](#connect-an-ai), [write a task](#write-a-task),
   [values for many runs](#values-for-many-runs), [schedule](#start-by-a-schedule),
@@ -74,6 +75,11 @@ uv tool upgrade antidetect    # pipx upgrade antidetect, pip install -U antidete
 An app installed with a fixed version, such as `antidetect==2.10.0`, stays on it:
 `uv tool install --upgrade "antidetect[native]"` or the install script takes the newest one.
 
+The window of an update lists what the versions since yours bring. **What is new…** in the Help menu, in
+Settings → About and in the message after an update has every version. The text is `CHANGELOG.md` of this repository.
+The app takes it from `raw.githubusercontent.com` once a new version is out, and when you open the window and the text
+is older than four hours. Without an answer it shows the last text that it has.
+
 Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation
 with their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to
 take them back. The copy has the passwords of your proxies, the keys of your AIs and the values of your tasks, and no
@@ -86,7 +92,7 @@ The log is `logs/app.log` of the data folder. Versions before 3.0 could write pr
 
 A checkout updates itself on start. The check is one request to `pypi.org/simple/antidetect/`
 and one to the releases of this repository on GitHub, without your profiles or settings.
-A switch in Settings → Behaviour turns it off.
+A switch in Settings → Behaviour turns it off, the text about the versions then loads by a button.
 
 ## Profiles
 
@@ -109,7 +115,7 @@ A switch in Settings → Behaviour turns it off.
   **Restart**. A profile that runs on an older ABS than the installed one offers **Restart to update**
   in its row.
 - The bar of selected profiles has **Start**, **Stop**, **Proxy…** and **Tag…**, and under **More**
-  **Start without a window**, **New fingerprint…**, **Reset browser data…** and **Delete…**.
+  **Start without a window**, **Warm up…**, **New fingerprint…**, **Reset browser data…** and **Delete…**.
 - **Save memory** is a switch per profile: tabs of one site share a process and a new profile skips the
   payment app of Google, about a fifth less memory with several tabs of a site. Pages see no difference,
   unlike low-end or battery-saver modes.
@@ -176,8 +182,8 @@ When a site suddenly asks to confirm a login, **History…** in the menu of the 
 </p>
 
 Every start is in it, also from a script, the terminal or the API, with its exit IP, device, browser and
-extensions. `before: PL Warsaw` under one of them is what sites saw at the start before. Resets, imported cookies
-and another IP of an open browser have lines of their own.
+extensions. `before: PL Warsaw` under one of them is what sites saw at the start before. Resets, warm-ups,
+imported cookies and browsing history, and another IP of an open browser have lines of their own.
 
 The app keeps up to 200 events of the last 90 days in `history.jsonl` in the folder of the profile, without the
 names of sites, the logins of proxies and your own IP. A reset leaves the history, a copy of the profile starts a
@@ -207,6 +213,94 @@ start shows it. Starts before version 3.0.2 are missing.
 Sites see a moved login from another device and IP and can ask to confirm it. A proxy in the old country helps.
 Some logins do not move with cookies: a site can keep them in localStorage, or tie them to the browser where you
 logged in. The export names the tied ones.
+
+### Import browsing history
+
+**Import browsing history…** in the menu of a closed profile brings in the pages that another browser remembers:
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-visits-dark.png">
+  <img alt="The browsing history of another browser before the import: how many visits of which sites" src="screenshots/gui-visits-light.png">
+</picture>
+</p>
+
+- Pick a browser of this computer: Google Chrome, Edge, Brave, Opera, Vivaldi, Yandex Browser, Chromium or
+  Firefox. It can stay open.
+- Or drop a file on the window: `History` from the folder that `chrome://version` calls Profile Path,
+  `places.sqlite` of Firefox, or the export of Google Takeout or Safari. Close Firefox before you take its file:
+  an open one keeps the last pages in another file.
+- Before anything changes the window says how many visits of which sites there are. Visits older than 90 days are
+  left out, the browser keeps nothing older. The same file again adds nothing.
+
+`chrome://history` then lists the pages with their old dates, and the address bar suggests those that you typed,
+opened often or in the last days. Sites cannot read any of it, so a profile does not look older to them. They know
+you by your cookies: [move those](#move-cookies) too.
+
+### Warm up a profile
+
+A new profile has no cookies and no history. **Warm up…** in its menu gives it both while you do something else: the
+browser searches Google for everyday things, opens what it finds and reads it, visits sites that people in its country
+read, and watches something on YouTube. Then it closes, and the cookies and the history stay in the profile.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-warm-up-dark.png">
+  <img alt="The window Warm up Shop FR: the country with its sites, the time with the traffic, YouTube and the window of the browser" src="screenshots/gui-warm-up-light.png">
+</picture>
+</p>
+
+- **Time** is 10 minutes, you can type up to 120. 10 minutes load about 250 MB, or 130 MB without videos. The window
+  shows the number for your choice: look at it when you pay for the traffic of your proxy.
+- **Videos** turns YouTube off. **Window** lets you watch the browser, and you can minimize it while it works. It is off
+  on ABS and on Linux, as sites cannot notice there that a window is missing.
+- **Your own searches and sites** take one line each, and each needs about a minute. They come first, in between the
+  profile does things of its own.
+
+Every profile has habits: what it searches for and which sites it comes back to. They fit the country of its IP and the
+language of its browser. The next warm-up keeps them, **New fingerprint…** gives it other ones. The browser moves the
+mouse, types and scrolls like a person, stays longer on a long text, accepts cookies where a site asks, skips the ads of
+YouTube and plays without sound.
+
+It signs in nowhere, buys nothing, likes and comments on nothing, clicks no ads, downloads no files and solves no
+captchas. Of the search results it leaves out social networks: they show a guest nothing but their login.
+
+The row of the profile says how far it is, such as `Warming up, 4 of 10 min: chefkoch.de`. **Show** beside it opens the
+journal with every search, site and video:
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-warm-up-journal-dark.png">
+  <img alt="The journal of a warm-up that has ended: what the profile searched for, which sites it read and what it watched" src="screenshots/gui-warm-up-journal-light.png">
+</picture>
+</p>
+
+The journal stays until you close the app. **History…** keeps the numbers without the names, such as
+`Warmed up: 4 searches, 6 sites, 2 videos, 38 new cookies`.
+
+| The app says | What to do |
+| --- | --- |
+| `Skipped google.com: asks for a captcha` | Nothing. The browser goes on with Bing or DuckDuckGo and leaves Google alone for 6 hours. When it happens each time, see in **Check…** whether the IP is from a data center |
+| `Skipped shop.example: does not answer` or `does not let the browser in` | Nothing, the browser goes on with another site. Four places in a row that do not open end the warm-up |
+| `Skipped shop.example: no time left` | Give it more minutes, or fewer lines of your own |
+| `Not warmed up. The proxy does not answer` | Check the proxy or pick another one, then warm up again |
+| `Shop 1 is open` | Press **Stop the browser** there: a warm-up opens the browser itself |
+
+- **You need the profile now?** Press **Stop**, then **Start**. A script or an AI task that opens the profile ends the
+  warm-up by itself. What the profile has got until then stays, and so do its saved tabs.
+- **Many profiles:** select them and take **More → Warm up…**. **At once** is how many browsers work together, 3 unless
+  you change it, the others wait for their turn. You can open one that waits: its warm-up is left out unless you close
+  the browser before its turn. A line above the table counts them and has **Stop all**. Behind one IP all profiles
+  together make at most 30 searches an hour, then they go on with sites and videos.
+- **A profile that is signed in to Google** leaves the searches and videos in the history of that account. The window
+  says so before the start.
+- After you make or copy a profile the app offers a warm-up, until you have started the first one. **Quit** names the
+  profiles that still warm up before it stops them.
+
+A warm-up does not repair a bad proxy: sites judge the IP address too.
+
+A script does the same over [the local API](api.md#warm-up-a-profile), with [Python](library.md#warm-up-profiles) or in
+[the command line](#command-line).
 
 ### Extensions
 
@@ -284,7 +378,8 @@ than the last time:
 </p>
 
 Several selected profiles get one question for each reason. If you did not change the proxy, cancel and check
-it: sites can ask to log in again. The API, the command line and the library never ask.
+it: sites can ask to log in again. The API, the command line and the library never ask:
+they start the browser, and refuse only a [warm-up](#warm-up-a-profile) until you allow the new exit.
 
 ### Connect a script
 
@@ -766,6 +861,8 @@ antidetect sticky shop-2 new-ip              # another exit IP of a rotating pro
 antidetect reset shop-1 shop-2               # delete cookies and logins, take new exit IPs
 antidetect cookies export shop-1 shop.txt --site shop.example   # .txt: cookies.txt, else JSON
 antidetect cookies import shop-2 shop.txt    # --replace deletes the old ones of these sites first
+antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or the file History of Chrome
+antidetect warm-up shop-1 shop-2 --headless  # search, read, watch YouTube for 10 minutes
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list
 antidetect delete shop-1
@@ -774,6 +871,10 @@ antidetect shortcut --remove                 # delete the shortcuts
 
 `create` takes the browser that you have picked in Settings. Without a pick it takes ABS once that is downloaded, before
 that Google Chrome or Chromium: run `antidetect abs install` first. An open app shows the new profile by itself.
+
+`warm-up` prints what each profile does and ends with code 1 unless all of them are done. Its other options, such as
+`--minutes 20`, `--no-videos` and `--site shop.example`, are in `antidetect warm-up --help`. For Google Chrome and
+Chromium on macOS and Windows leave `--headless` out: sites can notice it.
 
 In a checkout the same commands run as `python main.py ...`.
 

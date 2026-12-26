@@ -279,11 +279,12 @@ def test_imported_cookies_are_no_start(store: Store, file_names: list[str], has_
         (['Local State'], False),
         (['Local State', 'Default/Cookies'], True),
         (['Local State', 'Default/Network/Cookies'], True),
+        (['Default/History'], True),
         (['Last Version'], True),
     ],
 )
-def test_imported_cookies_can_be_deleted(store: Store, file_names: list[str], has_data: bool):
-    """Сброс данных доступен и до первого запуска, если в профиль уже вставили cookies: ошибочный импорт можно убрать."""
+def test_import_can_be_deleted(store: Store, file_names: list[str], has_data: bool):
+    """Сброс данных доступен и до первого запуска, если в профиль уже вставили cookies или историю: ошибочный импорт можно убрать."""
     profile = store.save_profile(Profile(name='Shop'))
     for file_name in file_names:
         file_path = store.determine_browser_path(profile) / file_name
@@ -799,6 +800,19 @@ def test_update_is_new_until_user_knows(tmp_path, monkeypatch: pytest.MonkeyPatc
     assert not open_store(tmp_path).is_updated()
     monkeypatch.setattr('antidetect.__version__', '3.0.1')
     assert open_store(tmp_path).is_updated()
+
+
+def test_version_before_update_is_known(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """Обновление, о котором окно не сказало, считается вместе со следующим, а 2.10 и возврат на старую версию нет."""
+    make_old_folder(tmp_path)
+    old_versions: list[str | None] = []
+    for version, is_announced in (('3.0.0', True), ('3.1.0', False), ('3.2.0', True), ('3.3.0', True), ('3.2.0', True)):
+        monkeypatch.setattr('antidetect.__version__', version)
+        data_store = open_store(tmp_path)
+        if is_announced:
+            data_store.forget_update()
+        old_versions.append(data_store.find_old_version())
+    assert old_versions == [None, '3.0.0', '3.0.0', '3.2.0', None]
 
 
 @pytest.mark.parametrize('is_announced', [False, True])

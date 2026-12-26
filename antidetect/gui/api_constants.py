@@ -1,8 +1,16 @@
 from patchright.async_api import Error as PlaywrightError
+from pydantic import JsonValue
 
 from antidetect.ai.service import AiUnavailableError
 from antidetect.browser import BrowserUnavailableError, FingerprintConfigError
-from antidetect.constants import TOKEN_COOKIE, TOKEN_ENV
+from antidetect.constants import (
+    AI_WORKS_THERE_TEXT,
+    NO_PROXY_WARM_UP_TEXT,
+    NO_VISITS_TEXT,
+    OPEN_PROFILE_VISITS_TEXT,
+    TOKEN_COOKIE,
+    TOKEN_ENV,
+)
 from antidetect.cookie_files import CookieFormatError
 from antidetect.cookie_jar import UnreadableCookiesError
 from antidetect.display import VirtualDisplayError
@@ -12,6 +20,7 @@ from antidetect.gui.api_structures import ErrorCode, ErrorFact
 from antidetect.gui.constants import REPOSITORY_URL
 from antidetect.manager import (
     ProfileAlreadyRunningError,
+    ProfileOpenError,
     ProfileStartCancelledError,
 )
 from antidetect.profile_writer import IdentityConflictError
@@ -26,6 +35,8 @@ from antidetect.store import (
     ProxyPortsTakenError,
 )
 from antidetect.structures import CookieFormat, ExitFailure
+from antidetect.visit_files import VisitFormatError
+from antidetect.warm_up.service import NewExitError, ProfileBusyError
 
 TOKEN_REQUIRED_TEXT = (
     'Token required: send the X-Token header or open this address with ?token=<token> once.'
@@ -55,11 +66,15 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (FingerprintConfigError, ErrorCode.BAD_IDENTITY),
     (StickyTemplateError, ErrorCode.BAD_TEMPLATE),
     (CookieFormatError, ErrorCode.BAD_COOKIES),
+    (VisitFormatError, ErrorCode.BAD_HISTORY),
     (UnreadableCookiesError, ErrorCode.COOKIES_UNREADABLE),
     (ExtensionNotFoundError, ErrorCode.BAD_EXTENSION),
     (AiUnavailableError, ErrorCode.TASK_NOT_READY),
     (StickySessionError, ErrorCode.NO_OTHER_EXIT),
     (ProfileStartCancelledError, ErrorCode.START_CANCELLED),
+    (ProfileOpenError, ErrorCode.PROFILE_OPEN),
+    (ProfileBusyError, ErrorCode.PROFILE_BUSY),
+    (NewExitError, ErrorCode.NEW_EXIT),
     (ProfileAlreadyRunningError, ErrorCode.OPEN_ELSEWHERE),
     (BrowserUnavailableError, ErrorCode.BROWSER_MISSING),
     (GeoLookupError, ErrorCode.PROXY_FAILED),
@@ -105,6 +120,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
             'This is a Cookie header: it does not say which site a cookie belongs to. Export '
             'JSON or cookies.txt.'
         ),
+    ),
+    ErrorCode.BAD_HISTORY: ErrorFact(
+        status_code=400,
+        meaning='The file has no browsing history in a known format.',
+        example=NO_VISITS_TEXT,
     ),
     ErrorCode.BAD_EXTENSION: ErrorFact(
         status_code=400,
@@ -162,6 +182,14 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         meaning='No run has this id, or it is deleted.',
         example='No run 1f3c9a7e: GET /api/runs lists all',
     ),
+    ErrorCode.WARM_UP_NOT_FOUND: ErrorFact(
+        status_code=404,
+        meaning='The profile has had no warm-up since the app started.',
+        example=(
+            'shop-1 has had no warm-up since the app started: POST /api/profiles/shop-1/warm-up '
+            'starts one'
+        ),
+    ),
     ErrorCode.FILE_NOT_FOUND: ErrorFact(
         status_code=404,
         meaning='The run has not downloaded a file with this name.',
@@ -203,6 +231,19 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         ),
         example='shop-1 is open with its old proxy: POST /api/profiles/shop-1/stop first',
     ),
+    ErrorCode.PROFILE_OPEN: ErrorFact(
+        status_code=409,
+        meaning='The browser of the profile is open, and this needs it closed.',
+        example=OPEN_PROFILE_VISITS_TEXT.format(profile='shop-1'),
+    ),
+    ErrorCode.PROFILE_BUSY: ErrorFact(
+        status_code=409,
+        meaning=(
+            'The profile warms up already, takes a file, or has a task of AI automation. The text '
+            'says which.'
+        ),
+        example=AI_WORKS_THERE_TEXT.format(profile='shop-1'),
+    ),
     ErrorCode.OPEN_ELSEWHERE: ErrorFact(
         status_code=409,
         meaning='The browser of the profile runs in another program.',
@@ -212,6 +253,14 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         status_code=409,
         meaning='Somebody stopped the profile while it started.',
         example='Profile shop-1 was stopped while it started',
+    ),
+    ErrorCode.NEW_EXIT: ErrorFact(
+        status_code=409,
+        meaning=(
+            'Sites know the profile by the exit of a proxy that it does not have any more. '
+            'allow_new_exit=true goes on without it.'
+        ),
+        example=NO_PROXY_WARM_UP_TEXT.format(profile='shop-1', place='DE Berlin'),
     ),
     ErrorCode.TASK_NOT_READY: ErrorFact(
         status_code=409,
@@ -316,6 +365,21 @@ MEDIA_TYPE_BY_COOKIE_FORMAT: dict[CookieFormat, str] = {
     CookieFormat.JSON: 'application/json',
     CookieFormat.NETSCAPE: 'text/plain; charset=utf-8',
 }
+HISTORY_FILE_BODY: dict[str, JsonValue] = {
+    'requestBody': {
+        'required': True,
+        'description': 'The history file as it is.',
+        'content': {
+            'application/octet-stream': {
+                'schema': {'type': 'string', 'format': 'binary'},
+            },
+        },
+    },
+}
+HISTORY_FORM_TEXT = (
+    'The body of the request is a form. Send the file itself: requests.put(url, data=file) or '
+    'curl -T places.sqlite'
+)
 FONT_TABLE_KEYS: frozenset[str] = frozenset({'font_aliases', 'fonts'})
 API_METHODS: tuple[str, ...] = (
     'GET',
@@ -352,6 +416,15 @@ COOKIE_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.LAUNCH_FAILED,
     ErrorCode.DISK_ERROR,
 )
+HISTORY_ERROR_CODES: tuple[ErrorCode, ...] = (
+    ErrorCode.BAD_HISTORY,
+    ErrorCode.PROFILE_NOT_FOUND,
+    ErrorCode.PROFILE_OPEN,
+    ErrorCode.OPEN_ELSEWHERE,
+    ErrorCode.BROWSER_MISSING,
+    ErrorCode.LAUNCH_FAILED,
+    ErrorCode.DISK_ERROR,
+)
 WRITE_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.BAD_PROXY,
     ErrorCode.BAD_IDENTITY,
@@ -379,6 +452,8 @@ API_DESCRIPTION = (
     'error of this API.\n\n'
     '**AI automation** does a task in plain words: `POST /api/runs` starts it, `GET '
     '/api/runs/{run_id}/wait` answers when it has ended or asks something.\n\n'
+    '**A warm-up** searches, reads sites and watches videos in a profile, no AI is needed: `POST '
+    '/api/profiles/{reference}/warm-up`.\n\n'
     'An error answer is `{"detail": "<text for a person>", "code": "<stable name>"}`. A 422 '
     'answer has a list of wrong fields in `detail`. An unknown field or parameter is a 422 too. '
     'No GET changes anything.'
@@ -399,6 +474,10 @@ API_TAGS: list[dict[str, str]] = [
     {
         'name': 'ai',
         'description': 'Give a task in plain words to an AI and read what it has found.',
+    },
+    {
+        'name': 'warm-up',
+        'description': 'Let a profile search, read sites and watch videos by itself.',
     },
     {
         'name': 'app',
@@ -452,4 +531,12 @@ RUNS_DESCRIPTION = (
     'the way of the last good one for less money. So put what changes into values, not into the '
     'text. Lists, passwords that the app makes and phone numbers come from a task of the window: '
     'start it by its name.'
+)
+WARM_UP_DESCRIPTION = (
+    'The browser of a closed profile searches, reads sites and watches videos in the language of '
+    'its exit, without sound, then closes. Its cookies and history stay in the profile. The answer '
+    'comes at once, wait for the end with GET /api/profiles/{reference}/warm-up/wait.\n\n'
+    'Every field of the body has a default, the body can be left out. A start of the profile, by a '
+    'person or by a script, ends its warm-up first. When the exit turns out to be in another '
+    'country than before, no page opens: the warm-up is `failed` and its `reason` says so.'
 )

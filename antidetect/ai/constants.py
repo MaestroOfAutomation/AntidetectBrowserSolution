@@ -517,7 +517,7 @@ WORDS_BY_ERROR_CODE: dict[str, str] = {
     r'ERR_TOO_MANY_REDIRECTS': 'the site sends the browser in a circle',
     r'ERR_ABORTED': 'the page was left before it opened',
     r'ERR_BLOCKED': 'something blocks this address',
-    r'HTTP': 'the site has an error of its own',
+    r'HTTP|ERR_HTTP_RESPONSE': 'the site has an error of its own',
 }
 # 'Locator.click: Timeout 2500ms exceeded: click: <div> intercepts pointer events'.
 WORDS_BY_BROWSER_ERROR: dict[str, str] = {

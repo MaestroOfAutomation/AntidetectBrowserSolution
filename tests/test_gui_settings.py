@@ -156,6 +156,31 @@ async def test_failed_download_says_why(state: GuiState, monkeypatch: pytest.Mon
         await user.should_not_see('GitHub did not answer: no network. Try again.')
 
 
+async def test_browsers_are_drawn_again_when_changed(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Раздел браузеров строился заново от каждой перемены в приложении и мигал. Части Chrome видны и в другой вкладке."""
+    build = AbsBuild(version='159.0.8154.113-6', path=Path('/abs'), binary_path=Path(sys.executable))
+    monkeypatch.setattr(AbsInstallation, 'add_google_parts', lambda self, app_path, chrome_path: None)
+    pages = [SettingsPage(state=state, api_port=3000, api_token=None) for _ in range(2)]
+
+    def render():
+        for page in pages:
+            page.render()
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+        with user:
+            state.mark_changed()
+            for page in pages:
+                rows = list(page.browsers_box)
+                page._refresh()
+                assert list(page.browsers_box) == rows
+            await pages[0]._add_google_parts(build=build, chrome_path='/opt/chrome')
+            for page in pages:
+                rows = list(page.browsers_box)
+                page._refresh()
+                assert not set(page.browsers_box) & set(rows)
+
+
 def test_opened_settings_save_nothing(state: GuiState, page: SettingsPage):
     """Открыть настройки — ещё не выбор: abs по умолчанию не записывается за человека."""
     page.autosave.flush()

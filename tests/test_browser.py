@@ -606,6 +606,18 @@ def test_paint_holding_without_window(tmp_path: Path, host_mac: Callable, browse
 
 @pytest.mark.parametrize('browser', list(BrowserKind))
 @pytest.mark.parametrize('headless', [True, False])
+def test_sound_is_off_only_on_request(tmp_path: Path, host_mac: Callable, browser: BrowserKind, headless: bool):
+    """Прогрев смотрит видео без звука. patchright вырезает '--mute-audio' дословно, а '--mute-audio=1' доходит до Chrome."""
+    setup = ChromeSetup(Settings())
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), headless=headless)
+    assert not [argument for argument in setup.generate_options(plan)['args'] if 'mute' in argument]
+    options = setup.generate_options(plan._replace(muted=True))
+    assert '--mute-audio=1' in options['args']
+    assert '--mute-audio=1' not in options['ignore_default_args']
+
+
+@pytest.mark.parametrize('browser', list(BrowserKind))
+@pytest.mark.parametrize('headless', [True, False])
 def test_early_input_without_window(tmp_path: Path, host_mac: Callable, browser: BrowserKind, headless: bool):
     """До первой отрисовки Chrome выбрасывает клавиши и клики. В окне так и надо: там их шлёт человек."""
     plan = make_plan(tmp_path, Profile(name='Shop', browser=browser), headless=headless)
@@ -2458,9 +2470,9 @@ def test_cpu_tier_follows_device(
 
 
 @pytest.mark.parametrize('browser', list(BrowserKind))
-def test_host_traces_closed_in_every_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser: BrowserKind):
+def test_host_traces_closed_in_every_browser(tmp_path: Path, host_mac: Callable, browser: BrowserKind):
     """Кадр камеры не несёт uptime компьютера, а кеш шейдеров macOS не общий для профилей."""
-    monkeypatch.setattr(sys, 'platform', 'darwin')
+    host_mac(abs_version='159.0.8154.59-7')
     args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, Profile(name='Shop', browser=browser)))
     assert any(arg.startswith('--disable-features=') and UPTIME_FEATURE in arg for arg in args)
     assert '--disable-metal-shader-cache' in args
@@ -2477,12 +2489,12 @@ def test_host_traces_closed_in_every_browser(tmp_path: Path, monkeypatch: pytest
 )
 def test_editing_follows_platform(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    host_mac: Callable,
     platform: FingerprintPlatform | None,
     behavior: list[str],
 ):
     """Правый клик выделяет слово только на macOS: у личности Windows или Linux правка текста как на её ОС."""
-    monkeypatch.setattr(sys, 'platform', 'darwin')
+    host_mac(abs_version='159.0.8154.59-7')
     profile = Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=platform)
     args = ChromeSetup(Settings()).generate_args(make_plan(tmp_path, profile))
     assert [arg for arg in args if arg.startswith('--blink-settings')] == behavior
@@ -2654,15 +2666,13 @@ def test_driver_leaves_signals_to_app(tmp_path: Path):
 async def test_exit_waited_after_lock_is_gone(tmp_path: Path):
     """Chrome снимает SingletonLock раньше, чем дописывает куки: ждём сам процесс."""
     lock_path = tmp_path / 'SingletonLock'
-    command = [sys.executable, '-c', 'input()', f'--user-data-dir={tmp_path.resolve()}']
-    with subprocess.Popen(command, stdin=subprocess.PIPE) as chrome:
-        os.symlink(f'{socket.gethostname()}-{chrome.pid}', lock_path)
+    with run_program(f'--user-data-dir={tmp_path.resolve()}') as pid:
+        os.symlink(f'{socket.gethostname()}-{pid}', lock_path)
         process = ChromeProcess(tmp_path)
         lock_path.unlink()
         process.exit_timeout_s = 0.1
         await process.wait_exit()
         assert process.is_running()
-        chrome.communicate(b'\n')
     await process.wait_exit()
     assert not process.is_running()
 

@@ -1,0 +1,1426 @@
+{
+  "world_sites": [
+    "en.wikipedia.org", "www.britannica.com", "www.nationalgeographic.com", "www.bbc.com",
+    "www.euronews.com", "www.dw.com", "www.imdb.com", "www.rottentomatoes.com",
+    "www.metacritic.com", "www.timeanddate.com", "www.accuweather.com", "weather.com",
+    "www.wikihow.com", "www.instructables.com", "www.lonelyplanet.com", "www.atlasobscura.com",
+    "www.nasa.gov", "www.space.com", "www.livescience.com", "www.sciencealert.com",
+    "www.popsci.com", "dictionary.cambridge.org", "www.vocabulary.com", "www.behindthename.com",
+    "www.goodreads.com", "www.gutenberg.org", "www.ted.com", "www.techradar.com",
+    "www.theverge.com", "www.wired.com", "www.gsmarena.com", "www.pcgamer.com", "www.fifa.com",
+    "www.uefa.com", "www.nba.com", "www.formula1.com", "www.motorsport.com", "www.topgear.com",
+    "www.food.com", "www.gardeningknowhow.com"
+  ],
+  "sites_by_country": {
+    "AE": [
+      "gulfnews.com", "www.khaleejtimes.com", "www.thenationalnews.com", "www.emaratalyoum.com",
+      "www.albayan.ae", "www.aletihad.ae", "www.skynewsarabia.com", "www.visitdubai.com",
+      "visitabudhabi.ae", "www.fatafeat.com", "mawdoo3.com", "www.arabiaweather.com",
+      "www.kooora.com", "whatson.ae", "ar.wikipedia.org"
+    ],
+    "AM": [
+      "news.am", "armenpress.am", "1lurer.am", "tert.am", "blognews.am", "mamul.am", "armradio.am",
+      "sport.news.am", "style.news.am", "itel.am", "evnreport.com", "armenia.travel",
+      "hy.wikipedia.org"
+    ],
+    "AR": [
+      "www.lanacion.com.ar", "www.clarin.com", "www.infobae.com", "tn.com.ar", "www.ole.com.ar",
+      "www.tycsports.com", "www.paulinacocina.net", "www.cocinerosargentinos.com",
+      "www.meteored.com.ar", "www.mdzol.com", "www.losandes.com.ar", "www.argentina.travel",
+      "www.promiedos.com.ar", "www.perfil.com", "es.wikipedia.org"
+    ],
+    "AT": [
+      "orf.at", "www.derstandard.at", "www.krone.at", "www.kleinezeitung.at", "kurier.at",
+      "www.heute.at", "www.ichkoche.at", "www.gutekueche.at", "www.wetter.at", "www.laola1.at",
+      "futurezone.at", "www.oeamtc.at", "www.film.at", "www.wien.info", "de.wikipedia.org"
+    ],
+    "AU": [
+      "www.abc.net.au", "www.news.com.au", "www.smh.com.au", "www.taste.com.au",
+      "www.bestrecipes.com.au", "www.weatherzone.com", "www.bhg.com.au", "www.afl.com.au",
+      "www.cricket.com.au", "www.australia.com", "concreteplayground.com", "www.broadsheet.com.au",
+      "www.carexpert.com.au", "www.homestolove.com.au", "www.australiangeographic.com.au"
+    ],
+    "BE": [
+      "www.rtbf.be", "www.lesoir.be", "www.dhnet.be", "www.lalibre.be", "www.sudinfo.be",
+      "www.lavenir.net", "www.rtl.be", "www.moustique.be", "www.meteobelgique.be", "www.meteo.be",
+      "www.cinenews.be", "visitwallonia.be", "www.marmiton.org", "fr.wikipedia.org"
+    ],
+    "BG": [
+      "www.24chasa.bg", "www.vesti.bg", "nova.bg", "offnews.bg", "www.dnes.bg", "www.actualno.com",
+      "gong.bg", "recepti.gotvach.bg", "matekitchen.com", "www.bonapeti.bg", "www.sinoptik.bg",
+      "www.obekti.bg", "rechnik.chitanka.info", "opoznai.bg", "bg.wikipedia.org"
+    ],
+    "BR": [
+      "g1.globo.com", "ge.globo.com", "www.tudogostoso.com.br", "panelinha.com.br",
+      "www.climatempo.com.br", "www.techtudo.com.br", "www.cifraclub.com.br", "www.letras.mus.br",
+      "www.adorocinema.com", "www.omelete.com.br", "www.dicio.com.br", "quatrorodas.abril.com.br",
+      "super.abril.com.br", "casa.abril.com.br", "pt.wikipedia.org"
+    ],
+    "BY": [
+      "www.onliner.by", "pogoda.by", "www.gismeteo.by", "football.by", "pressball.by", "hockey.by",
+      "www.holiday.by", "planetabelarus.by", "belarus.travel", "vb.by", "ont.by", "smartpress.by",
+      "belta.by", "www.povarenok.ru", "ru.wikipedia.org"
+    ],
+    "CA": [
+      "www.cbc.ca", "globalnews.ca", "www.ctvnews.ca", "www.theweathernetwork.com", "www.tsn.ca",
+      "www.sportsnet.ca", "www.nhl.com", "cottagelife.com", "www.blogto.com", "dailyhive.com",
+      "thecanadianencyclopedia.ca", "mobilesyrup.com", "canadiangeographic.ca", "houseandhome.com",
+      "www.narcity.com"
+    ],
+    "CH": [
+      "www.srf.ch", "www.20min.ch", "www.blick.ch", "www.watson.ch", "www.nzz.ch",
+      "www.tagesanzeiger.ch", "www.nau.ch", "www.swissmilk.ch", "www.bettybossi.ch", "fooby.ch",
+      "www.tcs.ch", "schweizmobil.ch", "www.schweizer-illustrierte.ch", "www.pctipp.ch",
+      "de.wikipedia.org"
+    ],
+    "CL": [
+      "www.emol.com", "www.latercera.com", "www.biobiochile.cl", "cooperativa.cl",
+      "www.24horas.cl", "www.meganoticias.cl", "redgol.cl", "www.alairelibre.cl",
+      "www.meteored.cl", "www.gourmet.cl", "www.fayerwayer.com", "www.lacuarta.com",
+      "chile.travel", "www.publimetro.cl", "es.wikipedia.org"
+    ],
+    "CN": [
+      "www.xiachufang.com", "www.ithome.com", "www.zol.com.cn", "www.autohome.com.cn",
+      "www.hupu.com", "www.guokr.com", "www.ifeng.com", "movie.douban.com", "sspai.com",
+      "www.mtime.com", "zdic.net", "www.gushiwen.cn", "www.gamersky.com", "www.qyer.com",
+      "www.tianqi.com"
+    ],
+    "CO": [
+      "www.eltiempo.com", "www.elespectador.com", "www.elcolombiano.com", "www.elheraldo.co",
+      "www.vanguardia.com", "www.futbolred.com", "www.deportesrcn.com", "www.bluradio.com",
+      "caracol.com.co", "www.pulzo.com", "www.recetasnestle.com.co", "www.colombia.com",
+      "colombia.travel", "www.enter.co", "es.wikipedia.org"
+    ],
+    "CY": [
+      "www.philenews.com", "www.sigmalive.com", "www.reporter.com.cy", "www.kathimerini.com.cy",
+      "www.politis.com.cy", "cyprus-mail.com", "www.alphanews.live", "www.kerkida.net",
+      "balla.com.cy", "www.24sports.com.cy", "www.tothemaonline.com", "www.must.com.cy",
+      "www.visitcyprus.com", "www.argiro.gr", "el.wikipedia.org"
+    ],
+    "CZ": [
+      "www.novinky.cz", "www.idnes.cz", "www.seznamzpravy.cz", "www.sport.cz", "isport.blesk.cz",
+      "www.recepty.cz", "www.toprecepty.cz", "www.apetitonline.cz", "www.csfd.cz",
+      "www.in-pocasi.cz", "www.ceskatelevize.cz", "www.auto.cz", "idos.cz", "www.kudyznudy.cz",
+      "cs.wikipedia.org"
+    ],
+    "DE": [
+      "www.tagesschau.de", "www.spiegel.de", "www.chefkoch.de", "www.essen-und-trinken.de",
+      "www.wetter.com", "www.kicker.de", "www.sport1.de", "www.heise.de", "www.chip.de",
+      "www.filmstarts.de", "www.mein-schoener-garten.de", "www.adac.de", "www.geo.de",
+      "www.duden.de", "de.wikipedia.org"
+    ],
+    "DK": [
+      "www.dr.dk", "tv2.dk", "politiken.dk", "www.bt.dk", "www.berlingske.dk", "www.dmi.dk",
+      "www.valdemarsro.dk", "www.dk-kogebogen.dk", "www.bolius.dk", "haveselskabet.dk", "lex.dk",
+      "bold.dk", "soundvenue.com", "samvirke.dk", "da.wikipedia.org"
+    ],
+    "EE": [
+      "www.postimees.ee", "www.delfi.ee", "www.err.ee", "www.ohtuleht.ee", "sport.postimees.ee",
+      "soccernet.ee", "nami-nami.ee", "www.ilmateenistus.ee", "liikleja.ee", "geenius.delfi.ee",
+      "sonaveeb.ee", "maakodu.delfi.ee", "kodus.ee", "visitestonia.com", "et.wikipedia.org"
+    ],
+    "EG": [
+      "www.youm7.com", "www.masrawy.com", "www.elwatannews.com", "www.shorouknews.com",
+      "www.cairo24.com", "www.elbalad.news", "www.filgoal.com", "www.yallakora.com",
+      "elcinema.com", "www.fatafeat.com", "www.arabiaweather.com", "cairoscene.com", "mawdoo3.com",
+      "ar.wikipedia.org"
+    ],
+    "ES": [
+      "elpais.com", "www.20minutos.es", "www.lavanguardia.com", "www.rtve.es", "www.marca.com",
+      "as.com", "www.eltiempo.es", "www.directoalpaladar.com", "www.pequerecetas.com",
+      "www.xataka.com", "www.sensacine.com", "www.fundeu.es", "www.jardineriaon.com",
+      "www.hogarmania.com", "es.wikipedia.org"
+    ],
+    "FI": [
+      "yle.fi", "www.hs.fi", "www.iltalehti.fi", "www.is.fi", "www.ilmatieteenlaitos.fi",
+      "www.foreca.fi", "www.valio.fi", "www.kotikokki.net", "www.soppa365.fi", "www.martat.fi",
+      "tekniikanmaailma.fi", "www.episodi.fi", "www.jatkoaika.com", "kotiliesi.fi",
+      "fi.wikipedia.org"
+    ],
+    "FR": [
+      "www.lemonde.fr", "www.20minutes.fr", "www.ouest-france.fr", "www.franceinfo.fr",
+      "www.lequipe.fr", "www.marmiton.org", "www.750g.com", "www.allocine.fr", "meteofrance.com",
+      "www.larousse.fr", "www.clubic.com", "www.futura-sciences.com", "www.rustica.fr",
+      "www.routard.com", "fr.wikipedia.org"
+    ],
+    "GB": [
+      "www.bbc.co.uk", "www.theguardian.com", "www.independent.co.uk", "metro.co.uk",
+      "www.bbcgoodfood.com", "www.deliaonline.com", "www.jamieoliver.com",
+      "www.gardenersworld.com", "www.rhs.org.uk", "www.skysports.com", "www.radiotimes.com",
+      "www.autocar.co.uk", "www.idealhome.co.uk", "www.nationaltrust.org.uk", "www.digitalspy.com"
+    ],
+    "GE": [
+      "www.interpressnews.ge", "www.ambebi.ge", "formulanews.ge", "kvira.ge", "netgazeti.ge",
+      "1tv.ge", "on.ge", "www.lelo.ge", "www.worldsport.ge", "kulinaria.ge", "gemrielia.ge",
+      "mshoblebi.ge", "amindi.ge", "georgia.travel", "ka.wikipedia.org"
+    ],
+    "GR": [
+      "www.kathimerini.gr", "www.in.gr", "www.protothema.gr", "www.news247.gr", "www.tovima.gr",
+      "www.sport24.gr", "www.argiro.gr", "www.gastronomos.gr", "www.meteo.gr", "www.athinorama.gr",
+      "cinemagazine.gr", "www.mistikakipou.gr", "www.ftiaxno.gr", "www.techgear.gr",
+      "el.wikipedia.org"
+    ],
+    "HK": [
+      "www.hk01.com", "www.stheadline.com", "www.am730.com.hk", "www.rthk.hk", "www.scmp.com",
+      "www.openrice.com", "www.daydaycook.com", "cook1cook.com", "unwire.hk", "www.weekendhk.com",
+      "www.esquirehk.com", "www.cosmopolitan.com.hk", "www.kmb.hk", "www.ulifestyle.com.hk",
+      "zh.wikipedia.org"
+    ],
+    "HR": [
+      "www.index.hr", "www.24sata.hr", "www.jutarnji.hr", "www.vecernji.hr", "www.tportal.hr",
+      "dnevnik.hr", "gol.dnevnik.hr", "www.coolinarika.com", "www.bug.hr", "meteo.hr",
+      "hjp.znanje.hr", "www.enciklopedija.hr", "www.plantea.com.hr", "punkufer.dnevnik.hr",
+      "hr.wikipedia.org"
+    ],
+    "HU": [
+      "telex.hu", "index.hu", "24.hu", "hvg.hu", "www.nemzetisport.hu", "www.nosalty.hu",
+      "www.mindmegette.hu", "streetkitchen.hu", "www.idokep.hu", "port.hu", "prohardver.hu",
+      "balkonada.hu", "totalcar.hu", "www.turistamagazin.hu", "hu.wikipedia.org"
+    ],
+    "ID": [
+      "www.detik.com", "www.kompas.com", "www.tribunnews.com", "www.liputan6.com",
+      "www.cnnindonesia.com", "www.bola.net", "www.bola.com", "www.fimela.com", "www.idntimes.com",
+      "kbbi.web.id", "www.jagatreview.com", "www.gridoto.com", "www.masakapahariini.com",
+      "nationalgeographic.grid.id", "id.wikipedia.org"
+    ],
+    "IE": [
+      "www.rte.ie", "www.irishtimes.com", "www.thejournal.ie", "www.irishmirror.ie",
+      "www.irishexaminer.com", "www.breakingnews.ie", "www.the42.ie", "www.gaa.ie", "odlums.ie",
+      "www.met.ie", "www.discoverireland.ie", "www.teanglann.ie", "www.siliconrepublic.com",
+      "www.transportforireland.ie", "www.irishcentral.com"
+    ],
+    "IL": [
+      "www.ynet.co.il", "www.mako.co.il", "www.haaretz.co.il", "www.sport5.co.il", "foody.co.il",
+      "www.oogio.net", "www.krutit.co.il", "www.geektime.co.il", "milog.co.il",
+      "www.weather2day.co.il", "www.bus.co.il", "www.icar.co.il", "www.seret.co.il",
+      "www.tiuli.com", "he.wikipedia.org"
+    ],
+    "IN": [
+      "www.ndtv.com", "timesofindia.indiatimes.com", "www.hindustantimes.com", "indianexpress.com",
+      "www.thehindu.com", "www.cricinfo.com", "www.cricbuzz.com", "www.indianhealthyrecipes.com",
+      "hebbarskitchen.com", "www.gadgets360.com", "www.digit.in", "www.filmibeat.com",
+      "www.bollywoodhungama.com", "www.autocarindia.com", "www.shabdkosh.com"
+    ],
+    "IT": [
+      "www.repubblica.it", "www.corriere.it", "www.ansa.it", "www.tgcom24.mediaset.it",
+      "www.corrieredellosport.it", "www.giallozafferano.it", "www.cucchiaio.it", "www.cookist.it",
+      "www.ilmeteo.it", "www.treccani.it", "www.mymovies.it", "www.aranzulla.it", "www.focus.it",
+      "www.quattroruote.it", "it.wikipedia.org"
+    ],
+    "JP": [
+      "www.yomiuri.co.jp", "www.asahi.com", "mainichi.jp", "www.nikkansports.com",
+      "www.kurashiru.com", "delishkitchen.tv", "www.orangepage.net", "tenki.jp", "weathernews.jp",
+      "kotobank.jp", "eiga.com", "www.itmedia.co.jp", "rurubu.jp", "greensnap.jp",
+      "ja.wikipedia.org"
+    ],
+    "KR": [
+      "www.chosun.com", "www.joongang.co.kr", "www.donga.com", "www.khan.co.kr", "www.yna.co.kr",
+      "news.kbs.co.kr", "www.sportschosun.com", "www.xportsnews.com", "www.10000recipe.com",
+      "cine21.com", "www.clien.net", "www.inven.co.kr", "zdnet.co.kr", "korean.visitkorea.or.kr",
+      "ko.wikipedia.org"
+    ],
+    "KZ": [
+      "tengrinews.kz", "www.zakon.kz", "www.nur.kz", "informburo.kz", "www.caravan.kz", "liter.kz",
+      "time.kz", "www.sports.kz", "www.gismeteo.kz", "weproject.media", "the-steppe.com",
+      "kazakhstan.travel", "sozdik.kz", "www.povarenok.ru", "ru.wikipedia.org"
+    ],
+    "LT": [
+      "www.delfi.lt", "www.15min.lt", "www.lrytas.lt", "www.lrt.lt", "www.tv3.lt",
+      "www.lamaistas.lt", "www.receptumedis.lt", "www.meteo.lt", "www.krepsinis.net", "www.vle.lt",
+      "www.moteris.lt", "www.pamatyklietuvoje.lt", "lt.wikipedia.org"
+    ],
+    "LU": [
+      "www.rtl.lu", "www.wort.lu", "www.lessentiel.lu", "www.tageblatt.lu", "www.lequotidien.lu",
+      "www.virgule.lu", "paperjam.lu", "meteolux.public.lu", "www.visitluxembourg.com",
+      "www.mobiliteit.lu", "www.eldo.lu", "lod.lu", "www.marmiton.org", "lb.wikipedia.org",
+      "fr.wikipedia.org"
+    ],
+    "LV": [
+      "www.delfi.lv", "www.tvnet.lv", "www.lsm.lv", "jauns.lv", "www.apollo.lv", "www.la.lv",
+      "sportacentrs.com", "www.meteolapa.lv", "tezaurs.lv", "www.santa.lv", "www.latvia.travel",
+      "iauto.lv", "kursors.lv", "abc.lv", "lv.wikipedia.org"
+    ],
+    "MX": [
+      "www.eluniversal.com.mx", "www.excelsior.com.mx", "www.informador.mx", "www.unotv.com",
+      "www.record.com.mx", "www.kiwilimon.com", "www.cocinafacil.com.mx", "www.cocinavital.mx",
+      "www.directoalpaladar.com.mx", "www.mexicodesconocido.com.mx", "www.xataka.com.mx",
+      "www.sensacine.com.mx", "www.chilango.com", "www.meteored.mx", "es.wikipedia.org"
+    ],
+    "MY": [
+      "www.thestar.com.my", "www.freemalaysiatoday.com", "www.astroawani.com",
+      "www.sinarharian.com.my", "www.bharian.com.my", "www.malaymail.com", "says.com",
+      "www.lowyat.net", "soyacincau.com", "paultan.org", "www.kuali.com", "www.rasa.my",
+      "www.impiana.my", "stadiumastro.com", "ms.wikipedia.org"
+    ],
+    "NG": [
+      "punchng.com", "www.vanguardngr.com", "guardian.ng", "www.premiumtimesng.com",
+      "www.channelstv.com", "dailypost.ng", "www.pulse.ng", "www.legit.ng",
+      "www.completesports.com", "brila.net", "www.bellanaija.com", "www.allnigerianrecipes.com",
+      "1qfoodplatter.com", "www.nairaland.com", "techpoint.africa"
+    ],
+    "NL": [
+      "nos.nl", "www.nu.nl", "www.buienradar.nl", "www.weeronline.nl", "www.24kitchen.nl",
+      "www.leukerecepten.nl", "www.laurasbakery.nl", "uitpaulineskeuken.nl", "tweakers.net",
+      "www.vi.nl", "www.anwb.nl", "www.vandale.nl", "www.natuurmonumenten.nl", "9292.nl",
+      "nl.wikipedia.org"
+    ],
+    "NO": [
+      "www.nrk.no", "www.vg.no", "www.dagbladet.no", "www.aftenposten.no", "www.tv2.no",
+      "www.yr.no", "www.matprat.no", "www.godt.no", "snl.no", "www.tek.no", "www.klikk.no",
+      "ordbokene.no", "ut.no", "www.motor.no", "no.wikipedia.org"
+    ],
+    "NZ": [
+      "www.rnz.co.nz", "www.stuff.co.nz", "www.nzherald.co.nz", "www.1news.co.nz",
+      "www.metservice.com", "edmondscooking.co.nz", "www.chelsea.co.nz", "www.allblacks.com",
+      "www.geekzone.co.nz", "www.newzealand.com", "www.yates.co.nz", "thespinoff.co.nz",
+      "www.cuisine.co.nz", "www.nzonscreen.com"
+    ],
+    "PE": [
+      "elcomercio.pe", "larepublica.pe", "rpp.pe", "diariocorreo.pe", "trome.com", "ojo.pe",
+      "depor.com", "libero.pe", "www.americatv.com.pe", "www.recetasnestle.com.pe",
+      "www.yanuq.com", "www.meteored.pe", "www.peru.travel", "www.deperu.com", "es.wikipedia.org"
+    ],
+    "PH": [
+      "www.inquirer.net", "www.abs-cbn.com", "www.gmanetwork.com", "www.philstar.com",
+      "www.rappler.com", "panlasangpinoy.com", "www.kawalingpinoy.com", "www.yummy.ph",
+      "www.spot.ph", "www.spin.ph", "tiebreakertimes.com.ph", "unbox.ph", "www.topgear.com.ph",
+      "www.thepoortraveler.net", "tl.wikipedia.org"
+    ],
+    "PL": [
+      "tvn24.pl", "www.polsatnews.pl", "www.rmf24.pl", "www.sport.pl", "www.kwestiasmaku.com",
+      "www.mojegotowanie.pl", "www.przepisy.pl", "www.filmweb.pl", "www.tekstowo.pl", "sjp.pwn.pl",
+      "www.twojapogoda.pl", "spidersweb.pl", "muratordom.pl", "poradnikogrodniczy.pl",
+      "pl.wikipedia.org"
+    ],
+    "PT": [
+      "www.jn.pt", "www.dn.pt", "observador.pt", "www.noticiasaominuto.com", "www.rtp.pt",
+      "www.record.pt", "www.abola.pt", "www.nit.pt", "www.ipma.pt", "teleculinaria.pt",
+      "www.saborintenso.com", "dicionario.priberam.org", "pplware.sapo.pt",
+      "www.razaoautomovel.com", "pt.wikipedia.org"
+    ],
+    "RO": [
+      "www.digi24.ro", "hotnews.ro", "adevarul.ro", "stirileprotv.ro", "www.libertatea.ro",
+      "www.gsp.ro", "www.digisport.ro", "jamilacuisine.ro", "www.laurasava.ro", "savoriurbane.com",
+      "www.meteoromania.ro", "dexonline.ro", "www.go4it.ro", "www.descopera.ro", "ro.wikipedia.org"
+    ],
+    "RS": [
+      "www.blic.rs", "www.b92.net", "n1info.rs", "www.kurir.rs", "www.telegraf.rs",
+      "www.novosti.rs", "www.politika.rs", "sportklub.rs", "www.recepti.com",
+      "www.coolinarika.com", "stvarukusa.mondo.rs", "benchmark.rs", "www.vrelegume.rs",
+      "www.gradnja.rs", "sr.wikipedia.org"
+    ],
+    "RU": [
+      "www.gismeteo.ru", "www.rbc.ru", "www.sports.ru", "www.sport-express.ru", "www.povarenok.ru",
+      "www.gastronom.ru", "1000.menu", "www.film.ru", "habr.com", "www.ixbt.com", "www.zr.ru",
+      "www.vokrugsveta.ru", "www.ivd.ru", "7dach.ru", "ru.wikipedia.org"
+    ],
+    "SA": [
+      "www.okaz.com.sa", "www.alriyadh.com", "www.almowaten.net", "www.akhbaar24.com",
+      "www.arabnews.com", "www.kooora.com", "arriyadiyah.com", "www.sayidaty.net",
+      "kitchen.sayidaty.net", "www.fatafeat.com", "www.arabiaweather.com", "www.hiamag.com",
+      "www.visitsaudi.com", "mawdoo3.com", "ar.wikipedia.org"
+    ],
+    "SE": [
+      "www.svt.se", "www.aftonbladet.se", "www.expressen.se", "www.dn.se", "www.koket.se",
+      "www.recepten.se", "www.tasteline.com", "www.smhi.se", "www.klart.se",
+      "www.fotbollskanalen.se", "viivilla.se", "svenska.se", "www.vagabond.se", "www.moviezine.se",
+      "sv.wikipedia.org"
+    ],
+    "SG": [
+      "www.channelnewsasia.com", "www.straitstimes.com", "mothership.sg", "www.asiaone.com",
+      "www.misstamchiak.com", "danielfooddiary.com", "eatbook.sg", "thesmartlocal.com",
+      "www.hardwarezone.com.sg", "www.visitsingapore.com", "noobcook.com", "www.littledayout.com",
+      "vulcanpost.com", "sethlui.com", "rasamalaysia.com"
+    ],
+    "SI": [
+      "www.24ur.com", "www.rtvslo.si", "www.delo.si", "siol.net", "www.zurnal24.si", "okusno.je",
+      "www.kulinarika.net", "oblizniprste.si", "www.hribi.net", "www.slovenia.info", "fran.si",
+      "ekipa.svet24.si", "slo-tech.com", "www.klubgaia.com", "sl.wikipedia.org"
+    ],
+    "SK": [
+      "www.aktuality.sk", "www.pravda.sk", "www.cas.sk", "www.topky.sk", "www.noviny.sk",
+      "www.stvr.sk", "sport.aktuality.sk", "varecha.pravda.sk", "dobruchut.aktuality.sk",
+      "zive.aktuality.sk", "touchit.sk", "cp.sk", "hiking.dennikn.sk", "mojdom.zoznam.sk",
+      "sk.wikipedia.org"
+    ],
+    "TH": [
+      "www.thairath.co.th", "www.sanook.com", "www.kapook.com", "www.thaipbs.or.th",
+      "www.siamsport.co.th", "pantip.com", "www.wongnai.com", "cooking.kapook.com", "krua.co",
+      "droidsans.com", "www.beartai.com", "www.autospinn.com", "www.headlightmag.com",
+      "www.baanlaesuan.com", "th.wikipedia.org"
+    ],
+    "TR": [
+      "www.hurriyet.com.tr", "www.milliyet.com.tr", "www.haberturk.com", "www.cnnturk.com",
+      "www.fanatik.com.tr", "yemek.com", "www.lezzet.com.tr", "www.beyazperde.com",
+      "www.havadurumu15gunluk.net", "www.webtekno.com", "www.donanimhaber.com",
+      "www.technopat.net", "gezimanya.com", "onedio.com", "tr.wikipedia.org"
+    ],
+    "TW": [
+      "www.ettoday.net", "udn.com", "www.ltn.com.tw", "www.setn.com", "news.tvbs.com.tw",
+      "www.cna.com.tw", "icook.tw", "www.ytower.com.tw", "www.mobile01.com", "www.techbang.com",
+      "www.atmovies.com.tw", "www.walkerland.com.tw", "www.gamer.com.tw", "pansci.asia",
+      "zh.wikipedia.org"
+    ],
+    "UA": [
+      "tsn.ua", "www.unian.ua", "24tv.ua", "sinoptik.ua", "klopotenko.com", "shuba.life",
+      "sport.ua", "mezha.ua", "gagadget.com", "www.village.com.ua", "www.ukrainer.net",
+      "slovnyk.ua", "kino-teatr.ua", "zelenasadyba.com.ua", "uk.wikipedia.org"
+    ],
+    "US": [
+      "www.npr.org", "www.cbsnews.com", "www.today.com", "www.tasteofhome.com",
+      "www.epicurious.com", "www.thisoldhouse.com", "www.familyhandyman.com", "www.almanac.com",
+      "www.popularmechanics.com", "www.caranddriver.com", "www.mlb.com", "www.nfl.com",
+      "www.wunderground.com", "www.mentalfloss.com", "www.dictionary.com"
+    ],
+    "VN": [
+      "vnexpress.net", "tuoitre.vn", "thanhnien.vn", "dantri.com.vn", "znews.vn", "vietnamnet.vn",
+      "www.24h.com.vn", "thethaovanhoa.vn", "tinhte.vn", "genk.vn", "kenh14.vn", "autopro.com.vn",
+      "afamily.vn", "monngonmoingay.com", "vi.wikipedia.org"
+    ],
+    "ZA": [
+      "www.news24.com", "www.timeslive.co.za", "www.ewn.co.za", "www.sabcnews.com",
+      "supersport.com", "www.kickoff.com", "www.sarugbymag.co.za", "www.getaway.co.za",
+      "www.weathersa.co.za", "www.southafrica.net", "www.lifeisagarden.co.za", "taste.co.za",
+      "www.capetownmagazine.com", "www.thesouthafrican.com", "mybroadband.co.za"
+    ]
+  },
+  "searches_by_language": {
+    "ar": [
+      "طريقة عمل ", "طريقة تحضير ", "وصفات طبخ ", "أكلات ", "حلى ", "كيكة ", "شوربة ", "سلطة ",
+      "صلصة ", "معجنات ", "كم يستغرق سلق ", "طريقة تخزين ", "متى يزرع ", "طريقة زراعة ",
+      "نباتات منزلية ", "زهور ", "طريقة تنظيف ", "إزالة بقع الملابس ", "طريقة تركيب ",
+      "ألوان غرف ", "ديكور ", "كروشيه ", "تعلم رسم ", "أماكن سياحية في ", "أفضل الشواطئ في ",
+      "أماكن للعائلات في ", "حدائق ", "متاحف ", "منتزهات ", "المسافة بين ", "كم الساعة في ",
+      "الطقس في ", "عاصمة ", "من اخترع ", "أطول ", "لماذا القطط ", "أنواع القطط ", "أنواع الطيور ",
+      "أسماء قطط ", "أفلام كرتون ", "أفلام ديزني ", "قصص أطفال ", "ألعاب ذهنية ", "قوانين لعبة ",
+      "كلمات أغنية ", "مرادف كلمة ", "معنى كلمة ", "جمع كلمة ", "ضغط الإطارات ", "الطقس غدا",
+      "طريقة عمل البان كيك", "طريقة تنظيف الفرن", "لماذا السماء زرقاء",
+      "الفرق بين البيكنج بودر وبيكربونات الصوديوم", "طريقة كي القميص", "عجينة البيتزا",
+      "كيف أصلح إطار الدراجة", "ألعاب للأطفال في البيت", "إزالة الكلس من الغلاية",
+      "كم مل في الكوب", "ترتيب الدوري", "طريقة عمل الكبسة", "متى موسم الرطب"
+    ],
+    "bg": [
+      "рецепта за ", "рецепти с ", "какво да сготвя с ", "торта с ", "супа от ", "салата с ",
+      "сос за ", "баница с ", "сладко от ", "колко време се вари ", "колко време се пече ",
+      "как се прави домашно ", "как да съхранявам ", "как да замразя ", "кога се сади ",
+      "кога се сее ", "кога се подрязва ", "растения за ", "цветя за ", "как да почистя ",
+      "как се чистят петна от ", "идеи за ", "модели за плетене ", "как се плете ",
+      "как да нарисувам ", "какво да видя в ", "забележителности в ", "екопътека ", "водопад ",
+      "хижа ", "плаж ", "разстояние от ", "колко е часът в ", "времето в ", "столицата на ",
+      "кой е изобретил ", "защо котките ", "защо кучетата ", "породи кучета ", "какво ядат ",
+      "имена за ", "филми като ", "книги за ", "настолни игри ", "правила на играта ",
+      "акорди за китара ", "текст на песен ", "синоним на ", "как се пише ", "значение на името ",
+      "времето утре", "рецепта за палачинки", "как да почистя фурната", "кога се сменя времето",
+      "класиране първа лига", "защо небето е синьо", "каква е разликата между бакпулвер и сода",
+      "как се глади риза", "домашно тесто за пица", "как се лепи гума на колело",
+      "игри за деца вкъщи", "как да махна варовика", "кога се берат орехите",
+      "кой има имен ден днес"
+    ],
+    "cs": [
+      "recept na ", "recepty z ", "co uvařit z ", "koláč s ", "polévka z ", "salát s ",
+      "omáčka k ", "příloha k ", "knedlíky z ", "jak dlouho vařit ", "jak dlouho péct ",
+      "jak uvařit ", "jak zamrazit ", "co zavařit z ", "kdy sázet ", "kdy sít ", "kdy stříhat ",
+      "rostliny do ", "květiny na ", "jak vyčistit ", "jak odstranit skvrny od ", "jak vymalovat ",
+      "nápady na ", "návod na háčkování ", "jak uplést ", "jak nakreslit ", "kam na výlet ",
+      "výlety s dětmi ", "rozhledna ", "turistická trasa ", "cyklotrasa ", "vzdálenost z ",
+      "kolik je hodin v ", "počasí ", "hlavní město ", "kdo vynalezl ", "proč kočky ", "proč psi ",
+      "plemena psů ", "co jedí ", "jména pro ", "české pohádky ", "filmy podobné jako ",
+      "knihy o ", "deskové hry pro ", "pravidla hry ", "akordy na kytaru ", "text písně ",
+      "jak se píše ", "význam jména ", "počasí zítra", "recept na palačinky",
+      "jak vyčistit troubu", "kdy se mění čas", "tabulka fotbalové ligy", "proč je obloha modrá",
+      "rozdíl mezi droždím a kypřicím práškem", "jak vyžehlit košili", "domácí těsto na pizzu",
+      "jak zalepit duši na kole", "hry pro děti doma", "jak odstranit vodní kámen",
+      "kdy rostou hřiby", "kdo má dnes svátek"
+    ],
+    "da": [
+      "opskrift på ", "opskrift med ", "hvad kan man lave med ", "aftensmad med ", "suppe med ",
+      "salat med ", "sovs til ", "tilbehør til ", "marmelade af ", "hvor længe skal man koge ",
+      "hvordan laver man hjemmelavet ", "hvordan opbevarer man ", "kan man fryse ",
+      "hvornår planter man ", "hvornår sår man ", "hvornår beskærer man ", "planter til ",
+      "stueplanter der ", "hvordan rengør man ", "hvordan maler man ", "ideer til ",
+      "hækleopskrift ", "strikkeopskrift ", "hvordan tegner man ", "oplevelser i ",
+      "seværdigheder i ", "vandreruter i ", "cykelruter i ", "strande i ",
+      "hvor langt er der fra ", "hvad er klokken i ", "vejret i ", "hovedstaden i ",
+      "hvem opfandt ", "hvor dybt er ", "hvorfor kan katte ", "hvorfor spiser hunde ",
+      "hunderacer ", "hvad spiser ", "navne til ", "danske film ", "film der ligner ",
+      "børnebøger ", "brætspil for ", "spilleregler ", "guitar akkorder ", "sangtekst ",
+      "andet ord for ", "hvordan staves ", "hvad betyder navnet ", "vejret i morgen",
+      "pandekager opskrift", "hvordan rengør man ovnen", "hvornår stiller man uret",
+      "superligaen stilling", "hvorfor er himlen blå", "forskel på bagepulver og natron",
+      "hvordan stryger man en skjorte", "hjemmelavet pizzadej", "lappe cykel",
+      "indendørs lege for børn", "hvordan fjerner man kalk", "hvornår er brombær modne",
+      "kanelsnegle opskrift"
+    ],
+    "de": [
+      "rezept mit ", "was kochen mit ", "schnelles abendessen mit ", "wie lange kochen ",
+      "kuchen mit ", "salat mit ", "eintopf mit ", "beilage zu ", "marmelade aus ",
+      "brot backen mit ", "grillen mit ", "wann pflanzt man ", "wann schneidet man ",
+      "was wächst neben ", "balkonpflanzen für ", "zimmerpflanzen für ", "wie reinigt man ",
+      "flecken entfernen aus ", "wie streicht man ", "dübel für ", "regal bauen aus ",
+      "wandfarbe für ", "basteln mit ", "häkelanleitung ", "strickanleitung ", "schnittmuster ",
+      "ausflugsziele in ", "wandern in ", "sehenswürdigkeiten in ", "urlaub mit hund in ",
+      "schönste seen in ", "wetter in ", "wie weit ist es von ", "wie spät ist es in ",
+      "hauptstadt von ", "wie tief ist der ", "wer erfand ", "warum haben katzen ",
+      "warum mögen hunde ", "hunderassen ", "was fressen ", "filme wie ", "filme für ",
+      "bücher wie ", "brettspiele für ", "spielregeln ", "gitarre akkorde ", "anderes wort für ",
+      "wie schreibt man ", "bedeutung des namens ", "wetter morgen", "pfannkuchen rezept ohne ei",
+      "wie entkalkt man eine kaffeemaschine", "wann blüht der flieder", "tabelle bundesliga",
+      "unterschied zwischen hefe und backpulver", "warum ist der himmel blau", "fahrradkette ölen",
+      "welches holz für die terrasse", "kartoffelsalat rezept", "spiele für den kindergeburtstag",
+      "wann werden die uhren umgestellt", "pilze sammeln im herbst", "spannbettlaken falten"
+    ],
+    "el": [
+      "συνταγή για ", "συνταγές με ", "τι να μαγειρέψω με ", "κέικ με ", "πίτα με ", "σούπα με ",
+      "σαλάτα με ", "σάλτσα για ", "γλυκό με ", "μαρμελάδα ", "πόση ώρα βράζει ",
+      "πόση ώρα ψήνεται ", "πώς φτιάχνεται ", "πότε φυτεύουμε ", "πότε κλαδεύουμε ",
+      "πότε σπέρνουμε ", "φυτά για ", "λουλούδια για ", "πώς καθαρίζω ", "πώς βγαίνει λεκές από ",
+      "χρώματα για ", "ιδέες για ", "κατασκευές με ", "σχέδια για πλέξιμο ", "πώς ζωγραφίζω ",
+      "τι να δω ", "αξιοθέατα ", "παραλίες ", "πεζοπορία ", "χωριά ", "εκδρομή ", "απόσταση ",
+      "τι ώρα είναι ", "καιρός ", "πρωτεύουσα ", "ποιος εφηύρε ", "γιατί οι γάτες ",
+      "γιατί οι σκύλοι ", "ράτσες σκύλων ", "τι τρώνε ", "ονόματα για ", "παιδικές ταινίες ",
+      "παιδικά βιβλία ", "επιτραπέζια ", "κανόνες παιχνιδιού ", "συγχορδίες ", "στίχοι ",
+      "συνώνυμο ", "πώς γράφεται ", "πότε γιορτάζει ", "καιρός αύριο", "συνταγή για τηγανίτες",
+      "πώς καθαρίζω τον φούρνο", "πότε αλλάζει η ώρα", "βαθμολογία super league",
+      "γιατί ο ουρανός είναι μπλε", "διαφορά μαγιάς και μπέικιν πάουντερ",
+      "πώς σιδερώνω πουκάμισο", "ζύμη για πίτσα", "παιχνίδια για παιδιά στο σπίτι",
+      "πώς φεύγουν τα άλατα", "μουσακάς συνταγή", "πότε μαζεύουμε τις ελιές",
+      "ποιος γιορτάζει σήμερα"
+    ],
+    "en": [
+      "how to cook ", "recipe for homemade ", "easy dinner ideas with ",
+      "what to make with leftover ", "how long to boil ", "how long to bake ", "best way to cook ",
+      "slow cooker ", "air fryer ", "side dishes for ", "how to freeze fresh ", "casserole with ",
+      "how to season a ", "companion plants for ", "when to plant ", "how to prune ",
+      "how to propagate ", "best indoor plants for ", "how to get stains out of ",
+      "how to clean a ", "how to fix a leaky ", "how to install a ", "paint colors for ",
+      "small kitchen ideas with ", "how to sew a ", "how to crochet a ", "best board games for ",
+      "rules of ", "comedy movies on ", "movies like ", "best fantasy books ",
+      "guitar chords for ", "another word for ", "how to pronounce ", "what is the capital of ",
+      "who invented the ", "how deep is the ", "how many cups in ", "what time is it in ",
+      "weather in ", "things to do in ", "national parks in ", "best hikes near ",
+      "road trip from ", "what to pack for ", "why do dogs ", "why do cats ", "puppy names ",
+      "best tires for ", "minecraft how to ", "weather this weekend", "how to fold a fitted sheet",
+      "pancake recipe without milk", "how to descale a coffee maker",
+      "difference between jam and jelly", "how to keep bananas from turning brown",
+      "best family movies", "what to plant next to tomatoes", "nba standings",
+      "why do leaves change color", "how to jump start a car", "how many ounces in a pound",
+      "how to read a tape measure"
+    ],
+    "en-GB": [
+      "how to cook ", "recipe for homemade ", "what to do with leftover ", "how long to roast ",
+      "how long to boil ", "slow cooker ", "traybake with ", "pudding with ",
+      "what goes well with ", "how to freeze fresh ", "marinade for ", "crumble with ",
+      "when to sow ", "when to plant ", "how to prune ", "how to repot a ",
+      "best plants for a shady ", "climbing plants for ", "how to clean a ",
+      "how to get stains out of ", "how to fix a dripping ", "how to put up a ", "how to tile a ",
+      "paint colours for ", "small bathroom ideas with ", "how to knit a ", "how to sew a ",
+      "how to draw a ", "card games for ", "rules of ", "comedy films on ", "films like ",
+      "books like ", "guitar chords for ", "another word for ", "how do you spell ",
+      "how to pronounce ", "what is the capital of ", "who invented the ", "how deep is ",
+      "how many grams in ", "what time is it in ", "weather in ", "things to do in ",
+      "best beaches in ", "coastal walks near ", "days out near ", "how far is it from ",
+      "why do dogs ", "why do cats ", "weather tomorrow", "how to bleed a radiator",
+      "how to get candle wax out of a tablecloth",
+      "difference between a crocodile and an alligator", "best way to defrost a freezer",
+      "how to keep slugs off lettuce", "what to feed garden birds", "premier league table",
+      "how to poach an egg", "scone recipe", "when do hedgehogs come out",
+      "rainy day activities for kids", "how to clean a barbecue"
+    ],
+    "es": [
+      "receta de ", "receta fácil de ", "recetas con ", "qué cocinar con ", "pastel de ",
+      "ensalada de ", "salsa para ", "sopa de ", "guarnición para ", "cuánto tiempo se cocina ",
+      "cómo preparar ", "cómo conservar ", "cuándo sembrar ", "cuándo podar ", "plantas para ",
+      "plantas que dan ", "cómo limpiar ", "quitar manchas de ropa ", "cómo pintar ",
+      "colores para ", "ideas para decorar ", "manualidades con ", "patrones de crochet ",
+      "cómo tejer ", "cómo dibujar ", "qué hacer en ", "qué visitar en ", "playas de ",
+      "lugares turísticos de ", "cascadas en ", "distancia entre ", "qué hora es en ", "clima en ",
+      "capital de ", "quién inventó ", "por qué los gatos ", "por qué los perros ",
+      "razas de perros ", "qué comen ", "nombres para ", "películas para ver ",
+      "películas parecidas a ", "libros para niños ", "juegos de mesa ", "reglas del ",
+      "acordes de guitarra ", "letra de la canción ", "sinónimo de ", "significado del nombre ",
+      "cómo se escribe ", "clima mañana", "receta de panqueques", "cómo limpiar el horno",
+      "tabla de posiciones", "por qué el cielo es azul",
+      "diferencia entre polvo para hornear y bicarbonato", "cómo planchar una camisa",
+      "masa para pizza casera", "juegos para niños en casa", "cómo inflar una llanta de bicicleta",
+      "cómo jugar dominó", "cuántas tazas son un litro", "manualidades fáciles para niños",
+      "cómo hacer arroz sin que se pegue"
+    ],
+    "es-ES": [
+      "receta de ", "recetas con ", "qué hago de cenar con ", "bizcocho de ", "crema de ",
+      "guiso de ", "tapas con ", "ensalada con ", "salsa para ", "tiempo de cocción ",
+      "cómo congelar ", "cómo conservar ", "cuándo se planta ", "cuándo se poda ",
+      "cuándo sembrar ", "plantas de ", "cómo limpiar ", "quitar manchas de ropa ", "cómo pintar ",
+      "colores para ", "ideas para decorar ", "manualidades con ", "patrones de ganchillo ",
+      "cómo tejer ", "cómo dibujar ", "qué ver en ", "qué hacer en ", "pueblos bonitos de ",
+      "rutas de senderismo en ", "calas de ", "escapada a ", "distancia entre ", "qué hora es en ",
+      "el tiempo en ", "capital de ", "quién inventó ", "por qué los gatos ",
+      "por qué los perros ", "razas de perros ", "qué comen ", "películas para ver en ",
+      "películas parecidas a ", "series parecidas a ", "juegos de mesa ", "reglas del ",
+      "acordes de guitarra ", "sinónimo de ", "significado del nombre ", "cómo se escribe ",
+      "plural de ", "el tiempo mañana", "receta de tortilla de patatas", "masa de croquetas",
+      "cómo limpiar la vitrocerámica", "cuándo cambia la hora", "clasificación de la liga",
+      "por qué el cielo es azul", "diferencia entre levadura y bicarbonato",
+      "cómo planchar una camisa", "cómo quitar la cal del grifo",
+      "juegos de cumpleaños para niños", "cómo se juega al mus", "qué plantar en el balcón",
+      "cómo hinchar las ruedas de la bici"
+    ],
+    "et": [
+      "paberist ", "õunakook ", "kanasupp ", "kohupiimakook ", "hakklihakaste ", "hoidised ",
+      "suvikõrvits ", "kui kaua keeta ", "ahjus küpsetatud ", "kuidas valmistada ",
+      "kuidas säilitada ", "vahvlid ", "millal istutada ", "millal külvata ", "millal lõigata ",
+      "toataimed ", "rõdulilled ", "koolivaheajad ", "bussiajad ", "kuidas värvida ", "vannitoa ",
+      "meisterdamine ", "heegeldamine ", "kudumine ", "kuidas joonistada ", "vaatamisväärsused ",
+      "matkarada ", "tallinn tartu ", "pärnu rand ", "riigipühad ", "kaugus ", "mis kell on ",
+      "ilm ", "pealinn ", "kes leiutas ", "eesti suurim ", "miks kass ", "inglise eesti ",
+      "koeratõud ", "mida sööb ", "loomad ", "eesti filmid ", "head raamatud ", "lauamäng ",
+      "ristsõna ", "kitarri ", "laulusõnad ", "sünonüüm ", "kuidas kirjutada ", "nime tähendus ",
+      "ilm homme", "pannkoogi retsept", "kuidas puhastada pesumasinat", "millal keeratakse kella",
+      "miks on taevas sinine", "mida täna süüa teha", "kuidas keeta muna", "pitsataigna retsept",
+      "rongiajad", "värvimispildid lastele", "katlakivi eemaldamine", "eesti inglise tõlge",
+      "kartulisalat retsept", "täna nimepäev"
+    ],
+    "fi": [
+      "mitä ruokaa ", "nopea arkiruoka ", "piirakka ", "keittoresepti ", "kastike ", "jälkiruoka ",
+      "mitä tehdä jauhelihasta ja ", "kuinka kauan keitetään ", "kuinka kauan paistetaan ",
+      "miten valmistetaan ", "miten säilytetään ", "voiko pakastaa ", "hillo ",
+      "milloin istutetaan ", "milloin kylvetään ", "milloin leikataan ", "huonekasvi ",
+      "parvekekasvit ", "miten puhdistetaan ", "tahran poisto ", "miten maalataan ",
+      "sisustusideoita ", "askartelu ", "virkkausohje ", "neuleohje ", "miten piirretään ",
+      "nähtävyydet ", "retkikohteet ", "luontopolku ", "pyöräilyreitti ", "uimaranta ", "laavu ",
+      "välimatka ", "paljonko kello on ", "sää ", "pääkaupunki ", "kuka keksi ", "miksi kissa ",
+      "miksi koira ", "koirarodut ", "nimi koiralle ", "suomalaiset elokuvat ",
+      "samanlaisia elokuvia kuin ", "lautapeli ", "korttipeli säännöt ", "kitara soinnut ",
+      "laulun sanat ", "synonyymi ", "miten kirjoitetaan ", "nimen merkitys ", "sää huomenna",
+      "lettutaikina ohje", "miten puhdistaa uuni", "milloin kellot siirretään",
+      "miksi taivas on sininen", "leivinjauheen ja ruokasoodan ero", "miten silittää kauluspaita",
+      "pizzapohjan ohje", "pyörän renkaan paikkaus", "sisäleikkejä lapsille",
+      "kalkin poisto hanasta", "milloin mustikat kypsyvät", "korvapuusti resepti",
+      "jääkiekon liiga sarjataulukko"
+    ],
+    "fr": [
+      "recette de ", "recette avec ", "que cuisiner avec ", "que faire avec un reste de ",
+      "gâteau au ", "gratin de ", "soupe de ", "tarte à la ", "sauce pour ", "temps de cuisson ",
+      "comment cuire ", "comment conserver ", "quand planter ", "quand tailler ",
+      "comment bouturer ", "que planter avec ", "plante d'intérieur ", "comment nettoyer un ",
+      "nettoyer une tache de ", "comment poser du ", "comment peindre ", "quelle couleur pour ",
+      "idée déco ", "meuble en ", "tuto couture ", "modèle tricot ", "que faire à ",
+      "que visiter à ", "randonnée ", "plus beaux villages de ", "plages de ", "week-end à ",
+      "distance entre ", "quelle heure est-il à ", "météo ", "capitale de ", "qui a inventé ",
+      "pourquoi les chats ", "pourquoi les chiens ", "race de chien ", "que mangent ",
+      "dessin animé ", "films comme ", "série comme ", "jeu de société ", "règle du jeu ",
+      "accords guitare ", "paroles chanson ", "synonyme de ", "comment s'écrit ", "météo demain",
+      "recette de crêpes", "comment enlever le calcaire", "pâte à pizza maison",
+      "quand change-t-on d'heure", "classement ligue 1", "pourquoi le ciel est bleu",
+      "différence entre levure et bicarbonate", "que faire un jour de pluie",
+      "comment plier un drap housse", "quel bois pour une terrasse",
+      "jeux d'anniversaire pour enfants", "quand ramasser les châtaignes",
+      "comment jouer à la belote"
+    ],
+    "he": [
+      "מתכון ", "מתכון קל ", "איך מכינים ", "איך מבשלים ", "מה לבשל עם ", "עוגת ", "עוגיות ",
+      "מרק ", "סלט ", "רוטב ", "כמה זמן מבשלים ", "כמה זמן אופים ", "איך שומרים ", "אפשר להקפיא ",
+      "מתי שותלים ", "מתי זורעים ", "מתי גוזמים ", "צמחי בית ", "איך מגדלים ", "איך מנקים ",
+      "איך צובעים ", "צבע לקיר ", "יצירה עם ", "דוגמאות סריגה ", "איך סורגים ", "איך מציירים ",
+      "מה לעשות בסוף שבוע ", "טיולים ", "מסלולי טיול ", "חופים ", "מעיינות ", "אטרקציות ",
+      "מרחק בין ", "מה השעה ", "מזג אוויר ", "מי המציא את ", "למה חתולים ", "למה כלבים ",
+      "גזעי כלבים ", "שמות לכלבים ", "סרטים לילדים ", "סרטים כמו ", "ספרי ילדים ", "משחקי קופסה ",
+      "חוקי המשחק ", "אקורדים ", "מילים לשיר ", "מילה נרדפת ", "איך כותבים ", "פירוש השם ",
+      "מזג אוויר מחר", "מתכון לפנקייק", "איך מנקים תנור", "מתי מזיזים את השעון",
+      "למה השמיים כחולים", "מה ההבדל בין אבקת אפייה לסודה לשתייה", "איך מגהצים חולצה", "בצק לפיצה",
+      "איך מתקנים תקר באופניים", "משחקים לילדים בבית", "איך מורידים אבנית", "טבלת ליגת העל",
+      "מתכון לחלה", "כמה מיליליטר בכוס"
+    ],
+    "hi": [
+      "आलू की ", "पनीर की ", "चावल के ", "बेसन के ", "सूजी का ", "बिना अंडे का ",
+      "शाम के नाश्ते में ", "अंडे की ", "चटनी ", "अचार ", "मिठाई ", "मूंग दाल ", "राजमा ",
+      "गमले में ", "मनी प्लांट ", "गुलाब का ", "कपड़ों से दाग ", "किचन की ", "कागज से ",
+      "मिट्टी के ", "स्वेटर की डिजाइन ", "रंगोली ", "मेहंदी ", "चित्र बनाना ",
+      "गोवा में घूमने की जगह ", "नैनीताल में घूमने की जगह ", "लाल किला ", "ताजमहल ",
+      "भारत का सबसे बड़ा ", "दुनिया की सबसे ऊंची ", "गिनती ", "मौसम ", "सामान्य ज्ञान ", "बिल्ली ",
+      "कुत्ते की नस्ल ", "मोर ", "पक्षियों के नाम ", "फूलों के नाम ", "पुरानी फिल्में ",
+      "बच्चों की कहानियां ", "पहेलियां ", "पुराने गाने ", "गिटार ", "कैरम ", "शतरंज ",
+      "पर्यायवाची ", "विलोम शब्द ", "मुहावरे ", "हिंदी से इंग्लिश ", "टायर में हवा ", "कल का मौसम",
+      "चाय बनाने की विधि", "इंद्रधनुष कैसे बनता है", "बेकिंग सोडा और बेकिंग पाउडर में अंतर",
+      "आज कौन सा दिन है", "पिज्जा कैसे बनाते हैं", "साइकिल का पंचर कैसे बनाएं", "हिंदी में गिनती",
+      "गैस बर्नर कैसे साफ करें", "1 कप में कितने ग्राम होते हैं", "आम का अचार बनाने की विधि",
+      "खीर बनाने की विधि"
+    ],
+    "hr": [
+      "recept za ", "recepti s ", "što skuhati od ", "kolač s ", "torta od ", "juha od ",
+      "salata od ", "umak za ", "prilog uz ", "pekmez od ", "koliko se kuha ", "koliko se peče ",
+      "kako skuhati ", "kako zamrznuti ", "kada saditi ", "kada sijati ", "kada orezati ",
+      "biljke za ", "cvijeće za ", "kako oprati ", "kako ukloniti mrlje od ", "ideje za ",
+      "uzorci za heklanje ", "kako isplesti ", "kako nacrtati ", "što vidjeti u ", "izleti ",
+      "najljepše plaže ", "planinarske staze ", "biciklističke staze ", "slapovi ",
+      "udaljenost od ", "koliko je sati u ", "vrijeme ", "glavni grad ", "tko je izumio ",
+      "zašto mačke ", "zašto psi ", "pasmine pasa ", "imena za ", "crtani filmovi ",
+      "filmovi kao ", "knjige za djecu ", "društvene igre za ", "pravila igre ",
+      "akordi za gitaru ", "tekst pjesme ", "sinonim za ", "kako se piše ", "značenje imena ",
+      "vrijeme sutra", "recept za palačinke", "kako očistiti pećnicu", "kada se pomiče sat",
+      "hnl ljestvica", "zašto je nebo plavo", "razlika između sode bikarbone i praška za pecivo",
+      "kako izglačati košulju", "domaće tijesto za pizzu", "kako zakrpati gumu na biciklu",
+      "igre za djecu u kući", "kako ukloniti kamenac", "kada se beru masline", "sarma recept"
+    ],
+    "hu": [
+      "mit főzzek ", "mit süssek ", "gyors vacsora ", "egyszerű sütemény ", "töltött ", "rakott ",
+      "leves recept ", "lekvár ", "meddig kell főzni a ", "meddig kell sütni a ",
+      "hogyan készül a ", "hogyan fagyasszuk le a ", "mikor kell ültetni a ",
+      "mikor kell metszeni a ", "mikor kell vetni a ", "balkonládába ", "szobanövény ",
+      "hogyan tisztítsuk a ", "folt eltávolítása ", "hogyan fessük ki a ", "milyen szín illik ",
+      "lakberendezési ötletek ", "kreatív ötletek ", "horgolt ", "kötött ", "hogyan rajzoljunk ",
+      "látnivalók ", "hétvégi programok ", "kirándulás ", "tanösvény ", "bicikliút ",
+      "milyen messze van ", "hány óra van ", "időjárás ", "ki találta fel a ", "milyen mély a ",
+      "miért szeretik a macskák ", "miért szeretik a kutyák ", "kutyafajták ", "mit eszik a ",
+      "kutyanevek ", "filmajánló ", "könyvajánló ", "társasjáték ", "játékszabály ",
+      "gitár akkordok ", "dalszöveg ", "szinonima ", "hogyan írjuk ", "névnapok ",
+      "holnapi időjárás", "palacsinta recept", "hogyan tisztítsuk a sütőt",
+      "mikor van óraátállítás", "nb1 tabella", "miért kék az ég",
+      "mi a különbség a sütőpor és a szódabikarbóna között", "hogyan vasaljunk inget",
+      "házi pizzatészta", "bicikli gumi ragasztása", "játékok gyerekeknek otthon",
+      "vízkő eltávolítása csapról", "mikor érik a cseresznye", "milyen névnap van ma"
+    ],
+    "id": [
+      "resep ", "resep kue ", "cara memasak ", "olahan ", "bumbu ", "sayur ", "sambal ",
+      "camilan dari ", "berapa lama merebus ", "cara menyimpan ", "cara menanam ", "tanaman hias ",
+      "pupuk untuk ", "cara membersihkan ", "noda di baju ", "warna cat ", "dekorasi ",
+      "kerajinan dari ", "pola rajut ", "cara menggambar ", "tempat wisata di ", "pantai di ",
+      "air terjun di ", "kuliner di ", "museum di ", "candi ", "jarak ", "jam berapa di ",
+      "cuaca ", "ibu kota ", "siapa penemu ", "tinggi gunung ", "kenapa kucing ", "kenapa ayam ",
+      "jenis kucing ", "jenis burung ", "makanan khas ", "nama kucing ", "film kartun ",
+      "film seperti ", "buku cerita ", "cerita rakyat ", "permainan tradisional ",
+      "aturan permainan ", "chord gitar ", "lirik lagu ", "sinonim ", "arti nama ",
+      "arti peribahasa ", "tekanan ban ", "cuaca besok", "resep pancake", "cara membersihkan oven",
+      "kenapa langit berwarna biru", "beda baking soda dan baking powder",
+      "cara menyetrika kemeja", "adonan pizza", "cara menambal ban sepeda",
+      "permainan anak di rumah", "cara menghilangkan kerak di ketel", "satu cangkir berapa ml",
+      "musim durian bulan apa", "cara membuat rendang", "klasemen liga 1"
+    ],
+    "it": [
+      "ricetta ", "ricetta con ", "cosa cucinare con ", "torta di ", "torta con ", "pasta con ",
+      "risotto con ", "sugo per ", "contorno per ", "marmellata di ", "quanto cuoce ",
+      "come cucinare ", "come conservare ", "quando piantare ", "quando potare ",
+      "quando seminare ", "come coltivare ", "come pulire ", "togliere le macchie di ",
+      "come montare ", "come dipingere ", "colori per ", "idee per ", "lavoretti con ",
+      "schema uncinetto ", "cosa vedere a ", "cosa fare a ", "spiagge più belle ", "sentieri ",
+      "borghi più belli ", "quanto dista ", "che ore sono a ", "meteo ", "capitale di ",
+      "chi ha inventato ", "perché i gatti ", "perché i cani ", "razze di cani ", "cosa mangiano ",
+      "film da vedere ", "film simili a ", "libri per bambini ", "giochi da tavolo ",
+      "regole del ", "accordi chitarra ", "testo canzone ", "sinonimo di ",
+      "significato del nome ", "come si scrive ", "plurale di ", "meteo domani", "ricetta pancake",
+      "come pulire il forno", "quando cambia l'ora", "classifica serie a",
+      "perché il cielo è azzurro", "differenza tra lievito di birra e lievito madre",
+      "come stirare una camicia", "impasto per la pizza", "orto sul balcone",
+      "giochi per bambini in casa", "come si gioca a briscola", "quando si raccolgono le olive",
+      "quanti grammi di pasta a testa"
+    ],
+    "ja": [
+      "カレー ", "鶏胸肉 ", "豚バラ ", "じゃがいも ", "なす ", "卵 ", "豆腐 ", "お弁当 ", "晩ごはん ", "作り置き ", "炊飯器 ",
+      "パン ", "クッキー ", "チーズケーキ ", "味噌汁 ", "漬物 ", "観葉植物 ", "家庭菜園 ", "プランター ", "種まき ", "剪定 ", "洗濯 ",
+      "収納 ", "壁紙 ", "編み物 ", "かぎ針編み ", "観光 ", "日帰り ", "ハイキング ", "道の駅 ", "キャンプ ", "美術館 ", "紅葉 ",
+      "天気 ", "時差 ", "首都 ", "犬種 ", "猫 ", "メダカ ", "犬の名前 ", "映画 おすすめ ", "小説 おすすめ ", "ボードゲーム ", "将棋 ",
+      "ギター ", "歌詞 ", "類語 ", "ことわざ ", "自転車 ", "タイヤ ", "明日の天気", "ホットケーキ 作り方", "オーブン 掃除", "空はなぜ青い",
+      "ベーキングパウダー 重曹 違い", "シャツ アイロン かけ方", "ピザ生地 作り方", "自転車 パンク修理", "室内遊び 子供", "ケトル 水垢", "1カップ 何ml",
+      "プロ野球 順位表", "肉じゃが レシピ", "梅の花 いつ咲く", "四字熟語 一覧"
+    ],
+    "ko": [
+      "김치찌개 ", "된장찌개 ", "닭볶음탕 ", "돼지고기 ", "감자 ", "두부 ", "계란 ", "밑반찬 ", "도시락 ", "저녁메뉴 ", "케이크 만들기 ",
+      "쿠키 만들기 ", "에어프라이어 ", "김치 담그기 ", "보관법 ", "다육이 ", "베란다 텃밭 ", "분갈이 ", "세탁 ", "옷 얼룩 ",
+      "화장실 청소 ", "수납 ", "셀프 인테리어 ", "뜨개질 ", "그림 그리기 ", "가볼만한곳 ", "당일치기 ", "등산코스 ", "해수욕장 ", "박물관 ",
+      "캠핑장 ", "맛집 ", "날씨 ", "시차 ", "수도 이름 ", "강아지 종류 ", "고양이 ", "강아지 이름 ", "영화 추천 ", "책 추천 ",
+      "보드게임 ", "바둑 ", "기타 코드 ", "노래 가사 ", "비슷한 말 ", "맞춤법 ", "속담 ", "자전거 ", "타이어 공기압 ", "기차여행 ",
+      "내일 날씨", "팬케이크 만드는법", "오븐 청소", "하늘은 왜 파란색일까", "베이킹소다 베이킹파우더 차이", "셔츠 다림질", "피자 도우 만들기",
+      "자전거 펑크 수리", "집에서 아이랑 놀기", "전기포트 물때", "종이컵 한컵 몇 ml", "프로야구 순위", "잡채 만드는법", "벚꽃 개화시기",
+      "사자성어 모음"
+    ],
+    "lt": [
+      "receptai ", "ką pagaminti iš ", "obuolių pyragas ", "pyragas su ", "sriuba su ",
+      "salotos su ", "vištiena su ", "kiek laiko virti ", "kiek laiko kepti ", "kaip paruošti ",
+      "kaip išvirti ", "mokinių atostogos ", "kada sodinti ", "kada sėti ", "kada genėti ",
+      "kambariniai augalai ", "traukinių tvarkaraštis ", "autobusų tvarkaraštis ",
+      "vonios kambario ", "ką veikti ", "anglų lietuvių ", "rankdarbiai ", "nėrimo raštai ",
+      "mezgimo raštai ", "kaip nupiešti ", "ką pamatyti ", "lankytinos vietos ",
+      "pažintiniai takai ", "dviračių takai ", "paplūdimiai ", "apžvalgos bokštai ",
+      "atstumas nuo ", "kiek dabar valandų ", "orai ", "didžiausias lietuvos ", "kas išrado ",
+      "cepelinai ", "kačių ", "mįslės ", "šunų veislės ", "šunų vardai ", "lietuviški filmai ",
+      "eilėraščiai ", "stalo žaidimai ", "žaidimai vaikams ", "gitaros akordai ", "dainų žodžiai ",
+      "sinonimų žodynas ", "kaip rašoma ", "vardo reikšmė ", "orai rytoj", "blynų receptas",
+      "kaip išvalyti skalbimo mašiną", "kada sukamas laikrodis", "kodėl dangus mėlynas",
+      "kuo skiriasi soda ir kepimo milteliai", "balandėlių receptas", "picos tešla",
+      "kiek gramų stiklinėje miltų", "spalvinimo lapai vaikams", "popieriaus lankstymas",
+      "kur grybauti", "šaltibarščių receptas", "vardadieniai šiandien"
+    ],
+    "lv": [
+      "receptes ", "ko pagatavot no ", "vistas fileja ", "ābolu kūka ", "frikadeļu zupa ",
+      "salāti ar ", "mazsālīti gurķi ", "zemeņu ievārījums ", "cik ilgi jāvāra ", "cepeškrāsnī ",
+      "kā pagatavot ", "kā uzglabāt ", "biešu zupa ", "kad stādīt ", "kad sēt ", "kad apgriezt ",
+      "istabas augi ", "skolēnu brīvlaiks ", "vilcienu saraksts ", "autobusu saraksts ",
+      "vannas istabas ", "rokdarbi ", "tamborēšanas raksti ", "adīti ", "kā uzzīmēt ",
+      "ko apskatīt ", "apskates vietas ", "dabas takas ", "velomaršruti ", "pludmales ",
+      "skatu tornis ", "attālums no ", "cik ir pulkstenis ", "laika ziņas ", "galvaspilsēta ",
+      "kas izgudroja ", "latvijas lielākās ", "dzīvnieki ", "angļu latviešu ", "suņu šķirnes ",
+      "suņu vārdi ", "latviešu filmas ", "dārza ", "galda spēles ", "krāsojamās lapas ",
+      "ģitāras akordi ", "dziesmu vārdi ", "sinonīmi ", "kā pareizi rakstīt ", "tulkot ",
+      "laika ziņas rītdienai", "pankūku recepte", "veļas mašīnas tīrīšana",
+      "kad jāgriež pulkstenis", "kāpēc debesis ir zilas", "ko darīt rīgā", "olu vārīšanas laiks",
+      "picas mīkla", "ko var uztaisīt no papīra", "filmas bērniem latviski", "kartupeļu pankūkas",
+      "latviešu valodas vārdnīca", "aukstā zupa ar kefīru", "kam šodien vārda diena"
+    ],
+    "ms": [
+      "resepi ", "resepi kek ", "cara masak ", "cara buat kek ", "sambal ", "bubur ", "kuih ",
+      "cuti sekolah ", "berapa lama rebus ", "cara simpan ", "cara tanam ", "pokok hiasan ",
+      "pokok bunga ", "baja untuk ", "cara bersihkan ", "terjemahan ", "warna cat ",
+      "kraf tangan ", "corak batik ", "cara lukis ", "tempat menarik di ", "pantai di ",
+      "air terjun di ", "tempat makan di ", "muzium di ", "pulau ", "jadual ktm ",
+      "pukul berapa di ", "cuaca ", "ibu negara ", "siapa pencipta ", "gunung ", "kenapa kucing ",
+      "jenis kucing ", "jenis burung ", "nama kucing ", "filem melayu ", "drama melayu ",
+      "buku cerita ", "cerita rakyat ", "permainan tradisional ", "peraturan permainan ",
+      "kord gitar ", "lirik lagu ", "sinonim ", "maksud nama ", "maksud peribahasa ",
+      "simpulan bahasa ", "contoh ayat ", "tekanan tayar ", "cuaca esok", "resepi pancake",
+      "cara cuci mesin basuh", "kenapa langit berwarna biru", "beza baking soda dan baking powder",
+      "cara lipat baju", "resepi karipap", "cara kemas rumah",
+      "permainan kanak-kanak zaman dahulu", "pantun jenaka", "1 cawan berapa gram",
+      "musim durian di malaysia", "cara masak nasi lemak", "kedudukan liga super"
+    ],
+    "nb": [
+      "oppskrift på ", "oppskrift med ", "hva kan jeg lage med ", "middag med ", "suppe med ",
+      "salat med ", "saus til ", "tilbehør til ", "syltetøy av ", "hvor lenge koker man ",
+      "hvordan lage hjemmelaget ", "hvordan steke ", "hvordan oppbevare ", "kan man fryse ",
+      "når planter man ", "når sår man ", "når beskjærer man ", "planter til ", "stueplanter som ",
+      "hvordan vaske ", "hvordan male ", "hekleoppskrift ", "strikkeoppskrift ", "hvordan tegne ",
+      "ting å gjøre i ", "severdigheter i ", "fottur til ", "skiturer i ", "badeplasser i ",
+      "hvor langt er det fra ", "hva er klokka i ", "været i ", "hovedstaden i ", "hvem oppfant ",
+      "hvor dyp er ", "hvorfor liker katter ", "hvorfor spiser hunder ", "hunderaser ",
+      "hva spiser ", "navn på ", "norske filmer ", "filmer som ligner på ", "barnebøker ",
+      "brettspill for ", "spilleregler ", "gitargrep ", "tekst til sangen ", "annet ord for ",
+      "hvordan skrives ", "hva betyr navnet ", "været i morgen", "pannekaker oppskrift",
+      "hvordan rengjøre stekeovnen", "når stilles klokka", "tabell eliteserien",
+      "hvorfor er himmelen blå", "forskjell på bakepulver og natron", "hvordan stryke en skjorte",
+      "hjemmelaget pizzadeig", "lappe sykkelslange", "innendørs leker for barn",
+      "hvordan fjerne kalk", "når er multene modne", "kanelboller oppskrift"
+    ],
+    "nl": [
+      "recept met ", "recept voor ", "wat kan je maken met ", "snel avondeten met ", "taart met ",
+      "salade met ", "soep van ", "saus voor bij ", "bijgerecht bij ", "hoe lang koken ",
+      "hoe bewaar je ", "wanneer zaai je ", "wanneer snoei je ", "wat plant je naast ",
+      "kamerplanten voor ", "tuinidee met ", "vlekken verwijderen uit ", "hoe verf je ",
+      "kleuren voor ", "zelf maken van hout ", "knutselen met ", "haakpatroon ", "breipatroon ",
+      "hoe teken je ", "wat te doen in ", "uitjes in ", "wandelroute ", "fietsroute ",
+      "mooiste stranden van ", "afstand tussen ", "hoe laat is het in ", "weer in ",
+      "hoofdstad van ", "uitvinder van ", "hoe diep is de ", "waarom hebben katten ",
+      "waarom eten honden ", "hondenrassen ", "wat eet een ", "films op ", "films zoals ",
+      "kinderboeken ", "series zoals ", "bordspellen voor ", "spelregels ", "gitaarakkoorden ",
+      "songtekst ", "ander woord voor ", "betekenis van de naam ", "hoe schrijf je ",
+      "weer morgen", "pannenkoeken recept", "hoe ontkalk je een waterkoker",
+      "wanneer gaat de klok vooruit", "stand eredivisie", "waarom is de lucht blauw",
+      "verschil tussen bakpoeder en baking soda", "overhemd strijken",
+      "brood bakken zonder kneden", "spelletjes voor kinderfeestje", "hoe vouw je een hoeslaken",
+      "klimplant voor schaduw", "wanneer bloeien de tulpen", "boerenkool stamppot recept"
+    ],
+    "pl": [
+      "przepis na ", "przepisy z ", "obiad z ", "ciasto z ", "ciasto na ", "zupa z ", "sałatka z ",
+      "sos do ", "pierogi z ", "ile gotować ", "jak ugotować ", "jak przechowywać ",
+      "jak zamrozić ", "przetwory z ", "kiedy sadzić ", "kiedy siać ", "kiedy przycinać ",
+      "rośliny na ", "kwiaty do ", "jak wyczyścić ", "jak usunąć plamy z ", "jak pomalować ",
+      "pomysły na ", "wzory na szydełko ", "jak zrobić na drutach ", "jak narysować ",
+      "co zobaczyć w ", "atrakcje ", "szlaki ", "trasa rowerowa ", "najładniejsze jeziora ",
+      "ile kilometrów z ", "która godzina w ", "pogoda ", "stolica ", "kto wynalazł ",
+      "dlaczego koty ", "dlaczego psy ", "rasy psów ", "imiona dla ", "bajki o ",
+      "filmy podobne do ", "książki o ", "gry planszowe ", "zasady gry w ", "chwyty na gitarę ",
+      "tekst piosenki ", "synonim słowa ", "jak się pisze ", "znaczenie imienia ",
+      "pogoda na jutro", "przepis na naleśniki", "jak wyczyścić piekarnik", "kiedy zmiana czasu",
+      "tabela ekstraklasy", "dlaczego niebo jest niebieskie",
+      "czym różni się soda od proszku do pieczenia", "jak wyprasować koszulę",
+      "domowa pizza przepis", "jak załatać dętkę", "zabawy dla dzieci w domu",
+      "jak usunąć kamień z czajnika", "kiedy zbierać grzyby", "imieniny dzisiaj"
+    ],
+    "pt": [
+      "receita de ", "receitas com ", "jantar rápido com ", "bolo de ", "sopa de ", "tarte de ",
+      "molho para ", "acompanhamento para ", "tempo de cozedura ", "como cozer ", "como congelar ",
+      "quando plantar ", "quando semear ", "quando podar ", "plantas para ", "como limpar ",
+      "tirar nódoas de ", "como montar ", "como pintar ", "cores para ", "ideias para ",
+      "trabalhos manuais com ", "esquema de croché ", "como desenhar ", "o que visitar em ",
+      "o que fazer em ", "praias em ", "passadiços ", "percursos pedestres em ", "aldeias de ",
+      "distância entre ", "que horas são em ", "tempo em ", "capital de ", "quem inventou ",
+      "porque é que os gatos ", "porque é que os cães ", "raças de cães ", "o que comem ",
+      "nomes para ", "filmes para ver ", "filmes parecidos com ", "livros para crianças ",
+      "jogos de tabuleiro ", "regras do ", "acordes de guitarra ", "letra da música ",
+      "sinónimo de ", "significado do nome ", "como se escreve ", "tempo amanhã",
+      "receita de panquecas", "como limpar o forno", "bacalhau com natas receita",
+      "quando muda a hora", "classificação da liga", "porque é que o céu é azul",
+      "diferença entre fermento e bicarbonato", "como passar uma camisa a ferro",
+      "como tirar calcário da torneira", "jogos para festas de crianças", "como se joga à sueca",
+      "o que plantar na varanda", "quando se apanham as castanhas"
+    ],
+    "pt-BR": [
+      "receita de ", "receita fácil de ", "receitas com ", "bolo de ", "torta de ", "molho para ",
+      "recheio de ", "acompanhamento para ", "quanto tempo cozinha ", "como cozinhar ",
+      "como congelar ", "como conservar ", "quando plantar ", "como plantar ", "adubo para ",
+      "plantas para ", "como limpar ", "tirar mancha de roupa ", "como consertar ", "como pintar ",
+      "cores para ", "ideias para ", "artesanato com ", "gráfico de crochê ", "como desenhar ",
+      "o que fazer em ", "praias de ", "pontos turísticos de ", "trilhas em ", "cachoeiras em ",
+      "distância entre ", "que horas são em ", "previsão do tempo em ", "capital de ",
+      "quem inventou ", "por que os gatos ", "por que os cachorros ", "raças de cachorro ",
+      "o que comem ", "nomes para ", "filmes para assistir ", "filmes parecidos com ",
+      "livros infantis ", "jogos de tabuleiro ", "regras do ", "cifra ", "letra da música ",
+      "sinônimo de ", "significado do nome ", "como se escreve ", "previsão do tempo amanhã",
+      "receita de panqueca simples", "como limpar o forno", "massa de pizza caseira",
+      "tabela do brasileirão", "por que o céu é azul", "diferença entre fermento e bicarbonato",
+      "como passar camisa social", "brincadeiras para crianças em casa",
+      "quantos ml tem uma xícara", "como jogar truco", "horta em apartamento",
+      "como dobrar lençol de elástico", "arroz soltinho como fazer"
+    ],
+    "ro": [
+      "rețetă de ", "rețete cu ", "ce pot găti cu ", "prăjitură cu ", "plăcintă cu ", "ciorbă de ",
+      "salată de ", "garnitură pentru ", "dulceață de ", "cât se fierbe ", "cât se coace ",
+      "cum se prepară ", "cum păstrez ", "cum congelez ", "când se plantează ", "când se seamănă ",
+      "plante pentru ", "cum curăț ", "cum repar ", "cum zugrăvesc ", "idei de ",
+      "modele de croșetat ", "cum tricotez ", "cum desenez ", "ce poți vizita în ",
+      "ce să faci în ", "trasee montane ", "cascade în ", "plaje din ", "obiective turistice în ",
+      "distanța dintre ", "cât este ceasul în ", "vremea în ", "capitala ", "cine a inventat ",
+      "de ce pisicile ", "de ce câinii ", "rase de câini ", "cu ce se hrănesc ", "nume pentru ",
+      "filme românești ", "filme asemănătoare cu ", "cărți pentru copii ", "jocuri de societate ",
+      "reguli joc ", "acorduri chitară ", "versuri ", "sinonim pentru ", "cum se scrie ",
+      "ce înseamnă numele ", "vremea mâine", "rețetă de clătite", "cum curăț cuptorul",
+      "când se schimbă ora", "clasament liga 1", "de ce cerul este albastru",
+      "diferența dintre praf de copt și bicarbonat", "cum se calcă o cămașă", "aluat de pizza",
+      "cum se lipește o cameră de bicicletă", "jocuri pentru copii în casă",
+      "cum scot calcarul de pe robinet", "când se culeg nucile", "sarmale rețetă"
+    ],
+    "ru": [
+      "рецепт ", "рецепты с ", "что приготовить из ", "пирог с ", "суп из ", "салат с ", "соус к ",
+      "гарнир к ", "варенье из ", "сколько варить ", "как приготовить ", "как заморозить ",
+      "как хранить ", "когда сажать ", "когда сеять ", "когда обрезать ", "комнатные растения ",
+      "что посадить ", "как почистить ", "как вывести пятно ", "как покрасить ", "идеи для ",
+      "схема вязания ", "как связать спицами ", "как нарисовать ", "что посмотреть в ",
+      "куда поехать ", "достопримечательности ", "маршрут по ", "водопады ", "расстояние от ",
+      "сколько времени в ", "погода в ", "столица ", "кто изобрел ", "почему кошки ",
+      "почему собаки ", "породы собак ", "клички для ", "мультики про ", "фильмы похожие на ",
+      "книги для ", "настольные игры для ", "правила игры в ", "аккорды ", "текст песни ",
+      "синоним к слову ", "как пишется ", "ударение в слове ", "значение имени ",
+      "погода на завтра", "рецепт блинов на молоке", "как отмыть духовку", "почему небо голубое",
+      "чем сода отличается от разрыхлителя", "как погладить рубашку", "тесто для пиццы",
+      "как заклеить камеру велосипеда", "игры для детей дома", "как убрать накипь в чайнике",
+      "что посадить рядом с помидорами", "сырники рецепт", "таблица рпл", "когда собирают лисички"
+    ],
+    "sk": [
+      "recept na ", "recepty z ", "čo uvariť z ", "koláč s ", "polievka z ", "šalát s ",
+      "omáčka k ", "príloha k ", "halušky s ", "ako dlho variť ", "ako dlho piecť ", "ako uvariť ",
+      "ako zmraziť ", "čo zavariť z ", "kedy sadiť ", "kedy siať ", "kedy strihať ",
+      "rastliny do ", "kvety na ", "ako vyčistiť ", "ako odstrániť škvrny od ", "ako vymaľovať ",
+      "nápady na ", "návod na háčkovanie ", "ako upliesť ", "ako nakresliť ", "kam na výlet ",
+      "výlety s deťmi ", "rozhľadňa ", "turistická trasa ", "cyklotrasa ", "jaskyňa ",
+      "vzdialenosť z ", "koľko je hodín v ", "počasie ", "hlavné mesto ", "kto vynašiel ",
+      "prečo mačky ", "prečo psy ", "plemená psov ", "mená pre ", "slovenské rozprávky ",
+      "filmy podobné ako ", "knihy o ", "spoločenské hry pre ", "pravidlá hry ",
+      "akordy na gitaru ", "text piesne ", "ako sa píše ", "význam mena ", "počasie zajtra",
+      "recept na palacinky", "ako vyčistiť rúru", "kedy sa mení čas", "bryndzové halušky recept",
+      "prečo je obloha modrá", "rozdiel medzi droždím a práškom do pečiva", "ako vyžehliť košeľu",
+      "domáce cesto na pizzu", "ako zalepiť dušu na bicykli", "hry pre deti doma",
+      "ako odstrániť vodný kameň", "kedy rastú dubáky", "kto má dnes meniny"
+    ],
+    "sl": [
+      "recept za ", "recepti z ", "kaj skuhati iz ", "pecivo z ", "juha iz ", "solata z ",
+      "omaka za ", "priloga k ", "marmelada iz ", "koliko časa kuhamo ", "koliko časa pečemo ",
+      "kako skuhati ", "kako zamrzniti ", "kdaj sadimo ", "kdaj sejemo ", "kdaj obrezujemo ",
+      "sobne rastline ", "balkonske rože ", "zelenjavni vrt ", "kako oprati ",
+      "madeži na oblačilih ", "ideje za ", "vzorci za kvačkanje ", "kako plesti ",
+      "kako narisati ", "izleti ", "kam na izlet ", "pohodniške poti ", "kolesarske poti ",
+      "slapovi ", "kopališča ", "razdalja med ", "koliko je ura v ", "vreme ", "glavno mesto ",
+      "kdo je izumil ", "zakaj mačke ", "zakaj psi ", "pasme psov ", "imena za mačke ",
+      "slovenski filmi ", "filmi kot ", "knjige za otroke ", "družabne igre za ", "pravila igre ",
+      "akordi za kitaro ", "besedilo pesmi ", "sopomenka za ", "kako se piše ", "pomen imena ",
+      "vreme jutri", "recept za palačinke", "kako očistiti pečico", "kdaj premaknemo uro",
+      "lestvica prva liga", "zakaj je nebo modro",
+      "razlika med sodo bikarbono in pecilnim praškom", "kako zlikati srajco",
+      "domače testo za pico", "kako zakrpati zračnico", "igre za otroke doma",
+      "kako odstraniti vodni kamen", "kdaj zorijo borovnice", "potica recept"
+    ],
+    "sr": [
+      "recept za ", "recepti sa ", "šta skuvati od ", "kolač sa ", "torta od ", "čorba od ",
+      "salata od ", "sos za ", "prilog uz ", "slatko od ", "koliko se kuva ", "koliko se peče ",
+      "kako skuvati ", "kako zamrznuti ", "kada se sadi ", "kada se seje ", "kada se orezuje ",
+      "biljke za ", "cveće za ", "kako oprati ", "kako ukloniti fleke od ", "kako okrečiti ",
+      "ideje za ", "šeme za heklanje ", "kako se plete ", "kako nacrtati ", "šta videti u ",
+      "izleti ", "planinarske staze ", "najlepša jezera ", "vodopadi ", "rastojanje od ",
+      "koliko je sati u ", "vremenska prognoza ", "glavni grad ", "ko je izumeo ", "zašto mačke ",
+      "zašto psi ", "rase pasa ", "imena za ", "domaći filmovi ", "filmovi kao ",
+      "knjige za decu ", "društvene igre za ", "pravila igre ", "akordi za gitaru ",
+      "tekst pesme ", "sinonim za ", "kako se piše ", "značenje imena ",
+      "vremenska prognoza za sutra", "recept za palačinke", "kako očistiti rernu",
+      "kada se pomera sat", "tabela superlige", "zašto je nebo plavo",
+      "razlika između sode bikarbone i praška za pecivo", "kako ispeglati košulju",
+      "testo za picu", "kako zakrpiti gumu na biciklu", "igre za decu u kući",
+      "kako ukloniti kamenac", "kada se beru orasi", "ajvar recept"
+    ],
+    "sv": [
+      "recept på ", "recept med ", "vad kan man laga med ", "soppa på ", "sallad med ",
+      "sås till ", "tillbehör till ", "hur länge kokar man ", "hur bakar man ",
+      "hur förvarar man ", "kan man frysa ", "sylt av ", "när planterar man ", "när sår man ",
+      "när beskär man ", "växter för ", "krukväxter som ", "hur rengör man ", "hur målar man ",
+      "inredningstips för ", "pyssel med ", "virkmönster ", "stickmönster ", "hur ritar man ",
+      "saker att göra i ", "sevärdheter i ", "vandringsleder i ", "cykelleder i ", "badplatser i ",
+      "hur långt är det mellan ", "vad är klockan i ", "väder ", "huvudstaden i ", "vem uppfann ",
+      "hur djup är ", "varför gillar katter ", "varför äter hundar ", "hundraser ", "vad äter ",
+      "namn på ", "svenska filmer ", "filmer som liknar ", "barnböcker ", "sällskapsspel för ",
+      "spelregler ", "gitarrackord ", "låttext ", "annat ord för ", "hur stavas ",
+      "vad betyder namnet ", "väder imorgon", "pannkakor recept", "hur rengör man ugnen",
+      "när ställer man om klockan", "allsvenskan tabell", "varför är himlen blå",
+      "skillnad mellan bakpulver och bikarbonat", "hur stryker man en skjorta",
+      "hemmagjord pizzadeg", "laga punktering på cykel", "lekar för barn inomhus",
+      "hur får man bort kalk", "när plockar man kantareller", "kanelbullar recept",
+      "vem har namnsdag idag"
+    ],
+    "th": [
+      "วิธีทำขนม ", "เมนู ", "สูตรขนม ", "วิธีต้มไข่ ", "แกง ", "ยำ ", "น้ำจิ้ม ", "ขนมไทย ",
+      "วิธีเก็บผัก ", "วิธีปลูกผัก ", "ต้นไม้มงคล ", "ดอกไม้ ", "ผักสวนครัว ", "วิธีล้างแอร์ ",
+      "วิธีซักรองเท้า ", "วิธีซ่อม ", "วิธีติดตั้ง ", "ทาสี ", "แต่งห้อง ", "งานฝีมือ ",
+      "ถักโครเชต์ ", "วิธีวาด ", "ที่เที่ยว ", "คาเฟ่ ", "ตลาด ", "ทะเล ", "น้ำตก ", "เกาะ ",
+      "พิพิธภัณฑ์ ", "ระยะทาง ", "เวลาญี่ปุ่น ", "สภาพอากาศ ", "เมืองหลวง ", "แปลภาษา ",
+      "ทำไมแมว ", "ทำไมหมา ", "พันธุ์หมา ", "แมวพันธุ์ ", "ชื่อแมว ", "หนังเข้าใหม่ ", "หนังแนว ",
+      "หนังสือน่าอ่าน ", "บอร์ดเกม ", "กติกา ", "คอร์ดกีตาร์ ", "เนื้อเพลง ", "คำพ้อง ",
+      "สำนวนไทย ", "ความหมายของคำว่า ", "ลมยาง ", "พรุ่งนี้ฝนจะตกไหม", "วิธีทำแพนเค้ก",
+      "วิธีล้างเครื่องซักผ้า", "ทำไมท้องฟ้าเป็นสีฟ้า", "ตารางรถไฟ รฟท", "วิธีพับเสื้อยืด",
+      "วิธีทำแป้งพิซซ่า", "ปะยางจักรยาน", "วันนี้วันอะไร", "วิธีนึ่งข้าวเหนียว",
+      "1 ถ้วยตวงกี่กรัม", "ทุเรียนออกเดือนไหน", "ตารางคะแนนไทยลีก"
+    ],
+    "tr": [
+      "fırında ", "tavada ", "zeytinyağlı ", "kıymalı ", "çikolatalı ", "elmalı ", "ev yapımı ",
+      "kahvaltılık ", "akşam yemeğine ne ", "çorba tarifleri ", "kurabiye tarifi ", "reçel ",
+      "kaç dakika haşlanır ", "nasıl saklanır ", "saksıda ", "balkonda ", "salon bitkileri ",
+      "gül ne zaman ", "halıdan leke ", "fırın temizliği ", "duvar boyası ", "küçük mutfak ",
+      "çocuk odası ", "ahşap ", "örgü modelleri ", "tığ işi ", "kolay çizimler ",
+      "gezilecek yerler ", "doğa yürüyüşü ", "en güzel koylar ", "kamp alanları ", "müzeler ",
+      "hafta sonu gezi ", "arası kaç km ", "saat kaç ", "hava durumu ", "başkenti ",
+      "kediler neden ", "köpekler neden ", "köpek cinsleri ", "kedi isimleri ", "film önerileri ",
+      "kitap önerileri ", "kutu oyunu ", "gitar akorları ", "şarkı sözleri ", "eş anlamlısı ",
+      "zıt anlamlısı ", "doğru yazılışı ", "lastik basıncı ", "yarın hava nasıl olacak",
+      "pankek tarifi", "fırın nasıl temizlenir", "gökyüzü neden mavidir",
+      "kabartma tozu ile karbonat farkı", "gömlek nasıl ütülenir", "ev yapımı pizza hamuru",
+      "bisiklet lastiği nasıl yamalanır", "evde çocuklarla oynanacak oyunlar",
+      "çaydanlık kireci nasıl çıkar", "süper lig puan durumu", "mercimek çorbası tarifi",
+      "ceviz ne zaman toplanır", "bir su bardağı kaç ml"
+    ],
+    "uk": [
+      "рецепт ", "рецепти з ", "що приготувати з ", "пиріг з ", "суп з ", "салат з ", "соус до ",
+      "гарнір до ", "вареники з ", "варення з ", "скільки варити ", "як приготувати ",
+      "як заморозити ", "як зберігати ", "коли садити ", "коли сіяти ", "коли обрізати ",
+      "кімнатні рослини ", "що посадити ", "як почистити ", "як вивести пляму ", "як пофарбувати ",
+      "ідеї для ", "схеми в'язання ", "як зв'язати гачком ", "як намалювати ", "що подивитися в ",
+      "куди поїхати ", "водоспади ", "маршрут ", "відстань від ", "котра година в ", "погода ",
+      "столиця ", "хто винайшов ", "чому коти ", "чому собаки ", "породи собак ", "імена для ",
+      "мультики про ", "фільми схожі на ", "книги для ", "настільні ігри ", "правила гри ",
+      "акорди ", "текст пісні ", "синонім до слова ", "як пишеться ", "наголос у слові ",
+      "значення імені ", "погода на завтра", "рецепт млинців", "як помити духовку",
+      "коли переводять годинник", "чому небо блакитне", "чим відрізняється сода від розпушувача",
+      "як попрасувати сорочку", "тісто для піци", "як заклеїти камеру велосипеда",
+      "ігри для дітей вдома", "як прибрати накип з чайника", "коли збирати горіхи",
+      "сирники рецепт", "таблиця упл"
+    ],
+    "vi": [
+      "cách làm bánh ", "cách nấu ", "món ngon từ ", "công thức ", "cách luộc ", "cách nướng ",
+      "canh ", "nước chấm ", "món chay ", "cách bảo quản ", "cách trồng ", "cây cảnh ",
+      "cách cắm hoa ", "trồng rau ", "cách vệ sinh ", "tẩy vết bẩn ", "sơn tường màu ",
+      "trang trí ", "đồ thủ công ", "mẫu móc len ", "cách đan ", "cách vẽ ", "địa điểm du lịch ",
+      "bãi biển ", "thác nước ", "đi đâu cuối tuần ", "quán cà phê ", "bảo tàng ",
+      "khoảng cách từ ", "bây giờ là mấy giờ ở ", "thời tiết ", "thủ đô ", "ai phát minh ra ",
+      "tại sao mèo ", "tại sao chó ", "giống chó ", "giống mèo ", "tên cho mèo ",
+      "phim hoạt hình ", "phim giống ", "sách thiếu nhi ", "truyện cổ tích ", "trò chơi dân gian ",
+      "luật chơi ", "hợp âm ", "lời bài hát ", "từ đồng nghĩa với ", "từ trái nghĩa với ",
+      "ý nghĩa tên ", "thành ngữ ", "thời tiết ngày mai", "cách làm bánh pancake",
+      "cách vệ sinh lò nướng", "tại sao bầu trời màu xanh",
+      "baking soda và bột nở khác nhau thế nào", "cách ủi áo sơ mi", "bột bánh pizza",
+      "cách vá săm xe đạp", "trò chơi cho trẻ em trong nhà", "cách tẩy cặn ấm đun nước",
+      "một chén bao nhiêu ml", "mùa sầu riêng tháng mấy", "cách nấu phở bò",
+      "bảng xếp hạng v league"
+    ],
+    "zh": [
+      "红烧肉 ", "西红柿 ", "土豆 ", "鸡翅 ", "豆腐 ", "红烧茄子 ", "家常菜 ", "早餐 ", "蛋糕 ", "面包 ", "饺子馅 ", "凉菜 ",
+      "电饭煲 ", "空气炸锅 ", "怎么保存 ", "阳台种菜 ", "多肉植物 ", "月季 ", "厨房清洁 ", "衣服去污 ", "收纳 ", "钩针 ", "毛衣编织 ",
+      "简笔画 ", "旅游攻略 ", "周末去哪玩 ", "古镇 ", "徒步 ", "博物馆 ", "露营 ", "天气 ", "时差 ", "各国首都 ", "狗品种 ", "猫咪 ",
+      "鹦鹉 ", "猫咪名字 ", "好看的电影 ", "好看的电视剧 ", "好看的书 ", "桌游 ", "象棋 ", "吉他谱 ", "歌词 ", "近义词 ", "反义词 ",
+      "成语 ", "古诗 ", "自行车 ", "胎压 ", "明天天气", "松饼怎么做", "烤箱怎么清洗", "天空为什么是蓝色的", "小苏打和泡打粉的区别", "衬衫怎么熨",
+      "披萨面团怎么做", "自行车补胎", "在家和孩子玩的游戏", "水壶水垢怎么去除", "一杯是多少毫升", "中超积分榜", "番茄炒蛋怎么做", "桂花什么时候开",
+      "今天农历几号"
+    ],
+    "zh-HK": [
+      "蒸水蛋 ", "炆牛腩 ", "薯仔 ", "雞翼 ", "豆腐 ", "番茄炒蛋 ", "家常菜 ", "早餐 ", "蛋糕 ", "麵包 ", "湯水 ", "糖水 ",
+      "氣炸鍋 ", "電飯煲 ", "點樣保存 ", "室內植物 ", "多肉植物 ", "陽台種植 ", "廚房清潔 ", "去漬 ", "收納 ", "家居佈置 ", "鈎針 ",
+      "織冷衫 ", "周末好去處 ", "親子好去處 ", "行山路線 ", "沙灘 ", "露營 ", "博物館 ", "單車徑 ", "天氣 ", "時差 ", "首都 ",
+      "狗品種 ", "貓貓 ", "鸚鵡 ", "貓名 ", "電影推介 ", "劇集推介 ", "書推介 ", "桌遊 ", "象棋 ", "結他譜 ", "歌詞 ", "同義詞 ",
+      "反義詞 ", "成語 ", "單車 ", "胎壓 ", "聽日天氣", "班戟點整", "焗爐點樣清潔", "天空點解係藍色", "梳打粉同泡打粉分別", "恤衫點熨",
+      "薄餅麵糰做法", "單車補胎", "在家親子遊戲", "水煲水垢", "一杯係幾多毫升", "英超積分榜", "西多士做法", "今日農曆幾多號"
+    ],
+    "zh-TW": [
+      "滷肉 ", "番茄炒蛋 ", "馬鈴薯 ", "雞腿 ", "豆腐 ", "茄子料理 ", "家常菜 ", "早餐 ", "蛋糕 ", "麵包 ", "便當菜 ", "涼拌 ",
+      "電鍋 ", "氣炸鍋 ", "保存方法 ", "陽台種菜 ", "多肉植物 ", "室內植物 ", "廚房清潔 ", "衣服去漬 ", "收納 ", "鉤針 ", "編織 ",
+      "畫畫教學 ", "一日遊 ", "景點 ", "步道 ", "海水浴場 ", "老街 ", "露營 ", "博物館 ", "天氣 ", "時差 ", "首都 ", "狗品種 ",
+      "貓咪 ", "鸚鵡 ", "貓咪名字 ", "電影推薦 ", "影集推薦 ", "書籍推薦 ", "桌遊 ", "象棋 ", "吉他譜 ", "歌詞 ", "同義詞 ",
+      "反義詞 ", "成語 ", "腳踏車 ", "胎壓 ", "明天天氣", "鬆餅怎麼做", "烤箱怎麼清潔", "天空為什麼是藍色的", "小蘇打粉和泡打粉差別", "襯衫怎麼燙",
+      "披薩麵團", "腳踏車補胎", "在家跟小孩玩的遊戲", "熱水壺水垢", "一杯是幾毫升", "中華職棒戰績", "三杯雞做法", "櫻花什麼時候開", "今天農曆幾號"
+    ]
+  },
+  "videos_by_language": {
+    "ar": [
+      "طريقة عمل ", "تعليم الرسم ", "تعليم العود ", "تعليم البيانو ", "كروشيه ",
+      "وثائقي عن الحيوانات ", "كيف يصنع ", "قطط مضحكة ", "موسيقى هادئة ", "جولة في ", "رحلة إلى ",
+      "أكل الشارع ", "زراعة ", "نجارة ", "خدع ", "اوريغامي ", "ليغو ", "ماين كرافت ", "ترميم ",
+      "سيارات كلاسيكية ", "تخييم ", "مهارات كرة القدم ", "طريقة ربط ربطة العنق", "صوت المطر للنوم",
+      "تغيير إطار الدراجة", "حل مكعب روبيك", "طائرة من الورق", "خبز البيت", "أصوات الطبيعة",
+      "شطرنج للمبتدئين"
+    ],
+    "bg": [
+      "рецепта за ", "как да нарисувам ", "уроци по китара ", "уроци по пиано ",
+      "плетене на една кука ", "филм за животни ", "как се прави ", "смешни котки ",
+      "смешни кучета ", "спокойна музика за ", "пътуване до ", "поход до ", "градина ",
+      "направи си сам ", "модели на влакове ", "фокуси с карти ", "оригами ", "лего ",
+      "майнкрафт ", "реставрация на ", "ретро автомобили ", "риболов ",
+      "как се връзва вратовръзка", "звук от дъжд за сън", "смяна на гума на велосипед",
+      "как се реди кубчето на рубик", "хартиен самолет", "домашен хляб", "птичи песни в гората",
+      "как се правят мекици"
+    ],
+    "cs": [
+      "recept na ", "jak nakreslit ", "kytara pro ", "klavír pro ", "háčkování ",
+      "dokument o zvířatech ", "jak se vyrábí ", "vtipné kočky ", "vtipní psi ",
+      "klidná hudba na ", "cesta po ", "výlet na ", "zahrada ", "udělej si sám ",
+      "modelová železnice ", "karetní triky ", "origami ", "lego ", "minecraft ", "renovace ",
+      "parní vlak ", "houbaření ", "jak uvázat kravatu", "zvuk deště na spaní",
+      "jak vyměnit duši na kole", "jak složit rubikovu kostku", "papírová vlaštovka",
+      "domácí chleba", "zpěv ptáků v lese", "jak upéct bábovku"
+    ],
+    "da": [
+      "opskrift på ", "hvordan tegner man ", "guitar undervisning ", "klaver undervisning ",
+      "hækling ", "naturfilm ", "sådan laver man ", "sjove katte ", "sjove hunde ",
+      "rolig musik til ", "rejse til ", "vandretur i ", "køkkenhave ", "gør det selv ",
+      "modeltog ", "tryllekunst ", "origami ", "lego ", "minecraft ", "renovering af ",
+      "veteranbil ", "fiskeri ", "hvordan binder man et slips", "regnlyde til at sove",
+      "skift slange på cykel", "løs rubiks terning", "fold en papirflyver", "bag surdejsbrød",
+      "fuglesang i skoven", "sådan bager man rugbrød"
+    ],
+    "de": [
+      "wie zeichnet man ", "gitarre lernen ", "klavier spielen lernen ", "tierdoku ",
+      "sachgeschichte ", "lustige katzen ", "lustige hunde ", "musik zum ", "modelleisenbahn ",
+      "dampflok ", "heimwerken ", "wanderung ", "häkeln ", "kuchen backen ", "hochbeet ",
+      "minecraft ", "lego technic ", "origami ", "zaubertrick ", "wohnmobil ", "oldtimer ",
+      "fussball tricks ", "wie bindet man eine krawatte", "fahrradreifen wechseln",
+      "regengeräusche zum einschlafen", "zauberwürfel lösen", "brot backen ohne kneten",
+      "vogelstimmen erkennen", "papierflieger falten", "die schönsten bergseen"
+    ],
+    "el": [
+      "συνταγή για ", "πώς ζωγραφίζω ", "μαθήματα κιθάρας ", "μαθήματα πιάνου ",
+      "πλέξιμο με βελονάκι ", "ντοκιμαντέρ για ζώα ", "πώς φτιάχνεται ", "αστείες γάτες ",
+      "αστείοι σκύλοι ", "χαλαρωτική μουσική για ", "ταξίδι ", "πεζοπορία ", "κήπος ",
+      "κατασκευές ", "τρένα ", "μαγικά κόλπα ", "οριγκάμι ", "lego ", "minecraft ", "αναπαλαίωση ",
+      "κλασικά αυτοκίνητα ", "ψάρεμα ", "πώς δένεται η γραβάτα", "ήχος βροχής για ύπνο",
+      "αλλαγή σαμπρέλας σε ποδήλατο", "κύβος του ρούμπικ λύση", "χάρτινο αεροπλανάκι",
+      "σπιτικό ψωμί", "ήχοι του δάσους", "πώς ανοίγουμε φύλλο για πίτα"
+    ],
+    "en": [
+      "how to draw ", "easy guitar lesson ", "piano tutorial ", "how it's made ",
+      "relaxing music for ", "funny cats ", "funny dogs ", "walking tour ", "street food in ",
+      "baking tutorial ", "woodworking project ", "home renovation ", "garden tour ", "lego ",
+      "minecraft build ", "chess opening ", "origami ", "car restoration ", "card tricks ",
+      "crochet tutorial ", "soccer skills ", "fishing for ", "how to fold a paper airplane",
+      "rain sounds for sleeping", "how to change a bike tire", "how to solve a rubik's cube",
+      "how to make sourdough bread", "camping in the rain", "nature documentary about the ocean",
+      "how to juggle"
+    ],
+    "en-GB": [
+      "how to draw ", "guitar lesson ", "piano tutorial ", "how it is made ",
+      "relaxing music for ", "funny cats ", "funny dogs ", "walking tour of ", "easy recipe for ",
+      "how to bake ", "garden makeover ", "vegetable patch ", "steam train ", "narrowboat ",
+      "wildlife documentary ", "lego ", "chess opening ", "football skills ", "rugby skills ",
+      "card tricks ", "origami ", "classic car ", "how to tie a bow tie",
+      "rain sounds for sleeping", "how to change a bike tyre", "how to ice a cake",
+      "how to lay turf", "birdsong in the forest", "how to do a cryptic crossword",
+      "how to bowl a cricket ball"
+    ],
+    "es": [
+      "receta de ", "cómo dibujar ", "clases de guitarra ", "tutorial de piano ",
+      "tutorial de crochet ", "documental de animales ", "cómo se hace el ", "gatos graciosos ",
+      "perros graciosos ", "música relajante para ", "viaje por ", "recorrido por ",
+      "comida callejera ", "huerto en casa ", "carpintería ", "trucos de magia ", "origami ",
+      "lego ", "minecraft ", "restauración de ", "autos clásicos ", "jugadas de fútbol ",
+      "cómo hacer el nudo de la corbata", "sonido de lluvia para dormir",
+      "cómo parchar una llanta de bicicleta", "cubo de rubik fácil",
+      "avión de papel que vuela lejos", "pan casero fácil", "sonidos del bosque",
+      "cómo bailar salsa paso a paso"
+    ],
+    "es-ES": [
+      "receta de ", "cómo dibujar ", "clases de guitarra ", "tutorial de piano ",
+      "ganchillo paso a paso ", "documental de animales ", "cómo se hace ", "gatos graciosos ",
+      "perros graciosos ", "música relajante para ", "viaje a ", "ruta por ", "huerto en casa ",
+      "bricolaje ", "maquetas de trenes ", "trucos de magia ", "papiroflexia ", "lego ",
+      "minecraft ", "restaurar ", "coches clásicos ", "furgoneta camper ",
+      "cómo hacer el nudo de la corbata", "sonido de lluvia para dormir",
+      "cómo cambiar la cámara de la bici", "cubo de rubik para principiantes",
+      "avión de papel que vuela lejos", "pan casero fácil", "canto de pájaros en el bosque",
+      "mejores goles de la temporada"
+    ],
+    "et": [
+      "lastelaulud ", "kuidas joonistada ", "karaoke eesti keeles ", "klaveriõpetus ",
+      "heegeldamine ", "loodusfilm ", "kuidas tehakse ", "naljakad kassid ", "naljakad koerad ",
+      "rahulik muusika ", "eesti loodus ", "metsloomad ", "aiandus ", "puutöö ",
+      "multikad eesti keeles ", "mustkunst ", "origami ", "lego ", "minecraft ",
+      "mööbli restaureerimine ", "eesti filmid ", "kalapüük ", "kuidas siduda lipsu",
+      "unemuusika lastele", "kuidas lahendada rubiku kuubikut", "paberlennuki voltimine",
+      "juuretisega leib", "linnuhääled", "kringel retsept"
+    ],
+    "fi": [
+      "resepti ", "miten piirretään ", "kitaran soitto ", "pianon soitto ", "virkkaus ",
+      "luontodokumentti ", "näin tehdään ", "hauskat kissat ", "hauskat koirat ",
+      "rauhallinen musiikki ", "matka ", "vaellus ", "puutarha ", "puutyöt ", "pienoisrautatie ",
+      "taikatemppu ", "origami ", "lego ", "minecraft ", "entisöinti ", "vanhat autot ",
+      "kalastus ", "solmion solmiminen", "sateen ääni nukkumiseen", "pyörän sisärenkaan vaihto",
+      "rubikin kuution ratkaisu", "paperilennokki", "hapanjuurileipä", "lintujen laulu metsässä",
+      "hiihtotekniikka aloittelijalle"
+    ],
+    "fr": [
+      "tuto guitare ", "tuto piano ", "comment dessiner ", "recette facile ",
+      "documentaire animalier ", "comment c'est fait ", "chats drôles ", "chiens drôles ",
+      "musique douce pour ", "tuto crochet ", "visite guidée ", "randonnée ", "voyage en ",
+      "potager ", "bricolage ", "train miniature ", "tour de magie ", "origami ", "lego ",
+      "minecraft ", "pétanque ", "pâtisserie ", "comment faire un nœud de cravate",
+      "bruit de pluie pour dormir", "changer une chambre à air de vélo",
+      "résoudre un rubik's cube", "avion en papier qui vole loin", "faire son pain maison",
+      "chants d'oiseaux en forêt", "plus beaux buts de la saison"
+    ],
+    "he": [
+      "מתכון ", "איך מציירים ", "שיעור גיטרה ", "שיעור פסנתר ", "סריגה ", "סרט טבע ", "איך עושים ",
+      "חתולים מצחיקים ", "כלבים מצחיקים ", "מוזיקה מרגיעה ", "טיול ", "אוכל רחוב ", "גינון ",
+      "נגרות ", "רכבות ", "קסמים ", "אוריגמי ", "לגו ", "מיינקראפט ", "שיפוץ ", "רכבי אספנות ",
+      "קמפינג ", "איך קושרים עניבה", "צלילי גשם לשינה", "החלפת פנימית באופניים",
+      "פתרון קובייה הונגרית", "מטוס מנייר", "לחם ביתי", "ציוץ ציפורים ביער", "שחמט למתחילים"
+    ],
+    "hi": [
+      "आसान रेसिपी ", "चित्र बनाना ", "गिटार कैसे ", "हारमोनियम ", "क्रोशिया ", "मोटू पतलू ",
+      "बिल्ली वाला ", "मछली पालन ", "पुराने गाने ", "लद्दाख ", "स्ट्रीट फूड ", "गमले में ",
+      "गाड़ी वाला ", "पंचतंत्र की कहानियां ", "ट्रैक्टर ", "माइनक्राफ्ट ", "कॉमेडी ", "रंगोली ",
+      "क्रिकेट ", "टाई कैसे बांधें", "बारिश की आवाज", "रूबिक क्यूब कैसे सॉल्व करें",
+      "कागज का हवाई जहाज कैसे बनाते हैं", "गोल रोटी कैसे बनाएं", "चिड़ियों की आवाज",
+      "शतरंज कैसे खेलें", "लकड़ी की काठी", "साबूदाना कैसे बनता है"
+    ],
+    "hr": [
+      "recept za ", "kako nacrtati ", "škola gitare ", "škola klavira ", "heklanje ",
+      "film o životinjama ", "kako se radi ", "smiješne mačke ", "smiješni psi ",
+      "opuštajuća glazba za ", "putovanje ", "izlet na ", "vrt ", "uradi sam ", "modeli vlakova ",
+      "trikovi s kartama ", "origami ", "lego ", "minecraft ", "restauracija ", "oldtimeri ",
+      "ribolov ", "kako zavezati kravatu", "zvuk kiše za spavanje", "promjena gume na biciklu",
+      "kako složiti rubikovu kocku", "papirnati avion", "domaći kruh", "pjev ptica u šumi",
+      "kako razvući tijesto za štrudlu"
+    ],
+    "hu": [
+      "egyszerű sütemény ", "hogyan rajzolj ", "gitár oktatás ", "zongora lecke ", "horgolás ",
+      "természetfilm ", "hogyan készül ", "vicces macskák ", "vicces kutyák ", "nyugtató zene ",
+      "utazás ", "túra ", "kertészkedés ", "barkácsolás ", "vasútmodell ", "bűvésztrükk ",
+      "origami ", "lego ", "minecraft ", "felújítás ", "veterán autó ", "horgászat ",
+      "nyakkendő kötés", "eső hangja alváshoz", "bicikli belső csere", "rubik kocka kirakása",
+      "papírrepülő hajtogatása", "kovászos kenyér", "madárhangok az erdőben",
+      "kürtőskalács készítése"
+    ],
+    "id": [
+      "resep ", "cara menggambar ", "belajar gitar ", "belajar piano ", "tutorial merajut ",
+      "dokumenter hewan ", "proses pembuatan ", "kucing lucu ", "anjing lucu ",
+      "musik santai untuk ", "jalan jalan ke ", "kuliner ", "berkebun ", "kerajinan kayu ",
+      "trik sulap ", "origami ", "lego ", "minecraft ", "restorasi ", "mobil klasik ", "kemah ",
+      "mancing ", "cara memasang dasi", "suara hujan untuk tidur",
+      "cara mengganti ban dalam sepeda", "rumus rubik pemula", "pesawat kertas terbang jauh",
+      "roti rumahan", "suara burung di hutan", "cara bermain catur"
+    ],
+    "it": [
+      "ricetta ", "come disegnare ", "lezione di chitarra ", "tutorial pianoforte ",
+      "tutorial uncinetto ", "documentario sugli animali ", "come è fatto ", "gatti divertenti ",
+      "cani divertenti ", "musica rilassante per ", "borghi ", "viaggio in ", "escursione ",
+      "orto ", "fai da te ", "trenini ", "trucchi di magia ", "origami ", "lego ", "minecraft ",
+      "auto d'epoca ", "restauro ", "come fare il nodo alla cravatta",
+      "rumore della pioggia per dormire", "cambiare la camera d'aria della bici",
+      "cubo di rubik soluzione facile", "aeroplano di carta che vola lontano",
+      "pane fatto in casa", "canto degli uccelli nel bosco", "come stendere la pizza"
+    ],
+    "ja": [
+      "簡単レシピ ", "絵の描き方 ", "ギター ", "ピアノ ", "かぎ針編み ", "動物 ドキュメンタリー ", "猫 おもしろ ", "犬 おもしろ ", "作業用 ",
+      "散歩 ", "食べ歩き ", "家庭菜園 ", "木工 ", "鉄道模型 ", "手品 ", "折り紙 ", "レゴ ", "マイクラ ", "旧車 ", "車窓 ",
+      "キャンプ飯 ", "釣り ", "ネクタイの結び方", "雨の音 睡眠用", "自転車 チューブ交換", "ルービックキューブ 揃え方", "よく飛ぶ紙飛行機", "手作りパン",
+      "森の鳥の声", "将棋 初心者"
+    ],
+    "ko": [
+      "간단 요리 ", "그림 그리기 ", "기타 배우기 ", "피아노 배우기 ", "코바늘 ", "동물 다큐 ", "만드는 과정 ", "웃긴 고양이 ",
+      "웃긴 강아지 ", "잔잔한 음악 ", "국내여행 ", "길거리 음식 ", "텃밭 ", "목공 ", "기차 모형 ", "마술 ", "종이접기 ", "레고 ",
+      "마인크래프트 ", "올드카 ", "캠핑 ", "낚시 ", "넥타이 매는법", "잠잘때 듣는 빗소리", "자전거 튜브 교체", "큐브 맞추는법",
+      "멀리 나는 종이비행기", "집에서 식빵 만들기", "숲속 새소리", "장기 두는법"
+    ],
+    "lt": [
+      "kaip pagaminti ", "kaip nupiešti ", "gitaros pamokos ", "pianino pamokos ",
+      "nėrimas vąšeliu ", "filmai apie gamtą ", "kaip gaminama ", "juokingos katės ",
+      "filmukai vaikams ", "rami muzika ", "kelionė ", "žygiai ", "pomidorų auginimas ",
+      "medžio darbai ", "vaikiškos dainelės ", "fokusai ", "origami ", "lego ", "minecraft ",
+      "baldų restauravimas ", "seni automobiliai ", "žvejyba ", "kaip užrišti kaklaraištį",
+      "lietaus garsai", "dviračio remontas", "rubiko kubas", "popierinis lėktuvėlis",
+      "naminė duona", "paukščių balsai", "šakočio kepimas"
+    ],
+    "lv": [
+      "kā pagatavot ", "kā uzzīmēt ", "dejas ", "klavieres ", "tamborēšana ", "dzīvnieki ",
+      "kā top ", "bērnu dziesmas ", "mierīga mūzika ", "ceļojums ", "pārgājiens ", "dārzs ",
+      "kokapstrāde ", "multfilmas latviski ", "burvju triki ", "origami ", "lego ", "minecraft ",
+      "mēbeļu restaurācija ", "retro auto ", "makšķerēšana ", "kā sasiet kaklasaiti",
+      "lietus skaņas", "velosipēda remonts", "kā salikt rubika kubu", "papīra lidmašīna",
+      "rupjmaizes kārtojums", "putnu balsis mežā", "speķa pīrāgi", "smieklīgi kaķu video"
+    ],
+    "ms": [
+      "resepi ", "cara lukis ", "belajar gitar ", "belajar piano ", "crochet ", "video haiwan ",
+      "upin ipin ", "kucing comel ", "lagu melayu lama ", "jalan jalan ke ",
+      "jalan jalan cari makan ", "berkebun ", "kerja kayu ", "silap mata ", "origami ", "lego ",
+      "minecraft ", "motor klasik ", "kereta klasik ", "naik kereta api ", "berkhemah ",
+      "memancing ", "cara pakai tali leher", "bunyi hujan untuk tidur", "lagu kanak-kanak melayu",
+      "cara main rubik 3x3", "cara buat kapal terbang kertas", "cara buat roti canai",
+      "suara burung di hutan", "cara main catur"
+    ],
+    "nb": [
+      "oppskrift på ", "hvordan tegne ", "gitarkurs ", "pianokurs ", "hekle ", "naturfilm ",
+      "slik lages ", "morsomme katter ", "morsomme hunder ", "rolig musikk til ", "reise til ",
+      "fottur i ", "hage ", "snekre ", "modelljernbane ", "tryllekunst ", "origami ", "lego ",
+      "minecraft ", "oppussing av ", "veteranbil ", "fiske ", "hvordan knyte slips",
+      "regnlyder til å sove", "bytte sykkelslange", "løse rubiks kube", "brette papirfly",
+      "bake surdeigsbrød", "fuglesang i skogen", "smøre ski"
+    ],
+    "nl": [
+      "hoe teken je ", "gitaarles ", "pianoles ", "haken voor ", "natuurdocumentaire ",
+      "hoe wordt het gemaakt ", "grappige katten ", "grappige honden ", "rustige muziek voor ",
+      "wandeling door ", "reis door ", "moestuin ", "klussen ", "modelspoor ", "goocheltruc ",
+      "origami ", "lego ", "minecraft ", "oldtimer ", "camper ", "taart bakken ", "voetbal trucs ",
+      "stropdas knopen", "regengeluiden om te slapen", "fietsband plakken",
+      "rubiks kubus oplossen", "papieren vliegtuig vouwen", "brood bakken",
+      "vogelgeluiden in het bos", "leren schaatsen"
+    ],
+    "pl": [
+      "przepis na ", "jak narysować ", "nauka gry na gitarze ", "nauka gry na pianinie ",
+      "szydełko ", "film przyrodniczy ", "jak to jest zrobione ", "śmieszne koty ",
+      "śmieszne psy ", "spokojna muzyka do ", "podróż do ", "szlak na ", "ogród ",
+      "majsterkowanie ", "makieta kolejowa ", "sztuczki karciane ", "origami ", "lego ",
+      "minecraft ", "renowacja ", "stare samochody ", "wędkarstwo ", "jak zawiązać krawat",
+      "odgłosy deszczu do snu", "jak wymienić dętkę w rowerze", "kostka rubika jak ułożyć",
+      "samolot z papieru", "chleb na zakwasie", "śpiew ptaków w lesie", "jak upiec sernik"
+    ],
+    "pt": [
+      "receita de ", "como desenhar ", "aulas de guitarra ", "aulas de piano ",
+      "croché passo a passo ", "documentário sobre animais ", "como é feito ", "gatos engraçados ",
+      "cães engraçados ", "música relaxante para ", "viagem a ", "caminhada ", "horta ",
+      "bricolage ", "comboio ", "truques de magia ", "origami ", "lego ", "minecraft ",
+      "restauro de ", "carros clássicos ", "truques de futebol ", "como fazer o nó da gravata",
+      "som de chuva para dormir", "como mudar o pneu da bicicleta", "como resolver o cubo mágico",
+      "avião de papel que voa longe", "pão caseiro fácil", "sons da natureza",
+      "como fazer pastéis de nata"
+    ],
+    "pt-BR": [
+      "receita de ", "como desenhar ", "aula de violão ", "aula de teclado ",
+      "crochê passo a passo ", "documentário de animais ", "como é feito ", "gatos engraçados ",
+      "cachorros engraçados ", "música relaxante para ", "viagem para ", "passeio em ",
+      "comida de rua ", "horta em casa ", "marcenaria ", "truque de mágica ", "origami ", "lego ",
+      "minecraft ", "restauração de ", "carros antigos ", "jogadas de futebol ",
+      "como dar nó de gravata", "som de chuva para dormir", "como remendar pneu de bicicleta",
+      "cubo mágico passo a passo", "avião de papel que voa longe", "pão caseiro fofinho",
+      "sons da floresta", "como dançar forró"
+    ],
+    "ro": [
+      "rețetă de ", "cum desenez ", "lecții de chitară ", "lecții de pian ", "croșetat ",
+      "documentar despre animale ", "cum se face ", "pisici amuzante ", "câini amuzanți ",
+      "muzică relaxantă pentru ", "călătorie în ", "drumeție ", "grădină ", "bricolaj ",
+      "trenulețe ", "trucuri de magie ", "origami ", "lego ", "minecraft ", "restaurare ",
+      "mașini clasice ", "pescuit ", "cum se face nodul la cravată", "sunet de ploaie pentru somn",
+      "cum schimb camera la bicicletă", "cum se rezolvă cubul rubik", "avion de hârtie",
+      "pâine de casă", "cântecul păsărilor în pădure", "cum se fac papanași"
+    ],
+    "ru": [
+      "рецепт ", "как нарисовать ", "уроки гитары ", "уроки пианино ", "вязание крючком ",
+      "фильм о животных ", "как это сделано ", "смешные кошки ", "смешные собаки ",
+      "спокойная музыка для ", "путешествие ", "прогулка по ", "огород ", "своими руками ",
+      "модель железной дороги ", "фокусы ", "оригами ", "лего ", "майнкрафт ", "реставрация ",
+      "ретро автомобили ", "рыбалка ", "как завязать галстук", "шум дождя для сна",
+      "как заменить камеру на велосипеде", "как собрать кубик рубика", "бумажный самолетик",
+      "домашний хлеб", "пение птиц в лесу", "как лепить пельмени"
+    ],
+    "sk": [
+      "recept na ", "ako nakresliť ", "gitara pre ", "klavír pre ", "háčkovanie ",
+      "dokument o zvieratách ", "ako sa vyrába ", "vtipné mačky ", "vtipné psy ",
+      "pokojná hudba na ", "cesta po ", "túra na ", "záhrada ", "urob si sám ",
+      "modelová železnica ", "kartové triky ", "origami ", "lego ", "minecraft ", "renovácia ",
+      "parný vlak ", "hubárčenie ", "ako uviazať kravatu", "zvuk dažďa na spanie",
+      "ako vymeniť dušu na bicykli", "ako poskladať rubikovu kocku", "papierové lietadlo",
+      "domáci chlieb", "spev vtákov v lese", "ako upiecť štrúdľu"
+    ],
+    "sl": [
+      "recept za ", "kako narisati ", "učenje kitare ", "učenje klavirja ", "kvačkanje ",
+      "film o živalih ", "kako nastane ", "smešne mačke ", "smešni psi ", "sproščujoča glasba za ",
+      "potovanje po ", "izlet na ", "vrt ", "naredi sam ", "modelna železnica ",
+      "triki s kartami ", "origami ", "lego ", "minecraft ", "obnova ", "starodobniki ",
+      "ribolov ", "kako zavezati kravato", "zvok dežja za spanje", "menjava zračnice na kolesu",
+      "kako sestaviti rubikovo kocko", "papirnato letalo", "domač kruh", "ptičje petje v gozdu",
+      "kako speči potico"
+    ],
+    "sr": [
+      "recept za ", "kako nacrtati ", "škola gitare ", "škola klavira ", "heklanje ",
+      "film o životinjama ", "kako se pravi ", "smešne mačke ", "smešni psi ",
+      "opuštajuća muzika za ", "putovanje ", "planinarenje ", "bašta ", "uradi sam ",
+      "modeli vozova ", "trikovi sa kartama ", "origami ", "lego ", "minecraft ", "restauracija ",
+      "oldtajmeri ", "pecanje ", "kako se vezuje kravata", "zvuk kiše za spavanje",
+      "zamena gume na biciklu", "kako složiti rubikovu kocku", "avion od papira", "domaći hleb",
+      "pesma ptica u šumi", "kako se razvlače kore za pitu"
+    ],
+    "sv": [
+      "recept på ", "hur ritar man ", "gitarrlektion ", "pianolektion ", "virka ", "naturfilm ",
+      "så görs ", "roliga katter ", "roliga hundar ", "lugn musik för ", "resa till ",
+      "vandring i ", "trädgård ", "snickra ", "modelljärnväg ", "trolleritrick ", "origami ",
+      "lego ", "minecraft ", "renovering av ", "veteranbil ", "fiske ", "hur knyter man en slips",
+      "regnljud för sömn", "byta slang på cykel", "lösa rubiks kub", "vika pappersflygplan",
+      "baka surdegsbröd", "fågelsång i skogen", "lära sig åka skidor"
+    ],
+    "th": [
+      "วิธีทำขนม ", "สอนวาดรูป ", "สอนกีตาร์ ", "สอนเปียโน ", "ถักโครเชต์ ", "สารคดีสัตว์ ",
+      "กบนอกกะลา ", "แมวตลก ", "หมาตลก ", "เพลงบรรเลง ", "พาเที่ยว ", "สตรีทฟู้ด ", "ปลูกผัก ",
+      "งานไม้ ", "มายากล ", "พับกระดาษ ", "เลโก้ ", "มายคราฟ ", "รถคลาสสิก ", "นั่งรถไฟ ",
+      "แคมป์ปิ้ง ", "ตกปลา ", "วิธีผูกเนคไท", "เสียงฝนตก กล่อมนอน", "เพลงกล่อมเด็กนอน",
+      "วิธีเล่นรูบิค", "พับเครื่องบินกระดาษ", "วิธีทำขนมปัง", "เสียงนกร้อง", "วิธีเล่นหมากรุกไทย"
+    ],
+    "tr": [
+      "tatlı tarifi ", "kolay çizim ", "gitar dersi ", "piyano dersi ", "tığ işi ",
+      "hayvan belgeseli ", "nasıl üretilir ", "komik kediler ", "komik köpekler ",
+      "dinlendirici müzik ", "gezi ", "sokak lezzetleri ", "bahçe ", "ahşap ", "sihirbazlık ",
+      "origami ", "lego ", "minecraft ", "klasik araba ", "tren yolculuğu ", "kamp ", "karavan ",
+      "kravat nasıl bağlanır", "uyku için yağmur sesi", "bisiklet iç lastik değişimi",
+      "rubik küp nasıl çözülür", "kağıttan uçak yapımı", "evde ekmek yapımı",
+      "ormanda kuş sesleri", "baklava nasıl açılır"
+    ],
+    "uk": [
+      "рецепт ", "як намалювати ", "уроки гітари ", "уроки піаніно ", "в'язання гачком ",
+      "фільм про тварин ", "як це зроблено ", "смішні коти ", "смішні собаки ",
+      "спокійна музика для ", "подорож ", "прогулянка ", "город ", "своїми руками ",
+      "модель залізниці ", "фокуси ", "орігамі ", "лего ", "майнкрафт ", "реставрація ",
+      "старі авто ", "риболовля ", "як зав'язати краватку", "шум дощу для сну",
+      "як замінити камеру на велосипеді", "як зібрати кубик рубика", "паперовий літачок",
+      "домашній хліб", "спів птахів у лісі", "як ліпити вареники"
+    ],
+    "vi": [
+      "cách làm bánh ", "cách vẽ ", "học guitar ", "học piano ", "móc len ",
+      "phim tài liệu động vật ", "quy trình sản xuất ", "mèo hài hước ", "chó hài hước ",
+      "nhạc nhẹ ", "du lịch ", "ẩm thực đường phố ", "làm vườn ", "đồ gỗ ", "ảo thuật ",
+      "gấp giấy ", "lego ", "minecraft ", "phục chế ", "xe cổ ", "cắm trại ", "câu cá ",
+      "cách thắt cà vạt", "tiếng mưa để ngủ", "cách thay săm xe đạp", "cách giải rubik",
+      "gấp máy bay giấy bay xa", "làm bánh mì tại nhà", "tiếng chim hót trong rừng",
+      "cách đánh cờ tướng"
+    ],
+    "zh": [
+      "家常菜做法 ", "画画教程 ", "吉他教学 ", "钢琴教学 ", "钩针教程 ", "动物纪录片 ", "制作过程 ", "搞笑猫咪 ", "搞笑狗狗 ", "轻音乐 ",
+      "旅行 ", "街头美食 ", "种菜 ", "木工 ", "火车模型 ", "魔术教学 ", "折纸 ", "乐高 ", "我的世界 ", "老爷车 ", "露营 ", "钓鱼 ",
+      "领带怎么打", "下雨声助眠", "自行车换内胎", "魔方怎么还原", "纸飞机怎么折飞得远", "在家做面包", "森林鸟叫声", "象棋入门"
+    ],
+    "zh-HK": [
+      "家常菜 ", "畫畫教學 ", "結他教學 ", "鋼琴教學 ", "鈎針教學 ", "動物紀錄片 ", "製作過程 ", "搞笑貓貓 ", "搞笑狗狗 ", "輕音樂 ",
+      "旅行 ", "街頭小食 ", "種植 ", "木工 ", "鐵路模型 ", "魔術教學 ", "摺紙 ", "樂高 ", "minecraft ", "老爺車 ", "露營 ",
+      "釣魚 ", "打領呔教學", "雨聲助眠", "單車換內胎", "扭計骰教學", "紙飛機摺法", "在家整麵包", "森林鳥叫聲", "象棋入門"
+    ],
+    "zh-TW": [
+      "家常菜 ", "畫畫教學 ", "吉他教學 ", "鋼琴教學 ", "鉤針教學 ", "動物紀錄片 ", "製作過程 ", "搞笑貓咪 ", "搞笑狗狗 ", "輕音樂 ",
+      "旅遊 ", "夜市美食 ", "種菜 ", "木工 ", "鐵道模型 ", "魔術教學 ", "摺紙 ", "樂高 ", "麥塊 ", "老車 ", "露營 ", "釣魚 ",
+      "領帶打法", "下雨聲助眠", "腳踏車換內胎", "魔術方塊教學", "紙飛機摺法", "在家做麵包", "森林鳥叫聲", "象棋入門"
+    ]
+  }
+}

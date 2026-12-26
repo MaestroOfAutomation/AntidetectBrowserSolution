@@ -35,6 +35,7 @@ The browser comes from the app: skip `playwright install`. The scripts in `libra
 | Try again when a proxy is down | [retry_proxy.py](python/retry_proxy.py) | `python examples/python/retry_proxy.py` |
 | The same with Puppeteer | [retry_proxy.mjs](node/retry_proxy.mjs) | `node examples/node/retry_proxy.mjs` |
 | Python library: a saved profile without the app | [saved_profile.py](library/saved_profile.py) | `python examples/library/saved_profile.py` |
+| Python library: click and type like a person | [fill_form.py](library/fill_form.py) | `python examples/library/fill_form.py` |
 | Python library: many profiles at once, async | [many_profiles.py](library/many_profiles.py) | `python examples/library/many_profiles.py` |
 | Python library: make, find, copy, reset, delete | [manage_profiles.py](library/manage_profiles.py) | `python examples/library/manage_profiles.py` |
 

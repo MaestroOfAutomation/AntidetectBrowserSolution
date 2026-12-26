@@ -1,3 +1,4 @@
+import json
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -7,7 +8,7 @@ import pytest
 from nicegui.testing import user_simulation
 
 from antidetect.ai.structures import AiTask, StartPlan
-from antidetect.gui.constants import WINDOW_NEEDED_TEXT
+from antidetect.gui.constants import DOUBLE_CLICK_SCRIPT, WINDOW_NEEDED_TEXT
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxy_field import ProxyActions
 from antidetect.gui.state import GuiState
@@ -28,6 +29,7 @@ from tests.family_tools import (
     make_parent,
 )
 from tests.provider_proxy import ProviderProxy
+from tests.test_driver import run_node
 
 
 @pytest.mark.parametrize(
@@ -268,3 +270,30 @@ async def test_new_ip_replaces_pasted_id(tmp_path: Path, provider: ProviderProxy
     assert 'mine1234' not in families.manager.determine_proxy(saved)[0].username
     assert families.store.get_proxy(entry.proxy_id).url == entry.url
     assert [text.split(' New IP ')[0] for text in toasts] == ['Shop 1:']
+
+
+@pytest.mark.parametrize(('selector', 'text', 'title', 'is_stopped'), [
+    ('.cell-button', 'Berlin', 'Change proxy', True),
+    ('', 'more_vert', 'Copy the address…', True),
+    ('', 'Check…', '', True),
+    ('', 'more_vert', 'More actions', False),
+    ('', 'Start', '', False),
+])
+def test_second_click_opens_nothing_twice(selector: str, text: str, title: str, is_stopped: bool):
+    """Двойной щелчок по месту или прокси в строке открывал окно дважды: второе мигало поверх первого."""
+    script = DOUBLE_CLICK_SCRIPT.replace('<script>', '').replace('</script>', '')
+    button = json.dumps({'innerText': text, 'title': title})
+    assert run_node(f"""
+        const stopped = [];
+        let press = null;
+        const document = {{ addEventListener: (name, handler) => {{ press = handler; }} }};
+        {script}
+        const button = {{ ...{button}, matches: (selectors) => selectors.split(', ').includes({json.dumps(selector)}) }};
+        for (const detail of [1, 2]) press({{
+          detail,
+          target: {{ closest: () => button }},
+          preventDefault() {{}},
+          stopImmediatePropagation() {{ stopped.push(detail); }},
+        }});
+        console.log(JSON.stringify(stopped));
+    """) == ([2] if is_stopped else [])

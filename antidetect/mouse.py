@@ -6,6 +6,8 @@ from collections.abc import Callable
 from typing import Any, NamedTuple
 
 from antidetect.constants import MAC_MOUSE_PLACES, WHEEL_SETTINGS_BY_OS
+from antidetect.hand import ProfileHand
+from antidetect.mouse_path import PathPlanner, PathPoint, Place
 from antidetect.structures import PageScreen
 
 
@@ -77,13 +79,12 @@ class ProfileMouse:
         y: float,
         screen: PageScreen,
         rng: Callable[[], float],
-        settings: dict[str, Any],
+        hand: ProfileHand,
+        corners: list[Place] | None = None,
     ) -> list[tuple[str, float, float, float]]:
         """
         Generate the steps of a move into the CSS pixel of a point, none for a mouse that is there.
         """
-        from myuri import Vector, plan_move
-
         # Windows and X11 give whole pixels of the screen: `clientX` goes by 0.8 at 125 %.
         places: float = screen.pixel_ratio
         if self.os == 'macos':
@@ -101,14 +102,15 @@ class ProfileMouse:
         if start and pixel == (math.floor(start[0]), math.floor(start[1])):
             return []
 
+        end: Place = (width.pick(x, rng=rng), height.pick(y, rng=rng))
+        planner: PathPlanner = PathPlanner(os=self.os, hand=hand, rng=rng)
+        points: list[PathPoint] = (
+            planner.plan(start=place, end=end)
+            if corners is None
+            else planner.plan_straight([place, *corners, end])
+        )
         steps: list[tuple[str, float, float, float]] = []
-        for point_x, point_y, at_ms in plan_move(
-            Vector(*place),
-            Vector(width.pick(x, rng=rng), height.pick(y, rng=rng)),
-            rng,
-            os=self.os,
-            settings=settings,
-        ):
+        for point_x, point_y, at_ms in points:
             previous: tuple[float, float] = place
             place = (width.snap(point_x), height.snap(point_y))
             # Chrome on macOS gives `pointermove` for a mouse that has not left its place too.

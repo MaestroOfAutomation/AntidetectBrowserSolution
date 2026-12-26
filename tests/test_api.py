@@ -1,6 +1,8 @@
 import json
 import re
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -15,7 +17,10 @@ from antidetect.ai.structures import AiRun, AiTask
 from antidetect.browser import BrowserUnavailableError
 from antidetect.constants import BROKEN_PROXY_URL, HEADLESS_ABS_WARNING
 from antidetect.gui.api import LocalApi
-from antidetect.gui.api_constants import ERROR_FACT_BY_CODE
+from antidetect.gui.api_constants import (
+    ERROR_FACT_BY_CODE,
+    HISTORY_FORM_TEXT,
+)
 from antidetect.gui.api_structures import (
     AppInfo,
     CreateProfileRequest,
@@ -43,8 +48,16 @@ from antidetect.structures import (
     StickyStatus,
     StorageState,
 )
+from antidetect.warm_up.service import WarmUpService
+from antidetect.warm_up.structures import WarmUpPlan, WarmUpRun
 from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
 from tests.test_manager import make_session
+from tests.visit_browser import (
+    count_visits,
+    make_visit,
+    read_pages,
+    write_chrome,
+)
 
 OPENAPI_PATH = Path(__file__).parents[1] / 'docs' / 'openapi.json'
 GUIDE_PATH = OPENAPI_PATH.with_name('api.md')
@@ -69,10 +82,16 @@ def ai(manager) -> AiService:
 
 
 @pytest.fixture
-def client(manager, ai) -> TestClient:
+def warm_up(manager) -> WarmUpService:
+    """Прогревы того же приложения."""
+    return WarmUpService(manager)
+
+
+@pytest.fixture
+def client(manager, ai, warm_up) -> TestClient:
     """API без токена на адресе 127.0.0.1."""
     app = FastAPI()
-    LocalApi(manager=manager, ai=ai).register(app=app, token=None)
+    LocalApi(manager=manager, ai=ai, warm_up=warm_up).register(app=app, token=None)
 
     return TestClient(app, base_url='http://127.0.0.1:8188')
 
@@ -144,6 +163,7 @@ def test_create_without_name_answers_422(client):
         ('PATCH', '/api/profiles/missing'),
         ('GET', '/api/profiles/missing'),
         ('GET', '/api/profiles/missing/cookies'),
+        ('PUT', '/api/profiles/missing/browsing-history'),
         ('POST', '/api/profiles/missing/clone'),
         ('POST', '/api/profiles/missing/fingerprint/renew'),
     ],
@@ -433,9 +453,10 @@ def test_wrong_field_answers_422(client, manager, body: dict, loc: list[str], te
 
 
 def test_unknown_field_answers_422(client):
-    """Опечатка в имени поля не проходит молча ни по одному пути с телом: ответ называет известные имена."""
+    """Опечатка в имени поля не проходит молча ни по одному пути с телом JSON: ответ называет известные имена."""
     for path, operations in client.get('/api/openapi.json').json()['paths'].items():
-        for method in (name for name, operation in operations.items() if 'requestBody' in operation):
+        bodies = {method: operation['requestBody']['content'] for method, operation in operations.items() if 'requestBody' in operation}
+        for method in (name for name, content in bodies.items() if 'application/json' in content):
             answer = client.request(method, re.sub(r'{.*?}', 'none', path), json={'enabeld': True})
             assert (path, answer.status_code) == (path, 422)
             assert 'Unknown name. Known: ' in answer.text, path
@@ -636,12 +657,14 @@ def test_wrong_address_explained(client, method: str, path: str, status: int, co
     assert text in answer.json()['detail']
 
 
-def test_no_get_changes_anything(client, manager, ai, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+def test_no_get_changes_anything(client, manager, ai, warm_up, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """
     Картинка с адресом API на чужом сайте приходит без Origin и проходит охрану, поэтому ни один GET
     ничего не создаёт, не запускает и не пишет на диск.
     """
     client.put('/api/profiles/shop-1', json={'os': 'windows', 'proxy': '203.0.113.10:1080:bob:pw'})
+    profile_id = manager.store.get_profile('shop-1').profile_id
+    warm_up.run_by_profile[profile_id] = WarmUpRun(profile_id=profile_id, profile_name='shop-1', plan=WarmUpPlan())
     monkeypatch.setattr(manager, 'start', None)
     monkeypatch.setattr(manager, 'stop', None)
     task = AiTask(prompt='Log in')
@@ -950,7 +973,7 @@ def test_taken_name_says_what_to_do(client):
 
 def test_guide_has_address_of_app(manager, tmp_path: Path):
     """/llms.txt отдаёт гайд обычным текстом с тем адресом, по которому приложение открыли."""
-    api = LocalApi(manager=manager, ai=AiService(manager))
+    api = LocalApi(manager=manager, ai=AiService(manager), warm_up=WarmUpService(manager))
     api.guide_path = tmp_path / 'agents.md'
     api.guide_path.write_text('# Guide — start\nhttp://127.0.0.1:8188/api/info\n', encoding='utf-8')
     app = FastAPI()
@@ -1157,3 +1180,83 @@ def test_unreadable_cookies_refuse_import(client, browser: FakeBrowser):
     assert ([cookie['name'] for cookie in state['cookies']], state['unreadable_count']) == (['sid'], 1)
     answer = client.put('/api/profiles/shop-1/cookies', json={'cookies': [make_cookie('lang')]})
     assert (answer.status_code, answer.json()['code']) == (409, 'cookies_unreadable')
+
+
+@pytest.fixture
+def pages_path(client, manager) -> Path:
+    """Файл истории профиля shop-1, пока пустой."""
+    client.put('/api/profiles/shop-1', json={})
+    path = manager.store.determine_browser_path(manager.store.find_profile('shop-1')) / 'Default' / 'History'
+    write_chrome(path, [])
+    manager.browsing_history.lock_wait_s = 0.05
+
+    return path
+
+
+def test_history_of_other_browser(client, tmp_path: Path, pages_path: Path):
+    """Тело запроса сам файл. Ответ считает и то, что не взято, повтор ничего не удваивает, в журнале одна запись."""
+    write_chrome(tmp_path / 'History', [
+        make_visit('https://shop.example/', 'Shop'),
+        make_visit('https://news.example/', 'News'),
+        make_visit('https://old.example/', days=95.0),
+        make_visit('chrome://settings/'),
+    ])
+    content = (tmp_path / 'History').read_bytes()
+    saved = client.put('/api/profiles/shop-1/browsing-history', content=content)
+    assert (saved.status_code, saved.json()) == (200, {'saved': 2, 'known': 0, 'old': 1, 'wrong': 1})
+    again = client.put('/api/profiles/shop-1/browsing-history', content=content)
+    assert again.json() == {'saved': 0, 'known': 2, 'old': 1, 'wrong': 1}
+    assert list(read_pages(pages_path)) == ['https://shop.example/', 'https://news.example/']
+    events = client.get('/api/profiles/shop-1/history').json()
+    assert [(event['event'], event['visit_count']) for event in events] == [('visits_imported', 2)]
+
+
+def test_wrong_history_file_explained(client, pages_path: Path):
+    """Пустое тело и чужой файл: 400 с названиями файлов, которые подходят. Лишний параметр: 422."""
+    for content in (b'', b'{"cookies": []}'):
+        answer = client.put('/api/profiles/shop-1/browsing-history', content=content)
+        assert (answer.status_code, answer.json()['code']) == (400, 'bad_history')
+        assert 'places.sqlite of Firefox' in answer.json()['detail']
+    answer = client.put('/api/profiles/shop-1/browsing-history?replace=true', content=b'')
+    assert (answer.status_code, answer.json()['code']) == (422, 'invalid_request')
+    assert not count_visits(pages_path)
+
+
+def test_history_in_form(client, pages_path: Path):
+    """requests.put(files=...) и curl -F кладут файл в форму: ответ говорит, как послать сам файл."""
+    answer = client.put('/api/profiles/shop-1/browsing-history', files={'file': b'{"Browser History": []}'})
+    assert (answer.status_code, answer.json()) == (400, {'code': 'bad_history', 'detail': HISTORY_FORM_TEXT})
+    assert not count_visits(pages_path)
+
+
+def test_history_needs_closed_browser(client, manager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pages_path: Path):
+    """Открыт здесь и открыт в другой программе: у отказов разные коды, первый скрипт чинит сам."""
+    write_chrome(tmp_path / 'History', [make_visit('https://shop.example/')])
+    content = (tmp_path / 'History').read_bytes()
+    with closing(sqlite3.connect(pages_path, isolation_level=None)) as other_program:
+        other_program.execute('BEGIN EXCLUSIVE')
+        answer = client.put('/api/profiles/shop-1/browsing-history', content=content)
+    assert (answer.status_code, answer.json()['code']) == (409, 'open_elsewhere')
+    profile = manager.store.find_profile('shop-1')
+    state = manager.determine_state(profile.profile_id)
+    monkeypatch.setattr(state, 'session', make_session(tmp_path, profile, pages=[], headless=True))
+    answer = client.put('/api/profiles/shop-1/browsing-history', content=content)
+    assert (answer.status_code, answer.json()['code']) == (409, 'profile_open')
+    assert not count_visits(pages_path)
+
+
+async def test_sender_of_file_goes_away(client, pages_path: Path):
+    """curl остановили на середине файла: ни следа ошибки в консоли, ни посещений в профиле."""
+    messages = iter([{'type': 'http.request', 'body': b'SQLite format 3', 'more_body': True}, {'type': 'http.disconnect'}])
+    receive = AsyncMock(side_effect=lambda: next(messages))
+    send = AsyncMock()
+    scope = {
+        'type': 'http',
+        'method': 'PUT',
+        'path': '/api/profiles/shop-1/browsing-history',
+        'query_string': b'',
+        'headers': [(b'host', b'127.0.0.1:8188')],
+    }
+    await client.app(scope, receive, send)
+    assert send.await_args_list[0].args[0]['status'] == 400
+    assert not count_visits(pages_path)

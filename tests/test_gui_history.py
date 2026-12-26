@@ -134,9 +134,15 @@ async def test_change_is_under_its_cell(
     ({'event': HistoryEventKind.RESET}, 'Browser data deleted: cookies, logins and tabs'),
     ({'event': HistoryEventKind.COOKIES_IMPORTED, 'cookie_count': 1}, '1 cookie imported'),
     ({'event': HistoryEventKind.COOKIES_IMPORTED, 'cookie_count': 211}, '211 cookies imported'),
+    ({'event': HistoryEventKind.VISITS_IMPORTED, 'visit_count': 1}, '1 visit of another browser imported'),
+    ({'event': HistoryEventKind.VISITS_IMPORTED, 'visit_count': 4120}, '4,120 visits of another browser imported'),
+    (
+        {'event': HistoryEventKind.WARMED_UP, 'search_count': 4, 'site_count': 1, 'video_count': 0, 'cookie_count': 143},
+        'Warmed up: 4 searches, 1 site, 143 new cookies',
+    ),
 ])
 async def test_row_without_browser_is_one_phrase(manager: ProfileManager, fields: dict, text: str):
-    """Сброс и импорт cookies это одна фраза, без выхода и устройства."""
+    """Сброс, импорт cookies или истории и прогрев это одна фраза, без выхода и устройства."""
     [row] = await list_rows(manager, HistoryEvent(at=utc_now(), **fields))
     assert row['text'] == text
     assert not row.keys() & {'ip', 'exit_text', 'device', 'browser', 'length'}

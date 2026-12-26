@@ -1528,6 +1528,7 @@ class ChromeSetup:
         proxied_quic: bool = False,
         real_focus: bool | None = None,
         is_virtual: bool = False,
+        muted: bool = False,
     ) -> LaunchPlan:
         """
         Generate the plan of one launch from the profile and the location of its exit IP.
@@ -1634,6 +1635,7 @@ class ChromeSetup:
             is_first_start=is_first_start,
             abs_build=abs_build,
             host_display=host_display,
+            muted=muted,
         )
 
     @staticmethod
@@ -1896,6 +1898,9 @@ class ChromeSetup:
         # window they come from a person, and a page could see one that was not dropped.
         if plan.headless:
             args.append('--allow-pre-commit-input')
+        # patchright drops its own '--mute-audio' by the whole text, REMOVED_DEFAULT_ARGS has it.
+        if plan.muted:
+            args.append('--mute-audio=1')
         # Chromium hides its bar about unsupported switches with --test-type: patchright passes
         # --disable-blink-features=AutomationControlled and --no-sandbox, both raise it.
         if self.is_test_type_needed(plan):

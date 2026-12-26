@@ -5,7 +5,7 @@ import shutil
 import stat
 import sys
 from asyncio.subprocess import PIPE, STDOUT, Process
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -25,12 +25,14 @@ from antidetect.browser import (
     ChromeSetup,
     OpenOnComputerError,
 )
+from antidetect.browsing_history import BrowsingHistory, VisitsLockedError
 from antidetect.constants import (
     BROWSER_DIR,
     DRIVER_ERROR_PATTERN,
     EXIT_TEXT_BY_FAILURE,
     OFFLINE_ERROR_PATTERN,
     OPEN_ELSEWHERE_TEXT,
+    OPEN_PROFILE_VISITS_TEXT,
     RESTART_FIELDS,
     SESSION_LOGIN_REFUSED,
     SINGLE_EXIT_TEXT,
@@ -65,6 +67,7 @@ from antidetect.structures import (
     GeoInfo,
     HeadlessMode,
     ParsedCookies,
+    ParsedVisits,
     Profile,
     ProfileCheck,
     ProfileCookies,
@@ -73,6 +76,7 @@ from antidetect.structures import (
     ProxyCheck,
     ProxyEntry,
     SavedCookies,
+    SavedVisits,
     Settings,
     StickyLogin,
     StickyState,
@@ -84,6 +88,12 @@ from antidetect.structures import (
 class ProfileAlreadyRunningError(RuntimeError):
     """
     Profile has a browser open already.
+    """
+
+
+class ProfileOpenError(ProfileAlreadyRunningError):
+    """
+    Work that needs a closed profile, and its browser is open.
     """
 
 
@@ -155,10 +165,12 @@ class ProfileManager:
             sticky=self.sticky,
         )
         self.cookie_jar: CookieJar = CookieJar(self.store)
+        self.browsing_history: BrowsingHistory = BrowsingHistory(self.store)
         self.writer: ProfileWriter = ProfileWriter(self.store)
         self.leftovers: Leftovers = Leftovers(self.store)
         self.jobs: set[asyncio.Task[object]] = set()
         self.importing_ids: list[str] = []
+        self.warm_up_stop_by_id: dict[str, Callable[[], Awaitable[None]]] = {}
         self.history: ProfileHistory = ProfileHistory(self.store)
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
@@ -758,6 +770,19 @@ class ProfileManager:
             started_at=session.started_at,
         )
 
+    async def _close_unused(self, session: BrowserSession):
+        """
+        Close a browser whose start did not come to its end.
+        """
+        try:
+            await Launcher.close(session)
+
+        finally:
+            self.history.add_stop(
+                profile_id=session.profile.profile_id,
+                started_at=session.started_at,
+            )
+
     async def _launch(
         self,
         profile: Profile,
@@ -766,6 +791,7 @@ class ProfileManager:
         restore_tabs: bool,
         opens_pages: bool,
         known_geo: GeoInfo | None,
+        muted: bool,
     ) -> BrowserSession:
         """
         Start the browser of a profile and open its tabs or its start pages.
@@ -790,6 +816,7 @@ class ProfileManager:
                 waits_for_person=headless is False,
                 known_geo=known_geo,
                 keeps_ip=self.sticky.keeps_ip(profile),
+                muted=muted,
             )
 
         except GeoLookupError as error:
@@ -841,14 +868,7 @@ class ProfileManager:
             )
 
         except BaseException:
-            try:
-                await Launcher.close(session)
-
-            finally:
-                self.history.add_stop(
-                    profile_id=profile.profile_id,
-                    started_at=session.started_at,
-                )
+            await self._close_unused(session)
             raise
 
         return session
@@ -993,6 +1013,16 @@ class ProfileManager:
 
         return profile.sticky_exit.geo
 
+    async def end_warm_up(self, profile_id: str):
+        """
+        End the warm-up of a profile and close its browser for somebody else.
+        """
+        stop_warm_up: Callable[[], Awaitable[None]] | None = (
+            self.warm_up_stop_by_id.get(profile_id)
+        )
+        if stop_warm_up:
+            await stop_warm_up()
+
     async def start(
         self,
         profile_id: str,
@@ -1001,11 +1031,14 @@ class ProfileManager:
         restore_tabs: bool = True,
         opens_pages: bool = True,
         known_geo: GeoInfo | None = None,
+        is_warm_up: bool = False,
     ) -> BrowserSession:
         """
         Start the browser of a profile, with its tabs or without, in the country of `known_geo`.
         """
         profile: Profile = self.store.get_profile(profile_id)
+        if not is_warm_up:
+            await self.end_warm_up(profile.profile_id)
         state: RuntimeState = self.determine_state(profile.profile_id)
         stop_count: int = state.stop_count
         async with state.lock:
@@ -1040,17 +1073,26 @@ class ProfileManager:
                     restore_tabs=restore_tabs,
                     opens_pages=opens_pages,
                     known_geo=known_geo,
+                    muted=is_warm_up,
                 ),
             )
             try:
                 session: BrowserSession = await state.launch
 
             except asyncio.CancelledError:
-                self._emit(
-                    profile_id=profile.profile_id,
-                    status=ProfileStatus.STOPPED,
-                    message='',
-                )
+                launch: asyncio.Task[BrowserSession] = state.launch
+                try:
+                    # Trap: 'Task.cancel()' does not reach a launch that has just ended, its open
+                    # browser belongs to nobody then.
+                    if not launch.cancelled() and not launch.exception():
+                        await self._close_unused(launch.result())
+
+                finally:
+                    self._emit(
+                        profile_id=profile.profile_id,
+                        status=ProfileStatus.STOPPED,
+                        message='',
+                    )
                 if asyncio.current_task().cancelling():
                     raise
 
@@ -1223,7 +1265,7 @@ class ProfileManager:
                 try:
                     yield None
 
-                except CookiesLockedError as error:
+                except (CookiesLockedError, VisitsLockedError) as error:
                     raise ProfileOpenElsewhereError(str(error)) from error
 
     async def read_cookies(
@@ -1291,6 +1333,50 @@ class ProfileManager:
             )
 
         return saved
+
+    async def save_visits(
+        self,
+        profile_id: str,
+        parsed: ParsedVisits,
+    ) -> SavedVisits:
+        """
+        Add the browsing history of another browser to a closed profile.
+        """
+        profile: Profile = self.store.get_profile(profile_id)
+        saved_count: int = 0
+        self.importing_ids.append(profile.profile_id)
+        try:
+            async with self._hold_browser(profile.profile_id) as session:
+                if session:
+                    raise ProfileOpenError(
+                        OPEN_PROFILE_VISITS_TEXT.format(profile=profile.name),
+                    )
+
+                if parsed.visits:
+                    saved_count = await self.browsing_history.save(
+                        profile=self.store.get_profile(profile.profile_id),
+                        visits=parsed.visits,
+                    )
+
+        finally:
+            self.importing_ids.remove(profile.profile_id)
+        logger.info(
+            'Browsing history saved',
+            profile=profile.name,
+            count=saved_count,
+        )
+        if saved_count:
+            self.history.add_visits(
+                profile_id=profile.profile_id,
+                visit_count=saved_count,
+            )
+
+        return SavedVisits(
+            saved=saved_count,
+            known=len(parsed.visits) - saved_count,
+            old=parsed.old_count,
+            wrong=parsed.wrong_count,
+        )
 
     async def reset_browser_data(
         self,

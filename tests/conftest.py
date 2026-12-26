@@ -5,12 +5,15 @@ import socket
 import struct
 import subprocess
 import sys
+import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from ipaddress import ip_address
 from pathlib import Path
 from typing import NamedTuple
+from unittest.mock import AsyncMock
 
+import aiohttp
 import pytest
 import uvicorn
 from fastapi import FastAPI
@@ -20,6 +23,7 @@ from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
 from antidetect.constants import CHROME_PATHS_BY_PLATFORM, FIELDS_OF_2_10_BY_FILE
 from antidetect.device import HostDevice
+from antidetect.gui.changelog import Changelog
 from antidetect.relay import SocksRelay
 from antidetect.store import Store
 from antidetect.structures import AbsBuild, DisplayCard, HostDisplay, Profile
@@ -67,7 +71,10 @@ def add_browser_data(store: Store, profile: Profile) -> Path:
 @contextmanager
 def run_program(argument: str) -> Iterator[int]:
     """Программа с таким доводом в командной строке, как --user-data-dir у браузера."""
-    with subprocess.Popen([sys.executable, '-c', 'input()', argument], stdin=subprocess.PIPE) as program:
+    command = [sys.executable, '-c', 'print(flush=True); input()', argument]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as program:
+        # В Linux /proc/<pid>/cmdline первое мгновение после запуска пуст: 34 раза из 400.
+        program.stdout.readline()
         yield program.pid
         program.communicate(b'\n')
 
@@ -152,6 +159,12 @@ def network_guard(monkeypatch: pytest.MonkeyPatch) -> Iterator[NetworkGuard]:
         guard.guard_lookup(name=name, monkeypatch=monkeypatch)
     yield guard
     assert not guard.attempts, f'The test left this computer: {guard.attempts}'
+
+
+@pytest.fixture(autouse=True)
+def silent_changelog(monkeypatch: pytest.MonkeyPatch):
+    """GitHub не отвечает журналу изменений: окно обновления спрашивает его само в любом тесте."""
+    monkeypatch.setattr(Changelog, '_request', AsyncMock(side_effect=aiohttp.ClientConnectionError))
 
 
 @pytest.fixture(autouse=True)
@@ -335,13 +348,14 @@ async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
 
 
 async def wait_until(condition: Callable[[], object], message: str):
-    """Ждёт условия до пяти секунд: на занятой машине ответ приходит позже."""
-    for _ in range(500):
-        if condition():
-            return
+    """Ждёт условия до десяти секунд: на занятой машине ответ приходит позже."""
+    # Шаги здесь не считают: в Windows часы asyncio до Python 3.13 ходят по 15,6 мс, и паузы по 10 мс проскакивают.
+    deadline = time.monotonic() + 10.0
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError(message)
 
         await asyncio.sleep(0.01)
-    raise AssertionError(message)
 
 
 @asynccontextmanager

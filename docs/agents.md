@@ -132,6 +132,8 @@ curl -X PUT 127.0.0.1:8188/api/profiles/shop-1 -H 'content-type: application/jso
 | See why a site asks to log in again | `GET /api/profiles/shop-1/history`, `changes` of the first event |
 | Copy it with its tags, without cookies | `POST /api/profiles/shop-1/clone` with `{"name": "shop-2"}` |
 | Give its logins to another profile | `GET /api/profiles/shop-1/cookies`, the answer is the body of `PUT /api/profiles/shop-2/cookies` |
+| Give it the browsing history of another browser, sites cannot read it | `PUT /api/profiles/shop-1/browsing-history`, the body is the file `History` of Chrome or `places.sqlite` of Firefox. Stop the profile first |
+| Give it cookies and history like a cookie robot: it searches Google, reads sites and watches YouTube | `POST /api/profiles/shop-1/warm-up` with `{"minutes": 10, "headless": true}`, then `GET /api/profiles/shop-1/warm-up/wait?timeout_s=900`. Stop the profile first. 10 minutes load about 250 MB through the proxy of the person, `"videos": false` makes it 130 MB |
 | Load an extension in it | `PATCH /api/profiles/shop-1` with `{"extension_names": ["sample-wallet"]}`, names from `GET /api/extensions` |
 | New visitor: no cookies, other IP and device | `POST /api/profiles/shop-1/reset?new_fingerprint=true` |
 | Other device, same cookies | `POST /api/profiles/shop-1/fingerprint/renew` |
@@ -281,6 +283,8 @@ whole message.
 | `invalid_request` | `detail` names the wrong field or parameter |
 | `bad_proxy`, `bad_identity` | Change the field that `detail` names |
 | `no_other_exit` | The proxy has one IP or no `sticky_session`: turn it on or take another proxy |
+| `profile_open`, `profile_busy` | Stop the profile, or wait until its AI task, import or warm-up has ended |
+| `new_exit` | The profile has lost the proxy that sites know it by: give it one. `"allow_new_exit": true` goes on without it, ask the person first |
 | `open_elsewhere` | Another program has the profile open: close it there |
 | `browser_missing` | Run `antidetect abs install` or install Google Chrome |
 | `token_required` | Set `ANTIDETECT_TOKEN` to the token of the app. Puppeteer shows only `401` |
@@ -329,15 +333,31 @@ second run finds the same profile with its cookies. Some seconds after it
 `abs` after `antidetect abs install` on a Mac with Apple silicon, Windows 11 or Linux x64:
 
 ```python
-from antidetect import Antidetect
+import asyncio
 
-with Antidetect(profile='shop-1', proxy='socks5://user:pass@203.0.113.10:1080') as context:
-    page = context.new_page()
-    page.goto('https://example.com')
-    print(page.title())
+from antidetect import AsyncAntidetect
+
+
+async def main():
+    async with AsyncAntidetect(
+        profile='shop-1',
+        proxy='socks5://user:pass@203.0.113.10:1080',
+        humanize=True,  # clicks and types like a person
+    ) as context:
+        page = await context.new_page()
+        await page.goto('https://shop.example/login')
+        await page.fill('#email', 'user@example.com')
+        await page.click('#next')
+
+
+asyncio.run(main())
 ```
 
-In asyncio: `async with AsyncAntidetect(profile='shop-1') as context`. A profile that does not exist is
+Keep `humanize=True` where the script clicks or types: a site sees the path of a mouse, holds and pauses, other ones at
+every start. A click takes about 0.8 s and ten letters 2 s, so leave it out of a script that only reads pages. `fill`
+types by keys then.
+
+Without asyncio: `with Antidetect(profile='shop-1') as context`. A profile that does not exist is
 made, and without `profile` everything is gone at the end. `new_ip=True` takes another exit IP.
 `os='windows'` and `device='...'` are only for `abs`. `headless=True` starts without a window. On macOS and
 Windows sites can notice that in Google Chrome and Chromium.

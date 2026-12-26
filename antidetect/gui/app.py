@@ -6,11 +6,13 @@ import multiprocessing
 import os
 import re
 import socket
+import subprocess
 import sys
 import webbrowser
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
+from urllib.parse import urlencode, urljoin
 
 import aiohttp
 from loguru import logger
@@ -23,10 +25,12 @@ from antidetect.ai.structures import AiRun
 from antidetect.constants import (
     ICONS_PATH,
     LOCAL_HOSTS,
+    PAGE_ENV,
     REOPEN_ENV,
     UPDATED_TO_ENV,
 )
 from antidetect.gui.api import LocalApi
+from antidetect.gui.changelog_view import ChangelogDialog, ChangelogView
 from antidetect.gui.connect import ConnectDialog
 from antidetect.gui.constants import (
     APP_CLOSED_TEXT,
@@ -35,7 +39,8 @@ from antidetect.gui.constants import (
     BRAND_MARK,
     BRAND_NAME,
     BROKEN_FILES_TEXT,
-    COOKIE_IMPORT_STOPS_TEXT,
+    CHANGELOG_BUTTON_TITLE,
+    CONNECTION_LOST_SCRIPT,
     COPY_SCRIPT,
     DARK_MODE_BY_THEME,
     DARK_PAGE_COLOR,
@@ -44,6 +49,7 @@ from antidetect.gui.constants import (
     DISK_ERROR_CODES,
     DOUBLE_CLICK_SCRIPT,
     HELP_LINKS,
+    IMPORT_STOPS_TEXT,
     LIGHT_ACCENT_COLOR,
     LIGHT_BAD_COLOR,
     LIGHT_OK_COLOR,
@@ -51,26 +57,36 @@ from antidetect.gui.constants import (
     NATIVE_WINDOW_SIZE,
     NOTICE_SCRIPT,
     OLD_LOGS_TEXT,
+    PAGE_CLOSED_SCRIPT,
     REFRESH_INTERVAL_S,
-    RELEASES_URL,
     SHORTCUTS_SCRIPT,
+    START_CSS_BY_THEME,
     THEME_TITLE_BY_NAME,
+    USUAL_PLACE,
+    WARM_UPS_STOP_TEXT,
+    WINDOWS_THEME_KEY,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
-from antidetect.gui.run_news import RunNews, SystemNotice
+from antidetect.gui.run_news import RunNews, SystemNotice, WarmUpNews
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
+from antidetect.gui.structures import PagePlace
+from antidetect.gui.table_page import TablePage
 from antidetect.gui.tasks import TasksPage
 from antidetect.gui.widgets import Buttons, CodeBlock, ConfirmDialog, Toast
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import AbsBuild, AbsRelease, GuiTheme
+from antidetect.warm_up.structures import WarmUpRun
+
+if os.name == 'nt':
+    import winreg
 
 
 class SideItem(ui.button):
@@ -103,6 +119,42 @@ class SideItem(ui.button):
         self.props['title'] = title
 
 
+class PageTimers:
+    """
+    Timers of a page, they stand still while no browser shows it.
+    """
+
+    def __init__(self):
+        self.client: Client = ui.context.client
+        self.stopped: list[ui.timer] = []
+        self.silence_s: float = 60.0
+        self.client.on_disconnect(self._stop)
+        self.client.on_connect(self._go_on)
+
+    async def _stop(self):
+        """
+        Stop the timers unless the browser comes back in a minute.
+        """
+        # Trap: a timer with 'once' that stands at its moment never runs.
+        await asyncio.sleep(self.silence_s)
+        if self.client.has_socket_connection:
+            return
+
+        for element in self.client.elements.values():
+            if isinstance(element, ui.timer) and element.active:
+                element.deactivate()
+                self.stopped.append(element)
+
+    def _go_on(self):
+        """
+        Start the timers again.
+        """
+        for timer in self.stopped:
+            if not timer.is_deleted:
+                timer.activate()
+        self.stopped = []
+
+
 class GuiShell:
     """
     Side navigation and pages of one open GUI tab.
@@ -124,8 +176,14 @@ class GuiShell:
             api_token=api_token,
         )
         self.logs_page: LogsPage = LogsPage(state)
+        self.changelog_dialog: ChangelogDialog = ChangelogDialog(state)
         self.item_by_page: dict[str, SideItem] = {}
+        self.view_by_page: dict[str, TablePage | TasksPage] = {}
+        self.seen_address: str = ''
+        self.shown_address: str = ''
+        self.address_limit: int = 8000
         self.run_news: RunNews = RunNews(state)
+        self.warm_up_news: WarmUpNews = WarmUpNews(state)
         self.shown_asking_count: int = 0
         self.running_label: ui.label | None = None
         self.asking_label: ui.label | None = None
@@ -147,7 +205,7 @@ class GuiShell:
 
     def _generate_import_text(self) -> str:
         """
-        Generate which imports of cookies a quit stops.
+        Generate which imports a quit stops.
         """
         names: list[str] = [
             profile.name
@@ -157,7 +215,7 @@ class GuiShell:
         if not names:
             return ''
 
-        return COOKIE_IMPORT_STOPS_TEXT.format(
+        return IMPORT_STOPS_TEXT.format(
             title=names[0] if len(names) == 1 else f'{len(names)} profiles',
         )
 
@@ -179,6 +237,10 @@ class GuiShell:
         import_text: str = self._generate_import_text()
         if import_text:
             sentences.append(import_text)
+        warm_ups: list[WarmUpRun] = self.state.warm_up.list_busy_runs()
+        if warm_ups:
+            names: str = Formatter.names([run.profile_name for run in warm_ups])
+            sentences.append(WARM_UPS_STOP_TEXT.format(names=names))
 
         return ' '.join(sentences)
 
@@ -221,6 +283,7 @@ class GuiShell:
         self.state.cancel_starts(self.store.profile_by_id)
         try:
             # Trap: a run whose browser closes ends as failed, and the next one of its queue starts.
+            await self.state.warm_up.stop_all()
             await self.state.ai.stop_all()
             await self.state.manager.stop_all()
 
@@ -255,6 +318,9 @@ class GuiShell:
         """
         profile_ids: list[str] = []
         for profile_id in self.store.profile_by_id:
+            if self.state.warm_up.is_busy(profile_id):
+                continue
+
             session: BrowserSession | None = self.state.manager.get_session(
                 profile_id,
             )
@@ -274,6 +340,7 @@ class GuiShell:
                 version=self.state.latest_version,
                 log_path=self.state.update_log_path,
                 profile_ids=self._list_visible_ids(),
+                page_address=self.shown_address,
             )
 
         except OSError as error:
@@ -292,8 +359,9 @@ class GuiShell:
         update_argv: list[str] | None = self.state.installation.determine_update_argv()
         can_update: bool = self.state.is_local and update_argv is not None
         running_text: str = self._generate_running_text()
-        with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
+        with ui.dialog() as dialog, ui.card().props('flat').classes('dialog update'):
             ui.label(f'Update to {version}').classes('dialog-title')
+            ChangelogView(state=self.state, after=__version__).render()
             if can_update:
                 ui.label('The app quits, runs this command and opens again.')
             else:
@@ -306,7 +374,6 @@ class GuiShell:
                 )
             if can_update and running_text:
                 ui.label(f'{running_text} Profiles with a window start again after the update.')
-            ui.link('What is new', f'{RELEASES_URL}/tag/v{version}', new_tab=True)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet('Close', on_click=dialog.close)
                 if can_update:
@@ -341,10 +408,10 @@ class GuiShell:
             return
 
         self.store.forget_update()
-        Toast.show_link(
+        Toast.show_button(
             text=f'Updated to {__version__}.',
-            link_title='What is new',
-            url=f'{RELEASES_URL}/tag/v{__version__}',
+            button_title=CHANGELOG_BUTTON_TITLE,
+            on_click=self.changelog_dialog.show,
         )
         if self.state.list_old_logs():
             Toast.show_button(
@@ -401,6 +468,51 @@ class GuiShell:
         self.dark.set_value(DARK_MODE_BY_THEME[theme])
         self.theme_item.show_title(THEME_TITLE_BY_NAME[theme])
 
+    @staticmethod
+    def _generate_address(place: PagePlace) -> str:
+        """
+        Generate the address that opens a place: './?page=tasks&tab=results'.
+        """
+        parameters: dict[str, str] = {
+            name: value
+            for name, value in place.items()
+            if value and value != USUAL_PLACE.get(name)
+        }
+        token: str | None = ui.context.client.request.query_params.get('token')
+        if token:
+            parameters['token'] = token
+
+        return f'./?{urlencode(parameters)}' if parameters else './'
+
+    def _read_address(self) -> str:
+        """
+        Return the address that opens the page again as it is now.
+        """
+        place: PagePlace = PagePlace(page=self.panels.value)
+        page_address: str = self._generate_address(place)
+        if self.panels.value not in self.view_by_page:
+            return page_address
+
+        address: str = self._generate_address(
+            place | self.view_by_page[self.panels.value].read_place(),
+        )
+        # Trap: uvicorn answers '400 Bad Request' to an address of 64 KB.
+        if len(address) > self.address_limit:
+            return page_address
+
+        return address
+
+    def _keep_place(self):
+        """
+        Write what the page shows into the address of its tab once it stays the same.
+        """
+        # Chrome adds each new address to its history, also one of 'history.replaceState()'.
+        address: str = self._read_address()
+        if address == self.seen_address and address != self.shown_address:
+            ui.navigate.history.replace(address)
+            self.shown_address = address
+        self.seen_address = address
+
     def _show_state(self):
         """
         Show the theme, the running profiles, the runs that need the person and the new version.
@@ -414,8 +526,10 @@ class GuiShell:
             self.shown_asking_count = asking_count
             ui.page_title(f'({asking_count}) {BRAND_NAME}' if asking_count else BRAND_NAME)
         self.run_news.show()
+        self.warm_up_news.show()
         self.update_item.set_visibility(bool(self.state.latest_version))
         self.update_item.show_title(f'Update to {self.state.latest_version}')
+        self._keep_place()
 
     def _open_page(self, page: str):
         """
@@ -496,11 +610,16 @@ class GuiShell:
                 on_click=self._switch_theme,
             )
             with SideItem(title='Help', icon='help', on_click=None), ui.menu():
+                ui.menu_item(
+                    CHANGELOG_BUTTON_TITLE,
+                    on_click=self.changelog_dialog.show,
+                )
                 for title, url in HELP_LINKS:
-                    ui.menu_item(
-                        title,
-                        on_click=partial(ui.navigate.to, url, new_tab=True),
-                    )
+                    # Trap: the app window on macOS opens a link that is clicked, never
+                    # 'window.open()'.
+                    link_item: ui.menu_item = ui.menu_item(title)
+                    link_item.props['href'] = url
+                    link_item.props['target'] = '_blank'
             if self.state.is_local:
                 SideItem(
                     title='Quit',
@@ -519,17 +638,26 @@ class GuiShell:
         """
         Add the pages, one shown at a time.
         """
-        self.proxies_page = ProxiesPage(self.state)
+        profiles_page: ProfilesPage = ProfilesPage(
+            state=self.state,
+            open_proxies=self._open_proxy_list,
+            connect_script=self.connect_dialog.show,
+            open_run=self._open_run,
+        )
+        self.proxies_page = ProxiesPage(
+            state=self.state,
+            open_profiles=partial(self._open_page, 'profiles'),
+        )
+        self.view_by_page = {
+            'profiles': profiles_page,
+            'proxies': self.proxies_page,
+            'tasks': self.tasks_page,
+        }
         with ui.element('main').classes('main'):
             self.panels = ui.tab_panels(value='profiles', animated=False, keep_alive=True)
         with self.panels:
             with ui.tab_panel('profiles').props('tabindex=-1'):
-                ProfilesPage(
-                    state=self.state,
-                    open_proxies=self._open_proxy_list,
-                    connect_script=self.connect_dialog.show,
-                    open_run=self._open_run,
-                ).render()
+                profiles_page.render()
             with ui.tab_panel('proxies').props('tabindex=-1'):
                 self.proxies_page.render()
             with ui.tab_panel('tasks').props('tabindex=-1'):
@@ -539,12 +667,32 @@ class GuiShell:
             with ui.tab_panel('logs').props('tabindex=-1'):
                 self.logs_page.render()
 
+    def _open_place(self):
+        """
+        Show the place that the address of the tab names.
+        """
+        place: PagePlace = PagePlace(**ui.context.client.request.query_params)
+        page: str = place.get('page', 'profiles')
+        if page not in self.item_by_page:
+            page = 'profiles'
+        self._open_page(page)
+        if page in self.view_by_page:
+            self.view_by_page[page].open_place(place)
+        self.seen_address = self.shown_address = self._read_address()
+
+    @staticmethod
+    def _forget_page():
+        """
+        Delete a page whose tab is closed or loads again.
+        """
+        ui.context.client.delete()
+
     def _open_notice(self, event: GenericEventArguments):
         """
         Show the page of a message that the person has clicked, with its run if it has one.
         """
-        self._open_page('tasks')
-        run: AiRun | None = self.state.ai.run_by_id.get(event.args)
+        self._open_page(event.args['page'])
+        run: AiRun | None = self.state.ai.run_by_id.get(event.args['run_id'])
         if run:
             self.tasks_page.open_start(run)
 
@@ -590,26 +738,31 @@ class GuiShell:
             dark=DARK_SURFACE_COLOR,
             dark_page=DARK_PAGE_COLOR,
         )
+        ui.add_css(START_CSS_BY_THEME[self.store.settings.theme])
         ui.page_title(BRAND_NAME)
         ui.on_exception(self._show_error)
         ui.on('clipboard', self._report_copy)
         ui.on('open_notice', self._open_notice)
         ui.on('system_notice', self._show_system_notice)
+        ui.on('page_closed', self._forget_page)
         with ui.element('div').classes('shell'):
             self._add_sidebar()
             self._add_pages()
-        self._open_page('profiles')
+        self._open_place()
         self._show_state()
+        PageTimers()
         ui.timer(REFRESH_INTERVAL_S, self._show_state)
         # A timer runs only once a browser has connected to the page: 'curl /' is no reader.
+        # Trap: a page that is closed takes its timers along, and the news of the update can be the
+        # last thing that somebody reads there.
+        if self.state.reopen_ids:
+            ui.timer(0.1, self._reopen_profiles, once=True)
         if self.state.updated_to:
             ui.timer(0.1, self._show_update_result, once=True)
         if self.state.newer_version:
             ui.timer(0.1, self._show_newer_version, once=True)
         if self.store.broken_paths:
             ui.timer(0.1, self._show_broken_files, once=True)
-        if self.state.reopen_ids:
-            ui.timer(0.5, self._reopen_profiles, once=True)
 
 
 class GuiServer:
@@ -723,6 +876,8 @@ class GuiServer:
             'outlined dense options-dense hide-bottom-space dropdown-icon=sym_o_expand_more '
             'clear-icon=sym_o_close popup-content-class=select-popup',
         )
+        # Trap: QImg lets a new picture fade in from nothing: '.q-img__image--with-transition'.
+        ui.image.default_props('no-transition no-spinner')
 
     @staticmethod
     def _determine_window_place() -> dict[str, int | bool]:
@@ -738,6 +893,38 @@ class GuiServer:
             return {'maximized': True}
 
         return {'x': (free_width - width) // 2, 'y': (free_height - height) // 2}
+
+    def _is_dark(self) -> bool:
+        """
+        Check if the app opens in the dark theme, its own or the one of the system.
+        """
+        theme: GuiTheme = self.manager.store.settings.theme
+        if theme is not GuiTheme.SYSTEM:
+            return theme is GuiTheme.DARK
+
+        if sys.platform == 'darwin':
+            # 'defaults' prints 'Dark' or fails: the light theme has no 'AppleInterfaceStyle'.
+            completed: subprocess.CompletedProcess = subprocess.run(
+                ['/usr/bin/defaults', 'read', '-g', 'AppleInterfaceStyle'],
+                capture_output=True,
+                check=False,
+            )
+
+            return completed.returncode == 0
+
+        if os.name != 'nt':
+            return False
+
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                WINDOWS_THEME_KEY,
+            ) as theme_key:
+                return winreg.QueryValueEx(theme_key, 'AppsUseLightTheme')[0] == 0
+
+        except OSError:
+            # A Windows whose colors nobody has changed has no 'AppsUseLightTheme'.
+            return False
 
     def is_port_busy(self) -> bool:
         """
@@ -787,6 +974,7 @@ class GuiServer:
         reopen_ids: str | None = os.environ.pop(REOPEN_ENV, None)
         if reopen_ids:
             self.state.reopen_ids = reopen_ids.split(',')
+        page_address: str = os.environ.pop(PAGE_ENV, '')
         if self.manager.store.is_updated():
             self.state.updated_to = self.state.updated_to or __version__
             self.state.installation.refresh_app_bundle()
@@ -803,7 +991,11 @@ class GuiServer:
 
         # 'http://127.0.0.1:8188/cpd?proxy=http://user:pass@… not found' for a wrong path.
         logging.getLogger('nicegui').addFilter(self.cut_parameters)
-        api: LocalApi = LocalApi(manager=self.manager, ai=self.state.ai)
+        api: LocalApi = LocalApi(
+            manager=self.manager,
+            ai=self.state.ai,
+            warm_up=self.state.warm_up,
+        )
         api.register(app=app, token=token)
         app.add_middleware(ChangeMarker, on_change=self.state.mark_changed)
         RunPictures(self.state.ai).register(app)
@@ -811,6 +1003,7 @@ class GuiServer:
         app.on_shutdown(
             lambda: self.state.cancel_starts(self.manager.store.profile_by_id),
         )
+        app.on_shutdown(self.state.warm_up.stop_all)
         app.on_shutdown(self.state.ai.stop_all)
         app.on_shutdown(self.manager.stop_all)
         app.on_shutdown(self._close_window)
@@ -829,7 +1022,11 @@ class GuiServer:
         ui.add_body_html(DOUBLE_CLICK_SCRIPT, shared=True)
         ui.add_body_html(COPY_SCRIPT, shared=True)
         ui.add_body_html(NOTICE_SCRIPT, shared=True)
-        ui.page('/')(self._render_index)
+        ui.add_body_html(PAGE_CLOSED_SCRIPT, shared=True)
+        ui.add_body_html(CONNECTION_LOST_SCRIPT, shared=True)
+        # A window that is minimized for 5 minutes sleeps on macOS, a tab in the background in
+        # Chrome: the page answers again days later and goes on as it was.
+        ui.page('/', reconnect_timeout=60 * 60 * 24 * 7)(self._render_index)  # 7 days
         logger.info(
             'GUI started',
             address=address,
@@ -839,6 +1036,11 @@ class GuiServer:
         app.native.settings['ALLOW_DOWNLOADS'] = True
         # Workaround: pywebview turns the selection of text off: 'body {user-select: none}'.
         app.native.window_args['text_select'] = True
+        if page_address:
+            app.native.window_args['url'] = urljoin(address, page_address)
+        if native and self._is_dark():
+            # Trap: pywebview gives a window '#FFFFFF', it shows before the page and at a new size.
+            app.native.window_args['background_color'] = DARK_PAGE_COLOR
         favicon_path: Path = Path(__file__).with_name('favicon.svg')
         if native and sys.platform == 'win32':
             # Workaround: a window takes no .svg: 'Could not set native window icon'.

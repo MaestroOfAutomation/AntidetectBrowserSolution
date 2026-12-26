@@ -17,6 +17,7 @@ from antidetect.constants import (
 )
 from antidetect.gui.structures import (
     NumberRow,
+    PagePlace,
     ScriptExample,
     StartRisk,
     SummaryNote,
@@ -43,6 +44,43 @@ API_GUIDE_URL = f'{REPOSITORY_URL}/blob/main/docs/api.md'
 AI_TASKS_GUIDE_URL = f'{REPOSITORY_URL}/blob/main/docs/library.md#ai-tasks'
 EXAMPLES_URL = f'{REPOSITORY_URL}/tree/main/examples'
 RELEASES_URL = f'{REPOSITORY_URL}/releases'
+# The API of GitHub answers 60 questions an hour from one IP, and the download of ABS needs them.
+CHANGELOG_URL = (
+    'https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/'
+    'CHANGELOG.md'
+)
+CHANGELOG_PAGE_URL = f'{REPOSITORY_URL}/blob/main/CHANGELOG.md'
+CHANGELOG_FILE = 'changelog.md'
+CHANGELOG_HEADING_PATTERN = r'(#{1,6})\s+(.*[^\s#])'
+# '[5.3.0] - 2026-12-25' and 'v5.3.0 (2026-12-25)', not '6.0.0rc1'.
+CHANGELOG_VERSION_PATTERN = r'\[?v?(\d+(?:\.\d+)+)(?![\w.-])'
+CHANGELOG_DATE_PATTERN = r'\d{4}-\d{2}-\d{2}'
+CHANGELOG_BULLET_PATTERN = r'[-*+]\s+(.+)'
+CHANGELOG_LINK_PATTERN = r'\[[^\]]+\]:\s'
+CHANGELOG_FENCE_PATTERN = r'```|~~~'
+# '`code`', '**bold with `code`**', '*italic*', '[title](address)' and '![picture](address)'.
+# Trap: with '+' in place of '++' a line of '[a]([a]([a](' takes minutes, and the app stands still.
+CHANGELOG_INLINE_PATTERN: re.Pattern[str] = re.compile(
+    r'(?<!`)(?P<ticks>`++)(?P<code>.+?)(?<!`)(?P=ticks)(?!`)'
+    r'|\*\*(?P<bold>(?:`[^`]*+`|[^`*]|\*(?!\*))++)\*\*'
+    r'|(?<![\w*])\*(?!\s)(?P<italic>[^*]++)(?<!\s)\*(?![\w*])'
+    r'|!?\[(?P<title>(?:`[^`]*+`|[^`\[\]])*+)\]'
+    r'\((?P<address>(?:[^\s()]|\([^\s()]*+\))++)(?:\s[^()]*+)?+\)',
+)
+# 'A phrase. Another one', '**A phrase.** Another one', not '"Leave site?" stays open'.
+CHANGELOG_SENTENCE_PATTERN: re.Pattern[str] = re.compile(
+    r'[.!?](?:\*\*)?(?=\s)|[.!?]["”)](?:\*\*)?(?=\s+[^\sa-z])',
+)
+CHANGELOG_LOOK_BY_TITLE: dict[str, str] = {
+    'Added': 'ok',
+    'Changed': 'accent',
+    'Removed': 'bad',
+    'Security': 'bad',
+    'Deprecated': 'warn',
+    'Limits': 'warn',
+}
+CHANGELOG_TITLE = 'What is new'
+CHANGELOG_BUTTON_TITLE = f'{CHANGELOG_TITLE}…'
 COMMUNITY_URL = 'https://t.me/maestroofautomation'
 HELP_LINKS: tuple[tuple[str, str], ...] = (
     ('Guide', GUIDE_URL),
@@ -480,8 +518,8 @@ STOP_RUNS_TEXT = (
 OLD_ABS_TEXT = 'Old ABS build'
 OLD_ABS_TITLE = 'Runs on ABS {old_version}, {new_version} is installed.'
 RISK_TITLE_BY_NAME: dict[StartRisk, str] = {
-    StartRisk.OWN_IP: 'Start {subject} without a proxy?',
-    StartRisk.COUNTRY: 'Start {subject} from another country?',
+    StartRisk.OWN_IP: '{verb} {subject} without a proxy?',
+    StartRisk.COUNTRY: '{verb} {subject} from another country?',
 }
 RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: (
@@ -539,6 +577,14 @@ DARK_MODE_BY_THEME: dict[GuiTheme, bool | None] = {
     GuiTheme.SYSTEM: None,
     GuiTheme.LIGHT: False,
     GuiTheme.DARK: True,
+}
+WINDOWS_THEME_KEY = r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+# Trap: Quasar adds 'body--dark' with its scripts, the first frames of a dark page are white.
+DARK_START_CSS = f'body:not(.body--light) {{ --bg: {DARK_PAGE_COLOR}; }}'
+START_CSS_BY_THEME: dict[GuiTheme, str] = {
+    GuiTheme.SYSTEM: f'@media (prefers-color-scheme: dark) {{ {DARK_START_CSS} }}',
+    GuiTheme.LIGHT: '',
+    GuiTheme.DARK: DARK_START_CSS,
 }
 BROWSER_TITLE_BY_KIND: dict[BrowserKind, str] = {
     BrowserKind.ABS: 'ABS',
@@ -1008,13 +1054,23 @@ DOUBLE_CLICK_SCRIPT = """
 document.addEventListener('click', (event) => {
   if (event.detail < 2) return;
   const button = event.target.closest('button, .q-item');
-  const isOnce = button?.matches('.page-main-action, .dialog-buttons button');
-  if (!isOnce && !button?.innerText.trim().endsWith('…')) return;
+  const isOnce = button?.matches('.page-main-action, .cell-button, .dialog-buttons button');
+  const texts = [button?.innerText.trim(), button?.title];
+  if (!isOnce && !texts.some((text) => text?.endsWith('…'))) return;
   event.preventDefault();
   event.stopImmediatePropagation();
 }, true);
 </script>
 """
+
+# The address of a tab leaves these out: '/?page=tasks&tab=results', '/' for the first page.
+USUAL_PLACE: PagePlace = PagePlace(
+    page='profiles',
+    tab='tasks',
+    shown_filter='all',
+    table_page='1',
+    view='steps',
+)
 
 # WKWebView of the app window has no window.Notification, and a page that comes by http from another
 # computer gets 'denied' without a question.
@@ -1029,6 +1085,29 @@ document.body.append(box);
 """
 APP_CLOSED_TEXT = 'ABS is closed. You can close this tab.'
 APP_UPDATES_TEXT = 'ABS updates itself. This page opens again in a minute.'
+PAGE_CLOSED_SCRIPT = """
+<script>
+addEventListener('pagehide', (event) => {
+  if (!event.persisted) emitEvent('page_closed');
+});
+</script>
+"""
+# Trap: the first frame after a sleep counts the sleep too. The 2 s that the styles of NiceGUI wait
+# with 'Connection lost' are over at once then, a timer starts at the end of the sleep.
+CONNECTION_LOST_SCRIPT = """
+<script>
+addEventListener('DOMContentLoaded', () => {
+  const popup = document.getElementById('popup');
+  let timer = 0;
+  new MutationObserver(() => {
+    clearTimeout(timer);
+    popup.classList.remove('shown');
+    if (popup.ariaHidden === 'true') return;
+    timer = setTimeout(() => popup.classList.add('shown'), 5000);
+  }).observe(popup, {attributeFilter: ['aria-hidden']});
+});
+</script>
+"""
 NOTICE_SCRIPT = """
 <script>
 function showNotice(notice) {
@@ -1038,7 +1117,7 @@ function showNotice(notice) {
     message.onclick = () => {
       window.focus();
       message.close();
-      emitEvent('open_notice', notice.run_id);
+      emitEvent('open_notice', notice);
     };
   } else if (window.pywebview) {
     emitEvent('system_notice', notice);
@@ -1235,9 +1314,7 @@ COOKIE_FORMAT_HINT_BY_NAME: dict[CookieFormat, str] = {
     ),
 }
 PROFILE_COUNT_ERROR = 'Write a number from 1 to 500.'
-COOKIE_IMPORT_STOPS_TEXT = (
-    'Cookies are being imported into {title}. Quitting stops it.'
-)
+IMPORT_STOPS_TEXT = 'An import into {title} is not finished. Quitting stops it.'
 COOKIE_SITE_ERROR = 'The profile has no cookies of this site.'
 COOKIE_FILE_SIZE_LIMIT = 50_000_000
 COOKIE_FILE_SIZE_ERROR = 'The file is over 50 MB. Export only the sites that you need.'
@@ -1277,7 +1354,63 @@ FILE_DROP_HANDLER = """(event) => {
   if (files.length > 1) emit(files[0].name);
   getElement(UPLOAD_ID).$refs.qRef.addFiles(files);
 }"""
+VISIT_FILE_SIZE_ERROR = (
+    'The file is over 500 MB. Unpack the archive and choose only the file with the history.'
+)
+VISIT_FILE_LOST_ERROR = (
+    'The file did not arrive. Close the browser that it belongs to, check the free space of the '
+    'disk and try again.'
+)
+VISITS_HINT = (
+    'The pages come up in the address bar and on the history page of the browser. Sites cannot '
+    'read them: they know you by your cookies.'
+)
+VISITS_OPEN_TEXT = 'An open browser keeps its history file to itself. Close it for the import.'
+OLD_VISITS_TEXT = 'Left out: {count} older than 90 days. The browser keeps nothing older.'
+WRONG_VISITS_TEXT = 'Left out: {count} without a web address or a right time.'
+KNOWN_VISITS_TEXT = 'Already there: {count}.'
 FILE_PICK_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.pickFiles()'
+UPLOAD_RESET_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.reset()'
+
+WARM_UP_HINT = (
+    'The browser searches, reads sites and watches videos by itself. Cookies and history stay in '
+    'the profile.'
+)
+WARM_UP_NEW_TEXT = '{profile} is new and empty. A warm-up gives it cookies and history.'
+WARM_UP_NEW_ONES_TEXT = (
+    'Created {count} profiles. They are empty, a warm-up gives them cookies and history.'
+)
+WARM_UP_OPEN_TEXT = (
+    'A warm-up opens the browser itself and closes it at the end. Close this one first.'
+)
+# Sites, Google and YouTube sent 164, 251 and 308 MB to three profiles in 10 minutes, and
+# 115 and 135 MB to two without videos.
+WARM_UP_MB_PER_MINUTE = 25
+WARM_UP_MB_WITHOUT_VIDEOS = 13
+WARM_UP_NO_PROXY_TEXT = 'Yours: the profile has no proxy'
+WARM_UP_NO_PROXIES_TEXT = 'Yours: these profiles have no proxy'
+WARM_UP_NEW_EXIT_TEXT = 'Known after the first check of the proxy'
+WARM_UP_EXITS_TEXT = 'Each profile has its own: {counts}'
+WARM_UP_LOGIN_TEXT = (
+    'This profile is signed in to Google. The searches and videos will be in the history of that '
+    'account.'
+)
+WARM_UP_LOGINS_TEXT = (
+    '{names}: signed in to Google. The searches and videos will be in the history of those '
+    'accounts.'
+)
+WARM_UP_WISHES_HINT = (
+    'One per line, each takes about a minute. The profile adds them to its own.'
+)
+WARM_UP_NUMBER_ERROR = 'Write a number from 1 to {limit}.'
+WARM_UP_LINES_ERROR = 'At most 50 lines.'
+WARM_UP_LONG_ERROR = 'At most 200 characters in a line.'
+WARM_UP_WAITS_TEXT = 'Warm-up waits for its turn'
+WARM_UP_CHECK_TEXT = 'Checking the proxy…'
+WARM_UP_CHECKS_TEXT = 'Checking the proxies: {checked_count} of {proxy_count}'
+WARM_UP_BLOCKED_TEXT = 'Warm-up waits: close the browser first'
+WARM_UP_STARTS_TEXT = 'Warm-up starts'
+WARM_UPS_STOP_TEXT = 'Quitting ends the warm-up of {names}.'
 
 CONFIG_TEXT = (
     'Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it '

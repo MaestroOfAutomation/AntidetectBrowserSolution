@@ -5,6 +5,7 @@ import time
 from collections.abc import Coroutine
 from pathlib import Path
 from threading import Thread
+from typing import TypeVar
 
 from loguru import logger
 
@@ -19,12 +20,14 @@ from antidetect.metal_cache import MetalCache
 from antidetect.store import Store
 from antidetect.structures import Profile
 
+Outcome = TypeVar('Outcome')
 
-async def finish(cleanup: Coroutine[None, None, None]):
+
+async def finish(cleanup: Coroutine[None, None, Outcome]) -> Outcome:
     """
     Run a cleanup to its end, also when the task that waits for it is cancelled.
     """
-    task: asyncio.Task[None] = asyncio.create_task(cleanup)
+    task: asyncio.Task[Outcome] = asyncio.create_task(cleanup)
     is_cancelled: bool = False
     while not task.done():
         try:
@@ -33,9 +36,11 @@ async def finish(cleanup: Coroutine[None, None, None]):
         except asyncio.CancelledError:
             is_cancelled = True
 
-    task.result()
+    outcome: Outcome = task.result()
     if is_cancelled:
         raise asyncio.CancelledError
+
+    return outcome
 
 
 class Leftovers:

@@ -1,5 +1,6 @@
 import asyncio
 import dataclasses
+from collections.abc import Callable
 from functools import partial
 
 from nicegui import ui
@@ -26,8 +27,9 @@ from antidetect.gui.proxy_field import ProxyActions, ProxyEditDialog
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.slots import PROXY_BODY_SLOT, PROXY_COLUMNS
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import ExitNotice, ProxyForm
+from antidetect.gui.structures import ExitNotice, PagePlace, ProxyForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.warm_up_hint import WarmUpHint
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
@@ -202,15 +204,21 @@ class ProxiesPage(TablePage):
     Saved proxies with checks, their profiles and bulk actions.
     """
 
-    def __init__(self, state: GuiState):
+    def __init__(self, state: GuiState, open_profiles: Callable[[], None]):
         super().__init__(state=state, row_key='proxy_id', noun='proxy')
+        starter: ProfileStarter = ProfileStarter(state)
         self.rows: RowGenerator = RowGenerator(state)
         self.actions: ProxyActions = ProxyActions(state)
         self.child_actions: ChildActions = ChildActions(state)
         self.editor: ProfileEditor = ProfileEditor(
             state=state,
-            starter=ProfileStarter(state),
+            starter=starter,
             on_created=lambda profile_id: state.mark_changed(),
+        )
+        self.warm_up_hint: WarmUpHint = WarmUpHint(
+            state=state,
+            starter=starter,
+            open_profiles=open_profiles,
         )
         self.expanded_ids: set[str] = set()
         self.header_tools: list[ui.element] = []
@@ -371,6 +379,27 @@ class ProxiesPage(TablePage):
             if entry.proxy_id in shown_ids
         ]
         self.show_rows([row for row in rows if row])
+
+    def read_place(self) -> PagePlace:
+        """
+        Return which proxies the page shows, the open ones and the profile in the open panel.
+        """
+        return super().read_place() | PagePlace(
+            expanded_ids=','.join(sorted(self.expanded_ids)),
+            profile_id=self.editor.opened_id,
+        )
+
+    def open_place(self, place: PagePlace):
+        """
+        Show the proxies of a place with the profiles that were open there.
+        """
+        self.expanded_ids = set(place.get('expanded_ids', '').split(',')) & set(
+            self.store.proxy_by_id,
+        )
+        if self.expanded_ids:
+            self.refresh()
+        super().open_place(place)
+        self.editor.open_again(place.get('profile_id', ''))
 
     async def _check_in_line(
         self,
@@ -598,6 +627,9 @@ class ProxiesPage(TablePage):
         self.clear_selection()
         if problem:
             Toast.error(problem)
+        if self.warm_up_hint.show(list(proxy_by_profile)):
+            return
+
         noun: str = 'profile' if len(proxy_by_profile) == 1 else 'profiles'
         Toast.show(f'Created {len(proxy_by_profile)} {noun}.')
 

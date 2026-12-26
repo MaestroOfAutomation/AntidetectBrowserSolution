@@ -198,7 +198,7 @@ class LibraryLaunch:
         self.extension_names: list[str] | None = extension_names
         self.sticky: StickySessions | None = None
         if HumanizeOptions.is_enabled(humanize):
-            HumanizeOptions(humanize, seed=0)
+            HumanizeOptions(humanize)
             if importlib.util.find_spec('myuri') is None:
                 raise ImportError(HUMANIZE_MISSING_HINT)
         self.fingerprint_config: dict[str, JsonValue] | None = None
@@ -691,17 +691,19 @@ class LibraryLaunch:
 
     def attach_humanize(self, context: object):
         """
-        Let myuri drive the input of the context with the OS of the identity and the profile seed.
+        Let myuri drive the input of the context with the OS of the identity and the profile's hand.
         """
         if not HumanizeOptions.is_enabled(self.humanize):
             return
 
         platform: FingerprintPlatform = ChromeSetup.determine_platform(self.plan.profile)
+        # A throwaway profile draws its seed at each start, `humanize={'seed': 7}` repeats one.
+        is_seed_kept: bool = bool(self.store) or self.seed is not None
         attach_humanize(
             context=context,
             setting=self.humanize,
             os=platform.value,
-            seed=self.plan.profile.seed,
+            seed=self.plan.profile.seed if is_seed_kept else None,
             languages=[
                 self.plan.display_language or 'en-US',
                 *self.plan.languages,

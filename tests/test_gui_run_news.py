@@ -156,7 +156,7 @@ async def test_missed_start_is_told_once(state: GuiState):
     async with user_simulation(shell.render) as user:
         await user.open('/')
         with user:
-            shell._open_notice(SimpleNamespace(args=''))
+            shell._open_notice(SimpleNamespace(args={'page': 'tasks', 'run_id': ''}))
         assert shell.panels.value == 'tasks'
 
 
@@ -184,7 +184,7 @@ async def test_message_opens_its_runs(state: GuiState):
         with user:
             for run_id, opened in (('r1', ('b1', None)), ('r3', ('b2', 'r3')), ('gone', ('b2', 'r3'))):
                 shell._open_page('settings')
-                shell._open_notice(SimpleNamespace(args=run_id))
+                shell._open_notice(SimpleNamespace(args={'page': 'tasks', 'run_id': run_id}))
                 assert (shell.tasks_page.batch_id, shell.tasks_page.run_id) == opened
                 assert shell.panels.value == 'tasks'
 

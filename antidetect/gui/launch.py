@@ -21,7 +21,12 @@ from antidetect.gui.constants import (
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.start_page import StartPage
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
-from antidetect.gui.structures import StartChange, StartQuestion, StartRisk
+from antidetect.gui.structures import (
+    StartChange,
+    StartQuestion,
+    StartRisk,
+    StartWish,
+)
 from antidetect.gui.widgets import ConfirmDialog, Toast
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError
 from antidetect.manager import (
@@ -57,7 +62,7 @@ class ProfileStarter:
         self.questions: list[StartQuestion] = []
         self.is_asking: bool = False
 
-    def _find_change(
+    def find_change(
         self,
         profile: Profile,
         agreed_risks: Set[StartRisk],
@@ -82,7 +87,7 @@ class ProfileStarter:
             before=Formatter.place(known_geo),
         )
 
-    async def _wait_for_browser(self, profile: Profile) -> bool:
+    async def wait_for_browser(self, profile: Profile) -> bool:
         """
         Download the missing browser of a profile first and return whether the start goes on.
         """
@@ -133,7 +138,7 @@ class ProfileStarter:
         session: BrowserSession | None = self.state.manager.get_session(
             profile_id,
         )
-        if not session:
+        if not session or self.state.warm_up.is_busy(profile_id):
             return False
 
         if session.display:
@@ -160,7 +165,7 @@ class ProfileStarter:
         """
         profile: Profile = self.store.get_profile(profile_id)
         self.state.problem_by_profile.pop(profile_id, None)
-        if not await self._wait_for_browser(profile):
+        if not await self.wait_for_browser(profile):
             return None
 
         if (
@@ -232,24 +237,46 @@ class ProfileStarter:
         agreed_risks: Set[StartRisk],
     ):
         """
-        Start the profiles of a question that are still there.
+        Start the profiles of a question.
         """
-        kept_ids: list[str] = [
-            profile_id
-            for profile_id in profile_ids
-            if profile_id in self.store.profile_by_id
-        ]
-        if len(kept_ids) == 1:
+        if len(profile_ids) == 1:
             await self.start(
-                profile_id=kept_ids[0],
+                profile_id=profile_ids[0],
                 headless=headless,
                 agreed_risks=agreed_risks,
             )
             return
 
         await self.start_many(
-            profile_ids=kept_ids,
+            profile_ids=profile_ids,
             headless=headless,
+            agreed_risks=agreed_risks,
+        )
+
+    def _generate_wish(self, headless: HeadlessMode) -> StartWish:
+        """
+        Generate the wish of a person who starts profiles.
+        """
+        return StartWish(
+            verb='Start',
+            go_on=partial(self._start_agreed, headless=headless),
+        )
+
+    async def _go_on(
+        self,
+        profile_ids: list[str],
+        wish: StartWish,
+        agreed_risks: Set[StartRisk],
+    ):
+        """
+        Do the wish for the profiles of a question that are still there.
+        """
+        await wish.go_on(
+            profile_ids=[
+                profile_id
+                for profile_id in profile_ids
+                if profile_id in self.store.profile_by_id
+            ],
             agreed_risks=agreed_risks,
         )
 
@@ -275,7 +302,7 @@ class ProfileStarter:
             dialog: ui.dialog = ConfirmDialog.show(
                 title=question.title,
                 text=question.text,
-                button_title='Start',
+                button_title=question.button_title,
                 on_confirm=question.on_confirm,
                 is_danger=False,
             )
@@ -294,7 +321,7 @@ class ProfileStarter:
         self,
         risk: StartRisk,
         change_by_profile: dict[str, StartChange],
-        headless: HeadlessMode,
+        wish: StartWish,
         agreed_risks: Set[StartRisk],
     ):
         """
@@ -317,20 +344,24 @@ class ProfileStarter:
         self.asked_ids.update(profile_ids)
         self.questions.append(StartQuestion(
             profile_ids=profile_ids,
-            title=RISK_TITLE_BY_NAME[risk].format(subject=subject),
+            title=RISK_TITLE_BY_NAME[risk].format(
+                verb=wish.verb,
+                subject=subject,
+            ),
             text='\n'.join([*lines, RISK_TEXT_BY_NAME[risk]]),
+            button_title=wish.verb,
             on_confirm=partial(
-                self._start_agreed,
+                self._go_on,
                 profile_ids=profile_ids,
-                headless=headless,
+                wish=wish,
                 agreed_risks=agreed_risks | {risk},
             ),
         ))
 
-    def _ask(
+    def ask(
         self,
         change_by_profile: dict[str, StartChange],
-        headless: HeadlessMode,
+        wish: StartWish,
         agreed_risks: Set[StartRisk],
     ):
         """
@@ -348,19 +379,20 @@ class ProfileStarter:
                 self._add_question(
                     risk=risk,
                     change_by_profile=risky,
-                    headless=headless,
+                    wish=wish,
                     agreed_risks=agreed_risks,
                 )
         self._show_question()
 
     def _can_start(self, profile_id: str) -> bool:
         """
-        Check if a profile has no browser, no start and no question, or its browser closes now.
+        Check if a profile has no question and no browser but one that closes or warms up.
         """
         if profile_id in self.asked_ids:
             return False
 
-        if self.state.is_stopping(profile_id):
+        is_warming_up: bool = self.state.warm_up.is_busy(profile_id)
+        if is_warming_up or self.state.is_stopping(profile_id):
             return True
 
         return (
@@ -379,15 +411,15 @@ class ProfileStarter:
         """
         change_by_profile: dict[str, StartChange] = {}
         for profile_id in profile_ids:
-            change: StartChange | None = self._find_change(
+            change: StartChange | None = self.find_change(
                 profile=self.store.get_profile(profile_id),
                 agreed_risks=agreed_risks,
             )
             if change:
                 change_by_profile[profile_id] = change
-        self._ask(
+        self.ask(
             change_by_profile=change_by_profile,
-            headless=headless,
+            wish=self._generate_wish(headless),
             agreed_risks=agreed_risks,
         )
 
@@ -423,9 +455,9 @@ class ProfileStarter:
             agreed_risks=agreed_risks,
         )
         if not session:
-            self._ask(
+            self.ask(
                 change_by_profile=self._take_moves([profile_id]),
-                headless=headless,
+                wish=self._generate_wish(headless),
                 agreed_risks=agreed_risks,
             )
             return False
@@ -478,6 +510,7 @@ class ProfileStarter:
         Close the browser of a profile, or cancel its start.
         """
         self.state.cancel_starts([profile_id])
+        await self.state.warm_up.stop(profile_id)
         await self.state.manager.stop(profile_id)
 
     async def stop(self, profile_id: str):
@@ -589,9 +622,9 @@ class ProfileStarter:
             text += f' {failed_count} failed, see Problems.'
         if count > 1:
             Toast.show(text)
-        self._ask(
+        self.ask(
             change_by_profile=change_by_profile,
-            headless=headless,
+            wish=self._generate_wish(headless),
             agreed_risks=agreed_risks,
         )
 

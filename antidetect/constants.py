@@ -20,6 +20,8 @@ from antidetect.structures import (
     FindingCode,
     FindingFix,
     FingerprintPlatform,
+    HandPause,
+    HandTrait,
     InstallKind,
     MacBase,
     MediaNames,
@@ -75,6 +77,7 @@ UV_INSTALL_PATH: Path = Path.home() / '.local' / 'bin'
 UPDATER_PATH: Path = Path(__file__).resolve().parent / 'updater.py'
 UPDATED_TO_ENV = 'ANTIDETECT_UPDATED_TO'
 REOPEN_ENV = 'ANTIDETECT_REOPEN'
+PAGE_ENV = 'ANTIDETECT_PAGE'
 UPDATE_LOG_FILE = 'update.log'
 ICONS_PATH: Path = Path(__file__).resolve().parent / 'icons'
 DESKTOP_ENTRY_FILE = 'antidetect-browser-solution.desktop'
@@ -255,6 +258,104 @@ BOUND_LOGIN_FILES: tuple[str, ...] = (
     'Default/Network/Device Bound Sessions',
     'Default/Device Bound Sessions',
 )
+VISITS_FILE = 'Default/History'
+# Chrome deletes visits older than 90 days a moment after its start.
+VISIT_AGE_LIMIT_US = 90 * 24 * 60 * 60 * 1_000_000  # 90 days
+VISIT_FILE_SIZE_LIMIT = 500_000_000
+DATABASE_MARK = b'SQLite format 3\x00'
+ARCHIVE_MARK = b'PK\x03\x04'
+# The low byte of 'transition' of Chrome: 0 a link, 1 a typed address, 2 a bookmark, 3 and 4 frames,
+# 10 the word of a search engine. 0x10000000 and 0x20000000 mark the first and the last page of a
+# redirect: a click on a link is 805306368.
+LINK_VISIT = 0x30000000
+TYPED_VISIT = 0x30000001
+BOOKMARK_VISIT = 0x30000002
+VISIT_KIND_MASK = 0xFF
+CHROME_VISITS_QUERY = """
+SELECT urls.url, urls.title, visits.visit_time, visits.transition
+FROM visits JOIN urls ON urls.id = visits.url
+WHERE visits.transition & 536870912 AND visits.transition & 255 NOT IN (3, 4, 10)
+"""
+# Firefox hides the first page of a redirect. 'visit_type': 1 a link, 2 a typed address, 3 a
+# bookmark, 4 and 8 frames, 5 and 6 the last page of a redirect, 7 a download, 9 a reload.
+FIREFOX_VISITS_QUERY = """
+SELECT moz_places.url, moz_places.title, moz_historyvisits.visit_date, moz_historyvisits.visit_type
+FROM moz_historyvisits JOIN moz_places ON moz_places.id = moz_historyvisits.place_id
+WHERE moz_places.hidden = 0 AND moz_historyvisits.visit_type NOT IN (4, 7, 8, 9)
+"""
+VISIT_BY_FIREFOX_TYPE: dict[int, int] = {2: TYPED_VISIT, 3: BOOKMARK_VISIT}
+# 'https://shop.example/item?id=7': the scheme, the host with its port, the rest. Half of an emoji,
+# '\ud83d' in JSON, goes into no database.
+WEB_ADDRESS_PATTERN = r'(https?)://([^\s/?#\ud800-\udfff]+)([/?#][^\s\ud800-\udfff]*)?'
+VISIT_FILES_TEXT = (
+    'Choose the file History of Chrome, Edge, Brave or Opera, places.sqlite of Firefox, or the '
+    'export of Google Takeout or Safari.'
+)
+NO_VISITS_TEXT = f'There is no browsing history in this file. {VISIT_FILES_TEXT}'
+VISIT_FOLDER_TEXT = 'This is a folder. Choose the file with the history in it.'
+VISIT_ARCHIVE_TEXT = 'This archive does not open. Unpack it and choose the file with the history.'
+CLOSED_VISITS_TEXT = (
+    'This file cannot be read: {reason}. Close its browser and try again, or choose a copy of the '
+    'file.'
+)
+ENCRYPTED_VISITS_TEXT = (
+    'Google has no pages in this file: "Your data is encrypted and cannot be exported". Take the '
+    'file History of the browser itself.'
+)
+DAMAGED_VISITS_TEXT = (
+    'This history file is damaged, or its browser was writing it. Close the browser and try again.'
+)
+DAMAGED_OWN_VISITS_TEXT = (
+    'The history file of {profile} is damaged. Delete it and try again: {path}'
+)
+NO_VISITS_MADE_TEXT = (
+    'The browser of {profile} has made no history file. Start the profile, stop it and try again.'
+)
+OPEN_PROFILE_VISITS_TEXT = (
+    '{profile} is open, and an open browser keeps its history file to itself: close it first'
+)
+# Folders of browsers with a folder for each person inside: 'Google/Chrome/Profile 1/History'.
+CHROMIUM_FOLDERS_BY_PLATFORM: dict[str, dict[str, str]] = {
+    'darwin': {
+        'Google Chrome': '~/Library/Application Support/Google/Chrome',
+        'Microsoft Edge': '~/Library/Application Support/Microsoft Edge',
+        'Brave': '~/Library/Application Support/BraveSoftware/Brave-Browser',
+        'Opera': '~/Library/Application Support/com.operasoftware.Opera',
+        'Vivaldi': '~/Library/Application Support/Vivaldi',
+        'Yandex Browser': '~/Library/Application Support/Yandex/YandexBrowser',
+        'Chromium': '~/Library/Application Support/Chromium',
+    },
+    'linux': {
+        'Google Chrome': '~/.config/google-chrome',
+        'Microsoft Edge': '~/.config/microsoft-edge',
+        'Brave': '~/.config/BraveSoftware/Brave-Browser',
+        'Opera': '~/.config/opera',
+        'Vivaldi': '~/.config/vivaldi',
+        'Yandex Browser': '~/.config/yandex-browser',
+        'Chromium': '~/.config/chromium',
+        'Chromium (snap)': '~/snap/chromium/common/chromium',
+    },
+    'win32': {
+        'Google Chrome': '${LOCALAPPDATA}/Google/Chrome/User Data',
+        'Microsoft Edge': '${LOCALAPPDATA}/Microsoft/Edge/User Data',
+        'Brave': '${LOCALAPPDATA}/BraveSoftware/Brave-Browser/User Data',
+        'Opera': '${APPDATA}/Opera Software/Opera Stable',
+        'Vivaldi': '${LOCALAPPDATA}/Vivaldi/User Data',
+        'Yandex Browser': '${LOCALAPPDATA}/Yandex/YandexBrowser/User Data',
+        'Chromium': '${LOCALAPPDATA}/Chromium/User Data',
+    },
+}
+PROFILES_OF_NOBODY: frozenset[str] = frozenset({'Guest Profile', 'System Profile'})
+# Ubuntu gives Firefox as a snap with a home of its own, '~/snap/firefox/common'.
+FIREFOX_FOLDERS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
+    'darwin': ('~/Library/Application Support/Firefox/Profiles',),
+    'linux': (
+        '~/.mozilla/firefox',
+        '~/.config/mozilla/firefox',
+        '~/snap/firefox/common/.mozilla/firefox',
+    ),
+    'win32': ('${APPDATA}/Mozilla/Firefox/Profiles',),
+}
 # Chrome 159 deletes a file of version 22 (March 2024) or older with every cookie in it.
 COOKIE_DOMAINS_QUERY = """
 SELECT host_key FROM cookies
@@ -262,6 +363,10 @@ JOIN meta ON meta.key = 'version' AND CAST(meta.value AS INTEGER) > 22
 WHERE has_expires = 0 OR expires_utc > ?
 """
 COOKIE_COUNT_QUERY = 'SELECT count(*) FROM cookies WHERE last_update_utc >= ?'
+# A visitor who is not signed in has 'NID' and 'AEC' there, a sign-out deletes 'SID'.
+GOOGLE_LOGIN_QUERY = """
+SELECT 1 FROM cookies WHERE host_key = '.google.com' AND name = 'SID'
+"""
 # 'Storage.setCookies' leaves 0 here, and Chrome deletes such cookies first when it has over 3300.
 COOKIE_ACCESS_QUERY = """
 UPDATE cookies SET last_access_utc = creation_utc WHERE last_access_utc = 0
@@ -548,6 +653,25 @@ SAME_IP_TEXT = '{name} has the same IP: take a new one.'
 SESSION_LOGIN_REFUSED = ' refused the login with a session id: turn the sticky session off.'
 UNKNOWN_TIMEZONE_TEXT = 'no service knows the time zone of its IP, set one in the profile'
 OPEN_ELSEWHERE_TEXT = '{profile} runs in another program: close it there first'
+OPEN_PROFILE_WARM_UP_TEXT = '{profile} is open: close it before a warm-up'
+WARM_UP_GOES_ON_TEXT = '{profile} is warming up already'
+IMPORT_GOES_ON_TEXT = (
+    '{profile} takes cookies or browsing history from a file now: try again in a moment'
+)
+AI_WORKS_THERE_TEXT = '{profile} has a task of AI automation: warm it up after the task'
+NO_PROXY_WARM_UP_TEXT = (
+    '{profile} has no proxy now, and sites know it from {place}: give it a proxy or allow a new '
+    'exit'
+)
+MOVED_EXIT_WARM_UP_TEXT = (
+    'The exit of {profile} is in {place} now, and sites know it from {old_place}: check the '
+    'proxy or allow a new exit'
+)
+OPENED_WARM_UP_TEXT = 'The profile was opened for other work'
+CLOSED_WARM_UP_TEXT = 'Its browser was closed'
+DELETED_WARM_UP_TEXT = 'The profile was deleted'
+NEW_IP_WARM_UP_TEXT = 'The exit IP has changed'
+EMPTY_WARM_UP_TEXT = 'No page has opened'
 COOKIES_BUSY_TEXT = (
     'Another program works with the cookies of {profile}: try again in a moment'
 )
@@ -2202,6 +2326,226 @@ HUMANIZE_FRAME_ORIGIN_JS = (
     'e => { if (window === window.top) return null; '
     'const r = e.getBoundingClientRect(); return [r.x, r.y]; }'
 )
+# Chrome says '' for the value of `<input type="number">` with '12e' in it.
+HUMANIZE_FILLED_JS = 'e => e.value !== "" || e.validity.badInput'
+# What Chrome draws at a point, what holds a node and what a press on it presses.
+# Trap: `elementFromPoint` names <fancy-button> for the words in the <slot> of its own <button>.
+HUMANIZE_REACH_JS = """
+  const page = e.ownerDocument;
+  const shadowRoots = [];
+  for (let root = e.getRootNode(); root.host; root = root.host.getRootNode()) {
+    shadowRoots.push(root);
+  }
+  const hosts = shadowRoots.map(root => root.host);
+  const holder = node => node.assignedSlot || node.parentNode || node.host;
+  const holds = (outer, node) => {
+    while (node && node !== outer) node = holder(node);
+    return Boolean(node);
+  };
+  const reach = ([x, y]) => {
+    let node = page.elementFromPoint(x, y);
+    while (node?.shadowRoot) {
+      const inner = node.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === node) break;
+      node = inner;
+    }
+    if (!hosts.includes(node)) return node;
+    return e.getRootNode().elementsFromPoint(x, y).find(inner => !hosts.includes(inner));
+  };
+  const hasHand = node => (
+    node instanceof Element && getComputedStyle(node).cursor === 'pointer'
+  );
+  const findPressed = node => {
+    while (node && !(node instanceof Element && (
+      node.matches(`a, area, audio, button, embed, iframe, input, label, object, option, select,
+        summary, textarea, video, [contenteditable], [draggable=true], [onclick], [role=button],
+        [role=checkbox], [role=link], [role=menuitem], [role=option], [role=radio], [role=slider],
+        [role=switch], [role=tab]`)
+      || (hasHand(node) && !hasHand(holder(node)))
+    ))) node = holder(node);
+    return node;
+  };
+"""
+HUMANIZE_HIT_JS = '(e, at, test) => {' + HUMANIZE_REACH_JS + """
+  const miss = test(e, at);
+  return miss && at && hosts.length && holds(e, reach([at.x, at.y])) ? null : miss;
+}"""
+# Playwright presses the first piece of a line that `DOM.getContentQuads` of Chrome names: the
+# checkbox of `<label><input type="checkbox"> I accept the <a>terms</a></label>`. The middle of the
+# whole label is a link there. `<a><img></a>` is as high as a line of text, not as its picture.
+HUMANIZE_PIECE_JS = '(e, region, test) => {' + HUMANIZE_REACH_JS + """
+  const isLine = node => (
+    node instanceof HTMLElement
+    && ['inline', 'contents'].includes(getComputedStyle(node).display)
+    && !node.matches('audio, canvas, embed, iframe, img, object, video')
+  );
+  const listParts = node => {
+    const words = node.matches('slot') ? node.assignedNodes() : [];
+    return words.length ? words : [...(node.shadowRoot ?? node).childNodes];
+  };
+  const isSeen = ({left, top, right, bottom}) => (
+    right > left && bottom > top && (right - left) * (bottom - top) > 0.99
+  );
+  const cut = (box, edge) => ({
+    left: Math.max(box.left, edge.left),
+    top: Math.max(box.top, edge.top),
+    right: Math.min(box.right, edge.right),
+    bottom: Math.min(box.bottom, edge.bottom),
+  });
+  // Chrome counts `::before` as the first child, a script gets no rectangle of it. A press on it
+  // hits the node itself, also when a float or a negative margin puts it before the line.
+  const listDrawn = (node, boxes) => {
+    const [line] = node.getClientRects();
+    const {content, display, width, height} = getComputedStyle(node, '::before');
+    const isDrawn = display === 'inline'
+      ? !['none', 'normal', '""'].includes(content)
+      : parseFloat(width) * parseFloat(height) > 0.99;
+    if (!line || !isDrawn) return [];
+    const isRightToLeft = getComputedStyle(node).direction === 'rtl';
+    const beside = boxes.filter(box => isSeen(cut(box, line)));
+    const start = isRightToLeft
+      ? Math.max(line.left, ...beside.map(({right}) => right))
+      : Math.min(line.right, ...beside.map(({left}) => left));
+    const middle = (line.top + line.bottom) / 2;
+    const corner = {left: start - 1, top: middle - 1, right: start + 1, bottom: middle + 1};
+    if (!isSeen(cut(corner, region))) return [];
+    const places = Array.from({length: 20}, (_, number) => 4 * number + 2)
+      .map(step => (isRightToLeft ? start + step : start - step))
+      .filter(x => reach([x, middle]) === node);
+    const x = places[places.length >> 1];
+    const drawn = {left: x - 2, top: line.top, right: x + 2, bottom: line.bottom, isDrawn: true};
+    return places.length ? [drawn] : [];
+  };
+  const listBoxes = node => {
+    if (node instanceof Text) {
+      const range = new Range();
+      range.selectNodeContents(node);
+      return [...range.getClientRects()];
+    }
+    if (!(node instanceof Element)) return [];
+    const parts = isLine(node) ? listParts(node) : [];
+    if (!parts.length) return [...node.getClientRects()];
+    const boxes = parts.flatMap(listBoxes);
+    return [...listDrawn(node, boxes), ...boxes];
+  };
+  if (!isLine(e)) return null;
+  const findMiddle = ({left, top, right, bottom}) => [(left + right) / 2, (top + bottom) / 2];
+  const isReached = box => {
+    const [x, y] = findMiddle(box);
+    return !test(e, {x, y, pressing: false});
+  };
+  // A page can show a part of a frame only, the frame itself does not know which.
+  const shown = window === window.top
+    ? {left: 0, top: 0, right: innerWidth, bottom: innerHeight}
+    : region;
+  const pieces = listBoxes(e)
+    .flatMap(box => (box.isDrawn ? [box] : [cut(box, shown), cut(box, region)]))
+    .filter(isSeen);
+  const piece = pieces.find(isReached) ?? pieces[0];
+  if (!piece) return null;
+  const control = findPressed(reach(findMiddle(piece)));
+  const isInside = control && control !== e && holds(e, control);
+  const box = isInside ? cut(control.getBoundingClientRect(), shown) : {
+    left: Math.min(piece.left, region.left),
+    top: Math.min(piece.top, region.top),
+    right: Math.max(piece.right, region.right),
+    bottom: Math.max(piece.bottom, region.bottom),
+  };
+  return [...findMiddle(piece), box.left, box.top, box.right - box.left, box.bottom - box.top];
+}"""
+# Playwright presses the middle of an element, and scripts count on what is there: the button that a
+# <canvas> draws, the end of a short text in a field, one cell of a row. The cross of a tab and the
+# arrows of a number field are a few pixels away from it.
+HUMANIZE_AIM_JS = '(e, {points, wideCount, middle}, test) => {' + HUMANIZE_REACH_JS + """
+  const isReached = ([x, y]) => !test(e, {x, y, pressing: false});
+  if (!isReached(middle)) {
+    const wanted = findPressed(e);
+    return points.findIndex(point => isReached(point) && findPressed(reach(point)) === wanted);
+  }
+  const findPart = point => {
+    const node = reach(point);
+    return node.ownerSVGElement ?? node;
+  };
+  const part = findPart(middle);
+  if (part.matches(`[role=slider], [type=range], [type=date], [type=datetime-local], [type=month],
+    [type=time], [type=week]`)) return -1;
+  const box = part.getBoundingClientRect();
+  const isPlaced = part.matches('audio, canvas, embed, iframe, object, video')
+    || (part.matches('svg') && box.width > 60);
+  const control = findPressed(part);
+  const cell = part.closest('td, th, [role=cell], [role=gridcell]');
+  const bare = cell && (!control || holds(control, cell)) ? cell : control;
+  const isTyped = part.isContentEditable || [
+    'email', 'number', 'password', 'search', 'tel', 'text', 'textarea', 'url',
+  ].includes(part.type);
+  const findCaret = ([x, y]) => page.caretPositionFromPoint(x, y, {shadowRoots});
+  const isSameCaret = point => {
+    const [one, other] = [findCaret(middle), findCaret(point)];
+    return one?.offsetNode === other?.offsetNode && one?.offset === other?.offset;
+  };
+  const {paddingLeft, paddingRight} = getComputedStyle(part);
+  const isPastButtons = ([x]) => (
+    x > box.left + parseFloat(paddingLeft) + 20 && x < box.right - parseFloat(paddingRight) - 20
+  );
+  const hasButtons = part.matches('[type=number], [type=search], [list]');
+  return points.findIndex((point, index) => (
+    (!isPlaced || index >= wideCount)
+    && isReached(point)
+    && [part, bare].includes(findPart(point))
+    && (!isTyped || isSameCaret(point))
+    && (!hasButtons || isPastButtons(point))
+  ));
+}"""
+# `li:hover > ul` closes the list of a menu as soon as the mouse is over another line of it, and a
+# panel of a site closes on `mouseleave`. React draws some lists at the end of the <body>, away from
+# their button.
+HUMANIZE_WAY_JS = '(e, {ways, place, isHover}) => {' + HUMANIZE_REACH_JS + """
+  const start = reach(place);
+  if (!start) return 0;
+  const isWide = node => {
+    if (!(node instanceof Element)) return node === page;
+    const {width, height} = node.getBoundingClientRect();
+    return node === page.body || 2 * width * height > innerWidth * innerHeight;
+  };
+  let menu = start;
+  while (!holds(menu, e)) menu = holder(menu);
+  let parts = [menu];
+  if (isWide(menu)) {
+    if (!isHover) return 0;
+    let list = e;
+    while (!isWide(holder(list))) list = holder(list);
+    parts = [list, findPressed(start)];
+  }
+  const isOpen = point => {
+    const node = reach(point);
+    return node === start || parts.some(part => part && holds(part, node));
+  };
+  return ways.findIndex(way => way.every(isOpen));
+}"""
+# The same for `mouse.move(x, y)`: the element is the one that Chrome draws at the point.
+HUMANIZE_POINT_WAY_JS = f"""arg => {{
+  const e = document.elementFromPoint(...arg.ways[0].at(-1));
+  return e ? ({HUMANIZE_WAY_JS})(e, arg) : 0;
+}}"""
+# A mouse that crosses the menu of a site on its way opens a panel over the element it goes to.
+HUMANIZE_LEAVE_JS = '(e, {place}) => {' + HUMANIZE_REACH_JS + """
+  const cover = reach(place);
+  const box = e.getBoundingClientRect();
+  const over = reach([box.x + box.width / 2, box.y + box.height / 2]);
+  if (!cover || !over || holds(e, over) || holds(cover, e)) return null;
+  let panel = cover;
+  while (!holds(holder(panel), e)) panel = holder(panel);
+  if (!holds(panel, over)) return null;
+  const measure = ([x, y]) => Math.hypot(x - place[0], y - place[1]);
+  const free = [];
+  for (let x = 10; x < innerWidth; x += 20) {
+    for (let y = 10; y < innerHeight; y += 20) {
+      const node = reach([x, y]);
+      if (node && !holds(panel, node) && !findPressed(node)) free.push([x, y]);
+    }
+  }
+  return free.sort((one, other) => measure(one) - measure(other))[0] ?? null;
+}"""
 # Trap: `scroll_into_view_if_needed()` waits for two drawn frames, and Chrome draws none for a frame
 # of another site that is out of the window.
 HUMANIZE_NEAREST_JS = (
@@ -2214,7 +2558,9 @@ HUMANIZE_NEAREST_JS = (
 # at the bottom edge ends a part of a pixel below it.
 # The plan has no place for a click in an element under 6 px, such as a line of a chart, and calls
 # the box of `display: contents` invisible: Chrome draws only what is inside it.
-HUMANIZE_EDGE_JS = """(e, arg, measure) => {
+# It takes the whole height of a fixed bar away, also from the cross of a dialog that stands over
+# this bar.
+HUMANIZE_EDGE_JS = '(e, arg, measure) => {' + HUMANIZE_REACH_JS + """
   let box = arg.part ?? e.getBoundingClientRect();
   if (getComputedStyle(e).display === 'contents') {
     const inside = document.createRange();
@@ -2232,7 +2578,24 @@ HUMANIZE_EDGE_JS = """(e, arg, measure) => {
   };
   const plan = measure(e, {...arg, part});
   if (!plan) return null;
-  const {region, inView} = measure(e, {...arg, part, pad: 0, edge: 0});
+  const findUncovered = () => {
+    const view = {x: 0, y: 0, width: innerWidth, height: innerHeight};
+    const edges = [part, view, arg.page ?? view, arg.clip ?? view];
+    const x = Math.max(...edges.map(edge => edge.x));
+    const y = Math.max(...edges.map(edge => edge.y));
+    const width = Math.min(...edges.map(edge => edge.x + edge.width)) - x;
+    const height = Math.min(...edges.map(edge => edge.y + edge.height)) - y;
+    const places = [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.2], [0.5, 0.8]];
+    const isUncovered = Math.min(width, height) >= 6 && places.every(
+      ([across, down]) => holds(e, reach([x + across * width, y + down * height]))
+    );
+    return isUncovered ? {x, y, width, height} : null;
+  };
+  let {region, inView} = measure(e, {...arg, part, pad: 0, edge: 0});
+  if (!region) {
+    region = findUncovered();
+    inView = Boolean(region);
+  }
   if (region) {
     const right = Math.min(region.x + region.width, box.x + box.width);
     const bottom = Math.min(region.y + region.height, box.y + box.height);
@@ -2265,6 +2628,81 @@ WHEEL_SETTINGS_BY_OS: dict[str, dict[str, float]] = {
     'linux': {'px_per_notch': 120},
     'macos': {'px_per_line': 16.0009765625},
 }
+
+# Source of the spreads between people, those of a logarithm: SapiMouse (120 people with a mouse),
+# CMU (51 people, one password 400 times each) and Dhakal (2018, 168,960 people, own texts). Nobody
+# gets slower than 0.85: a site and a script have timeouts.
+HAND_TRAITS: dict[str, HandTrait] = {
+    'move_speed': HandTrait(spread=0.2, low=0.85, high=1.5, drift=0.06),
+    'path_bend': HandTrait(
+        median=1.15,
+        spread=0.25,
+        low=0.7,
+        high=1.6,
+        drift=0.06,
+    ),
+    'overshoot': HandTrait(spread=0.4, low=0.4, high=2.0, drift=0.1),
+    'press_rest': HandTrait(spread=0.5, low=0.5, high=2.5, drift=0.2),
+    'press_hold': HandTrait(
+        median=0.86,
+        spread=0.25,
+        low=0.5,
+        high=1.25,
+        drift=0.06,
+    ),
+    'scroll_speed': HandTrait(spread=0.2, low=0.8, high=1.5, drift=0.06),
+    'typing_speed': HandTrait(spread=0.25, low=0.85, high=1.6, drift=0.06),
+    'key_hold': HandTrait(spread=0.25, low=0.6, high=1.7, drift=0.06),
+    'pause': HandTrait(spread=0.25, low=0.65, high=1.5, drift=0.06),
+}
+# Source: CMU, a person holds some keys longer than others and takes longer between some of them,
+# the same ones every week.
+OWN_KEY_SPREAD = 0.16
+OWN_PAIR_SPREAD = 0.3
+# Source: SapiMouse, 19 to 28 % of the moves of people go past their end. Half of the overshoots of
+# myuri do, the others stop short of it.
+OVERSHOOT_SHARE = 0.35
+# A list of hints of a site closes 150 ms after the `blur` that the press gives its field.
+MAX_PRESS_MS = 130.0
+# Source: Burns and Ritter (2016), 45 people at their work, for the way between the mouse and the
+# keyboard, SapiMouse and Balabit for the rest after a press.
+MOUSE_TO_KEYS: HandPause = HandPause(
+    median_ms=280.0,
+    spread=0.5,
+    low_ms=80.0,
+    high_ms=900.0,
+)
+KEYS_TO_MOUSE: HandPause = HandPause(
+    median_ms=120.0,
+    spread=0.6,
+    low_ms=30.0,
+    high_ms=600.0,
+)
+# Source: CMU, 160 ms from the last letter of a password to Enter, 20 to 100 from letter to letter.
+TEXT_TO_KEY: HandPause = HandPause(
+    median_ms=160.0,
+    spread=0.5,
+    low_ms=50.0,
+    high_ms=600.0,
+)
+KEY_TO_KEY: HandPause = HandPause(
+    median_ms=60.0,
+    spread=0.5,
+    low_ms=15.0,
+    high_ms=160.0,
+)
+PRESS_TO_MOVE: HandPause = HandPause(
+    median_ms=80.0,
+    spread=0.6,
+    low_ms=20.0,
+    high_ms=450.0,
+)
+PRESS_TO_WHEEL: HandPause = HandPause(
+    median_ms=250.0,
+    spread=0.5,
+    low_ms=80.0,
+    high_ms=800.0,
+)
 
 # The layouts of 'windows' are those of Linux too.
 KEYBOARD_LAYOUTS_PATH: Path = Path(__file__).resolve().parent / 'keyboard_layouts.json'

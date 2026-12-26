@@ -15,14 +15,15 @@ from nicegui.testing import UserInteraction, user_simulation
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
-from antidetect.constants import DISPLAY_ENVS, HEADLESS_ABS_WARNING
+from antidetect.constants import DISPLAY_ENVS, HEADLESS_ABS_WARNING, PAGE_ENV
 from antidetect.geo import GeoLookupError
 from antidetect.gui.app import GuiServer, GuiShell
 from antidetect.gui.constants import (
     DARK_MODE_BY_THEME,
+    DARK_PAGE_COLOR,
+    HELP_LINKS,
     OLD_LOGS_TEXT,
     OWN_IP_PLACE,
-    RELEASES_URL,
     RISK_TEXT_BY_NAME,
 )
 from antidetect.gui.launch import ProfileStarter
@@ -38,6 +39,7 @@ from antidetect.structures import (
     BrowserKind,
     ExitFailure,
     GeoInfo,
+    GuiTheme,
     HeadlessMode,
     InstallKind,
     Profile,
@@ -47,7 +49,7 @@ from antidetect.structures import (
     StickyExit,
     utc_now,
 )
-from tests.conftest import add_browser_data, wait_until
+from tests.conftest import add_browser_data, needs_posix, needs_windows, wait_until
 
 PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
 BERLIN = GeoInfo(ip='198.51.100.1', country_code='DE', city='Berlin', timezone='Europe/Berlin')
@@ -522,26 +524,27 @@ async def test_quit_counts_every_open_browser(state: GuiState):
 
 
 async def test_quit_names_running_import(state: GuiState):
-    """Выход обрывает импорт cookies: вопрос называет профиль, а когда их несколько, говорит сколько."""
+    """Выход обрывает импорт cookies или истории: вопрос называет профиль, а когда их несколько, говорит сколько."""
     shell = GuiShell(state=state, api_port=8188, api_token=None)
     profiles = [add_profile(state, name=f'Wallet {index}') for index in range(1, 3)]
     state.manager.importing_ids = [profiles[0].profile_id]
-    assert shell._generate_running_text() == 'Cookies are being imported into Wallet 1. Quitting stops it.'
+    assert shell._generate_running_text() == 'An import into Wallet 1 is not finished. Quitting stops it.'
     open_browser(state, profiles[1])
     state.manager.importing_ids.append(profiles[1].profile_id)
     assert shell._generate_running_text() == (
-        '1 open browser will close. Cookies are being imported into 2 profiles. Quitting stops it.'
+        '1 open browser will close. An import into 2 profiles is not finished. Quitting stops it.'
     )
 
 
 async def test_update_reopens_visible_browsers(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """После обновления снова открываются профили, у которых было окно, кроме удалённых за это время."""
+    """После обновления снова открываются профили, у которых было окно, кроме удалённых за это время и тех, что грелись."""
     monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
     monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: True)
     shell = GuiShell(state=state, api_port=8188, api_token=None)
-    visible, headless, virtual, stopped = [add_profile(state, name=f'Shop {index}') for index in range(4)]
-    for profile in (visible, headless, virtual):
+    visible, headless, virtual, warming, stopped = [add_profile(state, name=f'Shop {index}') for index in range(5)]
+    for profile in (visible, headless, virtual, warming):
         open_browser(state, profile)
+    monkeypatch.setattr(state.warm_up, 'is_busy', lambda profile_id: profile_id == warming.profile_id)
     state.manager.get_session(headless.profile_id).plan.headless = True
     state.manager.get_session(virtual.profile_id).display = SimpleNamespace(name=':99')
     assert shell._list_visible_ids() == [visible.profile_id]
@@ -564,6 +567,20 @@ async def test_reopening_outlives_closed_page(state: GuiState, ready_abs: None):
         await wait_until(lambda: state.manager.calls.count('start') >= 3, 'Первые три профиля не открылись')
         user.client.delete()
         await wait_until(lambda: state.manager.calls.count('start') == 5, 'Остальные два профиля не открылись')
+
+
+async def test_page_closed_at_news_reopens_profiles(state: GuiState, ready_abs: None, monkeypatch: pytest.MonkeyPatch):
+    """Вкладку закрыли, едва она сказала об обновлении: профили, которые оно закрыло, всё равно открываются."""
+    notices: list[str] = []
+    monkeypatch.setattr(Toast, 'show_button', lambda text, **_: notices.append(text))
+    state.updated_to = __version__
+    state.reopen_ids = [add_profile(state).profile_id]
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await wait_until(lambda: notices, 'Страница не сказала об обновлении')
+        user.client.delete()
+        await wait_until(lambda: state.manager.calls == ['start'], 'Профиль не открылся')
 
 
 async def test_update_outlives_closed_page(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -614,6 +631,14 @@ def test_window_ends_with_server():
     assert window.exitcode
 
 
+async def test_help_opens_links(state: GuiState):
+    """Меню Help ведёт на сайты настоящими ссылками: окно приложения на Маке не слушает window.open()."""
+    async with user_simulation(lambda: GuiShell(state=state, api_port=8188, api_token=None).render()) as user:
+        await user.open('/')
+        items = [item for item in user.find(kind=ui.menu_item).elements if 'href' in item.props]
+        assert {(item.props['href'], item.props['target']) for item in items} == {(url, '_blank') for _, url in HELP_LINKS}
+
+
 async def test_double_click_updates_once(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Двойной щелчок по «Update and restart» запускает обновление один раз."""
     updates: list[str] = []
@@ -658,13 +683,13 @@ def test_failed_update_says_what_to_do(state: GuiState, monkeypatch: pytest.Monk
 
 
 def test_update_is_announced_once(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """Новая версия называет себя один раз и ведёт на список изменений, как бы её ни поставили."""
-    links: list[str] = []
-    monkeypatch.setattr(Toast, 'show_link', lambda text, link_title, url: links.append(f'{text} {url}'))
-    state.manager.store._save_version(is_announced=False)
+    """Новая версия называет себя один раз и предлагает список изменений, как бы её ни поставили."""
+    notices: list[str] = []
+    monkeypatch.setattr(Toast, 'show_button', lambda text, button_title, on_click: notices.append(f'{text} {button_title}'))
+    state.manager.store._save_version(is_announced=False, old_version='5.0.0')
     state.updated_to = __version__
     GuiShell(state=state, api_port=8188, api_token=None)._show_update_result()
-    assert links == [f'Updated to {__version__}. {RELEASES_URL}/tag/v{__version__}']
+    assert notices == [f'Updated to {__version__}. What is new…']
     assert not state.manager.store.is_updated()
     assert not Store(state.manager.store.data_path).is_updated()
 
@@ -700,7 +725,6 @@ def test_damaged_files_are_named_once(tmp_path: Path, monkeypatch: pytest.Monkey
 def test_update_offers_to_delete_logs(state: GuiState, monkeypatch: pytest.MonkeyPatch, log_name: str):
     """После обновления приложение один раз предлагает удалить логи прошлых версий, а без них молчит."""
     offers: list[str] = []
-    monkeypatch.setattr(Toast, 'show_link', lambda text, link_title, url: None)
     monkeypatch.setattr(Toast, 'show_button', lambda text, button_title, on_click: offers.append(text))
     logs_path = state.update_log_path.parent
     logs_path.mkdir(parents=True)
@@ -709,7 +733,7 @@ def test_update_offers_to_delete_logs(state: GuiState, monkeypatch: pytest.Monke
     shell = GuiShell(state=state, api_port=8188, api_token=None)
     shell._show_update_result()
     shell._show_update_result()
-    assert offers == ([OLD_LOGS_TEXT] if log_name == 'gui.log' else [])
+    assert offers == [f'Updated to {__version__}.'] + [OLD_LOGS_TEXT] * (log_name == 'gui.log')
 
 
 async def test_bulk_start_counts_failures(state: GuiState, monkeypatch: pytest.MonkeyPatch, toasts: list[str]):
@@ -927,6 +951,107 @@ def test_server_of_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name:
     assert fake_ui.run.call_args.kwargs[name] == value
 
 
+def test_quit_ends_queues_before_browsers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Выход и Ctrl+C: сначала кончаются очереди прогрева и AI, иначе вместо закрытого браузера открылся бы следующий."""
+    fake_app = MagicMock()
+    monkeypatch.setattr('antidetect.gui.app.app', fake_app)
+    for name in ('ui', 'LocalApi'):
+        monkeypatch.setattr(f'antidetect.gui.app.{name}', MagicMock())
+    server = GuiServer(ProfileManager(tmp_path))
+    server.run(host='127.0.0.1', port=1, native=False, show=False, token=None)
+    ends = [call.args[0] for call in fake_app.on_shutdown.call_args_list]
+    assert max(map(ends.index, (server.state.warm_up.stop_all, server.state.ai.stop_all))) < ends.index(server.manager.stop_all)
+
+
+def test_silent_page_waits_for_days(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Свёрнутое окно молчит минутами: сервер забывал его через 30 с, и с возвратом открывались профили."""
+    fake_ui = MagicMock()
+    monkeypatch.setattr('antidetect.gui.app.ui', fake_ui)
+    for module_name in ('app', 'LocalApi'):
+        monkeypatch.setattr(f'antidetect.gui.app.{module_name}', MagicMock())
+    GuiServer(ProfileManager(tmp_path)).run(host='127.0.0.1', port=1, native=False, show=False, token=None)
+    [call] = fake_ui.page.call_args_list
+    assert call.args == ('/',)
+    assert call.kwargs['reconnect_timeout'] >= 60 * 60 * 24  # 1 day
+
+
+def run_window(monkeypatch: pytest.MonkeyPatch, manager: ProfileManager) -> dict[str, object]:
+    """Аргументы, с которыми приложение открывает своё окно."""
+    window_args: dict[str, object] = {}
+    fake_app = MagicMock()
+    fake_app.native.window_args = window_args
+    monkeypatch.setattr('antidetect.gui.app.app', fake_app)
+    for name in ('ui', 'LocalApi'):
+        monkeypatch.setattr(f'antidetect.gui.app.{name}', MagicMock())
+    GuiServer(manager).run(host='127.0.0.1', port=1, native=True, show=False, token=None)
+
+    return window_args
+
+
+def test_updated_app_opens_same_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Приложение обновилось и открылось само: его окно показывает то место, где человек нажал «Update»."""
+    monkeypatch.setenv(PAGE_ENV, './?page=tasks&tab=results')
+    assert run_window(monkeypatch, ProfileManager(tmp_path))['url'] == 'http://127.0.0.1:1/?page=tasks&tab=results'
+    assert 'url' not in run_window(monkeypatch, ProfileManager(tmp_path))
+
+
+@pytest.mark.parametrize(('theme', 'system', 'is_system_dark', 'is_dark'), [
+    (GuiTheme.DARK, 'linux', False, True),
+    (GuiTheme.LIGHT, 'darwin', True, False),
+    (GuiTheme.SYSTEM, 'darwin', True, True),
+    (GuiTheme.SYSTEM, 'darwin', False, False),
+    pytest.param(GuiTheme.SYSTEM, 'linux', True, False, marks=needs_posix),
+])
+def test_dark_window_opens_dark(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    theme: GuiTheme,
+    system: str,
+    is_system_dark: bool,
+    is_dark: bool,
+):
+    """Окно pywebview белое, пока страницы нет: тёмное приложение открывалось белой вспышкой."""
+    manager = ProfileManager(tmp_path)
+    manager.store.settings.theme = theme
+    monkeypatch.setattr('sys.platform', system)
+    monkeypatch.setattr(
+        'antidetect.gui.app.subprocess.run',
+        lambda command, **options: SimpleNamespace(returncode=0 if is_system_dark else 1, stdout=''),
+    )
+    assert run_window(monkeypatch, manager).get('background_color') == (DARK_PAGE_COLOR if is_dark else None)
+
+
+async def test_new_picture_shows_at_once():
+    """QImg убирал прежнюю картинку и проявлял новую из пустоты: на каждом шаге задачи страница запуска темнела."""
+    images: list[ui.image] = []
+
+    def render():
+        GuiServer._set_default_props()
+        images.append(ui.image('/run-pictures/r1/001.jpg'))
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+    assert {'no-transition', 'no-spinner'} <= set(images[0].props)
+
+
+@needs_windows
+@pytest.mark.parametrize(('answer', 'is_dark'), [
+    ((0, 4), True),
+    ((1, 4), False),
+    (FileNotFoundError(2, 'No such value'), False),
+])
+def test_dark_windows_opens_dark(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: tuple[int, int] | FileNotFoundError,
+    is_dark: bool,
+):
+    """Тему Windows знает её реестр, а без записи в нём Windows светлая."""
+    monkeypatch.setattr('antidetect.gui.app.winreg.QueryValueEx', Mock(side_effect=[answer]))
+    window_args = run_window(monkeypatch, ProfileManager(tmp_path))
+    assert window_args.get('background_color') == (DARK_PAGE_COLOR if is_dark else None)
+
+
 def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Окно pywebview само по себе молча бросает файл от Download и не даёт выделить текст: код не скопировать частью."""
     settings: dict[str, bool] = {}
@@ -1006,6 +1131,7 @@ def test_app_window_on_windows(
     monkeypatch.setattr('antidetect.gui.app.LocalApi', MagicMock())
     monkeypatch.setattr('ctypes.windll', fake_windll, raising=False)
     server = GuiServer(ProfileManager(tmp_path))
+    server.manager.store.settings.theme = GuiTheme.LIGHT
     monkeypatch.setattr('sys.platform', 'win32')
     server.run(host='127.0.0.1', port=1, native=True, show=False, token=None)
     assert fake_app.native.window_args == {'text_select': True} | place

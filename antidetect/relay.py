@@ -52,6 +52,33 @@ class RelayError(ConnectionError):
     """
 
 
+class RelayProtocol(asyncio.StreamReaderProtocol):
+    """
+    Connection of the relay to the browser or to the proxy.
+    """
+
+    def connection_made(self, transport: asyncio.Transport):
+        """
+        Keep the transport until its connection ends.
+        """
+        self.relay_transport: asyncio.Transport = transport
+        super().connection_made(transport)
+
+    def connection_lost(self, error: Exception | None):
+        """
+        End the streams of the connection and close its socket.
+        """
+        super().connection_lost(error)
+        # Workaround: on Windows asyncio shuts the socket down after this call. When the other side
+        # has reset it, that raises 'ConnectionResetError: [WinError 10054]': the socket stays open,
+        # and 'wait_closed' of the server waits for it for ever.
+        if sys.platform == 'win32':
+            connection: socket.socket = self.relay_transport._sock
+            with contextlib.suppress(OSError):
+                connection.shutdown(socket.SHUT_RDWR)
+            connection.close()
+
+
 class TunnelQueue:
     """
     Queue of new tunnels for a home connection that answers only a few of them at once.
@@ -311,12 +338,33 @@ class SocksRelay:
                 f'Upstream SOCKS5 proxy answered {reply} for {host}:{port}',
             )
 
+    @staticmethod
+    async def _open_connection(
+        host: str | None = None,
+        port: int | None = None,
+        connection: socket.socket | None = None,
+    ) -> StreamPair:
+        """
+        Open the streams of a connection to an address or of an open socket.
+        """
+        loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
+        reader: asyncio.StreamReader = asyncio.StreamReader()
+        protocol: RelayProtocol = RelayProtocol(reader)
+        transport, _ = await loop.create_connection(
+            lambda: protocol,
+            host=host,
+            port=port,
+            sock=connection,
+        )
+
+        return reader, asyncio.StreamWriter(transport, protocol, reader, loop)
+
     async def _connect_proxy(self) -> StreamPair:
         """
         Connect to the upstream proxy by the first address of its name that answers.
         """
         if self._generate_address(self.upstream.host)[0] != SOCKS_ADDRESS_DOMAIN:
-            return await asyncio.open_connection(
+            return await self._open_connection(
                 host=self.upstream.host,
                 port=self.upstream.port,
             )
@@ -333,7 +381,7 @@ class SocksRelay:
             happy_eyeballs_delay=0.25,
         )
 
-        return await asyncio.open_connection(sock=connection)
+        return await self._open_connection(connection=connection)
 
     @staticmethod
     def _keep_alive(connection: socket.socket):
@@ -517,6 +565,11 @@ class SocksRelay:
         """
         Open a tunnel through the upstream proxy of any scheme.
         """
+        # Windows calls a closed port closed only after 2 s. The browser of a copy ends before that,
+        # and asyncio prints 'ConnectionResetError: [WinError 10054]' for each tunnel.
+        if self.upstream == CHECK_PROXY:
+            raise RelayError('A copy of a profile has no network')
+
         target_host: str = host
         if self.resolver:
             target_host = await self.resolver.resolve(host)
@@ -883,6 +936,12 @@ class SocksRelay:
             self.tunnels.discard(tunnel)
             client_writer.close()
 
+    def _accept_client(self) -> RelayProtocol:
+        """
+        Create the relay side of a connection that the browser opens.
+        """
+        return RelayProtocol(asyncio.StreamReader(), self._serve_client)
+
     def close_tunnels(self):
         """
         Close the open tunnels, the browser can open new ones.
@@ -911,7 +970,11 @@ class SocksRelay:
         Start listening and return the address for the browser.
         """
         self._raise_file_limit()
-        self.server = await asyncio.start_server(self._serve_client, '127.0.0.1', 0)
+        self.server = await asyncio.get_running_loop().create_server(
+            self._accept_client,
+            host='127.0.0.1',
+            port=0,
+        )
 
         return self.server_url
 

@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AntidetectBrowserSolution local API",
-    "description": "Profiles of AntidetectBrowserSolution over HTTP and their browsers over CDP.\n\nThe API listens on the GUI port, by default http://127.0.0.1:8188. Without a token it serves only requests addressed to localhost and refuses web pages of other sites. With `--token` or `ANTIDETECT_TOKEN` every request needs the token.\n\n**The browser of a profile is a websocket**, which OpenAPI does not describe:\n\n- `ws://127.0.0.1:8188/cdp/{reference}?start=true&headless=true&stop=true` starts the profile, connects to it and closes it when the client leaves. `start`, `headless` (`true`, `false` or `virtual`), `stop` and `raw` are `false` by default, without `start` the profile has to run already. `headless=true` is for profiles on ABS, on Linux for Google Chrome and Chromium too: on macOS and Windows sites can notice that those have no window.\n- `ws://127.0.0.1:8188/cdp?os=windows&headless=true` makes a throwaway profile, which vanishes with its data when the client leaves. It takes the fields of a profile as parameters, except `window` and `fingerprint_config`.\n\nGive both to `connect_over_cdp` of Playwright with `timeout=120_000`: the check of a slow proxy takes up to 45 seconds. The relay hides Playwright and Puppeteer from pages, `raw=true` turns that off. A refused handshake answers with the status and the body of an error of this API.\n\n**AI automation** does a task in plain words: `POST /api/runs` starts it, `GET /api/runs/{run_id}/wait` answers when it has ended or asks something.\n\nAn error answer is `{\"detail\": \"<text for a person>\", \"code\": \"<stable name>\"}`. A 422 answer has a list of wrong fields in `detail`. An unknown field or parameter is a 422 too. No GET changes anything.",
+    "description": "Profiles of AntidetectBrowserSolution over HTTP and their browsers over CDP.\n\nThe API listens on the GUI port, by default http://127.0.0.1:8188. Without a token it serves only requests addressed to localhost and refuses web pages of other sites. With `--token` or `ANTIDETECT_TOKEN` every request needs the token.\n\n**The browser of a profile is a websocket**, which OpenAPI does not describe:\n\n- `ws://127.0.0.1:8188/cdp/{reference}?start=true&headless=true&stop=true` starts the profile, connects to it and closes it when the client leaves. `start`, `headless` (`true`, `false` or `virtual`), `stop` and `raw` are `false` by default, without `start` the profile has to run already. `headless=true` is for profiles on ABS, on Linux for Google Chrome and Chromium too: on macOS and Windows sites can notice that those have no window.\n- `ws://127.0.0.1:8188/cdp?os=windows&headless=true` makes a throwaway profile, which vanishes with its data when the client leaves. It takes the fields of a profile as parameters, except `window` and `fingerprint_config`.\n\nGive both to `connect_over_cdp` of Playwright with `timeout=120_000`: the check of a slow proxy takes up to 45 seconds. The relay hides Playwright and Puppeteer from pages, `raw=true` turns that off. A refused handshake answers with the status and the body of an error of this API.\n\n**AI automation** does a task in plain words: `POST /api/runs` starts it, `GET /api/runs/{run_id}/wait` answers when it has ended or asks something.\n\n**A warm-up** searches, reads sites and watches videos in a profile, no AI is needed: `POST /api/profiles/{reference}/warm-up`.\n\nAn error answer is `{\"detail\": \"<text for a person>\", \"code\": \"<stable name>\"}`. A 422 answer has a list of wrong fields in `detail`. An unknown field or parameter is a 422 too. No GET changes anything.",
     "contact": {
       "name": "GitHub issues",
       "url": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/issues"
     },
-    "version": "5.3.0"
+    "version": "5.4.0"
   },
   "servers": [
     {
@@ -1262,7 +1262,7 @@
           "profiles"
         ],
         "summary": "Stop a profile",
-        "description": "Close the browser of a profile and cancel a start that still runs. Its cookies and tabs are saved. A profile without a browser is no error.",
+        "description": "Close the browser of a profile, cancel a start that still runs and end its warm-up, also one that waits for its turn. Its cookies and tabs are saved. A profile without a browser is no error.",
         "operationId": "stopProfile",
         "parameters": [
           {
@@ -2799,6 +2799,219 @@
         }
       }
     },
+    "/api/profiles/{reference}/browsing-history": {
+      "put": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Import browsing history into a profile",
+        "description": "Add the pages of another browser to a closed profile, also to one that has never run. The body is the file itself: `History` of Chrome, Edge, Brave or Opera, `places.sqlite` of Firefox, or the export of Google Takeout or Safari. The same visits are not added twice, and those older than 90 days are left out, the browser keeps nothing older. Sites cannot read the history, only the address bar and the history page use it. Logins move with the cookies.",
+        "operationId": "importBrowsingHistory",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many visits the profile has got.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedVisits"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_history`: The file has no browsing history in a known format.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "bad_history": {
+                    "summary": "The file has no browsing history in a known format.",
+                    "value": {
+                      "detail": "There is no browsing history in this file. Choose the file History of Chrome, Edge, Brave or Opera, places.sqlite of Firefox, or the export of Google Takeout or Safari.",
+                      "code": "bad_history"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`profile_not_found`: No profile has this id or name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_not_found": {
+                    "summary": "No profile has this id or name.",
+                    "value": {
+                      "detail": "No profile shop-9: GET /api/profiles lists all, PUT /api/profiles/<name> makes one",
+                      "code": "profile_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_open`: The browser of the profile is open, and this needs it closed.\n\n`open_elsewhere`: The browser of the profile runs in another program.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_open": {
+                    "summary": "The browser of the profile is open, and this needs it closed.",
+                    "value": {
+                      "detail": "shop-1 is open, and an open browser keeps its history file to itself: close it first",
+                      "code": "profile_open"
+                    }
+                  },
+                  "open_elsewhere": {
+                    "summary": "The browser of the profile runs in another program.",
+                    "value": {
+                      "detail": "shop-1 runs in another program: close it there first",
+                      "code": "open_elsewhere"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`browser_missing`: The browser of the profile is not installed.\n\n`launch_failed`: The browser did not start or does not answer.\n\n`disk_error`: The app could not write or delete its files.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "browser_missing": {
+                    "summary": "The browser of the profile is not installed.",
+                    "value": {
+                      "detail": "ABS is not downloaded: get it in Settings or run antidetect abs install",
+                      "code": "browser_missing"
+                    }
+                  },
+                  "launch_failed": {
+                    "summary": "The browser did not start or does not answer.",
+                    "value": {
+                      "detail": "The browser of shop-1 does not answer: stop the profile and start it again",
+                      "code": "launch_failed"
+                    }
+                  },
+                  "disk_error": {
+                    "summary": "The app could not write or delete its files.",
+                    "value": {
+                      "detail": "[Errno 28] No space left on device",
+                      "code": "disk_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "The history file as it is.",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/profiles/{reference}/sticky": {
       "get": {
         "tags": [
@@ -3268,6 +3481,620 @@
                     "value": {
                       "detail": "Every port of 203.0.113.10 has another profile. Add ports in the settings of the proxy.",
                       "code": "proxy_ports_taken"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/profiles/{reference}/warm-up": {
+      "post": {
+        "tags": [
+          "warm-up"
+        ],
+        "summary": "Warm a profile up",
+        "description": "The browser of a closed profile searches, reads sites and watches videos in the language of its exit, without sound, then closes. Its cookies and history stay in the profile. The answer comes at once, wait for the end with GET /api/profiles/{reference}/warm-up/wait.\n\nEvery field of the body has a default, the body can be left out. A start of the profile, by a person or by a script, ends its warm-up first. When the exit turns out to be in another country than before, no page opens: the warm-up is `failed` and its `reason` says so.",
+        "operationId": "startWarmUp",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarmUpRequest",
+                "default": {
+                  "minutes": 10,
+                  "videos": true,
+                  "searches": [],
+                  "sites": [],
+                  "headless": false,
+                  "parallel": 3,
+                  "allow_new_exit": false
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The warm-up, it waits for its turn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarmUpRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`profile_not_found`: No profile has this id or name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_not_found": {
+                    "summary": "No profile has this id or name.",
+                    "value": {
+                      "detail": "No profile shop-9: GET /api/profiles lists all, PUT /api/profiles/<name> makes one",
+                      "code": "profile_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_open`: The browser of the profile is open, and this needs it closed.\n\n`profile_busy`: The profile warms up already, takes a file, or has a task of AI automation. The text says which.\n\n`new_exit`: Sites know the profile by the exit of a proxy that it does not have any more. allow_new_exit=true goes on without it.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_open": {
+                    "summary": "The browser of the profile is open, and this needs it closed.",
+                    "value": {
+                      "detail": "shop-1 is open, and an open browser keeps its history file to itself: close it first",
+                      "code": "profile_open"
+                    }
+                  },
+                  "profile_busy": {
+                    "summary": "The profile warms up already, takes a file, or has a task of AI automation. The text says which.",
+                    "value": {
+                      "detail": "shop-1 has a task of AI automation: warm it up after the task",
+                      "code": "profile_busy"
+                    }
+                  },
+                  "new_exit": {
+                    "summary": "Sites know the profile by the exit of a proxy that it does not have any more. allow_new_exit=true goes on without it.",
+                    "value": {
+                      "detail": "shop-1 has no proxy now, and sites know it from DE Berlin: give it a proxy or allow a new exit",
+                      "code": "new_exit"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`browser_missing`: The browser of the profile is not installed.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "browser_missing": {
+                    "summary": "The browser of the profile is not installed.",
+                    "value": {
+                      "detail": "ABS is not downloaded: get it in Settings or run antidetect abs install",
+                      "code": "browser_missing"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "warm-up"
+        ],
+        "summary": "Show a warm-up",
+        "description": "The last warm-up of a profile since the app started, also one that still works.",
+        "operationId": "getWarmUp",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The warm-up with what the profile has done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarmUpRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`profile_not_found`: No profile has this id or name.\n\n`warm_up_not_found`: The profile has had no warm-up since the app started.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_not_found": {
+                    "summary": "No profile has this id or name.",
+                    "value": {
+                      "detail": "No profile shop-9: GET /api/profiles lists all, PUT /api/profiles/<name> makes one",
+                      "code": "profile_not_found"
+                    }
+                  },
+                  "warm_up_not_found": {
+                    "summary": "The profile has had no warm-up since the app started.",
+                    "value": {
+                      "detail": "shop-1 has had no warm-up since the app started: POST /api/profiles/shop-1/warm-up starts one",
+                      "code": "warm_up_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/profiles/{reference}/warm-up/wait": {
+      "get": {
+        "tags": [
+          "warm-up"
+        ],
+        "summary": "Wait for the end of a warm-up",
+        "description": "Answer when the warm-up has ended and its browser is closed, without polling. Give the HTTP client a longer timeout than timeout_s.",
+        "operationId": "waitWarmUp",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          },
+          {
+            "name": "timeout_s",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 3600.0,
+              "minimum": 0.0,
+              "description": "How long to wait, at most an hour.",
+              "default": 60.0,
+              "title": "Timeout S"
+            },
+            "description": "How long to wait, at most an hour."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The warm-up that has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarmUpRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`profile_not_found`: No profile has this id or name.\n\n`warm_up_not_found`: The profile has had no warm-up since the app started.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_not_found": {
+                    "summary": "No profile has this id or name.",
+                    "value": {
+                      "detail": "No profile shop-9: GET /api/profiles lists all, PUT /api/profiles/<name> makes one",
+                      "code": "profile_not_found"
+                    }
+                  },
+                  "warm_up_not_found": {
+                    "summary": "The profile has had no warm-up since the app started.",
+                    "value": {
+                      "detail": "shop-1 has had no warm-up since the app started: POST /api/profiles/shop-1/warm-up starts one",
+                      "code": "warm_up_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "`wait_timeout`: The profile or the run did not get into the state in time. Ask again.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "wait_timeout": {
+                    "summary": "The profile or the run did not get into the state in time. Ask again.",
+                    "value": {
+                      "detail": "shop-1 is running after 60 seconds, not stopped or failed",
+                      "code": "wait_timeout"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/profiles/{reference}/warm-up/stop": {
+      "post": {
+        "tags": [
+          "warm-up"
+        ],
+        "summary": "Stop a warm-up",
+        "description": "Take a profile out of the queue, or close the browser of its warm-up. What it has got so far stays in the profile. An ended warm-up is no error.",
+        "operationId": "stopWarmUp",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Id or name of the profile.",
+              "examples": [
+                "shop-1"
+              ],
+              "title": "Reference"
+            },
+            "description": "Id or name of the profile."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The warm-up that has ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarmUpRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`token_required`: The app runs with a token and the request has no valid one.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "token_required": {
+                    "summary": "The app runs with a token and the request has no valid one.",
+                    "value": {
+                      "detail": "Token required: send the X-Token header or open this address with ?token=<token> once.",
+                      "code": "token_required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_local`: The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_local": {
+                    "summary": "The app runs without a token and the request is not addressed to this computer or comes from a page of another site.",
+                    "value": {
+                      "detail": "Without --token only http://127.0.0.1 and http://localhost are served.",
+                      "code": "not_local"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_request`: A field or a parameter is missing, unknown or has a wrong value.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid_request": {
+                    "summary": "A field or a parameter is missing, unknown or has a wrong value.",
+                    "value": {
+                      "detail": [
+                        {
+                          "loc": [
+                            "body",
+                            "timezone"
+                          ],
+                          "msg": "No time zone \"Europe/Pariss\". Write one like Europe/Berlin.",
+                          "type": "value_error"
+                        }
+                      ],
+                      "code": "invalid_request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`profile_not_found`: No profile has this id or name.\n\n`warm_up_not_found`: The profile has had no warm-up since the app started.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "profile_not_found": {
+                    "summary": "No profile has this id or name.",
+                    "value": {
+                      "detail": "No profile shop-9: GET /api/profiles lists all, PUT /api/profiles/<name> makes one",
+                      "code": "profile_not_found"
+                    }
+                  },
+                  "warm_up_not_found": {
+                    "summary": "The profile has had no warm-up since the app started.",
+                    "value": {
+                      "detail": "shop-1 has had no warm-up since the app started: POST /api/profiles/shop-1/warm-up starts one",
+                      "code": "warm_up_not_found"
                     }
                   }
                 },
@@ -7187,6 +8014,61 @@
           }
         ]
       },
+      "Deed": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DeedKind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "Words of the search, name of the site or title of the video.",
+            "examples": [
+              "how to cook salmon"
+            ]
+          },
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "default": "",
+            "examples": [
+              "google.com"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "problem": {
+            "type": "string",
+            "title": "Problem",
+            "description": "Why it did not work out. Empty: the page opened.",
+            "default": "",
+            "examples": [
+              "",
+              "asks for a captcha"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "Deed",
+        "description": "Search, site or video of a warm-up: 'how to cook salmon', 'chefkoch.de', 'How to tie a tie'."
+      },
+      "DeedKind": {
+        "type": "string",
+        "enum": [
+          "search",
+          "site",
+          "video"
+        ],
+        "title": "DeedKind",
+        "description": "Kind of a deed during a warm-up."
+      },
       "DeletedProfile": {
         "properties": {
           "deleted": {
@@ -7371,6 +8253,7 @@
           "bad_identity",
           "bad_template",
           "bad_cookies",
+          "bad_history",
           "bad_extension",
           "name_taken",
           "proxy_taken",
@@ -7381,14 +8264,18 @@
           "proxy_not_found",
           "task_not_found",
           "run_not_found",
+          "warm_up_not_found",
           "file_not_found",
           "path_not_found",
           "method_not_allowed",
           "profile_not_running",
           "profile_without_cdp",
           "needs_restart",
+          "profile_open",
+          "profile_busy",
           "open_elsewhere",
           "start_cancelled",
+          "new_exit",
           "cookies_unreadable",
           "task_not_ready",
           "run_not_asking",
@@ -7933,7 +8820,7 @@
         "properties": {
           "event": {
             "$ref": "#/components/schemas/HistoryEventKind",
-            "description": "started: the browser opened. exit_changed: the exit IP changed while it was open. cookies_imported: cookies came from a file. reset: cookies, logins and tabs were deleted."
+            "description": "started: the browser opened. exit_changed: the exit IP changed while it was open. cookies_imported: cookies came from a file. visits_imported: the browsing history of another browser came. warmed_up: a warm-up ended, by itself or before its time. reset: cookies, logins and tabs were deleted."
           },
           "at": {
             "type": "string",
@@ -8107,7 +8994,55 @@
               }
             ],
             "title": "Cookie Count",
-            "description": "Imported cookies."
+            "description": "Imported cookies, or the new ones after a warm-up."
+          },
+          "visit_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Count",
+            "description": "Imported visits of the browsing history."
+          },
+          "search_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Count",
+            "description": "Searches of a warm-up."
+          },
+          "site_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site Count",
+            "description": "Sites of a warm-up."
+          },
+          "video_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Count",
+            "description": "Videos of a warm-up."
           },
           "changes": {
             "items": {
@@ -8126,7 +9061,7 @@
           "at"
         ],
         "title": "HistoryEvent",
-        "description": "Start of a profile with what sites saw, a new exit IP of a running one, an import of cookies or\na reset."
+        "description": "Start of a profile with what sites saw, a new exit IP, an import, a warm-up or a reset."
       },
       "HistoryEventKind": {
         "type": "string",
@@ -8134,6 +9069,8 @@
           "started",
           "exit_changed",
           "cookies_imported",
+          "visits_imported",
+          "warmed_up",
           "reset"
         ],
         "title": "HistoryEventKind",
@@ -9640,6 +10577,51 @@
         "title": "SavedCookies",
         "description": "Result of an import of cookies."
       },
+      "SavedVisits": {
+        "properties": {
+          "saved": {
+            "type": "integer",
+            "title": "Saved",
+            "description": "How many visits the history of the profile has got.",
+            "examples": [
+              4120
+            ]
+          },
+          "known": {
+            "type": "integer",
+            "title": "Known",
+            "description": "Visits that it had already.",
+            "default": 0,
+            "examples": [
+              0
+            ]
+          },
+          "old": {
+            "type": "integer",
+            "title": "Old",
+            "description": "Visits older than 90 days, left out: the browser keeps nothing older.",
+            "default": 0,
+            "examples": [
+              958
+            ]
+          },
+          "wrong": {
+            "type": "integer",
+            "title": "Wrong",
+            "description": "Entries without a web address or a right time, left out.",
+            "default": 0,
+            "examples": [
+              3
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "saved"
+        ],
+        "title": "SavedVisits",
+        "description": "Result of an import of browsing history."
+      },
       "SeenDevice": {
         "properties": {
           "gpu_renderer": {
@@ -10934,6 +11916,280 @@
         "title": "UpdateProxyRequest",
         "description": "Body of PATCH /api/proxies/{proxy_id}, a missing field stays as it is."
       },
+      "WarmUpPlan": {
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Minutes",
+            "description": "How long the browser searches, reads and watches. 10 minutes load about 250 MB, 130 MB without videos.",
+            "default": 10
+          },
+          "videos": {
+            "type": "boolean",
+            "title": "Videos",
+            "description": "False: only searches and sites, no YouTube.",
+            "default": true
+          },
+          "searches": {
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Searches",
+            "description": "Your own searches, each takes about a minute. The profile adds them to its own.",
+            "default": [],
+            "examples": [
+              [
+                "camping with a dog"
+              ]
+            ]
+          },
+          "sites": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Sites",
+            "description": "Your own sites, each takes about a minute. The profile adds them to its own.",
+            "default": [],
+            "examples": [
+              [
+                "shop.example"
+              ]
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "WarmUpPlan",
+        "description": "Wishes of a person for a warm-up, everything that is empty comes from the profile itself."
+      },
+      "WarmUpRequest": {
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Minutes",
+            "description": "How long the browser searches, reads and watches. 10 minutes load about 250 MB, 130 MB without videos.",
+            "default": 10
+          },
+          "videos": {
+            "type": "boolean",
+            "title": "Videos",
+            "description": "False: only searches and sites, no YouTube.",
+            "default": true
+          },
+          "searches": {
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Searches",
+            "description": "Your own searches, each takes about a minute. The profile adds them to its own.",
+            "default": [],
+            "examples": [
+              [
+                "camping with a dog"
+              ]
+            ]
+          },
+          "sites": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Sites",
+            "description": "Your own sites, each takes about a minute. The profile adds them to its own.",
+            "default": [],
+            "examples": [
+              [
+                "shop.example"
+              ]
+            ]
+          },
+          "headless": {
+            "type": "boolean",
+            "title": "Headless",
+            "description": "True: without a window. Sites can notice that of Google Chrome and Chromium on macOS and Windows, not of ABS.",
+            "default": false
+          },
+          "parallel": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Parallel",
+            "description": "How many profiles warm up at once, the others wait.",
+            "default": 3
+          },
+          "allow_new_exit": {
+            "type": "boolean",
+            "title": "Allow New Exit",
+            "description": "True: go on when the exit is in another country than before, or when the profile has no proxy any more. False: refuse, no site sees the profile there.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "WarmUpRequest",
+        "description": "Start of a warm-up, a missing field has its default."
+      },
+      "WarmUpRun": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id",
+            "examples": [
+              "5b0d2c44"
+            ]
+          },
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id",
+            "examples": [
+              "3f9a1c2e"
+            ]
+          },
+          "profile_name": {
+            "type": "string",
+            "title": "Profile Name",
+            "examples": [
+              "Shop DE"
+            ]
+          },
+          "plan": {
+            "$ref": "#/components/schemas/WarmUpPlan"
+          },
+          "headless": {
+            "type": "boolean",
+            "title": "Headless",
+            "description": "The browser has no window.",
+            "default": false
+          },
+          "status": {
+            "$ref": "#/components/schemas/WarmUpStatus",
+            "description": "waiting: other warm-ups work, or the browser opens. working: the browser searches, reads and watches. done, stopped and failed: its browser is closed.",
+            "default": "waiting"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At",
+            "description": "When the browser was open. Null: not yet."
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "deeds": {
+            "items": {
+              "$ref": "#/components/schemas/Deed"
+            },
+            "type": "array",
+            "title": "Deeds",
+            "description": "What the profile has done, and what did not open.",
+            "default": []
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "Why it has ended before its time.",
+            "default": "",
+            "examples": [
+              "",
+              "Its browser was closed"
+            ]
+          },
+          "new_cookie_count": {
+            "type": "integer",
+            "title": "New Cookie Count",
+            "description": "How many more cookies the profile has than before.",
+            "default": 0
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "What sites could notice about the browser.",
+            "default": []
+          },
+          "search_count": {
+            "type": "integer",
+            "title": "Search Count",
+            "description": "Searches that have worked out.",
+            "readOnly": true
+          },
+          "site_count": {
+            "type": "integer",
+            "title": "Site Count",
+            "description": "Sites that have opened.",
+            "readOnly": true
+          },
+          "video_count": {
+            "type": "integer",
+            "title": "Video Count",
+            "description": "Videos that have played.",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile_id",
+          "profile_name",
+          "plan",
+          "search_count",
+          "site_count",
+          "video_count"
+        ],
+        "title": "WarmUpRun",
+        "description": "Warm-up of one profile."
+      },
+      "WarmUpStatus": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "working",
+          "done",
+          "stopped",
+          "failed"
+        ],
+        "title": "WarmUpStatus",
+        "description": "State of a warm-up."
+      },
       "WebRtcPolicy": {
         "type": "string",
         "enum": [
@@ -11007,6 +12263,10 @@
     {
       "name": "ai",
       "description": "Give a task in plain words to an AI and read what it has found."
+    },
+    {
+      "name": "warm-up",
+      "description": "Let a profile search, read sites and watch videos by itself."
     },
     {
       "name": "app",

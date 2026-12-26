@@ -312,8 +312,10 @@ class RunView:
         self.shown_text: str = ''
         self.shown_talk_count: int = 0
         self.shown_steps: list[tuple[str, ui.element]] = []
+        self.shown_tiles: list[tuple[ui.image, ui.label]] = []
         self.revealed_names: set[str] = set()
         self.lines_box: ui.element | None = None
+        self.picture_grid: ui.element | None = None
         self.verdict_box: ui.element | None = None
         self.page_box: ui.element | None = None
         self.page_image: ui.image | None = None
@@ -547,24 +549,35 @@ class RunView:
                         self._add_ending()
                 self.shown_steps.append((text, box))
 
+    def _add_tile(self, name: str):
+        """
+        Add the place of a screenshot, a click opens it in full size.
+        """
+        tile: ui.element = ui.element('button').classes('picture-tile')
+        tile.on('click', partial(self._open_picture, name))
+        with tile:
+            image: ui.image = ui.image().props('loading=lazy ratio=1.6 fit=contain')
+            words_label: ui.label = ui.label().classes('hint picture-words')
+        self.shown_tiles.append((image, words_label))
+
     def _show_pictures(self):
         """
-        Show the screenshots side by side.
+        Show the screenshots side by side, those that are there stay in their places.
         """
         text_by_picture: dict[str, str] = self._list_pictures()
         if not text_by_picture:
             ui.label('No screenshots yet.').classes('muted')
             return
 
-        with ui.element('div').classes('picture-grid'):
-            for index, (name, text) in enumerate(text_by_picture.items()):
-                tile: ui.element = ui.element('button').classes('picture-tile')
-                tile.on('click', partial(self._open_picture, name))
-                url: str = RunPictures.generate_url(run=self.run, name=name)
-                with tile:
-                    image: ui.image = ui.image(url)
-                    image.props('loading=lazy ratio=1.6 fit=contain')
-                    ui.label(f'{index + 1}. {text}').classes('hint picture-words')
+        if not self.shown_tiles:
+            self.picture_grid = ui.element('div').classes('picture-grid')
+        with self.picture_grid:
+            for name in list(text_by_picture)[len(self.shown_tiles):]:
+                self._add_tile(name)
+        for index, (name, text) in enumerate(text_by_picture.items()):
+            image, words_label = self.shown_tiles[index]
+            image.set_source(RunPictures.generate_url(run=self.run, name=name))
+            words_label.set_text(f'{index + 1}. {text}')
 
     def _put_lines_back(self):
         """
@@ -724,6 +737,8 @@ class RunView:
         self.shown_text = shown_text
         if self.view != 'steps' or not is_same_run:
             self.shown_steps = []
+        if self.view != 'pictures' or not is_same_run:
+            self.shown_tiles = []
         self._show_verdict()
         self._show_page()
         if self.view == 'talk':
@@ -731,7 +746,7 @@ class RunView:
             return
 
         self.shown_talk_count = 0
-        if not self.shown_steps:
+        if not self.shown_steps and not self.shown_tiles:
             self.lines_box.clear()
         with self.lines_box:
             if self.view == 'steps':
@@ -762,6 +777,7 @@ class RunView:
         self.shown_text = ''
         self.shown_talk_count = 0
         self.shown_steps = []
+        self.shown_tiles = []
         with ui.element('div').classes('run-tabs'):
             Segments(
                 titles=RUN_VIEW_TITLES,

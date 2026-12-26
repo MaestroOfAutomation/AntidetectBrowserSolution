@@ -26,6 +26,7 @@ from antidetect.ai.structures import (
 )
 from antidetect.gui.api import LocalApi
 from antidetect.structures import utc_now
+from antidetect.warm_up.service import WarmUpService
 from tests.conftest import serve, wait_until
 from tests.test_ai_pauses import NO_MONEY, Stand, StubAgent, Trouble, stand  # noqa: F401
 
@@ -58,7 +59,8 @@ async def ai(stand: Stand, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AiT
     for source in stand.service.manager.store.settings.ai_sources:
         source.model = f'{source.name.lower()}-1'
     app = FastAPI()
-    LocalApi(manager=stand.service.manager, ai=stand.service).register(app=app, token=None)
+    warm_up = WarmUpService(stand.service.manager)
+    LocalApi(manager=stand.service.manager, ai=stand.service, warm_up=warm_up).register(app=app, token=None)
     async with serve(app) as port, AiTasks(f'http://127.0.0.1:{port}') as tasks:
         yield tasks
 
@@ -364,7 +366,8 @@ async def test_port_of_other_program(answer: Response, status: int):
 async def test_app_with_token(stand: Stand, monkeypatch: pytest.MonkeyPatch):  # noqa: F811
     """Токен берётся из ANTIDETECT_TOKEN или из параметра, без него приложение отказывает."""
     app = FastAPI()
-    LocalApi(manager=stand.service.manager, ai=stand.service).register(app=app, token='secret')
+    warm_up = WarmUpService(stand.service.manager)
+    LocalApi(manager=stand.service.manager, ai=stand.service, warm_up=warm_up).register(app=app, token='secret')
     async with serve(app) as port:
         address = f'http://127.0.0.1:{port}'
         async with AiTasks(address) as tasks:

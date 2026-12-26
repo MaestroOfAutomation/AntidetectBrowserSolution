@@ -50,6 +50,7 @@ from antidetect.gui.structures import (
     FormValues,
     ProfileForm,
 )
+from antidetect.gui.warm_up_hint import WarmUpHint
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
@@ -92,6 +93,10 @@ class ProfileEditor:
             state.manager,
         )
         self.actions: FingerprintActions = FingerprintActions(state)
+        self.warm_up_hint: WarmUpHint = WarmUpHint(
+            state=state,
+            starter=starter,
+        )
         self.check_dialog: CheckDialog = CheckDialog(
             state=state,
             open_editor=lambda _, names: self._open_problems(names),
@@ -99,6 +104,13 @@ class ProfileEditor:
         self.dialog: ui.dialog | None = None
         self.typed_pickers: list[TypedPicker] = []
         self._open_form(Profile(name=''))
+
+    @property
+    def opened_id(self) -> str:
+        """
+        Return the id of the profile in the open panel, empty without one.
+        """
+        return self.profile.profile_id if self.dialog and self.dialog.value else ''
 
     def _write(self, changes: dict[str, object]) -> dict[str, object]:
         """
@@ -213,6 +225,7 @@ class ProfileEditor:
         self.old_login: tuple[str, int | None] = ('', None)
         self.opened_form: tuple[object, ...] = dataclasses.astuple(self.form)
         self.shown_key: tuple[object, ...] | None = None
+        self.shown_summary: FingerprintSummary | None = None
         self.seed_by_place: dict[tuple[object, ...], int] = {}
         self.drawn_seed: int | None = profile.seed if self.is_draft else None
         if self.is_draft:
@@ -425,6 +438,9 @@ class ProfileEditor:
             return
 
         self.shown_key = shown_key
+        if self.is_draft:
+            draft: Profile = self._generate_form_profile()
+            self.state.draft_by_profile[draft.profile_id] = draft
         is_abs: bool = self.form.browser is BrowserKind.ABS
         is_other: bool = DeviceFields.is_other_platform(
             self.form.fingerprint_platform,
@@ -449,6 +465,10 @@ class ProfileEditor:
         summary: FingerprintSummary = self.summarizer.summarize(
             self._generate_form_profile(),
         )
+        if summary == self.shown_summary:
+            return
+
+        self.shown_summary = summary
         self.summary_box.clear()
         with self.summary_box:
             with ui.element('div').classes('facts'):
@@ -464,6 +484,7 @@ class ProfileEditor:
         """
         self.timer.deactivate()
         self.state.forget_form(self.autosave)
+        self.state.draft_by_profile.pop(self.profile.profile_id, None)
         self.dialog.close()
 
     def _refresh(self):
@@ -588,6 +609,8 @@ class ProfileEditor:
         self.on_created(profile.profile_id)
         if is_started:
             await self.starter.start(profile.profile_id)
+        else:
+            self.warm_up_hint.show([profile.profile_id])
 
     async def _start(self):
         """
@@ -965,7 +988,9 @@ class ProfileEditor:
             name=self.store.generate_name('Profile'),
             browser=self.state.determine_default_browser(),
         )
-        if profile_id:
+        if profile_id in self.state.draft_by_profile:
+            profile = self.state.draft_by_profile[profile_id]
+        elif profile_id:
             profile = self.store.get_profile(profile_id)
         else:
             profile = self.store.complete_fingerprint(profile)
@@ -996,3 +1021,13 @@ class ProfileEditor:
             self._open_problems(opened_fields)
         self._refresh()
         self.dialog.open()
+
+    def open_again(self, profile_id: str):
+        """
+        Show the panel that was open before the page loaded again, a deleted profile has none.
+        """
+        if (
+            profile_id in self.state.draft_by_profile
+            or profile_id in self.store.profile_by_id
+        ):
+            self.show(profile_id)

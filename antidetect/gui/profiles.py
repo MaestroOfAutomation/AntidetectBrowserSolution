@@ -50,8 +50,13 @@ from antidetect.gui.sticky_field import (
     SessionStateLine,
     StickyActions,
 )
-from antidetect.gui.structures import ProfileForm
+from antidetect.gui.structures import PagePlace, ProfileForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.visits import VisitsDialog
+from antidetect.gui.warm_up_bar import WarmUpBar
+from antidetect.gui.warm_up_dialog import WarmUpDialog
+from antidetect.gui.warm_up_hint import WarmUpHint
+from antidetect.gui.warm_up_journal import WarmUpJournal
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
@@ -66,6 +71,7 @@ from antidetect.structures import (
     Profile,
     StickyStatus,
 )
+from antidetect.warm_up.structures import WarmUpRun
 
 
 class FirstRun:
@@ -222,6 +228,14 @@ class ProfilesPage(TablePage):
             open_editor=self.editor.show,
         )
         self.history_dialog: HistoryDialog = HistoryDialog(state)
+        self.warm_up_hint: WarmUpHint = WarmUpHint(
+            state=state,
+            starter=self.starter,
+        )
+        self.warm_up_bar: WarmUpBar = WarmUpBar(
+            state=state,
+            show_problems=self._show_problems,
+        )
         self.first_run: FirstRun = FirstRun(
             state=state,
             starter=self.starter,
@@ -423,12 +437,16 @@ class ProfilesPage(TablePage):
 
     def _refresh_runs(self):
         """
-        Redraw the rows when the AI begins or ends its work in a profile, asks or waits.
+        Redraw the rows when the work of the AI or a warm-up moves on in a profile.
         """
         run_texts: dict[str, str] = {
             run.run_id: self.rows.generate_run_text(run)
             for run in self.state.ai.list_working_runs()
         }
+        for warm_up in self.state.warm_up.list_busy_runs():
+            run_texts[warm_up.run_id] = (
+                self.rows.warm_up_words.generate_text(warm_up)
+            )
         if run_texts != self.seen_run_texts:
             self.seen_run_texts = run_texts
             self.refresh()
@@ -455,6 +473,36 @@ class ProfilesPage(TablePage):
         """
         self.tag_select.set_value([])
         super().clear_filters()
+
+    def _show_problems(self):
+        """
+        Show only the profiles with a problem, a failed warm-up is one.
+        """
+        self.clear_filters()
+        self.shown_filter = 'problems'
+        self.filters.press('problems')
+        self.refresh()
+
+    def read_place(self) -> PagePlace:
+        """
+        Return which profiles the page shows and the one in the open panel.
+        """
+        return super().read_place() | PagePlace(
+            tags='\n'.join(self.tag_filter),
+            profile_id=self.editor.opened_id,
+        )
+
+    def open_place(self, place: PagePlace):
+        """
+        Show the profiles of a place and the panel that was open there.
+        """
+        self.tag_select.set_value([
+            tag
+            for tag in place.get('tags', '').split('\n')
+            if tag in self.tag_select.options
+        ])
+        super().open_place(place)
+        self.editor.open_again(place.get('profile_id', ''))
 
     def _show_created(self, profile_id: str):
         """
@@ -494,6 +542,7 @@ class ProfilesPage(TablePage):
             profile_ids=[clone.profile_id],
             client=ui.context.client,
         )
+        self.warm_up_hint.show([clone.profile_id])
 
     async def _delete_profile(self, profile_id: str) -> str:
         """
@@ -578,6 +627,35 @@ class ProfilesPage(TablePage):
         """
         ProxyDialog(
             state=self.state,
+            profiles=[
+                self.store.get_profile(profile_id)
+                for profile_id in profile_ids
+            ],
+        ).show()
+
+    def _show_warm_up(self, profile_id: str):
+        """
+        Show what a profile has done in its last warm-up.
+        """
+        run: WarmUpRun | None = self.state.find_warm_up(profile_id)
+        if run:
+            WarmUpJournal(
+                state=self.state,
+                starter=self.starter,
+                run=run,
+            ).show()
+
+    def _open_warm_up(self, profile_ids: list[str]):
+        """
+        Ask for the wishes for a warm-up, or show the one that goes on.
+        """
+        if len(profile_ids) == 1 and self.state.warm_up.is_busy(profile_ids[0]):
+            self._show_warm_up(profile_ids[0])
+            return
+
+        WarmUpDialog(
+            state=self.state,
+            starter=self.starter,
             profiles=[
                 self.store.get_profile(profile_id)
                 for profile_id in profile_ids
@@ -704,6 +782,16 @@ class ProfilesPage(TablePage):
                 starter=self.starter,
                 profile=self.store.get_profile(profile_id),
             ).show()
+        elif event_name == 'visits':
+            VisitsDialog(
+                state=self.state,
+                starter=self.starter,
+                profile=self.store.get_profile(profile_id),
+            ).show()
+        elif event_name == 'warm_up':
+            self._open_warm_up([profile_id])
+        elif event_name == 'warm_up_journal':
+            self._show_warm_up(profile_id)
         elif event_name == 'renew_ip':
             await self._renew_ip(self.store.get_profile(profile_id))
         elif event_name == 'fingerprint':
@@ -784,6 +872,10 @@ class ProfilesPage(TablePage):
                 on_click=lambda: self._start_headless(self.list_selected_ids()),
             )
             ui.menu_item(
+                'Warm up…',
+                on_click=lambda: self._open_warm_up(self.list_selected_ids()),
+            )
+            ui.menu_item(
                 'New fingerprint…',
                 on_click=lambda: self.fingerprint.show_renew(
                     self.list_selected_ids(),
@@ -830,6 +922,7 @@ class ProfilesPage(TablePage):
         self._add_header()
         self._add_bulk_bar()
         self._add_alike_bar()
+        self.warm_up_bar.render()
         with ui.element('div').classes('page-body') as self.first_run_box:
             self.first_run.render()
         self.add_table(
@@ -857,6 +950,9 @@ class ProfilesPage(TablePage):
             'proxy',
             'connect',
             'cookies',
+            'visits',
+            'warm_up',
+            'warm_up_journal',
             'renew_ip',
             'fingerprint',
             'reset',

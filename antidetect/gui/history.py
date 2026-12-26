@@ -19,6 +19,8 @@ from antidetect.gui.widgets import Buttons
 from antidetect.history import ProfileHistory
 from antidetect.store import Store
 from antidetect.structures import HistoryEvent, HistoryEventKind, Profile
+from antidetect.visit_files import VisitFileParser
+from antidetect.warm_up.structures import DeedCounts
 
 
 class HistoryDialog:
@@ -119,6 +121,19 @@ class HistoryDialog:
             'extensions': extensions,
         }
 
+    @staticmethod
+    def _describe_warm_up(event: HistoryEvent) -> str:
+        """
+        Describe a warm-up: '4 searches, 1 site, 143 new cookies'.
+        """
+        counts: DeedCounts = DeedCounts(
+            searches=event.search_count,
+            sites=event.site_count,
+            videos=event.video_count,
+        )
+
+        return counts.describe(event.cookie_count)
+
     def _generate_row(self, event: HistoryEvent, is_open: bool) -> dict:
         """
         Generate the row of an event.
@@ -134,6 +149,15 @@ class HistoryDialog:
         if event.event is HistoryEventKind.COOKIES_IMPORTED:
             noun: str = 'cookie' if event.cookie_count == 1 else 'cookies'
             row['text'] = f'{event.cookie_count} {noun} imported'
+            return row
+
+        if event.event is HistoryEventKind.VISITS_IMPORTED:
+            count: str = VisitFileParser.describe_count(event.visit_count)
+            row['text'] = f'{count} of another browser imported'
+            return row
+
+        if event.event is HistoryEventKind.WARMED_UP:
+            row['text'] = f'Warmed up: {self._describe_warm_up(event)}'
             return row
 
         row |= self._generate_exit_cells(event)

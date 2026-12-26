@@ -27,6 +27,7 @@ from antidetect.constants import (
     INSTALL_KIND_BY_MARKER_FILE,
     MOVE_TO_ARM_SCRIPT,
     PACKAGE_NAME,
+    PAGE_ENV,
     PYPI_INDEX_TYPE,
     PYPI_INDEX_URL,
     RENAMED_APP_TITLE,
@@ -252,11 +253,12 @@ class Installation:
         version: str,
         log_path: Path,
         profile_ids: list[str],
+        page_address: str,
     ):
         """
         Start the updater that waits for the app to quit, updates it and starts it again.
         """
-        env: dict[str, str] = {UPDATED_TO_ENV: version}
+        env: dict[str, str] = {UPDATED_TO_ENV: version, PAGE_ENV: page_address}
         if profile_ids:
             env[REOPEN_ENV] = ','.join(profile_ids)
         plan: UpdatePlan = UpdatePlan(

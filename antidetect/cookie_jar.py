@@ -21,7 +21,6 @@ from antidetect.browser import ChromeProcess
 from antidetect.constants import (
     BOUND_LOGIN_FILES,
     BROWSER_SHORT_TITLE_BY_KIND,
-    CHECK_PROXY,
     CHROME_EPOCH_OFFSET_US,
     COOKIE_ACCESS_QUERY,
     COOKIE_COUNT_QUERY,
@@ -31,6 +30,7 @@ from antidetect.constants import (
     COOKIES_COPY_DIR,
     COOKIES_REFUSED_ERROR,
     DAMAGED_COOKIES_TEXT,
+    GOOGLE_LOGIN_QUERY,
     LOST_COOKIE_REASON,
     NETWORK_FOLDER_MARK,
     OPEN_ELSEWHERE_TEXT,
@@ -38,9 +38,9 @@ from antidetect.constants import (
     UNREADABLE_COOKIES_TEXT,
     UNREADABLE_IMPORT_TEXT,
 )
-from antidetect.launcher import BrowserSession, Launcher
+from antidetect.copy_browser import CopyBrowser
+from antidetect.launcher import BrowserSession
 from antidetect.leftovers import Leftovers, finish
-from antidetect.profile_check import KnownLocation
 from antidetect.store import Store
 from antidetect.structures import (
     ParsedCookies,
@@ -150,6 +150,7 @@ class CookieJar:
 
     def __init__(self, store: Store):
         self.store: Store = store
+        self.copy_browser: CopyBrowser = CopyBrowser(store)
         self.leftovers: Leftovers = Leftovers(store)
         self.copy_slots: asyncio.Semaphore = asyncio.Semaphore(3)
         self.bound_wait_s: float = 2.0
@@ -177,6 +178,33 @@ class CookieJar:
                 return path
 
         return None
+
+    def is_signed_in(self, profile: Profile) -> bool:
+        """
+        Check if a closed profile has a login of Google.
+        """
+        path: Path | None = self._find_file(
+            self.store.determine_browser_path(profile),
+        )
+        if not path:
+            return False
+
+        # Chrome encrypts the value of a cookie, its name and its site stay readable.
+        try:
+            with closing(
+                sqlite3.connect(f'{path.as_uri()}?mode=ro', uri=True),
+            ) as connection:
+                return bool(
+                    connection.execute(GOOGLE_LOGIN_QUERY).fetchone(),
+                )
+
+        except sqlite3.Error as error:
+            logger.debug(
+                'Login of Google not looked up',
+                profile=profile.name,
+                error=str(error),
+            )
+            return False
 
     @staticmethod
     def _has_bound_logins(browser_path: Path) -> bool:
@@ -480,32 +508,6 @@ class CookieJar:
                     asyncio.to_thread(Leftovers.delete_copy, copy_path),
                 )
 
-    @asynccontextmanager
-    async def _open_browser(
-        self,
-        profile: Profile,
-        copy_path: Path,
-    ) -> AsyncIterator[BrowserSession]:
-        """
-        Start the browser of a profile in a copy without a window and a network, then close it.
-        """
-        launcher: Launcher = Launcher(self.store.settings)
-        launcher.locator = KnownLocation(None)
-        session: BrowserSession = await launcher.launch(
-            profile=profile.model_copy(update={'cdp': False}),
-            user_data_dir=copy_path,
-            proxy=CHECK_PROXY,
-            last_geo=None,
-            headless=True,
-            cdp=False,
-            extension_paths=[],
-        )
-        try:
-            yield session
-
-        finally:
-            await finish(launcher.close(session))
-
     @staticmethod
     def _check_copy(
         source: sqlite3.Connection,
@@ -742,7 +744,7 @@ class CookieJar:
             )
             since_us: int = self._determine_now_us()
             async with (
-                self._open_browser(
+                self.copy_browser.open_copy(
                     profile=profile,
                     copy_path=copy_path,
                 ) as session,
@@ -812,7 +814,7 @@ class CookieJar:
             if not domains and not has_bound_logins:
                 return ProfileCookies(cookies=[], bound_sites=[])
 
-            async with self._open_browser(
+            async with self.copy_browser.open_copy(
                 profile=profile,
                 copy_path=copy_path,
             ) as copy_session:

@@ -136,6 +136,27 @@ class PageScreen(NamedTuple):
     pixel_ratio: float
 
 
+class HandTrait(NamedTuple):
+    """
+    Habit of a hand as a factor of the average of myuri, with its spreads between people and starts.
+    """
+    spread: float
+    low: float
+    high: float
+    drift: float
+    median: float = 1.0
+
+
+class HandPause(NamedTuple):
+    """
+    Pause of a hand between two actions, the spread is that of its logarithm.
+    """
+    median_ms: float
+    spread: float
+    low_ms: float
+    high_ms: float
+
+
 class MediaNames(NamedTuple):
     """
     Names of the cameras and of the microphone and speakers pairs of laptops or desktops.
@@ -778,6 +799,8 @@ class HistoryEventKind(StrEnum):
     STARTED = 'started'
     EXIT_CHANGED = 'exit_changed'
     COOKIES_IMPORTED = 'cookies_imported'
+    VISITS_IMPORTED = 'visits_imported'
+    WARMED_UP = 'warmed_up'
     RESET = 'reset'
 
 
@@ -817,14 +840,14 @@ class HistoryChange(BaseModel):
 
 class HistoryEvent(StoredModel):
     """
-    Start of a profile with what sites saw, a new exit IP of a running one, an import of cookies or
-    a reset.
+    Start of a profile with what sites saw, a new exit IP, an import, a warm-up or a reset.
     """
     event: HistoryEventKind = Field(
         description=(
             'started: the browser opened. exit_changed: the exit IP changed while it was open. '
-            'cookies_imported: cookies came from a file. reset: cookies, logins and tabs were '
-            'deleted.'
+            'cookies_imported: cookies came from a file. visits_imported: the browsing history of '
+            'another browser came. warmed_up: a warm-up ended, by itself or before its time. '
+            'reset: cookies, logins and tabs were deleted.'
         ),
     )
     at: AwareDatetime
@@ -877,7 +900,17 @@ class HistoryEvent(StoredModel):
         description='Folders of the unpacked extensions that the browser loaded.',
         examples=[['sample-wallet']],
     )
-    cookie_count: int | None = Field(default=None, description='Imported cookies.')
+    cookie_count: int | None = Field(
+        default=None,
+        description='Imported cookies, or the new ones after a warm-up.',
+    )
+    visit_count: int | None = Field(
+        default=None,
+        description='Imported visits of the browsing history.',
+    )
+    search_count: int | None = Field(default=None, description='Searches of a warm-up.')
+    site_count: int | None = Field(default=None, description='Sites of a warm-up.')
+    video_count: int | None = Field(default=None, description='Videos of a warm-up.')
     changes: list[HistoryChange] = Field(
         default=[],
         description=(
@@ -1200,6 +1233,7 @@ class FolderVersion(BaseModel):
     """
     version: str = '2.10.0'
     is_announced: bool = True
+    old_version: str | None = None
 
 
 class AiSource(StoredModel):
@@ -1232,6 +1266,7 @@ class Settings(StoredModel):
     renew_takes_ip: bool = True
     stops_pages_on_new_ip: bool = False
     legacy_converted: int = 0
+    is_warm_up_known: bool = False
     ai_sources: list[AiSource] = Field(default_factory=list)
     ai_rules: str = ''
     ai_max_cost_usd: float = 0.5
@@ -1498,6 +1533,61 @@ class ProfileCookies(NamedTuple):
     unreadable_count: int = 0
 
 
+class SiteVisit(NamedTuple):
+    """
+    Visit of a page that a browser remembers, `transition` as Chrome writes it.
+    """
+    url: str
+    title: str
+    time_us: int
+    transition: int
+
+
+class ParsedVisits(NamedTuple):
+    """
+    Visits of a history file with the count of those that no browser keeps.
+    """
+    visits: list[SiteVisit]
+    old_count: int = 0
+    wrong_count: int = 0
+
+
+class SavedVisits(BaseModel):
+    """
+    Result of an import of browsing history.
+    """
+    saved: int = Field(
+        description='How many visits the history of the profile has got.',
+        examples=[4120],
+    )
+    known: int = Field(
+        default=0,
+        description='Visits that it had already.',
+        examples=[0],
+    )
+    old: int = Field(
+        default=0,
+        description=(
+            'Visits older than 90 days, left out: the browser keeps nothing older.'
+        ),
+        examples=[958],
+    )
+    wrong: int = Field(
+        default=0,
+        description='Entries without a web address or a right time, left out.',
+        examples=[3],
+    )
+
+
+class FoundHistory(NamedTuple):
+    """
+    History file of a browser on this computer.
+    """
+    browser: str
+    person: str
+    path: Path
+
+
 class PastedProxy(NamedTuple):
     """
     Line of a pasted list: a proxy and the link that changes its IP.
@@ -1614,6 +1704,7 @@ class LaunchPlan(NamedTuple):
     headless_display: HeadlessDisplay | None = None
     host_display: HostDisplay | None = None
     client_hints: ClientHints | None = None
+    muted: bool = False
 
 
 class KeyboardTable(BaseModel):

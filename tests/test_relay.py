@@ -5,6 +5,7 @@ import socket
 import struct
 import sys
 import warnings
+from asyncio.proactor_events import _ProactorBasePipeTransport
 from collections.abc import Callable, Coroutine
 from contextlib import suppress
 from ipaddress import ip_address
@@ -14,7 +15,7 @@ import pytest
 from loguru import logger
 
 from antidetect.constants import CHECK_PROXY, SOCKS_REPLY_FAILURE, STUN_SERVERS
-from antidetect.relay import SocksRelay, TunnelQueue
+from antidetect.relay import RelayProtocol, SocksRelay, TunnelQueue
 from antidetect.structures import Proxy
 from tests.conftest import start_echo_server, start_fake_http_proxy, start_fake_socks5, start_server
 
@@ -175,6 +176,32 @@ async def test_closed_proxy_of_check_is_no_warning(upstream: Proxy, level: str):
     assert (status, levels) == (SOCKS_REPLY_FAILURE, [level])
     writer.close()
     await relay.stop()
+
+
+async def test_copy_without_network_asks_no_proxy(monkeypatch: pytest.MonkeyPatch):
+    """Windows отвечает «порт закрыт» через 2 с: браузер копии закрывался раньше, и импорт печатал трассировку asyncio."""
+    monkeypatch.setattr(SocksRelay, '_reach_proxy', lambda relay: asyncio.sleep(30))
+    relay = SocksRelay(CHECK_PROXY)
+    _, writer, status = await asyncio.wait_for(connect_through_relay(await relay.start(), 'example.com', 443), 5)
+    assert status == SOCKS_REPLY_FAILURE
+    writer.close()
+    await relay.stop()
+
+
+@pytest.mark.parametrize('error', [None, ConnectionResetError(10054, 'reset')])
+async def test_reset_socket_is_closed_on_windows(monkeypatch: pytest.MonkeyPatch, error: Exception | None):
+    """Windows: shutdown() сброшенного соединения бросал ошибку, в консоли была трассировка, а закрытие профиля длилось на 2 с дольше."""
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    connection, server = Mock(), Mock()
+    connection.fileno.side_effect = lambda: -1 if connection.close.called else 5
+    connection.shutdown.side_effect = ConnectionResetError(10054, 'reset')
+    protocol = RelayProtocol(asyncio.StreamReader())
+    transport = Mock(_sock=connection, _protocol=protocol, _server=server, _called_connection_lost=False)
+    protocol.connection_made(transport)
+    # Настоящий код asyncio для Windows, он есть и на других системах.
+    _ProactorBasePipeTransport._call_connection_lost(transport, error)
+    assert (connection.shutdown.call_count, transport._called_connection_lost) == (1, True)
+    assert server._detach.call_count == 1
 
 
 async def test_relay_closes_upstream_after_refusal():
@@ -340,16 +367,15 @@ async def test_stop_ends_open_tunnels(monkeypatch: pytest.MonkeyPatch, proxy_kin
         asked.set()
         await asyncio.sleep(60.0)
 
-    async def connect(host: str, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-        reader, writer = await open_connection(host, port)
-        if port == upstream_port:
-            upstream_writers.append(writer)
+    async def connect(self: SocksRelay) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        reader, writer = await connect_proxy(self)
+        upstream_writers.append(writer)
 
         return reader, writer
 
     _, upstream_port = await start_server(handle)
-    open_connection = asyncio.open_connection
-    monkeypatch.setattr(asyncio, 'open_connection', connect)
+    connect_proxy = SocksRelay._connect_proxy
+    monkeypatch.setattr(SocksRelay, '_connect_proxy', connect)
     relay = SocksRelay(Proxy(scheme='http', host='127.0.0.1', port=upstream_port))
     await relay.start()
     before = asyncio.all_tasks()

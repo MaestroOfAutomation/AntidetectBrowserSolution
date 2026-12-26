@@ -336,7 +336,8 @@ async def test_draft_follows_its_exit(manager: ProfileManager):
         form.proxy_id = proxy_id
         editor._refresh()
         assert form.device == HOST_DEVICE
-        await editor._create(is_started=False)
+        with user:
+            await editor._create(is_started=False)
     assert store.list_profiles()[-1].device == HOST_DEVICE
 
 

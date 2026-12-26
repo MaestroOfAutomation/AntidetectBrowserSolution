@@ -8,6 +8,7 @@ API works as is.
 - [Input like a person](#input-like-a-person)
 - [Arguments](#arguments)
 - [Profiles](#profiles)
+- [Warm up profiles](#warm-up-profiles)
 - [AI tasks](#ai-tasks)
 - [Sticky sessions](#sticky-sessions)
 - [Traces of Playwright](#traces-of-playwright)
@@ -82,11 +83,30 @@ with Antidetect(profile='shop', humanize=True) as context:
 `locator.drag_to()`, `page.drag_and_drop()`, `set_checked()` and the elements of `query_selector()` move
 the mouse the same way. `select_option()` and `set_input_files()` stay those of Playwright.
 
-[myuri](https://github.com/JWriter20/Myuri) plans every move, click, wheel turn and key with the
+A click takes 0.8 s on average, a word of ten letters about 2 s. Without `humanize` Playwright does both in
+milliseconds: turn it on where a site watches the input, such as a login or a signup.
+
+Every start moves, clicks and types in its own way, with the hand of the profile: some people are quick and press
+short, others rest on a button, and a profile stays the same person from day to day. The hand comes from the seed of
+the profile, so nothing has to be set. Your settings win over it:
+
+| `humanize=` | Does |
+|---|---|
+| `{'seed': 7}` | Repeats a start exactly, for a test or to look for an error. Without `profile` give the device a `seed` too: another one has another window |
+| `{'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` | Sets a habit, the others stay those of the profile |
+| `{'settings': {'typing': {'pauses': {'rate': 0}}}}` | No stops while typing and none between two actions |
+| `{'settings': {'variation': 0}}` | The average person for every profile |
+| `{'scroll': False}` | The wheel stays that of Playwright. `mouse` and `keyboard` turn off the same way |
+
+A click lands where one of Playwright does the same thing: on the same cell of a row and never on the cross of a tab.
+A slider, a canvas, a frame and a video are pressed in the middle. `click(position=...)` and `mouse.click(x, y)` press
+exactly there, and `delay` holds the button or the key that long. Two actions of one page at once, with
+`asyncio.gather`, take turns.
+
+[myuri](https://github.com/JWriter20/Myuri) plans the moves, clicks, wheel turns and keys with the
 mouse paths that [cursory](https://github.com/Vinyzu/cursory) took from people, for the OS of the
-device and from the seed of the profile. ABS gives each event the shape of a real device: moves
-faster than the screen merge into one per frame, a press has the pressure of a mouse, a wheel turn
-counts notches.
+device. ABS gives each event the shape of a real device: moves faster than the screen merge into one
+per frame, a press has the pressure of a mouse, a wheel turn counts notches.
 
 The wheel is the one of the OS that sites see. On Windows and Linux it turns by whole notches of 100 and 120 pixels:
 `mouse.wheel(0, 250)` scrolls 300 there on Windows and 240 on Linux, and less than half a notch scrolls exactly that
@@ -106,6 +126,54 @@ Backspace after it. A field that takes only digits drops the wrong letter, and t
 Chrome drops keys and clicks that come before a page shows its first text or picture. Keys, clicks
 and wheel turns of the library wait for it, at most 3 seconds after the first byte of the page.
 Without `humanize` type key by key too: `locator.press_sequentially(text, delay=80)`.
+
+A script that connects to a profile of the running app gets the same input from `attach_humanize`. Take `patchright` for
+it, which comes with the library: the input is tested with Patchright only.
+
+```python
+import asyncio
+import json
+from urllib.request import urlopen
+
+from patchright.async_api import async_playwright
+
+from antidetect.humanize import attach_humanize
+
+APP = '127.0.0.1:8188'
+PROFILE = 'shop-1'
+
+
+def read(path=''):
+    with urlopen(f'http://{APP}/api/profiles/{PROFILE}{path}') as answer:
+        return json.load(answer)
+
+
+async def main():
+    profile = read()
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.connect_over_cdp(
+            f'ws://{APP}/cdp/{PROFILE}?start=true&stop=true',
+            timeout=120_000,
+        )
+        context = browser.contexts[0]
+        attach_humanize(
+            context,
+            setting=True,
+            os=profile['os'] or 'macos',  # without an os it shows the computer: name yours
+            seed=profile['seed'],
+            languages=read('/identity')['languages'],
+            is_abs=profile['browser'] == 'abs',
+        )
+        page = await context.new_page()
+        await page.goto('https://example.com')
+        await page.click('a')
+        await browser.close()
+
+
+asyncio.run(main())
+```
+
+`setting` is what `humanize` takes above, `os` is `windows`, `macos` or `linux`.
 
 <p align="center">
   <img width="640" alt="humanize on ABS: a test page draws the path of the mouse, a dot per event, the clicks with their hold, the wheel and the keys" src="screenshots/humanize-demo.gif">
@@ -133,7 +201,7 @@ Without `humanize` type key by key too: `locator.press_sequentially(text, delay=
 | `restore_tabs` | `True`: open the tabs that a saved profile had at its last stop and keep them at the exit, as the GUI does. Default: `False` |
 | `window` | Window size, `(1440, 900)`. Default: a common size, picked once per profile |
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async). It has no filter: pages see a plain Playwright or Puppeteer there. The relay of the app has one, see [CDP relay](api.md#cdp-relay) |
-| `humanize` | `True`: human mouse paths, clicks, scrolling and typing. A dict turns channels off, pins the stream or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
+| `humanize` | `True`: human mouse paths, clicks, scrolling and typing, others at every start. A dict turns channels off, repeats the same ones with a `seed` or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
 | `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window or with a virtual one, off with a CDP port or a window on your screen. A window on your screen must stay uncovered |
 | `extension_names` | Unpacked extensions that load: names from [`add_extension`](#profiles), such as `['sample-wallet']`. `[]`: none. Default: a saved profile keeps its choice or loads the `extensions` folder of the app, a throwaway one loads none |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
@@ -193,6 +261,9 @@ for path in Path('old-browser').glob('*.json'):
     saved = profiles.save_cookies(path.stem, path)
     print(path.stem, saved.saved, [(cookie.name, cookie.reason) for cookie in saved.skipped])
 
+# Add the pages that another browser remembers. The profile has to be closed.
+print(profiles.import_browsing_history('shop-1', 'places.sqlite').saved)
+
 # Load an extension in one profile only: a folder, a .zip or a .crx.
 wallet = profiles.add_extension('wallet.crx')
 profiles.save('shop-1', extension_names=[wallet.name])
@@ -209,6 +280,9 @@ profiles.delete('shop-2')
 - `read_cookies` and `save_cookies` know JSON of browser extensions, `storage_state` and `cookies.txt`.
   `replace=True` deletes the old cookies of the same sites first. More in
   [docs/api.md](api.md#move-cookies).
+- `import_browsing_history` takes `History` of Chrome, Edge, Brave or Opera, `places.sqlite` of Firefox, and
+  the export of Google Takeout or Safari. `chrome://history` lists the pages and the address bar suggests them,
+  sites cannot read them. More in [docs/api.md](api.md#import-browsing-history).
 - `add_extension` changes nothing when the app has the same files, a script can call it at each start. It
   puts a new version in place of the old one: the id and the data in the profiles stay, but the profiles
   that load it have to be closed. An extension without a `key` in its manifest is a version of the one
@@ -218,8 +292,7 @@ profiles.delete('shop-2')
 - `history` has the starts of the app and of scripts, 200 events of the last 90 days. Its fields are
   in [docs/api.md](api.md#see-what-sites-saw).
 - A profile that is open does not reset and is not deleted: close its browser first.
-- The app reads the list of profiles when it starts. While it runs, change them over its
-  [local API](api.md), not here.
+- The window of the running app shows within two seconds what a script has changed here.
 
 Many profiles at once, three browsers at a time:
 
@@ -236,6 +309,29 @@ async def main():
     names = [profile.name for profile in Profiles() if 'shop' in profile.tags]
     print(await asyncio.gather(*(visit(limit, name) for name in names)))
 ```
+
+## Warm up profiles
+
+A new profile has no cookies and no history. A [warm-up](app.md#warm-up-a-profile) gives it both: its browser searches
+Google, reads sites of its country and watches YouTube, then it closes. The app does not have to run:
+
+```python
+from antidetect.profiles import Profiles
+
+for run in Profiles().warm_up('shop-1', 'shop-2', minutes=10, headless=True):
+    print(run.profile_name, run.status.value, run.reason)
+    for deed in run.deeds:
+        print('-', deed.describe())   # - Read chefkoch.de
+```
+
+- The call ends with the last profile. Three work at once, `parallel` changes that. Ctrl+C closes their browsers.
+- `videos=False` leaves YouTube out. `searches=['desk lamp']` and `sites=['shop.example']` are your own ones, each takes
+  about a minute. 10 minutes load about 250 MB, 130 MB without videos.
+- `headless=True` is for ABS, on Linux for Google Chrome and Chromium too. On macOS and Windows sites can
+  [notice](#google-chrome-and-chromium-without-a-window) that those two have no window.
+- A wrong name, an open profile or one that has lost the proxy that sites know it by is an error before the first
+  browser starts. What goes wrong later, such as a proxy that does not answer, ends only its own warm-up: `status` is
+  `failed`, and `reason` says why. `allow_new_exit=True` goes on without the proxy or from another country.
 
 ## AI tasks
 

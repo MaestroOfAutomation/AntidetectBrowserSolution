@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, Mock
 from urllib.parse import urlsplit
 
 import pytest
-from nicegui import Client, ui
+from nicegui import Client, app, ui
 from nicegui.testing import User, UserInteraction, user_simulation
 from patchright._impl._errors import TargetClosedError
 
@@ -989,6 +989,38 @@ async def test_new_step_leaves_reader_in_place(state: GuiState, monkeypatch: pyt
             page.run_view.show(other_run)
             assert 'scrollTo' in codes[-1]
             assert codes[-1] != follow
+
+
+def list_images(page: TasksPage) -> list[ui.image]:
+    """Картинки открытой вкладки Screenshots по порядку."""
+    return [part for part in page.run_view.lines_box.descendants() if isinstance(part, ui.image)]
+
+
+async def test_new_screenshot_keeps_others(state: GuiState):
+    """Прогон идёт, открыты Screenshots: новая картинка встаёт к прежним, а те остаются на местах и не мигают."""
+    connect(state)
+    run, other_run = [
+        save_run(state, status=RunStatus.RUNNING, entries=[
+            RunEntry(kind=EntryKind.STEP, text='open shop.example', seen=f'Shop {number}', picture='001.jpg'),
+        ])
+        for number in (1, 2)
+    ]
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.show_run(run)
+            page.run_view._pick_view('pictures')
+            [first_image] = list_images(page)
+            run.entries.append(RunEntry(kind=EntryKind.STEP, text='click link "Cup"', seen='A cup', picture='002.jpg'))
+            page.run_view.show(run)
+            assert list_images(page)[0] is first_image
+            assert [Path(image.source).name for image in list_images(page)] == ['001.jpg', '002.jpg']
+        await user.should_see('2. A cup')
+        with user:
+            page.run_view.show(other_run)
+            assert len(list_images(page)) == 1
+        await user.should_see('1. Shop 2')
 
 
 async def test_outcome_is_marked_by_person(state: GuiState):
@@ -2294,6 +2326,59 @@ async def test_late_error_of_other_ai_is_dropped(state: GuiState, monkeypatch: p
             is_answered.set()
             await loading
         assert model_field.problem_label.text == ''
+
+
+async def test_known_problem_of_ai_stays_shown(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Человек вернулся к форме, AI по-прежнему молчит: причина не пропадает на миг, и форма под ней не прыгает."""
+    seen: list[str] = []
+    model_field = ModelField(service=state.ai, on_pick=print)
+
+    async def fetch_models(source: AiSource) -> list:
+        seen.append(model_field.problem_label.text)
+        raise ModelError(f'{source.name} does not answer')
+
+    monkeypatch.setattr(state.ai, 'fetch_models', fetch_models)
+    async with user_simulation(model_field.render) as user:
+        await user.open('/')
+        with user:
+            for name in ('Slow', 'Slow', 'Quick'):
+                await model_field.show(AiSource(source_id=name, name=name, url='http://127.0.0.1:1/v1'), model='m')
+    assert seen == ['', 'Slow does not answer', '']
+
+
+@pytest.mark.parametrize('has_ai', [False, True])
+async def test_form_without_ai_does_not_jump(state: GuiState, has_ai: bool):
+    """Без подключённого AI поля «AI» и «Model» рисовались на один кадр, и всё под ними прыгало."""
+    if has_ai:
+        connect(state)
+    page = TasksPage(state)
+    seen: list[bool] = []
+
+    def render():
+        page.render()
+        seen.extend([page.form.source_field.select.visible, page.form.source_field.model_box.visible])
+
+    async with user_simulation(render) as user:
+        await user.open('/')
+    assert seen == [has_ai, has_ai]
+
+
+async def test_left_form_asks_no_ai(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Страница открылась сразу на запуске: форма ушла раньше, чем спросили модели, и в журнале была ошибка."""
+    connect(state)
+    run = save_run(state, status=RunStatus.DONE)
+    errors: list[Exception] = []
+    page = TasksPage(state)
+
+    def render():
+        page.render()
+        page.show_run(run)
+
+    async with user_simulation(render) as user:
+        monkeypatch.setattr(app, 'handle_exception', errors.append)
+        await user.open('/')
+        await asyncio.sleep(0.2)
+    assert errors == []
 
 
 async def test_key_does_not_go_to_a_changed_address(state: GuiState):

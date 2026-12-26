@@ -3,6 +3,75 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [5.4.0] - 2026-12-26
+
+Profiles warm themselves up now: they google things, read sites and watch YouTube while you do something else. They can
+take over the browsing history of another browser, and at every start they move the mouse and type in another way.
+
+### Added
+
+- **Automatic warm-up: a profile googles things, reads sites and watches YouTube by itself.** A new one gets cookies and
+  history that way while you do something else. **Warm up…** in its menu, or under **More** for all selected ones,
+  starts it, for 10 minutes or as long as you say. The sites fit the country of the profile, and you can add searches
+  and sites of your own. A journal shows what each profile has done. It signs in nowhere, buys and likes nothing, clicks
+  no ads and solves no captchas. When you, a script or an AI task need the profile, the warm-up ends, and what it has
+  got stays. Scripts have `POST /api/profiles/<name>/warm-up`, `Profiles().warm_up()` and `antidetect warm-up`. More in
+  [docs/app.md](docs/app.md#warm-up-a-profile).
+- **Import the browsing history of another browser** into a closed profile: **Import browsing history…** in its menu
+  takes it from Google Chrome, Edge, Brave, Opera, Vivaldi, Yandex Browser, Chromium or Firefox of this computer, from
+  their files, or from the export of Google Takeout or Safari. The address bar then suggests these pages, and
+  `chrome://history` lists them with their old dates. Sites cannot read them. Logins move with the cookies, and the
+  window has a link to their import. Scripts have `PUT /api/profiles/<name>/browsing-history`,
+  `profiles.import_browsing_history()` and `antidetect browsing-history import`.
+- **The app itself shows what is new.** The window of an update lists what every version that you have missed brings, a
+  few lines each, and a click opens all changes of a version. **What is new…** in the Help menu, in Settings and in the
+  message after an update has every version. The text comes from GitHub, and without internet the app shows the last one
+  that it has. The links led to a page of GitHub before.
+- **Every profile moves the mouse and types in its own way** with `humanize=True` and in AI automation: how fast it
+  moves and types, how long it presses and rests on a button, which keys it holds longer. These habits come from the
+  seed of the profile. They stay the same from day to day, and another profile has other ones. Your `settings` win over
+  them.
+
+### Changed
+
+- With `humanize` the `delay` of `click` and `press` holds the button or the key that long, for a menu that opens at a
+  long press.
+- `press` calls one after another come with the pauses of a person under `humanize`: an arrow key takes about 0.18
+  seconds, it was 0.11. `humanize={'settings': {'typing': {'pauses': {'rate': 0}}}}` turns these pauses off.
+
+### Fixed
+
+- **The app comes back to where you left it.** A window that had been minimized for some minutes, a tab that the browser
+  had put to sleep, a reload of the page and an update opened **Profiles**. The same page, task or run is there now,
+  with its search, filter, order and open panel, and a new profile that is not created yet keeps its fields through a
+  reload. Each tab of a browser keeps its own place.
+- **The window no longer flickers.** In the dark theme it opened white. The page and the screenshots of a running task
+  went dark at every step. "Connection lost" flashed for a second after the computer woke up, now it shows after five
+  seconds without the app.
+- **No start repeats the one before.** With `humanize=True` and in AI automation a profile that did the same at two
+  starts pressed the same pixels and typed with the same pauses, to 4 ms. A `seed` of your own, `humanize={'seed': 7}`,
+  still repeats a start.
+- **A click with `humanize` and in AI automation does what a click of Playwright does.** It could land on another cell
+  of a row, on the link inside a label, on the arrows of a number field or beside the button that a picture or a frame
+  shows in its middle.
+- `humanize` and AI automation press **Accept all**, the cross of a dialog or a chat button that stands over the fixed
+  header or footer of a site. They called it covered and waited until the timeout.
+- The form of an AI task without a connected AI no longer jumps while it opens.
+- On Windows a profile behind a proxy with a password closes at once. Its closing often took two seconds more and wrote
+  `ConnectionResetError: [WinError 10054]` into the console of a script.
+- The menu of a profile fits into the window: **Delete…** was below its edge in the middle of the list.
+- **Stop** in the very moment when a browser opens closes it too. Its window could stay open, and the app did not know
+  about it.
+- **Guide**, **Telegram group** and **Source code** under **Help** open in the app window on macOS. They did nothing
+  there.
+- A double click on the location or the address in a row opened two windows on top of each other.
+- A menu with lists inside lists stays open while the mouse goes to a line of it.
+- Sliders stop where a script drags them, and cards fall into the place that Playwright gives them.
+- A code with a field for each digit gets every digit into its own field.
+- An arrow key or Enter after typing comes as late as from a person. It came at once, before the hints of a search field.
+- Two `click()` calls in a row are two clicks. Chrome could take them for a double click.
+- Two actions of one page at once, as in `asyncio.gather`, take turns. Their letters came mixed up.
+
 ## [5.3.0] - 2026-12-25
 
 This version goes through the whole app: AI automation, proxies, the window, scripts, the installation. About a hundred

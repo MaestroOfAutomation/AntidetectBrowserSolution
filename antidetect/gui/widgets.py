@@ -649,32 +649,19 @@ class Toast:
         return f'emitEvent("{event_name}")'
 
     @classmethod
-    def show_link(cls, text: str, link_title: str, url: str):
-        """
-        Show a notice with a link until it is closed.
-        """
-        cls._create(
-            text=text,
-            timeout_ms=0,
-            script_by_title={
-                link_title: f'window.open("{url}", "_blank")',
-                'Close': '{}',
-            },
-        )
-
-    @classmethod
     def show_button(
         cls,
         text: str,
         button_title: str,
         on_click: Callable[[], None],
+        timeout_ms: int = 0,
     ):
         """
-        Show a notice with a button until it is closed.
+        Show a notice with a button, without a time limit it stays until it is closed.
         """
         cls._create(
             text=text,
-            timeout_ms=0,
+            timeout_ms=timeout_ms,
             script_by_title={
                 button_title: cls._generate_event(on_click),
                 'Close': '{}',

@@ -65,6 +65,12 @@ from antidetect.structures import (
     utc_now,
 )
 
+# Trap: uvloop answers a call to a driver that has ended with 'RuntimeError: unable to perform
+# operation on <WriteUnixTransport closed=True reading=False 0x10d2f6260>'.
+DEAD_BROWSER_ERRORS: tuple[type[Exception], ...] = (
+    PlaywrightError,
+    RuntimeError,
+)
 LAUNCH_ERRORS: tuple[type[Exception], ...] = (
     BrowserUnavailableError,
     FingerprintConfigError,
@@ -559,7 +565,7 @@ class Launcher:
         await page.close()
 
     @staticmethod
-    async def _open_tab_behind(first_page: Page) -> Page:
+    async def open_tab_behind(first_page: Page) -> Page:
         """
         Open a blank tab behind the first one.
         """
@@ -601,7 +607,7 @@ class Launcher:
         Open a blank tab in place of the first one, with the cursor in the address bar.
         """
         first_page: Page = context.pages[0]
-        page: Page = await self._open_tab_behind(first_page)
+        page: Page = await self.open_tab_behind(first_page)
         devtools: CDPSession = await context.new_cdp_session(page)
         # Chrome puts the cursor in the address bar of a tab that has the New Tab page when it
         # comes to the front. With another page a typed address goes into that page and is lost.
@@ -861,6 +867,7 @@ class Launcher:
         waits_for_person: bool = False,
         known_geo: GeoInfo | None = None,
         keeps_ip: bool = False,
+        muted: bool = False,
     ) -> BrowserSession:
         """
         Start Chrome for a profile and return its session.
@@ -896,6 +903,7 @@ class Launcher:
                 proxied_quic=route.proxied_quic,
                 real_focus=real_focus,
                 is_virtual=headless == 'virtual',
+                muted=muted,
             )
             if headless == 'virtual':
                 screen: str = self.setup.determine_virtual_screen(plan)

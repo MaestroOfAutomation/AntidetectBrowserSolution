@@ -2,11 +2,12 @@ from collections.abc import Awaitable, Callable
 from functools import partial
 from urllib.parse import urlencode
 
-from fastapi import Request, Response
+from fastapi import Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import JsonValue, ValidationError
+from starlette.requests import ClientDisconnect
 
 from antidetect.gui.api_constants import (
     ERROR_CODE_BY_EXIT_FAILURE,
@@ -261,7 +262,8 @@ class ApiRoute(APIRoute):
         Run a handler and answer its errors.
         """
         try:
-            if not self.body_field:
+            # 'curl -T places.sqlite' sends hundreds of megabytes to a route that takes a file.
+            if not self.body_field and not self.openapi_extra:
                 await self._take_body_parameters(request)
             self._check_query(request)
             return await handler(request)
@@ -274,6 +276,10 @@ class ApiRoute(APIRoute):
 
         except API_ERRORS as error:
             refusal = ErrorTranslator.translate(error)
+
+        except ClientDisconnect:
+            # 'curl -T places.sqlite' was stopped in the middle: nobody reads the answer.
+            return Response(status_code=status.HTTP_400_BAD_REQUEST)
 
         return refusal.generate_response()
 

@@ -15,12 +15,17 @@ from antidetect.structures import (
     Extension,
     HistoryEvent,
     ParsedCookies,
+    ParsedVisits,
     Profile,
     ProfileCookies,
     ProfileFields,
     SavedCookies,
+    SavedVisits,
     StorageState,
 )
+from antidetect.visit_files import VisitFileParser
+from antidetect.warm_up.service import WarmUpService
+from antidetect.warm_up.structures import WarmUpRequest, WarmUpRun
 
 
 class Profiles:
@@ -155,6 +160,42 @@ class Profiles:
                 replace=replace,
             ),
         )
+
+    def import_browsing_history(
+        self,
+        reference: str,
+        path: str | Path,
+    ) -> SavedVisits:
+        """
+        Add the browsing history of another browser from its file to a closed profile.
+        """
+        parsed: ParsedVisits = VisitFileParser().parse_file(Path(path))
+
+        return self._run(
+            self.manager.save_visits(profile_id=reference, parsed=parsed),
+        )
+
+    def warm_up(self, *references: str, **options: object) -> list[WarmUpRun]:
+        """
+        Let closed profiles search, read sites and watch videos, and wait for the end.
+        """
+        request: WarmUpRequest = WarmUpRequest.model_validate(options)
+        profile_ids: list[str] = [
+            self.store.get_profile(reference).profile_id
+            for reference in references
+        ]
+        service: WarmUpService = WarmUpService(self.manager)
+        loop_thread: LoopThread = LoopThread()
+        loop_thread.start()
+        try:
+            return loop_thread.run(
+                service.run(profile_ids=profile_ids, request=request),
+            )
+
+        finally:
+            # Trap: Ctrl+C ends only the wait here, Chrome and its driver would go on.
+            loop_thread.run(service.stop_all())
+            loop_thread.stop()
 
     def list_extensions(self) -> list[Extension]:
         """

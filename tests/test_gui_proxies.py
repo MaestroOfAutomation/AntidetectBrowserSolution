@@ -35,8 +35,9 @@ MODEM_LINE = 'http://bob:secret@modem.example:8080 http://modem.example/change?k
 
 @pytest.fixture
 def state(tmp_path: Path) -> GuiState:
-    """Состояние GUI, паузы между повторами короткие."""
+    """Состояние GUI, паузы между повторами короткие. О прогреве человек уже знает."""
     manager = ProfileManager(tmp_path)
+    manager.store.update_settings({'is_warm_up_known': True})
     manager.rotate_interval_s = 0.01
     manager.rotate_wait_s = 0.1
     gui_state = GuiState(manager)
@@ -49,7 +50,7 @@ def state(tmp_path: Path) -> GuiState:
 @pytest.fixture
 async def page(state: GuiState) -> AsyncIterator[ProxiesPage]:
     """Открытая страница прокси."""
-    proxies_page = ProxiesPage(state)
+    proxies_page = ProxiesPage(state=state, open_profiles=lambda: None)
     async with user_simulation(proxies_page.render) as user:
         await user.open('/')
         yield proxies_page
@@ -327,7 +328,7 @@ async def test_check_all_stops_from_another_tab(
         await asyncio.Event().wait()
 
     monkeypatch.setattr(state.manager, 'check_proxy', check_proxy)
-    check = asyncio.create_task(ProxiesPage(state)._check_all())
+    check = asyncio.create_task(ProxiesPage(state=state, open_profiles=lambda: None)._check_all())
     await asyncio.sleep(0)
     page.refresh()
     assert page.stop_button.visible
@@ -485,7 +486,7 @@ async def test_too_few_ports_give_nobody(state: GuiState):
 async def test_double_click_creates_once(state: GuiState):
     """Двойной щелчок по «Create» создаёт по одному профилю на прокси, а не по два."""
     entry = add_proxy(state, 'socks5://bob:secret@203.0.113.7:1080')
-    page = ProxiesPage(state)
+    page = ProxiesPage(state=state, open_profiles=lambda: None)
     async with user_simulation(page.render) as user:
         await user.open('/')
         page.table.selected = page.table.rows
@@ -513,7 +514,7 @@ async def test_failed_creation_keeps_made_ones(
         return save_profile(profile)
 
     monkeypatch.setattr(store, 'save_profile', save_two)
-    page = ProxiesPage(state)
+    page = ProxiesPage(state=state, open_profiles=lambda: None)
     async with user_simulation(page.render) as user:
         await user.open('/')
         page.table.selected = page.table.rows
@@ -543,7 +544,7 @@ async def test_failed_creation_keeps_made_ones(
 async def test_count_has_limits(state: GuiState, count: float | None, title: str | None):
     """Только целое от 1 до 500: иначе кнопка выключена, причина под полем, а число человека остаётся как есть."""
     add_proxy(state, '203.0.113.7:8080')
-    page = ProxiesPage(state)
+    page = ProxiesPage(state=state, open_profiles=lambda: None)
     async with user_simulation(page.render) as user:
         await user.open('/')
         page.table.selected = page.table.rows
@@ -569,7 +570,7 @@ async def test_closed_dialog_stops_creation(state: GuiState, monkeypatch: pytest
         return len(state.manager.store.list_profiles()) + 1
 
     monkeypatch.setattr(state.manager.store, 'draw_seed', draw_slowly)
-    page = ProxiesPage(state)
+    page = ProxiesPage(state=state, open_profiles=lambda: None)
     async with user_simulation(page.render) as user:
         await user.open('/')
         page.table.selected = page.table.rows
@@ -680,7 +681,7 @@ async def test_create_asks_for_system(
     monkeypatch.setattr('antidetect.gui.device.VISIBLE_PLATFORMS_BY_SYSTEM', {})
     for index in range(5):
         add_proxy(state, f'203.0.113.{index + 1}:8080')
-    page = ProxiesPage(state)
+    page = ProxiesPage(state=state, open_profiles=lambda: None)
     async with user_simulation(page.render) as user:
         await user.open('/')
         page.table.selected = page.table.rows

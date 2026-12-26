@@ -31,6 +31,7 @@ from antidetect.structures import (
     StickyExit,
     utc_now,
 )
+from antidetect.warm_up.structures import DeedCounts
 
 
 class ProfileHistory:
@@ -280,11 +281,15 @@ class ProfileHistory:
         """
         if event.changes or event.event in {
             HistoryEventKind.COOKIES_IMPORTED,
+            HistoryEventKind.VISITS_IMPORTED,
             HistoryEventKind.RESET,
         }:
             return 2
 
-        return int(event.event is HistoryEventKind.STARTED)
+        return int(event.event in {
+            HistoryEventKind.STARTED,
+            HistoryEventKind.WARMED_UP,
+        })
 
     def _trim(self, events: list[HistoryEvent]) -> list[HistoryEvent]:
         """
@@ -448,6 +453,42 @@ class ProfileHistory:
         event: HistoryEvent = HistoryEvent(
             event=HistoryEventKind.COOKIES_IMPORTED,
             at=utc_now(),
+            cookie_count=cookie_count,
+        )
+        self._change(
+            profile_id=profile_id,
+            change=partial(self._append, event),
+        )
+
+    def add_visits(self, profile_id: str, visit_count: int):
+        """
+        Add an import of browsing history.
+        """
+        event: HistoryEvent = HistoryEvent(
+            event=HistoryEventKind.VISITS_IMPORTED,
+            at=utc_now(),
+            visit_count=visit_count,
+        )
+        self._change(
+            profile_id=profile_id,
+            change=partial(self._append, event),
+        )
+
+    def add_warm_up(
+        self,
+        profile_id: str,
+        counts: DeedCounts,
+        cookie_count: int,
+    ):
+        """
+        Add a warm-up that has ended.
+        """
+        event: HistoryEvent = HistoryEvent(
+            event=HistoryEventKind.WARMED_UP,
+            at=utc_now(),
+            search_count=counts.searches,
+            site_count=counts.sites,
+            video_count=counts.videos,
             cookie_count=cookie_count,
         )
         self._change(

@@ -242,7 +242,7 @@ async def test_reset_takes_new_ip(manager: ProfileManager, toasts: list[str]):
         await user.should_see('Settings, proxy, tags and history stay.')
         await user.should_see('New exit IP at the next start: a new session of')
         user.find('Delete data').click()
-        await asyncio.sleep(0.2)
+        await wait_until(lambda: toasts, 'Данные не удалились')
     assert manager.store.get_profile(profile.profile_id).sticky_key != profile.sticky_key
     assert toasts[0].startswith('The browser data of Shop is deleted. New exit IP at the next start:')
     assert 'secret' not in toasts[0]
@@ -298,11 +298,12 @@ async def test_new_fingerprint_asks_about_ip(
         await user.should_see(RENEW_USED_TEXT)
         await user.should_see(RENEW_DELETED_TEXT)
         user.find('Change fingerprint').click()
-        await asyncio.sleep(0.2)
+        expected_ids = [profile.profile_id] if is_ip_renewed and not is_reset else []
+        await wait_until(lambda: toasts and len(renewed_ids) == len(expected_ids), 'Отпечатки не сменились')
     saved = manager.store.get_profile(profile.profile_id)
     assert saved.seed != profile.seed
     assert (saved.sticky_key != profile.sticky_key) is (is_reset and is_ip_renewed)
-    assert renewed_ids == ([profile.profile_id] if is_ip_renewed and not is_reset else [])
+    assert renewed_ids == expected_ids
     assert manager.store.has_browser_data(saved) is not is_reset
 
 

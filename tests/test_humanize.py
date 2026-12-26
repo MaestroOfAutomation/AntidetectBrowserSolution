@@ -1,6 +1,7 @@
 import asyncio
 import json
 import math
+import random
 import subprocess
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
@@ -14,29 +15,45 @@ from patchright._impl._errors import (
 )
 from patchright.async_api import ElementHandle, Page
 
-from antidetect.humanize import HumanizeOptions, Humanizer, PageHost, PageHumanizer, _to_impl_params
+from antidetect.constants import HUMANIZE_FILLED_JS, HUMANIZE_WAY_JS, MAX_PRESS_MS
+from antidetect.humanize import (
+    TARGET,
+    HumanizeOptions,
+    Humanizer,
+    PageHost,
+    PageHumanizer,
+    _to_impl_params,
+)
 from antidetect.keyboard import ProfileKeyboard
 from antidetect.library import LibraryLaunch
-from antidetect.mouse import PageSide, ProfileMouse
+from antidetect.mouse import PageSide
 
 FRENCH_KEYS = {'KeyQ': 'a', 'KeyA': 'q', 'KeyW': 'z', 'KeyZ': 'w', 'Semicolon': 'm', 'Comma': ';'}
 
 
 def test_true_turns_every_channel_on():
-    """humanize=True: myuri ведёт мышь, клавиатуру и прокрутку, seed — профиля."""
-    options = HumanizeOptions(setting=True, seed=2**32 + 5)
+    """humanize=True: myuri ведёт мышь, клавиатуру и прокрутку."""
+    options = HumanizeOptions(setting=True)
     assert options.channels == {'mouse': True, 'keyboard': True, 'scroll': True}
-    assert options.seed == 5
     assert options.settings == {'typing': {'mistake_multiplier': 0.0}}
 
 
 def test_dict_picks_channels_seed_and_settings():
     """Словарь выключает каналы, задаёт свой seed и настройки myuri."""
     settings = {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}
-    options = HumanizeOptions({'scroll': False, 'seed': 7, 'settings': settings}, seed=1)
+    options = HumanizeOptions({'scroll': False, 'seed': 2**32 + 7, 'settings': settings})
     assert options.channels == {'mouse': True, 'keyboard': True, 'scroll': False}
     assert options.seed == 7
     assert options.settings == settings | {'typing': {'wpm': 70, 'mistake_multiplier': 0.0}}
+
+
+@pytest.mark.parametrize('setting', [True, {'scroll': False}])
+def test_every_start_moves_anew(setting):
+    """Без своего seed два запуска двигают мышь по-разному, и random.seed() скрипта этого не меняет."""
+    random.seed(1)
+    first = HumanizeOptions(setting)
+    random.seed(1)
+    assert HumanizeOptions(setting).seed != first.seed
 
 
 @pytest.mark.parametrize('setting', [False, None])
@@ -89,6 +106,48 @@ async def test_mouse_is_heard():
     assert heard.mock_calls == [call.move(1.0, 2.0), call.press(), call.press(), call.scroll()]
 
 
+def make_page_humanizer(events: AsyncMock, setting: dict, os: str, is_abs: bool) -> PageHumanizer:
+    """Страница профиля этой системы с такой настройкой humanize, все вызовы видны в events."""
+    pytest.importorskip('myuri')
+    events.on, events._objects, events._locator_handlers = lambda *_: None, {}, {}
+    person = Humanizer(options=HumanizeOptions(setting), os=os, seed=1, languages=['en-US'], is_abs=is_abs)
+
+    return PageHumanizer(
+        page=SimpleNamespace(_impl_obj=events),
+        options=person.options,
+        keyboard=person.keyboard,
+        mouse=person.mouse,
+        hand=person.hand,
+        rng=person.rng,
+        is_async=True,
+    )
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """Часы страницы без ожидания: пауза руки только двигает их вперёд."""
+    clock = SimpleNamespace(ms=0.0)
+
+    async def sleep(ms: float):
+        clock.ms += max(ms, 0.0)
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(PageHost, 'now', staticmethod(lambda: clock.ms))
+    monkeypatch.setattr(PageHost, 'sleep', staticmethod(sleep))
+
+    return clock
+
+
+async def answer_page(function: str, *_, **__) -> int | None:
+    """Ответ элемента без браузера: любой путь мыши к нему подходит, рамки вокруг него нет."""
+    return 0 if HUMANIZE_WAY_JS in function else None
+
+
+def answer_window(_: str, question: dict | None = None) -> list[int] | int:
+    """Ответ страницы без браузера: окно 1280x720, любой путь мыши подходит."""
+    return 0 if question else [1280, 720, 1]
+
+
 LEFT_PAGE = 'Locator.evaluate: Execution context was destroyed, most likely because of a navigation.'
 
 
@@ -100,19 +159,12 @@ async def test_click_tries_again(is_redirect: bool):
     Страница перешла на другой адрес, пока мышь ехала: кнопку ищут на новой, без humanize так и было.
     """
     myuri = pytest.importorskip('myuri')
-    events = AsyncMock(_parent=None, on=Mock(), _objects={})
-    humanizer = PageHumanizer(
-        page=SimpleNamespace(_impl_obj=events),
-        options=HumanizeOptions(setting=True, seed=1),
-        keyboard=ProfileKeyboard(os='windows', languages=['en-US']),
-        mouse=ProfileMouse(os='windows', is_abs=True),
-        rng=myuri.make_rng(1),
-        is_async=True,
-    )
+    events = AsyncMock(_parent=None)
+    humanizer = make_page_humanizer(events, setting={'seed': 1}, os='windows', is_abs=True)
     attempts = []
 
-    def click(*_, **options):
-        attempts.append(options.get('attempts'))
+    def click(*arguments, **_):
+        attempts.append(arguments)
         if len(attempts) == 1:
             raise PlaywrightError(LEFT_PAGE) if is_redirect else myuri.Missed('<body> intercepts pointer events')
 
@@ -127,7 +179,7 @@ async def test_click_tries_again(is_redirect: bool):
         original=AsyncMock(),
     )
     await humanizer.run(owner=None, flow=flow)
-    assert attempts == [1, None]
+    assert len(attempts) == 2
     is_shown = any('scrollIntoView' in str(step) for step in events.cell.evaluate.await_args_list)
     assert is_shown is not is_redirect
 
@@ -377,7 +429,7 @@ document.body = new Element([0, -scrollY, 1200, 3000], 'static', document.docume
 const bar = new Element(page.bar, page.barPosition, document.body);
 const button = new Element(page.button, page.position, page.isInBar ? bar : document.body);
 const isAt = ({box}, x, y) => x >= box.left && x < box.right && y >= box.top && y < box.bottom;
-const drawn = page.isInBar ? [button, bar, document.body] : [bar, button, document.body];
+const drawn = page.isInBar || page.isOverBar ? [button, bar, document.body] : [bar, button, document.body];
 document.elementFromPoint = (x, y) => drawn.find(element => isAt(element, x, y)) ?? null;
 """
 
@@ -388,6 +440,7 @@ async def measure_button(
     bar: tuple[float, ...] = (0, 0, 0, 0),
     bar_position: str = 'fixed',
     is_in_bar: bool = False,
+    is_over_bar: bool = False,
     scroll_y: float = 0.0,
     is_contents: bool = False,
 ) -> dict:
@@ -398,6 +451,7 @@ async def measure_button(
         'bar': bar,
         'barPosition': bar_position,
         'isInBar': is_in_bar,
+        'isOverBar': is_over_bar,
         'scrollY': scroll_y,
         'isContents': is_contents,
     }
@@ -470,6 +524,7 @@ async def test_point_of_one_pixel():
     """Мышь встаёт на сам элемент 1x1: точка 30.5 округлялась до 31, это уже соседний пиксель."""
     myuri = pytest.importorskip('myuri')
     humanizer = make_mouse_humanizer(AsyncMock(_parent=None), os='windows', is_abs=True)
+    TARGET.set(AsyncMock(evaluate=AsyncMock(side_effect=[None, None, 0])))
     humanizer.actions.moved(400.0, 400.0)
     point = await myuri.run_async(humanizer.actions._part('point', myuri.BoundingBox(30.0, 104.0, 1, 1), 0))
     assert point == (30, 104)
@@ -498,6 +553,14 @@ async def test_button_under_bar(bar: tuple[float, ...], region: list[float] | No
     """Клик приходит в открытую часть кнопки, а у закрытой целиком нажимать нечего."""
     plan = await measure_button([300, 16, 80, 24], bar=bar)
     assert (plan['region'] and list(plan['region'].values())) == region
+
+
+@pytest.mark.parametrize('position', ['fixed', 'static'])
+async def test_button_over_bar(position: str):
+    """Крестик окна и «Accept all» лежат поверх липкой шапки: клик ждал до срока и называл кнопку закрытой."""
+    button = [300, 16, 80, 24]
+    plan = await measure_button(button, position=position, bar=(0, 0, 1200, 60), is_over_bar=True)
+    assert (list(plan['region'].values()), plan['deltaY']) == (button, 0)
 
 
 async def test_cancelled_click_releases_button():
@@ -537,17 +600,9 @@ async def test_moves_with_held_button_wait(is_held: bool):
 
 def make_mouse_humanizer(events: AsyncMock, os: str, is_abs: bool, settings: dict | None = None) -> PageHumanizer:
     """Страница профиля этой системы, движения и повороты колеса видны в events.mouse."""
-    myuri = pytest.importorskip('myuri')
-    events.on, events._objects = lambda *_: None, {}
+    setting = {'seed': 1, 'settings': {'scroll': {'speed_factor': 20.0} | (settings or {})}}
 
-    return PageHumanizer(
-        page=SimpleNamespace(_impl_obj=events),
-        options=HumanizeOptions({'settings': {'scroll': {'speed_factor': 20.0} | (settings or {})}}, seed=1),
-        keyboard=ProfileKeyboard(os=os, languages=['en-US']),
-        mouse=ProfileMouse(os=os, is_abs=is_abs),
-        rng=myuri.make_rng(1),
-        is_async=True,
-    )
+    return make_page_humanizer(events, setting=setting, os=os, is_abs=is_abs)
 
 
 async def roll_wheel(humanizer: PageHumanizer, events: AsyncMock, dx: float, dy: float) -> list[tuple[float, float]]:
@@ -686,18 +741,10 @@ def make_keyboard_humanizer(
     char_by_code: dict[str, str] | None = None,
 ) -> PageHumanizer:
     """Страница, у которой myuri ведёт только клавиатуру, все вызовы видны в events."""
-    myuri = pytest.importorskip('myuri')
-    events.on, events._objects = lambda *_: None, {}
     events.evaluate.return_value = char_by_code
+    setting = {'mouse': False, 'scroll': False, 'seed': 1, 'settings': settings}
 
-    return PageHumanizer(
-        page=SimpleNamespace(_impl_obj=events),
-        options=HumanizeOptions({'mouse': False, 'scroll': False, 'settings': settings}, seed=1),
-        keyboard=ProfileKeyboard(os='windows', languages=['en-US']),
-        mouse=ProfileMouse(os='windows', is_abs=True),
-        rng=myuri.make_rng(1),
-        is_async=True,
-    )
+    return make_page_humanizer(events, setting=setting, os='windows', is_abs=True)
 
 
 async def test_first_key_waits_for_paint(monkeypatch: pytest.MonkeyPatch):
@@ -873,3 +920,354 @@ async def test_page_without_keyboard_api():
     downs = [event for event in list_own_keys(events) if event[0] == 'keyDown']
     assert downs == [('keyDown', 'KeyY', 'z', 0)] * 2
     assert events.evaluate.await_count == 2
+
+
+async def test_two_texts_take_turns(clock: SimpleNamespace):
+    """
+    asyncio.gather(page.fill('#a', ...), page.fill('#b', ...)): буквы двух полей шли вперемешку, или ввод падал с
+    «list.remove(x): x not in list».
+    """
+    events = AsyncMock(_parent=None)
+    humanizer = make_keyboard_humanizer(events)
+    await asyncio.gather(*(
+        humanizer.run(owner=None, flow=humanizer.actions.type(text)) for text in ('first', 'other')
+    ))
+    pressed = [args[0] for name, args, _ in events.mock_calls if name == 'keyboard.down']
+    assert ''.join(pressed) == 'firstother'
+
+
+async def test_waiting_click_lets_others_act(clock: SimpleNamespace):
+    """Фоновая задача закрывает окно поверх кнопки: клик, который ждёт эту кнопку, не держит мышь до своего срока."""
+    myuri = pytest.importorskip('myuri')
+    events = AsyncMock(_parent=None)
+    events.evaluate.return_value = [1280, 720, 1]
+    events.buy.evaluate = events.cross.evaluate = answer_page
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    pressed = []
+
+    def click(target: AsyncMock, **_):
+        yield from humanizer.actions.move(*((900, 80) if target is events.cross else (300, 400)))
+        if target is events.buy and not pressed:
+            raise myuri.Missed('<div> intercepts pointer events')
+
+        pressed.append(target)
+
+    humanizer.actions.click = click
+    await asyncio.wait_for(asyncio.gather(*(
+        humanizer.run(owner=None, flow=humanizer.pointer_flow(target, 'click', {}, 30_000.0, AsyncMock()))
+        for target in (events.buy, events.cross)
+    )), 5)
+    assert pressed == [events.cross, events.buy]
+    assert clock.ms < 10_000.0
+
+
+async def test_handler_of_overlay_acts_inside_action(clock: SimpleNamespace):
+    """Обработчик add_locator_handler кликает в той же вкладке, пока действие ждёт его: очереди между ними нет."""
+    events = AsyncMock(_parent=None)
+    events.evaluate.side_effect = answer_window
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    events._locator_handlers = {'uid': Mock()}
+
+    def act():
+        yield from humanizer.actions.move(300, 400)
+        yield asyncio.create_task(humanizer.run(owner=None, flow=humanizer.actions.move(900, 80)))
+        yield from humanizer.actions.move(310, 410)
+
+    await asyncio.wait_for(humanizer.run(owner=None, flow=act()), 2)
+    assert [math.floor(side) for side in events.mouse.move.mock_calls[-1].args] == [310, 410]
+
+
+async def test_cancelled_action_lets_next_one_act(clock: SimpleNamespace):
+    """Клик отменили через asyncio.wait_for: следующее действие вкладки не ждёт его вечно."""
+    events = AsyncMock(_parent=None)
+    events.evaluate.side_effect = answer_window
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+
+    def hang():
+        yield from humanizer.actions.move(300, 400)
+        yield asyncio.sleep(60)
+
+    first = asyncio.create_task(humanizer.run(owner=None, flow=hang()))
+    waiting, last = (
+        asyncio.create_task(humanizer.run(owner=None, flow=humanizer.actions.move(x, 80))) for x in (900, 500)
+    )
+    while events.mouse.move.await_count < 2:
+        await asyncio.sleep(0.01)
+    for task in (waiting, first):
+        task.cancel()
+    await asyncio.wait_for(last, 2)
+    assert waiting.cancelled()
+    assert first.cancelled()
+    assert math.floor(events.mouse.move.mock_calls[-1].args[0]) == 500
+
+
+@pytest.mark.parametrize(('timeout', 'tries'), [(1200.0, 3), (0.0, 9)])
+async def test_time_of_click_counts_from_first_miss(clock: SimpleNamespace, timeout: float, tries: int):
+    """Кнопку закрыло окно, клику дали 1200 мс: он сдавался через 3,6 с. Ноль, как в Playwright, срока не ставит."""
+    myuri = pytest.importorskip('myuri')
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    tried = []
+
+    def click(target: AsyncMock, **_):
+        tried.append(target)
+        yield humanizer.host.sleep(700.0)
+        if len(tried) < 9:
+            raise myuri.Missed('<div> intercepts pointer events')
+
+    humanizer.actions.click = click
+    flow = humanizer.pointer_flow(events.link, 'click', {}, timeout, AsyncMock())
+    if timeout:
+        with pytest.raises(PlaywrightTimeoutError, match='Timeout 1200ms exceeded'):
+            await humanizer.run(owner=None, flow=flow)
+    else:
+        await humanizer.run(owner=None, flow=flow)
+    assert len(tried) == tries
+
+
+@pytest.mark.parametrize('delay', [None, 1500.0])
+async def test_delay_of_click_holds_button(clock: SimpleNamespace, delay: float | None):
+    """click(delay=1500) это долгое нажатие: меню телефона открывается на нём, а humanize отпускал через 90 мс."""
+    events = AsyncMock(_parent=None)
+    events.evaluate.return_value = [1280, 720, 1]
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.host.click = AsyncMock()
+    await humanizer.run(owner=None, flow=humanizer.hold(delay, humanizer.actions.click_at(300, 400)))
+    hold_ms = humanizer.host.click.await_args.kwargs['hold_ms']
+    assert hold_ms == delay if delay else 10.0 < hold_ms <= MAX_PRESS_MS
+
+
+@pytest.mark.parametrize('key', ['Enter', 'a', 'Control+k'])
+async def test_delay_of_press_holds_key(clock: SimpleNamespace, key: str):
+    """press('Enter', delay=700) держит клавишу 700 мс, модификатор отпускают не раньше неё."""
+    events, downs, ups = AsyncMock(_parent=None), [], []
+    events.keyboard.down.side_effect = lambda name: downs.append((name, clock.ms))
+    events.keyboard.up.side_effect = lambda name: ups.append((name, clock.ms))
+    humanizer = make_keyboard_humanizer(events)
+    await humanizer.run(owner=None, flow=humanizer.hold(700.0, humanizer.press(key)))
+    up_ms_by_name = dict(ups)
+    letter_up_ms = min(up_ms for name, up_ms in ups if name != 'Control')
+    assert letter_up_ms - downs[-1][1] == pytest.approx(700.0, abs=1.0)
+    assert 'Control' not in up_ms_by_name or up_ms_by_name['Control'] - downs[-1][1] > 600.0
+
+
+async def pick_point(humanizer: PageHumanizer, box: tuple[float, ...], index: int = 0) -> tuple[float, float]:
+    """Точка нажатия в этой рамке, страница годной назвала точку с этим номером."""
+    myuri = pytest.importorskip('myuri')
+    TARGET.set(AsyncMock(evaluate=AsyncMock(side_effect=[None, None, index])))
+
+    return await myuri.run_async(humanizer.actions._part('point', myuri.BoundingBox(*box), 0))
+
+
+@pytest.mark.parametrize(('rested_ms', 'is_moved'), [(120.0, True), (900.0, False)])
+async def test_second_click_is_no_double_click(clock: SimpleNamespace, rested_ms: float, is_moved: bool):
+    """
+    Два click() подряд это два щелчка: первый выбирает строку, второй снимает выбор. Второе нажатие на том же месте
+    раньше чем через 500 мс Chrome считает двойным и открывает её.
+    """
+    events = AsyncMock(_parent=None)
+    events.evaluate.return_value = [1280, 720, 1]
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.host.place = (300.0, 120.0)
+    humanizer.actions.moved(300.0, 120.0)
+    clock.ms = 1000.0
+    humanizer.host.moved_at_ms, humanizer.host.released_at_ms = 800.0, 1000.0 - rested_ms
+    if rested_ms > 200.0:
+        humanizer.host.moved_at_ms = 0.0
+    for _ in range(20):
+        x, y = await pick_point(humanizer, box=(100.0, 100.0, 400.0, 40.0))
+        assert (max(abs(x - 300.0), abs(y - 120.0)) >= 5.0) is is_moved
+
+
+@pytest.mark.parametrize(('place', 'expected'), [((20.0, 20.0), (300, 120)), ((300.4, 120.0), (301, 120))])
+async def test_card_drops_in_middle(place: tuple[float, float], expected: tuple[int, int]):
+    """
+    Список ставит карточку до или после соседа по его середине: туда же её бросает Playwright. Мышь уже на этом
+    месте: без движения Chrome не шлёт `dragover`, а без него и `drop`.
+    """
+    humanizer = make_mouse_humanizer(AsyncMock(_parent=None), os='windows', is_abs=True)
+    humanizer.host.place, humanizer.host.is_button_held = place, True
+    assert await pick_point(humanizer, box=(100.0, 100.0, 400.0, 40.0)) == expected
+
+
+@pytest.mark.parametrize('position', [None, {'x': 200, 'y': 3}])
+async def test_knob_is_taken_by_middle(position: dict | None):
+    """Ползунок едет на столько, на сколько ушла мышь от нажатия: до точного места его берут ровно за середину."""
+    myuri = pytest.importorskip('myuri')
+    events = AsyncMock(_parent=None)
+    events.evaluate.return_value = [1280, 720, 1]
+    events.knob.evaluate.side_effect = [None, None, 1]
+    events.track.evaluate.return_value = None
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    points = []
+
+    def click(*_, **__):
+        points.append((yield from humanizer.actions._part('point', myuri.BoundingBox(100.0, 100.0, 28.0, 28.0), 0)))
+
+    humanizer.actions.click = click
+    params = {'target_position': position}
+    await humanizer.run(owner=None, flow=humanizer.drag_flow(events.knob, events.track, params, 1000.0))
+    assert (events.knob.evaluate.await_count == 2) is bool(position)
+    assert points[0] == (114, 114) or not position
+
+
+async def test_button_that_moves_on_is_checked_again(clock: SimpleNamespace):
+    """Страница вставила строку, пока рука отдыхала на кнопке: нажатие ушло бы в чужую."""
+    humanizer = make_mouse_humanizer(AsyncMock(_parent=None), os='windows', is_abs=True)
+    humanizer.host.moved_at_ms = 0.0
+    hit_test = AsyncMock(side_effect=[None, '<button id="delete"> intercepts pointer events'])
+    reason = await humanizer._check_point(
+        host=humanizer.host,
+        target=AsyncMock(),
+        x=300.0,
+        y=120.0,
+        pressing=True,
+        default=hit_test,
+        rng=humanizer.actions.rng,
+    )
+    assert reason == '<button id="delete"> intercepts pointer events'
+    assert clock.ms > 5.0
+
+
+async def test_forced_click_follows_element(clock: SimpleNamespace):
+    """click(force=True) по кнопке, которая едет: проверки попадания нет, мышь догоняет её, а потом жмёт."""
+    events = AsyncMock(_parent=None)
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    boxes = [{'x': x, 'y': 100.0, 'width': 80.0, 'height': 30.0} for x in (500.0, 340.0)]
+    events.button.bounding_box = AsyncMock(side_effect=boxes)
+    steps = []
+
+    def click(target: AsyncMock, press: bool, **_):
+        steps.append(press)
+        humanizer.host.place = (350.0, 110.0)
+        yield from ()
+
+    humanizer.actions.click = click
+    flow = humanizer.pointer_flow(events.button, 'click', {'force': True}, 1000.0, AsyncMock())
+    await humanizer.run(owner=None, flow=flow)
+    assert steps == [False, False, True]
+
+
+@pytest.mark.parametrize('is_shown', [True, False])
+async def test_drag_moves_before_wheel(clock: SimpleNamespace, is_shown: bool):
+    """
+    Карточку тянут к колонке ниже окна: колесо до первого движения уводило карточку из-под мыши, и перетаскивание
+    не начиналось. Край колонки уже виден: крутить незачем, цель под мышью не должна уехать.
+    """
+    events = AsyncMock(_parent=None)
+    events.evaluate.return_value = [1280, 720, 1]
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.host.place, humanizer.host.is_button_held = (300.0, 300.0), True
+    plans = [make_plan(900.0) | {'region': {'x': 0.0} if is_shown else None}, make_plan(200.0, is_in_view=True)]
+
+    def measure(_):
+        yield from ()
+
+        return plans.pop(0)
+
+    humanizer.actions.measure = measure
+    moves_before_roll = []
+    roll = AsyncMock(side_effect=lambda _: moves_before_roll.append(events.mouse.move.await_count))
+    await humanizer._roll_into_view(host=humanizer.host, target=AsyncMock(), default=roll)
+    assert len(moves_before_roll) == (not is_shown)
+    if not is_shown:
+        assert moves_before_roll[0] >= 1
+        assert 310.0 <= humanizer.host.place[1] <= 314.0
+
+
+async def test_menu_by_coordinates_stays_open(clock: SimpleNamespace):
+    """page.mouse.move(x, y) к строке подменю: прямая дорога идёт над соседней строкой, и та закрывает список."""
+    events, answers = AsyncMock(_parent=None), [-1, 4]
+    events.evaluate.side_effect = lambda _, question=None: answers.pop(0) if question else [1280, 720, 1]
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.host.place = (200.0, 100.0)
+    await humanizer.run(owner=None, flow=humanizer.actions.move(600, 400))
+    places = [move.args for move in events.mouse.move.mock_calls]
+    assert min(math.dist(place, (600.0, 100.0)) for place in places) < 25.0
+    assert not answers
+
+
+async def test_held_button_draws_straight(clock: SimpleNamespace):
+    """Рисунок и ползунок под нажатой кнопкой: сторона квадрата уходила от прямой на 40-150 px."""
+    events = AsyncMock(_parent=None)
+    events.evaluate.return_value = [1280, 720, 1]
+    humanizer = make_mouse_humanizer(events, os='windows', is_abs=True)
+    humanizer.host.place, humanizer.host.is_button_held = (200.0, 300.0), True
+    for x in (800, 200) * 10:
+        await humanizer.run(owner=None, flow=humanizer.actions.move(x, 300))
+    heights = [move.args[1] for move in events.mouse.move.mock_calls]
+    assert max(abs(y - 300.0) for y in heights) < 30.0
+
+
+@pytest.mark.parametrize(('setting', 'is_paused'), [
+    ({}, True),
+    ({'settings': {'typing': {'pauses': {'rate': 0}}}}, False),
+    ({'mouse': False}, False),
+])
+async def test_hand_comes_from_mouse_to_keys(clock: SimpleNamespace, setting: dict, is_paused: bool):
+    """
+    Первая буква приходила через 9 мс после клика в поле: рука не успевает дойти от мыши до клавиш.
+    Паузы печати выключены, или мышь ведёт сам скрипт: ждать нечего.
+    """
+    events, times = AsyncMock(_parent=None), []
+    events.evaluate.return_value = [1280, 720, 1]
+    humanizer = make_page_humanizer(events, setting={'seed': 1} | setting, os='windows', is_abs=True)
+    humanizer.keyboard.meet({'KeyA': 'a'})
+    events.keyboard.down.side_effect = lambda _: times.append(clock.ms)
+    await humanizer.run(owner=None, flow=humanizer.actions.move(300, 400))
+    await humanizer.host.click(button='left', click_count=1, hold_ms=0.0)
+    pressed_ms = clock.ms
+    await humanizer.run(owner=None, flow=humanizer.actions.type('a'))
+    assert (times[0] - pressed_ms >= 50.0) is is_paused
+
+
+@pytest.mark.parametrize('waited_ms', [0.0, 2000.0])
+@pytest.mark.parametrize(('first', 'low_ms', 'high_ms'), [('ArrowDown', 10.0, 250.0), ('port', 30.0, 950.0)])
+async def test_keys_of_two_calls_have_pause(
+    clock: SimpleNamespace,
+    first: str,
+    low_ms: float,
+    high_ms: float,
+    waited_ms: float,
+):
+    """
+    press('ArrowDown') три раза подряд: от отпускания до следующего нажатия всегда проходило 3 мс, а стрелка сразу за
+    последней буквой обгоняла список подсказок. Ожидание самого скрипта между вызовами идёт в счёт.
+    """
+    events, ups, pauses = AsyncMock(_parent=None), [], []
+    events.keyboard.up.side_effect = lambda _: ups.append(clock.ms)
+    events.keyboard.down.side_effect = lambda key: key == 'ArrowUp' and pauses.append(clock.ms - ups[-1])
+    humanizer = make_keyboard_humanizer(events)
+    for _ in range(10):
+        act = humanizer.actions.type if first == 'port' else humanizer.press
+        await humanizer.run(owner=None, flow=act(first))
+        clock.ms += waited_ms
+        await humanizer.run(owner=None, flow=humanizer.press('ArrowUp'))
+        clock.ms += 5000.0
+    if waited_ms:
+        assert max(pauses) < waited_ms + 10.0
+    else:
+        assert low_ms <= min(pauses) < max(pauses) <= high_ms
+
+
+@pytest.mark.parametrize('is_filled', [False, True])
+async def test_empty_field_needs_no_select_all(is_filled: bool):
+    """fill() нажимал Ctrl+A и в пустом поле, на каждой форме: человек стирает только то, что там есть."""
+    events = AsyncMock(_parent=None)
+    events.field.is_editable.return_value = True
+    events.field.evaluate.side_effect = lambda function, **_: (
+        is_filled if function == HUMANIZE_FILLED_JS else 'text'
+    )
+    humanizer = make_keyboard_humanizer(events)
+    await humanizer.run(owner=None, flow=humanizer.keys_flow(events.field, 'fill', 'n', {}, 1000.0, AsyncMock()))
+    pressed = [args[0] for name, args, _ in events.mock_calls if name == 'keyboard.down']
+    assert pressed == (['Control', 'a', 'n'] if is_filled else ['n'])
+
+
+async def test_capital_letter_is_released_by_place():
+    """Shift отпустили раньше буквы: «H» для Chrome уже «h», и страница не слышала, что клавишу отпустили."""
+    events = AsyncMock(_parent=None)
+    humanizer = make_keyboard_humanizer(events)
+    await humanizer.host.key_down('H')
+    await humanizer.host.key_up('H')
+    assert events.keyboard.mock_calls == [call.down('H'), call.up('KeyH')]

@@ -536,10 +536,12 @@ class CookiesDialog:
         state: GuiState,
         starter: ProfileStarter,
         profile: Profile,
+        opens_import: bool = False,
     ):
         self.state: GuiState = state
         self.starter: ProfileStarter = starter
         self.profile: Profile = profile
+        self.opens_import: bool = opens_import
         self.client: Client = ui.context.client
         self.formatter: Formatter = Formatter()
         self.read_cookies: ProfileCookies | None = None
@@ -744,7 +746,9 @@ class CookiesDialog:
         """
         Show both ways to move cookies, a profile without any begins with the import.
         """
-        tab: str = 'export' if self.read_cookies.cookies else 'import'
+        tab: str = 'export'
+        if self.opens_import or not self.read_cookies.cookies:
+            tab = 'import'
         self.card.clear()
         with self.card:
             ui.label(f'Cookies of {self.profile.name}').classes('dialog-title')

@@ -9,6 +9,9 @@ from antidetect.gui.api_constants import (
     COMMON_ERROR_CODES,
     COOKIE_ERROR_CODES,
     FONT_TABLE_KEYS,
+    HISTORY_ERROR_CODES,
+    HISTORY_FILE_BODY,
+    HISTORY_FORM_TEXT,
     MEDIA_TYPE_BY_COOKIE_FORMAT,
     NO_STORE_HEADERS,
     START_DESCRIPTION,
@@ -46,17 +49,21 @@ from antidetect.structures import (
     HistoryEvent,
     LaunchPlan,
     ParsedCookies,
+    ParsedVisits,
     Profile,
     ProfileCheck,
     ProfileCookies,
     ProfileStatus,
     ProxyEntry,
     SavedCookies,
+    SavedVisits,
     StickyStatus,
     StickyUpdate,
     StorageState,
     WindowSize,
 )
+from antidetect.visit_files import VisitFileParser
+from antidetect.warm_up.service import WarmUpService
 
 
 class ProfileRoutes:
@@ -64,8 +71,9 @@ class ProfileRoutes:
     REST routes of profiles.
     """
 
-    def __init__(self, manager: ProfileManager):
+    def __init__(self, manager: ProfileManager, warm_up: WarmUpService):
         self.manager: ProfileManager = manager
+        self.warm_up: WarmUpService = warm_up
         self.store: Store = manager.store
         self.writer: ProfileWriter = manager.writer
         self.summarizer: FingerprintSummarizer = FingerprintSummarizer(manager)
@@ -281,9 +289,10 @@ class ProfileRoutes:
         request: Request,
     ) -> ProfileSummary:
         """
-        Close the browser of a profile and save its cookies. A closed one stays closed.
+        Close the browser of a profile, save its cookies and end its warm-up, also a waiting one.
         """
         profile: Profile = self.store.get_profile(reference)
+        await self.warm_up.stop(profile.profile_id)
         await self.manager.stop(profile.profile_id)
 
         return self.generate_summary(
@@ -566,6 +575,32 @@ class ProfileRoutes:
             replace=body.replace,
         )
 
+    async def import_history(
+        self,
+        reference: ProfileReference,
+        request: Request,
+    ) -> SavedVisits:
+        """
+        Add the browsing history of another browser to a closed profile.
+        """
+        # 'requests.put(url, files=...)' and 'curl -F' wrap a file into a form.
+        content_type: str = request.headers.get('content-type', '')
+        if content_type.lower().startswith('multipart/'):
+            raise ApiError(
+                code=ErrorCode.BAD_HISTORY,
+                detail=HISTORY_FORM_TEXT,
+            )
+
+        profile: Profile = self.store.get_profile(reference)
+        parsed: ParsedVisits = await VisitFileParser().parse_chunks(
+            request.stream(),
+        )
+
+        return await self.manager.save_visits(
+            profile_id=profile.profile_id,
+            parsed=parsed,
+        )
+
     def _add_profile_routes(self, router: APIRouter):
         """
         Add the routes that read and write profiles.
@@ -697,8 +732,9 @@ class ProfileRoutes:
             methods=['POST'],
             summary='Stop a profile',
             description=(
-                'Close the browser of a profile and cancel a start that still runs. Its cookies '
-                'and tabs are saved. A profile without a browser is no error.'
+                'Close the browser of a profile, cancel a start that still runs and end its '
+                'warm-up, also one that waits for its turn. Its cookies and tabs are saved. A '
+                'profile without a browser is no error.'
             ),
             response_description='The stopped profile.',
             operation_id='stopProfile',
@@ -817,7 +853,7 @@ class ProfileRoutes:
 
     def _add_cookie_routes(self, router: APIRouter):
         """
-        Add the routes that move cookies between a profile and other browsers.
+        Add the routes that move cookies and history between a profile and other browsers.
         """
         responses = ErrorTranslator.generate_responses
         router.add_api_route(
@@ -852,6 +888,24 @@ class ProfileRoutes:
             response_description='How many cookies the profile has got.',
             operation_id='saveCookies',
             responses=responses(ErrorCode.BAD_COOKIES, *COOKIE_ERROR_CODES),
+        )
+        router.add_api_route(
+            '/{reference}/browsing-history',
+            self.import_history,
+            methods=['PUT'],
+            summary='Import browsing history into a profile',
+            description=(
+                'Add the pages of another browser to a closed profile, also to one that has never '
+                'run. The body is the file itself: `History` of Chrome, Edge, Brave or Opera, '
+                '`places.sqlite` of Firefox, or the export of Google Takeout or Safari. The same '
+                'visits are not added twice, and those older than 90 days are left out, the '
+                'browser keeps nothing older. Sites cannot read the history, only the address bar '
+                'and the history page use it. Logins move with the cookies.'
+            ),
+            response_description='How many visits the profile has got.',
+            operation_id='importBrowsingHistory',
+            openapi_extra=HISTORY_FILE_BODY,
+            responses=responses(*HISTORY_ERROR_CODES),
         )
 
     def _add_sticky_routes(self, router: APIRouter):
