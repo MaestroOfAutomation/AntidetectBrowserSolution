@@ -3,8 +3,10 @@ import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+import aiohttp
 from loguru import logger
 
+from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.ai.service import AiService
 from antidetect.ai.start_planner import StartPlanner
@@ -16,6 +18,7 @@ from antidetect.constants import (
     UPDATE_LOG_FILE,
 )
 from antidetect.gui.autosave import Autosave, TypedSaves
+from antidetect.gui.changelog import Changelog
 from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     LOG_LINES_LIMIT,
@@ -82,6 +85,8 @@ class GuiState:
         self.typed_saves: TypedSaves = TypedSaves()
         self.installation: Installation = Installation()
         self.latest_version: str | None = None
+        self.changelog: Changelog = Changelog(manager.store.data_path)
+        self.changelog_load: asyncio.Task[None] | None = None
         self.updated_to: str | None = None
         self.newer_version: str | None = None
         self.reopen_ids: list[str] = []
@@ -107,6 +112,22 @@ class GuiState:
         Return the log of the last update that the app ran by itself.
         """
         return self.manager.store.data_path / LOGS_DIR / UPDATE_LOG_FILE
+
+    @property
+    def newest_version(self) -> str:
+        """
+        Return the newest version of the app that is known to be out.
+        """
+        return self.latest_version or __version__
+
+    @property
+    def is_changelog_loading(self) -> bool:
+        """
+        Check if GitHub is asked for the changes of the versions now.
+        """
+        load: asyncio.Task[None] | None = self.changelog_load
+
+        return load is not None and not load.done()
 
     def list_old_logs(self) -> list[Path]:
         """
@@ -158,13 +179,47 @@ class GuiState:
 
         return build
 
-    async def check_version(self):
+    async def _find_latest_version(self):
         """
         Remember the version on PyPI when it is newer than the running one.
         """
         version: str = await self.installation.fetch_latest_version()
         if self.installation.is_newer(version):
             self.latest_version = version
+
+    async def _load_changelog(self):
+        """
+        Load the changes from GitHub, a version that only they name can be on PyPI now.
+        """
+        await self.changelog.fetch()
+        if self.changelog.list_releases(after=self.newest_version):
+            try:
+                await self._find_latest_version()
+
+            except (aiohttp.ClientError, TimeoutError) as error:
+                logger.warning('Failed to check for a new version', error=str(error))
+
+    def load_changelog(self):
+        """
+        Load the changes from GitHub unless that goes on already.
+        """
+        if not self.is_changelog_loading:
+            self.changelog_load = asyncio.create_task(self._load_changelog())
+
+    def refresh_changelog(self):
+        """
+        Load the changes from GitHub when they are old or do not name the newest version.
+        """
+        if self.changelog.is_due(self.newest_version):
+            self.load_changelog()
+
+    async def check_version(self):
+        """
+        Remember the version on PyPI when it is newer than the running one, with its changes.
+        """
+        await self._find_latest_version()
+        if not self.changelog.names(self.newest_version):
+            self.refresh_changelog()
 
     async def install_latest_abs(self) -> AbsBuild:
         """

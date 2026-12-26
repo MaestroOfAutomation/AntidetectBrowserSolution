@@ -14,12 +14,14 @@ from antidetect.constants import APP_CONTROL_WARNING
 from antidetect.gui.ai_settings import AiSettings
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.browser_field import BrowserDownload
+from antidetect.gui.changelog_view import ChangelogDialog
 from antidetect.gui.config_files import ConfigSection
 from antidetect.gui.constants import (
     ABS_UNSUPPORTED_HINT,
     API_GUIDE_URL,
     BROWSER_PATH_FIELDS,
     BROWSER_TITLE_BY_KIND,
+    CHANGELOG_BUTTON_TITLE,
     CHROME_DOWNLOAD_URL,
     DELETE_LOGS_TITLE,
     EXTENSIONS_FOLDER_HINT,
@@ -27,7 +29,6 @@ from antidetect.gui.constants import (
     MODEL_MISSING_TEXT,
     OLD_LOGS_CONFIRM_TEXT,
     OLD_LOGS_TEXT,
-    RELEASES_URL,
     START_PAGE_HINT_BY_KIND,
     START_PAGE_ORDER_HINT,
     START_PAGE_TITLE_BY_KIND,
@@ -70,6 +71,7 @@ class SettingsPage:
         self.state: GuiState = state
         self.ai_settings: AiSettings = AiSettings(state)
         self.config_section: ConfigSection = ConfigSection(state)
+        self.changelog_dialog: ChangelogDialog = ChangelogDialog(state)
         self.store: Store = state.manager.store
         self.installation: AbsInstallation = state.abs_installation
         self.api_port: int = api_port
@@ -576,7 +578,11 @@ class SettingsPage:
             PropertySheet.add_title('About')
             ui.label(f'Version {__version__}. Update it with this command.')
             CodeBlock.add(self.state.installation.update_command, language='bash')
-            ui.link('All versions', RELEASES_URL, new_tab=True)
+            with ui.element('div').classes('sheet-line'):
+                Buttons.link(
+                    CHANGELOG_BUTTON_TITLE,
+                    on_click=self.changelog_dialog.show,
+                )
 
     def render(self):
         """

@@ -43,6 +43,43 @@ API_GUIDE_URL = f'{REPOSITORY_URL}/blob/main/docs/api.md'
 AI_TASKS_GUIDE_URL = f'{REPOSITORY_URL}/blob/main/docs/library.md#ai-tasks'
 EXAMPLES_URL = f'{REPOSITORY_URL}/tree/main/examples'
 RELEASES_URL = f'{REPOSITORY_URL}/releases'
+# The API of GitHub answers 60 questions an hour from one IP, and the download of ABS needs them.
+CHANGELOG_URL = (
+    'https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/'
+    'CHANGELOG.md'
+)
+CHANGELOG_PAGE_URL = f'{REPOSITORY_URL}/blob/main/CHANGELOG.md'
+CHANGELOG_FILE = 'changelog.md'
+CHANGELOG_HEADING_PATTERN = r'(#{1,6})\s+(.*[^\s#])'
+# '[5.3.0] - 2026-12-25' and 'v5.3.0 (2026-12-25)', not '6.0.0rc1'.
+CHANGELOG_VERSION_PATTERN = r'\[?v?(\d+(?:\.\d+)+)(?![\w.-])'
+CHANGELOG_DATE_PATTERN = r'\d{4}-\d{2}-\d{2}'
+CHANGELOG_BULLET_PATTERN = r'[-*+]\s+(.+)'
+CHANGELOG_LINK_PATTERN = r'\[[^\]]+\]:\s'
+CHANGELOG_FENCE_PATTERN = r'```|~~~'
+# '`code`', '**bold with `code`**', '*italic*', '[title](address)' and '![picture](address)'.
+# Trap: with '+' in place of '++' a line of '[a]([a]([a](' takes minutes, and the app stands still.
+CHANGELOG_INLINE_PATTERN: re.Pattern[str] = re.compile(
+    r'(?<!`)(?P<ticks>`++)(?P<code>.+?)(?<!`)(?P=ticks)(?!`)'
+    r'|\*\*(?P<bold>(?:`[^`]*+`|[^`*]|\*(?!\*))++)\*\*'
+    r'|(?<![\w*])\*(?!\s)(?P<italic>[^*]++)(?<!\s)\*(?![\w*])'
+    r'|!?\[(?P<title>(?:`[^`]*+`|[^`\[\]])*+)\]'
+    r'\((?P<address>(?:[^\s()]|\([^\s()]*+\))++)(?:\s[^()]*+)?+\)',
+)
+# 'A phrase. Another one', '**A phrase.** Another one', not '"Leave site?" stays open'.
+CHANGELOG_SENTENCE_PATTERN: re.Pattern[str] = re.compile(
+    r'[.!?](?:\*\*)?(?=\s)|[.!?]["”)](?:\*\*)?(?=\s+[^\sa-z])',
+)
+CHANGELOG_LOOK_BY_TITLE: dict[str, str] = {
+    'Added': 'ok',
+    'Changed': 'accent',
+    'Removed': 'bad',
+    'Security': 'bad',
+    'Deprecated': 'warn',
+    'Limits': 'warn',
+}
+CHANGELOG_TITLE = 'What is new'
+CHANGELOG_BUTTON_TITLE = f'{CHANGELOG_TITLE}…'
 COMMUNITY_URL = 'https://t.me/maestroofautomation'
 HELP_LINKS: tuple[tuple[str, str], ...] = (
     ('Guide', GUIDE_URL),

@@ -75,6 +75,11 @@ uv tool upgrade antidetect    # pipx upgrade antidetect, pip install -U antidete
 An app installed with a fixed version, such as `antidetect==2.10.0`, stays on it:
 `uv tool install --upgrade "antidetect[native]"` or the install script takes the newest one.
 
+The window of an update lists what the versions since yours bring. **What is new…** in the Help menu, in
+Settings → About and in the message after an update has every version. The text is `CHANGELOG.md` of this repository.
+The app takes it from `raw.githubusercontent.com` once a new version is out, and when you open the window and the text
+is older than four hours. Without an answer it shows the last text that it has.
+
 Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation
 with their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to
 take them back. The copy has the passwords of your proxies, the keys of your AIs and the values of your tasks, and no
@@ -87,7 +92,7 @@ The log is `logs/app.log` of the data folder. Versions before 3.0 could write pr
 
 A checkout updates itself on start. The check is one request to `pypi.org/simple/antidetect/`
 and one to the releases of this repository on GitHub, without your profiles or settings.
-A switch in Settings → Behaviour turns it off.
+A switch in Settings → Behaviour turns it off, the text about the versions then loads by a button.
 
 ## Profiles
 

@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import date
 from enum import StrEnum
 from typing import NamedTuple, TypedDict
 
@@ -18,6 +19,42 @@ class ScriptExample(NamedTuple):
     """
     language: str
     code: str
+
+
+class ChangelogNote(NamedTuple):
+    """
+    Change of a version, or a line of text between the changes, in Markdown.
+    """
+    text: str
+    is_change: bool
+
+
+class ChangelogSection(NamedTuple):
+    """
+    Notes below a title such as 'Added', the ones above the first title have none.
+    """
+    title: str
+    notes: list[ChangelogNote]
+
+
+class ChangelogRelease(NamedTuple):
+    """
+    Released version of the app with its changes.
+    """
+    version: str
+    released_on: date | None
+    sections: list[ChangelogSection]
+
+    @property
+    def change_count(self) -> int:
+        """
+        Return how many changes a version has.
+        """
+        return sum(
+            note.is_change
+            for section in self.sections
+            for note in section.notes
+        )
 
 
 class TaskExample(NamedTuple):

@@ -20,6 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   `chrome://history` lists them with their old dates. Sites cannot read them. Logins move with the cookies, and the
   window has a link to their import. Scripts have `PUT /api/profiles/<name>/browsing-history`,
   `profiles.import_browsing_history()` and `antidetect browsing-history import`.
+- **The app itself shows what is new.** The window of an update lists what every version that you have missed brings, a
+  few lines each, and a click opens all changes of a version. **What is new…** in the Help menu, in Settings and in the
+  message after an update has every version. The text comes from GitHub, and without internet the app shows the last one
+  that it has. The links led to a page of GitHub before.
 
 ## [5.3.0] - 2026-12-25
 

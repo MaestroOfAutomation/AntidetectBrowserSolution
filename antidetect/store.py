@@ -707,7 +707,7 @@ class Store:
             self._set_aside(self.settings_path)
 
     @staticmethod
-    def _parse_version(version: str) -> tuple[int, ...]:
+    def parse_version(version: str) -> tuple[int, ...]:
         """
         Parse '3.1.0rc1' -> (3, 1, 0).
         """
@@ -725,13 +725,14 @@ class Store:
         except (OSError, ValueError):
             return FolderVersion()
 
-    def _save_version(self, is_announced: bool):
+    def _save_version(self, is_announced: bool, old_version: str | None):
         """
         Mark the folder with the running version.
         """
         folder_version: FolderVersion = FolderVersion(
             version=antidetect.__version__,
             is_announced=is_announced,
+            old_version=old_version,
         )
         self.write_atomic(
             path=self.version_path,
@@ -755,17 +756,27 @@ class Store:
         (backup_path / BACKUP_README_FILE).write_text(readme, encoding='utf-8')
         logger.info('Profiles copied before the update', path=str(backup_path))
 
+    @staticmethod
+    def _determine_old_version(saved: FolderVersion) -> str | None:
+        """
+        Return the last version that the user knows of, None after 2.10 that left no mark.
+        """
+        if saved == FolderVersion():
+            return None
+
+        return saved.version if saved.is_announced else saved.old_version
+
     def _start_version(self):
         """
         Mark the folder with a newer version, copy the JSON files first.
         """
-        current: tuple[int, ...] = self._parse_version(antidetect.__version__)
-        if current <= self._parse_version(self._load_version().version):
+        current: tuple[int, ...] = self.parse_version(antidetect.__version__)
+        if current <= self.parse_version(self._load_version().version):
             return
 
         with self._lock(PROFILES_LOCK_FILE):
-            saved_version: str = self._load_version().version
-            if current <= self._parse_version(saved_version):
+            saved: FolderVersion = self._load_version()
+            if current <= self.parse_version(saved.version):
                 return
 
             records: list[Path] = [
@@ -774,17 +785,20 @@ class Store:
                 for path in self.data_path.glob(pattern)
             ]
             if records:
-                self._back_up(records=records, old_version=saved_version)
-            self._save_version(is_announced=not records)
+                self._back_up(records=records, old_version=saved.version)
+            self._save_version(
+                is_announced=not records,
+                old_version=self._determine_old_version(saved),
+            )
 
     @classmethod
     def is_newer(cls, version: str) -> bool:
         """
         Check if a version of the app is newer than the running one.
         """
-        current: tuple[int, ...] = cls._parse_version(antidetect.__version__)
+        current: tuple[int, ...] = cls.parse_version(antidetect.__version__)
 
-        return cls._parse_version(version) > current
+        return cls.parse_version(version) > current
 
     def find_newer_version(self) -> str | None:
         """
@@ -803,12 +817,25 @@ class Store:
 
         return not self._load_version().is_announced
 
+    def find_old_version(self) -> str | None:
+        """
+        Return the version that the user had before the running one, None when it is not known.
+        """
+        folder_version: FolderVersion = self._load_version()
+        if folder_version.version != antidetect.__version__:
+            return None
+
+        return folder_version.old_version
+
     def forget_update(self):
         """
         Remember that the user knows about the update.
         """
         if not self.find_newer_version():
-            self._save_version(is_announced=True)
+            self._save_version(
+                is_announced=True,
+                old_version=self.find_old_version(),
+            )
 
     def load(self):
         """

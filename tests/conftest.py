@@ -10,7 +10,9 @@ from contextlib import asynccontextmanager, contextmanager
 from ipaddress import ip_address
 from pathlib import Path
 from typing import NamedTuple
+from unittest.mock import AsyncMock
 
+import aiohttp
 import pytest
 import uvicorn
 from fastapi import FastAPI
@@ -20,6 +22,7 @@ from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
 from antidetect.constants import CHROME_PATHS_BY_PLATFORM, FIELDS_OF_2_10_BY_FILE
 from antidetect.device import HostDevice
+from antidetect.gui.changelog import Changelog
 from antidetect.relay import SocksRelay
 from antidetect.store import Store
 from antidetect.structures import AbsBuild, DisplayCard, HostDisplay, Profile
@@ -152,6 +155,12 @@ def network_guard(monkeypatch: pytest.MonkeyPatch) -> Iterator[NetworkGuard]:
         guard.guard_lookup(name=name, monkeypatch=monkeypatch)
     yield guard
     assert not guard.attempts, f'The test left this computer: {guard.attempts}'
+
+
+@pytest.fixture(autouse=True)
+def silent_changelog(monkeypatch: pytest.MonkeyPatch):
+    """GitHub не отвечает журналу изменений: окно обновления спрашивает его само в любом тесте."""
+    monkeypatch.setattr(Changelog, '_request', AsyncMock(side_effect=aiohttp.ClientConnectionError))
 
 
 @pytest.fixture(autouse=True)

@@ -1212,6 +1212,7 @@ class FolderVersion(BaseModel):
     """
     version: str = '2.10.0'
     is_announced: bool = True
+    old_version: str | None = None
 
 
 class AiSource(StoredModel):

@@ -22,7 +22,6 @@ from antidetect.gui.constants import (
     DARK_MODE_BY_THEME,
     OLD_LOGS_TEXT,
     OWN_IP_PLACE,
-    RELEASES_URL,
     RISK_TEXT_BY_NAME,
 )
 from antidetect.gui.launch import ProfileStarter
@@ -658,13 +657,13 @@ def test_failed_update_says_what_to_do(state: GuiState, monkeypatch: pytest.Monk
 
 
 def test_update_is_announced_once(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """Новая версия называет себя один раз и ведёт на список изменений, как бы её ни поставили."""
-    links: list[str] = []
-    monkeypatch.setattr(Toast, 'show_link', lambda text, link_title, url: links.append(f'{text} {url}'))
-    state.manager.store._save_version(is_announced=False)
+    """Новая версия называет себя один раз и предлагает список изменений, как бы её ни поставили."""
+    notices: list[str] = []
+    monkeypatch.setattr(Toast, 'show_button', lambda text, button_title, on_click: notices.append(f'{text} {button_title}'))
+    state.manager.store._save_version(is_announced=False, old_version='5.0.0')
     state.updated_to = __version__
     GuiShell(state=state, api_port=8188, api_token=None)._show_update_result()
-    assert links == [f'Updated to {__version__}. {RELEASES_URL}/tag/v{__version__}']
+    assert notices == [f'Updated to {__version__}. What is new…']
     assert not state.manager.store.is_updated()
     assert not Store(state.manager.store.data_path).is_updated()
 
@@ -700,7 +699,6 @@ def test_damaged_files_are_named_once(tmp_path: Path, monkeypatch: pytest.Monkey
 def test_update_offers_to_delete_logs(state: GuiState, monkeypatch: pytest.MonkeyPatch, log_name: str):
     """После обновления приложение один раз предлагает удалить логи прошлых версий, а без них молчит."""
     offers: list[str] = []
-    monkeypatch.setattr(Toast, 'show_link', lambda text, link_title, url: None)
     monkeypatch.setattr(Toast, 'show_button', lambda text, button_title, on_click: offers.append(text))
     logs_path = state.update_log_path.parent
     logs_path.mkdir(parents=True)
@@ -709,7 +707,7 @@ def test_update_offers_to_delete_logs(state: GuiState, monkeypatch: pytest.Monke
     shell = GuiShell(state=state, api_port=8188, api_token=None)
     shell._show_update_result()
     shell._show_update_result()
-    assert offers == ([OLD_LOGS_TEXT] if log_name == 'gui.log' else [])
+    assert offers == [f'Updated to {__version__}.'] + [OLD_LOGS_TEXT] * (log_name == 'gui.log')
 
 
 async def test_bulk_start_counts_failures(state: GuiState, monkeypatch: pytest.MonkeyPatch, toasts: list[str]):

@@ -1,4 +1,4 @@
-# Checks of the texts: the examples and the API in the guides, the page of the project on PyPI.
+# Checks of the texts: the examples and the API in the guides, the changelog, the page of the project on PyPI.
 name: Docs
 
 on:
@@ -28,7 +28,7 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Install the package, build and twine
         run: python -m pip install -e ".[dev]" build==1.6.1 twine==7.0.0
-      - name: Examples and the API in the guides
-        run: python -m pytest -q -p no:cacheprovider -n logical tests/test_examples.py tests/test_api.py
+      - name: Examples and the API in the guides, the changelog
+        run: python -m pytest -q -p no:cacheprovider -n logical tests/test_examples.py tests/test_api.py tests/test_changelog.py
       - name: Page of the project on PyPI
         run: python -m build && twine check --strict dist/*

@@ -27,6 +27,7 @@ from antidetect.constants import (
     UPDATED_TO_ENV,
 )
 from antidetect.gui.api import LocalApi
+from antidetect.gui.changelog_view import ChangelogDialog, ChangelogView
 from antidetect.gui.connect import ConnectDialog
 from antidetect.gui.constants import (
     APP_CLOSED_TEXT,
@@ -35,6 +36,7 @@ from antidetect.gui.constants import (
     BRAND_MARK,
     BRAND_NAME,
     BROKEN_FILES_TEXT,
+    CHANGELOG_BUTTON_TITLE,
     COPY_SCRIPT,
     DARK_MODE_BY_THEME,
     DARK_PAGE_COLOR,
@@ -52,7 +54,6 @@ from antidetect.gui.constants import (
     NOTICE_SCRIPT,
     OLD_LOGS_TEXT,
     REFRESH_INTERVAL_S,
-    RELEASES_URL,
     SHORTCUTS_SCRIPT,
     THEME_TITLE_BY_NAME,
     WARM_UPS_STOP_TEXT,
@@ -126,6 +127,7 @@ class GuiShell:
             api_token=api_token,
         )
         self.logs_page: LogsPage = LogsPage(state)
+        self.changelog_dialog: ChangelogDialog = ChangelogDialog(state)
         self.item_by_page: dict[str, SideItem] = {}
         self.run_news: RunNews = RunNews(state)
         self.warm_up_news: WarmUpNews = WarmUpNews(state)
@@ -300,8 +302,9 @@ class GuiShell:
         update_argv: list[str] | None = self.state.installation.determine_update_argv()
         can_update: bool = self.state.is_local and update_argv is not None
         running_text: str = self._generate_running_text()
-        with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
+        with ui.dialog() as dialog, ui.card().props('flat').classes('dialog update'):
             ui.label(f'Update to {version}').classes('dialog-title')
+            ChangelogView(state=self.state, after=__version__).render()
             if can_update:
                 ui.label('The app quits, runs this command and opens again.')
             else:
@@ -314,7 +317,6 @@ class GuiShell:
                 )
             if can_update and running_text:
                 ui.label(f'{running_text} Profiles with a window start again after the update.')
-            ui.link('What is new', f'{RELEASES_URL}/tag/v{version}', new_tab=True)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet('Close', on_click=dialog.close)
                 if can_update:
@@ -349,10 +351,10 @@ class GuiShell:
             return
 
         self.store.forget_update()
-        Toast.show_link(
+        Toast.show_button(
             text=f'Updated to {__version__}.',
-            link_title='What is new',
-            url=f'{RELEASES_URL}/tag/v{__version__}',
+            button_title=CHANGELOG_BUTTON_TITLE,
+            on_click=self.changelog_dialog.show,
         )
         if self.state.list_old_logs():
             Toast.show_button(
@@ -505,6 +507,10 @@ class GuiShell:
                 on_click=self._switch_theme,
             )
             with SideItem(title='Help', icon='help', on_click=None), ui.menu():
+                ui.menu_item(
+                    CHANGELOG_BUTTON_TITLE,
+                    on_click=self.changelog_dialog.show,
+                )
                 for title, url in HELP_LINKS:
                     ui.menu_item(
                         title,

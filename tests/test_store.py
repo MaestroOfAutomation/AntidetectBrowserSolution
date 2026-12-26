@@ -802,6 +802,19 @@ def test_update_is_new_until_user_knows(tmp_path, monkeypatch: pytest.MonkeyPatc
     assert open_store(tmp_path).is_updated()
 
 
+def test_version_before_update_is_known(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """Обновление, о котором окно не сказало, считается вместе со следующим, а 2.10 и возврат на старую версию нет."""
+    make_old_folder(tmp_path)
+    old_versions: list[str | None] = []
+    for version, is_announced in (('3.0.0', True), ('3.1.0', False), ('3.2.0', True), ('3.3.0', True), ('3.2.0', True)):
+        monkeypatch.setattr('antidetect.__version__', version)
+        data_store = open_store(tmp_path)
+        if is_announced:
+            data_store.forget_update()
+        old_versions.append(data_store.find_old_version())
+    assert old_versions == [None, '3.0.0', '3.0.0', '3.2.0', None]
+
+
 @pytest.mark.parametrize('is_announced', [False, True])
 def test_older_version_keeps_mark_of_newer(tmp_path, monkeypatch: pytest.MonkeyPatch, is_announced: bool):
     """Папку открывала версия новее: старая её называет, не говорит «Updated» и отметку не занижает."""

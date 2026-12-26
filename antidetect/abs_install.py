@@ -281,7 +281,7 @@ class AbsInstallation:
         return max(releases, key=lambda release: self.parse_version(release.version))
 
     @staticmethod
-    def _describe_failure(error: aiohttp.ClientError | TimeoutError) -> str:
+    def describe_failure(error: aiohttp.ClientError | TimeoutError) -> str:
         """
         Describe a failed request: 'GitHub is not reachable, check the internet'.
         """
@@ -314,7 +314,7 @@ class AbsInstallation:
                 raw_releases: list[dict] = await response.json()
 
         except (aiohttp.ClientError, TimeoutError) as error:
-            raise AbsInstallError(self._describe_failure(error)) from error
+            raise AbsInstallError(self.describe_failure(error)) from error
 
         return self._determine_latest_release(raw_releases=raw_releases, target=target)
 
@@ -374,7 +374,7 @@ class AbsInstallation:
                         self.progress.done_bytes += len(chunk)
 
         except (aiohttp.ClientError, TimeoutError) as error:
-            raise AbsInstallError(self._describe_failure(error)) from error
+            raise AbsInstallError(self.describe_failure(error)) from error
 
         return digest.hexdigest()
 
