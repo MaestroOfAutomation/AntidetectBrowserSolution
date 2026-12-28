@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlencode, urljoin
 
 import aiohttp
+from fastapi import Request
 from loguru import logger
 from nicegui import Client, app, background_tasks, ui
 from nicegui.events import GenericEventArguments
@@ -68,6 +69,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
+from antidetect.gui.language import LANGUAGE, Language
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
@@ -783,6 +785,9 @@ class GuiServer:
         """
         Render the GUI for a new browser tab.
         """
+        request: Request = ui.context.client.request
+        code: str = Language.find_code(request.headers.get('accept-language', ''))
+        LANGUAGE.choose(self.manager.store.settings.language or code)
         GuiShell(
             state=self.state,
             api_port=self.api_port,

@@ -568,6 +568,15 @@ FORM_FIELDS_BY_PROFILE_FIELD: dict[str, tuple[str, ...]] = {
     'window_height': WINDOW_FORM_FIELDS,
 }
 
+LANGUAGE_TITLE_BY_CODE: dict[str, str] = {
+    'en': 'English',
+    'ru': 'Русский',
+    'zh-CN': '简体中文',
+}
+LANGUAGES_WITHOUT_PLURAL: frozenset[str] = frozenset({'zh-CN'})
+SLAVIC_LANGUAGES: frozenset[str] = frozenset({'ru'})
+# 'verb|Open' and 'state|Open' are two keys of one English text: 'Открыть' and 'Открыт'.
+TEXT_HINT_MARK = '|'
 THEME_TITLE_BY_NAME: dict[GuiTheme, str] = {
     GuiTheme.SYSTEM: 'Theme: system',
     GuiTheme.LIGHT: 'Theme: light',

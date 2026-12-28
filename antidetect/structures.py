@@ -1262,6 +1262,7 @@ class Settings(StoredModel):
     start_urls: list[str] = Field(default_factory=list)
     check_updates: bool = True
     theme: GuiTheme = GuiTheme.SYSTEM
+    language: str = ''
     renew_deletes_data: bool = False
     renew_takes_ip: bool = True
     stops_pages_on_new_ip: bool = False

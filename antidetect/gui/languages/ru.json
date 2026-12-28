@@ -1,0 +1,8 @@
+{
+  "{count} profiles": {
+    "one": "{count} профиль",
+    "few": "{count} профиля",
+    "many": "{count} профилей",
+    "other": "{count} профиля"
+  }
+}

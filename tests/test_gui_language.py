@@ -1,0 +1,120 @@
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from antidetect.gui.constants import (
+    LANGUAGE_TITLE_BY_CODE,
+    LANGUAGES_WITHOUT_PLURAL,
+    SLAVIC_LANGUAGES,
+)
+from antidetect.gui.language import Catalog, Language
+
+LANGUAGES_PATH = Path(__file__).parent.parent / 'antidetect' / 'gui' / 'languages'
+
+
+def make_language(tmp_path: Path, texts: dict[str, str | dict[str, str]], code: str = 'ru') -> Language:
+    """Язык со словарём теста вместо словаря приложения."""
+    catalog = Catalog.__new__(Catalog)
+    catalog.code = code
+    catalog.path = tmp_path / f'{code}.json'
+    catalog.path.write_text(json.dumps(texts), encoding='utf-8')
+    catalog.read()
+    language = Language()
+    language.catalog = catalog
+
+    return language
+
+
+def list_forms(code: str) -> set[str]:
+    """Формы числа, которые нужны языку."""
+    if code in LANGUAGES_WITHOUT_PLURAL:
+        return {'other'}
+
+    return {'one', 'few', 'many', 'other'} if code in SLAVIC_LANGUAGES else {'one', 'other'}
+
+
+@pytest.mark.parametrize(('accepted', 'code'), [
+    ('ru-RU,ru;q=0.9,en;q=0.8', 'ru'),
+    ('zh-TW,zh;q=0.9', 'zh-CN'),
+    ('ja,ru;q=0.5', 'ru'),
+    ('ja', 'en'),
+    ('', 'en'),
+])
+def test_language_of_browser(accepted: str, code: str):
+    """Без выбора в настройках окно берёт первый знакомый язык браузера."""
+    assert Language.find_code(accepted) == code
+
+
+@pytest.mark.parametrize(('count', 'text'), [
+    (1, '1 профиль'),
+    (3, '3 профиля'),
+    (5, '5 профилей'),
+    (11, '11 профилей'),
+    (12, '12 профилей'),
+    (21, '21 профиль'),
+    (104, '104 профиля'),
+])
+def test_russian_plural(count: int, text: str):
+    """Форма слова в русском зависит от числа."""
+    language = Language()
+    language.choose('ru')
+
+    assert language.say('{count} profiles', count=count) == text
+
+
+def test_english_plural():
+    """Английский тоже берёт форму из словаря, а не из условия в коде."""
+    language = Language()
+
+    assert language.say('{count} profiles', count=1) == '1 profile'
+    assert language.say('{count} profiles', count=2) == '2 profiles'
+
+
+def test_missing_translation(tmp_path: Path):
+    """Текст без перевода виден по-английски, подсказка для переводчика не видна никогда."""
+    language = make_language(tmp_path, {'verb|Open': 'Открыть'})
+
+    assert language.say('verb|Open') == 'Открыть'
+    assert language.say('state|Open') == 'Open'
+    assert language.say('Port {port} is busy', port=8188) == 'Port 8188 is busy'
+
+
+def test_braces_without_values(tmp_path: Path):
+    """Скобки в тексте без подстановок остаются как есть."""
+    assert make_language(tmp_path, {}).say('Only the name {password}') == 'Only the name {password}'
+
+
+@pytest.mark.parametrize(('english', 'text'), [
+    ('The proxy does not answer (timeout).', 'Прокси не отвечает (нет ответа).'),
+    ('The proxy does not answer (refused). Port 8188 is busy already.', 'Прокси не отвечает (refused). Порт 8188 уже занят.'),
+    ('Something new happened.', 'Something new happened.'),
+    ('', ''),
+])
+def test_finished_message(tmp_path: Path, english: str, text: str):
+    """Сообщение программы с готовыми значениями узнаётся по образцу, незнакомое остаётся английским."""
+    language = make_language(tmp_path, {
+        'The proxy does not answer ({reason}).': 'Прокси не отвечает ({reason}).',
+        'Port {port} is busy already.': 'Порт {port} уже занят.',
+        'timeout': 'нет ответа',
+    })
+
+    assert language.say_finished(english) == text
+
+
+@pytest.mark.parametrize('code', [code for code in LANGUAGE_TITLE_BY_CODE if code != 'en'])
+def test_catalog_is_whole(code: str):
+    """В каждом языке одни и те же тексты, подстановки и все формы числа."""
+    texts = {name: json.loads((LANGUAGES_PATH / f'{name}.json').read_text(encoding='utf-8')) for name in ('ru', code)}
+    assert texts[code].keys() == texts['ru'].keys()
+
+    for english, translated in texts[code].items():
+        forms = translated if isinstance(translated, dict) else {'other': translated}
+        if isinstance(translated, dict):
+            assert set(translated) == list_forms(code), english
+        for form, text in forms.items():
+            names = set(re.findall(r'\{(\w+)\}', text))
+            wanted = set(re.findall(r'\{(\w+)\}', english))
+            # «Один профиль» вместо «1 профиль» можно, лишней подстановки быть не может.
+            assert names == wanted or (form == 'one' and names | {'count'} == wanted), english
