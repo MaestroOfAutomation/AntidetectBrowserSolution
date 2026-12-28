@@ -214,6 +214,39 @@ FIELDS_LOST_IN_2_10: frozenset[str] = frozenset({'throwaway'})
 BROWSER_DIR = 'browser'
 OLD_BROWSER_DIR_PREFIX = 'browser.old-'
 COOKIES_COPY_DIR = 'cookies-copy'
+TRASH_DIR = 'trash'
+TRASH_FILE = 'trash.json'
+TRASH_DAYS = 30
+# A folder of the trash on its way out: the deletion of thousands of files can stop halfway.
+DELETED_DIR_PREFIX = 'deleted-'
+# What a browser makes again by itself. 'Service Worker' and 'IndexedDB' keep logins of sites.
+BROWSER_CACHE_DIRS: tuple[str, ...] = (
+    'Cache',
+    'Code Cache',
+    'DawnCache',
+    'DawnGraphiteCache',
+    'DawnWebGPUCache',
+    'GPUCache',
+    'GrShaderCache',
+    'GraphiteDawnCache',
+    'Media Cache',
+    'ShaderCache',
+    'component_crx_cache',
+    'extensions_crx_cache',
+)
+RESTORED_NAME_TEXT = 'Another profile is called {name} now, so this one is {new_name}.'
+RESTORED_PORT_TEXT = (
+    'Another profile has taken its port of the proxy, so its IP changes at the next start.'
+)
+RESTORED_PROXY_TEXT = 'Its proxy is deleted: choose another one before you open the profile.'
+RESTORED_EXTENSIONS_TEXT = 'It opens without extensions that are deleted: {names}.'
+UNREADABLE_TRASH_TEXT = (
+    'The file profile.json of {name} is damaged, the profile cannot come back.'
+)
+TRASHED_FOLDER_BUSY_TEXT = (
+    'Another program holds files of {profile}, so it stays as it is. Close that program and try '
+    'again.'
+)
 CHECK_COPY_PREFIX = 'antidetect-check-'
 SCRIPT_BROWSER_PREFIX = 'antidetect-script-'
 # Chrome on macOS and Linux links it to 'host-pid' while it runs in the folder.

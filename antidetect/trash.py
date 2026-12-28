@@ -1,0 +1,357 @@
+import os
+import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import timedelta
+from pathlib import Path
+
+from loguru import logger
+from pydantic import JsonValue
+
+from antidetect.constants import (
+    BROWSER_CACHE_DIRS,
+    BROWSER_DIR,
+    COOKIES_COPY_DIR,
+    DELETED_DIR_PREFIX,
+    OLD_BROWSER_DIR_PREFIX,
+    PROFILE_FILE,
+    RESTORED_EXTENSIONS_TEXT,
+    RESTORED_NAME_TEXT,
+    RESTORED_PORT_TEXT,
+    RESTORED_PROXY_TEXT,
+    TRASH_DAYS,
+    TRASH_DIR,
+    TRASH_FILE,
+    UNREADABLE_TRASH_TEXT,
+)
+from antidetect.extensions import ExtensionCatalog
+from antidetect.store import Store
+from antidetect.structures import (
+    Profile,
+    RestoredProfile,
+    TrashedProfile,
+    TrashMark,
+    generate_short_id,
+    utc_now,
+)
+
+
+class NotInTrashError(LookupError):
+    """
+    No deleted profile with this id or name.
+    """
+
+
+class DamagedProfileError(ValueError):
+    """
+    Deleted profile whose profile.json does not load.
+    """
+
+
+class Trash:
+    """
+    Deleted profiles of a data folder, each one can come back for some days.
+    """
+
+    def __init__(self, store: Store):
+        self.store: Store = store
+        # Beside the profiles: 'profiles' can be a disk of its own, and a folder moves in one step
+        # only inside one. Older versions of the app look for 'profiles/trash/profile.json' and find
+        # nothing.
+        self.path: Path = store.profiles_path / TRASH_DIR
+        self.keep_time: timedelta = timedelta(days=TRASH_DAYS)
+
+    def _write_mark(self, path: Path, mark: TrashMark):
+        """
+        Save when a profile was deleted, a full disk does not stop the deletion.
+        """
+        # The profile can have come back meanwhile, a write would make its folder again.
+        if not (path / PROFILE_FILE).exists():
+            return
+
+        try:
+            self.store.write_atomic(
+                path=path / TRASH_FILE,
+                text=mark.model_dump_json(indent=2),
+            )
+
+        except OSError as error:
+            logger.warning('Time of the deletion not saved', path=str(path), error=str(error))
+
+    def _read_mark(self, path: Path) -> TrashMark:
+        """
+        Read when a profile was deleted, its days start now when that is not known.
+        """
+        try:
+            return TrashMark.model_validate_json(
+                (path / TRASH_FILE).read_text(encoding='utf-8'),
+            )
+
+        except (OSError, ValueError):
+            mark: TrashMark = TrashMark()
+            self._write_mark(path=path, mark=mark)
+
+            return mark
+
+    def _list_folders(self) -> list[Path]:
+        """
+        Return the folders of the deleted profiles.
+        """
+        return [
+            path.parent
+            for path in self.path.glob(f'*/{PROFILE_FILE}')
+            if not path.parent.name.startswith(DELETED_DIR_PREFIX)
+        ]
+
+    def _describe(self, path: Path) -> TrashedProfile:
+        """
+        Describe the deleted profile of a folder.
+        """
+        mark: TrashMark = self._read_mark(path)
+        raw_profile: dict[str, JsonValue] = (
+            self.store.find_raw_profile(path / PROFILE_FILE)
+            or {}
+        )
+
+        return TrashedProfile(
+            trash_id=path.name,
+            name=str(raw_profile.get('name', path.name)),
+            deleted_at=mark.deleted_at,
+            expires_at=mark.deleted_at + self.keep_time,
+            size_bytes=mark.size_bytes,
+        )
+
+    def list_profiles(self) -> list[TrashedProfile]:
+        """
+        Return the deleted profiles, the last one first.
+        """
+        return sorted(
+            map(self._describe, self._list_folders()),
+            key=lambda trashed: trashed.deleted_at,
+            reverse=True,
+        )
+
+    def get_profile(self, reference: str) -> TrashedProfile:
+        """
+        Return a deleted profile by its id, else the last deleted one with this name.
+        """
+        trashed_profiles: list[TrashedProfile] = self.list_profiles()
+        for trashed in trashed_profiles:
+            if trashed.trash_id == reference:
+                return trashed
+
+        folded_name: str = reference.strip().casefold()
+        for trashed in trashed_profiles:
+            if trashed.name.casefold() == folded_name:
+                return trashed
+
+        raise NotInTrashError(f'No deleted profile {reference}')
+
+    @staticmethod
+    def _count_bytes(path: Path) -> int:
+        """
+        Count the size of the files in a folder.
+        """
+        size_bytes: int = 0
+        for folder, _, file_names in os.walk(path):
+            for file_name in file_names:
+                try:
+                    size_bytes += os.lstat(os.path.join(folder, file_name)).st_size
+
+                except FileNotFoundError:
+                    continue
+
+        return size_bytes
+
+    def shrink(self, trash_id: str):
+        """
+        Delete the caches of a deleted profile and count what is left.
+        """
+        path: Path = self.path / trash_id
+        browser_path: Path = path / BROWSER_DIR
+        cache_paths: list[Path] = [
+            path / COOKIES_COPY_DIR,
+            *path.glob(f'{OLD_BROWSER_DIR_PREFIX}*'),
+        ]
+        for name in BROWSER_CACHE_DIRS:
+            cache_paths += [browser_path / name, *browser_path.glob(f'*/{name}')]
+        for cache_path in cache_paths:
+            shutil.rmtree(cache_path, ignore_errors=True)
+        mark: TrashMark = self._read_mark(path)
+        mark.size_bytes = self._count_bytes(path)
+        self._write_mark(path=path, mark=mark)
+
+    def put(self, profile: Profile) -> str:
+        """
+        Move the folder of a profile whose browser is closed into the trash and return its new name.
+        """
+        # The proxy of a profile that has got a name is still marked for deletion until this call.
+        self.store.delete_throwaway_proxies()
+        self.path.mkdir(parents=True, exist_ok=True)
+        trash_id: str = profile.profile_id
+        # The person has copied a folder out of the trash by hand and deletes the copy.
+        if (self.path / trash_id).exists():
+            trash_id = f'{trash_id}-{generate_short_id()}'
+        self._write_mark(
+            path=self.store.determine_profile_path(profile),
+            mark=TrashMark(),
+        )
+        self.store.move_profile_out(
+            profile_id=profile.profile_id,
+            new_path=self.path / trash_id,
+        )
+
+        return trash_id
+
+    def _generate_changes(
+        self,
+        profile: Profile,
+    ) -> tuple[dict[str, object], list[str]]:
+        """
+        Generate the fields that a profile cannot keep and the reasons for the person.
+        """
+        changes: dict[str, object] = {}
+        reasons: list[str] = []
+        if self.store.find_profile(profile.name):
+            changes['name'] = self.store.generate_name(
+                base=profile.name,
+                first_index=2,
+            )
+            reasons.append(
+                RESTORED_NAME_TEXT.format(
+                    name=profile.name,
+                    new_name=changes['name'],
+                ),
+            )
+        if profile.proxy_id and profile.proxy_id not in self.store.proxy_by_id:
+            reasons.append(RESTORED_PROXY_TEXT)
+        names: list[str] = profile.extension_names or []
+        known_names: set[str] = {
+            path.name
+            for path in self.store.list_extension_folders()
+        }
+        lost_names: list[str] = [name for name in names if name not in known_names]
+        if profile.extensions and lost_names:
+            changes |= ExtensionCatalog.generate_changes(
+                [name for name in names if name in known_names],
+            )
+            reasons.append(
+                RESTORED_EXTENSIONS_TEXT.format(names=', '.join(lost_names)),
+            )
+        if profile.profile_id in self.store.profile_by_id:
+            changes['profile_id'] = generate_short_id()
+
+        return changes, reasons
+
+    @contextmanager
+    def _hold_port(self, profile: Profile) -> Iterator[bool]:
+        """
+        Hold the port of a deleted profile until it is back, False when another one has it.
+        """
+        if not profile.proxy_port or profile.proxy_id not in self.store.proxy_by_id:
+            yield True
+            return
+
+        with self.store.lock_ports(profile.proxy_id) as free_ports:
+            yield free_ports.is_free(
+                port=profile.proxy_port,
+                profile_id=profile.profile_id,
+            )
+
+    def _take_back(
+        self,
+        trashed: TrashedProfile,
+        profile: Profile,
+        changes: dict[str, object],
+    ) -> Profile:
+        """
+        Move the folder of a deleted profile back to the others.
+        """
+        try:
+            restored: Profile = self.store.move_profile_in(
+                path=self.path / trashed.trash_id,
+                profile_id=str(changes.get('profile_id', profile.profile_id)),
+                changes=changes,
+            )
+
+        except FileNotFoundError as error:
+            raise NotInTrashError(
+                f'No deleted profile {trashed.name}',
+            ) from error
+
+        profile_path: Path = self.store.determine_profile_path(restored)
+        (profile_path / TRASH_FILE).unlink(missing_ok=True)
+
+        return restored
+
+    def restore(self, reference: str) -> RestoredProfile:
+        """
+        Take a deleted profile back, what others have taken meanwhile changes in it.
+        """
+        trashed: TrashedProfile = self.get_profile(reference)
+        profile_file: Path = self.path / trashed.trash_id / PROFILE_FILE
+        try:
+            profile: Profile = Profile.model_validate(
+                self.store.find_raw_profile(profile_file),
+            )
+
+        except ValueError as error:
+            raise DamagedProfileError(
+                UNREADABLE_TRASH_TEXT.format(name=trashed.name),
+            ) from error
+
+        changes, reasons = self._generate_changes(profile)
+        with self._hold_port(profile) as is_port_free:
+            if not is_port_free:
+                changes['proxy_port'] = None
+                reasons.append(RESTORED_PORT_TEXT)
+            restored: Profile = self._take_back(
+                trashed=trashed,
+                profile=profile,
+                changes=changes,
+            )
+
+        return RestoredProfile(profile=restored, changes=reasons)
+
+    def delete(self, trash_id: str):
+        """
+        Delete a profile of the trash for good.
+        """
+        path: Path = self.path / trash_id
+        # Half of a profile must not come back after a deletion that was killed.
+        deleted_path: Path = path.with_name(
+            f'{DELETED_DIR_PREFIX}{generate_short_id()}',
+        )
+        try:
+            path.rename(deleted_path)
+
+        except FileNotFoundError as error:
+            raise NotInTrashError(f'No deleted profile {trash_id}') from error
+
+        shutil.rmtree(deleted_path, ignore_errors=True)
+
+    def delete_all(self) -> int:
+        """
+        Delete every profile of the trash for good and return how many there were.
+        """
+        paths: list[Path] = self._list_folders()
+        for path in paths:
+            self.delete(path.name)
+
+        return len(paths)
+
+    def clean(self) -> int:
+        """
+        Delete the profiles whose days are over and finish what a killed process has begun.
+        """
+        for path in self.path.glob(f'{DELETED_DIR_PREFIX}*'):
+            shutil.rmtree(path, ignore_errors=True)
+        deleted_count: int = 0
+        for trashed in self.list_profiles():
+            if trashed.expires_at <= utc_now():
+                self.delete(trashed.trash_id)
+                deleted_count += 1
+            elif trashed.size_bytes is None:
+                self.shrink(trashed.trash_id)
+
+        return deleted_count

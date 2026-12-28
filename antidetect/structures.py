@@ -745,6 +745,33 @@ class Profile(StoredModel):
     old_fingerprint: OldFingerprint | None = None
 
 
+class TrashMark(StoredModel):
+    """
+    When a profile went into the trash and how much it takes there, None until that is counted.
+    """
+    deleted_at: datetime = Field(default_factory=utc_now)
+    size_bytes: int | None = None
+
+
+class TrashedProfile(NamedTuple):
+    """
+    Deleted profile that can still come back.
+    """
+    trash_id: str
+    name: str
+    deleted_at: datetime
+    expires_at: datetime
+    size_bytes: int | None
+
+
+class RestoredProfile(NamedTuple):
+    """
+    Profile that came back from the trash and what it could not keep.
+    """
+    profile: Profile
+    changes: list[str]
+
+
 class Extension(NamedTuple):
     """
     Unpacked extension of the app, 'problem' says why no browser loads it.
