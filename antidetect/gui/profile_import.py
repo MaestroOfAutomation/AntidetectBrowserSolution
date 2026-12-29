@@ -19,7 +19,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
-from antidetect.gui.slots import IMPORT_NOTE_SLOT
+from antidetect.gui.slots import IMPORT_NAME_SLOT, IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, FileDrop, Toast
 from antidetect.profile_list import ProfileImporter
@@ -98,7 +98,7 @@ class ProfileImportDialog:
         if isinstance(line, LeftOutProfile):
             return {
                 'line': line.line,
-                'name': line.name,
+                'name': line.name or say('Line {number}', number=line.line),
                 'note': say_finished(line.reason),
                 'is_bad': True,
             }
@@ -137,6 +137,7 @@ class ProfileImportDialog:
             pagination={'rowsPerPage': 0},
         )
         table.props('flat hide-bottom virtual-scroll').classes('events import')
+        table.add_slot('body-cell-name', IMPORT_NAME_SLOT)
         table.add_slot('body-cell-note', IMPORT_NOTE_SLOT)
 
     def _show_end(self):

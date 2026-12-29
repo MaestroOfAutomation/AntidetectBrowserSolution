@@ -219,6 +219,20 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .dialog.import { width: 860px; }
 .events.import .q-table__middle { max-height: 44vh; }
 .notice-text { white-space: pre-line; }
+.import-note { white-space: pre-line; }
+.import-proxy, .import-note { display: none; }
+/* The rows that virtual scroll adds span the hidden columns too: these take what percents leave. */
+@media (max-width: 859px) {
+  .import-wide { display: none; }
+  .events .import-name { width: 58% !important; }
+  .events .import-middle { width: 42% !important; }
+  .import-note { display: block; }
+}
+@media (max-width: 599px) {
+  .events .import-name { width: 100% !important; }
+  .import-middle { display: none; }
+  .import-proxy { display: block; }
+}
 .import-text { width: 100%; }
 .import-text textarea { height: 132px; resize: vertical; white-space: pre; overflow: auto; }
 .trash-actions { display: flex; justify-content: flex-end; gap: 20px; }

@@ -836,6 +836,14 @@ HISTORY_ROW_SLOT = """
 </q-tr>
 """
 
+# A narrow window has no room for the columns of the proxy and the note.
+IMPORT_NAME_SLOT = """
+<q-td :props="props">
+  {{ props.value }}
+  <div class="import-proxy hint">{{ props.row.proxy }}</div>
+  <div class="import-note" :class="{ bad: props.row.is_bad }">{{ props.row.note }}</div>
+</q-td>
+"""
 IMPORT_NOTE_SLOT = """
 <q-td :props="props">
   <span class="notice-text" :class="{ bad: props.row.is_bad }">{{ props.value }}</span>

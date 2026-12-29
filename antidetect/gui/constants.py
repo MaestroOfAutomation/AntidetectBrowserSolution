@@ -1005,6 +1005,8 @@ IMPORT_PLACEHOLDER = 'Paste the cells here'
 IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
     {
         'name': 'line',
+        'classes': 'import-wide',
+        'headerClasses': 'import-wide',
         'label': 'Line',
         'field': 'line',
         'align': 'left',
@@ -1012,6 +1014,7 @@ IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
     },
     {
         'name': 'name',
+        'headerClasses': 'import-name',
         'label': 'Name',
         'field': 'name',
         'align': 'left',
@@ -1019,6 +1022,8 @@ IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
     },
     {
         'name': 'proxy',
+        'classes': 'import-middle',
+        'headerClasses': 'import-middle',
         'label': 'Proxy',
         'field': 'proxy',
         'align': 'left',
@@ -1026,12 +1031,21 @@ IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
     },
     {
         'name': 'cookies',
+        'classes': 'import-wide',
+        'headerClasses': 'import-wide',
         'label': 'Cookies',
         'field': 'cookies',
         'align': 'left',
         'headerStyle': 'width: 72px',
     },
-    {'name': 'note', 'label': 'Note', 'field': 'note', 'align': 'left'},
+    {
+        'name': 'note',
+        'classes': 'import-wide',
+        'headerClasses': 'import-wide',
+        'label': 'Note',
+        'field': 'note',
+        'align': 'left',
+    },
 )
 DELETE_OPEN_TEXT = 'Its open browser closes.'
 DELETE_MANY_OPEN_TEXT = 'Open browsers that close: {count}.'
