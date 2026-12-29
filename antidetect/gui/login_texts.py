@@ -32,9 +32,21 @@ CLOCK_LIMIT_S = 25.0
 PASSKEYS_TITLE = 'Passkeys in all profiles'
 PASSKEYS_TEXT = 'Create a passkey on a site once and sign in with it from any profile.'
 # 'conditionalGet' of PublicKeyCredential.getClientCapabilities() is false with the extension.
+PASSKEYS_OFF_TEXT = (
+    'Off, because sites can notice it: the browser suggests no passkeys in the login field. Some '
+    'sites also offer to create a passkey right after a sign-in.'
+)
 PASSKEYS_TRACE_TEXT = (
-    'One trace: sites can see that this browser suggests no passkeys in the login field. Some '
-    'offer to create a passkey right after a sign-in.'
+    'Sites can notice one thing: the browser suggests no passkeys in the login field. Some sites '
+    'also offer to create a passkey right after a sign-in.'
+)
+PASSKEYS_CHROME_OFF_TEXT = (
+    'Off in Google Chrome and Chromium, because there sites can notice it: the browser suggests '
+    'no passkeys in the login field.'
+)
+PASSKEYS_CHROME_ON_TEXT = (
+    'On in Google Chrome and Chromium too. There sites can notice one thing: the browser suggests '
+    'no passkeys in the login field.'
 )
 
 RECOVERY_TEXT = (

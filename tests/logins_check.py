@@ -3,6 +3,9 @@
 одном профиле и входит в другом, потом в другой папке данных, а «Sign in» проходит форму по шагам.
 
 python tests/logins_check.py window-report/logins chrome
+python tests/logins_check.py window-report/logins abs /path/to/abs
+
+С путём к ABS переключатель пасскеев никто не трогает: он включён сам, и сайт не замечает ничего.
 """
 import asyncio
 import shutil
@@ -31,14 +34,16 @@ FILE_PASSWORD = 'correct horse'
 ABILITIES_JS = """async () => ({
   platform: await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(),
   conditional: await PublicKeyCredential.isConditionalMediationAvailable(),
+  conditionalGet: (await PublicKeyCredential.getClientCapabilities()).conditionalGet,
 })"""
 
 
 class LoginsCheck:
     """Человек с двумя профилями и одним сайтом."""
 
-    def __init__(self, folder: Path, browser: BrowserKind):
+    def __init__(self, folder: Path, browser: BrowserKind, abs_path: str = ''):
         self.folder: Path = folder
+        self.abs_path: str = abs_path
         self.browser: BrowserKind = browser
         self.server: SiteServer = SiteServer(port=PORT, account=ACCOUNT)
         self.manager: ProfileManager = self.make_manager('one')
@@ -46,7 +51,7 @@ class LoginsCheck:
     def make_manager(self, name: str) -> ProfileManager:
         """Приложение со своей папкой данных."""
         manager = ProfileManager(self.folder / name)
-        manager.store.update_settings({'has_passkeys': True})
+        manager.store.update_settings({'abs_path': self.abs_path} if self.abs_path else {'has_passkeys': True})
 
         return manager
 
@@ -91,7 +96,9 @@ class LoginsCheck:
             self.manager.store.save_profile(Profile(name=name, browser=self.browser))
         _, first_page = await self.start(self.manager, 'One')
         _, second_page = await self.start(self.manager, 'Two')
-        print('Сайт видит:', await first_page.evaluate(ABILITIES_JS, isolated_context=False))
+        abilities = await first_page.evaluate(ABILITIES_JS, isolated_context=False)
+        print('Сайт видит:', abilities)
+        assert abilities['conditional'] is bool(self.abs_path), 'сайт видит не то, чего ждали'
         await first_page.locator('#email').fill(ACCOUNT.user)
         created = await self.press(first_page, action='create', button='#confirm', picture='create')
         assert f'"created":"{ACCOUNT.user}"' in created, created
@@ -184,4 +191,5 @@ if __name__ == '__main__':
     folder = Path(sys.argv[1]).resolve()
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    asyncio.run(LoginsCheck(folder=folder, browser=BrowserKind(sys.argv[2])).run())
+    check = LoginsCheck(folder=folder, browser=BrowserKind(sys.argv[2]), abs_path=''.join(sys.argv[3:]))
+    asyncio.run(check.run())

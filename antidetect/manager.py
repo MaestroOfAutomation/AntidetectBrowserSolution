@@ -775,15 +775,19 @@ class ProfileManager:
             started_at=session.started_at,
         )
 
-    async def turn_passkeys(self, is_on: bool):
+    async def turn_passkeys(self, has_passkeys: bool | None):
         """
         Turn the passkeys of the vault on or off, in the open profiles too.
         """
-        self.store.update_settings({'has_passkeys': is_on})
+        self.store.update_settings({'has_passkeys': has_passkeys})
         for state in list(self.state_by_id.values()):
             if not state.session:
                 continue
 
+            is_on: bool = await asyncio.to_thread(
+                self.passkeys.is_on,
+                state.session.profile.browser,
+            )
             if is_on:
                 await self.passkeys.attach(state.session)
             else:

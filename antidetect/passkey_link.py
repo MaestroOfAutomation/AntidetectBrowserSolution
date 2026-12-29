@@ -200,22 +200,23 @@ class PasskeyLink:
 
         return view
 
-    async def _answer(
+    async def _send_answer(
         self,
-        request: PasskeyRequest,
+        action: PasskeyAction,
+        request_id: int,
         answer: str = '',
         error: dict[str, str] | None = None,
     ):
         """
         Send an answer or an error to the site.
         """
-        self.request_by_id.pop(request.request_id, None)
+        self.request_by_id.pop(request_id, None)
         try:
             await self.worker.evaluate(
                 'answer => self.answer(answer)',
                 {
-                    'action': request.action.value,
-                    'requestId': request.request_id,
+                    'action': action.value,
+                    'requestId': request_id,
                     'responseJson': answer,
                     'error': error,
                 },
@@ -224,6 +225,36 @@ class PasskeyLink:
         except PlaywrightError as failure:
             # The page is gone or the time of the request is over: 'Invalid requestId'.
             logger.info('Answer of a passkey not needed', error=failure.message)
+
+    async def _answer(
+        self,
+        request: PasskeyRequest,
+        answer: str = '',
+        error: dict[str, str] | None = None,
+    ):
+        """
+        Answer a request of the site.
+        """
+        await self._send_answer(
+            action=request.action,
+            request_id=request.request_id,
+            answer=answer,
+            error=error,
+        )
+
+    async def _refuse(self, event: PasskeyEvent):
+        """
+        Free a site from a request that the app cannot handle, else it waits for minutes.
+        """
+        known: PasskeyRequest | None = self.request_by_id.get(event.request_id)
+        if not known and event.kind not in PasskeyAction:
+            return
+
+        await self._send_answer(
+            action=known.action if known else PasskeyAction(event.kind),
+            request_id=event.request_id,
+            error=PASSKEY_REFUSED_ERROR,
+        )
 
     async def _create(
         self,
@@ -430,10 +461,12 @@ class PasskeyLink:
 
             except (PasskeyRequestError, PlaywrightError) as error:
                 logger.warning('Request of a passkey failed', error=str(error))
+                await self._refuse(event)
                 continue
 
             except Exception:
                 logger.exception('Failed to handle a passkey')
+                await self._refuse(event)
                 continue
 
     async def _attach(self):

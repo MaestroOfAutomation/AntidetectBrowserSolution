@@ -20,6 +20,9 @@ from antidetect.gui.login_sign_in import SignInDialog
 from antidetect.gui.login_texts import (
     LINK_WARNING_TEXT,
     LOGINS_NO_PASSWORD_TEXT,
+    PASSKEYS_CHROME_OFF_TEXT,
+    PASSKEYS_CHROME_ON_TEXT,
+    PASSKEYS_OFF_TEXT,
     PASSKEYS_TRACE_TEXT,
     SIGN_IN_NOTHING_TEXT,
 )
@@ -27,7 +30,7 @@ from antidetect.gui.logins import LoginsPage
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
-from antidetect.structures import Passkey, Profile, SiteLogin, TypedPart
+from antidetect.structures import BrowserKind, Passkey, Profile, SiteLogin, TypedPart
 from antidetect.two_factor import TwoFactorMaker
 from tests.test_gui_cookies import make_patient, press_button, wait_for
 from tests.test_two_factor import make_export
@@ -304,22 +307,58 @@ async def test_recovery_password_is_offered(state: GuiState):
         await user.should_not_see(LOGINS_NO_PASSWORD_TEXT)
 
 
-@pytest.mark.parametrize(('has_feature', 'is_on'), [(True, True), (False, False)])
-async def test_switch_of_passkeys_tells_its_trace(state: GuiState, monkeypatch: pytest.MonkeyPatch, has_feature: bool, is_on: bool):
-    """Где сайт замечает хранилище, оно выключено и об этом сказано; где нет, включено без предупреждения."""
+@pytest.mark.parametrize(('has_feature', 'browser', 'setting', 'is_on', 'text'), [
+    (False, BrowserKind.ABS, None, False, PASSKEYS_OFF_TEXT),
+    (False, BrowserKind.ABS, True, True, PASSKEYS_TRACE_TEXT),
+    (True, BrowserKind.ABS, None, True, ''),
+    (True, BrowserKind.ABS, False, False, ''),
+    (True, BrowserKind.CHROME, None, True, PASSKEYS_CHROME_OFF_TEXT),
+    (True, BrowserKind.CHROME, True, True, PASSKEYS_CHROME_ON_TEXT),
+])
+async def test_switch_of_passkeys_tells_its_trace(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    has_feature: bool,
+    browser: BrowserKind,
+    setting: bool | None,
+    is_on: bool,
+    text: str,
+):
+    """Где сайт замечает хранилище, оно выключено и об этом сказано; где нет, включено без лишних слов."""
     names = frozenset({'passkey_store'} if has_feature else ())
     monkeypatch.setattr(AbsFeatures, 'list_names', lambda self: names)
+    for profile in state.manager.store.list_profiles():
+        state.manager.store.save_profile(profile.model_copy(update={'browser': browser}))
+    state.manager.store.update_settings({'has_passkeys': setting})
     page = LoginsPage(state)
     async with open_page(page.render) as user:
         with user:
             await page.passkeys.refresh()
         assert page.passkeys.switch.value is is_on
-        await (user.should_not_see if has_feature else user.should_see)(PASSKEYS_TRACE_TEXT)
-        assert state.manager.store.settings.has_passkeys is None
+        assert (page.passkeys.trace_label.text, page.passkeys.trace_label.visible) == (text, bool(text))
+        assert state.manager.store.settings.has_passkeys is setting
+
+
+async def test_switch_of_passkeys_asks_about_chrome_apart(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """С ABS, которая прячет хранилище, переключатель решает только за неё, а за Chrome своя кнопка."""
+    monkeypatch.setattr(AbsFeatures, 'list_names', lambda self: frozenset({'passkey_store'}))
+    [profile, *_] = state.manager.store.list_profiles()
+    state.manager.store.save_profile(profile.model_copy(update={'browser': BrowserKind.CHROME}))
+    page = LoginsPage(state)
+    async with open_page(page.render) as user:
         with user:
-            page.passkeys.switch.set_value(not is_on)
-        await user.should_see('Passkeys in all profiles')
-    assert state.manager.store.settings.has_passkeys is not is_on
+            await page.passkeys.refresh()
+        user.find('Turn on there too').click()
+        await user.should_see(PASSKEYS_CHROME_ON_TEXT)
+        assert state.manager.store.settings.has_passkeys is True
+        with user:
+            page.passkeys.switch.set_value(False)
+        await user.should_not_see(PASSKEYS_CHROME_ON_TEXT)
+        assert state.manager.store.settings.has_passkeys is False
+        with user:
+            page.passkeys.switch.set_value(True)
+        await user.should_see(PASSKEYS_CHROME_OFF_TEXT)
+    assert state.manager.store.settings.has_passkeys is None
 
 
 @pytest.mark.parametrize(('login_count', 'can_copy', 'is_copied'), [(1, True, True), (1, False, False), (2, True, False)])

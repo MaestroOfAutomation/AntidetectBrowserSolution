@@ -231,6 +231,34 @@ async def test_closed_vault_refuses(book: LoginBook, site: PasskeySite, keychain
     assert closed.worker.answers[-1]['error']['name'] == 'NotAllowedError'
 
 
+@pytest.mark.parametrize('is_parsed', [False, True])
+async def test_broken_request_frees_site(book: LoginBook, site: PasskeySite, monkeypatch: pytest.MonkeyPatch, is_parsed: bool):
+    """Приложение споткнулось на просьбе сайта: сайт сразу получает обычный отказ, а не ждёт несколько минут."""
+    browser = Browser(book, 'shop', site)
+    details = '{"rp": 1'
+    if is_parsed:
+        caller = {'remoteDesktopClientOverride': {'origin': ORIGIN, 'sameOriginWithAncestors': True}}
+        details = json.dumps(site.start() | {'extensions': caller})
+        monkeypatch.setattr(browser.link, '_generate_view', lambda request: request.no_such_field)
+    events = iter([{'kind': 'get', 'requestId': 7, 'text': details}])
+    evaluate = browser.worker.evaluate
+
+    async def read_event(script: str, argument: dict | None = None) -> dict | None:
+        if 'next()' not in script:
+            return await evaluate(script, argument)
+        event = next(events, None)
+        if not event:
+            raise PlaywrightError('Target closed')
+
+        return event
+
+    monkeypatch.setattr(browser.worker, 'evaluate', read_event)
+    await browser.link._listen_worker()
+    [answer] = browser.worker.answers
+    assert (answer['requestId'], answer['error']['name']) == (7, 'NotAllowedError')
+    assert not browser.link.request_by_id
+
+
 async def test_algorithm_without_support(book: LoginBook, site: PasskeySite):
     """Сайт берёт только RS256: ответ сразу, как у Chrome, и человека никто не тревожит."""
     browser = Browser(book, 'shop', site)

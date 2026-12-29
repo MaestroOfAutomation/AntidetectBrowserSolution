@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Callable
+from functools import partial
 
 from loguru import logger
 from nicegui import ui
@@ -28,6 +29,9 @@ from antidetect.gui.login_texts import (
     LOGINS_EMPTY_TEXT,
     LOGINS_NO_MATCH_TEXT,
     LOGINS_NO_PASSWORD_TEXT,
+    PASSKEYS_CHROME_OFF_TEXT,
+    PASSKEYS_CHROME_ON_TEXT,
+    PASSKEYS_OFF_TEXT,
     PASSKEYS_TEXT,
     PASSKEYS_TITLE,
     PASSKEYS_TRACE_TEXT,
@@ -41,31 +45,63 @@ from antidetect.gui.widgets import Buttons, ConfirmDialog, Toast
 from antidetect.login_vault import VAULT_ERRORS
 from antidetect.logins import LoginBook
 from antidetect.manager import ProfileManager
-from antidetect.structures import Profile, SiteLogin, VaultState
+from antidetect.structures import BrowserKind, Profile, SiteLogin, VaultState
 
 
 class PasskeySwitch:
     """
-    Switch of the passkeys with what it costs, short where no site can notice it.
+    Switch of the passkeys, it says where they are off and what a site can notice.
     """
 
     def __init__(self, state: GuiState):
         self.manager: ProfileManager = state.manager
+        self.has_feature: bool = False
         self.is_on: bool = False
         self.switch: ui.switch | None = None
         self.trace_label: ui.label | None = None
+        self.chrome_button: ui.button | None = None
 
-    async def _turn(self, event: ValueChangeEventArguments):
+    def _has_chrome(self) -> bool:
+        """
+        Check if a profile has a browser where sites notice the passkeys of the vault.
+        """
+        return any(
+            profile.browser is not BrowserKind.ABS
+            for profile in self.manager.store.profile_by_id.values()
+        )
+
+    def _determine_trace(self) -> str:
+        """
+        Return what a person has to know about the trace of the passkeys.
+        """
+        if not self.has_feature:
+            return PASSKEYS_TRACE_TEXT if self.is_on else PASSKEYS_OFF_TEXT
+
+        if not self.is_on or not self._has_chrome():
+            return ''
+
+        if self.manager.store.settings.has_passkeys:
+            return PASSKEYS_CHROME_ON_TEXT
+
+        return PASSKEYS_CHROME_OFF_TEXT
+
+    def _show(self):
+        """
+        Show the switch and the words under it.
+        """
+        trace: str = self._determine_trace()
+        self.switch.set_value(self.is_on)
+        self.trace_label.set_text(say(trace) if trace else '')
+        self.trace_label.set_visibility(bool(trace))
+        self.chrome_button.set_visibility(trace == PASSKEYS_CHROME_OFF_TEXT)
+
+    async def _save(self, has_passkeys: bool | None):
         """
         Turn the passkeys on or off, in the open profiles at once.
         """
-        # A value that refresh() shows is no choice of the person.
-        if event.value == self.is_on:
-            return
-
-        self.is_on = event.value
+        self.is_on = has_passkeys is not False
         try:
-            await self.manager.turn_passkeys(event.value)
+            await self.manager.turn_passkeys(has_passkeys)
 
         except (OSError, PlaywrightError) as error:
             logger.warning('Passkeys not turned', error=str(error)[:300])
@@ -73,6 +109,19 @@ class PasskeySwitch:
             Toast.error(
                 say('Not every open profile took this, start it again: {reason}', reason=reason),
             )
+        self._show()
+
+    async def _turn(self, event: ValueChangeEventArguments):
+        """
+        Take what the person has pressed.
+        """
+        # A value that refresh() shows is no choice of the person.
+        if event.value == self.is_on:
+            return
+
+        # None leaves the browsers alone where a site can notice the passkeys.
+        is_abs_only: bool = event.value and self.has_feature
+        await self._save(None if is_abs_only else event.value)
 
     async def refresh(self):
         """
@@ -81,11 +130,10 @@ class PasskeySwitch:
         names: frozenset[str] = await asyncio.to_thread(
             AbsFeatures(self.manager.store.settings).list_names,
         )
-        has_feature: bool = PASSKEY_FEATURE in names
+        self.has_feature = PASSKEY_FEATURE in names
         saved: bool | None = self.manager.store.settings.has_passkeys
-        self.is_on = has_feature if saved is None else saved
-        self.trace_label.set_visibility(not has_feature)
-        self.switch.set_value(self.is_on)
+        self.is_on = self.has_feature if saved is None else saved
+        self._show()
 
     def render(self):
         """
@@ -95,7 +143,11 @@ class PasskeySwitch:
             self.switch = ui.switch(say(PASSKEYS_TITLE), on_change=self._turn)
             self.switch.props('dense')
             ui.label(say(PASSKEYS_TEXT)).classes('hint')
-            self.trace_label = ui.label(say(PASSKEYS_TRACE_TEXT)).classes('hint')
+            self.trace_label = ui.label().classes('hint')
+            self.chrome_button = Buttons.quiet(
+                say('Turn on there too'),
+                on_click=partial(self._save, has_passkeys=True),
+            )
 
 
 class ClosedLogins:
