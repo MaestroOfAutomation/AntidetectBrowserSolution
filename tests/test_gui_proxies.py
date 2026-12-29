@@ -10,6 +10,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from antidetect.abs_install import AbsInstallation
 from antidetect.gui import slots
+from antidetect.gui.constants import HEADER_FIT_SCRIPT
 from antidetect.gui.proxies import ProxiesPage, ProxyPaste
 from antidetect.gui.proxy_children import ChildActions
 from antidetect.gui.proxy_dialog import IpPreview, ProxyDialog
@@ -283,6 +284,13 @@ def test_open_row_spans_shown_columns():
     columns = {column['classes'] for column in slots.PROXY_COLUMNS if 'classes' in column}
     shown_from = {column: width for column, width in hidden_below.items() if column in columns}
     assert shown_from == slots.PROXY_COLUMN_WIDTH_BY_CLASS
+
+
+def test_theme_knows_steps_of_tight_header():
+    """Шапка, которая не помещается, прячет слова по шагам: каждый шаг скрипта есть в theme.css, лишних там нет."""
+    theme = (Path(slots.__file__).parent / 'theme.css').read_text(encoding='utf-8')
+    [names] = re.findall(r'const steps = \[(.+)\]', HEADER_FIT_SCRIPT)
+    assert set(re.findall(r"\[data-tight~='(\w+)'\]", theme)) == set(re.findall(r'\w+', names))
 
 
 async def test_stop_keeps_finished_checks(state: GuiState, provider: ProviderProxy, toasts: list[str]):

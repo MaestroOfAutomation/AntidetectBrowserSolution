@@ -350,6 +350,25 @@ async def test_lost_proxy_is_asked_there_too(
     assert new.own_ip.has_lost_proxy(new.store.get_profile('Shop'))
 
 
+async def test_deleted_proxy_holds_nobody_back(
+    old: ProfileManager,
+    new: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Прокси одного профиля удалён: выходят оба, о пропаже сказано, а новый компьютер спросит перед своим IP."""
+    lost = fill_profile(old, proxy_id='dc560876')
+    other = old.store.save_profile(Profile(name='Other'))
+    fake_launches(monkeypatch)
+    path, sent = await export(old, lost, other)
+    assert [profile.name for profile in sent] == ['Shop', 'Other']
+    assert ['Its proxy was deleted, so it goes without one' in profile.notes for profile in sent] == [True, False]
+    fake_launches(monkeypatch)
+    await take(new, path)
+    moved = new.store.get_profile('Shop')
+    assert (moved.proxy_id, new.own_ip.has_lost_proxy(moved)) == (None, True)
+    assert not new.own_ip.has_lost_proxy(new.store.get_profile('Other'))
+
+
 async def test_subscription_address_stays_home(
     old: ProfileManager,
     new: ProfileManager,

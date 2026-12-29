@@ -204,12 +204,11 @@ class ProfileExport:
         known_geo: GeoInfo | None = OwnIpGuard(self.store).find_known_geo(
             profile,
         )
-        proxy: ProxyEntry | None = None
-        if profile.proxy_id:
+        proxy: ProxyEntry | None = self.store.proxy_by_id.get(profile.proxy_id)
+        is_proxy_gone: bool = bool(profile.proxy_id) and not proxy
+        if proxy:
             # The address of a subscription gives all the servers of a person, not the one in use.
-            proxy = self.store.get_proxy(profile.proxy_id).model_copy(
-                update={'subscription_url': None},
-            )
+            proxy = proxy.model_copy(update={'subscription_url': None})
 
         moved_identity: MovedIdentity = MovedIdentity(self.store.settings)
 
@@ -218,7 +217,7 @@ class ProfileExport:
                 update={
                     'data_dir': None,
                     'legacy': None,
-                    'needs_proxy': profile.needs_proxy or bool(known_geo),
+                    'needs_proxy': profile.needs_proxy or bool(known_geo) or is_proxy_gone,
                 },
             ),
             identity=moved_identity.find_identity(profile),
@@ -242,6 +241,8 @@ class ProfileExport:
         Return what of a profile stays on this computer.
         """
         notes: list[str] = []
+        if profile.proxy_id and not packed.proxy:
+            notes.append('Its proxy was deleted, so it goes without one')
         if cookies.unreadable_count:
             notes.append(
                 self.manager.cookie_jar.describe_unreadable(
