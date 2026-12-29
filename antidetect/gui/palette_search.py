@@ -1,0 +1,120 @@
+import json
+import re
+from pathlib import Path
+
+from antidetect.gui.constants import RECENT_COMMANDS_FILE
+from antidetect.gui.structures import Command
+from antidetect.gui.table_page import TablePage
+from antidetect.store import Store
+
+
+class RecentCommands:
+    """
+    Commands that a person has run last, the newest first.
+    """
+
+    def __init__(self, data_path: Path):
+        self.path: Path = data_path / RECENT_COMMANDS_FILE
+        self.limit: int = 20
+        self.keys: list[str] = []
+        self._read()
+
+    def _read(self):
+        """
+        Read the keys, a broken file has none.
+        """
+        try:
+            self.keys = json.loads(self.path.read_text(encoding='utf-8'))
+
+        except (OSError, ValueError):
+            self.keys = []
+
+    def add(self, key: str):
+        """
+        Put a command in the first place.
+        """
+        others: list[str] = [other for other in self.keys if other != key]
+        self.keys = [key, *others][:self.limit]
+        Store.write_atomic(path=self.path, text=json.dumps(self.keys))
+
+
+class CommandSearch:
+    """
+    Search among the commands that forgives missing letters: 'strt shp' -> 'Start Shop DE'.
+    """
+
+    def __init__(self, commands: list[Command], recent_keys: list[str]):
+        self.commands: list[Command] = commands
+        self.recent_keys: list[str] = recent_keys
+        self.least_fuzzy_length: int = 3
+
+    @staticmethod
+    def _generate_fuzzy_pattern(word: str) -> re.Pattern[str]:
+        """
+        Generate the pattern of a word with missing letters: 'shp' fits 'shop' and not 's 4 h p'.
+        """
+        return re.compile(r'\w{0,2}?'.join(map(re.escape, word)))
+
+    def _rank_word(self, word: str, title: str, words: str) -> float:
+        """
+        Return how well a word fits a command, 0 when it does not.
+        """
+        if word in title:
+            return 3.0 if TablePage.find_word(word, title) else 1.5
+
+        if word in words:
+            return 2.0 if TablePage.find_word(word, words) else 1.0
+
+        if len(word) < self.least_fuzzy_length:
+            return 0.0
+
+        return 0.5 if self._generate_fuzzy_pattern(word).search(title) else 0.0
+
+    def _rank(self, command: Command, query_words: list[str]) -> float:
+        """
+        Return how well a command fits all words of the query, 0 when one of them does not.
+        """
+        title: str = command.title.casefold()
+        words: str = command.words.casefold()
+        total: float = 0.0
+        for word in query_words:
+            rank: float = self._rank_word(word=word, title=title, words=words)
+            if not rank:
+                return 0.0
+
+            total += rank
+        if command.is_main:
+            total += 0.5
+        if command.key in self.recent_keys:
+            total += 0.6
+
+        return total
+
+    def list_recent(self) -> list[Command]:
+        """
+        Return the commands that a person has run last and still can run.
+        """
+        command_by_key: dict[str, Command] = {
+            command.key: command
+            for command in self.commands
+        }
+
+        return [
+            command_by_key[key]
+            for key in self.recent_keys
+            if key in command_by_key
+        ]
+
+    def find(self, query: str) -> list[Command]:
+        """
+        Return the commands that fit a query, the best first.
+        """
+        query_words: list[str] = query.casefold().split()
+        ranked: list[tuple[float, Command]] = [
+            (rank, command)
+            for command in self.commands
+            if (rank := self._rank(command=command, query_words=query_words))
+        ]
+        ranked.sort(key=lambda pair: -pair[0])
+
+        return [command for _, command in ranked]
