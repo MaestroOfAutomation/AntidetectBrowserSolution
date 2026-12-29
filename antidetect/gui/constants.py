@@ -1232,6 +1232,7 @@ PALETTE_SCRIPT = """
 <script>
 (() => {
   let early = null;
+  let timer = null;
   window.addEventListener('keydown', (event) => {
     const isAsked = navigator.platform.startsWith('Mac') ? event.metaKey : event.ctrlKey;
     if (event.code === 'KeyK' && isAsked && !event.altKey && !event.shiftKey) {
@@ -1239,7 +1240,8 @@ PALETTE_SCRIPT = """
       const isOpen = Boolean(document.querySelector('.palette'));
       if (event.repeat || (!isOpen && document.querySelector('.q-dialog'))) return;
       early = isOpen ? null : '';
-      setTimeout(() => { early = null; }, 2000);
+      clearTimeout(timer);
+      timer = setTimeout(() => { early = null; }, 2000);
       emitEvent('toggle_palette');
     } else if (early !== null && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();

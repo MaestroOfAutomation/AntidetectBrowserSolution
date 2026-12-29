@@ -145,7 +145,9 @@ def press_keys(script: str) -> dict:
           addEventListener: (name, handler) => handlers[name].push(handler),
           querySelector: (selector) => ({{'.palette': palette, '.q-dialog': dialog}}[selector] ?? row),
         }};
-        globalThis.setTimeout = () => {{}};
+        const timers = [];
+        globalThis.setTimeout = (run) => timers.push(run) - 1;
+        globalThis.clearTimeout = (timer) => {{ if (timer !== null) timers[timer] = () => {{}}; }};
         globalThis.emitEvent = (name) => sent.push(name);
         {body}
         const press = (key, options = {{}}) => {{
@@ -169,6 +171,11 @@ def press_keys(script: str) -> dict:
         (
             "press('k', {metaKey: true}); press('n'); press('e'); show(); press('w');",
             {'sent': ['toggle_palette'], 'passed': ['w'], 'value': 'ne'},
+        ),
+        # Строку открыли второй раз за две секунды: время первого раза не стирает новые буквы.
+        (
+            "press('k', {metaKey: true}); show(); palette = null; press('k', {metaKey: true}); press('n'); timers[0](); press('e'); show();",
+            {'sent': ['toggle_palette'] * 2, 'passed': [], 'value': 'ne'},
         ),
         # Адрес для скрипта копирует сама страница, пока идёт нажатие.
         ("show(); row = {click: () => sent.push('copied')}; press('Enter');", {'sent': ['copied'], 'passed': ['Enter'], 'value': ''}),

@@ -561,8 +561,10 @@ tr:hover .tag { background: var(--bg); }
 .palette-row.chosen { background: var(--selected); }
 .palette-keys { width: 100%; padding: 8px 16px; border-top: 1px solid var(--line); }
 .side-item .side-keys { color: var(--text-2); }
-.dialog.live img { width: 100%; aspect-ratio: 1.75; border: 1px solid var(--line); border-radius: 6px;
-                   background: var(--bg-side); object-fit: contain; object-position: top; }
+.dialog.live .dialog-line { width: 100%; }
+.dialog.live img { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto; border: 1px solid var(--line);
+                   border-radius: 6px; background: var(--bg-side); }
+.dialog.live img:not([src]) { width: 100%; aspect-ratio: 1.75; }
 .view-tools { flex: none; display: flex; align-items: center; gap: 8px; }
 .view-tools .segments .q-btn { padding: 0 8px; }
 .view-tools .segments .q-icon { color: var(--text-2); }

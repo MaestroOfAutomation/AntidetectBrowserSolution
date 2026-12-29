@@ -243,8 +243,7 @@ class ProfileWindows:
                 )
                 continue
 
-            # Trap: Chrome answers 'To resize minimized/maximized/fullscreen window, restore it to
-            # normal state first.' to left and top of such a window.
+            # Trap: Chrome opens a minimized window again when 'Browser.setWindowBounds' moves it.
             if window_state == 'normal':
                 opened.append(OpenWindow(
                     page=page,
