@@ -11,6 +11,7 @@ from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import ChromeSetup
 from antidetect.constants import APP_CONTROL_WARNING, GUI_LOG_FILE
 from antidetect.gui.browser_field import BrowserField
+from antidetect.gui.language import LANGUAGE
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ProfileForm
@@ -179,6 +180,22 @@ async def test_browsers_are_drawn_again_when_changed(state: GuiState, monkeypatc
                 rows = list(page.browsers_box)
                 page._refresh()
                 assert not set(page.browsers_box) & set(rows)
+
+
+@pytest.mark.parametrize(('saved', 'shown'), [('ru', 'ru'), ('uk', ''), ('', '')])
+async def test_only_languages_with_texts(state: GuiState, monkeypatch: pytest.MonkeyPatch, saved: str, shown: str):
+    """В списке только языки со словарём, выбранный раньше язык без словаря страницу не ломает."""
+    monkeypatch.setattr(LANGUAGE, 'title_by_code', {'en': 'English', 'ru': 'Русский'})
+    state.manager.store.update_settings({'language': saved})
+    async with user_simulation(SettingsPage(state=state, api_port=3000, api_token=None).render) as user:
+        await user.open('/')
+        [select] = [
+            select
+            for select in user.find(ui.select).elements
+            if 'en' in select.options
+        ]
+        assert select.options == {'': 'As on this computer', 'en': 'English', 'ru': 'Русский'}
+        assert select.value == shown
 
 
 def test_opened_settings_save_nothing(state: GuiState, page: SettingsPage):

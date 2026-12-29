@@ -1,5 +1,6 @@
 import errno
 import re
+from pathlib import Path
 
 from antidetect.ai.structures import (
     AfterRun,
@@ -623,6 +624,7 @@ FORM_FIELDS_BY_PROFILE_FIELD: dict[str, tuple[str, ...]] = {
     'window_height': WINDOW_FORM_FIELDS,
 }
 
+LANGUAGES_PATH: Path = Path(__file__).with_name('languages')
 LANGUAGE_TITLE_BY_CODE: dict[str, str] = {
     'en': 'English',
     'de': 'Deutsch',
@@ -1015,7 +1017,7 @@ RENEW_MAC_TEXT = (
 )
 RESET_TEXT = (
     'Cookies, logins, visited pages, saved tabs and what extensions keep, such as a wallet, are '
-    'deleted. Settings, proxy, tags and history stay.'
+    'deleted. Settings, proxy, tags and the history of starts stay.'
 )
 DELETE_TEXT = (
     'Their cookies, logins and what extensions keep, such as a wallet, are deleted from this '
@@ -1218,6 +1220,10 @@ SHARED_IP_TEXT_BY_KIND: dict[FamilyKind, str] = {
     FamilyKind.ROTATION: 'All {count} profiles get the same IP, the link changes it for all.',
     FamilyKind.SINGLE: 'All {count} profiles get the same IP.',
 }
+SHARED_PROXIES_TEXT = (
+    '{count} profiles on {proxy_count} proxies: several of them get the same IP, and sites can '
+    'link them.'
+)
 NO_PORT_TEXT = 'Every port of this proxy has another profile. Add ports or pick another proxy.'
 USED_PROXY_TEXT = '{count} profiles use it. They will not start until you pick another one.'
 USED_PROXIES_TEXT = (

@@ -90,7 +90,7 @@ def list_shown_texts(client: Client) -> set[str]:
     return shown
 
 
-@pytest.mark.parametrize('code', [code for code in LANGUAGE_TITLE_BY_CODE if code != 'en'])
+@pytest.mark.parametrize('code', [code for code in LANGUAGE.title_by_code if code != 'en'])
 async def test_pages_speak_language(
     state: GuiState,
     shells: list[GuiShell],
@@ -130,6 +130,7 @@ async def test_pages_speak_language(
     ('', 'it', 'en'),
     ('', 'ko-KR,ko;q=0.9', 'ko'),
     ('zh-CN', 'ru-RU,ru;q=0.9', 'zh-CN'),
+    ('eo', 'ru-RU,ru;q=0.9', 'ru'),
     ('ru', '', 'ru'),
 ])
 async def test_window_picks_language(
@@ -141,6 +142,7 @@ async def test_window_picks_language(
 ):
     """Язык из настроек важнее языка браузера, у страницы и у самого Quasar он один."""
     monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load('en'))
+    monkeypatch.setattr(LANGUAGE, 'title_by_code', LANGUAGE_TITLE_BY_CODE)
     state.manager.store.update_settings({'language': chosen})
     server = GuiServer(state.manager)
     async with user_simulation(server._render_index) as user:
@@ -412,6 +414,22 @@ def test_lost_connection_is_told_later(silence_ms: int, is_shown: bool):
         shown.push(classes.has('shown'));
         console.log(JSON.stringify(shown));
     """) == [is_shown, False]
+
+
+async def test_menu_counts_running(state: GuiState, shells: list[GuiShell], monkeypatch: pytest.MonkeyPatch):
+    """Рядом с «Профилями» стоит одно число: слово на длинном языке его обрезало, оно в подсказке."""
+    monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load('ru'))
+    running_ids = {'p1', 'p3'}
+    monkeypatch.setattr(state.manager, 'is_running', running_ids.__contains__)
+    async with user_simulation(lambda: render_shell(state, shells)) as user:
+        await user.open('/')
+        with user:
+            shells[-1]._show_state()
+            label = shells[-1].running_label
+            assert (label.text, label.props['title']) == ('2', 'Работает: 2')
+            running_ids.clear()
+            shells[-1]._show_state()
+            assert label.text == ''
 
 
 @pytest.mark.parametrize('theme', list(GuiTheme))
