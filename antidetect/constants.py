@@ -2124,6 +2124,8 @@ RIGHT_TEXT_BY_PERMISSION: dict[str, str] = {
     'topSites': 'Sees the browsing history',
     'clipboardRead': 'Reads what you copy',
     'nativeMessaging': 'Talks to programs of this computer',
+    'webAuthenticationProxy': 'Can answer for your passkeys',
+    'browsingData': 'Can delete cookies and history',
     'management': 'Manages other extensions',
     'downloads': 'Manages downloads',
     'bookmarks': 'Reads and changes bookmarks',

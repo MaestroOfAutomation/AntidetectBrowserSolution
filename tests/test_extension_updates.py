@@ -154,6 +154,80 @@ async def test_older_extension_waits_for_person(shop: FakeStore, updater: Extens
     assert updater.catalog.find_record(wallet.name).new_version == ''
 
 
+async def test_killed_download_asks_too(shop: FakeStore, updater: ExtensionUpdater, wallet: Extension):
+    """Приложение убили между записью файла и записью прав: версия с новыми правами не встаёт, а спрашивает."""
+    path = updater.catalog.determine_update_file(wallet)
+    path.parent.mkdir()
+    path.write_bytes(make_version('2.1.0', permissions=['proxy', 'cookies']))
+    assert not updater.install_ready()
+    record = updater.catalog.find_record(wallet.name)
+    assert (record.new_version, record.new_rights) == ('2.1.0', ['proxy', 'cookies'])
+    assert read_version(updater.catalog) == '2.0.0'
+
+
+async def test_older_file_asks_nothing(shop: FakeStore, updater: ExtensionUpdater, wallet: Extension):
+    """Человек сам поставил 3.0 из файла, пока 2.1.0 с новыми правами ждала: о старой версии приложение не спрашивает."""
+    path = updater.catalog.determine_update_file(wallet)
+    path.parent.mkdir()
+    path.write_bytes(make_version('2.1.0', permissions=['proxy']))
+    package = ExtensionReader().read_archive(make_version('3.0.0'))
+    updater.catalog.replace(package=package, old=wallet)
+    assert not updater.install_ready()
+    assert not updater.catalog.find_record(wallet.name).new_rights
+    assert not path.exists()
+
+
+@pytest.mark.parametrize('content', [None, '{"store-wallet": ', '[1]'])
+async def test_lost_list_asks_too(
+    shop: FakeStore,
+    updater: ExtensionUpdater,
+    wallet: Extension,
+    content: str | None,
+):
+    """Список расширений пропал или испорчен: ждавшая ответа версия спрашивает снова, испорченный файл отложен."""
+    shop.publish('2.1.0', permissions=['proxy'])
+    await updater.check()
+    path = updater.store.data_path / 'extensions.json'
+    path.unlink() if content is None else path.write_text(content, encoding='utf-8')
+    assert not updater.install_ready()
+    assert updater.catalog.find_record(wallet.name).new_rights == ['proxy']
+    broken = [path.read_text(encoding='utf-8') for path in updater.store.data_path.glob('extensions.json.broken-*')]
+    assert broken == ([] if content is None else [content])
+
+
+async def test_newer_version_asks_again(shop: FakeStore, updater: ExtensionUpdater, wallet: Extension):
+    """Пока человек думал над 2.1.0, скачалась 2.2.0 с другими правами: его согласие на неё не действует."""
+    shop.publish('2.1.0', permissions=['cookies'])
+    await updater.check()
+    shop.publish('2.2.0', permissions=['cookies', 'proxy', 'debugger'])
+    await updater.check()
+    await updater.accept(extension=wallet, rights=['cookies'])
+    record = updater.catalog.find_record(wallet.name)
+    assert (record.new_version, set(record.new_rights)) == ('2.2.0', {'cookies', 'proxy', 'debugger'})
+    assert read_version(updater.catalog) == '2.0.0'
+    await updater.accept(extension=wallet, rights=record.new_rights)
+    record = updater.catalog.find_record(wallet.name)
+    assert (read_version(updater.catalog), record.new_rights, record.allowed_rights) == ('2.2.0', [], [])
+
+
+async def test_consent_outlives_open_profile(
+    shop: FakeStore,
+    updater: ExtensionUpdater,
+    wallet: Extension,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Человек согласился, но профиль открыт: после его закрытия версия встаёт без второго вопроса."""
+    shop.publish('2.1.0', permissions=['proxy'])
+    await updater.check()
+    with monkeypatch.context() as patch:
+        patch.setattr(ChromeProcess, 'is_running', lambda process: True)
+        await updater.accept(extension=wallet, rights=['proxy'])
+        assert read_version(updater.catalog) == '2.0.0'
+    assert not updater.catalog.find_record(wallet.name).new_rights
+    assert updater.install_ready()
+    assert read_version(updater.catalog) == '2.1.0'
+
+
 @pytest.mark.parametrize(('profile_ids', 'rights'), [
     (('shop', 'ads'), ['web_accessible_resources']),
     (('shop',), []),
@@ -189,7 +263,7 @@ async def test_new_rights_wait_for_consent(
     record = updater.catalog.find_record(wallet.name)
     assert (record.new_version, record.new_rights) == ('2.1.0', ['proxy'])
     if is_accepted:
-        await updater.accept(wallet)
+        await updater.accept(extension=wallet, rights=['proxy'])
         assert read_version(updater.catalog) == '2.1.0'
         return
 

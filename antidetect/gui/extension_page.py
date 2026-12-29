@@ -204,11 +204,13 @@ class ExtensionsPage:
         """
         await self._change(self.updater.update(extension))
 
-    async def _accept(self, extension: Extension):
+    async def _accept(self, extension: Extension, rights: list[str]):
         """
         Install the new version of an extension with its new rights.
         """
-        await self._change(self.updater.accept(extension))
+        await self._change(
+            self.updater.accept(extension=extension, rights=rights),
+        )
 
     def _refuse(self, extension: Extension, version: str):
         """
@@ -248,7 +250,11 @@ class ExtensionsPage:
                 ).classes('warn')
                 Buttons.link(
                     say('Allow and update'),
-                    on_click=partial(self._accept, extension),
+                    on_click=partial(
+                        self._accept,
+                        extension,
+                        record.new_rights,
+                    ),
                 )
                 Buttons.link(
                     say('Stay with {version}', version=extension.version),

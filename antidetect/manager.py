@@ -814,6 +814,40 @@ class ProfileManager:
             and EXTENSIONS_STAY_FEATURE in features.list_names()
         )
 
+    async def _open_tabs(
+        self,
+        session: BrowserSession,
+        launcher: Launcher,
+        restore_tabs: bool,
+        opens_pages: bool,
+    ):
+        """
+        Save the start of a browser and open its tabs or its start pages.
+        """
+        profile: Profile = session.profile
+        for warning in session.warnings:
+            logger.warning(
+                'Sites can notice the browser',
+                profile=profile.name,
+                warning=warning,
+            )
+        if not await asyncio.to_thread(self._has_lasting_extensions, profile):
+            InstallPageGuard(
+                context=session.context,
+                user_data_dir=session.plan.user_data_dir,
+                extension_paths=session.plan.extension_paths,
+            ).attach()
+        tabs: list[str] = []
+        if restore_tabs and self.store.settings.restore_tabs:
+            tabs = profile.tabs
+        urls: list[str] = tabs or profile.start_urls
+        if not opens_pages:
+            session.left_tabs = profile.tabs
+            urls = []
+        self._save_session_facts(session)
+        await launcher.keep_session_cookies(session)
+        await launcher.open_pages(session=session, urls=urls)
+
     async def _launch(
         self,
         profile: Profile,
@@ -888,57 +922,40 @@ class ProfileManager:
 
             raise
 
-        is_old_back: bool = await asyncio.to_thread(
-            self.extension_updater.settle,
-            paths=extension_paths,
-            opened_paths=session.plan.extension_paths,
-        )
-        if is_old_back:
-            # Google Chrome keeps an extension of DevTools off beside those of its switch.
-            await Launcher.close(session)
-            return await self._launch(
-                profile=profile,
-                headless=headless,
-                cdp=cdp,
-                restore_tabs=restore_tabs,
-                opens_pages=opens_pages,
-                known_geo=known_geo,
-                muted=muted,
-                allow_older_browser=allow_older_browser,
-            )
-
-        for warning in session.warnings:
-            logger.warning(
-                'Sites can notice the browser',
-                profile=profile.name,
-                warning=warning,
-            )
-        if not await asyncio.to_thread(self._has_lasting_extensions, profile):
-            InstallPageGuard(
-                context=session.context,
-                user_data_dir=browser_path,
-                extension_paths=session.plan.extension_paths,
-            ).attach()
-        tabs: list[str] = []
-        if restore_tabs and self.store.settings.restore_tabs:
-            tabs = profile.tabs
-        urls: list[str] = tabs or profile.start_urls
-        if not opens_pages:
-            session.left_tabs = profile.tabs
-            urls = []
+        # Trap: 'Stop' cancels this task at any await, and a browser that is open by then belongs
+        # to nobody: the next start says 'Shop runs in another program'.
         try:
-            self._save_session_facts(session)
-            await launcher.keep_session_cookies(session)
-            await launcher.open_pages(
-                session=session,
-                urls=urls,
+            is_old_back: bool = await asyncio.to_thread(
+                self.extension_updater.settle,
+                paths=extension_paths,
+                opened_paths=session.plan.extension_paths,
             )
+            if not is_old_back:
+                await self._open_tabs(
+                    session=session,
+                    launcher=launcher,
+                    restore_tabs=restore_tabs,
+                    opens_pages=opens_pages,
+                )
+                return session
 
         except BaseException:
             await self._close_unused(session)
             raise
 
-        return session
+        # Google Chrome keeps an extension of DevTools off beside those of its switch.
+        await Launcher.close(session)
+
+        return await self._launch(
+            profile=profile,
+            headless=headless,
+            cdp=cdp,
+            restore_tabs=restore_tabs,
+            opens_pages=opens_pages,
+            known_geo=known_geo,
+            muted=muted,
+            allow_older_browser=allow_older_browser,
+        )
 
     @staticmethod
     def _find_tabs(session: BrowserSession) -> list[str] | None:

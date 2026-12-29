@@ -313,22 +313,41 @@ class Store:
         # PowerShell 5.1 and an old Notepad start a file in UTF-8 with '\ufeff'.
         return replace_half_emoji(json.loads(path.read_text(encoding='utf-8-sig')))
 
-    def read_extension_records(self) -> dict[str, ExtensionRecord]:
+    def set_aside(self, path: Path):
         """
-        Read where the extensions load and their updates, by the names of their folders.
+        Rename a file that does not parse: proxies.json -> proxies.json.broken-1a2b3c4d.
         """
+        broken_path: Path = path.with_name(f'{path.name}.broken-{generate_short_id()}')
+        path.rename(broken_path)
+        self.broken_paths.add(broken_path)
+        logger.error('Broken file set aside', path=str(broken_path))
+
+    def load_extension_records(self) -> dict[str, ExtensionRecord]:
+        """
+        Load where the extensions load and their updates, set a broken file aside.
+        """
+        path: Path = self.data_path / EXTENSIONS_FILE
         try:
             return {
                 name: ExtensionRecord.model_validate(record)
-                for name, record in self._read_json(
-                    self.data_path / EXTENSIONS_FILE,
-                ).items()
+                for name, record in self._read_json(path).items()
             }
 
         except FileNotFoundError:
             return {}
 
-        except (OSError, AttributeError, ValueError) as error:
+        except (AttributeError, ValueError):
+            self.set_aside(path)
+            return {}
+
+    def read_extension_records(self) -> dict[str, ExtensionRecord]:
+        """
+        Read where the extensions load, an empty list while the disk does not give it.
+        """
+        try:
+            return self.load_extension_records()
+
+        except OSError as error:
             logger.warning('List of the extensions not read', error=str(error))
             return {}
 
@@ -560,15 +579,6 @@ class Store:
             written_at_ns=status.st_mtime_ns,
             size_bytes=status.st_size,
         )
-
-    def set_aside(self, path: Path):
-        """
-        Rename a file that does not parse: proxies.json -> proxies.json.broken-1a2b3c4d.
-        """
-        broken_path: Path = path.with_name(f'{path.name}.broken-{generate_short_id()}')
-        path.rename(broken_path)
-        self.broken_paths.add(broken_path)
-        logger.error('Broken file set aside', path=str(broken_path))
 
     @staticmethod
     def _parse_record(

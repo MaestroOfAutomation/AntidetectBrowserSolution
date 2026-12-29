@@ -21,13 +21,19 @@ WALLET_CODE = "chrome.tabs.create({url: 'https://go.wallet.example/hi'})"
 class FakePage:
     """Вкладка, которая помнит, закрыли ли её."""
 
-    def __init__(self, context: 'FakeContext', url: str, opener: object | None = None):
+    def __init__(self, context: 'FakeContext', url: str, opener: object | None = None, referrer: str = ''):
         self.context = context
         self.url = url
         self.opener_page = opener
+        self.referrer = referrer
 
     async def opener(self) -> object | None:
         return self.opener_page
+
+    async def evaluate(self, code: str) -> str:
+        assert code == 'document.referrer'
+
+        return self.referrer
 
     async def close(self):
         self.context.pages.remove(self)
@@ -40,9 +46,9 @@ class FakeContext(AsyncIOEventEmitter):
         super().__init__()
         self.pages = [FakePage(self, 'about:blank')]
 
-    def open_page(self, url: str, opener: object | None = None):
+    def open_page(self, url: str, opener: object | None = None, referrer: str = ''):
         """Открывает вкладку так, как её видит приложение."""
-        page = FakePage(self, url, opener)
+        page = FakePage(self, url, opener, referrer)
         self.pages.append(page)
         self.emit('page', page)
 
@@ -60,7 +66,13 @@ def wallet_path(tmp_path: Path) -> Path:
     return folder
 
 
-async def start(profile_path: Path, extension_path: Path, *urls: str, opener: object | None = None) -> list[str]:
+async def start(
+    profile_path: Path,
+    extension_path: Path,
+    *urls: str,
+    opener: object | None = None,
+    referrer: str = '',
+) -> list[str]:
     """Один старт профиля: расширение или человек открывает вкладки. Возвращает те, что остались."""
     context = FakeContext()
     guard = InstallPageGuard(context=context, user_data_dir=profile_path, extension_paths=[str(extension_path)])
@@ -68,7 +80,7 @@ async def start(profile_path: Path, extension_path: Path, *urls: str, opener: ob
     guard.attach()
     await wait_until(lambda: context.listeners('page'), 'Приложение не следит за вкладками')
     for url in urls:
-        context.open_page(url, opener=opener)
+        context.open_page(url, opener=opener, referrer=referrer)
     await wait_until(lambda: not guard.tasks, 'Приложение следит за вкладками дольше положенного')
 
     return context.list_urls()[1:]
@@ -96,6 +108,24 @@ async def test_link_of_page_stays(tmp_path: Path, wallet_path: Path):
     """Ту же страницу открыла ссылка на сайте: это человек, вкладка остаётся."""
     await start(tmp_path, wallet_path, HELP_URL)
     assert await start(tmp_path, wallet_path, HELP_URL, opener=object()) == [HELP_URL]
+
+
+@pytest.mark.parametrize('is_known', [True, False])
+async def test_ctrl_click_stays(tmp_path: Path, wallet_path: Path, is_known: bool):
+    """Ctrl+щелчок по ссылке: вкладка остаётся на каждом старте, даже когда расширение уже показало эту страницу."""
+    if is_known:
+        await start(tmp_path, wallet_path, HELP_URL)
+    for _ in range(3):
+        assert await start(tmp_path, wallet_path, HELP_URL, referrer='https://wallet.example/') == [HELP_URL]
+
+
+async def test_page_is_closed_once(tmp_path: Path, wallet_path: Path):
+    """Расширение открыло страницу снова, она закрыта, следом её открыл человек из закладки: эта остаётся."""
+    (tmp_path / 'install-pages.json').write_text(
+        json.dumps({'wallet': {'version': '1.2.0', 'urls': ['https://welcome.wallet.example/hi']}}),
+        encoding='utf-8',
+    )
+    assert await start(tmp_path, wallet_path, HELP_URL, HELP_URL) == [HELP_URL]
 
 
 async def test_new_version_shows_new_page(tmp_path: Path, wallet_path: Path):
@@ -129,7 +159,7 @@ async def test_damaged_file_starts_anew(tmp_path: Path, wallet_path: Path, conte
 
 
 async def test_closed_browser_ends_watch(tmp_path: Path, wallet_path: Path):
-    """Браузер закрыли через секунду: слежение кончается с ним, а расширение остаётся новым до целой минуты."""
+    """Браузер закрыли через секунду: слежение кончается с ним, а расширение остаётся новым."""
     context = FakeContext()
     guard = InstallPageGuard(context=context, user_data_dir=tmp_path, extension_paths=[str(wallet_path)])
     guard.attach()
