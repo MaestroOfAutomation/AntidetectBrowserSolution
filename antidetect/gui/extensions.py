@@ -384,14 +384,14 @@ class AddExtensionDialog:
                 on_upload=self._take_file,
                 on_rejected=partial(
                     self._show_sources,
-                    EXTENSION_FILE_SIZE_ERROR,
+                    say(EXTENSION_FILE_SIZE_ERROR),
                 ),
                 auto_upload=True,
             )
         self.upload.classes('hidden')
-        folder_problem: str = REMOTE_EXTENSION_FOLDER_ERROR
+        folder_problem: str = say(REMOTE_EXTENSION_FOLDER_ERROR)
         if self.state.is_local:
-            folder_problem = EXTENSION_FOLDER_ERROR
+            folder_problem = say(EXTENSION_FOLDER_ERROR)
         FileDrop.attach(
             dialog=self.dialog,
             upload=self.upload,
