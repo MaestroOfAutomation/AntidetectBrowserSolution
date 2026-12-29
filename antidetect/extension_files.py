@@ -397,7 +397,7 @@ class ExtensionReader:
 
         return number
 
-    def _parse_fields(self, content: bytes) -> dict[int, list[bytes]]:
+    def parse_fields(self, content: bytes) -> dict[int, list[bytes]]:
         """
         Parse the fields of a protobuf message: b'\\x0a\\x02ab' -> {1: [b'ab']}.
         """
@@ -415,27 +415,31 @@ class ExtensionReader:
 
         return contents_by_number
 
-    def _parse_crx(self, content: bytes) -> tuple[bytes, bytes | None]:
+    def parse_crx_header(self, content: bytes) -> dict[int, list[bytes]]:
+        """
+        Parse the fields between b'Cr24\\x03...' and the archive.
+        """
+        version, size = struct.unpack('<II', content[4:12])
+        if version != CRX_VERSION:
+            raise ExtensionFormatError(
+                'This .crx has an old format that browsers no longer take.',
+            )
+
+        return self.parse_fields(content[12:12 + size])
+
+    def parse_crx(self, content: bytes) -> tuple[bytes, bytes | None]:
         """
         Parse b'Cr24\\x03...' into its archive and the key of its id.
         """
         try:
-            version, size = struct.unpack('<II', content[4:12])
-            if version != CRX_VERSION:
-                raise ExtensionFormatError(
-                    'This .crx has an old format that browsers no longer take.',
-                )
-
-            header: dict[int, list[bytes]] = self._parse_fields(
-                content[12:12 + size],
-            )
+            header: dict[int, list[bytes]] = self.parse_crx_header(content)
             # The Chrome Web Store signs with its own key too: 2 and 3 are the keys with their
             # signatures, 10000 has the 16 bytes that the id comes from.
             keys: list[bytes] = [
-                self._parse_fields(proof)[1][0]
+                self.parse_fields(proof)[1][0]
                 for proof in [*header[2], *header[3]]
             ]
-            digest: bytes = self._parse_fields(header[10000][0])[1][0]
+            digest: bytes = self.parse_fields(header[10000][0])[1][0]
 
         except (struct.error, IndexError, OverflowError):
             raise ExtensionFormatError(DAMAGED_CRX_TEXT) from None
@@ -446,7 +450,9 @@ class ExtensionReader:
             if sha256(key).digest()[:16] == digest
         ]
 
-        return content[12 + size:], own_keys[0] if own_keys else None
+        archive_start: int = 12 + struct.unpack('<I', content[8:12])[0]
+
+        return content[archive_start:], own_keys[0] if own_keys else None
 
     @staticmethod
     def _parse_path(raw_name: str) -> PurePosixPath:
@@ -495,7 +501,7 @@ class ExtensionReader:
         """
         key: bytes | None = None
         if content.startswith(CRX_MAGIC):
-            content, key = self._parse_crx(content)
+            content, key = self.parse_crx(content)
         try:
             archive: zipfile.ZipFile = zipfile.ZipFile(BytesIO(content))
 

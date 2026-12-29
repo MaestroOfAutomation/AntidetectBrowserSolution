@@ -24,7 +24,10 @@ from antidetect.gui.constants import (
     EXTENSION_FILE_SIZE_LIMIT,
     EXTENSION_FOLDER_ERROR,
     EXTENSION_LEAK_TEXT,
+    EXTENSION_LINK_ERROR,
+    EXTENSION_LINK_TEXT,
     EXTENSION_NOTE_BY_PERMISSION,
+    EXTENSION_PLACE_TEXT,
     EXTENSION_TEXT_BY_PERMISSION,
     EXTENSION_TRUST_TEXT,
     EXTENSIONS_HINT,
@@ -48,6 +51,7 @@ from antidetect.gui.widgets import (
     Toast,
 )
 from antidetect.structures import BrowserKind, Extension, Profile
+from antidetect.web_store import WebStore
 
 
 class AddExtensionDialog:
@@ -69,7 +73,7 @@ class AddExtensionDialog:
         self.old_extension: Extension | None = None
         self.is_shared: bool = False
         self.is_same: bool = False
-        self.folder_text: str = ''
+        self.place_text: str = ''
         self.show_page: Callable[[str], None] | None = None
         self.dialog: ui.dialog | None = None
         self.card: ui.card | None = None
@@ -306,12 +310,36 @@ class AddExtensionDialog:
         else:
             self._show_new()
 
-    async def _read_folder(self):
+    async def _download(self, extension_id: str):
         """
-        Read the extension of the typed path.
+        Download an extension of the Chrome Web Store and read it.
         """
+        self._show_progress('Downloading the extension…')
+        try:
+            content: bytes = await WebStore().fetch(extension_id)
+
+        except Exception as error:
+            self._show_problem(error)
+            return
+
+        if not self.dialog.is_deleted:
+            await self._read(partial(ExtensionReader().read_archive, content))
+
+    async def _read_place(self):
+        """
+        Read the extension of a typed link or path.
+        """
+        extension_id: str | None = WebStore.find_extension_id(self.place_text)
+        if extension_id:
+            await self._download(extension_id)
+            return
+
+        if not self.state.is_local:
+            self._show_sources(problem=EXTENSION_LINK_ERROR if self.place_text.strip() else '')
+            return
+
         # 'Copy as path' of Windows adds quotes: "C:\Extensions\My wallet".
-        path_text: str = self.folder_text.strip().strip('"\'')
+        path_text: str = self.place_text.strip().strip('"\'')
         if path_text:
             await self._read(partial(ExtensionReader().read, path_text))
 
@@ -332,22 +360,25 @@ class AddExtensionDialog:
                     ),
                 )
                 ui.label('or drop it here').classes('hint')
-            if self.state.is_local:
-                ui.label('Or write the path of its folder on this computer.')
-                with ui.element('div').classes('sheet-line w-full'):
-                    folder_input: ui.input = ui.input(
-                        placeholder='~/Downloads/my-extension',
-                    )
-                    folder_input.bind_value(self, 'folder_text')
-                    folder_input.classes('mono grow')
-                    if problem and self.folder_text:
-                        folder_input.props('autofocus')
-                    folder_input.on('keydown.enter', self._read_folder)
-                    PropertySheet.name_control(
-                        control=folder_input,
-                        title='Folder of the extension',
-                    )
-                    Buttons.default('Open', on_click=self._read_folder)
+            ui.label(
+                EXTENSION_PLACE_TEXT
+                if self.state.is_local
+                else EXTENSION_LINK_TEXT,
+            )
+            with ui.element('div').classes('sheet-line w-full'):
+                place_input: ui.input = ui.input(
+                    placeholder='https://chromewebstore.google.com/detail/…',
+                )
+                place_input.bind_value(self, 'place_text')
+                place_input.classes('mono grow')
+                if problem and self.place_text:
+                    place_input.props('autofocus')
+                place_input.on('keydown.enter', self._read_place)
+                PropertySheet.name_control(
+                    control=place_input,
+                    title='Link or folder of the extension',
+                )
+                Buttons.default('Open', on_click=self._read_place)
             self._add_problem(problem)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet('Cancel', on_click=self.dialog.close)

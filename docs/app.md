@@ -331,14 +331,16 @@ A script does the same over [the local API](api.md#warm-up-a-profile), with [Pyt
 ### Extensions
 
 **More settings → Extensions** in the editor of a profile lists the unpacked extensions of the app. The
-checked ones load in this profile. **Add extension…** takes a `.zip`, a `.crx` or a folder with a
-`manifest.json`, shows what the extension can do and asks who loads it: only this profile or every one.
+checked ones load in this profile. **Add extension…** takes a link of the Chrome Web Store, a `.zip`, a `.crx` or
+a folder with a `manifest.json`, shows what the extension can do and asks who loads it: only this profile or every one.
 
 - As before, a folder that you put into `extensions` of the data folder loads in every profile. A profile
   whose checkmarks you changed keeps to its own list and does not take new ones by itself.
 - An extension keeps its id, so its settings and logins stay in the profile. A `.crx` has the id of the
   Chrome Web Store, one from a `.zip` gets an id of its own. Add a newer file and choose **Replace**: the
   id and the data stay.
+- From a link the app downloads the extension over your own IP and checks that its author has signed it. It does not
+  update it later: paste the link again and choose **Replace**.
 - ABS loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
 - A site can notice an extension that changes its pages, and one that it sees in two profiles links them.
   Load an extension only where you need it. **Settings → Folders** shows which profiles load each one and

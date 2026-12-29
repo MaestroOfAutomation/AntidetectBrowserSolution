@@ -609,6 +609,28 @@ BROKEN_ARCHIVE_TEXT = (
     'The archive is damaged or has a password. Unpack it yourself and take its folder.'
 )
 DAMAGED_CRX_TEXT = 'This .crx is damaged: download it again.'
+# 'https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh'.
+WEB_STORE_LINK_PATTERN = (
+    r'(?:https?://)?(?:chromewebstore\.google\.com|chrome\.google\.com/webstore)'
+    r'/detail/(?:[^/?#\s]+/)?([a-p]{32})(?![a-z])'
+)
+WEB_STORE_URL = (
+    'https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx3'
+    '&prodversion={version}&x=id%3D{extension_id}%26uc'
+)
+WEB_STORE_FAILED_TEXT = (
+    'The Chrome Web Store does not answer: {reason}. Try again, or download the .crx yourself.'
+)
+WEB_STORE_GONE_TEXT = (
+    'The Chrome Web Store does not have this extension, or no version of it for this browser.'
+)
+WEB_STORE_SIZE_TEXT = 'The extension is over 300 MB.'
+WEB_STORE_UNSIGNED_TEXT = (
+    'The file that came is not signed by the author of this extension. The app did not add it.'
+)
+CRX_SIGNATURE_CONTEXT = b'CRX3 SignedData\x00'
+# RFC 8017, 9.2: the DER of a SHA-256 digest starts with it.
+SHA256_SIGNATURE_PREFIX: bytes = bytes.fromhex('3031300d060960864801650304020105000420')
 LINK_IN_ARCHIVE_TEXT = (
     'The archive has a link in place of a file: {name}. Unpack it yourself and take its folder.'
 )

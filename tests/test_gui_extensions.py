@@ -170,7 +170,7 @@ async def test_leak_of_any_extension(manager: ProfileManager, host_mac: Callable
 
 def find_path_input(user: User) -> ui.input:
     """Поле пути в окне «Add an extension»."""
-    [path_input] = [field for field in user.find(ui.input).elements if field.props.get('aria-label') == 'Folder of the extension']
+    [path_input] = [field for field in user.find(ui.input).elements if field.props.get('aria-label') == 'Link or folder of the extension']
 
     return path_input
 

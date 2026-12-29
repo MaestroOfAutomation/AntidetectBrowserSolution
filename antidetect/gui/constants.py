@@ -1584,6 +1584,11 @@ RESULT_SECRET_TEXT = 'The file has the passwords in plain text.'
 EXTENSION_FILE_SIZE_LIMIT = 100_000_000
 EXTENSION_FILE_SIZE_ERROR = 'The file is over 100 MB. Unpack it and write the path of its folder.'
 EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: write its path or drop a .zip of it.'
+EXTENSION_PLACE_TEXT = (
+    'Or paste its link in the Chrome Web Store, or the path of its folder on this computer.'
+)
+EXTENSION_LINK_TEXT = 'Or paste its link in the Chrome Web Store.'
+EXTENSION_LINK_ERROR = 'This is not a link of an extension in the Chrome Web Store.'
 REMOTE_EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: drop a .zip of it.'
 # '<all_urls>', '*://*/*', 'https://*/' in the permissions of an extension.
 EVERY_PAGE_PATTERN = r'<all_urls>|(\*|https?)://\*/.*'
