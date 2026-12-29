@@ -72,6 +72,7 @@ from antidetect.cookie_jar import CookieJar, UnreadableCookiesError
 from antidetect.doctor import Doctor
 from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
+    NO_PROXY_TEXT,
     OTHER_SYSTEM_TEXT,
     TWO_COMPUTERS_TEXT,
 )
@@ -1133,6 +1134,8 @@ class Cli:
             self.write_error(f'  - {left_out.line}: {subject}{left_out.reason}')
         if plan.unknown_columns:
             self.write(f'Not taken: {", ".join(plan.unknown_columns)}')
+        if plan.without_proxy_count:
+            self.write(f'No proxy: {plan.without_proxy_count}. {NO_PROXY_TEXT}')
         if arguments.dry_run:
             for listed in plan.profiles:
                 self.write(f'  + {listed.line}: {listed.name}  {listed.proxy or "no proxy"}')

@@ -763,6 +763,8 @@ for line in answer['left_out']:
 - A line whose name is taken is left out too, so the same file can be sent again after a stop.
   `?rename_taken=true` adds it as `shop-1 2`.
 - `unknown_columns` are those that a profile has no place for, such as `username` and `password`.
+- `without_proxy_count` is how many of the profiles have no proxy: sites see your own IP in them. Look at it in the dry
+  run, a proxy can hide in one of the `unknown_columns`.
 - At most 2,000 profiles and 50 MB at a time.
 
 ### Warm up a profile
