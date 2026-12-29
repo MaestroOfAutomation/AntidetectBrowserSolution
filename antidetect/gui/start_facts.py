@@ -389,7 +389,7 @@ class StartFactsGenerator:
         # 'macOS · Mac mini · M4 · 16 GB · 2560 × 1440 display' on Windows.
         models: list[str] = [part for part in parts if part != 'macOS']
 
-        return ', '.join(map(say_finished, models[:2]))
+        return Formatter.join(map(say_finished, models[:2]))
 
     def _generate_device(self) -> StartGroup:
         """

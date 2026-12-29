@@ -137,7 +137,11 @@ class RunNews:
                 '{title} did not start',
                 title=Formatter.cut(text=task.title, limit=60),
             ),
-            text=f'{moment[0].upper()}{moment[1:]}: {problem}.',
+            text=say(
+                '{title}: {details}',
+                title=Formatter.upper_start(moment),
+                details=Formatter.sentence(problem),
+            ),
             tag=f'missed {task.task_id}',
             run_id='',
         )

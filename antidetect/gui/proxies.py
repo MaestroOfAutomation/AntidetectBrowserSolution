@@ -107,7 +107,7 @@ class ProxyPaste:
             self.page.store.parser.parse_line(line)
 
         except ProxyPartError as error:
-            return f'{text}. {say_finished(str(error))}.'
+            return f'{Formatter.sentence(text)} {Formatter.sentence(say_finished(str(error)))}'
 
         except ProxyFormatError:
             return text

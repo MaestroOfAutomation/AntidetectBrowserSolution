@@ -213,9 +213,9 @@ class TrialOffer:
             'Start the other {count}: about {cost}, {duration}',
             count=count,
             cost=ModelField.format_cost(cost_usd),
-            duration=self.formatter.duration(
-                timedelta(seconds=seconds),
-            ).lower(),
+            duration=Formatter.lower_start(
+                self.formatter.duration(timedelta(seconds=seconds)),
+            ),
         )
 
     @staticmethod
@@ -234,7 +234,7 @@ class TrialOffer:
         if run.cost_usd:
             parts.append(ModelField.format_cost(run.cost_usd))
 
-        return say('It works: {items}.', items=', '.join(parts))
+        return say('It works: {items}.', items=Formatter.join(parts))
 
     def show(self, run: AiRun):
         """

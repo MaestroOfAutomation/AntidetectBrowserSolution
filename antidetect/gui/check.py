@@ -314,7 +314,7 @@ class CheckDialog:
             )
             reason = say(
                 UNKNOWN_ERROR_TEXT,
-                reason=reason.rstrip('.') or type(error).__name__,
+                reason=reason.rstrip('.。') or type(error).__name__,
             )
         ui.label(say('The check did not run')).classes('dialog-title')
         ui.label(reason)

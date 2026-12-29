@@ -284,7 +284,7 @@ OPERATOR_COLUMNS: list[dict] = [
 HISTORY_COLUMNS: list[dict] = [
     {
         'name': 'time',
-        'label': 'Time',
+        'label': 'clock|Time',
         'field': 'time',
         'align': 'left',
         'headerStyle': 'width: 72px',

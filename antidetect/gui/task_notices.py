@@ -177,7 +177,7 @@ class PauseLine:
         if not self.tried_at or self.is_trying:
             return reason
 
-        ago: str = self.formatter.ago(self.tried_at).lower()
+        ago: str = Formatter.lower_start(self.formatter.ago(self.tried_at))
 
         return f'{say("Tried {ago}.", ago=ago)} {reason}'
 
@@ -261,7 +261,7 @@ class BrokenOffRuns:
         runs: list[AiRun] = self.service.list_broken_off()
         problems: list[str] = self.service.go_on(runs)
         if problems:
-            text: str = f'{say_finished(problems[0])}.'
+            text: str = Formatter.sentence(say_finished(problems[0]))
             if len(problems) > 1:
                 text += f' {say("{count} more do not go on.", count=len(problems) - 1)}'
             Toast.error(text)

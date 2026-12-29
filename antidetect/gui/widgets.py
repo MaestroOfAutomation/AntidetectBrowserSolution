@@ -568,7 +568,7 @@ class SaveStatus:
         problem: str = self.autosave.problem
         text: str = say(saved_text)
         if problem:
-            text = say('Not saved: {problem}', problem=problem[0].lower() + problem[1:])
+            text = say('Not saved: {problem}', problem=Formatter.lower_start(problem))
         self.label.set_text(text)
         self.label.classes(add='bad', remove='muted') if problem else self.label.classes(
             add='muted',

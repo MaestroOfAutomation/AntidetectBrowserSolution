@@ -67,7 +67,9 @@ class ShareDialog:
         self.preview_label.set_text(
             self.sharing.describe(shared=self.shared, translate=say_finished),
         )
-        missing: str = ', '.join(map(say_finished, self.sharing.list_missing(self.shared)))
+        missing: str = Formatter.join(
+            map(say_finished, self.sharing.list_missing(self.shared)),
+        )
         self.missing_label.set_text(say('They choose: {missing}.', missing=missing))
         self.missing_label.set_visibility(bool(missing))
         self.values_warning.set_visibility(self.has_values)
@@ -172,7 +174,9 @@ class ShareImportDialog:
         """
         Show what the AI will be told and what is left to choose.
         """
-        missing: str = ', '.join(map(say_finished, self.sharing.list_missing(shared)))
+        missing: str = Formatter.join(
+            map(say_finished, self.sharing.list_missing(shared)),
+        )
         self.card.clear()
         with self.card:
             ui.label(say('Import this automation?')).classes('dialog-title')

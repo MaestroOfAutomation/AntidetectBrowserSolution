@@ -13,6 +13,7 @@ from antidetect.ai.structures import AiRun, AiTask, EntryKind, RunEntry, RunStat
 from antidetect.gui.app import GuiServer, GuiShell, PageTimers
 from antidetect.gui.constants import (
     CONNECTION_LOST_SCRIPT,
+    LANGUAGE_TITLE_BY_CODE,
     PAGE_CLOSED_SCRIPT,
     QUASAR_LANGUAGE_BY_CODE,
     START_CSS_BY_THEME,
@@ -25,7 +26,8 @@ from antidetect.structures import GuiTheme, Profile, ProxyEntry
 from tests.conftest import wait_until
 from tests.test_driver import run_node
 
-ENGLISH_WORDS = re.compile(r'\b(the|is|are|of|not|no|and|with|to|for|this|from|has|have|your)\b', re.IGNORECASE)
+# Слова, которых нет в других языках окна: «no», «to» и «for» есть в испанском и португальском.
+ENGLISH_WORDS = re.compile(r'\b(the|of|and|with|this|from|have|your|does|not)\b', re.IGNORECASE)
 
 
 @pytest.fixture
@@ -88,44 +90,45 @@ def list_shown_texts(client: Client) -> set[str]:
     return shown
 
 
-@pytest.mark.parametrize('code', ['ru', 'zh-CN'])
-@pytest.mark.parametrize('address', [
-    '/',
-    '/?profile_id=p2',
-    '/?page=proxies&expanded_ids=x1',
-    '/?page=tasks',
-    '/?page=tasks&task_id=t1&batch_id=b1',
-    '/?page=tasks&task_id=t1&batch_id=b1&run_id=r1',
-    '/?page=tasks&task_id=t1&batch_id=b1&view=form',
-    '/?page=tasks&tab=results',
-    '/?page=tasks&tab=lists&list_name=emails',
-    '/?page=tasks&tab=experience',
-    '/?page=settings',
-    '/?page=logs',
-])
-async def test_page_speaks_language(
+@pytest.mark.parametrize('code', [code for code in LANGUAGE_TITLE_BY_CODE if code != 'en'])
+async def test_pages_speak_language(
     state: GuiState,
     shells: list[GuiShell],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     code: str,
-    address: str,
 ):
-    """Страница открывается на каждом языке, и английских слов программы на ней нет."""
+    """Страницы открываются на каждом языке, и английских слов программы на них нет."""
     monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load(code))
+    translations = {text for text in LANGUAGE.catalog.text_by_english.values() if isinstance(text, str)}
     async with user_simulation(lambda: render_shell(state, shells)) as user:
-        await user.open(address)
-        assert not {
-            text
-            for text in list_shown_texts(user.client)
-            if ENGLISH_WORDS.search(text) or LANGUAGE.catalog.text_by_english.get(text, text) != text
-            if str(tmp_path) not in text
-        }
+        for address in (
+            '/',
+            '/?profile_id=p2',
+            '/?page=proxies&expanded_ids=x1',
+            '/?page=tasks',
+            '/?page=tasks&task_id=t1&batch_id=b1',
+            '/?page=tasks&task_id=t1&batch_id=b1&run_id=r1',
+            '/?page=tasks&task_id=t1&batch_id=b1&view=form',
+            '/?page=tasks&tab=results',
+            '/?page=tasks&tab=lists&list_name=emails',
+            '/?page=tasks&tab=experience',
+            '/?page=settings',
+            '/?page=logs',
+        ):
+            await user.open(address)
+            assert not {
+                text
+                for text in list_shown_texts(user.client)
+                if ENGLISH_WORDS.search(text) or LANGUAGE.catalog.text_by_english.get(text, text) != text
+                if text not in translations and str(tmp_path) not in text
+            }, address
 
 
 @pytest.mark.parametrize(('chosen', 'accepted', 'code'), [
     ('', 'ru-RU,ru;q=0.9', 'ru'),
-    ('', 'ja', 'en'),
+    ('', 'it', 'en'),
+    ('', 'ko-KR,ko;q=0.9', 'ko'),
     ('zh-CN', 'ru-RU,ru;q=0.9', 'zh-CN'),
     ('ru', '', 'ru'),
 ])
@@ -144,7 +147,7 @@ async def test_window_picks_language(
         user.http_client.headers['accept-language'] = accepted
         await user.open('/')
         assert LANGUAGE.catalog.code == code
-        assert user.client.page.language == QUASAR_LANGUAGE_BY_CODE[code]
+        assert user.client.page.language == QUASAR_LANGUAGE_BY_CODE.get(code, code)
 
 
 async def test_request_without_language_changes_nothing(state: GuiState, monkeypatch: pytest.MonkeyPatch):

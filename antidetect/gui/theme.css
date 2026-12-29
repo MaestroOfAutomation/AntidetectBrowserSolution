@@ -17,8 +17,8 @@ body { --bg: #ffffff; --bg-side: #f4f6f6; --surface: #ffffff; --hover: #f2f5f5; 
               --q-primary: #7cc0da !important; --q-positive: #4cc26b !important;
               --q-negative: #ff8a7a !important; --q-warning: #e3b341 !important; }
 body { --start-width: 76px; --last-width: 100px; }
-body:lang(ru) { --start-width: 108px; --last-width: 114px; }
-body:lang(zh) { --last-width: 122px; }
+body:not(:lang(en)) { --start-width: 108px; --last-width: 122px; }
+body:is(:lang(zh), :lang(ja), :lang(ko)) { --start-width: 76px; }
 .nicegui-content { padding: 0; }
 .q-ripple, .q-focus-helper { display: none; }
 /* Quasar hides outlines with !important in the last layer: only !important of an earlier one wins. */
@@ -583,7 +583,7 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
   .side-item .q-btn__content { justify-content: center; }
 }
 @media (max-width: 1159px) {
-  body:lang(ru) .page-header:not(.bulk) > .page-title { display: none; }
+  body:not(:lang(en), :lang(zh)) .page-header:not(.bulk) > .page-title { display: none; }
 }
 @media (max-width: 1079px) {
   .page-header { gap: 8px; }

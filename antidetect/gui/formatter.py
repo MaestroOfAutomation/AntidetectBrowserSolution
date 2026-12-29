@@ -1,5 +1,6 @@
 import errno
 import re
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from antidetect.gui.constants import (
     SYSTEM_ERROR_PATTERN,
     WEEK_DAY_TITLES,
 )
-from antidetect.gui.language import say, say_finished
+from antidetect.gui.language import LANGUAGE, say, say_finished
 from antidetect.network import NetworkCatalog
 from antidetect.structures import (
     GeoInfo,
@@ -49,6 +50,43 @@ class Formatter:
         return f'{count:,}'.replace(',', say('thousands separator|,'))
 
     @staticmethod
+    def lower_start(text: str) -> str:
+        """
+        Return a text for the middle of a sentence: 'Just now' -> 'just now'.
+        """
+        # German nouns keep their capital, Python makes two letters of the Turkish 'İ'.
+        if not text or LANGUAGE.catalog.code == 'de':
+            return text
+
+        first_letter: str = 'i' if text[0] == 'İ' else text[0].lower()
+
+        return first_letter + text[1:]
+
+    @staticmethod
+    def upper_start(text: str) -> str:
+        """
+        Return a text for the start of a sentence: 'today at 09:00' -> 'Today at 09:00'.
+        """
+        if text.startswith('i') and LANGUAGE.catalog.code == 'tr':
+            return f'İ{text[1:]}'
+
+        return text[:1].upper() + text[1:]
+
+    @staticmethod
+    def sentence(text: str) -> str:
+        """
+        Return a text with one full stop of the language at its end: 'No answer' -> 'No answer.'.
+        """
+        return f'{text.rstrip(".。")}{say("full stop|.")}'
+
+    @staticmethod
+    def join(parts: Iterable[str]) -> str:
+        """
+        Return the parts of a list in one line: '4 searches, 1 site', in Japanese with '、'.
+        """
+        return say('list|, ').join(parts)
+
+    @staticmethod
     def visits(count: int) -> str:
         """
         Return a number of visits: '1 visit', '4,120 visits'.
@@ -67,7 +105,7 @@ class Formatter:
             '{count} new cookies': cookie_count,
         }
 
-        return ', '.join(
+        return Formatter.join(
             say(text, count=count)
             for text, count in count_by_text.items()
             if count
@@ -224,7 +262,7 @@ class Formatter:
         """
         Return the first names of a list: 'Shop DE, Ads US, Shop 3 and 7 more'.
         """
-        first_names: str = ', '.join(names[:3])
+        first_names: str = Formatter.join(names[:3])
         if len(names) <= 3:
             return first_names
 
@@ -315,9 +353,8 @@ class Formatter:
         Return the reason of a failed check: 'Proxy http://… does not work: timeout' -> 'timeout'.
         """
         reason: str = error.rsplit(' does not work: ', 1)[-1].strip().rstrip('.')
-        text: str = say_finished(reason or 'no answer')
 
-        return text[0].lower() + text[1:]
+        return Formatter.lower_start(say_finished(reason or 'no answer'))
 
     @staticmethod
     def error_text(error: Exception) -> str:
@@ -416,7 +453,7 @@ class Formatter:
         if not check:
             return say('Not checked yet.')
 
-        ago: str = self.ago(check.checked_at).lower()
+        ago: str = self.lower_start(self.ago(check.checked_at))
         if not check.is_ok:
             return say(
                 'Failed: {reason} · {ago}',

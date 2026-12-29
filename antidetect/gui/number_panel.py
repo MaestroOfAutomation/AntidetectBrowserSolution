@@ -266,13 +266,14 @@ class NumberPanel:
             affordable_count: int = cls.count_affordable(balance=balance, price=offer.price)
             parts.append(
                 say(
-                    'your ${balance} is enough for {count}',
+                    'your ${balance} is enough for {number}',
                     balance=f'{balance:.2f}',
-                    count=Formatter.number(affordable_count),
+                    number=Formatter.number(affordable_count),
+                    count=affordable_count,
                 ),
             )
 
-        return ', '.join(parts)
+        return Formatter.join(parts)
 
     @staticmethod
     def _suggest_limit(country: CountryOffer, offer: OperatorOffer) -> float:

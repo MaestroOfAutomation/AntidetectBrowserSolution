@@ -134,13 +134,18 @@ class VisitImport:
             ]
         if parsed.old_count:
             lines.append(
-                say(OLD_VISITS_TEXT, count=Formatter.number(parsed.old_count)),
+                say(
+                    OLD_VISITS_TEXT,
+                    number=Formatter.number(parsed.old_count),
+                    count=parsed.old_count,
+                ),
             )
         if parsed.wrong_count:
             lines.append(
                 say(
                     WRONG_VISITS_TEXT,
-                    count=Formatter.number(parsed.wrong_count),
+                    number=Formatter.number(parsed.wrong_count),
+                    count=parsed.wrong_count,
                 ),
             )
 
@@ -322,7 +327,7 @@ class VisitsDialog:
         Generate the sentence of an error: 'Shop runs in another program: close it there first.'.
         """
         reason: str = (
-            self.formatter.start_error(Formatter.error_text(error)).rstrip('.')
+            self.formatter.start_error(Formatter.error_text(error)).rstrip('.。')
             or type(error).__name__
         )
         if not isinstance(error, VISIT_ERRORS):
@@ -332,7 +337,7 @@ class VisitsDialog:
             )
             return say(UNKNOWN_ERROR_TEXT, reason=reason)
 
-        return say_finished(f'{reason}.')
+        return Formatter.sentence(reason)
 
     def _report(self, text: str, is_error: bool = False):
         """

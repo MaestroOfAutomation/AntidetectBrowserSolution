@@ -12,6 +12,8 @@ from antidetect.gui.constants import (
     SLAVIC_LANGUAGES,
     TEMPLATE_TEXT_PATTERN,
     TEXT_HINT_MARK,
+    TRADITIONAL_CHINESE_TAGS,
+    ZERO_IS_ONE_LANGUAGES,
 )
 
 
@@ -60,8 +62,11 @@ class Catalog:
 
     def read(self):
         """
-        Read the texts from the file of the language.
+        Read the texts from the file of the language, a language without one speaks English.
         """
+        if not self.path.is_file():
+            return
+
         self.text_by_english = json.loads(self.path.read_text(encoding='utf-8'))
         self.patterns = [
             (self._generate_pattern(english), english)
@@ -76,6 +81,9 @@ class Catalog:
         if self.code in LANGUAGES_WITHOUT_PLURAL:
             return 'other'
 
+        if self.code in ZERO_IS_ONE_LANGUAGES:
+            return 'one' if count in (0, 1) else 'other'
+
         if self.code not in SLAVIC_LANGUAGES:
             return 'one' if count == 1 else 'other'
 
@@ -87,18 +95,17 @@ class Catalog:
 
         return 'many'
 
-    def find(self, english: str, count: object) -> str:
+    def find(self, english: str, count: object) -> str | None:
         """
-        Return the translation of a text, the text itself when there is none.
+        Return the translation of a text, None when there is none yet.
         """
-        found: str | dict[str, str] = self.text_by_english.get(english, english)
-        if not isinstance(found, dict):
-            return found
+        found: str | dict[str, str] | None = self.text_by_english.get(english)
+        if isinstance(found, dict):
+            # '1.5 GB' and '10+' have no form of their own.
+            form: str = self.determine_plural(count) if isinstance(count, int) else 'other'
+            found = found.get(form)
 
-        # '1.5 GB' and '10+' have no form of their own.
-        form: str = self.determine_plural(count) if isinstance(count, int) else 'other'
-
-        return found[form]
+        return found or None
 
 
 class Language:
@@ -122,12 +129,15 @@ class Language:
     @staticmethod
     def find_code(accepted: str) -> str:
         """
-        Return the first language of a browser that the window speaks: 'de,ru;q=0.9' -> 'ru'.
+        Return the first language of a browser that the window speaks: 'it,pt;q=0.9' -> 'pt-BR'.
         """
         for wanted in accepted.lower().split(','):
-            name: str = wanted.partition(';')[0].strip()
+            tag: str = wanted.partition(';')[0].strip()
+            if tag.startswith(TRADITIONAL_CHINESE_TAGS):
+                return 'zh-TW'
+
             for code in LANGUAGE_TITLE_BY_CODE:
-                if name and name.partition('-')[0] == code.lower().partition('-')[0]:
+                if tag and tag.partition('-')[0] == code.partition('-')[0]:
                     return code
 
         return 'en'
@@ -156,9 +166,12 @@ class Language:
         """
         Return a text in the chosen language: '{count} profiles', count=2 -> '2 профиля'.
         """
-        text: str = self.catalog.find(english=english, count=values.get('count'))
-        if text == english:
-            text = english.rpartition(TEXT_HINT_MARK)[2]
+        count: object = values.get('count')
+        text: str = (
+            self.catalog.find(english=english, count=count)
+            or self.load('en').find(english=english, count=count)
+            or english.rpartition(TEXT_HINT_MARK)[2]
+        )
         # Texts without values have braces of their own: 'The AI gets only the name {password}'.
         if not values:
             return text
@@ -237,7 +250,10 @@ class Language:
         for end in reversed(ends):
             start: str | None = self._find_whole(text[:end])
             if start is not None:
-                return f'{start} {self.say_finished(text[end + 1:])}'
+                # Chinese and Japanese have no space after '。'.
+                space: str = '' if start.endswith('。') else ' '
+
+                return f'{start}{space}{self.say_finished(text[end + 1:])}'
 
         # 'Profile St. Pauli is running already'
         whole = self._find_whole(text=text, takes_sentences=True)
@@ -252,7 +268,11 @@ class Language:
         if not mark:
             return text
 
-        return f'{self.say_finished(title)}: {self.say_finished(details)}'
+        return self.say(
+            '{title}: {details}',
+            title=self.say_finished(title),
+            details=self.say_finished(details),
+        )
 
     def say_finished(self, text: str) -> str:
         """

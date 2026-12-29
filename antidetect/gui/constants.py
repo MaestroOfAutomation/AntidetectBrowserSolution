@@ -398,7 +398,7 @@ TRIAL_FAILED_TEXT = (
     'The first run did not succeed. Change the task with “Repeat…”, or start the others as it is.'
 )
 RUN_GROUP_TITLES: dict[str, str] = {
-    'all': 'All',
+    'all': 'runs|All',
     'asking': 'Needs you',
     'working': 'Working',
     'waiting': 'Waiting',
@@ -599,16 +599,29 @@ FORM_FIELDS_BY_PROFILE_FIELD: dict[str, tuple[str, ...]] = {
 
 LANGUAGE_TITLE_BY_CODE: dict[str, str] = {
     'en': 'English',
+    'de': 'Deutsch',
+    'es': 'Español',
+    'fr': 'Français',
+    'pt-BR': 'Português (Brasil)',
+    'tr': 'Türkçe',
+    'vi': 'Tiếng Việt',
     'ru': 'Русский',
+    'uk': 'Українська',
     'zh-CN': '简体中文',
+    'zh-TW': '繁體中文',
+    'ja': '日本語',
+    'ko': '한국어',
 }
-QUASAR_LANGUAGE_BY_CODE: dict[str, str] = {
-    'en': 'en-US',
-    'ru': 'ru',
-    'zh-CN': 'zh-CN',
-}
-LANGUAGES_WITHOUT_PLURAL: frozenset[str] = frozenset({'zh-CN'})
-SLAVIC_LANGUAGES: frozenset[str] = frozenset({'ru'})
+# Quasar has 'ko-KR.umd.prod.js' and no 'ko.umd.prod.js'.
+QUASAR_LANGUAGE_BY_CODE: dict[str, str] = {'en': 'en-US', 'ko': 'ko-KR'}
+TRADITIONAL_CHINESE_TAGS: tuple[str, ...] = ('zh-hant', 'zh-tw', 'zh-hk', 'zh-mo')
+# Turkish has a plural, but not after a number: '1 profil', '5 profil'.
+LANGUAGES_WITHOUT_PLURAL: frozenset[str] = frozenset({
+    'ja', 'ko', 'tr', 'vi', 'zh-CN', 'zh-TW',
+})
+SLAVIC_LANGUAGES: frozenset[str] = frozenset({'ru', 'uk'})
+# '0 profil' and '1 profil', but '2 profils'.
+ZERO_IS_ONE_LANGUAGES: frozenset[str] = frozenset({'fr', 'pt-BR'})
 # 'verb|Open' and 'state|Open' are two keys of one English text: 'Открыть' and 'Открыт'.
 TEXT_HINT_MARK = '|'
 MESSAGE_HINT = 'message|'
@@ -618,8 +631,8 @@ MONTH_TITLES: tuple[str, ...] = (
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 )
 LONG_MONTH_TITLES: tuple[str, ...] = (
-    'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
-    'October', 'November', 'December',
+    'January', 'February', 'March', 'April', 'long month|May', 'June', 'July', 'August',
+    'September', 'October', 'November', 'December',
 )
 THEME_TITLE_BY_NAME: dict[GuiTheme, str] = {
     GuiTheme.SYSTEM: 'Theme: system',
@@ -1435,8 +1448,8 @@ VISITS_HINT = (
     'read them: they know you by your cookies.'
 )
 VISITS_OPEN_TEXT = 'An open browser keeps its history file to itself. Close it for the import.'
-OLD_VISITS_TEXT = 'Left out: {count} older than 90 days. The browser keeps nothing older.'
-WRONG_VISITS_TEXT = 'Left out: {count} without a web address or a right time.'
+OLD_VISITS_TEXT = 'Left out: {number} older than 90 days. The browser keeps nothing older.'
+WRONG_VISITS_TEXT = 'Left out: {number} without a web address or a right time.'
 KNOWN_VISITS_TEXT = 'Already there: {visits}.'
 FILE_PICK_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.pickFiles()'
 UPLOAD_RESET_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.reset()'

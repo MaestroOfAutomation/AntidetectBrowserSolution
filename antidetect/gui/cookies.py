@@ -130,7 +130,11 @@ class CookieTexts:
             for reason, names in names_by_reason.items():
                 text: str = say_finished(reason)
                 ui.label(
-                    f'{text[0].upper()}{text[1:]}: {Formatter.names(names)}',
+                    say(
+                        '{title}: {details}',
+                        title=Formatter.upper_start(text),
+                        details=Formatter.names(names),
+                    ),
                 ).classes('hint path')
         with toggle_line:
             PropertySheet.add_toggle(title=title, sheet=lines, is_open=is_open)
@@ -608,13 +612,13 @@ class CookiesDialog:
         Generate the sentence of an error: 'Shop runs in another program: close it there first.'.
         """
         reason: str = (
-            self.formatter.start_error(Formatter.error_text(error)).rstrip('.')
+            self.formatter.start_error(Formatter.error_text(error)).rstrip('.。')
             or type(error).__name__
         )
         if not isinstance(error, COOKIE_ERRORS):
             return say(UNKNOWN_ERROR_TEXT, reason=reason)
 
-        return say_finished(f'{reason}.')
+        return Formatter.sentence(reason)
 
     def _show_error(
         self,

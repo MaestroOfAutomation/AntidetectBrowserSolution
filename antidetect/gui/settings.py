@@ -218,7 +218,7 @@ class SettingsPage:
             ) = await self.installation.fetch_latest_release()
 
         except AbsInstallError as error:
-            Toast.error(f'{say_finished(str(error))}.')
+            Toast.error(Formatter.sentence(say_finished(str(error))))
             return
 
         self.state.remember_abs_release(release)

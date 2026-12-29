@@ -16,6 +16,7 @@ from antidetect.gui.constants import (
     SESSION_REFUSED_TEXT,
     SHARED_LINK_TEXT,
 )
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ExitNotice
@@ -350,7 +351,7 @@ class SessionText:
         kept: str = self._count_kept(entry=entry, profiles=profiles)
 
         return ExitNotice(
-            text=f'{provider} · {kept}' if provider else f'{kept[0].upper()}{kept[1:]}',
+            text=f'{provider} · {kept}' if provider else Formatter.upper_start(kept),
         )
 
     def describe_option(self, entry: ProxyEntry) -> str:
