@@ -14,9 +14,10 @@ from pydantic import (
     computed_field,
 )
 
+from antidetect.ai.structures import StartPlan
 from antidetect.cookie_files import CookieFileParser
 from antidetect.network import NetworkCatalog
-from antidetect.structures import generate_short_id, utc_now
+from antidetect.structures import StoredModel, generate_short_id, utc_now
 
 
 def parse_site(text: str) -> str:
@@ -145,6 +146,21 @@ class WarmUpRequest(WarmUpPlan):
         return WarmUpPlan.model_validate(
             self.model_dump(include=set(WarmUpPlan.model_fields)),
         )
+
+
+class WarmUpSchedule(StoredModel):
+    """
+    Days and time when profiles warm up by themselves, with the start that did not happen.
+    """
+    schedule_id: str = Field(default_factory=generate_short_id)
+    profile_ids: list[str]
+    plan: StartPlan
+    request: WarmUpRequest
+    is_on: bool = True
+    next_at: AwareDatetime | None = None
+    missed_at: AwareDatetime | None = None
+    missed_ids: list[str] = Field(default_factory=list)
+    problem: str = ''
 
 
 class DeedCounts(NamedTuple):

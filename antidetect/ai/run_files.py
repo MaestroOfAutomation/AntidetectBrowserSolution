@@ -7,7 +7,11 @@ from patchright.async_api import (
     Error as PlaywrightError,
 )
 
-from antidetect.ai.constants import RESERVED_NAME_PATTERN, UNSAFE_NAME_PATTERN
+from antidetect.ai.constants import (
+    MAX_STEM_BYTES,
+    RESERVED_NAME_PATTERN,
+    UNSAFE_NAME_PATTERN,
+)
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.structures import AiRun, EntryKind, RunEntry, RunStatus
 
@@ -30,10 +34,10 @@ class RunFiles:
         self.on_change: Callable[[], None] = on_change
         self.taken_names: set[str] = {name.casefold() for name in run.files}
         self.savings: set[asyncio.Task[None]] = set()
-        self.max_stem_bytes: int = 120
         self.max_wait_s: float = 600.0
 
-    def _clean_name(self, raw_name: str) -> str:
+    @staticmethod
+    def clean_name(raw_name: str) -> str:
         """
         Return a name that every system takes: '../../a:b.pdf' -> 'a_b.pdf'.
         """
@@ -43,7 +47,7 @@ class RunFiles:
         if RESERVED_NAME_PATTERN.match(name):
             name = f'_{name}'
         path: Path = Path(name or 'download')
-        stem: str = path.stem.encode()[:self.max_stem_bytes].decode(errors='ignore')
+        stem: str = path.stem.encode()[:MAX_STEM_BYTES].decode(errors='ignore')
 
         return f'{stem}{path.suffix[:20]}'
 
@@ -51,7 +55,7 @@ class RunFiles:
         """
         Return a name that no other file of the run has: 'report.pdf' -> 'report (2).pdf'.
         """
-        path: Path = Path(self._clean_name(raw_name))
+        path: Path = Path(self.clean_name(raw_name))
         name: str = path.name
         number: int = 1
         while name.casefold() in self.taken_names:

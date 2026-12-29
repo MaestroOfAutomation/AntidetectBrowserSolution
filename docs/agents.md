@@ -2,18 +2,63 @@
 
 This app keeps browser profiles. Every profile has its own cookies, proxy, location and device, and
 sites see it as a separate person. This page is enough to write a script that works on its first run.
-The app serves it at `http://127.0.0.1:8188/llms.txt`.
+The app serves it at `http://127.0.0.1:8188/llms-full.txt`, a short page with links at
+`http://127.0.0.1:8188/llms.txt`.
 
 ## Choose the way in
 
 | Situation | Use |
 |---|---|
+| You are an agent such as Claude Code, Codex, Cursor or OpenCode | The tools of the app: [Tools for agents](#tools-for-agents) |
 | The app runs. Any language | Playwright or Puppeteer over the app: [Connect](#connect) |
 | A task in plain words, done by the AI of the app | `POST /api/runs`: [AI tasks](#ai-tasks) |
 | Python, and the app does not run | The library `antidetect`: [Python library](#python-library) |
 
 `GET http://127.0.0.1:8188/api/info` answers when the app runs. It names the browsers that are ready
 and the one that new profiles get. `antidetect gui --no-show` starts the app without its window.
+
+## Tools for agents
+
+The app is an MCP server with 13 tools. If you have `list_profiles` and `do_steps`, use them and skip the rest of this
+page. If not, ask the person to press **AI agents** in the app, or to run the command, and to start you again:
+
+```bash
+antidetect connect          # Claude Code, Codex, Cursor, OpenCode and Gemini CLI of this computer
+antidetect connect codex    # only one of them: claude, codex, cursor, opencode or gemini
+antidetect connect --show   # settings for any other program with MCP, links for Cursor and VS Code
+antidetect disconnect       # take it back, it works at once
+antidetect doctor           # what is wrong when the tools do not come
+```
+
+The app has to run: `antidetect gui --no-show`. From another computer take the address `http://192.0.2.5:8188/mcp` with the
+header `X-Token`.
+
+| Task | Tools |
+|---|---|
+| Profiles | `list_profiles`, `save_profile`, `start_profile`, `stop_profile`, `delete_profile` |
+| The open page | `do_steps`, `read_page`, `read_text`, `take_screenshot` |
+| The AI of the app does it, in many profiles too | `start_task`, `check_task`, `answer_task` |
+| Cookies and history for a new profile | `warm_up` |
+
+`start_profile` with a `url` shows the page, each element has a number: `[4] textbox "Name"`. `do_steps` takes all steps
+for it at once and answers with what is new on the page:
+
+```json
+{"profile": "shop-1", "steps": [
+  {"do": "type", "on": 4, "text": "Ann Lee"},
+  {"do": "select", "on": 5, "text": "Madrid"},
+  {"do": "click", "on": "Send order"}
+]}
+```
+
+A captcha, a code or a login is for the person: `{"do": "ask_person", "text": "Solve the captcha"}` gives them the page,
+`read_page` then waits until they are done. A site gets only files from the folder where you were started, from the folder
+`files` of the app and from the ones that the person has opened in **Settings → AI agents**.
+
+For data page by page add `"read_text": true`: the answer then has the words of the page after the steps.
+
+The mouse and the keyboard are those of a person, so ten letters take about 2 s. A script gets the same without MCP:
+`GET /api/profiles/shop-1/page` and `POST /api/profiles/shop-1/page/steps` with the `steps` above.
 
 ## Connect
 
@@ -114,6 +159,8 @@ curl -X PUT 127.0.0.1:8188/api/profiles/shop-1 -H 'content-type: application/jso
 - The proxy is enough. The timezone, languages and location come from its exit IP, and the app draws a
   device that no other profile has. A Mac can show from one to about ten other models, by its chip:
   further profiles repeat a model with another version of macOS.
+- `proxy` also takes a link of a VPN server, such as `vless://` or `trojan://`. The computer needs
+  `antidetect tunnel install` once for it.
 - `"os": "windows"`, `"macos"` or `"linux"` shows a computer of this kind, only on `abs`.
 - `browser` is `abs`, `chrome` or `chromium`. Without it a new profile gets the one from the settings of
   the app, else `abs` when it is installed, else Google Chrome.
@@ -138,7 +185,7 @@ curl -X PUT 127.0.0.1:8188/api/profiles/shop-1 -H 'content-type: application/jso
 | New visitor: no cookies, other IP and device | `POST /api/profiles/shop-1/reset?new_fingerprint=true` |
 | Other device, same cookies | `POST /api/profiles/shop-1/fingerprint/renew` |
 | Other IP, same cookies | `POST /api/profiles/shop-1/sticky/renew`. A rotating proxy needs `"sticky_session": true` first |
-| Delete it, an open one too | `DELETE /api/profiles/shop-1` |
+| Delete it, an open one too | `DELETE /api/profiles/shop-1`. It waits in the trash for 30 days, `POST /api/trash/shop-1/restore` takes it back |
 
 `identity` has `summary`, lines such as `{"title": "Screen", "value": "1920 × 1080"}`, and `fingerprint`
 with the `seed` and other values.
@@ -277,7 +324,10 @@ whole message.
 |---|---|
 | `proxy_failed` | Try again after a pause, then take another proxy |
 | `profile_not_found` | Make the profile with `PUT` |
-| `profile_not_running` | Add `start=true` |
+| `profile_not_running` | Add `start=true`, for `/page` call `POST /api/profiles/shop-1/start` first |
+| `element_not_found` | The page has changed: read it again with `GET /api/profiles/shop-1/page` |
+| `person_has_page` | The person works in the window now: ask again until they are done |
+| `agent_disconnected` | The person has taken your access back: stop |
 | `task_not_ready` | `detail` says what the AI task lacks: an AI, a value, a browser |
 | `needs_restart` | The browser is open with its old proxy: stop the profile, connect again |
 | `invalid_request` | `detail` names the wrong field or parameter |
@@ -285,8 +335,11 @@ whole message.
 | `no_other_exit` | The proxy has one IP or no `sticky_session`: turn it on or take another proxy |
 | `profile_open`, `profile_busy` | Stop the profile, or wait until its AI task, import or warm-up has ended |
 | `new_exit` | The profile has lost the proxy that sites know it by: give it one. `"allow_new_exit": true` goes on without it, ask the person first |
+| `lost_proxy` | The profile had a proxy before and has none now: give it one. `allow_own_ip=true` in the address shows sites the IP of this computer, ask the person first |
+| `own_ip_forbidden` | The settings of the app open no profile without a proxy, no parameter helps: give it a proxy |
 | `open_elsewhere` | Another program has the profile open: close it there |
 | `browser_missing` | Run `antidetect abs install` or install Google Chrome |
+| `tunnel_missing` | Run `antidetect tunnel install`: links like `vless://` need this program |
 | `token_required` | Set `ANTIDETECT_TOKEN` to the token of the app. Puppeteer shows only `401` |
 | `start_cancelled`, `wait_timeout` | Call again |
 

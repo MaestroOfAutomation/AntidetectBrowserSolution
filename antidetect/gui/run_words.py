@@ -3,9 +3,16 @@ from collections import Counter
 from antidetect.ai.constants import ACTIVE_STATUSES
 from antidetect.ai.pause_book import SourcePause
 from antidetect.ai.service import AiService
-from antidetect.ai.structures import AiRun, AiTask, EntryKind, RunStatus
+from antidetect.ai.structures import (
+    AiRun,
+    AiTask,
+    EntryKind,
+    RunEntry,
+    RunStatus,
+)
 from antidetect.gui.constants import (
     OPENING_RUN_TITLE,
+    RUN_COUNT_TEXT_BY_GROUP,
     RUN_GROUP_BY_STATUS,
     RUN_GROUP_TITLES,
     RUN_LOOK_BY_STATUS,
@@ -14,6 +21,7 @@ from antidetect.gui.constants import (
     VERDICT_TITLES,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 
 
 class RunWords:
@@ -42,25 +50,25 @@ class RunWords:
 
         pause: SourcePause | None = self.service.find_pause(run)
         if pause:
-            return f'Waits for {pause.source_name}'
+            return say('Waits for {name}', name=pause.source_name)
 
         if run.status is not RunStatus.WAITING or run.is_opening:
             return ''
 
         blocking_run: AiRun | None = self.service.find_blocking_run(run)
         if not blocking_run and self.service.queue.needs_answers():
-            return 'Waits until you answer other runs'
+            return say('Waits until you answer other runs')
 
         if not blocking_run:
-            return 'Waits for its turn'
+            return say('Waits for its turn')
 
         if blocking_run.task_id == run.task_id:
-            return 'Waits for an earlier run in the same profile'
+            return say('Waits for an earlier run in the same profile')
 
         task: AiTask = self.service.task_by_id[blocking_run.task_id]
         title: str = Formatter.cut(text=task.title, limit=50)
 
-        return f'Waits for “{title}” in the same profile'
+        return say('Waits for “{title}” in the same profile', title=title)
 
     def describe(self, run: AiRun) -> tuple[str, str]:
         """
@@ -68,30 +76,51 @@ class RunWords:
         """
         if run.verdict:
             return (
-                VERDICT_TITLES[run.verdict],
+                say(VERDICT_TITLES[run.verdict]),
                 VERDICT_LOOK_BY_VALUE[run.verdict],
             )
 
         pause: SourcePause | None = self.service.find_pause(run)
         if pause:
             look: str = 'warn' if pause.needs_person else 'muted'
-            return RUN_TITLE_BY_STATUS[RunStatus.WAITING], look
+            return say(RUN_TITLE_BY_STATUS[RunStatus.WAITING]), look
 
         if run.is_opening:
-            return OPENING_RUN_TITLE, 'muted'
+            return say(OPENING_RUN_TITLE), 'muted'
 
-        return RUN_TITLE_BY_STATUS[run.status], RUN_LOOK_BY_STATUS[run.status]
+        return say(RUN_TITLE_BY_STATUS[run.status]), RUN_LOOK_BY_STATUS[
+            run.status
+        ]
+
+    @staticmethod
+    def generate_line(entry: RunEntry) -> str:
+        """
+        Generate the words of a line of a run, those of the program in the language of the window.
+        """
+        # A question of a model has no answers to press.
+        is_own_question: bool = entry.kind is EntryKind.QUESTION and bool(entry.answers)
+        if entry.kind is EntryKind.NOTE or is_own_question:
+            return say_finished(entry.text)
+
+        return entry.text
+
+    @staticmethod
+    def generate_reason(run: AiRun) -> str:
+        """
+        Generate why a run has its outcome, in the words of the model or in those of the program.
+        """
+        return run.verdict_reason if run.is_reason_by_ai else say_finished(run.verdict_reason)
 
     def generate_text(self, run: AiRun) -> str:
         """
         Generate the last words of a run: 'price: 749 €', 'The site has sent a code. What is it?'.
         """
         if run.status is RunStatus.ASKING:
-            return run.entries[-1].text
+            return self.generate_line(run.entries[-1])
 
         if run.verdict:
             found: str = ', '.join(f'{name}: {text}' for name, text in run.result_by_name.items())
-            return found or run.verdict_reason
+            return found or self.generate_reason(run)
 
         wait: str = self.generate_wait(run)
         if wait:
@@ -99,7 +128,7 @@ class RunWords:
 
         for entry in reversed(run.entries):
             if entry.kind is not EntryKind.PERSON:
-                return entry.seen or entry.text
+                return entry.seen or self.generate_line(entry)
 
         return ''
 
@@ -132,13 +161,17 @@ class RunWords:
         active_count: int = asking_count + count_by_group['working'] + count_by_group['waiting']
         if not active_count:
             return ' · '.join(
-                f'{count} {RUN_GROUP_TITLES[group].lower()}'
+                say(RUN_COUNT_TEXT_BY_GROUP[group], count=count)
                 for group, count in count_by_group.items()
-                if count and group != 'all'
+                if count and group in RUN_COUNT_TEXT_BY_GROUP
             )
 
-        progress: str = f'{len(runs) - active_count} of {len(runs)} done'
+        progress: str = say(
+            '{done_count} of {count} done',
+            done_count=len(runs) - active_count,
+            count=len(runs),
+        )
         if not asking_count:
             return progress
 
-        return f'{asking_count} {"needs" if asking_count == 1 else "need"} you · {progress}'
+        return f'{say("{count} need you", count=asking_count)} · {progress}'

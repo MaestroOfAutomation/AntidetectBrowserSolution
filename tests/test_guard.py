@@ -55,6 +55,17 @@ def test_guard_without_token_serves_only_localhost():
     assert make_client(None, base_url='http://evil.example:8188').get('/api/ping').status_code == 403
 
 
+@pytest.mark.parametrize('token', [None, 's3cret'])
+@pytest.mark.parametrize('place', ['iframe', 'embed'])
+def test_guard_refuses_frames(token: str | None, place: str):
+    """Страница с другого порта этого компьютера показывает окно в рамке, и кука токена приходит с ней: ни окна, ни API там нет."""
+    client = make_client(token)
+    headers = {'Sec-Fetch-Dest': place, 'Sec-Fetch-Site': 'same-site', 'Cookie': 'antidetect_token=s3cret'}
+    for path in ('/', '/api/ping'):
+        assert client.get(path, headers=headers).status_code == 403
+        assert client.get(path, headers=headers | {'Sec-Fetch-Dest': 'document'}).status_code == 200
+
+
 def test_guard_with_token_checks_header_query_cookie():
     """С токеном доступ даёт заголовок X-Token, ?token= один раз и потом кука."""
     client = make_client('s3cret', base_url='http://192.168.1.10:8188')
@@ -65,6 +76,32 @@ def test_guard_with_token_checks_header_query_cookie():
     assert page.status_code == 200
     assert 'antidetect_token=s3cret' in page.headers['set-cookie']
     assert client.get('/').status_code == 200
+
+
+@pytest.mark.parametrize('query', ['', '?token=', '?token=wrong'])
+@pytest.mark.parametrize('path', ['/', '/api/ping', '/cdp/shop'])
+def test_stranger_gets_no_token(path: str, query: str):
+    """Окно с --token: чужой без токена, с пустым и с неверным не получает ни cookie, ни самого токена."""
+    denial = make_client('s3cret', base_url='http://192.168.1.10:8188').get(f'{path}{query}')
+    assert denial.status_code == 401
+    assert 's3cret' not in f'{denial.headers} {denial.text}'
+    assert 'set-cookie' not in denial.headers
+
+
+@pytest.mark.parametrize(('query', 'has_cookie'), [('', False), ('?token=', False), ('?token=wrong', False), ('?token=s3cret', True)])
+def test_open_path_gives_no_token(query: str, has_cookie: bool):
+    """Наследник охраны впускает без токена: cookie с настоящим токеном всё равно только тому, кто его прислал."""
+
+    class OpenGuard(AccessGuard):
+        """Охрана, которая впускает всех."""
+
+        def find_denial(self, **_):
+            return None
+
+    app = FastAPI()
+    app.add_middleware(OpenGuard, token='s3cret')
+    answer = TestClient(app).get(f'/{query}')
+    assert ('s3cret' in answer.headers.get('set-cookie', '')) == has_cookie
 
 
 @pytest.mark.parametrize(

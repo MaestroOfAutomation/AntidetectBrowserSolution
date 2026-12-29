@@ -9,18 +9,27 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    SecretStr,
     StringConstraints,
     ValidationInfo,
     field_validator,
 )
 from pydantic_core import PydanticCustomError
 
+from antidetect.constants import (
+    EXTENSION_PAGE_URL,
+    IMPORT_NUMBERED_TEXT,
+    IMPORT_TAKEN_TEXT,
+    RESTORED_NAME_TEXT,
+)
 from antidetect.cookie_files import CookieFileParser
+from antidetect.moving.constants import MOVED_TEXT, PHONE_TEXT
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
     GeoInfo,
     HeadlessMode,
+    ProfileColor,
     ProfileFields,
     ProfileStatus,
     RequestBody,
@@ -32,6 +41,10 @@ from antidetect.structures import (
 ProfileReference = Annotated[
     str,
     Path(description='Id or name of the profile.', examples=['shop-1']),
+]
+TrashReference = Annotated[
+    str,
+    Path(description='Id or name of the deleted profile.', examples=['shop-1']),
 ]
 ProxyReference = Annotated[
     str,
@@ -58,17 +71,21 @@ class ErrorCode(StrEnum):
     BAD_COOKIES = 'bad_cookies'
     BAD_HISTORY = 'bad_history'
     BAD_EXTENSION = 'bad_extension'
+    BAD_LIST = 'bad_list'
+    SOURCE_REFUSED = 'source_refused'
     NAME_TAKEN = 'name_taken'
     PROXY_TAKEN = 'proxy_taken'
     NO_OTHER_EXIT = 'no_other_exit'
     TOKEN_REQUIRED = 'token_required'
     NOT_LOCAL = 'not_local'
     PROFILE_NOT_FOUND = 'profile_not_found'
+    TRASH_NOT_FOUND = 'trash_not_found'
     PROXY_NOT_FOUND = 'proxy_not_found'
     TASK_NOT_FOUND = 'task_not_found'
     RUN_NOT_FOUND = 'run_not_found'
     WARM_UP_NOT_FOUND = 'warm_up_not_found'
     FILE_NOT_FOUND = 'file_not_found'
+    ELEMENT_NOT_FOUND = 'element_not_found'
     PATH_NOT_FOUND = 'path_not_found'
     METHOD_NOT_ALLOWED = 'method_not_allowed'
     PROFILE_NOT_RUNNING = 'profile_not_running'
@@ -76,9 +93,15 @@ class ErrorCode(StrEnum):
     NEEDS_RESTART = 'needs_restart'
     PROFILE_OPEN = 'profile_open'
     PROFILE_BUSY = 'profile_busy'
+    PERSON_HAS_PAGE = 'person_has_page'
+    AGENT_DISCONNECTED = 'agent_disconnected'
+    PROFILE_DAMAGED = 'profile_damaged'
     OPEN_ELSEWHERE = 'open_elsewhere'
     START_CANCELLED = 'start_cancelled'
     NEW_EXIT = 'new_exit'
+    LOST_PROXY = 'lost_proxy'
+    OWN_IP_FORBIDDEN = 'own_ip_forbidden'
+    OLDER_BROWSER = 'older_browser'
     COOKIES_UNREADABLE = 'cookies_unreadable'
     TASK_NOT_READY = 'task_not_ready'
     RUN_NOT_ASKING = 'run_not_asking'
@@ -86,13 +109,16 @@ class ErrorCode(StrEnum):
     WAIT_TIMEOUT = 'wait_timeout'
     PROXY_BUSY = 'proxy_busy'
     PROXY_IN_USE = 'proxy_in_use'
+    TOO_LARGE = 'too_large'
     INVALID_REQUEST = 'invalid_request'
     WEBSOCKET_ONLY = 'websocket_only'
+    SOURCE_FAILED = 'source_failed'
     PROXY_FAILED = 'proxy_failed'
     PROXY_GONE = 'proxy_gone'
     PROXY_PORTS_TAKEN = 'proxy_ports_taken'
     EXIT_NOT_CHANGED = 'exit_not_changed'
     BROWSER_MISSING = 'browser_missing'
+    TUNNEL_MISSING = 'tunnel_missing'
     LAUNCH_FAILED = 'launch_failed'
     DISK_ERROR = 'disk_error'
 
@@ -283,6 +309,7 @@ class RelayOptions(BaseModel):
     headless: HeadlessMode = False
     stop: bool = False
     raw: bool = False
+    allow_own_ip: bool = False
 
 
 class ProfileSettings(BaseModel):
@@ -320,6 +347,10 @@ class ProfileSummary(BaseModel):
     name: str = Field(examples=['shop-1'])
     browser: BrowserKind
     tags: list[str] = Field(examples=[['shop']])
+    color: ProfileColor = Field(
+        description='Color of the profile in the app and of the frame of its browser.',
+        examples=['teal'],
+    )
     os: FingerprintPlatform | None = Field(
         description='OS that sites see on ABS. Null: the OS of the computer.',
         examples=['windows'],
@@ -408,6 +439,207 @@ class DeletedProfile(BaseModel):
     Answer of DELETE /api/profiles/{reference}.
     """
     deleted: str = Field(description='Id of the deleted profile.', examples=['3f9a1c2e'])
+
+
+class TrashedSummary(BaseModel):
+    """
+    Deleted profile that can still come back.
+    """
+    trash_id: str = Field(
+        description='The profile_id that it had.',
+        examples=['3f9a1c2e'],
+    )
+    name: str = Field(examples=['shop-1'])
+    deleted_at: datetime
+    expires_at: datetime = Field(description='When the app deletes it for good.')
+    size_bytes: int | None = Field(
+        description='What it takes on the disk. Null: not counted yet.',
+        examples=[18_400_000],
+    )
+
+
+class RestoredSummary(BaseModel):
+    """
+    Answer of POST /api/trash/{reference}/restore.
+    """
+    profile: ProfileSummary
+    changes: list[str] = Field(
+        description='What the profile could not keep, for a person. Empty: it is as it was.',
+        examples=[[RESTORED_NAME_TEXT.format(name='shop-1', new_name='shop-1 2')]],
+    )
+
+
+class EmptiedTrash(BaseModel):
+    """
+    Answer of POST /api/trash/empty.
+    """
+    deleted: int = Field(description='How many profiles are gone.', examples=[3])
+
+
+class ImportedLine(BaseModel):
+    """
+    Profile of a line of the table.
+    """
+    line: int = Field(
+        description='Number of the line in the file, from 1.',
+        examples=[2],
+    )
+    profile_id: str | None = Field(
+        default=None,
+        description='Id of the new profile, null in a dry run.',
+        examples=['3f9a1c02'],
+    )
+    name: str = Field(examples=['shop-1'])
+    cookie_count: int = Field(
+        description='How many cookies the profile has got, in a dry run those of the file.',
+        examples=[41],
+    )
+    warnings: list[str] = Field(
+        description='What the profile could not take, for a person.',
+        examples=[[IMPORT_NUMBERED_TEXT.format(name='shop-1 2')]],
+    )
+
+
+class LeftOutLine(BaseModel):
+    """
+    Line of the table without a profile.
+    """
+    line: int = Field(examples=[3])
+    name: str = Field(examples=['shop-2'])
+    reason: str = Field(examples=[IMPORT_TAKEN_TEXT])
+
+
+class ImportedList(BaseModel):
+    """
+    Answer of POST /api/profiles/import.
+    """
+    profiles: list[ImportedLine]
+    left_out: list[LeftOutLine]
+    unknown_columns: list[str] = Field(
+        description='Columns with something in them that a profile has no place for.',
+        examples=[['username', 'password']],
+    )
+    without_proxy_count: int = Field(
+        description='How many of the profiles have no proxy, sites see your own IP in them.',
+        examples=[0],
+    )
+
+
+class MoveRequest(BaseModel):
+    """
+    Body of POST /api/profiles/move/{source}.
+    """
+    model_config = ConfigDict(extra='forbid')
+
+    token: SecretStr = Field(
+        default=SecretStr(''),
+        description=(
+            'Token or API key of your account in the other browser. It is used for this request '
+            'and saved nowhere.'
+        ),
+        examples=['<token>'],
+    )
+    port: int | None = Field(
+        default=None,
+        ge=1,
+        le=65535,
+        description='Port of its app on this computer, null for the usual one.',
+        examples=[50325],
+    )
+    source_ids: list[str] | None = Field(
+        default=None,
+        description='Ids of the profiles to add, from a dry run. Null adds all.',
+        examples=[['81234567', '81234568']],
+    )
+    cookies: bool = Field(
+        default=True,
+        description='Take the cookies too, they keep you signed in on sites.',
+    )
+    without_proxy: bool = Field(
+        default=False,
+        description=(
+            'Add a profile whose proxy cannot come too. Sites see your own IP until you give it '
+            'another proxy.'
+        ),
+    )
+    dry_run: bool = Field(
+        default=False,
+        description='Only show what would be added.',
+    )
+
+
+class MovedLine(BaseModel):
+    """
+    Profile of another browser that is added.
+    """
+    source_id: str = Field(
+        description='Id of the profile in the other browser.',
+        examples=['81234567'],
+    )
+    profile_id: str | None = Field(
+        default=None,
+        description='Id of the new profile, null in a dry run.',
+        examples=['3f9a1c02'],
+    )
+    name: str = Field(examples=['shop-1'])
+    proxy: str = Field(
+        description='Its proxy without the password, empty for a profile without one.',
+        examples=['socks5://user:***@203.0.113.5:1080'],
+    )
+    cookie_count: int = Field(
+        default=0,
+        description='How many cookies the profile has got, 0 in a dry run.',
+        examples=[41],
+    )
+    warnings: list[str] = Field(
+        description='What the profile could not take, for a person.',
+        examples=[[PHONE_TEXT]],
+    )
+
+
+class StayedLine(BaseModel):
+    """
+    Profile of another browser that is not added.
+    """
+    source_id: str = Field(examples=['81234568'])
+    name: str = Field(examples=['shop-2'])
+    reason: str = Field(examples=[MOVED_TEXT.format(name='shop-2')])
+
+
+class MissingExtension(BaseModel):
+    """
+    Extension of the other browser that the app does not have.
+    """
+    title: str = Field(
+        description='Its name, empty when the other browser gives only the address.',
+        examples=[''],
+    )
+    url: str = Field(
+        description='Its page in the Chrome Web Store, empty when only the name is known.',
+        examples=[
+            EXTENSION_PAGE_URL.format(
+                extension_id='nkbihfbeogaeaoehlefnkodbefgpgknn',
+            ),
+        ],
+    )
+
+
+class MovedList(BaseModel):
+    """
+    Answer of POST /api/profiles/move/{source}.
+    """
+    profiles: list[MovedLine]
+    left_out: list[StayedLine]
+    missing_extensions: list[MissingExtension] = Field(
+        description='Add them in the app, then choose them in the profiles.',
+    )
+    problem: str = Field(
+        description=(
+            'Why the move ended early, for a person. The added profiles stay: send the request '
+            'again for the rest. Empty: it went to the end.'
+        ),
+        examples=[''],
+    )
 
 
 class IdentityLine(BaseModel):
@@ -507,6 +739,17 @@ class ExtensionSummary(BaseModel):
     )
     every_profile: bool = Field(
         description='It loads in each profile whose extension_names is null.',
+    )
+    tags: list[str] = Field(
+        description='It loads in the profiles with one of these tags too.',
+        examples=[['shop']],
+    )
+    is_visible_to_sites: bool = Field(
+        description='Any site can ask for one of its files and find out that it is there.',
+    )
+    new_version: str | None = Field(
+        description='Version of the Chrome Web Store that is not in the app yet.',
+        examples=['1.3.0'],
     )
     profile_ids: list[str] = Field(
         description='Profiles that load it.',
@@ -618,7 +861,8 @@ class AddProxiesRequest(RequestBody):
             'Addresses in any form: socks5://user:pass@host:port, host:port:user:pass, '
             'user:pass@host:port, host:port, http://user:pass@host:10000-10099 for a range of '
             'ports. A link in square brackets after an address changes its IP: '
-            'host:port:user:pass[https://provider.example/rotate?key=1].'
+            'host:port:user:pass[https://provider.example/rotate?key=1]. A link of a VPN server '
+            'works too: vless, vmess, trojan, ss and hysteria2.'
         ),
         examples=[['socks5://user:pass@203.0.113.10:1080', '203.0.113.11:8080:user:pass']],
     )

@@ -1,4 +1,5 @@
 from collections.abc import Callable, Collection
+from datetime import timedelta
 from functools import partial
 from os.path import commonprefix
 from pathlib import Path
@@ -34,8 +35,10 @@ from antidetect.gui.constants import (
     VERDICT_TITLES,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished, say_titles
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.run_results import RunResults
+from antidetect.gui.run_words import RunWords
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import (
     Buttons,
@@ -124,7 +127,7 @@ class MessageField:
             partial(self._send, text_input),
             js_handler=SEND_KEY_HANDLER,
         )
-        PropertySheet.name_control(text_input, 'Message to the AI')
+        PropertySheet.name_control(text_input, say('Message to the AI'))
 
         return text_input
 
@@ -145,8 +148,12 @@ class MessageField:
         Add the field for the answer to a question to the current container.
         """
         with ui.element('div').classes('typed-line'):
-            text_input: ui.textarea = self._add_input('Answer')
-            Buttons.icon(icon='send', label='Send', on_click=partial(self._send, text_input))
+            text_input: ui.textarea = self._add_input(say('Answer'))
+            Buttons.icon(
+                icon='send',
+                label=say('Send'),
+                on_click=partial(self._send, text_input),
+            )
 
     def render(self):
         """
@@ -160,15 +167,15 @@ class MessageField:
         if self.run.source_id in source_titles:
             source_id = self.run.source_id
         with ui.element('div').classes('run-say'):
-            text_input: ui.textarea = self._add_input('Answer, or say what to do next')
+            text_input: ui.textarea = self._add_input(say('Answer, or say what to do next'))
             self.source_select = ui.select(source_titles, value=source_id)
             self.source_select.props('outlined dense options-dense').classes('say-source')
-            PropertySheet.name_control(self.source_select, 'AI that goes on')
+            PropertySheet.name_control(self.source_select, say('AI that goes on'))
             send_button: ui.button = Buttons.primary(
-                'Send',
+                say('Send'),
                 on_click=partial(self._send, text_input),
             )
-            send_button.props['title'] = SEND_HINT
+            send_button.props['title'] = say(SEND_HINT)
 
 
 class TrialOffer:
@@ -188,20 +195,28 @@ class TrialOffer:
         """
         Generate the title of the button: 'Start the other 29: about $0.03, 4 min'.
         """
-        title: str = f'Start the other {count}'
         forecast: RunForecast = RunForecast([run])
         if not forecast.is_known:
-            return title
+            return say('Start the other {count}', count=count)
 
         parallel: int = self.service.task_by_id[run.task_id].parallel
-        length: str = self.formatter.about(
-            forecast.calculate_time(count=count, parallel=parallel),
-        )
+        seconds: float = forecast.calculate_time(count=count, parallel=parallel)
         cost_usd: float = forecast.calculate_cost(count)
         if not cost_usd:
-            return f'{title}: {length}'
+            return say(
+                'Start the other {count}: {duration}',
+                count=count,
+                duration=self.formatter.about(seconds),
+            )
 
-        return f'{title}: about {ModelField.format_cost(cost_usd)}, {length.removeprefix("about ")}'
+        return say(
+            'Start the other {count}: about {cost}, {duration}',
+            count=count,
+            cost=ModelField.format_cost(cost_usd),
+            duration=Formatter.lower_start(
+                self.formatter.duration(timedelta(seconds=seconds)),
+            ),
+        )
 
     @staticmethod
     def _generate_text(run: AiRun) -> str:
@@ -210,16 +225,16 @@ class TrialOffer:
         """
         is_checked: bool = bool(run.verdict) or run.status is not RunStatus.DONE
         if run.status in ACTIVE_STATUSES or not is_checked:
-            return 'The others wait for this run.'
+            return say('The others wait for this run.')
 
         if run.verdict is not Verdict.SUCCESS:
-            return TRIAL_FAILED_TEXT
+            return say(TRIAL_FAILED_TEXT)
 
-        parts: list[str] = [f'{run.duration_s:.0f} s']
+        parts: list[str] = [say('{seconds} s', seconds=f'{run.duration_s:.0f}')]
         if run.cost_usd:
             parts.append(ModelField.format_cost(run.cost_usd))
 
-        return f'It works: {", ".join(parts)}.'
+        return say('It works: {items}.', items=Formatter.join(parts))
 
     def show(self, run: AiRun):
         """
@@ -268,7 +283,9 @@ class PictureDialog:
         """
         url, text = self.pictures[self.index]
         self.image.set_source(url)
-        self.count_label.set_text(f'{self.index + 1} of {len(self.pictures)}')
+        self.count_label.set_text(
+            say('{index} of {total}', index=self.index + 1, total=len(self.pictures)),
+        )
         self.text_label.set_text(text)
 
     def _move(self, step: int):
@@ -288,9 +305,9 @@ class PictureDialog:
             self.image = ui.image().props('fit=contain').classes('run-picture')
             with ui.element('div').classes('dialog-buttons'):
                 self.count_label = ui.label().classes('hint space')
-                Buttons.default('Previous', on_click=partial(self._move, -1))
-                Buttons.default('Next', on_click=partial(self._move, 1))
-                Buttons.quiet('Close', on_click=dialog.close)
+                Buttons.default(say('Previous'), on_click=partial(self._move, -1))
+                Buttons.default(say('Next'), on_click=partial(self._move, 1))
+                Buttons.quiet(say('Close'), on_click=dialog.close)
         self._show()
         dialog.on('keydown.left', partial(self._move, -1))
         dialog.on('keydown.right', partial(self._move, 1))
@@ -321,16 +338,27 @@ class RunView:
         self.page_image: ui.image | None = None
         self.page_label: ui.label | None = None
 
+    def _generate_line(self, index: int) -> str:
+        """
+        Generate the words of a line of the run, a pressed answer in the language of its button.
+        """
+        entry: RunEntry = self.run.entries[index]
+        answers: tuple[str, ...] = self.run.entries[index - 1].answers if index else ()
+        if entry.kind is EntryKind.PERSON and entry.text in answers:
+            return say_finished(entry.text)
+
+        return RunWords.generate_line(entry)
+
     def _list_pictures(self) -> dict[str, str]:
         """
         Return the names of the screenshots with what the AI saw and did there.
         """
         text_by_picture: dict[str, str] = {}
         shown_picture: str = ''
-        for entry in self.run.entries:
+        for index, entry in enumerate(self.run.entries):
             shown_picture = entry.picture or shown_picture
             if shown_picture:
-                step: str = '' if entry.close_up else entry.text
+                step: str = '' if entry.close_up else self._generate_line(index)
                 words: str = '\n'.join(text for text in (entry.seen, step) if text)
                 text: str = text_by_picture.get(shown_picture, '')
                 text_by_picture[shown_picture] = f'{text}\n{words}'.strip()
@@ -357,9 +385,12 @@ class RunView:
         Add what the AI saw on the page, with its screenshot.
         """
         with ui.element('div').classes('run-line seen'):
-            ui.label(entry.seen or 'The same page as last time').classes('inline')
+            ui.label(entry.seen or say('The same page as last time')).classes('inline')
             if entry.picture:
-                Buttons.link('Screenshot', on_click=partial(self._open_picture, entry.picture))
+                Buttons.link(
+                    say('Screenshot'),
+                    on_click=partial(self._open_picture, entry.picture),
+                )
 
     def _add_close_up(self, name: str):
         """
@@ -381,7 +412,7 @@ class RunView:
         with ui.element('div').classes('sheet-line'):
             for answer in entry.answers:
                 Buttons.default(
-                    answer,
+                    say_finished(answer),
                     on_click=partial(
                         self.service.answer,
                         run=self.run,
@@ -399,15 +430,16 @@ class RunView:
             and self.run.status is RunStatus.ASKING
         )
 
-    def _add_entry(self, entry: RunEntry):
+    def _add_entry(self, index: int):
         """
         Add a line of the chat.
         """
+        entry: RunEntry = self.run.entries[index]
         if entry.seen or entry.picture:
             self._add_seen(entry)
         if entry.kind is not EntryKind.STEP:
             with ui.element('div').classes(f'run-line {entry.kind}'):
-                ui.label(entry.text)
+                ui.label(self._generate_line(index))
                 if self._is_open_question(entry):
                     self._add_answers(entry)
             return
@@ -440,10 +472,13 @@ class RunView:
             label.classes('fact-value')
             Buttons.icon(
                 icon='visibility',
-                label=f'Show or hide {name}',
+                label=say('Show or hide {name}', name=name),
                 on_click=partial(self._switch_secret, name, label),
             )
-            copy_button: ui.button = Buttons.icon(icon='content_copy', label=f'Copy {name}')
+            copy_button: ui.button = Buttons.icon(
+                icon='content_copy',
+                label=say('Copy {name}', name=name),
+            )
             copy_button.props['data-copy'] = text
 
     def _add_facts(
@@ -476,7 +511,7 @@ class RunView:
             return
 
         has_sites: bool = len({value.host for value in values}) > 1
-        PropertySheet.add_title('Filled in by the AI itself')
+        PropertySheet.add_title(say('Filled in by the AI itself'))
         with ui.element('div').classes('facts'):
             for value in values:
                 site: str = f', {value.host}' if has_sites else ''
@@ -484,23 +519,23 @@ class RunView:
                 with ui.element('div').classes('fact-value'):
                     ui.label(value.text)
                     if value.is_maybe_given:
-                        ui.label('Maybe your words in another form').classes('hint')
-        ui.label(MADE_UP_HINT).classes('hint')
+                        ui.label(say('Maybe your words in another form')).classes('hint')
+        ui.label(say(MADE_UP_HINT)).classes('hint')
 
     def _add_found(self):
         """
         Add what the run has found and the files that it has downloaded.
         """
         run: AiRun = self.run
-        self._add_facts(title='Found', text_by_name=run.result_by_name)
+        self._add_facts(title=say('Found'), text_by_name=run.result_by_name)
         self._add_made_up()
         if not run.files:
             return
 
         book: ValueBook = RunResults.generate_book(run)
         self._add_facts(
-            title='Files',
-            text_by_name={'Downloaded': book.hide('\n'.join(run.files))},
+            title=say('Files'),
+            text_by_name={say('Downloaded'): book.hide('\n'.join(run.files))},
         )
         if not self.state.is_local:
             return
@@ -508,7 +543,7 @@ class RunView:
         folder: Path = self.service.get_files_folder(run)
         with ui.element('div').classes('sheet-line'):
             Buttons.default(
-                'Open the folder',
+                say('Open the folder'),
                 on_click=partial(FolderOpener.open_folder, folder),
             )
 
@@ -519,9 +554,11 @@ class RunView:
         self._add_found()
         if self.run.status in (RunStatus.FAILED, RunStatus.STOPPED):
             with ui.element('div').classes('sheet-line'):
-                Buttons.default('Go on', on_click=partial(self.on_say, 'Go on'))
+                Buttons.default(say('Go on'), on_click=partial(self.on_say, 'Go on'))
                 ui.label(
-                    'Go on from here, say what to do next, or repeat it with another model.',
+                    say(
+                        'Go on from here, say what to do next, or repeat it with another model.',
+                    ),
                 ).classes('hint')
 
     def _show_steps(self):
@@ -544,7 +581,7 @@ class RunView:
             for index, text in enumerate(texts[first_index:], first_index):
                 with ui.element('div').classes('run-entry') as box:
                     if index < len(run.entries):
-                        self._add_entry(run.entries[index])
+                        self._add_entry(index)
                     else:
                         self._add_ending()
                 self.shown_steps.append((text, box))
@@ -566,7 +603,7 @@ class RunView:
         """
         text_by_picture: dict[str, str] = self._list_pictures()
         if not text_by_picture:
-            ui.label('No screenshots yet.').classes('muted')
+            ui.label(say('No screenshots yet.')).classes('muted')
             return
 
         if not self.shown_tiles:
@@ -584,7 +621,7 @@ class RunView:
         Return the lines of the run to their lists.
         """
         self.service.put_lines_back(self.run)
-        Toast.show('Put back.')
+        Toast.show(say('Put back.'))
 
     def _show_details(self):
         """
@@ -594,13 +631,13 @@ class RunView:
         book: ValueBook = RunResults.generate_book(run)
         self._add_found()
         self._add_facts(
-            title='Values',
+            title=say('Values'),
             text_by_name=run.text_by_name,
             secret_names=list(filter(book.is_secret, run.text_by_name)),
         )
         if run.line_by_list:
             self._add_facts(
-                title='Taken from lists',
+                title=say('Taken from lists'),
                 text_by_name={
                     list_name: book.hide(line)
                     for list_name, line in run.line_by_list.items()
@@ -608,29 +645,40 @@ class RunView:
             )
             if not self.service.is_busy(run):
                 with ui.element('div').classes('sheet-line'):
-                    Buttons.default('Put back into the list', on_click=self._put_lines_back)
+                    Buttons.default(
+                        say('Put back into the list'),
+                        on_click=self._put_lines_back,
+                    )
         number_texts: dict[str, str] = {}
         for number in run.numbers:
-            fate: str = 'got a message' if number.has_message else 'cancelled, money returned'
+            fate: str = (
+                say('got a message')
+                if number.has_message
+                else say('cancelled, money returned')
+            )
             if number.is_open:
-                fate = 'open'
+                fate = say('open')
             number_texts[number.phone] = (
                 f'{number.country}, {number.product}, ${number.price:g}: {fate}'
             )
-        self._add_facts(title='Phone numbers', text_by_name=number_texts)
+        self._add_facts(title=say('Phone numbers'), text_by_name=number_texts)
         places: dict[str, str] = {
-            'Profile': run.profile_name,
-            'Browser': run.browser,
+            say('Profile'): run.profile_name,
+            say('Browser'): run.browser,
             'IP': f'{run.exit_ip} {run.exit_place}'.strip(),
-            'Sites': ', '.join(run.hosts),
-            'AI': f'{run.source_name} · {run.model}',
-            'Answers of the AI': f'{run.turn_count}, {run.recalled_count} steps from memory',
-            'Cost': ModelField.format_cost(run.cost_usd),
-            'Time': f'{run.duration_s:.0f} s',
-            'Started': run.created_at.astimezone().strftime('%d.%m.%Y %H:%M'),
+            say('Sites'): ', '.join(run.hosts),
+            say('AI'): f'{run.source_name} · {run.model}',
+            say('Answers of the AI'): say(
+                '{turn_count}, {count} steps from memory',
+                turn_count=run.turn_count,
+                count=run.recalled_count,
+            ),
+            say('Cost'): ModelField.format_cost(run.cost_usd),
+            say('Time'): say('{seconds} s', seconds=f'{run.duration_s:.0f}'),
+            say('Started'): Formatter.full_date(run.created_at),
         }
         self._add_facts(
-            title='Run',
+            title=say('Run'),
             text_by_name={name: text for name, text in places.items() if text},
         )
 
@@ -642,20 +690,20 @@ class RunView:
         if not talk:
             self.lines_box.clear()
             with self.lines_box:
-                ui.label('Nothing was asked yet.').classes('muted')
+                ui.label(say('Nothing was asked yet.')).classes('muted')
             return
 
         if not self.shown_talk_count:
             self.lines_box.clear()
         with self.lines_box:
             for index, entry in enumerate(talk[self.shown_talk_count:], self.shown_talk_count):
-                title: str = f'{index + 1}. {TALK_TITLE_BY_KIND[entry.kind]}'
+                title: str = f'{index + 1}. {say(TALK_TITLE_BY_KIND[entry.kind])}'
                 if entry.cost_usd:
                     title += f' · {ModelField.format_cost(entry.cost_usd)}'
                 with ui.expansion(title).props('dense').classes('talk'):
-                    ui.label('Sent').classes('hint')
+                    ui.label(say('Sent')).classes('hint')
                     ui.label(entry.question).classes('talk-text')
-                    ui.label('Answer').classes('hint')
+                    ui.label(say('Answer')).classes('hint')
                     ui.label(entry.answer).classes('talk-text')
         self.shown_talk_count = len(talk)
 
@@ -672,13 +720,17 @@ class RunView:
 
         with self.verdict_box:
             if not run.verdict and self.service.is_busy(run):
-                ui.label('The AI checks its work…').classes('muted')
+                ui.label(say('The AI checks its work…')).classes('muted')
                 return
 
             if run.verdict:
-                reason: str = 'Marked by you' if run.is_verdict_by_person else run.verdict_reason
+                reason: str = (
+                    say('Marked by you')
+                    if run.is_verdict_by_person
+                    else RunWords.generate_reason(run)
+                )
                 ui.label(reason).classes(f'verdict-reason {VERDICT_LOOK_BY_VALUE[run.verdict]}')
-            with Buttons.default('Mark as…'), ui.menu():
+            with Buttons.default(say('Mark as…')), ui.menu():
                 for verdict in Verdict:
                     if verdict is run.verdict:
                         continue
@@ -688,7 +740,10 @@ class RunView:
                         run=run,
                         verdict=verdict,
                     )
-                    ui.menu_item(VERDICT_TITLES[verdict], on_click=on_click)
+                    ui.menu_item(
+                        say(VERDICT_TITLES[verdict]),
+                        on_click=on_click,
+                    )
 
     def _show_page(self):
         """
@@ -702,7 +757,7 @@ class RunView:
         url: str = RunPictures.generate_url(run=self.run, name=name)
         self.page_image.set_source(url)
         is_active: bool = self.run.status in ACTIVE_STATUSES
-        self.page_label.set_text('The page now' if is_active else 'The last page')
+        self.page_label.set_text(say('The page now') if is_active else say('The last page'))
 
     def _open_page(self):
         """
@@ -780,9 +835,9 @@ class RunView:
         self.shown_tiles = []
         with ui.element('div').classes('run-tabs'):
             Segments(
-                titles=RUN_VIEW_TITLES,
+                titles=say_titles(RUN_VIEW_TITLES),
                 on_pick=self._pick_view,
-                label='What to show',
+                label=say('What to show'),
             ).render(self.view)
             self.verdict_box = ui.element('div').classes('verdict')
         with ui.element('div').classes('run-body'):

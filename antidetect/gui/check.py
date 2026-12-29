@@ -22,6 +22,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.fingerprint import FingerprintActions
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import SummaryLine
@@ -73,7 +74,7 @@ class CheckDialog:
         profile: Profile | None = self.store.profile_by_id.get(self.profile_id)
         if not profile:
             self.dialog.close()
-            Toast.show(f'{self.profile_name} was deleted.')
+            Toast.show(say('{name} was deleted.', name=self.profile_name))
 
         return profile
 
@@ -130,7 +131,7 @@ class CheckDialog:
         self.state.forget_problem(profile.profile_id)
         self.state.mark_changed()
         Toast.show_undo(
-            text=FIX_DONE_TEXT_BY_NAME[fix].format(name=profile.name),
+            text=say(FIX_DONE_TEXT_BY_NAME[fix], name=profile.name),
             on_undo=lambda: self._restore(
                 profile_id=profile.profile_id,
                 old_values=old_values,
@@ -148,9 +149,9 @@ class CheckDialog:
 
         if fix is FindingFix.BROWSER:
             ConfirmDialog.show(
-                title=f'Switch {profile.name} to ABS?',
-                text=SWITCH_BROWSER_TEXT,
-                button_title='Switch to ABS',
+                title=say('Switch {name} to ABS?', name=profile.name),
+                text=say(SWITCH_BROWSER_TEXT),
+                button_title=say('Switch to ABS'),
                 on_confirm=partial(self._apply, fix),
                 is_danger=False,
             )
@@ -173,33 +174,41 @@ class CheckDialog:
         Generate the values that the page saw, without the ones that the check does not know.
         """
         seen: SeenDevice = check.seen
-        graphics: str = 'No WebGL'
+        graphics: str = say('No WebGL')
         if seen.gpu_renderer:
             graphics = self.catalog.generate_gpu_label(seen.gpu_renderer)
-        screen: str = 'The screen of this computer'
+        screen: str = say('The screen of this computer')
         if seen.screen_width:
             screen = f'{seen.screen_width} × {seen.screen_height}'
         lines: list[SummaryLine] = [
-            SummaryLine(title='Graphics', value=graphics),
+            SummaryLine(title=say('Graphics'), value=graphics),
             SummaryLine(
-                title='Processor',
-                value=f'{seen.hardware_concurrency} cores, {seen.device_memory} GB memory',
+                title=say('Processor'),
+                value=say(
+                    '{cores} cores, {memory_gb} GB memory',
+                    cores=seen.hardware_concurrency,
+                    memory_gb=seen.device_memory,
+                ),
             ),
-            SummaryLine(title='Screen', value=screen),
+            SummaryLine(title=say('Screen'), value=screen),
         ]
         if check.geo:
             place: str = self.formatter.place(check.geo)
-            lines.append(SummaryLine(title='Exit IP', value=f'{check.geo.ip}, {place}'))
+            lines.append(
+                SummaryLine(title=say('Exit IP'), value=f'{check.geo.ip}, {place}'),
+            )
             network: str = self.networks.describe(check.geo)
             if network:
-                lines.append(SummaryLine(title='Network', value=network))
+                lines.append(SummaryLine(title=say('Network'), value=network))
         if seen.timezone:
-            lines.append(SummaryLine(title='Time zone', value=seen.timezone))
+            lines.append(SummaryLine(title=say('Time zone'), value=seen.timezone))
         if seen.languages:
-            lines.append(SummaryLine(title='Language', value=', '.join(seen.languages)))
+            lines.append(
+                SummaryLine(title=say('Language'), value=', '.join(seen.languages)),
+            )
         if seen.webrtc_ips is not None:
-            webrtc: str = ', '.join(seen.webrtc_ips) or 'Shows no IP'
-            lines.append(SummaryLine(title='WebRTC', value=webrtc))
+            webrtc: str = ', '.join(seen.webrtc_ips) or say('Shows no IP')
+            lines.append(SummaryLine(title=say('WebRTC'), value=webrtc))
 
         return lines
 
@@ -208,17 +217,18 @@ class CheckDialog:
         Add a problem with the link that repairs it, or with the advice.
         """
         is_certain: bool = finding.code in CERTAIN_FINDINGS
+        text: str = say_finished(finding.text)
+        if not finding.fix:
+            text = Formatter.sentences([text, say_finished(finding.advice)])
         with ui.element('div').classes('finding'):
             icon: ui.icon = ui.icon('sym_o_error' if is_certain else 'sym_o_warning', size='18px')
             icon.classes('bad' if is_certain else 'warn')
             with ui.element('div'):
-                ui.label(finding.title).classes('finding-title')
-                ui.label(
-                    finding.text if finding.fix else f'{finding.text} {finding.advice}',
-                ).classes('hint')
+                ui.label(say_finished(finding.title)).classes('finding-title')
+                ui.label(text).classes('hint')
             if finding.fix:
                 Buttons.link(
-                    FIX_TITLE_BY_NAME[finding.fix],
+                    say(FIX_TITLE_BY_NAME[finding.fix]),
                     on_click=lambda: self._repair(finding.fix),
                 )
 
@@ -232,15 +242,15 @@ class CheckDialog:
                 ui.label(line.title).classes('fact-label')
                 ui.label(line.value).classes('fact-value')
         with toggle_line:
-            PropertySheet.add_toggle(title='What the page saw', sheet=facts)
+            PropertySheet.add_toggle(title=say('What the page saw'), sheet=facts)
 
     def _add_buttons(self):
         """
         Add the buttons of a finished check.
         """
         with ui.element('div').classes('dialog-buttons'):
-            Buttons.quiet('Check again', on_click=self._run)
-            Buttons.primary('Close', on_click=self.dialog.close)
+            Buttons.quiet(say('Check again'), on_click=self._run)
+            Buttons.primary(say('Close'), on_click=self.dialog.close)
 
     @staticmethod
     def _generate_count(findings: list[ProfileFinding]) -> str:
@@ -248,20 +258,25 @@ class CheckDialog:
         Generate the count of the title: '1 thing to fix', '2 things to fix, 1 to know'.
         """
         if not findings:
-            return 'no problems found'
+            return say('no problems found')
 
         fix_count: int = sum(
             finding.code in CERTAIN_FINDINGS
             for finding in findings
         )
         know_count: int = len(findings) - fix_count
-        noun: str = 'thing' if (fix_count or know_count) == 1 else 'things'
         if not fix_count:
-            return f'{know_count} {noun} to know'
+            return say('{count} things to know', count=know_count)
 
-        know_text: str = f', {know_count} to know' if know_count else ''
+        fix_text: str = say('{count} things to fix', count=fix_count)
+        if not know_count:
+            return fix_text
 
-        return f'{fix_count} {noun} to fix{know_text}'
+        return say(
+            '{fix_text}, {know_count} to know',
+            fix_text=fix_text,
+            know_count=know_count,
+        )
 
     def _show_check(self, profile: Profile, check: ProfileCheck):
         """
@@ -274,17 +289,17 @@ class CheckDialog:
                 for finding in check.findings:
                     self._add_finding(finding)
         else:
-            ui.label(CHECK_GOOD_TEXT)
+            ui.label(say(CHECK_GOOD_TEXT))
         self._add_seen(check)
         is_proxy_used: bool = self.state.manager.is_exit_used(profile)
         if profile.proxy_id and not check.geo:
-            ui.label(UNCHECKED_PLACE_NOTE).classes('hint')
+            ui.label(say(UNCHECKED_PLACE_NOTE)).classes('hint')
         elif is_proxy_used and not check.is_exit_checked:
-            ui.label(CHECK_USED_PROXY_TEXT).classes('hint')
+            ui.label(say(CHECK_USED_PROXY_TEXT)).classes('hint')
         if self.state.manager.is_restart_needed(profile):
-            ui.label(CHECK_RESTART_TEXT).classes('hint')
+            ui.label(say(CHECK_RESTART_TEXT)).classes('hint')
         if check.findings:
-            ui.label(CHECK_LIMIT_TEXT).classes('hint')
+            ui.label(say(CHECK_LIMIT_TEXT)).classes('hint')
         self._add_buttons()
 
     def _show_error(self, error: BaseException):
@@ -297,10 +312,11 @@ class CheckDialog:
                 'Profile not checked',
                 profile=self.profile_name,
             )
-            reason = UNKNOWN_ERROR_TEXT.format(
-                reason=reason.rstrip('.') or type(error).__name__,
+            reason = say(
+                UNKNOWN_ERROR_TEXT,
+                reason=reason.rstrip('.。') or type(error).__name__,
             )
-        ui.label('The check did not run').classes('dialog-title')
+        ui.label(say('The check did not run')).classes('dialog-title')
         ui.label(reason)
         self._add_buttons()
 
@@ -310,10 +326,12 @@ class CheckDialog:
         """
         with ui.element('div').classes('dialog-line'):
             ui.spinner(size='18px')
-            ui.label(f'Checking {name}…').classes('dialog-title').props('role=status')
-        ui.label(CHECK_TEXT)
+            ui.label(say('Checking {name}…', name=name)).classes('dialog-title').props(
+                'role=status',
+            )
+        ui.label(say(CHECK_TEXT))
         with ui.element('div').classes('dialog-buttons'):
-            Buttons.quiet('Cancel', on_click=self.dialog.close)
+            Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
 
     async def _run(self):
         """

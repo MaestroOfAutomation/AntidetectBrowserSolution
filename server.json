@@ -1,0 +1,37 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.MaestroOfAutomation/antidetect-browser-solution",
+  "title": "AntidetectBrowserSolution",
+  "description": "Browser profiles with their own proxy, cookies and device: start them, read pages, fill forms",
+  "websiteUrl": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution",
+  "repository": {
+    "url": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution",
+    "source": "github"
+  },
+  "version": "6.0.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "antidetect",
+      "version": "6.0.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "ANTIDETECT_TOKEN",
+          "description": "Token of the app, only if it was started with one",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

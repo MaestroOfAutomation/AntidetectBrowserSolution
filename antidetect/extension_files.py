@@ -16,21 +16,28 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 from typing import IO
+from urllib.parse import quote
 
 from pydantic import JsonValue
 
 from antidetect.constants import (
     BROKEN_ARCHIVE_TEXT,
     CRX_MAGIC,
+    CRX_SIGNATURE_CONTEXT,
     CRX_VERSION,
     DAMAGED_CRX_TEXT,
+    EVERY_PAGE_PATTERN,
     JSON_PART_PATTERN,
     LEFT_OUT_FILE_NAMES,
     LINK_IN_ARCHIVE_TEXT,
     MANIFEST_FILE,
     NO_MANIFEST_TEXT,
     PAGE_PATTERN,
+    UNSIGNED_CRX_TEXT,
+    WEB_STORE_UPDATE_HOST,
+    WORKER_LOADER_PATTERN,
 )
+from antidetect.rsa_key import RsaKey
 from antidetect.structures import Extension
 
 # A password: RuntimeError "File 'manifest.json' is encrypted, password required". The start of the
@@ -131,6 +138,18 @@ class ExtensionManifest:
             ) from None
 
     @staticmethod
+    def parse_version(version: str) -> tuple[int, ...]:
+        """
+        Parse a version as Chrome compares it: '1.10' -> (1, 10, 0, 0).
+        """
+        numbers: list[int] = [
+            int(digits)
+            for digits in re.findall(r'\d+', version)
+        ]
+
+        return tuple([*numbers, 0, 0, 0, 0][:4])
+
+    @staticmethod
     def generate_id(content: bytes) -> str:
         """
         Generate the id that Chrome gives to a key or a path: 'pmpfpnafgoajehacekmnpibboiphcaml'.
@@ -226,6 +245,67 @@ class ExtensionManifest:
             if isinstance(page, str)
         ]
 
+    def _find_icon(self) -> str:
+        """
+        Find the file of the icon for the list: {"16": "a.png", "48": "/b.png"} -> 'b.png'.
+        """
+        icons: JsonValue = self.fields.get('icons')
+        name_by_size: dict[int, str] = {
+            int(size): name.lstrip('/')
+            for size, name in (icons if isinstance(icons, dict) else {}).items()
+            if size.isdecimal() and isinstance(name, str)
+        }
+        if not name_by_size:
+            return ''
+
+        size: int = min(
+            (size for size in name_by_size if size >= 48),
+            default=max(name_by_size),
+        )
+        path: PurePosixPath = PurePosixPath(name_by_size[size])
+
+        return '' if '..' in path.parts else str(path)
+
+    def _is_visible(self) -> bool:
+        """
+        Check if any site can ask for a file of the extension and find out that it is there.
+        """
+        raw_resources: JsonValue = self.fields.get('web_accessible_resources')
+        resources: list[JsonValue] = (
+            raw_resources
+            if isinstance(raw_resources, list)
+            else []
+        )
+        # Manifest V2 opens these files to every site: ["icon.png"].
+        if any(isinstance(resource, str) for resource in resources):
+            return True
+
+        # V3: [{"resources": ["icon.png"], "matches": ["<all_urls>"], "use_dynamic_url": true}].
+        # With the last field the address of a file is another one at every start.
+        pages: list[JsonValue] = [
+            page
+            for resource in resources
+            if isinstance(resource, dict)
+            and resource.get('resources')
+            and resource.get('use_dynamic_url') is not True
+            and isinstance(resource.get('matches'), list)
+            for page in resource['matches']
+        ]
+
+        return any(
+            re.fullmatch(EVERY_PAGE_PATTERN, str(page))
+            for page in pages
+        )
+
+    def _is_from_store(self) -> bool:
+        """
+        Check if the Chrome Web Store has given the files.
+        """
+        # 'https://clients2.google.com/service/update2/crx'.
+        update_url: str = str(self.fields.get('update_url', ''))
+
+        return bool(self.key) and f'//{WEB_STORE_UPDATE_HOST}/' in update_url
+
     @staticmethod
     def generate_name(path: Path) -> str:
         """
@@ -265,6 +345,9 @@ class ExtensionManifest:
                 if permission not in pages
             )),
             pages=tuple(dict.fromkeys(pages)),
+            icon=self._find_icon(),
+            is_visible=self._is_visible(),
+            is_from_store=self._is_from_store(),
         )
 
 
@@ -280,7 +363,9 @@ class ExtensionPackage:
     ):
         self.open_by_name: dict[str, Callable[[], IO[bytes]]] = open_by_name
         self.manifest: ExtensionManifest = ExtensionManifest(self.read_file)
-        self.key: bytes | None = self.manifest.key or key
+        # Trap: a .crx of a stranger can have the key of a wallet in its 'manifest.json'.
+        self.key: bytes | None = key or self.manifest.key
+        self.is_signed: bool = key is not None
 
     def read_file(self, name: str) -> bytes | None:
         """
@@ -297,9 +382,61 @@ class ExtensionPackage:
         except ARCHIVE_ERRORS:
             raise ExtensionFormatError(BROKEN_ARCHIVE_TEXT) from None
 
+    def _extract_background(self) -> dict[str, JsonValue]:
+        """
+        Extract the background of the manifest, nothing from one of another form.
+        """
+        background: JsonValue = self.manifest.fields.get('background')
+
+        return background if isinstance(background, dict) else {}
+
+    def _generate_loader(self, worker: str) -> bytes:
+        """
+        Generate the code that runs a service worker: 'lib/sw.js' -> b'import "./sw.js"'.
+        """
+        address: str = json.dumps(f'./{quote(PurePosixPath(worker).name)}')
+        is_module: bool = self._extract_background().get('type') == 'module'
+        code: str = f'import {address}' if is_module else f'importScripts({address})'
+
+        return f'{code}\n'.encode()
+
+    def _find_worker(self) -> str | None:
+        """
+        Find the file with the service worker in the manifest: 'background/sw.js'.
+        """
+        worker: JsonValue = self._extract_background().get('service_worker')
+
+        return worker.lstrip('/') if isinstance(worker, str) else None
+
+    def _find_own_worker(self) -> str | None:
+        """
+        Find the service worker that the author wrote behind the loader of the app.
+        """
+        worker: str | None = self._find_worker()
+        loader: re.Match[str] | None = re.fullmatch(
+            WORKER_LOADER_PATTERN,
+            worker or '',
+        )
+        if not loader:
+            return worker
+
+        # 'background.1f3a9c2b.js' can be the name that the author gave.
+        own_worker: str = f'{loader["stem"]}{loader["suffix"]}'
+        if self.read_file(worker) != self._generate_loader(own_worker):
+            return worker
+
+        return own_worker
+
+    @property
+    def has_loader(self) -> bool:
+        """
+        Check if the manifest names the loader of the app.
+        """
+        return self._find_worker() != self._find_own_worker()
+
     def list_names(self) -> set[str]:
         """
-        Return the names of the files that came with the extension.
+        Return the names of the files that a copy of the extension needs.
         """
         # Chrome writes '_metadata/generated_indexed_rulesets/_ruleset1' into the folder.
         return {
@@ -308,22 +445,87 @@ class ExtensionPackage:
             if not name.startswith('_metadata/')
         }
 
+    def _list_own_names(self) -> set[str]:
+        """
+        Return the names of the files that came with the extension.
+        """
+        names: set[str] = self.list_names()
+        if self.has_loader:
+            names.discard(self._find_worker())
+
+        return names
+
+    def _generate_fields(self, worker: str | None) -> dict[str, JsonValue]:
+        """
+        Generate the manifest with another file of the service worker.
+        """
+        if not worker:
+            return self.manifest.fields
+
+        background: dict[str, JsonValue] = self._extract_background()
+
+        return self.manifest.fields | {
+            'background': background | {'service_worker': worker},
+        }
+
+    def _list_own_fields(self) -> dict[str, JsonValue]:
+        """
+        Return the manifest as its author wrote it, without the key of the id.
+        """
+        return self._generate_fields(self._find_own_worker()) | {'key': None}
+
+    def _generate_digest(self) -> str:
+        """
+        Generate the letters that change with any file of the extension: '1f3a9c2b'.
+        """
+        fields_text: str = json.dumps(self._list_own_fields(), sort_keys=True)
+        parts: list[bytes] = [fields_text.encode()]
+        for name in sorted(self._list_own_names() - {MANIFEST_FILE}):
+            parts.append(name.encode(errors='replace'))
+            parts.append(sha256(self.read_file(name) or b'').digest())
+
+        return sha256(b''.join(parts)).hexdigest()[:8]
+
     def is_same(self, other: 'ExtensionPackage') -> bool:
         """
         Check if another package has the same files, the key of its id aside.
         """
-        names: set[str] = self.list_names()
-        if names != other.list_names():
+        names: set[str] = self._list_own_names()
+        if names != other._list_own_names():
             return False
 
-        fields: dict[str, JsonValue] = self.manifest.fields | {'key': None}
-        if fields != other.manifest.fields | {'key': None}:
+        if self._list_own_fields() != other._list_own_fields():
             return False
 
         return all(
             self.read_file(name) == other.read_file(name)
             for name in names - {MANIFEST_FILE}
         )
+
+    def write_loader(self, folder: Path) -> dict[str, JsonValue]:
+        """
+        Write a file that runs the service worker and return the manifest that names it.
+        """
+        # Workaround: Chrome 159 and 160 run the first 'sw.js' of an unpacked extension for ever, a
+        # new version changes nothing. A worker with another address runs at once, and
+        # chrome.storage, IndexedDB and the permissions stay. A loader and not a copy: a module
+        # that imports '../sw.js' would run the code of a copy twice.
+        worker: str | None = self._find_own_worker()
+        worker_path: Path = (folder / (worker or '')).resolve()
+        # Trap: "service_worker": "../../proxies.js" names a file beside the extension.
+        is_inside: bool = worker_path.is_relative_to(folder.resolve())
+        if not worker or not is_inside or not worker_path.is_file():
+            return self.manifest.fields
+
+        path: PurePosixPath = PurePosixPath(worker)
+        # Trap: a site reads 'manifest.json' of an extension with '"resources": ["*"]'. A random
+        # name would link the profiles, the digest is the same on every computer.
+        loader: str = str(
+            path.with_name(f'{path.stem}.{self._generate_digest()}{path.suffix}'),
+        )
+        (folder / loader).write_bytes(self._generate_loader(worker))
+
+        return self._generate_fields(loader)
 
     def write_to(self, folder: Path, key: bytes | None):
         """
@@ -346,10 +548,10 @@ class ExtensionPackage:
             except ARCHIVE_ERRORS:
                 raise ExtensionFormatError(BROKEN_ARCHIVE_TEXT) from None
 
+        fields: dict[str, JsonValue] = self.write_loader(folder)
         if key and key != self.manifest.key:
-            fields: dict[str, JsonValue] = self.manifest.fields | {
-                'key': base64.b64encode(key).decode(),
-            }
+            fields = fields | {'key': base64.b64encode(key).decode()}
+        if fields != self.manifest.fields:
             (folder / MANIFEST_FILE).write_text(
                 json.dumps(fields, ensure_ascii=False, indent=2),
                 encoding='utf-8',
@@ -397,7 +599,7 @@ class ExtensionReader:
 
         return number
 
-    def _parse_fields(self, content: bytes) -> dict[int, list[bytes]]:
+    def parse_fields(self, content: bytes) -> dict[int, list[bytes]]:
         """
         Parse the fields of a protobuf message: b'\\x0a\\x02ab' -> {1: [b'ab']}.
         """
@@ -415,38 +617,70 @@ class ExtensionReader:
 
         return contents_by_number
 
-    def _parse_crx(self, content: bytes) -> tuple[bytes, bytes | None]:
+    def parse_crx_header(self, content: bytes) -> dict[int, list[bytes]]:
         """
-        Parse b'Cr24\\x03...' into its archive and the key of its id.
+        Parse the fields between b'Cr24\\x03...' and the archive.
+        """
+        version, size = struct.unpack('<II', content[4:12])
+        if version != CRX_VERSION:
+            raise ExtensionFormatError(
+                'This .crx has an old format that browsers no longer take.',
+            )
+
+        return self.parse_fields(content[12:12 + size])
+
+    @staticmethod
+    def _is_signed(
+        proof: dict[int, list[bytes]],
+        signed_data: bytes,
+        archive: bytes,
+    ) -> bool:
+        """
+        Check the signature of a .crx, one with a key of elliptic curves counts as wrong.
+        """
+        digest: bytes = sha256(
+            CRX_SIGNATURE_CONTEXT + struct.pack('<I', len(signed_data)) + signed_data + archive,
+        ).digest()
+
+        return RsaKey(proof[1][0]).is_signed(
+            signature=proof[2][0],
+            digest=digest,
+        )
+
+    def parse_crx(self, content: bytes) -> tuple[bytes, bytes]:
+        """
+        Parse b'Cr24\\x03...' into its archive and the key of its id, refuse a file of others.
         """
         try:
-            version, size = struct.unpack('<II', content[4:12])
-            if version != CRX_VERSION:
-                raise ExtensionFormatError(
-                    'This .crx has an old format that browsers no longer take.',
-                )
-
-            header: dict[int, list[bytes]] = self._parse_fields(
-                content[12:12 + size],
-            )
+            header: dict[int, list[bytes]] = self.parse_crx_header(content)
             # The Chrome Web Store signs with its own key too: 2 and 3 are the keys with their
             # signatures, 10000 has the 16 bytes that the id comes from.
-            keys: list[bytes] = [
-                self._parse_fields(proof)[1][0]
-                for proof in [*header[2], *header[3]]
+            proofs: list[dict[int, list[bytes]]] = [
+                self.parse_fields(raw_proof)
+                for raw_proof in [*header[2], *header[3]]
             ]
-            digest: bytes = self._parse_fields(header[10000][0])[1][0]
+            signed_data: bytes = header[10000][0]
+            digest: bytes = self.parse_fields(signed_data)[1][0]
+            own_proofs: list[dict[int, list[bytes]]] = [
+                proof
+                for proof in proofs
+                if sha256(proof[1][0]).digest()[:16] == digest
+            ]
+            archive_start: int = 12 + struct.unpack('<I', content[8:12])[0]
+            archive: bytes = content[archive_start:]
+            is_signed: bool = bool(own_proofs) and self._is_signed(
+                proof=own_proofs[0],
+                signed_data=signed_data,
+                archive=archive,
+            )
 
         except (struct.error, IndexError, OverflowError):
             raise ExtensionFormatError(DAMAGED_CRX_TEXT) from None
 
-        own_keys: list[bytes] = [
-            key
-            for key in keys
-            if sha256(key).digest()[:16] == digest
-        ]
+        if not is_signed:
+            raise ExtensionFormatError(UNSIGNED_CRX_TEXT)
 
-        return content[12 + size:], own_keys[0] if own_keys else None
+        return archive, own_proofs[0][1][0]
 
     @staticmethod
     def _parse_path(raw_name: str) -> PurePosixPath:
@@ -495,7 +729,8 @@ class ExtensionReader:
         """
         key: bytes | None = None
         if content.startswith(CRX_MAGIC):
-            content, key = self._parse_crx(content)
+            # Chrome checks the signature of a .crx, but never the one of an unpacked folder.
+            content, key = self.parse_crx(content)
         try:
             archive: zipfile.ZipFile = zipfile.ZipFile(BytesIO(content))
 

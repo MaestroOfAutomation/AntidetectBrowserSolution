@@ -1,8 +1,11 @@
 # Python library
 
+No key, no account, no counter: `pip install antidetect` is all it takes, and nothing about your runs is sent to us.
+
 `Antidetect` and `AsyncAntidetect` start a browser for a profile and return its
 [patchright](https://github.com/Kaliiiiiiiiii-Vinyzu/patchright-python) context, so the Playwright
-API works as is.
+API works as is. Scripts in other languages, a browser server, Docker and the move from Camoufox:
+[Use ABS in your code](code.md).
 
 - [First steps](#first-steps)
 - [Input like a person](#input-like-a-person)
@@ -24,9 +27,11 @@ API works as is.
 
 ```bash
 pip install antidetect
-antidetect abs install          # ABS, on a Mac with Apple silicon, Windows 11 or Linux x64
-antidetect browsers --install   # Chromium, only without Google Chrome
+antidetect fetch                # ABS ahead of time, else the first start downloads it
+antidetect browsers --install   # Chromium, only where ABS has no build and without Google Chrome
 ```
+
+The library needs Python 3.11 or newer. ABS runs on a Mac with Apple silicon, on Windows 11 and on Linux x64.
 
 A saved profile on ABS behind a proxy, async. It keeps its cookies, logins and device, and the app
 shows the same profile:
@@ -186,11 +191,11 @@ asyncio.run(main())
 | Argument | Meaning |
 |---|---|
 | `profile` | Name of a saved profile, created on first use. The arguments below update it. Without `profile` the profile is thrown away on exit |
-| `proxy` | Any [proxy format](app.md#proxy-formats) or the dict of Playwright and Camoufox: `{'server': ..., 'username': ..., 'password': ...}`. The exit IP sets the timezone, languages and geolocation |
+| `proxy` | Any [proxy format](app.md#proxy-formats), a [link of a VPN server](app.md#links-of-your-own-vpn-server) after `antidetect tunnel install`, or the dict of Playwright and Camoufox: `{'server': ..., 'username': ..., 'password': ...}`. The exit IP sets the timezone, languages and geolocation |
 | `sticky_session` | Experimental. `True`: keep one exit IP of a rotating proxy, see [Sticky sessions](#sticky-sessions). A string: the login of a provider that the app does not know, `'{user}-session-{session}'`. `False` turns it off for a saved profile |
 | `new_ip` | `True`: another sticky session or port of the proxy at this start, so another exit IP. A warning says when the proxy has none |
 | `headless` | `True`: no window. ABS shows the screen of its device, see [Headless](abs.md#headless), Google Chrome and Chromium look [almost as with a window](#google-chrome-and-chromium-without-a-window). `'virtual'`: a normal window on an Xvfb screen (Linux, `apt install xvfb`), also the default on Linux without a display |
-| `browser` | `abs`, `chrome` or `chromium`. Default: ABS when `os`, `device`, `seed` or `fingerprint_config` is given. Else a new saved profile takes the browser picked in the Settings of the app. When none is picked, and for a start without `profile`, it is ABS if it is installed, else Google Chrome, or Chromium without it. `browser='chrome'` takes Google Chrome in any case. A saved profile keeps its browser |
+| `browser` | `abs`, `chrome` or `chromium`. Default: ABS when `os`, `device`, `seed` or `fingerprint_config` is given. Else a new saved profile takes the browser picked in the Settings of the app. When none is picked, and for a start without `profile`, it is ABS if it is installed, else Google Chrome, or Chromium without it. When the computer has none of the three, the library downloads ABS. `browser='chrome'` takes Google Chrome in any case. A saved profile keeps its browser |
 | `os` | ABS: `windows`, `macos` or `linux`, the OS of its device, or a list to draw one from on every start. Default: the OS of this computer |
 | `device` | ABS: a model, such as `windows-rtx-3060` or `linux-rtx-3060-ryzen-5-5600`, or a list. It sets `os` too. On Windows take a PC with a card of the vendor of yours and not a newer one, see [Devices](abs.md#devices). `'host'`: the real hardware of this computer. Default: drawn from the seed, a saved profile on Windows keeps the PC that it got first |
 | `seed` | ABS: the number that draws the device and the noise of canvas and WebGL, where the device has noise. Default: a new one per throwaway profile, kept by a saved profile |
@@ -203,10 +208,13 @@ asyncio.run(main())
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async). It has no filter: pages see a plain Playwright or Puppeteer there. The relay of the app has one, see [CDP relay](api.md#cdp-relay) |
 | `humanize` | `True`: human mouse paths, clicks, scrolling and typing, others at every start. A dict turns channels off, repeats the same ones with a `seed` or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
 | `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window or with a virtual one, off with a CDP port or a window on your screen. A window on your screen must stay uncovered |
-| `extension_names` | Unpacked extensions that load: names from [`add_extension`](#profiles), such as `['sample-wallet']`. `[]`: none. Default: a saved profile keeps its choice or loads the `extensions` folder of the app, a throwaway one loads none |
+| `allow_own_ip` | `True`: start a saved profile also when it has lost its proxy and sites would see your own IP. Without it the start raises `LostProxyError`. **Settings → Never open a profile with my own IP** wins over it with `OwnIpForbiddenError`, for throwaway profiles too |
+| `allow_older_browser` | `True`: open a saved profile also in a browser older than the one that has written its data. Chrome can delete its cookies and logins then, so without it the start raises `OlderBrowserError` |
+| `extension_names` | Unpacked extensions that load: names from [`add_extension`](#profiles), such as `['sample-wallet']`. `[]`: none. Default: a saved profile keeps its choice or loads those of every profile and of its tags, a throwaway one loads none |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
 | `.identity` | After the start: the identity that ABS got, `{'seed': 1234, 'platform': 'windows', ...}` |
 | `user_data_dir` | Keep the browser data of a throwaway profile in this folder |
+| `abs_version` | Build of ABS, such as `'159.0.8154.113-5'`, downloaded when it is not here yet. Default: the one that is installed, else the one that [fits the package](code.md#get-abs-ahead-of-time) |
 | `data_path` | Data folder of the profiles, by default the same as the app |
 
 A saved profile keeps its cookies, logins and device between scripts, logins without an expiry
@@ -264,11 +272,15 @@ for path in Path('old-browser').glob('*.json'):
 # Add the pages that another browser remembers. The profile has to be closed.
 print(profiles.import_browsing_history('shop-1', 'places.sqlite').saved)
 
-# Load an extension in one profile only: a folder, a .zip or a .crx.
+# Load an extension in one profile only: a folder, a .zip, a .crx or its link in the Chrome Web Store.
 wallet = profiles.add_extension('wallet.crx')
 profiles.save('shop-1', extension_names=[wallet.name])
 
+# Deleted profiles wait in the trash for 30 days, forever=True deletes one at once.
 profiles.delete('shop-2')
+print([deleted.name for deleted in profiles.list_deleted()])
+restored = profiles.restore('shop-2')
+print(restored.profile.name, restored.changes)
 ```
 
 - `save` takes the fields of the local API: `proxy`, `sticky_session`, `browser`, `os`, `device`, `seed`,
@@ -283,11 +295,12 @@ profiles.delete('shop-2')
 - `import_browsing_history` takes `History` of Chrome, Edge, Brave or Opera, `places.sqlite` of Firefox, and
   the export of Google Takeout or Safari. `chrome://history` lists the pages and the address bar suggests them,
   sites cannot read them. More in [docs/api.md](api.md#import-browsing-history).
-- `add_extension` changes nothing when the app has the same files, a script can call it at each start. It
+- `add_extension` changes nothing when the app has the same files, a script can call it at each start. A link of
+  the Chrome Web Store is downloaded over your own IP each time, its signature is checked. It
   puts a new version in place of the old one: the id and the data in the profiles stay, but the profiles
   that load it have to be closed. An extension without a `key` in its manifest is a version of the one
   with the same name, an older one replaces it too. With `every_profile=True` each profile without
-  `extension_names` loads it. `list_extensions` shows the name, the id and the permissions of each
+  `extension_names` loads it. The app does not update an extension of a script by itself. `list_extensions` shows the name, the id and the permissions of each
   one. More in [docs/app.md](app.md#extensions).
 - `history` has the starts of the app and of scripts, 200 events of the last 90 days. Its fields are
   in [docs/api.md](api.md#see-what-sites-saw).

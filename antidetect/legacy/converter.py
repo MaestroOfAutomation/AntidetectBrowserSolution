@@ -7,6 +7,7 @@ from antidetect.constants import (
     LEGACY_PICKLE_FILE,
     LEGACY_STATE_FILE,
     LEGACY_TAG,
+    UNCONVERTED_PROXY_ID,
 )
 from antidetect.legacy.unpickler import LegacyObject, LegacyUnpickler
 from antidetect.proxy import ProxyFormatError
@@ -134,6 +135,7 @@ class LegacyConverter:
                     profile=name,
                     error=str(error),
                 )
+                proxy_id = UNCONVERTED_PROXY_ID
                 notes = f'1.x proxy {server} is not converted: {error}'
 
         browser_path: Path = self.store.data_path / name

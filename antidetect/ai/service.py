@@ -5,7 +5,7 @@ import random
 import re
 import shutil
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -19,6 +19,7 @@ from patchright.async_api import (
 )
 from pydantic import ValidationError
 
+from antidetect.agents.agent_book import AgentBook
 from antidetect.ai.actions import ActionError
 from antidetect.ai.agent import Agent, RefusedError
 from antidetect.ai.catalog import ModelCatalog, ModelExam
@@ -33,7 +34,10 @@ from antidetect.ai.constants import (
     EXIT_TEXT,
     MANY_WINDOWS_TEXT,
     MOVED_EXIT_TEXT,
+    NO_PROXY_PLAN_TEXT,
     NO_PROXY_TEXT,
+    OLD_PROXY_PLAN_TEXT,
+    OLD_PROXY_TEXT,
     RUN_FILE,
     RUN_FILES_DIR,
     SECRET_ANSWERS,
@@ -50,6 +54,8 @@ from antidetect.ai.five_sim import (
     FiveSimError,
     FiveSimSilentError,
 )
+from antidetect.ai.handover import HandoverBook
+from antidetect.ai.login_values import LoginValues
 from antidetect.ai.model import ModelClient, ModelError, ProviderError
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.pause_book import PauseBook, SourcePause
@@ -82,19 +88,23 @@ from antidetect.ai.structures import (
     ValueSource,
     Verdict,
 )
+from antidetect.ai.two_factor_values import TwoFactorValues
 from antidetect.ai.value_book import ValueBook
 from antidetect.ai.value_lists import ValueListError, ValueLists
 from antidetect.ai.value_maker import PasswordMaker, ValueMaker
 from antidetect.browser import ChromeSetup
+from antidetect.constants import DELETED_PROFILE_TEXT
 from antidetect.geo import GeoLookupError
 from antidetect.humanize import attach_humanize
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError
+from antidetect.login_vault import VAULT_ERRORS, LoginVaultError
 from antidetect.manager import (
     ProfileAlreadyRunningError,
     ProfileEvent,
     ProfileManager,
     ProfileStartCancelledError,
 )
+from antidetect.own_ip import LostProxyError, OwnIpGuard
 from antidetect.sticky import ExitWatcher
 from antidetect.store import ProfileNotFoundError
 from antidetect.structures import (
@@ -104,9 +114,13 @@ from antidetect.structures import (
     GeoInfo,
     Profile,
     Settings,
+    SiteLogin,
+    TwoFactorKey,
+    TypedPart,
     generate_short_id,
     utc_now,
 )
+from antidetect.two_factor import TwoFactorError, TwoFactorMaker
 
 
 class AiUnavailableError(RuntimeError):
@@ -146,10 +160,13 @@ class AiService:
             is_paused=lambda run: self.pauses.find(run) is not None,
         )
         self.catalog: ModelCatalog = ModelCatalog()
+        self.handovers: HandoverBook = HandoverBook()
+        self.agents: AgentBook = AgentBook(manager.store)
         self.profile_maker: ProfileMaker = ProfileMaker(manager)
         self.models_by_access: dict[tuple[str, str], list[ModelInfo]] = {}
         self.lists: ValueLists = ValueLists(self.folder / AI_LISTS_DIR)
         self.sites: SiteBook = SiteBook(self.folder / SITES_FILE)
+        self.logins: LoginValues = LoginValues(manager.logins)
         self.version: int = 0
         self.max_start_delay_s: float = 4.0
         self.max_left_windows: int = 20
@@ -157,6 +174,7 @@ class AiService:
         self.proxy_pause_s: float = 10.0
         self._load()
         manager.subscribe(self._hear_profile)
+        manager.deletion_listeners.append(self.stop_deleted)
 
     def mark_changed(self):
         """
@@ -447,6 +465,49 @@ class AiService:
             asks_always=batch_count > 1,
             on_number=partial(self._keep_number, run),
         )
+
+    def _generate_two_factor(
+        self,
+        run: AiRun,
+        book: ValueBook,
+        login_by_name: dict[str, SiteLogin],
+    ) -> TwoFactorValues | None:
+        """
+        Generate the 2FA codes of a run, None when its task has none.
+        """
+        if not book.two_factor_names:
+            return None
+
+        key_by_name: dict[str, TwoFactorKey] = {
+            name: login.two_factor
+            for name, login in login_by_name.items()
+            if name in book.two_factor_names
+        }
+        for name in book.two_factor_names:
+            source: ValueSource = run.source_by_name[name]
+            if not source.has_list:
+                continue
+
+            if source.list_name not in run.line_by_list:
+                raise AiUnavailableError(
+                    f'{{{name}}}: the line of this run is back in the list {source.list_name}, '
+                    'start the task again',
+                )
+
+            key_text: str = self.lists.get_part(
+                line=run.line_by_list[source.list_name],
+                part=source.part,
+                line_format=source.line_format,
+            )
+            try:
+                key_by_name[name] = TwoFactorMaker().parse_key(key_text)
+
+            except TwoFactorError as error:
+                raise AiUnavailableError(
+                    f'{{{name}}} from the list {source.list_name}: {error}',
+                ) from error
+
+        return TwoFactorValues(book=book, key_by_name=key_by_name)
 
     def count_asking(self) -> int:
         """
@@ -812,6 +873,7 @@ class AiService:
         self,
         run: AiRun,
         known_geo: GeoInfo | None,
+        allow_own_ip: bool,
     ) -> BrowserSession:
         """
         Start the browser of a run, or return the one that a person opened a moment earlier.
@@ -822,6 +884,7 @@ class AiService:
                 headless=run.is_headless,
                 opens_pages=False,
                 known_geo=known_geo,
+                allow_own_ip=allow_own_ip,
             )
 
         except ProfileAlreadyRunningError:
@@ -846,6 +909,7 @@ class AiService:
         self,
         run: AiRun,
         known_geo: GeoInfo | None,
+        allow_own_ip: bool,
     ) -> BrowserSession:
         """
         Return the running browser of a profile, or start it, with the input of a person.
@@ -854,7 +918,11 @@ class AiService:
             run.profile_id,
         )
         if not session:
-            session = await self._start_browser(run=run, known_geo=known_geo)
+            session = await self._start_browser(
+                run=run,
+                known_geo=known_geo,
+                allow_own_ip=allow_own_ip,
+            )
         attach_humanize(
             context=session.context,
             setting=True,
@@ -869,6 +937,21 @@ class AiService:
 
         return session
 
+    def _describe_lost_proxy(
+        self,
+        text: str,
+        placeless_text: str,
+        name: str,
+        known_geo: GeoInfo | None,
+    ) -> str:
+        """
+        Generate the text about a profile without its proxy, the place is not always known.
+        """
+        if not known_geo:
+            return placeless_text.format(name=name)
+
+        return text.format(name=name, before=self._describe_exit(known_geo))
+
     async def _open_known_browser(
         self,
         run: AiRun,
@@ -879,20 +962,40 @@ class AiService:
         """
         await self.manager.end_warm_up(run.profile_id)
         profile: Profile = self.manager.store.get_profile(run.profile_id)
-        known_geo: GeoInfo | None = self.manager.find_known_geo(profile)
+        guard: OwnIpGuard = self.manager.own_ip
+        known_geo: GeoInfo | None = guard.find_known_geo(profile)
+        has_lost_proxy: bool = guard.has_lost_proxy(profile)
         is_open: bool = self.manager.get_session(run.profile_id) is not None
-        if known_geo and not profile.proxy_id and not is_open:
+        allow_own_ip: bool = False
+        if has_lost_proxy and not is_open and not guard.is_forbidden(profile):
+            if run.is_planned:
+                raise LostProxyError(
+                    self._describe_lost_proxy(
+                        text=NO_PROXY_PLAN_TEXT,
+                        placeless_text=OLD_PROXY_PLAN_TEXT,
+                        name=run.profile_name,
+                        known_geo=known_geo,
+                    ),
+                )
+
             await self._agree_exit(
                 run=run,
                 slot=slot,
-                question=NO_PROXY_TEXT.format(
+                question=self._describe_lost_proxy(
+                    text=NO_PROXY_TEXT,
+                    placeless_text=OLD_PROXY_TEXT,
                     name=run.profile_name,
-                    before=self._describe_exit(known_geo),
+                    known_geo=known_geo,
                 ),
             )
+            allow_own_ip = True
         while True:
             try:
-                return await self._open_browser(run=run, known_geo=known_geo)
+                return await self._open_browser(
+                    run=run,
+                    known_geo=known_geo,
+                    allow_own_ip=allow_own_ip,
+                )
 
             except ExitMovedError as error:
                 await self._agree_exit(
@@ -959,7 +1062,7 @@ class AiService:
         sources_by_list: dict[str, dict[str, ValueSource]] = {}
         for name in ValueBook.list_names(prompt):
             source: ValueSource = source_by_name.get(name, ValueSource())
-            if source.kind is ValueKind.LIST:
+            if source.has_list:
                 sources_by_list.setdefault(source.list_name, {})[name] = source
 
         return sources_by_list
@@ -1002,6 +1105,9 @@ class AiService:
                     line_format=line_format,
                 )
             for name, source in sources.items():
+                if source.kind is ValueKind.TWO_FACTOR:
+                    continue
+
                 text_by_name[name] = self.lists.get_part(
                     line=run.line_by_list[list_name],
                     part=source.part,
@@ -1021,18 +1127,52 @@ class AiService:
             if name in run.text_by_name
         ]
 
+    def _pick_logins(self, run: AiRun):
+        """
+        Give a run the accounts of its profile, or free ones that no run of its start has.
+        """
+        sources: dict[str, ValueSource] = self.logins.list_sources(
+            prompt=run.entries[0].text,
+            source_by_name=run.source_by_name,
+        )
+        if not sources:
+            return
+
+        taken_ids: set[str] = {
+            login_id
+            for other in self.list_batch(run)
+            if other is not run
+            for login_id in other.login_id_by_name.values()
+        }
+        login_by_name: dict[str, SiteLogin] = self.logins.pick(
+            sources=sources,
+            profile=self.manager.store.get_profile(run.profile_id),
+            taken_ids=taken_ids,
+        )
+        for name, login in login_by_name.items():
+            run.login_id_by_name[name] = login.login_id
+            part: TypedPart = self.logins.determine_part(sources[name])
+            if part is TypedPart.LOGIN:
+                run.text_by_name[name] = login.login
+            elif name not in run.secret_names:
+                run.secret_names.append(name)
+
     async def _prepare_values(self, run: AiRun, model: ModelClient):
         """
         Add the values from the lists, the generator and the model to the typed ones.
         """
         wish_by_name: dict[str, str] = {}
-        run.secret_names = self._list_kind_names(run=run, kind=ValueKind.PASSWORD)
+        run.secret_names = [
+            *self._list_kind_names(run=run, kind=ValueKind.PASSWORD),
+            *self._list_kind_names(run=run, kind=ValueKind.TWO_FACTOR),
+        ]
         for name in ValueBook.list_names(run.entries[0].text):
             source: ValueSource = run.source_by_name.get(name, ValueSource())
             if source.kind is ValueKind.PASSWORD:
                 run.text_by_name[name] = PasswordMaker.make(source)
             elif source.kind is ValueKind.MADE:
                 wish_by_name[name] = source.wish or name
+        self._pick_logins(run)
         run.text_by_name |= self._take_lines(run)
         self._save_run(run)
         if not wish_by_name:
@@ -1178,6 +1318,7 @@ class AiService:
         else:
             run.verdict = Verdict.FAILED
             run.verdict_reason = run.entries[-1].text
+            run.is_reason_by_ai = run.entries[-1].kind is EntryKind.RESULT
         self._save_run(run)
         self._keep_path(run=run, agent=agent, is_new=is_new)
         agent.notes = self.task_by_id[run.task_id].notes
@@ -1320,6 +1461,44 @@ class AiService:
 
             return result_names
 
+    def _list_passkey_sites(
+        self,
+        session: BrowserSession,
+        logins: Iterable[SiteLogin],
+    ) -> list[str]:
+        """
+        Return the sites where a run signs in with the passkey of its account.
+        """
+        sites: list[str] = sorted({
+            login.site
+            for login in logins
+            if login.passkeys
+        })
+        if sites and self.manager.passkeys.is_attached(session):
+            return sites
+
+        return []
+
+    def _mark_logins(self, run: AiRun, used_names: set[str]):
+        """
+        Remember that the profile of a run has used the accounts whose secrets it has typed.
+        """
+        login_ids: set[str] = {
+            login_id
+            for name, login_id in run.login_id_by_name.items()
+            if name in used_names
+        }
+        for login_id in login_ids:
+            try:
+                self.manager.logins.mark_used(
+                    login_id=login_id,
+                    profile_id=run.profile_id,
+                )
+
+            except VAULT_ERRORS as error:
+                logger.warning('Use of a login not saved', error=str(error))
+                continue
+
     async def _work(self, run: AiRun, slot: RunSlot, is_continued: bool):
         """
         Run a task in the browser of its profile and keep what it has learned.
@@ -1342,13 +1521,32 @@ class AiService:
             self._describe_browser(run=run, session=session)
             if session.proxy_check and not session.proxy_check.is_ok:
                 await self._check_proxy(run=run, session=session)
+            login_by_name: dict[str, SiteLogin] = {
+                name: self.manager.logins.get_login(login_id)
+                for name, login_id in run.login_id_by_name.items()
+            }
+            password_by_name: dict[str, str] = {
+                name: login.password
+                for name, login in login_by_name.items()
+                if self.logins.is_password(run.source_by_name[name])
+            }
             book: ValueBook = ValueBook(
-                run.text_by_name,
+                run.text_by_name | password_by_name,
                 secret_names=run.secret_names,
+                vault_names=password_by_name,
                 open_names=[
                     *self._list_kind_names(run=run, kind=ValueKind.NUMBER),
                     *self._list_kind_names(run=run, kind=ValueKind.CODE),
                 ],
+                two_factor_names=self._list_kind_names(
+                    run=run,
+                    kind=ValueKind.TWO_FACTOR,
+                ),
+            )
+            two_factor: TwoFactorValues | None = self._generate_two_factor(
+                run=run,
+                book=book,
+                login_by_name=login_by_name,
             )
             reader: PageReader = await self._open_reader(
                 run=run,
@@ -1359,6 +1557,10 @@ class AiService:
                 book=book,
                 find_trusted_hosts=lambda: self.task_by_id[run.task_id].trusted_hosts,
                 on_trust=partial(self._trust_host, run.task_id),
+                site_by_name={
+                    name: login.site
+                    for name, login in login_by_name.items()
+                },
             )
             phone: PhoneLine | None = self._generate_phone_line(run=run, sms=sms, book=book)
             agent: Agent = Agent(
@@ -1377,6 +1579,11 @@ class AiService:
                 check_exit=partial(self._check_exit, run),
                 wait_proxy=partial(self._wait_proxy, run=run, session=session),
                 on_change=partial(self._save_run, run),
+                two_factor=two_factor,
+                passkey_sites=self._list_passkey_sites(
+                    session=session,
+                    logins=login_by_name.values(),
+                ),
             )
             self.agent_by_run_id[run.run_id] = agent
             files: RunFiles = RunFiles(
@@ -1387,6 +1594,9 @@ class AiService:
             )
             files.attach()
             reader.attach()
+            session.login_ids_by_run_id[run.run_id] = set(
+                run.login_id_by_name.values(),
+            )
             model.paused_s = 0.0
             started_at: float = monotonic()
             try:
@@ -1406,6 +1616,11 @@ class AiService:
                 files.detach()
                 reader.detach()
                 del self.agent_by_run_id[run.run_id]
+                session.login_ids_by_run_id.pop(run.run_id, None)
+                self._mark_logins(
+                    run=run,
+                    used_names=agent.actions.used_secrets,
+                )
                 if phone:
                     await phone.give_back()
                 await reader.mouse.leave()
@@ -1421,6 +1636,7 @@ class AiService:
             for name, text in run.text_by_name.items()
             if run.source_by_name.get(name, ValueSource()).kind is ValueKind.OWN
         }
+        run.login_id_by_name = {}
 
     def _give_back_values(self, run: AiRun):
         """
@@ -1434,6 +1650,9 @@ class AiService:
         """
         Write why a run has ended without a result.
         """
+        if self.manager.is_deleted(run.profile_id):
+            status = RunStatus.STOPPED
+            text = DELETED_PROFILE_TEXT
         # The work has ended before, only its check or its notes are missing.
         if run.status in (RunStatus.DONE, RunStatus.FAILED):
             run.verdict = run.verdict or Verdict.UNCLEAR
@@ -1470,9 +1689,6 @@ class AiService:
         """
         if CLOSED_BROWSER_TEXT in str(error):
             return f'The browser of {run.profile_name} was closed'
-
-        if isinstance(error, ProfileNotFoundError):
-            return f'The profile {run.profile_name} is deleted'
 
         return str(error).splitlines()[0]
 
@@ -1585,6 +1801,7 @@ class AiService:
         except (
             ActionError,
             AiUnavailableError,
+            LoginVaultError,
             ModelError,
             ProfileAlreadyRunningError,
             ProfileNotFoundError,
@@ -1655,12 +1872,37 @@ class AiService:
         if not self.manager.store.settings.five_sim_key:
             raise AiUnavailableError(f'{{{name}}}: add the key of your 5sim account first')
 
+    def _raise_if_no_login(self, task: AiTask, row_ids: list[str]):
+        """
+        Check that every row of a task gets the accounts that its values need.
+        """
+        sources: dict[str, ValueSource] = self.logins.list_sources(
+            prompt=task.prompt,
+            source_by_name=task.source_by_name,
+        )
+        if not sources:
+            return
+
+        taken_ids: set[str] = set()
+        for row_id in row_ids:
+            try:
+                login_by_name: dict[str, SiteLogin] = self.logins.pick(
+                    sources=sources,
+                    profile=self.manager.store.profile_by_id.get(row_id),
+                    taken_ids=taken_ids,
+                )
+
+            except VAULT_ERRORS as error:
+                raise AiUnavailableError(str(error)) from error
+
+            taken_ids |= {login.login_id for login in login_by_name.values()}
+
     def _raise_if_empty(self, task: AiTask, name: str, row_ids: list[str]):
         """
         Check that every row has a value for a name.
         """
         source: ValueSource = task.source_by_name.get(name, ValueSource())
-        if source.kind is ValueKind.LIST:
+        if source.has_list:
             if not source.list_name:
                 raise AiUnavailableError(f'Choose a list for {{{name}}}')
 
@@ -1722,6 +1964,7 @@ class AiService:
 
         for name in ValueBook.list_names(task.prompt):
             self._raise_if_empty(task=task, name=name, row_ids=row_ids)
+        self._raise_if_no_login(task=task, row_ids=row_ids)
 
     def list_browsers(self, task: AiTask, row_ids: list[str]) -> list[BrowserKind]:
         """
@@ -1780,6 +2023,19 @@ class AiService:
         if changed != saved:
             self.save_task(changed)
 
+    def list_left_rows(self, task: AiTask) -> list[str]:
+        """
+        Return the rows of a task without those of deleted profiles.
+        """
+        if task.uses_new_profiles:
+            return task.row_ids
+
+        return [
+            profile_id
+            for profile_id in task.profile_ids
+            if profile_id in self.manager.store.profile_by_id
+        ]
+
     def list_waiting_rows(self, run: AiRun) -> list[str]:
         """
         Return the rows that wait for a run and are still in its task.
@@ -1788,12 +2044,9 @@ class AiService:
         if not run.waiting_row_ids or run.task_id not in self.task_by_id:
             return []
 
-        task: AiTask = self.task_by_id[run.task_id]
-        known_ids: set[str] = set(task.row_ids)
-        if not task.uses_new_profiles:
-            known_ids &= self.manager.store.profile_by_id.keys()
+        left_ids: list[str] = self.list_left_rows(self.task_by_id[run.task_id])
 
-        return [row_id for row_id in run.waiting_row_ids if row_id in known_ids]
+        return [row_id for row_id in run.waiting_row_ids if row_id in left_ids]
 
     def _forget_waiting(self, task_id: str, row_ids: list[str]):
         """
@@ -1838,6 +2091,7 @@ class AiService:
         waiting_row_ids: Sequence[str] = (),
         batch_id: str = '',
         is_from_script: bool = False,
+        is_planned: bool = False,
     ) -> list[AiRun]:
         """
         Start all rows of a task or some of them, a few runs at once.
@@ -1867,6 +2121,7 @@ class AiService:
                 batch_id=batch_id,
                 waiting_row_ids=list(waiting_row_ids),
                 is_from_script=is_from_script,
+                is_planned=is_planned,
                 is_headless=task.is_headless,
                 after_run=task.after_run,
                 source_id=task.source_id,
@@ -1941,7 +2196,9 @@ class AiService:
         run.model = model
         run.verdict = None
         run.verdict_reason = ''
+        run.is_reason_by_ai = False
         run.is_verdict_by_person = False
+        run.is_planned = False
         run.entries.append(RunEntry(kind=EntryKind.PERSON, text=text))
         task: AiTask = self.task_by_id[run.task_id]
         if not run.is_from_script:
@@ -2013,26 +2270,59 @@ class AiService:
             else:
                 self._give_back_values(run)
 
-    async def stop(self, run: AiRun):
+    def _finish_stop(self, run: AiRun, _job: asyncio.Task[None]):
         """
-        Stop a run and wait until it has ended.
+        Write the end of a job that was stopped before its first step.
+        """
+        self.stopping_ids.discard(run.run_id)
+        if run.status in ACTIVE_STATUSES:
+            self._write_stop(run)
+            self._save_run(run)
+
+    def _cancel(self, run: AiRun) -> asyncio.Task[None] | None:
+        """
+        Break off the job of a run and return it, None when it has ended.
         """
         job: asyncio.Task[None] | None = self.job_by_run_id.get(run.run_id)
         if not job or job.done():
-            return
+            return None
 
         # Trap: a second click on Stop must not break off the closing of the browser.
         if run.run_id not in self.stopping_ids:
             self.stopping_ids.add(run.run_id)
-            job.add_done_callback(
-                lambda _: self.stopping_ids.discard(run.run_id),
-            )
+            job.add_done_callback(partial(self._finish_stop, run))
             job.cancel()
-        await asyncio.wait([job])
-        # A job cancelled before its first step never reaches its own handler.
-        if run.status in ACTIVE_STATUSES:
-            self._write_stop(run)
-            self._save_run(run)
+
+        return job
+
+    async def stop(self, run: AiRun):
+        """
+        Stop a run and wait until it has ended.
+        """
+        job: asyncio.Task[None] | None = self._cancel(run)
+        if job:
+            await asyncio.wait([job])
+
+    def stop_deleted(self):
+        """
+        Stop the runs in deleted profiles, those that the end of the app broke off are left.
+        """
+        deleted_runs: list[AiRun] = [
+            run
+            for run in self.run_by_id.values()
+            if run.profile_id not in self.manager.store.profile_by_id
+        ]
+        broken_runs: list[AiRun] = [
+            run
+            for run in deleted_runs
+            if run.is_broken_off
+        ]
+        # Trap: a run that works in another app with this folder has 'is_broken_off' here too.
+        if broken_runs and self.manager.store.is_first_app():
+            self.leave(broken_runs)
+        for run in deleted_runs:
+            if run.status in ACTIVE_STATUSES:
+                self._cancel(run)
 
     async def stop_all(self):
         """

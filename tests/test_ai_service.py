@@ -127,7 +127,7 @@ async def test_run_takes_browser_opened_meanwhile(service: AiService, monkeypatc
 
     monkeypatch.setattr('antidetect.ai.service.attach_humanize', Mock())
     monkeypatch.setattr(service.manager, 'start', start)
-    assert await service._open_browser(run, known_geo=None) is session
+    assert await service._open_browser(run, known_geo=None, allow_own_ip=False) is session
     assert session.run_id is None
 
 
@@ -136,4 +136,4 @@ async def test_run_of_profile_open_in_other_app(service: AiService, monkeypatch:
     run = AiRun(task_id='t1', profile_id='p1', profile_name='ann', model='m')
     monkeypatch.setattr(service.manager, 'start', AsyncMock(side_effect=ProfileOpenElsewhereError('Open elsewhere')))
     with pytest.raises(ProfileOpenElsewhereError):
-        await service._open_browser(run, known_geo=None)
+        await service._open_browser(run, known_geo=None, allow_own_ip=False)

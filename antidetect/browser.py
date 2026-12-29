@@ -42,12 +42,15 @@ from antidetect.constants import (
     AI_MODEL_CLASS_ARG,
     AI_MODEL_CPU_AUDIO_FEATURE,
     AXES_TABLE,
+    BROWSER_SHORT_TITLE_BY_KIND,
     BROWSERS_DIR,
     BROWSERS_PATH_ENV,
     CHROME_EPOCH_OFFSET_US,
     CHROME_LOCK_FILE,
     CHROME_PATHS_BY_PLATFORM,
     CHROMIUM_MISSING_HINT,
+    CLEAN_EXIT_FILE,
+    CLEAN_EXIT_KEY,
     CLIENT_HINTS_ENV,
     CONTAINER_HOST_PATTERN,
     CONTAINER_MARK_PATHS,
@@ -65,6 +68,7 @@ from antidetect.constants import (
     EXTENSION_WARNING_BY_PERMISSION,
     EXTENSIONS_EXCEPT_FEATURE,
     FIELD_TRIALS,
+    FILE_PAGE_PATTERNS,
     FINGERPRINT_FILE,
     FINGERPRINT_KEYS,
     FINGERPRINT_PLATFORM_BY_SYSTEM,
@@ -95,6 +99,7 @@ from antidetect.constants import (
     NETWORK_SANDBOX_FEATURE,
     NETWORK_TIME_FEATURE,
     NO_SANDBOX_ENV,
+    OLDER_BROWSER_TEXT,
     OPEN_ELSEWHERE_TEXT,
     OPEN_IN_CONTAINER_TEXT,
     OPEN_ON_COMPUTER_TEXT,
@@ -106,10 +111,12 @@ from antidetect.constants import (
     PERSON_EXTENSION_LOCATIONS,
     PLATFORM_TITLE_BY_NAME,
     PLAYREADY_FEATURE,
+    PROFILE_COLORS,
     PROXY_PORTS_REFUSED_BY_CHROME,
     REMOVED_DEFAULT_ARGS,
     RESOLVER_RULES_ARG,
     RESTORE_ON_STARTUP_LAST,
+    SAFE_PAGE_PATTERNS,
     SANDBOX_HINT,
     SANDBOX_REFUSED_PATTERN,
     SCREEN_INFO_ARG,
@@ -140,6 +147,7 @@ from antidetect.extension_files import (
     ExtensionReader,
 )
 from antidetect.geo import GeoLocator
+from antidetect.profile_color import ProfileColors
 from antidetect.store import Store
 from antidetect.structures import (
     AbsBuild,
@@ -169,6 +177,17 @@ class BrowserUnavailableError(RuntimeError):
     """
     Browser of the profile is not installed.
     """
+
+
+class OlderBrowserError(BrowserUnavailableError):
+    """
+    Installed browser is older than the one that has written the data of a profile.
+    """
+
+    def __init__(self, text: str, version: str, data_version: str):
+        super().__init__(text)
+        self.version: str = version
+        self.data_version: str = data_version
 
 
 class FingerprintConfigError(ValueError):
@@ -393,6 +412,23 @@ class ChromeProcess:
             lock_path.unlink(missing_ok=True)
             logger.info('Lock of a removed container deleted', container=host)
 
+    def has_crashed(self) -> bool:
+        """
+        Check if the last browser of the folder has ended without quitting.
+        """
+        try:
+            exit_mark: JsonValue = json.loads(
+                (self.browser_path / CLEAN_EXIT_FILE).read_text(encoding='utf-8'),
+            )
+
+        except (OSError, ValueError):
+            return False
+
+        return (
+            isinstance(exit_mark, dict)
+            and exit_mark.get(CLEAN_EXIT_KEY) is False
+        )
+
     def is_running(self) -> bool:
         """
         Check if the process lives.
@@ -592,12 +628,24 @@ class ChromeSetup:
 
         return AbsInstallation.parse_version(str(app_info['CFBundleShortVersionString']))
 
+    def _find_abs_build(self) -> AbsBuild | None:
+        """
+        Return the unpacked build of a launch, None for an abs outside the folder of the app.
+        """
+        installation: AbsInstallation = AbsInstallation(
+            own_path=self.settings.abs_path,
+        )
+        if self.settings.abs_path:
+            return installation.find_own_build()
+
+        return installation.find_newest_build()
+
     def _find_abs_version(self) -> tuple[int, ...] | None:
         """
         Find the version of the abs of a launch, None when it is not known.
         """
-        build: AbsBuild | None = AbsInstallation().find_newest_build()
-        if build and not self.settings.abs_path:
+        build: AbsBuild | None = self._find_abs_build()
+        if build:
             return AbsInstallation.parse_version(build.version)
 
         abs_path: str | None = self.find_abs_path()
@@ -616,8 +664,8 @@ class ChromeSetup:
 
             return '.'.join(map(str, version)) if version else None
 
-        build: AbsBuild | None = AbsInstallation().find_newest_build()
-        if build and not self.settings.abs_path:
+        build: AbsBuild | None = self._find_abs_build()
+        if build:
             return build.version
 
         abs_path: str | None = self.find_abs_path()
@@ -648,10 +696,16 @@ class ChromeSetup:
         """
         Check if the browser takes the proxy as it is, its login too: abs with a SOCKS5 proxy.
         """
-        if not proxy or proxy.scheme != 'socks5' or proxy.port in PROXY_PORTS_REFUSED_BY_CHROME:
+        if not proxy:
             return False
 
-        return self.has_proxied_webrtc(browser)
+        # The tunnel of a server link ends in a SOCKS5 proxy on a port that Chrome takes.
+        is_taken: bool = bool(proxy.link) or (
+            proxy.scheme == 'socks5'
+            and proxy.port not in PROXY_PORTS_REFUSED_BY_CHROME
+        )
+
+        return is_taken and self.has_proxied_webrtc(browser)
 
     def has_proxied_quic(self, browser: BrowserKind) -> bool:
         """
@@ -1010,6 +1064,37 @@ class ChromeSetup:
             return ABS_NO_BUILD_HINT
 
         return ABS_MISSING_HINT
+
+    def check_data_version(self, profile: Profile, user_data_dir: Path):
+        """
+        Raise when a newer browser has written the data of a profile.
+        """
+        try:
+            data_version: str = (user_data_dir / 'Last Version').read_text(encoding='utf-8').strip()
+
+        except (OSError, UnicodeDecodeError):
+            return
+
+        version: str | None = self.find_browser_version(profile.browser)
+        if not version or not re.match(r'\d+\.', data_version):
+            return
+
+        # Trap: Chrome asks nothing. A version of 'Default/Cookies' that it does not know makes it
+        # delete the file, passwords and history of a newer Chrome do not open.
+        major_version: int = int(version.partition('.')[0])
+        if int(data_version.partition('.')[0]) <= major_version:
+            return
+
+        raise OlderBrowserError(
+            OLDER_BROWSER_TEXT.format(
+                profile=profile.name,
+                data_version=data_version,
+                browser=BROWSER_SHORT_TITLE_BY_KIND[profile.browser],
+                version=version,
+            ),
+            version=version,
+            data_version=data_version,
+        )
 
     @staticmethod
     def is_browser_missing(error: Exception) -> bool:
@@ -1529,6 +1614,8 @@ class ChromeSetup:
         real_focus: bool | None = None,
         is_virtual: bool = False,
         muted: bool = False,
+        local_proxy: Proxy | None = None,
+        hides_files: bool = False,
     ) -> LaunchPlan:
         """
         Generate the plan of one launch from the profile and the location of its exit IP.
@@ -1538,6 +1625,7 @@ class ChromeSetup:
         real_focus: no focus emulation, see antidetect/focus.py. None: without CDP where no other
         window can cover the one of the profile.
         is_virtual: the window has an Xvfb display of its own.
+        local_proxy: the end of the tunnel of a server link.
         """
         # The start saves this table: with another one the second start would change the languages.
         profile = profile.model_copy(
@@ -1636,6 +1724,8 @@ class ChromeSetup:
             abs_build=abs_build,
             host_display=host_display,
             muted=muted,
+            local_proxy=local_proxy,
+            hides_files=hides_files,
         )
 
     @staticmethod
@@ -2154,14 +2244,15 @@ class ChromeSetup:
             env['LANGUAGE'] = plan.display_language
         if plan.client_hints:
             env[CLIENT_HINTS_ENV] = json.dumps(plan.client_hints.metadata)
-        if plan.profile.browser is not BrowserKind.ABS or not plan.proxy:
+        proxy: Proxy | None = plan.reached_proxy
+        if plan.profile.browser is not BrowserKind.ABS or not proxy:
             return env
 
-        is_relayed: bool = plan.browser_proxy != plan.proxy.server
-        if plan.proxy.has_auth and not is_relayed:
-            env[ABS_SOCKS5_PROXY_ENV] = plan.proxy.url
+        is_relayed: bool = plan.browser_proxy != proxy.server
+        if proxy.has_auth and not is_relayed:
+            env[ABS_SOCKS5_PROXY_ENV] = proxy.url
         if plan.proxied_quic:
-            env[ABS_QUIC_PROXY_ENV] = plan.proxy.server
+            env[ABS_QUIC_PROXY_ENV] = proxy.server
         if plan.exit_ip:
             env[ABS_WEBRTC_IP_ENV] = plan.exit_ip
 
@@ -2266,6 +2357,50 @@ class ChromeSetup:
         state.setdefault('profile', {}).update(OTHER_PROFILES_OFF)
         Store.write_atomic(path=state_path, text=json.dumps(state))
 
+    @staticmethod
+    def _write_look(preferences: dict, profile: Profile):
+        """
+        Write the name and the color of a profile into the frame of the browser, a theme that a
+        person chose there stays.
+        """
+        profile_preferences: dict = preferences.setdefault('profile', {})
+        profile_preferences['name'] = profile.name
+        profile_preferences['using_default_name'] = False
+        browser_preferences: dict = preferences.setdefault('browser', {})
+        theme_preferences: dict = browser_preferences.setdefault('theme', {})
+        own_colors: set[int] = {
+            ProfileColors.parse_chrome_color(color)
+            for color in PROFILE_COLORS.values()
+        }
+        chosen_color: int | None = theme_preferences.get('user_color2')
+        store_theme: dict = preferences.get('extensions', {}).get('theme', {})
+        # A theme of the Web Store has its id here: 'aghfnjkcakhmadgdomlmlhhaocbkloab'.
+        if store_theme.get('id') or chosen_color not in {None, *own_colors}:
+            return
+
+        theme_preferences.pop('user_color2', None)
+        color: str = ProfileColors().determine_hex(profile)
+        if color:
+            theme_preferences['user_color2'] = ProfileColors.parse_chrome_color(color)
+
+    @staticmethod
+    def _write_page_limits(preferences: dict, hides_files: bool):
+        """
+        Close the files of this computer and the pages of the browser, or open them again.
+        """
+        # Chrome takes this list of company policies from the settings of a profile too, and answers
+        # 'net::ERR_BLOCKED_BY_ADMINISTRATOR' to a tab, a frame, a redirect and its developer tools.
+        if hides_files:
+            preferences['policy'] = {
+                **preferences.get('policy', {}),
+                'url_blocklist': list(FILE_PAGE_PATTERNS),
+                'url_allowlist': list(SAFE_PAGE_PATTERNS),
+            }
+            return
+
+        for name in ('url_blocklist', 'url_allowlist'):
+            preferences.get('policy', {}).pop(name, None)
+
     def write_preferences(self, plan: LaunchPlan):
         """
         Write languages and the WebRTC policy into Default/Preferences the way Chrome keeps them.
@@ -2328,15 +2463,20 @@ class ChromeSetup:
                 plan=plan,
                 saved=placement,
             )
+        self._write_page_limits(
+            preferences=preferences,
+            hides_files=plan.hides_files,
+        )
         # Without a clean exit Chrome greets the next start with "Restore pages?".
         profile_preferences: dict = preferences.setdefault('profile', {})
         profile_preferences['exit_type'] = 'Normal'
         profile_preferences['exited_cleanly'] = True
+        self._write_look(preferences=preferences, profile=plan.profile)
         Store.write_atomic(path=preferences_path, text=json.dumps(preferences))
         self._write_local_state(plan.user_data_dir)
 
     @staticmethod
-    def is_startup_setting_needed(plan: LaunchPlan) -> bool:
+    def is_startup_setting_needed(user_data_dir: Path) -> bool:
         """
         Check if Chrome still has to be told to keep session cookies when its last window closes.
         """
@@ -2347,7 +2487,7 @@ class ChromeSetup:
         for file_name in ('Preferences', 'Secure Preferences'):
             try:
                 preferences: dict = json.loads(
-                    (plan.user_data_dir / 'Default' / file_name).read_text(encoding='utf-8'),
+                    (user_data_dir / 'Default' / file_name).read_text(encoding='utf-8'),
                 )
 
             except (OSError, ValueError):

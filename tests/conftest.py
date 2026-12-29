@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import platform
 import socket
 import struct
@@ -17,16 +18,22 @@ import aiohttp
 import pytest
 import uvicorn
 from fastapi import FastAPI
+from loguru import logger
 from nicegui.testing import User
 
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
-from antidetect.constants import CHROME_PATHS_BY_PLATFORM, FIELDS_OF_2_10_BY_FILE
+from antidetect.constants import (
+    CHROME_PATHS_BY_PLATFORM,
+    FIELDS_OF_2_10_BY_FILE,
+    LOGINS_PASSWORD_ENV,
+)
 from antidetect.device import HostDevice
 from antidetect.gui.changelog import Changelog
 from antidetect.relay import SocksRelay
 from antidetect.store import Store
-from antidetect.structures import AbsBuild, DisplayCard, HostDisplay, Profile
+from antidetect.structures import AbsBuild, DisplayCard, HostDisplay, KeyPlace, Profile
+from antidetect.vault_keys import ComputerKeys, KeyFile
 from tests.provider_proxy import ProviderProxy
 
 # NiceGUI на старте заводит пул процессов, и multiprocessing под подменённой darwin ищет _posixsubprocess, которого на Windows нет.
@@ -170,8 +177,57 @@ def silent_changelog(monkeypatch: pytest.MonkeyPatch):
 @pytest.fixture(autouse=True)
 def no_installed_abs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Прячет сборки abs этого компьютера: от их версии зависят ключи и свитчи."""
+    for name in ('ANTIDETECT_ABS_HOME', 'ANTIDETECT_ABS_DOWNLOADS'):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr('antidetect.abs_install.ABS_INSTALL_PATH', tmp_path / 'no-abs')
     monkeypatch.setattr('antidetect.browser.ABS_PATHS_BY_PLATFORM', {})
+
+
+class FakeKeychain:
+    """Хранилище ключей системы в памяти: настоящее тесты не читают и ничего туда не пишут."""
+    place = KeyPlace.KEYCHAIN
+
+    def __init__(self):
+        self.key_by_id: dict[str, bytes] = {}
+        self.is_broken = False
+        self.load_count = 0
+
+    def save(self, vault_id: str, key: bytes) -> str:
+        """Хранит ключ."""
+        if self.is_broken:
+            raise OSError('The keychain is locked')
+
+        self.key_by_id[vault_id] = key
+
+        return ''
+
+    def load(self, vault_id: str, sealed_key: str) -> bytes:
+        """Отдаёт ключ, которого может и не быть."""
+        self.load_count += 1
+        if self.is_broken or vault_id not in self.key_by_id:
+            raise OSError('The item could not be found')
+
+        return self.key_by_id[vault_id]
+
+
+@pytest.fixture(autouse=True)
+def keychain(monkeypatch: pytest.MonkeyPatch) -> FakeKeychain:
+    """Подменяет Keychain, DPAPI и Secret Service: настоящие хранилища тестам закрыты."""
+    fake = FakeKeychain()
+    monkeypatch.setattr(ComputerKeys, '_list_holders', lambda keys: [fake, KeyFile(keys.folder)])
+    monkeypatch.delenv(LOGINS_PASSWORD_ENV, raising=False)
+
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def no_installed_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Mihomo этого компьютера тестам не виден: ссылки серверов ждут загрузки."""
+    home = str(tmp_path / 'engine-home')
+    monkeypatch.setattr('antidetect.tunnel_engine.HOME_DATA_DIR', home)
+    # В образе ANTIDETECT_HOME=/data: движок одного теста остался бы там для всех следующих.
+    if os.environ.get('ANTIDETECT_HOME'):
+        monkeypatch.setenv('ANTIDETECT_HOME', home)
 
 
 @pytest.fixture(autouse=True)
@@ -220,6 +276,17 @@ def store(tmp_path) -> Store:
     data_store.load()
 
     return data_store
+
+
+@pytest.fixture
+def logs() -> Iterator[list[str]]:
+    """Строки журнала."""
+    lines: list[str] = []
+    logger.enable('antidetect')
+    sink_id = logger.add(lines.append, format='{message} {extra}')
+    yield lines
+    logger.remove(sink_id)
+    logger.disable('antidetect')
 
 
 @pytest.fixture
@@ -359,9 +426,9 @@ async def wait_until(condition: Callable[[], object], message: str):
 
 
 @asynccontextmanager
-async def serve(app: FastAPI) -> AsyncIterator[int]:
+async def serve(app: FastAPI, ws: str = 'wsproto') -> AsyncIterator[int]:
     """Отдаёт приложение на свободном порту тем же сервером, что и NiceGUI."""
-    config = uvicorn.Config(app, host='127.0.0.1', port=0, log_level='critical', lifespan='off', ws='wsproto')
+    config = uvicorn.Config(app, host='127.0.0.1', port=0, log_level='critical', lifespan='off', ws=ws)
     server = uvicorn.Server(config)
     serving = asyncio.create_task(server.serve())
     while not server.started:

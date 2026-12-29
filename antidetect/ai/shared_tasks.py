@@ -1,7 +1,7 @@
 import binascii
 import zlib
 from base64 import b64decode, b64encode
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from pydantic import ValidationError
 
@@ -70,6 +70,7 @@ class TaskSharing:
             name: source.model_copy(update={
                 'list_name': source.list_name if source.kind is ValueKind.LIST else '',
                 'wish': source.wish if source.kind is ValueKind.MADE else '',
+                'login_ids': [],
             })
             for name, source in task.source_by_name.items()
             if name in names
@@ -130,7 +131,11 @@ class TaskSharing:
             if source.kind is ValueKind.LIST and source.list_name:
                 list_names.append(source.list_name)
 
-        return list(dict.fromkeys(list_names))
+        return [
+            list_name
+            for list_name in dict.fromkeys(list_names)
+            if list_name not in task.two_factor_lists
+        ]
 
     @staticmethod
     def _get_new_rows(task: AiTask) -> dict[str, dict[str, str]]:
@@ -240,44 +245,55 @@ class TaskSharing:
 
         return ' '.join(part for part in parts if part)
 
-    def _describe_lines(self, lines: list[str]) -> str:
+    def _describe_lines(
+        self,
+        lines: list[str],
+        translate: Callable[[str], str],
+    ) -> str:
         """
         Generate the first lines of a list.
         """
         shown: list[str] = lines[:self.shown_line_count]
         if len(lines) > self.shown_line_count:
-            shown.append(f'… and {len(lines) - self.shown_line_count} more')
+            shown.append(translate(f'… and {len(lines) - self.shown_line_count} more'))
 
         return '\n'.join(shown)
 
     @staticmethod
-    def _describe_sources(task: AiTask) -> str:
+    def _describe_sources(task: AiTask, translate: Callable[[str], str]) -> str:
         """
         Generate the lines of the values that a run does not get from a person.
         """
         number: NumberChoice = task.number
         lines: list[str] = []
         for name, source in task.source_by_name.items():
+            part_title: str = source.login_part.value
             text_by_kind: dict[ValueKind, str] = {
                 ValueKind.LIST: f'a line of the list {source.list_name}',
                 ValueKind.MADE: f'made up by the AI, {source.wish}',
                 ValueKind.NUMBER: f'{number.service_title}, {number.country_title}, at 5sim',
+                ValueKind.TWO_FACTOR: 'a 2FA code',
+                ValueKind.LOGIN: f'the {part_title} of an account',
             }
             if source.kind in text_by_kind:
-                lines.append(f'{name}: {text_by_kind[source.kind].strip(", ")}')
+                lines.append(f'{name}: {translate(text_by_kind[source.kind].strip(", "))}')
 
         return '\n'.join(lines)
 
-    def describe(self, shared: SharedTask) -> str:
+    def describe(
+        self,
+        shared: SharedTask,
+        translate: Callable[[str], str] = str,
+    ) -> str:
         """
-        Generate all texts of a shared task for the eyes of a person.
+        Generate all texts of a shared task for the eyes of a person, titles in their language.
         """
         task: AiTask = shared.task
         text_by_title: dict[str, str] = {
             'NAME': task.name,
             'TASK': task.prompt,
             'NEW PROFILES': task.new_profiles.name if task.uses_new_profiles else '',
-            'VALUES': self._describe_sources(task),
+            'VALUES': self._describe_sources(task=task, translate=translate),
             'WHAT IT WRITES DOWN': ', '.join(task.result_names.names),
             'WHAT PHOTOS HAVE TO SHOW': ', '.join(task.result_names.looks or []),
             'COLUMNS OF THE EXPORT': ', '.join(task.result_choice.columns),
@@ -300,10 +316,13 @@ class TaskSharing:
                 for name, text in text_by_name.items()
             )
         for list_name, lines in shared.lines_by_list.items():
-            text_by_title[f'LIST {list_name}'] = self._describe_lines(lines)
+            text_by_title[f'LIST {list_name}'] = self._describe_lines(
+                lines=lines,
+                translate=translate,
+            )
 
         return '\n\n'.join(
-            f'{title}\n{text}'
+            f'{translate(title)}\n{text}'
             for title, text in text_by_title.items()
             if text.strip()
         )
@@ -316,6 +335,12 @@ class TaskSharing:
         source: ValueSource = task.source_by_name.get(name, ValueSource())
         if source.kind is ValueKind.NUMBER:
             return f'a number of 5sim for {{{name}}}'
+
+        if source.kind is ValueKind.TWO_FACTOR:
+            return f'the 2FA key for {{{name}}}'
+
+        if source.kind is ValueKind.LOGIN:
+            return f'the account for {{{name}}}'
 
         has_list: bool = source.list_name in shared.lines_by_list
         if source.kind is ValueKind.LIST and not has_list:

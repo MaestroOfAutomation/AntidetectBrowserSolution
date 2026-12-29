@@ -3,6 +3,104 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [6.0.0] - 2026-12-29
+
+The window speaks 13 languages. Claude Code and other AI agents can work in your profiles. Profiles move here from
+Dolphin, AdsPower, Octo and five more browsers, deleted ones wait in a trash, and your logins, 2FA codes and passkeys
+work in every profile. Developers get ABS in their own code with five lines.
+
+### Added
+
+- **The app speaks your language**: English, Russian, Ukrainian, Chinese (simplified and traditional), Spanish,
+  Portuguese (Brazil), French, German, Vietnamese, Turkish, Japanese and Korean. It takes the language of your computer,
+  **Settings** has the others. The local API, the command line and the log stay in English, so scripts go on working.
+- **Claude Code, Codex, Cursor, OpenCode and other AI agents work in your profiles.** Press **AI agents**, then
+  **Connect**. The agent makes profiles, starts them, reads pages, clicks and types, and you see its name on the
+  profile. For a captcha or a code it hands the page to you and goes on after **Done, go on**. Sites get files only out
+  of folders that you have opened to the agent. **Disconnect** works at once. The app is an MCP server with 13 tools:
+  `antidetect mcp` for programs of this computer, `/mcp` for the others. `antidetect doctor` says what to repair, and
+  `antidetect disconnect` takes the app out of them.
+- **Import profiles from other antidetect browsers (Beta)**: Dolphin{anty}, AdsPower, Octo Browser, GoLogin, Multilogin,
+  MoreLogin, Vision and Undetectable. Names, folders, tags, notes, proxies, cookies and start pages come, the
+  fingerprint does not. A profile whose proxy cannot come is not ticked and says why. The same window, **Import
+  profiles…**, takes Excel, CSV, the text file of AdsPower, files with cookies and whole folders. You see the profiles
+  first and tick those that you want, and a second import adds only the new ones.
+- **Deleted profiles come back for 30 days** out of the trash, with their cookies, logins and settings.
+- **One place for logins, 2FA codes and passkeys: Logins.** Save a login once and press **Sign in**: any profile types
+  the login, the password and the 2FA code itself and says whether the site still asks for the password. A passkey made
+  in one profile signs you in from all of them. A switch on the page Logins turns that on: sites can notice it, so it is
+  off at first. The next ABS, 160, will have it on, as sites do not see it there. The app warns you when a sign-in tells
+  the site that two profiles are yours. Everything is encrypted on your computer, a recovery password brings it back on
+  another one, and a deleted login waits in the trash for 30 days. Lists from shops, such as `login:password:2FA`, come
+  in as they are, 2FA keys also from a picture of a QR code or all at once from Google Authenticator.
+- **AI tasks type 2FA codes** too. The AI sees neither the code nor the key.
+- **Profiles with their logins move to your other computer**, also from a Mac to Windows and back: **Export with
+  logins…** writes one file under a password. Passwords saved in the browser itself stay behind.
+- **A wall of running profiles.** It shows the live page of every profile, who works in it, and brings its window to the
+  front with one click. **Arrange windows** puts the open windows in a grid or in a row.
+- **Ctrl+K (⌘K on a Mac)** finds a profile, a proxy, a task or an action.
+- **Every profile has its own color** in the list, on the wall and in the frame of its browser. Sites do not see it.
+- **One-time profile**: one click opens a clean browser, and everything in it vanishes when you close it. **Keep**
+  leaves it. When the browser crashes, the profile waits 10 minutes for you.
+- **Templates**: save the settings of a profile and make new ones from it: one, many at once, from a table or from a
+  list of proxies. Each one gets a device of its own.
+- **Shared bookmarks**: one list of sites with folders for all profiles or for chosen tags. The bookmarks of a profile
+  stay.
+- **One library of extensions**: each extension is there once, and you choose its profiles. Add one right from the
+  Chrome Web Store. Extensions update by themselves, new rights wait for your answer, and the old version comes back
+  when a browser does not open the new one.
+- **Links of your own VPN server work as a proxy**: paste a `vless://`, `vmess://`, `trojan://`, `ss://` or
+  `hysteria2://` link, a WireGuard file or the address of a subscription with all its servers. When the tunnel falls,
+  sites do not open, and nothing goes out with your own IP. The first link needs Mihomo, a free program that the app
+  downloads for you.
+- **Never open a profile with my own IP**, a new switch in Settings. It holds for the window, scripts, AI tasks and the
+  warm-up.
+- **A warm-up starts by itself** on the days and at the time that you choose. The window shows the traffic of a week.
+- **Messages about AI tasks**: Slack, Discord, n8n or your own server learns when a task has ended, has not started or
+  waits for you. Only the names of the profile and the task and the state leave your computer.
+- **ABS in your own code.** `pip install antidetect` and five lines open a page as a Windows PC, the library downloads
+  ABS by itself. `antidetect serve` gives browsers to Playwright and Puppeteer in any language, every connection has its
+  own device, proxy and cookies. The Docker image `:server` has ABS alone. More in [docs/code.md](docs/code.md), with a
+  table for those who come from Camoufox.
+- The local API reads the page of a running profile and does steps on it: `/api/profiles/{name}/page`, `/page/steps`,
+  `/page/text` and `/page/picture`.
+- Save the list of your profiles as a CSV table, without the passwords of the proxies.
+- Paste a proxy as the curl command or the "Host, Port, Username, Password" lines that a provider shows.
+
+### Changed
+
+- **For scripts: a profile that had a proxy and has none now does not start silently any more.** The API answers 409
+  `lost_proxy`, the command and the library give an error. `allow_own_ip=true`, `--allow-own-ip` or `allow_own_ip=True`
+  opens it with your own IP. Profiles that never had a proxy open as before.
+- **For scripts:** `DELETE /api/profiles/{id}` keeps the profile in the trash for 30 days, `?forever=true` deletes it at
+  once. A start can answer 409 `older_browser`, `?allow_older_browser=true` starts anyway. A request body over 50 MB is
+  refused.
+- The app asks before an older browser opens a profile of a newer one: Chrome can delete its cookies and logins for
+  good.
+- Before you delete five profiles or more the app asks.
+- **New fingerprint…** also draws the screen, the battery, the cameras and the taskbar anew when they were set by hand.
+  The question names them, and **Bring it back** returns them.
+- On a Mac a new profile shows only a Mac that Apple sold and that runs your macOS. An M4 with macOS 14 was possible
+  before. Older profiles keep their Mac.
+- The first screen shows more than one way to begin, and a narrow window shows the names of the profiles.
+
+### Fixed
+
+- **An AI task could give a password to another site without a question**: when a frame of that site had one more frame
+  inside without an address of its own, or opened a window that asks for a text. Now the app asks you before it types
+  there.
+- **An extension kept running its old background code after Replace.** Extensions that you replaced in earlier versions
+  run their new code from the next start.
+- An extension showed its "Thank you for installing" page at every start.
+- One deleted profile stopped the schedule of an AI task for all its profiles. The others go on now, and a deleted
+  profile ends its own unfinished tasks.
+- A script that a throwaway profile on `/cdp` had refused could erase it.
+- A profile of version 1.x with a proxy of an unsupported type, such as socks4, opened with your own IP after the
+  upgrade.
+- When the deletion of a profile was cut short, its logins stayed on the disk. The app removes them now.
+- A `.crx` file whose signature does not match its files is refused.
+- The window of the app does not open inside a page of another site.
+
 ## [5.4.0] - 2026-12-26
 
 Profiles warm themselves up now: they google things, read sites and watch YouTube while you do something else. They can

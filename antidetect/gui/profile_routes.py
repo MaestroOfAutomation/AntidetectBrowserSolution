@@ -37,9 +37,11 @@ from antidetect.gui.api_structures import (
     UpdateProfileRequest,
 )
 from antidetect.gui.fingerprint import FingerprintSummarizer
+from antidetect.gui.language import LANGUAGE
 from antidetect.gui.structures import FingerprintSummary
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager, RuntimeState
+from antidetect.profile_color import ProfileColors
 from antidetect.profile_writer import ProfileWriter
 from antidetect.store import Store
 from antidetect.structures import (
@@ -87,8 +89,7 @@ class ProfileRoutes:
 
         return f'{scheme}://{request.url.netloc}/cdp/{profile.profile_id}'
 
-    @staticmethod
-    def _generate_settings(profile: Profile) -> ProfileSettings:
+    def _generate_settings(self, profile: Profile) -> ProfileSettings:
         """
         Generate the saved settings of a profile under the names that PATCH takes.
         """
@@ -99,10 +100,16 @@ class ProfileRoutes:
                 height=profile.window_height,
             )
 
-        return ProfileSettings.model_construct(
-            **profile.model_dump(include=set(ProfileSettings.model_fields)),
-            window=window,
+        fields: dict[str, object] = profile.model_dump(
+            include=set(ProfileSettings.model_fields),
         )
+        if profile.extensions_left_out is not None:
+            fields['extension_names'] = [
+                folder.name
+                for folder in self.store.list_loaded_folders(profile)
+            ]
+
+        return ProfileSettings.model_construct(**fields, window=window)
 
     def _find_proxy_address(self, profile: Profile) -> str | None:
         """
@@ -142,6 +149,7 @@ class ProfileRoutes:
             name=profile.name,
             browser=profile.browser,
             tags=profile.tags,
+            color=ProfileColors().determine_name(profile),
             os=profile.fingerprint_platform,
             device=profile.device,
             seed=profile.seed,
@@ -267,6 +275,24 @@ class ProfileRoutes:
             HeadlessMode,
             Query(description='true: no window. virtual: a window on Xvfb, Linux only.'),
         ] = False,
+        allow_own_ip: Annotated[
+            bool,
+            Query(
+                description=(
+                    'Start also when the profile has lost its proxy: sites see the IP of the '
+                    'computer then.'
+                ),
+            ),
+        ] = False,
+        allow_older_browser: Annotated[
+            bool,
+            Query(
+                description=(
+                    'Start also when a newer browser has written the data of the profile. An older '
+                    'one can delete its cookies and logins.'
+                ),
+            ),
+        ] = False,
     ) -> ProfileSummary:
         """
         Start a profile with CDP on, or return it running already.
@@ -276,6 +302,8 @@ class ProfileRoutes:
             profile_id=profile.profile_id,
             headless=headless,
             restore_tabs=True,
+            allow_own_ip=allow_own_ip,
+            allow_older_browser=allow_older_browser,
         )
 
         return self.generate_summary(
@@ -434,7 +462,8 @@ class ProfileRoutes:
                 for key, value in setup.generate_fingerprint(plan).items()
                 if key not in FONT_TABLE_KEYS
             }
-        summary: FingerprintSummary = self.summarizer.summarize(profile)
+        with LANGUAGE.speak_english():
+            summary: FingerprintSummary = self.summarizer.summarize(profile)
 
         return ProfileIdentity(
             fingerprint=fingerprint,
@@ -462,12 +491,19 @@ class ProfileRoutes:
     async def delete_profile(
         self,
         reference: ProfileReference,
+        forever: Annotated[
+            bool,
+            Query(description='Delete it at once with its data, past the trash.'),
+        ] = False,
     ) -> DeletedProfile:
         """
-        Close the browser of a profile and delete the profile with its cookies and settings.
+        Close the browser of a profile and move the profile into the trash.
         """
         profile: Profile = self.store.get_profile(reference)
-        await self.manager.delete_profile(profile.profile_id)
+        await self.manager.delete_profile(
+            profile_id=profile.profile_id,
+            is_forever=forever,
+        )
 
         return DeletedProfile(deleted=profile.profile_id)
 
@@ -680,8 +716,9 @@ class ProfileRoutes:
             methods=['DELETE'],
             summary='Delete a profile',
             description=(
-                'Close the browser of a profile and delete the profile with its cookies, logins '
-                'and settings. This cannot be undone.'
+                'Close the browser of a profile and move the profile into the trash. POST '
+                '/api/trash/{reference}/restore takes it back with its cookies, logins and '
+                'settings, 30 days later it is gone for good.'
             ),
             response_description='Id of the deleted profile.',
             operation_id='deleteProfile',

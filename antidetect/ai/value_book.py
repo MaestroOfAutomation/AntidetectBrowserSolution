@@ -1,12 +1,12 @@
 import re
 from collections.abc import Iterable
-from urllib.parse import quote, quote_plus
 
 from antidetect.ai.constants import (
     CARD_NAME_PATTERN,
     SECRET_FIELD_PATTERN,
     SECRET_VALUE_PATTERN,
 )
+from antidetect.secret_text import list_coded_forms
 
 PLACEHOLDER_PATTERN: re.Pattern = re.compile(r'\{([^{}\s][^{}]*)\}')
 
@@ -21,10 +21,15 @@ class ValueBook:
         text_by_name: dict[str, str],
         secret_names: Iterable[str] = (),
         open_names: Iterable[str] = (),
+        two_factor_names: Iterable[str] = (),
+        vault_names: Iterable[str] = (),
     ):
         self.text_by_name: dict[str, str] = dict(text_by_name)
         self.secret_names: frozenset[str] = frozenset(secret_names)
         self.open_names: frozenset[str] = frozenset(open_names)
+        self.two_factor_names: frozenset[str] = frozenset(two_factor_names)
+        self.vault_names: frozenset[str] = frozenset(vault_names)
+        self.kept_secrets: dict[str, str] = {}
 
     @staticmethod
     def list_names(prompt: str) -> list[str]:
@@ -64,6 +69,22 @@ class ValueBook:
             return False
 
         return name in self.secret_names or self.is_secret_name(name)
+
+    def is_password(self, name: str) -> bool:
+        """
+        Check if a value can be the password of an account, a part of a card and a 2FA code cannot.
+        """
+        return (
+            self.is_secret(name)
+            and not self.is_card_name(name)
+            and name not in self.two_factor_names
+        )
+
+    def keep_secret(self, name: str, text: str):
+        """
+        Hide a text under the name of a value to the end of the run, such as a used 2FA code.
+        """
+        self.kept_secrets[text] = name
 
     def fill(self, text: str) -> str:
         """
@@ -108,9 +129,15 @@ class ValueBook:
         if not text:
             return text
 
-        for name, value in self.text_by_name.items():
+        secrets: list[tuple[str, str]] = [
+            (name, value)
+            for name, value in self.text_by_name.items()
+            if self.is_secret(name)
+        ]
+        secrets += [(name, value) for value, name in self.kept_secrets.items()]
+        for name, value in secrets:
             letters: str = value.replace(' ', '')
-            if not self.is_secret(name) or len(letters) < 3:
+            if len(letters) < 3:
                 continue
 
             pattern: str = r'[\s-]?'.join(re.escape(letter) for letter in letters)
@@ -122,14 +149,7 @@ class ValueBook:
                 pattern = rf'(?<!\w){pattern}(?!\w)'
             shown_name: str = f'{{{name}}}'.replace('\\', r'\\')
             text = re.sub(pattern, shown_name, text)
-            # A form with method="get" puts 'K7&q!' into the address as 'K7%26q%21', the
-            # encodeURIComponent() of a script as 'K7%26q!'.
-            coded_values: set[str] = {
-                quote(value, ''),
-                quote_plus(value),
-                quote(value, "!'()*"),
-            }
-            for coded_value in coded_values - {value}:
+            for coded_value in list_coded_forms(value) - {value}:
                 text = text.replace(coded_value, f'{{{name}}}')
 
         return text

@@ -145,14 +145,14 @@ async def test_page_is_read_after_answer():
     page = SlowPage()
     reader = PageReader(context=None, page=page, book=ValueBook({}))
     reader.settle_interval_s = 0.02
-    reader.settle_timeout_s = 0.1
+    reader.settle_timeout_s = 0.4
     reader.watch.draw_pause_s = 0.15
     reader.watch.is_own = lambda page: True
     reader.watch.start_press('shop.example')
     request = send(reader.watch, url='https://shop.example/order')
 
     async def answer():
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(0.6)
         reader.watch._receive(SimpleNamespace(request=request))
         await asyncio.sleep(0.05)
         page.lines = '- heading "Your order is A-17" [ref=e2] [box=0,0,90,30]'
@@ -190,7 +190,7 @@ class Hands:
         self.actions = ActionRunner(
             task_text='',
             reader=reader,
-            guard=SecretGuard(book=reader.book, find_trusted_hosts=list, on_trust=print),
+            guard=SecretGuard(book=reader.book, find_trusted_hosts=list, on_trust=print, site_by_name={}),
             phone=None,
             ask_person=None,
             find_given_text=str,

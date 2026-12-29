@@ -5,6 +5,7 @@ from nicegui import ui
 from antidetect.ai.start_planner import StartPlanner
 from antidetect.ai.structures import AiTask, PlannedStart
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, Toast
 
@@ -38,14 +39,23 @@ class MissedStarts:
                 Formatter.cut(text=task.title, limit=40)
                 for task in tasks
             ])
-            return f'{len(tasks)} tasks did not start by their schedule: {names}.'
+            return say(
+                '{count} tasks did not start by their schedule: {names}.',
+                count=len(tasks),
+                names=names,
+            )
 
         title: str = Formatter.cut(text=tasks[0].title, limit=60)
         planned: PlannedStart = tasks[0].planned
         moment: str = Formatter.at(planned.missed_at)
-        problem: str = Formatter.hide_command(planned.problem)
+        problem: str = say_finished(planned.problem)
 
-        return f'“{title}” did not start {moment}: {problem}.'
+        return say(
+            '“{title}” did not start {moment}: {problem}.',
+            title=title,
+            moment=moment,
+            problem=problem,
+        )
 
     def show(self):
         """
@@ -95,6 +105,6 @@ class MissedStarts:
         """
         with ui.element('div').classes('page-notice') as self.bar:
             self.label = ui.label()
-            self.start_button = Buttons.link('Start now', on_click=self._start)
-            Buttons.link('Skip', on_click=self._leave)
+            self.start_button = Buttons.link(say('Start now'), on_click=self._start)
+            Buttons.link(say('Skip'), on_click=self._leave)
         self.show()

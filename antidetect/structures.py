@@ -40,6 +40,23 @@ class FingerprintPlatform(StrEnum):
     LINUX = 'linux'
 
 
+class ProfileColor(StrEnum):
+    """
+    Color that tells a profile apart in the app and in the frame of its browser.
+    """
+    TEAL = 'teal'
+    ORANGE = 'orange'
+    VIOLET = 'violet'
+    GREEN = 'green'
+    PINK = 'pink'
+    BLUE = 'blue'
+    YELLOW = 'yellow'
+    RED = 'red'
+    BROWN = 'brown'
+    GRAY = 'gray'
+    NONE = 'none'
+
+
 class DevicePreset(NamedTuple):
     """
     Device that the identity of ABS claims in place of this computer.
@@ -116,6 +133,17 @@ class MacBase(NamedTuple):
     core_weights: dict[int, int]
     memory_weights: dict[int, int]
     panel_displays: tuple[DisplayShare, ...]
+    first_macos: tuple[int, ...]
+    unsold_memory: dict[int, list[int]]
+
+
+class DrawnMac(NamedTuple):
+    """
+    Mac of the catalogue with one number of cores and one size of memory.
+    """
+    base: MacBase
+    cores: int
+    memory_gb: int
 
 
 class WindowsVoices(NamedTuple):
@@ -188,6 +216,14 @@ class AbsRelease(NamedTuple):
     page_url: str
 
 
+class AbsArchive(NamedTuple):
+    """
+    Size and SHA-256 of an abs archive that the package knows without asking GitHub.
+    """
+    size_bytes: int
+    sha256: str
+
+
 class AbsBuild(NamedTuple):
     """
     Build of abs unpacked in the abs folder of the app.
@@ -213,6 +249,15 @@ class AbsProgress:
     stage: str = ''
     done_bytes: int = 0
     total_bytes: int = 0
+
+
+class EngineFile(NamedTuple):
+    """
+    Archive of the tunnel program for one system on its page of releases.
+    """
+    name: str
+    size_bytes: int
+    sha256: str
 
 
 class InstallKind(StrEnum):
@@ -343,6 +388,13 @@ class StoredModel(BaseModel):
     model_config = ConfigDict(extra='allow')
 
 
+class SecretModel(StoredModel):
+    """
+    Record with secret texts, an error about a wrong field does not quote them.
+    """
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+
 class GeoInfo(StoredModel):
     """
     Location of an exit IP.
@@ -358,6 +410,13 @@ class GeoInfo(StoredModel):
     network: str | None = None
     source: str = ''
     checked_at: datetime = Field(default_factory=utc_now)
+
+    @property
+    def place(self) -> str:
+        """
+        Return the country and city: 'DE Berlin'.
+        """
+        return f'{self.country_code} {self.city or ""}'.strip()
 
     def is_moved_from(self, known_geo: 'GeoInfo') -> bool:
         """
@@ -383,6 +442,8 @@ class ExitFailure(StrEnum):
     TAKEN = 'taken'
     NOT_CHANGED = 'not_changed'
     BUSY = 'busy'
+    # This computer has no program for the link of the server, nobody has asked the server.
+    NO_TUNNEL = 'no_tunnel'
 
 
 class ProxyCheck(StoredModel):
@@ -470,7 +531,7 @@ class GivenSession(NamedTuple):
 
 class OldFingerprint(StoredModel):
     """
-    Fingerprint that sites saw of a profile before a new one.
+    Fingerprint that a profile had before a new one.
     """
     seed: int
     device: str | None
@@ -679,6 +740,7 @@ class ProxyEntry(StoredModel):
     tags: list[str] = Field(default_factory=list)
     rotate_url: str | None = None
     sticky_template: str | None = None
+    subscription_url: str | None = None
     check: ProxyCheck | None = None
     given_port: int | None = None
     throwaway: bool = False
@@ -711,8 +773,10 @@ class Profile(StoredModel):
     name: str
     browser: BrowserKind = BrowserKind.CHROME
     proxy_id: str | None = None
+    needs_proxy: bool = False
     tags: list[str] = Field(default_factory=list)
     notes: str = ''
+    color: str | None = None
     start_urls: list[str] = Field(default_factory=list)
     tabs: list[str] = Field(default_factory=list)
     seed: int = Field(default_factory=generate_seed)
@@ -726,6 +790,7 @@ class Profile(StoredModel):
     timezone: str | None = None
     geolocation: bool = True
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
+    allows_own_ip: bool = False
     sticky_session: bool = False
     replaces_session: bool = False
     sticky_key: str = Field(default_factory=generate_sticky_key)
@@ -733,16 +798,94 @@ class Profile(StoredModel):
     proxy_port: int | None = None
     extensions: bool = True
     extension_names: list[str] | None = None
+    extensions_left_out: list[str] | None = None
     cdp: bool = False
     lean: bool = False
     data_dir: str | None = None
     legacy: LegacyInfo | None = None
+    moved_from: str = ''
     throwaway: bool = False
     created_at: datetime = Field(default_factory=utc_now)
     last_started_at: datetime | None = None
     last_started_headless: bool = False
     claims_screen: bool | None = None
     old_fingerprint: OldFingerprint | None = None
+
+
+class ProfileTemplate(StoredModel):
+    """
+    Settings that new profiles take, without anything that belongs to one of them.
+    """
+    name: str
+    browser: BrowserKind
+    fingerprint_platform: FingerprintPlatform | None = None
+    tags: list[str] = Field(default_factory=list)
+    start_urls: list[str] = Field(default_factory=list)
+    window_width: int | None = None
+    window_height: int | None = None
+    language: str | None = None
+    timezone: str | None = None
+    geolocation: bool = True
+    webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
+    extensions: bool = True
+    extension_names: list[str] | None = None
+    extensions_left_out: list[str] | None = None
+    cdp: bool = False
+    lean: bool = False
+
+
+class SharedLink(StoredModel):
+    """
+    Bookmark that profiles share, 'folder' is its way inside their folder: 'Shops / Germany'.
+    """
+    title: str
+    url: str
+    folder: str = ''
+
+
+class SharedBookmarks(StoredModel):
+    """
+    Folder of bookmarks for all profiles, or for those with one of the tags.
+    """
+    title: str = 'Shared'
+    links: list[SharedLink] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+
+
+class FoundFolder(NamedTuple):
+    """
+    Folder in the bookmarks of a profile and its place in the list of its parent.
+    """
+    siblings: list[dict[str, JsonValue]]
+    index: int
+    folder: dict[str, JsonValue]
+
+
+class TrashMark(StoredModel):
+    """
+    When a profile went into the trash and how much it takes there, None until that is counted.
+    """
+    deleted_at: datetime = Field(default_factory=utc_now)
+    size_bytes: int | None = None
+
+
+class TrashedProfile(NamedTuple):
+    """
+    Deleted profile that can still come back.
+    """
+    trash_id: str
+    name: str
+    deleted_at: datetime
+    expires_at: datetime
+    size_bytes: int | None
+
+
+class RestoredProfile(NamedTuple):
+    """
+    Profile that came back from the trash and what it could not keep.
+    """
+    profile: Profile
+    changes: list[str]
 
 
 class Extension(NamedTuple):
@@ -759,6 +902,343 @@ class Extension(NamedTuple):
     permissions: tuple[str, ...] = ()
     pages: tuple[str, ...] = ()
     problem: str = ''
+    tags: tuple[str, ...] = ()
+    icon: str = ''
+    is_visible: bool = False
+    is_from_store: bool = False
+
+
+class ExtensionRecord(StoredModel):
+    """
+    Place and updates of an extension, which its folder does not have.
+    """
+    every_profile: bool | None = None
+    tags: list[str] = Field(default_factory=list)
+    updates_itself: bool = False
+    checked_at: datetime | None = None
+    new_version: str = ''
+    new_rights: list[str] = Field(default_factory=list)
+    allowed_rights: list[str] = Field(default_factory=list)
+    refused_version: str = ''
+    is_gone: bool = False
+
+
+class ExtensionPlace(NamedTuple):
+    """
+    Profiles that load an extension.
+    """
+    every_profile: bool = False
+    tags: tuple[str, ...] = ()
+    profile_ids: tuple[str, ...] = ()
+
+
+class StoreVersion(NamedTuple):
+    """
+    Answer of the Chrome Web Store about an extension, without a version when it has no newer one.
+    """
+    version: str = ''
+    is_gone: bool = False
+
+
+class InstallPages(StoredModel):
+    """
+    Pages that an extension has opened in a profile after its installation, without their queries.
+    """
+    version: str
+    urls: list[str] = Field(default_factory=list)
+
+
+class TwoFactorKey(SecretModel):
+    """
+    Key of an authenticator app, the codes of 2FA come from it and from the time.
+    """
+    # Without 'repr=False' the key goes into every log line and traceback with the model.
+    secret: str = Field(repr=False)
+    algorithm: Literal['SHA1', 'SHA256', 'SHA512'] = 'SHA1'
+    digit_count: int = Field(default=6, ge=6, le=8)
+    period_s: int = Field(default=30, ge=10, le=300)
+    site: str = ''
+    account: str = ''
+
+
+class TypedPart(StrEnum):
+    """
+    Part of an account that goes into a form, in the order in which sites ask for them.
+    """
+    LOGIN = 'login'
+    PASSWORD = 'password'
+    CODE = 'code'
+
+
+class KeyPlace(StrEnum):
+    """
+    Place where a computer keeps the key of the vault.
+    """
+    KEYCHAIN = 'keychain'
+    DPAPI = 'dpapi'
+    SECRET_SERVICE = 'secret_service'
+    FILE = 'file'
+
+
+class VaultState(NamedTuple):
+    """
+    State of the vault for the window, 'problem' says why it is closed.
+    """
+    problem: str = ''
+    is_damaged: bool = False
+    has_password: bool = False
+    place: KeyPlace | None = None
+
+
+class Passkey(SecretModel):
+    """
+    Passkey of an account, it opens the account in every profile that may use the account.
+    """
+    # base64url without padding, as sites get them: 'k3J9xQ'.
+    passkey_id: str
+    rp_id: str
+    user_id: str = Field(repr=False)
+    user_name: str = ''
+    display_name: str = ''
+    # PKCS #8 in base64: 'MIGHAgEAMBMG…', a P-256 key.
+    private_key: str = Field(repr=False)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class PasskeyAction(StrEnum):
+    """
+    Request of a site for a passkey, as WebAuthn calls it.
+    """
+    CREATE = 'create'
+    GET = 'get'
+
+
+class PasskeyRequest(NamedTuple):
+    """
+    Request of a site to create a passkey or to sign in with one.
+    """
+    request_id: int
+    action: PasskeyAction
+    rp_id: str
+    origin: str
+    is_cross_origin: bool
+    challenge: str
+    user_id: str
+    user_name: str
+    display_name: str
+    algorithms: list[int]
+    # Passkeys that the site knows: a new one is not for them, a sign-in takes only them.
+    listed_ids: list[str]
+    extension_names: list[str]
+    needs_other_device: bool
+
+
+class PasskeyEvent(NamedTuple):
+    """
+    News of the extension with passkeys: 'create', 'get', 'choice' or 'end' of a request.
+    """
+    kind: str
+    request_id: int
+    text: str
+
+
+class NewPasskey(NamedTuple):
+    """
+    New passkey with the answer that its site gets.
+    """
+    passkey: Passkey
+    answer: str
+
+
+class SiteLogin(SecretModel):
+    """
+    Account on a site with everything that signs in to it.
+    """
+    login_id: str = Field(default_factory=generate_short_id)
+    site: str
+    # Page with the login form, empty for the first page of the site.
+    address: str = ''
+    login: str = ''
+    # Without 'repr=False' the secrets go into every log line and traceback with the model.
+    password: str = Field(default='', repr=False)
+    two_factor: TwoFactorKey | None = Field(default=None, repr=False)
+    backup_codes: list[str] = Field(default_factory=list, repr=False)
+    used_codes: list[str] = Field(default_factory=list, repr=False)
+    passkeys: list[Passkey] = Field(default_factory=list, repr=False)
+    note: str = Field(default='', repr=False)
+    # '[]' in both means every profile.
+    profile_ids: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    used_at_by_profile: dict[str, datetime] = Field(default_factory=dict)
+    created_at: datetime = Field(default_factory=utc_now)
+    changed_at: datetime = Field(default_factory=utc_now)
+
+    @property
+    def title(self) -> str:
+        """
+        Return the account without words of a language: 'github.com (ann@mail.example)'.
+        """
+        return f'{self.site} ({self.login})' if self.login else self.site
+
+    def has_part(self, part: TypedPart) -> bool:
+        """
+        Check if the account has something for a field of a form.
+        """
+        text_by_part: dict[TypedPart, object] = {
+            TypedPart.LOGIN: self.login,
+            TypedPart.PASSWORD: self.password,
+            TypedPart.CODE: self.two_factor,
+        }
+
+        return bool(text_by_part[part])
+
+    @property
+    def is_limited(self) -> bool:
+        """
+        Check if only some profiles may use the account.
+        """
+        return bool(self.profile_ids or self.tags)
+
+
+class DeletedLogin(SecretModel):
+    """
+    Account in the trash, or a passkey of it with the names of its account.
+    """
+    deleted_id: str = Field(default_factory=generate_short_id)
+    login: SiteLogin = Field(repr=False)
+    is_passkey: bool = False
+    deleted_at: datetime = Field(default_factory=utc_now)
+
+
+class LoginRecords(SecretModel):
+    """
+    Accounts of the vault, the disk has them only encrypted.
+    """
+    logins: list[SiteLogin] = Field(default_factory=list, repr=False)
+    deleted: list[DeletedLogin] = Field(default_factory=list, repr=False)
+    is_link_told: bool = False
+
+
+class SignInEnd(NamedTuple):
+    """
+    Parts that a profile has typed into a site and the one that the site still asks for.
+    """
+    typed: list[TypedPart]
+    refused: TypedPart | None = None
+
+
+class VaultCopy(NamedTuple):
+    """
+    Copy of the vault with the number of its accounts, None when its key is not here.
+    """
+    name: str
+    made_at: datetime
+    login_count: int | None
+
+
+class RestoredCopy(NamedTuple):
+    """
+    Numbers of the accounts that a copy has brought back and of those that it has changed.
+    """
+    returned_count: int
+    changed_count: int
+
+
+class LoginColumn(StrEnum):
+    """
+    Column of a table with accounts.
+    """
+    SITE = 'site'
+    LOGIN = 'login'
+    PASSWORD = 'password'
+    TWO_FACTOR = 'two_factor'
+    BACKUP_CODES = 'backup_codes'
+    NOTE = 'note'
+
+
+class ParsedLogin(NamedTuple):
+    """
+    Line of a table with its account, or why there is none.
+    """
+    number: int
+    login: SiteLogin | None = None
+    problem: str = ''
+
+
+class LoginTable(NamedTuple):
+    """
+    Rows of a table with the numbers of their lines, 'columns' are the places of the known ones.
+    """
+    rows: list[tuple[int, list[str]]]
+    columns: dict[LoginColumn, list[int]]
+    has_header: bool = False
+
+
+class LoginChange(StrEnum):
+    """
+    Change that an account of a table brings to the page Logins.
+    """
+    NEW = 'new'
+    CHANGED = 'changed'
+    SAME = 'same'
+
+
+class ComputerSlot(StoredModel):
+    """
+    Way of one computer to the key of the vault, Windows keeps the encrypted key in 'sealed_key'.
+    """
+    place: KeyPlace
+    sealed_key: str = Field(default='', repr=False)
+
+
+class TakenLogins(NamedTuple):
+    """
+    Count of the accounts of a file, new ones and those that were here already.
+    """
+    added_count: int
+    united_count: int
+
+
+class PasswordSlot(StoredModel):
+    """
+    Key of the vault under the recovery password.
+    """
+    salt: str
+    nonce: str
+    sealed_key: str = Field(repr=False)
+
+
+class VaultFile(StoredModel):
+    """
+    File with the encrypted accounts and with the ways to their key.
+    """
+    kind: Literal['abs-logins'] = 'abs-logins'
+    format_number: int = 1
+    # It becomes a file name and an argument of 'security', a file of a stranger has it too.
+    vault_id: str = Field(pattern='^[0-9a-f]{16}$')
+    computers: list[ComputerSlot] = Field(default_factory=list)
+    password: PasswordSlot | None = None
+    nonce: str
+    sealed: str = Field(repr=False)
+
+
+class TwoFactorBatch(NamedTuple):
+    """
+    Keys of one QR code, an export of Google Authenticator can be several codes.
+    """
+    keys: list[TwoFactorKey]
+    left_count: int = 0
+    part_count: int = 1
+    part_index: int = 0
+
+
+class TwoFactorCode(NamedTuple):
+    """
+    Code of an authenticator app, the period it belongs to and the seconds that it still lives.
+    """
+    text: str
+    period_index: int
+    left_s: float
 
 
 class FindingCode(StrEnum):
@@ -1028,6 +1508,24 @@ class ProfileCheck(BaseModel):
     checked_at: datetime = Field(default_factory=utc_now)
 
 
+class HealthState(StrEnum):
+    """
+    Outcome of one check of antidetect doctor.
+    """
+    OK = 'ok'
+    WARNING = 'warning'
+    FAILED = 'failed'
+
+
+class HealthFact(BaseModel):
+    """
+    Line of antidetect doctor.
+    """
+    state: HealthState
+    name: str
+    text: str
+
+
 class AlikeProfiles(NamedTuple):
     """
     Other profiles that show sites the device of a profile, of a claimed device those on the same
@@ -1170,6 +1668,14 @@ class ProfileFields(RequestBody):
         examples=[['sample-wallet']],
     )
     tags: TagList | None = Field(default=None, examples=[['shop']])
+    color: ProfileColor | None = Field(
+        default=None,
+        description=(
+            'Color of the profile in the app and of the frame of its browser, which gets it at '
+            'the next start. A new profile without it gets one that few others have.'
+        ),
+        examples=['teal'],
+    )
     notes: str | None = Field(default=None, examples=['Paid until March'])
 
     @model_validator(mode='before')
@@ -1247,6 +1753,14 @@ class AiSource(StoredModel):
     model: str = ''
 
 
+class OneTimeChoice(StoredModel):
+    """
+    Proxy and template of the last one-time profile, the next one takes them too.
+    """
+    proxy_id: str | None = None
+    template: str = ''
+
+
 class Settings(StoredModel):
     """
     Settings shared by all profiles.
@@ -1262,15 +1776,23 @@ class Settings(StoredModel):
     start_urls: list[str] = Field(default_factory=list)
     check_updates: bool = True
     theme: GuiTheme = GuiTheme.SYSTEM
+    language: str = ''
     renew_deletes_data: bool = False
     renew_takes_ip: bool = True
     stops_pages_on_new_ip: bool = False
+    never_own_ip: bool = False
     legacy_converted: int = 0
     is_warm_up_known: bool = False
+    one_time: OneTimeChoice | None = None
     ai_sources: list[AiSource] = Field(default_factory=list)
     ai_rules: str = ''
     ai_max_cost_usd: float = 0.5
     five_sim_key: str = Field(default='', repr=False)
+    # None is on where no site notices it: in an abs that hides the vault.
+    has_passkeys: bool | None = None
+    webhook_url: str = Field(default='', repr=False)
+    agent_folders: list[str] = Field(default_factory=list)
+    agents_open_network: bool = False
 
 
 class Proxy(NamedTuple):
@@ -1283,6 +1805,8 @@ class Proxy(NamedTuple):
     username: str | None = None
     password: str | None = None
     last_port: int | None = None
+    # 'vless://uuid@203.0.113.7:443?security=tls', a server behind a tunnel, see tunnel.py.
+    link: str | None = None
 
     @property
     def has_auth(self) -> bool:
@@ -1315,6 +1839,9 @@ class Proxy(NamedTuple):
         """
         Return the address with quoted credentials.
         """
+        if self.link:
+            return self.link
+
         if not self.has_auth:
             return self.server
 
@@ -1328,6 +1855,9 @@ class Proxy(NamedTuple):
         """
         Return the address with the password hidden.
         """
+        if self.link:
+            return self.server.replace('://', '://***@', 1)
+
         if not self.has_auth:
             return self.server
 
@@ -1338,6 +1868,26 @@ class Proxy(NamedTuple):
         Return the proxy on one port of its range.
         """
         return self._replace(port=port, last_port=None)
+
+
+class ServerLink(NamedTuple):
+    """
+    Link of a server, one text for all its spellings, with its name and what the tunnel needs of it.
+    """
+    proxy: Proxy
+    label: str
+    options: dict[str, JsonValue]
+
+
+class SubscriptionChange(NamedTuple):
+    """
+    Saved proxies that a new load of a subscription has changed.
+    """
+    added_ids: list[str]
+    changed_ids: list[str]
+    removed_count: int
+    left_ids: list[str]
+    skipped_count: int = 0
 
 
 class SchemeProbe(NamedTuple):
@@ -1524,6 +2074,85 @@ class ParsedCookies(NamedTuple):
     storage_count: int = 0
 
 
+class TableLine(NamedTuple):
+    """
+    Cells of a profile in a table, a column without a title has one by what its cells have.
+    """
+    line: int
+    text_by_title: dict[str, str]
+    has_titles: bool = True
+    warnings: tuple[str, ...] = ()
+
+
+class PackedAccount(NamedTuple):
+    """
+    Login and proxy of a line with several values in one cell.
+    """
+    name: str
+    proxy: str
+    has_rest: bool
+
+
+class ListedProfile(NamedTuple):
+    """
+    Profile of a table or of another program that can be added, 'warnings' say what it loses.
+    """
+    line: int
+    name: str
+    fields: ProfileFields
+    proxy: str
+    cookies: ParsedCookies | None
+    warnings: list[str]
+    moved_from: str = ''
+    needs_proxy: bool = False
+
+
+class ImportFile(NamedTuple):
+    """
+    File that a person gives to the import of profiles.
+    """
+    name: str
+    content: bytes
+
+
+class LeftOutProfile(NamedTuple):
+    """
+    Profile of a table that cannot be added.
+    """
+    line: int
+    name: str
+    reason: str
+    has_taken_name: bool = False
+
+
+class ProfileList(NamedTuple):
+    """
+    Profiles of a table and the columns that profiles have no place for.
+    """
+    profiles: list[ListedProfile]
+    left_out: list[LeftOutProfile]
+    unknown_columns: list[str]
+    has_lines: bool = True
+
+    @property
+    def without_proxy_count(self) -> int:
+        """
+        Return how many profiles come without a proxy.
+        """
+        return sum(not listed.proxy for listed in self.profiles)
+
+
+class AddedProfile(NamedTuple):
+    """
+    New profile of a table and what it lost.
+    """
+    line: int
+    profile_id: str
+    name: str
+    warnings: list[str]
+    cookie_count: int = 0
+
+
 class ProfileCookies(NamedTuple):
     """
     Cookies that the browser of a profile returned.
@@ -1531,6 +2160,86 @@ class ProfileCookies(NamedTuple):
     cookies: list[SiteCookie]
     bound_sites: list[str]
     unreadable_count: int = 0
+
+
+class SealedFileHead(BaseModel):
+    """
+    First line of a file under a password, the only one that everybody can read.
+    """
+    kind: str
+    format_number: int
+    version: str
+    salt: str
+    password_mark: str
+
+
+class ShownIdentity(BaseModel):
+    """
+    Device that ABS shows sites in a profile on this computer.
+    """
+    platform: FingerprintPlatform
+    keys: dict[str, JsonValue]
+
+
+class PackedProfile(BaseModel):
+    """
+    Profile on its way to another computer, its files and extensions follow it in the file.
+    """
+    profile: Profile
+    identity: ShownIdentity | None = None
+    proxy: ProxyEntry | None = None
+    # Without 'repr=False' logins go into every traceback with the model.
+    cookies: list[SiteCookie] = Field(default_factory=list, repr=False)
+    preferences: dict[str, JsonValue] = Field(default_factory=dict, repr=False)
+
+
+class PackedTitle(BaseModel):
+    """
+    Name and browser of a profile at the start of a file with profiles.
+    """
+    name: str
+    browser: BrowserKind
+    browser_version: str = ''
+
+
+class PackedContents(BaseModel):
+    """
+    First record of a file with profiles.
+    """
+    titles: list[PackedTitle]
+    # System of the other computer as Python calls it: 'darwin', 'win32', 'linux'.
+    system: str = ''
+    # Accounts of the page Logins, without 'repr=False' they go into every traceback.
+    logins: list[SiteLogin] = Field(default_factory=list, repr=False)
+
+
+class PartKind(StrEnum):
+    """
+    Kind of a record in a file with profiles.
+    """
+    CONTENTS = 'contents'
+    PROFILE = 'profile'
+    EXTENSION = 'extension'
+    FILE = 'file'
+
+
+class PackedPart(BaseModel):
+    """
+    Head of a record in a file with profiles, its bytes follow.
+    """
+    kind: PartKind
+    size: int = Field(ge=0)
+    name: str = ''
+
+
+class TransferredProfile(NamedTuple):
+    """
+    Profile that went into a file or came out of it, with what the person has to know.
+    """
+    name: str
+    notes: list[str]
+    profile_id: str = ''
+    is_from_other_system: bool = False
 
 
 class SiteVisit(NamedTuple):
@@ -1590,10 +2299,11 @@ class FoundHistory(NamedTuple):
 
 class PastedProxy(NamedTuple):
     """
-    Line of a pasted list: a proxy and the link that changes its IP.
+    Line of a pasted list: a proxy, the link that changes its IP and the name that a server has.
     """
     proxy: Proxy
     rotate_url: str | None = None
+    label: str = ''
 
 
 class StickyLogin(NamedTuple):
@@ -1705,6 +2415,16 @@ class LaunchPlan(NamedTuple):
     host_display: HostDisplay | None = None
     client_hints: ClientHints | None = None
     muted: bool = False
+    local_proxy: Proxy | None = None
+    hides_files: bool = False
+
+    @property
+    def reached_proxy(self) -> Proxy | None:
+        """
+        Return the proxy that programs of this computer log in to, for a server link the end of its
+        tunnel.
+        """
+        return self.local_proxy or self.proxy
 
 
 class KeyboardTable(BaseModel):
@@ -1759,6 +2479,7 @@ class UpdatePlan(TypedDict):
     cwd: str
     log_path: str
     env: dict[str, str]
+    program_paths: list[str]
 
 
 class LaunchOptions(TypedDict, total=False):

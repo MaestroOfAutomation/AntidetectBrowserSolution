@@ -5,9 +5,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from nicegui import ui
 from nicegui.testing import user_simulation
 
-from antidetect.ai.structures import AiTask, StartPlan
+from antidetect.ai.structures import AiRun, AiTask, RunStatus, StartPlan
 from antidetect.gui.constants import DOUBLE_CLICK_SCRIPT, WINDOW_NEEDED_TEXT
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxy_field import ProxyActions
@@ -21,7 +22,7 @@ from antidetect.structures import (
     HeadlessMode,
     Profile,
 )
-from tests.conftest import needs_posix
+from tests.conftest import needs_posix, wait_until
 from tests.family_tools import (
     add_children,
     add_parent,
@@ -54,20 +55,24 @@ async def test_refused_delete_does_not_stop_others(
     profiles = [manager.store.save_profile(Profile(name=f'Shop {index}')) for index in range(3)]
     delete_profile = manager.delete_profile
     toasts: list[str] = []
+    undos: list[str] = []
 
     async def delete(profile_id: str):
         name = manager.store.get_profile(profile_id).name
         if name in refused_names:
             raise ProfileAlreadyRunningError(f'{name} runs in another program: close it there first')
 
-        await delete_profile(profile_id)
+        return await delete_profile(profile_id)
 
     monkeypatch.setattr(manager, 'delete_profile', delete)
     monkeypatch.setattr(Toast, 'error', toasts.append)
-    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    monkeypatch.setattr(Toast, 'show_undo', lambda text, on_undo: undos.append(text))
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     await page._delete_profiles([profile.profile_id for profile in profiles] + ['gone1234'])
     assert [profile.name for profile in manager.store.list_profiles()] == refused_names
     assert toasts == texts
+    deleted_count = 3 - len(refused_names)
+    assert undos == [f'{deleted_count} profile{"s" * (deleted_count > 1)} {"are" if deleted_count > 1 else "is"} in the trash.']
 
 
 async def test_new_profile_is_on_its_page(tmp_path: Path):
@@ -80,6 +85,7 @@ async def test_new_profile_is_on_its_page(tmp_path: Path):
         open_proxies=lambda: None,
         connect_script=lambda profile_id: None,
         open_run=print,
+        open_logins=print,
     )
     async with user_simulation(page.render) as user:
         await user.open('/')
@@ -127,7 +133,7 @@ async def test_headless_start_is_for_hidden_browsers(
     async def start_many(profile_ids: list[str], headless: HeadlessMode = False):
         starts.append(({state.manager.store.get_profile(profile_id).name for profile_id in profile_ids}, headless))
 
-    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     monkeypatch.setattr(page.starter, 'start_many', start_many)
     monkeypatch.setattr(Toast, 'show', toasts.append)
     async with user_simulation(page.render) as user:
@@ -148,7 +154,7 @@ async def test_rows_of_all_pages_are_selected(tmp_path: Path, monkeypatch: pytes
     manager = ProfileManager(tmp_path)
     for index in range(5):
         manager.store.save_profile(Profile(name=f'Shop {index}', tags=['new'] if index < 3 else []))
-    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
         page.table.selected = page.table.rows[:2]
@@ -163,18 +169,21 @@ async def test_rows_of_all_pages_are_selected(tmp_path: Path, monkeypatch: pytes
 @pytest.mark.parametrize(
     ('names', 'is_shown'),
     [
-        (['Shop 0'], [True, True]),
-        (['Shop 1'], [False, False]),
-        (['Shop 0', 'Shop 1'], [True, True]),
+        (['Shop 0'], True),
+        (['Shop 1'], False),
+        (['Shop 0', 'Shop 1'], True),
     ],
 )
 async def test_delete_names_what_it_breaks(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     names: list[str],
-    is_shown: list[bool],
+    is_shown: bool,
 ):
-    """Перед удалением видно, что закроется открытый браузер и что профиль занят в задаче по расписанию."""
+    """
+    Вопрос перед удалением называет открытый браузер и задачу по расписанию. Ломать нечего — профиль
+    сразу в корзине, без вопроса.
+    """
     state = GuiState(ProfileManager(tmp_path))
     for index in range(2):
         state.manager.store.save_profile(Profile(profile_id=f'p{index}', name=f'Shop {index}'))
@@ -182,15 +191,84 @@ async def test_delete_names_what_it_breaks(
     for prompt, plan in (('Daily check', StartPlan(week_days=[0])), ('By hand', StartPlan())):
         task = AiTask(prompt=prompt, profile_ids=['p0'], plan=plan)
         state.ai.task_by_id[task.task_id] = task
-    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._confirm_delete([state.manager.store.find_profile(name).profile_id for name in names])
-        text = page._generate_delete_text([state.manager.store.find_profile(name).profile_id for name in names])
+            await page.confirm_delete([state.manager.store.find_profile(name).profile_id for name in names])
+        if not is_shown:
+            assert not state.manager.store.find_profile('Shop 1')
+            assert [trashed.name for trashed in state.manager.trash.list_profiles()] == ['Shop 1']
+            return
+
+        text = page._generate_delete_text(profile_ids=[state.manager.store.find_profile(name).profile_id for name in names], is_question_due=False)
         await user.should_see(text)
-    assert [' close' in text, '“Daily check”' in text] == is_shown
+    assert ' close' in text
+    assert '“Daily check”' in text
+    assert 'can come back from there for 30 days' in text
     assert 'By hand' not in text
+
+
+@pytest.mark.parametrize(('names', 'status', 'text'), [
+    (['Shop 0'], RunStatus.ASKING, 'Unfinished AI tasks stop in it: “Buy milk”. The profile goes to the trash.'),
+    (['Shop 0', 'Shop 1'], RunStatus.WAITING, 'Unfinished AI tasks stop in them: “Buy milk”. The profiles go to the trash.'),
+    (['Shop 1'], RunStatus.ASKING, ''),
+    (['Shop 0'], RunStatus.STOPPED, ''),
+])
+def test_delete_names_unfinished_task(tmp_path: Path, names: list[str], status: RunStatus, text: str):
+    """Задача в профиле работает, ждёт очереди или ответа: вопрос называет её, даже когда браузер закрыт."""
+    state = GuiState(ProfileManager(tmp_path))
+    for index in range(2):
+        state.manager.store.save_profile(Profile(profile_id=f'p{index}', name=f'Shop {index}'))
+    for prompt in ('Buy milk', 'Other task'):
+        state.ai.save_task(AiTask(task_id=prompt, prompt=prompt, profile_ids=['p0', 'p1']))
+    for run_id in ('r1', 'r2'):
+        run = AiRun(run_id=run_id, task_id='Buy milk', profile_id='p0', profile_name='Shop 0', model='m', status=status)
+        state.ai.run_by_id[run_id] = run
+    page = ProfilesPage(state=state, open_proxies=print, connect_script=print, open_run=print, open_logins=print)
+    profile_ids = [state.manager.store.get_profile(name).profile_id for name in names]
+    question = page._generate_delete_text(profile_ids=profile_ids, is_question_due=False)
+    assert question.startswith(text) if text else not question
+
+
+@pytest.mark.parametrize(('names', 'text'), [
+    (['One-time 1'], 'One-time 1 vanishes with everything in it.'),
+    (
+        ['One-time 1', 'Shop'],
+        'The profiles go to the trash. They can come back from there for 30 days, with their cookies and '
+        'logins. One-time 1 does not go there: it vanishes with everything in it.',
+    ),
+    (['Shop'], ''),
+])
+async def test_delete_warns_about_one_time(tmp_path: Path, names: list[str], text: str):
+    """Одноразовый профиль в корзину не попадает: вопрос говорит это и не обещает вернуть."""
+    state = GuiState(ProfileManager(tmp_path))
+    state.manager.store.save_profile(Profile(name='One-time 1', throwaway=True))
+    state.manager.store.save_profile(Profile(name='Shop'))
+    page = ProfilesPage(state=state, open_proxies=print, connect_script=print, open_run=print, open_logins=print)
+    profile_ids = [state.manager.store.get_profile(name).profile_id for name in names]
+    assert page._generate_delete_text(profile_ids=profile_ids, is_question_due=False) == text
+
+
+async def test_delete_many_asks_and_comes_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Пять профилей удаляются после вопроса с числом, Undo возвращает их все."""
+    undos: list[Callable] = []
+    monkeypatch.setattr(Toast, 'show_undo', lambda text, on_undo: undos.append(on_undo))
+    manager = ProfileManager(tmp_path)
+    profiles = [manager.store.save_profile(Profile(name=f'Shop {index}')) for index in range(5)]
+    page = ProfilesPage(state=GuiState(manager), open_proxies=print, connect_script=print, open_run=print, open_logins=print)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            await page.confirm_delete([profile.profile_id for profile in profiles])
+        await user.should_see('Delete 5 profiles?')
+        assert len(manager.store.profile_by_id) == 5
+        user.find(kind=ui.button, content='Delete').click()
+        await wait_until(lambda: undos, 'Профили не удалены')
+        assert manager.store.profile_by_id == {}
+        with user:
+            await undos[0]()
+    assert {profile.name for profile in manager.store.list_profiles()} == {profile.name for profile in profiles}
 
 
 async def test_clone_tries_own_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -201,7 +279,7 @@ async def test_clone_tries_own_session(tmp_path: Path, monkeypatch: pytest.Monke
     url = 'http://bob-session-mine1234:secret@proxy.example:8080'
     entry = manager.store.add_proxies([ProxyParser().parse(url)], tags=[])[0]
     source = manager.store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id))
-    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
@@ -241,6 +319,7 @@ async def test_new_ip_in_row(
         open_proxies=lambda: None,
         connect_script=lambda profile_id: None,
         open_run=print,
+        open_logins=print,
     )
     async with user_simulation(page.render) as user:
         await user.open('/')
@@ -263,6 +342,7 @@ async def test_new_ip_replaces_pasted_id(tmp_path: Path, provider: ProviderProxy
         open_proxies=lambda: None,
         connect_script=lambda profile_id: None,
         open_run=print,
+        open_logins=print,
     )
     await page._handle_row_event('renew_ip', SimpleNamespace(args={'profile_id': profile.profile_id}))
     saved = families.store.get_profile(profile.profile_id)

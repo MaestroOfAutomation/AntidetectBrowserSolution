@@ -11,10 +11,14 @@ import sys
 import tarfile
 from collections.abc import Coroutine, Iterator
 from contextlib import contextmanager
+from http import HTTPStatus
 from pathlib import Path
 from typing import BinaryIO
+from urllib.parse import SplitResult, urlsplit
+from urllib.request import getproxies, proxy_bypass
 
 import aiohttp
+from aiohttp_socks import ProxyConnector
 from loguru import logger
 
 from antidetect.constants import (
@@ -23,7 +27,9 @@ from antidetect.constants import (
     ABS_ARCHIVE_SUFFIX,
     ABS_BINARY_BY_PLATFORM,
     ABS_DOWNLOADS_DIR,
+    ABS_DOWNLOADS_ENV,
     ABS_FRAMEWORK_PATH,
+    ABS_HOME_ENV,
     ABS_INSTALL_PATH,
     ABS_LOCK_FILE,
     ABS_PARTIAL_PREFIX,
@@ -55,18 +61,29 @@ class AbsInstallError(Exception):
     """
 
 
+class AbsFolderBusyError(AbsInstallError):
+    """
+    Folder of the builds that another program installs into now.
+    """
+
+
 class AbsInstallation:
     """
     Builds of abs in the abs folder of the app and their releases on GitHub.
     """
 
     def __init__(self, own_path: str | None = None):
+        env_path: str | None = os.environ.get(ABS_HOME_ENV)
         self.path: Path = ABS_INSTALL_PATH
+        if env_path:
+            self.path = Path(env_path).expanduser()
         self.own_path: Path | None = None
         if own_path:
             self.own_path = Path(own_path).expanduser()
         self.progress: AbsProgress = AbsProgress()
         self.timeout_s: float = 10.0
+        self.retry_pauses_s: tuple[float, ...] = (1.0, 2.0, 4.0, 8.0, 16.0)
+        self.busy_interval_s: float = 1.0
 
     @staticmethod
     def parse_version(version: str) -> tuple[int, ...] | None:
@@ -190,6 +207,27 @@ class AbsInstallation:
 
         return builds[0] if builds else None
 
+    def _is_own(self, build: AbsBuild) -> bool:
+        """
+        Check if the settings name a build as the ABS to use.
+        """
+        return bool(self.own_path) and self.own_path.is_relative_to(build.path)
+
+    def find_build(self, version: str) -> AbsBuild | None:
+        """
+        Return the unpacked build of a version.
+        """
+        return next(
+            (build for build in self.find_builds() if build.version == version),
+            None,
+        )
+
+    def find_own_build(self) -> AbsBuild | None:
+        """
+        Return the unpacked build that the path in the settings names.
+        """
+        return next(filter(self._is_own, self.find_builds()), None)
+
     def is_newer(self, release: AbsRelease) -> bool:
         """
         Check if a release is newer than the newest unpacked build or there is no build yet.
@@ -286,6 +324,10 @@ class AbsInstallation:
         Describe a failed request: 'GitHub is not reachable, check the internet'.
         """
         logger.warning('Request to GitHub failed', error=str(error))
+        mirror_url: str | None = os.environ.get(ABS_DOWNLOADS_ENV)
+        if mirror_url:
+            return f'{urlsplit(mirror_url).hostname} did not give ABS: {error}'
+
         if not isinstance(error, aiohttp.ClientResponseError):
             return 'GitHub is not reachable, check the internet'
 
@@ -295,6 +337,47 @@ class AbsInstallation:
             return 'GitHub takes no more questions from this IP now, wait an hour'
 
         return f'GitHub answered {error.status}'
+
+    @staticmethod
+    def find_system_proxy(url: str) -> str | None:
+        """
+        Return the proxy of this computer for an address, $HTTPS_PROXY or the one of the system.
+        """
+        address: SplitResult = urlsplit(url)
+        if proxy_bypass(address.hostname):
+            return None
+
+        proxies: dict[str, str] = getproxies()
+
+        return proxies.get(address.scheme) or proxies.get('all')
+
+    def open_session(
+        self,
+        url: str,
+        timeout: aiohttp.ClientTimeout,
+        headers: dict[str, str],
+    ) -> aiohttp.ClientSession:
+        """
+        Open an HTTP session that goes to an address as other programs of this computer do.
+        """
+        # Trap: 'trust_env=True' of aiohttp also sends the login for github.com from ~/.netrc.
+        proxy: str | None = self.find_system_proxy(url)
+        if not proxy or not proxy.startswith('socks'):
+            return aiohttp.ClientSession(
+                timeout=timeout,
+                headers=headers,
+                proxy=proxy,
+            )
+
+        connector: ProxyConnector = ProxyConnector.from_url(
+            proxy.replace('socks5h://', 'socks5://'),
+        )
+
+        return aiohttp.ClientSession(
+            timeout=timeout,
+            headers=headers,
+            connector=connector,
+        )
 
     async def fetch_latest_release(self) -> AbsRelease | None:
         """
@@ -307,7 +390,11 @@ class AbsInstallation:
         timeout: aiohttp.ClientTimeout = aiohttp.ClientTimeout(total=self.timeout_s)
         try:
             async with (
-                aiohttp.ClientSession(timeout=timeout, headers=GITHUB_API_HEADERS) as session,
+                self.open_session(
+                    url=ABS_RELEASES_URL,
+                    timeout=timeout,
+                    headers=GITHUB_API_HEADERS,
+                ) as session,
                 session.get(ABS_RELEASES_URL) as response,
             ):
                 response.raise_for_status()
@@ -339,7 +426,7 @@ class AbsInstallation:
                 self._lock(lock_file)
 
             except (BlockingIOError, PermissionError) as error:
-                raise AbsInstallError(
+                raise AbsFolderBusyError(
                     'Another program installs ABS now: wait until it is ready',
                 ) from error
 
@@ -349,11 +436,10 @@ class AbsInstallation:
 
             yield
 
-    async def _fetch_archive(self, release: AbsRelease, part_path: Path) -> str:
+    async def _fetch_rest(self, release: AbsRelease, part_path: Path):
         """
-        Download the archive of a release into a file and return its SHA-256.
+        Download the bytes of an archive that its part on the disk does not have yet.
         """
-        digest = hashlib.sha256()
         timeout: aiohttp.ClientTimeout = aiohttp.ClientTimeout(
             total=None,
             sock_connect=30.0,
@@ -361,22 +447,56 @@ class AbsInstallation:
         )
         # GitHub refuses requests without a User-Agent.
         headers: dict[str, str] = {'User-Agent': PACKAGE_NAME}
-        try:
-            async with (
-                aiohttp.ClientSession(timeout=timeout, headers=headers) as session,
-                session.get(release.asset_url) as response,
-            ):
-                response.raise_for_status()
-                with part_path.open('wb') as part_file:
-                    async for chunk in response.content.iter_chunked(1024 * 1024):
-                        part_file.write(chunk)
-                        digest.update(chunk)
-                        self.progress.done_bytes += len(chunk)
+        if self.progress.done_bytes:
+            headers['Range'] = f'bytes={self.progress.done_bytes}-'
+        async with (
+            self.open_session(
+                url=release.asset_url,
+                timeout=timeout,
+                headers=headers,
+            ) as session,
+            session.get(release.asset_url) as response,
+        ):
+            response.raise_for_status()
+            is_rest: bool = response.status == HTTPStatus.PARTIAL_CONTENT
+            if not is_rest:
+                self.progress.done_bytes = 0
+            with part_path.open('ab' if is_rest else 'wb') as part_file:
+                async for chunk in response.content.iter_chunked(1024 * 1024):
+                    part_file.write(chunk)
+                    self.progress.done_bytes += len(chunk)
 
-        except (aiohttp.ClientError, TimeoutError) as error:
-            raise AbsInstallError(self.describe_failure(error)) from error
+    @staticmethod
+    def _calculate_sha256(path: Path) -> str:
+        """
+        Return the SHA-256 of a file.
+        """
+        with path.open('rb') as archive_file:
+            return hashlib.file_digest(archive_file, 'sha256').hexdigest()
 
-        return digest.hexdigest()
+    async def _fetch_archive(self, release: AbsRelease, part_path: Path) -> str:
+        """
+        Download the archive of a release into a file, going on after a cut, and return its SHA-256.
+        """
+        for pause_s in (*self.retry_pauses_s, None):
+            try:
+                await self._fetch_rest(release=release, part_path=part_path)
+                break
+
+            except (aiohttp.ClientError, TimeoutError) as error:
+                if pause_s is None or not self.progress.done_bytes:
+                    raise AbsInstallError(
+                        self.describe_failure(error),
+                    ) from error
+
+                logger.info(
+                    'Download of ABS was cut, it goes on',
+                    done_bytes=self.progress.done_bytes,
+                    error=str(error),
+                )
+                await asyncio.sleep(pause_s)
+
+        return await asyncio.to_thread(self._calculate_sha256, part_path)
 
     def _check_free_space(self, release: AbsRelease):
         """
@@ -673,12 +793,6 @@ class AbsInstallation:
                 f'Another program uses files of ABS {build_path.name}: close it and try again',
             ) from error
 
-    def _is_own(self, build: AbsBuild) -> bool:
-        """
-        Check if the settings name a build as the ABS to use.
-        """
-        return bool(self.own_path) and self.own_path.is_relative_to(build.path)
-
     def remove_old_builds(self, version: str):
         """
         Delete the builds that nothing uses, except a version and the newest of the others.
@@ -740,7 +854,9 @@ class AbsInstallation:
             shutil.rmtree(partial_path, ignore_errors=True)
             self._start_stage(stage='')
 
-        self.remove_old_builds(version)
+        # Trap: a script with 'abs_version' would delete the build that another one starts.
+        if self.find_newest_build().version == version:
+            self.remove_old_builds(version)
 
         return AbsBuild(
             version=version,
@@ -787,29 +903,64 @@ class AbsInstallation:
 
         return task.result()
 
+    async def _install_release(
+        self,
+        release: AbsRelease,
+        chrome_path: str | None,
+    ) -> AbsBuild:
+        """
+        Download and unpack a release while the folder is kept, delete the downloaded archive.
+        """
+        archive_path: Path | None = None
+        try:
+            archive_path = await self.download(release)
+
+            return await self._finish(
+                asyncio.to_thread(
+                    self._unpack_build,
+                    archive_path=archive_path,
+                    version=release.version,
+                    chrome_path=chrome_path,
+                ),
+            )
+
+        finally:
+            self._start_stage(stage='')
+            if archive_path:
+                archive_path.unlink(missing_ok=True)
+
     async def install_release(
         self,
         release: AbsRelease,
         chrome_path: str | None,
     ) -> AbsBuild:
         """
-        Download a release, unpack it and delete the downloaded archive.
+        Download a release and unpack it, also over a build of the same version.
         """
-        archive_path: Path | None = None
         with self._hold_folder():
+            return await self._install_release(
+                release=release,
+                chrome_path=chrome_path,
+            )
+
+    async def get_release(
+        self,
+        release: AbsRelease,
+        chrome_path: str | None,
+    ) -> AbsBuild:
+        """
+        Return the build of a release, download it unless another program does that now.
+        """
+        while True:
             try:
-                archive_path = await self.download(release)
+                with self._hold_folder():
+                    build: AbsBuild | None = self.find_build(release.version)
 
-                return await self._finish(
-                    asyncio.to_thread(
-                        self._unpack_build,
-                        archive_path=archive_path,
-                        version=release.version,
+                    return build or await self._install_release(
+                        release=release,
                         chrome_path=chrome_path,
-                    ),
-                )
+                    )
 
-            finally:
-                self._start_stage(stage='')
-                if archive_path:
-                    archive_path.unlink(missing_ok=True)
+            except AbsFolderBusyError:
+                self._start_stage(stage='Waiting for another program that downloads ABS')
+                await asyncio.sleep(self.busy_interval_s)

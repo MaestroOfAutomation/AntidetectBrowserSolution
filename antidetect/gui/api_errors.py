@@ -9,12 +9,14 @@ from fastapi.routing import APIRoute
 from pydantic import JsonValue, ValidationError
 from starlette.requests import ClientDisconnect
 
+from antidetect.geo import GeoLookupError
 from antidetect.gui.api_constants import (
     ERROR_CODE_BY_EXIT_FAILURE,
     ERROR_CODE_BY_TYPE,
     ERROR_FACT_BY_CODE,
     JSON_BODY_TEXT,
     MISSING_PROFILE_HINT,
+    MISSING_TRASH_HINT,
     TAKEN_NAME_HINT,
 )
 from antidetect.gui.api_structures import (
@@ -26,6 +28,8 @@ from antidetect.gui.api_structures import (
 )
 from antidetect.sticky import ExitUnavailableError
 from antidetect.store import DuplicateNameError, ProfileNotFoundError
+from antidetect.structures import ExitFailure
+from antidetect.trash import NotInTrashError
 
 
 class ApiError(Exception):
@@ -137,6 +141,8 @@ class ErrorTranslator:
         text: str = str(error) or type(error).__name__
         if isinstance(error, ProfileNotFoundError):
             text = f'{text}: {MISSING_PROFILE_HINT}'
+        if isinstance(error, NotInTrashError):
+            text = f'{text}: {MISSING_TRASH_HINT}'
         if isinstance(error, DuplicateNameError):
             text = f'{text}: {TAKEN_NAME_HINT}'
         if isinstance(error, ExitUnavailableError):
@@ -144,6 +150,12 @@ class ErrorTranslator:
                 code=ERROR_CODE_BY_EXIT_FAILURE[error.failure],
                 detail=text,
             )
+
+        if (
+                isinstance(error, GeoLookupError)
+                and error.failure is ExitFailure.NO_TUNNEL
+        ):
+            return ApiError(code=ErrorCode.TUNNEL_MISSING, detail=text)
 
         code: ErrorCode = next(
             code

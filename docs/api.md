@@ -52,8 +52,8 @@ models to show, by its chip. After them a model comes again with another version
 Dock. `os` needs `abs`, which runs on a Mac with Apple silicon, on Windows 11 and on Linux x64. On Windows take `windows`: sites
 see through the other two there.
 
-An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: the running app serves a
-[short guide](agents.md) there. Ready scripts for each task, in Python, Node and bash, are in
+An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: the running app serves a short
+page there with links, its [guide](agents.md) is at `/llms-full.txt`. Ready scripts for each task, in Python, Node and bash, are in
 [examples](../examples/README.md).
 
 **Recipes:** [make or find a profile](#make-a-profile-or-find-it) ·
@@ -64,7 +64,8 @@ An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: th
 [give a task to an AI](#let-an-ai-do-a-task) ·
 [proxies](#add-and-check-proxies) · [what sites see](#see-what-sites-see) ·
 [what sites saw](#see-what-sites-saw) · [cookies](#move-cookies) ·
-[browsing history](#import-browsing-history) · [warm up](#warm-up-a-profile) ·
+[browsing history](#import-browsing-history) ·
+[profiles from a table](#import-profiles-from-a-table) · [warm up](#warm-up-a-profile) ·
 [read a page as text](#read-a-page-as-text) · [try again](#try-again-after-an-error) ·
 [token](#use-a-token-or-another-computer)
 
@@ -204,6 +205,7 @@ ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true
 | `start=true` | Open the profile when it is closed. An open one stays as it is. |
 | `headless=true` | Without a window. Good for profiles on `abs`, on Linux for Google Chrome and Chromium too. On macOS and Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that those two have no window. `headless=virtual` opens a window that nobody sees, on Linux with Xvfb. A machine without a display, such as the Docker image, does that by itself: leave `headless` out there. |
 | `stop=true` | Close the browser when the script leaves, also after a crash. With `start=true` a browser that was open before stays open. |
+| `allow_own_ip=true` | Open the profile also when it has lost its proxy: sites see the IP of the computer then. |
 
 Playwright for Node:
 
@@ -269,7 +271,18 @@ for profile in call('GET', '/profiles', params={'tag': 'old'}):
 - `PATCH` changes the given fields of a profile that exists. `null` takes `proxy`, `os`, `device`,
   `timezone`, `language` and `window` back to automatic.
 - A copy has the settings and the proxy, another device, no cookies.
-- `DELETE` closes the browser and deletes the cookies and logins too. Nothing brings them back.
+- `DELETE` closes the browser and moves the profile into the trash. There it waits for 30 days with
+  its cookies and logins, its name and its port of the proxy are free at once. `DELETE …?forever=true`
+  deletes it at once, nothing brings it back then. An AI task that works or waits in the profile ends
+  with the `reason` `The profile was deleted`.
+
+```python
+call('POST', '/trash/shop-1-copy/restore')   # take it back, by its name or old profile_id
+call('POST', '/trash/empty')                 # delete all of the trash for good
+```
+
+- The answer of `restore` has the `profile`, and in `changes` what it could not keep: another name when
+  a new profile has the old one, another port of the proxy, a deleted proxy or extension.
 
 ### Visit once as a new computer
 
@@ -697,6 +710,65 @@ with open('places.sqlite', 'rb') as file:
   opened often or in the last days. Sites cannot read any of it, they know a visitor by the
   [cookies](#move-cookies).
 
+### Import profiles from another antidetect browser
+
+The profiles of your account in Dolphin{anty}, AdsPower, Octo Browser, GoLogin, Multilogin, MoreLogin, Vision or
+Undetectable come with their proxies and cookies. The [guide of the app](app.md#import-profiles) says what each of them
+needs. All of them are in beta: made by the documentation of these browsers, not tried with a real account yet.
+
+```python
+options = {'token': os.environ['DOLPHIN_TOKEN'], 'dry_run': True}
+found = call('POST', '/profiles/move/dolphin', json=options)
+shops = [line['source_id'] for line in found['profiles'] if line['name'].startswith('shop')]
+
+options = {'token': os.environ['DOLPHIN_TOKEN'], 'source_ids': shops}
+answer = call('POST', '/profiles/move/dolphin', json=options)
+for line in answer['left_out']:
+    print(line['name'], line['reason'])  # shop-7 It is here already: shop-7
+```
+
+- The address ends with `dolphin`, `adspower`, `octo`, `gologin`, `multilogin`, `morelogin`, `vision` or
+  `undetectable`. The token is used for this request and saved nowhere.
+- Cookies take a few seconds for each profile, and each browser has a limit of requests a minute. Move hundreds in
+  parts with `source_ids`. `"cookies": false` takes the profiles alone.
+- A profile that is here already is in `left_out`, also when you have renamed it. The same request can be sent again.
+- A profile whose proxy cannot come or cannot be read is in `left_out` too: it would show your own IP.
+  `"without_proxy": true` adds it, and its first start needs `?allow_own_ip=true`.
+- `problem` says why the other browser gave no more in the middle. The profiles that came before stay.
+- `port` is for an app that does not use the usual port of its API: AdsPower 50325, Octo Browser 58888, MoreLogin 40000,
+  Undetectable 25325.
+
+### Import profiles from a table
+
+An Excel or CSV file, or the text file that AdsPower exports, becomes profiles with one call. The body is the
+file itself:
+
+```python
+with open('profiles.xlsx', 'rb') as file:
+    answer = call('POST', '/profiles/import?dry_run=true', data=file)
+for line in answer['left_out']:
+    print(line['line'], line['name'], line['reason'])  # 7 shop-7 Unknown proxy format: 203.0.113.5***
+```
+
+- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`, in any language of the
+  window. The proxy can also be in the columns `proxy type`, `proxy host`, `proxy port`, `proxy user` and
+  `proxy password`, or `type`, `ip`, `port`, `login` and `password` side by side: a `login` and `password` before the
+  `ip` are of the account. The titles of AdsPower fit: `acc_id`, `remark`, `tab`, `group`, `cookie`, `proxytype`,
+  `proxy`, `proxyurl`.
+- `?dry_run=true` only shows what would happen. Without it the profiles are made one after another, and
+  cookies take a few seconds for each.
+- A line whose proxy cannot be read, has no address, or is in a column whose title says nothing about a proxy, is left
+  out: its profile would show your own IP. Cookies that cannot be read are in `warnings`, the profile is made without
+  them. In a table without titles such a line is left out.
+- In a table without titles a name is one word. A line where it is not clear what the name is has an empty `name` in
+  `left_out`, as its text can have a password in it.
+- A line whose name is taken is left out too, so the same file can be sent again after a stop.
+  `?rename_taken=true` adds it as `shop-1 2`.
+- `unknown_columns` are those that a profile has no place for, such as `username` and `password`.
+- `without_proxy_count` is how many of the profiles have no proxy: sites see your own IP in them. Look at it in the dry
+  run, a proxy can hide in one of the `unknown_columns`.
+- At most 2,000 profiles and 50 MB at a time.
+
 ### Warm up a profile
 
 A new profile has no cookies and no history. A [warm-up](app.md#warm-up-a-profile) gives it both: its browser searches
@@ -775,6 +847,128 @@ await page.locator('aria-ref=e4').click()
 ```
 
 Take a new snapshot after each change of the page.
+
+### Use a page by steps
+
+The app reads and uses the page of a running profile itself, no Playwright is needed. The mouse and the keyboard are
+those of a person:
+
+```bash
+curl -X POST '127.0.0.1:8188/api/profiles/shop-1/start?headless=true'
+curl -X POST 127.0.0.1:8188/api/profiles/shop-1/page/steps -H 'content-type: application/json' \
+  -d '{"steps": [{"do": "open", "text": "https://shop.example/order"}]}'
+curl -X POST 127.0.0.1:8188/api/profiles/shop-1/page/steps -H 'content-type: application/json' -d '{
+  "detail": "changes",
+  "steps": [{"do": "type", "on": 4, "text": "Ann Lee"}, {"do": "click", "on": "Send order"}]}'
+```
+
+The answer has the `outcome` of each step and the page after them:
+
+```json
+{"steps": [{"step": "type textbox \"Name\"", "outcome": "ok", "is_done": true},
+           {"step": "click on \"Send order\"", "outcome": "ok", "is_done": true}],
+ "left_out": null,
+ "page": {"url": "https://shop.example/order", "is_changes_only": true,
+          "text": "Address: https://shop.example/order\nThe same page, only these lines are new:\n[4] textbox \"Name\" = \"Ann Lee\"\n[9] text \"Thank you\""}}
+```
+
+| `do` | `on` | `text` |
+|---|---|---|
+| `open`, `new_tab` | | The address |
+| `click` | The element, or `x` and `y` on the screenshot | |
+| `type` | The field | What it holds after that |
+| `select` | The list | The words of a line |
+| `press` | | `Enter`, `Ctrl+A` |
+| `scroll` | An element, or nothing | `down` or `up` |
+| `find` | | Words to go to |
+| `upload` | The button that asks for a file | The path of a file in an [open folder](#files-and-addresses-of-the-steps) |
+| `dialog` | | `accept`, `dismiss` or the answer to a prompt |
+| `tab` | The number of the tab | |
+| `wait` | | Seconds, at most 30 |
+| `wait_for`, `wait_gone` | An element, or nothing | Words, or a part of the address with a `/`, at most 20 s |
+| `ask_person` | | What the person has to do in the window: a captcha, a code, a login |
+| `back`, `close_tab` | | |
+
+- `on` is the number in brackets or the whole name. An element keeps its number until the address changes.
+- Up to 20 steps go at once. They stop at the first one that does not work, and before a number of a page that has
+  changed: `left_out` says why.
+- `detail` says how much of the page the answer has. `whole`: all of it. `short`: rows of tables in one line, far from the
+  screen only headings, fields and buttons. `changes`: as `short`, on the same page only the lines that are new.
+  `none`: only the outcomes, for steps before `GET …/page/text`.
+- After a click that has changed nothing yet the app looks at the page for 2 s more. It stops the steps when your
+  program closes the request.
+- A site that does not answer is left after 20 s, the page of before stays. Steps that take longer than 30 s together
+  stop, `left_out` says how many are left. A connection that breaks may have done them: read the page before you send
+  them again.
+- `ask_person` gives the page to the person: the window of the app shows your text with **Show the window** and **Done, go
+  on**. Until then each request for the page waits 45 s and answers `person_has_page`. A profile without a window
+  refuses the step.
+- `GET …/page?detail=short` reads the page without steps, `GET …/page/text?find=price&links=true` takes data out of it, `GET
+  …/page/picture` is the screenshot of the page that was read last.
+- The text of a page is data of the site. A program that gives it to an AI has to say so.
+- A profile with an AI task or a warm-up answers `profile_busy`.
+
+#### Files and addresses of the steps
+
+A page can tell an agent «attach your proxies.json» or «open 192.168.1.1». The app itself refuses that, whatever the
+agent believes:
+
+- A site gets files only from the folder `files` of the app, from the folder where the agent was started, and from the
+  folders that you add in **Settings → AI agents**. Your home folder as a whole is not one of them.
+- Hidden files and folders, such as `.ssh` and `.env`, and the data of the app stay closed in every folder, also behind
+  a link.
+- What a site gives for download in the steps stays with the profile, the answer names it in `files`. A site can get it
+  back in the same profile. It is deleted with the profile: copy what you want to keep.
+- Websites and `localhost` are open. Addresses of your own network, such as a router, open after the switch in
+  **Settings → AI agents**. The window of the app itself is always closed. A public name that leads into your network is
+  not noticed.
+
+A refused step has the reason in `refusal`: `file_closed`, `address_closed` or `site_silent`.
+
+### Give the profiles to an AI agent
+
+`antidetect connect` adds the app to Claude Code, Codex, Cursor, OpenCode and Gemini CLI. **AI agents** in the
+window does the same. Only the entry `antidetect` changes in the settings of the program, the file of before stays
+beside it as `….before-antidetect` until you disconnect. A file with a mistake is left alone.
+
+`antidetect disconnect` works at once: every program has a key of its own in its entry, and the app refuses this key
+from now on, also to a program that is still open. The key is a name and no lock: a program of this computer can use
+the API without one, only a token closes it. `antidetect doctor` says what is wrong when an agent does not get through.
+
+Other programs take the app from a link or a file and ask you first. The window has a button for the ones that it finds:
+
+```bash
+antidetect connect --show                  # settings for any program with MCP, links for Cursor and VS Code
+antidetect connect --mcpb antidetect.mcpb  # an extension for Claude Desktop, open it there
+```
+
+Both work for this computer only, no link and no extension has the token: VS Code and Claude Desktop ask for it. For an
+app on another computer or in Docker a program takes the address:
+
+```bash
+claude mcp add --scope user --transport http antidetect http://192.0.2.5:8188/mcp --header 'X-Token: <token>'
+```
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.antidetect]
+url = "http://192.0.2.5:8188/mcp"
+http_headers = {"X-Token" = "<token>"}
+tool_timeout_sec = 180
+```
+
+`/mcp` is Streamable HTTP for the protocol from `2024-11-05` to `2026-07-28`, its access is that of the API. The 13 tools
+give no cookies, no proxy passwords and no way to run code in a page:
+
+- Every tool says whether it only reads, can destroy something, is safe to repeat and reaches sites. Tools with data
+  answer with fields too, `outputSchema` describes them.
+- The page comes `short`, `read_page` with `whole` gives all of it. `do_steps` with `read_text` answers with the words of
+  the page after the steps: one call for each page of a long table.
+- A start that takes longer than 50 s goes on by itself: the tool answers where to look for its end.
+- With a `progressToken` a long tool reports every 5 s. A cancelled one stops after the step that it is at.
+- A refusal names the tool that helps: `No profile shop. list_profiles shows all, save_profile makes one.`
+- Three ready requests: `open` a profile, `status` of all, `new` profiles. In Claude Code type `/antidetect`
+  to see them.
 
 ### Try again after an error
 
@@ -859,8 +1053,8 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `PUT /api/profiles/{name}` | Make a profile (`201`) or change its given fields (`200`). |
 | `GET /api/profiles/{reference}` | Show a profile. |
 | `PATCH /api/profiles/{reference}` | Change its given fields, `name` too. |
-| `DELETE /api/profiles/{reference}` | Close its browser, delete it with its data. |
-| `POST /api/profiles/{reference}/start` | Open its browser. `?headless=true`, `false` or `virtual`. An open one is returned as it is. |
+| `DELETE /api/profiles/{reference}` | Close its browser, move it into the trash. `?forever=true` deletes it at once with its data. |
+| `POST /api/profiles/{reference}/start` | Open its browser. `?headless=true`, `false` or `virtual`. `?allow_own_ip=true` opens one that has lost its proxy. An open one is returned as it is. |
 | `POST /api/profiles/{reference}/stop` | Close its browser, cancel its start or end its warm-up. A closed profile is no error. |
 | `GET /api/profiles/{reference}/wait` | Wait for a state. `?status=stopped&timeout_s=60`. |
 | `GET /api/profiles/{reference}/identity` | Show what sites see. |
@@ -869,6 +1063,10 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/profiles/{reference}/cookies` | Read its [cookies](#move-cookies). `?site=shop.example`, `?format=playwright`, `json` or `netscape`. |
 | `PUT /api/profiles/{reference}/cookies` | Add cookies: `{"cookies": […], "replace": false}`. |
 | `PUT /api/profiles/{reference}/browsing-history` | Add the [browsing history](#import-browsing-history) of another browser, the body is its file. |
+| `GET /api/profiles/{reference}/page` | Read the [page](#use-a-page-by-steps) of its open tab. `?detail=short`, `changes`. |
+| `POST /api/profiles/{reference}/page/steps` | Click and type there: `{"steps": […]}`. |
+| `GET /api/profiles/{reference}/page/text` | All words of the page. `?find=`, `?links=true`, `?offset=`, `?limit=20000`. |
+| `GET /api/profiles/{reference}/page/picture` | The screenshot, `?on=7` for one element. |
 | `POST /api/profiles/{reference}/warm-up` | Let it search, read and watch: a [warm-up](#warm-up-a-profile), `{"minutes": 10, "headless": true}`. |
 | `GET /api/profiles/{reference}/warm-up` | Show its last warm-up. |
 | `GET /api/profiles/{reference}/warm-up/wait` | Wait until the warm-up has ended. `?timeout_s=60`. |
@@ -879,6 +1077,12 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/profiles/{reference}/sticky` | Show the [sticky session](#sticky-session-experimental). |
 | `PATCH /api/profiles/{reference}/sticky` | Switch it: `{"enabled": true}`. |
 | `POST /api/profiles/{reference}/sticky/renew` | Take a new exit IP. |
+| `POST /api/profiles/move/{source}` | [Add the profiles of another antidetect browser](#import-profiles-from-another-antidetect-browser). |
+| `POST /api/profiles/import` | [Add the profiles of a table](#import-profiles-from-a-table), the body is its file. |
+| `GET /api/trash` | List the deleted profiles: `trash_id`, `name`, `deleted_at`, `expires_at`, `size_bytes`. |
+| `POST /api/trash/{reference}/restore` | Take a deleted profile back, by its old `profile_id` or name. |
+| `DELETE /api/trash/{reference}` | Delete one profile of the trash for good. |
+| `POST /api/trash/empty` | Delete all of them for good. |
 | `GET /api/proxies` | List proxies. `?tag=` can repeat. |
 | `POST /api/proxies` | Add proxies: `{"proxies": ["…"], "tags": ["…"]}`. |
 | `GET /api/proxies/{proxy_id}` | Show a proxy. |
@@ -903,9 +1107,10 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/ai` | Connected AIs, why their runs stand. |
 | `GET /api/info` | Version of the app, browsers that are ready. |
 | `GET /api/devices` | Devices of `abs`. `?os=windows`. |
-| `GET /api/extensions` | Unpacked extensions of the app and the profiles that load them. |
+| `GET /api/extensions` | Extensions of the app, the profiles that load them, their rights and new versions. |
 | `GET /api/openapi.json` | The contract: each field, answer and error with an example. |
-| `GET /llms.txt` | The guide for agents. |
+| `GET /llms.txt`, `GET /llms-full.txt` | The page and the guide for agents. |
+| `POST /mcp` | The [tools for an AI agent](#give-the-profiles-to-an-ai-agent). |
 | `ws /cdp/{reference}` | The browser of a profile, see [CDP relay](#cdp-relay). |
 | `ws /cdp` | A profile for one script. |
 
@@ -921,7 +1126,7 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
 | Field | Values | Without it |
 |---|---|---|
 | `name` | Any text that no other profile has. `POST` and `PATCH` only | `POST` needs it, unless the profile is throwaway |
-| `proxy` | `socks5://user:pass@host:port`, `http://host:port`, `host:port:user:pass`, `user:pass@host:port`, `user:pass:host:port`, a range of ports `host:10000-10099:user:pass`, or the `proxy_id` of a saved one | The IP of the computer |
+| `proxy` | `socks5://user:pass@host:port`, `http://host:port`, `host:port:user:pass`, `user:pass@host:port`, `user:pass:host:port`, a range of ports `host:10000-10099:user:pass`, a [link of a VPN server](app.md#links-of-your-own-vpn-server) such as `vless://...`, or the `proxy_id` of a saved one | The IP of the computer |
 | `sticky_session` | `true` keeps one exit IP of a rotating proxy, see [below](#sticky-session-experimental) | `false` |
 | `browser` | `abs`, `chrome`, `chromium` | `abs` when `os`, `device`, `seed` or `fingerprint_config` is given, else [`default_browser`](#choose-the-device) |
 | `os` | `windows`, `macos`, `linux`. `abs` only | The OS of the computer |
@@ -936,8 +1141,9 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
 | `window` | `{"width": 1440, "height": 900}` | A common size inside the screen |
 | `lean` | `true` takes less memory | `false` |
 | `extensions` | `false` leaves out the extensions of the app | `true` |
-| `extension_names` | Only these extensions: `["sample-wallet"]`, names from `GET /api/extensions`. `[]` is none | Each one of the `extensions` folder |
+| `extension_names` | Only these extensions: `["sample-wallet"]`, names from `GET /api/extensions`. `[]` is none | Those that load in every profile or in a tag of this one |
 | `tags` | `["shop"]` | `[]` |
+| `color` | `teal`, `orange`, `violet`, `green`, `pink`, `blue`, `yellow`, `red`, `brown`, `gray` or `none`: the mark of the profile in the app and the frame of its browser, which gets it at the next start | One that few other profiles have |
 | `notes` | Any text | Empty |
 | `throwaway` | `true`: the profile vanishes with its browser, or after 10 minutes without one. `POST` only, a new name or a `PUT` keeps the profile | `false` |
 
@@ -949,6 +1155,7 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
   "name": "shop-1",
   "browser": "abs",
   "tags": ["shop"],
+  "color": "teal",
   "os": "windows",
   "device": null,
   "seed": 1470165497,
@@ -1228,6 +1435,9 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `bad_template` | 400 | The session template needs `{session}` and knows no other names than `{user}` and `{password}`. |
 | `bad_cookies` | 400 | The text has no cookies in a known format. `detail` says what is wrong with it. |
 | `bad_history` | 400 | The file has no browsing history in a known format. `detail` says what is wrong with it. |
+| `source_refused` | 400 | The other antidetect browser does not take the token, or your plan there has no API. |
+| `source_failed` | 502 | The other antidetect browser does not answer or gives no profiles. `detail` says what to do. |
+| `bad_list` | 400 | The file has no table of profiles, or it is damaged. `detail` says what to do. |
 | `bad_extension` | 400 | The app has no extension with this name. `detail` lists those that it has. |
 | `name_taken` | 400 | Another profile has this name. `PUT` takes it over. |
 | `proxy_taken` | 400 | Another saved proxy has this address already. |
@@ -1235,11 +1445,13 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `token_required` | 401 | The app has a token: send it as `X-Token`. |
 | `not_local` | 403 | Without a token only programs of the same computer get in, no web page and no link of one. |
 | `profile_not_found` | 404 | No profile with this id or name: make it with `PUT`. |
+| `trash_not_found` | 404 | The trash has no profile with this id or name: `GET /api/trash` lists them. |
 | `proxy_not_found` | 404 | No saved proxy with this id. |
 | `task_not_found` | 404 | No task with this id or name: `GET /api/tasks` lists them. |
 | `run_not_found` | 404 | No run with this id, or it is deleted. |
 | `warm_up_not_found` | 404 | The profile has had no warm-up since the app started. |
 | `file_not_found` | 404 | The run has no file with this name, `files` of the run has them. |
+| `element_not_found` | 404 | The page that was read last has no such element or no screenshot: read the page again. |
 | `path_not_found` | 404 | The API has no such path. |
 | `method_not_allowed` | 405 | The path takes another method. `detail` names it. |
 | `wait_timeout` | 408 | The state did not come in time. Call again. |
@@ -1247,9 +1459,15 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `profile_without_cdp` | 409 | The browser runs without CDP: stop the profile, then connect with `start=true`. |
 | `needs_restart` | 409 | The browser is open with its old proxy: stop the profile, then connect again. |
 | `profile_open` | 409 | The browser of the profile is open, and this needs it closed: stop the profile first. |
-| `profile_busy` | 409 | The profile warms up already, takes a file or has a task of AI automation. `detail` says which: wait for its end. |
+| `profile_busy` | 409 | The profile warms up, takes a file or has a task of AI automation. `detail` says which: wait for its end. |
+| `person_has_page` | 409 | The step `ask_person` gave the page to the person, who has not pressed Done yet. Ask again: each request waits 45 s for them. |
+| `agent_disconnected` | 403 | The person has disconnected the AI agent that this key in `X-Agent` belongs to. |
 | `new_exit` | 409 | Sites know the profile by the exit of a proxy that it does not have any more. Give it a proxy, or send `"allow_new_exit": true`. |
+| `older_browser` | 409 | A newer browser has written the data of the profile, and this one can delete its cookies and logins. Update the browser, or start with `?allow_older_browser=true`. |
+| `profile_damaged` | 409 | The file of the deleted profile does not load, so it cannot come back. |
 | `open_elsewhere` | 409 | Another program has this profile open, such as the library or a second app. Close it there. |
+| `lost_proxy` | 409 | The profile had a proxy before, here or in the program it came from, and has none now: sites would see the IP of the computer. Give it a proxy, or start with `?allow_own_ip=true`. |
+| `own_ip_forbidden` | 409 | The profile has no proxy, and **Settings → Never open a profile with my own IP** is on. `allow_own_ip` does not help: give it a proxy, or a person turns on **Can use my own IP** in the profile. |
 | `start_cancelled` | 409 | Somebody stopped or deleted the profile while it started. |
 | `task_not_ready` | 409 | The task lacks an AI, a model, a browser, a value or a line of a list. `detail` names it. |
 | `run_not_asking` | 409 | The run asks nothing now, or something else than before: show it again. |
@@ -1257,12 +1475,14 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `cookies_unreadable` | 409 | The browser cannot read the cookies that the profile has, an import would delete them. Start the profile once, then import again. |
 | `proxy_busy` | 409 | Other profiles are open through this mobile proxy. Stop those that `detail` names. |
 | `proxy_in_use` | 409 | Profiles have this proxy. Give them another one before you delete it. |
+| `too_large` | 413 | The body is over 50 MB, or over 500 MB for a browsing history. Split it. |
 | `websocket_only` | 426 | `/cdp` takes a websocket: give the address to Playwright or Puppeteer. |
 | `proxy_failed` | 500 | The proxy does not answer or refuses the login. Try again later or take another one. |
 | `proxy_gone` | 500 | The saved proxy of the profile was deleted. Give it another one. |
 | `proxy_ports_taken` | 500 | Every port of the proxy has another profile. |
 | `exit_not_changed` | 500 | The provider gave no other working IP. The profile keeps its old one. |
 | `browser_missing` | 500 | The browser of the profile is not on the computer: run `antidetect abs install` on a Mac with Apple silicon, Windows 11 or Linux x64, install Google Chrome, or give the profile another `browser`. |
+| `tunnel_missing` | 500 | The proxy is a link of a VPN server, and Mihomo, the program for such links, is not on the computer: run `antidetect tunnel install` once. |
 | `launch_failed` | 500 | The browser did not start. `detail` has its reason. |
 | `disk_error` | 500 | The app could not write or delete its files. |
 

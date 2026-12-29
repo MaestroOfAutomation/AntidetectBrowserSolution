@@ -17,6 +17,7 @@ from antidetect.gui.constants import (
     SYSTEM_TITLE_BY_PLATFORM,
 )
 from antidetect.gui.device import DeviceFields
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
 from antidetect.gui.widgets import Buttons, Segments
 from antidetect.structures import AbsProgress, BrowserKind
@@ -55,16 +56,19 @@ class BrowserDownload:
         """
         Generate a size in megabytes: 151234567 -> '151 MB'.
         """
-        return f'{size_bytes / 1_000_000:.0f} MB'
+        return say('{size} MB', size=f'{size_bytes / 1_000_000:.0f}')
 
     def _generate_button_title(self) -> str:
         """
         Generate the text of the button: 'Download, 151 MB'.
         """
         if self.browser is not BrowserKind.ABS or not self.state.abs_release:
-            return 'Download'
+            return say('Download')
 
-        return f'Download, {self.generate_size_text(self.state.abs_release.size_bytes)}'
+        return say(
+            'Download, {size}',
+            size=self.generate_size_text(self.state.abs_release.size_bytes),
+        )
 
     def refresh(self):
         """
@@ -75,7 +79,7 @@ class BrowserDownload:
         self.button.set_text(self._generate_button_title())
         self.progress_box.set_visibility(is_running)
         self.error_label.set_text(
-            self.state.download_error_by_browser.get(self.browser, ''),
+            say_finished(self.state.download_error_by_browser.get(self.browser, '')),
         )
         if not is_running:
             return
@@ -109,12 +113,15 @@ class BrowserDownload:
         """
         Add the button and the progress to the current container.
         """
-        self.button = Buttons.default('Download', on_click=self.download)
+        self.button = Buttons.default(say('Download'), on_click=self.download)
         with ui.element('div').classes('download') as self.progress_box:
             self.bar = ui.linear_progress(show_value=False, size='4px')
             with ui.element('div').classes('sheet-line'):
                 self.progress_label = ui.label().classes('hint').props('role=status')
-                Buttons.link('Stop', on_click=lambda: self.state.cancel_download(self.browser))
+                Buttons.link(
+                    say('Stop'),
+                    on_click=lambda: self.state.cancel_download(self.browser),
+                )
         self.error_label = ui.label().classes('hint bad')
         self.refresh()
         ui.timer(0.5, self.refresh)
@@ -161,9 +168,14 @@ class BrowserField:
             ui.label(DeviceFields.generate_browser_hint(browser)).classes('hint')
             is_abs: bool = browser is BrowserKind.ABS
             if is_abs and self.state.abs_installation.is_app_control_on():
-                ui.label(APP_CONTROL_WARNING).classes('hint warn')
+                ui.label(say(APP_CONTROL_WARNING)).classes('hint warn')
             with ui.element('div').classes('sheet-line'):
-                ui.label(f'{BROWSER_TITLE_BY_KIND[browser]} is not downloaded.')
+                ui.label(
+                    say(
+                        '{title} is not downloaded.',
+                        title=BROWSER_TITLE_BY_KIND[browser],
+                    ),
+                )
                 BrowserDownload(
                     state=self.state,
                     browser=browser,
@@ -173,14 +185,14 @@ class BrowserField:
 
         if browser is BrowserKind.CHROME:
             with ui.element('div').classes('sheet-line'):
-                ui.label('Google Chrome is not installed.')
-                ui.link('Get Chrome', CHROME_DOWNLOAD_URL, new_tab=True)
+                ui.label(say('Google Chrome is not installed.'))
+                ui.link(say('Get Chrome'), CHROME_DOWNLOAD_URL, new_tab=True)
             return
 
         text: str = missing
         if browser is BrowserKind.ABS and not self.state.is_abs_available():
             text = ABS_UNSUPPORTED_ERROR
-        ui.label(text).classes('hint bad')
+        ui.label(say_finished(text)).classes('hint bad')
 
     def refresh(self):
         """
@@ -220,10 +232,13 @@ class BrowserField:
             return
 
         browser: BrowserKind = self.state.determine_default_browser()
-        ui.label(ABS_UNSUPPORTED_HINT.format(
-            system=SYSTEM_TITLE_BY_PLATFORM.get(sys.platform, 'this computer'),
-            browser=BROWSER_TITLE_BY_KIND[browser],
-        )).classes('hint')
+        ui.label(
+            say(
+                ABS_UNSUPPORTED_HINT,
+                system=SYSTEM_TITLE_BY_PLATFORM.get(sys.platform, say('this computer')),
+                browser=BROWSER_TITLE_BY_KIND[browser],
+            ),
+        ).classes('hint')
 
     def render(self):
         """
@@ -232,7 +247,7 @@ class BrowserField:
         self.segments = Segments(
             titles=self._generate_titles(),
             on_pick=self._pick,
-            label='Browser',
+            label=say('Browser'),
         )
         self.segments.render(self.form.browser.value)
         self.hint_box = ui.element('div').classes('w-full')

@@ -2,7 +2,7 @@ import asyncio
 import json
 import re
 from collections import Counter, defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from itertools import pairwise
 from pathlib import Path
 from time import monotonic
@@ -33,9 +33,11 @@ from antidetect.ai.constants import (
     LOOKS_TEXT,
     NAME_FILLERS,
     NAMES_PROMPT,
+    NO_CHECK_TEXT,
     NOTES_LANGUAGE,
     NOTES_PROMPT,
     NUMBER_PROMPT,
+    PASSKEY_VALUE_TEXT,
     PHOTO_PROMPT,
     PLANNED_START_TEXT,
     SITE_PATTERN,
@@ -76,6 +78,7 @@ from antidetect.ai.structures import (
     Verdict,
     VerdictAnswer,
 )
+from antidetect.ai.two_factor_values import TwoFactorValues
 from antidetect.ai.value_book import PLACEHOLDER_PATTERN, ValueBook
 from antidetect.structures import replace_half_emoji
 
@@ -110,6 +113,8 @@ class Agent:
         check_exit: Callable[[], Awaitable[None]],
         wait_proxy: Callable[[], Awaitable[None]],
         on_change: Callable[[], None],
+        two_factor: TwoFactorValues | None = None,
+        passkey_sites: Sequence[str] = (),
     ):
         self.run: AiRun = run
         self.notes: str = task.notes
@@ -124,6 +129,7 @@ class Agent:
             phone=phone,
             ask_person=self.ask_person,
             find_given_text=self._find_given_text,
+            two_factor=two_factor,
         )
         # A run that goes on has given the site a login of its own before.
         self.actions.origin.typed_texts.update(run.result_by_name.values())
@@ -146,6 +152,7 @@ class Agent:
         self.rules: str = rules
         self.sites: SiteBook = sites
         self.find_result_names: Callable[[], list[str]] = find_result_names
+        self.passkey_sites: Sequence[str] = passkey_sites
         self.asked_names: list[str] = []
         self.looks: list[str] = []
         self.run_folder: Path = run_folder
@@ -292,6 +299,10 @@ class Agent:
             )
             for name, text in self.book.text_by_name.items()
         ]
+        lines.extend(
+            PASSKEY_VALUE_TEXT.format(site=site)
+            for site in self.passkey_sites
+        )
         if self.actions.phone:
             lines.extend(self.actions.phone.generate_values())
 
@@ -1139,7 +1150,7 @@ class Agent:
             except (ValidationError, ValueError):
                 logger.warning('Check in a wrong form', answer=self.book.hide(answer)[:300])
 
-        return VerdictAnswer(verdict=Verdict.UNCLEAR, reason='The check gave no answer')
+        return VerdictAnswer(verdict=Verdict.UNCLEAR, reason=NO_CHECK_TEXT)
 
     def _keep_forgotten(self, text_by_name: dict[str, str]) -> bool:
         """
@@ -1197,6 +1208,7 @@ class Agent:
             self.run.verdict = Verdict.UNCLEAR
             reason = doubt
         self.run.verdict_reason = self.book.hide(reason)
+        self.run.is_reason_by_ai = reason not in (doubt, NO_CHECK_TEXT)
 
     async def learn(self) -> LearnedNotes | None:
         """

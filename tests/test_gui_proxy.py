@@ -125,7 +125,12 @@ async def test_script_choice_stays_off(state: GuiState, editor: ProfileEditor):
 
 async def test_first_profile_keeps_one_ip(state: GuiState):
     """В форме первого профиля нет переключателя: прокси с сессиями включает его сам."""
-    first_run = FirstRun(state=state, starter=ProfileStarter(state), open_proxies=lambda: None)
+    first_run = FirstRun(
+        state=state,
+        starter=ProfileStarter(state),
+        open_proxies=lambda: None,
+        open_import=lambda: None,
+    )
     first_run.starter.start = AsyncMock()
     async with user_simulation(first_run.render) as user:
         await user.open('/')

@@ -9,6 +9,7 @@ from antidetect.gui.constants import (
     FORM_FIELDS_BY_PROFILE_FIELD,
 )
 from antidetect.gui.device import DeviceFields
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.structures import FormValues, ProfileForm
 from antidetect.store import Store
 from antidetect.structures import BrowserKind, Profile
@@ -66,11 +67,13 @@ class ProfileFormMapper:
             proxy_id=profile.proxy_id or '',
             tags=list(profile.tags),
             notes=profile.notes,
+            color=profile.color,
             start_urls='\n'.join(profile.start_urls),
             timezone=profile.timezone,
             language=profile.language,
             geolocation=profile.geolocation,
             webrtc=profile.webrtc,
+            allows_own_ip=profile.allows_own_ip,
             sticky_session=profile.sticky_session,
             replaces_session=profile.replaces_session,
             seed=profile.seed,
@@ -81,6 +84,7 @@ class ProfileFormMapper:
             window_height=profile.window_height or 900,
             extensions=profile.extensions,
             extension_names=profile.extension_names,
+            extensions_left_out=profile.extensions_left_out,
             cdp=profile.cdp,
             lean=profile.lean,
         )
@@ -123,11 +127,11 @@ class ProfileFormMapper:
         """
         name: str = self.form.name.strip()
         if not name:
-            return 'Give the profile a name.'
+            return say('Give the profile a name.')
 
         namesake: Profile | None = self.store.find_profile(name)
         if namesake and namesake.profile_id != self.profile_id:
-            return 'This name is taken.'
+            return say('This name is taken.')
 
         return ''
 
@@ -139,7 +143,7 @@ class ProfileFormMapper:
             self.parse_config_text(self.form.fingerprint_config)
 
         except FingerprintConfigError as error:
-            return str(error)
+            return say_finished(str(error))
 
         return ''
 
@@ -150,7 +154,7 @@ class ProfileFormMapper:
         if self.form.seed and 1 <= int(self.form.seed) <= 2 ** 32 - 1:
             return ''
 
-        return 'Write a number from 1 to 4294967295.'
+        return say('Write a number from 1 to 4294967295.')
 
     def find_window_problem(self) -> str:
         """
@@ -166,7 +170,7 @@ class ProfileFormMapper:
         if all(200 <= (size or 0) <= 10000 for size in sizes):
             return ''
 
-        return 'Set a width and a height from 200 to 10000.'
+        return say('Set a width and a height from 200 to 10000.')
 
     def _generate_identity(self, config_problem: str) -> dict[str, object]:
         """
@@ -204,15 +208,18 @@ class ProfileFormMapper:
             'proxy_id': form.proxy_id or None,
             'tags': list(form.tags),
             'notes': form.notes.strip(),
+            'color': form.color,
             'start_urls': start_urls,
             'timezone': form.timezone or None,
             'language': form.language or None,
             'geolocation': form.geolocation,
             'webrtc': form.webrtc,
+            'allows_own_ip': form.allows_own_ip,
             'sticky_session': form.sticky_session,
             'replaces_session': form.replaces_session,
             'extensions': form.extensions,
             'extension_names': form.extension_names,
+            'extensions_left_out': form.extensions_left_out,
             'cdp': form.cdp,
             'lean': form.lean,
             **self._generate_identity(config_problem),

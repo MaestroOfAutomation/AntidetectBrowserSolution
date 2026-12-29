@@ -12,7 +12,7 @@ from antidetect.gui.constants import THROWAWAY_NOTE
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
 from antidetect.gui.sticky_field import SessionStateLine
-from antidetect.manager import ProfileManager
+from antidetect.manager import ProfileEvent, ProfileManager
 from antidetect.structures import (
     BrowserKind,
     ExitReport,
@@ -158,22 +158,33 @@ def test_sticky_proxy_is_not_unchecked(
         ({'browser': BrowserKind.CHROME, 'fingerprint_platform': FingerprintPlatform.WINDOWS}, 'Chrome'),
     ],
 )
-def test_browser_title_names_other_system(state: GuiState, monkeypatch: pytest.MonkeyPatch, fields: dict, title: str):
+def test_browser_title_names_other_system(monkeypatch: pytest.MonkeyPatch, fields: dict, title: str):
     """Система названа только у abs и только чужая."""
     monkeypatch.setattr(sys, 'platform', 'darwin')
-    row = RowGenerator(state).generate_profile_row(profile=Profile(name='Shop', **fields), new_profile_id=None)
-    assert row['browser_title'] == title
+    assert RowGenerator._generate_browser_title(Profile(name='Shop', **fields)) == title
 
 
-@pytest.mark.parametrize(('notes', 'shown_notes'), [
-    ('', THROWAWAY_NOTE),
-    ('VIP account', f'{THROWAWAY_NOTE} VIP account'),
-])
-def test_throwaway_row_says_that_it_vanishes(state: GuiState, notes: str, shown_notes: str):
-    """Одноразовый профиль предупреждает, что исчезнет, и тогда, когда человек написал в него заметку."""
-    profile = Profile(name='Throwaway 3f9a1c2e', throwaway=True, notes=notes)
+def test_throwaway_row_says_that_it_vanishes(state: GuiState):
+    """Одноразовый профиль предупреждает под именем, что исчезнет, а заметка остаётся заметкой."""
+    profile = Profile(name='Throwaway 3f9a1c2e', throwaway=True, notes='VIP account')
     row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
-    assert row['notes'] == shown_notes
+    assert (row['reason'], row['notes'], row['vanish_text']) == ('', 'VIP account', THROWAWAY_NOTE)
+    assert 'row-tall' in row['row_class']
+    state.problem_by_profile[profile.profile_id] = 'The proxy does not answer'
+    row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
+    assert (row['reason'], row['vanish_text']) == ('The proxy does not answer', THROWAWAY_NOTE)
+
+
+def test_crashed_throwaway_row(state: GuiState):
+    """После падения браузера в строке причина и срок, новый запуск убирает и то и другое."""
+    profile = Profile(name='One-time 1', throwaway=True)
+    rows = RowGenerator(state)
+    state.on_profile_event(ProfileEvent(profile.profile_id, ProfileStatus.STOPPED, 'The browser has crashed'))
+    row = rows.generate_profile_row(profile=profile, new_profile_id=None)
+    assert (row['reason'], row['vanish_text']) == ('The browser has crashed', 'Vanishes within 10 minutes')
+    state.on_profile_event(ProfileEvent(profile.profile_id, ProfileStatus.STARTING, ''))
+    row = rows.generate_profile_row(profile=profile, new_profile_id=None)
+    assert (row['reason'], row['vanish_text']) == ('', THROWAWAY_NOTE)
 
 
 def test_long_tags_are_counted(state: GuiState):

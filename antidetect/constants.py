@@ -8,11 +8,13 @@ import aiohttp
 from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 
 from antidetect.structures import (
+    AbsArchive,
     BrowserKind,
     CpuShare,
     DeviceBase,
     DevicePreset,
     DisplayShare,
+    EngineFile,
     ExitFailure,
     ExitOutcome,
     FamilyKind,
@@ -23,14 +25,17 @@ from antidetect.structures import (
     HandPause,
     HandTrait,
     InstallKind,
+    LoginColumn,
     MacBase,
     MediaNames,
     ModifierKey,
+    ProfileColor,
     Proxy,
     SchemeProbe,
     StickyProvider,
     StickyState,
     StrictSession,
+    TypedPart,
 )
 
 APP_TITLE = 'AntidetectBrowserSolution'
@@ -80,12 +85,109 @@ REOPEN_ENV = 'ANTIDETECT_REOPEN'
 PAGE_ENV = 'ANTIDETECT_PAGE'
 UPDATE_LOG_FILE = 'update.log'
 ICONS_PATH: Path = Path(__file__).resolve().parent / 'icons'
+PASSKEY_EXTENSION_PATH: Path = Path(__file__).resolve().parent / 'passkey_extension'
+SIGN_IN_PASSWORD_FIELD = 'input[type="password"]:not([autocomplete="new-password"])'
+SIGN_IN_NAMED_FIELD = 'input[autocomplete~="username"]'
+SIGN_IN_ADDRESS_PATTERN = r'log-?in|sign-?in|auth|account|session|sso'
+SIGN_IN_HTTP_TEXT = 'The site opened without encryption (http://), so nothing is typed.'
+SIGN_IN_CHANGED_TEXT = (
+    'The page has changed, nothing else is typed. Look at it and press Sign in again.'
+)
+SIGN_IN_LOCKED_TEXTS: dict[TypedPart, str] = {
+    TypedPart.LOGIN: 'The site does not let the app type the login. Copy it from its card.',
+    TypedPart.PASSWORD: 'The site does not let the app type the password. Copy it from its card.',
+    TypedPart.CODE: 'The site does not let the app type the 2FA code. Copy it from its card.',
+}
+SIGN_IN_FIELDS: dict[TypedPart, str] = {
+    TypedPart.LOGIN: ', '.join((
+        SIGN_IN_NAMED_FIELD,
+        'input[autocomplete~="email"]',
+        'input[type="email"]',
+        'input[type="tel"][autocomplete~="tel"]',
+        *(
+            f'input:is([type="text"], :not([type]))[{attribute}*="{word}" i]'
+            for attribute in ('name', 'id')
+            for word in ('user', 'login', 'email')
+        ),
+    )),
+    TypedPart.PASSWORD: SIGN_IN_PASSWORD_FIELD,
+    TypedPart.CODE: ', '.join((
+        'input[autocomplete~="one-time-code"]',
+        *(
+            f'input:is([type="text"], [type="tel"], [type="number"], :not([type]))'
+            f'[{attribute}*="{word}" i]'
+            for attribute in ('name', 'id')
+            for word in ('otp', '2fa', 'mfa', 'twofactor', 'two_factor', 'verificationcode')
+        ),
+    )),
+}
+PASSKEY_WORKER_NAME = '/passkeys.js'
+# This abs answers sites about passkeys in the login field as a browser without the vault.
+PASSKEY_FEATURE = 'passkey_store'
+# ES256, the only algorithm that every site takes.
+PASSKEY_ALGORITHM = -7
+# Zeros: a site does not learn what keeps the passkey.
+PASSKEY_MODEL_ID = bytes(16)
+# 'UP', 'UV', 'BE' and 'BS' of WebAuthn: a person has agreed, the key moves and has a copy.
+PASSKEY_SIGN_FLAGS = 0b0001_1101
+# 'AT' of WebAuthn: the new key is in the answer.
+PASSKEY_CREATE_FLAGS = 0b0101_1101
+PASSKEY_CREATE_TITLE = 'Create a passkey for {site}?'
+PASSKEY_CREATE_TEXT = (
+    'Account: {login}. The app keeps the passkey on its page Logins, and all your profiles can '
+    'sign in with it.'
+)
+PASSKEY_KNOWN_TEXT = 'Logins already has a passkey for this account.'
+PASSKEY_KNOWN_CONFIRM = 'OK'
+PASSKEY_CREATE = 'Create'
+# Sites ask for a new passkey by themselves too, right after a sign-in with a password.
+PASSKEY_CREATE_NOTE = 'You did not ask for it? Not now changes nothing: you sign in as before.'
+PASSKEY_REFUSE = 'Not now'
+PASSKEY_SIGN_IN_TITLE = 'Sign in to {site}'
+PASSKEY_PICK_TEXT = 'Pick an account.'
+PASSKEY_NONE_TEXT = 'Logins has no passkey that this site takes.'
+PASSKEY_OTHER_TEXT = 'This site takes only a phone or a security key.'
+PASSKEY_OTHER = 'Use a phone or a security key'
+# Chromium turns Bluetooth off when the app that starts it has no text about it for macOS.
+PASSKEY_KEY_TEXT = 'Here this site takes only a security key.'
+PASSKEY_KEY = 'Use a security key'
+PASSKEY_AGAIN_TEXT = 'Press the button on the site once more: now the browser itself asks for it.'
+PASSKEY_AGAIN_CONFIRM = 'OK'
+PASSKEY_CANCEL = 'Cancel'
+PASSKEY_USED_IN = 'Used in: {names}'
+PASSKEY_UNUSED = 'Not used yet'
+PASSKEY_LINK_NOTE = (
+    'You use this account in another profile. After the sign-in the site knows that both are yours.'
+)
+# Texts of Chrome itself: a site reads them in 'error.message'.
+PASSKEY_REFUSED_ERROR: dict[str, str] = {
+    'name': 'NotAllowedError',
+    'message': (
+        'The operation either timed out or was not allowed. See: '
+        'https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.'
+    ),
+}
+PASSKEY_KNOWN_ERROR: dict[str, str] = {
+    'name': 'InvalidStateError',
+    'message': (
+        'The user attempted to register an authenticator that contains one of the credentials '
+        'already registered with the relying party.'
+    ),
+}
+PASSKEY_ALGORITHM_ERROR: dict[str, str] = {
+    'name': 'NotSupportedError',
+    'message': (
+        'None of the algorithms specified in `pubKeyCredParams` are supported by this device.'
+    ),
+}
 DESKTOP_ENTRY_FILE = 'antidetect-browser-solution.desktop'
 
 ROOT_PATH: Path = Path(__file__).resolve().parent.parent
 CHECKOUT_DATA_PATH: Path = ROOT_PATH / 'user_data'
 CHECKOUT_EXTENSIONS_PATH: Path = ROOT_PATH / 'extensions'
 HOME_DATA_DIR = '.antidetect-browser-solution'
+COMMANDS_WITHOUT_DATA: frozenset[str] = frozenset({'fetch', 'doctor'})
+SERVER_PORT = 9222
 DATA_PATH_ENV = 'ANTIDETECT_HOME'
 # Docker on Linux makes the missing './docker-data' of compose.yaml for root.
 CLOSED_DATA_TEXT = (
@@ -98,6 +200,7 @@ VIRTUAL_SCREEN = '1920x1080x24'
 # :0, :1 and the next ones belong to the desktop and the VNC servers of the machine.
 DISPLAY_NUMBERS: range = range(100, 1000)
 TOKEN_ENV = 'ANTIDETECT_TOKEN'
+IMPORT_TOKEN_ENV = 'ANTIDETECT_IMPORT_TOKEN'
 LOGS_DIR = 'logs'
 GUI_LOG_FILE = 'app.log'
 # Version 2.10 wrote 'Proxy-Authorization: Basic ...' of proxies there.
@@ -110,15 +213,133 @@ NATIVE_WINDOW_PLATFORMS: frozenset[str] = frozenset({
 PROFILES_DIR = 'profiles'
 FOLDER_LOCK_FILE = 'folder.lock'
 APP_LOCK_FILE = 'app.lock'
+AGENT_FILES_DIR = 'files'
 SCHEDULE_LOCK_FILE = 'schedule.lock'
+WARM_UP_SCHEDULES_FILE = 'warm-up-schedules.json'
 PROFILE_FILE = 'profile.json'
+PROFILE_ID_PATTERN = r'[0-9a-f]{8}'
 HISTORY_FILE = 'history.jsonl'
+# The copies of 'backups/' take '*.json' of the data folder: the vault has a folder of its own.
+LOGINS_DIR = 'logins'
+LOGINS_FILE = 'vault.json'
+LOGINS_FILE_FORMAT = 1
+LOGINS_KEY_SUFFIX = '.key'
+# 'CRYPTPROTECT_UI_FORBIDDEN': a service without a desktop gets an error, not a window.
+DPAPI_FLAGS = 1
+LOGINS_HALF_PREFIX = '.tmp-'
+LOGINS_COPIES_DIR = 'copies'
+COPY_TIME_FORMAT = '%Y-%m-%d %H-%M-%S'
+CLOSED_COPY_ENDING = ' closed'
+LOGINS_LOCK_FILE = 'logins.lock'
+LOGINS_PASSWORD_ENV = 'ANTIDETECT_LOGINS_PASSWORD'
+LOGINS_KEY_SERVICE = 'AntidetectBrowserSolution logins'
+LOGIN_SEPARATORS: tuple[str, ...] = ('\t', ';', '|', ':', ',')
+# Headers of Chrome, Firefox, Safari, Bitwarden, 1Password, KeePass, Proton Pass and AdsPower.
+LOGIN_COLUMN_NAMES: dict[LoginColumn, tuple[str, ...]] = {
+    LoginColumn.SITE: (
+        'url',
+        'login uri',
+        'website',
+        'web site',
+        'site',
+        'domain name',
+        'domain',
+        'platform',
+        'address',
+        'сайт',
+    ),
+    LoginColumn.LOGIN: (
+        'username',
+        'login username',
+        'user name',
+        'login name',
+        'login',
+        'user',
+        'email',
+        'e-mail',
+        'логин',
+        'почта',
+    ),
+    LoginColumn.PASSWORD: ('password', 'login password', 'pass', 'пароль'),
+    LoginColumn.TWO_FACTOR: (
+        'totp',
+        'login totp',
+        'otpauth',
+        'otp',
+        '2fa',
+        '2fa key',
+        'fakey',
+        'ключ 2fa',
+    ),
+    LoginColumn.BACKUP_CODES: ('backup codes', 'recovery codes', 'запасные коды'),
+    LoginColumn.NOTE: ('note', 'notes', 'comments', 'remark', 'заметка'),
+}
+CLOSED_LOGINS_TEXT = 'The file has logins. Open the page Logins first: {problem}'
+# Numbers of 'otpauth-migration://' of Google Authenticator, it knows MD5 too.
+MIGRATION_ALGORITHMS: dict[int, str] = {0: 'SHA1', 1: 'SHA1', 2: 'SHA256', 3: 'SHA512'}
+MIGRATION_DIGIT_COUNTS: dict[int, int] = {1: 6, 2: 8}
+# Names that sites give themselves in a QR code instead of an address.
+SITE_BY_ISSUER: dict[str, str] = {
+    'adobe': 'adobe.com',
+    'adobe id': 'adobe.com',
+    'airbnb': 'airbnb.com',
+    'amazon': 'amazon.com',
+    'amazon web services': 'aws.amazon.com',
+    'binance': 'binance.com',
+    'bitwarden': 'bitwarden.com',
+    'coinbase': 'coinbase.com',
+    'discord': 'discord.com',
+    'dropbox': 'dropbox.com',
+    'ebay': 'ebay.com',
+    'epic games': 'epicgames.com',
+    'etsy': 'etsy.com',
+    'facebook': 'facebook.com',
+    'github': 'github.com',
+    'gitlab': 'gitlab.com',
+    'google': 'google.com',
+    'instagram': 'instagram.com',
+    'kraken': 'kraken.com',
+    'linkedin': 'linkedin.com',
+    'microsoft': 'microsoft.com',
+    'openai': 'openai.com',
+    'paypal': 'paypal.com',
+    'pinterest': 'pinterest.com',
+    'reddit': 'reddit.com',
+    'shopify': 'shopify.com',
+    'snapchat': 'snapchat.com',
+    'stripe': 'stripe.com',
+    'tiktok': 'tiktok.com',
+    'twitch': 'twitch.tv',
+    'twitter': 'x.com',
+    'x': 'x.com',
+    'yahoo': 'yahoo.com',
+}
+# {"kind": "abs-profiles", "format_number": 1, "version": "6.0.0", "salt": "pB1...", ...}
+SEALED_FILE_KIND = 'abs-profiles'
+SEALED_FILE_FORMAT = 1
+SEALED_FILE_SUFFIX = '.absprofiles'
+PASSWORDS_DIFFER_TEXT = 'The two passwords are not the same.'
+TRANSFER_PASSWORD_ENV = 'ANTIDETECT_FILE_PASSWORD'
+TRANSFERS_DIR = 'transfers'
+NEWER_FILE_TEXT = (
+    'The file is from version {version}: update the app on this computer first.'
+)
+NEWER_BROWSER_TEXT = (
+    '{profile} comes from {browser} {version}, and this computer has {version_here}: update '
+    '{browser} here first.'
+)
+IMPORT_MARK_FILE = 'importing'
+CUT_IMPORT_PREFIX = 'cut-'
 PROFILES_LOCK_FILE = 'profiles.lock'
 EXTENSIONS_LOCK_FILE = 'extensions.lock'
+EXTENSIONS_FILE = 'extensions.json'
 PROXIES_FILE = 'proxies.json'
 PROXIES_LOCK_FILE = 'proxies.lock'
 SETTINGS_LOCK_FILE = 'settings.lock'
 SETTINGS_FILE = 'settings.json'
+TEMPLATES_FILE = 'templates.json'
+TEMPLATES_LOCK_FILE = 'templates.lock'
+BOOKMARKS_FILE = 'bookmarks.json'
 EXTRA_FILE_SUFFIX = '-extra.json'
 VERSION_FILE = 'version.json'
 LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
@@ -127,6 +348,11 @@ LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
     'gui_port',
     'legacy_converted',
     'is_chromium_automatic',
+    'has_passkeys',
+    'one_time',
+    'webhook_url',
+    'agent_folders',
+    'agents_open_network',
 })
 BACKUPS_DIR = 'backups'
 BACKUP_README_FILE = 'README.txt'
@@ -150,7 +376,8 @@ wrong with the profiles after the update:
 Cookies and other data of the browsers and the runs of tasks are not in this copy. They stay in
 their folders. The lists in ai/lists have the lines again that tasks took after the update.
 
-This copy has the passwords of your proxies, the keys of your AIs and the values of your tasks.
+This copy has the passwords of your proxies, the keys of your AIs, the values of your tasks and
+the 2FA keys of your profiles.
 The app does not need this folder: delete it when everything works.
 """
 # Version 2.10 writes 'profile.json' and the other files again with only these fields.
@@ -214,8 +441,223 @@ FIELDS_LOST_IN_2_10: frozenset[str] = frozenset({'throwaway'})
 BROWSER_DIR = 'browser'
 OLD_BROWSER_DIR_PREFIX = 'browser.old-'
 COOKIES_COPY_DIR = 'cookies-copy'
+# 'profiles' can be a disk of its own, a folder moves in one step only inside one disk. Version 5.4
+# looks for 'profiles/trash/profile.json' and goes on without it.
+TRASH_DIR = 'trash'
+TRASH_FILE = 'trash.json'
+TRASH_DAYS = 30
+# Trap: a deletion of thousands of files can stop halfway, the rest is no profile any more.
+DELETED_DIR_PREFIX = 'deleted-'
+# What a browser makes again by itself. 'Service Worker' and 'IndexedDB' keep logins of sites.
+BROWSER_CACHE_DIRS: tuple[str, ...] = (
+    'Cache',
+    'Code Cache',
+    'DawnCache',
+    'DawnGraphiteCache',
+    'DawnWebGPUCache',
+    'GPUCache',
+    'GrShaderCache',
+    'GraphiteDawnCache',
+    'Media Cache',
+    'ShaderCache',
+    'component_crx_cache',
+    'extensions_crx_cache',
+)
+TRASHED_PROFILE_HINT = (
+    'It stays in the trash for {days} days. Take it back: antidetect trash restore {trash_id}'
+)
+RESTORED_NAME_TEXT = 'Another profile is called {name} now, so this one is {new_name}.'
+RESTORED_PORT_TEXT = (
+    'Another profile has taken its port of the proxy, so its IP changes at the next start.'
+)
+RESTORED_PROXY_TEXT = 'Its proxy is deleted: choose another one before you open the profile.'
+RESTORED_EXTENSIONS_TEXT = 'It opens without extensions that are deleted: {names}.'
+UNREADABLE_TRASH_TEXT = (
+    'The file profile.json of {name} is damaged, the profile cannot come back.'
+)
+TRASHED_FOLDER_BUSY_TEXT = (
+    'Another program holds files of {profile}, so it stays as it is. Close that program and try '
+    'again.'
+)
+OLDER_BROWSER_TEXT = (
+    '{profile} was open in version {data_version} of its browser, here is {browser} {version}. An '
+    'older browser can delete the cookies and logins of a newer one for good: update {browser} or '
+    'give the profile the browser that it had'
+)
+SPREADSHEET_SIGN = b'PK\x03\x04'
+OLD_SPREADSHEET_SIGN = b'\xd0\xcf\x11\xe0'
+# Excel writes signs that XML cannot have by their number: '_x000D_', '_x005F_' is '_'.
+EXCEL_ESCAPE_PATTERN: re.Pattern = re.compile(r'_x(00[01][0-9A-Fa-f]|005F)_')
+DAMAGED_SPREADSHEET_TEXT = (
+    'This Excel file is damaged: open it, save it again, or copy its cells and paste them here'
+)
+LARGE_SPREADSHEET_TEXT = 'This Excel file is too large: split it into smaller ones'
+OLD_SPREADSHEET_TEXT = (
+    'This Excel file has a password or the old format .xls: save it as .xlsx without a password'
+)
+UNKNOWN_SPREADSHEET_TEXT = 'This is no table: save it as .xlsx or CSV'
+
+EXTENSION_PAGE_URL = 'https://chromewebstore.google.com/detail/{extension_id}'
+IMPORT_PROFILE_LIMIT = 2_000
+# Trap: 'Login', 'Password', 'IP', 'Port' is an account and its proxy, 'IP', 'Port', 'Login',
+# 'Password' is one proxy.
+IMPORT_TITLES_PATH: Path = Path(__file__).resolve().parent / 'import_titles.json'
+# Trap: 'Ad' is a name in Turkish and 'Pasta' a folder in Portuguese, and a list without titles can
+# have such a profile in its first line.
+DOUBTFUL_TITLES: frozenset[str] = frozenset({'ad', 'ten', 'not', 'pasta', 'porta'})
+# Unicode has no accent in the Turkish 'ı' and the Vietnamese 'đ'.
+LETTER_BY_ODD_LETTER: dict[int, str] = str.maketrans({'ı': 'i', 'đ': 'd'})
+# AdsPower: 'acc_id=7', a line for each field, a line of stars after each profile.
+IMPORT_BLOCK_KEYS: frozenset[str] = frozenset({
+    'acc_id',
+    'id',
+    'group',
+    'name',
+    'remark',
+    'tag',
+    'tab',
+    'platform',
+    'username',
+    'password',
+    'fakey',
+    'cookie',
+    'proxytype',
+    'ipchecker',
+    'proxy',
+    'proxyurl',
+    'proxyid',
+    'ip',
+    'countrycode',
+    'regioncode',
+    'citycode',
+    'ua',
+    'resolution',
+})
+IMPORT_BLOCK_PATTERN: re.Pattern = re.compile(
+    r'^[ \t]*(?P<key>[a-z_]+)[ \t]*=(?P<text>.*)$|^[ \t]*(?P<end>\*{5,})[ \t]*$',
+)
+# Without '(?<![,;])' a cell of 100 000 commas takes minutes.
+IMPORT_PAGE_PATTERN: re.Pattern = re.compile(
+    r'[\s|]+|(?<![,;])[,;]+(?=\s|https?://|www\.)',
+)
+IMPORT_HOST_PATTERN: re.Pattern = re.compile(r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?')
+# AdsPower: 'Cookie is too long' in a table for cookies over the 32,767 letters of a cell.
+IMPORT_LONG_COOKIES_PATTERN: re.Pattern = re.compile(r'cookie is too long', re.IGNORECASE)
+# A line of a seller: 'ann:pass:1.2.3.4:80:bob:pw', 'ann|pass|2FA|ann@mail.example|pass'. Its login
+# is not 'ann pass', 'pass#1' or the 'https' of 'https://shop.example/ann:pass'.
+PACKED_LOGIN_PATTERN = r'(?!https?$)[\w.@+-]+'
+# An email and a year of birth, 'ann@mail.example:1990'.
+PACKED_BIRTH_PATTERN = r'@[^:@]*[a-z][^:@]*:(?:19|20)\d\d$'
+PACKED_SITE_PATTERN = r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?'
+# '1.2.3.4', 'gateway:99999', 'gw.example' behind a login and a password, '[2001:db8::1]' and
+# 'socks4://'.
+PACKED_PROXY_PATTERN = (
+    r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])'
+    r'|[a-z][\w-]*[:|;]\d{2,5}(?!\w)'
+    r'|[:|;][^:|;]*[:|;][\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:$|[:|;])'
+    r'|\[[0-9a-f.]*:[0-9a-f:.]*\]'
+    r'|\w://'
+)
+# '[{"name": "sid"', 'sid=1&lang=de' with any sign between them and '.shop.example|TRUE|/|FALSE'.
+PACKED_COOKIES_PATTERN = (
+    r'[\[{]\s*[\[{"]'
+    r'|=[^;|]*[;|]\s*[\w.-]+='
+    r'|\|(?:TRUE|FALSE)\|/'
+)
+# '1.2.3.4:108000:bob:pw', 'gateway:8000', 'gateway:80:bob:pw', 'bob:pw@gateway:8000',
+# '[2001:db8::1]:99999' and 'vless://'. '2026-12-29T10:30:00' and 'a4:83:e7:11:22:33' are none.
+PROXY_LIKE_PATTERN = (
+    r'(?:(?:[\w-]+\.)+[\w-]+|\[[0-9a-f:.]+\]):\d{2,6}(?:-\d+)?(?::\S+)?'
+    r'|[a-z][\w-]*:(?:\d{4,5}(?:-\d+)?|(?:80|\d{3,5}(?:-\d+)?):[^\s:]+:[^\s:]+)'
+    r'|[^\s:@]+:[^\s:@]+@[\w.-]+:\d{2,6}'
+    r'|(?:socks\w*|ssh|ssr?|vless|vmess|trojan|hysteria2?|hy2|tuic|wireguard|wg)://\S+'
+)
+# 'https://shop.example:8443/login', the password of 'http://bob:p/w@1.2.3.4:80' can have a '/' too.
+SITE_PAGE_PATTERN = r'https?://[^/@]+/[^@]+'
+# '1.2.3.4' or 'gw.example' in a cell and its port in the next one. '120.0.6099.109' and '1920' are
+# a version and a width.
+PROXY_HOST_CELL_PATTERN = r'\d{1,3}(?:\.\d{1,3}){3}|(?:[\w-]+\.)+[a-z]{2,}'
+PROXY_PORT_CELL_PATTERN = r'80|\d{3,6}(?:-\d{3,5})?'
+PROXY_SCHEME_PATTERN = r'(.*)[:|;,\s]+((?:https?|socks[45]h?)://.+)'
+PACKED_LINE_TEXT = (
+    'It is not clear what the name is here. Put the values into columns with the titles Name and '
+    'Proxy'
+)
+PACKED_WORDS_PATTERN = r'[^\W\d_]+(?: (?:[^\W\d_]+|\d+))+'
+PACKED_WORDS_TEXT = 'Are these names? Write Name in the first line'
+PROXY_FORMAT_ERROR = (
+    'This is not a proxy address. Use host:port, host:port:user:pass or '
+    'socks5://user:pass@host:port.'
+)
+UNTITLED_PROXY_TEXT = 'There is a proxy in "{title}". Give this column the title Proxy'
+PACKED_REST_TEXT = 'The password and the rest of this line are not taken'
+UNREADABLE_LINE_COOKIES_TEXT = 'Its cookies cannot be read. {reason}'
+NO_PROXY_TYPES: frozenset[str] = frozenset({'noproxy', 'no', 'none', 'direct', 'local', 'off'})
+PROXY_TITLE_PATTERN = r'proxy|прокси|проксі|代理|プロキシ|프록시'
+IMPORT_LOST_PROXY_TEXT = (
+    'The app does not understand its proxy, and without one sites see your own IP'
+)
+PROXY_PART_FIELDS: frozenset[str] = frozenset({
+    'proxy_type',
+    'proxy_port',
+    'proxy_username',
+    'proxy_password',
+})
+EMPTY_IMPORT_TEXT = 'There are no profiles here'
+LARGE_IMPORT_TEXT = (
+    'These are {count} profiles, at most {limit} fit into one import: split the file'
+)
+IMPORT_TAKEN_TEXT = 'You have a profile with this name'
+SEALED_FILE_TEXT = 'It has its own password: choose this file alone'
+UNKNOWN_FILE_TEXT = (
+    'The app does not know this file: it takes Excel, CSV, the text file of AdsPower and files '
+    'with cookies'
+)
+SETTINGS_FILE_TEXT = 'This file has the settings of a computer: import it in Settings'
+BAD_COOKIES_FILE_TEXT = 'No cookie of this file is good. The first one: {reason}'
+LONELY_COOKIES_TEXT = (
+    'No line of the tables fits it, so its proxy is not known. Without a proxy sites see your own '
+    'IP: choose this file alone if this is right'
+)
+BARE_LIST_TEXT = 'The app finds no proxies and no cookies in it: choose this file alone'
+IMPORT_SAVED_PROXY_TEXT = (
+    'Its proxy is saved in the other program and the file has only its number: put the address '
+    'into the column proxy'
+)
+IMPORT_HIDDEN_PASSWORD_TEXT = 'The file has no password of its proxy, and it is not saved here'
+IMPORT_NUMBERED_TEXT = 'The name is taken, the profile is called {name}'
+IMPORT_PAGES_TEXT = 'Not a web address: {pages}'
+IMPORT_COOKIES_TEXT = 'Without cookies. {reason}'
+IMPORT_LONG_COOKIES_TEXT = (
+    'AdsPower puts no long cookies into a table: export the profiles as a text file there'
+)
 CHECK_COPY_PREFIX = 'antidetect-check-'
 SCRIPT_BROWSER_PREFIX = 'antidetect-script-'
+# chrome://downloads opens a file with the program of the computer, chrome://policy/test takes the
+# blocklist away, and the scripts of devtools:// can ask the browser for any file. Chrome lets a
+# page of 'http://127.0.0.1:52114/json/version' connect to the CDP port there, those of other hosts
+# not. The same port answers to 'http://0.0.0.0:52114' and 'http://[::ffff:127.0.0.1]:52114', which
+# Chrome writes as '[::ffff:7f00:1]'.
+FILE_PAGE_PATTERNS: tuple[str, ...] = (
+    'file://*',
+    'chrome://*',
+    'chrome-untrusted://*',
+    'devtools://*',
+    '127.0.0.1',
+    'localhost',
+    '[::1]',
+    '0.0.0.0',
+    '[::]',
+    '[::ffff:7f00:1]',
+    '[::ffff:0:0]',
+)
+# Chrome shows the list of its address bar with 'chrome://omnibox-popup.top-chrome/'. Blocked, it is
+# one more tab for a client, in front of the first one.
+SAFE_PAGE_PATTERNS: tuple[str, ...] = (
+    'chrome://newtab',
+    'chrome://new-tab-page',
+    'chrome://top-chrome',
+)
 # Chrome on macOS and Linux links it to 'host-pid' while it runs in the folder.
 CHROME_LOCK_FILE = 'SingletonLock'
 # Docker names a container by its id. Chrome takes the lock of another container,
@@ -227,6 +669,11 @@ CONTAINER_HOST_PATTERN = r'[0-9a-f]{12}'
 DATABASE_LOCKS_PATTERN = 'Default/*/LOCK'
 # Chrome on Windows holds it open while it runs, and it disappears with the process.
 WINDOWS_CHROME_LOCK_FILE = 'lockfile'
+# Chrome writes {"user_experience_metrics.stability.exited_cleanly":false,…} into this file when it
+# starts and true when it quits. 'exit_type' in Preferences turns 'Crashed' 10 s after a start.
+CLEAN_EXIT_FILE = 'Variations'
+CLEAN_EXIT_KEY = 'user_experience_metrics.stability.exited_cleanly'
+BROWSER_CRASHED_TEXT = 'The browser has crashed'
 DEVTOOLS_PORT_FILE = 'DevToolsActivePort'
 # Chrome on macOS encrypts cookies and passwords. The switch --use-mock-keychain of patchright makes
 # the password of the keychain a constant. Since Chrome 158 a folder other than its default one has
@@ -259,6 +706,48 @@ BOUND_LOGIN_FILES: tuple[str, ...] = (
     'Default/Device Bound Sessions',
 )
 VISITS_FILE = 'Default/History'
+PASSWORDS_FILE = 'Default/Login Data'
+PASSWORD_COUNT_QUERY = 'SELECT COUNT(*) FROM logins WHERE blacklisted_by_user = 0'
+# Chrome encrypts 'Cookies' and 'Login Data' with a key of the computer, and on Windows and macOS it
+# resets 'Secure Preferences' with the signature of another one.
+MOVED_BROWSER_FILES: tuple[str, ...] = (
+    'Last Version',
+    'Default/Bookmarks',
+    'Default/Favicons',
+    'Default/History',
+    'Default/MediaDeviceSalts',
+    'Default/Top Sites',
+)
+MOVED_BROWSER_FOLDERS: tuple[str, ...] = (
+    'Default/File System',
+    'Default/IndexedDB',
+    'Default/Local Extension Settings',
+    'Default/Local Storage',
+    'Default/Sync Extension Settings',
+    'Default/WebStorage',
+)
+# 'WebStorage/1/CacheStorage' has what a service worker has loaded: it loads that again.
+CACHE_FOLDER_NAMES: frozenset[str] = frozenset({'CacheStorage'})
+# LevelDB makes 'LOCK' and 'LOG' again at every start.
+LEVELDB_SERVICE_FILES: frozenset[str] = frozenset({'LOCK', 'LOG', 'LOG.old'})
+SQLITE_FILE_SUFFIXES: tuple[str, ...] = ('', '-journal', '-wal')
+MOVED_PREFERENCES: tuple[tuple[str, ...], ...] = (
+    ('bookmark_bar',),
+    ('extensions', 'block_external_extensions'),
+    ('partition',),
+    ('profile', 'content_settings'),
+    ('profile', 'default_content_setting_values'),
+)
+# Windows cannot have the file 'a:b', 'con' or 'a.'.
+MOVED_NAME_PATTERN: re.Pattern[str] = re.compile(
+    r'(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[^\\/:*?"<>|\x00-\x1f]{0,254}[^\\/:*?"<>|\x00-\x20.]',
+    re.IGNORECASE,
+)
+SHORT_ID_PATTERN: re.Pattern[str] = re.compile(r'[0-9a-f]{8}')
+OPEN_PROFILE_EXPORT_TEXT = '{profile} is open: close it before the export'
+THROWAWAY_EXPORT_TEXT = (
+    '{profile} vanishes when it closes: press Keep beside its name before the export'
+)
 # Chrome deletes visits older than 90 days a moment after its start.
 VISIT_AGE_LIMIT_US = 90 * 24 * 60 * 60 * 1_000_000  # 90 days
 VISIT_FILE_SIZE_LIMIT = 500_000_000
@@ -284,6 +773,22 @@ FROM moz_historyvisits JOIN moz_places ON moz_places.id = moz_historyvisits.plac
 WHERE moz_places.hidden = 0 AND moz_historyvisits.visit_type NOT IN (4, 7, 8, 9)
 """
 VISIT_BY_FIREFOX_TYPE: dict[int, int] = {2: TYPED_VISIT, 3: BOOKMARK_VISIT}
+PROFILE_BOOKMARKS_FILE = 'Default/Bookmarks'
+# Chrome writes both files, 159 reads the open one and 160 the encrypted one. Without the encrypted
+# file it takes the open one and encrypts it again.
+ENCRYPTED_BOOKMARKS_FILE = 'Default/EncryptedBookmarks2'
+BOOKMARK_ROOTS: tuple[tuple[str, str, str], ...] = (
+    ('bookmark_bar', 'Bookmarks bar', '0bc5d13f-2cba-5d74-951f-3f233fe6c908'),
+    ('other', 'Other bookmarks', '82b081ec-3dd3-529c-8475-ab6c344590dd'),
+    ('synced', 'Mobile bookmarks', '4cf2e351-0e85-532b-bb37-df045d8f8d0f'),
+)
+BOOKMARK_LIMIT = 1000
+# 'Amazon https://amazon.example/' or 'amazon.example'.
+BOOKMARK_LINE_PATTERN = r'(?:(?P<title>.*?)[\s—–|-]+)?(?P<url>(?:https?|chrome)://\S+)'
+BOOKMARK_HOST_PATTERN = (
+    r'(?:(?P<title>.*?)[\s—–|-]+)?(?P<url>(?:[\w-]+\.)+[a-z]{2,}(?:[:/?#]\S*)?)'
+)
+BOOKMARK_FOLDER_SEPARATOR = ' / '
 # 'https://shop.example/item?id=7': the scheme, the host with its port, the rest. Half of an emoji,
 # '\ud83d' in JSON, goes into no database.
 WEB_ADDRESS_PATTERN = r'(https?)://([^\s/?#\ud800-\udfff]+)([/?#][^\s\ud800-\udfff]*)?'
@@ -428,6 +933,11 @@ NEW_TAB_URL = 'chrome://newtab/'
 EXTENSIONS_DIR = 'extensions'
 PICKED_EXTENSIONS_DIR = 'picked_extensions'
 NEW_EXTENSION_PREFIX = '.new-'
+# Version 5.4 skips the folders of this prefix too: '.new-previous-sample-wallet'.
+PREVIOUS_EXTENSION_PREFIX = f'{NEW_EXTENSION_PREFIX}previous-'
+# 'background/sw.js' -> 'background/sw.1f3a9c2b.js', the usual name of a bundle.
+WORKER_LOADER_PATTERN = r'(?P<stem>.+)\.[0-9a-f]{8}(?P<suffix>\.[^./]+)'
+EXTENSION_UPDATES_DIR = 'extension_updates'
 MANIFEST_FILE = 'manifest.json'
 CRX_MAGIC = b'Cr24'
 CRX_VERSION = 3
@@ -436,6 +946,8 @@ LEFT_OUT_FILE_NAMES: frozenset[str] = frozenset({'.DS_Store', '.git', '__MACOSX'
 JSON_PART_PATTERN = r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/'
 # '<all_urls>', '*://*/*', 'https://shop.example/*' among the permissions of Manifest V2.
 PAGE_PATTERN = r'<all_urls>|[a-z*]+://'
+# '<all_urls>', '*://*/*', 'https://*/' in the permissions of an extension.
+EVERY_PAGE_PATTERN = r'<all_urls>|(\*|https?)://\*/.*'
 NO_MANIFEST_TEXT = (
     'There is no manifest.json in it: take the folder or the archive of the extension itself.'
 )
@@ -443,6 +955,40 @@ BROKEN_ARCHIVE_TEXT = (
     'The archive is damaged or has a password. Unpack it yourself and take its folder.'
 )
 DAMAGED_CRX_TEXT = 'This .crx is damaged: download it again.'
+UNSIGNED_CRX_TEXT = (
+    'The signature of this .crx does not match its files: it did not download whole, or somebody '
+    'has changed it. Take it again from its author or the Chrome Web Store.'
+)
+# 'https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh'.
+WEB_STORE_LINK_PATTERN = (
+    r'(?:https?://)?(?:chromewebstore\.google\.com|chrome\.google\.com/webstore)'
+    r'/detail/(?:[^/?#\s]+/)?([a-p]{32})(?![a-z])'
+)
+WEB_STORE_URL = (
+    'https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx3'
+    '&prodversion={version}&x=id%3D{extension_id}%26uc'
+)
+WEB_STORE_ID_PATTERN = r'[a-p]{32}'
+WEB_STORE_CHECK_URL = (
+    'https://clients2.google.com/service/update2/crx?response=updatecheck&acceptformat=crx3'
+    '&prodversion={version}'
+)
+# "update_url" of an extension that comes from the Chrome Web Store.
+WEB_STORE_PAGE_URL = 'https://chromewebstore.google.com/category/extensions'
+WEB_STORE_UPDATE_HOST = 'clients2.google.com'
+WEB_STORE_FAILED_TEXT = (
+    'The Chrome Web Store does not answer: {reason}. Try again, or download the .crx yourself.'
+)
+WEB_STORE_GONE_TEXT = (
+    'The Chrome Web Store does not have this extension, or no version of it for this browser.'
+)
+WEB_STORE_SIZE_TEXT = 'The extension is over 300 MB.'
+WEB_STORE_UNSIGNED_TEXT = (
+    'The file that came is not signed by the author of this extension. The app did not add it.'
+)
+CRX_SIGNATURE_CONTEXT = b'CRX3 SignedData\x00'
+# RFC 8017, 9.2: '30 31 30 0d 06 09 …' stands before a SHA-256 digest in a signature.
+SHA256_SIGNATURE_PREFIX: bytes = bytes.fromhex('3031300d060960864801650304020105000420')
 LINK_IN_ARCHIVE_TEXT = (
     'The archive has a link in place of a file: {name}. Unpack it yourself and take its folder.'
 )
@@ -450,6 +996,9 @@ MISSING_EXTENSION_TEXT = 'The app has no extension "{name}". It has: {known_name
 EXTENSION_IN_USE_TEXT = 'Close {names} first: {title} is loaded there.'
 LEGACY_PICKLE_FILE = 'profiles.pkl'
 LEGACY_STATE_FILE = 'legacy.json'
+# No saved proxy has this id: a profile of 1.x with 'socks4://' asks for another proxy at its start
+# and does not open with the IP of the computer.
+UNCONVERTED_PROXY_ID = 'of-version-1'
 
 PROXY_SCHEMES: frozenset[str] = frozenset({
     'http',
@@ -462,16 +1011,255 @@ PROXY_SCHEME_BY_ALIAS: dict[str, str] = {
     'https': 'http',
     'socks5h': 'socks5',
 }
+# Links of one's own server, as Xray, v2rayN, Shadowsocks, Hysteria 2 and WireGuard write them.
+LINK_SCHEME_BY_ALIAS: dict[str, str] = {
+    'vless': 'vless',
+    'vmess': 'vmess',
+    'trojan': 'trojan',
+    'ss': 'ss',
+    'hysteria2': 'hysteria2',
+    'hy2': 'hysteria2',
+    'wireguard': 'wireguard',
+    'wg': 'wireguard',
+}
+# 'trojan://…@203.0.113.7:443 trojan://…@203.0.113.8:443' would be one server with a wrong name.
+NEXT_LINK_PATTERN = rf'(?i)[\s,;|](?:{"|".join(LINK_SCHEME_BY_ALIAS)})://'
+LINK_TITLE_BY_SCHEME: dict[str, str] = {
+    'vless': 'VLESS',
+    'vmess': 'VMess',
+    'trojan': 'Trojan',
+    'ss': 'Shadowsocks',
+    'hysteria2': 'Hysteria 2',
+    'wireguard': 'WireGuard',
+}
+LINK_PATTERN = r'(\w+)://(.+)'
+# 'uuid@[2001:db8::1]:443/?type=ws&security=tls', 'key@203.0.113.7:443,5000-6000/'.
+LINK_ADDRESS_PATTERN = (
+    r'(?:(?P<user>[^?]*)@)?(?P<host>\[[\da-fA-F:.]+\]|[^\s:/?@]+)(?::(?P<ports>[\d,-]+))?/?'
+    r'(?:\?(?P<query>.*))?'
+)
+LINK_UNKNOWN_TEXT = 'This {title} link is not complete: copy it again, whole'
+LINK_VALUE_TEXT = 'The app cannot use this {title} link: it does not know {name}={value}'
+LINK_DAMAGED_TEXT = 'The {name} of this {title} link is damaged: copy the link again'
+LINK_TYPE_TEXT = (
+    'The app does not know links of the type {scheme}: use vless, vmess, trojan, ss, hysteria2 or '
+    'wireguard'
+)
+WIREGUARD_PEERS_TEXT = 'This WireGuard file has several servers, one is needed'
+# 'https://sub.example/s/4f2c1b' and 'https://sub.example/?token=4f2c1b', a proxy has no path.
+SUBSCRIPTION_PATTERN = r'(?i:https?)://[^\s/?#@]+(?:/[^\s?#]|/?\?)\S*'
+SUBSCRIPTION_SIZE_LIMIT = 8 * 1024 * 1024
+# 'proxies:\n  - name: …' of Clash, '{"outbounds": …' of sing-box, '<html>' of a page for people.
+FOREIGN_SUBSCRIPTION_PATTERN = r'(?m)\A[\[{<]|^proxies:'
+# Remnawave writes 'vless://…@0.0.0.0:1?…#Subscription expired' in place of the servers.
+SUBSCRIPTION_NOTE_HOST = '0.0.0.0'
+SUBSCRIPTION_ADDRESS_TEXT = (
+    'This is the address of a subscription with several servers: add it on the Proxies page'
+)
+SUBSCRIPTION_SILENT_TEXT = '{host} does not answer: check the address of the subscription'
+SUBSCRIPTION_REFUSED_TEXT = (
+    '{host} answered {status}: the address of the subscription is wrong or has ended'
+)
+SUBSCRIPTION_FORMAT_TEXT = (
+    '{host} has no list of servers that the app can read: ask your provider for the address for '
+    'v2rayN'
+)
+SUBSCRIPTION_EMPTY_TEXT = '{host} has no servers in this subscription{reason}'
+# Links of other VPN programs, a person gets another message for them than for a wrong proxy.
+FOREIGN_LINK_SCHEMES: frozenset[str] = frozenset({
+    'anytls',
+    'hysteria',
+    'juicity',
+    'naive+https',
+    'snell',
+    'ssr',
+    'tuic',
+    'vpn',
+})
+LINK_TRANSPORT_BY_ALIAS: dict[str, str] = {
+    '': 'tcp',
+    'raw': 'tcp',
+    'h2': 'http',
+    'splithttp': 'xhttp',
+}
+LINK_TRANSPORTS_BY_SCHEME: dict[str, frozenset[str]] = {
+    'vless': frozenset({'tcp', 'ws', 'httpupgrade', 'grpc', 'http', 'xhttp'}),
+    'vmess': frozenset({'tcp', 'ws', 'httpupgrade', 'grpc', 'http'}),
+    'trojan': frozenset({'tcp', 'ws', 'httpupgrade', 'grpc'}),
+}
+LINK_SECURITIES: frozenset[str] = frozenset({'none', 'tls', 'reality'})
+VLESS_FLOW = 'xtls-rprx-vision'
+VMESS_CIPHERS: frozenset[str] = frozenset({
+    'aes-128-gcm',
+    'auto',
+    'chacha20-poly1305',
+    'none',
+    'zero',
+})
+SHADOWSOCKS_CIPHER_BY_ALIAS: dict[str, str] = {
+    'chacha20-poly1305': 'chacha20-ietf-poly1305',
+    'xchacha20-poly1305': 'xchacha20-ietf-poly1305',
+    'plain': 'none',
+}
+SHADOWSOCKS_CIPHERS: frozenset[str] = frozenset({
+    '2022-blake3-aes-128-gcm',
+    '2022-blake3-aes-256-gcm',
+    '2022-blake3-chacha20-poly1305',
+    'aes-128-cfb',
+    'aes-128-ctr',
+    'aes-128-gcm',
+    'aes-192-cfb',
+    'aes-192-ctr',
+    'aes-192-gcm',
+    'aes-256-cfb',
+    'aes-256-ctr',
+    'aes-256-gcm',
+    'chacha20-ietf',
+    'chacha20-ietf-poly1305',
+    'none',
+    'rc4-md5',
+    'xchacha20',
+    'xchacha20-ietf-poly1305',
+})
+HYSTERIA_OBFUSCATIONS: frozenset[str] = frozenset({'salamander', 'gecko'})
+# {"extra": {"xPaddingBytes": "100-1000"}} of a link is 'x-padding-bytes' for the engine.
+XHTTP_OPTION_BY_KEY: dict[str, str] = {
+    'headers': 'headers',
+    'noGRPCHeader': 'no-grpc-header',
+    'scMaxEachPostBytes': 'sc-max-each-post-bytes',
+    'scMinPostsIntervalMs': 'sc-min-posts-interval-ms',
+    'seqKey': 'seq-key',
+    'seqPlacement': 'seq-placement',
+    'sessionIDKey': 'session-key',
+    'sessionIDLength': 'session-length',
+    'sessionIDPlacement': 'session-placement',
+    'sessionIDTable': 'session-table',
+    'sessionKey': 'session-key',
+    'sessionPlacement': 'session-placement',
+    'uplinkChunkSize': 'uplink-chunk-size',
+    'uplinkDataKey': 'uplink-data-key',
+    'uplinkDataPlacement': 'uplink-data-placement',
+    'uplinkHTTPMethod': 'uplink-http-method',
+    'xPaddingBytes': 'x-padding-bytes',
+    'xPaddingHeader': 'x-padding-header',
+    'xPaddingKey': 'x-padding-key',
+    'xPaddingMethod': 'x-padding-method',
+    'xPaddingObfsMode': 'x-padding-obfs-mode',
+    'xPaddingPlacement': 'x-padding-placement',
+}
+XHTTP_REUSE_OPTION_BY_KEY: dict[str, str] = {
+    'cMaxReuseTimes': 'c-max-reuse-times',
+    'hKeepAlivePeriod': 'h-keep-alive-period',
+    'hMaxRequestTimes': 'h-max-request-times',
+    'hMaxReusableSecs': 'h-max-reusable-secs',
+    'maxConcurrency': 'max-concurrency',
+    'maxConnections': 'max-connections',
+}
+WIREGUARD_CONFIG_PATTERN = r'(?im:^[ \t]*\[interface\][ \t]*$)'
+# '[Peer]', 'Endpoint = 203.0.113.7:51820', a comment or an empty line.
+WIREGUARD_LINE_PATTERN = r'\s*(?:#.*|\[\w+\]\s*|\w+\s*=.*)?'
+# 'wireguard://<key>@203.0.113.7:51820?publickey=…&address=10.0.0.2/32' is the link of v2rayN.
+WIREGUARD_NAME_BY_KEY: dict[str, str] = {
+    'address': 'address',
+    'dns': 'dns',
+    'mtu': 'mtu',
+    'persistentkeepalive': 'keepalive',
+    'presharedkey': 'presharedkey',
+    'publickey': 'publickey',
+    'reserved': 'reserved',
+}
+# https://github.com/amnezia-vpn/amneziawg-go: 'Jc = 4' and others stand in '[Interface]' too.
+AMNEZIA_KEYS: tuple[str, ...] = (
+    'jc', 'jmin', 'jmax',
+    's1', 's2', 's3', 's4',
+    'h1', 'h2', 'h3', 'h4',
+    'i1', 'i2', 'i3', 'i4', 'i5',
+)
+TUNNEL_DNS_SERVERS: tuple[str, ...] = ('1.1.1.1', '8.8.8.8')
+# https://github.com/MetaCubeX/mihomo, GPL-3.0. The app ships no copy of it: the person downloads it
+# from its own releases. The builds 'compatible' run on processors without AVX2 too.
+ENGINE_VERSION = '1.19.36'
+ENGINE_DIR = 'tunnel'
+ENGINE_HOME_DIR = 'home'
+ENGINE_URL = 'https://github.com/MetaCubeX/mihomo/releases/download/v{version}/{name}'
+ENGINE_FILE_BY_SYSTEM: dict[tuple[str, str], EngineFile] = {
+    ('darwin', 'arm64'): EngineFile(
+        name='mihomo-darwin-arm64-v1.19.36.gz',
+        size_bytes=22903729,
+        sha256='49ef7ee8877093f645c1c3b233af7846411591fca2c02c95e9626ae558536acb',
+    ),
+    ('win32', 'AMD64'): EngineFile(
+        name='mihomo-windows-amd64-compatible-v1.19.36.zip',
+        size_bytes=24858510,
+        sha256='db4f54de11ebc2e8dcfeb1fe5bee722a4cdcafe66c5f79fc652a55ad98911609',
+    ),
+    ('linux', 'x86_64'): EngineFile(
+        name='mihomo-linux-amd64-compatible-v1.19.36.gz',
+        size_bytes=25160087,
+        sha256='fd5dffb1d8b3a9428fc63b42dc31c7620165cb46a76e0fe313eb1d41ef4d0f69',
+    ),
+    ('linux', 'aarch64'): EngineFile(
+        name='mihomo-linux-arm64-v1.19.36.gz',
+        size_bytes=22864950,
+        sha256='8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925',
+    ),
+}
+ENGINE_COMMAND_HINT = ' or run: antidetect tunnel install'
+ENGINE_MISSING_TEXT = (
+    'This server needs Mihomo, a free program of {megabytes} MB. Download it on the Proxies page'
+    + ENGINE_COMMAND_HINT
+)
+ENGINE_UNSUPPORTED_TEXT = (
+    'Links of VPN servers do not work on this computer: the app has no Mihomo for its processor'
+)
+# The program of the tunnel gets its keys through stdin: 'ps' shows arguments to everybody. The pipe
+# stays open while the app lives, its end also comes from a killed app and ends the program then.
+TUNNEL_GUARD_SCRIPT = """
+IFS= read -r config || exit 1
+exec 3<&0
+printf '%s' "$config" | "$@" 3<&- &
+engine=$!
+{ read -r _ <&3; kill "$engine"; } >/dev/null 2>&1 &
+guard=$!
+exec 3<&-
+wait "$engine"
+kill "$guard" 2>/dev/null
+wait "$guard" 2>/dev/null
+"""
+# time="2026-12-29T03:04:16+02:00" level=warning msg="[TCP] dial server (match Match/)
+# 127.0.0.1:6083 --> site.example:80 error: 203.0.113.7:443 connect error: dial tcp: i/o timeout"
+TUNNEL_LOG_PATTERN = r'level=(fatal|error|warning) msg="(.*)"'
+TUNNEL_PORT_TAKEN_PATTERN = r'address already in use|Only one usage of each socket address'
+TUNNEL_SILENT_TEXT = 'the server opens no site: the id or the password of the link can be old'
+TUNNEL_PROBLEM_BY_PATTERN: dict[str, str] = {
+    # The tunnel looks up no site, and UDP to a name ends here: "[UDP] dial server (match Match/)
+    # 127.0.0.1:37563 --> stun.example:443 error: can't resolve ip: couldn't find ip".
+    r'can.t resolve ip': '',
+    r'no such host|couldn.t find ip|dns resolve failed': 'the address of the server is not found',
+    r'connection refused|actively refused': 'the server refuses the connection',
+    r'no route to host|network is unreachable|unreachable network': 'the server is not reachable',
+    r'reality|x25519': 'the server does not take the Reality key of the link',
+    r'unexpected status: 4': 'the server does not know the path of the link',
+    r'authentication|invalid user|bad password': 'the server does not take the login of the link',
+    r'certificate|x509|tls:|handshake failure': 'the server shows a wrong certificate',
+    r'i/o timeout|deadline exceeded|timed? ?out|no recent network activity': (
+        'the server does not answer'
+    ),
+    r'EOF|reset by peer|closed': 'the server closes the connection',
+}
 PORT_RANGE_PATTERN = r'\d+-\d+'
 SAVED_PORT_RANGE_PATTERN = r'(.+:\d+)-(\d+)'
 # No DNS has a name in '.invalid' (RFC 2606): a profile does not start through these proxies.
 DELETED_PROXY_URL = 'http://deleted.invalid:1'
 BROKEN_PROXY_URL = 'http://not-a-proxy.invalid:1'
+# What version 2.10 gets in place of 'vless://…': it opens no page of its GUI with that.
+LINK_PROXY_URL = 'http://needs-a-newer-version.invalid:1'
 # '1.2.3.4:80:user:pass https://a.example/change', '1.2.3.4:80:user:pass[https://a.example/change]'.
 # An address without a path is another proxy: '1.2.3.4:80 http://203.0.113.5:80'.
 ROTATE_LINK_PATTERN = r'(.+?)[\s|\[,;:]+(https?://[^\s\]/?]+[/?][^\s\]]+)\]?'
 # A spreadsheet copies cells with tabs: '1.2.3.4\t80\tuser\tpass'. Its CSV has semicolons or commas.
 PROXY_CELL_PATTERN = r'[\s;,|]+'
+PROXY_LINE_LIMIT = 4_000
 PROXY_HOST_PATTERN = r'[\w.-]+'
 # Free lists put notes behind an address: '1.2.3.4:80 # Germany', '1.2.3.4:80 US elite' and
 # '1.2.3.4:80 - 120ms'.
@@ -479,6 +1267,30 @@ NOTED_PROXY_PATTERN = r'((?:\w+://)?[\w.-]+[:\s]+\d+)\s+#.*'
 PROXY_NOTE_PATTERN = r'\W+|[A-Z]{2}'
 # A list in Python or JSON: '"http://1.2.3.4:80",'.
 QUOTED_PROXY_PATTERN = r'(["\'])(.+)\1,?'
+CURL_PATTERN = r'(?m)^\s*(?:\$\s*)?curl(?:\.exe)?\s'
+# A command on several lines: '\\' in a shell, '^' in cmd.exe, '`' in PowerShell.
+CURL_LINE_END_PATTERN = r'\s[\\^`]\r?\n\s*'
+SCHEME_BY_CURL_OPTION: dict[str, str] = {
+    '--proxy': 'http',
+    '--socks5': 'socks5',
+    '--socks5-hostname': 'socks5',
+}
+PROXY_PART_BY_LABEL: dict[str, str] = {
+    label: part
+    for part, labels in {
+        'host': ('host', 'hostname', 'server', 'address', 'ip', 'ip address', 'хост', 'адрес'),
+        'port': ('port', 'порт'),
+        'username': ('user', 'username', 'login', 'логин', 'пользователь'),
+        'password': ('pass', 'password', 'пароль'),
+        'scheme': ('protocol', 'type', 'scheme', 'протокол', 'тип'),
+    }.items()
+    for label in labels
+}
+PROXY_LABEL_PATTERN = (
+    r'(?i)(?:(?<=[\s,;|])|^)(?:proxy\s+)?'
+    rf'({"|".join(sorted(PROXY_PART_BY_LABEL, key=len, reverse=True))})\s*[:=]\s*'
+)
+LABEL_LOGIN_PATTERN = r'\S+@\S+:\d+|[^\s:]+:[^\s:]+:(?!\d+:)[^\s:]+:\d+(?:-\d+)?'
 # Notepad starts a file with '\ufeff', messengers put the others into a copied text.
 INVISIBLE_SIGNS: dict[int, None] = dict.fromkeys(
     map(ord, '\ufeff\u200b\u200c\u200d\u200e\u200f\u2060'),
@@ -636,6 +1448,7 @@ EXIT_TEXT_BY_FAILURE: dict[ExitFailure, str] = {
     ExitFailure.BUSY: (
         'A new IP of {proxy} would change it in open profiles too: {users}. Close them first.'
     ),
+    ExitFailure.NO_TUNNEL: '{reason}.',
 }
 EXIT_KEPT_TEXT = ' {profile} keeps {ip}.'
 SINGLE_EXIT_TEXT = (
@@ -659,9 +1472,28 @@ IMPORT_GOES_ON_TEXT = (
     '{profile} takes cookies or browsing history from a file now: try again in a moment'
 )
 AI_WORKS_THERE_TEXT = '{profile} has a task of AI automation: warm it up after the task'
+LOST_PROXY_TEXT = (
+    '{profile} has no proxy now, and sites know it from {place}: give it a proxy, or allow your '
+    'own IP with allow_own_ip, --allow-own-ip on the command line'
+)
+OLD_PROXY_LOST_TEXT = (
+    '{profile} has no proxy now, and it had one before: give it a proxy, or allow your own IP with '
+    'allow_own_ip, --allow-own-ip on the command line'
+)
+OWN_IP_FORBIDDEN_TEXT = (
+    '{profile} has no proxy, and Settings never open a profile with your own IP: give it a proxy, '
+    'or turn on "Can use my own IP" in the profile'
+)
+OWN_IP_THROWAWAY_TEXT = (
+    'A throwaway profile without a proxy shows your own IP, and Settings never allow that: give it '
+    'a proxy'
+)
 NO_PROXY_WARM_UP_TEXT = (
     '{profile} has no proxy now, and sites know it from {place}: give it a proxy or allow a new '
     'exit'
+)
+OLD_PROXY_WARM_UP_TEXT = (
+    '{profile} has no proxy now, and it had one before: give it a proxy or allow a new exit'
 )
 MOVED_EXIT_WARM_UP_TEXT = (
     'The exit of {profile} is in {place} now, and sites know it from {old_place}: check the '
@@ -669,7 +1501,7 @@ MOVED_EXIT_WARM_UP_TEXT = (
 )
 OPENED_WARM_UP_TEXT = 'The profile was opened for other work'
 CLOSED_WARM_UP_TEXT = 'Its browser was closed'
-DELETED_WARM_UP_TEXT = 'The profile was deleted'
+DELETED_PROFILE_TEXT = 'The profile was deleted'
 NEW_IP_WARM_UP_TEXT = 'The exit IP has changed'
 EMPTY_WARM_UP_TEXT = 'No page has opened'
 COOKIES_BUSY_TEXT = (
@@ -1588,11 +2420,20 @@ ABS_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     ),
 }
 ABS_BUNDLE_ID = 'io.github.maestroofautomation.abs'
+ABS_PROCESS_PATTERN = r'abs\.app/Contents/MacOS/abs( |$)'
 ABS_COMMAND_HINT = ' or run antidetect abs install'
 ABS_MISSING_HINT = f'ABS is not downloaded: get it in Settings{ABS_COMMAND_HINT}'
 ABS_NO_BUILD_HINT = (
     'ABS has no build for this computer yet, and os, device and seed need it: give the profile '
     'the browser chrome or chromium'
+)
+ABS_OFFLINE_HINT = (
+    'Behind a company proxy set HTTPS_PROXY. Without internet take the archive from another '
+    'computer: antidetect abs install <archive>'
+)
+ABS_FOLDER_HINT = (
+    'ABS cannot go to {path}: {error}. Free the disk or name another folder in '
+    'ANTIDETECT_ABS_HOME'
 )
 ABS_INSTALL_PATH: Path = Path.home() / HOME_DATA_DIR / 'abs'
 # The copy of the driver of patchright without the traces of automation, see antidetect/driver.py.
@@ -1631,6 +2472,28 @@ ABS_RELEASES_URL = (
 )
 ABS_TAG_PREFIX = 'abs-'
 ABS_ARCHIVE_SUFFIX = '.tar.xz'
+ABS_VERSION = '159.0.8154.113-6'
+ABS_VERSION_HINT = f'"{{version}}" is no version of ABS, write one like {ABS_VERSION}'
+ABS_ARCHIVE_BY_TARGET: dict[str, AbsArchive] = {
+    'macos-arm64': AbsArchive(
+        size_bytes=115_652_108,
+        sha256='4d5c723978ae63a82a9d873406ddfaf64d3d9bb3e0852d77b3113d53e09f454b',
+    ),
+    'windows-x64': AbsArchive(
+        size_bytes=149_011_920,
+        sha256='e72dbfd5f0999d6404be6985b5344c5db30879fcfc97e7728d74cf3845ce0154',
+    ),
+    'linux-x64': AbsArchive(
+        size_bytes=138_595_272,
+        sha256='6d662fd6bcd50ce5554940c5fa32959ce11f0446d2a5b4aa6c3adcde1ec9902e',
+    ),
+}
+ABS_SUMS_FILE = 'SHA256SUMS'
+ABS_HOME_ENV = 'ANTIDETECT_ABS_HOME'
+ABS_DOWNLOADS_ENV = 'ANTIDETECT_ABS_DOWNLOADS'
+ABS_DOWNLOADS_URL = (
+    'https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases/download'
+)
 ABS_TARGET_BY_SYSTEM: dict[tuple[str, str], str] = {
     ('darwin', 'arm64'): 'macos-arm64',
     ('win32', 'AMD64'): 'windows-x64',
@@ -1743,6 +2606,33 @@ EXTENSION_WARNING_BY_PERMISSION: dict[str, str] = {
         'Take it out of the profile or start without extensions'
     ),
 }
+EVERY_PAGE_RIGHT_TEXT = 'Reads and changes every page'
+EXTENSION_VISIBLE_RIGHT = 'web_accessible_resources'
+# Only what Chrome itself warns about: 'storage', 'alarms' or 'contextMenus' give no power.
+RIGHT_TEXT_BY_PERMISSION: dict[str, str] = {
+    EXTENSION_PROXY_PERMISSION: 'Can change the proxy',
+    EXTENSION_WEBRTC_PERMISSION: 'Can change the privacy settings',
+    'debugger': 'Controls the whole browser',
+    'cookies': 'Reads and changes cookies',
+    'history': 'Sees the browsing history',
+    'tabs': 'Sees the open tabs',
+    'webNavigation': 'Sees the open tabs',
+    'topSites': 'Sees the browsing history',
+    'clipboardRead': 'Reads what you copy',
+    'nativeMessaging': 'Talks to programs of this computer',
+    'webAuthenticationProxy': 'Can answer for your passkeys',
+    'browsingData': 'Can delete cookies and history',
+    'management': 'Manages other extensions',
+    'downloads': 'Manages downloads',
+    'bookmarks': 'Reads and changes bookmarks',
+    'declarativeNetRequest': 'Blocks parts of pages',
+    'contentSettings': 'Changes what sites may do',
+    'desktopCapture': 'Can record the screen',
+    'tabCapture': 'Can record the screen',
+    'geolocation': 'Knows where you are',
+    # A field of the manifest: any site can load 'chrome-extension://<id>/icon.png' then.
+    EXTENSION_VISIBLE_RIGHT: 'Can be seen by any site',
+}
 EXTENSION_FAILED_WARNING = (
     'The extension {name} did not load, fix its folder or delete it. Chrome says: {reason}'
 )
@@ -1760,6 +2650,10 @@ PERSON_EXTENSION_LOCATIONS: frozenset[int] = frozenset({1, 4})
 # "creation_flags" of an extension that came with Extensions.loadUnpacked, its "location" is 4 too.
 DEVTOOLS_EXTENSION_FLAG: int = 1 << 15
 EXTENSIONS_EXCEPT_FEATURE = 'DisableDisableExtensionsExceptCommandLineSwitch'
+# {"pmpfpnafgoajehacekmnpibboiphcaml": {"version": "1.2.0", "urls": ["https://wallet.example/hi"]}}
+INSTALL_PAGES_FILE = 'install-pages.json'
+INSTALL_PAGE_PREFIXES: tuple[str, ...] = ('http://', 'https://', 'chrome-extension://')
+INSTALL_PAGE_FILE_SUFFIXES: frozenset[str] = frozenset({'.html', '.js', '.json', '.mjs'})
 # With this feature VideoFrame.timestamp of a camera or a WebRTC track is the uptime of the
 # computer, in microseconds: every profile gives a site the same time of the last boot.
 UPTIME_FEATURE = 'BreakoutBoxPreferCaptureTimestampInVideoFrames'
@@ -1988,6 +2882,11 @@ MAC_BASES: tuple[MacBase, ...] = tuple(
             DisplayShare(*share)
             for share in RAW_MAC_AXES['panels'].get(record['panel'], ())
         ),
+        first_macos=tuple(map(int, record['macos'].split('.'))),
+        unsold_memory={
+            int(cores): sizes
+            for cores, sizes in record.get('unsold', {}).items()
+        },
     )
     for record in RAW_MAC_AXES['bases']
 )
@@ -2134,6 +3033,10 @@ ABS_FONTS_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 7)
 # From this build abs has the behaviour of the identity's OS by itself and shows another Mac on a
 # Mac. Without the number of the build, 159.0.8154.113-1: the Info.plist of an own abs has none.
 ABS_IDENTITY_VERSION: tuple[int, ...] = (159, 0, 8154, 113)
+ABS_FEATURES_VERSION: tuple[int, ...] = (160,)
+# Chrome installs the extensions of --load-extension again at each start, abs with this ability does
+# not: 'abs --fingerprint-capabilities --version' -> '{"features": ["extensions_stay"]}'.
+EXTENSIONS_STAY_FEATURE = 'extensions_stay'
 # Google does not release every build for every system: the stable Chrome for Linux stayed
 # 159.0.8154.112 when Windows and macOS got 159.0.8154.113.
 LINUX_VERSION_BY_ABS_VERSION: dict[tuple[int, ...], str] = {
@@ -2179,18 +3082,29 @@ DEVICE_KEYS: tuple[str, ...] = (
     'screen_width',
     'screen_height',
 )
+SCREEN_KEYS: frozenset[str] = frozenset({
+    'color_depth',
+    'color_gamut',
+    'force_device_scale_factor',
+    'hdr',
+    'menu_bar_height',
+    'screen_height',
+    'screen_label',
+    'screen_refresh_rate',
+    'screen_width',
+})
 # Keys bound to the old device: sites catch the WebGL of an old graphics card under the name of a
 # new one, and a seed key wins over Profile.seed in the identity file.
 DEVICE_BOUND_KEYS: frozenset[str] = frozenset({
     *DEVICE_KEYS,
+    *SCREEN_KEYS,
+    'battery',
     'dock_height',
-    'force_device_scale_factor',
     'gpu_vendor',
-    'menu_bar_height',
+    'media_devices',
     'platform_version',
-    'screen_label',
-    'screen_refresh_rate',
     'seed',
+    'taskbar_height',
     'webgl_extensions',
     'webgl_parameters',
     'webgpu_architecture',
@@ -2319,6 +3233,36 @@ HUMANIZE_PICKER_TYPES: frozenset[str] = frozenset({
 # patchright starts an error with the call: 'Locator.evaluate: Timeout 1000ms exceeded.' A call from
 # inside of it has no name: ': Timeout 1000ms exceeded.'
 API_NAME_PATTERN: re.Pattern[str] = re.compile(r'^(?:[A-Z][A-Za-z]+\.[a-z_]+)?: ')
+COMES_FROM_EXIT_HINT = 'leave it out, behind a proxy it comes from the exit IP'
+COMES_FROM_PC_HINT = 'leave it out, it belongs to the PC that sites see'
+RARE_PC_HINT = 'leave it out, it makes a PC that nobody has'
+SAVED_PROFILE_HINT = "take profile='shop-1', it keeps cookies, logins and the PC between runs"
+# Arguments of Camoufox and of the launch and the contexts of Playwright.
+HINT_BY_FOREIGN_ARGUMENT: dict[str, str] = {
+    'addons': "take extension_names=['sample-wallet'], extensions of Chrome that the app has",
+    'args': RARE_PC_HINT,
+    'block_images': RARE_PC_HINT,
+    'block_webrtc': "take webrtc='disabled', the default already sends no address past the proxy",
+    'channel': "take browser='chrome' for Google Chrome",
+    'config': 'take fingerprint_config={...}, it has other keys',
+    'custom_fonts_only': RARE_PC_HINT,
+    'executable_path': f"take abs_version='{ABS_VERSION}' for a build of ABS",
+    'extra_http_headers': COMES_FROM_PC_HINT,
+    'fingerprint': "take device='windows-rtx-3060' or seed=1234, a whole PC",
+    'firefox_user_prefs': RARE_PC_HINT,
+    'fonts': RARE_PC_HINT,
+    'geoip': 'leave it out, behind a proxy it is always on',
+    'geolocation': COMES_FROM_EXIT_HINT,
+    'i_know_what_im_doing': 'leave it out, os shows every system without it',
+    'locale': "take language='de-DE', without it the language comes from the exit IP",
+    'persistent_context': SAVED_PROFILE_HINT,
+    'screen': COMES_FROM_PC_HINT,
+    'storage_state': SAVED_PROFILE_HINT,
+    'timezone_id': "take timezone='Europe/Berlin', without it the time zone comes from the exit IP",
+    'user_agent': COMES_FROM_PC_HINT,
+    'viewport': COMES_FROM_PC_HINT,
+    'webgl_config': "take device='windows-rtx-3060' or seed=1234, a whole PC",
+}
 HUMANIZE_MISSING_HINT = 'humanize needs myuri: pip install "antidetect[humanize]"'
 HUMANIZE_SCREEN_JS = '() => [innerWidth, innerHeight, devicePixelRatio]'
 # The client origin of an element in its frame, null in the top window, whose viewport is the page.
@@ -2326,6 +3270,33 @@ HUMANIZE_FRAME_ORIGIN_JS = (
     'e => { if (window === window.top) return null; '
     'const r = e.getBoundingClientRect(); return [r.x, r.y]; }'
 )
+# 'about:srcdoc', 'about:blank' and 'blob:' have no host, such a frame belongs to the site that has
+# made it. Trap: 'data:' and a sandbox have the origin 'null', only the time tells them apart.
+FIELD_ORIGIN_JS = """field => {
+  const {origin, performance} = field.ownerDocument.defaultView;
+  return origin === 'null' ? `null ${performance.timeOrigin}` : origin;
+}"""
+# The document of a field and whether the next key goes into it. With `isRow` the page may move the
+# focus to the next field of a code, but not into a frame: that can be another site.
+TYPING_PLACE_JS = """(field, isRow) => {
+  const page = field.ownerDocument;
+  const frames = 'iframe, frame, object, embed, fencedframe';
+  const inner = field.getRootNode().activeElement;
+  // An editor that a page draws by itself has the focus around the field or inside it.
+  let isFocused = (field.contains(inner) && !inner.matches(frames))
+    || Boolean(inner?.isContentEditable && inner.contains(field));
+  let focused = page.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  const isTaken = Boolean(focused?.matches(frames));
+  if (isRow) isFocused ||= !isTaken;
+  return [(""" + FIELD_ORIGIN_JS + """)(field), isFocused, isTaken];
+}"""
+HUMANIZE_KEY_METHODS: frozenset[str] = frozenset({
+    'Input.dispatchKeyEvent',
+    'Input.imeSetComposition',
+    'Input.insertText',
+})
+FOCUSED_FRAME_JS = 'element => element.getRootNode().activeElement === element'
 # Chrome says '' for the value of `<input type="number">` with '12e' in it.
 HUMANIZE_FILLED_JS = 'e => e.value !== "" || e.validity.badInput'
 # What Chrome draws at a point, what holds a node and what a press on it presses.
@@ -3207,6 +4178,7 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'cdp',
     'extension_names',
     'extensions',
+    'extensions_left_out',
     'fingerprint_platform',
     'geolocation',
     'language',
@@ -3222,8 +4194,36 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'window_height',
     'window_width',
 })
+# Notes keep logins of one account, a proxy and its session belong to one profile.
+TEMPLATE_PROFILE_FIELDS: frozenset[str] = CLONED_PROFILE_FIELDS - {
+    'notes',
+    'proxy_id',
+    'replaces_session',
+    'sticky_session',
+}
+# 'https://bob:pass@shop.example/' and the parameters of 'https://shop.example/?lang=de&token=ab12'.
+ADDRESS_LOGIN_PATTERN = r'(?<=://)[^/?#@]*@'
+ADDRESS_SECRET_PATTERN = (
+    r'(?i)(?<=[?&#;])[^?&#;=]*'
+    r'(?:token|secret|passw|session|sessid|signature|jwt|credential|api[_-]?key|access[_-]?key|'
+    r'auth(?!or)|(?<![a-z_-])(?:key|pass|pwd|sid|sig|otp)(?![a-z_-]))'
+    r'[^?&#;=]*=[^&#;]*&?'
+)
 LEGACY_TAG = '1.x'
+PROFILE_COLORS: dict[ProfileColor, str] = {
+    ProfileColor.TEAL: '#1d8a8a',
+    ProfileColor.ORANGE: '#e07b39',
+    ProfileColor.VIOLET: '#7a62d2',
+    ProfileColor.GREEN: '#4c9a52',
+    ProfileColor.PINK: '#d2608f',
+    ProfileColor.BLUE: '#3f7fd4',
+    ProfileColor.YELLOW: '#c79a22',
+    ProfileColor.RED: '#cc5148',
+    ProfileColor.BROWN: '#8c6a4f',
+    ProfileColor.GRAY: '#76828e',
+}
 GIVEN_PROFILE_FIELDS: frozenset[str] = frozenset({
+    'color',
     'extensions',
     'geolocation',
     'lean',
@@ -3251,6 +4251,7 @@ RESTART_FIELDS: tuple[str, ...] = (
     'webrtc',
     'extensions',
     'extension_names',
+    'extensions_left_out',
     'cdp',
     'lean',
 )
@@ -3266,6 +4267,8 @@ OWN_DEVICE_HINT = (
     'All profiles on {browser} show this computer, so sites can link them. For new profiles with '
     'a device of their own run: antidetect abs install'
 )
+# The API and a table show a link without its key: 'vless://***@203.0.113.7:443'.
+HIDDEN_KEY_TEXT = 'The key of this link is hidden behind ***: paste the whole link'
 HIDDEN_PASSWORD_TEXT = (
     'The password of this proxy is hidden behind ***: send its proxy_id or the whole address.'
 )

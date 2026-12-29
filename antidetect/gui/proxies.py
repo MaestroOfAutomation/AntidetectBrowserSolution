@@ -11,15 +11,20 @@ from antidetect.gui.constants import (
     MIXED_PLATFORMS,
     MIXED_SYSTEMS,
     NEW_SYSTEM_TITLE_BY_NAME,
-    PROFILE_COUNT_ERROR,
     PROXY_CHILD_EVENTS,
     PROXY_LINES_PLACEHOLDER,
+    PROXY_LINKS_HINT,
     PROXY_ROW_EVENTS,
+    SERVERS_LEFT_TEXT,
     SYSTEM_HINT,
+    TUNNEL_WAITS_TEXT,
+    USED_PROXIES_TEXT,
+    USED_PROXY_TEXT,
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished, say_template, say_titles
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxy_children import ChildActions
 from antidetect.gui.proxy_dialog import IpPreview, ProxyDialog
@@ -29,6 +34,8 @@ from antidetect.gui.slots import PROXY_BODY_SLOT, PROXY_COLUMNS
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ExitNotice, PagePlace, ProxyForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.templates import ProfileCount, TemplateField
+from antidetect.gui.tunnel_notice import TunnelNotice
 from antidetect.gui.warm_up_hint import WarmUpHint
 from antidetect.gui.widgets import (
     Buttons,
@@ -37,7 +44,8 @@ from antidetect.gui.widgets import (
     TagsField,
     Toast,
 )
-from antidetect.proxy import ProxyFormatError, ProxyPartError
+from antidetect.profile_templates import ProfileTemplates
+from antidetect.proxy import ProxyFormatError, ProxyParser, ProxyPartError
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import StickySessions
 from antidetect.store import (
@@ -52,9 +60,12 @@ from antidetect.structures import (
     FingerprintPlatform,
     PastedProxy,
     Profile,
+    ProfileTemplate,
     ProxyChild,
     ProxyEntry,
+    SubscriptionChange,
 )
+from antidetect.subscription import SubscriptionError, Subscriptions
 
 
 class ProxyPaste:
@@ -70,13 +81,14 @@ class ProxyPaste:
         self.exits_label: ui.label | None = None
         self.bad_label: ui.label | None = None
         self.add_button: ui.button | None = None
+        self.subscriptions: Subscriptions = Subscriptions(page.store)
 
     def _generate_exits_text(self, pasted: list[PastedProxy]) -> str:
         """
         Generate how pasted proxies give IPs: 'gate.example:7777 · Own IP for each profile'.
         """
         lines: list[str] = []
-        for proxy, rotate_url in pasted:
+        for proxy, rotate_url, _ in pasted:
             exits: ExitNotice = self.page.rows.texts.describe_row(
                 entry=ProxyEntry(url=proxy.url, rotate_url=rotate_url),
                 profiles=[],
@@ -85,7 +97,9 @@ class ProxyPaste:
                 lines.append(f'{self.page.rows.formatter.host_port(proxy)} · {exits.text}')
         shown_lines: list[str] = lines[:3]
         if len(lines) > 3:
-            shown_lines.append(f'{len(lines) - 3} more give IPs to many profiles.')
+            shown_lines.append(
+                say('{count} more give IPs to many profiles.', count=len(lines) - 3),
+            )
 
         return '\n'.join(shown_lines)
 
@@ -93,12 +107,19 @@ class ProxyPaste:
         """
         Return which line is not a proxy and why: 'Line 3 is not a proxy: socks4://1.2.3.4:80. …'.
         """
-        text: str = f'Line {number} is not a proxy: {line[:60]}'
+        text: str = say(
+            'Line {number} is not a proxy: {line}',
+            number=number,
+            line=line[:60],
+        )
         try:
             self.page.store.parser.parse_line(line)
 
         except ProxyPartError as error:
-            return f'{text}. {error}.'
+            return Formatter.sentences([
+                Formatter.sentence(text),
+                Formatter.sentence(say_finished(str(error))),
+            ])
 
         except ProxyFormatError:
             return text
@@ -107,14 +128,28 @@ class ProxyPaste:
         """
         Show how many proxies the text has, their IPs and the lines that are not proxies.
         """
-        lines, bad_lines = self.page.store.parser.parse_lines(self.form.text or '')
+        urls, list_text = self.page.store.parser.split_subscriptions(self.form.text or '')
+        lines, bad_lines = self.page.store.parser.parse_lines(list_text)
         pasted: list[PastedProxy] = list(
             {line.proxy: line for line in lines}.values(),
         )
-        noun: str = 'proxy' if len(pasted) == 1 else 'proxies'
-        self.add_button.set_text(f'Add {len(pasted)} {noun}' if pasted else 'Add proxies')
-        self.add_button.set_enabled(bool(pasted))
-        self.exits_label.set_text(self._generate_exits_text(pasted))
+        self.add_button.set_text(
+            say('Add {count} proxies', count=len(pasted))
+            if pasted
+            else say('Add proxies'),
+        )
+        self.add_button.set_enabled(bool(pasted or urls))
+        notes: list[str] = [
+            say(
+                '{host}: the app loads all servers of this subscription.',
+                host=self.subscriptions.get_host(url),
+            )
+            for url in urls
+        ]
+        exits_text: str = self._generate_exits_text(pasted)
+        if exits_text:
+            notes.append(exits_text)
+        self.exits_label.set_text('\n'.join(notes))
         text_lines: list[str] = [line.strip() for line in (self.form.text or '').splitlines()]
         shown_lines: list[str] = [
             self._describe_bad_line(number=number, line=line)
@@ -122,10 +157,8 @@ class ProxyPaste:
             if line in bad_lines
         ][:3]
         left_count: int = len(bad_lines) - len(shown_lines)
-        if left_count == 1:
-            shown_lines.append('1 more line is not a proxy.')
-        elif left_count:
-            shown_lines.append(f'{left_count} more lines are not proxies.')
+        if left_count:
+            shown_lines.append(say('{count} more lines are not proxies.', count=left_count))
         self.bad_label.set_text('\n'.join(shown_lines))
 
     @staticmethod
@@ -139,22 +172,68 @@ class ProxyPaste:
 
         new_count: int = len(added_ids) - repeat_count
         if new_count:
-            Toast.show(f'Added {new_count} new, {repeat_count} saved already.')
+            Toast.show(
+                say(
+                    'Added {new_count} new, {repeat_count} saved already.',
+                    new_count=new_count,
+                    repeat_count=repeat_count,
+                ),
+            )
             return
 
         Toast.show(
-            'This proxy is saved already.'
+            say('This proxy is saved already.')
             if repeat_count == 1
-            else f'All {repeat_count} proxies are saved already.',
+            else say('All {count} proxies are saved already.', count=repeat_count),
         )
+
+    async def _load_servers(self, urls: list[str]) -> list[str] | None:
+        """
+        Save the servers of the pasted subscriptions, None when one of them does not load.
+        """
+        server_ids: list[str] = []
+        self.add_button.set_enabled(False)
+        self.add_button.set_text(say('Loading servers…'))
+        for url in urls:
+            try:
+                change: SubscriptionChange = await self.subscriptions.load(
+                    url=url,
+                    tags=self.form.tags,
+                )
+
+            except SubscriptionError as error:
+                self._show_count()
+                self.bad_label.set_text(
+                    Formatter.sentence(say_finished(str(error))),
+                )
+                return None
+
+            server_ids += change.added_ids + change.changed_ids
+            Toast.show(
+                say(
+                    '{host}: added {count} servers.',
+                    host=self.subscriptions.get_host(url),
+                    count=len(change.added_ids),
+                ),
+            )
+
+        return server_ids
 
     async def _add(self):
         """
         Save the pasted proxies and check them.
         """
         self.tags_field.take_typed()
-        pasted: list[PastedProxy] = self.page.store.parser.parse_lines(self.form.text or '')[0]
-        if not pasted:
+        parser: ProxyParser = self.page.store.parser
+        urls, list_text = parser.split_subscriptions(self.form.text or '')
+        pasted: list[PastedProxy] = parser.parse_lines(list_text)[0]
+        if not pasted and not urls:
+            return
+
+        server_ids: list[str] | None = []
+        if urls:
+            server_ids = await self._load_servers(urls)
+        if server_ids is None or self.area.is_deleted:
             return
 
         saved_ids: set[str] = set(self.page.store.proxy_by_id)
@@ -171,8 +250,7 @@ class ProxyPaste:
         self.page.finish_add()
         if is_checked:
             proxy_ids: dict[str, None] = dict.fromkeys(
-                entry.proxy_id
-                for entry in entries
+                [entry.proxy_id for entry in entries] + server_ids,
             )
             await self.page.check_proxies(list(proxy_ids))
 
@@ -180,22 +258,24 @@ class ProxyPaste:
         """
         Add the field, its options and the button to the current container.
         """
-        self.area = ui.textarea(placeholder=PROXY_LINES_PLACEHOLDER)
+        self.area = ui.textarea(placeholder=say(PROXY_LINES_PLACEHOLDER))
         self.area.bind_value(self.form, 'text')
         self.area.props('rows=8 autofocus').classes('mono w-full')
-        PropertySheet.name_control(control=self.area, title='Proxies, one per line')
+        PropertySheet.name_control(control=self.area, title=say('Proxies, one per line'))
         self.area.on_value_change(self._show_count)
         self.exits_label = ui.label().classes('hint whitespace-pre-line')
         self.exits_label.props('role=status')
         self.bad_label = ui.label().classes('hint bad whitespace-pre-line')
         with ui.element('div').classes('sheet'):
-            with PropertySheet.add_row('Tags'):
+            with PropertySheet.add_row(say('Tags')):
                 self.tags_field.render()
-            with PropertySheet.add_row('Check'):
-                check_switch: ui.switch = ui.switch('Check after adding').props('dense')
+            with PropertySheet.add_row(say('Check')):
+                check_switch: ui.switch = ui.switch(say('Check after adding')).props(
+                    'dense',
+                )
                 check_switch.bind_value(self.form, 'check_after_add')
         with ui.element('div').classes('dialog-buttons'):
-            self.add_button = Buttons.primary('Add proxies', on_click=self._add)
+            self.add_button = Buttons.primary(say('Add proxies'), on_click=self._add)
         self._show_count()
 
 
@@ -224,10 +304,22 @@ class ProxiesPage(TablePage):
         self.header_tools: list[ui.element] = []
         self.check_button: ui.button | None = None
         self.stop_button: ui.button | None = None
+        self.update_button: ui.button | None = None
+        self.subscriptions: Subscriptions = Subscriptions(self.store)
+        self.tunnel_notice: TunnelNotice = TunnelNotice(
+            state=state,
+            is_needed=lambda: bool(state.tunnel.list_waiting_ids()),
+            on_done=self._check_waiting,
+        )
         self.delete_failed_button: ui.button | None = None
         self.empty_box: ui.element | None = None
         self.add_dialog: ui.dialog | None = None
         self.create_button: ui.button | None = None
+        self.system_row: ui.element | None = None
+        self.template_field: TemplateField = TemplateField(
+            state=state,
+            on_change=self._show_system,
+        )
 
     def _list_children(
         self,
@@ -302,7 +394,13 @@ class ProxiesPage(TablePage):
         self.stop_button.set_visibility(is_checking)
         total: int = self.state.proxy_check_total
         done_count: int = total - len(self.state.checking_proxy_ids)
-        self.stop_button.set_text(f'Stop, {max(0, done_count)} of {total} checked')
+        self.stop_button.set_text(
+            say(
+                'Stop, {done_count} of {total} checked',
+                done_count=max(0, done_count),
+                total=total,
+            ),
+        )
 
     def _generate_row(
         self,
@@ -360,6 +458,7 @@ class ProxiesPage(TablePage):
         self.filters.show_counts(
             {name: len(ids) for name, ids in ids_by_filter.items()},
         )
+        self.update_button.set_visibility(bool(self.subscriptions.list_urls()))
         self.empty_box.set_visibility(not entries)
         self.table.set_visibility(bool(entries))
         for tool in self.header_tools:
@@ -435,6 +534,7 @@ class ProxiesPage(TablePage):
             proxy_id
             for proxy_id in proxy_ids
             if proxy_id not in self.state.checking_proxy_ids
+            and not self.state.tunnel.is_missing(proxy_id)
         ]
         if not new_ids:
             return
@@ -465,7 +565,89 @@ class ProxiesPage(TablePage):
             for entry in entries
         )
         failed_count: int = len(entries) - working_count
-        Toast.show(f'Checked {len(entries)} proxies: {working_count} work, {failed_count} failed.')
+        Toast.show(
+            say(
+                'Checked {count} proxies: {working_count} work, {failed_count} failed.',
+                count=len(entries),
+                working_count=working_count,
+                failed_count=failed_count,
+            ),
+        )
+
+    async def _check_waiting(self):
+        """
+        Check the links that have never been checked, after the download of their program.
+        """
+        await self.check_proxies([
+            entry.proxy_id
+            for entry in self.store.list_proxies()
+            if not entry.check and self.store.parse_proxy(entry).link
+        ])
+
+    async def _update_servers(self):
+        """
+        Load every subscription again and check the servers that are new.
+        """
+        self.update_button.set_enabled(False)
+        changes: list[SubscriptionChange] = []
+        try:
+            for url in self.subscriptions.list_urls():
+                try:
+                    change: SubscriptionChange = await self.subscriptions.load(
+                        url=url,
+                        tags=[],
+                    )
+                    changes.append(change)
+
+                except SubscriptionError as error:
+                    Toast.error(Formatter.sentence(say_finished(str(error))))
+
+        finally:
+            self.update_button.set_enabled(True)
+            self.state.mark_changed()
+        if not changes:
+            return
+
+        added_ids: list[str] = [
+            proxy_id
+            for change in changes
+            for proxy_id in change.added_ids
+        ]
+        changed_ids: list[str] = [
+            proxy_id
+            for change in changes
+            for proxy_id in change.changed_ids
+        ]
+        left_ids: list[str] = [
+            proxy_id
+            for change in changes
+            for proxy_id in change.left_ids
+        ]
+        removed_count: int = sum(change.removed_count for change in changes)
+        text: str = say('The servers have not changed.')
+        if added_ids or changed_ids or removed_count:
+            text = say(
+                'Servers updated: {added} new, {changed} changed, {removed} removed.',
+                added=len(added_ids),
+                changed=len(changed_ids),
+                removed=removed_count,
+            )
+        if left_ids:
+            left_entries: list[ProxyEntry] = [
+                self.store.get_proxy(proxy_id)
+                for proxy_id in left_ids
+            ]
+            names: list[str] = [
+                entry.label or self.store.parse_proxy(entry).masked
+                for entry in left_entries
+            ]
+            left_text: str = say(
+                SERVERS_LEFT_TEXT,
+                names=self.rows.formatter.names(names),
+            )
+            text = Formatter.sentences([text, left_text])
+        Toast.show(text)
+        await self.check_proxies(added_ids + changed_ids)
 
     async def _check_all(self):
         """
@@ -497,9 +679,18 @@ class ProxiesPage(TablePage):
 
         with ui.dialog() as self.add_dialog, ui.card().props('flat').classes('dialog'):
             with ui.element('div').classes('sheet-title w-full'):
-                ui.label('Add proxies').classes('dialog-title')
-                Buttons.icon(icon='close', label='Close', on_click=self.add_dialog.close)
-            ui.label('One per line, any format.').classes('hint')
+                ui.label(say('Add proxies')).classes('dialog-title')
+                Buttons.icon(
+                    icon='close',
+                    label=say('Close'),
+                    on_click=self.add_dialog.close,
+                )
+            ui.label(
+                Formatter.sentences([
+                    say('One per line, any format.'),
+                    say(PROXY_LINKS_HINT),
+                ]),
+            ).classes('hint')
             ProxyPaste(self).render()
         self.add_dialog.open()
 
@@ -516,21 +707,13 @@ class ProxiesPage(TablePage):
 
         return FingerprintPlatform(system) if system else None
 
-    @staticmethod
-    def _find_count_problem(count: float | None) -> str | None:
-        """
-        Return what is wrong with the number of new profiles.
-        """
-        is_right: bool = bool(count) and 1 <= count <= 500 and count % 1 == 0
-
-        return None if is_right else PROFILE_COUNT_ERROR
-
     async def _create_profile(
         self,
         form: ProxyForm,
         index: int,
         proxy_id: str,
         keep_one_ip: bool,
+        template: ProfileTemplate | None,
     ) -> Profile:
         """
         Create one of the profiles that the form asks for.
@@ -546,6 +729,15 @@ class ProxiesPage(TablePage):
             ),
             proxy_id=proxy_id,
         )
+        if template:
+            templated: Profile = ProfileTemplates(self.store).generate_profile(
+                template=template,
+                name=name_prefix,
+            )
+            draft = templated.model_copy(update={
+                'proxy_id': proxy_id,
+                'tags': list(dict.fromkeys([*template.tags, *form.tags])),
+            })
         sticky: StickySessions = self.state.manager.sticky
         switches: dict[str, bool] = sticky.determine_switches(
             profile=draft,
@@ -588,7 +780,7 @@ class ProxiesPage(TablePage):
                 break
 
             self.create_button.set_text(
-                f'Creating {index + 1} of {len(proxy_ids)}…',
+                say('Creating {index} of {count}…', index=index + 1, count=len(proxy_ids)),
             )
             try:
                 profile: Profile = await self._create_profile(
@@ -596,6 +788,7 @@ class ProxiesPage(TablePage):
                     index=index,
                     proxy_id=proxy_id,
                     keep_one_ip=preview.is_kept,
+                    template=self.template_field.chosen,
                 )
 
             except (DuplicateNameError, ProxyNotFoundError, OSError) as error:
@@ -614,7 +807,7 @@ class ProxiesPage(TablePage):
             ProxyNotFoundError,
             ProxyPortsTakenError,
         ) as error:
-            problem = problem or str(error)
+            problem = problem or say_finished(str(error))
         self.actions.try_sessions(
             profile_ids=list(proxy_by_profile),
             client=dialog.client,
@@ -630,15 +823,14 @@ class ProxiesPage(TablePage):
         if self.warm_up_hint.show(list(proxy_by_profile)):
             return
 
-        noun: str = 'profile' if len(proxy_by_profile) == 1 else 'profiles'
-        Toast.show(f'Created {len(proxy_by_profile)} {noun}.')
+        Toast.show(say('Created {count} profiles.', count=len(proxy_by_profile)))
 
     def _generate_system_hint(self, system: str, count: int) -> str:
         """
         Generate the systems of a mix and what sites can notice: '3 Windows, 2 macOS. Some …'.
         """
         if system != MIXED_SYSTEMS:
-            return SYSTEM_HINT if DeviceFields.is_other_platform(system) else ''
+            return say(SYSTEM_HINT) if DeviceFields.is_other_platform(system) else ''
 
         platforms: list[FingerprintPlatform | None] = [
             self._determine_platform(system=system, index=index)
@@ -646,7 +838,7 @@ class ProxiesPage(TablePage):
         ]
         mac_count: int = platforms.count(FingerprintPlatform.MACOS)
 
-        return f'{count - mac_count} Windows, {mac_count} macOS. {SYSTEM_HINT}'
+        return f'{count - mac_count} Windows, {mac_count} macOS. {say(SYSTEM_HINT)}'
 
     def _show_new_profiles(
         self,
@@ -658,8 +850,8 @@ class ProxiesPage(TablePage):
         """
         Show which IPs the new profiles get, too many of them for the free ports are not created.
         """
-        if self._find_count_problem(form.profile_count):
-            self.create_button.set_text('Create profiles')
+        if ProfileCount.find_problem(form.profile_count):
+            self.create_button.set_text(say('Create profiles'))
             self.create_button.set_enabled(False)
             return
 
@@ -677,11 +869,19 @@ class ProxiesPage(TablePage):
             left_count=left_count,
             owners=[],
         )
-        noun: str = 'profile' if total == 1 else 'profiles'
-        self.create_button.set_text(f'Create {total} {noun}')
+        self.create_button.set_text(say('Create {count} profiles', count=total))
         self.create_button.set_enabled(not left_count)
         system_hint.set_text(
             self._generate_system_hint(system=form.system, count=total),
+        )
+
+    def _show_system(self):
+        """
+        Show the system of new ABS profiles, a template has its own.
+        """
+        browser: BrowserKind = self.state.determine_default_browser()
+        self.system_row.set_visibility(
+            browser is BrowserKind.ABS and not self.template_field.chosen,
         )
 
     def _open_create_dialog(self):
@@ -689,6 +889,7 @@ class ProxiesPage(TablePage):
         Ask how to name the profiles made from the selected proxies.
         """
         form: ProxyForm = ProxyForm()
+        self.template_field.chosen = None
         tags_field: TagsField = TagsField(form)
         preview: IpPreview = IpPreview(self.state)
         entries: list[ProxyEntry] = [
@@ -698,47 +899,42 @@ class ProxiesPage(TablePage):
         count: int = len(entries)
         count_input: ui.number | None = None
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
-            title: str = 'Create profiles with this proxy'
+            title: str = say('Create profiles with this proxy')
             if count > 1:
-                title = f'Create {count} profiles, one per proxy'
+                title = say('Create {count} profiles, one per proxy', count=count)
             ui.label(title).classes('dialog-title')
             with ui.element('div').classes('sheet') as sheet:
+                self.template_field.render(is_hidden_without_any=True)
                 if count == 1:
-                    with PropertySheet.add_row('How many'):
-                        # Trap: with 'min' and 'max' NiceGUI turns 900 into 500 without a word.
-                        count_input = ui.number(
-                            validation=self._find_count_problem,
-                        )
+                    with PropertySheet.add_row(say('How many')):
+                        count_input = ProfileCount.add_input()
                         count_input.bind_value(form, 'profile_count')
-                        PropertySheet.name_control(control=count_input, title='How many')
-                with PropertySheet.add_row('Name'):
+                with PropertySheet.add_row(say('Name')):
                     name_input: ui.input = ui.input().bind_value(form, 'name_prefix')
                     name_input.props('autofocus')
-                    PropertySheet.name_control(control=name_input, title='Name')
-                    ui.label('A number is added to each next one.').classes('hint')
-                with PropertySheet.add_row('Tags'):
+                    PropertySheet.name_control(control=name_input, title=say('Name'))
+                    ui.label(say('A number is added to each next one.')).classes('hint')
+                with PropertySheet.add_row(say('Tags')):
                     tags_field.render()
-                with PropertySheet.add_row('System') as system_row:
+                with PropertySheet.add_row(say('System')) as self.system_row:
                     system_select: ui.select = ui.select(
                         DeviceFields.list_system_titles(
-                            NEW_SYSTEM_TITLE_BY_NAME,
+                            say_titles(NEW_SYSTEM_TITLE_BY_NAME),
                         ),
                     )
                     system_select.bind_value(form, 'system')
                     PropertySheet.name_control(
                         control=system_select,
-                        title='System',
+                        title=say('System'),
                     )
                     system_hint: ui.label = ui.label().classes('hint')
                     system_hint.props('role=status')
-                system_row.set_visibility(
-                    self.state.determine_default_browser() is BrowserKind.ABS,
-                )
+                self._show_system()
                 preview.render()
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=dialog.close)
+                Buttons.quiet(say('Cancel'), on_click=dialog.close)
                 self.create_button = Buttons.primary(
-                    'Create',
+                    say('Create'),
                     on_click=partial(
                         self._create_profiles,
                         form=form,
@@ -789,23 +985,16 @@ class ProxiesPage(TablePage):
             len(profiles_by_proxy.get(proxy_id, []))
             for proxy_id in proxy_ids
         )
-        title: str = f'Delete {len(proxy_ids)} proxies?'
-        object_text: str = 'these proxies'
-        if len(proxy_ids) == 1:
-            title = 'Delete this proxy?'
-            object_text = 'it'
-        text: str = ''
-        if used_count == 1:
-            text = f'One profile uses {object_text}. It will not start until you pick another one.'
-        elif used_count:
-            text = (
-                f'{used_count} profiles use {object_text}. They will not start until you pick '
-                'another one.'
-            )
+        title: str = say('Delete this proxy?')
+        use_text: str = USED_PROXY_TEXT
+        if len(proxy_ids) > 1:
+            title = say('Delete {count} proxies?', count=len(proxy_ids))
+            use_text = USED_PROXIES_TEXT
+        text: str = say(use_text, count=used_count) if used_count else ''
         ConfirmDialog.show(
             title=title,
             text=text,
-            button_title='Delete',
+            button_title=say('Delete'),
             on_confirm=partial(self._delete_proxies, proxy_ids),
         )
 
@@ -863,7 +1052,9 @@ class ProxiesPage(TablePage):
             self.refresh()
             return
 
-        if event_name == 'check':
+        if event_name == 'check' and self.state.tunnel.is_missing(proxy_id):
+            Toast.show(say(TUNNEL_WAITS_TEXT))
+        elif event_name == 'check':
             await self.actions.check(proxy_id)
         elif event_name == 'rotate':
             await self.actions.rotate(proxy_id)
@@ -912,31 +1103,35 @@ class ProxiesPage(TablePage):
         Add the title, the filters, the search and the main buttons.
         """
         with ui.element('div').classes('page-header') as self.header:
-            ui.label('Proxies').classes('page-title')
+            ui.label(say('Proxies')).classes('page-title')
             with ui.element('div') as filter_box:
                 self.add_filters({
-                    'all': 'All',
-                    'working': 'Working',
-                    'failed': 'Failed',
-                    'unused': 'Unused',
+                    'all': say('All'),
+                    'working': say('proxies|Working'),
+                    'failed': say('proxies|Failed'),
+                    'unused': say('Unused'),
                 })
-            self.add_search('Search IP, country, label, profile')
+            self.add_search(say('Search IP, country, label, profile'))
             ui.element('div').classes('space')
             self.delete_failed_button = Buttons.quiet(
-                'Delete failed…',
+                say('Delete failed…'),
                 on_click=lambda: self._confirm_delete(self._list_dead_ids()),
             )
             self.delete_failed_button.classes('bad')
-            self.check_button = Buttons.default('Check all', on_click=self._check_all)
-            self.stop_button = Buttons.default('Stop', on_click=self._stop_check)
+            self.update_button = Buttons.quiet(
+                say('Update servers'),
+                on_click=self._update_servers,
+            )
+            self.check_button = Buttons.default(say('Check all'), on_click=self._check_all)
+            self.stop_button = Buttons.default(say('Stop'), on_click=self._stop_check)
             add_button: ui.button = Buttons.primary(
-                'Add proxies',
+                say('Add proxies'),
                 on_click=self.open_add_dialog,
                 icon='add',
             )
             add_button.classes('page-main-action')
-            add_button.props['aria-label'] = 'Add proxies'
-            add_button.props['title'] = 'Add proxies, shortcut N'
+            add_button.props['aria-label'] = say('Add proxies')
+            add_button.props['title'] = say('Add proxies, shortcut N')
         self.header_tools = [filter_box, self.search_input, add_button]
 
     def _add_empty_state(self):
@@ -946,8 +1141,9 @@ class ProxiesPage(TablePage):
         with ui.element('div').classes('page-body') as self.empty_box:
             with ui.element('div').classes('first-run'):
                 with ui.element('div'):
-                    ui.label('No proxies yet').classes('page-title')
-                    ui.label('Paste a list in any format, one proxy per line.')
+                    ui.label(say('No proxies yet')).classes('page-title')
+                    ui.label(say('Paste a list in any format, one proxy per line.'))
+                    ui.label(say(PROXY_LINKS_HINT)).classes('hint')
                 ProxyPaste(self).render()
 
     def render(self):
@@ -955,15 +1151,24 @@ class ProxiesPage(TablePage):
         Add the page to the current container.
         """
         self._add_header()
-        self.add_bulk_bar([
-            ('Check', lambda: self.check_proxies(self.list_selected_ids())),
-            ('Create profiles…', self._open_create_dialog),
-            ('Use for profiles…', lambda: self._open_use_dialog(self.list_selected_ids())),
-            ('Delete…', lambda: self._confirm_delete(self.list_selected_ids())),
-        ])
+        self.add_bulk_bar(
+            [
+                (say('verb|Check'), lambda: self.check_proxies(self.list_selected_ids())),
+                (say('Create profiles…'), self._open_create_dialog),
+                (
+                    say('Use for profiles…'),
+                    lambda: self._open_use_dialog(self.list_selected_ids()),
+                ),
+                (
+                    say('Delete…'),
+                    lambda: self._confirm_delete(self.list_selected_ids()),
+                ),
+            ],
+        )
+        self.tunnel_notice.render()
         self._add_empty_state()
         self.add_table(columns=PROXY_COLUMNS, slot_by_column={})
-        self.table.add_slot('body', PROXY_BODY_SLOT)
+        self.table.add_slot('body', say_template(PROXY_BODY_SLOT))
         for event_name in PROXY_ROW_EVENTS:
             self.table.on(
                 event_name,

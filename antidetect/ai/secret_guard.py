@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 from antidetect.ai.constants import HOST_PATTERN, NO_WORDS, YES_WORDS
 from antidetect.ai.value_book import ValueBook
+from antidetect.logins import LoginBook
 
 
 class SecretGuard:
@@ -15,10 +16,12 @@ class SecretGuard:
         book: ValueBook,
         find_trusted_hosts: Callable[[], list[str]],
         on_trust: Callable[[str, str], None],
+        site_by_name: dict[str, str],
     ):
         self.book: ValueBook = book
         self.find_trusted_hosts: Callable[[], list[str]] = find_trusted_hosts
         self.on_trust: Callable[[str, str], None] = on_trust
+        self.site_by_name: dict[str, str] = site_by_name
 
     @staticmethod
     def _find_first_word(answer: str) -> str:
@@ -75,3 +78,25 @@ class SecretGuard:
             host == name or host.endswith(f'.{name}') or name.endswith(f'.{host}')
             for name in named_hosts | set(self.find_trusted_hosts())
         )
+
+    def list_foreign(self, text: str, host: str, task_text: str) -> list[str]:
+        """
+        Return the secret values of a text that a site gets only after a yes of the person.
+        """
+        if not host:
+            return self.list_secrets(text)
+
+        foreign: list[str] = []
+        for name in self.list_secrets(text):
+            site: str | None = self.site_by_name.get(name)
+            if site:
+                is_own: bool = (
+                    LoginBook.is_for_host(site=site, host=host)
+                    or host in self.find_trusted_hosts()
+                )
+            else:
+                is_own = self.is_trusted(host=host, task_text=task_text)
+            if not is_own:
+                foreign.append(name)
+
+        return foreign

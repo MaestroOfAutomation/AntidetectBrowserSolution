@@ -1,5 +1,7 @@
 """Примеры и docs/agents.md не расходятся с приложением: синтаксис, пути и параметры, без сети."""
 import ast
+import inspect
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -10,10 +12,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from patchright._impl._driver import compute_driver_executable
 
+from antidetect import AsyncAntidetect
 from antidetect.ai.service import AiService
+from antidetect.constants import HINT_BY_FOREIGN_ARGUMENT
 from antidetect.gui.api import LocalApi
 from antidetect.gui.api_structures import ErrorCode, RelayOptions
 from antidetect.manager import ProfileManager
+from antidetect.server.app import BrowserServer
+from antidetect.server.structures import SessionOptions
 from antidetect.structures import ProfileFields
 from antidetect.warm_up.service import WarmUpService
 
@@ -23,6 +29,7 @@ GUIDE_PATH = REPO_PATH / 'docs' / 'agents.md'
 SERVED_GUIDE_PATH = REPO_PATH / 'antidetect' / 'gui' / 'agents.md'
 # '…, f'http://{HOST}/api/profiles/{PROFILE}/reset?new_fingerprint=true'' -> метод, путь, параметры.
 CALL_PATTERN = r'\b(GET|POST|PUT|PATCH|DELETE)\b[^\w/]*(?:f\W+)?(?:https?://)?[\w.:${}]*(/api/[\w/${}.-]*)(?:\?([\w=&]*))?'
+SERVER_PATTERN = r':9222(?:/cdp)?\?(\w[^\s\'"`]*)'
 RELAY_PATTERN = r'/cdp(/[\w${}.-]+)?\?([\w=&]+)'
 FIRST_EXAMPLES = [
     'python/connect_playwright.py',
@@ -62,6 +69,7 @@ def parameters_by_call(tmp_path) -> dict[tuple[str, str], set[str]]:
     manager = ProfileManager(tmp_path)
     LocalApi(manager=manager, ai=AiService(manager), warm_up=WarmUpService(manager)).register(app=app, token=None)
     contract = TestClient(app, base_url='http://127.0.0.1:8188').get('/api/openapi.json').json()
+    server = BrowserServer(manager=manager, token=None, limit=1, idle_timeout_s=1.0, time_limit_s=None)
 
     return {
         (method.upper(), blank_names(path)): {
@@ -69,7 +77,7 @@ def parameters_by_call(tmp_path) -> dict[tuple[str, str], set[str]]:
             for parameter in operation.get('parameters', [])
             if parameter['in'] == 'query'
         }
-        for path, operations in contract['paths'].items()
+        for path, operations in {**contract['paths'], **server.generate_app().openapi()['paths']}.items()
         for method, operation in operations.items()
     }
 
@@ -107,11 +115,52 @@ def test_example_connects_with_known_parameters(name: str):
         assert {key for key, _ in parse_qsl(query)} <= known
 
 
+@pytest.mark.parametrize('name', [*list_examples('.py', '.mjs', '.json', '.yaml'), '../docs/code.md'])
+def test_example_knows_server_parameters(name: str):
+    """Адреса сервера браузеров называют только его параметры и поля профиля."""
+    known = {'token', *SessionOptions.model_fields, *ProfileFields.model_fields}
+    for query in re.findall(SERVER_PATTERN, read_text(name)):
+        assert {key for key, _ in parse_qsl(query, keep_blank_values=True)} <= known
+
+
+def test_example_of_mcp_is_json():
+    """Настройка для Playwright MCP читается как JSON."""
+    servers = json.loads(read_text('server/playwright_mcp.json'))['mcpServers']
+
+    assert ':9222?os=windows' in servers['playwright']['args'][-1]
+
+
+def test_move_table_names_known_arguments():
+    """Таблицы переезда в docs/code.md называют только существующие аргументы библиотеки."""
+    text = (REPO_PATH / 'docs' / 'code.md').read_text(encoding='utf-8')
+    _, section = text.split('\n## Move from Camoufox', maxsplit=1)
+    rows = re.findall(r'^\| `[^|]+ \| ([^|]+)', section, flags=re.MULTILINE)
+    names = {name for row in rows for name in re.findall(r'`(\w+)=', row)}
+
+    assert names
+    assert names <= set(inspect.signature(AsyncAntidetect).parameters)
+
+
+def test_foreign_arguments_have_hints():
+    """На каждый аргумент Camoufox и Playwright из docs/code.md ошибка отвечает делом и называет наши аргументы верно."""
+    text = (REPO_PATH / 'docs' / 'code.md').read_text(encoding='utf-8')
+    _, section = text.split('\n## Move from Camoufox', maxsplit=1)
+    cells = re.findall(r'^\| ((?:`\w+(?:=[^`]*)?`(?:, )?)+) \|', section, flags=re.MULTILINE)
+    cells += re.findall(r'^Leave out ([^:]+) and stealth', section, flags=re.MULTILINE)
+    names = {name for cell in cells for name in re.findall(r'(?:`|, )([a-z]\w+)', cell)}
+    known_names = set(inspect.signature(AsyncAntidetect).parameters)
+
+    assert {'geoip', 'locale', 'user_data_dir', 'user_agent', 'timezone_id'} <= names
+    assert names <= known_names | set(HINT_BY_FOREIGN_ARGUMENT)
+    assert not known_names & set(HINT_BY_FOREIGN_ARGUMENT)
+    assert set(re.findall(r'(\w+)=', ' '.join(HINT_BY_FOREIGN_ARGUMENT.values()))) <= known_names
+
+
 def test_readme_lists_every_example():
     """В таблице examples/README.md есть каждый файл, и лишних в ней нет."""
     text = (EXAMPLES_PATH / 'README.md').read_text(encoding='utf-8')
 
-    assert sorted(re.findall(r'\]\((\w+/\w+\.\w+)\)', text)) == list_examples('.py', '.mjs', '.sh')
+    assert sorted(re.findall(r'\]\((\w+/\w+\.(?:py|mjs|sh))\)', text)) == list_examples('.py', '.mjs', '.sh')
     assert sorted(re.findall(r'`(?:python|node|bash) examples/(\S+)`', text)) == list_examples('.py', '.mjs', '.sh')
 
 
@@ -123,13 +172,15 @@ def test_guide_repeats_first_examples(name: str):
     assert code in GUIDE_PATH.read_text(encoding='utf-8')
 
 
-def test_guide_python_compiles():
-    """Куски Python в docs/agents.md без ошибок синтаксиса, await вне функции там для вставки в main()."""
-    blocks = re.findall(r'```python\n(.*?)```', GUIDE_PATH.read_text(encoding='utf-8'), flags=re.DOTALL)
+@pytest.mark.parametrize('name', ['agents.md', 'code.md'])
+def test_guide_python_compiles(name: str):
+    """Куски Python в руководствах без ошибок синтаксиса, await вне функции там для вставки в main()."""
+    text = (REPO_PATH / 'docs' / name).read_text(encoding='utf-8')
+    blocks = re.findall(r'```python\n(.*?)```', text, flags=re.DOTALL)
 
     assert blocks
     for block in blocks:
-        compile(source=block, filename='agents.md', mode='exec', flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+        compile(source=block, filename=name, mode='exec', flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
 
 
 def test_served_guide_is_same():

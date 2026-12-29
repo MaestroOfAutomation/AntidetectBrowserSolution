@@ -9,6 +9,7 @@ from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import AiRun, AiTask, TroubleKind
 from antidetect.gui.ai_settings import SourceDialog, SourceField
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.missed_starts import MissedStarts
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, PropertySheet, Toast
@@ -61,7 +62,7 @@ class ChangeAiDialog:
             )
 
         except AiUnavailableError as error:
-            self.problem_label.set_text(str(error))
+            self.problem_label.set_text(say_finished(str(error)))
             return
 
         dialog.close()
@@ -81,20 +82,25 @@ class ChangeAiDialog:
         runs: list[AiRun] = self.service.list_ai_runs(pause)
         task_count: int = len({run.task_id for run in runs})
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog wide'):
-            title: str = 'this run' if len(runs) == 1 else f'these {len(runs)} runs'
-            ui.label(f'Choose another AI for {title}').classes('dialog-title')
+            title: str = say('Choose another AI for this run')
+            if len(runs) > 1:
+                title = say('Choose another AI for these {count} runs', count=len(runs))
+            ui.label(title).classes('dialog-title')
             with ui.element('div').classes('sheet'):
                 self.source_field.render()
                 with PropertySheet.add_row(''):
-                    tasks_switch: ui.switch = ui.switch(
-                        'Also for the next starts of '
-                        f'{"the task" if task_count == 1 else f"their {task_count} tasks"}',
-                    ).props('dense')
+                    switch_title: str = say('Also for the next starts of the task')
+                    if task_count > 1:
+                        switch_title = say(
+                            'Also for the next starts of their {count} tasks',
+                            count=task_count,
+                        )
+                    tasks_switch: ui.switch = ui.switch(switch_title).props('dense')
                     self.problem_label = ui.label().classes('hint bad')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=dialog.close)
+                Buttons.quiet(say('Cancel'), on_click=dialog.close)
                 Buttons.primary(
-                    'Go on',
+                    say('Go on'),
                     on_click=partial(
                         self._change,
                         pause=pause,
@@ -151,15 +157,17 @@ class PauseLine:
         """
         count: int = len(self.service.list_paused_runs(self.pause))
         parts: list[str] = [
-            self.pause.text,
-            '1 run waits.' if count == 1 else f'{count} runs wait.',
+            say_finished(self.pause.text),
+            say('{count} runs wait.', count=count),
         ]
         left_s: float | None = self.pause.left_s
         if left_s is not None and not self.is_trying:
-            wait: str = f'{left_s:.0f} s' if left_s < 100 else self.formatter.about(left_s)
-            parts.append(f'Next try in {wait}.')
+            wait: str = say('{seconds} s', seconds=f'{left_s:.0f}')
+            if left_s >= 100:
+                wait = self.formatter.about(left_s)
+            parts.append(say('Next try in {wait}.', wait=wait))
 
-        return ' '.join(parts)
+        return Formatter.sentences(parts)
 
     def _generate_reason(self) -> str:
         """
@@ -169,7 +177,9 @@ class PauseLine:
         if not self.tried_at or self.is_trying:
             return reason
 
-        return f'Tried {self.formatter.ago(self.tried_at).lower()}. {reason}'
+        ago: str = Formatter.lower_start(self.formatter.ago(self.tried_at))
+
+        return Formatter.sentences([say('Tried {ago}.', ago=ago), reason])
 
     def show(self, pause: SourcePause):
         """
@@ -183,8 +193,8 @@ class PauseLine:
         self.bar.classes(replace='page-notice urgent' if pause.needs_person else 'page-notice')
         self.text_label.set_text(self._generate_text())
         self.reason_label.set_text(self._generate_reason())
-        title: str = 'Go on' if pause.needs_person else 'Try now'
-        self.retry_button.set_text('Trying…' if self.is_trying else title)
+        title: str = say('Go on') if pause.needs_person else say('Try now')
+        self.retry_button.set_text(say('Trying…') if self.is_trying else title)
         self.retry_button.set_enabled(not self.is_trying)
         self.retry_button.set_visibility(pause.kind is not TroubleKind.DELETED)
         self.key_button.set_visibility(pause.kind is TroubleKind.KEY)
@@ -211,13 +221,13 @@ class PauseLine:
             with ui.element('div').classes('notice-text'):
                 self.text_label = ui.label()
                 self.reason_label = ui.label().classes('hint cut')
-            self.retry_button = Buttons.link('Go on', on_click=self._retry)
+            self.retry_button = Buttons.link(say('Go on'), on_click=self._retry)
             self.key_button = Buttons.link(
-                'Change the key…',
+                say('Change the key…'),
                 on_click=lambda: on_change_key(self.pause),
             )
             Buttons.link(
-                'Choose another AI…',
+                say('Choose another AI…'),
                 on_click=lambda: on_change_ai(self.pause),
             )
 
@@ -241,7 +251,7 @@ class BrokenOffRuns:
         count: int = len(self.service.list_broken_off())
         self.bar.set_visibility(count > 0)
         self.label.set_text(
-            f'ABS was closed in the middle of {count} {"run" if count == 1 else "runs"}.',
+            say('ABS was closed in the middle of {count} runs.', count=count),
         )
 
     def _go_on(self):
@@ -251,8 +261,10 @@ class BrokenOffRuns:
         runs: list[AiRun] = self.service.list_broken_off()
         problems: list[str] = self.service.go_on(runs)
         if problems:
-            others: str = f' {len(problems) - 1} more do not go on.' if len(problems) > 1 else ''
-            Toast.error(f'{problems[0]}.{others}')
+            text: str = Formatter.sentence(say_finished(problems[0]))
+            if len(problems) > 1:
+                text += f' {say("{count} more do not go on.", count=len(problems) - 1)}'
+            Toast.error(text)
         if len(problems) < len(runs):
             self.state.mark_changed()
             self.on_open(runs[-1])
@@ -270,8 +282,8 @@ class BrokenOffRuns:
         """
         with ui.element('div').classes('page-notice') as self.bar:
             self.label = ui.label()
-            Buttons.link('Go on', on_click=self._go_on)
-            Buttons.link('Leave as is', on_click=self._leave)
+            Buttons.link(say('Go on'), on_click=self._go_on)
+            Buttons.link(say('Leave as is'), on_click=self._leave)
 
 
 class TaskNotices:

@@ -2,6 +2,7 @@ import asyncio
 import codecs
 import time
 from base64 import b64encode
+from collections.abc import Collection
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -48,8 +49,7 @@ class ConfigFiles:
         self.store: Store = service.manager.store
         self.catalog: ExtensionCatalog = ExtensionCatalog(self.store)
 
-    @staticmethod
-    def _pack(extension: Extension) -> ConfigExtension:
+    def _pack(self, extension: Extension) -> ConfigExtension:
         """
         Pack the files of an extension.
         """
@@ -64,6 +64,10 @@ class ConfigFiles:
         return ConfigExtension(
             title=extension.title,
             is_shared=extension.is_shared,
+            tags=list(extension.tags),
+            updates_itself=self.catalog.find_record(
+                extension.name,
+            ).updates_itself,
             archive=b64encode(content.getvalue()),
         )
 
@@ -82,7 +86,11 @@ class ConfigFiles:
 
         return packed, problems
 
-    def _generate_text(self, extensions: list[ConfigExtension]) -> str:
+    def _generate_text(
+        self,
+        extensions: list[ConfigExtension],
+        left_out_lists: Collection[str] = (),
+    ) -> str:
         """
         Generate a file with what the app has, the profiles and the runs stay out of it.
         """
@@ -100,6 +108,7 @@ class ConfigFiles:
             lines_by_list={
                 list_name: lists.read(list_name)
                 for list_name in lists.list_names()
+                if list_name not in left_out_lists
             },
             site_notes=list(self.service.sites.notes_by_host.values()),
             extensions=extensions,
@@ -120,9 +129,21 @@ class ConfigFiles:
             problem: str | None = lists.find_problem(list_name)
             if problem:
                 problems.append(problem)
+        key_lists: set[str] = {
+            list_name
+            for task in self.service.list_tasks()
+            for list_name in task.two_factor_lists
+        }
+        problems += [
+            f'The list {list_name} is left out: it has 2FA keys and this file has no password.'
+            for list_name in sorted(key_lists)
+        ]
 
         return ConfigExport(
-            text=self._generate_text(extensions),
+            text=self._generate_text(
+                extensions=extensions,
+                left_out_lists=key_lists,
+            ),
             problems=problems,
         )
 
@@ -228,11 +249,20 @@ class ConfigFiles:
                 package: ExtensionPackage = ExtensionReader().read_archive(
                     extension.archive,
                 )
-                if not self.catalog.find_twin(package):
-                    self.catalog.install(
-                        package=package,
-                        is_shared=extension.is_shared,
-                    )
+                if self.catalog.find_twin(package):
+                    continue
+
+                added: Extension = self.catalog.install(
+                    package=package,
+                    is_shared=extension.is_shared,
+                )
+                self.catalog.change_record(
+                    name=added.name,
+                    changes={
+                        'tags': extension.tags,
+                        'updates_itself': extension.updates_itself,
+                    },
+                )
 
             except (ExtensionFormatError, OSError) as error:
                 problems.append(f'The extension {extension.title} is left out: {error}')

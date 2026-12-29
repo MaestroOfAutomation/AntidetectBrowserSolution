@@ -26,6 +26,7 @@ from antidetect.structures import (
     ProxyEntry,
     Settings,
     StoredModel,
+    TypedPart,
     generate_short_id,
     utc_now,
 )
@@ -73,6 +74,8 @@ class ValueKind(StrEnum):
     PASSWORD = 'password'
     NUMBER = 'number'
     CODE = 'code'
+    TWO_FACTOR = 'two_factor'
+    LOGIN = 'login'
 
 
 class TroubleKind(StrEnum):
@@ -259,6 +262,7 @@ class PageElement(NamedTuple):
     box: Box
     placeholder: str = ''
     is_framed: bool = False
+    url: str = ''
 
     @property
     def title(self) -> str:
@@ -454,7 +458,7 @@ class LineFormat(NamedTuple):
 
 class ValueSource(StoredModel):
     """
-    Source of a value: typed per profile, a line of a list, made by the model or a password.
+    Source of a value, such as a line of a list or an account of the page Logins.
     """
     kind: ValueKind = ValueKind.OWN
     list_name: str = ''
@@ -463,9 +467,45 @@ class ValueSource(StoredModel):
     # The last line of a list does not show how many parts the others had.
     line_format: LineFormat = LineFormat(separator='', part_count=1)
     wish: str = ''
+    login_ids: list[str] = Field(default_factory=list)
+    login_part: TypedPart = TypedPart.LOGIN
     length: int = 12
     max_length: int = 16
     symbols: str = '!#%*-_.'
+
+    @property
+    def has_list(self) -> bool:
+        """
+        Check if the value is a part of a line, a 2FA key without a list is in an account.
+        """
+        return self.kind is ValueKind.LIST or (
+            self.kind is ValueKind.TWO_FACTOR
+            and bool(self.list_name)
+        )
+
+    @property
+    def has_logins(self) -> bool:
+        """
+        Check if the value is a part of an account.
+        """
+        return self.kind is ValueKind.LOGIN or (
+            self.kind is ValueKind.TWO_FACTOR
+            and not self.list_name
+        )
+
+    @property
+    def is_hidden(self) -> bool:
+        """
+        Check if the value is a password or a code, whatever its name says.
+        """
+        if self.kind is ValueKind.LOGIN:
+            return self.login_part is not TypedPart.LOGIN
+
+        return self.kind in (
+            ValueKind.PASSWORD,
+            ValueKind.CODE,
+            ValueKind.TWO_FACTOR,
+        )
 
     @model_validator(mode='before')
     @classmethod
@@ -682,6 +722,7 @@ class AiRun(StoredModel):
     # Rows of the same start that wait until the person has seen this run: ['new-2', 'new-3'].
     waiting_row_ids: list[str] = Field(default_factory=list)
     is_from_script: bool = False
+    is_planned: bool = Field(default=False, exclude=True)
     # The person can change the task while its browser is open.
     is_headless: bool = False
     after_run: AfterRun = AfterRun.KEEP_UNSUCCESSFUL
@@ -693,6 +734,8 @@ class AiRun(StoredModel):
     is_broken_off: bool = False
     verdict: Verdict | None = None
     verdict_reason: str = ''
+    # The window translates the words of the program and leaves those of a model as they are.
+    is_reason_by_ai: bool = False
     is_verdict_by_person: bool = False
     source_by_name: dict[str, ValueSource] = Field(default_factory=dict)
     number: NumberChoice = Field(default_factory=NumberChoice)
@@ -700,6 +743,7 @@ class AiRun(StoredModel):
     # Passwords that the app has made, '{pw}' too.
     secret_names: list[str] = Field(default_factory=list)
     line_by_list: dict[str, str] = Field(default_factory=dict)
+    login_id_by_name: dict[str, str] = Field(default_factory=dict)
     exit_ip: str = ''
     exit_place: str = ''
     browser: str = ''
@@ -983,6 +1027,17 @@ class AiTask(StoredModel):
 
         return [f'{NEW_PROFILE_ID}-{index + 1}' for index in range(self.new_profiles.count)]
 
+    @property
+    def two_factor_lists(self) -> set[str]:
+        """
+        Return the lists with 2FA keys in their lines, no file of the app takes them out.
+        """
+        return {
+            source.list_name
+            for source in self.source_by_name.values()
+            if source.kind is ValueKind.TWO_FACTOR and source.list_name
+        }
+
     def get_typed_text(self, row_id: str, name: str) -> str:
         """
         Return the value that the person has typed for a row, new profiles can share one.
@@ -1011,6 +1066,8 @@ class ConfigExtension(BaseModel):
     """
     title: str
     is_shared: bool
+    tags: list[str] = Field(default_factory=list)
+    updates_itself: bool = False
     archive: Base64Bytes = Field(repr=False)
 
 

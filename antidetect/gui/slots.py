@@ -7,7 +7,8 @@ TABLE_PAGE_SIZE = 100
 # Quasar calls every one of them 'Select row'.
 SELECTION_SLOT = """
   <q-checkbox v-model="props.selected"
-              :aria-label="`Select ${props.row.name || props.row.address}`"></q-checkbox>
+              :aria-label="'[[Select {name}]]'
+                .replace('{name}', () => props.row.name || props.row.address)"></q-checkbox>
 """
 
 PROFILE_COLUMNS: list[dict] = [
@@ -34,6 +35,8 @@ PROFILE_COLUMNS: list[dict] = [
         'field': 'location_sort',
         'align': 'left',
         'sortable': True,
+        'classes': 'col-location',
+        'headerClasses': 'col-location',
         'headerStyle': 'width: 266px',
     },
     {
@@ -62,14 +65,14 @@ PROFILE_COLUMNS: list[dict] = [
         'sortable': True,
         'classes': 'col-last',
         'headerClasses': 'col-last',
-        'headerStyle': 'width: 100px',
+        'headerStyle': 'width: var(--last-width)',
     },
     {
         'name': 'actions',
         'label': '',
         'field': 'profile_id',
         'align': 'right',
-        'headerStyle': 'width: 128px',
+        'headerStyle': 'width: calc(var(--start-width) + 52px)',
     },
 ]
 
@@ -283,7 +286,7 @@ OPERATOR_COLUMNS: list[dict] = [
 HISTORY_COLUMNS: list[dict] = [
     {
         'name': 'time',
-        'label': 'Time',
+        'label': 'clock|Time',
         'field': 'time',
         'align': 'left',
         'headerStyle': 'width: 72px',
@@ -345,26 +348,44 @@ PROFILE_NAME_SLOT = """
       <q-icon v-else-if="props.row.status === 'failed'" name="sym_o_error" size="16px" class="bad">
       </q-icon>
     </span>
+    <span v-if="props.row.color" class="profile-color"
+          :style="{'--profile-color': props.row.color}"></span>
     <button type="button" class="text-button name cut" :title="props.row.name"
             :data-profile="props.row.profile_id"
             @click="() => $parent.$emit('edit', props.row)">{{ props.row.name }}</button>
+    <q-btn v-if="props.row.has_code" flat icon="sym_o_key" class="btn-icon"
+           title="[[Copy the 2FA code]]" :data-code-of="props.row.profile_id"
+           :aria-label="'[[Copy the 2FA code of {name}]]'.replace('{name}', () => props.row.name)">
+    </q-btn>
     <span v-if="props.row.match" class="hint cut match" :class="props.row.match_class"
           :title="props.row.match_title">{{ props.row.match }}</span>
   </div>
-  <div v-if="props.row.reason" class="row-reason" :class="props.row.reason_class"
-       :title="props.row.reason_title">
-    <span class="cut">{{ props.row.reason }}</span>
+  <div v-if="props.row.reason || props.row.vanish_text" class="row-reason"
+       :class="props.row.reason_class" :title="props.row.reason_title">
+    <span v-if="props.row.reason" class="cut">{{ props.row.reason }}</span>
     <button v-if="props.row.is_restart_offered" type="button" class="text-button link"
             @click="() => $parent.$emit('restart', props.row)">
-      {{ props.row.restart_title || 'Restart' }}</button>
+      {{ props.row.restart_title || '[[Restart]]' }}</button>
     <button v-else-if="props.row.is_new_ip_offered" type="button" class="text-button link"
-            @click="() => $parent.$emit('go_on', props.row)">Go on with the new IP</button>
+            @click="() => $parent.$emit('go_on', props.row)">[[Go on with the new IP]]</button>
     <button v-else-if="props.row.is_renew_offered" type="button" class="text-button link"
-            @click="() => $parent.$emit('renew_ip', props.row)">New IP</button>
+            @click="() => $parent.$emit('renew_ip', props.row)">[[New IP]]</button>
+    <button v-else-if="props.row.is_proxy_offered" type="button" class="text-button link"
+            @click="() => $parent.$emit('proxy', props.row)">[[Choose a proxy…]]</button>
+    <button v-else-if="props.row.tunnel_title" type="button" class="text-button link"
+            @click="() => $parent.$emit('download_tunnel', props.row)">
+      {{ props.row.tunnel_title }}</button>
     <button v-else-if="props.row.run_title" type="button" class="text-button link"
             @click="() => $parent.$emit('open_run', props.row)">{{ props.row.run_title }}</button>
     <button v-else-if="props.row.has_warm_up" type="button" class="text-button link"
-            @click="() => $parent.$emit('warm_up_journal', props.row)">Show</button>
+            @click="() => $parent.$emit('warm_up_journal', props.row)">[[Show]]</button>
+    <button v-else-if="props.row.schedule_title" type="button" class="text-button link"
+            @click="() => $parent.$emit('warm_up', props.row)">
+      {{ props.row.schedule_title }}</button>
+    <span v-if="props.row.vanish_text" class="vanish muted">{{ props.row.vanish_text }}</span>
+    <button v-if="props.row.vanish_text" type="button" class="text-button link"
+            title="[[Keep this profile with its cookies and logins]]"
+            @click="() => $parent.$emit('keep', props.row)">[[Keep]]</button>
   </div>
 </q-td>
 """
@@ -378,8 +399,10 @@ PROFILE_LOCATION_SLOT = f"""
   <div class="cell">
     <button type="button" class="text-button cell-button" :title="props.row.location_title"
             @click="() => $parent.$emit('proxy', props.row)">{LOCATION_TEMPLATE}</button>
-    <q-btn v-if="props.row.can_renew_ip" flat icon="sym_o_autorenew" class="btn-icon" title="New IP"
-           :disable="props.row.is_ip_busy" :aria-label="'New IP for ' + props.row.name"
+    <q-btn v-if="props.row.can_renew_ip" flat icon="sym_o_autorenew" class="btn-icon"
+           title="[[New IP]]"
+           :disable="props.row.is_ip_busy"
+           :aria-label="'[[New IP for {{name}}]]'.replace('{{name}}', () => props.row.name)"
            @click="() => $parent.$emit('renew_ip', props.row)"></q-btn>
   </div>
 </q-td>
@@ -410,85 +433,116 @@ LAST_STARTED_SLOT = """
 PROFILE_ACTIONS_SLOT = """
 <q-td :props="props">
   <div class="cell row-actions">
-    <q-btn v-if="props.row.is_busy" flat no-caps label="Cancel"
-           class="btn-default btn-row btn-start" :aria-label="'Cancel ' + props.row.name"
+    <q-btn v-if="props.row.is_busy" flat no-caps label="[[Cancel]]"
+           class="btn-default btn-row btn-start"
+           :aria-label="'[[Cancel {name}]]'.replace('{name}', () => props.row.name)"
            @click="() => $parent.$emit('stop', props.row)"></q-btn>
-    <q-btn v-else-if="props.row.is_stopping" flat no-caps disable label="Stopping"
+    <q-btn v-else-if="props.row.is_stopping" flat no-caps disable label="[[Stopping]]"
            class="btn-row btn-start btn-stopping"
-           :aria-label="props.row.name + ' is stopping'"></q-btn>
-    <q-btn v-else-if="props.row.status === 'running'" flat no-caps icon="sym_o_stop" label="Stop"
-           class="btn-default btn-row btn-start" :aria-label="'Stop ' + props.row.name"
+           :aria-label="'[[{name} is stopping]]'
+             .replace('{name}', () => props.row.name)"></q-btn>
+    <q-btn v-else-if="props.row.status === 'running'" flat no-caps icon="sym_o_stop"
+           label="[[Stop]]"
+           class="btn-default btn-row btn-start"
+           :aria-label="'[[Stop {name}]]'.replace('{name}', () => props.row.name)"
            @click="() => $parent.$emit('stop', props.row)"></q-btn>
-    <q-btn v-else flat no-caps icon="sym_o_play_arrow" label="Start"
-           class="btn-default btn-row btn-start" :aria-label="'Start ' + props.row.name"
+    <q-btn v-else flat no-caps icon="sym_o_play_arrow" label="[[Start]]"
+           class="btn-default btn-row btn-start start-button"
+           :aria-label="'[[Start {name}]]'.replace('{name}', () => props.row.name)"
            @click="() => $parent.$emit('start', props.row)"></q-btn>
     <q-btn flat icon="sym_o_more_vert" class="btn-icon"
-           :aria-label="'More actions for ' + props.row.name">
+           :aria-label="'[[More actions for {name}]]'.replace('{name}', () => props.row.name)">
       <q-menu auto-close anchor="center left" self="center right" max-height="95vh">
         <q-list style="min-width: 200px">
           <q-item v-if="props.row.is_restart_needed || props.row.is_restart_offered" clickable
                   @click="() => $parent.$emit('restart', props.row)">
-            <q-item-section>Restart</q-item-section>
+            <q-item-section>[[Restart]]</q-item-section>
           </q-item>
           <q-item v-if="props.row.is_new_ip_offered" clickable
                   @click="() => $parent.$emit('go_on', props.row)">
-            <q-item-section>Go on with the new IP</q-item-section>
+            <q-item-section>[[Go on with the new IP]]</q-item-section>
           </q-item>
           <q-item clickable @click="() => $parent.$emit('edit', props.row)">
-            <q-item-section>Edit</q-item-section>
-          </q-item>
-          <q-item clickable @click="() => $parent.$emit('check', props.row)">
-            <q-item-section>Check…</q-item-section>
-          </q-item>
-          <q-item clickable @click="() => $parent.$emit('history', props.row)">
-            <q-item-section>History…</q-item-section>
-          </q-item>
-          <q-item v-if="props.row.can_start_headless && props.row.status !== 'running'" clickable
-                  @click="() => $parent.$emit('start_headless', props.row)">
-            <q-item-section>Start without a window</q-item-section>
-          </q-item>
-          <q-item clickable @click="() => $parent.$emit('warm_up', props.row)">
-            <q-item-section>Warm up…</q-item-section>
+            <q-item-section>[[Edit]]</q-item-section>
           </q-item>
           <q-item clickable @click="() => $parent.$emit('proxy', props.row)">
-            <q-item-section>Change proxy…</q-item-section>
+            <q-item-section>[[Change proxy…]]</q-item-section>
           </q-item>
           <q-item v-if="props.row.proxy_url" clickable
                   @click="() => $parent.$emit('renew_ip', props.row)">
-            <q-item-section>New IP</q-item-section>
+            <q-item-section>[[New IP]]</q-item-section>
           </q-item>
-          <q-item v-if="props.row.proxy_url" clickable :data-copy="props.row.proxy_url"
-                  :data-copy-note="props.row.copy_note">
-            <q-item-section>Copy proxy</q-item-section>
-          </q-item>
-          <q-item clickable @click="() => $parent.$emit('connect', props.row)">
-            <q-item-section>Connect a script…</q-item-section>
+          <q-item clickable @click="() => $parent.$emit('warm_up', props.row)">
+            <q-item-section>[[Warm up…]]</q-item-section>
           </q-item>
           <q-item clickable @click="() => $parent.$emit('cookies', props.row)">
-            <q-item-section>Cookies…</q-item-section>
+            <q-item-section>[[Cookies…]]</q-item-section>
           </q-item>
-          <q-item clickable @click="() => $parent.$emit('visits', props.row)">
-            <q-item-section>Import browsing history…</q-item-section>
+          <q-item clickable @click="() => $parent.$emit('logins', props.row)">
+            <q-item-section>[[Logins…]]</q-item-section>
           </q-item>
-          <q-item v-if="props.row.cdp_path" clickable :data-copy="props.row.cdp_path"
-                  data-copy-origin="ws" data-copy-note="Copied the CDP address">
-            <q-item-section>Copy CDP address</q-item-section>
+          <q-item clickable @click="() => $parent.$emit('check', props.row)">
+            <q-item-section>[[Check…]]</q-item-section>
           </q-item>
           <q-separator></q-separator>
-          <q-item v-if="props.row.can_renew" clickable
-                  @click="() => $parent.$emit('fingerprint', props.row)">
-            <q-item-section>New fingerprint…</q-item-section>
+          <q-item clickable class="submenu-item" aria-haspopup="menu" @click.stop>
+            <q-item-section>[[Copy]]</q-item-section>
+            <q-item-section side><q-icon name="sym_o_chevron_right"></q-icon></q-item-section>
+            <q-menu auto-close anchor="top left" self="top right" class="submenu" max-height="95vh">
+              <q-list style="min-width: 200px">
+                <q-item clickable @click="() => $parent.$emit('clone', props.row)">
+                  <q-item-section>[[Clone]]</q-item-section>
+                </q-item>
+                <q-item clickable @click="() => $parent.$emit('template', props.row)">
+                  <q-item-section>[[Save as a template…]]</q-item-section>
+                </q-item>
+                <q-item clickable @click="() => $parent.$emit('export', props.row)">
+                  <q-item-section>[[Export with logins…]]</q-item-section>
+                </q-item>
+                <q-item v-if="props.row.proxy_url" clickable :data-copy="props.row.proxy_url"
+                        :data-copy-note="props.row.copy_note">
+                  <q-item-section>[[Copy proxy]]</q-item-section>
+                </q-item>
+                <q-item v-if="props.row.cdp_path" clickable :data-copy="props.row.cdp_path"
+                        data-copy-origin="ws" data-copy-note="[[Copied the CDP address]]">
+                  <q-item-section>[[Copy CDP address]]</q-item-section>
+                </q-item>
+              </q-list>
+            </q-menu>
           </q-item>
-          <q-item clickable :disable="!props.row.can_reset"
-                  @click="() => $parent.$emit('reset', props.row)">
-            <q-item-section>Reset browser data…</q-item-section>
-          </q-item>
-          <q-item clickable @click="() => $parent.$emit('clone', props.row)">
-            <q-item-section>Clone</q-item-section>
+          <q-item clickable class="submenu-item" aria-haspopup="menu" @click.stop>
+            <q-item-section>[[More]]</q-item-section>
+            <q-item-section side><q-icon name="sym_o_chevron_right"></q-icon></q-item-section>
+            <q-menu auto-close anchor="top left" self="top right" class="submenu" max-height="95vh">
+              <q-list style="min-width: 200px">
+                <q-item v-if="props.row.can_start_headless && props.row.status !== 'running'"
+                        clickable @click="() => $parent.$emit('start_headless', props.row)">
+                  <q-item-section>[[Start without a window]]</q-item-section>
+                </q-item>
+                <q-item clickable @click="() => $parent.$emit('connect', props.row)">
+                  <q-item-section>[[Connect a script…]]</q-item-section>
+                </q-item>
+                <q-item clickable @click="() => $parent.$emit('history', props.row)">
+                  <q-item-section>[[History of starts…]]</q-item-section>
+                </q-item>
+                <q-item clickable @click="() => $parent.$emit('visits', props.row)">
+                  <q-item-section>[[Import browsing history…]]</q-item-section>
+                </q-item>
+                <q-separator></q-separator>
+                <q-item v-if="props.row.can_renew" clickable
+                        @click="() => $parent.$emit('fingerprint', props.row)">
+                  <q-item-section>[[New fingerprint…]]</q-item-section>
+                </q-item>
+                <q-item clickable :disable="!props.row.can_reset"
+                        @click="() => $parent.$emit('reset', props.row)">
+                  <q-item-section>[[Reset browser data…]]</q-item-section>
+                </q-item>
+              </q-list>
+            </q-menu>
           </q-item>
           <q-separator></q-separator>
           <q-item clickable class="bad" @click="() => $parent.$emit('delete', props.row)">
-            <q-item-section>Delete…</q-item-section>
+            <q-item-section>[[Delete]]</q-item-section>
           </q-item>
         </q-list>
       </q-menu>
@@ -513,26 +567,28 @@ HIDDEN_COLUMN_COUNT = ' + '.join(
 PROXY_CHILDREN_TEMPLATE = f"""
 <q-tr v-if="props.row.is_expanded" class="row-children">
   <q-td :colspan="props.cols.length + 1 - ({HIDDEN_COLUMN_COUNT})">
-    <div class="children" role="group" :aria-label="'Profiles of ' + props.row.host">
+    <div class="children" role="group"
+         :aria-label="'[[Profiles of {{name}}]]'.replace('{{name}}', () => props.row.host)">
       <div class="children-bar">
         <span class="cut" role="status">{{{{ props.row.children_text }}}}</span>
-        <q-btn v-if="props.row.is_checking_children" flat no-caps label="Stop" class="btn-link"
+        <q-btn v-if="props.row.is_checking_children" flat no-caps label="[[Stop]]" class="btn-link"
                @click="() => $parent.$emit('stop_children', props.row)"></q-btn>
-        <q-btn v-else-if="props.row.children.length" flat no-caps label="Check all"
+        <q-btn v-else-if="props.row.children.length" flat no-caps label="[[Check all]]"
                class="btn-link" :disable="props.row.checking"
                @click="() => $parent.$emit('check_children', props.row)"></q-btn>
         <q-btn v-if="props.row.renew_count && !props.row.is_checking_children" flat no-caps
-               :label="'New IP for ' + props.row.renew_count" class="btn-link"
-               title="For the failed profiles and those with the same IP"
+               :label="'[[New IP for {{count}}]]'.replace('{{count}}', props.row.renew_count)"
+               class="btn-link"
+               title="[[For the failed profiles and those with the same IP]]"
                @click="() => $parent.$emit('renew_failed', props.row)"></q-btn>
         <q-btn v-if="props.row.keep_count" flat no-caps class="btn-link"
-               :label="'Keep one IP for ' + props.row.keep_count"
-               title="Each of them gets an IP of its own at its next start"
+               :label="'[[Keep one IP for {{count}}]]'.replace('{{count}}', props.row.keep_count)"
+               title="[[Each of them gets an IP of its own at its next start]]"
                @click="() => $parent.$emit('keep_children', props.row)"></q-btn>
-        <q-btn v-if="props.row.is_ip_shared" flat no-caps label="New IP" class="btn-link"
+        <q-btn v-if="props.row.is_ip_shared" flat no-caps label="[[New IP]]" class="btn-link"
                :disable="props.row.checking" @click="() => $parent.$emit('rotate', props.row)">
         </q-btn>
-        <q-btn flat no-caps label="Use for profiles…" class="btn-link"
+        <q-btn flat no-caps label="[[Use for profiles…]]" class="btn-link"
                @click="() => $parent.$emit('use', props.row)"></q-btn>
       </div>
       <q-virtual-scroll v-if="props.row.children.length" :key="props.row.proxy_id"
@@ -540,7 +596,7 @@ PROXY_CHILDREN_TEMPLATE = f"""
                         class="children-list" v-slot="{{ item: child }}">
         <div class="child" :key="child.profile_id">
           <div class="cell">
-            <span class="state" :title="child.is_running ? 'Running' : ''">
+            <span class="state" :title="child.is_running ? '[[Running]]' : ''">
               <span v-if="child.is_running" class="dot"></span>
             </span>
             <button type="button" class="text-button name cut" :title="child.name"
@@ -552,15 +608,18 @@ PROXY_CHILDREN_TEMPLATE = f"""
           <span class="muted cut" :class="child.session_class">{{{{ child.session_text }}}}</span>
           <span class="cut" :class="child.check_class">{{{{ child.check_text }}}}</span>
           <div class="cell row-actions">
-            <q-btn v-if="props.row.has_own_exits" flat no-caps label="New IP"
+            <q-btn v-if="props.row.has_own_exits" flat no-caps label="[[New IP]]"
                    class="btn-default btn-row" :disable="child.is_busy" :title="child.renew_title"
-                   :aria-label="'New IP for ' + child.name"
+                   :aria-label="'[[New IP for {{name}}]]'.replace('{{name}}', () => child.name)"
                    @click="() => $parent.$emit('renew_child', child)"></q-btn>
             <q-btn v-if="props.row.has_own_exits" flat icon="sym_o_refresh" class="btn-icon"
-                   :disable="child.is_busy" :aria-label="'Check ' + child.name" title="Check"
+                   :disable="child.is_busy"
+                   :aria-label="'[[Check {{name}}]]'.replace('{{name}}', () => child.name)"
+                   title="[[Check]]"
                    @click="() => $parent.$emit('check_child', child)"></q-btn>
-            <q-btn flat icon="sym_o_swap_horiz" class="btn-icon" title="Change proxy…"
-                   :aria-label="'Change proxy of ' + child.name"
+            <q-btn flat icon="sym_o_swap_horiz" class="btn-icon" title="[[Change proxy…]]"
+                   :aria-label="'[[Change proxy of {{name}}]]'
+                     .replace('{{name}}', () => child.name)"
                    @click="() => $parent.$emit('move_child', child)"></q-btn>
           </div>
         </div>
@@ -573,13 +632,16 @@ PROXY_CHILDREN_TEMPLATE = f"""
 PROXY_BODY_SLOT = f"""
 <q-tr :props="props" :class="[props.row.row_class, {{ selected: props.selected }}]">
   <q-td class="q-table--col-auto-width">
-    <q-checkbox v-model="props.selected" :aria-label="'Select ' + props.row.host"></q-checkbox>
+    <q-checkbox v-model="props.selected"
+                :aria-label="'[[Select {{name}}]]'
+                  .replace('{{name}}', () => props.row.host)"></q-checkbox>
   </q-td>
   <q-td key="location" :props="props">
     <div class="cell" :title="props.row.location_title">
       <button v-if="props.row.is_expandable" type="button" class="text-button state toggle"
               :aria-expanded="props.row.is_expanded ? 'true' : 'false'"
-              :aria-label="'Profiles of ' + props.row.host" :data-expand="props.row.proxy_id"
+              :aria-label="'[[Profiles of {{name}}]]'.replace('{{name}}', () => props.row.host)"
+              :data-expand="props.row.proxy_id"
               @click="() => $parent.$emit('expand', props.row)">
         <q-icon name="sym_o_chevron_right" size="18px"></q-icon></button>
       <span v-else class="state"></span>
@@ -623,32 +685,35 @@ PROXY_BODY_SLOT = f"""
   <q-td key="actions" :props="props">
     <div class="cell row-actions" style="gap: 2px">
       <q-btn flat icon="sym_o_refresh" class="btn-icon" :disable="props.row.checking"
-             :aria-label="'Check ' + props.row.host" title="Check"
+             :aria-label="'[[Check {{name}}]]'.replace('{{name}}', () => props.row.host)"
+             title="[[Check]]"
              @click="() => $parent.$emit('check', props.row)"></q-btn>
       <q-btn flat icon="sym_o_content_copy" class="btn-icon" :data-copy="props.row.proxy_url"
-             :aria-label="'Copy ' + props.row.host" :title="props.row.copy_hint"
+             :aria-label="'[[Copy {{name}}]]'.replace('{{name}}', () => props.row.host)"
+             :title="props.row.copy_hint"
              :data-copy-note="props.row.copy_note"></q-btn>
       <q-btn flat icon="sym_o_more_vert" class="btn-icon"
-             :aria-label="'More actions for ' + props.row.host">
+             :aria-label="'[[More actions for {{name}}]]'
+               .replace('{{name}}', () => props.row.host)">
         <q-menu auto-close anchor="bottom right" self="top right">
           <q-list style="min-width: 200px">
             <q-item clickable @click="() => $parent.$emit('edit', props.row)">
-              <q-item-section>Edit</q-item-section>
+              <q-item-section>[[Edit]]</q-item-section>
             </q-item>
             <q-item clickable @click="() => $parent.$emit('use', props.row)">
-              <q-item-section>Use for profiles…</q-item-section>
+              <q-item-section>[[Use for profiles…]]</q-item-section>
             </q-item>
             <q-item v-if="props.row.rotate_url" clickable
                     @click="() => $parent.$emit('rotate', props.row)">
-              <q-item-section>New IP</q-item-section>
+              <q-item-section>[[New IP]]</q-item-section>
             </q-item>
             <q-item v-if="props.row.has_password" clickable :data-copy="props.row.address"
-                    data-copy-note="Copied without the password">
-              <q-item-section>Copy without the password</q-item-section>
+                    data-copy-note="[[Copied without the password]]">
+              <q-item-section>[[Copy without the password]]</q-item-section>
             </q-item>
             <q-separator></q-separator>
             <q-item clickable class="bad" @click="() => $parent.$emit('delete', props.row)">
-              <q-item-section>Delete…</q-item-section>
+              <q-item-section>[[Delete…]]</q-item-section>
             </q-item>
           </q-list>
         </q-menu>
@@ -676,7 +741,8 @@ PROXY_OPTION_SLOT = """
 # The label of an option is 'Auto: Desktop · NVIDIA GeForce RTX 3060 · Ryzen 5 5600', wider than the
 # field, and Chrome cuts the end of an input. The list shows it whole.
 DEVICE_OPTION_LABEL = (
-    "(option) => option.label.replace(/^((?:Auto: )?(?:Desktop|Laptop)) · .+ · /, '$1 · ')"
+    '(option) => option.label'
+    ".replace(/^((?:[^·]+[:：] ?)?(?:[[Desktop]]|[[Laptop]])) · .+ · /, '$1 · ')"
 )
 DEVICE_OPTION_SLOT = """
 <q-item v-bind="props.itemProps">
@@ -691,14 +757,15 @@ RESULT_BODY_SLOT = """
       @click="() => $parent.$emit('open', props.row)"
       @keydown.enter="() => $parent.$emit('open', props.row)">
   <q-td class="q-table--col-auto-width" @click.stop @keydown.enter.stop>
-    <q-checkbox v-model="props.selected" :aria-label="'Select ' + props.row.profile"></q-checkbox>
+    <q-checkbox v-model="props.selected"
+                :aria-label="'[[Select {name}]]'
+                  .replace('{name}', () => props.row.profile)"></q-checkbox>
   </q-td>
   <q-td key="outcome" :props="props">
     <span :class="props.row.look" :title="props.row.reason">{{ props.row.outcome }}</span>
     <div v-if="props.row.own_count" class="hint cut"
-         :title="'Filled in by the AI itself: ' + props.row.own_answers">
-      {{ props.row.own_count === 1 ? '1 field' : props.row.own_count + ' fields' }} by AI
-    </div>
+         :title="'[[Filled in by the AI itself: {answers}]]'
+           .replace('{answers}', () => props.row.own_answers)">{{ props.row.own_text }}</div>
   </q-td>
   <q-td key="task" :props="props">
     <div class="cut" :title="props.row.task_text">{{ props.row.task }}</div>
@@ -738,11 +805,12 @@ VALUE_HEADER_SLOT = """
       <span class="cut" :title="col.label">{{ col.label }}</span>
       <template v-if="col.name !== 'profile'">
         <q-btn v-if="col.is_secret" flat icon="sym_o_visibility" class="btn-icon"
-               title="Show or hide the passwords" aria-label="Show or hide the passwords"
+               title="[[Show or hide the passwords]]" aria-label="[[Show or hide the passwords]]"
                @click="() => $parent.$emit('reveal')"></q-btn>
         <q-btn flat icon="sym_o_vertical_align_bottom" class="btn-icon"
-               title="Put the first value into all rows"
-               :aria-label="`Put the first ${col.label} into all rows`"
+               title="[[Put the first value into all rows]]"
+               :aria-label="'[[Put the first {name} into all rows]]'
+                 .replace('{name}', () => col.label)"
                @click="() => $parent.$emit('fill', col.label)"></q-btn>
       </template>
     </div>
@@ -756,7 +824,7 @@ VALUE_BODY_SLOT = r"""
     <div class="cut" :title="props.row.title">{{ props.row.title }}</div>
   </q-td>
   <q-td v-for="(col, index) in props.cols.slice(1)" :key="col.name" :props="props">
-    <input :class="{secret: col.is_secret}" placeholder="empty" autocomplete="off"
+    <input :class="{secret: col.is_secret}" placeholder="[[empty]]" autocomplete="off"
            spellcheck="false" :aria-label="`${col.label}, ${props.row.title}`"
            :data-cell="`${props.rowIndex}-${index}`" :value="props.row.text_by_name[col.label]"
            @input="(event) => {
@@ -834,4 +902,28 @@ HISTORY_ROW_SLOT = """
     </q-td>
   </template>
 </q-tr>
+"""
+
+# A narrow window has no room for the columns of the proxy and the note.
+IMPORT_NAME_SLOT = """
+<q-td :props="props">
+  {{ props.value }}
+  <div class="import-proxy hint">{{ props.row.proxy }}</div>
+  <div class="import-note" :class="{ bad: props.row.is_bad }">{{ props.row.note }}</div>
+</q-td>
+"""
+IMPORT_NOTE_SLOT = """
+<q-td :props="props">
+  <span class="notice-text" :class="{ bad: props.row.is_bad }">{{ props.value }}</span>
+</q-td>
+"""
+TRASH_ACTIONS_SLOT = """
+<q-td :props="props">
+  <div class="trash-actions">
+    <q-btn flat no-caps class="btn-link" :label="props.row.restore_title"
+           @click="() => $parent.$emit('restore', props.row)"></q-btn>
+    <q-btn flat no-caps class="btn-link bad" :label="props.row.delete_title"
+           @click="() => $parent.$emit('delete', props.row)"></q-btn>
+  </div>
+</q-td>
 """

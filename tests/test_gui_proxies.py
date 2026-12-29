@@ -10,6 +10,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from antidetect.abs_install import AbsInstallation
 from antidetect.gui import slots
+from antidetect.gui.constants import HEADER_FIT_SCRIPT
 from antidetect.gui.proxies import ProxiesPage, ProxyPaste
 from antidetect.gui.proxy_children import ChildActions
 from antidetect.gui.proxy_dialog import IpPreview, ProxyDialog
@@ -285,6 +286,13 @@ def test_open_row_spans_shown_columns():
     assert shown_from == slots.PROXY_COLUMN_WIDTH_BY_CLASS
 
 
+def test_theme_knows_steps_of_tight_header():
+    """Шапка, которая не помещается, прячет слова по шагам: каждый шаг скрипта есть в theme.css, лишних там нет."""
+    theme = (Path(slots.__file__).parent / 'theme.css').read_text(encoding='utf-8')
+    [names] = re.findall(r'const steps = \[(.+)\]', HEADER_FIT_SCRIPT)
+    assert set(re.findall(r"\[data-tight~='(\w+)'\]", theme)) == set(re.findall(r'\w+', names))
+
+
 async def test_stop_keeps_finished_checks(state: GuiState, provider: ProviderProxy, toasts: list[str]):
     """Проверку детей остановили: строки больше не «проверяются», а сообщения об итоге нет."""
     entry = add_proxy(state, f'http://bob:secret@127.0.0.1:{provider.port}', template=TEMPLATE)
@@ -461,6 +469,19 @@ async def test_use_parent_for_ten(state: GuiState, line: str, text: str, is_swit
     logins = {state.manager.sticky.determine_login(profile).proxy for profile in profiles}
     assert len(logins) == (10 if text.startswith('Each') else 1)
     assert store.get_profile(busy.profile_id).proxy_id == other.proxy_id
+
+
+async def test_two_proxies_for_ten(state: GuiState):
+    """Прокси меньше, чем профилей: сказано, что сайты могут связать тех, кому достался один IP."""
+    entries = [add_proxy(state, f'203.0.113.{index}:8080:bob:secret') for index in (7, 8)]
+    for index in range(10):
+        state.manager.store.save_profile(Profile(name=f'New {index}'))
+    dialog = ProxyDialog(state=state, proxy_ids=[entry.proxy_id for entry in entries])
+    async with user_simulation(dialog.show) as user:
+        await user.open('/')
+        assert dialog.preview.label.text == (
+            '10 profiles on 2 proxies: several of them get the same IP, and sites can link them.'
+        )
 
 
 async def test_too_few_ports_give_nobody(state: GuiState):

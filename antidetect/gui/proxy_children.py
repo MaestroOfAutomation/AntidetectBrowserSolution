@@ -2,6 +2,8 @@ import asyncio
 
 from loguru import logger
 
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Toast
@@ -82,11 +84,16 @@ class ChildActions:
             for child in self.families.list_children(proxy_id)
             if child.profile_id in profile_ids
         ]
-        noun: str = 'profile' if len(checked) == 1 else 'profiles'
         states: str = RowGenerator.describe_counts(
             RowGenerator.count_children(checked),
         )
-        Toast.show(f'Checked {len(checked)} {noun}: {states}.')
+        Toast.show(
+            say(
+                'Checked {count} profiles: {states}.',
+                count=len(checked),
+                states=states,
+            ),
+        )
 
     def stop(self, proxy_id: str):
         """
@@ -144,18 +151,29 @@ class ChildActions:
         ))
         reasons: list[str] = [problem for problem in problems if problem]
         if reasons:
-            count_text: str = ''
+            text: str = say_finished(reasons[0])
             if len(free_ids) > 1:
-                count_text = f'{len(reasons)} of {len(free_ids)} profiles have no new IP. '
-            Toast.error(f'{count_text}{reasons[0]}')
+                count_text: str = say(
+                    '{failed_count} of {count} profiles have no new IP.',
+                    failed_count=len(reasons),
+                    count=len(free_ids),
+                )
+                text = Formatter.sentences([count_text, text])
+            Toast.error(text)
             return
 
         if len(free_ids) > 1:
-            Toast.show(f'{len(free_ids)} profiles have a new IP.')
+            Toast.show(say('{count} profiles have a new IP.', count=len(free_ids)))
             return
 
         child: ProxyChild = self.families.get_child(free_ids[0])
-        when: str = ''
-        if self.state.manager.is_open(child.profile_id):
-            when = ', it works after a restart'
-        Toast.show(f'{child.profile_name}: new IP {child.ip} ({child.country_code}){when}.')
+        Toast.show(
+            say(
+                '{name}: new IP {ip} ({country_code}), it works after a restart.'
+                if self.state.manager.is_open(child.profile_id)
+                else '{name}: new IP {ip} ({country_code}).',
+                name=child.profile_name,
+                ip=child.ip,
+                country_code=child.country_code,
+            ),
+        )

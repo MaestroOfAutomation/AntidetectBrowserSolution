@@ -2,10 +2,15 @@ from antidetect.abs_install import AbsInstallation
 from antidetect.ai.pause_book import SourcePause
 from antidetect.ai.structures import AiRun, RunStatus
 from antidetect.browser import ChromeSetup
-from antidetect.constants import BROWSER_SHORT_TITLE_BY_KIND, OWN_EXIT_KINDS
+from antidetect.constants import (
+    BROWSER_CRASHED_TEXT,
+    BROWSER_SHORT_TITLE_BY_KIND,
+    OWN_EXIT_KINDS,
+)
 from antidetect.gui.constants import (
     AI_ASKS_TEXT,
     AI_WORKS_TEXT,
+    CRASHED_THROWAWAY_NOTE,
     DEAD_PROXY_TEXT,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
     NEXT_IP_TEXT,
@@ -13,15 +18,20 @@ from antidetect.gui.constants import (
     OLD_ABS_TITLE,
     RENEWING_IP_TEXT,
     RUNNING_HEADLESS_TEXT,
+    STATUS_TITLE_BY_NAME,
     THROWAWAY_NOTE,
+    TUNNEL_NEEDED_TEXT,
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ChildCounts, ExitNotice
+from antidetect.gui.tunnel_setup import TunnelSetup
 from antidetect.gui.warm_up_words import WarmUpWords
 from antidetect.launcher import BrowserSession
+from antidetect.profile_color import ProfileColors
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import StickySessions
 from antidetect.store import Store
@@ -40,7 +50,12 @@ from antidetect.structures import (
     StickyState,
     StickyStatus,
 )
-from antidetect.warm_up.structures import WarmUpRun, WarmUpStatus
+from antidetect.subscription import Subscriptions
+from antidetect.warm_up.structures import (
+    WarmUpRun,
+    WarmUpSchedule,
+    WarmUpStatus,
+)
 
 
 class RowGenerator:
@@ -81,7 +96,7 @@ class RowGenerator:
             'country_code': place.country_code,
             'city': place.city,
             'ip': self.formatter.short_ip(place.ip),
-            'location_title': f'Exit {place.ip}',
+            'location_title': say('Exit {ip}', ip=place.ip),
             'location_sort': f'{place.country_code} {place.city}',
         }
 
@@ -127,8 +142,8 @@ class RowGenerator:
         return {
             'country_code': child.country_code,
             'place_class': 'muted',
-            'location_text': f'Failed: {reason}',
-            'location_title': f'Failed: {reason}',
+            'location_text': say('Failed: {reason}', reason=reason),
+            'location_title': say('Failed: {reason}', reason=reason),
             'location_class': 'bad',
             'location_sort': '~',
         }
@@ -143,9 +158,13 @@ class RowGenerator:
         cells: dict = {'location_title': address, 'location_sort': '~'}
         if geo:
             cells |= self._generate_exit_cells(geo)
-            cells['location_title'] = f'{address}, exit {geo.ip}'
+            cells['location_title'] = say(
+                '{address}, exit {ip}',
+                address=address,
+                ip=geo.ip,
+            )
         if not entry.check:
-            return cells | {'location_text': 'Not checked', 'location_class': 'muted'}
+            return cells | {'location_text': say('Not checked'), 'location_class': 'muted'}
 
         if entry.check.is_ok:
             return cells
@@ -154,10 +173,24 @@ class RowGenerator:
 
         return cells | {
             'city': '',
-            'location_text': f'Failed: {reason}',
-            'location_title': f'{address}, failed: {reason}',
+            'location_text': say('Failed: {reason}', reason=reason),
+            'location_title': say(
+                '{address}, failed: {reason}',
+                address=address,
+                reason=reason,
+            ),
             'location_class': 'bad',
             'place_class': 'muted',
+        }
+
+    @staticmethod
+    def generate_copy_cells(proxy: Proxy) -> dict[str, str]:
+        """
+        Generate what a click copies of a proxy and what the window says then.
+        """
+        return {
+            'proxy_url': proxy.url,
+            'copy_note': say('Copied {masked}', masked=proxy.masked),
         }
 
     def _generate_location_cells(self, profile: Profile) -> dict:
@@ -166,23 +199,25 @@ class RowGenerator:
         """
         if not profile.proxy_id:
             return {
-                'location_text': 'No proxy',
+                'location_text': say('No proxy'),
                 'location_class': 'muted',
-                'location_title': 'Sites see your own IP',
+                'location_title': say('Sites see your own IP'),
                 'location_sort': '~',
             }
 
         entry: ProxyEntry | None = self.store.proxy_by_id.get(profile.proxy_id)
         if not entry:
             return {
-                'location_text': 'Deleted proxy',
+                'location_text': say('Deleted proxy'),
                 'location_class': 'bad',
-                'location_title': 'Pick another proxy, the profile does not start without it',
+                'location_title': say(
+                    'Pick another proxy, the profile does not start without it',
+                ),
                 'location_sort': '~',
             }
 
         proxy: Proxy = self.store.parse_proxy(entry)
-        copy_cells: dict = {'proxy_url': proxy.url, 'copy_note': f'Copied {proxy.masked}'}
+        copy_cells: dict[str, str] = self.generate_copy_cells(proxy)
         status: StickyStatus | None = self._find_session(profile)
         if not status:
             return self._generate_place_cells(entry) | copy_cells
@@ -191,7 +226,7 @@ class RowGenerator:
         if child.is_alive is False and not self.state.find_exit_news(profile):
             return copy_cells | self._generate_failed_cells(child)
 
-        title: str = f'{self.formatter.address(proxy)}, one IP'
+        title: str = say('{address}, one IP', address=self.formatter.address(proxy))
         if status.current_exit:
             title += f' {status.current_exit.ip}'
             return (
@@ -204,7 +239,7 @@ class RowGenerator:
 
         return copy_cells | {
             'location_title': title,
-            'location_text': 'Not checked',
+            'location_text': say('Not checked'),
             'location_class': 'muted',
             'location_sort': '~',
         }
@@ -262,7 +297,37 @@ class RowGenerator:
         ):
             return title
 
-        return f'{title} · {FINGERPRINT_PLATFORM_TITLE_BY_NAME[platform]}'
+        return f'{title} · {say(FINGERPRINT_PLATFORM_TITLE_BY_NAME[platform])}'
+
+    def is_new_ip_offered(self, profile: Profile) -> bool:
+        """
+        Check if the pages of a profile wait until a person agrees to its new exit IP.
+        """
+        news: ExitReport | None = self.state.find_exit_news(profile)
+        if not news or not news.pages_stopped:
+            return False
+
+        return not self.state.manager.is_proxy_changed(profile)
+
+    def _generate_tunnel_cells(self) -> dict:
+        """
+        Generate the second line of a profile that needs Mihomo, with the button that downloads it.
+        """
+        tunnel: TunnelSetup = self.state.tunnel
+        if tunnel.download:
+            return {
+                'reason': tunnel.generate_progress_text(),
+                'reason_class': 'muted',
+            }
+
+        reason: str = tunnel.error or say(TUNNEL_NEEDED_TEXT)
+
+        return {
+            'reason': reason,
+            'reason_class': 'bad',
+            'reason_title': reason,
+            'tunnel_title': say('Download, {megabytes} MB', megabytes=tunnel.megabytes),
+        }
 
     def _generate_reason_cells(self, profile: Profile) -> dict:
         """
@@ -271,19 +336,19 @@ class RowGenerator:
         profile_id: str = profile.profile_id
         if profile_id in self.state.waiting_profile_ids:
             return {
-                'reason': self.state.generate_download_text(profile.browser),
+                'reason': self.state.generate_wait_text(profile),
                 'reason_class': 'muted',
             }
 
         if profile_id in self.state.renewing_profile_ids:
-            return {'reason': RENEWING_IP_TEXT, 'reason_class': 'muted'}
+            return {'reason': say(RENEWING_IP_TEXT), 'reason_class': 'muted'}
 
         is_running: bool = self.state.manager.is_running(profile_id)
         status: StickyStatus | None = None
         if is_running:
             status = self._find_session(profile)
         if status and status.next_exit:
-            text: str = NEXT_IP_TEXT.format(ip=status.next_exit.ip)
+            text: str = say(NEXT_IP_TEXT, ip=status.next_exit.ip)
 
             return {
                 'reason': text,
@@ -297,18 +362,24 @@ class RowGenerator:
         if news:
             is_silent: bool = news.state is ExitState.SILENT
             is_stuck: bool = is_silent or news.pages_stopped
+            sentences: list[str] = list(
+                map(say_finished, [news.text, *news.warnings]),
+            )
 
             return {
-                'reason': news.text,
+                'reason': sentences[0],
                 'reason_class': 'bad' if is_stuck else 'warn',
-                'reason_title': ' '.join([news.text, *news.warnings]),
+                'reason_title': Formatter.sentences(sentences),
                 'is_restart_offered': news.needs_restart or (
                     is_stuck
                     and is_proxy_changed
                 ),
-                'is_new_ip_offered': news.pages_stopped and not is_proxy_changed,
+                'is_new_ip_offered': self.is_new_ip_offered(profile),
                 'is_renew_offered': is_silent and bool(status),
             }
+
+        if self.state.is_tunnel_awaited(profile):
+            return self._generate_tunnel_cells()
 
         warm_up: WarmUpRun | None = self.state.find_warm_up(profile_id)
         if warm_up and warm_up.status is WarmUpStatus.FAILED:
@@ -318,9 +389,16 @@ class RowGenerator:
             self.state.find_problem(profile_id),
         )
         if is_running and self._is_proxy_dead(profile) and not is_proxy_changed:
-            reason = DEAD_PROXY_TEXT
+            reason = say(DEAD_PROXY_TEXT)
 
-        return {'reason': reason, 'reason_class': 'bad', 'reason_title': reason}
+        return {
+            'reason': reason,
+            'reason_class': 'bad',
+            'reason_title': reason,
+            'is_proxy_offered': (
+                bool(reason) and self.state.manager.own_ip.is_forbidden(profile)
+            ),
+        }
 
     @staticmethod
     def generate_alike_text(alike: AlikeProfiles) -> str:
@@ -329,16 +407,17 @@ class RowGenerator:
         """
         neighbours: str = alike.oldest.name
         if alike.count > 1:
-            neighbours = f'{alike.count} other profiles'
+            neighbours = say('{count} other profiles', count=alike.count)
         if alike.is_real:
-            return f'Shows this computer, as {neighbours}'
+            return say('Shows this computer, as {neighbours}', neighbours=neighbours)
 
         if alike.is_exit_shared:
-            return f'Same device and IP as {neighbours}'
+            return say('Same device and IP as {neighbours}', neighbours=neighbours)
 
-        exit_text: str = ', another IP' if alike.is_exit_shared is False else ''
+        if alike.is_exit_shared is False:
+            return say('Same device as {neighbours}, another IP', neighbours=neighbours)
 
-        return f'Same device as {neighbours}{exit_text}'
+        return say('Same device as {neighbours}', neighbours=neighbours)
 
     def _generate_alike_cells(self, alike: AlikeProfiles) -> dict:
         """
@@ -376,14 +455,15 @@ class RowGenerator:
             return {}
 
         return {
-            'reason': OLD_ABS_TEXT,
+            'reason': say(OLD_ABS_TEXT),
             'reason_class': 'muted',
-            'reason_title': OLD_ABS_TITLE.format(
+            'reason_title': say(
+                OLD_ABS_TITLE,
                 old_version=old_version,
                 new_version=new_version,
             ),
             'is_restart_offered': True,
-            'restart_title': 'Restart to update',
+            'restart_title': say('Restart to update'),
         }
 
     def _generate_busy_text(self, profile_id: str) -> str:
@@ -391,12 +471,12 @@ class RowGenerator:
         Generate the step of a start: 'Waiting', 'Restarting' or 'Starting'.
         """
         if profile_id in self.state.queued_profile_ids:
-            return 'Waiting'
+            return say('Waiting')
 
         if profile_id in self.state.restarting_profile_ids:
-            return 'Restarting'
+            return say('Restarting')
 
-        return 'Starting'
+        return say('Starting')
 
     def _generate_state_cells(self, profile: Profile) -> dict:
         """
@@ -416,7 +496,7 @@ class RowGenerator:
         is_stopping: bool = self.state.is_stopping(profile_id)
         cells: dict = {
             'status': status.value,
-            'status_text': '' if status is ProfileStatus.STOPPED else status.value.capitalize(),
+            'status_text': say(STATUS_TITLE_BY_NAME[status]),
             'is_busy': is_busy,
             'is_stopping': is_stopping,
             'is_queued': profile_id in self.state.queued_profile_ids,
@@ -438,12 +518,12 @@ class RowGenerator:
             cells['last_started'] = self._generate_busy_text(profile_id)
             cells['last_started_class'] = 'muted'
         if is_stopping:
-            cells['status_text'] = 'Stopping'
+            cells['status_text'] = say('Stopping')
         elif session and not is_busy:
             cells['last_started'] = self.formatter.uptime(session.started_at)
             cells['last_started_class'] = 'ok'
             if session.plan.headless or session.display:
-                cells['status_text'] = RUNNING_HEADLESS_TEXT
+                cells['status_text'] = say(RUNNING_HEADLESS_TEXT)
         if session and session.cdp_url:
             cells['cdp_path'] = f'/cdp/{profile_id}'
 
@@ -454,19 +534,19 @@ class RowGenerator:
         Generate what the AI does in a profile: 'AI works here', 'OpenRouter has no money left. …'.
         """
         if run.status is RunStatus.ASKING:
-            return AI_ASKS_TEXT
+            return say(AI_ASKS_TEXT)
 
         pause: SourcePause | None = self.state.ai.find_pause(run)
 
-        return pause.text if pause else AI_WORKS_TEXT
+        return say_finished(pause.text) if pause else say(AI_WORKS_TEXT)
 
     def _generate_run_cells(self, run: AiRun, is_windowless: bool) -> dict:
         """
         Generate the second line of a profile where the AI works, with the button that shows it.
         """
         text: str = self.generate_run_text(run)
-        if text == AI_WORKS_TEXT and is_windowless:
-            text = f'{text}, no window'
+        if text == say(AI_WORKS_TEXT) and is_windowless:
+            text = say('AI works here, no window')
         is_asking: bool = run.status is RunStatus.ASKING
         pause: SourcePause | None = self.state.ai.find_pause(run)
         needs_person: bool = is_asking or bool(pause and pause.needs_person)
@@ -474,7 +554,23 @@ class RowGenerator:
         return {
             'reason': text,
             'reason_class': 'warn' if needs_person else 'muted',
-            'run_title': 'Answer' if is_asking else 'Show',
+            'run_title': say('Answer') if is_asking else say('Show'),
+        }
+
+    def _generate_schedule_cells(self, profile_id: str) -> dict:
+        """
+        Generate the second line of a profile that warms up by itself.
+        """
+        schedule: WarmUpSchedule | None = self.state.warm_up_planner.find(
+            profile_id,
+        )
+        if not schedule or not schedule.next_at:
+            return {}
+
+        return {
+            'reason': say('Warms up {moment}', moment=self.formatter.at(schedule.next_at)),
+            'reason_class': 'muted',
+            'schedule_title': say('Change'),
         }
 
     def generate_profile_row(
@@ -487,21 +583,19 @@ class RowGenerator:
         """
         Generate a table row of a profile, with whose device it shows when there is no other news.
         """
-        notes: str = profile.notes
-        if profile.throwaway:
-            notes = f'{THROWAWAY_NOTE} {notes}'.rstrip()
         row: dict = {
             'profile_id': profile.profile_id,
             'name': profile.name,
             'name_sort': self.formatter.sort_name(profile.name),
-            'notes': notes,
+            'color': ProfileColors().determine_hex(profile),
+            'notes': profile.notes,
             'browser_title': self._generate_browser_title(profile),
             'can_renew': profile.browser is BrowserKind.ABS,
             **self._generate_tag_cells(tags=profile.tags, limit=2),
             **self._generate_location_cells(profile),
             **self._generate_state_cells(profile),
         }
-        is_windowless: bool = row['status_text'] == RUNNING_HEADLESS_TEXT
+        is_windowless: bool = row['status_text'] == say(RUNNING_HEADLESS_TEXT)
         if alike and not row['reason']:
             row |= self._generate_alike_cells(alike)
         if run and not row['reason']:
@@ -516,10 +610,21 @@ class RowGenerator:
             row |= self.warm_up_words.generate_cells(warm_up)
         if not row['reason']:
             row |= self._generate_update_cells(profile.profile_id)
+        agent_text: str = self.state.find_agent_text(profile.profile_id)
+        if agent_text and not row['reason']:
+            row |= {'reason': agent_text, 'reason_class': 'accent'}
         if is_windowless and not row['reason']:
-            row |= {'reason': RUNNING_HEADLESS_TEXT, 'reason_class': 'muted'}
+            row |= {'reason': row['status_text'], 'reason_class': 'muted'}
+        if not row['reason']:
+            row |= self._generate_schedule_cells(profile.profile_id)
+        if profile.throwaway:
+            problem: str = self.state.find_problem(profile.profile_id)
+            is_crashed: bool = problem == BROWSER_CRASHED_TEXT
+            row['vanish_text'] = say(
+                CRASHED_THROWAWAY_NOTE if is_crashed else THROWAWAY_NOTE,
+            )
         row_classes: list[str] = []
-        if row['reason']:
+        if row['reason'] or profile.throwaway:
             row_classes.append('row-tall')
         if profile.profile_id == new_profile_id:
             row_classes.append('row-new')
@@ -568,14 +673,14 @@ class RowGenerator:
         Return the texts of a profile that its row does not show: ('Note', 'Warm up until Friday').
         """
         texts: list[tuple[str, str]] = [
-            ('Note', ' '.join(profile.notes.split())),
+            (say('Note'), ' '.join(profile.notes.split())),
         ]
         entry: ProxyEntry | None = self.store.proxy_by_id.get(profile.proxy_id or '')
         if entry:
             address: str = self.formatter.address(self.store.parse_proxy(entry))
             texts += [
-                ('Proxy', address),
-                ('Proxy', ' '.join([entry.label, *entry.tags])),
+                (say('Proxy'), address),
+                (say('Proxy'), ' '.join([entry.label, *entry.tags])),
             ]
 
         return texts
@@ -629,7 +734,7 @@ class RowGenerator:
         )
         cells: dict = {
             'location_text': '',
-            'check_text': f'Works · {checked}',
+            'check_text': say('Works · {checked}', checked=checked),
             'check_class': '',
             'last_check_sort': 0,
         }
@@ -645,7 +750,7 @@ class RowGenerator:
             'country_code': ' '.join(countries[:3]),
             'city': '',
             'ip': '',
-            'location_text': f'{len(ips)} IPs',
+            'location_text': say('{count} IPs', count=len(ips)),
             'location_class': 'muted',
             'location_sort': countries[0],
         }
@@ -655,12 +760,16 @@ class RowGenerator:
         Generate the last check of a proxy: '234 ms · 5 min', 'Failed · 2 min'.
         """
         if not entry.check:
-            return {'check_text': 'Not checked', 'check_class': 'muted', 'last_check_sort': 10 ** 7}
+            return {
+                'check_text': say('Not checked'),
+                'check_class': 'muted',
+                'last_check_sort': 10**7,
+            }
 
         checked: str = self.formatter.age(entry.check.checked_at)
         if not entry.check.is_ok:
             return {
-                'check_text': f'Failed · {checked}',
+                'check_text': say('Failed · {checked}', checked=checked),
                 'check_class': 'bad',
                 'last_check_sort': 10 ** 6,
             }
@@ -668,7 +777,13 @@ class RowGenerator:
         latency_ms: int = entry.check.latency_ms or 0
 
         return {
-            'check_text': f'{latency_ms} ms · {checked}' if latency_ms else f'Works · {checked}',
+            'check_text': say(
+                '{latency_ms} ms · {checked}',
+                latency_ms=latency_ms,
+                checked=checked,
+            )
+            if latency_ms
+            else say('Works · {checked}', checked=checked),
             'check_class': 'warn' if latency_ms > 3000 else '',
             'last_check_sort': latency_ms,
         }
@@ -679,21 +794,30 @@ class RowGenerator:
         """
         profile_id: str = child.profile_id
         if profile_id in self.state.renewing_profile_ids:
-            return {'location_text': RENEWING_IP_TEXT, 'location_class': 'muted', 'is_busy': True}
+            return {
+                'location_text': say(RENEWING_IP_TEXT),
+                'location_class': 'muted',
+                'is_busy': True,
+            }
 
         if profile_id in self.state.checking_profile_ids:
-            return {'location_text': 'Checking…', 'location_class': 'muted', 'is_busy': True}
+            return {
+                'location_text': say('Checking…'),
+                'location_class': 'muted',
+                'is_busy': True,
+            }
 
         if child.error and not child.is_alive:
             return self._generate_failed_cells(child)
 
         if not child.ip:
-            return {'location_text': 'Not checked', 'location_class': 'muted'}
+            return {'location_text': say('Not checked'), 'location_class': 'muted'}
 
         if child.error:
+            problem: str = say_finished(child.error)
             return {
-                'location_text': child.error,
-                'location_title': f'{child.ip}. {child.error}',
+                'location_text': problem,
+                'location_title': f'{child.ip}. {problem}',
                 'location_class': 'warn',
             }
 
@@ -701,7 +825,7 @@ class RowGenerator:
             'country_code': child.country_code,
             'city': child.city,
             'ip': self.formatter.short_ip(child.ip),
-            'location_title': f'Exit {child.ip}',
+            'location_title': say('Exit {ip}', ip=child.ip),
         }
 
     def _generate_child_check(self, child: ProxyChild) -> dict:
@@ -713,16 +837,19 @@ class RowGenerator:
             self.state.manager.is_running(child.profile_id)
             and self.sticky.describe(profile).is_pending
         ):
-            return {'check_text': 'After a restart', 'check_class': 'warn'}
+            return {'check_text': say('After a restart'), 'check_class': 'warn'}
 
         if not child.checked_at:
             return {'check_text': ''}
 
         checked: str = self.formatter.age(child.checked_at)
         if child.is_alive:
-            return {'check_text': f'Works · {checked}'}
+            return {'check_text': say('Works · {checked}', checked=checked)}
 
-        return {'check_text': f'Failed · {checked}', 'check_class': 'bad'}
+        return {
+            'check_text': say('Failed · {checked}', checked=checked),
+            'check_class': 'bad',
+        }
 
     def _generate_child_row(
         self,
@@ -735,13 +862,13 @@ class RowGenerator:
         """
         session_text: str = ''
         if child.port:
-            session_text = f'port {child.port}'
+            session_text = say('port {port}', port=child.port)
         elif child.session_id:
             session_text = child.session_id
         elif has_choice:
-            session_text = 'Keep one IP off'
+            session_text = say('Keep one IP off')
         elif has_own_exits:
-            session_text = 'IP of the address'
+            session_text = say('IP of the address')
         is_kept: bool = bool(child.port or child.session_id)
         row: dict = {
             'profile_id': child.profile_id,
@@ -749,9 +876,9 @@ class RowGenerator:
             'is_running': self.state.manager.is_running(child.profile_id),
             'session_text': session_text,
             'session_class': 'mono' if is_kept else '',
-            'renew_title': 'New IP, turns on Keep one IP'
+            'renew_title': say('New IP, turns on Keep one IP')
             if has_choice and not is_kept
-            else 'New IP',
+            else say('New IP'),
             **self._generate_child_place(child),
         }
         if has_own_exits:
@@ -791,16 +918,16 @@ class RowGenerator:
         """
         Return the counts that are not zero: '11 working, 1 with the same IP'.
         """
-        count_by_state: dict[str, int] = {
-            'working': counts.working,
-            'failed': counts.failed,
-            'with the same IP': counts.same_ip,
-            'not checked': counts.unchecked,
+        count_by_text: dict[str, int] = {
+            '{count} working': counts.working,
+            '{count} failed': counts.failed,
+            '{count} with the same IP': counts.same_ip,
+            '{count} not checked': counts.unchecked,
         }
 
-        return ', '.join(
-            f'{count} {state}'
-            for state, count in count_by_state.items()
+        return Formatter.join(
+            say(text, count=count)
+            for text, count in count_by_text.items()
             if count
         )
 
@@ -817,22 +944,30 @@ class RowGenerator:
             child.profile_id in self.state.checking_profile_ids
             for child in children
         )
-        noun: str = 'profile' if profile_count == 1 else 'profiles'
         if checking_count:
-            return f'Checking, {checking_count} of {profile_count} {noun} left'
+            return say(
+                'Checking, {left_count} of {count} profiles left',
+                left_count=checking_count,
+                count=profile_count,
+            )
 
         if not profile_count:
-            return 'No profile uses it yet'
+            return say('No profile uses it yet')
 
         if len(children) < profile_count:
-            return f'{len(children)} of {profile_count} {noun} match the search'
+            return say(
+                '{found_count} of {count} profiles match the search',
+                found_count=len(children),
+                count=profile_count,
+            )
 
+        title: str = say('{count} profiles', count=profile_count)
         if not has_own_exits:
-            return f'{profile_count} {noun}'
+            return title
 
         states: str = self.describe_counts(self.count_children(children))
 
-        return f'{profile_count} {noun}: {states}'
+        return say('{title}: {details}', title=title, details=states)
 
     @staticmethod
     def generate_child_text(child: ProxyChild) -> str:
@@ -905,11 +1040,22 @@ class RowGenerator:
         if exits.text:
             reasons.append((exits.text, 'warn' if exits.is_warning else ''))
         if counts.failed:
-            reasons.append((f'{counts.failed} failed', 'bad'))
+            reasons.append((say('{count} failed', count=counts.failed), 'bad'))
         if counts.same_ip:
-            reasons.append((f'{counts.same_ip} with the same IP', 'warn'))
+            same_text: str = say('{count} with the same IP', count=counts.same_ip)
+            reasons.append((same_text, 'warn'))
 
         return [{'text': text, 'tone': tone} for text, tone in reasons]
+
+    @staticmethod
+    def _generate_copy_hint(proxy: Proxy) -> str:
+        """
+        Generate the hint of the copy button that says if a secret goes along.
+        """
+        if proxy.link:
+            return say('Copy the link with its key')
+
+        return say('Copy with the password') if proxy.password else say('Copy')
 
     def generate_proxy_row(
         self,
@@ -943,14 +1089,17 @@ class RowGenerator:
             'is_expandable': bool(profiles or kind is not FamilyKind.SINGLE),
             'details': ' · '.join(
                 part
-                for part in (proxy.scheme, proxy.username)
+                for part in (
+                    proxy.scheme,
+                    proxy.username,
+                    Subscriptions.get_host(entry.subscription_url or ''),
+                )
                 if part
             ),
             'address': self.formatter.address(proxy),
-            'proxy_url': proxy.url,
-            'copy_note': f'Copied {proxy.masked}',
+            **self.generate_copy_cells(proxy),
             'has_password': bool(proxy.password),
-            'copy_hint': 'Copy with the password' if proxy.password else 'Copy',
+            'copy_hint': self._generate_copy_hint(proxy),
             'label': entry.label,
             'rotate_url': entry.rotate_url or '',
             'first_user': profiles[0].name if profiles else '',
@@ -970,12 +1119,12 @@ class RowGenerator:
             # A known place stays: the text beside it is cut to 'Chec…'.
             has_place: bool = bool(entry.check and entry.check.geo)
             row |= {
-                'location_text': '' if has_place else 'Checking…',
+                'location_text': '' if has_place else say('Checking…'),
                 'location_class': 'muted',
             }
         elif entry.check and not entry.check.is_ok:
             # The column 'Last check' says 'Failed' already, the reason needs the room.
             reason: str = self.formatter.proxy_error(entry.check.error)
-            row['location_text'] = reason[0].upper() + reason[1:]
+            row['location_text'] = Formatter.upper_start(reason)
 
         return row

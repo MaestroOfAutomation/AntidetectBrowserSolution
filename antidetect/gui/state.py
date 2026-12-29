@@ -8,8 +8,10 @@ from loguru import logger
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
+from antidetect.agents.structures import AgentWork
 from antidetect.ai.service import AiService
 from antidetect.ai.start_planner import StartPlanner
+from antidetect.ai.structures import AiRun
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
     HEADLESS_TRACE_WARNING,
@@ -26,7 +28,10 @@ from antidetect.gui.constants import (
     WINDOWLESS_PROFILES_TEXT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
+from antidetect.gui.tunnel_setup import TunnelSetup
 from antidetect.install import Installation
+from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileEvent, ProfileManager, RuntimeState
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.structures import (
@@ -40,6 +45,7 @@ from antidetect.structures import (
     ProfileStatus,
     ProxyEntry,
 )
+from antidetect.warm_up.planner import WarmUpPlanner
 from antidetect.warm_up.service import WarmUpService
 from antidetect.warm_up.structures import WarmUpRun, WarmUpStatus
 
@@ -57,6 +63,7 @@ class GuiState:
 
     def __init__(self, manager: ProfileManager):
         self.manager: ProfileManager = manager
+        manager.passkeys.translate = say
         self.families: ProxyFamilies = ProxyFamilies(manager)
         self.ai: AiService = AiService(manager)
         self.planner: StartPlanner = StartPlanner(self.ai)
@@ -64,6 +71,7 @@ class GuiState:
             manager=manager,
             has_task=self.ai.has_run,
         )
+        self.warm_up_planner: WarmUpPlanner = WarmUpPlanner(self.warm_up)
         self.version: int = 0
         self.is_local: bool = True
         self.log_lines: list[str] = []
@@ -98,6 +106,10 @@ class GuiState:
         self.google_parts_at: float | None = None
         self.abs_update_version: str | None = None
         self.is_abs_installing: bool = False
+        self.tunnel: TunnelSetup = TunnelSetup(
+            store=manager.store,
+            on_changed=self.mark_changed,
+        )
         self.download_by_browser: dict[BrowserKind, asyncio.Task[None]] = {}
         self.download_error_by_browser: dict[BrowserKind, str] = {}
         manager.subscribe(self.on_profile_event)
@@ -268,9 +280,9 @@ class GuiState:
             return ''
 
         if len(names) == len(profiles):
-            return HEADLESS_TRACE_WARNING
+            return say(HEADLESS_TRACE_WARNING)
 
-        return WINDOWLESS_PROFILES_TEXT.format(names=Formatter.names(names))
+        return say(WINDOWLESS_PROFILES_TEXT, names=Formatter.names(names))
 
     def determine_default_browser(self) -> BrowserKind:
         """
@@ -319,15 +331,33 @@ class GuiState:
         progress: AbsProgress = self.abs_installation.progress
         title: str = BROWSER_TITLE_BY_KIND[browser]
         if browser is not BrowserKind.ABS:
-            return f'Downloading {title}'
+            return say('Downloading {title}', title=title)
 
         if not progress.total_bytes:
-            return progress.stage or f'Downloading {title}'
+            return say_finished(progress.stage) or say('Downloading {title}', title=title)
 
         done_mb: float = progress.done_bytes / 1_000_000
         total_mb: float = progress.total_bytes / 1_000_000
 
-        return f'Downloading {title}, {done_mb:.0f} of {total_mb:.0f} MB'
+        return say(
+            'Downloading {title}, {done_mb} of {total_mb} MB',
+            title=title,
+            done_mb=f'{done_mb:.0f}',
+            total_mb=f'{total_mb:.0f}',
+        )
+
+    def generate_wait_text(self, profile: Profile) -> str:
+        """
+        Generate the download that a start waits for: 'Downloading Mihomo, 12 of 23 MB'.
+        """
+        if (
+            self.tunnel.download
+            and self.tunnel.is_missing(profile.proxy_id)
+            and not self.is_download_needed(profile.browser)
+        ):
+            return self.tunnel.generate_progress_text()
+
+        return self.generate_download_text(profile.browser)
 
     async def _download_browser(self, browser: BrowserKind):
         """
@@ -342,7 +372,7 @@ class GuiState:
                 await self.manager.install_chromium()
 
         except DOWNLOAD_ERRORS as error:
-            reason: str = Formatter.save_error(error)
+            reason: str = Formatter.error_text(error)
             self.download_error_by_browser[browser] = f'{reason}. Try again.'
             raise
 
@@ -486,6 +516,22 @@ class GuiState:
             and entry.check.failure in SILENT_FAILURES
         ]
 
+    def _is_cause_over(self, profile_id: str, error: str) -> bool:
+        """
+        Check if Settings refused the own IP or Mihomo was missing, and that is over.
+        """
+        if self.tunnel.is_need_over(error):
+            return True
+
+        profile: Profile | None = self.manager.store.profile_by_id.get(
+            profile_id,
+        )
+
+        return bool(profile) and self.manager.own_ip.is_refusal_over(
+            profile=profile,
+            error=error,
+        )
+
     def find_problem(self, profile_id: str) -> str:
         """
         Return why the last start of a profile failed, empty when it did not.
@@ -493,12 +539,16 @@ class GuiState:
         if self.is_busy(profile_id):
             return ''
 
-        return (
+        problem: str = (
             self.problem_by_profile.get(profile_id)
             or self.manager.determine_state(
                 profile_id,
             ).error
         )
+        if self._is_cause_over(profile_id=profile_id, error=problem):
+            return ''
+
+        return problem
 
     def find_exit_news(self, profile: Profile) -> ExitReport | None:
         """
@@ -521,6 +571,30 @@ class GuiState:
 
         return report
 
+    def find_working_run(self, profile_id: str) -> AiRun | None:
+        """
+        Return the run of the AI that works in a profile now.
+        """
+        for run in self.ai.list_working_runs():
+            if run.profile_id == profile_id:
+                return run
+
+        return None
+
+    def find_agent_text(self, profile_id: str) -> str:
+        """
+        Return which AI agent works in a running profile: 'Claude Code works here'.
+        """
+        session: BrowserSession | None = self.manager.get_session(profile_id)
+        work: AgentWork | None = None
+        if session:
+            work = self.ai.agents.find_work(
+                profile_id=profile_id,
+                started_at=session.started_at,
+            )
+
+        return say('{agent} works here', agent=work.title) if work else ''
+
     def find_warm_up(self, profile_id: str) -> WarmUpRun | None:
         """
         Return the warm-up of a profile that goes on or is the last thing that it has done.
@@ -537,9 +611,28 @@ class GuiState:
         is_settled: bool = (
             run.status is WarmUpStatus.STOPPED
             or run.run_id in self.settled_run_ids
+            or self._is_cause_over(profile_id=profile_id, error=run.reason)
         )
 
         return None if is_started_since or is_settled else run
+
+    def is_tunnel_awaited(self, profile: Profile) -> bool:
+        """
+        Check if a profile did not start or warm up as its server link needs Mihomo.
+        """
+        if not self.tunnel.is_supported:
+            return False
+
+        warm_up: WarmUpRun | None = self.find_warm_up(profile.profile_id)
+        reasons: tuple[str, ...] = (
+            self.find_problem(profile.profile_id),
+            warm_up.reason if warm_up else '',
+        )
+
+        return (
+            self.tunnel.missing_text in reasons
+            and self.tunnel.is_missing(profile.proxy_id)
+        )
 
     def forget_problem(self, profile_id: str):
         """
@@ -595,6 +688,10 @@ class GuiState:
         Redraw tabs when a profile starts, stops or fails.
         """
         self.mark_changed()
+        if event.status is ProfileStatus.STARTING:
+            self.problem_by_profile.pop(event.profile_id, None)
+        if event.message and event.status is ProfileStatus.STOPPED:
+            self.problem_by_profile[event.profile_id] = event.message
         if event.message and event.status is ProfileStatus.FAILED:
             logger.warning(
                 'Profile failed to start',

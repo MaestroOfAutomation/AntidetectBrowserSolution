@@ -33,7 +33,7 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AiService:
     service.started = []
     service.refusal = ''
 
-    async def start(self: AiService, task: AiTask):
+    async def start(self: AiService, task: AiTask, row_ids: list[str] | None, is_planned: bool):
         if service.refusal:
             raise AiUnavailableError(service.refusal)
 
@@ -349,7 +349,7 @@ async def test_broken_start_lets_others_start(service: AiService, monkeypatch: p
     good = save_task(service, minutes_ago=1, task_id='good')
     calls = []
 
-    async def start(self: AiService, task: AiTask):
+    async def start(self: AiService, task: AiTask, row_ids: list[str] | None, is_planned: bool):
         calls.append(task.task_id)
         if len(calls) == 2:
             service.is_closing = True

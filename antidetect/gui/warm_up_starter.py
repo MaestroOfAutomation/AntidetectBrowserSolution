@@ -4,11 +4,13 @@ from functools import partial
 
 from antidetect.browser import BrowserUnavailableError
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import StartChange, StartRisk, StartWish
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager, ProfileOpenError
+from antidetect.own_ip import OwnIpForbiddenError
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import GeoInfo, Profile, Proxy, ProxyCheck
 from antidetect.warm_up.service import (
@@ -80,7 +82,9 @@ class WarmUpStarter:
         """
         checks: dict[str, asyncio.Task[StartChange | None]] = {}
         for profile in profiles:
-            known_geo: GeoInfo | None = self.manager.find_known_geo(profile)
+            known_geo: GeoInfo | None = self.manager.own_ip.find_known_geo(
+                profile,
+            )
             proxy: Proxy | None = self._find_proxy(profile)
             if known_geo and proxy:
                 checks[profile.profile_id] = asyncio.create_task(
@@ -129,7 +133,10 @@ class WarmUpStarter:
         """
         try:
             profile: Profile = self.store.get_profile(profile_id)
-            if await self.starter.wait_for_browser(profile):
+            if (
+                await self.starter.wait_for_browser(profile)
+                and await self.starter.wait_for_tunnel(profile)
+            ):
                 self.service.start(profile_id=profile_id, request=request)
 
         except ProfileNotFoundError:
@@ -138,10 +145,11 @@ class WarmUpStarter:
         except (
             BrowserUnavailableError,
             NewExitError,
+            OwnIpForbiddenError,
             ProfileBusyError,
             ProfileOpenError,
         ) as error:
-            return str(error)
+            return say_finished(str(error))
 
         return ''
 
@@ -159,8 +167,12 @@ class WarmUpStarter:
 
         count_text: str = ''
         if len(profile_ids) > 1:
-            count_text = f'{len(reasons)} of {len(profile_ids)} did not start. '
-        Toast.error(f'{count_text}{reasons[0]}.')
+            count_text = say(
+                '{count} of {profile_count} did not start.',
+                count=len(reasons),
+                profile_count=len(profile_ids),
+            )
+        Toast.error(Formatter.sentences([count_text, Formatter.sentence(reasons[0])]))
 
     async def _start_agreed(
         self,
@@ -190,7 +202,7 @@ class WarmUpStarter:
         self.starter.ask(
             change_by_profile=change_by_profile,
             wish=StartWish(
-                verb='Warm up',
+                verb=say('Warm up'),
                 go_on=partial(self._start_agreed, request),
             ),
             agreed_risks=frozenset(),

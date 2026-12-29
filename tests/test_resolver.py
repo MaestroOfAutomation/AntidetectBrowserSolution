@@ -134,7 +134,7 @@ async def test_only_session_with_ipv6_is_resolved(
     monkeypatch.setattr(launcher_module.GeoLocator, 'has_ipv6', find_ipv6)
     launcher = Launcher(Settings())
     launcher.resolver_check_host = check_host
-    resolver = await launcher.find_resolver(proxy=dns.proxy, keeps_ip=keeps_ip)
+    resolver = await launcher.find_resolver(proxy=dns.proxy, keeps_ip=keeps_ip, tunnel=None)
     assert bool(resolver) is is_found
     if resolver:
         await resolver.stop()

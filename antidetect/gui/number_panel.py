@@ -20,6 +20,14 @@ from antidetect.gui.constants import (
     NUMBER_LIMIT_ROWS,
     NUMBER_LIMITS_TEXT,
 )
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import (
+    say,
+    say_columns,
+    say_decimal,
+    say_finished,
+    say_template,
+)
 from antidetect.gui.slots import (
     COUNTRY_COLUMNS,
     OFFER_BODY_SLOT,
@@ -61,7 +69,7 @@ class SimAccount:
         Show the money on the account.
         """
         key: str = self.store.settings.five_sim_key
-        text: str = 'No key yet'
+        text: str = say('No key yet')
         look: str = 'muted'
         balance: float | None = None
         if key:
@@ -69,11 +77,11 @@ class SimAccount:
                 balance = await self.service.fetch_sms_balance()
 
             except FiveSimError as error:
-                text = str(error)
+                text = say_finished(str(error))
                 look = 'bad'
 
             else:
-                text = f'Balance ${balance:.2f}'
+                text = say('Balance ${balance}', balance=f'{balance:.2f}')
                 look = 'ok'
 
         # Another key was typed, or the page was closed, while 5sim answered.
@@ -102,15 +110,19 @@ class SimAccount:
                 value=self.store.settings.five_sim_key,
             )
             key_input.props('outlined dense type=password autocomplete=off')
-            key_input.props['prefix'] = '5sim key'
-            PropertySheet.name_control(key_input, '5sim key')
+            key_input.props['prefix'] = say('5sim key')
+            PropertySheet.name_control(key_input, say('5sim key'))
             self.state.typed_saves.follow(
                 control=key_input,
                 save=self._save_key,
             )
             self.label = ui.label()
-            Buttons.icon(icon='refresh', label='Ask for the balance again', on_click=self.load)
-            ui.link('Take the key at 5sim', FIVE_SIM_KEY_URL, new_tab=True)
+            Buttons.icon(
+                icon='refresh',
+                label=say('Ask for the balance again'),
+                on_click=self.load,
+            )
+            ui.link(say('Take the key at 5sim'), FIVE_SIM_KEY_URL, new_tab=True)
 
 
 class OfferTable:
@@ -150,9 +162,14 @@ class OfferTable:
         Add the search and the rows to the current container.
         """
         with ui.element('div').classes('offer-list'):
-            search_input: ui.input = ui.input(placeholder=f'{self.title}: search')
+            search_input: ui.input = ui.input(
+                placeholder=say('{title}: search', title=self.title),
+            )
             search_input.props('outlined dense clearable')
-            PropertySheet.name_control(search_input, f'Search: {self.title}')
+            PropertySheet.name_control(
+                search_input,
+                say('Search: {title}', title=self.title),
+            )
             self.table = ui.table(
                 rows=[],
                 columns=self.columns,
@@ -167,7 +184,7 @@ class OfferTable:
                 'row.words.includes(words.toLowerCase()))"',
             )
             self.table.classes('events offers')
-            self.table.add_slot('body', OFFER_BODY_SLOT)
+            self.table.add_slot('body', say_template(OFFER_BODY_SLOT))
             search_input.bind_value_to(self.table, 'filter', forward=lambda words: words or '')
 
 
@@ -191,18 +208,18 @@ class NumberPanel:
             on_load=self._show_operators,
         )
         self.service_table: OfferTable = OfferTable(
-            title='Service',
-            columns=SERVICE_COLUMNS,
+            title=say('Service'),
+            columns=say_columns(SERVICE_COLUMNS),
             on_pick=self._pick_service,
         )
         self.country_table: OfferTable = OfferTable(
-            title='Country',
-            columns=COUNTRY_COLUMNS,
+            title=say('Country'),
+            columns=say_columns(COUNTRY_COLUMNS),
             on_pick=self._pick_country,
         )
         self.operator_table: OfferTable = OfferTable(
-            title='Operator',
-            columns=OPERATOR_COLUMNS,
+            title=say('Operator'),
+            columns=say_columns(OPERATOR_COLUMNS),
             on_pick=self._pick_operator,
         )
         self.input_by_field: dict[str, ui.number] = {}
@@ -216,7 +233,7 @@ class NumberPanel:
         """
         Return the part of the numbers that get their message: 38.09 -> '38 %', 1.54 -> '1.5 %'.
         """
-        return '' if rate is None else f'{rate:.2g} %'
+        return '' if rate is None else say_decimal(f'{rate:.2g} %')
 
     @staticmethod
     def format_count(count: int) -> str:
@@ -226,7 +243,7 @@ class NumberPanel:
         if count >= 10_000_000:
             return f'{count // 1_000_000}M'
 
-        return f'{count // 1000}K' if count >= 100_000 else f'{count:,}'
+        return f'{count // 1000}K' if count >= 100_000 else Formatter.number(count)
 
     @staticmethod
     def count_affordable(balance: float, price: float) -> int:
@@ -242,20 +259,27 @@ class NumberPanel:
         Generate what a number costs now: '$0.15 now, your $3.40 is enough for 22'.
         """
         if not offer:
-            return 'No numbers of this operator now: choose another one'
+            return say('No numbers of this operator now: choose another one')
 
-        parts: list[str] = [f'${offer.price:g} now']
+        parts: list[str] = [say('${price} now', price=f'{offer.price:g}')]
         if offer.rate is not None:
-            parts.append(f'{cls.format_rate(offer.rate)} get their message')
+            parts.append(say('{rate} get their message', rate=cls.format_rate(offer.rate)))
         if balance is None:
-            parts.append('no key of 5sim yet')
+            parts.append(say('no key of 5sim yet'))
         elif balance < offer.price:
-            parts.append(f'your ${balance:.2f} is not enough')
+            parts.append(say('your ${balance} is not enough', balance=f'{balance:.2f}'))
         else:
             affordable_count: int = cls.count_affordable(balance=balance, price=offer.price)
-            parts.append(f'your ${balance:.2f} is enough for {affordable_count:,}')
+            parts.append(
+                say(
+                    'your ${balance} is enough for {number}',
+                    balance=f'{balance:.2f}',
+                    number=Formatter.number(affordable_count),
+                    count=affordable_count,
+                ),
+            )
 
-        return ', '.join(parts)
+        return Formatter.join(parts)
 
     @staticmethod
     def _suggest_limit(country: CountryOffer, offer: OperatorOffer) -> float:
@@ -308,22 +332,26 @@ class NumberPanel:
         best: OperatorOffer = country.operators[0]
         cheapest: OperatorOffer = min(country.operators, key=lambda offer: offer.price)
         if best.price == cheapest.price:
-            return {best.operator: 'Best'}
+            return {best.operator: say('Best')}
 
-        return {best.operator: 'Best rate', cheapest.operator: 'Low price'}
+        return {best.operator: say('Best rate'), cheapest.operator: say('Low price')}
 
     def _generate_operator_row(self, offer: OperatorOffer, mark: str) -> dict[str, object]:
         """
         Generate the row of an operator with how many numbers the balance buys.
         """
         is_any: bool = offer.operator == ANY_OPERATOR
-        title: str = 'Any operator' if is_any else offer.operator
+        title: str = say('Any operator') if is_any else offer.operator
         affordable_count: int = 0
         if self.account.balance is not None:
             affordable_count = self.count_affordable(
                 balance=self.account.balance,
                 price=offer.price,
             )
+
+        affordable_text: str = ''
+        if self.account.balance is not None:
+            affordable_text = Formatter.number(affordable_count)
 
         return {
             'key': offer.operator,
@@ -333,7 +361,7 @@ class NumberPanel:
             'rate': offer.rate or 0.0,
             'rate_text': self.format_rate(offer.rate),
             'rate_hint': ', '.join(
-                f'{period}: {rate:g} %'
+                f'{period}: {say_decimal(f"{rate:g}")} %'
                 for period, rate in offer.rate_by_period.items()
             ),
             'count': offer.count,
@@ -341,7 +369,7 @@ class NumberPanel:
             'price': offer.price,
             'price_text': f'${offer.price:g}+' if is_any else f'${offer.price:g}',
             'affordable': affordable_count,
-            'affordable_text': '' if self.account.balance is None else f'{affordable_count:,}',
+            'affordable_text': affordable_text,
         }
 
     def _change(self, changes: dict[str, object]):
@@ -375,15 +403,16 @@ class NumberPanel:
         offer: OperatorOffer | None = self._find_offer()
         self.choose_button.set_enabled(bool(offer))
         self.limits_label.set_text(
-            NUMBER_LIMITS_TEXT.format(
+            say(
+                NUMBER_LIMITS_TEXT,
                 price=f'{self.choice.max_price:g}',
-                resend=f'{self.choice.resend_s / 60:g}',
-                wait=f'{self.choice.wait_s / 60:g}',
+                resend=say_decimal(f'{self.choice.resend_s / 60:g}'),
+                wait=say_decimal(f'{self.choice.wait_s / 60:g}'),
                 count=self.choice.max_numbers,
             ),
         )
         if not offer:
-            self.summary_label.set_text('Choose a service, a country and an operator.')
+            self.summary_label.set_text(say('Choose a service, a country and an operator.'))
             self.summary_label.classes(replace='muted')
             return
 
@@ -426,7 +455,12 @@ class NumberPanel:
         Show why there are no prices.
         """
         self.choose_button.set_enabled(False)
-        self.summary_label.set_text(f'{text}. Close this window and open it again.')
+        self.summary_label.set_text(
+            say(
+                '{problem}. Close this window and open it again.',
+                problem=say_finished(text),
+            ),
+        )
         self.summary_label.classes(replace='bad')
 
     async def _load_countries(self):
@@ -503,18 +537,18 @@ class NumberPanel:
         Add a limit of a run, minutes are seconds in the task.
         """
         with ui.element('div'):
-            ui.label(row.title).classes('hint')
+            ui.label(say(row.title)).classes('hint')
             limit_input: ui.number = ui.number(
                 value=self.choice.model_dump()[row.field_name] / row.unit_s,
                 min=row.least,
                 max=row.most,
                 prefix=row.prefix,
-                suffix=row.suffix,
+                suffix=say(row.suffix),
                 format='%g',
                 on_change=partial(self._set_limit, row),
             )
             limit_input.props('outlined dense').classes('ai-number')
-            PropertySheet.name_control(limit_input, row.title)
+            PropertySheet.name_control(limit_input, say(row.title))
         self.input_by_field[row.field_name] = limit_input
 
     async def _load_services(self):
@@ -560,7 +594,7 @@ class NumberPanel:
         self.choice = choice.model_copy()
         self.countries = []
         with ui.dialog() as self.dialog, ui.card().props('flat').classes('dialog shop'):
-            ui.label('Phone number from 5sim').classes('dialog-title')
+            ui.label(say('Phone number from 5sim')).classes('dialog-title')
             self.account.render()
             with ui.element('div').classes('offer-lists'):
                 for table in (self.service_table, self.country_table, self.operator_table):
@@ -571,8 +605,8 @@ class NumberPanel:
                     self._add_limit(row)
             self.limits_label = ui.label().classes('hint')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=self.dialog.close)
-                self.choose_button = Buttons.primary('Choose', on_click=self._choose)
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
+                self.choose_button = Buttons.primary(say('Choose'), on_click=self._choose)
         self._show_summary()
         self.dialog.on('hide', self.dialog.delete)
         self.dialog.open()

@@ -9,15 +9,17 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from time import monotonic
-from typing import NamedTuple
+from typing import NamedTuple, TypeVar
 
 import aiohttp
 from loguru import logger
 from patchright._impl._driver import get_driver_env
 from patchright.async_api import Error as PlaywrightError
 
+from antidetect.abs_features import AbsFeatures
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import (
     BrowserUnavailableError,
@@ -27,28 +29,40 @@ from antidetect.browser import (
 )
 from antidetect.browsing_history import BrowsingHistory, VisitsLockedError
 from antidetect.constants import (
+    BROWSER_CRASHED_TEXT,
     BROWSER_DIR,
     DRIVER_ERROR_PATTERN,
     EXIT_TEXT_BY_FAILURE,
+    EXTENSIONS_STAY_FEATURE,
     OFFLINE_ERROR_PATTERN,
     OPEN_ELSEWHERE_TEXT,
+    OPEN_PROFILE_EXPORT_TEXT,
     OPEN_PROFILE_VISITS_TEXT,
     RESTART_FIELDS,
     SESSION_LOGIN_REFUSED,
     SINGLE_EXIT_TEXT,
+    TRASHED_FOLDER_BUSY_TEXT,
 )
 from antidetect.cookie_files import CookieFileParser
 from antidetect.cookie_jar import CookieJar, CookiesLockedError, SiteFilter
 from antidetect.display import VirtualDisplay
 from antidetect.exit_renewal import ExitRenewal
+from antidetect.extension_updates import ExtensionUpdater
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.history import ProfileHistory
+from antidetect.install_pages import InstallPageGuard
 from antidetect.launcher import BrowserSession, ExitMovedError, Launcher
 from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
+from antidetect.login_trash import LoginTrash
+from antidetect.login_vault import VAULT_ERRORS
+from antidetect.logins import LoginBook
 from antidetect.metal_cache import MetalCache
+from antidetect.own_ip import OwnIpGuard
+from antidetect.passkey_link import PasskeyDesk
 from antidetect.profile_check import ProfileChecker
 from antidetect.profile_writer import ProfileWriter
+from antidetect.shared_bookmarks import SharedFolder
 from antidetect.sticky import (
     ExitUnavailableError,
     ExitWatcher,
@@ -75,14 +89,20 @@ from antidetect.structures import (
     Proxy,
     ProxyCheck,
     ProxyEntry,
+    RestoredProfile,
     SavedCookies,
     SavedVisits,
     Settings,
     StickyLogin,
     StickyState,
     StickyStatus,
+    TrashedProfile,
     utc_now,
 )
+from antidetect.trash import Trash
+from antidetect.tunnel import TunnelPool
+
+Moved = TypeVar('Moved')
 
 
 class ProfileAlreadyRunningError(RuntimeError):
@@ -138,6 +158,9 @@ class RuntimeState:
     error: str = ''
     tracker: asyncio.Task | None = None
     stop_count: int = 0
+    is_restarting: bool = False
+    is_deleting: bool = False
+    is_opened_by_person: bool = False
     changed_at: datetime | None = None
 
 
@@ -160,6 +183,7 @@ class ProfileManager:
             locator=self.locator,
         )
         self.exit_renewal: ExitRenewal = ExitRenewal(self.sticky)
+        self.own_ip: OwnIpGuard = OwnIpGuard(self.store)
         self.checker: ProfileChecker = ProfileChecker(
             store=self.store,
             sticky=self.sticky,
@@ -168,12 +192,20 @@ class ProfileManager:
         self.browsing_history: BrowsingHistory = BrowsingHistory(self.store)
         self.writer: ProfileWriter = ProfileWriter(self.store)
         self.leftovers: Leftovers = Leftovers(self.store)
+        self.extension_updater: ExtensionUpdater = ExtensionUpdater(self.store)
+        self.trash: Trash = Trash(self.store)
         self.jobs: set[asyncio.Task[object]] = set()
         self.importing_ids: list[str] = []
+        self.move_lock: asyncio.Lock = asyncio.Lock()
         self.warm_up_stop_by_id: dict[str, Callable[[], Awaitable[None]]] = {}
         self.history: ProfileHistory = ProfileHistory(self.store)
+        self.logins: LoginBook = LoginBook(self.store)
+        self.login_trash: LoginTrash = LoginTrash(self.logins)
+        self.passkeys: PasskeyDesk = PasskeyDesk(self.logins)
+        self.shared_folder: SharedFolder = SharedFolder(self.store)
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
+        self.deletion_listeners: list[Callable[[], None]] = []
         self.tab_interval_s: float = 1.0
         self.tab_settle_s: float = 0.3
         self.check_concurrency: int = 20
@@ -181,8 +213,11 @@ class ProfileManager:
         self.rotate_wait_s: float = 30.0
         self.rotate_limit: int = 3
         self.rotation_lock_by_proxy: dict[str, asyncio.Lock] = {}
+        self.hides_files: bool = False
         self.throwaway_idle_s: float = 600.0
         self.throwaway_interval_s: float = 60.0
+        self.trash_interval_s: float = 3600.0
+        self.folder_wait_s: float = 0.2
 
     def _choose_default_browser(self):
         """
@@ -254,6 +289,27 @@ class ProfileManager:
             except Exception:
                 logger.exception('Profile listener failed', profile_id=profile_id)
                 continue
+
+    def _tell_deleted(self):
+        """
+        Call the listeners after a profile is gone.
+        """
+        for listener in self.deletion_listeners:
+            try:
+                listener()
+
+            except Exception:
+                logger.exception('Deletion listener failed')
+                continue
+
+    def is_deleted(self, profile_id: str) -> bool:
+        """
+        Check if a profile is gone, or its browser closes to delete it.
+        """
+        if profile_id not in self.store.profile_by_id:
+            return True
+
+        return self.determine_state(profile_id).is_deleting
 
     def determine_status(self, profile_id: str) -> ProfileStatus:
         """
@@ -435,6 +491,9 @@ class ProfileManager:
         # Workaround: an edit of the address during the check, the result is of the old proxy.
         if self.store.parse_proxy(current_entry) != proxy:
             return current_entry
+
+        if check.failure is ExitFailure.NO_TUNNEL:
+            return current_entry.model_copy(update={'check': check})
 
         return self.store.save_proxy_check(proxy_id=proxy_id, check=check)
 
@@ -770,10 +829,29 @@ class ProfileManager:
             started_at=session.started_at,
         )
 
+    async def turn_passkeys(self, has_passkeys: bool | None):
+        """
+        Turn the passkeys of the vault on or off, in the open profiles too.
+        """
+        self.store.update_settings({'has_passkeys': has_passkeys})
+        for state in list(self.state_by_id.values()):
+            if not state.session:
+                continue
+
+            is_on: bool = await asyncio.to_thread(
+                self.passkeys.is_on,
+                state.session.profile.browser,
+            )
+            if is_on:
+                await self.passkeys.attach(state.session)
+            else:
+                await self.passkeys.detach(state.session)
+
     async def _close_unused(self, session: BrowserSession):
         """
         Close a browser whose start did not come to its end.
         """
+        self.passkeys.forget(session)
         try:
             await Launcher.close(session)
 
@@ -783,6 +861,52 @@ class ProfileManager:
                 started_at=session.started_at,
             )
 
+    def _has_lasting_extensions(self, profile: Profile) -> bool:
+        """
+        Check if the browser of a profile installs its extensions only once.
+        """
+        features: AbsFeatures = AbsFeatures(self.store.settings)
+
+        return (
+            profile.browser is BrowserKind.ABS
+            and EXTENSIONS_STAY_FEATURE in features.list_names()
+        )
+
+    async def _open_tabs(
+        self,
+        session: BrowserSession,
+        launcher: Launcher,
+        restore_tabs: bool,
+        opens_pages: bool,
+    ):
+        """
+        Save the start of a browser and open its tabs or its start pages.
+        """
+        profile: Profile = session.profile
+        for warning in session.warnings:
+            logger.warning(
+                'Sites can notice the browser',
+                profile=profile.name,
+                warning=warning,
+            )
+        if not await asyncio.to_thread(self._has_lasting_extensions, profile):
+            InstallPageGuard(
+                context=session.context,
+                user_data_dir=session.plan.user_data_dir,
+                extension_paths=session.plan.extension_paths,
+            ).attach()
+        tabs: list[str] = []
+        if restore_tabs and self.store.settings.restore_tabs:
+            tabs = profile.tabs
+        urls: list[str] = tabs or profile.start_urls
+        if not opens_pages:
+            session.left_tabs = profile.tabs
+            urls = []
+        self._save_session_facts(session)
+        await launcher.keep_session_cookies(session)
+        await self.passkeys.attach(session)
+        await launcher.open_pages(session=session, urls=urls)
+
     async def _launch(
         self,
         profile: Profile,
@@ -791,33 +915,62 @@ class ProfileManager:
         restore_tabs: bool,
         opens_pages: bool,
         known_geo: GeoInfo | None,
+        allow_own_ip: bool,
         muted: bool,
+        allow_older_browser: bool,
     ) -> BrowserSession:
         """
         Start the browser of a profile and open its tabs or its start pages.
         """
-        profile = await self.sticky.claim_steady_session(
-            self.store.reload_profile(profile.profile_id),
-        )
+        profile = self.store.reload_profile(profile.profile_id)
+        profile = await self.sticky.claim_steady_session(profile)
+        # Trap: the claim looks for a home for seconds, a person can take the proxy away meanwhile.
+        self.own_ip.check(profile=profile, allow_own_ip=allow_own_ip)
         proxy, last_geo = self.determine_proxy(profile)
         launcher: Launcher = Launcher(self.store.settings)
         headless = VirtualDisplay.determine_mode(headless)
         browser_path: Path = self.store.determine_browser_path(profile)
         await asyncio.to_thread(self.leftovers.delete_cookies_copy, profile)
+        await asyncio.to_thread(self.shared_folder.apply, profile)
+        await asyncio.to_thread(self.extension_updater.install_ready, profile)
+        await asyncio.to_thread(
+            self.extension_updater.catalog.renew_workers,
+            profile,
+        )
+        extension_paths: list[str] = []
+        if profile.extensions:
+            extension_paths = self.store.list_extension_paths(profile)
+        launch: Callable[..., Awaitable[BrowserSession]] = partial(
+            launcher.launch,
+            profile=profile,
+            user_data_dir=browser_path,
+            proxy=proxy,
+            last_geo=last_geo,
+            headless=headless,
+            cdp=cdp,
+            extension_paths=extension_paths,
+            waits_for_person=headless is False,
+            known_geo=known_geo,
+            keeps_ip=self.sticky.keeps_ip(profile),
+            muted=muted,
+            allow_older_browser=allow_older_browser,
+        )
+        is_setting_needed: bool = (
+            self.hides_files
+            and not profile.throwaway
+            and ChromeSetup.is_startup_setting_needed(browser_path)
+        )
         try:
-            session: BrowserSession = await launcher.launch(
-                profile=profile,
-                user_data_dir=browser_path,
-                proxy=proxy,
-                last_geo=last_geo,
-                headless=headless,
-                cdp=cdp,
-                extension_paths=self.store.list_extension_paths(profile),
-                waits_for_person=headless is False,
-                known_geo=known_geo,
-                keeps_ip=self.sticky.keeps_ip(profile),
-                muted=muted,
-            )
+            if is_setting_needed:
+                # Workaround: the setting for cookies without a date is on a page of chrome://,
+                # and a server for others closes them. A profile gets it before its first client.
+                first_session: BrowserSession = await launch()
+                try:
+                    await launcher.keep_session_cookies(first_session)
+
+                finally:
+                    await Launcher.close(first_session)
+            session: BrowserSession = await launch(hides_files=self.hides_files)
 
         except GeoLookupError as error:
             login: StickyLogin = self.sticky.determine_login(profile)
@@ -846,32 +999,41 @@ class ProfileManager:
 
             raise
 
-        for warning in session.warnings:
-            logger.warning(
-                'Sites can notice the browser',
-                profile=profile.name,
-                warning=warning,
-            )
-        tabs: list[str] = []
-        if restore_tabs and self.store.settings.restore_tabs:
-            tabs = profile.tabs
-        urls: list[str] = tabs or profile.start_urls
-        if not opens_pages:
-            session.left_tabs = profile.tabs
-            urls = []
+        # Trap: 'Stop' cancels this task at any await, and a browser that is open by then belongs
+        # to nobody: the next start says 'Shop runs in another program'.
         try:
-            self._save_session_facts(session)
-            await launcher.keep_session_cookies(session)
-            await launcher.open_pages(
-                session=session,
-                urls=urls,
+            is_old_back: bool = await asyncio.to_thread(
+                self.extension_updater.settle,
+                paths=extension_paths,
+                opened_paths=session.plan.extension_paths,
             )
+            if not is_old_back:
+                await self._open_tabs(
+                    session=session,
+                    launcher=launcher,
+                    restore_tabs=restore_tabs,
+                    opens_pages=opens_pages,
+                )
+                return session
 
         except BaseException:
             await self._close_unused(session)
             raise
 
-        return session
+        # Google Chrome keeps an extension of DevTools off beside those of its switch.
+        await Launcher.close(session)
+
+        return await self._launch(
+            profile=profile,
+            headless=headless,
+            cdp=cdp,
+            restore_tabs=restore_tabs,
+            opens_pages=opens_pages,
+            known_geo=known_geo,
+            allow_own_ip=allow_own_ip,
+            muted=muted,
+            allow_older_browser=allow_older_browser,
+        )
 
     @staticmethod
     def _find_tabs(session: BrowserSession) -> list[str] | None:
@@ -912,36 +1074,125 @@ class ProfileManager:
 
         return tabs
 
-    async def _delete_files(self, profile: Profile):
+    async def _move_folder(self, name: str, move: Callable[[], Moved]) -> Moved:
+        """
+        Move the folder of a profile, on Windows wait until other programs let its files go.
+        """
+        if sys.platform != 'win32':
+            return move()
+
+        # Windows answers 'Access is denied' while Chrome ends or a virus scanner reads a file.
+        for _ in range(50):
+            try:
+                return move()
+
+            except PermissionError:
+                await asyncio.sleep(self.folder_wait_s)
+
+        raise ProfileOpenElsewhereError(
+            TRASHED_FOLDER_BUSY_TEXT.format(profile=name),
+        )
+
+    async def _move_to_trash(self, profile: Profile) -> str:
+        """
+        Move a profile whose browser is closed into the trash, delete its caches there.
+        """
+        profile_path: Path = self.store.determine_profile_path(profile)
+        # Trap: the name of this folder comes from the path of the profile, gone after the move.
+        await asyncio.to_thread(MetalCache(profile_path / BROWSER_DIR).delete)
+        trash_id: str = await self._move_folder(
+            name=profile.name,
+            move=partial(self.trash.put, profile),
+        )
+        self._tell_deleted()
+        await asyncio.to_thread(self.trash.shrink, trash_id)
+        self.state_by_id.pop(profile.profile_id, None)
+
+        return trash_id
+
+    def _take_out(self, profile: Profile, is_cleanup: bool) -> Path | None:
+        """
+        Take a profile away for good, a cleanup leaves one that a person has kept meanwhile.
+        """
+        if is_cleanup:
+            saved_profile: Profile = self.store.reload_profile(
+                profile.profile_id,
+            )
+            if not saved_profile.throwaway:
+                return None
+
+        return self.trash.take_out(profile)
+
+    async def _delete_files(self, profile: Profile, is_cleanup: bool):
         """
         Delete a profile whose browser is closed, with its folder and the proxy of a throwaway one.
         """
         profile_path: Path = self.store.determine_profile_path(profile)
-        metal_cache: MetalCache = MetalCache(profile_path / BROWSER_DIR)
-        self.store.forget_profile(profile.profile_id)
+        await asyncio.to_thread(MetalCache(profile_path / BROWSER_DIR).delete)
+        deleted_path: Path | None = await self._move_folder(
+            name=profile.name,
+            move=partial(
+                self._take_out,
+                profile=profile,
+                is_cleanup=is_cleanup,
+            ),
+        )
+        if not deleted_path:
+            return
+
+        self._tell_deleted()
         self.store.delete_throwaway_proxies()
         # Chrome leaves thousands of files, deleting them here would stop every relay.
-        await asyncio.to_thread(metal_cache.delete)
-        await asyncio.to_thread(shutil.rmtree, profile_path, ignore_errors=True)
+        await asyncio.to_thread(self.trash.remove, deleted_path)
         self.state_by_id.pop(profile.profile_id, None)
 
     async def _delete_throwaway(self, profile: Profile):
         """
-        Delete a throwaway profile, but not one that got a name since its start.
+        Delete a throwaway profile whose browser has closed, `throwaway_worker()` tries it again.
         """
+        self.determine_state(profile.profile_id).is_opened_by_person = False
         try:
-            saved_profile: Profile = self.store.reload_profile(
-                profile.profile_id,
-            )
+            await self._delete_files(profile=profile, is_cleanup=True)
 
-        except ProfileNotFoundError as error:
+        except (
+            OSError,
+            ProfileNotFoundError,
+            ProfileOpenElsewhereError,
+        ) as error:
             logger.warning('Throwaway profile not deleted', error=str(error))
+
+    async def _finish_throwaway(
+        self,
+        session: BrowserSession,
+        is_stopped: bool,
+    ):
+        """
+        Delete a throwaway profile, a crash leaves the one of a person.
+        """
+        profile: Profile = session.profile
+        state: RuntimeState = self.determine_state(profile.profile_id)
+        if (
+            is_stopped
+            or not state.is_opened_by_person
+            or not session.process.has_crashed()
+        ):
+            await self._delete_throwaway(profile)
             return
 
-        if saved_profile.throwaway:
-            await self._delete_files(profile)
+        state.is_opened_by_person = False
+        logger.warning('Browser has crashed', profile=profile.name)
+        self._emit(
+            profile_id=profile.profile_id,
+            status=ProfileStatus.STOPPED,
+            message=BROWSER_CRASHED_TEXT,
+        )
 
-    async def _track_worker(self, session: BrowserSession, restore_tabs: bool):
+    async def _track_worker(
+        self,
+        session: BrowserSession,
+        restore_tabs: bool,
+        stop_count: int,
+    ):
         """
         Save open tabs while the browser runs, then clean up after it closes.
         """
@@ -983,6 +1234,7 @@ class ProfileManager:
         state: RuntimeState = self.determine_state(profile_id)
         state.session = None
         self.sticky.stop_watch(profile_id)
+        self.passkeys.forget(session)
         try:
             await Launcher.close(session)
 
@@ -992,8 +1244,11 @@ class ProfileManager:
                 profile_id=profile_id,
                 started_at=session.started_at,
             )
-            if session.profile.throwaway:
-                await self._delete_throwaway(session.profile)
+            if session.profile.throwaway and not state.is_restarting:
+                await self._finish_throwaway(
+                    session=session,
+                    is_stopped=state.stop_count != stop_count,
+                )
 
     def _raise_if_stopped(self, profile: Profile, stop_count: int):
         """
@@ -1003,15 +1258,6 @@ class ProfileManager:
             raise ProfileStartCancelledError(
                 f'Profile {profile.name} was stopped before it started',
             )
-
-    def find_known_geo(self, profile: Profile) -> GeoInfo | None:
-        """
-        Find the exit that sites know a profile by, None when they have not seen it yet.
-        """
-        if not profile.sticky_exit or not self.store.has_browser_data(profile):
-            return None
-
-        return profile.sticky_exit.geo
 
     async def end_warm_up(self, profile_id: str):
         """
@@ -1031,7 +1277,9 @@ class ProfileManager:
         restore_tabs: bool = True,
         opens_pages: bool = True,
         known_geo: GeoInfo | None = None,
+        allow_own_ip: bool = False,
         is_warm_up: bool = False,
+        allow_older_browser: bool = False,
     ) -> BrowserSession:
         """
         Start the browser of a profile, with its tabs or without, in the country of `known_geo`.
@@ -1073,7 +1321,9 @@ class ProfileManager:
                     restore_tabs=restore_tabs,
                     opens_pages=opens_pages,
                     known_geo=known_geo,
+                    allow_own_ip=allow_own_ip,
                     muted=is_warm_up,
+                    allow_older_browser=allow_older_browser,
                 ),
             )
             try:
@@ -1121,7 +1371,11 @@ class ProfileManager:
 
             state.session = session
             state.tracker = asyncio.create_task(
-                self._track_worker(session=session, restore_tabs=restore_tabs),
+                self._track_worker(
+                    session=session,
+                    restore_tabs=restore_tabs,
+                    stop_count=stop_count,
+                ),
             )
             self.sticky.start_watch(
                 session=session,
@@ -1140,6 +1394,8 @@ class ProfileManager:
         profile_id: str,
         headless: HeadlessMode,
         restore_tabs: bool,
+        allow_own_ip: bool = False,
+        allow_older_browser: bool = False,
     ) -> OpenedSession:
         """
         Return the running browser of a profile, starting it with a CDP port when it is closed.
@@ -1150,6 +1406,8 @@ class ProfileManager:
                 headless=headless,
                 cdp=True,
                 restore_tabs=restore_tabs,
+                allow_own_ip=allow_own_ip,
+                allow_older_browser=allow_older_browser,
             )
 
         except ProfileOpenElsewhereError:
@@ -1176,13 +1434,18 @@ class ProfileManager:
         if state.tracker:
             await asyncio.shield(state.tracker)
 
-    async def stop(self, profile_id: str):
+    async def stop(self, profile_id: str, is_restarting: bool = False):
         """
         Close the browser of a profile and cancel the starts that wait for it.
         """
         state: RuntimeState = self.determine_state(profile_id)
         state.stop_count += 1
-        await self._close(state)
+        state.is_restarting = is_restarting
+        try:
+            await self._close(state)
+
+        finally:
+            state.is_restarting = False
 
     @staticmethod
     def _delete_again(
@@ -1267,6 +1530,20 @@ class ProfileManager:
 
                 except (CookiesLockedError, VisitsLockedError) as error:
                     raise ProfileOpenElsewhereError(str(error)) from error
+
+    @asynccontextmanager
+    async def hold_closed(self, profile_id: str) -> AsyncIterator[Profile]:
+        """
+        Keep a closed profile closed while its files leave for another computer.
+        """
+        async with self._hold_browser(profile_id) as session:
+            profile: Profile = self.store.get_profile(profile_id)
+            if session:
+                raise ProfileOpenError(
+                    OPEN_PROFILE_EXPORT_TEXT.format(profile=profile.name),
+                )
+
+            yield profile
 
     async def read_cookies(
         self,
@@ -1423,12 +1700,16 @@ class ProfileManager:
 
         return exit_change
 
-    async def delete_profile(self, profile_id: str, is_cleanup: bool = False):
+    async def _close_and_delete(
+        self,
+        profile: Profile,
+        state: RuntimeState,
+        is_cleanup: bool,
+        is_forever: bool,
+    ) -> str | None:
         """
-        Close the browser of a profile and delete it with its folder, a cleanup leaves a named one.
+        Close the browser of a profile and take it out of the list.
         """
-        profile: Profile = self.store.get_profile(profile_id)
-        state: RuntimeState = self.determine_state(profile.profile_id)
         was_open: bool = bool(state.session or state.launch)
         await self.stop(profile.profile_id)
         async with state.lock:
@@ -1437,13 +1718,54 @@ class ProfileManager:
                 browser_path=self.store.determine_browser_path(profile),
                 was_open=was_open,
             )
-            is_left: bool = profile.profile_id in self.store.profile_by_id
-            if is_left and is_cleanup:
-                is_left = self.store.reload_profile(
-                    profile.profile_id,
-                ).throwaway
-            if is_left:
-                await self._delete_files(profile)
+            if profile.profile_id not in self.store.profile_by_id:
+                return None
+
+            if is_cleanup:
+                profile = self.store.reload_profile(profile.profile_id)
+            if is_cleanup and not profile.throwaway:
+                return None
+
+            if not profile.throwaway and not is_forever:
+                return await self._move_to_trash(profile)
+
+            await self._delete_files(profile=profile, is_cleanup=is_cleanup)
+
+            return None
+
+    async def delete_profile(
+        self,
+        profile_id: str,
+        is_cleanup: bool = False,
+        is_forever: bool = False,
+    ) -> str | None:
+        """
+        Close the browser of a profile and move it into the trash, None when it is gone for good.
+        """
+        profile: Profile = self.store.get_profile(profile_id)
+        state: RuntimeState = self.determine_state(profile.profile_id)
+        state.is_deleting = True
+        try:
+            return await self._close_and_delete(
+                profile=profile,
+                state=state,
+                is_cleanup=is_cleanup,
+                is_forever=is_forever,
+            )
+
+        finally:
+            state.is_deleting = False
+
+    async def restore_profile(self, reference: str) -> RestoredProfile:
+        """
+        Take a deleted profile back from the trash.
+        """
+        trashed: TrashedProfile = self.trash.get_profile(reference)
+        async with self.determine_state(trashed.trash_id).lock:
+            return await self._move_folder(
+                name=trashed.name,
+                move=partial(self.trash.restore, trashed.trash_id),
+            )
 
     def _is_idle(self, profile: Profile) -> bool:
         """
@@ -1469,13 +1791,21 @@ class ProfileManager:
             if not profile.throwaway or not self._is_idle(profile):
                 continue
 
+            state: RuntimeState = self.determine_state(profile.profile_id)
+            if state.is_opened_by_person and profile.last_started_at:
+                continue
+
             try:
                 await self.delete_profile(
                     profile_id=profile.profile_id,
                     is_cleanup=True,
                 )
 
-            except (ProfileNotFoundError, ProfileOpenElsewhereError) as error:
+            except (
+                OSError,
+                ProfileNotFoundError,
+                ProfileOpenElsewhereError,
+            ) as error:
                 logger.warning('Throwaway profile not deleted', error=str(error))
                 continue
 
@@ -1510,6 +1840,27 @@ class ProfileManager:
 
             await asyncio.sleep(self.throwaway_interval_s)
 
+    async def trash_worker(self):
+        """
+        Delete the profiles for good whose days in the trash are over.
+        """
+        while True:
+            try:
+                count: int = await asyncio.to_thread(self.trash.clean)
+                if count:
+                    logger.info('Old deleted profiles are gone for good', count=count)
+
+            except Exception:
+                logger.exception('Failed to clean the trash')
+
+            try:
+                await asyncio.to_thread(self.login_trash.clean)
+
+            except VAULT_ERRORS as error:
+                logger.debug('Deleted logins stay until the logins open', error=str(error))
+
+            await asyncio.sleep(self.trash_interval_s)
+
     async def stop_all(self):
         """
         Close every running browser and end the jobs that have a browser of their own.
@@ -1527,3 +1878,4 @@ class ProfileManager:
         )
         if jobs:
             await asyncio.wait(jobs)
+        await TunnelPool.close_all()

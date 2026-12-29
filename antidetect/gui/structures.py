@@ -1,13 +1,20 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from typing import NamedTuple, TypedDict
 
-from antidetect.ai.structures import ValueKind
+from pydantic import BaseModel, Field
+
+from antidetect.ai.pause_book import SourcePause
+from antidetect.ai.structures import AiRun, AiTask, ValueKind
 from antidetect.constants import DEVICE_TABLE
+from antidetect.launcher import BrowserSession
 from antidetect.structures import (
     BrowserKind,
+    Extension,
+    ExtensionRecord,
+    GuiTheme,
     StartPageKind,
     WebRtcPolicy,
 )
@@ -68,6 +75,65 @@ class TaskExample(NamedTuple):
     needs_own_profiles: bool = False
 
 
+class RunChangeKind(StrEnum):
+    """
+    Kind of the news about runs, a program at the webhook reads these words.
+    """
+    ASKING = 'question'
+    PAUSED = 'paused'
+    MISSED = 'not_started'
+    ENDED = 'ended'
+
+
+class RunChange(NamedTuple):
+    """
+    News about runs of the AI, a planned start that was missed has a task and no runs.
+    """
+    kind: RunChangeKind
+    runs: list[AiRun]
+    pause: SourcePause | None = None
+    task: AiTask | None = None
+
+
+class WebhookProfile(BaseModel):
+    """
+    Profile of a message to the webhook with the state of its run: 'success', 'asking'.
+    """
+    name: str
+    state: str
+
+
+class WebhookMessage(BaseModel):
+    """
+    Message about runs for the webhook of the person.
+    """
+    event: str
+    task: str = ''
+    profiles: list[WebhookProfile] = Field(default_factory=list)
+    text: str
+
+
+class ShelfEntry(NamedTuple):
+    """
+    Known extension of the Chrome Web Store, its icon says what it is for.
+    """
+    extension_id: str
+    title: str
+    text: str
+    icon: str
+
+
+class ExtensionRow(NamedTuple):
+    """
+    Extension on its page with what the app keeps about it.
+    """
+    extension: Extension
+    record: ExtensionRecord
+    place_text: str
+    user_names: tuple[str, ...]
+    waiting_names: tuple[str, ...]
+
+
 class RunNotice(NamedTuple):
     """
     Message about a run, one with the tag of an earlier message replaces it.
@@ -98,11 +164,13 @@ class ProfileForm:
     proxy_id: str | None = ''
     tags: list[str] = field(default_factory=list)
     notes: str = ''
+    color: str | None = None
     start_urls: str = ''
     timezone: str | None = None
     language: str | None = None
     geolocation: bool = True
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
+    allows_own_ip: bool = False
     sticky_session: bool = False
     replaces_session: bool = False
     seed: int = 1
@@ -119,9 +187,20 @@ class ProfileForm:
     window_height: int = 900
     extensions: bool = True
     extension_names: list[str] | None = None
+    extensions_left_out: list[str] | None = None
     lean: bool = False
     cdp: bool = False
     problem_by_field: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class SeveralProfilesForm:
+    """
+    Fields of the dialog that makes many profiles, 'offered_name' is the one nobody has typed.
+    """
+    name: str = 'Profile'
+    offered_name: str = 'Profile'
+    profile_count: float | None = 5
 
 
 @dataclass
@@ -153,6 +232,7 @@ class SettingsForm:
     restore_tabs: bool = True
     start_page: StartPageKind = StartPageKind.PROFILE
     start_urls: str = ''
+    never_own_ip: bool = False
     stops_pages_on_new_ip: bool = False
     check_updates: bool = True
 
@@ -176,6 +256,26 @@ class StartRisk(StrEnum):
     """
     OWN_IP = 'own_ip'
     COUNTRY = 'country'
+    OLDER_BROWSER = 'older_browser'
+
+
+class BrowserRepairKind(StrEnum):
+    """
+    What a person can do in place of a start in an older browser.
+    """
+    SWITCH = 'switch'
+    DOWNLOAD = 'download'
+    UPDATE_ABS = 'update_abs'
+    GET_CHROME = 'get_chrome'
+
+
+class BrowserRepair(NamedTuple):
+    """
+    Browser that opens the data of a profile without a loss.
+    """
+    kind: BrowserRepairKind
+    browser: BrowserKind
+    major_version: int
 
 
 class StartChange(NamedTuple):
@@ -185,6 +285,7 @@ class StartChange(NamedTuple):
     risk: StartRisk
     now: str
     before: str
+    repair: BrowserRepair | None = None
 
 
 class StartWish(NamedTuple):
@@ -204,6 +305,8 @@ class StartQuestion(NamedTuple):
     text: str
     button_title: str
     on_confirm: Callable[[], object]
+    risky_title: str = ''
+    on_risk: Callable[[], object] | None = None
 
 
 class FormValues(NamedTuple):
@@ -278,6 +381,7 @@ class StartFacts(TypedDict):
     tags: list[str]
     notes: str
     theme: str
+    language: str
     computer_offset_min: int
     alerts: list[dict[str, str]]
     known_city: str | None
@@ -307,6 +411,127 @@ class TaskLine(NamedTuple):
     look: str
     plan_text: str
     is_missed: bool
+
+
+class ScheduleLine(NamedTuple):
+    """
+    Planned warm-up in the list of all, with the traffic of a week.
+    """
+    schedule_id: str
+    profile_ids: list[str]
+    names: str
+    times_text: str
+    next_text: str
+    week_mb: float
+    is_on: bool
+
+
+class SilentPage(NamedTuple):
+    """
+    Page of a running profile that did not answer when its picture was due.
+    """
+    started_at: datetime
+    asked_at: float
+
+
+class LivePicture(NamedTuple):
+    """
+    Picture of the page that a running profile shows.
+    """
+    started_at: datetime
+    taken_at: float
+    full: bytes
+    small: bytes
+
+
+class Worker(NamedTuple):
+    """
+    Who works in a running profile in place of the person, 'text' says what it does now.
+    """
+    icon: str
+    text: str
+    needs_person: bool = False
+
+
+class Command(NamedTuple):
+    """
+    Line of the palette, 'words' are found too. 'copied_path' or the 2FA code of 'code_login_id'
+    goes to the clipboard. 'ask' works in place of 'run' until the query has the whole 'name', a
+    note only says why nothing fits.
+    """
+    key: str
+    title: str
+    icon: str
+    words: str
+    run: Callable[[], object] | None = None
+    ask: Callable[[], object] | None = None
+    name: str = ''
+    is_note: bool = False
+    copied_text: str = ''
+    copied_note: str = ''
+    hint: str = ''
+    color: str = ''
+    bonus: float = 0.0
+    copied_path: str = ''
+    code_login_id: str = ''
+
+
+class SideMenu(NamedTuple):
+    """
+    Actions of the left side of the window for the palette, a server has no 'quit_app'.
+    """
+    open_help: Callable[[], None]
+    show_news: Callable[[], None]
+    show_setting: Callable[[str], None]
+    show_agents: Callable[[], object]
+    choose_theme: Callable[[GuiTheme], None]
+    quit_app: Callable[[], None] | None
+
+
+class FirstWay(NamedTuple):
+    """
+    Another way to begin on the page without profiles.
+    """
+    title: str
+    text: str
+    icon: str
+    open_way: Callable[[], None] | None
+
+
+class WindowLayout(StrEnum):
+    """
+    Order of the windows on the screen.
+    """
+    GRID = 'grid'
+    ROW = 'row'
+
+
+class WindowPlace(NamedTuple):
+    """
+    Rectangle on the screen in points.
+    """
+    left: int
+    top: int
+    width: int
+    height: int
+
+
+class OpenWindow(NamedTuple):
+    """
+    Window of a running profile that can move.
+    """
+    session: BrowserSession
+    window_id: int
+    size: tuple[int, int]
+    screen: WindowPlace
+
+
+class Deletion(NamedTuple):
+    """
+    Id that a deleted profile has in the trash, or the reason why it stays.
+    """
+    trash_id: str = ''
+    refusal: str = ''
 
 
 class PagePlace(TypedDict, total=False):

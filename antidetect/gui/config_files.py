@@ -17,16 +17,21 @@ from antidetect.gui.constants import (
     CONFIG_FILE_SIZE_ERROR,
     CONFIG_FILE_SIZE_LIMIT,
     CONFIG_IMPORT_TEXT,
+    CONFIG_LOGINS_TEXT,
     CONFIG_PLANS_TITLE,
     CONFIG_PROFILES_TEXT,
     CONFIG_SECRET_TEXT,
     CONFIG_TEXT,
     EXTENSION_TRUST_TEXT,
     FILE_PICK_HANDLER,
+    TRANSFER_FILE_SIZE_LIMIT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
+from antidetect.gui.moved_profiles import ProfileUpload
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, PropertySheet, Toast
+from antidetect.sealed_file import SealedReader
 
 
 class ConfigImportDialog:
@@ -61,14 +66,22 @@ class ConfigImportDialog:
         """
         config: ConfigFile = self.config
         facts: dict[str, str] = {
-            'From': f'version {config.version}, {config.created_at.astimezone():%d.%m.%Y %H:%M}',
-            'AIs': Formatter.names([source.name for source in config.settings.ai_sources]),
-            '5sim': 'the key' if config.settings.five_sim_key else '',
-            'Proxies': str(len(config.proxies) or ''),
-            'AI tasks': self._generate_titles(config.tasks),
-            'Lists': Formatter.names(list(config.lines_by_list)),
-            'Notes': Formatter.names([notes.host for notes in config.site_notes]),
-            'Extensions': Formatter.names([extension.title for extension in config.extensions]),
+            say('file|From'): say(
+                'version {version}, {date}',
+                version=config.version,
+                date=Formatter.full_date(config.created_at),
+            ),
+            say('AIs'): Formatter.names(
+                [source.name for source in config.settings.ai_sources],
+            ),
+            '5sim': say('the key') if config.settings.five_sim_key else '',
+            say('Proxies'): str(len(config.proxies) or ''),
+            say('AI tasks'): self._generate_titles(config.tasks),
+            say('Lists'): Formatter.names(list(config.lines_by_list)),
+            say('Notes'): Formatter.names([notes.host for notes in config.site_notes]),
+            say('Extensions'): Formatter.names(
+                [extension.title for extension in config.extensions],
+            ),
         }
 
         return {name: text for name, text in facts.items() if text}
@@ -97,15 +110,19 @@ class ConfigImportDialog:
         self.dialog.props(remove='persistent')
         self.card.clear()
         with self.card:
-            ui.label('Imported').classes('dialog-title')
+            ui.label(say('Imported')).classes('dialog-title')
             if lost_tasks:
                 titles: str = self._generate_titles(lost_tasks)
-                ui.label(CONFIG_PROFILES_TEXT.format(titles=titles)).classes('path')
+                ui.label(say(CONFIG_PROFILES_TEXT, titles=titles)).classes('path')
             for problem in imported.problems:
-                ui.label(problem).classes('bad path')
-            ui.label(CONFIG_BACKUP_TEXT.format(path=imported.backup_path)).classes('hint path')
+                ui.label(say_finished(problem)).classes('bad path')
+            ui.label(
+                say(CONFIG_BACKUP_TEXT, path=imported.backup_path),
+            ).classes(
+                'hint path',
+            )
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary('Done', on_click=self.dialog.close)
+                Buttons.primary(say('Done'), on_click=self.dialog.close)
 
     async def _import(self):
         """
@@ -115,7 +132,7 @@ class ConfigImportDialog:
         self.card.clear()
         with self.card, ui.element('div').classes('dialog-line'):
             ui.spinner(size='18px')
-            ui.label('Importing…').classes('dialog-title').props('role=status')
+            ui.label(say('Importing…')).classes('dialog-title').props('role=status')
         try:
             imported: ConfigImport = await self.files.take(
                 config=self.config,
@@ -125,7 +142,9 @@ class ConfigImportDialog:
         except OSError as error:
             # Workaround: NiceGUI finds the page by the pressed button, and that one is deleted.
             with self.card:
-                Toast.error(f'Not imported: {Formatter.save_error(error)}')
+                Toast.error(
+                    say('Not imported: {reason}', reason=Formatter.save_error(error)),
+                )
             self.dialog.close()
             return
 
@@ -139,20 +158,20 @@ class ConfigImportDialog:
         with ui.dialog() as self.dialog:
             self.card = ui.card().props('flat').classes('dialog')
         with self.card:
-            ui.label('Import this file?').classes('dialog-title')
-            ui.label(CONFIG_IMPORT_TEXT)
+            ui.label(say('Import this file?')).classes('dialog-title')
+            ui.label(say(CONFIG_IMPORT_TEXT))
             with ui.element('div').classes('facts'):
                 for name, text in self._generate_facts().items():
                     ui.label(name).classes('fact-label')
                     ui.label(text).classes('fact-value')
             if self.config.extensions:
-                ui.label(EXTENSION_TRUST_TEXT).classes('hint')
+                ui.label(say(EXTENSION_TRUST_TEXT)).classes('hint')
             if any(task.plan.week_days for task in self.config.tasks):
-                plans_switch: ui.switch = ui.switch(CONFIG_PLANS_TITLE)
+                plans_switch: ui.switch = ui.switch(say(CONFIG_PLANS_TITLE))
                 plans_switch.bind_value(self, 'keeps_plans').props('dense')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=self.dialog.close)
-                Buttons.primary('Import', on_click=self._import)
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
+                Buttons.primary(say('Import'), on_click=self._import)
         self.dialog.on('hide', self._finish)
         self.dialog.open()
 
@@ -165,6 +184,7 @@ class ConfigSection:
     def __init__(self, state: GuiState):
         self.state: GuiState = state
         self.files: ConfigFiles = ConfigFiles(state.ai)
+        self.profile_upload: ProfileUpload = ProfileUpload(state)
         self.upload: ui.upload | None = None
 
     async def _export(self):
@@ -184,8 +204,18 @@ class ConfigSection:
         """
         Read a chosen file and show what it has.
         """
-        content: bytes = await event.file.read()
         self.upload.reset()
+        start: bytes = await anext(event.file.iterate(chunk_size=100), b'')
+        if SealedReader.is_sealed(start):
+            await self.profile_upload.take_file(event)
+            return
+
+        self.profile_upload.hide_reading()
+        if event.file.size() > CONFIG_FILE_SIZE_LIMIT:
+            Toast.error(say(CONFIG_FILE_SIZE_ERROR))
+            return
+
+        content: bytes = await event.file.read()
         try:
             config: ConfigFile = await asyncio.to_thread(
                 self.files.parse,
@@ -208,19 +238,22 @@ class ConfigSection:
         Add the section to the current container.
         """
         self.upload = ui.upload(
-            max_file_size=CONFIG_FILE_SIZE_LIMIT,
+            max_file_size=TRANSFER_FILE_SIZE_LIMIT,
             on_upload=self._take_file,
-            on_rejected=partial(Toast.error, CONFIG_FILE_SIZE_ERROR),
+            on_rejected=partial(Toast.error, say(CONFIG_FILE_SIZE_ERROR)),
             auto_upload=True,
         )
         self.upload.classes('hidden')
-        with ui.element('div').classes('settings-section'):
-            PropertySheet.add_title('Another computer')
-            ui.label(CONFIG_TEXT)
+        self.upload.on('uploading', self.profile_upload.show_reading, args=[])
+        self.upload.on('failed', self.profile_upload.hide_reading, args=[])
+        with ui.element('div').classes('settings-section').props('data-part=config'):
+            PropertySheet.add_title(say('Another computer'))
+            ui.label(say(CONFIG_TEXT))
             with ui.element('div').classes('sheet-line'):
-                Buttons.default('Export', on_click=self._export)
-                Buttons.default('Import…').on(
+                Buttons.default(say('Export'), on_click=self._export)
+                Buttons.default(say('Import…')).on(
                     'click',
                     js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', str(self.upload.id)),
                 )
-            ui.label(CONFIG_SECRET_TEXT).classes('hint')
+            ui.label(say(CONFIG_SECRET_TEXT)).classes('hint')
+            ui.label(say(CONFIG_LOGINS_TEXT)).classes('hint')

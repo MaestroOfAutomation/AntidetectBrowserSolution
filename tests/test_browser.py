@@ -39,6 +39,7 @@ from antidetect.constants import (
     MEDIA_NAMES_BY_FORM,
     NEW_LANGUAGE_BY_COUNTRY,
     NO_SANDBOX_ENV,
+    PROFILE_COLORS,
     START_LANGUAGES,
 )
 from antidetect.cookies import CC_ENCRYPT, CookieConverter
@@ -46,6 +47,7 @@ from antidetect.device import DeviceCatalog, HostDevice
 from antidetect.display import ClientHintsReader, DisplayPicker, VirtualDisplay, VirtualDisplayError
 from antidetect.driver import DriverPatcher
 from antidetect.geo import GeoLocator
+from antidetect.profile_color import ProfileColors
 from antidetect.store import Store
 from antidetect.structures import (
     AbsBuild,
@@ -243,6 +245,42 @@ def test_webrtc_preference_by_policy(
     ChromeSetup(Settings()).write_preferences(plan)
     preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
     assert preferences['webrtc']['ip_handling_policy'] == ip_handling_policy
+
+
+@pytest.mark.parametrize(
+    ('own', 'color', 'saved_color', 'has_store_theme', 'written'),
+    [
+        ('new', 'teal', None, False, -14841206),
+        ('changed', 'teal', 'orange', False, -14841206),
+        ('without color', 'none', 'orange', False, None),
+        ('theme of a person', 'teal', '#123456', False, 'saved'),
+        ('theme of the store', 'teal', None, True, None),
+    ],
+)
+def test_frame_has_name_and_color(
+    tmp_path: Path,
+    own: str,
+    color: str,
+    saved_color: str | None,
+    has_store_theme: bool,
+    written: int | str | None,
+):
+    """Имя и цвет профиля в рамке окна: страницам они не видны. Тема, которую человек выбрал в самом браузере, остаётся его."""
+    saved: int | None = None
+    if saved_color:
+        saved = ProfileColors.parse_chrome_color(PROFILE_COLORS.get(saved_color, saved_color))
+    preferences_path = tmp_path / 'Default' / 'Preferences'
+    preferences_path.parent.mkdir(parents=True)
+    preferences_path.write_text(json.dumps({
+        'browser': {'theme': {'user_color2': saved} if saved else {}},
+        'extensions': {'theme': {'id': 'aghfnjkcakhmadgdomlmlhhaocbkloab'} if has_store_theme else {}},
+        'profile': {'name': 'Person 1', 'using_default_name': True},
+    }), encoding='utf-8')
+    profile = Profile(name='Shop', color=color)
+    ChromeSetup(Settings()).write_preferences(make_plan(tmp_path, profile))
+    preferences = json.loads(preferences_path.read_text(encoding='utf-8'))
+    assert preferences['browser']['theme'].get('user_color2') == (saved if written == 'saved' else written)
+    assert (preferences['profile']['name'], preferences['profile']['using_default_name']) == ('Shop', False)
 
 
 def list_extension_args(plan: LaunchPlan) -> list[str]:
@@ -901,6 +939,21 @@ def test_new_abs_profile_blocks_extensions_of_programs(
     for _ in range(2):
         ChromeSetup(Settings()).write_preferences(plan)
         assert json.loads(preferences_path.read_text(encoding='utf-8')).get('extensions') == extensions
+
+
+def test_server_closes_files_in_preferences(tmp_path: Path):
+    """Сервер для чужих закрывает file: и страницы браузера списком в профиле, обычный запуск его снимает."""
+    path = tmp_path / 'Default' / 'Preferences'
+    path.parent.mkdir()
+    path.write_text(json.dumps({'policy': {'other': 1}}))
+    plan = make_plan(tmp_path, Profile(name='Shop'))
+    ChromeSetup(Settings()).write_preferences(plan._replace(hides_files=True))
+    policy = json.loads(path.read_text())['policy']
+    own_hosts = {'127.0.0.1', 'localhost', '[::1]', '0.0.0.0', '[::]', '[::ffff:7f00:1]', '[::ffff:0:0]'}
+    assert {'file://*', 'chrome://*', 'devtools://*'} | own_hosts <= set(policy['url_blocklist'])
+    assert policy['url_allowlist'] == ['chrome://newtab', 'chrome://new-tab-page', 'chrome://top-chrome']
+    ChromeSetup(Settings()).write_preferences(plan)
+    assert json.loads(path.read_text())['policy'] == {'other': 1}
 
 
 def write_placement(plan: LaunchPlan, saved: dict | None = None) -> dict | None:
@@ -2628,32 +2681,29 @@ def test_last_windows_forgotten_closed_tabs_kept(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    ('platform', 'headless', 'file_name', 'is_needed'),
+    ('platform', 'file_name', 'is_needed'),
     [
-        ('linux', False, None, True),
-        ('win32', False, None, True),
-        ('linux', False, 'Preferences', False),
-        ('win32', False, 'Secure Preferences', False),
-        ('linux', True, None, True),
-        ('darwin', False, None, False),
+        ('linux', None, True),
+        ('win32', None, True),
+        ('linux', 'Preferences', False),
+        ('win32', 'Secure Preferences', False),
+        ('darwin', None, False),
     ],
 )
 def test_startup_setting_once_for_profile(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     platform: str,
-    headless: bool,
     file_name: str | None,
     is_needed: bool,
 ):
     """На Windows и Linux закрытое последнее окно стирает сеансовые куки, пока в Chrome не выбрано «Восстанавливать вкладки»."""
-    plan = make_plan(tmp_path, Profile(name='Shop'), headless=headless)
     (tmp_path / 'Default').mkdir()
     (tmp_path / 'Default' / 'Preferences').write_text('{"intl": {}}', encoding='utf-8')
     if file_name:
         (tmp_path / 'Default' / file_name).write_text('{"session": {"restore_on_startup": 1}}', encoding='utf-8')
     monkeypatch.setattr(sys, 'platform', platform)
-    assert ChromeSetup.is_startup_setting_needed(plan) is is_needed
+    assert ChromeSetup.is_startup_setting_needed(tmp_path) is is_needed
 
 
 def test_driver_leaves_signals_to_app(tmp_path: Path):
@@ -2765,6 +2815,21 @@ def test_lock_taken_by_other_start_stays(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(ChromeProcess, '_read_command', staticmethod(read_command))
     process.take_over_lock('Shop')
     assert os.readlink(lock_path).endswith(f'-{os.getpid()}')
+
+
+@pytest.mark.parametrize(('exit_mark', 'has_crashed'), [
+    ('{"user_experience_metrics.stability.exited_cleanly":false,"variations_crash_streak":0}', True),
+    ('{"user_experience_metrics.stability.exited_cleanly":true,"variations_crash_streak":0}', False),
+    ('{"variations_crash_streak":0}', False),
+    ('[]', False),
+    ('{"user_exp', False),
+    (None, False),
+])
+def test_crash_mark_of_browser(tmp_path: Path, exit_mark: str | None, has_crashed: bool):
+    """Chrome ставит false при запуске и true при выходе. Без понятной отметки браузер считается закрытым."""
+    if exit_mark is not None:
+        (tmp_path / 'Variations').write_text(exit_mark, encoding='utf-8')
+    assert ChromeProcess(tmp_path).has_crashed() is has_crashed
 
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='Так файлы держит только Windows')
