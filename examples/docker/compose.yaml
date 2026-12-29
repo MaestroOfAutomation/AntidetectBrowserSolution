@@ -1,8 +1,12 @@
 # ANTIDETECT_TOKEN=<any password> docker compose up
+# In a checkout `docker compose up --build` takes the image from the sources instead.
 # Scripts connect to http://127.0.0.1:9222?os=windows&token=<any password>
 services:
   browsers:
     image: ghcr.io/maestroofautomation/antidetect-browser-solution:server
+    build:
+      context: ../..
+      dockerfile: server.Dockerfile
     platform: linux/amd64  # the only one with ABS, a Mac runs it in emulation
     command: ["antidetect", "serve", "--max-sessions", "10", "--idle-timeout", "300"]
     ports:

@@ -207,6 +207,16 @@ Scripts connect to `http://127.0.0.1:9222?os=windows&token=change-me`. Without `
 `docker logs browsers` has the address. [compose.yaml](../examples/docker/compose.yaml) adds a health check, a volume for
 saved profiles and a restart.
 
+`:server` is the image of the last version, and `:server-<version>` always stays on one. You can also build the image
+from the sources. It gets the same name here, so all commands and examples of this page take it:
+
+```bash
+git clone https://github.com/MaestroOfAutomation/AntidetectBrowserSolution
+cd AntidetectBrowserSolution
+docker build --platform linux/amd64 -f server.Dockerfile \
+  -t ghcr.io/maestroofautomation/antidetect-browser-solution:server .
+```
+
 - The image has ABS, the fonts of Ubuntu and the library, no Google Chrome and no window of the app: a download of 620
   MB. The [image of the app](app.md#docker) has all of them, 1.06 GB.
 - It runs as a user without rights, needs no `--shm-size` and no `--privileged`.
@@ -214,6 +224,7 @@ saved profiles and a restart.
   others share its module. A Windows PC brings its own fonts.
 - The clock of a container is UTC. A browser with a proxy has the time zone of its exit IP. For browsers without one set
   the time zone of the server's IP: `-e TZ=Europe/Berlin`.
+- The licenses are in `/usr/share/doc/antidetect`: of the library, of ABS, of Chromium and everything inside it.
 - Saved profiles are in `/data`: `-v profiles:/data`. Stop with `docker stop -t 60 browsers`, Docker kills the browsers
   after 10 seconds otherwise.
 
@@ -236,6 +247,9 @@ downloads nothing. Without a Dockerfile of your own:
 docker run --rm -v ./visit.py:/app/visit.py ghcr.io/maestroofautomation/antidetect-browser-solution:server python visit.py
 docker run --rm ghcr.io/maestroofautomation/antidetect-browser-solution:server antidetect doctor --os windows
 ```
+
+Keep an image with ABS in a private registry: ABS is free for any use, but only this project
+[gives out copies of it](../readme.md#license).
 
 In an image of your own: install the libraries and fonts [of Chrome](abs.md#install-on-linux), then
 `RUN pip install antidetect && antidetect fetch`, and set `ANTIDETECT_NO_SANDBOX=1`, as Docker lets no browser make its

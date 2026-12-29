@@ -1,5 +1,5 @@
 # Checks of every pull request with code: lint, tests on three systems, the package with its installers, the Docker
-# image. A merge runs nothing again: release.yml publishes only a commit whose files have a green run of this workflow.
+# images. A merge runs nothing again: release.yml publishes only a commit whose files have a green run of this workflow.
 name: CI
 
 on:
@@ -175,3 +175,17 @@ jobs:
         run: docker build -t antidetect-browser-solution:ci .
       - name: Tests in the image
         run: docker run --rm --entrypoint python antidetect-browser-solution:ci -m pytest -q -p no:cacheprovider -n logical --dist worksteal
+
+  # Only amd64: ABS has no build for Linux arm64. The build takes ABS from its release on GitHub.
+  server-image:
+    name: Docker image of the server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -f server.Dockerfile -t antidetect-server:ci .
+      - name: Licenses, browser and server in the image
+        run: bash tests/server_image_check.sh antidetect-server:ci

@@ -58,9 +58,22 @@ COPY pyproject.toml ./
 RUN mkdir antidetect && echo "__version__ = '0'" > antidetect/__init__.py && touch readme.md \
     && pip install . \
     && pip uninstall -y antidetect && rm -rf antidetect readme.md build ./*.egg-info
-COPY pyproject.toml readme.md /tmp/source/
+COPY pyproject.toml readme.md LICENSE /tmp/source/
 COPY antidetect /tmp/source/antidetect
 RUN pip install --no-deps /tmp/source && rm -r /tmp/source pyproject.toml
+
+# The terms of ABS are in readme.md. Chromium lists the licenses of its libraries only on a page of the browser.
+COPY LICENSE readme.md /usr/share/doc/antidetect/
+RUN cd /usr/share/doc/antidetect && sed '1,/^## License$/d' readme.md > abs.txt && rm readme.md
+RUN --mount=type=tmpfs,target=/root --mount=type=tmpfs,target=/tmp python <<'END'
+from pathlib import Path
+
+from antidetect import Antidetect
+
+with Antidetect(headless=True) as context:
+    answer = context.pages[0].goto('chrome://credits')
+    Path('/usr/share/doc/antidetect/chromium.html').write_bytes(answer.body())
+END
 
 RUN useradd --create-home --uid 1000 antidetect && mkdir -p /data && chown antidetect /data
 USER antidetect
