@@ -53,7 +53,7 @@ class ImportFolders:
         try:
             with open(mark_path, 'r+b') as mark_file:
                 self._lock(mark_file)
-                host = mark_file.read().decode()
+                host = mark_file.read().decode(errors='replace')
 
         except (BlockingIOError, PermissionError):
             return False

@@ -941,6 +941,20 @@ def test_new_abs_profile_blocks_extensions_of_programs(
         assert json.loads(preferences_path.read_text(encoding='utf-8')).get('extensions') == extensions
 
 
+def test_server_closes_files_in_preferences(tmp_path: Path):
+    """Сервер для чужих закрывает file: и страницы браузера списком в профиле, обычный запуск его снимает."""
+    path = tmp_path / 'Default' / 'Preferences'
+    path.parent.mkdir()
+    path.write_text(json.dumps({'policy': {'other': 1}}))
+    plan = make_plan(tmp_path, Profile(name='Shop'))
+    ChromeSetup(Settings()).write_preferences(plan._replace(hides_files=True))
+    policy = json.loads(path.read_text())['policy']
+    assert {'file://*', 'chrome://*', 'devtools://*', '127.0.0.1', 'localhost'} <= set(policy['url_blocklist'])
+    assert policy['url_allowlist'] == ['chrome://newtab', 'chrome://new-tab-page', 'chrome://top-chrome']
+    ChromeSetup(Settings()).write_preferences(plan)
+    assert json.loads(path.read_text())['policy'] == {'other': 1}
+
+
 def write_placement(plan: LaunchPlan, saved: dict | None = None) -> dict | None:
     """Место окна в Preferences после подготовки запуска, saved оставил прошлый запуск."""
     preferences_path = plan.user_data_dir / 'Default' / 'Preferences'
@@ -2803,6 +2817,21 @@ def test_lock_taken_by_other_start_stays(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(ChromeProcess, '_read_command', staticmethod(read_command))
     process.take_over_lock('Shop')
     assert os.readlink(lock_path).endswith(f'-{os.getpid()}')
+
+
+@pytest.mark.parametrize(('exit_mark', 'has_crashed'), [
+    ('{"user_experience_metrics.stability.exited_cleanly":false,"variations_crash_streak":0}', True),
+    ('{"user_experience_metrics.stability.exited_cleanly":true,"variations_crash_streak":0}', False),
+    ('{"variations_crash_streak":0}', False),
+    ('[]', False),
+    ('{"user_exp', False),
+    (None, False),
+])
+def test_crash_mark_of_browser(tmp_path: Path, exit_mark: str | None, has_crashed: bool):
+    """Chrome ставит false при запуске и true при выходе. Без понятной отметки браузер считается закрытым."""
+    if exit_mark is not None:
+        (tmp_path / 'Variations').write_text(exit_mark, encoding='utf-8')
+    assert ChromeProcess(tmp_path).has_crashed() is has_crashed
 
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='Так файлы держит только Windows')

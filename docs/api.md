@@ -712,7 +712,7 @@ with open('places.sqlite', 'rb') as file:
 
 The profiles of your account in Dolphin{anty}, AdsPower, Octo Browser, GoLogin, Multilogin, MoreLogin, Vision or
 Undetectable come with their proxies and cookies. The [guide of the app](app.md#import-profiles) says what each of them
-needs:
+needs. All of them are in beta: made by the documentation of these browsers, not tried with a real account yet.
 
 ```python
 options = {'token': os.environ['DOLPHIN_TOKEN'], 'dry_run': True}
@@ -730,7 +730,8 @@ for line in answer['left_out']:
 - Cookies take a few seconds for each profile, and each browser has a limit of requests a minute. Move hundreds in
   parts with `source_ids`. `"cookies": false` takes the profiles alone.
 - A profile that is here already is in `left_out`, also when you have renamed it. The same request can be sent again.
-- A profile whose proxy cannot come is in `left_out` too: it would show your own IP. `"without_proxy": true` adds it.
+- A profile whose proxy cannot come or cannot be read is in `left_out` too: it would show your own IP.
+  `"without_proxy": true` adds it.
 - `problem` says why the other browser gave no more in the middle. The profiles that came before stay.
 - `port` is for an app that does not use the usual port of its API: AdsPower 50325, Octo Browser 58888, MoreLogin 40000,
   Undetectable 25325.
@@ -747,19 +748,23 @@ for line in answer['left_out']:
     print(line['line'], line['name'], line['reason'])  # 7 shop-7 Unknown proxy format: 203.0.113.5***
 ```
 
-- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The proxy can
-  also be in the columns `proxy type`, `proxy host`, `proxy port`, `proxy user` and `proxy password`. The
-  titles of AdsPower fit: `acc_id`, `remark`, `tab`, `group`, `cookie`, `proxytype`, `proxy`, `proxyurl`.
+- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`, in any language of the
+  window. The proxy can also be in the columns `proxy type`, `proxy host`, `proxy port`, `proxy user` and
+  `proxy password`, or `type`, `ip`, `port`, `login` and `password` side by side: a `login` and `password` before the
+  `ip` are of the account. The titles of AdsPower fit: `acc_id`, `remark`, `tab`, `group`, `cookie`, `proxytype`,
+  `proxy`, `proxyurl`.
 - `?dry_run=true` only shows what would happen. Without it the profiles are made one after another, and
   cookies take a few seconds for each.
-- A line whose proxy cannot be read, or is in a column without a title, is left out: its profile would show your
-  own IP. Cookies that cannot be read are in `warnings`, the profile is made without them. In a table without
-  titles such a line is left out.
+- A line whose proxy cannot be read, has no address, or is in a column whose title says nothing about a proxy, is left
+  out: its profile would show your own IP. Cookies that cannot be read are in `warnings`, the profile is made without
+  them. In a table without titles such a line is left out.
 - In a table without titles a name is one word. A line where it is not clear what the name is has an empty `name` in
   `left_out`, as its text can have a password in it.
 - A line whose name is taken is left out too, so the same file can be sent again after a stop.
   `?rename_taken=true` adds it as `shop-1 2`.
 - `unknown_columns` are those that a profile has no place for, such as `username` and `password`.
+- `without_proxy_count` is how many of the profiles have no proxy: sites see your own IP in them. Look at it in the dry
+  run, a proxy can hide in one of the `unknown_columns`.
 - At most 2,000 profiles and 50 MB at a time.
 
 ### Warm up a profile

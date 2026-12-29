@@ -480,7 +480,7 @@ class ProfilesPage(TablePage):
         sentences: list[str] = [say(ALIKE_TEXT)]
         if is_chrome:
             sentences.append(say(ALIKE_CHROME_TEXT))
-        self.alike_label.set_text(' '.join(sentences))
+        self.alike_label.set_text(Formatter.sentences(sentences))
         self.devices_button.set_visibility(not is_chrome)
 
     def _show_wall(self, profiles: list[Profile]):
@@ -555,7 +555,7 @@ class ProfilesPage(TablePage):
         if not self.state.waiting_profile_ids:
             return
 
-        download_text: str = ' '.join(map(
+        download_text: str = Formatter.sentences(map(
             self.state.generate_download_text,
             self.state.download_by_browser,
         ))
@@ -816,7 +816,7 @@ class ProfilesPage(TablePage):
                 ),
             )
 
-        return ' '.join(sentences)
+        return Formatter.sentences(sentences)
 
     async def confirm_delete(
         self,

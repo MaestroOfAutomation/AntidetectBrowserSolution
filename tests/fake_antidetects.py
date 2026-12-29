@@ -12,6 +12,7 @@ from antidetect.moving.structures import SourceKind
 TOKEN = 'token-of-a-person'
 WALLET_ID = 'nkbihfbeogaeaoehlefnkodbefgpgknn'
 EXPIRES = 1_900_000_000
+ABSENT = object()
 
 
 class FakeProfile(NamedTuple):
@@ -55,6 +56,7 @@ class FakeAntidetect:
         self.paths: list[str] = []
         self.busy_count: int = 0
         self.status_by_path: dict[str, int] = {}
+        self.value_by_field: dict[str, object] = {}
         self.port: int = 0
 
     @property
@@ -92,6 +94,25 @@ class FakeAntidetect:
     def patch(self, monkeypatch: pytest.MonkeyPatch):
         """Ведёт запросы к облаку на этот сервер, программе на компьютере хватает порта."""
 
+    def change_fields(self, answer: object) -> object:
+        """Ответ новой версии API: поля пропали или получили другой вид."""
+        if isinstance(answer, list):
+            return [self.change_fields(item) for item in answer]
+
+        if not isinstance(answer, dict):
+            return answer
+
+        changed = {
+            key: self.value_by_field.get(key, value)
+            for key, value in answer.items()
+        }
+
+        return {
+            key: value if key in self.value_by_field else self.change_fields(value)
+            for key, value in changed.items()
+            if value is not ABSENT
+        }
+
     async def answer(self, request: web.Request, handler) -> web.StreamResponse:
         """Проверяет токен и нагрузку, как это делают настоящие."""
         self.paths.append(f'{request.method} {request.path_qs}')
@@ -115,7 +136,14 @@ class FakeAntidetect:
 
         @web.middleware
         async def guard(request: web.Request, handler) -> web.StreamResponse:
-            return await self.answer(request, handler)
+            response = await self.answer(request, handler)
+            if not self.value_by_field:
+                return response
+
+            return web.json_response(
+                self.change_fields(json.loads(response.body)),
+                status=response.status,
+            )
 
         app = web.Application(middlewares=[guard])
         app.add_routes(self.routes())

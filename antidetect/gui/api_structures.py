@@ -515,6 +515,10 @@ class ImportedList(BaseModel):
         description='Columns with something in them that a profile has no place for.',
         examples=[['username', 'password']],
     )
+    without_proxy_count: int = Field(
+        description='How many of the profiles have no proxy, sites see your own IP in them.',
+        examples=[0],
+    )
 
 
 class MoveRequest(BaseModel):
@@ -574,6 +578,10 @@ class MovedLine(BaseModel):
         examples=['3f9a1c02'],
     )
     name: str = Field(examples=['shop-1'])
+    proxy: str = Field(
+        description='Its proxy without the password, empty for a profile without one.',
+        examples=['socks5://user:***@203.0.113.5:1080'],
+    )
     cookie_count: int = Field(
         default=0,
         description='How many cookies the profile has got, 0 in a dry run.',

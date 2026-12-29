@@ -1285,6 +1285,83 @@ async def test_failed_restart_keeps_logins(tmp_path: Path, is_opened: bool):
     assert manager.store.list_profiles() == [profile] * is_opened
 
 
+async def end_throwaway(
+    manager: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    is_clean: bool,
+    is_opened_by_person: bool = True,
+    is_stopped: bool = False,
+) -> Profile:
+    """Открывает одноразовый профиль, и его браузер кончается: сам или по кнопке Stop."""
+    profile, session = await start_fake(manager, monkeypatch, tmp_path, pages=[], headless=True, is_throwaway=True)
+    state = manager.determine_state(profile.profile_id)
+    state.is_opened_by_person = is_opened_by_person
+    session.plan.user_data_dir.mkdir(exist_ok=True)
+    exit_mark = f'{{"user_experience_metrics.stability.exited_cleanly":{str(is_clean).lower()}}}'
+    (session.plan.user_data_dir / 'Variations').write_text(exit_mark, encoding='utf-8')
+    if is_stopped:
+        await manager.stop(profile.profile_id)
+    else:
+        session.closed.set()
+        await state.tracker
+
+    return profile
+
+
+async def test_crashed_throwaway_waits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Браузер упал: одноразовый профиль говорит об этом, ждёт человека десять минут и только потом уходит."""
+    manager = ProfileManager(tmp_path)
+    messages: list[str] = []
+    manager.listeners.append(lambda event: messages.append(event.message))
+    profile = await end_throwaway(manager, monkeypatch, tmp_path, is_clean=False)
+    state = manager.determine_state(profile.profile_id)
+    assert (messages[-1], state.status) == ('The browser has crashed', ProfileStatus.STOPPED)
+    await manager._delete_idle_throwaways()
+    assert manager.store.get_profile('Shop').throwaway
+    state.changed_at = utc_now() - timedelta(minutes=10)
+    await manager._delete_idle_throwaways()
+    assert manager.store.list_profiles() == []
+
+
+@pytest.mark.parametrize(('is_clean', 'is_opened_by_person', 'is_stopped'), [
+    (True, True, False),
+    (False, True, True),
+    (False, False, False),
+], ids=['person_closed_it', 'stop_of_app', 'crash_under_script'])
+async def test_ended_throwaway_goes_at_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    is_clean: bool,
+    is_opened_by_person: bool,
+    is_stopped: bool,
+):
+    """Закрытый человеком или приложением профиль уходит сразу, профиль скрипта и после падения."""
+    manager = ProfileManager(tmp_path)
+    await end_throwaway(
+        manager,
+        monkeypatch,
+        tmp_path,
+        is_clean=is_clean,
+        is_opened_by_person=is_opened_by_person,
+        is_stopped=is_stopped,
+    )
+    assert manager.store.list_profiles() == []
+
+
+async def test_crashed_throwaway_opens_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """После падения профиль открывается снова, а закрытый человеком исчезает как обычно."""
+    manager = ProfileManager(tmp_path)
+    profile = await end_throwaway(manager, monkeypatch, tmp_path, is_clean=False)
+    session = make_session(tmp_path, profile, pages=[], headless=True)
+    monkeypatch.setattr(manager, '_launch', AsyncMock(return_value=session))
+    await manager.start(profile.profile_id, headless=True)
+    assert manager.determine_status(profile.profile_id) is ProfileStatus.RUNNING
+    session.closed.set()
+    await manager.determine_state(profile.profile_id).tracker
+    assert manager.store.list_profiles() == []
+
+
 async def test_profile_kept_during_cleanup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Человек нажал «Keep», когда браузер уже закрылся и уборка началась: профиль остаётся."""
     manager = ProfileManager(tmp_path)

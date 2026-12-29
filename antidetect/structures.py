@@ -216,6 +216,14 @@ class AbsRelease(NamedTuple):
     page_url: str
 
 
+class AbsArchive(NamedTuple):
+    """
+    Size and SHA-256 of an abs archive that the package knows without asking GitHub.
+    """
+    size_bytes: int
+    sha256: str
+
+
 class AbsBuild(NamedTuple):
     """
     Build of abs unpacked in the abs folder of the app.
@@ -1209,6 +1217,24 @@ class ProfileCheck(BaseModel):
     checked_at: datetime = Field(default_factory=utc_now)
 
 
+class HealthState(StrEnum):
+    """
+    Outcome of one check of antidetect doctor.
+    """
+    OK = 'ok'
+    WARNING = 'warning'
+    FAILED = 'failed'
+
+
+class HealthFact(BaseModel):
+    """
+    Line of antidetect doctor.
+    """
+    state: HealthState
+    name: str
+    text: str
+
+
 class AlikeProfiles(NamedTuple):
     """
     Other profiles that show sites the device of a profile, of a claimed device those on the same
@@ -1786,6 +1812,13 @@ class ProfileList(NamedTuple):
     unknown_columns: list[str]
     has_lines: bool = True
 
+    @property
+    def without_proxy_count(self) -> int:
+        """
+        Return how many profiles come without a proxy.
+        """
+        return sum(not listed.proxy for listed in self.profiles)
+
 
 class AddedProfile(NamedTuple):
     """
@@ -2061,6 +2094,7 @@ class LaunchPlan(NamedTuple):
     host_display: HostDisplay | None = None
     client_hints: ClientHints | None = None
     muted: bool = False
+    hides_files: bool = False
 
 
 class KeyboardTable(BaseModel):

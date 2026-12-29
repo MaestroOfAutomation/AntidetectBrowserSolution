@@ -29,6 +29,7 @@ from antidetect.browser import (
 )
 from antidetect.browsing_history import BrowsingHistory, VisitsLockedError
 from antidetect.constants import (
+    BROWSER_CRASHED_TEXT,
     BROWSER_DIR,
     DRIVER_ERROR_PATTERN,
     EXIT_TEXT_BY_FAILURE,
@@ -187,6 +188,7 @@ class ProfileManager:
         self.trash: Trash = Trash(self.store)
         self.jobs: set[asyncio.Task[object]] = set()
         self.importing_ids: list[str] = []
+        self.move_lock: asyncio.Lock = asyncio.Lock()
         self.warm_up_stop_by_id: dict[str, Callable[[], Awaitable[None]]] = {}
         self.history: ProfileHistory = ProfileHistory(self.store)
         self.shared_folder: SharedFolder = SharedFolder(self.store)
@@ -199,6 +201,7 @@ class ProfileManager:
         self.rotate_wait_s: float = 30.0
         self.rotate_limit: int = 3
         self.rotation_lock_by_proxy: dict[str, asyncio.Lock] = {}
+        self.hides_files: bool = False
         self.throwaway_idle_s: float = 600.0
         self.throwaway_interval_s: float = 60.0
         self.trash_interval_s: float = 3600.0
@@ -892,6 +895,7 @@ class ProfileManager:
                 known_geo=known_geo,
                 keeps_ip=self.sticky.keeps_ip(profile),
                 muted=muted,
+                hides_files=self.hides_files,
                 allow_older_browser=allow_older_browser,
             )
 
@@ -1081,7 +1085,38 @@ class ProfileManager:
         ) as error:
             logger.warning('Throwaway profile not deleted', error=str(error))
 
-    async def _track_worker(self, session: BrowserSession, restore_tabs: bool):
+    async def _finish_throwaway(
+        self,
+        session: BrowserSession,
+        is_stopped: bool,
+    ):
+        """
+        Delete a throwaway profile, a crash leaves the one of a person.
+        """
+        profile: Profile = session.profile
+        state: RuntimeState = self.determine_state(profile.profile_id)
+        if (
+            is_stopped
+            or not state.is_opened_by_person
+            or not session.process.has_crashed()
+        ):
+            await self._delete_throwaway(profile)
+            return
+
+        state.is_opened_by_person = False
+        logger.warning('Browser has crashed', profile=profile.name)
+        self._emit(
+            profile_id=profile.profile_id,
+            status=ProfileStatus.STOPPED,
+            message=BROWSER_CRASHED_TEXT,
+        )
+
+    async def _track_worker(
+        self,
+        session: BrowserSession,
+        restore_tabs: bool,
+        stop_count: int,
+    ):
         """
         Save open tabs while the browser runs, then clean up after it closes.
         """
@@ -1133,7 +1168,10 @@ class ProfileManager:
                 started_at=session.started_at,
             )
             if session.profile.throwaway and not state.is_restarting:
-                await self._delete_throwaway(session.profile)
+                await self._finish_throwaway(
+                    session=session,
+                    is_stopped=state.stop_count != stop_count,
+                )
 
     def _raise_if_stopped(self, profile: Profile, stop_count: int):
         """
@@ -1263,7 +1301,11 @@ class ProfileManager:
 
             state.session = session
             state.tracker = asyncio.create_task(
-                self._track_worker(session=session, restore_tabs=restore_tabs),
+                self._track_worker(
+                    session=session,
+                    restore_tabs=restore_tabs,
+                    stop_count=stop_count,
+                ),
             )
             self.sticky.start_watch(
                 session=session,

@@ -2,10 +2,15 @@ from antidetect.abs_install import AbsInstallation
 from antidetect.ai.pause_book import SourcePause
 from antidetect.ai.structures import AiRun, RunStatus
 from antidetect.browser import ChromeSetup
-from antidetect.constants import BROWSER_SHORT_TITLE_BY_KIND, OWN_EXIT_KINDS
+from antidetect.constants import (
+    BROWSER_CRASHED_TEXT,
+    BROWSER_SHORT_TITLE_BY_KIND,
+    OWN_EXIT_KINDS,
+)
 from antidetect.gui.constants import (
     AI_ASKS_TEXT,
     AI_WORKS_TEXT,
+    CRASHED_THROWAWAY_NOTE,
     DEAD_PROXY_TEXT,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
     NEXT_IP_TEXT,
@@ -324,7 +329,7 @@ class RowGenerator:
             return {
                 'reason': sentences[0],
                 'reason_class': 'bad' if is_stuck else 'warn',
-                'reason_title': ' '.join(sentences),
+                'reason_title': Formatter.sentences(sentences),
                 'is_restart_offered': news.needs_restart or (
                     is_stuck
                     and is_proxy_changed
@@ -563,7 +568,11 @@ class RowGenerator:
         if not row['reason']:
             row |= self._generate_schedule_cells(profile.profile_id)
         if profile.throwaway:
-            row['vanish_text'] = say(THROWAWAY_NOTE)
+            problem: str = self.state.find_problem(profile.profile_id)
+            is_crashed: bool = problem == BROWSER_CRASHED_TEXT
+            row['vanish_text'] = say(
+                CRASHED_THROWAWAY_NOTE if is_crashed else THROWAWAY_NOTE,
+            )
         row_classes: list[str] = []
         if row['reason'] or profile.throwaway:
             row_classes.append('row-tall')
