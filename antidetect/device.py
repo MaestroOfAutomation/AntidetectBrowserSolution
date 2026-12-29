@@ -63,6 +63,7 @@ from antidetect.structures import (
     DeviceTraits,
     DisplayCard,
     DisplayShare,
+    DrawnMac,
     FingerprintPlatform,
     HostDisplay,
     MacBase,
@@ -859,19 +860,48 @@ class DeviceCatalog:
 
         return base.memory_weights
 
+    @staticmethod
+    def _is_mac_sold(mac: DrawnMac, macos_version: tuple[int, ...]) -> bool:
+        """
+        Check if Apple sold a Mac with this memory and with this version of macOS or an older one.
+        """
+        unsold_sizes: list[int] = mac.base.unsold_memory.get(mac.cores, [])
+
+        return (
+            mac.memory_gb not in unsold_sizes
+            and macos_version >= mac.base.first_macos
+        )
+
+    def _list_new_macs(self) -> list[DrawnMac]:
+        """
+        List the Macs that a new profile can show on this Mac.
+        """
+        macs: list[DrawnMac] = [
+            DrawnMac(base=base, cores=cores, memory_gb=memory_gb)
+            for base in self.list_host_macs()
+            for cores in base.core_weights
+            for memory_gb in self._list_memory(base=base, cores=cores)
+        ]
+        macos_version: tuple[int, ...] = HostDevice.determine_macos_version()
+        sold_macs: list[DrawnMac] = [
+            mac
+            for mac in macs
+            if self._is_mac_sold(mac=mac, macos_version=macos_version)
+        ]
+
+        return sold_macs or macs
+
     def _list_auto_devices(
         self,
         platform: FingerprintPlatform,
     ) -> set[tuple[str, int, int]]:
         """
-        List the graphics cards, cores and memory in GB that seeds draw for an OS.
+        List the graphics cards, cores and memory in GB that new profiles get for an OS.
         """
         if self._is_own_mac(platform):
             return {
-                (base.gpu_renderer, cores, memory_gb)
-                for base in self.list_host_macs()
-                for cores in base.core_weights
-                for memory_gb in self._list_memory(base=base, cores=cores)
+                (mac.base.gpu_renderer, mac.cores, mac.memory_gb)
+                for mac in self._list_new_macs()
             }
 
         if self.is_own_pc(platform) and DEVICE_TABLE >= PC_PARTS_TABLE:
@@ -922,9 +952,9 @@ class DeviceCatalog:
             for renderer, cores, memory_gb in self._list_auto_devices(platform)
         }
 
-    def _draw_mac(self, seed: int) -> DevicePreset:
+    def _draw_mac_parts(self, seed: int) -> DrawnMac:
         """
-        Draw the model, cores, memory and display of a Mac like this one.
+        Draw the model, cores and memory of a Mac like this one.
         """
         macs: tuple[MacBase, ...] = self.list_host_macs()
         base_index: int = self._draw_index(
@@ -939,7 +969,6 @@ class DeviceCatalog:
             salt=CPU_SALT,
         )
         cores: int = list(base.core_weights)[cores_index]
-        gpu_label: str = self.generate_gpu_label(base.gpu_renderer)
         memory_weights: dict[int, int] = self._list_memory(
             base=base,
             cores=cores,
@@ -950,6 +979,14 @@ class DeviceCatalog:
             salt=MEMORY_SALT,
         )
         memory_gb: int = list(memory_weights)[memory_index]
+
+        return DrawnMac(base=base, cores=cores, memory_gb=memory_gb)
+
+    def _draw_mac(self, seed: int) -> DevicePreset:
+        """
+        Draw a Mac like this one with its display.
+        """
+        base, cores, memory_gb = self._draw_mac_parts(seed)
         displays: tuple[DisplayShare, ...] = base.panel_displays
         if not base.model.startswith('iMac'):
             displays += MAC_EXTERNAL_DISPLAYS
@@ -959,6 +996,7 @@ class DeviceCatalog:
             salt=DISPLAY_SALT,
         )
         display: DisplayShare = displays[display_index]
+        gpu_label: str = self.generate_gpu_label(base.gpu_renderer)
         chip: str = gpu_label.removeprefix('Apple ')
 
         return DevicePreset(
@@ -1115,9 +1153,9 @@ class DeviceCatalog:
             table=profile.device_table,
         )
 
-    def _draw_macos_version(self, seed: int) -> str:
+    def _draw_macos_release(self, seed: int) -> tuple[int, ...]:
         """
-        Draw a release of the macOS version of this Mac, never a newer one: '27.0.1' on 27.2.
+        Draw a release of the macOS version of this Mac, never a newer one: 27.0.1 on 27.2.
         """
         host_version: tuple[int, ...] = HostDevice.determine_macos_version()
         releases: list[tuple[int, ...]] = [
@@ -1132,9 +1170,25 @@ class DeviceCatalog:
             salt=VERSION_SALT,
         )
 
-        release: tuple[int, ...] = releases[-1 - min(lag, len(releases) - 1)]
+        return releases[-1 - min(lag, len(releases) - 1)]
 
-        return '.'.join(str(number) for number in release)
+    def _draw_macos_version(self, seed: int) -> str:
+        """
+        Draw the macOS version that sites see: '27.0.1'.
+        """
+        return '.'.join(map(str, self._draw_macos_release(seed)))
+
+    def _is_seed_unsold(self, platform: FingerprintPlatform, seed: int) -> bool:
+        """
+        Check if a seed draws a Mac that Apple did not sell or one newer than its macOS.
+        """
+        if not self._is_own_mac(platform) or not self.list_host_macs():
+            return False
+
+        return not self._is_mac_sold(
+            mac=self._draw_mac_parts(seed),
+            macos_version=self._draw_macos_release(seed),
+        )
 
     def _draw_dock_height(self, seed: int) -> int:
         """
@@ -1401,7 +1455,7 @@ class DeviceCatalog:
         counts: Counter[DeviceTraits] = Counter()
         for other in others:
             counts.update(self.determine_traits(other))
-        ranks: list[tuple[int, bool, int, int]] = []
+        ranks: list[tuple[bool, int, bool, int, int]] = []
         for hardware in self.list_hardware(platform):
             visitor: DeviceTraits = self._generate_visitor(
                 profile=profile,
@@ -1409,11 +1463,11 @@ class DeviceCatalog:
                 cores=hardware[1],
             )
             is_slow: bool = self._is_card_slow(hardware)
-            ranks.append((counts[hardware], is_slow, counts[visitor], 0))
+            ranks.append((False, counts[hardware], is_slow, counts[visitor], 0))
         if not ranks:
             return generate_seed()
 
-        lowest_rank: tuple[int, bool, int, int] = min(ranks)
+        lowest_rank: tuple[bool, int, bool, int, int] = min(ranks)
         best_seed: int = 0
         best_rank: tuple[int, ...] = ()
         # 'NVIDIA GeForce RTX 4060' with 12 threads and 8 GB on Linux comes once in 900 seeds.
@@ -1427,7 +1481,8 @@ class DeviceCatalog:
                 'fingerprint_config': {},
             })
             traits: ShownTraits = self.determine_traits(draft)
-            rank: tuple[int, bool, int, int] = (
+            rank: tuple[bool, int, bool, int, int] = (
+                self._is_seed_unsold(platform=platform, seed=seed),
                 counts[traits.hardware],
                 self._is_card_slow(traits.hardware),
                 counts[traits.visitor],

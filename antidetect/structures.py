@@ -133,6 +133,17 @@ class MacBase(NamedTuple):
     core_weights: dict[int, int]
     memory_weights: dict[int, int]
     panel_displays: tuple[DisplayShare, ...]
+    first_macos: tuple[int, ...]
+    unsold_memory: dict[int, list[int]]
+
+
+class DrawnMac(NamedTuple):
+    """
+    Mac of the catalogue with one number of cores and one size of memory.
+    """
+    base: MacBase
+    cores: int
+    memory_gb: int
 
 
 class WindowsVoices(NamedTuple):
