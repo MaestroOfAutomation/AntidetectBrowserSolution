@@ -3,7 +3,6 @@ import json
 import lzma
 import os
 import re
-import secrets
 import shutil
 import stat
 import struct
@@ -17,6 +16,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 from typing import IO
+from urllib.parse import quote
 
 from pydantic import JsonValue
 
@@ -33,9 +33,9 @@ from antidetect.constants import (
     MANIFEST_FILE,
     NO_MANIFEST_TEXT,
     PAGE_PATTERN,
-    RENEWED_WORKER_PATTERN,
     UNSIGNED_CRX_TEXT,
     WEB_STORE_UPDATE_HOST,
+    WORKER_LOADER_PATTERN,
 )
 from antidetect.rsa_key import RsaKey
 from antidetect.structures import Extension
@@ -382,36 +382,87 @@ class ExtensionPackage:
         except ARCHIVE_ERRORS:
             raise ExtensionFormatError(BROKEN_ARCHIVE_TEXT) from None
 
+    def _extract_background(self) -> dict[str, JsonValue]:
+        """
+        Extract the background of the manifest, nothing from one of another form.
+        """
+        background: JsonValue = self.manifest.fields.get('background')
+
+        return background if isinstance(background, dict) else {}
+
+    def _generate_loader(self, worker: str) -> bytes:
+        """
+        Generate the code that runs a service worker: 'lib/sw.js' -> b'import "./sw.js"'.
+        """
+        address: str = json.dumps(f'./{quote(PurePosixPath(worker).name)}')
+        is_module: bool = self._extract_background().get('type') == 'module'
+        code: str = f'import {address}' if is_module else f'importScripts({address})'
+
+        return f'{code}\n'.encode()
+
+    def _find_worker(self) -> str | None:
+        """
+        Find the file with the service worker in the manifest: 'background/sw.js'.
+        """
+        worker: JsonValue = self._extract_background().get('service_worker')
+
+        return worker.lstrip('/') if isinstance(worker, str) else None
+
+    def _find_own_worker(self) -> str | None:
+        """
+        Find the service worker that the author wrote behind the loader of the app.
+        """
+        worker: str | None = self._find_worker()
+        loader: re.Match[str] | None = re.fullmatch(
+            WORKER_LOADER_PATTERN,
+            worker or '',
+        )
+        if not loader:
+            return worker
+
+        # 'background.1f3a9c2b.js' can be the name that the author gave.
+        own_worker: str = f'{loader["stem"]}{loader["suffix"]}'
+        if self.read_file(worker) != self._generate_loader(own_worker):
+            return worker
+
+        return own_worker
+
+    @property
+    def has_loader(self) -> bool:
+        """
+        Check if the manifest names the loader of the app.
+        """
+        return self._find_worker() != self._find_own_worker()
+
     def list_names(self) -> set[str]:
         """
-        Return the names of the files that came with the extension.
+        Return the names of the files that a copy of the extension needs.
         """
         # Chrome writes '_metadata/generated_indexed_rulesets/_ruleset1' into the folder.
         return {
             name
             for name in self.open_by_name
             if not name.startswith('_metadata/')
-            and not re.search(RENEWED_WORKER_PATTERN, name)
         }
 
-    def _find_worker(self) -> str | None:
+    def _list_own_names(self) -> set[str]:
         """
-        Find the name of the file with the service worker: 'background/sw.js'.
+        Return the names of the files that came with the extension.
         """
-        background: JsonValue = self.manifest.fields.get('background')
-        worker: JsonValue = None
-        if isinstance(background, dict):
-            worker = background.get('service_worker')
+        names: set[str] = self.list_names()
+        if self.has_loader:
+            names.discard(self._find_worker())
 
-        return worker.lstrip('/') if isinstance(worker, str) else None
+        return names
 
     def _generate_fields(self, worker: str | None) -> dict[str, JsonValue]:
         """
-        Generate the manifest with another name of the service worker.
+        Generate the manifest with another file of the service worker.
         """
-        background: JsonValue = self.manifest.fields.get('background')
-        if not worker or not isinstance(background, dict):
+        if not worker:
             return self.manifest.fields
+
+        background: dict[str, JsonValue] = self._extract_background()
 
         return self.manifest.fields | {
             'background': background | {'service_worker': worker},
@@ -421,18 +472,26 @@ class ExtensionPackage:
         """
         Return the manifest as its author wrote it, without the key of the id.
         """
-        worker: str | None = self._find_worker()
-        if worker:
-            worker = re.sub(RENEWED_WORKER_PATTERN, '', worker)
+        return self._generate_fields(self._find_own_worker()) | {'key': None}
 
-        return self._generate_fields(worker) | {'key': None}
+    def _generate_digest(self) -> str:
+        """
+        Generate the letters that change with any file of the extension: '1f3a9c2b'.
+        """
+        fields_text: str = json.dumps(self._list_own_fields(), sort_keys=True)
+        parts: list[bytes] = [fields_text.encode()]
+        for name in sorted(self._list_own_names() - {MANIFEST_FILE}):
+            parts.append(name.encode(errors='replace'))
+            parts.append(sha256(self.read_file(name) or b'').digest())
+
+        return sha256(b''.join(parts)).hexdigest()[:8]
 
     def is_same(self, other: 'ExtensionPackage') -> bool:
         """
         Check if another package has the same files, the key of its id aside.
         """
-        names: set[str] = self.list_names()
-        if names != other.list_names():
+        names: set[str] = self._list_own_names()
+        if names != other._list_own_names():
             return False
 
         if self._list_own_fields() != other._list_own_fields():
@@ -443,35 +502,29 @@ class ExtensionPackage:
             for name in names - {MANIFEST_FILE}
         )
 
-    def _renew_worker(self, folder: Path) -> dict[str, JsonValue]:
+    def write_loader(self, folder: Path) -> dict[str, JsonValue]:
         """
-        Write the service worker under a new name and return the manifest that names it.
+        Write a file that runs the service worker and return the manifest that names it.
         """
         # Workaround: Chrome 159 and 160 run the first 'sw.js' of an unpacked extension for ever, a
         # new version changes nothing. A worker with another address runs at once, and
-        # chrome.storage, IndexedDB and the permissions stay.
-        worker: str | None = self._find_worker()
+        # chrome.storage, IndexedDB and the permissions stay. A loader and not a copy: a module
+        # that imports '../sw.js' would run the code of a copy twice.
+        worker: str | None = self._find_own_worker()
         if not worker or not (folder / worker).is_file():
             return self.manifest.fields
 
-        path: PurePosixPath = PurePosixPath(
-            re.sub(RENEWED_WORKER_PATTERN, '', worker),
+        path: PurePosixPath = PurePosixPath(worker)
+        # Trap: a site reads 'manifest.json' of an extension with '"resources": ["*"]'. A random
+        # name would link the profiles, the digest is the same on every computer.
+        loader: str = str(
+            path.with_name(f'{path.stem}.{self._generate_digest()}{path.suffix}'),
         )
-        new_worker: str = str(
-            path.with_name(
-                f'{path.stem}.renewed-{secrets.token_hex(4)}{path.suffix}',
-            ),
-        )
-        shutil.copyfile(folder / worker, folder / new_worker)
+        (folder / loader).write_bytes(self._generate_loader(worker))
 
-        return self._generate_fields(new_worker)
+        return self._generate_fields(loader)
 
-    def write_to(
-        self,
-        folder: Path,
-        key: bytes | None,
-        renews_worker: bool = False,
-    ):
+    def write_to(self, folder: Path, key: bytes | None):
         """
         Write the files into a new folder and the key of the id into its manifest.
         """
@@ -492,9 +545,7 @@ class ExtensionPackage:
             except ARCHIVE_ERRORS:
                 raise ExtensionFormatError(BROKEN_ARCHIVE_TEXT) from None
 
-        fields: dict[str, JsonValue] = self.manifest.fields
-        if renews_worker:
-            fields = self._renew_worker(folder)
+        fields: dict[str, JsonValue] = self.write_loader(folder)
         if key and key != self.manifest.key:
             fields = fields | {'key': base64.b64encode(key).decode()}
         if fields != self.manifest.fields:

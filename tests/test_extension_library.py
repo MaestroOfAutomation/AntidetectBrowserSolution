@@ -260,27 +260,97 @@ def test_icon(icons: object, expected: str):
     assert extension.icon == expected
 
 
-@pytest.mark.parametrize(('worker', 'renewed'), [
-    ('sw.js', r'sw\.renewed-[0-9a-f]{8}\.js'),
-    ('/background/main.worker.js', r'background/main\.worker\.renewed-[0-9a-f]{8}\.js'),
+@pytest.mark.parametrize(('worker', 'kind', 'name', 'code'), [
+    ('sw.js', 'classic', r'sw\.[0-9a-f]{8}\.js', 'importScripts("./sw.js")'),
+    ('/background/main.worker.js', 'module', r'background/main\.worker\.[0-9a-f]{8}\.js', 'import "./main.worker.js"'),
+    # Имя с хешем дал сам автор.
+    ('sw.0a1b2c3d.js', 'module', r'sw\.0a1b2c3d\.[0-9a-f]{8}\.js', 'import "./sw.0a1b2c3d.js"'),
+    ('my worker#1.js', 'classic', r'my worker#1\.[0-9a-f]{8}\.js', 'importScripts("./my%20worker%231.js")'),
 ])
-def test_new_version_gets_new_worker(catalog: ExtensionCatalog, worker: str, renewed: str):
-    """Chrome крутит старый код service worker под новой версией: у каждой новой версии другой адрес файла."""
-    fields = {'background': {'service_worker': worker, 'type': 'module'}}
-    file_name = worker.lstrip('/')
-    old = catalog.add(package=open_worker(name=file_name, code='old()', **fields), is_shared=False)
-    assert read_worker(old) == worker
-    names: set[str] = set()
+def test_new_version_gets_new_worker(catalog: ExtensionCatalog, worker: str, kind: str, name: str, code: str):
+    """Chrome крутит старый код service worker под новой версией: у каждой версии другой адрес, а файл автора на месте."""
+    fields = {'background': {'service_worker': worker, 'type': kind}}
+    own_name = worker.lstrip('/')
+    extension = catalog.add(package=open_worker(name=own_name, code='old()', **fields), is_shared=False)
+    extension_id = extension.extension_id
+    names = {read_worker(extension)}
     for version in ('1.3.0', '1.4.0'):
-        package = open_worker(name=file_name, code=f'run({version})', version=version, **fields)
-        new = catalog.replace(package=package, old=old)
-        names.add(read_worker(new))
-        assert re.fullmatch(renewed, read_worker(new))
-        assert (new.path / read_worker(new)).read_text() == f'run({version})'
-        assert new.extension_id == old.extension_id
-        assert catalog.is_same(package=package, extension=new)
-        assert catalog.install(package=package, is_shared=False) == new
-    assert len(names) == 2
+        package = open_worker(name=own_name, code=f'run({version})', version=version, **fields)
+        extension = catalog.replace(package=package, old=extension)
+        names.add(read_worker(extension))
+        assert re.fullmatch(name, read_worker(extension))
+        assert (extension.path / read_worker(extension)).read_text() == f'{code}\n'
+        assert (extension.path / own_name).read_text() == f'run({version})'
+        assert extension.extension_id == extension_id
+        assert catalog.is_same(package=package, extension=extension)
+        assert catalog.install(package=package, is_shared=False) == extension
+    assert len(names) == 3
+
+
+def test_worker_name_tells_no_profile(catalog: ExtensionCatalog, tmp_path: Path):
+    """Сайт может прочитать имя из manifest.json: у одной версии оно одно на всех компьютерах, а любой другой файл его меняет."""
+    fields = {'background': {'service_worker': 'sw.js'}}
+    other_catalog = ExtensionCatalog(Store(tmp_path / 'other'))
+    name = read_worker(catalog.add(package=open_worker(name='sw.js', code='run()', **fields), is_shared=False))
+    assert read_worker(other_catalog.add(package=open_worker(name='sw.js', code='run()', **fields), is_shared=True)) == name
+    changed = ExtensionReader().read_archive(
+        make_zip({'manifest.json': json.dumps(MANIFEST | fields), 'sw.js': 'run()', 'lib/util.js': 'new()'}),
+    )
+    assert read_worker(other_catalog.add(package=changed, is_shared=True)) != name
+
+
+def test_copied_extension_keeps_worker(catalog: ExtensionCatalog):
+    """Папку из приложения переносят на другой компьютер: это то же расширение, а новая версия грузит файл автора, а не прежнюю обёртку."""
+    fields = {'background': {'service_worker': 'sw.js'}}
+    old = catalog.add(package=open_worker(name='sw.js', code='run()', **fields), is_shared=False)
+    copy = ExtensionReader().read_folder(old.path)
+    assert catalog.is_same(package=open_worker(name='sw.js', code='run()', **fields), extension=old)
+    assert catalog.install(package=copy, is_shared=False) == old
+    again = catalog.add(package=copy, is_shared=False)
+    assert read_worker(again) == read_worker(old)
+    assert (again.path / read_worker(again)).read_text() == 'importScripts("./sw.js")\n'
+
+
+@pytest.mark.parametrize(('has_key', 'is_open', 'expected'), [
+    (True, False, r'sw\.[0-9a-f]{8}\.js'),
+    # Папку без ключа положил человек: её файлы не меняются.
+    (False, False, r'sw\.js'),
+    (True, True, r'sw\.js'),
+])
+def test_old_extension_gets_new_worker(
+    store: Store,
+    catalog: ExtensionCatalog,
+    monkeypatch: pytest.MonkeyPatch,
+    has_key: bool,
+    is_open: bool,
+    expected: str,
+):
+    """5.4 заменила расширение на месте, и браузер держит старый код: первый старт в новом приложении даёт файлу другой адрес, id тот же."""
+    fields = {'background': {'service_worker': 'sw.js'}} | ({'key': 'QUJD'} if has_key else {})
+    path = make_folder(store.extensions_path / 'old', MANIFEST | {'name': 'Old'} | fields)
+    (path / 'sw.js').write_text('run()')
+    [old] = [extension for extension in catalog.list_extensions() if extension.name == 'old']
+    if is_open:
+        monkeypatch.setattr(ChromeProcess, 'is_running', lambda process: True)
+    for _ in range(2):
+        catalog.renew_workers(store.get_profile('usual'))
+        [new] = [extension for extension in catalog.list_extensions() if extension.name == 'old']
+        assert new == old
+        assert re.fullmatch(expected, read_worker(new))
+    assert len(list(path.glob('sw*.js'))) == (1 if expected == r'sw\.js' else 2)
+
+
+def test_locked_folder_does_not_stop_start(store: Store, catalog: ExtensionCatalog, monkeypatch: pytest.MonkeyPatch):
+    """В папку расширения нельзя писать: профиль всё равно стартует."""
+    path = make_folder(store.extensions_path / 'old', MANIFEST | {'key': 'QUJD', 'background': {'service_worker': 'sw.js'}})
+    (path / 'sw.js').write_text('run()')
+
+    def refuse(*_args: object):
+        raise PermissionError(13, 'Permission denied')
+
+    monkeypatch.setattr(ExtensionPackage, 'write_loader', refuse)
+    catalog.renew_workers(store.get_profile('usual'))
+    assert json.loads((path / 'manifest.json').read_text())['background'] == {'service_worker': 'sw.js'}
 
 
 @pytest.mark.parametrize('background', [None, {'scripts': ['a.js']}, {'service_worker': 5}, {'service_worker': 'gone.js'}])

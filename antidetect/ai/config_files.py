@@ -49,8 +49,7 @@ class ConfigFiles:
         self.store: Store = service.manager.store
         self.catalog: ExtensionCatalog = ExtensionCatalog(self.store)
 
-    @staticmethod
-    def _pack(extension: Extension) -> ConfigExtension:
+    def _pack(self, extension: Extension) -> ConfigExtension:
         """
         Pack the files of an extension.
         """
@@ -65,6 +64,10 @@ class ConfigFiles:
         return ConfigExtension(
             title=extension.title,
             is_shared=extension.is_shared,
+            tags=list(extension.tags),
+            updates_itself=self.catalog.find_record(
+                extension.name,
+            ).updates_itself,
             archive=b64encode(content.getvalue()),
         )
 
@@ -246,11 +249,20 @@ class ConfigFiles:
                 package: ExtensionPackage = ExtensionReader().read_archive(
                     extension.archive,
                 )
-                if not self.catalog.find_twin(package):
-                    self.catalog.install(
-                        package=package,
-                        is_shared=extension.is_shared,
-                    )
+                if self.catalog.find_twin(package):
+                    continue
+
+                added: Extension = self.catalog.install(
+                    package=package,
+                    is_shared=extension.is_shared,
+                )
+                self.catalog.change_record(
+                    name=added.name,
+                    changes={
+                        'tags': extension.tags,
+                        'updates_itself': extension.updates_itself,
+                    },
+                )
 
             except (ExtensionFormatError, OSError) as error:
                 problems.append(f'The extension {extension.title} is left out: {error}')

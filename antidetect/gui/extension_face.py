@@ -60,12 +60,21 @@ class ExtensionFace:
         image.props['alt'] = ''
 
     @staticmethod
-    def list_rights(permissions: tuple[str, ...]) -> list[str]:
+    def _cut_page(page: str) -> str:
+        """
+        Cut a pattern of pages to its site: 'https://*.shop.example/*' -> 'shop.example'.
+        """
+        address: str = page.partition('://')[2]
+
+        return address.removeprefix('*.').removesuffix('/*')
+
+    @classmethod
+    def list_rights(cls, permissions: tuple[str, ...]) -> list[str]:
         """
         Return what an extension may do: ('cookies', 'https://a.example/*') -> ['Reads and…'].
         """
-        pages: tuple[str, ...] = tuple(
-            permission
+        pages: dict[str, None] = dict.fromkeys(
+            cls._cut_page(permission)
             for permission in permissions
             if '://' in permission
         )
@@ -76,7 +85,7 @@ class ExtensionFace:
         if pages and not ExtensionRights.is_everywhere(permissions):
             texts.insert(
                 0,
-                say('Reads and changes {pages}', pages=Formatter.names(list(pages))),
+                say('Reads and changes {pages}', pages=Formatter.names([*pages])),
             )
 
         return texts

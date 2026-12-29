@@ -833,6 +833,10 @@ class ProfileManager:
         browser_path: Path = self.store.determine_browser_path(profile)
         await asyncio.to_thread(self.leftovers.delete_cookies_copy, profile)
         await asyncio.to_thread(self.extension_updater.install_ready, profile)
+        await asyncio.to_thread(
+            self.extension_updater.catalog.renew_workers,
+            profile,
+        )
         extension_paths: list[str] = []
         if profile.extensions:
             extension_paths = self.store.list_extension_paths(profile)

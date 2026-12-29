@@ -1,3 +1,4 @@
+import json
 import re
 import secrets
 import shutil
@@ -6,10 +7,14 @@ import time
 from functools import partial
 from pathlib import Path
 
+from loguru import logger
+from pydantic import JsonValue
+
 from antidetect.browser import ChromeProcess
 from antidetect.constants import (
     EXTENSION_IN_USE_TEXT,
     EXTENSION_UPDATES_DIR,
+    MANIFEST_FILE,
     MISSING_EXTENSION_TEXT,
     NEW_EXTENSION_PREFIX,
     PREVIOUS_EXTENSION_PREFIX,
@@ -441,11 +446,7 @@ class ExtensionCatalog:
         if keeps_old and not previous_path.exists():
             old_path = previous_path
         try:
-            package.write_to(
-                folder=new_path,
-                key=old_manifest.key,
-                renews_worker=True,
-            )
+            package.write_to(folder=new_path, key=old_manifest.key)
             self._rename_folder(path=old.path, new_path=old_path)
             try:
                 self._rename_folder(path=new_path, new_path=old.path)
@@ -513,6 +514,49 @@ class ExtensionCatalog:
                             path=previous_path,
                             new_path=folder / name,
                         )
+
+    def _renew_worker(self, extension: Extension):
+        """
+        Add the loader of the service worker to an extension that has none.
+        """
+        package: ExtensionPackage = ExtensionReader().read_folder(
+            extension.path,
+        )
+        # Trap: a folder that a person has put there has no 'key', its files stay as they are.
+        if package.has_loader or not package.key:
+            return
+
+        if self.list_open_names(extension):
+            return
+
+        fields: dict[str, JsonValue] = package.write_loader(extension.path)
+        if fields != package.manifest.fields:
+            self.store.write_atomic(
+                path=extension.path / MANIFEST_FILE,
+                text=json.dumps(fields, ensure_ascii=False, indent=2),
+            )
+
+    def renew_workers(self, profile: Profile):
+        """
+        Make a browser read the service workers that older versions of the app have replaced.
+        """
+        for extension in self.list_extensions():
+            if extension.problem or extension.path.is_symlink():
+                continue
+
+            if not self.is_loaded(extension=extension, profile=profile):
+                continue
+
+            try:
+                with self.store.lock_extensions():
+                    self._renew_worker(extension)
+
+            except (ExtensionFormatError, OSError) as error:
+                logger.warning(
+                    'Service worker not renewed',
+                    extension=extension.name,
+                    error=str(error),
+                )
 
     def forget_previous(self, extension: Extension):
         """

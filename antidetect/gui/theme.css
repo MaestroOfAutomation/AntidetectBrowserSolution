@@ -303,11 +303,11 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .extension-row .q-checkbox__label { display: flex; align-items: center; gap: 8px; }
 .extension-row .q-checkbox__label .extension-icon { order: -1; width: 18px; height: 18px; font-size: 18px;
                                                     padding: 0; border-radius: 4px; background: none; }
-.extension-icon { flex: none; width: 36px; height: 36px; padding: 6px; border-radius: 8px; font-size: 24px;
+.extension-icon { flex: none; box-sizing: border-box; width: 36px; height: 36px; padding: 6px; border-radius: 8px; font-size: 24px;
                   object-fit: contain; color: var(--accent); background: var(--hover); }
-.extension-rights { display: grid; grid-template-columns: 26px minmax(0, 1fr); row-gap: 4px; }
+.extension-rights { display: flex; flex-direction: column; gap: 4px; padding-left: 18px; }
 .extension-rights:empty { display: none; }
-.extension-rights .q-icon { padding-top: 2px; color: var(--text-2); }
+.extension-rights > .path { display: list-item; list-style: disc; }
 .library { display: flex; flex-direction: column; }
 .library-hint { padding: 4px 0 12px; }
 .library-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }

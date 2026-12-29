@@ -685,8 +685,8 @@ PICKED_EXTENSIONS_DIR = 'picked_extensions'
 NEW_EXTENSION_PREFIX = '.new-'
 # Version 5.4 skips the folders of this prefix too: '.new-previous-sample-wallet'.
 PREVIOUS_EXTENSION_PREFIX = f'{NEW_EXTENSION_PREFIX}previous-'
-# 'background/sw.js' -> 'background/sw.renewed-1f3a9c2b.js'.
-RENEWED_WORKER_PATTERN = r'\.renewed-[0-9a-f]{8}(?=\.[^./]*$|$)'
+# 'background/sw.js' -> 'background/sw.1f3a9c2b.js', the usual name of a bundle.
+WORKER_LOADER_PATTERN = r'(?P<stem>.+)\.[0-9a-f]{8}(?P<suffix>\.[^./]+)'
 EXTENSION_UPDATES_DIR = 'extension_updates'
 MANIFEST_FILE = 'manifest.json'
 CRX_MAGIC = b'Cr24'

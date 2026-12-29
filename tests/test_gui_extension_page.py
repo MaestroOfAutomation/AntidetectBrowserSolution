@@ -17,6 +17,7 @@ from antidetect.extension_files import ExtensionReader
 from antidetect.extensions import ExtensionCatalog
 from antidetect.gui.app import GuiShell
 from antidetect.gui.constants import EXTENSION_SHELF
+from antidetect.gui.extension_face import ExtensionFace
 from antidetect.gui.extension_page import ExtensionsPage
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
@@ -317,6 +318,18 @@ async def test_chosen_profiles_follow_adding(shop: FakeStore, manager: ProfileMa
         press_last(user, 'Chosen profiles')
         press_last(user, 'Add')
         await user.should_see('Where Store Wallet loads')
+
+
+@pytest.mark.parametrize(('permissions', 'expected'), [
+    (('storage', 'alarms'), []),
+    (('cookies', '<all_urls>'), ['Reads and changes every page', 'Reads and changes cookies']),
+    (('https://*.shop.example/*', 'http://*.shop.example/*'), ['Reads and changes shop.example']),
+    (('https://a.example/cart/*', 'proxy'), ['Reads and changes a.example/cart', 'Can change the proxy']),
+    (('https://a.example/*', 'https://*/*'), ['Reads and changes every page']),
+])
+def test_rights_in_words(permissions: tuple[str, ...], expected: list[str]):
+    """Права словами человека: сайт вместо шаблона, без повторов и без прав, которые ничего не дают."""
+    assert ExtensionFace.list_rights(permissions) == expected
 
 
 def test_shelf_has_right_ids():

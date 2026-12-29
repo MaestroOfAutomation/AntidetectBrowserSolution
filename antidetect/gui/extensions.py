@@ -119,7 +119,6 @@ class AddExtensionDialog:
         )
         with ui.element('div').classes('extension-rights'):
             for right in rights:
-                ui.icon('sym_o_check', size='16px')
                 ui.label(right).classes('path')
         for permission, text in EXTENSION_TEXT_BY_PERMISSION.items():
             if permission in extension.permissions:
