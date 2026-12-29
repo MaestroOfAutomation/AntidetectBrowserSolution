@@ -52,6 +52,7 @@ from antidetect.gui.constants import (
     DELETE_LOGS_TITLE,
     DISK_ERROR_CODES,
     DOUBLE_CLICK_SCRIPT,
+    HEADER_FIT_SCRIPT,
     HELP_LINKS,
     IMPORT_STOPS_TEXT,
     IMPORTS_STOP_TEXT,
@@ -1273,6 +1274,7 @@ class GuiServer:
         ui.add_body_html(CODE_SCRIPT, shared=True)
         ui.add_body_html(PAGE_CLOSED_SCRIPT, shared=True)
         ui.add_body_html(CONNECTION_LOST_SCRIPT, shared=True)
+        ui.add_body_html(HEADER_FIT_SCRIPT, shared=True)
         # A window that is minimized for 5 minutes sleeps on macOS, a tab in the background in
         # Chrome: the page answers again days later and goes on as it was.
         ui.page('/', reconnect_timeout=60 * 60 * 24 * 7)(self._render_index)  # 7 days
