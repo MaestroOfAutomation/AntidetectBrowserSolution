@@ -366,6 +366,8 @@ PROFILE_NAME_SLOT = """
             @click="() => $parent.$emit('go_on', props.row)">[[Go on with the new IP]]</button>
     <button v-else-if="props.row.is_renew_offered" type="button" class="text-button link"
             @click="() => $parent.$emit('renew_ip', props.row)">[[New IP]]</button>
+    <button v-else-if="props.row.is_proxy_offered" type="button" class="text-button link"
+            @click="() => $parent.$emit('proxy', props.row)">[[Choose a proxy…]]</button>
     <button v-else-if="props.row.run_title" type="button" class="text-button link"
             @click="() => $parent.$emit('open_run', props.row)">{{ props.row.run_title }}</button>
     <button v-else-if="props.row.has_warm_up" type="button" class="text-button link"
@@ -456,19 +458,6 @@ PROFILE_ACTIONS_SLOT = """
           <q-item clickable @click="() => $parent.$emit('edit', props.row)">
             <q-item-section>[[Edit]]</q-item-section>
           </q-item>
-          <q-item clickable @click="() => $parent.$emit('check', props.row)">
-            <q-item-section>[[Check…]]</q-item-section>
-          </q-item>
-          <q-item clickable @click="() => $parent.$emit('history', props.row)">
-            <q-item-section>[[History of starts…]]</q-item-section>
-          </q-item>
-          <q-item v-if="props.row.can_start_headless && props.row.status !== 'running'" clickable
-                  @click="() => $parent.$emit('start_headless', props.row)">
-            <q-item-section>[[Start without a window]]</q-item-section>
-          </q-item>
-          <q-item clickable @click="() => $parent.$emit('warm_up', props.row)">
-            <q-item-section>[[Warm up…]]</q-item-section>
-          </q-item>
           <q-item clickable @click="() => $parent.$emit('proxy', props.row)">
             <q-item-section>[[Change proxy…]]</q-item-section>
           </q-item>
@@ -476,12 +465,8 @@ PROFILE_ACTIONS_SLOT = """
                   @click="() => $parent.$emit('renew_ip', props.row)">
             <q-item-section>[[New IP]]</q-item-section>
           </q-item>
-          <q-item v-if="props.row.proxy_url" clickable :data-copy="props.row.proxy_url"
-                  :data-copy-note="props.row.copy_note">
-            <q-item-section>[[Copy proxy]]</q-item-section>
-          </q-item>
-          <q-item clickable @click="() => $parent.$emit('connect', props.row)">
-            <q-item-section>[[Connect a script…]]</q-item-section>
+          <q-item clickable @click="() => $parent.$emit('warm_up', props.row)">
+            <q-item-section>[[Warm up…]]</q-item-section>
           </q-item>
           <q-item clickable @click="() => $parent.$emit('cookies', props.row)">
             <q-item-section>[[Cookies…]]</q-item-section>
@@ -489,30 +474,64 @@ PROFILE_ACTIONS_SLOT = """
           <q-item clickable @click="() => $parent.$emit('two_factor', props.row)">
             <q-item-section>[[2FA codes…]]</q-item-section>
           </q-item>
-          <q-item clickable @click="() => $parent.$emit('visits', props.row)">
-            <q-item-section>[[Import browsing history…]]</q-item-section>
-          </q-item>
-          <q-item clickable @click="() => $parent.$emit('export', props.row)">
-            <q-item-section>[[Export with logins…]]</q-item-section>
-          </q-item>
-          <q-item v-if="props.row.cdp_path" clickable :data-copy="props.row.cdp_path"
-                  data-copy-origin="ws" data-copy-note="[[Copied the CDP address]]">
-            <q-item-section>[[Copy CDP address]]</q-item-section>
+          <q-item clickable @click="() => $parent.$emit('check', props.row)">
+            <q-item-section>[[Check…]]</q-item-section>
           </q-item>
           <q-separator></q-separator>
-          <q-item v-if="props.row.can_renew" clickable
-                  @click="() => $parent.$emit('fingerprint', props.row)">
-            <q-item-section>[[New fingerprint…]]</q-item-section>
+          <q-item clickable class="submenu-item" aria-haspopup="menu" @click.stop>
+            <q-item-section>[[Copy]]</q-item-section>
+            <q-item-section side><q-icon name="sym_o_chevron_right"></q-icon></q-item-section>
+            <q-menu auto-close anchor="top left" self="top right" class="submenu" max-height="95vh">
+              <q-list style="min-width: 200px">
+                <q-item clickable @click="() => $parent.$emit('clone', props.row)">
+                  <q-item-section>[[Clone]]</q-item-section>
+                </q-item>
+                <q-item clickable @click="() => $parent.$emit('template', props.row)">
+                  <q-item-section>[[Save as a template…]]</q-item-section>
+                </q-item>
+                <q-item clickable @click="() => $parent.$emit('export', props.row)">
+                  <q-item-section>[[Export with logins…]]</q-item-section>
+                </q-item>
+                <q-item v-if="props.row.proxy_url" clickable :data-copy="props.row.proxy_url"
+                        :data-copy-note="props.row.copy_note">
+                  <q-item-section>[[Copy proxy]]</q-item-section>
+                </q-item>
+                <q-item v-if="props.row.cdp_path" clickable :data-copy="props.row.cdp_path"
+                        data-copy-origin="ws" data-copy-note="[[Copied the CDP address]]">
+                  <q-item-section>[[Copy CDP address]]</q-item-section>
+                </q-item>
+              </q-list>
+            </q-menu>
           </q-item>
-          <q-item clickable :disable="!props.row.can_reset"
-                  @click="() => $parent.$emit('reset', props.row)">
-            <q-item-section>[[Reset browser data…]]</q-item-section>
-          </q-item>
-          <q-item clickable @click="() => $parent.$emit('clone', props.row)">
-            <q-item-section>[[Clone]]</q-item-section>
-          </q-item>
-          <q-item clickable @click="() => $parent.$emit('template', props.row)">
-            <q-item-section>[[Save as a template…]]</q-item-section>
+          <q-item clickable class="submenu-item" aria-haspopup="menu" @click.stop>
+            <q-item-section>[[More]]</q-item-section>
+            <q-item-section side><q-icon name="sym_o_chevron_right"></q-icon></q-item-section>
+            <q-menu auto-close anchor="top left" self="top right" class="submenu" max-height="95vh">
+              <q-list style="min-width: 200px">
+                <q-item v-if="props.row.can_start_headless && props.row.status !== 'running'"
+                        clickable @click="() => $parent.$emit('start_headless', props.row)">
+                  <q-item-section>[[Start without a window]]</q-item-section>
+                </q-item>
+                <q-item clickable @click="() => $parent.$emit('connect', props.row)">
+                  <q-item-section>[[Connect a script…]]</q-item-section>
+                </q-item>
+                <q-item clickable @click="() => $parent.$emit('history', props.row)">
+                  <q-item-section>[[History of starts…]]</q-item-section>
+                </q-item>
+                <q-item clickable @click="() => $parent.$emit('visits', props.row)">
+                  <q-item-section>[[Import browsing history…]]</q-item-section>
+                </q-item>
+                <q-separator></q-separator>
+                <q-item v-if="props.row.can_renew" clickable
+                        @click="() => $parent.$emit('fingerprint', props.row)">
+                  <q-item-section>[[New fingerprint…]]</q-item-section>
+                </q-item>
+                <q-item clickable :disable="!props.row.can_reset"
+                        @click="() => $parent.$emit('reset', props.row)">
+                  <q-item-section>[[Reset browser data…]]</q-item-section>
+                </q-item>
+              </q-list>
+            </q-menu>
           </q-item>
           <q-separator></q-separator>
           <q-item clickable class="bad" @click="() => $parent.$emit('delete', props.row)">

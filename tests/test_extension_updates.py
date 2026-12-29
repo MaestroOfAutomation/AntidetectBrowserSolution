@@ -4,6 +4,7 @@ import json
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 from aiohttp import web
@@ -16,8 +17,9 @@ from antidetect.extension_updates import ExtensionUpdater
 from antidetect.extensions import ExtensionCatalog
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.manager import ProfileManager
+from antidetect.own_ip import LostProxyError
 from antidetect.store import Store
-from antidetect.structures import Extension, ExtensionPlace, Profile, utc_now
+from antidetect.structures import Extension, ExtensionPlace, GeoInfo, Profile, utc_now
 from tests.crx_tools import make_crx
 from tests.test_extensions import make_folder, make_zip, open_wallet
 from tests.test_manager import make_session
@@ -109,6 +111,32 @@ def wallet(updater: ExtensionUpdater) -> Extension:
     return wallet
 
 
+class FakeStart(NamedTuple):
+    """Запуск браузера: версия расширения в этот миг, просьба о запуске и сессия."""
+
+    version: str
+    fields: dict[str, object]
+    session: BrowserSession
+
+
+@pytest.fixture
+def browsers(updater: ExtensionUpdater, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[FakeStart]:
+    """Запуски браузера, который открывает расширение только версии 2.0.0."""
+    starts: list[FakeStart] = []
+
+    async def launch(_launcher: Launcher, **fields) -> BrowserSession:
+        version = read_version(updater.catalog)
+        session = make_session(tmp_path, fields['profile'], pages=[], headless=True)
+        session.plan = session.plan._replace(extension_paths=fields['extension_paths'] if version == '2.0.0' else [])
+        starts.append(FakeStart(version=version, fields=fields, session=session))
+
+        return session
+
+    monkeypatch.setattr(Launcher, 'launch', launch)
+
+    return starts
+
+
 def read_version(catalog: ExtensionCatalog) -> str:
     """Версия, которую загрузит браузер."""
     [extension] = catalog.list_extensions()
@@ -154,6 +182,101 @@ async def test_older_extension_waits_for_person(shop: FakeStore, updater: Extens
     assert updater.catalog.find_record(wallet.name).new_version == ''
 
 
+async def test_killed_download_asks_too(shop: FakeStore, updater: ExtensionUpdater, wallet: Extension):
+    """Приложение убили между записью файла и записью прав: версия с новыми правами не встаёт, а спрашивает."""
+    path = updater.catalog.determine_update_file(wallet)
+    path.parent.mkdir()
+    path.write_bytes(make_version('2.1.0', permissions=['proxy', 'cookies']))
+    assert not updater.install_ready()
+    record = updater.catalog.find_record(wallet.name)
+    assert (record.new_version, record.new_rights) == ('2.1.0', ['proxy', 'cookies'])
+    assert read_version(updater.catalog) == '2.0.0'
+
+
+async def test_older_file_asks_nothing(shop: FakeStore, updater: ExtensionUpdater, wallet: Extension):
+    """Человек сам поставил 3.0 из файла, пока 2.1.0 с новыми правами ждала: о старой версии приложение не спрашивает."""
+    path = updater.catalog.determine_update_file(wallet)
+    path.parent.mkdir()
+    path.write_bytes(make_version('2.1.0', permissions=['proxy']))
+    package = ExtensionReader().read_archive(make_version('3.0.0'))
+    updater.catalog.replace(package=package, old=wallet)
+    assert not updater.install_ready()
+    assert not updater.catalog.find_record(wallet.name).new_rights
+    assert not path.exists()
+
+
+@pytest.mark.parametrize('content', [None, '{"store-wallet": ', '[1]'])
+async def test_lost_list_asks_too(
+    shop: FakeStore,
+    updater: ExtensionUpdater,
+    wallet: Extension,
+    content: str | None,
+):
+    """Список расширений пропал или испорчен: ждавшая ответа версия спрашивает снова, испорченный файл отложен."""
+    shop.publish('2.1.0', permissions=['proxy'])
+    await updater.check()
+    path = updater.store.data_path / 'extensions.json'
+    path.unlink() if content is None else path.write_text(content, encoding='utf-8')
+    assert not updater.install_ready()
+    assert updater.catalog.find_record(wallet.name).new_rights == ['proxy']
+    broken = [path.read_text(encoding='utf-8') for path in updater.store.data_path.glob('extensions.json.broken-*')]
+    assert broken == ([] if content is None else [content])
+
+
+async def test_newer_version_asks_again(shop: FakeStore, updater: ExtensionUpdater, wallet: Extension):
+    """Пока человек думал над 2.1.0, скачалась 2.2.0 с другими правами: его согласие на неё не действует."""
+    shop.publish('2.1.0', permissions=['cookies'])
+    await updater.check()
+    shop.publish('2.2.0', permissions=['cookies', 'proxy', 'debugger'])
+    await updater.check()
+    await updater.accept(extension=wallet, rights=['cookies'])
+    record = updater.catalog.find_record(wallet.name)
+    assert (record.new_version, set(record.new_rights)) == ('2.2.0', {'cookies', 'proxy', 'debugger'})
+    assert read_version(updater.catalog) == '2.0.0'
+    await updater.accept(extension=wallet, rights=record.new_rights)
+    record = updater.catalog.find_record(wallet.name)
+    assert (read_version(updater.catalog), record.new_rights, record.allowed_rights) == ('2.2.0', [], [])
+
+
+async def test_consent_outlives_open_profile(
+    shop: FakeStore,
+    updater: ExtensionUpdater,
+    wallet: Extension,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Человек согласился, но профиль открыт: после его закрытия версия встаёт без второго вопроса."""
+    shop.publish('2.1.0', permissions=['proxy'])
+    await updater.check()
+    with monkeypatch.context() as patch:
+        patch.setattr(ChromeProcess, 'is_running', lambda process: True)
+        await updater.accept(extension=wallet, rights=['proxy'])
+        assert read_version(updater.catalog) == '2.0.0'
+    assert not updater.catalog.find_record(wallet.name).new_rights
+    assert updater.install_ready()
+    assert read_version(updater.catalog) == '2.1.0'
+
+
+@pytest.mark.parametrize(('profile_ids', 'rights'), [
+    (('shop', 'ads'), ['web_accessible_resources']),
+    (('shop',), []),
+])
+async def test_seen_version_waits_for_consent(
+    shop: FakeStore,
+    updater: ExtensionUpdater,
+    wallet: Extension,
+    profile_ids: tuple[str, ...],
+    rights: list[str],
+):
+    """Новую версию видят сайты, она свяжет профили: сама она ставится, только когда профиль один."""
+    updater.store.save_profile(Profile(name='Ads', profile_id='ads'))
+    updater.catalog.place(extension=wallet, place=ExtensionPlace(profile_ids=profile_ids))
+    resources = [{'resources': ['*'], 'matches': ['*://*/*']}]
+    shop.publish('2.1.0', web_accessible_resources=resources)
+    await updater.check()
+    assert updater.catalog.find_record(wallet.name).new_rights == rights
+    assert updater.install_ready() == (not rights)
+
+
 @pytest.mark.parametrize('is_accepted', [True, False])
 async def test_new_rights_wait_for_consent(
     shop: FakeStore,
@@ -168,7 +291,7 @@ async def test_new_rights_wait_for_consent(
     record = updater.catalog.find_record(wallet.name)
     assert (record.new_version, record.new_rights) == ('2.1.0', ['proxy'])
     if is_accepted:
-        await updater.accept(wallet)
+        await updater.accept(extension=wallet, rights=['proxy'])
         assert read_version(updater.catalog) == '2.1.0'
         return
 
@@ -317,28 +440,56 @@ async def test_browser_starts_again_with_old_version(
     shop: FakeStore,
     updater: ExtensionUpdater,
     wallet: Extension,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    browsers: list[FakeStart],
 ):
     """Профиль просят открыть: обновление ставится, браузер его не берёт, и открывается браузер с прежней версией."""
     shop.publish('2.1.0')
     await updater.check()
     manager = ProfileManager(updater.store.data_path)
-    versions: list[str] = []
-    sessions: list[BrowserSession] = []
-
-    async def launch(*_, profile: Profile, extension_paths: list[str], **__) -> BrowserSession:
-        versions.append(read_version(updater.catalog))
-        session = make_session(tmp_path, profile, pages=[], headless=True)
-        is_opened = versions[-1] == '2.0.0'
-        session.plan = session.plan._replace(extension_paths=extension_paths if is_opened else [])
-        sessions.append(session)
-
-        return session
-
-    monkeypatch.setattr(Launcher, 'launch', launch)
     await manager.start('shop', headless=True)
-    assert versions == ['2.1.0', '2.0.0']
-    assert [session.context.is_closed for session in sessions] == [True, False]
-    assert manager.determine_state('shop').session is sessions[1]
+    assert [browser.version for browser in browsers] == ['2.1.0', '2.0.0']
+    assert [browser.session.context.is_closed for browser in browsers] == [True, False]
+    assert manager.determine_state('shop').session is browsers[1].session
+    await manager.stop('shop')
+
+
+@pytest.mark.parametrize('is_allowed', [True, False])
+async def test_second_start_keeps_consent(
+    shop: FakeStore,
+    updater: ExtensionUpdater,
+    wallet: Extension,
+    browsers: list[FakeStart],
+    is_allowed: bool,
+):
+    """
+    У профиля пропал прокси, и человек разрешил свой IP на этот раз. Второй браузер, с прежней версией расширения,
+    открывается с тем же согласием и с тем же выбором. Без согласия не открывается ни один.
+    """
+    updater.store.update_profile('shop', {'needs_proxy': True})
+    shop.publish('2.1.0')
+    await updater.check()
+    manager = ProfileManager(updater.store.data_path)
+    start = manager.start(
+        profile_id='shop',
+        headless=True,
+        cdp=True,
+        opens_pages=False,
+        known_geo=GeoInfo(ip='198.51.100.1', country_code='DE', city='Berlin', timezone='Europe/Berlin'),
+        allow_own_ip=is_allowed,
+        is_warm_up=True,
+        allow_older_browser=True,
+    )
+    if not is_allowed:
+        with pytest.raises(LostProxyError):
+            await start
+        assert not browsers
+        return
+
+    session = await start
+    first, second = browsers
+    assert (first.version, second.version) == ('2.1.0', '2.0.0')
+    assert first.fields == second.fields
+    assert all(first.fields[name] is True for name in ('cdp', 'muted', 'allow_older_browser'))
+    assert session is second.session
+    assert session.left_tabs == []
     await manager.stop('shop')

@@ -132,6 +132,21 @@ class Trash:
             reverse=True,
         )
 
+    def list_proxy_ids(self) -> set[str]:
+        """
+        Return the saved proxies that deleted profiles need when they come back.
+        """
+        raw_profiles: list[dict[str, JsonValue] | None] = [
+            self.store.find_raw_profile(path / PROFILE_FILE)
+            for path in self._list_folders()
+        ]
+
+        return {
+            str(raw_profile['proxy_id'])
+            for raw_profile in raw_profiles
+            if raw_profile and raw_profile.get('proxy_id')
+        }
+
     def get_profile(self, reference: str) -> TrashedProfile:
         """
         Return a deleted profile by its id, else the last deleted one with this name.

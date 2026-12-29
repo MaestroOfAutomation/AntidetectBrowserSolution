@@ -17,11 +17,13 @@ from antidetect.__main__ import main_gui
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
 from antidetect.cli import Cli
-from antidetect.constants import APP_CONTROL_WARNING, TRANSFER_PASSWORD_ENV
+from antidetect.constants import APP_CONTROL_WARNING, ENGINE_VERSION, TRANSFER_PASSWORD_ENV
 from antidetect.gui.constants import OTHER_SYSTEM_TEXT
 from antidetect.manager import ProfileManager
 from antidetect.store import Store
-from antidetect.structures import AbsBuild, GoogleParts
+from antidetect.structures import AbsBuild, EngineFile, GoogleParts, SubscriptionChange
+from antidetect.subscription import Subscriptions
+from antidetect.tunnel_engine import TunnelEngine
 from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
 from tests.transfer_files import PASSWORD, quicken_keys
 from tests.visit_browser import make_visit, read_pages, write_chrome
@@ -198,6 +200,47 @@ def test_script_reads_address_of_running_browser(monkeypatch: pytest.MonkeyPatch
         process.kill()
 
     assert lines[1] == 'CDP: http://127.0.0.1:9222\n'
+
+
+def test_subscription_is_added_and_updated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """proxies add берёт адрес подписки рядом с прокси, proxies update загружает её снова, секрета в выводе нет."""
+    loaded: list[tuple[str, list[str]]] = []
+
+    async def load(subscriptions: Subscriptions, url: str, tags: list[str]) -> SubscriptionChange:
+        loaded.append((url, tags))
+        servers = subscriptions.store.parser.parse_lines('trojan://s3cret@203.0.113.7:443#Berlin')[0]
+
+        return subscriptions.store.take_subscription(url=url, servers=servers, tags=tags)
+
+    monkeypatch.setattr(Subscriptions, 'load', load)
+    lines = '203.0.113.9:8080\nhttps://sub.example/s/k3y\n'
+    added = run_cli(monkeypatch, tmp_path, 'proxies', 'add', '--tag', 'vpn', stdin=lines)
+    assert added.splitlines() == [
+        'Saved 1 proxies, skipped 0 lines',
+        'sub.example: 1 new servers, 0 changed, 0 removed, skipped 0 lines',
+    ]
+    updated = run_cli(monkeypatch, tmp_path, 'proxies', 'update')
+    assert updated == 'sub.example: 0 new servers, 0 changed, 0 removed, skipped 0 lines\n'
+    assert loaded == [('https://sub.example/s/k3y', ['vpn']), ('https://sub.example/s/k3y', [])]
+    listed = run_cli(monkeypatch, tmp_path, 'proxies')
+    assert 'trojan://***@203.0.113.7:443' in listed
+    assert 's3cret' not in listed
+    assert 'k3y' not in listed
+
+
+def test_tunnel_installs_once(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """tunnel говорит, чего не хватает, tunnel install скачивает и показывает, куда."""
+    monkeypatch.setattr(TunnelEngine, 'file', EngineFile(name='mihomo.gz', size_bytes=23_000_000, sha256=''))
+    assert 'a free program of 23 MB' in run_cli(monkeypatch, tmp_path, 'tunnel')
+
+    async def install(engine: TunnelEngine):
+        engine.folder_path.mkdir(parents=True)
+        engine.path.write_bytes(b'program')
+
+    monkeypatch.setattr(TunnelEngine, 'install', install)
+    installed = run_cli(monkeypatch, tmp_path, 'tunnel', 'install')
+    assert installed == f'Mihomo {ENGINE_VERSION}  {TunnelEngine().path}\n'
+    assert run_cli(monkeypatch, tmp_path, 'tunnel') == installed
 
 
 def test_proxies_add_reads_file_not_stdin(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

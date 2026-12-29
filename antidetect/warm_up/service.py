@@ -19,6 +19,7 @@ from antidetect.constants import (
     MOVED_EXIT_WARM_UP_TEXT,
     NEW_IP_WARM_UP_TEXT,
     NO_PROXY_WARM_UP_TEXT,
+    OLD_PROXY_WARM_UP_TEXT,
     OPEN_PROFILE_WARM_UP_TEXT,
     OPENED_WARM_UP_TEXT,
     WARM_UP_GOES_ON_TEXT,
@@ -174,13 +175,6 @@ class WarmUpService:
 
         return slot
 
-    @staticmethod
-    def _describe_place(geo: GeoInfo) -> str:
-        """
-        Return the country and city of an exit: 'DE Berlin'.
-        """
-        return f'{geo.country_code} {geo.city or ""}'.strip()
-
     def _raise_if_busy(self, profile: Profile):
         """
         Check that nobody works with a profile.
@@ -208,14 +202,22 @@ class WarmUpService:
         if missing:
             raise BrowserUnavailableError(missing)
 
-        known_geo: GeoInfo | None = self.manager.find_known_geo(profile)
-        if known_geo and not profile.proxy_id and not allow_new_exit:
+        self.manager.own_ip.raise_if_forbidden(profile)
+        if allow_new_exit or not self.manager.own_ip.has_lost_proxy(profile):
+            return
+
+        known_geo: GeoInfo | None = self.manager.own_ip.find_known_geo(profile)
+        if not known_geo:
             raise NewExitError(
-                NO_PROXY_WARM_UP_TEXT.format(
-                    profile=profile.name,
-                    place=self._describe_place(known_geo),
-                ),
+                OLD_PROXY_WARM_UP_TEXT.format(profile=profile.name),
             )
+
+        raise NewExitError(
+            NO_PROXY_WARM_UP_TEXT.format(
+                profile=profile.name,
+                place=known_geo.place,
+            ),
+        )
 
     async def _open_browser(
         self,
@@ -232,13 +234,14 @@ class WarmUpService:
         )
         known_geo: GeoInfo | None = None
         if not allow_new_exit:
-            known_geo = self.manager.find_known_geo(profile)
+            known_geo = self.manager.own_ip.find_known_geo(profile)
         session: BrowserSession = await self.manager.start(
             profile_id=run.profile_id,
             headless=run.headless,
             restore_tabs=not run.headless,
             opens_pages=False,
             known_geo=known_geo,
+            allow_own_ip=allow_new_exit,
             is_warm_up=True,
         )
         session.run_id = run.run_id
@@ -495,8 +498,8 @@ class WarmUpService:
             raise NewExitError(
                 MOVED_EXIT_WARM_UP_TEXT.format(
                     profile=run.profile_name,
-                    place=self._describe_place(error.geo),
-                    old_place=self._describe_place(error.known_geo),
+                    place=error.geo.place,
+                    old_place=error.known_geo.place,
                 ),
             ) from error
 

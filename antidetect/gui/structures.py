@@ -170,6 +170,7 @@ class ProfileForm:
     language: str | None = None
     geolocation: bool = True
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
+    allows_own_ip: bool = False
     sticky_session: bool = False
     replaces_session: bool = False
     seed: int = 1
@@ -231,6 +232,7 @@ class SettingsForm:
     restore_tabs: bool = True
     start_page: StartPageKind = StartPageKind.PROFILE
     start_urls: str = ''
+    never_own_ip: bool = False
     stops_pages_on_new_ip: bool = False
     check_updates: bool = True
 
@@ -464,6 +466,8 @@ class Command(NamedTuple):
     ask: Callable[[], object] | None = None
     name: str = ''
     is_note: bool = False
+    copied_text: str = ''
+    copied_note: str = ''
     hint: str = ''
     color: str = ''
     bonus: float = 0.0

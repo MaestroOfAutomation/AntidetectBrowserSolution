@@ -1,6 +1,7 @@
 """Страница «Extensions»: где грузится каждое расширение, обновления, полка магазина, удаление."""
 
 import asyncio
+import json
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -25,13 +26,16 @@ from antidetect.structures import BrowserKind, Extension, ExtensionPlace, Profil
 from antidetect.web_store import WebStore
 from tests.conftest import needs_posix, wait_until
 from tests.test_extension_updates import FakeStore, make_version, shop
-from tests.test_extensions import MANIFEST, make_folder, open_wallet
+from tests.test_extensions import MANIFEST, make_folder, make_zip, open_wallet
 from tests.test_gui_cookies import find_button, make_patient, wait_for
-from tests.test_gui_extensions import press
+from tests.test_gui_extensions import drop_file, press
 from tests.test_web_store import EXTENSION_ID
 
 pytestmark = needs_posix
 __all__ = ['shop']
+
+SEEN_FIELDS = {'web_accessible_resources': [{'resources': ['a.js'], 'matches': ['*://*/*']}]}
+SEEN_TEXT = 'Any site can see this extension. In several profiles it can link them.'
 
 
 @pytest.fixture
@@ -184,16 +188,65 @@ async def test_search_in_many_profiles(manager: ProfileManager, wallet: Extensio
 
 async def test_visible_extension_warns(manager: ProfileManager, catalog: ExtensionCatalog):
     """Сайт видит файл расширения: предупреждение появляется, только когда профилей больше одного."""
-    fields = {'web_accessible_resources': [{'resources': ['a.js'], 'matches': ['<all_urls>']}]}
-    catalog.add(package=open_wallet(name='Seen', **fields), is_shared=False)
-    warning = 'Any site can find out that it is installed.'
+    catalog.add(package=open_wallet(name='Seen', **SEEN_FIELDS), is_shared=False)
     async with open_page(manager) as user:
+        await user.should_see('Can be seen by any site')
         press(user, 'No profile')
         press_last(user, 'Chosen profiles')
         find_box(user, 'Alpha').set_value(True)
-        await user.should_not_see(warning)
+        await user.should_not_see(SEEN_TEXT)
         find_box(user, 'Beta').set_value(True)
-        await user.should_see(warning)
+        await user.should_see(SEEN_TEXT)
+
+
+async def test_unseen_extension_is_silent(manager: ProfileManager):
+    """Сайты расширения не видят: в окне места нет предупреждения и при всех профилях."""
+    async with open_page(manager) as user:
+        press(user, 'Every profile')
+        await user.should_see('It loads in 3 profiles.')
+        await user.should_not_see(SEEN_TEXT)
+
+
+def make_archive(**fields: object) -> bytes:
+    """Файл .zip с расширением и этими полями манифеста."""
+    return make_zip({'manifest.json': json.dumps(MANIFEST | fields)})
+
+
+async def drop_in_library(user: User, content: bytes, page: str):
+    """Файл, брошенный в окно «Add extension» страницы."""
+    press(user, 'Add extension')
+    await user.should_see('Add an extension')
+    await drop_file(user, content, page)
+
+
+@pytest.mark.parametrize('is_visible', [True, False])
+async def test_new_extension_warns(manager: ProfileManager, catalog: ExtensionCatalog, is_visible: bool):
+    """Новое расширение видно сайтам: окно говорит это и само не ставит его во все профили."""
+    fields = SEEN_FIELDS if is_visible else {}
+    async with open_page(manager) as user:
+        await drop_in_library(user, make_archive(name='Seen', **fields), page='Add Seen 1.2.0?')
+        await (user.should_see(SEEN_TEXT) if is_visible else user.should_not_see(SEEN_TEXT))
+        press_last(user, 'Add')
+        await user.should_see('Seen 1.2.0 added.')
+    expected = [] if is_visible else ['Alpha', 'Beta', 'Gamma']
+    assert list_users(manager, catalog, 'Seen') == expected
+
+
+@pytest.mark.parametrize(('names', 'is_warned'), [({'alpha', 'beta'}, True), ({'alpha'}, False)])
+async def test_replacement_warns(
+    manager: ProfileManager,
+    catalog: ExtensionCatalog,
+    names: set[str],
+    is_warned: bool,
+):
+    """Прежнюю версию сайты не видели, а новую видят: об этом и о новых правах говорит окно замены."""
+    helper = catalog.add(package=open_wallet(name='Helper', permissions=['tabs']), is_shared=False)
+    catalog.place(extension=helper, place=ExtensionPlace(profile_ids=tuple(names)))
+    archive = make_archive(name='Helper', version='2.0.0', permissions=['tabs', 'history'], **SEEN_FIELDS)
+    async with open_page(manager) as user:
+        await drop_in_library(user, archive, page='Helper 1.2.0 is in the app already')
+        await user.should_see('Version 2.0.0 asks for more: Sees the browsing history.')
+        await (user.should_see(SEEN_TEXT) if is_warned else user.should_not_see(SEEN_TEXT))
 
 
 async def test_new_version_waits_for_person(
@@ -315,7 +368,7 @@ async def test_chosen_profiles_follow_adding(shop: FakeStore, manager: ProfileMa
     async with open_page(manager) as user:
         press(user, 'Add')
         await user.should_see('Add Store Wallet 2.0.0?')
-        press_last(user, 'Chosen profiles')
+        press_last(user, 'Choose where…')
         press_last(user, 'Add')
         await user.should_see('Where Store Wallet loads')
 
@@ -408,13 +461,12 @@ async def test_slow_deletion_leaves_window_free(manager: ProfileManager, monkeyp
 
 
 async def test_deletion_asks_first(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
-    """Удаление спрашивает, называет профили и папку и не трогает расширение открытого профиля."""
+    """Удаление спрашивает, называет профили и не трогает расширение открытого профиля."""
     path = manager.store.extensions_path / 'ads'
     async with open_page(manager) as user:
         pick_menu(user, 'Delete…')
         await user.should_see('Delete Ads?')
         await user.should_see('It loads in Alpha, Beta, Gamma.')
-        await user.should_see(str(path))
         with monkeypatch.context() as patch:
             patch.setattr(ChromeProcess, 'is_running', lambda process: True)
             press_last(user, 'Delete')

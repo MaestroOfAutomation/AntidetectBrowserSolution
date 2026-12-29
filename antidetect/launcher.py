@@ -47,6 +47,7 @@ from antidetect.driver import DriverPatcher
 from antidetect.focus import FocusGuard
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.leftovers import finish
+from antidetect.own_ip import LostProxyError, OwnIpForbiddenError
 from antidetect.page_world import PageWorldGuard
 from antidetect.relay import RelayError, SocksRelay
 from antidetect.resolver import IPv4Resolver, ResolveError
@@ -65,6 +66,12 @@ from antidetect.structures import (
     WebRtcPolicy,
     utc_now,
 )
+from antidetect.tunnel import (
+    Tunnel,
+    TunnelError,
+    TunnelMissingError,
+    TunnelPool,
+)
 
 # Trap: uvloop answers a call to a driver that has ended with 'RuntimeError: unable to perform
 # operation on <WriteUnixTransport closed=True reading=False 0x10d2f6260>'.
@@ -76,6 +83,8 @@ LAUNCH_ERRORS: tuple[type[Exception], ...] = (
     BrowserUnavailableError,
     FingerprintConfigError,
     GeoLookupError,
+    LostProxyError,
+    OwnIpForbiddenError,
     ProxyNotFoundError,
     ProxyPortsTakenError,
     RelayError,
@@ -98,7 +107,7 @@ class ExitMovedError(RuntimeError):
 
 class BrowserSession:
     """
-    Running browser of one profile with the relay of its proxy.
+    Running browser of one profile with the relay and the tunnel of its proxy.
     """
 
     def __init__(
@@ -109,6 +118,7 @@ class BrowserSession:
         relay: SocksRelay | None,
         display: VirtualDisplay | None,
         proxy_check: ProxyCheck | None,
+        tunnel: Tunnel | None = None,
     ):
         self.plan: LaunchPlan = plan
         self.playwright: Playwright = playwright
@@ -116,6 +126,7 @@ class BrowserSession:
         self.relay: SocksRelay | None = relay
         self.display: VirtualDisplay | None = display
         self.proxy_check: ProxyCheck | None = proxy_check
+        self.tunnel: Tunnel | None = tunnel
         self.process: ChromeProcess = ChromeProcess(plan.user_data_dir)
         setup: ChromeSetup = ChromeSetup(plan.settings)
         self.warnings: list[str] = setup.list_warnings(plan)
@@ -201,6 +212,14 @@ class ProxyRoute(NamedTuple):
     hides_udp: bool = False
     proxied_udp: bool = False
     proxied_quic: bool = False
+    tunnel: Tunnel | None = None
+
+    @property
+    def local_proxy(self) -> Proxy | None:
+        """
+        Return the end of the tunnel on this computer, None without a tunnel.
+        """
+        return self.tunnel.local if self.tunnel else None
 
 
 class Launcher:
@@ -292,13 +311,17 @@ class Launcher:
         if not self.setup.is_proxy_native(profile.browser, proxy):
             return False
 
-        upstream: SocksRelay = SocksRelay(proxy)
-        with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(self.udp_wait_s):
-                await upstream.check_udp()
+        udp_ip: str | None = None
+        with contextlib.suppress(TunnelError):
+            async with TunnelPool.current().reach(proxy) as local_proxy:
+                upstream: SocksRelay = SocksRelay(local_proxy)
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(self.udp_wait_s):
+                        await upstream.check_udp()
+                udp_ip = upstream.udp_exit_ip
 
         return self._is_page_exit(
-            udp_ip=upstream.udp_exit_ip,
+            udp_ip=udp_ip,
             tcp_ips=[exit_ip],
         )
 
@@ -319,6 +342,7 @@ class Launcher:
         self,
         proxy: Proxy | None,
         keeps_ip: bool,
+        tunnel: Tunnel | None,
     ) -> IPv4Resolver | None:
         """
         Return the resolver that leaves a session one exit IP, None when it has no IPv6.
@@ -327,7 +351,9 @@ class Launcher:
         if not keeps_ip or not await self.locator.has_ipv6(proxy):
             return None
 
-        resolver: IPv4Resolver = IPv4Resolver(proxy)
+        resolver: IPv4Resolver = IPv4Resolver(
+            tunnel.local if tunnel else proxy,
+        )
         try:
             await resolver.resolve(self.resolver_check_host)
 
@@ -407,11 +433,12 @@ class Launcher:
         proxy: Proxy,
         last_geo: GeoInfo | None,
         keeps_ip: bool,
+        tunnel: Tunnel | None,
     ) -> ProxyRoute:
         """
         Check the location of a SOCKS5 proxy and at the same time what sites see of its UDP.
         """
-        upstream: SocksRelay = SocksRelay(proxy)
+        upstream: SocksRelay = SocksRelay(tunnel.local if tunnel else proxy)
         udp_check: asyncio.Task[None] = asyncio.create_task(
             upstream.check_udp(),
         )
@@ -474,13 +501,37 @@ class Launcher:
             proxied_quic=has_quic,
         )
 
-    async def open_route(
+    @staticmethod
+    async def _take_tunnel(proxy: Proxy | None) -> Tunnel | None:
+        """
+        Take the tunnel of a server link for one browser, None for any other proxy.
+        """
+        if not proxy or not proxy.link:
+            return None
+
+        try:
+            return await TunnelPool.current().take(proxy)
+
+        except TunnelMissingError as error:
+            raise GeoLookupError(
+                str(error),
+                failure=ExitFailure.NO_TUNNEL,
+            ) from error
+
+        except TunnelError as error:
+            raise GeoLookupError(
+                f'Proxy {proxy.masked} does not work: {error}',
+                failure=ExitFailure.DOWN,
+            ) from error
+
+    async def _open_route(
         self,
         profile: Profile,
         proxy: Proxy | None,
         last_geo: GeoInfo | None,
         keeps_ip: bool,
-        known_geo: GeoInfo | None = None,
+        known_geo: GeoInfo | None,
+        tunnel: Tunnel | None,
     ) -> ProxyRoute:
         """
         Check the proxy of a launch and start the relay that its browser needs.
@@ -492,6 +543,7 @@ class Launcher:
                 proxy=proxy,
                 last_geo=last_geo,
                 keeps_ip=keeps_ip,
+                tunnel=tunnel,
             )
         else:
             check: ProxyCheck | None = await self.check_location(
@@ -507,21 +559,23 @@ class Launcher:
         resolver: IPv4Resolver | None = await self.find_resolver(
             proxy=proxy,
             keeps_ip=keeps_ip,
+            tunnel=tunnel,
         )
         # A STUN server with an IPv6 address would see another exit.
         proxied_udp: bool = route.proxied_udp and not resolver
+        upstream: Proxy | None = tunnel.local if tunnel else proxy
         # The relay refuses UDP: a site sees WebRTC of a network that blocks it.
         needs_relay: bool = (
             bool(resolver)
             or route.hides_udp
             or (keeps_ip and not proxied_udp)
-            or self.need_relay(proxy, profile.browser)
+            or self.need_relay(proxy=upstream, browser=profile.browser)
         )
         relay: SocksRelay | None = None
-        browser_proxy: str | None = proxy.server if proxy else None
+        browser_proxy: str | None = upstream.server if upstream else None
         if needs_relay:
             relay = SocksRelay(
-                proxy,
+                upstream,
                 resolver=resolver,
                 keeps_ip=keeps_ip,
             )
@@ -531,7 +585,35 @@ class Launcher:
             relay=relay,
             browser_proxy=browser_proxy,
             proxied_udp=proxied_udp,
+            tunnel=tunnel,
         )
+
+    async def open_route(
+        self,
+        profile: Profile,
+        proxy: Proxy | None,
+        last_geo: GeoInfo | None,
+        keeps_ip: bool,
+        known_geo: GeoInfo | None = None,
+    ) -> ProxyRoute:
+        """
+        Open the way of a launch to the internet: the tunnel of a server link, the check, the relay.
+        """
+        tunnel: Tunnel | None = await self._take_tunnel(proxy)
+        try:
+            return await self._open_route(
+                profile=profile,
+                proxy=proxy,
+                last_geo=last_geo,
+                keeps_ip=keeps_ip,
+                known_geo=known_geo,
+                tunnel=tunnel,
+            )
+
+        except BaseException:
+            if tunnel:
+                await tunnel.release()
+            raise
 
     @staticmethod
     async def _forget_own_pages(devtools: CDPSession, url: str):
@@ -648,7 +730,10 @@ class Launcher:
         """
         Turn on 'Continue where you left off' in Chrome, once for a profile.
         """
-        if not self.setup.is_startup_setting_needed(session.plan):
+        is_needed: bool = self.setup.is_startup_setting_needed(
+            session.plan.user_data_dir,
+        )
+        if session.plan.hides_files or not is_needed:
             return
 
         try:
@@ -806,7 +891,7 @@ class Launcher:
                     await page.bring_to_front()
 
         except PlaywrightError as error:
-            await playwright.stop()
+            await finish(playwright.stop())
             if self.setup.is_browser_missing(error):
                 raise BrowserUnavailableError(CHROMIUM_MISSING_HINT) from error
 
@@ -840,7 +925,7 @@ class Launcher:
     @staticmethod
     async def _close_parts(session: BrowserSession):
         """
-        Close the browser, patchright and the relay of a session.
+        Close the browser, patchright, the relay and the tunnel of a session.
         """
         steps: list[Callable[[], Awaitable[None]]] = [
             session.context.close,
@@ -850,6 +935,8 @@ class Launcher:
         ]
         if session.relay:
             steps.append(session.relay.stop)
+        if session.tunnel:
+            steps.append(session.tunnel.release)
         for step in steps:
             try:
                 await step()
@@ -931,6 +1018,7 @@ class Launcher:
                 real_focus=real_focus,
                 is_virtual=headless == 'virtual',
                 muted=muted,
+                local_proxy=route.local_proxy,
                 hides_files=hides_files,
             )
             if headless == 'virtual':
@@ -968,6 +1056,8 @@ class Launcher:
                 display.stop()
             if route.relay:
                 await finish(route.relay.stop())
+            if route.tunnel:
+                await route.tunnel.release()
             if self.setup.is_driver_dead(error):
                 raise PlaywrightError(DRIVER_ENDED_HINT) from error
 
@@ -980,6 +1070,7 @@ class Launcher:
             relay=route.relay,
             display=display,
             proxy_check=route.check,
+            tunnel=route.tunnel,
         )
         try:
             await self._load_extensions(session)

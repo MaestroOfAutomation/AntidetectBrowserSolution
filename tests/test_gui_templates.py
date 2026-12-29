@@ -17,7 +17,7 @@ from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
 from antidetect.profile_templates import ProfileTemplates
 from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
-from tests.conftest import wait_until
+from tests.conftest import needs_posix, wait_until
 from tests.test_gui_proxies import add_proxy
 
 
@@ -68,6 +68,7 @@ def pick_template(user: User, template_field: TemplateField, name: str):
         template_field.select.set_value(name)
 
 
+@needs_posix
 async def test_save_as_template(state: GuiState, toasts: list[str]):
     """Имя предлагается по профилю, кнопка честно говорит, что шаблон с таким именем заменится."""
     opened: list[str] = []
@@ -85,6 +86,7 @@ async def test_save_as_template(state: GuiState, toasts: list[str]):
     assert [template.name for template in dialog.templates.list_templates()] == ['France', 'Germany']
 
 
+@needs_posix
 async def test_several_profiles_from_template(state: GuiState, toasts: list[str]):
     """
     Имя берётся у шаблона, номера идут с первого, у каждого профиля своё устройство. Прокси у них
@@ -113,6 +115,7 @@ async def test_several_profiles_from_template(state: GuiState, toasts: list[str]
     assert toasts == ['3 profiles are added. They have no proxy yet.']
 
 
+@needs_posix
 async def test_new_profiles_get_proxy(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Кнопка сообщения спрашивает прокси сразу для всех новых профилей."""
     buttons: list[Callable[[], None]] = []
@@ -131,6 +134,7 @@ async def test_new_profiles_get_proxy(state: GuiState, monkeypatch: pytest.Monke
         await user.should_see('Proxy for 3 profiles')
 
 
+@needs_posix
 async def test_typed_name_is_kept(state: GuiState):
     """Шаблон не меняет имя, которое человек уже написал."""
     dialog = make_page(state).several_dialog
@@ -142,6 +146,7 @@ async def test_typed_name_is_kept(state: GuiState):
         assert dialog.form.name == 'Mail'
 
 
+@needs_posix
 async def test_deleted_template_comes_back(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Удалённый шаблон возвращается той же кнопкой «Undo», без шаблонов окно говорит, как его сделать."""
     undos: list[Callable[[], None]] = []
@@ -159,6 +164,7 @@ async def test_deleted_template_comes_back(state: GuiState, monkeypatch: pytest.
     assert [template.name for template in dialog.template_field.templates.list_templates()] == ['Germany']
 
 
+@needs_posix
 async def test_new_profile_takes_template(state: GuiState):
     """В панели нового профиля шаблон меняет настройки, а имя, заметки и прокси человека остаются."""
     entry = add_proxy(state, '203.0.113.7:8080')
@@ -183,6 +189,7 @@ async def test_new_profile_takes_template(state: GuiState):
     assert (profile.start_urls, profile.timezone, profile.lean) == (['https://shop.example/'], 'Europe/Berlin', True)
 
 
+@needs_posix
 async def test_no_template_row_without_templates(state: GuiState):
     """Пока шаблонов нет, в панели нового профиля нет и строки про них."""
     ProfileTemplates(state.manager.store).delete('Germany')
@@ -193,6 +200,7 @@ async def test_no_template_row_without_templates(state: GuiState):
         await user.should_not_see('Template')
 
 
+@needs_posix
 async def test_proxies_make_profiles_from_template(state: GuiState):
     """Профили на выбранных прокси берут шаблон, строка с системой уходит: она есть в шаблоне."""
     entry = add_proxy(state, 'socks5://bob:secret@203.0.113.7:1080')
@@ -212,6 +220,7 @@ async def test_proxies_make_profiles_from_template(state: GuiState):
     assert profile.fingerprint_platform is FingerprintPlatform.WINDOWS
 
 
+@needs_posix
 async def test_import_offers_template(state: GuiState):
     """Шаблон выбирают там же, где видно, что добавится."""
     dialog = ProfileImportDialog(state)
@@ -219,7 +228,7 @@ async def test_import_offers_template(state: GuiState):
         await user.open('/')
         with user:
             dialog.show()
-        user.find('Paste a table…').click()
+        user.find('Paste text…').click()
         user.find(kind=ui.textarea).type('name\nAnna\nBob\n')
         user.find('Next').click()
         await user.should_see('2 profiles will be added')

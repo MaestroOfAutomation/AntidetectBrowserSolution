@@ -369,12 +369,17 @@ async def test_lost_proxy_is_told_before(
     fake = FAKE_BY_KIND[kind]([profile._replace(proxy_kind=proxy_kind)])
     async with fake.serve(monkeypatch):
         source = make_source(fake)
-        plan = await ProfileMover(manager=manager, source=source).find_profiles()
+        mover = ProfileMover(manager=manager, source=source)
+        plan = await mover.find_profiles()
+        chosen = mover.choose(plan=plan, source_ids=None, takes_without_proxy=True)
+        [[added]] = [group async for group in mover.move(chosen.profiles)]
 
     [listed] = plan.profiles
     assert (listed.needs_proxy, listed.fields.proxy) == (True, None)
     assert reason in listed.warnings[0]
     assert 'sites see your own IP' in listed.warnings[1]
+    # Человек взял его и таким: первый запуск всё равно спросит.
+    assert manager.own_ip.has_lost_proxy(manager.store.get_profile(added.profile_id))
 
 
 @pytest.mark.parametrize('value', [
@@ -434,6 +439,23 @@ async def test_whole_profile_keeps_proxy(kind: SourceKind, value: object, manage
     saved = manager.store.list_profiles()
     assert all(profile.proxy_id for profile in saved)
     assert len(saved) + len(mover.left_out) == 2
+
+
+@ALL_KINDS
+async def test_taken_without_proxy_is_remembered(kind: SourceKind, manager, monkeypatch):
+    """Человек взял профиль без его прокси, а подробный ответ о прокси молчит: первый запуск всё равно спросит."""
+    [profile] = make_profiles(1)
+    fake = FAKE_BY_KIND[kind]([profile])
+    async with fake.serve(monkeypatch):
+        mover = ProfileMover(manager=manager, source=make_source(fake))
+        [listed] = (await mover.find_profiles()).profiles
+        fake.value_by_field = {'proxy': None}
+        lost = listed._replace(needs_proxy=True, fields=listed.fields.model_copy(update={'proxy': None}))
+        async for _ in mover.move([lost]):
+            pass
+
+    for saved in manager.store.list_profiles():
+        assert saved.proxy_id or manager.own_ip.has_lost_proxy(saved)
 
 
 async def test_dolphin_names_proxy_by_number(manager, monkeypatch):

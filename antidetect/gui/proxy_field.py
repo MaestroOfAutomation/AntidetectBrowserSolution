@@ -9,6 +9,7 @@ from antidetect.gui.constants import (
     NO_PROXY_TEXT,
     PROXY_DELETED_TEXT,
     PROXY_LIST_ERROR,
+    PROXY_PASTE_HANDLER,
     PROXY_PASTE_PLACEHOLDER,
     SESSIONS_REFUSED_TEXT,
     STICKY_TEMPLATE_HINT,
@@ -27,6 +28,7 @@ from antidetect.gui.structures import (
     ProfileForm,
     ProxyForm,
 )
+from antidetect.gui.tunnel_notice import TunnelNotice
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
@@ -225,12 +227,24 @@ class ProxyEditDialog:
         )
         self.save_status: SaveStatus = SaveStatus(self.autosave)
 
+    @property
+    def is_server_link(self) -> bool:
+        """
+        Check if the proxy is a link of a VPN server, without a rotation link and sessions.
+        """
+        entry: ProxyEntry = self.store.get_proxy(self.proxy_id)
+
+        return bool(self.store.parse_proxy(entry).link)
+
     def _find_address_problem(self) -> str:
         """
         Return why the entered address cannot be saved.
         """
         try:
             proxy: Proxy = self.store.parser.parse(self.address)
+
+        except ProxyPartError as error:
+            return Formatter.sentence(say_finished(str(error)))
 
         except ProxyFormatError:
             return say(PROXY_FORMAT_ERROR)
@@ -435,7 +449,7 @@ class ProxyEditDialog:
             PropertySheet.name_control(control=label_input, title=say('Label'))
         with PropertySheet.add_row(say('Tags')):
             self.tags_field.render()
-        with PropertySheet.add_row(say('Rotation link')):
+        with PropertySheet.add_row(say('Rotation link')) as rotate_row:
             self.rotate_input = ui.input(placeholder='https://provider.example/rotate?key=…')
             self.rotate_input.bind_value(self.form, 'rotate_url')
             PropertySheet.name_control(
@@ -445,6 +459,7 @@ class ProxyEditDialog:
             ui.label(say('A link of a mobile proxy that changes its exit IP.')).classes(
                 'hint',
             )
+        rotate_row.set_visibility(not self.is_server_link)
 
     def _add_template(self):
         """
@@ -470,6 +485,7 @@ class ProxyEditDialog:
                 sheet=template_sheet,
                 is_open=bool(self.saved_template),
             )
+        toggle_line.set_visibility(not self.is_server_link)
 
     def show(self, proxy_id: str):
         """
@@ -727,10 +743,15 @@ class ProxyField:
 
         return is_taken
 
-    def _mark_paste(self, line_count: int):
+    def _mark_paste(self, line_count: int, wireguard_text: str):
         """
         Remember that the next text of the field is a paste, refuse a list of proxies.
         """
+        if wireguard_text:
+            self.paste_input.set_value(wireguard_text)
+            self._add_pasted()
+            return
+
         self.is_pasted = line_count == 1
         if line_count > 1:
             self.paste_input.error = say(PROXY_LIST_ERROR)
@@ -800,21 +821,22 @@ class ProxyField:
         """
         self.paste_input = ui.input(
             placeholder=say(PROXY_PASTE_PLACEHOLDER),
-        ).classes(
-            'mono w-full',
-        )
+        ).classes('mono w-full')
         PropertySheet.name_control(control=self.paste_input, title=say('New proxy'))
         self.paste_input.on(
             'paste',
-            lambda event: self._mark_paste(event.args),
-            js_handler=(
-                '(event) => emit(event.clipboardData.getData("text").trim().split("\\n").length)'
-            ),
+            lambda event: self._mark_paste(*event.args),
+            js_handler=PROXY_PASTE_HANDLER,
         )
         self.paste_input.on_value_change(self._add_after_paste)
         self.paste_input.on('keydown.enter', self._add_pasted)
         self.paste_input.on('blur', self._add_pasted)
         self.state_line.render()
+        TunnelNotice(
+            state=self.state,
+            is_needed=lambda: self.state.tunnel.is_missing(self.form.proxy_id),
+            on_done=self.state_line.check,
+        ).render()
 
     def render(self):
         """

@@ -8,6 +8,7 @@
 | The profile still starts | `list_profiles` after half a minute |
 | No profile | `list_profiles` with a part of the name. Do not make a new one in place of a lost one |
 | The proxy does not work | Try once more after a minute, then ask the person for another proxy. Do not start the profile without its proxy: the site would see the address of the person |
+| The profile has no proxy now, or Settings forbid the own IP | Ask the person for a proxy. Only the person can open it without one, in the app |
 | The browser is missing | The person installs it in Settings |
 | A task or a warm-up works in this profile | Wait, or stop it with `answer_task` or `warm_up` when the person agrees |
 | It is not running | `start_profile` |

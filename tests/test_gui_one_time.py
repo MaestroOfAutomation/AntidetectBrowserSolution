@@ -23,6 +23,7 @@ from antidetect.structures import (
     OneTimeChoice,
     Profile,
 )
+from tests.conftest import needs_posix
 from tests.test_gui_proxies import add_proxy
 
 
@@ -53,6 +54,7 @@ def make_button(state: GuiState) -> OneTimeProfile:
     )
 
 
+@needs_posix
 async def test_click_without_proxies(state: GuiState):
     """Прокси нет, выбирать нечего: первый же щелчок создаёт и запускает одноразовый профиль."""
     button = make_button(state)
@@ -68,6 +70,7 @@ async def test_click_without_proxies(state: GuiState):
     assert first.seed != second.seed
 
 
+@needs_posix
 async def test_first_click_asks_for_proxy(state: GuiState):
     """С сохранёнными прокси свой IP молча не показываем: выбор один раз, потом один щелчок."""
     proxy_id = add_proxy(state, 'socks5://bob:secret@203.0.113.10:1080').proxy_id
@@ -88,6 +91,7 @@ async def test_first_click_asks_for_proxy(state: GuiState):
     assert 'secret' not in title
 
 
+@needs_posix
 async def test_dialog_remembers_choice(state: GuiState):
     """Прокси и шаблон из окна выбора остаются для следующего щелчка."""
     proxy_id = add_proxy(state, 'socks5://203.0.113.10:1080').proxy_id
@@ -124,6 +128,7 @@ async def wait_started(button: OneTimeProfile):
         await asyncio.sleep(0.01)
 
 
+@needs_posix
 @pytest.mark.parametrize('has_other_proxy', [True, False])
 async def test_deleted_proxy_asks_again(state: GuiState, has_other_proxy: bool):
     """Запомненный прокси удалили, хоть бы и последний: свой IP вместо него сам не включается."""
@@ -144,6 +149,24 @@ async def test_deleted_proxy_asks_again(state: GuiState, has_other_proxy: bool):
     assert button.starter.started[0].proxy_id is None
 
 
+@needs_posix
+async def test_own_ip_is_forbidden(state: GuiState):
+    """Настройки не открывают профили со своим IP: кнопка спрашивает прокси, пустого профиля в списке не остаётся."""
+    store = state.manager.store
+    store.update_settings({'never_own_ip': True})
+    button = make_button(state)
+    async with user_simulation(root=button.render) as user:
+        await user.open('/')
+        assert 'your own IP' not in button.button.props['title']
+        with user:
+            await button.start()
+        await user.should_see(ONE_TIME_TEXT)
+        user.find('Start').click()
+        await user.should_see('A throwaway profile without a proxy shows your own IP')
+    assert (store.list_profiles(), store.settings.one_time) == ([], None)
+
+
+@needs_posix
 async def test_deleted_template_is_no_obstacle(state: GuiState):
     """Шаблон удалили: профиль открывается с обычными настройками."""
     state.manager.store.update_settings({'one_time': OneTimeChoice(template='gone')})
@@ -155,6 +178,7 @@ async def test_deleted_template_is_no_obstacle(state: GuiState):
     assert len(button.starter.started) == 1
 
 
+@needs_posix
 async def test_kept_profile(state: GuiState):
     """«Keep» в строке делает профиль обычным, пока он ещё открыт."""
     profile = state.manager.store.save_profile(Profile(name='One-time 1', throwaway=True))

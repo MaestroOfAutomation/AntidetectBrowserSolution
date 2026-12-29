@@ -60,6 +60,17 @@ class ExtensionFace:
         image.props['alt'] = ''
 
     @staticmethod
+    def add_warning(text: str) -> ui.element:
+        """
+        Add a sentence with the sign of a warning.
+        """
+        with ui.element('div').classes('dialog-warning') as warning:
+            ui.icon('sym_o_warning', size='18px').classes('warn')
+            ui.label(text)
+
+        return warning
+
+    @staticmethod
     def _cut_page(page: str) -> str:
         """
         Cut a pattern of pages to its site: 'https://*.shop.example/*' -> 'shop.example'.

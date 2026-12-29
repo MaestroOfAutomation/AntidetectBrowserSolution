@@ -9,8 +9,9 @@ from antidetect.extensions import ExtensionCatalog
 from antidetect.gui.constants import (
     EXTENSION_PLACE_TITLES,
     SHARED_EXTENSION_HINT,
-    VISIBLE_EXTENSION_HINT,
+    VISIBLE_EXTENSION_TEXT,
 )
+from antidetect.gui.extension_face import ExtensionFace
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say
 from antidetect.gui.state import GuiState
@@ -42,7 +43,8 @@ class PlaceDialog:
         self.search_input: ui.input | None = None
         self.count_label: ui.label | None = None
         self.change_label: ui.label | None = None
-        self.hint_label: ui.label | None = None
+        self.shared_label: ui.label | None = None
+        self.visible_warning: ui.element | None = None
         self.open_label: ui.label | None = None
 
     def _determine_kind(self) -> str:
@@ -99,12 +101,11 @@ class PlaceDialog:
             say('It loads in {count} profiles.', count=len(users)),
         )
         self.change_label.set_text(Formatter.sentences(changes))
-        hints: list[str] = []
-        if self.kind == 'all':
-            hints.append(say(SHARED_EXTENSION_HINT))
-        if self.extension.is_visible and len(users) > 1:
-            hints.append(say(VISIBLE_EXTENSION_HINT))
-        self.hint_label.set_text(Formatter.sentences(hints))
+        is_shared: bool = self.kind == 'all'
+        self.shared_label.set_visibility(is_shared)
+        self.visible_warning.set_visibility(
+            self.extension.is_visible and (is_shared or len(users) > 1),
+        )
         changed_ids: set[str] = user_ids ^ old_ids
         self.open_label.set_visibility(
             any(map(self.state.manager.is_running, changed_ids)),
@@ -263,7 +264,12 @@ class PlaceDialog:
                 self.open_label = ui.label(
                     say('Open profiles change at their next start.'),
                 ).classes('hint')
-                self.hint_label = ui.label().classes('hint')
+                self.shared_label = ui.label(
+                    say(SHARED_EXTENSION_HINT),
+                ).classes('hint')
+                self.visible_warning = ExtensionFace.add_warning(
+                    say(VISIBLE_EXTENSION_TEXT),
+                )
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
                 Buttons.primary(say('Save'), on_click=self._save)

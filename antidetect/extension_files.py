@@ -511,7 +511,10 @@ class ExtensionPackage:
         # chrome.storage, IndexedDB and the permissions stay. A loader and not a copy: a module
         # that imports '../sw.js' would run the code of a copy twice.
         worker: str | None = self._find_own_worker()
-        if not worker or not (folder / worker).is_file():
+        worker_path: Path = (folder / (worker or '')).resolve()
+        # Trap: "service_worker": "../../proxies.js" names a file beside the extension.
+        is_inside: bool = worker_path.is_relative_to(folder.resolve())
+        if not worker or not is_inside or not worker_path.is_file():
             return self.manifest.fields
 
         path: PurePosixPath = PurePosixPath(worker)

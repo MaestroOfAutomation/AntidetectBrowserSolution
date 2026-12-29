@@ -99,6 +99,8 @@ class ErrorCode(StrEnum):
     OPEN_ELSEWHERE = 'open_elsewhere'
     START_CANCELLED = 'start_cancelled'
     NEW_EXIT = 'new_exit'
+    LOST_PROXY = 'lost_proxy'
+    OWN_IP_FORBIDDEN = 'own_ip_forbidden'
     OLDER_BROWSER = 'older_browser'
     COOKIES_UNREADABLE = 'cookies_unreadable'
     TASK_NOT_READY = 'task_not_ready'
@@ -116,6 +118,7 @@ class ErrorCode(StrEnum):
     PROXY_PORTS_TAKEN = 'proxy_ports_taken'
     EXIT_NOT_CHANGED = 'exit_not_changed'
     BROWSER_MISSING = 'browser_missing'
+    TUNNEL_MISSING = 'tunnel_missing'
     LAUNCH_FAILED = 'launch_failed'
     DISK_ERROR = 'disk_error'
 
@@ -306,6 +309,7 @@ class RelayOptions(BaseModel):
     headless: HeadlessMode = False
     stop: bool = False
     raw: bool = False
+    allow_own_ip: bool = False
 
 
 class ProfileSettings(BaseModel):
@@ -514,6 +518,10 @@ class ImportedList(BaseModel):
     unknown_columns: list[str] = Field(
         description='Columns with something in them that a profile has no place for.',
         examples=[['username', 'password']],
+    )
+    without_proxy_count: int = Field(
+        description='How many of the profiles have no proxy, sites see your own IP in them.',
+        examples=[0],
     )
 
 
@@ -853,7 +861,8 @@ class AddProxiesRequest(RequestBody):
             'Addresses in any form: socks5://user:pass@host:port, host:port:user:pass, '
             'user:pass@host:port, host:port, http://user:pass@host:10000-10099 for a range of '
             'ports. A link in square brackets after an address changes its IP: '
-            'host:port:user:pass[https://provider.example/rotate?key=1].'
+            'host:port:user:pass[https://provider.example/rotate?key=1]. A link of a VPN server '
+            'works too: vless, vmess, trojan, ss and hysteria2.'
         ),
         examples=[['socks5://user:pass@203.0.113.10:1080', '203.0.113.11:8080:user:pass']],
     )

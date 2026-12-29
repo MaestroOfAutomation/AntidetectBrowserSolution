@@ -34,7 +34,10 @@ from antidetect.ai.constants import (
     EXIT_TEXT,
     MANY_WINDOWS_TEXT,
     MOVED_EXIT_TEXT,
+    NO_PROXY_PLAN_TEXT,
     NO_PROXY_TEXT,
+    OLD_PROXY_PLAN_TEXT,
+    OLD_PROXY_TEXT,
     RUN_FILE,
     RUN_FILES_DIR,
     SECRET_ANSWERS,
@@ -98,6 +101,7 @@ from antidetect.manager import (
     ProfileManager,
     ProfileStartCancelledError,
 )
+from antidetect.own_ip import LostProxyError, OwnIpGuard
 from antidetect.sticky import ExitWatcher
 from antidetect.store import ProfileNotFoundError
 from antidetect.structures import (
@@ -870,6 +874,7 @@ class AiService:
         self,
         run: AiRun,
         known_geo: GeoInfo | None,
+        allow_own_ip: bool,
     ) -> BrowserSession:
         """
         Start the browser of a run, or return the one that a person opened a moment earlier.
@@ -880,6 +885,7 @@ class AiService:
                 headless=run.is_headless,
                 opens_pages=False,
                 known_geo=known_geo,
+                allow_own_ip=allow_own_ip,
             )
 
         except ProfileAlreadyRunningError:
@@ -904,6 +910,7 @@ class AiService:
         self,
         run: AiRun,
         known_geo: GeoInfo | None,
+        allow_own_ip: bool,
     ) -> BrowserSession:
         """
         Return the running browser of a profile, or start it, with the input of a person.
@@ -912,7 +919,11 @@ class AiService:
             run.profile_id,
         )
         if not session:
-            session = await self._start_browser(run=run, known_geo=known_geo)
+            session = await self._start_browser(
+                run=run,
+                known_geo=known_geo,
+                allow_own_ip=allow_own_ip,
+            )
         attach_humanize(
             context=session.context,
             setting=True,
@@ -927,6 +938,21 @@ class AiService:
 
         return session
 
+    def _describe_lost_proxy(
+        self,
+        text: str,
+        placeless_text: str,
+        name: str,
+        known_geo: GeoInfo | None,
+    ) -> str:
+        """
+        Generate the text about a profile without its proxy, the place is not always known.
+        """
+        if not known_geo:
+            return placeless_text.format(name=name)
+
+        return text.format(name=name, before=self._describe_exit(known_geo))
+
     async def _open_known_browser(
         self,
         run: AiRun,
@@ -937,20 +963,40 @@ class AiService:
         """
         await self.manager.end_warm_up(run.profile_id)
         profile: Profile = self.manager.store.get_profile(run.profile_id)
-        known_geo: GeoInfo | None = self.manager.find_known_geo(profile)
+        guard: OwnIpGuard = self.manager.own_ip
+        known_geo: GeoInfo | None = guard.find_known_geo(profile)
+        has_lost_proxy: bool = guard.has_lost_proxy(profile)
         is_open: bool = self.manager.get_session(run.profile_id) is not None
-        if known_geo and not profile.proxy_id and not is_open:
+        allow_own_ip: bool = False
+        if has_lost_proxy and not is_open and not guard.is_forbidden(profile):
+            if run.is_planned:
+                raise LostProxyError(
+                    self._describe_lost_proxy(
+                        text=NO_PROXY_PLAN_TEXT,
+                        placeless_text=OLD_PROXY_PLAN_TEXT,
+                        name=run.profile_name,
+                        known_geo=known_geo,
+                    ),
+                )
+
             await self._agree_exit(
                 run=run,
                 slot=slot,
-                question=NO_PROXY_TEXT.format(
+                question=self._describe_lost_proxy(
+                    text=NO_PROXY_TEXT,
+                    placeless_text=OLD_PROXY_TEXT,
                     name=run.profile_name,
-                    before=self._describe_exit(known_geo),
+                    known_geo=known_geo,
                 ),
             )
+            allow_own_ip = True
         while True:
             try:
-                return await self._open_browser(run=run, known_geo=known_geo)
+                return await self._open_browser(
+                    run=run,
+                    known_geo=known_geo,
+                    allow_own_ip=allow_own_ip,
+                )
 
             except ExitMovedError as error:
                 await self._agree_exit(
@@ -1937,6 +1983,7 @@ class AiService:
         waiting_row_ids: Sequence[str] = (),
         batch_id: str = '',
         is_from_script: bool = False,
+        is_planned: bool = False,
     ) -> list[AiRun]:
         """
         Start all rows of a task or some of them, a few runs at once.
@@ -1966,6 +2013,7 @@ class AiService:
                 batch_id=batch_id,
                 waiting_row_ids=list(waiting_row_ids),
                 is_from_script=is_from_script,
+                is_planned=is_planned,
                 is_headless=task.is_headless,
                 after_run=task.after_run,
                 source_id=task.source_id,
@@ -2042,6 +2090,7 @@ class AiService:
         run.verdict_reason = ''
         run.is_reason_by_ai = False
         run.is_verdict_by_person = False
+        run.is_planned = False
         run.entries.append(RunEntry(kind=EntryKind.PERSON, text=text))
         task: AiTask = self.task_by_id[run.task_id]
         if not run.is_from_script:

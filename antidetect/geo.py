@@ -2,6 +2,8 @@ import asyncio
 import re
 import sys
 import zoneinfo
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from time import monotonic
 
@@ -28,6 +30,7 @@ from antidetect.constants import (
     PROXY_REFUSAL_STATUSES,
     SCHEME_PROBE_BY_SCHEME,
     START_LANGUAGES,
+    TUNNEL_SILENT_TEXT,
     WRONG_LOGIN_TEXT,
 )
 from antidetect.device import DeviceCatalog
@@ -42,6 +45,7 @@ from antidetect.structures import (
     ProxyCheck,
     SchemeProbe,
 )
+from antidetect.tunnel import TunnelError, TunnelMissingError, TunnelPool
 
 
 class GeoLookupError(ConnectionError):
@@ -349,6 +353,31 @@ class GeoLocator:
             headers=headers,
         )
 
+    @asynccontextmanager
+    async def _open_session(
+        self,
+        proxy: Proxy,
+    ) -> AsyncIterator[aiohttp.ClientSession]:
+        """
+        Open an HTTP session through the proxy, for a server link through its tunnel.
+        """
+        try:
+            async with TunnelPool.current().reach(proxy) as local_proxy:
+                async with self._generate_session(local_proxy) as client:
+                    yield client
+
+        except TunnelMissingError as error:
+            raise GeoLookupError(
+                str(error),
+                failure=ExitFailure.NO_TUNNEL,
+            ) from error
+
+        except TunnelError as error:
+            raise GeoLookupError(
+                str(error),
+                failure=ExitFailure.DOWN,
+            ) from error
+
     @staticmethod
     def _raise_refusal(answer: aiohttp.ClientResponse):
         """
@@ -392,7 +421,7 @@ class GeoLocator:
         """
         failures: list[str] = []
         failure_kind: ExitFailure = ExitFailure.DEAD
-        async with self._generate_session(proxy) as client:
+        async with self._open_session(proxy) as client:
             for url in urls:
                 try:
                     async with client.get(url) as answer:
@@ -458,7 +487,7 @@ class GeoLocator:
         try:
             async with (
                 asyncio.timeout(self.ipv6_timeout_s),
-                self._generate_session(proxy) as client,
+                self._open_session(proxy) as client,
                 client.get(IPV6_EXIT_URL) as answer,
             ):
                 exit_ip: str = await answer.text()
@@ -480,7 +509,7 @@ class GeoLocator:
         failures: list[str] = []
         refusals: list[str] = []
         failure_kind: ExitFailure = ExitFailure.DEAD
-        async with self._generate_session(proxy) as client:
+        async with self._open_session(proxy) as client:
             for source, url in GEO_SOURCE_URL_BY_NAME.items():
                 try:
                     payload: dict = await self._fetch_payload(
@@ -577,8 +606,8 @@ class GeoLocator:
         """
         Find why a proxy failed when it answers the first bytes of the other scheme.
         """
-        probe: SchemeProbe = SCHEME_PROBE_BY_SCHEME[proxy.scheme]
-        if failure not in probe.failures:
+        probe: SchemeProbe | None = SCHEME_PROBE_BY_SCHEME.get(proxy.scheme)
+        if not probe or failure not in probe.failures:
             return None
 
         try:
@@ -611,14 +640,22 @@ class GeoLocator:
             geo: GeoInfo = await self.get_geo(proxy)
 
         except GeoLookupError as error:
-            other_scheme: str | None = await self._find_other_scheme(
+            cause: str | None = TunnelPool.current().find_reason(
                 proxy=proxy,
-                failure=error.failure,
+                since=started_at,
             )
+            # A server drops a connection with a wrong id without a word.
+            if proxy.link and not cause and error.failure is ExitFailure.DEAD:
+                cause = TUNNEL_SILENT_TEXT
+            if not cause:
+                cause = await self._find_other_scheme(
+                    proxy=proxy,
+                    failure=error.failure,
+                )
 
             return ProxyCheck(
                 is_ok=False,
-                error=other_scheme or str(error),
+                error=cause or str(error),
                 failure=error.failure,
             )
 

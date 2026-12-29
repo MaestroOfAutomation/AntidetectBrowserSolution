@@ -77,6 +77,7 @@ class FakeManager(ProfileManager):
         profile_id: str,
         headless: HeadlessMode,
         known_geo: GeoInfo | None,
+        allow_own_ip: bool,
         allow_older_browser: bool,
     ) -> SimpleNamespace:
         has_proxy = bool(self.store.get_profile(profile_id).proxy_id)

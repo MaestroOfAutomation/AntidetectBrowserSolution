@@ -2680,32 +2680,29 @@ def test_last_windows_forgotten_closed_tabs_kept(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    ('platform', 'headless', 'file_name', 'is_needed'),
+    ('platform', 'file_name', 'is_needed'),
     [
-        ('linux', False, None, True),
-        ('win32', False, None, True),
-        ('linux', False, 'Preferences', False),
-        ('win32', False, 'Secure Preferences', False),
-        ('linux', True, None, True),
-        ('darwin', False, None, False),
+        ('linux', None, True),
+        ('win32', None, True),
+        ('linux', 'Preferences', False),
+        ('win32', 'Secure Preferences', False),
+        ('darwin', None, False),
     ],
 )
 def test_startup_setting_once_for_profile(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     platform: str,
-    headless: bool,
     file_name: str | None,
     is_needed: bool,
 ):
     """На Windows и Linux закрытое последнее окно стирает сеансовые куки, пока в Chrome не выбрано «Восстанавливать вкладки»."""
-    plan = make_plan(tmp_path, Profile(name='Shop'), headless=headless)
     (tmp_path / 'Default').mkdir()
     (tmp_path / 'Default' / 'Preferences').write_text('{"intl": {}}', encoding='utf-8')
     if file_name:
         (tmp_path / 'Default' / file_name).write_text('{"session": {"restore_on_startup": 1}}', encoding='utf-8')
     monkeypatch.setattr(sys, 'platform', platform)
-    assert ChromeSetup.is_startup_setting_needed(plan) is is_needed
+    assert ChromeSetup.is_startup_setting_needed(tmp_path) is is_needed
 
 
 def test_driver_leaves_signals_to_app(tmp_path: Path):
@@ -2817,6 +2814,21 @@ def test_lock_taken_by_other_start_stays(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(ChromeProcess, '_read_command', staticmethod(read_command))
     process.take_over_lock('Shop')
     assert os.readlink(lock_path).endswith(f'-{os.getpid()}')
+
+
+@pytest.mark.parametrize(('exit_mark', 'has_crashed'), [
+    ('{"user_experience_metrics.stability.exited_cleanly":false,"variations_crash_streak":0}', True),
+    ('{"user_experience_metrics.stability.exited_cleanly":true,"variations_crash_streak":0}', False),
+    ('{"variations_crash_streak":0}', False),
+    ('[]', False),
+    ('{"user_exp', False),
+    (None, False),
+])
+def test_crash_mark_of_browser(tmp_path: Path, exit_mark: str | None, has_crashed: bool):
+    """Chrome ставит false при запуске и true при выходе. Без понятной отметки браузер считается закрытым."""
+    if exit_mark is not None:
+        (tmp_path / 'Variations').write_text(exit_mark, encoding='utf-8')
+    assert ChromeProcess(tmp_path).has_crashed() is has_crashed
 
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='Так файлы держит только Windows')

@@ -71,6 +71,7 @@ from antidetect.launcher import BrowserSession, Launcher, ProxyRoute
 from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
 from antidetect.metal_cache import MetalCache
+from antidetect.own_ip import OwnIpGuard
 from antidetect.page_world import PageWorldGuard
 from antidetect.proxy import ProxyParser
 from antidetect.relay import SocksRelay
@@ -97,6 +98,7 @@ from antidetect.structures import (
     generate_sticky_key,
     utc_now,
 )
+from antidetect.tunnel import TunnelPool
 
 
 class IdentityArgumentError(ValueError):
@@ -149,6 +151,7 @@ class LibraryLaunch:
         sticky_session: bool | str | None = None,
         new_ip: bool = False,
         extension_names: list[str] | None = None,
+        allow_own_ip: bool = False,
         abs_version: str | None = None,
         allow_older_browser: bool = False,
         **foreign_arguments: Never,
@@ -210,6 +213,7 @@ class LibraryLaunch:
             self.sticky_session = bool(sticky_session)
         self.new_ip: bool = new_ip
         self.extension_names: list[str] | None = extension_names
+        self.allow_own_ip: bool = allow_own_ip
         self.allow_older_browser: bool = allow_older_browser
         self.sticky: StickySessions | None = None
         if HumanizeOptions.is_enabled(humanize):
@@ -553,6 +557,10 @@ class LibraryLaunch:
                 proxy_id=profile.proxy_id,
                 changes={'sticky_template': self.sticky_template},
             )
+        OwnIpGuard(self.store).check(
+            profile=profile,
+            allow_own_ip=self.allow_own_ip,
+        )
         self.sticky = StickySessions(store=self.store, locator=GeoLocator())
         if self.new_ip:
             profile = self._take_new_exit(profile)
@@ -585,6 +593,11 @@ class LibraryLaunch:
         Create a profile that lives in user_data_dir or a temporary folder.
         """
         store: Store = Store(self.data_path or Store.determine_data_path())
+        if not self.proxy:
+            store.load_settings()
+            OwnIpGuard(store).raise_if_forbidden(
+                Profile(name='throwaway', throwaway=True),
+            )
         user_data_dir: Path | None = self.user_data_dir
         if not user_data_dir:
             Leftovers(store).start_script_cleanup()
@@ -898,7 +911,7 @@ class AsyncAntidetect(LibraryLaunch):
         return HttpIdentity.from_browser(
             values=await read_identity_values_async(page),
             cookies=await context.cookies(),
-            proxy=self.plan.proxy,
+            proxy=self.plan.reached_proxy,
         )
 
     async def __aexit__(self, *exc_info: object):
@@ -938,6 +951,7 @@ class LoopThread:
         """
         Stop the loop and wait for the thread.
         """
+        self.run(TunnelPool.close_all())
         self.loop.call_soon_threadsafe(self.loop.stop)
         self.thread.join()
         self.loop.close()
@@ -1016,6 +1030,7 @@ class Antidetect(LibraryLaunch):
             proxied_quic=route.proxied_quic,
             real_focus=self.real_focus,
             is_virtual=self.headless == 'virtual',
+            local_proxy=route.local_proxy,
         )
         if self.headless == 'virtual':
             self.display = VirtualDisplay(setup.determine_virtual_screen(plan))
@@ -1325,8 +1340,10 @@ class Antidetect(LibraryLaunch):
                 headless=self.plan.headless,
                 browser_version=self.plan.abs_build or chrome_version,
             )
-            is_saved_profile: bool = not self.temp_path
-            if is_saved_profile and setup.is_startup_setting_needed(self.plan):
+            is_setting_needed: bool = setup.is_startup_setting_needed(
+                self.plan.user_data_dir,
+            )
+            if is_setting_needed and not self.temp_path:
                 self._keep_session_cookies()
             self._open_pages(self.determine_urls())
 
@@ -1346,7 +1363,7 @@ class Antidetect(LibraryLaunch):
         return HttpIdentity.from_browser(
             values=read_identity_values(page),
             cookies=self.context.cookies(),
-            proxy=self.plan.proxy,
+            proxy=self.plan.reached_proxy,
         )
 
     def __exit__(self, *exc_info: object):

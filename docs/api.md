@@ -205,6 +205,7 @@ ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true
 | `start=true` | Open the profile when it is closed. An open one stays as it is. |
 | `headless=true` | Without a window. Good for profiles on `abs`, on Linux for Google Chrome and Chromium too. On macOS and Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that those two have no window. `headless=virtual` opens a window that nobody sees, on Linux with Xvfb. A machine without a display, such as the Docker image, does that by itself: leave `headless` out there. |
 | `stop=true` | Close the browser when the script leaves, also after a crash. With `start=true` a browser that was open before stays open. |
+| `allow_own_ip=true` | Open the profile also when it has lost its proxy: sites see the IP of the computer then. |
 
 Playwright for Node:
 
@@ -731,7 +732,7 @@ for line in answer['left_out']:
   parts with `source_ids`. `"cookies": false` takes the profiles alone.
 - A profile that is here already is in `left_out`, also when you have renamed it. The same request can be sent again.
 - A profile whose proxy cannot come or cannot be read is in `left_out` too: it would show your own IP.
-  `"without_proxy": true` adds it.
+  `"without_proxy": true` adds it, and its first start needs `?allow_own_ip=true`.
 - `problem` says why the other browser gave no more in the middle. The profiles that came before stay.
 - `port` is for an app that does not use the usual port of its API: AdsPower 50325, Octo Browser 58888, MoreLogin 40000,
   Undetectable 25325.
@@ -763,6 +764,8 @@ for line in answer['left_out']:
 - A line whose name is taken is left out too, so the same file can be sent again after a stop.
   `?rename_taken=true` adds it as `shop-1 2`.
 - `unknown_columns` are those that a profile has no place for, such as `username` and `password`.
+- `without_proxy_count` is how many of the profiles have no proxy: sites see your own IP in them. Look at it in the dry
+  run, a proxy can hide in one of the `unknown_columns`.
 - At most 2,000 profiles and 50 MB at a time.
 
 ### Warm up a profile
@@ -1050,7 +1053,7 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/profiles/{reference}` | Show a profile. |
 | `PATCH /api/profiles/{reference}` | Change its given fields, `name` too. |
 | `DELETE /api/profiles/{reference}` | Close its browser, move it into the trash. `?forever=true` deletes it at once with its data. |
-| `POST /api/profiles/{reference}/start` | Open its browser. `?headless=true`, `false` or `virtual`. An open one is returned as it is. |
+| `POST /api/profiles/{reference}/start` | Open its browser. `?headless=true`, `false` or `virtual`. `?allow_own_ip=true` opens one that has lost its proxy. An open one is returned as it is. |
 | `POST /api/profiles/{reference}/stop` | Close its browser, cancel its start or end its warm-up. A closed profile is no error. |
 | `GET /api/profiles/{reference}/wait` | Wait for a state. `?status=stopped&timeout_s=60`. |
 | `GET /api/profiles/{reference}/identity` | Show what sites see. |
@@ -1122,7 +1125,7 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
 | Field | Values | Without it |
 |---|---|---|
 | `name` | Any text that no other profile has. `POST` and `PATCH` only | `POST` needs it, unless the profile is throwaway |
-| `proxy` | `socks5://user:pass@host:port`, `http://host:port`, `host:port:user:pass`, `user:pass@host:port`, `user:pass:host:port`, a range of ports `host:10000-10099:user:pass`, or the `proxy_id` of a saved one | The IP of the computer |
+| `proxy` | `socks5://user:pass@host:port`, `http://host:port`, `host:port:user:pass`, `user:pass@host:port`, `user:pass:host:port`, a range of ports `host:10000-10099:user:pass`, a [link of a VPN server](app.md#links-of-your-own-vpn-server) such as `vless://...`, or the `proxy_id` of a saved one | The IP of the computer |
 | `sticky_session` | `true` keeps one exit IP of a rotating proxy, see [below](#sticky-session-experimental) | `false` |
 | `browser` | `abs`, `chrome`, `chromium` | `abs` when `os`, `device`, `seed` or `fingerprint_config` is given, else [`default_browser`](#choose-the-device) |
 | `os` | `windows`, `macos`, `linux`. `abs` only | The OS of the computer |
@@ -1462,6 +1465,8 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `older_browser` | 409 | A newer browser has written the data of the profile, and this one can delete its cookies and logins. Update the browser, or start with `?allow_older_browser=true`. |
 | `profile_damaged` | 409 | The file of the deleted profile does not load, so it cannot come back. |
 | `open_elsewhere` | 409 | Another program has this profile open, such as the library or a second app. Close it there. |
+| `lost_proxy` | 409 | The profile had a proxy before, here or in the program it came from, and has none now: sites would see the IP of the computer. Give it a proxy, or start with `?allow_own_ip=true`. |
+| `own_ip_forbidden` | 409 | The profile has no proxy, and **Settings → Never open a profile with my own IP** is on. `allow_own_ip` does not help: give it a proxy, or a person turns on **Can use my own IP** in the profile. |
 | `start_cancelled` | 409 | Somebody stopped or deleted the profile while it started. |
 | `task_not_ready` | 409 | The task lacks an AI, a model, a browser, a value or a line of a list. `detail` names it. |
 | `run_not_asking` | 409 | The run asks nothing now, or something else than before: show it again. |
@@ -1476,6 +1481,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `proxy_ports_taken` | 500 | Every port of the proxy has another profile. |
 | `exit_not_changed` | 500 | The provider gave no other working IP. The profile keeps its old one. |
 | `browser_missing` | 500 | The browser of the profile is not on the computer: run `antidetect abs install` on a Mac with Apple silicon, Windows 11 or Linux x64, install Google Chrome, or give the profile another `browser`. |
+| `tunnel_missing` | 500 | The proxy is a link of a VPN server, and Mihomo, the program for such links, is not on the computer: run `antidetect tunnel install` once. |
 | `launch_failed` | 500 | The browser did not start. `detail` has its reason. |
 | `disk_error` | 500 | The app could not write or delete its files. |
 

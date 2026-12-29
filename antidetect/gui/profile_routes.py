@@ -275,6 +275,15 @@ class ProfileRoutes:
             HeadlessMode,
             Query(description='true: no window. virtual: a window on Xvfb, Linux only.'),
         ] = False,
+        allow_own_ip: Annotated[
+            bool,
+            Query(
+                description=(
+                    'Start also when the profile has lost its proxy: sites see the IP of the '
+                    'computer then.'
+                ),
+            ),
+        ] = False,
         allow_older_browser: Annotated[
             bool,
             Query(
@@ -293,6 +302,7 @@ class ProfileRoutes:
             profile_id=profile.profile_id,
             headless=headless,
             restore_tabs=True,
+            allow_own_ip=allow_own_ip,
             allow_older_browser=allow_older_browser,
         )
 

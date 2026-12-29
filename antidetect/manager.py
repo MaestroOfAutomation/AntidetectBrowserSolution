@@ -29,6 +29,7 @@ from antidetect.browser import (
 )
 from antidetect.browsing_history import BrowsingHistory, VisitsLockedError
 from antidetect.constants import (
+    BROWSER_CRASHED_TEXT,
     BROWSER_DIR,
     DRIVER_ERROR_PATTERN,
     EXIT_TEXT_BY_FAILURE,
@@ -54,6 +55,7 @@ from antidetect.launcher import BrowserSession, ExitMovedError, Launcher
 from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
 from antidetect.metal_cache import MetalCache
+from antidetect.own_ip import OwnIpGuard
 from antidetect.profile_check import ProfileChecker
 from antidetect.profile_writer import ProfileWriter
 from antidetect.shared_bookmarks import SharedFolder
@@ -94,6 +96,7 @@ from antidetect.structures import (
     utc_now,
 )
 from antidetect.trash import Trash
+from antidetect.tunnel import TunnelPool
 
 Moved = TypeVar('Moved')
 
@@ -175,6 +178,7 @@ class ProfileManager:
             locator=self.locator,
         )
         self.exit_renewal: ExitRenewal = ExitRenewal(self.sticky)
+        self.own_ip: OwnIpGuard = OwnIpGuard(self.store)
         self.checker: ProfileChecker = ProfileChecker(
             store=self.store,
             sticky=self.sticky,
@@ -457,6 +461,9 @@ class ProfileManager:
         # Workaround: an edit of the address during the check, the result is of the old proxy.
         if self.store.parse_proxy(current_entry) != proxy:
             return current_entry
+
+        if check.failure is ExitFailure.NO_TUNNEL:
+            return current_entry.model_copy(update={'check': check})
 
         return self.store.save_proxy_check(proxy_id=proxy_id, check=check)
 
@@ -816,6 +823,40 @@ class ProfileManager:
             and EXTENSIONS_STAY_FEATURE in features.list_names()
         )
 
+    async def _open_tabs(
+        self,
+        session: BrowserSession,
+        launcher: Launcher,
+        restore_tabs: bool,
+        opens_pages: bool,
+    ):
+        """
+        Save the start of a browser and open its tabs or its start pages.
+        """
+        profile: Profile = session.profile
+        for warning in session.warnings:
+            logger.warning(
+                'Sites can notice the browser',
+                profile=profile.name,
+                warning=warning,
+            )
+        if not await asyncio.to_thread(self._has_lasting_extensions, profile):
+            InstallPageGuard(
+                context=session.context,
+                user_data_dir=session.plan.user_data_dir,
+                extension_paths=session.plan.extension_paths,
+            ).attach()
+        tabs: list[str] = []
+        if restore_tabs and self.store.settings.restore_tabs:
+            tabs = profile.tabs
+        urls: list[str] = tabs or profile.start_urls
+        if not opens_pages:
+            session.left_tabs = profile.tabs
+            urls = []
+        self._save_session_facts(session)
+        await launcher.keep_session_cookies(session)
+        await launcher.open_pages(session=session, urls=urls)
+
     async def _launch(
         self,
         profile: Profile,
@@ -824,15 +865,16 @@ class ProfileManager:
         restore_tabs: bool,
         opens_pages: bool,
         known_geo: GeoInfo | None,
+        allow_own_ip: bool,
         muted: bool,
         allow_older_browser: bool,
     ) -> BrowserSession:
         """
         Start the browser of a profile and open its tabs or its start pages.
         """
-        profile = await self.sticky.claim_steady_session(
-            self.store.reload_profile(profile.profile_id),
-        )
+        profile = self.store.reload_profile(profile.profile_id)
+        self.own_ip.check(profile=profile, allow_own_ip=allow_own_ip)
+        profile = await self.sticky.claim_steady_session(profile)
         proxy, last_geo = self.determine_proxy(profile)
         launcher: Launcher = Launcher(self.store.settings)
         headless = VirtualDisplay.determine_mode(headless)
@@ -847,22 +889,37 @@ class ProfileManager:
         extension_paths: list[str] = []
         if profile.extensions:
             extension_paths = self.store.list_extension_paths(profile)
+        launch: Callable[..., Awaitable[BrowserSession]] = partial(
+            launcher.launch,
+            profile=profile,
+            user_data_dir=browser_path,
+            proxy=proxy,
+            last_geo=last_geo,
+            headless=headless,
+            cdp=cdp,
+            extension_paths=extension_paths,
+            waits_for_person=headless is False,
+            known_geo=known_geo,
+            keeps_ip=self.sticky.keeps_ip(profile),
+            muted=muted,
+            allow_older_browser=allow_older_browser,
+        )
+        is_setting_needed: bool = (
+            self.hides_files
+            and not profile.throwaway
+            and ChromeSetup.is_startup_setting_needed(browser_path)
+        )
         try:
-            session: BrowserSession = await launcher.launch(
-                profile=profile,
-                user_data_dir=browser_path,
-                proxy=proxy,
-                last_geo=last_geo,
-                headless=headless,
-                cdp=cdp,
-                extension_paths=extension_paths,
-                waits_for_person=headless is False,
-                known_geo=known_geo,
-                keeps_ip=self.sticky.keeps_ip(profile),
-                muted=muted,
-                hides_files=self.hides_files,
-                allow_older_browser=allow_older_browser,
-            )
+            if is_setting_needed:
+                # Workaround: the setting for cookies without a date is on a page of chrome://,
+                # and a server for others closes them. A profile gets it before its first client.
+                first_session: BrowserSession = await launch()
+                try:
+                    await launcher.keep_session_cookies(first_session)
+
+                finally:
+                    await Launcher.close(first_session)
+            session: BrowserSession = await launch(hides_files=self.hides_files)
 
         except GeoLookupError as error:
             login: StickyLogin = self.sticky.determine_login(profile)
@@ -891,57 +948,41 @@ class ProfileManager:
 
             raise
 
-        is_old_back: bool = await asyncio.to_thread(
-            self.extension_updater.settle,
-            paths=extension_paths,
-            opened_paths=session.plan.extension_paths,
-        )
-        if is_old_back:
-            # Google Chrome keeps an extension of DevTools off beside those of its switch.
-            await Launcher.close(session)
-            return await self._launch(
-                profile=profile,
-                headless=headless,
-                cdp=cdp,
-                restore_tabs=restore_tabs,
-                opens_pages=opens_pages,
-                known_geo=known_geo,
-                muted=muted,
-                allow_older_browser=allow_older_browser,
-            )
-
-        for warning in session.warnings:
-            logger.warning(
-                'Sites can notice the browser',
-                profile=profile.name,
-                warning=warning,
-            )
-        if not await asyncio.to_thread(self._has_lasting_extensions, profile):
-            InstallPageGuard(
-                context=session.context,
-                user_data_dir=browser_path,
-                extension_paths=session.plan.extension_paths,
-            ).attach()
-        tabs: list[str] = []
-        if restore_tabs and self.store.settings.restore_tabs:
-            tabs = profile.tabs
-        urls: list[str] = tabs or profile.start_urls
-        if not opens_pages:
-            session.left_tabs = profile.tabs
-            urls = []
+        # Trap: 'Stop' cancels this task at any await, and a browser that is open by then belongs
+        # to nobody: the next start says 'Shop runs in another program'.
         try:
-            self._save_session_facts(session)
-            await launcher.keep_session_cookies(session)
-            await launcher.open_pages(
-                session=session,
-                urls=urls,
+            is_old_back: bool = await asyncio.to_thread(
+                self.extension_updater.settle,
+                paths=extension_paths,
+                opened_paths=session.plan.extension_paths,
             )
+            if not is_old_back:
+                await self._open_tabs(
+                    session=session,
+                    launcher=launcher,
+                    restore_tabs=restore_tabs,
+                    opens_pages=opens_pages,
+                )
+                return session
 
         except BaseException:
             await self._close_unused(session)
             raise
 
-        return session
+        # Google Chrome keeps an extension of DevTools off beside those of its switch.
+        await Launcher.close(session)
+
+        return await self._launch(
+            profile=profile,
+            headless=headless,
+            cdp=cdp,
+            restore_tabs=restore_tabs,
+            opens_pages=opens_pages,
+            known_geo=known_geo,
+            allow_own_ip=allow_own_ip,
+            muted=muted,
+            allow_older_browser=allow_older_browser,
+        )
 
     @staticmethod
     def _find_tabs(session: BrowserSession) -> list[str] | None:
@@ -1067,7 +1108,38 @@ class ProfileManager:
         ) as error:
             logger.warning('Throwaway profile not deleted', error=str(error))
 
-    async def _track_worker(self, session: BrowserSession, restore_tabs: bool):
+    async def _finish_throwaway(
+        self,
+        session: BrowserSession,
+        is_stopped: bool,
+    ):
+        """
+        Delete a throwaway profile, a crash leaves the one of a person.
+        """
+        profile: Profile = session.profile
+        state: RuntimeState = self.determine_state(profile.profile_id)
+        if (
+            is_stopped
+            or not state.is_opened_by_person
+            or not session.process.has_crashed()
+        ):
+            await self._delete_throwaway(profile)
+            return
+
+        state.is_opened_by_person = False
+        logger.warning('Browser has crashed', profile=profile.name)
+        self._emit(
+            profile_id=profile.profile_id,
+            status=ProfileStatus.STOPPED,
+            message=BROWSER_CRASHED_TEXT,
+        )
+
+    async def _track_worker(
+        self,
+        session: BrowserSession,
+        restore_tabs: bool,
+        stop_count: int,
+    ):
         """
         Save open tabs while the browser runs, then clean up after it closes.
         """
@@ -1119,7 +1191,10 @@ class ProfileManager:
                 started_at=session.started_at,
             )
             if session.profile.throwaway and not state.is_restarting:
-                await self._delete_throwaway(session.profile)
+                await self._finish_throwaway(
+                    session=session,
+                    is_stopped=state.stop_count != stop_count,
+                )
 
     def _raise_if_stopped(self, profile: Profile, stop_count: int):
         """
@@ -1129,15 +1204,6 @@ class ProfileManager:
             raise ProfileStartCancelledError(
                 f'Profile {profile.name} was stopped before it started',
             )
-
-    def find_known_geo(self, profile: Profile) -> GeoInfo | None:
-        """
-        Find the exit that sites know a profile by, None when they have not seen it yet.
-        """
-        if not profile.sticky_exit or not self.store.has_browser_data(profile):
-            return None
-
-        return profile.sticky_exit.geo
 
     async def end_warm_up(self, profile_id: str):
         """
@@ -1157,6 +1223,7 @@ class ProfileManager:
         restore_tabs: bool = True,
         opens_pages: bool = True,
         known_geo: GeoInfo | None = None,
+        allow_own_ip: bool = False,
         is_warm_up: bool = False,
         allow_older_browser: bool = False,
     ) -> BrowserSession:
@@ -1200,6 +1267,7 @@ class ProfileManager:
                     restore_tabs=restore_tabs,
                     opens_pages=opens_pages,
                     known_geo=known_geo,
+                    allow_own_ip=allow_own_ip,
                     muted=is_warm_up,
                     allow_older_browser=allow_older_browser,
                 ),
@@ -1249,7 +1317,11 @@ class ProfileManager:
 
             state.session = session
             state.tracker = asyncio.create_task(
-                self._track_worker(session=session, restore_tabs=restore_tabs),
+                self._track_worker(
+                    session=session,
+                    restore_tabs=restore_tabs,
+                    stop_count=stop_count,
+                ),
             )
             self.sticky.start_watch(
                 session=session,
@@ -1268,6 +1340,7 @@ class ProfileManager:
         profile_id: str,
         headless: HeadlessMode,
         restore_tabs: bool,
+        allow_own_ip: bool = False,
         allow_older_browser: bool = False,
     ) -> OpenedSession:
         """
@@ -1279,6 +1352,7 @@ class ProfileManager:
                 headless=headless,
                 cdp=True,
                 restore_tabs=restore_tabs,
+                allow_own_ip=allow_own_ip,
                 allow_older_browser=allow_older_browser,
             )
 
@@ -1722,3 +1796,4 @@ class ProfileManager:
         )
         if jobs:
             await asyncio.wait(jobs)
+        await TunnelPool.close_all()

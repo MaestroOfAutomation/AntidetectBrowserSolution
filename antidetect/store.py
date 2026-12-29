@@ -42,6 +42,7 @@ from antidetect.constants import (
     FINGERPRINT_FIELDS,
     FOLDER_LOCK_FILE,
     HOME_DATA_DIR,
+    LINK_PROXY_URL,
     MANIFEST_FILE,
     NEW_EXTENSION_PREFIX,
     OLD_BROWSER_DIR_PREFIX,
@@ -62,6 +63,7 @@ from antidetect.constants import (
     VISITS_FILE,
 )
 from antidetect.device import DeviceCatalog
+from antidetect.links import LinkParser
 from antidetect.metal_cache import MetalCache
 from antidetect.profile_color import ProfileColors
 from antidetect.proxy import ProxyFormatError, ProxyParser
@@ -77,6 +79,7 @@ from antidetect.structures import (
     ProxyEntry,
     Settings,
     StoredModel,
+    SubscriptionChange,
     generate_short_id,
     replace_half_emoji,
     utc_now,
@@ -313,22 +316,41 @@ class Store:
         # PowerShell 5.1 and an old Notepad start a file in UTF-8 with '\ufeff'.
         return replace_half_emoji(json.loads(path.read_text(encoding='utf-8-sig')))
 
-    def read_extension_records(self) -> dict[str, ExtensionRecord]:
+    def set_aside(self, path: Path):
         """
-        Read where the extensions load and their updates, by the names of their folders.
+        Rename a file that does not parse: proxies.json -> proxies.json.broken-1a2b3c4d.
         """
+        broken_path: Path = path.with_name(f'{path.name}.broken-{generate_short_id()}')
+        path.rename(broken_path)
+        self.broken_paths.add(broken_path)
+        logger.error('Broken file set aside', path=str(broken_path))
+
+    def load_extension_records(self) -> dict[str, ExtensionRecord]:
+        """
+        Load where the extensions load and their updates, set a broken file aside.
+        """
+        path: Path = self.data_path / EXTENSIONS_FILE
         try:
             return {
                 name: ExtensionRecord.model_validate(record)
-                for name, record in self._read_json(
-                    self.data_path / EXTENSIONS_FILE,
-                ).items()
+                for name, record in self._read_json(path).items()
             }
 
         except FileNotFoundError:
             return {}
 
-        except (OSError, AttributeError, ValueError) as error:
+        except (AttributeError, ValueError):
+            self.set_aside(path)
+            return {}
+
+    def read_extension_records(self) -> dict[str, ExtensionRecord]:
+        """
+        Read where the extensions load, an empty list while the disk does not give it.
+        """
+        try:
+            return self.load_extension_records()
+
+        except OSError as error:
             logger.warning('List of the extensions not read', error=str(error))
             return {}
 
@@ -561,15 +583,6 @@ class Store:
             size_bytes=status.st_size,
         )
 
-    def set_aside(self, path: Path):
-        """
-        Rename a file that does not parse: proxies.json -> proxies.json.broken-1a2b3c4d.
-        """
-        broken_path: Path = path.with_name(f'{path.name}.broken-{generate_short_id()}')
-        path.rename(broken_path)
-        self.broken_paths.add(broken_path)
-        logger.error('Broken file set aside', path=str(broken_path))
-
     @staticmethod
     def _parse_record(
         model: type[StoredModel],
@@ -600,7 +613,7 @@ class Store:
 
     def _parse_entry(self, raw_entry: dict, extra: dict) -> ProxyEntry:
         """
-        Parse a saved proxy with the last port of its range.
+        Parse a saved proxy with the last port of its range or with the link of its server.
         """
         # In 2.10 the user may have given the proxy another address, the range was of the old one.
         if extra.get('url') != raw_entry['url']:
@@ -611,12 +624,15 @@ class Store:
             extra=extra,
         )
         last_port: int | None = raw_entry.pop('last_port', None)
+        link: str | None = raw_entry.pop('link', None)
         entry: ProxyEntry = self._parse_record(
             model=ProxyEntry,
             raw_record=raw_entry,
         )
         if last_port:
             entry.url = f'{entry.url}-{last_port}'
+        elif link:
+            entry.url = link
 
         return entry
 
@@ -624,7 +640,7 @@ class Store:
     def _generate_raw_entry(entry: ProxyEntry) -> dict:
         """
         Generate the saved form of a proxy: 'http://1.2.3.4:10000-10099' -> its first port in the
-        address and 'last_port': 10099.
+        address and 'last_port': 10099, 'vless://…' -> an address that leads nowhere and 'link'.
         """
         raw_entry: dict = entry.model_dump(mode='json')
         # Workaround: version 2.10.0 opens no page of its GUI with a range of ports in an address.
@@ -635,6 +651,9 @@ class Store:
         if port_range:
             raw_entry['url'] = port_range[1]
             raw_entry['last_port'] = int(port_range[2])
+        elif LinkParser.find_scheme(entry.url):
+            raw_entry['url'] = LINK_PROXY_URL
+            raw_entry['link'] = entry.url
 
         return raw_entry
 
@@ -780,7 +799,7 @@ class Store:
                 open_ids=self.profile_by_id.keys(),
             )
 
-    def _load_settings(self):
+    def load_settings(self):
         """
         Load settings.json, keeping the defaults when the file is missing or broken.
         """
@@ -942,7 +961,7 @@ class Store:
 
         except OSError as error:
             logger.warning('Profiles not copied before the update', error=str(error))
-        self._load_settings()
+        self.load_settings()
         self._load_proxies()
         self.take_outside_changes(
             stamp_by_path=self.read_stamps(),
@@ -1309,7 +1328,7 @@ class Store:
         Hold the settings for this process and read what another one has written.
         """
         with self._lock(SETTINGS_LOCK_FILE):
-            self._load_settings()
+            self.load_settings()
             yield self.settings
 
     def update_settings(self, changes: dict) -> Settings:
@@ -1385,6 +1404,8 @@ class Store:
             changes['device_table'] = device_table
         if profile.claims_screen is None:
             changes['claims_screen'] = headless
+        if has_proxy != profile.needs_proxy:
+            changes['needs_proxy'] = has_proxy
         if not has_proxy:
             changes['sticky_exit'] = None
 
@@ -1479,6 +1500,7 @@ class Store:
                 profile_id=profile_id,
                 changes=changes | {
                     'data_dir': None,
+                    'needs_proxy': False,
                     'tabs': [],
                     'claims_screen': None,
                     'old_fingerprint': None,
@@ -1721,17 +1743,19 @@ class Store:
                 self.parse_proxy(entry): entry
                 for entry in self.proxy_by_id.values()
             }
-            for proxy, rotate_url in pasted:
+            for proxy, rotate_url, label in pasted:
                 entry: ProxyEntry | None = entry_by_proxy.get(proxy)
                 if not entry:
                     entry = ProxyEntry(
                         url=proxy.url,
+                        label=label,
                         tags=tags,
                         throwaway=is_throwaway,
                     )
                     self.proxy_by_id[entry.proxy_id] = entry
                     entry_by_proxy[proxy] = entry
                 entry.throwaway = entry.throwaway and is_throwaway
+                entry.label = entry.label or label
                 if rotate_url:
                     entry.rotate_url = rotate_url
                 entries.append(entry)
@@ -1857,3 +1881,71 @@ class Store:
                 )
 
         return profiles_by_proxy
+
+    def take_subscription(
+        self,
+        url: str,
+        servers: list[PastedProxy],
+        tags: list[str],
+        kept_ids: Set[str] = frozenset(),
+    ) -> SubscriptionChange:
+        """
+        Save the servers of a subscription, one with a known name takes the place of the old one.
+        """
+        added_ids: list[str] = []
+        changed_ids: list[str] = []
+        with self._change_proxies():
+            entry_by_proxy: dict[Proxy, ProxyEntry] = {
+                self.parse_proxy(entry): entry
+                for entry in self.proxy_by_id.values()
+            }
+            new_proxies: set[Proxy] = {server.proxy for server in servers}
+            gone_entries: list[ProxyEntry] = [
+                entry
+                for proxy, entry in entry_by_proxy.items()
+                if entry.subscription_url == url and proxy not in new_proxies
+            ]
+            for server in servers:
+                if server.proxy in entry_by_proxy:
+                    continue
+
+                namesake: ProxyEntry | None = next(
+                    (
+                        entry
+                        for entry in gone_entries
+                        if entry.label and entry.label == server.label
+                    ),
+                    None,
+                )
+                if namesake:
+                    gone_entries.remove(namesake)
+                    changed_ids.append(namesake.proxy_id)
+                    entry: ProxyEntry = namesake.model_copy(
+                        update={'url': server.proxy.url, 'check': None},
+                    )
+                else:
+                    entry = ProxyEntry(
+                        url=server.proxy.url,
+                        label=server.label,
+                        tags=tags,
+                        subscription_url=url,
+                    )
+                    added_ids.append(entry.proxy_id)
+                self.proxy_by_id[entry.proxy_id] = entry
+                entry_by_proxy[server.proxy] = entry
+            used_ids: set[str] = kept_ids | set(self.group_profiles_by_proxy())
+            left_ids: list[str] = [
+                entry.proxy_id
+                for entry in gone_entries
+                if entry.proxy_id in used_ids
+            ]
+            for entry in gone_entries:
+                if entry.proxy_id not in used_ids:
+                    del self.proxy_by_id[entry.proxy_id]
+
+        return SubscriptionChange(
+            added_ids=added_ids,
+            changed_ids=changed_ids,
+            removed_count=len(gone_entries) - len(left_ids),
+            left_ids=left_ids,
+        )

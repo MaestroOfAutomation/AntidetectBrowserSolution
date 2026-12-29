@@ -29,6 +29,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
+from antidetect.gui.tunnel_setup import TunnelSetup
 from antidetect.install import Installation
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileEvent, ProfileManager, RuntimeState
@@ -104,6 +105,10 @@ class GuiState:
         self.google_parts_at: float | None = None
         self.abs_update_version: str | None = None
         self.is_abs_installing: bool = False
+        self.tunnel: TunnelSetup = TunnelSetup(
+            store=manager.store,
+            on_changed=self.mark_changed,
+        )
         self.download_by_browser: dict[BrowserKind, asyncio.Task[None]] = {}
         self.download_error_by_browser: dict[BrowserKind, str] = {}
         manager.subscribe(self.on_profile_event)
@@ -630,6 +635,10 @@ class GuiState:
         Redraw tabs when a profile starts, stops or fails.
         """
         self.mark_changed()
+        if event.status is ProfileStatus.STARTING:
+            self.problem_by_profile.pop(event.profile_id, None)
+        if event.message and event.status is ProfileStatus.STOPPED:
+            self.problem_by_profile[event.profile_id] = event.message
         if event.message and event.status is ProfileStatus.FAILED:
             logger.warning(
                 'Profile failed to start',
