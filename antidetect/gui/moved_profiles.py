@@ -408,6 +408,26 @@ class ProfileUpload:
     def __init__(self, state: GuiState):
         self.state: GuiState = state
         self.upload: ui.upload | None = None
+        self.notice: ui.notification | None = None
+
+    def hide_reading(self):
+        """
+        Take the notice away once the file is here or its upload has failed.
+        """
+        if self.notice:
+            self.notice.dismiss()
+            self.notice = None
+
+    def show_reading(self):
+        """
+        Say that a file is on its way, a big one needs some seconds.
+        """
+        self.hide_reading()
+        self.notice = ui.notification(
+            say('Reading the file…'),
+            position='bottom-left',
+            timeout=None,
+        )
 
     async def take_file(self, event: UploadEventArguments):
         """
@@ -424,6 +444,9 @@ class ProfileUpload:
             Toast.error(say_finished(Formatter.save_error(error)))
             return
 
+        finally:
+            self.hide_reading()
+
         ImportDialog(state=self.state, path=path).show()
 
     async def _take_chosen(self, event: UploadEventArguments):
@@ -432,13 +455,6 @@ class ProfileUpload:
         """
         self.upload.reset()
         await self.take_file(event)
-
-    @staticmethod
-    def show_reading():
-        """
-        Say that a file is on its way, a big one needs some seconds.
-        """
-        Toast.show(say('Reading the file…'))
 
     def add_link(self, title: str):
         """
@@ -451,6 +467,7 @@ class ProfileUpload:
         )
         self.upload.classes('hidden')
         self.upload.on('uploading', self.show_reading, args=[])
+        self.upload.on('failed', self.hide_reading, args=[])
         Buttons.link(title).on(
             'click',
             js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', str(self.upload.id)),
