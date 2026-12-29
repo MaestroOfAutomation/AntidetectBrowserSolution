@@ -4,7 +4,11 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from antidetect.constants import ABS_COMMAND_HINT, SESSION_LOGIN_REFUSED
+from antidetect.constants import (
+    ABS_COMMAND_HINT,
+    OWN_IP_THROWAWAY_TEXT,
+    SESSION_LOGIN_REFUSED,
+)
 from antidetect.gui.constants import (
     BROWSER_ENDED_ERROR,
     BROWSER_ENDED_TEXT,
@@ -19,6 +23,7 @@ from antidetect.gui.constants import (
     MODEL_ADVICE_STARTS,
     MONTH_TITLES,
     NEAR_DAY_TITLE_BY_SHIFT,
+    NO_PROXY_FORBIDDEN_TEXT,
     PROXY_DELETED_TEXT,
     PROXY_FAILED_TEXT,
     SESSION_LOGIN_REFUSED_TEXT,
@@ -481,6 +486,9 @@ class Formatter:
 
         if error.startswith('The saved proxy '):
             return say(PROXY_DELETED_TEXT)
+
+        if error == OWN_IP_THROWAWAY_TEXT:
+            return say(NO_PROXY_FORBIDDEN_TEXT)
 
         system_error: re.Match[str] | None = re.fullmatch(
             SYSTEM_ERROR_PATTERN,

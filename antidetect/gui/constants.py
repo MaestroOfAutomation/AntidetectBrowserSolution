@@ -1414,6 +1414,7 @@ SYSTEM_ERROR_PATTERN = r"\[(?:Errno|WinError) (\d+)\] (.+?)(?:: '(.+)')?"
 IDENTITY_REFUSED_PREFIX = 'ABS did not take the identity of this profile: '
 IDENTITY_REFUSED_TEXT = 'ABS refused the fingerprint keys: {reason}. Fix them in More settings.'
 NO_PROXY_TEXT = 'Sites see your own IP and location.'
+NO_PROXY_FORBIDDEN_TEXT = 'Settings never open a profile with your own IP. Choose a proxy.'
 PROXY_ROW_EVENTS: tuple[str, ...] = (
     'check',
     'check_children',

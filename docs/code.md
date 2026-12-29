@@ -242,6 +242,8 @@ docker build --platform linux/amd64 -f server.Dockerfile \
   others share its module. A Windows PC brings its own fonts.
 - The clock of a container is UTC. A browser with a proxy has the time zone of its exit IP. For browsers without one set
   the time zone of the server's IP: `-e TZ=Europe/Berlin`.
+- A [link of a VPN server](app.md#links-of-your-own-vpn-server) in `proxy` needs Mihomo:
+  `docker exec browsers antidetect tunnel install`. It goes to `/data` and stays there with a volume.
 - The licenses are in `/usr/share/doc/antidetect`: of the library, of ABS, of Chromium and everything inside it.
 - Saved profiles are in `/data`: `-v profiles:/data`. Stop with `docker stop -t 60 browsers`, Docker kills the browsers
   after 10 seconds otherwise.
