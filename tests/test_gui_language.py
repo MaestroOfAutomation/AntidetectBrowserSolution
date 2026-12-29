@@ -16,6 +16,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import LANGUAGE, Catalog, Language
+from antidetect.gui.warm_up_costs import WarmUpCosts
 from antidetect.structures import GeoInfo
 
 
@@ -204,7 +205,50 @@ def test_marks_of_language(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     assert Formatter.sentence('代理没有响应。') == Formatter.sentence('代理没有响应') == '代理没有响应。'
     assert Formatter.join(['Shop', 'Ads']) == 'Shop、Ads'
-    assert Formatter.sentences(['已启动 2 个。', '“Shop”没有响应。']) == '已启动 2 个。“Shop”没有响应。'
+
+
+@pytest.mark.parametrize(('texts', 'line'), [
+    (['已启动 2 个。', '“Shop”没有响应。'], '已启动 2 个。“Shop”没有响应。'),
+    (['続けますか？', '', '戻せません。'], '続けますか？戻せません。'),
+    (['', 'It is open.', 'Close it first.'], 'It is open. Close it first.'),
+    (['Профиль открыт.', ''], 'Профиль открыт.'),
+])
+def test_sentences_in_one_line(texts: list[str], line: str):
+    """Между предложениями один пробел, после знака китайского и японского его нет."""
+    assert Formatter.sentences(texts) == line
+
+
+@pytest.mark.parametrize(('code', 'size'), [
+    ('en', '2.2 GB'), ('ja', '2.2 GB'), ('zh-CN', '2.2 GB'), ('ko', '2.2 GB'),
+    ('de', '2,2 GB'), ('uk', '2,2 ГБ'), ('ru', '2,2 ГБ'), ('fr', '2,2 Go'), ('es', '2,2 GB'), ('pt-BR', '2,2 GB'),
+    ('tr', '2,2 GB'), ('vi', '2,2 GB'),
+])
+def test_fraction_in_language(monkeypatch: pytest.MonkeyPatch, code: str, size: str):
+    """Дробь пишется с запятой там, где так принято, а локальный API говорит с точкой."""
+    monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load(code))
+
+    assert Formatter.size(2_240_000_000) == WarmUpCosts.describe_size(2240.0) == size
+    with LANGUAGE.speak_english():
+        assert Formatter.size(2_240_000_000) == '2.2 GB'
+
+
+def test_column_without_title(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Столбец без заголовка назван на языке окна, заголовок человека остаётся как есть."""
+    russian = make_language(tmp_path, {'column {number}': 'столбец {number}'})
+    monkeypatch.setattr(LANGUAGE, 'catalog', russian.catalog)
+
+    assert [Formatter.column(title) for title in ('column 3', 'column', 'Note')] == ['столбец 3', 'column', 'Note']
+
+
+def test_fraction_in_message_of_core(tmp_path: Path):
+    """В сообщении ядра запятую получает дробь, а версия и адрес остаются с точками."""
+    language = make_language(tmp_path, {
+        'The disk needs {lacking_gb} GB.': 'Диску нужно ещё {lacking_gb} ГБ.',
+        'Sites know the IP {ip}.': 'Сайты знают IP {ip}.',
+    })
+
+    assert language.say_finished('The disk needs 1.5 GB.') == 'Диску нужно ещё 1,5 ГБ.'
+    assert language.say_finished('Sites know the IP 203.0.113.7.') == 'Сайты знают IP 203.0.113.7.'
 
 
 def test_catalog_without_some_texts(tmp_path: Path):

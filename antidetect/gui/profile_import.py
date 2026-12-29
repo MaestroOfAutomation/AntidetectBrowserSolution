@@ -30,6 +30,7 @@ from antidetect.gui.constants import (
     IMPORT_TITLES_TEXT,
     REFRESH_INTERVAL_S,
 )
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.import_run import ProfileImportRun
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.moved_profiles import ProfileUpload
@@ -236,7 +237,7 @@ class ProfileImportDialog:
                 column_names=('name', 'proxy', 'cookies', 'note'),
             )
             if plan.unknown_columns:
-                columns: str = ', '.join(plan.unknown_columns)
+                columns: str = Formatter.join(map(Formatter.column, plan.unknown_columns))
                 ui.label(
                     say('Not taken from the file: {columns}', columns=columns),
                 ).classes('hint')

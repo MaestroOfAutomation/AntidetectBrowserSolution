@@ -322,7 +322,7 @@ class SettingsPage:
             self.store.settings,
         ).find_chrome_path()
         with ui.element('div').classes('sheet-line'):
-            ui.label(' '.join(texts)).classes('hint warn')
+            ui.label(Formatter.sentences(texts)).classes('hint warn')
             if chrome_path:
                 Buttons.link(
                     say('Add from Google Chrome'),
@@ -526,7 +526,10 @@ class SettingsPage:
         self.shown_start_page = kind
         self.start_segments.press(kind)
         self.start_hint.set_text(
-            f'{say(START_PAGE_HINT_BY_KIND[kind])} {say(START_PAGE_ORDER_HINT)}',
+            Formatter.sentences([
+                say(START_PAGE_HINT_BY_KIND[kind]),
+                say(START_PAGE_ORDER_HINT),
+            ]),
         )
         self.start_urls_input.set_visibility(kind is StartPageKind.ADDRESSES)
 

@@ -219,7 +219,7 @@ class CheckDialog:
         is_certain: bool = finding.code in CERTAIN_FINDINGS
         text: str = say_finished(finding.text)
         if not finding.fix:
-            text = f'{text} {say_finished(finding.advice)}'
+            text = Formatter.sentences([text, say_finished(finding.advice)])
         with ui.element('div').classes('finding'):
             icon: ui.icon = ui.icon('sym_o_error' if is_certain else 'sym_o_warning', size='18px')
             icon.classes('bad' if is_certain else 'warn')

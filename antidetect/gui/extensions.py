@@ -218,7 +218,7 @@ class AddExtensionDialog:
         hints: list[str] = [say(SHARED_EXTENSION_HINT)]
         if self.new_extension.is_visible:
             hints.append(say(VISIBLE_EXTENSION_HINT))
-        self.shared_hint.set_text(' '.join(hints) if self.is_shared else '')
+        self.shared_hint.set_text(Formatter.sentences(hints) if self.is_shared else '')
 
     def _show_new(self, problem: str = ''):
         """

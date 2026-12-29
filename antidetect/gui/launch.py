@@ -459,7 +459,7 @@ class ProfileStarter:
         )
         if not repair:
             return risky._replace(
-                text=f'{question.text} {say(NO_REPAIR_TEXT)}',
+                text=Formatter.sentences([question.text, say(NO_REPAIR_TEXT)]),
                 button_title='',
             )
 
@@ -471,7 +471,7 @@ class ProfileStarter:
         )
 
         return risky._replace(
-            text=f'{question.text} {repair_text}',
+            text=Formatter.sentences([question.text, repair_text]),
             button_title=say(
                 REPAIR_TITLE_BY_KIND[repair.kind],
                 browser=browser,

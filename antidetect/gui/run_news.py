@@ -162,7 +162,10 @@ class RunNews:
         text: str = self.words.generate_text(run)
         waiting_count: int = len(self.service.list_waiting_rows(run))
         if waiting_count:
-            text = f'{say("{count} more wait.", count=waiting_count)} {text}'
+            text = Formatter.sentences([
+                say('{count} more wait.', count=waiting_count),
+                text,
+            ])
 
         return RunNotice(
             title=f'{run.profile_name}: {self.words.describe(run)[0]}',

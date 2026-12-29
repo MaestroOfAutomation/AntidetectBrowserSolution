@@ -220,7 +220,10 @@ class ValueTable:
             )
         if report.left_columns:
             parts.append(
-                say('Left out: {names}.', names=Formatter.names(report.left_columns)),
+                say(
+                    'Left out: {names}.',
+                    names=Formatter.names(list(map(Formatter.column, report.left_columns))),
+                ),
             )
 
         return Formatter.sentences(parts)

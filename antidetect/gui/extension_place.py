@@ -98,13 +98,13 @@ class PlaceDialog:
         self.count_label.set_text(
             say('It loads in {count} profiles.', count=len(users)),
         )
-        self.change_label.set_text(' '.join(changes))
+        self.change_label.set_text(Formatter.sentences(changes))
         hints: list[str] = []
         if self.kind == 'all':
             hints.append(say(SHARED_EXTENSION_HINT))
         if self.extension.is_visible and len(users) > 1:
             hints.append(say(VISIBLE_EXTENSION_HINT))
-        self.hint_label.set_text(' '.join(hints))
+        self.hint_label.set_text(Formatter.sentences(hints))
         changed_ids: set[str] = user_ids ^ old_ids
         self.open_label.set_visibility(
             any(map(self.state.manager.is_running, changed_ids)),

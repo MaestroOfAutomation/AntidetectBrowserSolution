@@ -545,7 +545,9 @@ class CookieImport:
             count=self.read_cookies.unreadable_count,
         )
         with self.box:
-            ui.label(f'{say_finished(problem)} {say(UNREADABLE_IMPORT_TEXT)}')
+            ui.label(
+                Formatter.sentences([say_finished(problem), say(UNREADABLE_IMPORT_TEXT)]),
+            )
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.primary(say('Close'), on_click=self.dialog.close)
 
