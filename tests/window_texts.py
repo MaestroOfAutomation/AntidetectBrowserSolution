@@ -11,8 +11,10 @@ import antidetect.ai.constants
 import antidetect.constants
 import antidetect.gui.constants
 import antidetect.gui.slots
+import antidetect.moving.constants
 import antidetect.warm_up.constants
 from antidetect.gui.constants import TEMPLATE_TEXT_PATTERN
+from antidetect.moving.constants import SOURCE_INFO_BY_KIND
 
 PACKAGE_PATH = Path(antidetect.__file__).parent
 GUI_PATH = PACKAGE_PATH / 'gui'
@@ -440,6 +442,12 @@ def list_constant_texts() -> list[ShownText]:
                 for column in value
                 if column.get('label')
             ]
+    for info in SOURCE_INFO_BY_KIND.values():
+        shown += [
+            ShownText(text=text, place='SOURCE_INFO_BY_KIND')
+            for text in (info.need, *info.steps, info.note)
+            if text
+        ]
 
     return shown
 
@@ -474,7 +482,11 @@ def list_core_texts() -> list[ShownText]:
         shown += CodeTexts(PACKAGE_PATH / file_name).list_function_texts(functions)
     for path in sorted((PACKAGE_PATH / 'ai').glob('*.py')):
         shown += CodeTexts(path).list_entries()
-    for module in (antidetect.constants, antidetect.ai.constants, antidetect.warm_up.constants):
+    core_modules = (
+        antidetect.constants, antidetect.ai.constants, antidetect.moving.constants,
+        antidetect.warm_up.constants,
+    )
+    for module in core_modules:
         for name, value in list_own_constants(module):
             if re.fullmatch(CORE_CONSTANT_PATTERN, name) and name not in ENGLISH_CORE_CONSTANTS:
                 shown += [ShownText(text=text, place=name) for text in list_values(value)]
