@@ -4,6 +4,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from antidetect.constants import EXTENSION_VISIBLE_RIGHT
 from antidetect.extension_files import (
     ExtensionFormatError,
     ExtensionManifest,
@@ -67,6 +68,28 @@ class ExtensionUpdater:
             > ExtensionManifest.parse_version(extension.version)
         )
 
+    def _list_rights_to_ask(
+        self,
+        extension: Extension,
+        package: ExtensionPackage,
+    ) -> list[str]:
+        """
+        Return what a new version may do and the old one may not, nothing once it is allowed.
+        """
+        new: Extension = package.manifest.generate_extension(
+            path=extension.path,
+            is_shared=extension.is_shared,
+        )
+        rights: list[str] = ExtensionRights().list_new(old=extension, new=new)
+        is_in_many: bool = len(self.catalog.list_users(extension)) > 1
+        if new.is_visible and not extension.is_visible and is_in_many:
+            rights.append(EXTENSION_VISIBLE_RIGHT)
+        allowed_rights: list[str] = (
+            self.catalog.find_record(extension.name).allowed_rights
+        )
+
+        return [] if set(rights) <= set(allowed_rights) else rights
+
     async def download(self, extension: Extension):
         """
         Download a new version and note what it may do and the old one may not.
@@ -76,11 +99,8 @@ class ExtensionUpdater:
             ExtensionReader().read_archive,
             content,
         )
-        new: Extension = package.manifest.generate_extension(
-            path=extension.path,
-            is_shared=extension.is_shared,
-        )
-        if not self.is_newer(version=new.version, extension=extension):
+        version: str = package.manifest.fields['version']
+        if not self.is_newer(version=version, extension=extension):
             return
 
         path: Path = self.catalog.determine_update_file(extension)
@@ -89,10 +109,10 @@ class ExtensionUpdater:
         self.catalog.change_record(
             name=extension.name,
             changes={
-                'new_version': new.version,
-                'new_rights': ExtensionRights().list_new(
-                    old=extension,
-                    new=new,
+                'new_version': version,
+                'new_rights': self._list_rights_to_ask(
+                    extension=extension,
+                    package=package,
                 ),
             },
         )
@@ -111,7 +131,11 @@ class ExtensionUpdater:
             'is_gone': found.is_gone,
         }
         if not is_new:
-            changes |= {'new_version': '', 'new_rights': []}
+            changes |= {
+                'new_version': '',
+                'new_rights': [],
+                'allowed_rights': [],
+            }
         elif not record.updates_itself:
             changes['new_version'] = found.version
         self.catalog.change_record(name=extension.name, changes=changes)
@@ -169,8 +193,24 @@ class ExtensionUpdater:
                 content=content,
                 extension_id=extension.extension_id,
             )
+            package: ExtensionPackage = ExtensionReader().read_archive(content)
+            version: str = package.manifest.fields['version']
+            new_rights: list[str] = self._list_rights_to_ask(
+                extension=extension,
+                package=package,
+            )
+            if new_rights and self.is_newer(
+                version=version,
+                extension=extension,
+            ):
+                self.catalog.change_record(
+                    name=extension.name,
+                    changes={'new_version': version, 'new_rights': new_rights},
+                )
+                return False
+
             is_installed: bool = self.catalog.update(
-                package=ExtensionReader().read_archive(content),
+                package=package,
                 old=extension,
             )
 
@@ -211,11 +251,14 @@ class ExtensionUpdater:
         await self.download(extension)
         await asyncio.to_thread(self._install, extension)
 
-    async def accept(self, extension: Extension):
+    async def accept(self, extension: Extension, rights: list[str]):
         """
-        Install a new version with the rights that it asks for.
+        Install a new version with the rights that the person has seen, ask again for others.
         """
-        self.catalog.change_record(name=extension.name, changes={'new_rights': []})
+        self.catalog.change_record(
+            name=extension.name,
+            changes={'new_rights': [], 'allowed_rights': rights},
+        )
         await asyncio.to_thread(self._install, extension)
 
     def refuse(self, extension: Extension, version: str):
@@ -229,6 +272,7 @@ class ExtensionUpdater:
                 'refused_version': version,
                 'new_version': '',
                 'new_rights': [],
+                'allowed_rights': [],
             },
         )
 

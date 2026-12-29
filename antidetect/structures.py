@@ -911,6 +911,7 @@ class ExtensionRecord(StoredModel):
     checked_at: datetime | None = None
     new_version: str = ''
     new_rights: list[str] = Field(default_factory=list)
+    allowed_rights: list[str] = Field(default_factory=list)
     refused_version: str = ''
     is_gone: bool = False
 

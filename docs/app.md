@@ -117,6 +117,8 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
 - Every change saves itself. When a running browser has to start again for it, the editor offers
   **Restart**. A profile that runs on an older ABS than the installed one offers **Restart to update**
   in its row.
+- **⋮** in the row of a profile has what people do every day. **Copy** in it has the clone, the template, the export and
+  the addresses of the proxy and of CDP, **More** has the rest. The arrow keys open and close both.
 - The bar of selected profiles has **Start**, **Stop**, **Proxy…** and **Tag…**, and under **More**
   **Start without a window**, **Warm up…**, **Export with logins…**, **New fingerprint…**,
   **Reset browser data…** and **Delete…**.
@@ -229,8 +231,8 @@ settings are gone: it does not go into the trash either. Files that you download
 
 ### Templates
 
-**Save as a template…** in the menu of a profile keeps its settings under a name: browser, system, tags, start
-pages, extensions, language, time zone, window size. Cookies, logins, notes and the proxy stay out of it, and each
+**Save as a template…** under **Copy** in the menu of a profile keeps its settings under a name: browser, system, tags,
+start pages, extensions, language, time zone, window size. Cookies, logins, notes and the proxy stay out of it, and each
 profile made from a template gets a device of its own.
 
 - **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one, and then offers
@@ -305,7 +307,8 @@ tell.
 
 ### History of a profile
 
-When a site suddenly asks to confirm a login, **History of starts…** in the menu of the profile says what changed for it:
+When a site suddenly asks to confirm a login, **History of starts…** under **More** in the menu of the
+profile says what changed for it:
 
 <p>
 <picture>
@@ -364,7 +367,8 @@ types the code only there.
 
 ### Import browsing history
 
-**Import browsing history…** in the menu of a closed profile brings in the pages that another browser remembers:
+**Import browsing history…** under **More** in the menu of a closed profile brings in the pages that another browser
+remembers:
 
 <p>
 <picture>
@@ -468,10 +472,11 @@ each one on or off for this profile alone.
 
 **Updates.** The app asks the Chrome Web Store once a day, over your own IP and not through your proxies, and puts a
 new version in when no open profile uses the extension. It checks the signature and the id. A version that wants new
-rights waits for your answer, and when a browser does not open a new version, the old one comes back at the same
-start. The data of the extension stays. The menu of an extension stops its updates, and
-**Settings → Behaviour → Check for updates** stops all of them. An extension from a file or added before 6.0 does not
-update by itself: the page says when the store has a newer version, and its menu turns updates on.
+rights waits for your answer, and so does one that sites can see in several profiles when they could not see the
+old one. When a browser does not open a new version, the old one comes back at the same start. The data of the
+extension stays. The menu of an extension stops its updates, and **Settings → Behaviour → Check for updates** stops
+all of them. An extension from a file or added before 6.0 does not update by itself: the page says when the store
+has a newer version, and its menu turns updates on.
 
 - A folder that you put into `extensions` of the data folder loads in every profile, as before.
 - An extension keeps its id. A `.crx` has the id of the Chrome Web Store, one from a `.zip` gets an id of its own. Add
@@ -480,7 +485,8 @@ update by itself: the page says when the store has a newer version, and its menu
   window warns before one replaces an extension.
 - ABS loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
 - Many extensions have files that any site can ask for, so a site can find out that they are installed. An extension
-  that few people have links the profiles that load it. Load it only where you need it.
+  that few people have links the profiles that load it. The window says so before such an extension goes into
+  several profiles: load it only where you need it.
 - Right after an update a menu that an extension adds to the right click can be missing until the next start.
 - In Google Chrome and Chromium an extension with the `proxy` permission can switch the proxy off, and one
   with `privacy` can open WebRTC past it: both show your real IP. Calls and other WebRTC in the own pages of any
@@ -562,8 +568,8 @@ around it. One profile can be an exception: **Can use my own IP** below its prox
 
 ### Connect a script
 
-**Connect a script…** in the menu of a profile shows its CDP address and the code that opens it from Playwright,
-Puppeteer or curl. More in [the local API](api.md).
+**Connect a script…** under **More** in the menu of a profile shows its CDP address and the code that opens it from
+Playwright, Puppeteer or curl. More in [the local API](api.md).
 
 <p>
 <picture>
@@ -1114,9 +1120,9 @@ This file has no profiles. They have a file of their own.
 
 ### Profiles with their logins
 
-**Export with logins…** in the menu of a closed profile, or under **More** for the selected ones, writes them into one
-file under a password. On the other computer **⋮ → Import profiles…** takes it, also on another system: from a Mac to
-Windows or Linux and back. **Settings → Another computer → Import…** takes it too.
+**Export with logins…** under **Copy** in the menu of a closed profile, or under **More** for the selected ones, writes
+them into one file under a password. On the other computer **⋮ → Import profiles…** takes it, also on another system:
+from a Mac to Windows or Linux and back. **Settings → Another computer → Import…** takes it too.
 
 - The file has the settings of the profile, its device, proxy, tags, note, cookies, what sites keep in the browser
   (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and 2FA keys. It

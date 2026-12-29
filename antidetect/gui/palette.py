@@ -84,6 +84,9 @@ class CommandPalette:
         Add a command to the list.
         """
         row: ui.element = ui.element('div').classes('palette-row').props('role=option')
+        if command.copied_text:
+            row.props['data-copy'] = command.copied_text
+            row.props['data-copy-note'] = command.copied_note
         if command.copied_path:
             row.props['data-copy'] = command.copied_path
             row.props['data-copy-origin'] = 'ws'
