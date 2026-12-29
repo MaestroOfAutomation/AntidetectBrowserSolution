@@ -91,7 +91,7 @@ class ExtensionCatalog:
         Change what the app keeps about an extension, under the lock of the extensions.
         """
         record_by_name: dict[str, ExtensionRecord] = (
-            self.store.read_extension_records()
+            self.store.load_extension_records()
         )
         record_by_name[name] = record_by_name.get(
             name,
@@ -104,7 +104,7 @@ class ExtensionCatalog:
         Drop what the app keeps about an extension that is gone.
         """
         record_by_name: dict[str, ExtensionRecord] = (
-            self.store.read_extension_records()
+            self.store.load_extension_records()
         )
         if record_by_name.pop(name, None):
             self.store.save_extension_records(record_by_name)
@@ -477,7 +477,14 @@ class ExtensionCatalog:
                 return False
 
             self.replace(package=package, old=current, keeps_old=True)
-            self._change_record(name=old.name, changes={'new_version': ''})
+            self._change_record(
+                name=old.name,
+                changes={
+                    'new_version': '',
+                    'new_rights': [],
+                    'allowed_rights': [],
+                },
+            )
 
         return True
 

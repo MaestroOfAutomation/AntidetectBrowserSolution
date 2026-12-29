@@ -888,7 +888,7 @@ class Launcher:
                     await page.bring_to_front()
 
         except PlaywrightError as error:
-            await playwright.stop()
+            await finish(playwright.stop())
             if self.setup.is_browser_missing(error):
                 raise BrowserUnavailableError(CHROMIUM_MISSING_HINT) from error
 

@@ -468,10 +468,11 @@ each one on or off for this profile alone.
 
 **Updates.** The app asks the Chrome Web Store once a day, over your own IP and not through your proxies, and puts a
 new version in when no open profile uses the extension. It checks the signature and the id. A version that wants new
-rights waits for your answer, and when a browser does not open a new version, the old one comes back at the same
-start. The data of the extension stays. The menu of an extension stops its updates, and
-**Settings → Behaviour → Check for updates** stops all of them. An extension from a file or added before 6.0 does not
-update by itself: the page says when the store has a newer version, and its menu turns updates on.
+rights waits for your answer, and so does one that sites can see in several profiles when they could not see the
+old one. When a browser does not open a new version, the old one comes back at the same start. The data of the
+extension stays. The menu of an extension stops its updates, and **Settings → Behaviour → Check for updates** stops
+all of them. An extension from a file or added before 6.0 does not update by itself: the page says when the store
+has a newer version, and its menu turns updates on.
 
 - A folder that you put into `extensions` of the data folder loads in every profile, as before.
 - An extension keeps its id. A `.crx` has the id of the Chrome Web Store, one from a `.zip` gets an id of its own. Add
@@ -480,7 +481,8 @@ update by itself: the page says when the store has a newer version, and its menu
   window warns before one replaces an extension.
 - ABS loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
 - Many extensions have files that any site can ask for, so a site can find out that they are installed. An extension
-  that few people have links the profiles that load it. Load it only where you need it.
+  that few people have links the profiles that load it. The window says so before such an extension goes into
+  several profiles: load it only where you need it.
 - Right after an update a menu that an extension adds to the right click can be missing until the next start.
 - In Google Chrome and Chromium an extension with the `proxy` permission can switch the proxy off, and one
   with `privacy` can open WebRTC past it: both show your real IP. Calls and other WebRTC in the own pages of any

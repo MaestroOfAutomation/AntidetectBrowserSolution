@@ -287,6 +287,32 @@ def test_new_version_gets_new_worker(catalog: ExtensionCatalog, worker: str, kin
     assert len(names) == 3
 
 
+@pytest.mark.parametrize('worker', ['../../secret.js', '../wallet/../../secret.js', '{outside}/secret.js', 'lib/../../../secret.js'])
+def test_worker_stays_in_folder(catalog: ExtensionCatalog, worker: str):
+    """Манифест называет файл вне папки расширения: рядом с ним ничего не появляется, манифест прежний."""
+    data_path = catalog.store.data_path
+    data_path.mkdir(exist_ok=True)
+    (data_path / 'secret.js').write_text('secret()', encoding='utf-8')
+    worker = worker.format(outside=data_path)
+    names = {path.name for path in data_path.iterdir()}
+    package = open_worker(name='lib/sw.js', code='run()', background={'service_worker': worker})
+    extension = catalog.add(package=package, is_shared=True)
+    assert read_worker(extension) == worker
+    assert names | {'extensions'} == {path.name for path in data_path.iterdir()} | {'extensions'}
+    assert {path.name for path in extension.path.rglob('*.js')} == {'sw.js'}
+
+
+@pytest.mark.parametrize('locale', ['../../secret', '{outside}/secret', 'en/../../../secret'])
+def test_title_stays_in_folder(catalog: ExtensionCatalog, locale: str):
+    """Язык в манифесте ведёт в чужую папку: имя расширения оттуда не читается."""
+    folder = catalog.store.data_path / 'secret'
+    folder.mkdir(parents=True)
+    (folder / 'messages.json').write_text(json.dumps({'name': {'message': 'Secret'}}), encoding='utf-8')
+    fields = {'name': '__MSG_name__', 'default_locale': locale.format(outside=catalog.store.data_path)}
+    make_folder(catalog.store.extensions_path / 'stranger', MANIFEST | fields)
+    assert 'stranger' in [extension.title for extension in catalog.list_extensions()]
+
+
 def test_worker_name_tells_no_profile(catalog: ExtensionCatalog, tmp_path: Path):
     """Сайт может прочитать имя из manifest.json: у одной версии оно одно на всех компьютерах, а любой другой файл его меняет."""
     fields = {'background': {'service_worker': 'sw.js'}}
