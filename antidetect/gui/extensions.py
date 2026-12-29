@@ -42,6 +42,7 @@ from antidetect.gui.constants import (
     VISIBLE_EXTENSION_TEXT,
 )
 from antidetect.gui.extension_face import ExtensionFace
+from antidetect.gui.extension_place import PlacePicker
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.state import GuiState
@@ -85,6 +86,7 @@ class AddExtensionDialog:
         self.package: ExtensionPackage | None = None
         self.new_extension: Extension | None = None
         self.old_extension: Extension | None = None
+        self.picker: PlacePicker | None = None
         self.is_shared: bool = False
         self.is_same: bool = False
         self.is_from_store: bool = False
@@ -166,36 +168,46 @@ class AddExtensionDialog:
         with self.client:
             self.on_added(extension)
 
-    def _add(self) -> Extension:
+    def _add(self, place: ExtensionPlace | None) -> Extension:
         """
         Add the extension or its new version, one of the store updates itself from now on.
         """
         extension: Extension = self.catalog.install(
             package=self.package,
-            is_shared=self.is_shared,
+            is_shared=place is not None and place.every_profile,
         )
         if self.is_from_store:
             self.catalog.change_record(
                 name=extension.name,
                 changes={'updates_itself': True, 'checked_at': utc_now()},
             )
-        if self.is_shared:
-            self.catalog.place(
-                extension=extension,
-                place=ExtensionPlace(every_profile=True),
-            )
+        if place:
+            self.catalog.place(extension=extension, place=place)
 
         return extension
+
+    def _find_place(self) -> ExtensionPlace | None:
+        """
+        Return the chosen profiles, None when the caller of the dialog loads the extension.
+        """
+        if self.old_extension:
+            return None
+
+        if self.picker:
+            return self.picker.generate_place()
+
+        return ExtensionPlace(every_profile=True) if self.is_shared else None
 
     async def _install(self):
         """
         Copy the files of the extension into the app.
         """
         self._show_progress(say('Adding {title}…', title=self.new_extension.title))
-        if self.old_extension:
-            self.is_shared = False
         try:
-            extension: Extension = await asyncio.to_thread(self._add)
+            extension: Extension = await asyncio.to_thread(
+                self._add,
+                self._find_place(),
+            )
 
         except Exception as error:
             self._show_problem(error)
@@ -205,14 +217,34 @@ class AddExtensionDialog:
 
     def _pick_place(self, place: str):
         """
-        Choose the profiles that load the extension.
+        Load the extension in one profile or in every one.
         """
         self.is_shared = place == 'all'
         self.shared_label.set_visibility(self.is_shared)
         self.visible_warning.set_visibility(
-            self.new_extension.is_visible
-            and (self.is_shared or self.is_library),
+            self.is_shared and self.new_extension.is_visible,
         )
+
+    def _add_place(self):
+        """
+        Add the choice between the profile of the form and every one.
+        """
+        with ui.element('div').classes('sheet-line'):
+            ui.label(say('Load it in'))
+            place: Segments = Segments(
+                titles={
+                    'one': self.one_title or say('Only this profile'),
+                    'all': say('Every profile'),
+                },
+                on_pick=self._pick_place,
+                label=say('Load it in'),
+            )
+            place.render('all' if self.is_shared else 'one')
+        self.shared_label = ui.label(say(SHARED_EXTENSION_HINT)).classes('hint')
+        self.visible_warning = ExtensionFace.add_warning(
+            say(VISIBLE_EXTENSION_TEXT),
+        )
+        self._pick_place(place.value)
 
     def _show_new(self, problem: str = ''):
         """
@@ -226,24 +258,11 @@ class AddExtensionDialog:
             self._add_abilities()
             if not self.is_from_store:
                 ui.label(say(EXTENSION_TRUST_TEXT)).classes('hint')
-            with ui.element('div').classes('sheet-line'):
+            if self.picker:
                 ui.label(say('Load it in'))
-                one_title: str = self.one_title or say('Only this profile')
-                if self.is_library:
-                    one_title = say('Choose where…')
-                place: Segments = Segments(
-                    titles={'one': one_title, 'all': say('Every profile')},
-                    on_pick=self._pick_place,
-                    label=say('Load it in'),
-                )
-                place.render('all' if self.is_shared else 'one')
-            self.shared_label = ui.label(
-                say(SHARED_EXTENSION_HINT),
-            ).classes('hint')
-            self.visible_warning = ExtensionFace.add_warning(
-                say(VISIBLE_EXTENSION_TEXT),
-            )
-            self._pick_place(place.value)
+                self.picker.render()
+            else:
+                self._add_place()
             self._add_problem(problem)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
@@ -347,10 +366,13 @@ class AddExtensionDialog:
                 path=Path('extension'),
                 is_shared=False,
             )
-            self.is_shared = (
-                self.is_library
-                and not self.new_extension.is_visible
-            )
+            self.is_shared = False
+            if self.is_library:
+                self.picker = PlacePicker(
+                    state=self.state,
+                    extension=self.new_extension,
+                    is_new=True,
+                )
             self.old_extension = self.catalog.find_twin(self.package)
             if self.old_extension:
                 self.is_same = await asyncio.to_thread(

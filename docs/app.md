@@ -452,7 +452,7 @@ A script does the same over [the local API](api.md#warm-up-a-profile), with [Pyt
 The page **Extensions** has each extension once, and every profile keeps its own data in it, such as a wallet or a
 login. **Add extension** opens the Chrome Web Store in a window of its own: press **Add to Chrome** there, and the
 app takes the extension. It takes a link of the store, a `.zip`, a `.crx` or a folder with a `manifest.json` too, and
-a file can be dropped on the page. Before it adds one, it shows what the extension can do.
+a file can be dropped on the page. Before it adds one, it shows what the extension can do and asks where to load it.
 
 The button of an extension says where it loads: in every profile, in those with a tag, in those that you choose or
 in none. Later profiles with the tag load it too. **More settings → Extensions** in the editor of a profile turns

@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
 from typing import NamedTuple
+from unittest.mock import AsyncMock
 
 import pytest
 from aiohttp import web
@@ -133,6 +134,7 @@ def browsers(updater: ExtensionUpdater, monkeypatch: pytest.MonkeyPatch, tmp_pat
         return session
 
     monkeypatch.setattr(Launcher, 'launch', launch)
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
 
     return starts
 
