@@ -28,6 +28,8 @@ from patchright.sync_api import (
 )
 from pydantic import JsonValue, ValidationError
 
+from antidetect.abs_fetch import AbsFetcher
+from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import (
     BrowserUnavailableError,
     ChromeProcess,
@@ -35,6 +37,8 @@ from antidetect.browser import (
     FingerprintConfigError,
 )
 from antidetect.constants import (
+    ABS_MISSING_HINT,
+    ABS_VERSION_HINT,
     CHROMIUM_MISSING_HINT,
     DRIVER_ENDED_HINT,
     HOST_DEVICE,
@@ -70,6 +74,7 @@ from antidetect.relay import SocksRelay
 from antidetect.sticky import SteadySearch, StickyLoginBuilder, StickySessions
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
+    AbsBuild,
     BrowserKind,
     DevicePreset,
     FingerprintPlatform,
@@ -141,6 +146,7 @@ class LibraryLaunch:
         sticky_session: bool | str | None = None,
         new_ip: bool = False,
         extension_names: list[str] | None = None,
+        abs_version: str | None = None,
     ):
         if profile and not profile.strip():
             raise ValueError('profile is a name, not a space')
@@ -216,6 +222,11 @@ class LibraryLaunch:
         )
         if not self.browser and is_identity_given:
             self.browser = BrowserKind.ABS
+        self.abs_version: str | None = abs_version
+        self.abs_build: AbsBuild | None = None
+        if abs_version:
+            self._check_abs_version()
+            self.browser = BrowserKind.ABS
         if self.seed == 0 and self.fingerprint_platform:
             raise IdentityArgumentError('seed=0 turns the identity off: pass another seed')
 
@@ -236,6 +247,18 @@ class LibraryLaunch:
         self.target: LaunchTarget | None = None
         self.plan: LaunchPlan | None = None
         self.failed_url_by_page: dict[SyncPage, str] = {}
+
+    def _check_abs_version(self):
+        """
+        Refuse a word in place of a version of abs and a version for another browser.
+        """
+        if not AbsInstallation.parse_version(self.abs_version):
+            raise ValueError(ABS_VERSION_HINT.format(version=self.abs_version))
+
+        if self.browser not in (None, BrowserKind.ABS):
+            raise IdentityArgumentError(
+                f'abs_version is a build of ABS, not of {self.browser.value}',
+            )
 
     @staticmethod
     def _parse_fields(raw_fields: dict[str, object]) -> ProfileFields:
@@ -330,10 +353,22 @@ class LibraryLaunch:
         """
         Return the settings of the data folder, defaults for a throwaway profile.
         """
-        if self.store:
-            return self.store.settings
+        settings: Settings = self.store.settings if self.store else Settings()
+        if self.abs_build:
+            return settings.model_copy(update={'abs_path': str(self.abs_build.path)})
 
-        return Settings()
+        return settings
+
+    def _determine_default_browser(self) -> BrowserKind:
+        """
+        Return the browser of a new profile, abs when nothing else is ready on this computer.
+        """
+        setup: ChromeSetup = ChromeSetup(self.settings)
+        browser: BrowserKind = setup.determine_default_browser()
+        if not setup.check_browser(browser):
+            return browser
+
+        return setup.determine_default_browser(can_download=True)
 
     def _warn_about_device(self, plan: LaunchPlan):
         """
@@ -478,7 +513,7 @@ class LibraryLaunch:
             self._warn_about_broken_files(reference)
             new_fields: dict = {
                 'name': reference,
-                'browser': ChromeSetup(self.settings).determine_default_browser(),
+                'browser': self._determine_default_browser(),
             }
             profile = self.store.save_profile(
                 Profile.model_validate(new_fields | changes),
@@ -533,7 +568,7 @@ class LibraryLaunch:
             user_data_dir = self.temp_path
         profile: Profile = Profile(
             name='throwaway',
-            browser=ChromeSetup(self.settings).determine_default_browser(),
+            browser=self._determine_default_browser(),
         )
         profile = profile.model_copy(update=self._generate_changes())
         if self.seed is None and not HostDevice.has_gpu():
@@ -583,6 +618,33 @@ class LibraryLaunch:
             self.target = self._resolve_throwaway()
 
         return self.target
+
+    def is_abs_asked(self) -> bool:
+        """
+        Check if the start needs the abs of abs_version or this computer has none yet.
+        """
+        if self.target.profile.browser is not BrowserKind.ABS:
+            return False
+
+        problem: str | None = ChromeSetup(self.settings).check_browser(
+            BrowserKind.ABS,
+        )
+
+        return bool(self.abs_version) or problem == ABS_MISSING_HINT
+
+    async def fetch_abs(self):
+        """
+        Take the asked build of abs from this computer or download it.
+        """
+        fetcher: AbsFetcher = AbsFetcher(
+            settings=self.settings,
+            version=self.abs_version,
+        )
+        try:
+            self.abs_build = await fetcher.get_build()
+
+        except AbsInstallError as error:
+            raise BrowserUnavailableError(str(error)) from error
 
     async def _settle_own_login(self, profile: Profile) -> Proxy | None:
         """
@@ -752,8 +814,10 @@ class AsyncAntidetect(LibraryLaunch):
 
     async def __aenter__(self) -> BrowserContext:
         self.resolve_target()
-        launcher: Launcher = Launcher(self.settings)
         try:
+            if self.is_abs_asked():
+                await self.fetch_abs()
+            launcher: Launcher = Launcher(self.settings)
             target: LaunchTarget = await self.settle_session()
             self.session = await launcher.launch(
                 profile=target.profile,
@@ -1122,17 +1186,31 @@ class Antidetect(LibraryLaunch):
         self.loop_thread.stop()
         self.cleanup()
 
+    def _fetch_abs_here(self):
+        """
+        Download abs in a loop thread of its own.
+        """
+        loop_thread: LoopThread = LoopThread()
+        loop_thread.start()
+        try:
+            loop_thread.run(self.fetch_abs())
+
+        finally:
+            loop_thread.stop()
+
     def __enter__(self) -> SyncBrowserContext:
         target: LaunchTarget = self.resolve_target()
-        setup: ChromeSetup = ChromeSetup(self.settings)
         try:
+            if self.is_abs_asked():
+                self._fetch_abs_here()
+            setup: ChromeSetup = ChromeSetup(self.settings)
             missing: str | None = setup.check_browser(target.profile.browser)
             if missing:
                 raise BrowserUnavailableError(missing)
 
             setup.check_identity(target.profile)
 
-        except (BrowserUnavailableError, FingerprintConfigError):
+        except BaseException:
             self.cleanup()
             raise
 

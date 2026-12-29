@@ -188,6 +188,14 @@ class AbsRelease(NamedTuple):
     page_url: str
 
 
+class AbsArchive(NamedTuple):
+    """
+    Size and SHA-256 of an abs archive that the package knows without asking GitHub.
+    """
+    size_bytes: int
+    sha256: str
+
+
 class AbsBuild(NamedTuple):
     """
     Build of abs unpacked in the abs folder of the app.
@@ -1026,6 +1034,24 @@ class ProfileCheck(BaseModel):
         ),
     )
     checked_at: datetime = Field(default_factory=utc_now)
+
+
+class HealthState(StrEnum):
+    """
+    Outcome of one check of antidetect doctor.
+    """
+    OK = 'ok'
+    WARNING = 'warning'
+    FAILED = 'failed'
+
+
+class HealthFact(BaseModel):
+    """
+    Line of antidetect doctor.
+    """
+    state: HealthState
+    name: str
+    text: str
 
 
 class AlikeProfiles(NamedTuple):

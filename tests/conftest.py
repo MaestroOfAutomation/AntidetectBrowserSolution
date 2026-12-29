@@ -170,6 +170,8 @@ def silent_changelog(monkeypatch: pytest.MonkeyPatch):
 @pytest.fixture(autouse=True)
 def no_installed_abs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Прячет сборки abs этого компьютера: от их версии зависят ключи и свитчи."""
+    for name in ('ANTIDETECT_ABS_HOME', 'ANTIDETECT_ABS_DOWNLOADS'):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr('antidetect.abs_install.ABS_INSTALL_PATH', tmp_path / 'no-abs')
     monkeypatch.setattr('antidetect.browser.ABS_PATHS_BY_PLATFORM', {})
 

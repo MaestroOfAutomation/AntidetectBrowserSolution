@@ -17,14 +17,18 @@ from loguru import logger
 from pydantic import ValidationError
 
 from antidetect import __version__
+from antidetect.abs_fetch import AbsFetcher
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
+    ABS_VERSION,
+    ABS_VERSION_HINT,
     APP_CONTROL_WARNING,
     APP_TITLE,
     BOUND_LOGINS_TEXT,
     BROWSERS_PATH_ENV,
     CLOSED_DATA_TEXT,
+    COMMANDS_WITHOUT_DATA,
     CONTAINER_MARK_PATHS,
     GUI_LOG_FILE,
     LEFT_OUT_COOKIES_TEXT,
@@ -45,6 +49,7 @@ from antidetect.cookie_files import (
     CookieFormatError,
 )
 from antidetect.cookie_jar import CookieJar, UnreadableCookiesError
+from antidetect.doctor import Doctor
 from antidetect.gui.constants import BROWSER_TITLE_BY_KIND
 from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
@@ -63,6 +68,7 @@ from antidetect.structures import (
     FingerprintPlatform,
     GeoInfo,
     GoogleParts,
+    HealthFact,
     ParsedCookies,
     ParsedVisits,
     Profile,
@@ -71,6 +77,7 @@ from antidetect.structures import (
     ProxyEntry,
     SavedCookies,
     SavedVisits,
+    Settings,
     StickyStatus,
 )
 from antidetect.visit_files import VisitFileParser, VisitFormatError
@@ -287,6 +294,32 @@ class Cli:
         )
 
     @staticmethod
+    def _add_code_commands(commands: argparse._SubParsersAction):
+        """
+        Add the commands for people who drive abs from their own code.
+        """
+        fetch: argparse.ArgumentParser = commands.add_parser(
+            'fetch',
+            help='download ABS for scripts unless it is here, and print the path of its program',
+        )
+        fetch.add_argument(
+            'version',
+            nargs='?',
+            help=f'default: {ABS_VERSION}, the one that fits this version of the package',
+        )
+        doctor: argparse.ArgumentParser = commands.add_parser(
+            'doctor',
+            help='check that ABS starts here and what a page sees of it',
+        )
+        doctor.add_argument('--proxy', help='check this proxy too')
+        doctor.add_argument(
+            '--os',
+            choices=[platform.value for platform in FingerprintPlatform],
+            help='device to check, default: the system of this computer',
+        )
+        doctor.add_argument('--json', action='store_true', help='answer for a program')
+
+    @staticmethod
     def _parse_port(text: str) -> int:
         """
         Parse the port of the app: '8188' -> 8188.
@@ -429,6 +462,7 @@ class Cli:
             type=Path,
             help='install: a downloaded abs-<version>-<platform>.tar.xz, not the newest release',
         )
+        self._add_code_commands(commands)
         shortcut = commands.add_parser(
             'shortcut',
             help='add the app to the Start menu, Applications or the app menu',
@@ -1064,6 +1098,44 @@ class Cli:
             state = 'run antidetect abs install'
         self.write(f'{"newest":<10} {release.version}, {state}')
 
+    async def _fetch_abs(self, version: str | None):
+        """
+        Download abs for scripts and write the path of its program.
+        """
+        if version and not AbsInstallation.parse_version(version):
+            raise AbsInstallError(ABS_VERSION_HINT.format(version=version))
+
+        build: AbsBuild = await AbsFetcher(
+            settings=Settings(),
+            version=version,
+        ).get_build()
+        self.write(str(build.binary_path))
+
+    async def _run_doctor(self, arguments: argparse.Namespace):
+        """
+        Check abs on this computer and end with 1 when something has failed.
+        """
+        platform: FingerprintPlatform | None = None
+        if arguments.os:
+            platform = FingerprintPlatform(arguments.os)
+        doctor: Doctor = Doctor(
+            proxy=arguments.proxy,
+            fingerprint_platform=platform,
+        )
+        facts: list[HealthFact] = await doctor.examine()
+        if arguments.json:
+            raw_facts: list[dict[str, str]] = [
+                fact.model_dump(mode='json')
+                for fact in facts
+            ]
+            self.write(json.dumps(raw_facts, indent=2))
+        else:
+            for fact in facts:
+                self.write(f'{fact.state.value:<8} {fact.name:<10} {fact.text}')
+        if not doctor.is_healthy:
+            self.flush_output()
+            raise SystemExit(1)
+
     def _make_shortcuts(self, arguments: argparse.Namespace):
         """
         Create or delete the shortcuts of the app and write their paths.
@@ -1143,8 +1215,29 @@ class Cli:
             asyncio.run(self._install_abs(arguments.archive))
         elif arguments.command == 'abs':
             asyncio.run(self._show_abs())
+        elif arguments.command == 'fetch':
+            asyncio.run(self._fetch_abs(arguments.version))
+        elif arguments.command == 'doctor':
+            asyncio.run(self._run_doctor(arguments))
         elif arguments.command == 'shortcut':
             self._make_shortcuts(arguments)
+
+    def _open_data(self, data_path: Path | None):
+        """
+        Load the data folder with its profiles.
+        """
+        try:
+            self.manager = ProfileManager(data_path)
+
+        except OSError as error:
+            error_text: str = str(error)
+            if isinstance(error, PermissionError):
+                error_text = CLOSED_DATA_TEXT.format(error=error)
+            self.write_error(error_text)
+            raise SystemExit(1) from error
+
+        for profile in self.manager.converted_profiles:
+            self.write_note(f'Converted 1.x profile {profile.name}')
 
     def run(self, argv: list[str] | None = None):
         """
@@ -1171,18 +1264,8 @@ class Cli:
         )
         logger.enable('antidetect')
         arguments: argparse.Namespace = self._generate_parser().parse_args(argv)
-        try:
-            self.manager = ProfileManager(arguments.data)
-
-        except OSError as error:
-            error_text: str = str(error)
-            if isinstance(error, PermissionError):
-                error_text = CLOSED_DATA_TEXT.format(error=error)
-            self.write_error(error_text)
-            raise SystemExit(1) from error
-
-        for profile in self.manager.converted_profiles:
-            self.write_note(f'Converted 1.x profile {profile.name}')
+        if arguments.command not in COMMANDS_WITHOUT_DATA:
+            self._open_data(arguments.data)
         try:
             self._run_command(arguments)
             self.flush_output()

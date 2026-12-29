@@ -8,6 +8,7 @@ import aiohttp
 from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 
 from antidetect.structures import (
+    AbsArchive,
     BrowserKind,
     CpuShare,
     DeviceBase,
@@ -86,6 +87,7 @@ ROOT_PATH: Path = Path(__file__).resolve().parent.parent
 CHECKOUT_DATA_PATH: Path = ROOT_PATH / 'user_data'
 CHECKOUT_EXTENSIONS_PATH: Path = ROOT_PATH / 'extensions'
 HOME_DATA_DIR = '.antidetect-browser-solution'
+COMMANDS_WITHOUT_DATA: frozenset[str] = frozenset({'fetch', 'doctor'})
 DATA_PATH_ENV = 'ANTIDETECT_HOME'
 # Docker on Linux makes the missing './docker-data' of compose.yaml for root.
 CLOSED_DATA_TEXT = (
@@ -1595,6 +1597,14 @@ ABS_NO_BUILD_HINT = (
     'ABS has no build for this computer yet, and os, device and seed need it: give the profile '
     'the browser chrome or chromium'
 )
+ABS_OFFLINE_HINT = (
+    'Behind a company proxy set HTTPS_PROXY. Without internet take the archive from another '
+    'computer: antidetect abs install <archive>'
+)
+ABS_FOLDER_HINT = (
+    'ABS cannot go to {path}: {error}. Free the disk or name another folder in '
+    'ANTIDETECT_ABS_HOME'
+)
 ABS_INSTALL_PATH: Path = Path.home() / HOME_DATA_DIR / 'abs'
 # The copy of the driver of patchright without the traces of automation, see antidetect/driver.py.
 DRIVER_DIR: Path = Path.home() / HOME_DATA_DIR / 'driver'
@@ -1632,6 +1642,28 @@ ABS_RELEASES_URL = (
 )
 ABS_TAG_PREFIX = 'abs-'
 ABS_ARCHIVE_SUFFIX = '.tar.xz'
+ABS_VERSION = '159.0.8154.113-6'
+ABS_VERSION_HINT = f'"{{version}}" is no version of ABS, write one like {ABS_VERSION}'
+ABS_ARCHIVE_BY_TARGET: dict[str, AbsArchive] = {
+    'macos-arm64': AbsArchive(
+        size_bytes=115_652_108,
+        sha256='4d5c723978ae63a82a9d873406ddfaf64d3d9bb3e0852d77b3113d53e09f454b',
+    ),
+    'windows-x64': AbsArchive(
+        size_bytes=149_011_920,
+        sha256='e72dbfd5f0999d6404be6985b5344c5db30879fcfc97e7728d74cf3845ce0154',
+    ),
+    'linux-x64': AbsArchive(
+        size_bytes=138_595_272,
+        sha256='6d662fd6bcd50ce5554940c5fa32959ce11f0446d2a5b4aa6c3adcde1ec9902e',
+    ),
+}
+ABS_SUMS_FILE = 'SHA256SUMS'
+ABS_HOME_ENV = 'ANTIDETECT_ABS_HOME'
+ABS_DOWNLOADS_ENV = 'ANTIDETECT_ABS_DOWNLOADS'
+ABS_DOWNLOADS_URL = (
+    'https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases/download'
+)
 ABS_TARGET_BY_SYSTEM: dict[tuple[str, str], str] = {
     ('darwin', 'arm64'): 'macos-arm64',
     ('win32', 'AMD64'): 'windows-x64',

@@ -592,12 +592,24 @@ class ChromeSetup:
 
         return AbsInstallation.parse_version(str(app_info['CFBundleShortVersionString']))
 
+    def _find_abs_build(self) -> AbsBuild | None:
+        """
+        Return the unpacked build of a launch, None for an abs outside the folder of the app.
+        """
+        installation: AbsInstallation = AbsInstallation(
+            own_path=self.settings.abs_path,
+        )
+        if self.settings.abs_path:
+            return installation.find_own_build()
+
+        return installation.find_newest_build()
+
     def _find_abs_version(self) -> tuple[int, ...] | None:
         """
         Find the version of the abs of a launch, None when it is not known.
         """
-        build: AbsBuild | None = AbsInstallation().find_newest_build()
-        if build and not self.settings.abs_path:
+        build: AbsBuild | None = self._find_abs_build()
+        if build:
             return AbsInstallation.parse_version(build.version)
 
         abs_path: str | None = self.find_abs_path()
@@ -616,8 +628,8 @@ class ChromeSetup:
 
             return '.'.join(map(str, version)) if version else None
 
-        build: AbsBuild | None = AbsInstallation().find_newest_build()
-        if build and not self.settings.abs_path:
+        build: AbsBuild | None = self._find_abs_build()
+        if build:
             return build.version
 
         abs_path: str | None = self.find_abs_path()
