@@ -35,6 +35,10 @@
     "one": "{count} extension",
     "other": "{count} extensions"
   },
+  "{count} runs wait for you": {
+    "one": "{count} run waits for you",
+    "other": "{count} runs wait for you"
+  },
   "{count} bookmarks": {
     "one": "{count} bookmark",
     "other": "{count} bookmarks"

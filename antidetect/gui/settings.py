@@ -39,6 +39,7 @@ from antidetect.gui.constants import (
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.extensions import ExtensionList
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.run_webhook import WebhookField
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import FormValues, SettingsForm
 from antidetect.gui.widgets import (
@@ -70,6 +71,7 @@ class SettingsPage:
     def __init__(self, state: GuiState, api_port: int, api_token: str | None):
         self.state: GuiState = state
         self.ai_settings: AiSettings = AiSettings(state)
+        self.webhook_field: WebhookField = WebhookField(state)
         self.config_section: ConfigSection = ConfigSection(state)
         self.changelog_dialog: ChangelogDialog = ChangelogDialog(state)
         self.store: Store = state.manager.store
@@ -607,6 +609,7 @@ class SettingsPage:
                 self._add_path_rows()
             self._add_behaviour_section()
             self.ai_settings.render()
+            self.webhook_field.render()
             self.config_section.render()
             self._add_api_section()
             self._add_folders_section()

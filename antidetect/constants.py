@@ -131,6 +131,7 @@ LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
     'legacy_converted',
     'is_chromium_automatic',
     'one_time',
+    'webhook_url',
 })
 BACKUPS_DIR = 'backups'
 BACKUP_README_FILE = 'README.txt'

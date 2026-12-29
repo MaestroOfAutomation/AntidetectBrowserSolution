@@ -1262,6 +1262,25 @@ function offerNotices() {
 }
 </script>
 """
+# Slack reads '{"text": "…"}' and Discord '{"content": "…"}', a server of a person can use it all.
+WEBHOOK_TEXT_FIELD_BY_HOST: dict[str, str] = {
+    'chat.googleapis.com': 'text',
+    'discord.com': 'content',
+    'discordapp.com': 'content',
+    'hooks.slack.com': 'text',
+}
+WEBHOOK_TEXT = (
+    'The app writes to this address when an AI task ends, fails, does not start or waits for you: '
+    'Slack, Discord, n8n or your own server. It sends the profile, the task and the state, '
+    'nothing else.'
+)
+WEBHOOK_IP_HINT = (
+    'It goes from this computer with your own IP, not through the proxy of the profile.'
+)
+WEBHOOK_ADDRESS_ERROR = 'The address starts with https:// or http://.'
+WEBHOOK_SILENCE_ERROR = 'No answer from this address.'
+WEBHOOK_STATUS_ERROR = 'The address answered with the error {status}.'
+WEBHOOK_CHECK_TEXT = 'ABS writes here when an AI task ends or waits for you.'
 NOTICE_COMMAND_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     'darwin': (
         'osascript',

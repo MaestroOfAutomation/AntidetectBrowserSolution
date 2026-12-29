@@ -1356,6 +1356,7 @@ class Settings(StoredModel):
     ai_rules: str = ''
     ai_max_cost_usd: float = 0.5
     five_sim_key: str = Field(default='', repr=False)
+    webhook_url: str = Field(default='', repr=False)
 
 
 class Proxy(NamedTuple):

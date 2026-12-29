@@ -607,6 +607,27 @@ A task that finds a thing by its look, "my stolen bike: blue frame, flat handleb
 closer at the photo of each ad before it writes to somebody, and the step shows this photo with what the AI saw on it.
 It can still miss a mark that only a small photo shows, and a photo with several bikes can mislead it.
 
+Away from the computer? **Settings → Messages about AI tasks** takes the address of an incoming webhook: Slack, Discord,
+n8n or your own server. The app writes there when a task ends, fails, does not start by its schedule or waits for you.
+It sends the names of the profile and of the task and the state, never the question, the results, the sites or the
+pictures. A task without a name is "AI task" there: its text can have passwords. **Check** sends a message at once. The
+messages go from your computer with your own IP, not through the proxy of the profile. Slack and Discord get a line of
+text, any other address gets JSON:
+
+```json
+{
+  "event": "ended",
+  "task": "Check prices",
+  "profiles": [{"name": "Berlin", "state": "success"}],
+  "text": "Berlin, Check prices: Success"
+}
+```
+
+`event` is `question`, `paused` (the AI needs you: a key, money), `not_started`, `ended` or `check`. `state` is
+`success`, `failed`, `unclear`, `stopped`, `asking`, `waiting` or `working`. An address that is busy or silent gets two
+more tries. Keep the address to yourself: whoever has it can write to your chat. The file for
+another computer does not have it.
+
 The orange line on a screenshot is the way of the mouse, a ring is a click, and the arrow is where the mouse stands. In
 the window of a profile an orange dot moves with the mouse of the AI. Sites do not see it.
 

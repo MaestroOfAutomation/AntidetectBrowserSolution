@@ -75,6 +75,7 @@ from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
 from antidetect.gui.run_news import RunNews, SystemNotice, WarmUpNews
 from antidetect.gui.run_pictures import RunPictures
+from antidetect.gui.run_webhook import RunWebhook
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import PagePlace
@@ -1019,6 +1020,9 @@ class GuiServer:
         app.on_startup(self.manager.trash_worker)
         app.on_startup(self.state.ai.left_numbers_worker)
         app.on_startup(self.state.planner.start_worker)
+        webhook: RunWebhook = RunWebhook(self.state)
+        app.on_startup(webhook.look_worker)
+        app.on_startup(webhook.send_worker)
         app.on_startup(
             partial(asyncio.to_thread, self.manager.leftovers.delete_all),
         )
