@@ -924,6 +924,52 @@ DELETE_ONE_TEXT = (
     'Its cookies, logins and what extensions keep, such as a wallet, are deleted from this '
     'computer. There is no undo.'
 )
+TRASH_ONE_TEXT = (
+    'The profile goes to the trash. It can come back from there for {days} days, with its cookies '
+    'and logins.'
+)
+TRASH_MANY_TEXT = (
+    'The profiles go to the trash. They can come back from there for {days} days, with their '
+    'cookies and logins.'
+)
+TRASH_TEXT = (
+    'Deleted profiles wait here for {days} days with their cookies and logins. Then they are '
+    'deleted for good.'
+)
+TRASH_EMPTY_TEXT = (
+    'The trash is empty. A deleted profile waits here for {days} days and can come back.'
+)
+TRASH_COLUMNS: tuple[dict[str, str], ...] = (
+    {'name': 'name', 'label': 'Name', 'field': 'name', 'align': 'left'},
+    {
+        'name': 'deleted',
+        'label': 'Deleted',
+        'field': 'deleted',
+        'align': 'left',
+        'headerStyle': 'width: 104px',
+    },
+    {
+        'name': 'left',
+        'label': 'Time left',
+        'field': 'left',
+        'align': 'left',
+        'headerStyle': 'width: 88px',
+    },
+    {
+        'name': 'size',
+        'label': 'Size',
+        'field': 'size',
+        'align': 'left',
+        'headerStyle': 'width: 104px',
+    },
+    {
+        'name': 'actions',
+        'label': '',
+        'field': 'trash_id',
+        'align': 'right',
+        'headerStyle': 'width: 220px',
+    },
+)
 DELETE_OPEN_TEXT = 'Its open browser closes.'
 DELETE_MANY_OPEN_TEXT = 'Open browsers that close: {count}.'
 DELETE_PLANNED_TEXT = 'AI tasks with a schedule lose it: {names}.'

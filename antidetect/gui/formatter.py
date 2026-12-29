@@ -21,6 +21,7 @@ from antidetect.gui.constants import (
     SESSION_LOGIN_REFUSED_TEXT,
     SYSTEM_ERROR_PATTERN,
 )
+from antidetect.gui.language import say
 from antidetect.network import NetworkCatalog
 from antidetect.structures import (
     GeoInfo,
@@ -121,6 +122,20 @@ class Formatter:
         days, hours = divmod(hours, 24)
 
         return f'{days} d {hours} h'
+
+    @staticmethod
+    def size(size_bytes: int) -> str:
+        """
+        Return the size of files: 'Under 1 MB', '18 MB', '1.2 GB'.
+        """
+        size_mb: float = size_bytes / 1_000_000
+        if size_mb < 1.0:
+            return say('Under 1 MB')
+
+        if size_mb < 999.5:
+            return say('{size} MB', size=round(size_mb))
+
+        return say('{size} GB', size=round(size_mb / 1000.0, 1))
 
     def about(self, seconds: float) -> str:
         """

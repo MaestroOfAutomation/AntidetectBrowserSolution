@@ -488,7 +488,7 @@ PROFILE_ACTIONS_SLOT = """
           </q-item>
           <q-separator></q-separator>
           <q-item clickable class="bad" @click="() => $parent.$emit('delete', props.row)">
-            <q-item-section>Delete…</q-item-section>
+            <q-item-section>Delete</q-item-section>
           </q-item>
         </q-list>
       </q-menu>
@@ -834,4 +834,15 @@ HISTORY_ROW_SLOT = """
     </q-td>
   </template>
 </q-tr>
+"""
+
+TRASH_ACTIONS_SLOT = """
+<q-td :props="props">
+  <div class="trash-actions">
+    <q-btn flat no-caps class="btn-link" :label="props.row.restore_title"
+           @click="() => $parent.$emit('restore', props.row)"></q-btn>
+    <q-btn flat no-caps class="btn-link bad" :label="props.row.delete_title"
+           @click="() => $parent.$emit('delete', props.row)"></q-btn>
+  </div>
+</q-td>
 """

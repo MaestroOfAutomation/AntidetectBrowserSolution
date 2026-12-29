@@ -309,6 +309,14 @@ class TaskLine(NamedTuple):
     is_missed: bool
 
 
+class Deletion(NamedTuple):
+    """
+    Id that a deleted profile has in the trash, or the reason why it stays.
+    """
+    trash_id: str = ''
+    refusal: str = ''
+
+
 class PagePlace(TypedDict, total=False):
     """
     Place that a tab shows, as its address names it: '?page=tasks&tab=results&search=shop'.

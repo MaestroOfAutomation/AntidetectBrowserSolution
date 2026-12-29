@@ -215,6 +215,11 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .events .q-table tbody tr + tr:not(.day) td { border-top: 1px solid var(--line); }
 .events .q-table tbody tr.day td { padding: 12px 8px 4px; font-weight: 600; }
 .events .q-table tbody tr.day + tr td { border-top: 0; }
+.dialog.trash { width: 780px; }
+.trash-actions { display: flex; justify-content: flex-end; gap: 20px; }
+.trash-actions .q-btn.btn-link { min-height: 20px; }
+.trash-actions .q-btn.btn-link.bad { color: var(--bad); }
+.notice-lines .q-notification__message { white-space: pre-line; overflow-wrap: anywhere; }
 /* A reversed column stays at its end while lines come. */
 .deeds { width: 100%; height: 320px; max-height: 50vh; display: flex; flex-direction: column-reverse; overflow-y: auto; }
 .deed-lines { margin-bottom: auto; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; }

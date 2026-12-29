@@ -19,6 +19,7 @@ from antidetect.gui.constants import (
     SEVERAL_MATCH_ERROR,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.structures import generate_short_id
 
 
@@ -602,6 +603,20 @@ class Toast:
         Show a notice for some seconds.
         """
         ui.notify(text, position='bottom-left', timeout=5000)
+
+    @staticmethod
+    def show_until_closed(text: str):
+        """
+        Show a notice with several lines until it is closed.
+        """
+        ui.notify(
+            text,
+            position='bottom-left',
+            multi_line=True,
+            timeout=0,
+            classes='notice-lines',
+            actions=[{'label': say('Close'), 'noCaps': True}],
+        )
 
     @staticmethod
     def error(text: str):

@@ -8,6 +8,7 @@ from nicegui.events import GenericEventArguments, ValueChangeEventArguments
 
 from antidetect.ai.structures import AiRun
 from antidetect.browser import ChromeSetup
+from antidetect.constants import TRASH_DAYS
 from antidetect.gui.alike import AlikeDialog
 from antidetect.gui.browser_field import BrowserField
 from antidetect.gui.check import CheckDialog
@@ -17,11 +18,11 @@ from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     DELETE_MANY_OPEN_TEXT,
     DELETE_MANY_PLANNED_TEXT,
-    DELETE_ONE_TEXT,
     DELETE_OPEN_TEXT,
     DELETE_PLANNED_TEXT,
-    DELETE_TEXT,
     SEARCHED_CELLS,
+    TRASH_MANY_TEXT,
+    TRASH_ONE_TEXT,
     WINDOW_NEEDED_TEXT,
 )
 from antidetect.gui.cookies import CookiesDialog
@@ -29,6 +30,7 @@ from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.fingerprint import FingerprintActions
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.history import HistoryDialog
+from antidetect.gui.language import say
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.proxy_field import ProxyActions, ProxyField
@@ -50,8 +52,9 @@ from antidetect.gui.sticky_field import (
     SessionStateLine,
     StickyActions,
 )
-from antidetect.gui.structures import PagePlace, ProfileForm
+from antidetect.gui.structures import Deletion, PagePlace, ProfileForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.trash import TrashDialog
 from antidetect.gui.visits import VisitsDialog
 from antidetect.gui.warm_up_bar import WarmUpBar
 from antidetect.gui.warm_up_dialog import WarmUpDialog
@@ -228,6 +231,7 @@ class ProfilesPage(TablePage):
             open_editor=self.editor.show,
         )
         self.history_dialog: HistoryDialog = HistoryDialog(state)
+        self.trash_dialog: TrashDialog = TrashDialog(state)
         self.warm_up_hint: WarmUpHint = WarmUpHint(
             state=state,
             starter=self.starter,
@@ -544,31 +548,52 @@ class ProfilesPage(TablePage):
         )
         self.warm_up_hint.show([clone.profile_id])
 
-    async def _delete_profile(self, profile_id: str) -> str:
+    async def _delete_profile(self, profile_id: str) -> Deletion:
         """
-        Stop and delete a profile, the answer is the reason when it stays.
+        Stop a profile and move it into the trash.
         """
         try:
-            await self.state.manager.delete_profile(profile_id)
+            trash_id: str | None = await self.state.manager.delete_profile(profile_id)
 
         except ProfileAlreadyRunningError as error:
-            return str(error)
+            return Deletion(refusal=str(error))
 
         except ProfileNotFoundError:
-            return ''
+            return Deletion()
 
-        return ''
+        return Deletion(trash_id=trash_id or '')
 
     async def _delete_profiles(self, profile_ids: list[str]):
         """
-        Stop and delete profiles, one that is open in another program stays.
+        Move profiles into the trash, one that is open in another program stays.
         """
+        name: str = ''
+        if len(profile_ids) == 1:
+            name = self.store.get_profile(profile_ids[0]).name
         self.state.cancel_starts(profile_ids)
-        refusals: list[str] = await asyncio.gather(
+        deletions: list[Deletion] = await asyncio.gather(
             *map(self._delete_profile, profile_ids),
         )
         self.state.mark_changed()
-        reasons: list[str] = [refusal for refusal in refusals if refusal]
+        trash_ids: list[str] = [
+            deletion.trash_id
+            for deletion in deletions
+            if deletion.trash_id
+        ]
+        if trash_ids:
+            Toast.show_undo(
+                text=(
+                    say('{name} is in the trash.', name=name)
+                    if name
+                    else say('{count} profiles are in the trash.', count=len(trash_ids))
+                ),
+                on_undo=partial(self.trash_dialog.restore, trash_ids),
+            )
+        reasons: list[str] = [
+            deletion.refusal
+            for deletion in deletions
+            if deletion.refusal
+        ]
         if not reasons:
             return
 
@@ -579,7 +604,7 @@ class ProfilesPage(TablePage):
 
     def _generate_delete_text(self, profile_ids: list[str]) -> str:
         """
-        Generate what a delete takes away, with the open browsers and the planned AI tasks.
+        Generate which open browsers and planned AI tasks a deletion touches, empty for none.
         """
         is_single: bool = len(profile_ids) == 1
         sentences: list[str] = []
@@ -603,20 +628,29 @@ class ProfilesPage(TablePage):
                 else DELETE_MANY_PLANNED_TEXT
             )
             sentences.append(planned_text.format(names=Formatter.names(names)))
-        sentences.append(DELETE_ONE_TEXT if is_single else DELETE_TEXT)
+        if not sentences:
+            return ''
+
+        trash_text: str = TRASH_ONE_TEXT if is_single else TRASH_MANY_TEXT
+        sentences.append(say(trash_text, days=TRASH_DAYS))
 
         return ' '.join(sentences)
 
-    def _confirm_delete(self, profile_ids: list[str]):
+    async def _confirm_delete(self, profile_ids: list[str]):
         """
-        Ask before deleting profiles with their browser data.
+        Move profiles into the trash, ask first when that closes a browser or stops a planned task.
         """
+        text: str = self._generate_delete_text(profile_ids)
+        if not text:
+            await self._delete_profiles(profile_ids)
+            return
+
         title: str = f'Delete {len(profile_ids)} profiles?'
         if len(profile_ids) == 1:
             title = f'Delete {self.store.get_profile(profile_ids[0]).name}?'
         ConfirmDialog.show(
             title=title,
-            text=self._generate_delete_text(profile_ids),
+            text=text,
             button_title='Delete',
             on_confirm=partial(self._delete_profiles, profile_ids),
         )
@@ -801,7 +835,7 @@ class ProfilesPage(TablePage):
         elif event_name == 'clone':
             self._clone_profile(profile_id)
         elif event_name == 'delete':
-            self._confirm_delete([profile_id])
+            await self._confirm_delete([profile_id])
 
     def _filter_by_tags(self, event: ValueChangeEventArguments):
         """
@@ -843,6 +877,8 @@ class ProfilesPage(TablePage):
             new_button.classes('page-main-action')
             new_button.props['aria-label'] = 'New profile'
             new_button.props['title'] = 'New profile, shortcut N'
+            with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
+                ui.menu_item(say('Trash'), on_click=self.trash_dialog.show)
         self.header_tools = [filter_box, self.search_input, new_button]
 
     def _add_alike_bar(self):
@@ -888,7 +924,7 @@ class ProfilesPage(TablePage):
                 ),
             )
             ui.menu_item(
-                'Delete…',
+                'Delete',
                 on_click=lambda: self._confirm_delete(self.list_selected_ids()),
             ).classes('bad')
 
