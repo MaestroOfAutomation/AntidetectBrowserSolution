@@ -2680,32 +2680,29 @@ def test_last_windows_forgotten_closed_tabs_kept(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    ('platform', 'headless', 'file_name', 'is_needed'),
+    ('platform', 'file_name', 'is_needed'),
     [
-        ('linux', False, None, True),
-        ('win32', False, None, True),
-        ('linux', False, 'Preferences', False),
-        ('win32', False, 'Secure Preferences', False),
-        ('linux', True, None, True),
-        ('darwin', False, None, False),
+        ('linux', None, True),
+        ('win32', None, True),
+        ('linux', 'Preferences', False),
+        ('win32', 'Secure Preferences', False),
+        ('darwin', None, False),
     ],
 )
 def test_startup_setting_once_for_profile(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     platform: str,
-    headless: bool,
     file_name: str | None,
     is_needed: bool,
 ):
     """На Windows и Linux закрытое последнее окно стирает сеансовые куки, пока в Chrome не выбрано «Восстанавливать вкладки»."""
-    plan = make_plan(tmp_path, Profile(name='Shop'), headless=headless)
     (tmp_path / 'Default').mkdir()
     (tmp_path / 'Default' / 'Preferences').write_text('{"intl": {}}', encoding='utf-8')
     if file_name:
         (tmp_path / 'Default' / file_name).write_text('{"session": {"restore_on_startup": 1}}', encoding='utf-8')
     monkeypatch.setattr(sys, 'platform', platform)
-    assert ChromeSetup.is_startup_setting_needed(plan) is is_needed
+    assert ChromeSetup.is_startup_setting_needed(tmp_path) is is_needed
 
 
 def test_driver_leaves_signals_to_app(tmp_path: Path):

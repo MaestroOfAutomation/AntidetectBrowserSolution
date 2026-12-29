@@ -1340,8 +1340,10 @@ class Antidetect(LibraryLaunch):
                 headless=self.plan.headless,
                 browser_version=self.plan.abs_build or chrome_version,
             )
-            is_saved_profile: bool = not self.temp_path
-            if is_saved_profile and setup.is_startup_setting_needed(self.plan):
+            is_setting_needed: bool = setup.is_startup_setting_needed(
+                self.plan.user_data_dir,
+            )
+            if is_setting_needed and not self.temp_path:
                 self._keep_session_cookies()
             self._open_pages(self.determine_urls())
 

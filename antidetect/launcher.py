@@ -730,7 +730,10 @@ class Launcher:
         """
         Turn on 'Continue where you left off' in Chrome, once for a profile.
         """
-        if not self.setup.is_startup_setting_needed(session.plan):
+        is_needed: bool = self.setup.is_startup_setting_needed(
+            session.plan.user_data_dir,
+        )
+        if session.plan.hides_files or not is_needed:
             return
 
         try:

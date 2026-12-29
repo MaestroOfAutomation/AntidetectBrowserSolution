@@ -2476,7 +2476,7 @@ class ChromeSetup:
         self._write_local_state(plan.user_data_dir)
 
     @staticmethod
-    def is_startup_setting_needed(plan: LaunchPlan) -> bool:
+    def is_startup_setting_needed(user_data_dir: Path) -> bool:
         """
         Check if Chrome still has to be told to keep session cookies when its last window closes.
         """
@@ -2487,7 +2487,7 @@ class ChromeSetup:
         for file_name in ('Preferences', 'Secure Preferences'):
             try:
                 preferences: dict = json.loads(
-                    (plan.user_data_dir / 'Default' / file_name).read_text(encoding='utf-8'),
+                    (user_data_dir / 'Default' / file_name).read_text(encoding='utf-8'),
                 )
 
             except (OSError, ValueError):

@@ -173,7 +173,7 @@ class BrowserServer:
         """
         Check that the server has its browser.
         """
-        # The reason can name a folder of this computer, and anybody can ask.
+        # The reason can be 'No ABS at /opt/abs/chrome', and anybody can ask.
         is_missing: bool = bool(
             ChromeSetup(self.manager.store.settings).check_browser(
                 BrowserKind.ABS,
