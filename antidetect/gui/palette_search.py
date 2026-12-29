@@ -1,8 +1,14 @@
 import json
 import re
+import unicodedata
+from functools import lru_cache
 from pathlib import Path
 
-from antidetect.gui.constants import RECENT_COMMANDS_FILE
+from antidetect.gui.constants import (
+    ACCENTS_PATTERN,
+    PLAIN_LETTERS,
+    RECENT_COMMANDS_FILE,
+)
 from antidetect.gui.structures import Command
 from antidetect.gui.table_page import TablePage
 from antidetect.store import Store
@@ -58,6 +64,22 @@ class CommandSearch:
         self.fuzzy_lengths: range = range(3, 13)
 
     @staticmethod
+    @lru_cache(maxsize=32768)
+    def _simplify(text: str) -> str:
+        """
+        Return a text without case and accents: 'İçe aktar' -> 'ice aktar'.
+        """
+        folded: str = text.casefold()
+        if folded.isascii():
+            return folded
+
+        # Trap: NFKD also takes Korean syllables apart, '설정' has six signs until NFC joins them.
+        parts: str = unicodedata.normalize('NFKD', folded)
+        plain: str = re.sub(ACCENTS_PATTERN, '', parts).translate(PLAIN_LETTERS)
+
+        return unicodedata.normalize('NFC', plain)
+
+    @staticmethod
     def _generate_fuzzy_pattern(word: str) -> re.Pattern[str]:
         """
         Generate the pattern of a word with missing letters: 'shp' fits 'shop' and not 's 4 h p'.
@@ -91,9 +113,11 @@ class CommandSearch:
         """
         Return how well a command fits all words of the query, 0 when one of them does not.
         """
-        title: str = command.title.casefold()
-        words: str = command.words.casefold()
+        title: str = self._simplify(command.title)
+        words: str = self._simplify(command.words)
         total: float = command.bonus
+        if title.split() == query_words:
+            total += 1.0
         for word in query_words:
             rank: float = self._rank_word(word=word, title=title, words=words)
             if not rank:
@@ -124,9 +148,9 @@ class CommandSearch:
         """
         Return why a query finds nothing, '' when no note has one of its words.
         """
-        query_words: set[str] = set(query.casefold().split())
+        query_words: set[str] = set(self._simplify(query).split())
         for note in self.notes:
-            if query_words.intersection(note.words.casefold().split()):
+            if query_words.intersection(self._simplify(note.words).split()):
                 return note.title
 
         return ''
@@ -135,7 +159,7 @@ class CommandSearch:
         """
         Return the commands that fit a query, the best first.
         """
-        query_words: list[str] = query.casefold().split()
+        query_words: list[str] = self._simplify(query).split()
         ranked: list[tuple[float, Command]] = [
             (rank, command)
             for command in self.commands

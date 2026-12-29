@@ -1691,6 +1691,9 @@ setInterval(() => {
 </script>
 """
 RECENT_COMMANDS_FILE = 'recent-commands.json'
+ACCENTS_PATTERN = '[\u0300-\u036f]'
+# NFKD takes 'ü' apart and leaves 'ı' of Turkish and 'đ' of Vietnamese whole.
+PLAIN_LETTERS: dict[int, str] = str.maketrans({'ı': 'i', 'đ': 'd'})
 PALETTE_WORDS: dict[str, str] = {
     'open': 'start open run launch',
     'show': 'show window open focus front',
