@@ -320,6 +320,10 @@ TOOL_CARDS: tuple[ToolCard, ...] = (
 )
 # 'No profile shop: GET /api/profiles lists all': an agent has tools and no paths.
 API_PATH_PATTERN: re.Pattern[str] = re.compile(r':? (?:GET|POST|PUT|PATCH|DELETE) /api/.*')
+ONE_TIME_PROFILE_TEXT = (
+    '{profile} is a one-time profile, its logins vanish when it closes. Leave it open: only the '
+    'person closes it, or presses Keep beside its name in the app'
+)
 STARTS_LONG_TEXT = (
     '{profile} still starts, its proxy is slow. Look with list_profiles in half a minute: it runs, '
     'or the line says why it did not start. start_profile then shows its page.'
