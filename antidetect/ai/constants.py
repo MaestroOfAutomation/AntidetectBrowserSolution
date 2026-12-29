@@ -456,8 +456,22 @@ YES_WORDS: frozenset[str] = frozenset({'yes', 'y', 'ok', 'okay', 'sure', 'да',
 NO_WORDS: frozenset[str] = frozenset({'no', 'n', 'nope', 'stop', 'нет', 'не', 'стоп', 'хватит'})
 ASK_SECRET_TEXT = '{host} asks for {names}. The task does not name this site. Type it there?'
 ASK_SITE_SECRET_TEXT = '{host} asks for {names}. It belongs to {site}. Type it there?'
+ASK_FRAME_SECRET_TEXT = (
+    'A frame in {host} asks for {names} and does not say which site it is from. Type it there?'
+)
+ASK_FOCUS_TEXT = (
+    'Another part of the page took the keyboard while {names} was typed at {host}. Type it once '
+    'more?'
+)
+ASK_WINDOW_SECRET_TEXT = (
+    'A window at {host} asks for {names}. A frame of another site can have opened it. Type it '
+    'there?'
+)
 ASK_ADDRESS_TEXT = '{place} is on this computer or in its network. Open it?'
 ASK_FILE_TEXT = '{host} asks for the file {path}. Give it?'
+ASK_FRAME_FILE_TEXT = (
+    'A frame in {host} wants the file {path} and does not say which site it is from. Give it?'
+)
 NO_CHECK_TEXT = 'The check gave no answer'
 SECRET_ANSWERS: tuple[str, ...] = ('Yes, type it', 'No')
 ADDRESS_ANSWERS: tuple[str, ...] = ('Yes, open it', 'No')

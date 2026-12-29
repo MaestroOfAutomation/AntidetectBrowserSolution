@@ -2733,5 +2733,6 @@
   "a period": "chu kỳ",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}: không còn tài khoản trống cho profile mới, hãy chọn thêm trong tác vụ.",
   "message|2FA key": "khóa 2FA",
-  "Its proxy was deleted, so it goes without one": "Proxy của nó đã bị xóa nên nó được xuất mà không có proxy"
+  "Its proxy was deleted, so it goes without one": "Proxy của nó đã bị xóa nên nó được xuất mà không có proxy",
+  "Settings never open a profile with your own IP. Choose a proxy.": "Cài đặt không cho mở profile bằng IP của chính bạn. Hãy chọn proxy."
 }

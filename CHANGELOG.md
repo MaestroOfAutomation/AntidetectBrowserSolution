@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 The window speaks 13 languages. Claude Code and other AI agents can work in your profiles. Profiles move here from
 Dolphin, AdsPower, Octo and five more browsers, deleted ones wait in a trash, and your logins, 2FA codes and passkeys
-work in every profile. Developers get ABS in their own code with one line.
+work in every profile. Developers get ABS in their own code with five lines.
 
 ### Added
 
@@ -25,13 +25,14 @@ work in every profile. Developers get ABS in their own code with one line.
   fingerprint does not. A profile whose proxy cannot come is not ticked and says why. The same window, **Import
   profiles…**, takes Excel, CSV, the text file of AdsPower, files with cookies and whole folders. You see the profiles
   first and tick those that you want, and a second import adds only the new ones.
-- **Trash.** Deleted profiles come back for 30 days with their cookies, logins and settings.
+- **Deleted profiles come back for 30 days** out of the trash, with their cookies, logins and settings.
 - **One place for logins, 2FA codes and passkeys: Logins.** Save a login once and press **Sign in**: any profile types
   the login, the password and the 2FA code itself and says whether the site still asks for the password. A passkey made
-  in one profile signs you in from all of them: ABS 160 and newer have it on, for other browsers there is a switch on
-  the page Logins, as sites can notice it there. The app warns you when a sign-in tells the site that two profiles are
-  yours. Everything is encrypted on your computer, a recovery password brings it back on another one, and a deleted
-  login waits in the trash for 30 days. Lists from shops, such as `login:password:2FA`, come in as they are.
+  in one profile signs you in from all of them. A switch on the page Logins turns that on: sites can notice it, so it is
+  off at first. The next ABS, 160, will have it on, as sites do not see it there. The app warns you when a sign-in tells
+  the site that two profiles are yours. Everything is encrypted on your computer, a recovery password brings it back on
+  another one, and a deleted login waits in the trash for 30 days. Lists from shops, such as `login:password:2FA`, come
+  in as they are, 2FA keys also from a picture of a QR code or all at once from Google Authenticator.
 - **AI tasks type 2FA codes** too. The AI sees neither the code nor the key.
 - **Profiles with their logins move to your other computer**, also from a Mac to Windows and back: **Export with
   logins…** writes one file under a password. Passwords saved in the browser itself stay behind.
@@ -85,6 +86,9 @@ work in every profile. Developers get ABS in their own code with one line.
 
 ### Fixed
 
+- **An AI task could give a password to another site without a question**: when a frame of that site had one more frame
+  inside without an address of its own, or opened a window that asks for a text. Now the app asks you before it types
+  there.
 - **An extension kept running its old background code after Replace.** Extensions that you replaced in earlier versions
   run their new code from the next start.
 - An extension showed its "Thank you for installing" page at every start.

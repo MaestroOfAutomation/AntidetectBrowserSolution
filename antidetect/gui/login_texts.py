@@ -108,7 +108,7 @@ LOGIN_COLUMN_TITLES: dict[LoginColumn, str] = {
     LoginColumn.NOTE: 'Note',
 }
 LOGIN_FILE_SIZE_LIMIT = 20_000_000
-# An image from the clipboard goes the way of a chosen file.
+# An image of the clipboard goes the way of a file that `<input type="file">` has taken.
 PICTURE_PASTE_HANDLER = """(event) => {
   const file = [...event.clipboardData.files].find((item) => item.type.startsWith('image/'));
   if (!file) return;
@@ -145,8 +145,8 @@ CLOSED_COPIES_TEXT = (
     'Deleted. {count} old copies of the logins do not open on this computer, so it can still be in '
     'them.'
 )
-# Trap: WKWebView of the app window writes to the clipboard only inside a click. The promise of the
-# text can come later, the code itself comes from the app.
+# Trap: WKWebView of the app window writes to the clipboard only inside a click. The promise of a
+# `ClipboardItem` can come later, the code itself comes from the app.
 CODE_SCRIPT = """
 <script>
 document.addEventListener('click', (event) => {

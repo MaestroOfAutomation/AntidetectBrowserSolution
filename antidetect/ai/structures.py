@@ -458,7 +458,7 @@ class LineFormat(NamedTuple):
 
 class ValueSource(StoredModel):
     """
-    Source of a value: typed per profile, a line of a list, made by the model or an account.
+    Source of a value, such as a line of a list or an account of the page Logins.
     """
     kind: ValueKind = ValueKind.OWN
     list_name: str = ''

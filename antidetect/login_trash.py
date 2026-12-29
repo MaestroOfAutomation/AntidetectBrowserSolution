@@ -60,7 +60,8 @@ class LoginTrash:
                 (login, passkey)
                 for login in records.logins
                 for passkey in login.passkeys
-                if (login.login_id, passkey.passkey_id) == (login_id, passkey_id)
+                if login.login_id == login_id
+                and passkey.passkey_id == passkey_id
             ]
             if not found:
                 raise LoginNotFoundError('This passkey is deleted.')
@@ -132,7 +133,11 @@ class LoginTrash:
             for login in records.logins
             if login.login_id not in login_ids
         ]
-        for login in [*records.logins, *(deleted.login for deleted in records.deleted)]:
+        deleted_logins: list[SiteLogin] = [
+            deleted.login
+            for deleted in records.deleted
+        ]
+        for login in [*records.logins, *deleted_logins]:
             login.passkeys = [
                 passkey
                 for passkey in login.passkeys
@@ -149,7 +154,6 @@ class LoginTrash:
             for deleted in records.deleted
             if deleted.deleted_id in deleted_ids
         ]
-        # An account of the trash can be here again: from a copy or from a file.
         kept_logins: list[SiteLogin] = [
             *records.logins,
             *(

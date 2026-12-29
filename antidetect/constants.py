@@ -89,10 +89,11 @@ PASSKEY_EXTENSION_PATH: Path = Path(__file__).resolve().parent / 'passkey_extens
 SIGN_IN_PASSWORD_FIELD = 'input[type="password"]:not([autocomplete="new-password"])'
 SIGN_IN_NAMED_FIELD = 'input[autocomplete~="username"]'
 SIGN_IN_ADDRESS_PATTERN = r'log-?in|sign-?in|auth|account|session|sso'
-SIGN_IN_CHANGED_ERROR = (
+SIGN_IN_HTTP_TEXT = 'The site opened without encryption (http://), so nothing is typed.'
+SIGN_IN_CHANGED_TEXT = (
     'The page has changed, nothing else is typed. Look at it and press Sign in again.'
 )
-SIGN_IN_LOCKED_ERRORS: dict[TypedPart, str] = {
+SIGN_IN_LOCKED_TEXTS: dict[TypedPart, str] = {
     TypedPart.LOGIN: 'The site does not let the app type the login. Copy it from its card.',
     TypedPart.PASSWORD: 'The site does not let the app type the password. Copy it from its card.',
     TypedPart.CODE: 'The site does not let the app type the 2FA code. Copy it from its card.',
@@ -123,6 +124,14 @@ SIGN_IN_FIELDS: dict[TypedPart, str] = {
 PASSKEY_WORKER_NAME = '/passkeys.js'
 # This abs answers sites about passkeys in the login field as a browser without the vault.
 PASSKEY_FEATURE = 'passkey_store'
+# ES256, the only algorithm that every site takes.
+PASSKEY_ALGORITHM = -7
+# Zeros: a site does not learn what keeps the passkey.
+PASSKEY_MODEL_ID = bytes(16)
+# 'UP', 'UV', 'BE' and 'BS' of WebAuthn: a person has agreed, the key moves and has a copy.
+PASSKEY_SIGN_FLAGS = 0b0001_1101
+# 'AT' of WebAuthn: the new key is in the answer.
+PASSKEY_CREATE_FLAGS = 0b0101_1101
 PASSKEY_CREATE_TITLE = 'Create a passkey for {site}?'
 PASSKEY_CREATE_TEXT = (
     'Account: {login}. The app keeps the passkey on its page Logins, and all your profiles can '
@@ -215,6 +224,8 @@ LOGINS_DIR = 'logins'
 LOGINS_FILE = 'vault.json'
 LOGINS_FILE_FORMAT = 1
 LOGINS_KEY_SUFFIX = '.key'
+# 'CRYPTPROTECT_UI_FORBIDDEN': a service without a desktop gets an error, not a window.
+DPAPI_FLAGS = 1
 LOGINS_HALF_PREFIX = '.tmp-'
 LOGINS_COPIES_DIR = 'copies'
 COPY_TIME_FORMAT = '%Y-%m-%d %H-%M-%S'
@@ -264,7 +275,7 @@ LOGIN_COLUMN_NAMES: dict[LoginColumn, tuple[str, ...]] = {
     LoginColumn.NOTE: ('note', 'notes', 'comments', 'remark', 'заметка'),
 }
 CLOSED_LOGINS_TEXT = 'The file has logins. Open the page Logins first: {problem}'
-# Numbers of an export of Google Authenticator, it knows MD5 too.
+# Numbers of 'otpauth-migration://' of Google Authenticator, it knows MD5 too.
 MIGRATION_ALGORITHMS: dict[int, str] = {0: 'SHA1', 1: 'SHA1', 2: 'SHA256', 3: 'SHA512'}
 MIGRATION_DIGIT_COUNTS: dict[int, int] = {1: 6, 2: 8}
 # Names that sites give themselves in a QR code instead of an address.
@@ -3259,6 +3270,12 @@ HUMANIZE_FRAME_ORIGIN_JS = (
     'e => { if (window === window.top) return null; '
     'const r = e.getBoundingClientRect(); return [r.x, r.y]; }'
 )
+# 'about:srcdoc', 'about:blank' and 'blob:' have no host, such a frame belongs to the site that has
+# made it. Trap: 'data:' and a sandbox have the origin 'null', only the time tells them apart.
+FIELD_ORIGIN_JS = """field => {
+  const {origin, performance} = field.ownerDocument.defaultView;
+  return origin === 'null' ? `null ${performance.timeOrigin}` : origin;
+}"""
 # The document of a field and whether the next key goes into it. With `isRow` the page may move the
 # focus to the next field of a code, but not into a frame: that can be another site.
 TYPING_PLACE_JS = """(field, isRow) => {
@@ -3268,12 +3285,11 @@ TYPING_PLACE_JS = """(field, isRow) => {
   // An editor that a page draws by itself has the focus around the field or inside it.
   let isFocused = (field.contains(inner) && !inner.matches(frames))
     || Boolean(inner?.isContentEditable && inner.contains(field));
-  if (!isFocused && isRow) {
-    let focused = page.activeElement;
-    while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
-    isFocused = !focused?.matches(frames);
-  }
-  return [page.location.href, isFocused];
+  let focused = page.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  const isTaken = Boolean(focused?.matches(frames));
+  if (isRow) isFocused ||= !isTaken;
+  return [(""" + FIELD_ORIGIN_JS + """)(field), isFocused, isTaken];
 }"""
 HUMANIZE_KEY_METHODS: frozenset[str] = frozenset({
     'Input.dispatchKeyEvent',

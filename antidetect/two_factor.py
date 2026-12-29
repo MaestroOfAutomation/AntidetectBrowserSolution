@@ -66,10 +66,14 @@ class MigrationReader:
         """
         Parse a key, None for one whose codes do not depend on the time.
         """
-        # 1 secret, 2 name, 3 issuer, 4 algorithm, 5 digits, 6 kind: 1 HOTP, 2 TOTP.
-        value_by_number: dict[int, int | bytes] = dict(self._list_fields(content))
-        algorithm: str | None = MIGRATION_ALGORITHMS.get(value_by_number.get(4, 0))
-        if value_by_number.get(6) == 1 or not algorithm or not value_by_number.get(1):
+        # '1' secret, 2 name, 3 issuer, 4 algorithm, 5 digits, 6 kind (1 HOTP, 2 TOTP).
+        value_by_number: dict[int, int | bytes] = dict(
+            self._list_fields(content),
+        )
+        algorithm_number: int = value_by_number.get(4, 0)
+        algorithm: str | None = MIGRATION_ALGORITHMS.get(algorithm_number)
+        is_counted: bool = value_by_number.get(6) == 1
+        if is_counted or not algorithm or not value_by_number.get(1):
             return None
 
         name: str = value_by_number.get(2, b'').decode()
@@ -78,7 +82,10 @@ class MigrationReader:
         return TwoFactorKey(
             secret=base64.b32encode(value_by_number[1]).decode().rstrip('='),
             algorithm=algorithm,
-            digit_count=MIGRATION_DIGIT_COUNTS.get(value_by_number.get(5, 0), 6),
+            digit_count=MIGRATION_DIGIT_COUNTS.get(
+                value_by_number.get(5, 0),
+                6,
+            ),
             site=value_by_number.get(3, b'').decode() or issuer,
             account=account.strip(),
         )
@@ -166,7 +173,7 @@ class TwoFactorMaker:
         """
         Parse a number of a link of an authenticator app.
         """
-        # Trap: int() raises an error of its own for more than 4300 digits.
+        # Trap: `int()` raises an error of its own for more than 4300 digits.
         if not re.fullmatch(r'[0-9]{1,3}', text) or int(text) not in numbers:
             raise TwoFactorError(
                 f'The link has {part_title} that no authenticator app takes: copy the key itself.',
@@ -260,7 +267,9 @@ class TwoFactorMaker:
         if text.casefold().startswith('otpauth://'):
             return TwoFactorBatch(keys=[self._parse_link(text)])
 
-        return TwoFactorBatch(keys=[TwoFactorKey(secret=self._parse_secret(text))])
+        key: TwoFactorKey = TwoFactorKey(secret=self._parse_secret(text))
+
+        return TwoFactorBatch(keys=[key])
 
     def parse_key(self, text: str) -> TwoFactorKey:
         """

@@ -2733,5 +2733,6 @@
   "a period": "süre",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}: yeni profil için boş hesap kalmadı, görevde daha fazla hesap seçin.",
   "message|2FA key": "2FA anahtarı",
-  "Its proxy was deleted, so it goes without one": "Proxy’si silinmiş, bu yüzden proxy’siz aktarılır"
+  "Its proxy was deleted, so it goes without one": "Proxy’si silinmiş, bu yüzden proxy’siz aktarılır",
+  "Settings never open a profile with your own IP. Choose a proxy.": "Ayarlar bir profilin kendi IP’nizle açılmasına izin vermiyor. Bir proxy seçin."
 }

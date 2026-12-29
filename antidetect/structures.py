@@ -1000,7 +1000,7 @@ class Passkey(SecretModel):
     user_id: str = Field(repr=False)
     user_name: str = ''
     display_name: str = ''
-    # PKCS #8 in base64, a P-256 key.
+    # PKCS #8 in base64: 'MIGHAgEAMBMG…', a P-256 key.
     private_key: str = Field(repr=False)
     created_at: datetime = Field(default_factory=utc_now)
 
@@ -1066,7 +1066,7 @@ class SiteLogin(SecretModel):
     used_codes: list[str] = Field(default_factory=list, repr=False)
     passkeys: list[Passkey] = Field(default_factory=list, repr=False)
     note: str = Field(default='', repr=False)
-    # Profiles and tags that the account is limited to, every profile without both.
+    # '[]' in both means every profile.
     profile_ids: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
     used_at_by_profile: dict[str, datetime] = Field(default_factory=dict)
@@ -1121,7 +1121,7 @@ class LoginRecords(SecretModel):
 
 class SignInEnd(NamedTuple):
     """
-    What a profile has typed into a site, and the part that the site still asks for after that.
+    Parts that a profile has typed into a site and the one that the site still asks for.
     """
     typed: list[TypedPart]
     refused: TypedPart | None = None
@@ -1138,7 +1138,7 @@ class VaultCopy(NamedTuple):
 
 class RestoredCopy(NamedTuple):
     """
-    What a copy of the vault has brought back: accounts that were gone and older fields of others.
+    Numbers of the accounts that a copy has brought back and of those that it has changed.
     """
     returned_count: int
     changed_count: int
@@ -1214,7 +1214,7 @@ class VaultFile(StoredModel):
     """
     kind: Literal['abs-logins'] = 'abs-logins'
     format_number: int = 1
-    # The name of a key file and an argument of the keychain: a file of another person has it too.
+    # It becomes a file name and an argument of 'security', a file of a stranger has it too.
     vault_id: str = Field(pattern='^[0-9a-f]{16}$')
     computers: list[ComputerSlot] = Field(default_factory=list)
     password: PasswordSlot | None = None

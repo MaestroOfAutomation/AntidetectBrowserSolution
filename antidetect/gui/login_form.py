@@ -23,6 +23,7 @@ from antidetect.launcher import BrowserSession
 from antidetect.login_vault import VAULT_ERRORS, LoginVaultError
 from antidetect.logins import LoginBook
 from antidetect.qr_codes import PageQrReader, QrCodeError
+from antidetect.store import Store
 from antidetect.structures import Profile, SiteLogin, TwoFactorKey, utc_now
 from antidetect.two_factor import TwoFactorError, TwoFactorMaker
 
@@ -327,9 +328,10 @@ class LoginForm:
                 self.note_input.props('outlined dense autogrow').classes('w-full')
                 PropertySheet.name_control(self.note_input, say('Note'))
             with PropertySheet.add_row(say('Only profiles')):
+                store: Store = self.state.manager.store
                 name_by_id: dict[str, str] = {
                     profile.profile_id: profile.name
-                    for profile in self.state.manager.store.profile_by_id.values()
+                    for profile in store.profile_by_id.values()
                 }
                 self.profile_select = ui.select(
                     name_by_id,

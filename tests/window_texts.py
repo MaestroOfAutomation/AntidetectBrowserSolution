@@ -66,7 +66,7 @@ QUIET_KEYWORDS = frozenset({
 # Ошибки этих модулей ядра окно показывает через say_finished.
 CORE_ERROR_FILES = (
     'abs_install.py', 'browser.py', 'browsing_history.py', 'cookie_files.py', 'cookie_jar.py',
-    'exit_renewal.py', 'extension_files.py', 'launcher.py', 'login_files.py', 'login_vault.py',
+    'exit_renewal.py', 'extension_files.py', 'launcher.py', 'login_files.py', 'login_trash.py', 'login_vault.py',
     'logins.py', 'manager.py', 'profile_check.py', 'profile_export.py', 'profile_import.py',
     'profile_list.py', 'profile_parts.py', 'proxy.py', 'qr_codes.py', 'sealed_file.py',
     'sign_in.py', 'sticky.py', 'store.py', 'structures.py', 'tunnel_engine.py', 'two_factor.py',
@@ -95,6 +95,7 @@ CORE_FUNCTIONS: dict[str, tuple[str, ...]] = {
     'profile_export.py': ('_describe_export', '_write_profile'),
     'profile_import.py': ('_take_cookies', '_take_profile'),
     'sealed_file.py': ('generate_damage',),
+    'sign_in.py': ('_generate_stop',),
     'sticky.py': (
         'describe_lifetime', 'report', '_generate_report', 'describe_exit', '_generate_warnings',
     ),
