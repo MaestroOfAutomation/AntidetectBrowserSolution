@@ -5,19 +5,16 @@ from collections.abc import Callable
 
 from antidetect.ai.constants import (
     CELL_DELIMITERS,
+    CELL_LENGTH_LIMIT,
+    DAMAGED_CSV_TEXT,
     NEW_PROFILE_LIMIT,
     PASTED_CELL_PATTERN,
     PROFILE_COLUMN,
 )
 from antidetect.ai.structures import AiTask, CellReport
 from antidetect.ai.text_decoder import TextDecoder
+from antidetect.spreadsheet import CellFileError, SpreadsheetReader
 from antidetect.store import Store
-
-
-class CellFileError(ValueError):
-    """
-    File whose letters or cells cannot be read.
-    """
 
 
 class CellReader:
@@ -57,10 +54,10 @@ class CellReader:
 
         return cls._drop_empty_end(lines)
 
-    @classmethod
-    def parse_file(cls, content: bytes) -> list[list[str]]:
+    @staticmethod
+    def decode(content: bytes) -> str:
         """
-        Parse a CSV file, Excel puts semicolons between the cells in many countries.
+        Decode the text of a file.
         """
         text: str | None = TextDecoder.decode(content)
         if text is None:
@@ -69,13 +66,37 @@ class CellReader:
                 'cells and paste them here',
             )
 
+        return text
+
+    @classmethod
+    def parse_csv(cls, text: str) -> list[list[str]]:
+        """
+        Parse a CSV text, Excel puts semicolons between the cells in many countries.
+        """
         first_line: str = text.partition('\n')[0]
         delimiter: str = max(CELL_DELIMITERS, key=first_line.count)
-        lines: list[list[str]] = [
-            [cell.strip() for cell in line]
-            for line in csv.reader(io.StringIO(text, newline=''), delimiter=delimiter)
-        ]
-        lines = cls._drop_empty_end(lines)
+        # The cookies of one profile are longer than the 131,072 letters that Python takes.
+        csv.field_size_limit(CELL_LENGTH_LIMIT)
+        try:
+            lines: list[list[str]] = [
+                [cell.strip() for cell in line]
+                for line in csv.reader(io.StringIO(text, newline=''), delimiter=delimiter)
+            ]
+
+        except csv.Error as error:
+            raise CellFileError(DAMAGED_CSV_TEXT) from error
+
+        return cls._drop_empty_end(lines)
+
+    @classmethod
+    def parse_file(cls, content: bytes) -> list[list[str]]:
+        """
+        Parse an Excel or a CSV file.
+        """
+        if SpreadsheetReader.is_spreadsheet(content):
+            lines: list[list[str]] = SpreadsheetReader.parse(content)
+        else:
+            lines = cls.parse_csv(cls.decode(content))
         if not lines:
             raise CellFileError('This file has no cells')
 

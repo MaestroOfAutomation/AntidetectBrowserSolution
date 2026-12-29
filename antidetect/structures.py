@@ -1552,6 +1552,48 @@ class ParsedCookies(NamedTuple):
     storage_count: int = 0
 
 
+class ListedProfile(NamedTuple):
+    """
+    Profile of a table or of another program that can be added, 'warnings' say what it loses.
+    """
+    line: int
+    name: str
+    fields: ProfileFields
+    proxy: str
+    cookies: ParsedCookies | None
+    warnings: list[str]
+
+
+class LeftOutProfile(NamedTuple):
+    """
+    Profile of a table that cannot be added.
+    """
+    line: int
+    name: str
+    reason: str
+    has_taken_name: bool = False
+
+
+class ProfileList(NamedTuple):
+    """
+    Profiles of a table and the columns that profiles have no place for.
+    """
+    profiles: list[ListedProfile]
+    left_out: list[LeftOutProfile]
+    unknown_columns: list[str]
+
+
+class AddedProfile(NamedTuple):
+    """
+    New profile of a table and what it lost.
+    """
+    line: int
+    profile_id: str
+    name: str
+    warnings: list[str]
+    cookie_count: int = 0
+
+
 class ProfileCookies(NamedTuple):
     """
     Cookies that the browser of a profile returned.

@@ -15,7 +15,11 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from antidetect.constants import RESTORED_NAME_TEXT
+from antidetect.constants import (
+    IMPORT_NUMBERED_TEXT,
+    IMPORT_TAKEN_TEXT,
+    RESTORED_NAME_TEXT,
+)
 from antidetect.cookie_files import CookieFileParser
 from antidetect.structures import (
     BrowserKind,
@@ -63,6 +67,7 @@ class ErrorCode(StrEnum):
     BAD_COOKIES = 'bad_cookies'
     BAD_HISTORY = 'bad_history'
     BAD_EXTENSION = 'bad_extension'
+    BAD_LIST = 'bad_list'
     NAME_TAKEN = 'name_taken'
     PROXY_TAKEN = 'proxy_taken'
     NO_OTHER_EXIT = 'no_other_exit'
@@ -93,6 +98,7 @@ class ErrorCode(StrEnum):
     WAIT_TIMEOUT = 'wait_timeout'
     PROXY_BUSY = 'proxy_busy'
     PROXY_IN_USE = 'proxy_in_use'
+    TOO_LARGE = 'too_large'
     INVALID_REQUEST = 'invalid_request'
     WEBSOCKET_ONLY = 'websocket_only'
     PROXY_FAILED = 'proxy_failed'
@@ -450,6 +456,51 @@ class EmptiedTrash(BaseModel):
     Answer of POST /api/trash/empty.
     """
     deleted: int = Field(description='How many profiles are gone.', examples=[3])
+
+
+class ImportedLine(BaseModel):
+    """
+    Profile of a line of the table.
+    """
+    line: int = Field(
+        description='Number of the line in the file, from 1.',
+        examples=[2],
+    )
+    profile_id: str | None = Field(
+        default=None,
+        description='Id of the new profile, null in a dry run.',
+        examples=['3f9a1c02'],
+    )
+    name: str = Field(examples=['shop-1'])
+    cookie_count: int = Field(
+        description='How many cookies the profile has got, in a dry run those of the file.',
+        examples=[41],
+    )
+    warnings: list[str] = Field(
+        description='What the profile could not take, for a person.',
+        examples=[[IMPORT_NUMBERED_TEXT.format(name='shop-1 2')]],
+    )
+
+
+class LeftOutLine(BaseModel):
+    """
+    Line of the table without a profile.
+    """
+    line: int = Field(examples=[3])
+    name: str = Field(examples=['shop-2'])
+    reason: str = Field(examples=[IMPORT_TAKEN_TEXT])
+
+
+class ImportedList(BaseModel):
+    """
+    Answer of POST /api/profiles/import.
+    """
+    profiles: list[ImportedLine]
+    left_out: list[LeftOutLine]
+    unknown_columns: list[str] = Field(
+        description='Columns with something in them that a profile has no place for.',
+        examples=[['username', 'password']],
+    )
 
 
 class IdentityLine(BaseModel):

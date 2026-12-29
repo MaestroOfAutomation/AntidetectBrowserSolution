@@ -52,8 +52,11 @@ from antidetect.gui.constants import BROWSER_TITLE_BY_KIND
 from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
+from antidetect.profile_list import ProfileImporter
+from antidetect.profile_table import ProfileTable
 from antidetect.profile_writer import IdentityConflictError, ProfileNameError
 from antidetect.proxy import ProxyFormatError
+from antidetect.spreadsheet import CellFileError
 from antidetect.sticky import StickySessionError, StickyTemplateError
 from antidetect.store import DuplicateNameError, ProfileNotFoundError, Store
 from antidetect.structures import (
@@ -71,6 +74,7 @@ from antidetect.structures import (
     Profile,
     ProfileCookies,
     ProfileFields,
+    ProfileList,
     ProxyEntry,
     RestoredProfile,
     SavedCookies,
@@ -247,6 +251,46 @@ class Cli:
         )
 
     @staticmethod
+    def _add_table_commands(commands: argparse._SubParsersAction):
+        """
+        Add the commands that move profiles from and to a table.
+        """
+        table: argparse.ArgumentParser = commands.add_parser(
+            'table',
+            help='add the profiles of a table or of AdsPower, or write a table of all profiles',
+        )
+        actions: argparse._SubParsersAction = table.add_subparsers(
+            dest='action',
+            required=True,
+        )
+        import_command: argparse.ArgumentParser = actions.add_parser(
+            'import',
+            help='add a profile for each line of a file',
+        )
+        import_command.add_argument(
+            'file',
+            help=(
+                '.xlsx or CSV with the titles name, proxy, tags, notes, cookies, start pages, or '
+                'the text file of AdsPower, - for stdin'
+            ),
+        )
+        import_command.add_argument(
+            '--dry-run',
+            action='store_true',
+            help='only show what the import would do',
+        )
+        import_command.add_argument(
+            '--rename-taken',
+            action='store_true',
+            help='add a profile whose name is taken as "shop-1 2"',
+        )
+        export: argparse.ArgumentParser = actions.add_parser(
+            'export',
+            help='write a CSV table of all profiles, without passwords and cookies',
+        )
+        export.add_argument('file', help='profiles.csv, - for stdout')
+
+    @staticmethod
     def _add_warm_up_command(commands: argparse._SubParsersAction):
         """
         Add the command that lets profiles live by themselves for a time.
@@ -409,6 +453,7 @@ class Cli:
         self._add_cookie_commands(commands)
         self._add_history_commands(commands)
         self._add_warm_up_command(commands)
+        self._add_table_commands(commands)
         proxies = commands.add_parser('proxies', help='list, add or check saved proxies')
         proxies.add_argument('action', choices=['list', 'add', 'check'], nargs='?', default='list')
         proxies.add_argument(
@@ -789,6 +834,53 @@ class Cli:
                 self.write(f'  left out {count:,}: {reason}')
         if not saved.saved and not saved.known:
             raise SystemExit(1)
+
+    async def _import_table(self, arguments: argparse.Namespace):
+        """
+        Add the profiles of a table and write which lines have none.
+        """
+        importer: ProfileImporter = ProfileImporter(self.manager)
+        plan: ProfileList = importer.plan(
+            profile_list=importer.parser.parse_file(
+                self._read_source(arguments.file),
+            ),
+            renames_taken=arguments.rename_taken,
+        )
+        for left_out in plan.left_out:
+            self.write_error(f'  - {left_out.line}: {left_out.name}: {left_out.reason}')
+        if plan.unknown_columns:
+            self.write(f'Not taken: {", ".join(plan.unknown_columns)}')
+        if arguments.dry_run:
+            for listed in plan.profiles:
+                self.write(f'  + {listed.line}: {listed.name}  {listed.proxy or "no proxy"}')
+                for warning in listed.warnings:
+                    self.write(f'      {warning}')
+            self.write(f'Would add {len(plan.profiles)}, leave out {len(plan.left_out)}')
+            return
+
+        count: int = 0
+        async for added_profiles in importer.add(plan.profiles):
+            count += len(added_profiles)
+            for added in added_profiles:
+                self.write(f'  + {added.line}: {added.name}')
+                for warning in added.warnings:
+                    self.write(f'      {warning}')
+        self.write(f'Added {count}, left out {len(plan.left_out)}')
+        if not count:
+            raise SystemExit(1)
+
+    def _export_table(self, target: str):
+        """
+        Write a table of all profiles into a file or to stdout.
+        """
+        text: str = ProfileTable(self.manager.store).write()
+        if target == '-':
+            self.write(text.rstrip())
+            return
+
+        # Excel takes a CSV file without the mark of UTF-8 for the code page of the country.
+        Path(target).write_text(text, encoding='utf-8-sig', newline='')
+        self.write(f'Saved {target}')
 
     def _write_warm_up_end(self, run: WarmUpRun):
         """
@@ -1204,6 +1296,10 @@ class Cli:
             asyncio.run(self._import_cookies(arguments))
         elif arguments.command == 'browsing-history':
             asyncio.run(self._import_history(arguments))
+        elif arguments.command == 'table' and arguments.action == 'import':
+            asyncio.run(self._import_table(arguments))
+        elif arguments.command == 'table':
+            self._export_table(arguments.file)
         elif arguments.command == 'warm-up':
             asyncio.run(self._warm_up(arguments))
         elif arguments.command == 'proxies':
@@ -1273,6 +1369,7 @@ class Cli:
             StickySessionError,
             StickyTemplateError,
             AbsInstallError,
+            CellFileError,
             CookieFormatError,
             DamagedProfileError,
             NotInTrashError,

@@ -18,5 +18,17 @@
   "Delete {count} profiles forever?": {
     "one": "Delete {count} profile forever?",
     "other": "Delete {count} profiles forever?"
+  },
+  "{count} profiles will be added": {
+    "one": "{count} profile will be added",
+    "other": "{count} profiles will be added"
+  },
+  "{count} profiles stay out": {
+    "one": "{count} profile stays out",
+    "other": "{count} profiles stay out"
+  },
+  "{count} profiles are added.": {
+    "one": "{count} profile is added.",
+    "other": "{count} profiles are added."
   }
 }

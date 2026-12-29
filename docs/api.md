@@ -64,7 +64,8 @@ An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: th
 [give a task to an AI](#let-an-ai-do-a-task) ·
 [proxies](#add-and-check-proxies) · [what sites see](#see-what-sites-see) ·
 [what sites saw](#see-what-sites-saw) · [cookies](#move-cookies) ·
-[browsing history](#import-browsing-history) · [warm up](#warm-up-a-profile) ·
+[browsing history](#import-browsing-history) ·
+[profiles from a table](#import-profiles-from-a-table) · [warm up](#warm-up-a-profile) ·
 [read a page as text](#read-a-page-as-text) · [try again](#try-again-after-an-error) ·
 [token](#use-a-token-or-another-computer)
 
@@ -707,6 +708,30 @@ with open('places.sqlite', 'rb') as file:
   opened often or in the last days. Sites cannot read any of it, they know a visitor by the
   [cookies](#move-cookies).
 
+### Import profiles from a table
+
+An Excel or CSV file, or the text file that AdsPower exports, becomes profiles with one call. The body is the
+file itself:
+
+```python
+with open('profiles.xlsx', 'rb') as file:
+    answer = call('POST', '/profiles/import?dry_run=true', data=file)
+for line in answer['left_out']:
+    print(line['line'], line['name'], line['reason'])  # 7 shop-7 Unknown proxy format: 203.0.113.5***
+```
+
+- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The proxy can
+  also be in the columns `proxy type`, `proxy host`, `proxy port`, `proxy user` and `proxy password`. The
+  titles of AdsPower fit: `acc_id`, `remark`, `tab`, `group`, `cookie`, `proxytype`, `proxy`, `proxyurl`.
+- `?dry_run=true` only shows what would happen. Without it the profiles are made one after another, and
+  cookies take a few seconds for each.
+- A line whose proxy cannot be read is left out: its profile would show your own IP. Cookies that cannot be
+  read are in `warnings`, the profile is made without them.
+- A line whose name is taken is left out too, so the same file can be sent again after a stop.
+  `?rename_taken=true` adds it as `shop-1 2`.
+- `unknown_columns` are those that a profile has no place for, such as `username` and `password`.
+- At most 2,000 profiles and 50 MB at a time.
+
 ### Warm up a profile
 
 A new profile has no cookies and no history. A [warm-up](app.md#warm-up-a-profile) gives it both: its browser searches
@@ -889,6 +914,7 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/profiles/{reference}/sticky` | Show the [sticky session](#sticky-session-experimental). |
 | `PATCH /api/profiles/{reference}/sticky` | Switch it: `{"enabled": true}`. |
 | `POST /api/profiles/{reference}/sticky/renew` | Take a new exit IP. |
+| `POST /api/profiles/import` | [Add the profiles of a table](#import-profiles-from-a-table), the body is its file. |
 | `GET /api/trash` | List the deleted profiles: `trash_id`, `name`, `deleted_at`, `expires_at`, `size_bytes`. |
 | `POST /api/trash/{reference}/restore` | Take a deleted profile back, by its old `profile_id` or name. |
 | `DELETE /api/trash/{reference}` | Delete one profile of the trash for good. |
@@ -1242,6 +1268,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `bad_template` | 400 | The session template needs `{session}` and knows no other names than `{user}` and `{password}`. |
 | `bad_cookies` | 400 | The text has no cookies in a known format. `detail` says what is wrong with it. |
 | `bad_history` | 400 | The file has no browsing history in a known format. `detail` says what is wrong with it. |
+| `bad_list` | 400 | The file has no table of profiles, or it is damaged. `detail` says what to do. |
 | `bad_extension` | 400 | The app has no extension with this name. `detail` lists those that it has. |
 | `name_taken` | 400 | Another profile has this name. `PUT` takes it over. |
 | `proxy_taken` | 400 | Another saved proxy has this address already. |
@@ -1273,6 +1300,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `cookies_unreadable` | 409 | The browser cannot read the cookies that the profile has, an import would delete them. Start the profile once, then import again. |
 | `proxy_busy` | 409 | Other profiles are open through this mobile proxy. Stop those that `detail` names. |
 | `proxy_in_use` | 409 | Profiles have this proxy. Give them another one before you delete it. |
+| `too_large` | 413 | The body is over 50 MB, or over 500 MB for a browsing history. Split it. |
 | `websocket_only` | 426 | `/cdp` takes a websocket: give the address to Playwright or Puppeteer. |
 | `proxy_failed` | 500 | The proxy does not answer or refuses the login. Try again later or take another one. |
 | `proxy_gone` | 500 | The saved proxy of the profile was deleted. Give it another one. |

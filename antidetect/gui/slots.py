@@ -836,6 +836,11 @@ HISTORY_ROW_SLOT = """
 </q-tr>
 """
 
+IMPORT_NOTE_SLOT = """
+<q-td :props="props">
+  <span class="notice-text" :class="{ bad: props.row.is_bad }">{{ props.value }}</span>
+</q-td>
+"""
 TRASH_ACTIONS_SLOT = """
 <q-td :props="props">
   <div class="trash-actions">

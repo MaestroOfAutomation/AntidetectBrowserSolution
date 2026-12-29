@@ -216,6 +216,11 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .events .q-table tbody tr.day td { padding: 12px 8px 4px; font-weight: 600; }
 .events .q-table tbody tr.day + tr td { border-top: 0; }
 .dialog.trash { width: 780px; }
+.dialog.import { width: 860px; }
+.events.import .q-table__middle { max-height: 44vh; }
+.notice-text { white-space: pre-line; }
+.import-text { width: 100%; }
+.import-text textarea { height: 132px; resize: vertical; white-space: pre; overflow: auto; }
 .trash-actions { display: flex; justify-content: flex-end; gap: 20px; }
 .trash-actions .q-btn.btn-link { min-height: 20px; }
 .trash-actions .q-btn.btn-link.bad { color: var(--bad); }

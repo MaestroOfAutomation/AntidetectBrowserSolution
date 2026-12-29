@@ -1,6 +1,7 @@
 import asyncio
 import re
 from collections.abc import Callable
+from datetime import datetime
 from functools import partial
 
 from nicegui import ui
@@ -32,6 +33,7 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.history import HistoryDialog
 from antidetect.gui.language import say
 from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.proxy_field import ProxyActions, ProxyField
 from antidetect.gui.rows import RowGenerator
@@ -67,6 +69,7 @@ from antidetect.gui.widgets import (
     Toast,
 )
 from antidetect.manager import ProfileAlreadyRunningError
+from antidetect.profile_table import ProfileTable
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     AlikeProfiles,
@@ -87,11 +90,13 @@ class FirstRun:
         state: GuiState,
         starter: ProfileStarter,
         open_proxies: Callable[[], None],
+        open_import: Callable[[], None],
     ):
         self.state: GuiState = state
         self.store: Store = state.manager.store
         self.starter: ProfileStarter = starter
         self.open_proxies: Callable[[], None] = open_proxies
+        self.open_import: Callable[[], None] = open_import
         self.form: ProfileForm = ProfileForm(
             browser=state.determine_default_browser(),
         )
@@ -198,6 +203,10 @@ class FirstRun:
                     'Add a list of proxies and make one profile for each',
                     on_click=self.open_proxies,
                 )
+                Buttons.link(
+                    say('Import profiles from a table or AdsPower'),
+                    on_click=self.open_import,
+                )
         self.refresh()
 
 
@@ -232,6 +241,7 @@ class ProfilesPage(TablePage):
         )
         self.history_dialog: HistoryDialog = HistoryDialog(state)
         self.trash_dialog: TrashDialog = TrashDialog(state)
+        self.import_dialog: ProfileImportDialog = ProfileImportDialog(state)
         self.warm_up_hint: WarmUpHint = WarmUpHint(
             state=state,
             starter=self.starter,
@@ -244,6 +254,7 @@ class ProfilesPage(TablePage):
             state=state,
             starter=self.starter,
             open_proxies=open_proxies,
+            open_import=self.import_dialog.show,
         )
         self.alike_dialog: AlikeDialog = AlikeDialog(
             state=state,
@@ -846,6 +857,16 @@ class ProfilesPage(TablePage):
         self.tag_select.classes(toggle='used' if self.tag_filter else None)
         self.refresh()
 
+    def _save_table(self):
+        """
+        Give a table of all profiles to the browser of the user, Excel needs the mark of UTF-8.
+        """
+        ui.download.content(
+            ProfileTable(self.store).write().encode('utf-8-sig'),
+            filename=f'profiles-{datetime.now():%Y-%m-%d}.csv',
+            media_type='text/csv',
+        )
+
     def _add_header(self):
         """
         Add the title, the filters, the search and the main button.
@@ -878,8 +899,16 @@ class ProfilesPage(TablePage):
             new_button.props['aria-label'] = 'New profile'
             new_button.props['title'] = 'New profile, shortcut N'
             with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
+                ui.menu_item(
+                    say('Import profiles…'),
+                    on_click=self.import_dialog.show,
+                )
+                table_item: ui.menu_item = ui.menu_item(
+                    say('Save the list as CSV'),
+                    on_click=self._save_table,
+                )
                 ui.menu_item(say('Trash'), on_click=self.trash_dialog.show)
-        self.header_tools = [filter_box, self.search_input, new_button]
+        self.header_tools = [filter_box, self.search_input, new_button, table_item]
 
     def _add_alike_bar(self):
         """

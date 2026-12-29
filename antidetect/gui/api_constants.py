@@ -5,6 +5,7 @@ from antidetect.ai.service import AiUnavailableError
 from antidetect.browser import BrowserUnavailableError, FingerprintConfigError
 from antidetect.constants import (
     AI_WORKS_THERE_TEXT,
+    EMPTY_IMPORT_TEXT,
     NO_PROXY_WARM_UP_TEXT,
     NO_VISITS_TEXT,
     OPEN_PROFILE_VISITS_TEXT,
@@ -27,6 +28,7 @@ from antidetect.manager import (
 from antidetect.profile_writer import IdentityConflictError
 from antidetect.proxy import ProxyFormatError
 from antidetect.relay import RelayError
+from antidetect.spreadsheet import CellFileError
 from antidetect.sticky import StickySessionError, StickyTemplateError
 from antidetect.store import (
     DuplicateNameError,
@@ -49,6 +51,10 @@ FOREIGN_LINK_TEXT = (
 )
 API_PATH = '/api/'
 PROGRAM_PATHS: tuple[str, ...] = (API_PATH, '/cdp')
+BODY_SIZE_LIMIT = 50_000_000
+HISTORY_BODY_SIZE_LIMIT = 500_000_000
+HISTORY_PATH_END = '/browsing-history'
+LARGE_BODY_TEXT = 'The body of the request is over {limit} MB'
 MISSING_TRASH_HINT = 'GET /api/trash lists all'
 MISSING_PROFILE_HINT = 'GET /api/profiles lists all, PUT /api/profiles/<name> makes one'
 JSON_BODY_TEXT = 'Send a JSON object with the header Content-Type: application/json'
@@ -72,6 +78,7 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (StickyTemplateError, ErrorCode.BAD_TEMPLATE),
     (CookieFormatError, ErrorCode.BAD_COOKIES),
     (VisitFormatError, ErrorCode.BAD_HISTORY),
+    (CellFileError, ErrorCode.BAD_LIST),
     (UnreadableCookiesError, ErrorCode.COOKIES_UNREADABLE),
     (ExtensionNotFoundError, ErrorCode.BAD_EXTENSION),
     (AiUnavailableError, ErrorCode.TASK_NOT_READY),
@@ -130,6 +137,16 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         status_code=400,
         meaning='The file has no browsing history in a known format.',
         example=NO_VISITS_TEXT,
+    ),
+    ErrorCode.BAD_LIST: ErrorFact(
+        status_code=400,
+        meaning='The file has no table of profiles.',
+        example=EMPTY_IMPORT_TEXT,
+    ),
+    ErrorCode.TOO_LARGE: ErrorFact(
+        status_code=413,
+        meaning='The body is over 50 MB, or over 500 MB for a browsing history.',
+        example=LARGE_BODY_TEXT.format(limit=50),
     ),
     ErrorCode.BAD_EXTENSION: ErrorFact(
         status_code=400,
@@ -395,6 +412,21 @@ HISTORY_FORM_TEXT = (
     'The body of the request is a form. Send the file itself: requests.put(url, data=file) or '
     'curl -T places.sqlite'
 )
+LIST_FILE_BODY: dict[str, JsonValue] = {
+    'requestBody': {
+        'required': True,
+        'description': 'The .xlsx, CSV or text file as it is.',
+        'content': {
+            'application/octet-stream': {
+                'schema': {'type': 'string', 'format': 'binary'},
+            },
+        },
+    },
+}
+LIST_FORM_TEXT = (
+    'The body of the request is a form. Send the file itself: requests.post(url, data=file) or '
+    'curl --data-binary @profiles.csv'
+)
 FONT_TABLE_KEYS: frozenset[str] = frozenset({'font_aliases', 'fonts'})
 API_METHODS: tuple[str, ...] = (
     'GET',
@@ -423,6 +455,12 @@ START_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.LAUNCH_FAILED,
     ErrorCode.DISK_ERROR,
 )
+LIST_ERROR_CODES: tuple[ErrorCode, ...] = (
+    ErrorCode.BAD_LIST,
+    ErrorCode.TOO_LARGE,
+    ErrorCode.NAME_TAKEN,
+    ErrorCode.DISK_ERROR,
+)
 COOKIE_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.PROFILE_NOT_FOUND,
     ErrorCode.OPEN_ELSEWHERE,
@@ -433,6 +471,7 @@ COOKIE_ERROR_CODES: tuple[ErrorCode, ...] = (
 )
 HISTORY_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.BAD_HISTORY,
+    ErrorCode.TOO_LARGE,
     ErrorCode.PROFILE_NOT_FOUND,
     ErrorCode.PROFILE_OPEN,
     ErrorCode.OPEN_ELSEWHERE,

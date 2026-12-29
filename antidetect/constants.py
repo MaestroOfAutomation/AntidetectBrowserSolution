@@ -250,6 +250,129 @@ TRASHED_FOLDER_BUSY_TEXT = (
     'Another program holds files of {profile}, so it stays as it is. Close that program and try '
     'again.'
 )
+SPREADSHEET_SIGN = b'PK\x03\x04'
+OLD_SPREADSHEET_SIGN = b'\xd0\xcf\x11\xe0'
+# Excel writes a sign that XML cannot have by its number: '_x000D_', and '_x005F_' for '_' before 'x'.
+EXCEL_ESCAPE_PATTERN: re.Pattern = re.compile(r'_x(00[01][0-9A-Fa-f]|005F)_')
+DAMAGED_SPREADSHEET_TEXT = (
+    'This Excel file is damaged: open it, save it again, or copy its cells and paste them here'
+)
+LARGE_SPREADSHEET_TEXT = 'This Excel file is too large: split it into smaller ones'
+OLD_SPREADSHEET_TEXT = (
+    'This Excel file has a password or the old format .xls: save it as .xlsx without a password'
+)
+UNKNOWN_SPREADSHEET_TEXT = 'This is no table: save it as .xlsx or CSV'
+
+IMPORT_PROFILE_LIMIT = 2_000
+# Titles of the columns of other programs without their case and signs, 'acc_id' is of AdsPower.
+IMPORT_FIELD_BY_TITLE: dict[str, str] = {
+    title: field_name
+    for field_name, titles in {
+        'name': (
+            'name',
+            'profile',
+            'profilename',
+            'title',
+            'windowname',
+            'имя',
+            'название',
+            'профиль',
+            '名称',
+            '环境名称',
+            '窗口名称',
+        ),
+        'number': ('accid', 'id', 'profileid', 'serialnumber', 'номер', '编号'),
+        'proxy': ('proxy', 'proxies', 'proxyaddress', 'proxystring', 'прокси', '代理'),
+        'proxy_type': ('proxytype', 'proxyprotocol', 'типпрокси', '代理类型'),
+        'proxy_host': ('proxyhost', 'proxyip', 'proxyserver', '代理主机'),
+        'proxy_port': ('proxyport', 'портпрокси', '代理端口'),
+        'proxy_username': ('proxyuser', 'proxyusername', 'proxylogin', '代理账号'),
+        'proxy_password': ('proxypass', 'proxypassword', '代理密码'),
+        'proxy_link': ('proxyurl', 'proxychangeurl', 'changeipurl', 'changeiplink'),
+        'saved_proxy': ('proxyid', 'savedproxyid', '代理编号'),
+        'tags': ('tag', 'tags', 'label', 'labels', 'тег', 'теги', 'метки', '标签'),
+        'group': ('group', 'groupname', 'folder', 'группа', 'папка', '分组', '所属分组'),
+        'notes': (
+            'note',
+            'notes',
+            'remark',
+            'remarks',
+            'comment',
+            'description',
+            'заметка',
+            'заметки',
+            'комментарий',
+            '备注',
+        ),
+        'cookies': ('cookie', 'cookies', 'куки'),
+        'pages': (
+            'tab',
+            'tabs',
+            'page',
+            'pages',
+            'startpage',
+            'startpages',
+            'starturl',
+            'starturls',
+            'url',
+            'urls',
+            'website',
+            'страницы',
+            'стартовыестраницы',
+            '网址',
+        ),
+        'site': ('platform', 'site', 'платформа', 'сайт', '平台'),
+    }.items()
+    for title in titles
+}
+# AdsPower: 'acc_id=7', a line for each field, a line of stars after each profile.
+IMPORT_BLOCK_KEYS: frozenset[str] = frozenset({
+    'acc_id',
+    'id',
+    'group',
+    'name',
+    'remark',
+    'tag',
+    'tab',
+    'platform',
+    'username',
+    'password',
+    'fakey',
+    'cookie',
+    'proxytype',
+    'ipchecker',
+    'proxy',
+    'proxyurl',
+    'proxyid',
+    'ip',
+    'countrycode',
+    'regioncode',
+    'citycode',
+    'ua',
+    'resolution',
+})
+IMPORT_BLOCK_PATTERN: re.Pattern = re.compile(
+    r'^[ \t]*(?P<key>[a-z_]+)[ \t]*=(?P<text>.*)$|^[ \t]*(?P<end>\*{5,})[ \t]*$',
+)
+IMPORT_PAGE_PATTERN: re.Pattern = re.compile(r'[\s|]+|[,;]+(?=\s|https?://|www\.)')
+IMPORT_HOST_PATTERN: re.Pattern = re.compile(r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?')
+# AdsPower writes it into a table instead of cookies that are longer than a cell of Excel.
+IMPORT_LONG_COOKIES_PATTERN: re.Pattern = re.compile(r'cookie is too long', re.IGNORECASE)
+NO_PROXY_TYPES: frozenset[str] = frozenset({'noproxy', 'no', 'none', 'direct', 'local', 'off'})
+EMPTY_IMPORT_TEXT = 'There are no profiles here'
+LARGE_IMPORT_TEXT = 'These are {count} profiles, at most {limit} fit into one import: split the file'
+IMPORT_TAKEN_TEXT = 'You have a profile with this name'
+IMPORT_SAVED_PROXY_TEXT = (
+    'Its proxy is saved in the other program and the file has only its number: put the address '
+    'into the column proxy'
+)
+IMPORT_HIDDEN_PASSWORD_TEXT = 'The file has no password of its proxy, and it is not saved here'
+IMPORT_NUMBERED_TEXT = 'The name is taken, the profile is called {name}'
+IMPORT_PAGES_TEXT = 'Not a web address: {pages}'
+IMPORT_COOKIES_TEXT = 'Without cookies. {reason}'
+IMPORT_LONG_COOKIES_TEXT = (
+    'AdsPower puts no long cookies into a table: export the profiles as a text file there'
+)
 CHECK_COPY_PREFIX = 'antidetect-check-'
 SCRIPT_BROWSER_PREFIX = 'antidetect-script-'
 # Chrome on macOS and Linux links it to 'host-pid' while it runs in the folder.

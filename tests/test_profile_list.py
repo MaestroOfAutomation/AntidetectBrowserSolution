@@ -1,0 +1,307 @@
+import csv
+import io
+import json
+
+import pytest
+
+from antidetect.ai.result_files import ExcelWriter
+from antidetect.constants import (
+    IMPORT_HIDDEN_PASSWORD_TEXT,
+    IMPORT_PROFILE_LIMIT,
+    IMPORT_SAVED_PROXY_TEXT,
+    IMPORT_TAKEN_TEXT,
+)
+from antidetect.manager import ProfileManager
+from antidetect.profile_list import ProfileImporter, ProfileListParser
+from antidetect.profile_table import ProfileTable
+from antidetect.spreadsheet import CellFileError
+from antidetect.store import Store
+from antidetect.structures import (
+    GeoInfo,
+    Profile,
+    ProfileFields,
+    ProfileList,
+    ProxyCheck,
+    SavedCookies,
+)
+from tests.test_store import add_proxy
+
+COOKIES = '[{"name": "sid", "value": "a=b", "domain": ".shop.example", "path": "/"}]'
+NETSCAPE = '.shop.example\tTRUE\t/\tFALSE\t0\tsid\t7'
+ADSPOWER = f'''Delete this text before the import.
+
+acc_id=7
+id=k1abc
+group=Shops
+name=Shop DE
+remark=paid until March
+name of the card: Ann
+tab=https://shop.example/a,https://mail.example/b?x=1,2
+platform=facebook.com
+username=ann
+password=Kq7=x
+fakey=
+cookie={COOKIES}
+proxytype=socks5
+ipchecker=ip2location
+proxy=203.0.113.5:8000:bob:p@ss
+proxyurl=https://proxy.example/change?key=1
+ua=Mozilla/5.0
+************************************
+acc_id=8
+id=k1abd
+group=Ungrouped
+name=
+remark=
+tab=
+platform=facebook.com
+cookie=
+proxytype=noproxy
+proxy=
+************************************
+'''
+
+
+@pytest.fixture
+def parser(store: Store) -> ProfileListParser:
+    """Разборщик списков с пустым хранилищем."""
+    return ProfileListParser(store)
+
+
+@pytest.fixture
+def importer(store: Store) -> ProfileImporter:
+    """Импорт в пустую папку данных."""
+    return ProfileImporter(ProfileManager(store.data_path))
+
+
+def test_parse_adspower_text(parser):
+    """Текстовая выгрузка AdsPower: поля на своих местах, заметка из двух строк, пароль остался."""
+    profile_list = parser.parse_file(ADSPOWER.encode())
+
+    first, second = profile_list.profiles
+    assert first.name == 'Shop DE'
+    assert first.line == 3
+    assert first.fields.notes == 'paid until March\nname of the card: Ann'
+    assert first.fields.tags == ['Shops']
+    assert first.fields.start_urls == ['https://shop.example/a', 'https://mail.example/b?x=1,2']
+    assert first.fields.proxy == (
+        'socks5://bob:p%40ss@203.0.113.5:8000 https://proxy.example/change?key=1'
+    )
+    assert first.proxy == 'socks5://bob:***@203.0.113.5:8000'
+    assert [cookie.name for cookie in first.cookies.cookies] == ['sid']
+    assert first.warnings == []
+    assert (second.name, second.fields.proxy, second.cookies) == ('8', None, None)
+    assert second.fields.start_urls == ['https://facebook.com']
+    assert second.fields.tags == []
+    assert profile_list.left_out == []
+    assert profile_list.unknown_columns == ['username', 'password', 'ipchecker', 'ua']
+
+
+def test_parse_adspower_without_stars(parser):
+    """Без строк из звёздочек новый профиль начинается с повтора первого поля."""
+    text = f'name=A\ncookie=# Netscape\n{NETSCAPE}\nname=B\nproxy=203.0.113.5:80\n'
+
+    first, second = parser.parse_text(text).profiles
+
+    assert (first.name, len(first.cookies.cookies)) == ('A', 1)
+    assert (second.name, second.proxy) == ('B', 'http://203.0.113.5:80')
+
+
+@pytest.mark.parametrize('text', [
+    'Name,Proxy,Tags\nShop,203.0.113.5:80:bob:pw,"a, b"\n',
+    'name;proxy;tags\nShop;203.0.113.5:80:bob:pw;a|b\n',
+    'Имя\tПрокси\tТеги\r\nShop\t203.0.113.5:80:bob:pw\t"a\nb"\r\n',
+    'proxy_type,proxy host,proxy_port,proxy-user,Proxy Password,name,tag,group\n'
+    'HTTP,203.0.113.5,80,bob,pw,Shop,a,b\n',
+    '\ufeffname,proxy,tags\r\n\r\nShop,http://bob:pw@203.0.113.5:80,"a,b"\r\n',
+])
+def test_parse_table(parser, text):
+    """Одна и та же строка из разных программ даёт один и тот же профиль."""
+    profile_list = parser.parse_text(text)
+
+    assert [
+        (listed.name, listed.fields.proxy, listed.fields.tags)
+        for listed in profile_list.profiles
+    ] == [('Shop', 'http://bob:pw@203.0.113.5:80', ['a', 'b'])]
+    assert profile_list.unknown_columns == []
+
+
+def test_parse_excel(parser):
+    """Лист Excel с cookies длиннее предела модуля csv и с CSV той же длины."""
+    long_cookies = json.dumps([
+        {'name': f'sid{number}', 'value': 'x' * 200, 'domain': 'shop.example', 'path': '/'}
+        for number in range(100)
+    ])
+    excel = ExcelWriter().write([['Name', 'Cookie'], ['Shop', long_cookies]])
+    table = io.StringIO()
+    csv.writer(table).writerows([['Name', 'Cookie'], ['Shop', long_cookies.replace('x', 'y' * 9)]])
+
+    assert len(parser.parse_file(excel).profiles[0].cookies.cookies) == 100
+    assert len(parser.parse_file(table.getvalue().encode()).profiles[0].cookies.cookies) == 100
+
+
+def test_parse_table_without_titles(parser):
+    """Столбцы без заголовков узнаются по содержимому."""
+    text = f'Shop A\t203.0.113.5:80\t{COOKIES}\tshop.example\nShop B\t203.0.113.6:80\t\t\n'
+
+    profile_list = parser.parse_text(text)
+
+    first, second = profile_list.profiles
+    assert (first.name, first.proxy) == ('Shop A', 'http://203.0.113.5:80')
+    assert first.fields.start_urls == ['https://shop.example']
+    assert len(first.cookies.cookies) == 1
+    assert (second.name, second.proxy) == ('Shop B', 'http://203.0.113.6:80')
+
+
+@pytest.mark.parametrize('text', ['Shop A\nShop B\n', 'name\nShop A\nShop B'])
+def test_parse_names_only(parser, text):
+    """Одних имён достаточно."""
+    assert [listed.name for listed in parser.parse_text(text).profiles] == ['Shop A', 'Shop B']
+
+
+@pytest.mark.parametrize(('row', 'reason'), [
+    ('Shop,ssh,203.0.113.5:22:bob:pw,', 'Unsupported proxy type ssh'),
+    ('Shop,http,no address at all,', 'Unknown proxy format'),
+    ('Shop,,,15', IMPORT_SAVED_PROXY_TEXT),
+    ('Shop,,http://bob:***@203.0.113.5:80,', IMPORT_HIDDEN_PASSWORD_TEXT),
+])
+def test_parse_unknown_proxy(parser, row, reason):
+    """Профиль с нечитаемым прокси не добавляется: без него сайты увидели бы свой IP человека."""
+    profile_list = parser.parse_text(f'name,proxytype,proxy,proxyid\n{row}\n')
+
+    assert profile_list.profiles == []
+    assert profile_list.left_out[0].name == 'Shop'
+    assert reason in profile_list.left_out[0].reason
+    assert 'pw' not in profile_list.left_out[0].reason
+
+
+@pytest.mark.parametrize('proxy_type', ['noproxy', 'No proxy', 'Local', 'direct'])
+def test_parse_no_proxy(parser, proxy_type):
+    """Профиль, который жил без прокси, добавляется без него."""
+    listed = parser.parse_text(f'name,proxytype,proxy\nShop,{proxy_type},\n').profiles[0]
+
+    assert (listed.fields.proxy, listed.proxy) == (None, '')
+
+
+@pytest.mark.parametrize(('cookies', 'warning'), [
+    ('sid=1; lang=de', 'Without cookies. '),
+    ('Cookie is too long, please export txt', 'Without cookies. AdsPower puts no long cookies'),
+    ('[{"name": "sid", "value": "1", "domain": "a.example", "expirationDate": 1}]', 'expired'),
+])
+def test_parse_bad_cookies(parser, cookies, warning):
+    """Нечитаемые cookies не мешают добавить профиль, человек видит причину."""
+    text = ExcelWriter().write([['name', 'cookie'], ['Shop', cookies]])
+
+    listed = parser.parse_file(text).profiles[0]
+
+    assert listed.cookies is None
+    assert warning in listed.warnings[0]
+
+
+def test_parse_wrong_page(parser):
+    """Адрес, который не открыть, назван в предупреждении, остальные страницы остаются."""
+    listed = parser.parse_text('name,tabs\nShop,shop.example notapage\n').profiles[0]
+
+    assert listed.fields.start_urls == ['https://shop.example']
+    assert listed.warnings == ['Not a web address: notapage']
+
+
+@pytest.mark.parametrize(('text', 'message'), [
+    ('', 'no profiles here'),
+    ('name,proxy\n', 'no profiles here'),
+    ('name\n' + 'Shop\n' * (IMPORT_PROFILE_LIMIT + 1), 'at most 2000'),
+])
+def test_parse_nothing(parser, text, message):
+    """Пустой и слишком длинный список отвечают текстом, а не пустым окном."""
+    with pytest.raises(CellFileError, match=message):
+        parser.parse_text(text)
+
+
+def list_names(profile_list: ProfileList) -> list[str]:
+    """Имена будущих профилей."""
+    return [listed.name for listed in profile_list.profiles]
+
+
+def test_plan_taken_names(importer):
+    """Занятые имена пропускаются или получают номер, повтор внутри файла получает номер всегда."""
+    importer.store.save_profile(Profile(name='Shop'))
+    profile_list = importer.parser.parse_text('name\nshop\nBar\nbar\nBar 2\n')
+
+    skipped = importer.plan(profile_list)
+    numbered = importer.plan(profile_list, renames_taken=True)
+
+    assert list_names(skipped) == ['Bar', 'bar 3', 'Bar 2']
+    assert skipped.left_out == [(2, 'shop', IMPORT_TAKEN_TEXT, True)]
+    assert list_names(numbered) == ['shop 2', 'Bar', 'bar 3', 'Bar 2']
+    assert numbered.profiles[0].warnings == ['The name is taken, the profile is called shop 2']
+
+
+def test_plan_empty_names(importer):
+    """Строка без имени получает следующее свободное."""
+    importer.store.save_profile(Profile(name='Profile 1'))
+    profile_list = importer.parser.parse_text('proxy,name\n203.0.113.5:80,\n203.0.113.6:80,\n')
+
+    assert list_names(importer.plan(profile_list)) == ['Profile 2', 'Profile 3']
+
+
+async def test_add_profiles(importer, monkeypatch):
+    """Профили сохраняются с прокси, тегами и страницами, упавшие cookies не мешают следующему."""
+    saved_ids = []
+
+    async def save_cookies(profile_id, parsed):
+        saved_ids.append(profile_id)
+        if len(saved_ids) == 1:
+            raise OSError('The disk is full')
+
+        return SavedCookies(saved=len(parsed.cookies), skipped=[])
+
+    monkeypatch.setattr(importer.manager, 'save_cookies', save_cookies)
+    rows = [['name', 'proxy', 'tags', 'notes', 'tab', 'cookie']] + [
+        [name, '203.0.113.5:80:bob:pw', 'shop', '=note', 'shop.example', COOKIES]
+        for name in ('A', 'B')
+    ]
+    planned = importer.plan(importer.parser.parse_file(ExcelWriter().write(rows)))
+
+    [added] = [group async for group in importer.add(planned.profiles)]
+
+    first, second = importer.store.list_profiles()
+    assert (first.name, first.tags, first.notes) == ('A', ['shop'], '=note')
+    assert first.start_urls == ['https://shop.example']
+    assert first.proxy_id == second.proxy_id
+    assert [(profile.name, profile.cookie_count) for profile in added] == [('A', 0), ('B', 1)]
+    assert added[0].warnings == ['Without cookies. The disk is full']
+
+
+def test_write_table(store):
+    """В таблице нет пароля и ссылки прокси, формула из заметки не запустится, файл читается назад."""
+    proxy = store.proxy_by_id[add_proxy(store, url='http://bob:secret@203.0.113.5:80')]
+    proxy.rotate_url = 'https://proxy.example/change?key=hidden'
+    proxy.check = ProxyCheck(
+        is_ok=True,
+        geo=GeoInfo(ip='203.0.113.5', country_code='DE', timezone='Europe/Berlin'),
+    )
+    store.save_profile(Profile(
+        name='Shop',
+        proxy_id=proxy.proxy_id,
+        tags=['a', 'b'],
+        notes='=HYPERLINK("https://a.example")',
+        start_urls=['https://a.example', 'https://b.example'],
+    ))
+    store.save_profile(Profile(name='Temporary', throwaway=True))
+
+    text = ProfileTable(store).write()
+
+    assert 'secret' not in text
+    assert 'hidden' not in text
+    row = next(csv.DictReader(io.StringIO(text)))
+    assert row['Proxy'] == 'http://bob:***@203.0.113.5:80'
+    assert row['Country'] == 'DE'
+    assert row['Notes'].startswith("'=")
+    listed, = ProfileListParser(store).parse_text(text).profiles
+    assert listed.name == 'Shop'
+    assert listed.fields == ProfileFields(
+        proxy=proxy.proxy_id,
+        start_urls=['https://a.example', 'https://b.example'],
+        tags=['a', 'b'],
+        notes='=HYPERLINK("https://a.example")',
+    )

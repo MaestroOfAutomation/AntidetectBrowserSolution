@@ -2,7 +2,7 @@
 
 - [Install](#install), [the first profile](#the-first-profile), [other ways to install](#other-ways-to-install),
   [updates](#updates)
-- [Profiles](#profiles), [check](#check-a-profile), [move cookies](#move-cookies),
+- [Profiles](#profiles), [from a table or AdsPower](#import-profiles), [trash](#deleted-profiles), [check](#check-a-profile), [move cookies](#move-cookies),
   [browsing history](#import-browsing-history), [warm up](#warm-up-a-profile), [extensions](#extensions),
   [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
   [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
@@ -130,6 +130,32 @@ The editor shows what sites see of a profile:
   <img alt="The editor of a profile: a Windows laptop with a German proxy and what sites see of it" src="screenshots/gui-editor-light.png">
 </picture>
 </p>
+
+### Import profiles
+
+**⋮ → Import profiles…** beside **New profile** makes a profile for each line of a table:
+
+- Choose an Excel or CSV file, or the text file that AdsPower exports, or copy the cells of a table and paste them.
+- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit.
+  In AdsPower export as a text file: a table cuts long cookies.
+- Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose
+  proxy cannot be read stays out, as it would show your own IP. One without readable cookies is added without them.
+- A profile whose name is taken stays out too, so after a stop you can import the same file again. A switch adds it with
+  a number.
+- Passwords of accounts are not taken, profiles have no place for them.
+
+**⋮ → Save the list as CSV** writes the names, tags, proxies, countries and notes of all profiles for a spreadsheet,
+without passwords and cookies.
+
+### Deleted profiles
+
+**Delete** puts a profile into the trash with its cookies, logins, extensions and settings, and **Undo** in the notice
+brings it back at once. **⋮ → Trash** beside **New profile** lists the deleted ones with the days that are left:
+**Restore** or **Delete forever**. After 30 days the app deletes them for good. The cache of the browser goes at once, so
+a deleted profile takes little space.
+
+When another profile has the name or the port of the proxy by then, the restored one gets the next free one, and the
+notice says so.
 
 ### The first tab
 
@@ -865,6 +891,8 @@ antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or
 antidetect warm-up shop-1 shop-2 --headless  # search, read, watch YouTube for 10 minutes
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list
+antidetect table import profiles.xlsx --dry-run   # Excel, CSV or the text file of AdsPower
+antidetect table export profiles.csv         # all profiles for a spreadsheet, without passwords
 antidetect delete shop-1                     # into the trash for 30 days, --forever: at once
 antidetect trash                             # deleted profiles, also: trash empty
 antidetect trash restore shop-1              # take it back with its cookies and logins

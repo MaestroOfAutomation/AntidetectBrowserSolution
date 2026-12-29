@@ -296,7 +296,7 @@ class ValueTable:
                 on_rejected=partial(Toast.error, CELLS_FILE_ERROR),
                 auto_upload=True,
             )
-            upload.props('accept=".csv,.tsv,.txt"').classes('hidden')
+            upload.props('accept=".csv,.tsv,.txt,.xlsx"').classes('hidden')
             with ui.element('div').classes('sheet-line'):
                 self.hint_label = ui.label().classes('hint')
                 file_button: ui.button = Buttons.link('open a CSV…')

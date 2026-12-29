@@ -970,6 +970,49 @@ TRASH_COLUMNS: tuple[dict[str, str], ...] = (
         'headerStyle': 'width: 220px',
     },
 )
+IMPORT_FILE_SIZE_LIMIT = 50_000_000
+IMPORT_FILE_SIZE_ERROR = 'The file is over 50 MB: split it into smaller ones.'
+IMPORT_FOLDER_ERROR = 'This is a folder. Choose the file inside it.'
+IMPORT_TEXT = (
+    'Choose an Excel or CSV file or the text file that AdsPower exports, or copy the cells of a '
+    'table and paste them here.'
+)
+IMPORT_TITLES_TEXT = (
+    'The first line has the titles: name, proxy, tags, notes, cookies, start pages. Only the name '
+    'or the proxy is needed. The titles of AdsPower fit too.'
+)
+IMPORT_PLACEHOLDER = 'Paste the cells here'
+IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
+    {
+        'name': 'line',
+        'label': 'Line',
+        'field': 'line',
+        'align': 'left',
+        'headerStyle': 'width: 56px',
+    },
+    {
+        'name': 'name',
+        'label': 'Name',
+        'field': 'name',
+        'align': 'left',
+        'headerStyle': 'width: 200px',
+    },
+    {
+        'name': 'proxy',
+        'label': 'Proxy',
+        'field': 'proxy',
+        'align': 'left',
+        'headerStyle': 'width: 264px',
+    },
+    {
+        'name': 'cookies',
+        'label': 'Cookies',
+        'field': 'cookies',
+        'align': 'left',
+        'headerStyle': 'width: 72px',
+    },
+    {'name': 'note', 'label': 'Note', 'field': 'note', 'align': 'left'},
+)
 DELETE_OPEN_TEXT = 'Its open browser closes.'
 DELETE_MANY_OPEN_TEXT = 'Open browsers that close: {count}.'
 DELETE_PLANNED_TEXT = 'AI tasks with a schedule lose it: {names}.'
