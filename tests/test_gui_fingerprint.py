@@ -545,3 +545,11 @@ def test_summary_deleted_proxy_has_no_place(manager: ProfileManager):
     """Удалённый прокси не показывается как свой IP: профиль без него не стартует."""
     summary = FingerprintSummarizer(manager).summarize(Profile(name='Shop', proxy_id='gone1234'))
     assert find_value(summary, 'Place') is None
+
+
+def test_summary_forbidden_own_ip_has_no_place(manager: ProfileManager):
+    """Настройки закрыли свой IP: окно не обещает место этого компьютера, пока профиль сам его не разрешил."""
+    manager.store.update_settings({'never_own_ip': True})
+    summarizer = FingerprintSummarizer(manager)
+    assert find_value(summarizer.summarize(Profile(name='Shop')), 'Place') is None
+    assert find_value(summarizer.summarize(Profile(name='Shop', allows_own_ip=True)), 'Place')

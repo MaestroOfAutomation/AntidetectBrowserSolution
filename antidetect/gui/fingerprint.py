@@ -295,12 +295,12 @@ class FingerprintSummarizer:
         """
         proxy: Proxy | None = None
         geo: GeoInfo | None = None
-        is_proxy_deleted: bool = False
+        has_no_place: bool = self.manager.own_ip.is_forbidden(profile)
         try:
             proxy, geo = self.manager.determine_proxy(profile)
 
         except ProxyNotFoundError:
-            is_proxy_deleted = True
+            has_no_place = True
 
         browser_path: Path = self.store.determine_browser_path(profile)
         setup: ChromeSetup = ChromeSetup(self.store.settings)
@@ -324,7 +324,7 @@ class FingerprintSummarizer:
         is_claimed: bool = bool(setup.determine_device_platform(profile))
         if not is_claimed and sys.platform == 'linux':
             notes.append(SummaryNote(text=say(NO_GPU_NOTE), tone='warn'))
-        if is_proxy_deleted:
+        if has_no_place:
             return FingerprintSummary(lines=lines, notes=notes)
 
         is_own_place: bool = not (plan.proxy or plan.timezone or plan.languages)
