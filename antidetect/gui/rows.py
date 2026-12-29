@@ -22,6 +22,7 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ChildCounts, ExitNotice
 from antidetect.gui.warm_up_words import WarmUpWords
 from antidetect.launcher import BrowserSession
+from antidetect.profile_color import ProfileColors
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import StickySessions
 from antidetect.store import Store
@@ -494,6 +495,7 @@ class RowGenerator:
             'profile_id': profile.profile_id,
             'name': profile.name,
             'name_sort': self.formatter.sort_name(profile.name),
+            'color': ProfileColors().determine_hex(profile),
             'notes': notes,
             'browser_title': self._generate_browser_title(profile),
             'can_renew': profile.browser is BrowserKind.ABS,

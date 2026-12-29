@@ -713,6 +713,7 @@ class Profile(StoredModel):
     proxy_id: str | None = None
     tags: list[str] = Field(default_factory=list)
     notes: str = ''
+    color: str | None = None
     start_urls: list[str] = Field(default_factory=list)
     tabs: list[str] = Field(default_factory=list)
     seed: int = Field(default_factory=generate_seed)

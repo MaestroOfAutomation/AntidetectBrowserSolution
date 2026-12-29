@@ -1,8 +1,10 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from typing import NamedTuple, TypedDict
+
+from patchright.async_api import CDPSession, Page
 
 from antidetect.ai.structures import ValueKind
 from antidetect.constants import DEVICE_TABLE
@@ -98,6 +100,7 @@ class ProfileForm:
     proxy_id: str | None = ''
     tags: list[str] = field(default_factory=list)
     notes: str = ''
+    color: str | None = None
     start_urls: str = ''
     timezone: str | None = None
     language: str | None = None
@@ -307,6 +310,78 @@ class TaskLine(NamedTuple):
     look: str
     plan_text: str
     is_missed: bool
+
+
+class LivePicture(NamedTuple):
+    """
+    Picture of the page that a running profile shows.
+    """
+    started_at: datetime
+    taken_at: float
+    full: bytes
+    small: bytes
+
+
+class Worker(NamedTuple):
+    """
+    Who works in a running profile, 'text' says what it does now.
+    """
+    icon: str
+    title: str
+    text: str
+
+
+class Command(NamedTuple):
+    """
+    Line of the palette, 'words' are found too and 'copied_path' goes to the clipboard.
+    """
+    key: str
+    title: str
+    icon: str
+    words: str
+    run: Callable[[], object] | None = None
+    hint: str = ''
+    color: str = ''
+    is_main: bool = False
+    copied_path: str = ''
+
+
+class FirstWay(NamedTuple):
+    """
+    Another way to begin on the page without profiles.
+    """
+    title: str
+    text: str
+    icon: str
+    open_way: Callable[[], None] | None
+
+
+class WindowLayout(StrEnum):
+    """
+    Order of the windows on the screen.
+    """
+    GRID = 'grid'
+    ROW = 'row'
+
+
+class WindowPlace(NamedTuple):
+    """
+    Rectangle on the screen in points.
+    """
+    left: int
+    top: int
+    width: int
+    height: int
+
+
+class OpenWindow(NamedTuple):
+    """
+    Window of a running profile that can move.
+    """
+    page: Page
+    devtools: CDPSession
+    window_id: int
+    size: tuple[int, int]
 
 
 class PagePlace(TypedDict, total=False):

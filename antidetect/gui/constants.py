@@ -1190,6 +1190,89 @@ document.addEventListener('keydown', (event) => {
 });
 </script>
 """
+# Pictures come only while the card is on the screen of a visible tab: the server takes none before.
+LIVE_PICTURES_SCRIPT = """
+<script>
+async function loadLivePicture(image) {
+  image.isLoading = true;
+  try {
+    const answer = await fetch(image.dataset.live, {cache: 'no-store'});
+    if (answer.status !== 200) return;
+    const old = image.src;
+    image.src = URL.createObjectURL(await answer.blob());
+    await image.decode();
+    URL.revokeObjectURL(old);
+  } catch (error) {
+    console.debug('No picture', error);
+  } finally {
+    image.isLoading = false;
+    image.nextAt = Date.now() + 4000;
+  }
+}
+setInterval(() => {
+  if (document.visibilityState !== 'visible') return;
+  for (const image of document.querySelectorAll('img[data-live]')) {
+    const box = image.parentElement.getBoundingClientRect();
+    const isSeen = box.width > 0 && box.bottom > 0 && box.top < innerHeight;
+    if (isSeen && !image.isLoading && Date.now() >= (image.nextAt ?? 0)) loadLivePicture(image);
+  }
+}, 500);
+</script>
+"""
+RECENT_COMMANDS_FILE = 'recent-commands.json'
+PALETTE_THEMES: dict[GuiTheme, str] = {
+    GuiTheme.DARK: 'Dark theme',
+    GuiTheme.LIGHT: 'Light theme',
+    GuiTheme.SYSTEM: 'Theme of the system',
+}
+# Ctrl+K in a text field of macOS deletes the rest of the line. A fast hand types before the field
+# is on the screen: the letters wait for it, or 'n' would open a new profile. A text goes to the
+# clipboard only while the page handles a key or a click, an answer of the server comes too late.
+PALETTE_SCRIPT = """
+<script>
+(() => {
+  let early = null;
+  window.addEventListener('keydown', (event) => {
+    const isAsked = navigator.platform.startsWith('Mac') ? event.metaKey : event.ctrlKey;
+    if (event.code === 'KeyK' && isAsked && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      const isOpen = Boolean(document.querySelector('.palette'));
+      if (event.repeat || (!isOpen && document.querySelector('.q-dialog'))) return;
+      early = isOpen ? null : '';
+      setTimeout(() => { early = null; }, 2000);
+      emitEvent('toggle_palette');
+    } else if (early !== null && !event.metaKey && !event.ctrlKey) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.key.length === 1) early += event.key;
+    } else if (event.key === 'Enter' && event.target.matches('.palette input')) {
+      document.querySelector('.palette-row.chosen[data-copy]')?.click();
+    }
+  }, true);
+  document.addEventListener('focusin', (event) => {
+    if (!event.target.matches('.palette input')) return;
+    if (early) {
+      event.target.value = early;
+      event.target.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+    early = null;
+  });
+})();
+</script>
+"""
+PROFILE_COLOR_TITLE_BY_NAME: dict[str, str] = {
+    'teal': 'Teal',
+    'orange': 'Orange',
+    'violet': 'Violet',
+    'green': 'Green',
+    'pink': 'Pink',
+    'blue': 'Blue',
+    'yellow': 'Yellow',
+    'red': 'Red',
+    'brown': 'Brown',
+    'gray': 'Gray',
+    'none': 'No color',
+}
 HISTORY_HINT = 'What sites saw at each start. After a change they often ask to confirm a login.'
 HISTORY_EMPTY_TEXT = 'The history begins with the next start of this profile.'
 HISTORY_NO_END_TITLE = 'The app or the script quit before the browser closed.'

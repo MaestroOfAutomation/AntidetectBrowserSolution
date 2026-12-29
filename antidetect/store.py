@@ -59,6 +59,7 @@ from antidetect.constants import (
 )
 from antidetect.device import DeviceCatalog
 from antidetect.metal_cache import MetalCache
+from antidetect.profile_color import ProfileColors
 from antidetect.proxy import ProxyFormatError, ProxyParser
 from antidetect.structures import (
     FileStamp,
@@ -1004,8 +1005,8 @@ class Store:
 
         return (
             extra
-            # Every profile has a 'sticky_key', it has no use before the first session.
-            if extra.keys() != {'sticky_key'}
+            # Every profile has a 'sticky_key', it has no use before the first session, and a color.
+            if extra.keys() - {'sticky_key', 'color'}
             else {}
         )
 
@@ -1040,6 +1041,12 @@ class Store:
 
         return profile.model_copy(update={'device': drawn_pc})
 
+    def draw_color(self) -> str:
+        """
+        Draw the color of a new profile.
+        """
+        return ProfileColors().draw(self.profile_by_id.values())
+
     def save_profile(self, profile: Profile) -> Profile:
         """
         Save a new or changed profile, a new one without a device gets a free one.
@@ -1047,6 +1054,8 @@ class Store:
         self.check_name(name=profile.name, profile_id=profile.profile_id)
         if profile.profile_id not in self.profile_by_id:
             profile = self.complete_fingerprint(profile)
+            if not profile.color:
+                profile = profile.model_copy(update={'color': self.draw_color()})
         profile_file: Path = self.determine_profile_path(profile) / PROFILE_FILE
         self._save_extra(
             path=profile_file,

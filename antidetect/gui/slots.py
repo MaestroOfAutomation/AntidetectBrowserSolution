@@ -345,6 +345,8 @@ PROFILE_NAME_SLOT = """
       <q-icon v-else-if="props.row.status === 'failed'" name="sym_o_error" size="16px" class="bad">
       </q-icon>
     </span>
+    <span v-if="props.row.color" class="profile-color"
+          :style="{'--profile-color': props.row.color}"></span>
     <button type="button" class="text-button name cut" :title="props.row.name"
             :data-profile="props.row.profile_id"
             @click="() => $parent.$emit('edit', props.row)">{{ props.row.name }}</button>

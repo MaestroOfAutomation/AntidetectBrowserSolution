@@ -57,6 +57,9 @@ class FakePage:
     def __init__(self, url: str):
         self.url = url
 
+    def on(self, event: str, handler):
+        """Страниц вкладка в тесте не меняет, подписка не нужна."""
+
 
 class FakeContext:
     """Контекст patchright без браузера: вкладки задаёт тест."""

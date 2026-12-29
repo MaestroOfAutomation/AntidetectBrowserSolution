@@ -15,6 +15,7 @@ from antidetect.constants import (
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.browser_field import BrowserField
 from antidetect.gui.check import CheckDialog
+from antidetect.gui.color_field import ColorField
 from antidetect.gui.constants import (
     DEVICE_PROBLEM_FIELDS,
     FINGERPRINT_CONFIG_HINT,
@@ -40,6 +41,7 @@ from antidetect.gui.device import DeviceFields
 from antidetect.gui.extensions import ExtensionField
 from antidetect.gui.fingerprint import FingerprintActions, FingerprintSummarizer
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profile_form import ProfileFormMapper
 from antidetect.gui.proxy_field import ProxyField
@@ -187,6 +189,7 @@ class ProfileEditor:
         )
         self.proxy_field.refresh()
         self.browser_field.refresh()
+        self.color_field.refresh()
 
     def _determine_place(self) -> tuple[object, ...]:
         """
@@ -711,6 +714,12 @@ class ProfileEditor:
                 if self.is_draft:
                     self.name_input.props('autofocus')
                     self.name_input.on('focus', js_handler='(event) => event.target.select()')
+            with PropertySheet.add_row(say('Color')):
+                self.color_field = ColorField(
+                    form=self.form,
+                    profile=self.profile,
+                )
+                self.color_field.render()
             with PropertySheet.add_row('Tags'):
                 self.tags_field.render()
             with PropertySheet.add_row('Notes'):
@@ -987,6 +996,7 @@ class ProfileEditor:
         profile: Profile = Profile(
             name=self.store.generate_name('Profile'),
             browser=self.state.determine_default_browser(),
+            color=self.store.draw_color(),
         )
         if profile_id in self.state.draft_by_profile:
             profile = self.state.draft_by_profile[profile_id]
