@@ -522,5 +522,9 @@
   "Deleted. {count} old copies of the logins do not open on this computer, so it can still be in them.": {
     "one": "Deleted. {count} old copy of the logins does not open on this computer, so it can still be in it.",
     "other": "Deleted. {count} old copies of the logins do not open on this computer, so it can still be in them."
+  },
+  "{host}: added {count} servers.": {
+    "one": "{host}: added {count} server.",
+    "other": "{host}: added {count} servers."
   }
 }

@@ -49,6 +49,8 @@ from antidetect.constants import (
     CHROME_LOCK_FILE,
     CHROME_PATHS_BY_PLATFORM,
     CHROMIUM_MISSING_HINT,
+    CLEAN_EXIT_FILE,
+    CLEAN_EXIT_KEY,
     CLIENT_HINTS_ENV,
     CONTAINER_HOST_PATTERN,
     CONTAINER_MARK_PATHS,
@@ -410,6 +412,23 @@ class ChromeProcess:
             lock_path.unlink(missing_ok=True)
             logger.info('Lock of a removed container deleted', container=host)
 
+    def has_crashed(self) -> bool:
+        """
+        Check if the last browser of the folder has ended without quitting.
+        """
+        try:
+            exit_mark: JsonValue = json.loads(
+                (self.browser_path / CLEAN_EXIT_FILE).read_text(encoding='utf-8'),
+            )
+
+        except (OSError, ValueError):
+            return False
+
+        return (
+            isinstance(exit_mark, dict)
+            and exit_mark.get(CLEAN_EXIT_KEY) is False
+        )
+
     def is_running(self) -> bool:
         """
         Check if the process lives.
@@ -677,10 +696,16 @@ class ChromeSetup:
         """
         Check if the browser takes the proxy as it is, its login too: abs with a SOCKS5 proxy.
         """
-        if not proxy or proxy.scheme != 'socks5' or proxy.port in PROXY_PORTS_REFUSED_BY_CHROME:
+        if not proxy:
             return False
 
-        return self.has_proxied_webrtc(browser)
+        # The tunnel of a server link ends in a SOCKS5 proxy on a port that Chrome takes.
+        is_taken: bool = bool(proxy.link) or (
+            proxy.scheme == 'socks5'
+            and proxy.port not in PROXY_PORTS_REFUSED_BY_CHROME
+        )
+
+        return is_taken and self.has_proxied_webrtc(browser)
 
     def has_proxied_quic(self, browser: BrowserKind) -> bool:
         """
@@ -1589,6 +1614,7 @@ class ChromeSetup:
         real_focus: bool | None = None,
         is_virtual: bool = False,
         muted: bool = False,
+        local_proxy: Proxy | None = None,
         hides_files: bool = False,
     ) -> LaunchPlan:
         """
@@ -1599,6 +1625,7 @@ class ChromeSetup:
         real_focus: no focus emulation, see antidetect/focus.py. None: without CDP where no other
         window can cover the one of the profile.
         is_virtual: the window has an Xvfb display of its own.
+        local_proxy: the end of the tunnel of a server link.
         """
         # The start saves this table: with another one the second start would change the languages.
         profile = profile.model_copy(
@@ -1697,6 +1724,7 @@ class ChromeSetup:
             abs_build=abs_build,
             host_display=host_display,
             muted=muted,
+            local_proxy=local_proxy,
             hides_files=hides_files,
         )
 
@@ -2216,14 +2244,15 @@ class ChromeSetup:
             env['LANGUAGE'] = plan.display_language
         if plan.client_hints:
             env[CLIENT_HINTS_ENV] = json.dumps(plan.client_hints.metadata)
-        if plan.profile.browser is not BrowserKind.ABS or not plan.proxy:
+        proxy: Proxy | None = plan.reached_proxy
+        if plan.profile.browser is not BrowserKind.ABS or not proxy:
             return env
 
-        is_relayed: bool = plan.browser_proxy != plan.proxy.server
-        if plan.proxy.has_auth and not is_relayed:
-            env[ABS_SOCKS5_PROXY_ENV] = plan.proxy.url
+        is_relayed: bool = plan.browser_proxy != proxy.server
+        if proxy.has_auth and not is_relayed:
+            env[ABS_SOCKS5_PROXY_ENV] = proxy.url
         if plan.proxied_quic:
-            env[ABS_QUIC_PROXY_ENV] = plan.proxy.server
+            env[ABS_QUIC_PROXY_ENV] = proxy.server
         if plan.exit_ip:
             env[ABS_WEBRTC_IP_ENV] = plan.exit_ip
 
@@ -2447,7 +2476,7 @@ class ChromeSetup:
         self._write_local_state(plan.user_data_dir)
 
     @staticmethod
-    def is_startup_setting_needed(plan: LaunchPlan) -> bool:
+    def is_startup_setting_needed(user_data_dir: Path) -> bool:
         """
         Check if Chrome still has to be told to keep session cookies when its last window closes.
         """
@@ -2458,7 +2487,7 @@ class ChromeSetup:
         for file_name in ('Preferences', 'Secure Preferences'):
             try:
                 preferences: dict = json.loads(
-                    (plan.user_data_dir / 'Default' / file_name).read_text(encoding='utf-8'),
+                    (user_data_dir / 'Default' / file_name).read_text(encoding='utf-8'),
                 )
 
             except (OSError, ValueError):

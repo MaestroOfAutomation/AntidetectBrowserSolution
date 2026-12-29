@@ -2,10 +2,12 @@ import asyncio
 import json
 import sys
 from collections.abc import AsyncIterator
+from urllib.parse import urlencode
 
 from loguru import logger
 from pydantic import JsonValue
 
+from antidetect import __version__
 from antidetect.browser import ChromeSetup
 from antidetect.constants import (
     COOKIE_DATE_KEYS,
@@ -16,14 +18,19 @@ from antidetect.constants import (
 )
 from antidetect.cookie_files import CookieFileParser, CookieFormatError
 from antidetect.extensions import ExtensionCatalog
+from antidetect.gui.constants import REPOSITORY_URL
 from antidetect.manager import ProfileManager
 from antidetect.moving.adspower import AdsPowerSource
 from antidetect.moving.constants import (
+    ANSWER_ERRORS,
     HIDDEN_PROXY_TEXT,
     MOVED_TEXT,
     OWN_IP_TEXT,
     PHONE_TEXT,
     PROXY_TYPE_TEXT,
+    REPORT_BODY,
+    REPORT_HEAD,
+    UNKNOWN_ANSWER_TEXT,
 )
 from antidetect.moving.dolphin import DolphinSource
 from antidetect.moving.gologin import GoLoginSource
@@ -33,6 +40,7 @@ from antidetect.moving.octo import OctoSource
 from antidetect.moving.source import (
     ProfileSource,
     SourceError,
+    SourceFieldError,
     SourceProfileError,
     SourceSilentError,
     SourceStoppedError,
@@ -95,7 +103,31 @@ class ProfileMover:
         self.profile_by_line: dict[int, SourceProfile] = {}
         self.left_out: list[LeftOutProfile] = []
         self.failure: SourceError | None = None
-        self.missing_extensions: set[SourceExtension] = set()
+        self.missing_by_line: dict[int, list[SourceExtension]] = {}
+        self.missing_extensions: dict[SourceExtension, list[str]] = {}
+        self.missing_fields: set[str] = set()
+        self.has_cookie_problem: bool = False
+
+    @property
+    def report_url(self) -> str:
+        """
+        Return the link of an issue about an unknown answer, '' while every answer is clear.
+        """
+        if not self.missing_fields:
+            return ''
+
+        title: str = self.source.title
+        fields: list[str] = sorted(self.missing_fields)
+        issue: dict[str, str] = {
+            'title': REPORT_HEAD.format(title=title, field=fields[0]),
+            'body': REPORT_BODY.format(
+                version=__version__,
+                title=title,
+                fields=', '.join(fields),
+            ),
+        }
+
+        return f'{REPOSITORY_URL}/issues/new?{urlencode(issue)}'
 
     def _parse_proxy(self, proxy: SourceProxy | None) -> tuple[str, str]:
         """
@@ -219,7 +251,7 @@ class ProfileMover:
 
         except ProxyFormatError as error:
             needs_proxy = True
-            warnings.append(f'{error}. {OWN_IP_TEXT}')
+            warnings += [str(error), OWN_IP_TEXT]
 
         pages, wrong_pages = self._parse_pages(profile.pages)
         if wrong_pages:
@@ -331,7 +363,7 @@ class ProfileMover:
             LeftOutProfile(
                 line=listed.line,
                 name=listed.name,
-                reason=listed.warnings[0],
+                reason=f'{listed.warnings[0]}. {OWN_IP_TEXT}',
             )
             for listed in chosen.profiles
             if listed.needs_proxy
@@ -346,19 +378,50 @@ class ProfileMover:
             left_out=sorted([*chosen.left_out, *unsafe_profiles]),
         )
 
+    async def _check_cookies(self, profiles: list[SourceProfile]):
+        """
+        Raise when the browser gives no cookies now, the profiles can come without them.
+        """
+        asked_profile: SourceProfile | None = next(
+            (profile for profile in profiles if not profile.cookie_problem),
+            None,
+        )
+        if not self.takes_cookies or not asked_profile:
+            return
+
+        try:
+            await self.source.check_cookies(asked_profile)
+
+        except SourceError:
+            self.has_cookie_problem = True
+            raise
+
     async def find_profiles(self) -> ProfileList:
         """
         Fetch the profiles of the other browser and plan them, nothing is saved.
         """
-        async with self.source:
-            profiles: list[SourceProfile] = await self.source.fetch_profiles()
-            asked_profile: SourceProfile | None = next(
-                (profile for profile in profiles if not profile.cookie_problem),
-                None,
-            )
-            if self.takes_cookies and asked_profile:
-                await self.source.check_cookies(asked_profile)
+        try:
+            async with self.source:
+                profiles: list[SourceProfile] = (
+                    await self.source.fetch_profiles()
+                )
+                await self._check_cookies(profiles)
+
+        except SourceFieldError as error:
+            self.missing_fields.add(error.missing_field)
+            raise
+
+        except ANSWER_ERRORS as error:
+            raise SourceError(
+                UNKNOWN_ANSWER_TEXT.format(title=self.source.title),
+            ) from error
+
         self.profile_by_line = dict(enumerate(profiles, start=1))
+        self.missing_fields.update(
+            profile.proxy.missing_field
+            for profile in profiles
+            if profile.proxy and profile.proxy.missing_field
+        )
         self.installed = await asyncio.to_thread(self.catalog.list_extensions)
         setup: ChromeSetup = ChromeSetup(self.store.settings)
         self.takes_platform = (
@@ -427,10 +490,11 @@ class ProfileMover:
         """
         Fetch what the list does not have, raise when the profile would lose its proxy by surprise.
         """
-        profile: SourceProfile = await self.source.fetch_rest(
-            self.profile_by_line[listed.line],
-        )
-        if profile.proxy and profile.proxy.is_pending:
+        known: SourceProfile = self.profile_by_line[listed.line]
+        profile: SourceProfile = await self.source.fetch_rest(known)
+        is_lost: bool = bool(known.proxy) and not profile.proxy
+        is_pending: bool = bool(profile.proxy) and profile.proxy.is_pending
+        if is_pending or (is_lost and not listed.needs_proxy):
             raise SourceProfileError(
                 HIDDEN_PROXY_TEXT.format(title=self.source.title),
             )
@@ -440,14 +504,19 @@ class ProfileMover:
             profile=profile,
         )
         if whole.needs_proxy and not listed.needs_proxy:
+            if profile.proxy.missing_field:
+                self.missing_fields.add(profile.proxy.missing_field)
             raise SourceProfileError(whole.warnings[0])
 
-        self.missing_extensions.update(
+        self.missing_by_line[listed.line] = [
             extension
             for extension in profile.extensions
             if not self._find_extension(extension)
+        ]
+        whole = whole._replace(
+            name=listed.name,
+            needs_proxy=listed.needs_proxy or whole.needs_proxy,
         )
-        whole = whole._replace(name=listed.name)
         if not self.takes_cookies or profile.cookie_problem:
             return whole
 
@@ -474,11 +543,21 @@ class ProfileMover:
         except (SourceProfileError, SourceSilentError) as error:
             self._leave_out(listed=listed, reason=str(error))
 
+        except SourceFieldError as error:
+            self.missing_fields.add(error.missing_field)
+            self._leave_out(listed=listed, reason=str(error))
+
         except SourceStoppedError:
             pass
 
         except SourceError as error:
             self.failure = error
+
+        except ANSWER_ERRORS:
+            self._leave_out(
+                listed=listed,
+                reason=UNKNOWN_ANSWER_TEXT.format(title=self.source.title),
+            )
 
         return None
 
@@ -498,6 +577,41 @@ class ProfileMover:
 
         return new_profiles
 
+    def _remember_extensions(self, added_profiles: list[AddedProfile]):
+        """
+        Remember which new profiles had each extension that the app does not have.
+        """
+        for added in added_profiles:
+            for extension in self.missing_by_line[added.line]:
+                self.missing_extensions.setdefault(extension, []).append(
+                    added.profile_id,
+                )
+
+    async def _add(
+        self,
+        profiles: list[ListedProfile],
+    ) -> list[AddedProfile]:
+        """
+        Add a group, another move of the same moment has given its profiles and names already.
+        """
+        async with self.importer.manager.move_lock:
+            plan: ProfileList = self.importer.plan(
+                profile_list=ProfileList(
+                    profiles=self._drop_moved(profiles),
+                    left_out=[],
+                    unknown_columns=[],
+                ),
+                renames_taken=True,
+            )
+            added_profiles: list[AddedProfile] = [
+                added
+                async for group in self.importer.add(plan.profiles)
+                for added in group
+            ]
+        self._remember_extensions(added_profiles)
+
+        return added_profiles
+
     async def move(
         self,
         profiles: list[ListedProfile],
@@ -513,10 +627,10 @@ class ProfileMover:
                 prepared: list[ListedProfile | None] = await asyncio.gather(
                     *map(self._prepare, profiles[index:index + count]),
                 )
-                ready: list[ListedProfile] = self._drop_moved(
+                added_profiles: list[AddedProfile] = await self._add(
                     list(filter(None, prepared)),
                 )
-                async for added_profiles in self.importer.add(ready):
+                if added_profiles:
                     yield added_profiles
                 if self.failure:
                     raise self.failure

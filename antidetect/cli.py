@@ -44,6 +44,7 @@ from antidetect.constants import (
     CLOSED_DATA_TEXT,
     COMMANDS_WITHOUT_DATA,
     CONTAINER_MARK_PATHS,
+    ENGINE_VERSION,
     GUI_LOG_FILE,
     IMPORT_TOKEN_ENV,
     LEFT_OUT_COOKIES_TEXT,
@@ -73,6 +74,7 @@ from antidetect.cookie_jar import CookieJar, UnreadableCookiesError
 from antidetect.doctor import Doctor
 from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
+    NO_PROXY_TEXT,
     OTHER_SYSTEM_TEXT,
     TWO_COMPUTERS_TEXT,
 )
@@ -81,10 +83,11 @@ from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.login_files import LoginReader
 from antidetect.login_vault import LoginVaultError
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
-from antidetect.moving.constants import SOURCE_INFO_BY_KIND
+from antidetect.moving.constants import BETA_TEXT, SOURCE_INFO_BY_KIND
 from antidetect.moving.mover import SOURCE_BY_KIND, ProfileMover
 from antidetect.moving.source import SourceError
 from antidetect.moving.structures import SourceAccess, SourceInfo, SourceKind
+from antidetect.own_ip import OwnIpForbiddenError
 from antidetect.profile_export import TRANSFER_ERRORS, ProfileExport
 from antidetect.profile_import import ProfileImport
 from antidetect.profile_list import ProfileImporter
@@ -122,11 +125,14 @@ from antidetect.structures import (
     Settings,
     SiteLogin,
     StickyStatus,
+    SubscriptionChange,
     TakenLogins,
     TransferredProfile,
     TrashedProfile,
 )
+from antidetect.subscription import SubscriptionError, Subscriptions
 from antidetect.trash import DamagedProfileError, NotInTrashError
+from antidetect.tunnel_engine import EngineInstallError, TunnelEngine
 from antidetect.visit_files import VisitFileParser, VisitFormatError
 from antidetect.warm_up.service import (
     NewExitError,
@@ -712,7 +718,7 @@ class Cli:
         create.add_argument('name')
         create.add_argument(
             '--proxy',
-            help='any format: socks5://user:pass@host:port, host:port:user:pass',
+            help='any format: socks5://user:pass@host:port, host:port:user:pass, vless://...',
         )
         create.add_argument(
             '--browser',
@@ -741,6 +747,11 @@ class Cli:
         )
         start.add_argument('name')
         start.add_argument('--headless', action='store_true', help='without a window')
+        start.add_argument(
+            '--allow-own-ip',
+            action='store_true',
+            help='start also when the profile has lost its proxy and sites would see your own IP',
+        )
         start.add_argument('--cdp', action='store_true', help='print a CDP address for automation')
         start.add_argument(
             '--allow-older-browser',
@@ -782,12 +793,23 @@ class Cli:
         self._add_agent_commands(commands)
         self._add_table_commands(commands)
         self._add_import_command(commands)
-        proxies = commands.add_parser('proxies', help='list, add or check saved proxies')
-        proxies.add_argument('action', choices=['list', 'add', 'check'], nargs='?', default='list')
+        proxies = commands.add_parser(
+            'proxies',
+            help='list, add or check saved proxies, update those of subscriptions',
+        )
+        proxies.add_argument(
+            'action',
+            choices=['list', 'add', 'check', 'update'],
+            nargs='?',
+            default='list',
+        )
         proxies.add_argument(
             'source',
             nargs='?',
-            help='add: a file with one proxy per line, - for stdin',
+            help=(
+                'add: a file with one proxy, server link or address of a subscription per line, '
+                '- for stdin'
+            ),
         )
         proxies.add_argument('--tag', action='append', default=[], help='add: tag of the proxies')
         sticky = commands.add_parser(
@@ -826,6 +848,16 @@ class Cli:
             nargs='?',
             type=Path,
             help='install: a downloaded abs-<version>-<platform>.tar.xz, not the newest release',
+        )
+        tunnel = commands.add_parser(
+            'tunnel',
+            help='download Mihomo, the program for vless:// and other links of VPN servers',
+        )
+        tunnel.add_argument(
+            'action',
+            choices=['status', 'install'],
+            nargs='?',
+            default='status',
         )
         self._add_code_commands(commands)
         self._add_serve_command(commands)
@@ -918,6 +950,7 @@ class Cli:
             profile_id=profile.profile_id,
             headless=arguments.headless,
             cdp=arguments.cdp,
+            allow_own_ip=arguments.allow_own_ip,
             allow_older_browser=arguments.allow_older_browser,
         )
         geo: GeoInfo | None = None
@@ -1187,6 +1220,8 @@ class Cli:
             self.write_error(f'  - {left_out.line}: {subject}{left_out.reason}')
         if plan.unknown_columns:
             self.write(f'Not taken: {", ".join(plan.unknown_columns)}')
+        if plan.without_proxy_count:
+            self.write(f'No proxy: {plan.without_proxy_count}. {NO_PROXY_TEXT}')
         if arguments.dry_run:
             for listed in plan.profiles:
                 self.write(f'  + {listed.line}: {listed.name}  {listed.proxy or "no proxy"}')
@@ -1239,7 +1274,10 @@ class Cli:
         Add the profiles of another antidetect browser and write which ones stay there.
         """
         source: SourceKind = SourceKind(arguments.source)
-        token: str = self._read_import_token(SOURCE_INFO_BY_KIND[source])
+        info: SourceInfo = SOURCE_INFO_BY_KIND[source]
+        if info.is_beta:
+            self.write_note(BETA_TEXT.format(title=info.title))
+        token: str = self._read_import_token(info)
         access: SourceAccess = SourceAccess(
             token=SecretStr(token),
             port=arguments.port,
@@ -1249,8 +1287,15 @@ class Cli:
             source=SOURCE_BY_KIND[source](access),
         )
         mover.takes_cookies = not arguments.no_cookies
+        try:
+            found: ProfileList = await mover.find_profiles()
+
+        finally:
+            if mover.report_url:
+                self.write_note(f'Tell us about the answer: {mover.report_url}')
+
         plan: ProfileList = mover.choose(
-            plan=await mover.find_profiles(),
+            plan=found,
             source_ids=None,
             takes_without_proxy=arguments.without_proxy,
         )
@@ -1506,7 +1551,11 @@ class Cli:
                 self.write_error(f'{profile.name}: {error}')
                 continue
 
-            except (NewExitError, ProfileBusyError) as error:
+            except (
+                NewExitError,
+                OwnIpForbiddenError,
+                ProfileBusyError,
+            ) as error:
                 self.write_error(str(error))
                 continue
 
@@ -1550,31 +1599,61 @@ class Cli:
         except UnicodeDecodeError:
             return content.decode(locale.getencoding(), errors='replace')
 
+    async def _load_subscriptions(self, urls: list[str], tags: list[str]):
+        """
+        Load the servers of subscriptions and write what has changed.
+        """
+        subscriptions: Subscriptions = Subscriptions(self.manager.store)
+        for url in urls:
+            change: SubscriptionChange = await subscriptions.load(
+                url=url,
+                tags=tags,
+            )
+            self.write(
+                f'{subscriptions.get_host(url)}: {len(change.added_ids)} new servers, '
+                f'{len(change.changed_ids)} changed, {change.removed_count} removed, '
+                f'skipped {change.skipped_count} lines',
+            )
+
+    async def _add_proxies(self, arguments: argparse.Namespace):
+        """
+        Save the proxies and the subscriptions of a list.
+        """
+        store: Store = self.manager.store
+        source_text: str = self._decode_proxies(
+            self._read_source(arguments.source),
+        )
+        urls, list_text = store.parser.split_subscriptions(source_text)
+        pasted, bad_lines = store.parser.parse_lines(list_text)
+        entries: list[ProxyEntry] = store.add_pasted(
+            pasted=pasted,
+            tags=arguments.tag,
+        )
+        if pasted or bad_lines or not urls:
+            self.write(f'Saved {len(entries)} proxies, skipped {len(bad_lines)} lines')
+        for bad_line in bad_lines:
+            self.write(f'  ? {store.parser.mask_line(bad_line)}')
+        await self._load_subscriptions(urls=urls, tags=arguments.tag)
+        if bad_lines and not entries and not urls:
+            raise ProxyFormatError(PROXY_FORMATS_TEXT)
+
     async def _run_proxies(self, arguments: argparse.Namespace):
         """
-        List, add or check saved proxies.
+        List, add, check or update saved proxies.
         """
         store: Store = self.manager.store
         if arguments.action == 'add':
-            source_text: str = self._decode_proxies(
-                self._read_source(arguments.source),
-            )
-            pasted, bad_lines = store.parser.parse_lines(source_text)
-            entries: list[ProxyEntry] = store.add_pasted(
-                pasted=pasted,
-                tags=arguments.tag,
-            )
-            self.write(
-                f'Saved {len(entries)} proxies, skipped {len(bad_lines)} lines',
-            )
-            for bad_line in bad_lines:
-                self.write(f'  ? {store.parser.mask_line(bad_line)}')
-            if bad_lines and not entries:
-                raise ProxyFormatError(PROXY_FORMATS_TEXT)
-
+            await self._add_proxies(arguments)
             return
 
-        entries = store.list_proxies()
+        if arguments.action == 'update':
+            await self._load_subscriptions(
+                urls=Subscriptions(store).list_urls(),
+                tags=[],
+            )
+            return
+
+        entries: list[ProxyEntry] = store.list_proxies()
         if arguments.action == 'check':
             entries = await self.manager.check_proxies(
                 [entry.proxy_id for entry in entries],
@@ -1619,13 +1698,12 @@ class Cli:
             missing: str | None = setup.check_browser(kind)
             self.write(f'{kind.value:<9} {missing or "ready"}')
 
-    async def _write_abs_progress(self, installation: AbsInstallation):
+    async def _write_progress(self, progress: AbsProgress):
         """
-        Write each stage of a running install of abs and every tenth of its download.
+        Write each stage of a running install and every tenth of its download.
         """
         written: str = ''
         while True:
-            progress: AbsProgress = installation.progress
             line: str = progress.stage
             if progress.total_bytes:
                 percent: int = progress.done_bytes * 10 // progress.total_bytes * 10
@@ -1726,7 +1804,9 @@ class Cli:
         )
         self._write_app_control(installation)
         chrome_path: str | None = ChromeSetup(self.manager.store.settings).find_chrome_path()
-        progress_task: asyncio.Task = asyncio.create_task(self._write_abs_progress(installation))
+        progress_task: asyncio.Task = asyncio.create_task(
+            self._write_progress(installation.progress),
+        )
         try:
             build: AbsBuild = await self._run_abs_install(
                 installation=installation,
@@ -1765,6 +1845,29 @@ class Cli:
         if installation.is_newer(release):
             state = 'run antidetect abs install'
         self.write(f'{"newest":<10} {release.version}, {state}')
+
+    def _show_tunnel(self):
+        """
+        Write if the program for the links of VPN servers is there.
+        """
+        engine: TunnelEngine = TunnelEngine()
+        self.write(engine.problem or f'Mihomo {ENGINE_VERSION}  {engine.path}')
+
+    async def _install_tunnel(self):
+        """
+        Download the program for the links of VPN servers with its progress.
+        """
+        engine: TunnelEngine = TunnelEngine()
+        progress_task: asyncio.Task = asyncio.create_task(
+            self._write_progress(engine.progress),
+        )
+        try:
+            await engine.install()
+
+        finally:
+            progress_task.cancel()
+
+        self._show_tunnel()
 
     async def _fetch_abs(self, version: str | None):
         """
@@ -2055,6 +2158,10 @@ class Cli:
             asyncio.run(self._install_abs(arguments.archive))
         elif arguments.command == 'abs':
             asyncio.run(self._show_abs())
+        elif arguments.command == 'tunnel' and arguments.action == 'install':
+            asyncio.run(self._install_tunnel())
+        elif arguments.command == 'tunnel':
+            self._show_tunnel()
         elif arguments.command == 'fetch':
             asyncio.run(self._fetch_abs(arguments.version))
         elif arguments.command == 'serve':
@@ -2127,6 +2234,8 @@ class Cli:
             StickySessionError,
             StickyTemplateError,
             AbsInstallError,
+            EngineInstallError,
+            SubscriptionError,
             CellFileError,
             ConnectError,
             SourceError,

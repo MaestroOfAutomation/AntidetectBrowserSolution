@@ -2,10 +2,15 @@ from antidetect.abs_install import AbsInstallation
 from antidetect.ai.pause_book import SourcePause
 from antidetect.ai.structures import AiRun, RunStatus
 from antidetect.browser import ChromeSetup
-from antidetect.constants import BROWSER_SHORT_TITLE_BY_KIND, OWN_EXIT_KINDS
+from antidetect.constants import (
+    BROWSER_CRASHED_TEXT,
+    BROWSER_SHORT_TITLE_BY_KIND,
+    OWN_EXIT_KINDS,
+)
 from antidetect.gui.constants import (
     AI_ASKS_TEXT,
     AI_WORKS_TEXT,
+    CRASHED_THROWAWAY_NOTE,
     DEAD_PROXY_TEXT,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
     NEXT_IP_TEXT,
@@ -43,6 +48,7 @@ from antidetect.structures import (
     StickyState,
     StickyStatus,
 )
+from antidetect.subscription import Subscriptions
 from antidetect.warm_up.structures import (
     WarmUpRun,
     WarmUpSchedule,
@@ -175,6 +181,16 @@ class RowGenerator:
             'place_class': 'muted',
         }
 
+    @staticmethod
+    def generate_copy_cells(proxy: Proxy) -> dict[str, str]:
+        """
+        Generate what a click copies of a proxy and what the window says then.
+        """
+        return {
+            'proxy_url': proxy.url,
+            'copy_note': say('Copied {masked}', masked=proxy.masked),
+        }
+
     def _generate_location_cells(self, profile: Profile) -> dict:
         """
         Generate the location cell of a profile.
@@ -199,10 +215,7 @@ class RowGenerator:
             }
 
         proxy: Proxy = self.store.parse_proxy(entry)
-        copy_cells: dict = {
-            'proxy_url': proxy.url,
-            'copy_note': say('Copied {masked}', masked=proxy.masked),
-        }
+        copy_cells: dict[str, str] = self.generate_copy_cells(proxy)
         status: StickyStatus | None = self._find_session(profile)
         if not status:
             return self._generate_place_cells(entry) | copy_cells
@@ -284,6 +297,16 @@ class RowGenerator:
 
         return f'{title} · {say(FINGERPRINT_PLATFORM_TITLE_BY_NAME[platform])}'
 
+    def is_new_ip_offered(self, profile: Profile) -> bool:
+        """
+        Check if the pages of a profile wait until a person agrees to its new exit IP.
+        """
+        news: ExitReport | None = self.state.find_exit_news(profile)
+        if not news or not news.pages_stopped:
+            return False
+
+        return not self.state.manager.is_proxy_changed(profile)
+
     def _generate_reason_cells(self, profile: Profile) -> dict:
         """
         Generate the second line of a row about a failed start, a download or the exit IP.
@@ -329,7 +352,7 @@ class RowGenerator:
                     is_stuck
                     and is_proxy_changed
                 ),
-                'is_new_ip_offered': news.pages_stopped and not is_proxy_changed,
+                'is_new_ip_offered': self.is_new_ip_offered(profile),
                 'is_renew_offered': is_silent and bool(status),
             }
 
@@ -343,7 +366,14 @@ class RowGenerator:
         if is_running and self._is_proxy_dead(profile) and not is_proxy_changed:
             reason = say(DEAD_PROXY_TEXT)
 
-        return {'reason': reason, 'reason_class': 'bad', 'reason_title': reason}
+        return {
+            'reason': reason,
+            'reason_class': 'bad',
+            'reason_title': reason,
+            'is_proxy_offered': (
+                bool(reason) and self.state.manager.own_ip.is_forbidden(profile)
+            ),
+        }
 
     @staticmethod
     def generate_alike_text(alike: AlikeProfiles) -> str:
@@ -563,7 +593,11 @@ class RowGenerator:
         if not row['reason']:
             row |= self._generate_schedule_cells(profile.profile_id)
         if profile.throwaway:
-            row['vanish_text'] = say(THROWAWAY_NOTE)
+            problem: str = self.state.find_problem(profile.profile_id)
+            is_crashed: bool = problem == BROWSER_CRASHED_TEXT
+            row['vanish_text'] = say(
+                CRASHED_THROWAWAY_NOTE if is_crashed else THROWAWAY_NOTE,
+            )
         row_classes: list[str] = []
         if row['reason'] or profile.throwaway:
             row_classes.append('row-tall')
@@ -988,6 +1022,16 @@ class RowGenerator:
 
         return [{'text': text, 'tone': tone} for text, tone in reasons]
 
+    @staticmethod
+    def _generate_copy_hint(proxy: Proxy) -> str:
+        """
+        Generate the hint of the copy button that says if a secret goes along.
+        """
+        if proxy.link:
+            return say('Copy the link with its key')
+
+        return say('Copy with the password') if proxy.password else say('Copy')
+
     def generate_proxy_row(
         self,
         entry: ProxyEntry,
@@ -1020,14 +1064,17 @@ class RowGenerator:
             'is_expandable': bool(profiles or kind is not FamilyKind.SINGLE),
             'details': ' · '.join(
                 part
-                for part in (proxy.scheme, proxy.username)
+                for part in (
+                    proxy.scheme,
+                    proxy.username,
+                    Subscriptions.get_host(entry.subscription_url or ''),
+                )
                 if part
             ),
             'address': self.formatter.address(proxy),
-            'proxy_url': proxy.url,
-            'copy_note': say('Copied {masked}', masked=proxy.masked),
+            **self.generate_copy_cells(proxy),
             'has_password': bool(proxy.password),
-            'copy_hint': say('Copy with the password') if proxy.password else say('Copy'),
+            'copy_hint': self._generate_copy_hint(proxy),
             'label': entry.label,
             'rotate_url': entry.rotate_url or '',
             'first_user': profiles[0].name if profiles else '',

@@ -125,10 +125,10 @@ class LoginsCheck:
         profile = self.manager.store.get_profile('Two')
         session = self.manager.get_session(profile.profile_id)
         login = self.manager.logins.get_login(login.login_id)
-        typed = await SignIn(session=session, book=self.manager.logins, login=login).run()
+        end = await SignIn(session=session, book=self.manager.logins, login=login).run()
         page = session.context.pages[-1]
         await page.screenshot(path=self.folder / 'signed-in.png')
-        assert typed == [TypedPart.LOGIN, TypedPart.PASSWORD, TypedPart.CODE], typed
+        assert end == ([TypedPart.LOGIN, TypedPart.PASSWORD, TypedPart.CODE], None), end
         assert await page.locator('h1').text_content() == f'Welcome, {ACCOUNT.user}'
         assert not self.server.refused, self.server.refused
         print('Кнопка Sign in ввела логин, пароль и код')

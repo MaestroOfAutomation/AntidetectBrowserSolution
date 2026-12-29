@@ -19,7 +19,6 @@ from antidetect.gui.language import LANGUAGE
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.palette_search import CommandSearch, RecentCommands
 from antidetect.gui.profiles import ProfilesPage
-from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import Command
 from antidetect.manager import ProfileManager
@@ -73,6 +72,32 @@ def shell(tmp_path: Path) -> GuiShell:
 def test_search_forgives(query: str, keys: list[str]):
     """Находятся все слова запроса в любом порядке, лучшее сверху."""
     assert [command.key for command in CommandSearch(commands=COMMANDS, recent_keys=[]).find(query)] == keys
+
+
+@pytest.mark.parametrize(('query', 'title'), [
+    ('İçe aktar', 'Profilleri içe aktar'),
+    ('ISINMA', 'Isınma planı'),
+    ('ISINMA', 'Yeni ısınma'),
+    ('configuracion', 'Configuración de la tienda'),
+    ('Configuración', 'Configuracion'),
+    ('dang nhap', 'Đăng nhập'),
+    ('еще', 'Ещё профиль'),
+    ('설정', '설정'),
+])
+def test_search_forgives_accents(query: str, title: str):
+    """Большая турецкая «İ» и слова без надстрочных знаков находят то же, что и точное написание."""
+    commands = [Command(key='found', title=title, icon='', words='')]
+    assert CommandSearch(commands=commands, recent_keys=[]).find(query)
+
+
+def test_exact_title_goes_first():
+    """«settings» это прежде всего страница Settings, даже если недавно переносили настройки на другой компьютер."""
+    commands = [
+        Command(key='move', title='Move settings, proxies and tasks', icon='', words='', bonus=1.2),
+        Command(key='page', title='Settings', icon='', words='', bonus=1.3),
+    ]
+    found = CommandSearch(commands=commands, recent_keys=['move']).find('Settings')
+    assert [command.key for command in found] == ['page', 'move']
 
 
 def test_number_is_whole_word():
@@ -230,7 +255,8 @@ async def test_unnamed_change_asks(
     done = AsyncMock()
     monkeypatch.setattr(ProfilesPage, 'run_action', done)
     monkeypatch.setattr(ProfileStarter, 'stop', done)
-    monkeypatch.setattr(SessionText, 'can_renew', lambda self, profile: profile.profile_id == 'shop0001')
+    [entry] = shell.store.list_proxies()
+    shell.store.update_profile(profile_id='shop0001', changes={'proxy_id': entry.proxy_id})
     async with user_simulation(shell.render) as user:
         await user.open('/')
         await type_query(user, shell, query)

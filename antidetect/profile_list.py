@@ -19,6 +19,7 @@ from antidetect.constants import (
     IMPORT_HOST_PATTERN,
     IMPORT_LONG_COOKIES_PATTERN,
     IMPORT_LONG_COOKIES_TEXT,
+    IMPORT_LOST_PROXY_TEXT,
     IMPORT_NUMBERED_TEXT,
     IMPORT_PAGE_PATTERN,
     IMPORT_PAGES_TEXT,
@@ -33,6 +34,7 @@ from antidetect.constants import (
     PACKED_WORDS_TEXT,
     PROXY_FORMAT_ERROR,
     PROXY_PART_FIELDS,
+    PROXY_TITLE_PATTERN,
     UNREADABLE_LINE_COOKIES_TEXT,
     UNTITLED_PROXY_TEXT,
 )
@@ -299,6 +301,11 @@ class ProfileListParser:
 
             return '', ''
 
+        if '://***@' in proxy_text:
+            server_id: str | None = self._find_saved_proxy(proxy_text)
+            if server_id:
+                return server_id, proxy_text
+
         pasted: PastedProxy = self.parser.parse_line(proxy_text or link)
         proxy: Proxy = pasted.proxy
         if proxy.password == '***':
@@ -444,6 +451,23 @@ class ProfileListParser:
             warnings=(PACKED_REST_TEXT,) if account.has_rest else (),
         )
 
+    def _has_lost_proxy(
+        self,
+        record: TableLine,
+        text_by_field: dict[str, str],
+    ) -> bool:
+        """
+        Check if a record has a proxy in a column that the app does not know, such as 'My proxy'.
+        """
+        if self.titles.fold(text_by_field.get('proxy_type', '')) in NO_PROXY_TYPES:
+            return False
+
+        return any(
+            self.titles.fold(text) not in NO_PROXY_TYPES | {'', '0'}
+            for title, text in record.text_by_title.items()
+            if re.search(PROXY_TITLE_PATTERN, self.titles.fold(title))
+        )
+
     def _find_untitled_proxy(self, record: TableLine) -> str | None:
         """
         Find the column with a proxy whose title the app does not know: 'column 2'.
@@ -507,6 +531,12 @@ class ProfileListParser:
             return LeftOutProfile(line=line, name=name, reason=str(error))
 
         warnings: list[str] = list(record.warnings)
+        needs_proxy: bool = not proxy_text and self._has_lost_proxy(
+            record=record,
+            text_by_field=text_by_field,
+        )
+        if needs_proxy:
+            warnings.append(IMPORT_LOST_PROXY_TEXT)
         pages, wrong_pages = self._parse_pages(text_by_field)
         if wrong_pages:
             shown_pages: str = ', '.join(wrong_pages)[:self.max_shown_length]
@@ -537,6 +567,7 @@ class ProfileListParser:
             proxy=shown_proxy,
             cookies=cookies,
             warnings=warnings,
+            needs_proxy=needs_proxy,
         )
 
     def _parse_all(self, records: list[TableLine]) -> ProfileList:
@@ -731,6 +762,7 @@ class ProfileImporter:
                 ),
                 template=template,
                 moved_from=listed.moved_from,
+                needs_proxy=listed.needs_proxy,
             )
             drafts.append(
                 self.store.complete_fingerprint(profile=draft, drafts=drafts),

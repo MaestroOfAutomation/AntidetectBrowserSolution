@@ -62,12 +62,13 @@ class OctoSource(ProfileSource):
 
         super()._check(reply)
 
-    def _parse_proxy(self, proxy: OctoProxy | None) -> SourceProxy | None:
+    def _parse_proxy(self, profile: OctoProfile) -> SourceProxy | None:
         """
         Parse the proxy of a profile, a VPN of Octo works only there.
         """
+        proxy: OctoProxy | None = profile.proxy
         if not proxy or not proxy.kind:
-            return None
+            return self._find_proxy_doubt(profile)
 
         if proxy.kind == 'vpn':
             return SourceProxy(problem=self._generate_problem(OWN_PROXY_TEXT))
@@ -105,7 +106,7 @@ class OctoSource(ProfileSource):
             ),
             # A token without the right to edit profiles gets '**'.
             notes='' if profile.notes == '**' else profile.notes,
-            proxy=self._parse_proxy(profile.proxy),
+            proxy=self._parse_proxy(profile),
             pages=tuple(profile.pages),
             extensions=tuple(
                 SourceExtension(title=self.extension_by_id[extension_id])

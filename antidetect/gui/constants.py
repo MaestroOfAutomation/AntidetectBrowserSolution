@@ -594,6 +594,13 @@ REPAIR_TEXT_BY_KIND: dict[BrowserRepairKind, str] = {
 }
 NO_REPAIR_TEXT = 'Give the profile the browser that it had, or update this one.'
 OWN_IP_PLACE = 'Your own IP and location'
+OLD_PROXY_PLACE = 'before|a proxy'
+NEVER_OWN_IP_TITLE = 'Never open a profile with my own IP'
+NEVER_OWN_IP_HINT = (
+    'Profiles without a proxy stay closed, also for scripts, AI tasks and the warm-up. One profile '
+    'can be an exception: turn on “Can use my own IP” below its proxy.'
+)
+ALLOWS_OWN_IP_TITLE = 'Can use my own IP'
 WINDOW_NEEDED_TEXT = (
     '{count} not started: sites can notice that their browser has no window. Start them with one.'
 )
@@ -601,6 +608,7 @@ WINDOWLESS_PROFILES_TEXT = (
     '{names}: sites can notice that their browser has no window. Start them with one.'
 )
 THROWAWAY_NOTE = 'Vanishes when it closes'
+CRASHED_THROWAWAY_NOTE = 'Vanishes within 10 minutes'
 ONE_TIME_TEXT = 'It opens now and vanishes with everything in it when you close it.'
 ONE_TIME_PROXY_LOST_TEXT = (
     'The proxy of the last time is deleted. Without another one sites see your own IP.'
@@ -1167,6 +1175,11 @@ TRASH_COLUMNS: tuple[dict[str, str], ...] = (
 IMPORT_FILE_SIZE_LIMIT = 50_000_000
 IMPORT_FILE_SIZE_ERROR = 'This is over 50 MB: split it into smaller parts.'
 IMPORT_TEXT = 'Copy the cells of a table and paste them here.'
+IMPORT_LINES_TEXT = 'A list of accounts fits too, one on each line: login:password:proxy.'
+FILES_INSTEAD_TEXT = (
+    'If {title} can save its profiles or their cookies as files, give these files here. You can '
+    'also copy the names and the proxies into a table by hand.'
+)
 IMPORT_TITLES_TEXT = (
     'The first line has the titles: name, proxy, tags, notes, cookies, start pages. Only the name '
     'or the proxy is needed. The titles of AdsPower fit too.'
@@ -1305,8 +1318,7 @@ LOST_PROXIES_TEXT = (
     'not ticked.'
 )
 MISSING_EXTENSIONS_TEXT = (
-    'These extensions are not here yet. To add one, copy its link and paste it into More settings '
-    '→ Extensions of a profile:'
+    'These extensions are not here yet. Add one, and the profiles that had it load it here too.'
 )
 IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
     {
@@ -1366,7 +1378,17 @@ WEBRTC_TITLE_BY_POLICY: dict[WebRtcPolicy, str] = {
     WebRtcPolicy.REAL: 'As is, can show your real IP',
     WebRtcPolicy.DISABLED: 'Off',
 }
-PROXY_PASTE_PLACEHOLDER = 'Paste a new proxy, any format'
+PROXY_PASTE_PLACEHOLDER = 'Paste a new proxy or a server link'
+# An input of one line joins the lines of a pasted WireGuard file, the server gets them whole.
+PROXY_PASTE_HANDLER = """(event) => {
+  const text = event.clipboardData.getData('text').trim();
+  if (/^\\[Interface\\]/im.test(text)) {
+    event.preventDefault();
+    emit(1, text);
+    return;
+  }
+  emit(text.split('\\n').length, '');
+}"""
 PROXY_LIST_ERROR = 'These are several proxies. Paste one here, or add the list on the Proxies page.'
 PROXY_DELETED_TEXT = (
     'This proxy was deleted. Pick another one, the profile does not start without it.'
@@ -1462,8 +1484,17 @@ PORTS_SHORT_TEXT = (
 )
 PROXY_LINES_PLACEHOLDER = (
     'socks5://user:pass@203.0.113.7:1080\n203.0.113.8:8080:user:pass\n'
-    '203.0.113.9:10000-10099:user:pass'
+    '203.0.113.9:10000-10099:user:pass\nvless://…\nhttps://provider.example/sub/…'
 )
+PROXY_LINKS_HINT = 'VPN links, WireGuard files and subscriptions work too.'
+TUNNEL_NEEDED_TEXT = 'Links of VPN servers need Mihomo, a free program.'
+TUNNEL_SOURCE_TEXT = (
+    'The app gets it from the page of its authors on GitHub and checks the file. It runs only '
+    'while a profile needs it and does not change the network of this computer.'
+)
+TUNNEL_SOURCE_URL = 'https://github.com/MetaCubeX/mihomo'
+TUNNEL_WAITS_TEXT = 'Download Mihomo first, this link needs it.'
+SERVERS_LEFT_TEXT = 'Not in the subscription any more, but profiles use them: {names}.'
 WIDEVINE_MISSING_TEXT = 'Widevine is missing: protected video does not play.'
 MODEL_MISSING_TEXT = (
     'A part of Google Chrome {major} is missing: sites see a browser unlike Chrome.'
@@ -1642,6 +1673,16 @@ document.addEventListener('keydown', (event) => {
   const index = items.indexOf(document.activeElement);
   items.at((Math.max(index, step > 0 ? -1 : 0) + step) % items.length)?.focus();
 });
+let openedItem = null;
+document.addEventListener('click', (event) => {
+  openedItem = event.target.closest('.submenu-item') ?? openedItem;
+}, true);
+document.addEventListener('keydown', (event) => {
+  const isOpened = event.code === 'ArrowRight' && event.target.matches('.submenu-item');
+  const isClosed = event.code === 'ArrowLeft' && event.target.closest('.submenu');
+  if (isOpened) event.target.click();
+  if (isClosed) openedItem?.click();
+});
 document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
   if (document.querySelector('.q-dialog, .q-menu')) return;
@@ -1691,6 +1732,9 @@ setInterval(() => {
 </script>
 """
 RECENT_COMMANDS_FILE = 'recent-commands.json'
+ACCENTS_PATTERN = '[\u0300-\u036f]'
+# NFKD takes 'ü' apart and leaves 'ı' of Turkish and 'đ' of Vietnamese whole.
+PLAIN_LETTERS: dict[int, str] = str.maketrans({'ı': 'i', 'đ': 'd'})
 PALETTE_WORDS: dict[str, str] = {
     'open': 'start open run launch',
     'show': 'show window open focus front',
@@ -2171,9 +2215,8 @@ EXTENSION_PLACE_TITLES: dict[str, str] = {
     'profiles': 'Chosen profiles',
     'none': 'No profile',
 }
-VISIBLE_EXTENSION_HINT = (
-    'Any site can find out that it is installed. The same rare extension in many profiles can link '
-    'them.'
+VISIBLE_EXTENSION_TEXT = (
+    'Any site can see this extension. In several profiles it can link them.'
 )
 STORE_WINDOW_TEXT = (
     'Find an extension in the window that opens and press “Add to Chrome” there. The window closes '
@@ -2191,18 +2234,6 @@ EXTENSION_SHELF: tuple[ShelfEntry, ...] = (
     ShelfEntry(
         extension_id='nngceckbapebfimnlniiiahkandclblb',
         title='Bitwarden',
-        text='Keeps passwords',
-        icon='sym_o_key',
-    ),
-    ShelfEntry(
-        extension_id='aeblfdkhhhdcdjpifhhbdiojplfjncoa',
-        title='1Password',
-        text='Keeps passwords',
-        icon='sym_o_key',
-    ),
-    ShelfEntry(
-        extension_id='ghmbeldphafepmbegfdlkpapadhbakde',
-        title='Proton Pass',
         text='Keeps passwords',
         icon='sym_o_key',
     ),
@@ -2281,8 +2312,7 @@ EXTENSIONS_FOLDER_HINT = (
     'Each profile without a choice of its own loads the extensions from that folder.'
 )
 DELETE_EXTENSION_TEXT = (
-    'It {users}.\nThe app deletes its folder {path}. What it saved in the profiles, such as a '
-    'wallet or a login, can be lost.'
+    'It {users}.\nWhat it saved in the profiles, such as a wallet or a login, can be lost.'
 )
 SHARED_EXTENSION_HINT = 'New profiles load it too.'
 EXAMPLE_TASK_ID = 'c81e728d'

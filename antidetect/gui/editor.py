@@ -19,6 +19,7 @@ from antidetect.gui.browser_field import BrowserField
 from antidetect.gui.check import CheckDialog
 from antidetect.gui.color_field import ColorField
 from antidetect.gui.constants import (
+    ALLOWS_OWN_IP_TITLE,
     DEVICE_PROBLEM_FIELDS,
     FINGERPRINT_CONFIG_HINT,
     FINGERPRINT_CONFIG_PLACEHOLDER,
@@ -761,6 +762,12 @@ class ProfileEditor:
                 notes_input.props('autogrow rows=1').on('blur', self._save)
                 PropertySheet.name_control(control=notes_input, title=say('Notes'))
 
+    def _is_own_ip_asked(self, proxy_id: str) -> bool:
+        """
+        Check if the profile stays closed until the person allows it the IP of the computer.
+        """
+        return self.state.manager.store.settings.never_own_ip and not proxy_id
+
     def _add_proxy_section(self):
         """
         Add the proxy with the paste field and its last check.
@@ -782,6 +789,13 @@ class ProfileEditor:
                 on_restart=self._restart,
             )
             self.sticky_field.render()
+            own_ip_switch: ui.switch = ui.switch(say(ALLOWS_OWN_IP_TITLE))
+            own_ip_switch.bind_value(self.form, 'allows_own_ip').props('dense')
+            own_ip_switch.bind_visibility_from(
+                target_object=self.form,
+                target_name='proxy_id',
+                backward=self._is_own_ip_asked,
+            )
 
     def _add_browser_section(self):
         """

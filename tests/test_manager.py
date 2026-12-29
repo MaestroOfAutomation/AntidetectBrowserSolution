@@ -5,7 +5,8 @@ import re
 import shutil
 import socket
 import sys
-from collections.abc import Callable
+import types
+from collections.abc import Callable, Coroutine, Generator
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
@@ -286,6 +287,90 @@ async def test_second_stop_during_start(tmp_path: Path, monkeypatch: pytest.Monk
     assert event.stopped_at
 
 
+@types.coroutine
+def cancel_at(coroutine: Coroutine, number: int) -> Generator[object, None, object]:
+    """Выполняет корутину и отменяет её на ожидании с этим номером, как это сделал бы Stop."""
+    count = 0
+    try:
+        future = coroutine.send(None)
+        while True:
+            if count == number:
+                future = coroutine.throw(asyncio.CancelledError())
+            else:
+                yield future
+                future = coroutine.send(None)
+            count += 1
+
+    except StopIteration as stop:
+        return stop.value
+
+
+@pytest.mark.parametrize('is_old_back', [False, True])
+async def test_stop_at_any_await(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_old_back: bool):
+    """
+    Stop попадает на любое ожидание старта: открытый браузер закрыт, профиль свободен и запускается снова.
+    Второй случай: расширение не открылось, вернулась прежняя версия, браузер запускается второй раз.
+    """
+    manager = ProfileManager(tmp_path)
+    launch_profile = manager._launch
+    sessions = []
+    answers = []
+
+    async def launch(_launcher, profile: Profile, **_) -> BrowserSession:
+        await asyncio.sleep(0)
+        session = make_session(tmp_path, profile, pages=[FakePage('https://a.example/')], headless=True)
+        session.playwright = AsyncMock()
+        sessions.append(session)
+
+        return session
+
+    async def wait(*_, **__):
+        await asyncio.sleep(0)
+
+    async def launch_until_stop(**fields) -> BrowserSession:
+        # Второй запуск внутри старта идёт в той же задаче, счёт ожиданий у них общий.
+        monkeypatch.setattr(manager, '_launch', launch_profile)
+
+        return await cancel_at(launch_profile(**fields), cancelled_count)
+
+    monkeypatch.setattr(Launcher, 'launch', launch)
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', wait)
+    monkeypatch.setattr(Launcher, 'open_pages', wait)
+    monkeypatch.setattr(manager.extension_updater, 'settle', lambda **_: answers.pop() if answers else False)
+    cancelled_count = 0
+    is_cancelled = True
+    while is_cancelled:
+        profile = manager.store.save_profile(Profile(name=f'Shop {cancelled_count}'))
+        answers[:] = [is_old_back]
+        sessions.clear()
+        monkeypatch.setattr(manager, '_launch', launch_until_stop)
+        try:
+            await manager.start(profile.profile_id, headless=True)
+            is_cancelled = False
+
+        except ProfileStartCancelledError:
+            cancelled_count += 1
+            assert all(session.playwright.stop.await_count == 1 for session in sessions), cancelled_count
+            assert not manager.is_running(profile.profile_id)
+            assert all(event.stopped_at for event in manager.history.list_events(profile.profile_id))
+            await manager.start(profile.profile_id, headless=True)
+        await manager.stop(profile.profile_id)
+    assert cancelled_count > (14 if is_old_back else 8)
+
+
+async def test_error_after_launch_closes_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Диск не дал вернуть прежнюю версию расширения сразу после запуска: браузер не остаётся без хозяина."""
+    manager = ProfileManager(tmp_path)
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    session = make_session(tmp_path, profile, pages=[], headless=True)
+    monkeypatch.setattr(Launcher, 'launch', AsyncMock(return_value=session))
+    monkeypatch.setattr(manager.extension_updater, 'settle', Mock(side_effect=OSError(28, 'No space left on device')))
+    with pytest.raises(OSError, match='No space left'):
+        await manager.start(profile.profile_id, headless=True)
+    assert session.context.is_closed
+    assert not manager.is_running(profile.profile_id)
+
+
 async def test_dead_driver_stops_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """
     Драйвер убили, например из-за нехватки памяти: Chrome закрывается вместе с ним, а профиль оставался
@@ -534,6 +619,38 @@ async def test_start_takes_proxy_of_another_program(tmp_path: Path, monkeypatch:
     await manager.start(profile.profile_id, headless=True)
     await manager.stop(profile.profile_id)
     assert [proxy and proxy.server for proxy in started] == ['socks5://203.0.113.5:1080']
+
+
+@pytest.mark.parametrize(('hides_files', 'throwaway', 'is_needed', 'expected'), [
+    (True, False, True, [False, True]),
+    (True, False, False, [True]),
+    (True, True, True, [True]),
+    (False, False, True, [False]),
+])
+async def test_closed_pages_wait_for_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hides_files: bool, throwaway: bool, is_needed: bool, expected: list[bool],
+):
+    """Сервер для чужих закрывает chrome://, а настройка кук живёт там: сохранённый профиль получает её в отдельном запуске."""
+    manager = ProfileManager(tmp_path)
+    manager.hides_files = hides_files
+    profile = manager.store.save_profile(Profile(name='Shop', throwaway=throwaway))
+    launches = []
+
+    async def launch(*_, hides_files: bool = False, **__) -> BrowserSession:
+        launches.append((hides_files, make_session(tmp_path, profile, pages=[], headless=True)))
+
+        return launches[-1][1]
+
+    close = AsyncMock()
+    monkeypatch.setattr(ChromeSetup, 'is_startup_setting_needed', lambda _: is_needed)
+    monkeypatch.setattr(Launcher, 'launch', launch)
+    monkeypatch.setattr(Launcher, 'close', close)
+    monkeypatch.setattr(Launcher, 'open_pages', AsyncMock())
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
+    session = await manager.start(profile.profile_id, headless=True)
+    assert [is_closed for is_closed, _ in launches] == expected
+    assert session is launches[-1][1]
+    assert [call.args[0] for call in close.await_args_list] == [opened for _, opened in launches[:-1]]
 
 
 async def test_first_start_takes_steady_home(
@@ -1198,6 +1315,83 @@ async def test_failed_restart_keeps_logins(tmp_path: Path, is_opened: bool):
     state.changed_at = utc_now() - timedelta(minutes=10)
     await manager._delete_idle_throwaways()
     assert manager.store.list_profiles() == [profile] * is_opened
+
+
+async def end_throwaway(
+    manager: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    is_clean: bool,
+    is_opened_by_person: bool = True,
+    is_stopped: bool = False,
+) -> Profile:
+    """Открывает одноразовый профиль, и его браузер кончается: сам или по кнопке Stop."""
+    profile, session = await start_fake(manager, monkeypatch, tmp_path, pages=[], headless=True, is_throwaway=True)
+    state = manager.determine_state(profile.profile_id)
+    state.is_opened_by_person = is_opened_by_person
+    session.plan.user_data_dir.mkdir(exist_ok=True)
+    exit_mark = f'{{"user_experience_metrics.stability.exited_cleanly":{str(is_clean).lower()}}}'
+    (session.plan.user_data_dir / 'Variations').write_text(exit_mark, encoding='utf-8')
+    if is_stopped:
+        await manager.stop(profile.profile_id)
+    else:
+        session.closed.set()
+        await state.tracker
+
+    return profile
+
+
+async def test_crashed_throwaway_waits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Браузер упал: одноразовый профиль говорит об этом, ждёт человека десять минут и только потом уходит."""
+    manager = ProfileManager(tmp_path)
+    messages: list[str] = []
+    manager.listeners.append(lambda event: messages.append(event.message))
+    profile = await end_throwaway(manager, monkeypatch, tmp_path, is_clean=False)
+    state = manager.determine_state(profile.profile_id)
+    assert (messages[-1], state.status) == ('The browser has crashed', ProfileStatus.STOPPED)
+    await manager._delete_idle_throwaways()
+    assert manager.store.get_profile('Shop').throwaway
+    state.changed_at = utc_now() - timedelta(minutes=10)
+    await manager._delete_idle_throwaways()
+    assert manager.store.list_profiles() == []
+
+
+@pytest.mark.parametrize(('is_clean', 'is_opened_by_person', 'is_stopped'), [
+    (True, True, False),
+    (False, True, True),
+    (False, False, False),
+], ids=['person_closed_it', 'stop_of_app', 'crash_under_script'])
+async def test_ended_throwaway_goes_at_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    is_clean: bool,
+    is_opened_by_person: bool,
+    is_stopped: bool,
+):
+    """Закрытый человеком или приложением профиль уходит сразу, профиль скрипта и после падения."""
+    manager = ProfileManager(tmp_path)
+    await end_throwaway(
+        manager,
+        monkeypatch,
+        tmp_path,
+        is_clean=is_clean,
+        is_opened_by_person=is_opened_by_person,
+        is_stopped=is_stopped,
+    )
+    assert manager.store.list_profiles() == []
+
+
+async def test_crashed_throwaway_opens_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """После падения профиль открывается снова, а закрытый человеком исчезает как обычно."""
+    manager = ProfileManager(tmp_path)
+    profile = await end_throwaway(manager, monkeypatch, tmp_path, is_clean=False)
+    session = make_session(tmp_path, profile, pages=[], headless=True)
+    monkeypatch.setattr(manager, '_launch', AsyncMock(return_value=session))
+    await manager.start(profile.profile_id, headless=True)
+    assert manager.determine_status(profile.profile_id) is ProfileStatus.RUNNING
+    session.closed.set()
+    await manager.determine_state(profile.profile_id).tracker
+    assert manager.store.list_profiles() == []
 
 
 async def test_profile_kept_during_cleanup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

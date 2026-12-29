@@ -172,6 +172,7 @@ async def test_menu_opens_bookmarks(state: GuiState):
         open_proxies=lambda: None,
         connect_script=lambda profile_id: None,
         open_run=partial(print),
+        open_logins=print,
     )
     async with user_simulation(root=page.render) as user:
         await user.open('/')

@@ -9,7 +9,7 @@ import pytest
 
 from antidetect.legacy import LegacyConverter
 from antidetect.legacy.unpickler import LegacyUnpickler
-from antidetect.store import Store
+from antidetect.store import ProxyNotFoundError, Store
 from antidetect.structures import Profile
 
 USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
@@ -274,7 +274,7 @@ def test_convert_skips_spoiled_pickle(legacy_path: Path, old: bytes, new: bytes)
     ],
 )
 def test_convert_proxy_edge_cases(tmp_path: Path, legacy_proxy, url, notes):
-    """Пароль с @ / # ? % доходит до пула как есть, неподдерживаемый прокси не мешает переносу."""
+    """Пароль с @ / # ? % доходит до пула как есть, с неподдерживаемым прокси профиль не выходит со своим IP."""
     write_legacy_pickle(
         tmp_path / 'profiles.pkl',
         {'work': LegacyProfile(make_fingerprint(), legacy_proxy)},
@@ -284,7 +284,8 @@ def test_convert_proxy_edge_cases(tmp_path: Path, legacy_proxy, url, notes):
     work = store.get_profile('work')
     assert work.notes == notes
     if url is None:
-        assert work.proxy_id is None
+        with pytest.raises(ProxyNotFoundError):
+            store.get_proxy(work.proxy_id)
     else:
         proxy = store.get_proxy(work.proxy_id)
         assert proxy.url == url

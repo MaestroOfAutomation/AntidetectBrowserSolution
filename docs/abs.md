@@ -140,7 +140,7 @@ A profile keeps its device when the lists change.
 
 In the app the editor of a profile shows what sites see. **New fingerprint** draws the device anew, and
 **Change device** picks a model or changes the graphics card, cores, memory or screen of any device.
-The menu of a profile has **New fingerprint…** and **Reset browser data…** too, see
+The menu of a profile has **New fingerprint…** and **Reset browser data…** under **More**, see
 [Start over with a profile](app.md#start-over-with-a-profile).
 
 An update of ABS keeps the canvas of a profile, by which sites know it. **New fingerprint** brings that of the newest

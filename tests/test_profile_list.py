@@ -8,7 +8,9 @@ import pytest
 
 from antidetect.ai.result_files import ExcelWriter
 from antidetect.constants import (
+    HIDDEN_KEY_TEXT,
     IMPORT_HIDDEN_PASSWORD_TEXT,
+    IMPORT_LOST_PROXY_TEXT,
     IMPORT_PROFILE_LIMIT,
     IMPORT_SAVED_PROXY_TEXT,
     IMPORT_TAKEN_TEXT,
@@ -102,6 +104,27 @@ def test_parse_adspower_text(parser):
     assert second.fields.tags == []
     assert profile_list.left_out == []
     assert profile_list.unknown_columns == ['username', 'password', 'ipchecker', 'ua']
+
+
+@pytest.mark.parametrize(('text', 'is_lost'), [
+    ('Name,My proxy\nShop,Berlin 7', True),
+    ('Name,Proxy name\nShop,Berlin', True),
+    ('Name,Proxy type,Proxy name\nShop,noproxy,Berlin', False),
+    ('Name,Proxy\nShop,no proxy', False),
+    ('Name,Proxy,Proxy ID\nShop,,0', False),
+    ('Name,My proxy\nShop,', False),
+    ('Name,Notes\nShop,my proxy is late', False),
+])
+async def test_table_without_known_proxy(importer, text, is_lost):
+    """Прокси в столбце, которого приложение не знает: об этом сказано, и первый запуск спросит про свой IP."""
+    manager = importer.manager
+    planned = importer.plan(importer.parser.parse_text(text))
+    [listed] = planned.profiles
+    [_] = [group async for group in importer.add(planned.profiles)]
+
+    assert listed.needs_proxy is is_lost
+    assert (IMPORT_LOST_PROXY_TEXT in listed.warnings) is is_lost
+    assert manager.own_ip.has_lost_proxy(manager.store.get_profile('Shop')) is is_lost
 
 
 def test_parse_adspower_without_stars(parser):
@@ -403,6 +426,7 @@ def test_parse_bad_cookies_without_title(parser):
     ('Shop,http,no address at all,', 'Unknown proxy format'),
     ('Shop,,,15', IMPORT_SAVED_PROXY_TEXT),
     ('Shop,,http://bob:***@203.0.113.5:80,', IMPORT_HIDDEN_PASSWORD_TEXT),
+    ('Shop,,trojan://***@203.0.113.5:443,', HIDDEN_KEY_TEXT),
 ])
 def test_parse_unknown_proxy(parser, row, reason):
     """Профиль с нечитаемым прокси не добавляется: без него сайты увидели бы свой IP человека."""
@@ -412,6 +436,17 @@ def test_parse_unknown_proxy(parser, row, reason):
     assert profile_list.left_out[0].name == 'Shop'
     assert reason in profile_list.left_out[0].reason
     assert 'pw' not in profile_list.left_out[0].reason
+
+
+def test_parse_link_without_key(parser):
+    """Своя таблица показывает ссылку без ключа: сохранённый здесь сервер находится по ней."""
+    [entry] = parser.store.add_proxies(
+        proxies=[parser.store.parser.parse('trojan://secret@203.0.113.5:443')],
+        tags=[],
+    )
+    [listed] = parser.parse_text('name,proxy\nShop,trojan://***@203.0.113.5:443\n').profiles
+
+    assert listed.fields.proxy == entry.proxy_id
 
 
 @pytest.mark.parametrize('proxy_type', ['noproxy', 'No proxy', 'Local', 'direct'])

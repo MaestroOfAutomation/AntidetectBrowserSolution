@@ -15,7 +15,7 @@
   [results](#compare-the-results), [what it learns](#what-it-learns), [share an automation](#share-an-automation),
   [codes by SMS](#codes-by-sms), [what the AI gets](#what-the-ai-gets)
 - [Use with Claude Code, Codex or Cursor](#use-with-claude-code-codex-or-cursor)
-- [Proxies](#proxies), [proxy formats](#proxy-formats)
+- [Proxies](#proxies), [proxy formats](#proxy-formats), [links of your own VPN server](#links-of-your-own-vpn-server)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
 - [Start over with a profile](#start-over-with-a-profile)
 - [Move to another computer](#move-to-another-computer), [profiles with their logins](#profiles-with-their-logins)
@@ -118,6 +118,8 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
 - Every change saves itself. When a running browser has to start again for it, the editor offers
   **Restart**. A profile that runs on an older ABS than the installed one offers **Restart to update**
   in its row.
+- **⋮** in the row of a profile has what people do every day. **Copy** in it has the clone, the template, the export and
+  the addresses of the proxy and of CDP, **More** has the rest. The arrow keys open and close both.
 - The bar of selected profiles has **Start**, **Stop**, **Proxy…** and **Tag…**, and under **More**
   **Start without a window**, **Warm up…**, **Export with logins…**, **New fingerprint…**,
   **Reset browser data…** and **Delete…**.
@@ -170,13 +172,17 @@ three steps on the screen:
 | Vision | A token | Name, folder, tags, notes, proxy, cookies, system |
 | Undetectable | The open app | Name, folder, tags, notes, proxy, cookies, system, language |
 
+- **Beta** beside a browser: the import is made by its documentation, nobody has tried it with a real account yet. Look at
+  a few profiles before you delete anything there. **Take a file instead** goes to the files when it does not work.
 - You see the profiles first and tick those that you want. Nothing changes in the other browser.
 - Folders and groups become tags. Every profile gets a new fingerprint of this app, so some sites ask you to sign in
   again. The system of a profile comes along when you use ABS. A profile of a phone becomes a computer.
 - A proxy that works only inside the other browser cannot come: one that it rents to you, SSH, SOCKS4. Such a profile is
-  not ticked, as it would show your own IP.
-- Extensions do not come. The end of the import lists those that you do not have here, with the links for
-  [**Add extension…**](#extensions).
+  not ticked, as it would show your own IP. The same goes for a proxy that the app cannot read.
+  When you take such a profile anyway, its first start asks you.
+- No cookies on the free plan of Dolphin{anty}: **Continue without cookies** takes the rest.
+- Extensions that you have here come along. The end of the import lists the others: **Add** takes one from the Chrome Web
+  Store and loads it in the profiles that had it.
 - The token goes only to that browser, over its official API. The app forgets it with the window.
 - After a stop or a break run the import again: profiles that are here already are left alone, also under a new name.
 
@@ -189,14 +195,18 @@ what they are, the name of a file does not matter:
 | Text file that AdsPower exports | A profile for each part |
 | JSON or cookies.txt with cookies | A profile that is called like the file: `Shop 7.json` → Shop 7 |
 | `.absprofiles` of this app | [Profiles with their logins](#profiles-with-their-logins) from another computer, it asks for the password |
-| Folder | All its files together. Cookies go to the profile of a table with the name of their file |
+| Folder | All its files together. Cookies go to the profile of a table with the name of their file, `shop 7.json` → Shop 7 |
 
-- **Paste a table…** takes the cells that you have copied.
+- **Paste text…** takes the cells that you have copied, or a list of accounts.
+- Upper and lower case, spaces, `_`, `-` and the word `cookies` in the name of a file do not matter. Beside a table with
+  proxies a file with cookies that fits no line stays out: nobody knows its proxy, and without one it would show your own
+  IP. Choose this file alone to add it.
 - The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit,
   and those in any language of the window. A proxy can also be in the columns `ip`, `port`, `login` and `password` side
   by side. In AdsPower export as a text file: a table cuts long cookies.
-- Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose
-  proxy cannot be read or has no title stays out, as it would show your own IP. One without readable cookies is added without them.
+- Before anything is saved you see which profiles will be added, how many of them have no proxy, and which stay out with
+  the reason. A profile whose proxy cannot be read or has no title stays out, as it would show your own IP. One without
+  readable cookies is added without them.
 - A profile whose name is taken stays out too, so after a stop you can import the same file again. A switch adds it with
   a number.
 - A list of accounts without titles works too: `login:password:203.0.113.31:8000:user:pass` gives the profile `login` with
@@ -217,12 +227,13 @@ settings are gone: it does not go into the trash either. Files that you download
 - **Keep** in the row of an open one makes it a usual profile with everything that is in it.
 - A script that works in it over [`/cdp/<name>`](api.md) leaves it open. **Quit** closes it: the question names what
   vanishes.
-- One that did not start, or that a crash has left, goes by itself after 10 minutes.
+- When its browser crashes, the profile stays for 10 minutes: the row says so, **Start** opens it again with its logins,
+  **Keep** leaves it for good. One that did not start, or that a crash of the app has left, goes after 10 minutes too.
 
 ### Templates
 
-**Save as a template…** in the menu of a profile keeps its settings under a name: browser, system, tags, start
-pages, extensions, language, time zone, window size. Cookies, logins, notes and the proxy stay out of it, and each
+**Save as a template…** under **Copy** in the menu of a profile keeps its settings under a name: browser, system, tags,
+start pages, extensions, language, time zone, window size. Cookies, logins, notes and the proxy stay out of it, and each
 profile made from a template gets a device of its own.
 
 - **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one, and then offers
@@ -299,7 +310,8 @@ tell.
 
 ### History of a profile
 
-When a site suddenly asks to confirm a login, **History of starts…** in the menu of the profile says what changed for it:
+When a site suddenly asks to confirm a login, **History of starts…** under **More** in the menu of the
+profile says what changed for it:
 
 <p>
 <picture>
@@ -343,7 +355,8 @@ logged in. The export names the tied ones.
 
 ### Import browsing history
 
-**Import browsing history…** in the menu of a closed profile brings in the pages that another browser remembers:
+**Import browsing history…** under **More** in the menu of a closed profile brings in the pages that another browser
+remembers:
 
 <p>
 <picture>
@@ -447,10 +460,11 @@ each one on or off for this profile alone.
 
 **Updates.** The app asks the Chrome Web Store once a day, over your own IP and not through your proxies, and puts a
 new version in when no open profile uses the extension. It checks the signature and the id. A version that wants new
-rights waits for your answer, and when a browser does not open a new version, the old one comes back at the same
-start. The data of the extension stays. The menu of an extension stops its updates, and
-**Settings → Behaviour → Check for updates** stops all of them. An extension from a file or added before 6.0 does not
-update by itself: the page says when the store has a newer version, and its menu turns updates on.
+rights waits for your answer, and so does one that sites can see in several profiles when they could not see the
+old one. When a browser does not open a new version, the old one comes back at the same start. The data of the
+extension stays. The menu of an extension stops its updates, and **Settings → Behaviour → Check for updates** stops
+all of them. An extension from a file or added before 6.0 does not update by itself: the page says when the store
+has a newer version, and its menu turns updates on.
 
 - A folder that you put into `extensions` of the data folder loads in every profile, as before.
 - An extension keeps its id. A `.crx` has the id of the Chrome Web Store, one from a `.zip` gets an id of its own. Add
@@ -459,7 +473,8 @@ update by itself: the page says when the store has a newer version, and its menu
   window warns before one replaces an extension.
 - ABS loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
 - Many extensions have files that any site can ask for, so a site can find out that they are installed. An extension
-  that few people have links the profiles that load it. Load it only where you need it.
+  that few people have links the profiles that load it. The window says so before such an extension goes into
+  several profiles: load it only where you need it.
 - Right after an update a menu that an extension adds to the right click can be missing until the next start.
 - In Google Chrome and Chromium an extension with the `proxy` permission can switch the proxy off, and one
   with `privacy` can open WebRTC past it: both show your real IP. Calls and other WebRTC in the own pages of any
@@ -526,14 +541,23 @@ what keeps them: it opens the profile in a browser that is new enough, or update
 </p>
 
 Several selected profiles get one question for each reason. If you did not change the proxy, cancel and check
-it: sites can ask to log in again. The API, the command line and the library never ask:
-they start the browser, and refuse only a [warm-up](#warm-up-a-profile) until you allow the new exit, and an older
-browser until you add `allow_older_browser=true`, `--allow-older-browser` or `allow_older_browser=True`.
+it: sites can ask to log in again. The API, the command line and the library cannot ask. They refuse a profile
+that has lost its proxy until you add `allow_own_ip=true`, `--allow-own-ip` or `allow_own_ip=True`, an older browser
+until you add `allow_older_browser=true`, `--allow-older-browser` or `allow_older_browser=True`, and a
+[warm-up](#warm-up-a-profile) until you allow the new exit. A task that starts by the clock skips such a profile and
+its run says why. A profile from another program or a table that had a proxy there and has none here counts as one that
+has lost it. A profile that never had a proxy opens as it always did.
+
+### Never your own IP
+
+**Settings → Behaviour → Never open a profile with my own IP** keeps every profile without a proxy closed: in the
+window, in AI automation, in the warm-up, for the API, the command line and the library. No parameter of a script gets
+around it. One profile can be an exception: **Can use my own IP** below its proxy, only the window has that switch.
 
 ### Connect a script
 
-**Connect a script…** in the menu of a profile shows its CDP address and the code that opens it from Playwright,
-Puppeteer or curl. More in [the local API](api.md).
+**Connect a script…** under **More** in the menu of a profile shows its CDP address and the code that opens it from
+Playwright, Puppeteer or curl. More in [the local API](api.md).
 
 <p>
 <picture>
@@ -998,6 +1022,8 @@ Host: ... Port: ... Username: ... Password: ...       # on one line or on severa
 host:port:user:pass https://provider.example/rotate?key=...    # with a rotation link
 ```
 
+The same field takes a [link of a VPN server](#links-of-your-own-vpn-server), such as `vless://...`.
+
 Before a start the proxy is checked through itself. When it does not answer and its place is not known yet,
 the start stops. Otherwise the browser opens with the last known place, and its row says that pages will not
 load until the proxy answers. Google Chrome cannot log in to a SOCKS5 proxy, so a small local relay does it;
@@ -1005,6 +1031,32 @@ ABS logs in by itself.
 
 A new profile of Google Chrome downloads about 41 MB through its proxy in its first minute, models and
 components of Google. Chrome without the app does the same, ABS downloads none.
+
+### Links of your own VPN server
+
+Paste the link of a server where you paste a proxy. From then on it is a proxy like any other: the timezone, languages
+and location follow its exit IP, **Keep one IP** and the checks work, and each profile can have a server of its own.
+
+| Paste | What works |
+|---|---|
+| `vless://` | TLS and Reality, over TCP, WebSocket, gRPC, HTTPUpgrade and XHTTP |
+| `vmess://`, `trojan://` | TLS, over TCP, WebSocket and gRPC |
+| `ss://` | Shadowsocks, also 2022, with the plugins obfs and v2ray-plugin |
+| `hysteria2://`, `hy2://` | With obfs and a pinned certificate |
+| A WireGuard file | The whole text of the `.conf` file, also one of AmneziaWG. One server in a file |
+| `https://sub.example/s/...` | The address of a subscription, on the Proxies page. The app loads all its servers |
+
+- The first link needs [Mihomo](https://github.com/MetaCubeX/mihomo), a free open source program of 23 to 25 MB. The app
+  offers it on the Proxies page and in the profile, downloads it from the releases on GitHub and checks its SHA-256. Or run
+  `antidetect tunnel install`. Without such links the app never asks for it.
+- One Mihomo runs for each server that open profiles use, about 40 MB of memory, and ends with the last of them. It
+  listens only on this computer, behind a password, and gets the keys of the link in no argument and no file.
+- **When the tunnel falls, sites do not open.** Nothing goes past it with your own IP, and the app starts it again.
+- Your VPN app and the settings of the system stay as they are: only the profile goes through the server.
+- **Update servers** on the Proxies page loads the subscriptions again. A server that moved takes its profiles along, and
+  one that is gone stays while a profile uses it. The app asks the provider with the IP of this computer.
+- A subscription in the format of Clash or sing-box does not work: ask the provider for the link of v2rayN or a plain one.
+- The app shows the server and hides the key. The button at the end of its row copies the whole link.
 
 ### One proxy for many profiles
 
@@ -1110,9 +1162,9 @@ This file has no profiles. They have a file of their own.
 
 ### Profiles with their logins
 
-**Export with logins…** in the menu of a closed profile, or under **More** for the selected ones, writes them into one
-file under a password. On the other computer **⋮ → Import profiles…** takes it, also on another system: from a Mac to
-Windows or Linux and back. **Settings → Another computer → Import…** takes it too.
+**Export with logins…** under **Copy** in the menu of a closed profile, or under **More** for the selected ones, writes
+them into one file under a password. On the other computer **⋮ → Import profiles…** takes it, also on another system:
+from a Mac to Windows or Linux and back. **Settings → Another computer → Import…** takes it too.
 
 - The file has the settings of the profile, its device, proxy, tags, note, cookies, what sites keep in the browser
   (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and its accounts of the page [Logins](#logins).
@@ -1141,6 +1193,8 @@ antidetect abs install                       # download ABS (Apple silicon, Wind
 antidetect browsers                          # which browsers are ready
 antidetect proxies add proxies.txt --tag mobile
 antidetect proxies check                     # exit IP, country, timezone of every proxy
+antidetect proxies update                    # load the subscriptions of VPN servers again
+antidetect tunnel install                    # Mihomo, for links of your own VPN server
 antidetect create shop-1 --proxy socks5://user:pass@1.2.3.4:1080 --tag shop
 antidetect create shop-2 --browser abs --proxy user:pass@1.2.3.4:8080 --sticky
 antidetect create shop-3 --os windows        # sites see a Windows PC, on ABS

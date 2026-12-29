@@ -193,6 +193,7 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .q-menu .q-item.disabled { font-size: 12px; color: var(--text-2); }
 .q-menu .q-item--active { background: var(--selected); }
 .q-menu .q-item__label { line-height: 20px !important; }
+.q-menu .submenu-item .q-icon { font-size: 18px; color: var(--text-2); }
 .q-separator { background: var(--line); }
 .q-tooltip { font-size: 12px; line-height: 16px; background: #1f2426; color: #ffffff;
              border-radius: 6px; padding: 6px 8px; max-width: 420px; }
@@ -255,11 +256,13 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .source-mark { flex: none; width: 32px; height: 32px; border-radius: 8px; font-size: 14px; line-height: 32px;
                font-weight: 600; text-align: center; color: #ffffff; }
 .source-words { min-width: 0; display: flex; flex-direction: column; }
+.source-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
 .source-title { font-weight: 600; }
 .source-header { display: flex; align-items: center; gap: 10px; }
 .source-steps { margin: 0; padding-left: 20px; list-style: decimal; display: flex; flex-direction: column; gap: 4px; }
 .source-port .q-field { width: 104px; }
-.source-links { display: flex; flex-wrap: wrap; gap: 4px 16px; overflow-wrap: anywhere; }
+.source-extensions { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+.source-extension { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
 @media (max-width: 760px) { .source-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .import-note { white-space: pre-line; }
 .import-proxy, .import-note { display: none; }
@@ -374,16 +377,21 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .library-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .library-row:last-child { border-bottom: 1px solid var(--line); }
 .library-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.library-text .sheet-line { min-height: 20px; }
+.library-text .sheet-line { flex-wrap: wrap; gap: 0 8px; min-height: 20px; }
 .library-title { font-weight: 600; }
 .q-btn.library-place { flex: 0 1 auto; max-width: 240px; font-weight: 400; }
 .library-place .block { overflow: hidden; text-overflow: ellipsis; }
 .extension-news { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+@media (max-width: 639px) {
+  .library-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 12px; }
+  .q-btn.library-place { grid-area: 2 / 2; justify-self: start; max-width: 100%; }
+}
 .library-shelf-title { padding: 24px 0 8px; }
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 12px; padding-bottom: 12px; }
 .shelf-card { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px;
               border: 1px solid var(--line); border-radius: 8px; }
 .dialog.place { width: 520px; }
+.dialog.place > .segments { flex-wrap: wrap; align-self: flex-start; max-width: 100%; }
 .place-picks { width: calc(100% + 8px); margin: 0 -4px; padding: 4px; max-height: 36vh; overflow: auto;
                border-block: 1px solid var(--line); }
 .place-pick { display: flex; align-items: center; gap: 12px; min-height: 32px; }
@@ -436,6 +444,12 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .btn-toggle .q-icon { transition: transform 0.12s; }
 .btn-toggle.expanded .q-icon { transform: rotate(90deg); }
 .btn-toggle .on-left { margin: 0 2px 0 -4px; }
+.tunnel-offer { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+                gap: 8px 16px; }
+.tunnel-offer > div { flex: 1 1 320px; }
+.tunnel-offer .hint { max-width: 640px; }
+.tunnel-offer .hint .nicegui-link { margin-left: 4px; }
+.tunnel-offer > .q-btn { flex: none; }
 .notice-bar { width: 100%; padding: 8px 12px; background: var(--selected); border-radius: 6px;
               display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .q-expansion-item .q-item { padding: 0; min-height: 32px; font-size: 13px; }

@@ -60,7 +60,7 @@ class StartPlanner:
 
         logger.info('Task starts by its plan', task=task.title[:80])
         try:
-            await self.service.start(task)
+            await self.service.start(task=task, is_planned=True)
 
         except AiUnavailableError as error:
             return str(error)

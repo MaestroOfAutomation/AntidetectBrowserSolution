@@ -45,7 +45,8 @@ class InstallPageGuard:
         self.extension_paths: list[str] = extension_paths
         self.pages_by_id: dict[str, InstallPages] = {}
         self.new_extensions: list[Extension] = []
-        self.watch_s: float = 60.0
+        self.closed_urls: set[str] = set()
+        self.watch_s: float = 20.0
         self.tasks: set[asyncio.Task[None]] = set()
 
     @staticmethod
@@ -186,6 +187,17 @@ class InstallPageGuard:
             pages.urls.append(url)
         self._save_pages()
 
+    @staticmethod
+    async def _is_from_page(page: Page, url: str) -> bool:
+        """
+        Check if a link of a site has opened a page, not an extension.
+        """
+        # Trap: a tab of Ctrl and a click has no opener either, only its page knows the site:
+        # document.referrer is 'https://shop.example/', and '' for chrome.tabs.create().
+        return url.startswith('http') and bool(
+            await page.evaluate('document.referrer'),
+        )
+
     async def _check_page(self, page: Page):
         """
         Close a page that an extension has shown at an earlier start, remember a new one.
@@ -200,13 +212,18 @@ class InstallPageGuard:
             for pages in self.pages_by_id.values()
         )
         if is_known:
+            is_again: bool = url in self.closed_urls
+            if is_again or await self._is_from_page(page=page, url=url):
+                return
+
+            self.closed_urls.add(url)
             # Chrome on Windows and Linux quits with its last tab.
             if len(self.context.pages) > 1:
                 await page.close()
             return
 
         owner: Extension | None = await asyncio.to_thread(self._find_owner, url)
-        if owner:
+        if owner and not await self._is_from_page(page=page, url=url):
             self._remember_page(extension=owner, url=url)
 
     async def _handle_page(self, page: Page):
@@ -229,12 +246,14 @@ class InstallPageGuard:
 
     async def _watch(self):
         """
-        Check the pages of the first minute.
+        Check the pages of the first seconds.
         """
         await asyncio.to_thread(self._load)
         self.context.on('page', self._receive)
         for page in self.context.pages:
             self._receive(page)
+        # An extension calls chrome.tabs.create() 0.3 s after the start of Chrome, later when the
+        # computer is busy.
         await asyncio.sleep(self.watch_s)
         self.context.remove_listener('page', self._receive)
         if self.new_extensions:
