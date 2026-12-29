@@ -1,16 +1,23 @@
+import asyncio
+from ipaddress import ip_address
+from pathlib import Path
 from typing import Annotated
+from urllib.parse import unquote
 
 from fastapi import APIRouter, Query, Request, Response
 from patchright.async_api import Error as PlaywrightError
 
+from antidetect.agents.constants import AGENT_FOLDER_HEADER
 from antidetect.ai.actions import ActionError
 from antidetect.ai.api_structures import (
-    CHANGES_ONLY_TEXT,
+    PAGE_DETAIL_TEXT,
     DoneSteps,
     DoStepsRequest,
     OpenPage,
+    PageDetail,
     PageText,
 )
+from antidetect.ai.handover import Handover
 from antidetect.ai.page_desk import PageDesk
 from antidetect.ai.service import AiService
 from antidetect.gui.api_constants import (
@@ -25,7 +32,7 @@ from antidetect.manager import ProfileManager
 from antidetect.structures import Profile
 from antidetect.warm_up.service import WarmUpService
 
-ChangesOnly = Annotated[bool, Query(description=CHANGES_ONLY_TEXT)]
+Detail = Annotated[PageDetail, Query(description=PAGE_DETAIL_TEXT)]
 
 
 class PageRoutes:
@@ -43,6 +50,7 @@ class PageRoutes:
         self.ai: AiService = ai
         self.warm_up: WarmUpService = warm_up
         self.desk_by_profile: dict[str, PageDesk] = {}
+        self.person_wait_s: float = 45.0
 
     def _forget(self, profile_id: str, session: BrowserSession):
         """
@@ -51,6 +59,25 @@ class PageRoutes:
         desk: PageDesk | None = self.desk_by_profile.get(profile_id)
         if desk and desk.session is session:
             del self.desk_by_profile[profile_id]
+            self.ai.handovers.give_back(profile_id)
+
+    async def _wait_person(self, reference: str):
+        """
+        Wait until the person gives the page of a profile back, or refuse after some time.
+        """
+        profile: Profile = self.manager.store.get_profile(reference)
+        handover: Handover | None = await self.ai.handovers.wait_back(
+            profile_id=profile.profile_id,
+            timeout_s=self.person_wait_s,
+        )
+        if handover:
+            raise ApiError(
+                code=ErrorCode.PERSON_HAS_PAGE,
+                detail=(
+                    f'The person has {profile.name} now: "{handover.text}". They press Done in '
+                    'the window of the app, until then ask again'
+                ),
+            )
 
     def _get_desk(self, reference: str, request: Request) -> PageDesk:
         """
@@ -80,7 +107,12 @@ class PageRoutes:
         desk: PageDesk | None = self.desk_by_profile.get(profile_id)
         if not desk or desk.session is not session:
             _, app_port = request.scope['server']
-            desk = PageDesk(session=session, app_port=app_port)
+            desk = PageDesk(
+                session=session,
+                app_port=app_port,
+                store=self.manager.store,
+                handovers=self.ai.handovers,
+            )
             self.desk_by_profile[profile_id] = desk
             session.context.once(
                 'close',
@@ -102,18 +134,40 @@ class PageRoutes:
             detail=f'The browser of {desk.session.profile.name} was closed meanwhile',
         )
 
+    @staticmethod
+    async def _wait_until_gone(request: Request):
+        """
+        Wait until the program closes its request before the answer.
+        """
+        # Trap: 'is_disconnected()' stays False behind a middleware of Starlette.
+        while (await request.receive())['type'] != 'http.disconnect':
+            pass
+
+    @staticmethod
+    def _find_client_path(request: Request) -> Path | None:
+        """
+        Return the folder that an agent of this computer was started in.
+        """
+        folder: str = unquote(request.headers.get(AGENT_FOLDER_HEADER, ''))
+        # The folder of another computer or a container says nothing about the files here.
+        if not folder or not ip_address(request.client.host).is_loopback:
+            return None
+
+        return Path(folder)
+
     async def read_page(
         self,
         reference: ProfileReference,
         request: Request,
-        changes_only: ChangesOnly = False,
+        detail: Detail = PageDetail.WHOLE,
     ) -> OpenPage:
         """
         Return the page of a running profile as text.
         """
+        await self._wait_person(reference)
         desk: PageDesk = self._get_desk(reference=reference, request=request)
         try:
-            return await desk.read(changes_only=changes_only)
+            return await desk.read(detail)
 
         except PlaywrightError as error:
             raise self._translate(error=error, desk=desk) from error
@@ -127,15 +181,24 @@ class PageRoutes:
         """
         Do steps on the page of a running profile and return the page after them.
         """
+        await self._wait_person(reference)
         desk: PageDesk = self._get_desk(reference=reference, request=request)
+        departure: asyncio.Task[None] = asyncio.create_task(
+            self._wait_until_gone(request),
+        )
         try:
             return await desk.do_steps(
                 steps=body.steps,
-                changes_only=body.changes_only,
+                detail=body.detail,
+                client_path=self._find_client_path(request),
+                is_cancelled=departure.done,
             )
 
         except PlaywrightError as error:
             raise self._translate(error=error, desk=desk) from error
+
+        finally:
+            departure.cancel()
 
     async def read_text(
         self,
@@ -158,6 +221,7 @@ class PageRoutes:
         """
         Return the words of the whole page of a running profile.
         """
+        await self._wait_person(reference)
         desk: PageDesk = self._get_desk(reference=reference, request=request)
         try:
             return await desk.read_text(
@@ -182,6 +246,7 @@ class PageRoutes:
         """
         Return the screenshot that belongs to the page that was read last.
         """
+        await self._wait_person(reference)
         desk: PageDesk = self._get_desk(reference=reference, request=request)
         try:
             picture: bytes = await desk.get_picture(number=on)
@@ -209,6 +274,7 @@ class PageRoutes:
             ErrorCode.PROFILE_NOT_FOUND,
             ErrorCode.PROFILE_NOT_RUNNING,
             ErrorCode.PROFILE_BUSY,
+            ErrorCode.PERSON_HAS_PAGE,
             ErrorCode.LAUNCH_FAILED,
         )
         router: APIRouter = APIRouter(

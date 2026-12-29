@@ -110,6 +110,7 @@ NATIVE_WINDOW_PLATFORMS: frozenset[str] = frozenset({
 PROFILES_DIR = 'profiles'
 FOLDER_LOCK_FILE = 'folder.lock'
 APP_LOCK_FILE = 'app.lock'
+AGENT_FILES_DIR = 'files'
 SCHEDULE_LOCK_FILE = 'schedule.lock'
 PROFILE_FILE = 'profile.json'
 HISTORY_FILE = 'history.jsonl'
@@ -127,6 +128,8 @@ LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
     'gui_port',
     'legacy_converted',
     'is_chromium_automatic',
+    'agent_folders',
+    'agents_open_network',
 })
 BACKUPS_DIR = 'backups'
 BACKUP_README_FILE = 'README.txt'

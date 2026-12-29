@@ -1,19 +1,34 @@
 """Страница открытого профиля для программы снаружи: номера, короткие ответы, шаги и отказы, без браузера."""
+from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
+from urllib.parse import quote
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from patchright.async_api import Error as PlaywrightError
+from patchright.async_api import (
+    Error as PlaywrightError,
+    TimeoutError as PlaywrightTimeoutError,
+)
 
-from antidetect.ai.actions import ActionError
-from antidetect.ai.api_structures import DoneSteps, PageStep
-from antidetect.ai.constants import OWN_WINDOW_TEXT, SAME_LINES_TEXT
+from antidetect.agents.constants import AGENT_FOLDER_HEADER
+from antidetect.ai.actions import ActionError, ActionRunner
+from antidetect.ai.api_structures import DoneSteps, PageDetail, PageStep
+from antidetect.ai.constants import (
+    MORE_LINES_TEXT,
+    NETWORK_WINDOW_TEXT,
+    OWN_WINDOW_TEXT,
+    SAME_LINES_TEXT,
+)
+from antidetect.ai.handover import HandoverBook
 from antidetect.ai.page_desk import PageDesk, StableReader, StepRunner
+from antidetect.ai.page_digest import PageDigest
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.service import AiService
-from antidetect.ai.structures import PageElement, PageView
+from antidetect.ai.site_files import SiteFiles, StepError
+from antidetect.ai.structures import AgentAction, PageElement, PageView
 from antidetect.ai.value_book import ValueBook
 from antidetect.gui.api import LocalApi
 from antidetect.manager import ProfileManager
@@ -21,6 +36,10 @@ from antidetect.warm_up.service import WarmUpService
 
 SHOP = 'https://shop.example/order'
 APP_PORT = 8188
+STORE = SimpleNamespace(
+    agent_files_path=Path('/nowhere/files'),
+    settings=SimpleNamespace(agent_folders=[], agents_open_network=False),
+)
 
 
 def make_element(number: int | None, name: str, role: str = 'button', ref: str = '', value: str = '', url: str = '') -> PageElement:
@@ -71,15 +90,22 @@ class FakeReader:
         return PageView(url=self.page.url, text=text, elements=elements), None
 
 
-def make_desk(reader: FakeReader, outcomes: list[str | Exception] | None = None) -> PageDesk:
+def make_desk(reader: FakeReader, outcomes: list[str | Exception] | None = None, is_headless: bool = False) -> PageDesk:
     """Рабочее место с подставной вкладкой, шаги отвечают по списку."""
-    context = SimpleNamespace(pages=reader.pages, new_page=AsyncMock(return_value=SimpleNamespace(url='about:blank')))
-    desk = PageDesk(session=SimpleNamespace(context=context), app_port=APP_PORT)
+    new_page = SimpleNamespace(url='about:blank', close=AsyncMock())
+    session = SimpleNamespace(
+        context=SimpleNamespace(pages=reader.pages, new_page=AsyncMock(return_value=new_page), on=Mock(), remove_listener=Mock()),
+        profile=SimpleNamespace(profile_id='p1', name='shop-1'),
+        plan=SimpleNamespace(headless=is_headless),
+        display=None,
+    )
+    desk = PageDesk(session=session, app_port=APP_PORT, store=STORE, handovers=HandoverBook())
     desk.reader = reader
-    desk.runner = StepRunner(reader=reader, app_port=APP_PORT)
+    desk.runner = StepRunner(reader=reader, app_port=APP_PORT, files=desk.files)
     desk.runner.run = AsyncMock(side_effect=outcomes or (lambda **_: 'ok'))
     desk.runner.find_change = AsyncMock(return_value=None)
     desk.max_search_s = 0.0
+    desk.max_answer_s = 0.0
 
     return desk
 
@@ -111,27 +137,27 @@ async def test_answer_has_only_news():
     lines = [make_element(number, f'Lamp {number}') for number in range(1, 20)]
     filled = [lines[0]._replace(name='Lamp 1, in the cart'), *lines[1:-1], make_element(None, 'Added')]
     desk = make_desk(FakeReader(lines, filled, filled, filled))
-    first = await desk.read(changes_only=True)
+    first = await desk.read(PageDetail.CHANGES)
     assert not first.is_changes_only
     assert '[19] button "Lamp 19"' in first.text
-    second = await desk.read(changes_only=True)
+    second = await desk.read(PageDetail.CHANGES)
     assert second.is_changes_only
     assert second.text.splitlines()[2:] == [
         '[1] button "Lamp 1, in the cart"',
         'text "Added"',
         'gone: [19] button "Lamp 19"',
     ]
-    assert SAME_LINES_TEXT in (await desk.read(changes_only=True)).text
-    assert '[18] button "Lamp 18"' in (await desk.read(changes_only=False)).text
+    assert SAME_LINES_TEXT in (await desk.read(PageDetail.CHANGES)).text
+    assert '[18] button "Lamp 18"' in (await desk.read(PageDetail.WHOLE)).text
 
 
 async def test_steps_go_by_name_and_number():
     """Шаг называет элемент номером, как в строке, или словами."""
     desk = make_desk(FakeReader([make_element(4, 'Name', role='textbox'), make_element(5, 'Send order')]))
-    await desk.read(changes_only=False)
+    await desk.read(PageDetail.WHOLE)
     done = await desk.do_steps(
         steps=make_steps({'do': 'type', 'on': '[4]', 'text': 'Ann'}, {'do': 'click', 'on': 'send  order'}),
-        changes_only=False,
+        detail=PageDetail.WHOLE,
     )
     actions = [call.kwargs['action'] for call in desk.runner.run.await_args_list]
     assert [(action.do.value, action.on, action.text) for action in actions] == [('type', 4, 'Ann'), ('click', 5, '')]
@@ -149,7 +175,7 @@ async def test_steps_go_by_name_and_number():
 async def test_name_has_to_be_clear(names: list[str], words: str, answer: int | str):
     """Полное имя важнее части. Два одинаковых или ни одного — отказ, а не случайный щелчок."""
     desk = make_desk(FakeReader([make_element(number, name) for number, name in enumerate(names, 1)]))
-    done = await desk.do_steps(steps=make_steps({'do': 'click', 'on': words}), changes_only=False)
+    done = await desk.do_steps(steps=make_steps({'do': 'click', 'on': words}), detail=PageDetail.WHOLE)
     if isinstance(answer, int):
         assert desk.runner.run.await_args.kwargs['action'].on == answer
     else:
@@ -171,7 +197,7 @@ async def test_right_kind_is_taken(do: str, words: str, number: int | None):
         make_element(4, 'Login', role='heading'),
     ]
     desk = make_desk(FakeReader(elements))
-    done = await desk.do_steps(steps=make_steps({'do': do, 'on': words, 'text': 'ann'}), changes_only=False)
+    done = await desk.do_steps(steps=make_steps({'do': do, 'on': words, 'text': 'ann'}), detail=PageDetail.WHOLE)
     assert done.steps[0].is_done is (number is not None)
     if number:
         assert desk.runner.run.await_args.kwargs['action'].on == number
@@ -184,7 +210,7 @@ async def test_field_drawn_again_gets_text(on: int | str, do: str, new_ref: str,
     field = make_element(1, 'Search', role='searchbox')
     redrawn = [make_element(7, 'Search', role='combobox', ref=new_ref)]
     desk = make_desk(FakeReader([field]))
-    await desk.read(changes_only=False)
+    await desk.read(PageDetail.WHOLE)
 
     async def run(action: object, view: PageView) -> str:
         if view.elements != redrawn:
@@ -194,7 +220,7 @@ async def test_field_drawn_again_gets_text(on: int | str, do: str, new_ref: str,
         return 'ok'
 
     desk.runner.run = AsyncMock(side_effect=run)
-    done = await desk.do_steps(steps=make_steps({'do': do, 'on': on, 'text': 'lamp'}), changes_only=False)
+    done = await desk.do_steps(steps=make_steps({'do': do, 'on': on, 'text': 'lamp'}), detail=PageDetail.WHOLE)
     assert desk.runner.run.await_count == run_count
     assert done.steps[0].is_done is (run_count == 2)
     assert done.steps[0].is_done or 'drawn it again' in done.steps[0].outcome
@@ -205,7 +231,7 @@ async def test_steps_stop_at_first_failure():
     desk = make_desk(FakeReader([make_element(1, 'Buy')]), outcomes=['ok', ActionError('a banner covers it')])
     done = await desk.do_steps(
         steps=make_steps(*({'do': 'click', 'on': 1} for _ in range(4))),
-        changes_only=False,
+        detail=PageDetail.WHOLE,
     )
     assert [step.outcome for step in done.steps] == ['ok', 'did not work: a banner covers it']
     assert done.left_out == '2 steps did not run: the one before did not work'
@@ -219,7 +245,7 @@ async def test_number_of_old_page_is_refused(last_step: dict, change: str | None
     """Страница сменилась посреди шагов: номер с прежней не нажимает чужую кнопку."""
     desk = make_desk(FakeReader([make_element(1, 'Buy')]))
     desk.runner.find_change.return_value = change
-    done = await desk.do_steps(steps=make_steps(last_step, {'do': 'click', 'on': 1}), changes_only=False)
+    done = await desk.do_steps(steps=make_steps(last_step, {'do': 'click', 'on': 1}), detail=PageDetail.WHOLE)
     assert len(done.steps) == 1
     assert reason in done.left_out
 
@@ -231,29 +257,44 @@ async def test_window_of_page_comes_first():
     reader.describe_window = lambda: 'Really?'
     desk = make_desk(reader)
     steps = make_steps({'do': 'click', 'on': 1}, {'do': 'click', 'on': 'Buy'})
-    assert 'the browser shows a window: Really?' in (await desk.do_steps(steps=steps, changes_only=False)).left_out
+    assert 'the browser shows a window: Really?' in (await desk.do_steps(steps=steps, detail=PageDetail.WHOLE)).left_out
     steps = make_steps({'do': 'click', 'on': 1}, {'do': 'dialog', 'text': 'accept'})
-    assert (await desk.do_steps(steps=steps, changes_only=False)).left_out is None
+    assert (await desk.do_steps(steps=steps, detail=PageDetail.WHOLE)).left_out is None
 
 
-@pytest.mark.parametrize(('url', 'is_own'), [
-    ('http://127.0.0.1:8188/', True),
-    ('http://localhost:8188/api/profiles', True),
-    ('http://[::1]:8188/', True),
-    ('http://localhost:3000/', False),
-    ('https://shop.example:8188/', False),
-    ('http://[', False),
+@pytest.mark.parametrize(('url', 'closed_text'), [
+    ('http://127.0.0.1:8188/', OWN_WINDOW_TEXT),
+    ('http://localhost:8188/api/profiles', OWN_WINDOW_TEXT),
+    ('http://[::1]:8188/', OWN_WINDOW_TEXT),
+    ('http://192.168.1.1/admin', NETWORK_WINDOW_TEXT),
+    ('http://nas.local/', NETWORK_WINDOW_TEXT),
+    ('http://router/', NETWORK_WINDOW_TEXT),
+    ('http://127.1:8188/', NETWORK_WINDOW_TEXT),
+    ('http://localhost:3000/', None),
+    ('http://127.0.0.1:5173/', None),
+    ('http://shop.localhost:3000/', None),
+    ('https://shop.example:8188/', None),
+    ('about:blank', None),
 ])
-async def test_window_of_app_is_closed(url: str, is_own: bool):
-    """Окно приложения показывает пароли прокси и ключи: агент не читает его и не нажимает в нём."""
-    desk = make_desk(FakeReader([make_element(1, 'Settings')], url=url))
-    assert desk.runner.is_own_window(url) is is_own
-    page = await desk.read(changes_only=False)
-    assert (page.text == OWN_WINDOW_TEXT) is is_own
-    done = await desk.do_steps(steps=make_steps({'do': 'click', 'on': 1}), changes_only=False)
-    assert done.steps[0].is_done is not is_own
+async def test_closed_addresses(url: str, closed_text: str | None):
+    """Окно приложения и сеть человека закрыты для чтения и шагов, даже если туда привела ссылка. Сайт в разработке открыт."""
+    desk = make_desk(FakeReader([make_element(1, 'Reboot')], url=url))
+    assert desk.runner.find_closed_text(url) == closed_text
+    page = await desk.read(PageDetail.WHOLE)
+    assert ('Reboot' in page.text) is (closed_text is None)
+    done = await desk.do_steps(steps=make_steps({'do': 'click', 'on': 1}), detail=PageDetail.WHOLE)
+    assert done.steps[0].is_done is (closed_text is None)
+    assert done.steps[0].refusal == ('address_closed' if closed_text else None)
     text = await desk.read_text(words='', has_links=False, offset=0, limit=100)
-    assert ('Settings' in text.text) is not is_own
+    assert ('Reboot' in text.text) is (closed_text is None)
+
+
+async def test_person_opens_network(monkeypatch: pytest.MonkeyPatch):
+    """Человек разрешил свою сеть в настройках: роутер открывается, окно приложения всё равно нет."""
+    monkeypatch.setattr(STORE.settings, 'agents_open_network', True)
+    runner = make_desk(FakeReader([])).runner
+    assert runner.is_open_address('http://192.168.1.1/')
+    assert not runner.is_open_address('http://127.0.0.1:8188/')
 
 
 @pytest.mark.parametrize(('address', 'reason'), [
@@ -261,19 +302,23 @@ async def test_window_of_app_is_closed(url: str, is_own: bool):
     ('javascript:alert(1)', 'not open to tasks'),
     ('file:///etc/passwd', 'not open to tasks'),
     ('chrome://settings', 'not open to tasks'),
+    ('http://192.168.1.1/', NETWORK_WINDOW_TEXT),
 ])
-async def test_only_sites_open(address: str, reason: str):
-    """Шаг open открывает сайты, а не код, файлы компьютера и окно приложения."""
+@pytest.mark.parametrize('do', ['open', 'new_tab'])
+async def test_only_sites_open(address: str, reason: str, do: str):
+    """Шаг открывает сайты, а не код, файлы компьютера и окно приложения. Пустая вкладка после отказа не остаётся."""
     desk = make_desk(FakeReader([]))
-    desk.runner = StepRunner(reader=desk.reader, app_port=APP_PORT)
-    done = await desk.do_steps(steps=make_steps({'do': 'open', 'text': address}), changes_only=False)
+    desk.runner = StepRunner(reader=desk.reader, app_port=APP_PORT, files=desk.files)
+    old_page = desk.reader.page
+    done = await desk.do_steps(steps=make_steps({'do': do, 'text': address}), detail=PageDetail.WHOLE)
     assert reason in done.steps[0].outcome
+    assert desk.reader.page is old_page
 
 
 async def test_last_tab_stays():
     """Закрыть последнюю вкладку значит закрыть браузер, это другая команда."""
     desk = make_desk(FakeReader([]))
-    done = await desk.do_steps(steps=make_steps({'do': 'close_tab'}), changes_only=False)
+    done = await desk.do_steps(steps=make_steps({'do': 'close_tab'}), detail=PageDetail.WHOLE)
     assert 'stop the profile' in done.steps[0].outcome
     assert not desk.reader.page.close.await_count
 
@@ -281,7 +326,7 @@ async def test_last_tab_stays():
 @pytest.mark.parametrize(('options', 'text', 'next_offset'), [
     ({}, '# Lamps\nDesk lamp\n$24.90\nSofa\n$300\nTable\n$90', None),
     ({'has_links': True, 'limit': 26}, '# Lamps\nDesk lamp </item/3', 26),
-    ({'words': 'desk'}, '# Lamps\nDesk lamp\n$24.90\nSofa', None),
+    ({'words': 'desk'}, '# Lamps\nDesk lamp\n$24.90', None),
     ({'words': 'chair'}, '', None),
 ])
 async def test_text_of_page(options: dict, text: str, next_offset: int | None):
@@ -295,15 +340,142 @@ async def test_text_of_page(options: dict, text: str, next_offset: int | None):
     assert (part.text, part.next_offset) == (text, next_offset)
 
 
+async def test_cut_emoji_leaves_api():
+    """Сайт обрезал текст посреди эмодзи: страница приходит, а не ошибка 500."""
+    desk = make_desk(FakeReader([make_element(1, 'Sale \ud83d')]))
+    assert 'Sale ?' in (await desk.read(PageDetail.WHOLE)).model_dump_json()
+    assert 'Sale ?' in (await desk.read_text(words='', has_links=False, offset=0, limit=100)).model_dump_json()
+
+
+def make_digest(*rows: tuple[str, str, float, float], title: str = 'ON THE SCREEN:') -> PageDigest:
+    """Короткая страница из элементов: вид, слова, место слева и сверху."""
+    elements = [
+        PageElement(number, f'e{number}', role, name, '', '', (), (), (x, y, 90.0, 20.0), '')
+        for number, (role, name, x, y) in enumerate(rows, start=1)
+    ]
+    lines = [f'Address: {SHOP}', title, *(f'[{element.number}] {element.role} "{element.name}"' for element in elements)]
+
+    return PageDigest(PageView(url=SHOP, text='\n'.join(lines), elements=elements))
+
+
+def test_table_is_short():
+    """Строка таблицы — одна строка ответа без номеров, в календаре номера остаются: без них день не нажать."""
+    table = [('cell', 'Chair', 0.0, 40.0), ('cell', '$23', 100.0, 40.0), ('cell', 'Sofa', 0.0, 80.0), ('gridcell', '12', 0.0, 120.0), ('gridcell', '13', 100.0, 120.0)]
+    assert make_digest(*table).lines[2:] == ['row: Chair | $23', 'row: Sofa', 'row: [4] 12 | [5] 13']
+
+
+def test_far_places_are_short():
+    """Из длинного места ниже экрана остаются заголовки, поля и кнопки, каждая один раз, и слова о том, что там ещё есть."""
+    rows = [('button', 'Buy', 0.0, 900.0), *(('link', f'Lamp {number}', 0.0, 900.0) for number in range(30)), ('button', 'Buy', 0.0, 990.0)]
+    digest = make_digest(*rows, title='BELOW THE SCREEN, first lines of 32:')
+    assert digest.lines[1:] == ['BELOW THE SCREEN, 32 lines:', '[1] button "Buy"', MORE_LINES_TEXT]
+
+
+def test_changes_name_what_is_gone():
+    """В ответе с новыми строками есть и то, что пропало. Когда изменилось почти всё, приходит вся страница."""
+    rows = [('button', f'Item {number}', 0.0, 40.0 * number) for number in range(8)]
+    old_text = make_digest(*rows, ('text', 'Saving', 0.0, 400.0)).text
+    changes = make_digest(*rows, ('text', 'Saved', 0.0, 400.0)).find_changes(old_text)
+    assert changes.splitlines()[2:] == ['[9] text "Saved"']
+    assert make_digest(*rows).find_changes(old_text).splitlines()[2:] == ['gone: [9] text "Saving"']
+    assert make_digest(('heading', 'Thank you', 0.0, 0.0)).find_changes(old_text) is None
+
+
+def test_words_of_one_line_are_joined():
+    """Название, цена и кнопка одной строки сайта идут одной строкой, следующий товар с новой."""
+    digest = make_digest(('link', 'Sofa', 0.0, 0.0), ('text', '$197', 95.0, 0.0), ('button', 'Buy', 300.0, 0.0), ('link', 'Desk', 0.0, 40.0))
+    joined = digest.join_words([(element, element.name) for element in digest.view.elements])
+    assert joined == ['Sofa $197 | Buy', 'Desk']
+
+
+async def test_late_answer_is_waited_for():
+    """Сайт ответил на нажатие через секунду: агент получает ответ сайта, а не «ничего не изменилось»."""
+    button = make_element(1, 'Send', role='button')
+    desk = make_desk(FakeReader([button], [button], [button, make_element(2, 'Thank you', role='heading')]))
+    desk.max_answer_s = 5.0
+    await desk.read(PageDetail.WHOLE)
+    done = await desk.do_steps(steps=make_steps({'do': 'click', 'on': 1}), detail=PageDetail.WHOLE)
+    assert 'Thank you' in done.page.text
+
+
+async def test_cancelled_steps_stop():
+    """Программа ушла посреди шагов: начатый шаг доходит до конца, следующих нет."""
+    desk = make_desk(FakeReader([make_element(1, 'Send', role='button')]))
+    done = await desk.do_steps(
+        steps=make_steps(*[{'do': 'wait', 'text': 1}] * 3),
+        detail=PageDetail.NONE,
+        is_cancelled=lambda: True,
+    )
+    assert desk.runner.run.await_count == 1
+    assert 'cancelled' in done.left_out
+
+
+@pytest.mark.parametrize(('step', 'is_done', 'words'), [
+    ({'do': 'wait_for', 'text': 'thank you'}, True, 'ok'),
+    ({'do': 'wait_for', 'text': 'shop.example/order'}, True, 'ok'),
+    ({'do': 'wait_for', 'text': 'Refused'}, False, 'the page has no "Refused"'),
+    ({'do': 'wait_gone', 'text': 'Sending'}, True, 'ok'),
+    ({'do': 'wait_gone', 'on': 1}, False, 'the page still has "1"'),
+    ({'do': 'wait_for'}, False, 'say in text what to wait for'),
+])
+async def test_steps_wait_for_page(step: dict, is_done: bool, words: str):
+    """Ждать можно слов, адреса и того, что исчезнет. Не дождались — отказ говорит, чего нет."""
+    send = make_element(1, 'Send')
+    sending = [send, make_element(None, 'Sending…')]
+    desk = make_desk(FakeReader(sending, [send, make_element(None, 'Thank you, Ann')]))
+    desk.max_wait_s = 0.0
+    desk.view = PageView(url=SHOP, text='', elements=sending)
+    desk.reader.states.pop(0)
+    done = await desk.do_steps(steps=make_steps(step), detail=PageDetail.NONE)
+    assert done.steps[0].is_done is is_done
+    assert words in done.steps[0].outcome
+
+
+async def test_person_gets_page():
+    """Капча: шаг отдаёт страницу человеку, следующие шаги не идут, прежние номера больше не действуют."""
+    desk = make_desk(FakeReader([make_element(1, 'Buy')]))
+    await desk.read(PageDetail.WHOLE)
+    steps = make_steps({'do': 'ask_person', 'text': 'Solve the captcha'}, {'do': 'click', 'on': 1})
+    done = await desk.do_steps(steps=steps, detail=PageDetail.WHOLE)
+    assert 'the person has the page now' in done.left_out
+    assert desk.handovers.handover_by_profile['p1'].text == 'Solve the captcha'
+    assert not desk.view.elements
+    assert (await desk.handovers.wait_back(profile_id='p1', timeout_s=0.0)).profile_name == 'shop-1'
+    desk.handovers.give_back('p1')
+    assert await desk.handovers.wait_back(profile_id='p1', timeout_s=0.0) is None
+
+
+async def test_nobody_sees_hidden_browser():
+    """У браузера без окна человеку негде решать капчу: шаг отказывает и говорит, что сделать."""
+    desk = make_desk(FakeReader([make_element(1, 'Buy')]), is_headless=True)
+    done = await desk.do_steps(steps=make_steps({'do': 'ask_person', 'text': 'Solve it'}), detail=PageDetail.NONE)
+    assert 'start it with a window' in done.steps[0].outcome
+    assert not desk.handovers.handover_by_profile
+
+
+async def test_silent_site_is_left(monkeypatch: pytest.MonkeyPatch):
+    """Сайт молчит: загрузку останавливают, иначе вкладка не отвечает и на следующие шаги."""
+    monkeypatch.setattr(ActionRunner, '_open', AsyncMock(side_effect=PlaywrightTimeoutError('Timeout 20000ms exceeded')))
+    reader = FakeReader([make_element(1, 'Buy')])
+    reader.stop_loading = AsyncMock()
+    runner = StepRunner(reader=reader, app_port=APP_PORT, files=SiteFiles(store=STORE, profile_name='shop-1'))
+    with pytest.raises(StepError, match='the site has not answered in 20 seconds') as caught:
+        await runner._open(page=reader.page, action=AgentAction(do='open', text='https://shop.example/'))
+    assert caught.value.code == 'site_silent'
+    reader.stop_loading.assert_awaited_once_with(reader.page)
+
+
 @pytest.fixture
 def client(tmp_path) -> TestClient:
     """API приложения с профилем shop-1, браузеров нет."""
     manager = ProfileManager(tmp_path)
     app = FastAPI()
-    LocalApi(manager=manager, ai=AiService(manager), warm_up=WarmUpService(manager)).register(app=app, token=None)
+    ai = AiService(manager)
+    LocalApi(manager=manager, ai=ai, warm_up=WarmUpService(manager)).register(app=app, token=None)
     client = TestClient(app, base_url='http://127.0.0.1:8188')
     client.post('/api/profiles', json={'name': 'shop-1'})
     client.manager = manager
+    client.ai = ai
 
     return client
 
@@ -329,6 +501,19 @@ def test_working_profile_is_left_alone(client: TestClient, monkeypatch: pytest.M
     monkeypatch.setattr(owner, method, lambda *_: True)
     answer = client.get('/api/profiles/shop-1/page')
     assert (answer.status_code, answer.json()['code']) == (409, 'profile_busy')
+
+
+def test_person_has_page(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    """Пока страница у человека, программа получает отказ с его задачей, а не щёлкает рядом с ним."""
+    profile = client.manager.store.get_profile('shop-1')
+    client.ai.handovers.ask(profile_id=profile.profile_id, profile_name='shop-1', text='Solve the captcha')
+    wait_back = HandoverBook.wait_back
+    monkeypatch.setattr(HandoverBook, 'wait_back', lambda book, profile_id, timeout_s: wait_back(book, profile_id=profile_id, timeout_s=0.0))
+    answer = client.post('/api/profiles/shop-1/page/steps', json={'steps': [{'do': 'back'}]})
+    assert (answer.status_code, answer.json()['code']) == (409, 'person_has_page')
+    assert '"Solve the captcha"' in answer.json()['detail']
+    client.ai.handovers.give_back(profile.profile_id)
+    assert client.get('/api/profiles/shop-1/page').json()['code'] == 'profile_not_running'
 
 
 @pytest.mark.parametrize('steps', [
@@ -358,6 +543,24 @@ def test_browser_dies_in_middle(client: TestClient, monkeypatch: pytest.MonkeyPa
     assert answer.json()['code'] == code
 
 
+@pytest.mark.parametrize(('host', 'folder'), [('127.0.0.1', '/home/ann/мой сайт'), ('::1', '/home/ann/мой сайт'), ('192.0.2.7', None)])
+def test_folder_of_agent_is_taken(client: TestClient, monkeypatch: pytest.MonkeyPatch, host: str, folder: str | None):
+    """Папку запуска называет только программа этого компьютера: у чужого она говорит о других файлах."""
+    session = SimpleNamespace(profile=client.manager.store.get_profile('shop-1'), context=Mock())
+    monkeypatch.setattr(client.manager, 'get_session', lambda _: session)
+    page = {'url': SHOP, 'text': '', 'is_changes_only': False}
+    do_steps = AsyncMock(return_value=DoneSteps.model_validate({'steps': [], 'left_out': None, 'page': page}))
+    monkeypatch.setattr(PageDesk, 'do_steps', do_steps)
+    near_client = TestClient(client.app, base_url='http://127.0.0.1:8188', client=(host, 5000))
+    answer = near_client.post(
+        '/api/profiles/shop-1/page/steps',
+        json={'steps': [{'do': 'back'}]},
+        headers={AGENT_FOLDER_HEADER: quote('/home/ann/мой сайт')},
+    )
+    assert answer.status_code == 200
+    assert do_steps.await_args.kwargs['client_path'] == (Path(folder) if folder else None)
+
+
 def test_steps_reach_page(client: TestClient, monkeypatch: pytest.MonkeyPatch):
     """Одно рабочее место на один открытый браузер: номера живут между запросами."""
     profile = client.manager.store.get_profile('shop-1')
@@ -365,17 +568,18 @@ def test_steps_reach_page(client: TestClient, monkeypatch: pytest.MonkeyPatch):
     session = SimpleNamespace(profile=profile, context=Mock())
     desks: list[PageDesk] = []
 
-    async def do_steps(desk: PageDesk, steps: list[PageStep], changes_only: bool) -> DoneSteps:
+    async def do_steps(desk: PageDesk, steps: list[PageStep], detail: PageDetail, client_path: Path | None, is_cancelled: Callable) -> DoneSteps:
         desks.append(desk)
-        page = {'url': SHOP, 'text': f'{len(steps)} {changes_only}', 'is_changes_only': False}
+        assert client_path is None
+        page = {'url': SHOP, 'text': f'{len(steps)} {detail} {is_cancelled()}', 'is_changes_only': False}
 
         return DoneSteps.model_validate({'steps': [], 'left_out': None, 'page': page})
 
     monkeypatch.setattr(PageDesk, 'do_steps', do_steps)
-    body = {'steps': [{'do': 'back'}, {'do': 'wait', 'text': 2}], 'changes_only': True}
+    body = {'steps': [{'do': 'back'}, {'do': 'wait', 'text': 2}], 'detail': 'changes'}
     for _ in range(2):
         answer = client.post('/api/profiles/shop-1/page/steps', json=body)
-        assert answer.json()['page']['text'] == '2 True'
+        assert answer.json()['page']['text'] == '2 changes False'
     session = SimpleNamespace(profile=profile, context=Mock())
     client.post('/api/profiles/shop-1/page/steps', json=body)
     assert desks[0] is desks[1] is not desks[2]

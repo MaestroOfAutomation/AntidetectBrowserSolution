@@ -17,6 +17,7 @@ from pydantic import JsonValue, ValidationError
 
 import antidetect
 from antidetect.constants import (
+    AGENT_FILES_DIR,
     APP_LOCK_FILE,
     BACKUP_PATTERNS,
     BACKUP_README,
@@ -192,6 +193,13 @@ class Store:
             return CHECKOUT_EXTENSIONS_PATH
 
         return self.data_path / EXTENSIONS_DIR
+
+    @property
+    def agent_files_path(self) -> Path:
+        """
+        Return the folder with files that AI agents give to sites and get from them.
+        """
+        return self.data_path / AGENT_FILES_DIR
 
     @property
     def picked_extensions_path(self) -> Path:

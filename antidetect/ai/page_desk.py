@@ -1,13 +1,22 @@
 import asyncio
 import re
-from collections import Counter
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from difflib import get_close_matches
+from pathlib import Path
 from time import monotonic
 from typing import NamedTuple
 from urllib.parse import SplitResult, urlsplit
 
-from patchright.async_api import BrowserContext, Dialog, Page
+from loguru import logger
+from patchright.async_api import (
+    BrowserContext,
+    CDPSession,
+    Dialog,
+    Download,
+    Page,
+    TimeoutError as PlaywrightTimeoutError,
+)
 
 from antidetect.ai.actions import (
     ACTION_ERRORS,
@@ -18,25 +27,28 @@ from antidetect.ai.actions import (
 from antidetect.ai.api_structures import (
     DoneSteps,
     OpenPage,
+    PageDetail,
     PageStep,
     PageText,
     StepKind,
     StepOutcome,
+    StepRefusal,
 )
 from antidetect.ai.constants import (
-    CHANGED_LINES_TEXT,
     CONTROL_ROLES,
     FORM_ROLES,
+    NETWORK_WINDOW_TEXT,
     OWN_WINDOW_TEXT,
-    PLACE_TITLES,
-    SAME_LINES_TEXT,
     URL_LENGTH,
 )
+from antidetect.ai.handover import HandoverBook
 from antidetect.ai.made_up import MadeUpBook
 from antidetect.ai.origin_check import OriginCheck
+from antidetect.ai.page_digest import PageDigest
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.picture import PagePicture
 from antidetect.ai.secret_guard import SecretGuard
+from antidetect.ai.site_files import SiteFiles, StepError
 from antidetect.ai.structures import (
     ActionKind,
     AgentAction,
@@ -48,6 +60,8 @@ from antidetect.browser import ChromeSetup
 from antidetect.constants import LOCAL_HOSTS
 from antidetect.humanize import attach_humanize
 from antidetect.launcher import BrowserSession
+from antidetect.network import NetworkCatalog
+from antidetect.store import Store
 from antidetect.structures import BrowserKind
 
 TAB_STEPS: frozenset[StepKind] = frozenset({
@@ -56,7 +70,23 @@ TAB_STEPS: frozenset[StepKind] = frozenset({
     StepKind.CLOSE_TAB,
 })
 # Workaround for a tab with the window of the app: these lead away from it.
-LEAVING_STEPS: frozenset[StepKind] = TAB_STEPS | {StepKind.OPEN, StepKind.BACK}
+LEAVING_STEPS: frozenset[StepKind] = TAB_STEPS | {
+    StepKind.OPEN,
+    StepKind.BACK,
+}
+PRESSING_STEPS: frozenset[StepKind] = frozenset({
+    StepKind.CLICK,
+    StepKind.PRESS,
+})
+# Steps that the hands of AI automation do not know.
+OWN_STEPS: frozenset[StepKind] = frozenset({
+    StepKind.NEW_TAB,
+    StepKind.CLOSE_TAB,
+    StepKind.WAIT_FOR,
+    StepKind.WAIT_GONE,
+    StepKind.ASK_PERSON,
+})
+FIELD_LINE_PATTERN: str = rf'\[\d+\] (?:{"|".join(sorted(FORM_ROLES))})\b'
 
 
 class Target(NamedTuple):
@@ -72,7 +102,7 @@ class StepRunner(ActionRunner):
     Hands of a program outside, what its steps name counts as given by its person.
     """
 
-    def __init__(self, reader: PageReader, app_port: int):
+    def __init__(self, reader: PageReader, app_port: int, files: SiteFiles):
         super().__init__(
             task_text='',
             reader=reader,
@@ -86,7 +116,8 @@ class StepRunner(ActionRunner):
             find_given_text=self.get_given_text,
         )
         self.app_port: int = app_port
-        self.load_timeout_ms = 30000.0
+        self.files: SiteFiles = files
+        self.load_timeout_ms = 20000.0
 
     @staticmethod
     async def _refuse(question: str, answers: tuple[str, ...]) -> str:
@@ -126,6 +157,30 @@ class StepRunner(ActionRunner):
         except ValueError:
             return False
 
+    def find_closed_text(self, url: str) -> str | None:
+        """
+        Return why a program outside does not see an address, None for an open one.
+        """
+        if self.is_own_window(url):
+            return OWN_WINDOW_TEXT
+
+        host: str = urlsplit(url).hostname or ''
+        is_open: bool = (
+            self.files.store.settings.agents_open_network
+            or host in LOCAL_HOSTS
+            or host.endswith('.localhost')
+            or not self._is_site(url)
+            or not NetworkCatalog.is_local_host(host)
+        )
+
+        return None if is_open else NETWORK_WINDOW_TEXT
+
+    def is_open_address(self, url: str) -> bool:
+        """
+        Check if a step may open an address.
+        """
+        return self.find_closed_text(url) is None
+
     def _check_names(self, action: AgentAction, view: PageView):
         """
         Take braces as a part of the text: '{"size": 3}'.
@@ -133,16 +188,38 @@ class StepRunner(ActionRunner):
 
     async def _open(self, page: Page, action: AgentAction) -> str:
         """
-        Open an address, but not the window of the app.
+        Open an address, but not the window of the app and the network of the person.
         """
         url: str = self._generate_address(
             text=action.text.strip(),
             page_url=page.url,
         )
-        if self.is_own_window(url):
-            raise ActionError(OWN_WINDOW_TEXT)
+        closed_text: str | None = self.find_closed_text(url)
+        if closed_text:
+            raise StepError(code=StepRefusal.ADDRESS_CLOSED, text=closed_text)
 
-        return await super()._open(page=page, action=action)
+        try:
+            return await super()._open(page=page, action=action)
+
+        except PlaywrightTimeoutError as error:
+            # Trap: a tab that still loads answers nobody, 'The tab does not answer'.
+            await self.reader.stop_loading(page)
+            raise StepError(
+                code=StepRefusal.SITE_SILENT,
+                text=f'the site has not answered in {self.load_timeout_ms / 1000:g} seconds',
+            ) from error
+
+    async def _upload(self, page: Page, action: AgentAction, view: PageView):
+        """
+        Give a site a file from the folders that the person has opened to agents.
+        """
+        path: Path = self.files.find_file(action.text)
+        self.task_text += f'\n{path}'
+        await super()._upload(
+            page=page,
+            action=action.model_copy(update={'text': str(path)}),
+            view=view,
+        )
 
 
 class StableReader(PageReader):
@@ -158,6 +235,22 @@ class StableReader(PageReader):
         )
         self.numbered_url: str = ''
         self.number_by_ref: dict[str, int] = {}
+        self.stop_timeout_s: float = 5.0
+
+    async def stop_loading(self, page: Page):
+        """
+        Stop a tab that waits for a silent site, its page of before stays.
+        """
+        session: CDPSession = await self.context.new_cdp_session(page)
+        try:
+            async with asyncio.timeout(self.stop_timeout_s):
+                await session.send('Page.stopLoading')
+
+        except TimeoutError:
+            logger.warning('A tab still loads', url=page.url)
+
+        finally:
+            await self._leave(session)
 
     async def settle(self) -> list[PageElement]:
         """
@@ -190,19 +283,33 @@ class PageDesk:
     Tabs of an open profile for a program outside.
     """
 
-    def __init__(self, session: BrowserSession, app_port: int):
+    def __init__(
+        self,
+        session: BrowserSession,
+        app_port: int,
+        store: Store,
+        handovers: HandoverBook,
+    ):
         self.session: BrowserSession = session
         self.app_port: int = app_port
+        self.files: SiteFiles = SiteFiles(
+            store=store,
+            profile_name=session.profile.name,
+        )
+        self.handovers: HandoverBook = handovers
         self.lock: asyncio.Lock = asyncio.Lock()
         self.reader: StableReader | None = None
         self.runner: StepRunner | None = None
         self.view: PageView | None = None
         self.picture: PagePicture | None = None
         self.shown_text: str = ''
-        self.max_batch_s: float = 40.0
+        self.known_url: str = ''
+        self.max_batch_s: float = 30.0
+        self.max_wait_s: float = 20.0
+        self.max_answer_s: float = 2.0
         self.max_search_s: float = 5.0
         self.search_interval_s: float = 0.5
-        self.near_line_count: int = 2
+        self.near_line_count: int = 1
 
     def _forget_dialog(self, dialog: Dialog):
         """
@@ -210,6 +317,12 @@ class PageDesk:
         """
         if self.reader.dialog is dialog:
             self.reader.dialog = None
+
+    def _receive(self, download: Download):
+        """
+        Take a file that a site gives during the steps.
+        """
+        self.files.receive(download)
 
     async def _open_reader(self):
         """
@@ -236,7 +349,11 @@ class PageDesk:
         # Nobody sees the window of Chrome in Xvfb.
         reader.mouse.is_shown = not (session.plan.headless or session.display)
         self.reader = reader
-        self.runner = StepRunner(reader=reader, app_port=self.app_port)
+        self.runner = StepRunner(
+            reader=reader,
+            app_port=self.app_port,
+            files=self.files,
+        )
         session.context.on('dialogclosed', self._forget_dialog)
 
     @asynccontextmanager
@@ -249,10 +366,12 @@ class PageDesk:
                 await self._open_reader()
             self.reader.own_pages = self.session.context.pages
             self.reader.attach()
+            self.session.context.on('download', self._receive)
             try:
                 yield
 
             finally:
+                self.session.context.remove_listener('download', self._receive)
                 self.reader.detach()
                 await self.reader.mouse.leave()
 
@@ -261,77 +380,39 @@ class PageDesk:
         Read the page that the next steps go by.
         """
         self.view, self.picture = await self.reader.read()
-        if self.runner.is_own_window(self.view.url):
-            self.view = self.view._replace(text=OWN_WINDOW_TEXT, elements=[])
+        closed_text: str | None = self.runner.find_closed_text(self.view.url)
+        if closed_text:
+            self.view = self.view._replace(text=closed_text, elements=[])
             self.picture = None
 
-    @staticmethod
-    def _subtract(lines: list[str], known_lines: list[str]) -> list[str]:
+    def _generate_page(self, detail: PageDetail) -> OpenPage:
         """
-        Return the lines that are not among the known ones, each of these counts once.
+        Generate the answer with as much of the page as a program wants.
         """
-        count_by_line: Counter[str] = Counter(known_lines)
-        left_lines: list[str] = []
-        for line in lines:
-            if count_by_line[line]:
-                count_by_line[line] -= 1
-            else:
-                left_lines.append(line)
+        url: str = self.view.url
+        if detail is PageDetail.NONE:
+            if url != self.known_url:
+                # Trap: '[7]' of the page before would press the seventh thing of this one.
+                self.view = self.view._replace(elements=[])
 
-        return left_lines
+            return OpenPage(url=url, text='', is_changes_only=False)
 
-    def _is_there(self, line: str) -> bool:
-        """
-        Check if the page still has what a line shows, maybe with another state or further below.
-        """
-        number: re.Match[str] | None = re.match(r'\[(\d+)\] ', line)
-        if number:
-            return int(number.group(1)) in self.view.element_by_number
-
-        return any(f'text "{element.name}"' == line for element in self.view.elements)
-
-    def _generate_page(self, changes_only: bool) -> OpenPage:
-        """
-        Generate the answer with the page, on request without the lines that were there before.
-        """
-        lines: list[str] = self.view.text.splitlines()
-        address: str = f'Address: {self.view.url}'
-        whole_page: OpenPage = OpenPage(
-            url=self.view.url,
-            text=self.view.text,
-            is_changes_only=False,
-        )
-        if address not in lines:
+        digest: PageDigest = PageDigest(self.view)
+        changes: str | None = None
+        if detail is PageDetail.CHANGES:
+            changes = digest.find_changes(self.shown_text)
+        self.known_url = url
+        if digest.address in digest.lines:
             # A window of the browser stands before the page: 'The page shows a confirm window'.
-            return whole_page
-
-        old_lines: list[str] = self.shown_text.splitlines()
-        self.shown_text = self.view.text
-        new_lines: list[str] = [
-            line
-            for line in self._subtract(lines=lines, known_lines=old_lines)
-            if not line.startswith(PLACE_TITLES)
-        ]
-        gone_lines: list[str] = [
-            line
-            for line in self._subtract(lines=old_lines, known_lines=lines)
-            if not line.startswith(PLACE_TITLES) and not self._is_there(line)
-        ]
-        is_short: bool = 2 * (len(new_lines) + len(gone_lines)) < len(lines)
-        if not changes_only or address not in old_lines or not is_short:
-            return whole_page
-
-        shown_lines: list[str] = [
-            address,
-            CHANGED_LINES_TEXT if new_lines or gone_lines else SAME_LINES_TEXT,
-            *new_lines,
-            *(f'gone: {line}' for line in gone_lines),
-        ]
+            self.shown_text = digest.text
+        text: str = digest.text
+        if detail is PageDetail.WHOLE:
+            text = self.view.text
 
         return OpenPage(
-            url=self.view.url,
-            text='\n'.join(shown_lines),
-            is_changes_only=True,
+            url=url,
+            text=text if changes is None else changes,
+            is_changes_only=changes is not None,
         )
 
     @staticmethod
@@ -381,6 +462,54 @@ class PageDesk:
 
         return controls or found
 
+    def _find_titled(
+        self,
+        words: str,
+        elements: list[PageElement],
+    ) -> list[PageElement]:
+        """
+        Return the elements that somebody names as the page shows them: 'button "Log in"'.
+        """
+        titled: re.Match[str] | None = re.fullmatch(
+            r'(?:\[\d+\] )?([a-z]+) "?(.+?)"?',
+            words.strip(),
+        )
+        if not titled:
+            return []
+
+        role, name = titled.groups()
+
+        return self._find_named(
+            words=name,
+            elements=[element for element in elements if element.role == role],
+            is_typing=False,
+        )
+
+    @staticmethod
+    def _describe_alike(words: str, elements: list[PageElement]) -> str:
+        """
+        Return the elements with a name like the wanted one: '. It has: [2] button "Log in"'.
+        """
+        element_by_name: dict[str, PageElement] = {
+            element.name.casefold(): element
+            for element in elements
+            if element.number is not None and element.name
+        }
+        names: list[str] = get_close_matches(
+            words.casefold(),
+            element_by_name,
+            n=3,
+        )
+        if not names:
+            return ''
+
+        titles: str = ', '.join(
+            f'[{element_by_name[name].number}] {element_by_name[name].title}'
+            for name in names
+        )
+
+        return f'. It has: {titles}'
+
     async def _find_target(self, words: str, is_typing: bool) -> Target:
         """
         Find an element by its name on the page as it is now, a slow site gets some seconds.
@@ -392,13 +521,16 @@ class PageDesk:
                 words=words,
                 elements=elements,
                 is_typing=is_typing,
-            )
+            ) or self._find_titled(words=words, elements=elements)
             if found or monotonic() >= deadline:
                 break
 
             await asyncio.sleep(self.search_interval_s)
         if not found:
-            raise ActionError(f'the page has nothing with the name "{words}"')
+            raise ActionError(
+                f'the page has nothing with the name "{words}"'
+                f'{self._describe_alike(words=words, elements=elements)}',
+            )
 
         if len(found) > 1:
             numbers: str = ', '.join(f'[{element.number}]' for element in found[:10])
@@ -458,26 +590,103 @@ class PageDesk:
 
             return 'ok'
 
+        old_page: Page = await self.reader.get_page()
         page = await self.session.context.new_page()
         self.reader.take(page)
         if not step.text:
             return 'ok'
 
-        return await self.runner.run(
-            action=AgentAction(do=ActionKind.OPEN, text=step.text),
-            view=PageView(url=page.url, text='', elements=[]),
+        try:
+            return await self.runner.run(
+                action=AgentAction(do=ActionKind.OPEN, text=step.text),
+                view=PageView(url=page.url, text='', elements=[]),
+            )
+
+        except ACTION_ERRORS:
+            await page.close()
+            self.reader.take(old_page)
+            raise
+
+    async def _is_there(self, step: PageStep) -> bool:
+        """
+        Check if the page has the words or the element that a step waits for.
+        """
+        elements: list[PageElement] = await self.reader.settle()
+        page: Page = await self.reader.get_page()
+        if isinstance(step.on, int):
+            return page.url == self.view.url and any(
+                element.number == step.on
+                for element in elements
+            )
+
+        words: str = (step.text or step.on).casefold()
+        if '/' in words and words in page.url.casefold():
+            return True
+
+        return any(
+            words in f'{element.name}\n{element.value}'.casefold()
+            for element in elements
         )
+
+    async def _wait(self, step: PageStep) -> str:
+        """
+        Wait until the page has something, or has it no more.
+        """
+        what: str | int | None = step.text or step.on
+        if not what or (isinstance(step.on, int) and not self.view):
+            raise ActionError('say in text what to wait for')
+
+        is_wanted: bool = step.do is StepKind.WAIT_FOR
+        deadline: float = monotonic() + self.max_wait_s
+        while await self._is_there(step) is not is_wanted:
+            if monotonic() >= deadline:
+                state: str = 'has no' if is_wanted else 'still has'
+                raise ActionError(
+                    f'after {self.max_wait_s:g} seconds the page {state} "{what}"',
+                )
+
+            await asyncio.sleep(self.search_interval_s)
+
+        return 'ok'
+
+    def _ask_person(self, step: PageStep) -> str:
+        """
+        Give the page to the person with what to do there.
+        """
+        if self.session.plan.headless or self.session.display:
+            raise ActionError(
+                'nobody sees a browser without a window: stop the profile, start it with a '
+                'window and ask then',
+            )
+
+        if not step.text:
+            raise ActionError('say in text what the person has to do')
+
+        self.handovers.ask(
+            profile_id=self.session.profile.profile_id,
+            profile_name=self.session.profile.name,
+            text=step.text[:300],
+        )
+
+        return 'the person has the page now, read it to wait for them'
 
     async def _do(self, step: PageStep) -> str:
         """
         Do one step and return its outcome.
         """
         page: Page = await self.reader.get_page()
-        if self.runner.is_own_window(page.url) and step.do not in LEAVING_STEPS:
-            raise ActionError(OWN_WINDOW_TEXT)
+        closed_text: str | None = self.runner.find_closed_text(page.url)
+        if closed_text and step.do not in LEAVING_STEPS:
+            raise StepError(code=StepRefusal.ADDRESS_CLOSED, text=closed_text)
 
         if step.do in (StepKind.NEW_TAB, StepKind.CLOSE_TAB):
             return await self._change_tabs(step)
+
+        if step.do in (StepKind.WAIT_FOR, StepKind.WAIT_GONE):
+            return await self._wait(step)
+
+        if step.do is StepKind.ASK_PERSON:
+            return self._ask_person(step)
 
         if isinstance(step.on, str):
             target: Target = await self._find_target(
@@ -509,8 +718,9 @@ class PageDesk:
         """
         Return a step in words, without a typed text: 'type textbox "Name"'.
         """
-        if step.do in (StepKind.NEW_TAB, StepKind.CLOSE_TAB):
-            return f'{step.do.value.replace("_", " ")} {step.text}'.strip()
+        if step.do in OWN_STEPS:
+            title: str = step.do.value.replace('_', ' ')
+            return f'{title} {step.text or step.on or ""}'.strip()
 
         is_named: bool = isinstance(step.on, str)
         words: str = self.runner.describe(
@@ -526,6 +736,16 @@ class PageDesk:
 
         return f'{words} on "{step.on}"' if is_named else words
 
+    @staticmethod
+    def _determine_kind(step: PageStep) -> ActionKind:
+        """
+        Return the action of AI automation that touches a page like a step.
+        """
+        if step.do in OWN_STEPS:
+            return ActionKind.WAIT
+
+        return ActionKind(step.do)
+
     async def _find_obstacle(
         self,
         step: PageStep,
@@ -534,14 +754,17 @@ class PageDesk:
         """
         Return why a step must not run after the one before it.
         """
+        if last_step.do is StepKind.ASK_PERSON:
+            return 'the person has the page now'
+
         if isinstance(step.on, int) and step.do is not StepKind.TAB:
             if last_step.do in LEAVING_STEPS:
                 return 'the page has changed, its numbers are new'
 
             return await self.runner.find_change(
-                action=AgentAction(do=ActionKind(step.do), on=step.on),
+                action=AgentAction(do=self._determine_kind(step), on=step.on),
                 last_action=AgentAction(
-                    do=ActionKind(last_step.do),
+                    do=self._determine_kind(last_step),
                     on=last_step.on if isinstance(last_step.on, int) else None,
                     text=last_step.text,
                 ),
@@ -557,6 +780,7 @@ class PageDesk:
     async def _run_steps(
         self,
         steps: list[PageStep],
+        is_cancelled: Callable[[], bool] | None,
     ) -> tuple[list[StepOutcome], str | None]:
         """
         Run the steps until one fails or the page is another one, return why the rest did not run.
@@ -569,6 +793,8 @@ class PageDesk:
                 obstacle = 'the one before did not work'
             elif index and monotonic() - started_at > self.max_batch_s:
                 obstacle = f'this has taken {self.max_batch_s:g} seconds, send them again'
+            elif index and is_cancelled and is_cancelled():
+                obstacle = 'they were cancelled'
             elif index:
                 obstacle = await self._find_obstacle(
                     step=step,
@@ -581,6 +807,7 @@ class PageDesk:
                 return outcomes, f'{left_count} {noun} did not run: {obstacle}'
 
             words: str = self._describe(step)
+            refusal: StepRefusal | None = None
             try:
                 outcome: str = await self._do(step)
                 is_done: bool = True
@@ -588,43 +815,88 @@ class PageDesk:
             except ACTION_ERRORS as error:
                 outcome = f'did not work: {describe_error(error)[:600]}'
                 is_done = False
+                if isinstance(error, StepError):
+                    refusal = error.code
             outcomes.append(StepOutcome(
                 step=words,
                 outcome=outcome,
                 is_done=is_done,
+                refusal=refusal,
             ))
 
         return outcomes, None
 
+    @staticmethod
+    def _list_answer_lines(view: PageView | None) -> list[str]:
+        """
+        Return the lines of a page without its fields, which show only what was typed.
+        """
+        if not view:
+            return []
+
+        return [
+            line
+            for line in view.text.splitlines()
+            if not re.match(FIELD_LINE_PATTERN, line)
+        ]
+
+    async def _look_for_answer(self, last_step: PageStep):
+        """
+        Read the page after the steps, once more when the last one seems to have done nothing.
+        """
+        old_lines: list[str] = self._list_answer_lines(self.view)
+        deadline: float = monotonic() + self.max_answer_s
+        await self._look()
+        # Trap: a form without a request shows 'Email is taken' 0.8 s after the click.
+        while (
+            last_step.do in PRESSING_STEPS
+            and self._list_answer_lines(self.view) == old_lines
+            and monotonic() < deadline
+        ):
+            await asyncio.sleep(self.search_interval_s)
+            await self._look()
+
     async def do_steps(
         self,
         steps: list[PageStep],
-        changes_only: bool,
+        detail: PageDetail,
+        client_path: Path | None = None,
+        is_cancelled: Callable[[], bool] | None = None,
     ) -> DoneSteps:
         """
         Do steps on the page and return their outcomes with the page after them.
         """
         async with self._work():
+            self.files.client_path = client_path
             page: Page = await self.reader.get_page()
             self.runner.start_batch(page_url=page.url, steps=steps)
             await self.reader.mouse.follow(page)
-            outcomes, left_out = await self._run_steps(steps)
-            await self._look()
+            outcomes, left_out = await self._run_steps(
+                steps=steps,
+                is_cancelled=is_cancelled,
+            )
+            await self._look_for_answer(steps[len(outcomes) - 1])
 
-            return DoneSteps(
+            done: DoneSteps = DoneSteps(
                 steps=outcomes,
                 left_out=left_out,
-                page=self._generate_page(changes_only),
+                page=self._generate_page(detail),
+                files=await self.files.take_new(),
             )
+            if self.session.profile.profile_id in self.handovers.handover_by_profile:
+                # Trap: after the person '[7]' of the page before can be another thing.
+                self.view = self.view._replace(elements=[])
 
-    async def read(self, changes_only: bool) -> OpenPage:
+            return done
+
+    async def read(self, detail: PageDetail) -> OpenPage:
         """
         Return the page as it is now.
         """
         async with self._work():
             await self._look()
 
-            return self._generate_page(changes_only)
+            return self._generate_page(detail)
 
     def _generate_line(self, element: PageElement, has_links: bool) -> str:
         """
@@ -675,21 +947,24 @@ class PageDesk:
         async with self._work():
             elements: list[PageElement] = await self.reader.settle()
             page: Page = await self.reader.get_page()
-            if self.runner.is_own_window(page.url):
+            closed_text: str | None = self.runner.find_closed_text(page.url)
+            if closed_text:
                 return PageText(
                     url=page.url,
-                    text=OWN_WINDOW_TEXT,
-                    length=len(OWN_WINDOW_TEXT),
+                    text=closed_text,
+                    length=len(closed_text),
                     next_offset=None,
                 )
 
-            lines: list[str] = [
-                self._generate_line(element=element, has_links=has_links)
-                for element in elements
-            ]
+        lines: list[str] = PageDigest(
+            PageView(url=page.url, text='', elements=elements),
+        ).join_words([
+            (element, self._generate_line(element=element, has_links=has_links))
+            for element in elements
+        ])
         if words:
             lines = self._pick_lines(lines=lines, words=words)
-        text: str = '\n'.join(line for line in lines if line)
+        text: str = '\n'.join(lines)
         end: int = offset + limit
 
         return PageText(
@@ -704,7 +979,7 @@ class PageDesk:
         Return the screenshot of the page that was read last, or one element of it in full size.
         """
         if not self.view:
-            await self.read(changes_only=False)
+            await self.read(PageDetail.WHOLE)
         if number is None and self.picture:
             return self.picture.generate_page(self.reader.mouse.trail)
 

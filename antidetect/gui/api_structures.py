@@ -77,6 +77,8 @@ class ErrorCode(StrEnum):
     NEEDS_RESTART = 'needs_restart'
     PROFILE_OPEN = 'profile_open'
     PROFILE_BUSY = 'profile_busy'
+    PERSON_HAS_PAGE = 'person_has_page'
+    AGENT_DISCONNECTED = 'agent_disconnected'
     OPEN_ELSEWHERE = 'open_elsewhere'
     START_CANCELLED = 'start_cancelled'
     NEW_EXIT = 'new_exit'

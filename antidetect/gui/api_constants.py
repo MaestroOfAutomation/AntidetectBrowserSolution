@@ -250,6 +250,19 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         ),
         example=AI_WORKS_THERE_TEXT.format(profile='shop-1'),
     ),
+    ErrorCode.PERSON_HAS_PAGE: ErrorFact(
+        status_code=409,
+        meaning='A step ask_person gave the page to the person, who has not pressed Done yet.',
+        example=(
+            'The person has shop-1 now: "Solve the captcha". They press Done in the window of the '
+            'app, until then ask again'
+        ),
+    ),
+    ErrorCode.AGENT_DISCONNECTED: ErrorFact(
+        status_code=403,
+        meaning='The person has disconnected the program with this X-Agent key.',
+        example='The person has disconnected this program in the app',
+    ),
     ErrorCode.OPEN_ELSEWHERE: ErrorFact(
         status_code=409,
         meaning='The browser of the profile runs in another program.',
