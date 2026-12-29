@@ -8,6 +8,7 @@ from antidetect.ai.forecast import RunForecast
 from antidetect.ai.structures import AiRun, RunEntry, RunStatus
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.run_results import RunFilter
 from antidetect.gui.run_view import MessageField
@@ -58,7 +59,7 @@ class RunCard:
                 with ui.element('div').classes('sheet-line'):
                     for answer in question.answers:
                         Buttons.default(
-                            answer,
+                            say_finished(answer),
                             on_click=partial(
                                 self.message_field.service.answer,
                                 run=self.run,
@@ -90,7 +91,9 @@ class RunCard:
         picture: str | None = RunPictures.find_last(run)
         self.image.set_visibility(bool(picture))
         self.empty_label.set_visibility(not picture)
-        self.empty_label.set_text('No screenshot yet' if is_active else 'No screenshot')
+        self.empty_label.set_text(
+            say('No screenshot yet') if is_active else say('No screenshot'),
+        )
         if picture:
             url: str = RunPictures.generate_url(run=run, name=picture)
             self.image.set_source(url)
@@ -108,7 +111,10 @@ class RunCard:
         with ui.element('div').classes('run-card') as self.box:
             picture_button: ui.element = ui.element('button').classes('run-card-picture')
             picture_button.on('click', partial(self.on_open, self.run.run_id))
-            picture_button.props['aria-label'] = f'Open the run of {self.run.profile_name}'
+            picture_button.props['aria-label'] = say(
+                'Open the run of {name}',
+                name=self.run.profile_name,
+            )
             with picture_button:
                 self.image = ui.image().props('loading=lazy ratio=1.9 fit=contain')
                 self.empty_label = ui.label().classes('hint')
@@ -190,7 +196,7 @@ class BatchView:
                 count=count,
                 parallel=parallel,
             )
-            parts.append(f'{self.formatter.about(left_s)} left')
+            parts.append(say('{length} left', length=self.formatter.about(left_s)))
 
         return ' · '.join(parts)
 
@@ -241,7 +247,13 @@ class BatchView:
         runs: list[AiRun] = [run for run in picked_runs if not run.is_queued]
         self._place_cards(runs[:self.shown_limit])
         left_count: int = max(len(runs) - self.shown_limit, 0)
-        self.more_button.set_text(f'Show {min(left_count, self.card_limit)} more of {left_count}')
+        self.more_button.set_text(
+            say(
+                'Show {shown_count} more of {left_count}',
+                shown_count=min(left_count, self.card_limit),
+                left_count=left_count,
+            ),
+        )
         self.more_button.set_visibility(left_count > 0)
         self.queue_label.set_text(self._generate_queue_text(picked_runs))
         self.empty_label.set_visibility(not picked_runs)
@@ -278,7 +290,7 @@ class BatchView:
         count: int = len(self._list_same())
         self.same_box.set_visibility(count > 0)
         self.same_label.set_text(
-            '1 more run asks the same.' if count == 1 else f'{count} more runs ask the same.',
+            say('{count} more runs ask the same.', count=count),
         )
 
     def _offer_answer(self, run: AiRun, question: str, answer: str):
@@ -325,9 +337,9 @@ class BatchView:
             self.filter.render()
         with ui.element('div').classes('run-offer same') as self.same_box:
             self.same_label = ui.label()
-            Buttons.default('Send your answer there too', on_click=self._answer_same)
+            Buttons.default(say('Send your answer there too'), on_click=self._answer_same)
         with ui.element('div').classes('run-lines board'):
             self.grid = ui.element('div').classes('picture-grid')
             self.more_button = Buttons.link('', on_click=self._show_more)
             self.queue_label = ui.label().classes('hint whitespace-pre-line')
-            self.empty_label = ui.label('No runs here now.').classes('muted')
+            self.empty_label = ui.label(say('No runs here now.')).classes('muted')

@@ -2,6 +2,9 @@ from functools import partial
 
 from nicegui import ui
 
+from antidetect.gui.constants import DEED_TEXT_BY_VERB
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.state import GuiState
 from antidetect.gui.warm_up_dialog import WarmUpDialog
@@ -43,14 +46,26 @@ class WarmUpJournal:
         Generate the first line: 'Working, 4 of 10 min', 'Done: 4 searches, 143 new cookies'.
         """
         if self.run.status is WarmUpStatus.WORKING:
-            return f'Working, {self.words.generate_progress(self.run)}'
+            return say(
+                'Working, {progress}',
+                progress=self.words.generate_progress(self.run),
+            )
 
-        counts: str = self.run.counts.describe(self.run.new_cookie_count)
+        counts: str = Formatter.deeds(
+            counts=self.run.counts,
+            cookie_count=self.run.new_cookie_count,
+        )
         if self.run.status is WarmUpStatus.DONE:
-            return f'Done: {counts}'
+            return say('Done: {counts}', counts=counts)
 
         if self.run.status is WarmUpStatus.STOPPED:
-            return '. '.join(filter(None, ('Stopped', self.run.reason, counts)))
+            parts: tuple[str, ...] = (
+                say('Stopped'),
+                say_finished(self.run.reason),
+                counts,
+            )
+
+            return '. '.join(filter(None, parts))
 
         return self.words.generate_text(self.run)
 
@@ -60,7 +75,11 @@ class WarmUpJournal:
         Add a line about a deed with its time.
         """
         ui.label(f'{deed_line.at.astimezone():%H:%M}').classes('mono muted')
-        text_label: ui.label = ui.label(deed_line.text).classes('path')
+        verb, _, text = deed_line.text.partition(' ')
+        line: str = say_finished(deed_line.text)
+        if verb in DEED_TEXT_BY_VERB:
+            line = say(DEED_TEXT_BY_VERB[verb], text=text)
+        text_label: ui.label = ui.label(line).classes('path')
         if deed_line.has_problem:
             text_label.classes('muted')
 
@@ -72,7 +91,7 @@ class WarmUpJournal:
         self.state_label.set_text(self._generate_state())
         self.stop_button.set_visibility(is_busy)
         self.repeat_button.set_visibility(not is_busy)
-        self.warning_label.set_text(' '.join(self.run.warnings))
+        self.warning_label.set_text(' '.join(map(say_finished, self.run.warnings)))
         self.warning_label.set_visibility(bool(self.run.warnings))
         self.scroll_box.set_visibility(is_busy or bool(self.run.deeds))
         with self.deed_box:
@@ -101,11 +120,13 @@ class WarmUpJournal:
         Show the journal, it follows a warm-up that goes on.
         """
         with ui.dialog() as self.dialog, ui.card().props('flat').classes('dialog wide'):
-            ui.label(f'Warm-up of {self.run.profile_name}').classes('dialog-title')
+            ui.label(
+                say('Warm-up of {name}', name=self.run.profile_name),
+            ).classes('dialog-title')
             with ui.element('div').classes('sheet-line'):
                 self.state_label = ui.label().classes('path').props('role=status')
                 self.stop_button = Buttons.link(
-                    'Stop',
+                    say('Stop'),
                     on_click=partial(self.service.stop, self.run.profile_id),
                 )
                 Buttons.disable_hidden(self.stop_button)
@@ -113,8 +134,11 @@ class WarmUpJournal:
             with ui.element('div').classes('deeds') as self.scroll_box:
                 self.deed_box = ui.element('div').classes('deed-lines')
             with ui.element('div').classes('dialog-buttons'):
-                self.repeat_button = Buttons.quiet('Warm up again…', on_click=self._repeat)
-                Buttons.primary('Close', on_click=self.dialog.close)
+                self.repeat_button = Buttons.quiet(
+                    say('Warm up again…'),
+                    on_click=self._repeat,
+                )
+                Buttons.primary(say('Close'), on_click=self.dialog.close)
             self._refresh()
             ui.timer(self.refresh_interval_s, self._refresh)
         self.dialog.on('hide', self.dialog.delete)

@@ -35,6 +35,7 @@ from antidetect.gui.constants import (
     SCREEN_FORMAT_ERROR,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished, say_template
 from antidetect.gui.slots import DEVICE_OPTION_LABEL, DEVICE_OPTION_SLOT
 from antidetect.gui.structures import ProfileForm
 from antidetect.gui.widgets import PropertySheet, TypedPicker
@@ -216,12 +217,14 @@ class DeviceFields:
             seed=int(self.form.seed or 0),
             table=self.form.device_table,
         )
-        options: dict[str, str] = {'': f'Auto: {auto.label}'}
+        options: dict[str, str] = {
+            '': say('Auto: {label}', label=Formatter.device(auto.label)),
+        }
         if DeviceCatalog.is_own_linux(platform):
-            options[HOST_DEVICE] = 'This computer'
+            options[HOST_DEVICE] = say('This computer')
         for preset in DEVICE_PRESETS_BY_PLATFORM[platform]:
             if preset.weight or preset.name == self.form.device:
-                options[preset.name] = preset.label
+                options[preset.name] = Formatter.device(preset.label)
 
         return options
 
@@ -242,8 +245,8 @@ class DeviceFields:
         Generate the picker of Macs: '' -> 'Auto: MacBook Pro 16 · M4 Pro · 24 GB'.
         """
         chip: str | None = HostDevice.find_apple_chip()
-        host_title: str = f'This Mac · {chip}' if chip else 'This Mac'
-        options: dict[str, str] = {'': 'Auto: this Mac'}
+        host_title: str = say('This Mac · {chip}', chip=chip) if chip else say('This Mac')
+        options: dict[str, str] = {'': say('Auto: this Mac')}
         if self.catalog.list_host_macs():
             auto: DevicePreset = self.catalog.determine_auto_device(
                 platform=FingerprintPlatform.MACOS,
@@ -251,7 +254,10 @@ class DeviceFields:
                 table=DEVICE_TABLE,
             )
             auto_label: str = Formatter.mac_label(auto.label)
-            options = {'': f'Auto: {auto_label}', HOST_DEVICE: host_title}
+            options = {
+                '': say('Auto: {label}', label=auto_label),
+                HOST_DEVICE: host_title,
+            }
         other_options: dict[str, str] = {}
         for preset in DEVICE_PRESETS_BY_PLATFORM[FingerprintPlatform.MACOS]:
             if not preset.weight and preset.name != self.form.device:
@@ -262,7 +268,10 @@ class DeviceFields:
             else:
                 other_options[preset.name] = Formatter.mac_label(preset.label)
         if other_options:
-            options |= {OTHER_CHIPS_TITLE: OTHER_CHIPS_TITLE, **other_options}
+            options |= {
+                OTHER_CHIPS_TITLE: say(OTHER_CHIPS_TITLE),
+                **other_options,
+            }
         options.setdefault(
             self.form.device,
             host_title if self.form.device == HOST_DEVICE else self.form.device,
@@ -280,17 +289,18 @@ class DeviceFields:
         )
         text: str = ''
         if self.form.device == HOST_DEVICE:
-            text = HOST_MAC_HINT
+            text = say(HOST_MAC_HINT)
         elif self.form.device:
-            text = SAME_MAC_HINT
+            text = say(SAME_MAC_HINT)
         elif self.catalog.list_host_macs():
-            text = AUTO_MAC_HINT
+            text = say(AUTO_MAC_HINT)
         is_risky: bool = bool(
             preset and not self._is_chip_related(preset.gpu_renderer),
         )
         if is_risky:
-            text = OTHER_CHIP_HINT.format(
-                chip=HostDevice.find_apple_chip() or 'the chip of this Mac',
+            text = say(
+                OTHER_CHIP_HINT,
+                chip=HostDevice.find_apple_chip() or say('the chip of this Mac'),
             )
         self.mac_label.set_text(text)
         self.mac_label.classes(replace='hint warn' if is_risky else 'hint')
@@ -310,15 +320,21 @@ class DeviceFields:
         Generate the picker of PCs on Windows: '' -> 'This PC · NVIDIA GeForce RTX 4060'.
         """
         card: DisplayCard | None = HostDevice.find_main_card()
-        host_title: str = f'This PC · {card.name}' if card else 'This PC'
+        host_title: str = (
+            say('This PC · {name}', name=card.name) if card else say('This PC')
+        )
         # A saved profile with `"device": null` shows this PC, a new one with it gets another PC.
         host_name: str = HOST_DEVICE if self.form.device else ''
         options: dict[str, str] = {host_name: host_title}
         for preset in self.catalog.list_other_pcs():
-            options[preset.name] = self.catalog.generate_pc_label(preset)
+            options[preset.name] = Formatter.device(
+                self.catalog.generate_pc_label(preset),
+            )
         picked: DevicePreset | None = self._find_picked_pc()
         if picked:
-            picked_label: str = self.catalog.generate_pc_label(picked)
+            picked_label: str = Formatter.device(
+                self.catalog.generate_pc_label(picked),
+            )
             options.setdefault(picked.name, picked_label)
         options.setdefault(self.form.device, self.form.device)
 
@@ -330,13 +346,13 @@ class DeviceFields:
         """
         picked: DevicePreset | None = self._find_picked_pc()
         problem: str = self.catalog.find_pc_problem(picked) if picked else ''
-        text: str = HOST_MAC_HINT
+        text: str = say(HOST_MAC_HINT)
         if picked:
-            text = problem or OTHER_PC_HINT
+            text = say_finished(problem) or say(OTHER_PC_HINT)
         elif self.catalog.determine_host_generation() is None:
-            text = f'{HOST_MAC_HINT} {NO_OTHER_PC_HINT}'
+            text += f' {say(NO_OTHER_PC_HINT)}'
         elif not self.catalog.list_other_pcs():
-            text = f'{HOST_MAC_HINT} {NO_FIT_PC_HINT}'
+            text += f' {say(NO_FIT_PC_HINT)}'
         self.pc_label.set_text(text)
         self.pc_label.classes(replace='hint warn' if problem else 'hint')
         self.pc_label.set_visibility(self.is_own_pc())
@@ -348,9 +364,9 @@ class DeviceFields:
         """
         is_pc: bool = browser is BrowserKind.ABS and sys.platform == 'win32'
         if is_pc and not DeviceCatalog().list_other_pcs():
-            return ABS_OWN_PC_HINT
+            return say(ABS_OWN_PC_HINT)
 
-        return BROWSER_HINT_BY_KIND[browser]
+        return say(BROWSER_HINT_BY_KIND[browser])
 
     def _generate_gpu_options(self, platform: FingerprintPlatform) -> dict[str, str]:
         """
@@ -640,44 +656,47 @@ class DeviceFields:
         """
         Add the GPU, cores, memory and screen of a PC.
         """
-        with PropertySheet.add_row('Graphics card'):
+        with PropertySheet.add_row(say('Graphics card')):
             self.gpu_select = ui.select(gpu_options, with_input=True)
             self.gpu_select.bind_value(self.form, 'gpu_renderer')
-            PropertySheet.name_control(control=self.gpu_select, title='Graphics card')
-            ui.label('Pick one, or paste a WebGL renderer.').classes('hint')
-        with PropertySheet.add_row('CPU cores'):
+            PropertySheet.name_control(control=self.gpu_select, title=say('Graphics card'))
+            ui.label(say('Pick one, or paste a WebGL renderer.')).classes('hint')
+        with PropertySheet.add_row(say('CPU cores')):
             cores_select: ui.select = ui.select(self._generate_number_options(
                 choices=HARDWARE_CONCURRENCY_CHOICES,
                 value=self.form.hardware_concurrency,
             ))
             cores_select.bind_value(self.form, 'hardware_concurrency')
-            PropertySheet.name_control(control=cores_select, title='CPU cores')
+            PropertySheet.name_control(control=cores_select, title=say('CPU cores'))
         memory_choices: list[int] = self._generate_number_options(
             choices=DEVICE_MEMORY_CHOICES,
             value=self.form.device_memory,
         )
-        memory_options: dict[int, str] = {memory: f'{memory} GB' for memory in memory_choices}
-        with PropertySheet.add_row('Memory'):
+        memory_options: dict[int, str] = {
+            memory_gb: say('{memory_gb} GB', memory_gb=memory_gb)
+            for memory_gb in memory_choices
+        }
+        with PropertySheet.add_row(say('Memory')):
             memory_select: ui.select = ui.select(memory_options)
             memory_select.bind_value(self.form, 'device_memory')
-            PropertySheet.name_control(control=memory_select, title='Memory')
-        with PropertySheet.add_row('Screen'):
+            PropertySheet.name_control(control=memory_select, title=say('Memory'))
+        with PropertySheet.add_row(say('Screen')):
             self.screen_select = ui.select(screen_options, with_input=True)
             self.screen_select.bind_value(self.form, 'screen')
-            PropertySheet.name_control(control=self.screen_select, title='Screen')
+            PropertySheet.name_control(control=self.screen_select, title=say('Screen'))
         self.typed_pickers = [
             TypedPicker(
                 select=self.gpu_select,
                 form=self.form,
                 field_name='gpu_renderer',
-                wrong_text=GPU_FORMAT_ERROR,
+                wrong_text=say(GPU_FORMAT_ERROR),
                 add_value=self._add_gpu,
             ),
             TypedPicker(
                 select=self.screen_select,
                 form=self.form,
                 field_name='screen',
-                wrong_text=SCREEN_FORMAT_ERROR,
+                wrong_text=say(SCREEN_FORMAT_ERROR),
                 add_value=self._add_screen,
             ),
         ]
@@ -687,7 +706,7 @@ class DeviceFields:
         Add the device picker and the GPU, cores, memory and screen of the device.
         """
         platform: FingerprintPlatform | None = self.determine_platform()
-        device_options: dict[str, str] = {'': 'Auto'}
+        device_options: dict[str, str] = {'': say('Auto')}
         gpu_options: dict[str, str] = {}
         screen_options: list[str] = []
         if platform:
@@ -704,14 +723,14 @@ class DeviceFields:
             )
         # Trap: ui.select turns a value missing from its options, 'macbook-9', into None.
         device_options.setdefault(self.form.device, self.form.device)
-        with PropertySheet.add_row('Device'):
+        with PropertySheet.add_row(say('Device')):
             self.device_select = ui.select(device_options, with_input=True)
-            self.device_select.props[':option-disable'] = DEVICE_OPTION_DISABLE
-            self.device_select.props[':option-label'] = DEVICE_OPTION_LABEL
+            self.device_select.props[':option-disable'] = say_template(DEVICE_OPTION_DISABLE)
+            self.device_select.props[':option-label'] = say_template(DEVICE_OPTION_LABEL)
             self.device_select.add_slot('option', DEVICE_OPTION_SLOT)
             self.device_select.bind_value(self.form, 'device')
             self.device_select.on_value_change(self.refresh)
-            PropertySheet.name_control(control=self.device_select, title='Device')
+            PropertySheet.name_control(control=self.device_select, title=say('Device'))
             self.mac_label = ui.label()
             if sys.platform == 'win32':
                 self.pc_label = ui.label()

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
@@ -9,14 +10,24 @@ from nicegui import Client, ui
 from nicegui.testing import user_simulation
 
 from antidetect.ai.structures import AiRun, AiTask, EntryKind, RunEntry, RunStatus, Verdict
-from antidetect.gui.app import GuiShell, PageTimers
-from antidetect.gui.constants import CONNECTION_LOST_SCRIPT, PAGE_CLOSED_SCRIPT, START_CSS_BY_THEME
+from antidetect.gui.app import GuiServer, GuiShell, PageTimers
+from antidetect.gui.constants import (
+    CONNECTION_LOST_SCRIPT,
+    LANGUAGE_TITLE_BY_CODE,
+    PAGE_CLOSED_SCRIPT,
+    QUASAR_LANGUAGE_BY_CODE,
+    START_CSS_BY_THEME,
+)
 from antidetect.gui.editor import ProfileEditor
+from antidetect.gui.language import LANGUAGE
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
 from antidetect.structures import GuiTheme, Profile, ProxyEntry
 from tests.conftest import wait_until
 from tests.test_driver import run_node
+
+# Слова, которых нет в других языках окна: «no», «to» и «for» есть в испанском и португальском.
+ENGLISH_WORDS = re.compile(r'\b(the|of|and|with|this|from|have|your|does|not)\b', re.IGNORECASE)
 
 
 @pytest.fixture
@@ -65,6 +76,100 @@ def render_shell(state: GuiState, shells: list[GuiShell]):
 def read_address(address: str) -> dict[str, str]:
     """Место из адреса: './?page=tasks&tab=lists' -> {'page': 'tasks', 'tab': 'lists'}."""
     return dict(parse_qsl(urlsplit(address).query))
+
+
+def list_shown_texts(client: Client) -> set[str]:
+    """Всё, что человек читает на странице: надписи, подсказки полей, заголовки таблиц."""
+    shown: set[str] = set()
+    for element in client.elements.values():
+        shown.add(str(getattr(element, 'text', '')))
+        for name in ('label', 'placeholder', 'aria-label', 'prefix', 'suffix', 'title'):
+            shown.add(str(element.props.get(name, '')))
+        shown |= {column['label'] for column in element.props.get('columns', [])}
+
+    return shown
+
+
+@pytest.mark.parametrize('code', [code for code in LANGUAGE_TITLE_BY_CODE if code != 'en'])
+async def test_pages_speak_language(
+    state: GuiState,
+    shells: list[GuiShell],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    code: str,
+):
+    """Страницы открываются на каждом языке, и английских слов программы на них нет."""
+    monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load(code))
+    translations = {text for text in LANGUAGE.catalog.text_by_english.values() if isinstance(text, str)}
+    async with user_simulation(lambda: render_shell(state, shells)) as user:
+        for address in (
+            '/',
+            '/?profile_id=p2',
+            '/?page=proxies&expanded_ids=x1',
+            '/?page=tasks',
+            '/?page=tasks&task_id=t1&batch_id=b1',
+            '/?page=tasks&task_id=t1&batch_id=b1&run_id=r1',
+            '/?page=tasks&task_id=t1&batch_id=b1&view=form',
+            '/?page=tasks&tab=results',
+            '/?page=tasks&tab=lists&list_name=emails',
+            '/?page=tasks&tab=experience',
+            '/?page=settings',
+            '/?page=logs',
+        ):
+            await user.open(address)
+            assert not {
+                text
+                for text in list_shown_texts(user.client)
+                if ENGLISH_WORDS.search(text) or LANGUAGE.catalog.text_by_english.get(text, text) != text
+                if text not in translations and str(tmp_path) not in text
+            }, address
+
+
+@pytest.mark.parametrize(('chosen', 'accepted', 'code'), [
+    ('', 'ru-RU,ru;q=0.9', 'ru'),
+    ('', 'it', 'en'),
+    ('', 'ko-KR,ko;q=0.9', 'ko'),
+    ('zh-CN', 'ru-RU,ru;q=0.9', 'zh-CN'),
+    ('ru', '', 'ru'),
+])
+async def test_window_picks_language(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    chosen: str,
+    accepted: str,
+    code: str,
+):
+    """Язык из настроек важнее языка браузера, у страницы и у самого Quasar он один."""
+    monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load('en'))
+    state.manager.store.update_settings({'language': chosen})
+    server = GuiServer(state.manager)
+    async with user_simulation(server._render_index) as user:
+        user.http_client.headers['accept-language'] = accepted
+        await user.open('/')
+        assert LANGUAGE.catalog.code == code
+        assert user.client.page.language == QUASAR_LANGUAGE_BY_CODE.get(code, code)
+
+
+async def test_request_without_language_changes_nothing(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Проверка «curl /» не говорит языка: открытые вкладки остаются на своём."""
+    monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load('ru'))
+    server = GuiServer(state.manager)
+    async with user_simulation(server._render_index) as user:
+        assert 'accept-language' not in user.http_client.headers
+        await user.open('/')
+        assert LANGUAGE.catalog.code == 'ru'
+
+
+async def test_language_is_picked_in_settings(state: GuiState, shells: list[GuiShell]):
+    """Выбор в настройках сохраняется и загружает заново каждую открытую вкладку."""
+    async with user_simulation(lambda: render_shell(state, shells)) as user:
+        await user.open('/?page=settings')
+        scripts: list[str] = []
+        user.client.run_javascript = scripts.append
+        [select] = [found for found in user.find(kind=ui.select).elements if 'zh-CN' in found.options]
+        select.set_value('zh-CN')
+        assert state.manager.store.settings.language == 'zh-CN'
+        assert scripts == ['location.reload()']
 
 
 @pytest.mark.parametrize('address', [

@@ -11,6 +11,7 @@ from antidetect.constants import DEVICE_TABLE
 from antidetect.device import DeviceCatalog
 from antidetect.gui.constants import NEW_SYSTEM_TITLE_BY_NAME
 from antidetect.gui.device import DeviceFields
+from antidetect.gui.language import say_template
 from antidetect.gui.slots import DEVICE_OPTION_LABEL
 from antidetect.gui.structures import ProfileForm
 from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
@@ -135,7 +136,8 @@ async def test_device_fields_page_keeps_chosen_device():
 def test_closed_device_field_shows_processor(label: str, expected: str):
     """Полное имя шире поля, и поле резало его конец: «Ryzen 5 5600» становился «Ryzen 5». Видеокарта стоит в соседнем поле."""
     node, _ = compute_driver_executable()
-    script = f'console.log(JSON.stringify(({DEVICE_OPTION_LABEL})({json.dumps({"label": label})})))'
+    label_script = say_template(DEVICE_OPTION_LABEL)
+    script = f'console.log(JSON.stringify(({label_script})({json.dumps({"label": label})})))'
     completed = subprocess.run([node, '--eval', script], capture_output=True, check=True, timeout=30)
     assert json.loads(completed.stdout) == expected
 

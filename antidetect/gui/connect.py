@@ -17,6 +17,7 @@ from antidetect.gui.constants import (
     EXAMPLES_URL,
     NO_WINDOW_TEXT,
 )
+from antidetect.gui.language import say
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ScriptExample
@@ -92,21 +93,21 @@ class ConnectDialog:
         Add the CDP address with a button that copies it.
         """
         with ui.element('div').classes('copy-line'):
-            ui.label('CDP address').classes('muted')
+            ui.label(say('CDP address')).classes('muted')
             self.address_label = ui.label().classes('mono path grow')
             self.copy_button = Buttons.icon(
                 icon='content_copy',
-                label='Copy the CDP address',
+                label=say('Copy the CDP address'),
             )
-            self.copy_button.props['data-copy-note'] = 'Copied the CDP address'
-        ui.label(CDP_ADDRESS_HINT).classes('hint')
+            self.copy_button.props['data-copy-note'] = say('Copied the CDP address')
+        ui.label(say(CDP_ADDRESS_HINT)).classes('hint')
         with ui.element('div').classes('sheet-line') as self.stop_line:
-            ui.label(CONNECT_STOP_TEXT).classes('hint warn')
+            ui.label(say(CONNECT_STOP_TEXT)).classes('hint warn')
             stop: Callable[[], Awaitable[None]] = partial(
                 ProfileStarter(self.state).stop,
                 profile_id,
             )
-            Buttons.link('Stop it', on_click=stop)
+            Buttons.link(say('Stop it'), on_click=stop)
         self._show_stop()
         ui.timer(0.5, self._show_stop)
 
@@ -118,11 +119,11 @@ class ConnectDialog:
         if not setup.is_headless_hidden(profile):
             return
 
-        headless_switch: ui.switch = ui.switch('Start without a window')
+        headless_switch: ui.switch = ui.switch(say('Start without a window'))
         headless_switch.bind_value(self, 'is_headless').props('dense')
         headless_switch.on_value_change(self._show_code)
         if setup.determine_headless_screen(profile):
-            ui.label(NO_WINDOW_TEXT).classes('hint')
+            ui.label(say(NO_WINDOW_TEXT)).classes('hint')
 
     def show(self, profile_id: str):
         """
@@ -133,24 +134,26 @@ class ConnectDialog:
         self.host = ui.context.client.request.headers['host']
         self.is_headless = False
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog connect'):
-            ui.label(f'Connect a script to {profile.name}').classes('dialog-title')
+            ui.label(say('Connect a script to {name}', name=profile.name)).classes(
+                'dialog-title',
+            )
             with ui.element('div').classes('sheet'):
                 self._add_address(profile_id)
             Segments(
                 titles={client: client for client in EXAMPLE_BY_CLIENT},
                 on_pick=self._pick_client,
-                label='Client',
+                label=say('Client'),
             ).render(self.client)
             self.code_box = ui.element('div').classes('w-full')
             self._add_headless_switch(profile)
             if self.has_token:
-                ui.label(CONNECT_TOKEN_TEXT)
+                ui.label(say(CONNECT_TOKEN_TEXT))
             with ui.element('div').classes('dialog-buttons'):
                 with ui.element('div').classes('sheet-line toggles'):
-                    ui.link('API guide', API_GUIDE_URL, new_tab=True)
-                    ui.link('More examples', EXAMPLES_URL, new_tab=True)
+                    ui.link(say('API guide'), API_GUIDE_URL, new_tab=True)
+                    ui.link(say('More examples'), EXAMPLES_URL, new_tab=True)
                 ui.element('div').classes('space')
-                Buttons.primary('Close', on_click=dialog.close)
+                Buttons.primary(say('Close'), on_click=dialog.close)
         dialog.on('hide', dialog.delete)
         self._show_code()
         dialog.open()

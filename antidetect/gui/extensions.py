@@ -37,6 +37,7 @@ from antidetect.gui.constants import (
     UNKNOWN_ERROR_TEXT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ProfileForm
 from antidetect.gui.widgets import (
@@ -115,18 +116,20 @@ class AddExtensionDialog:
             for page in extension.pages
         )
         if is_everywhere:
-            ui.label('It can read and change every page.')
+            ui.label(say('It can read and change every page.'))
         elif extension.pages:
             pages: str = Formatter.names(list(extension.pages))
-            ui.label(f'It can read and change {pages}.').classes('path')
+            ui.label(say('It can read and change {pages}.', pages=pages)).classes('path')
         if extension.permissions:
             permissions: str = ', '.join(extension.permissions)
-            ui.label(f'Permissions: {permissions}.').classes('path')
+            ui.label(
+                say('Permissions: {permissions}.', permissions=permissions),
+            ).classes('path')
         for permission, text in EXTENSION_TEXT_BY_PERMISSION.items():
             if permission in extension.permissions:
-                self._add_warning(text)
+                self._add_warning(say(text))
         if extension.manifest_version == 2:
-            self._add_warning(MANIFEST_V2_TEXT)
+            self._add_warning(say(MANIFEST_V2_TEXT))
 
     def _show_progress(self, title: str):
         """
@@ -149,7 +152,8 @@ class AddExtensionDialog:
         if not is_refusal:
             logger.opt(exception=error).error('Extension not added')
         if not is_refusal and not isinstance(error, OSError):
-            problem = UNKNOWN_ERROR_TEXT.format(
+            problem = say(
+                UNKNOWN_ERROR_TEXT,
                 reason=problem or type(error).__name__,
             )
         if not self.dialog.is_deleted:
@@ -172,7 +176,7 @@ class AddExtensionDialog:
         """
         Copy the files of the extension into the app.
         """
-        self._show_progress(f'Adding {self.new_extension.title}…')
+        self._show_progress(say('Adding {title}…', title=self.new_extension.title))
         try:
             extension: Extension = await asyncio.to_thread(
                 self.catalog.install,
@@ -201,26 +205,26 @@ class AddExtensionDialog:
         name: str = f'{self.new_extension.title} {self.new_extension.version}'
         self.card.clear()
         with self.card:
-            ui.label(f'Add {name}?').classes('dialog-title')
+            ui.label(say('Add {name}?', name=name)).classes('dialog-title')
             self._add_abilities()
-            ui.label(EXTENSION_TRUST_TEXT).classes('hint')
+            ui.label(say(EXTENSION_TRUST_TEXT)).classes('hint')
             with ui.element('div').classes('sheet-line'):
-                ui.label('Load it in')
+                ui.label(say('Load it in'))
                 place: Segments = Segments(
                     titles={
-                        'one': 'Only this profile',
-                        'all': 'Every profile',
+                        'one': say('Only this profile'),
+                        'all': say('Every profile'),
                     },
                     on_pick=self._pick_place,
-                    label='Load it in',
+                    label=say('Load it in'),
                 )
                 place.render('all' if self.is_shared else 'one')
-            self.shared_hint = ui.label(SHARED_EXTENSION_HINT).classes('hint')
+            self.shared_hint = ui.label(say(SHARED_EXTENSION_HINT)).classes('hint')
             self.shared_hint.set_visibility(self.is_shared)
             self._add_problem(problem)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=self.dialog.close)
-                Buttons.primary('Add', on_click=self._install)
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
+                Buttons.primary(say('Add'), on_click=self._install)
 
     def _show_old(self, problem: str = ''):
         """
@@ -239,27 +243,36 @@ class AddExtensionDialog:
         self.card.clear()
         with self.card:
             ui.label(
-                f'{self.old_extension.title} {old_version} is in the app already',
+                say(
+                    '{title} {old_version} is in the app already',
+                    title=self.old_extension.title,
+                    old_version=old_version,
+                ),
             ).classes('dialog-title')
             if is_older:
                 self._add_warning(
-                    OLDER_EXTENSION_TEXT.format(
+                    say(
+                        OLDER_EXTENSION_TEXT,
                         new_version=new_version,
                         old_version=old_version,
                     ),
                 )
             elif not self.is_same:
                 ui.label(
-                    f'Replace it with {new_version}? '
-                    'Its data in the profiles stays.',
+                    say(
+                        'Replace it with {new_version}? Its data in the profiles stays.',
+                        new_version=new_version,
+                    ),
                 )
             if users:
-                ui.label(f'It loads in {Formatter.names(users)}.').classes('path')
+                ui.label(
+                    say('It loads in {names}.', names=Formatter.names(users)),
+                ).classes('path')
             self._add_abilities()
             self._add_problem(problem)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=self.dialog.close)
-                use_title: str = f'Use {old_version}'
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
+                use_title: str = say('Use {old_version}', old_version=old_version)
                 use: Callable[[], None] = partial(
                     self._finish,
                     self.old_extension,
@@ -267,17 +280,17 @@ class AddExtensionDialog:
                 if self.is_same:
                     Buttons.primary(use_title, on_click=use)
                 elif is_older:
-                    Buttons.default('Replace', on_click=self._install)
+                    Buttons.default(say('Replace'), on_click=self._install)
                     Buttons.primary(use_title, on_click=use)
                 else:
                     Buttons.default(use_title, on_click=use)
-                    Buttons.primary('Replace', on_click=self._install)
+                    Buttons.primary(say('Replace'), on_click=self._install)
 
     async def _read(self, read: Callable[[], ExtensionPackage]):
         """
         Read an extension and ask before anything is added.
         """
-        self._show_progress('Reading the extension…')
+        self._show_progress(say('Reading the extension…'))
         self.is_shared = False
         self.is_same = False
         try:
@@ -322,18 +335,18 @@ class AddExtensionDialog:
         self.show_page = self._show_sources
         self.card.clear()
         with self.card:
-            ui.label('Add an extension').classes('dialog-title')
+            ui.label(say('Add an extension')).classes('dialog-title')
             with ui.element('div').classes('sheet-line'):
-                Buttons.default('Choose a .zip or .crx file…').on(
+                Buttons.default(say('Choose a .zip or .crx file…')).on(
                     'click',
                     js_handler=FILE_PICK_HANDLER.replace(
                         'UPLOAD_ID',
                         str(self.upload.id),
                     ),
                 )
-                ui.label('or drop it here').classes('hint')
+                ui.label(say('or drop it here')).classes('hint')
             if self.state.is_local:
-                ui.label('Or write the path of its folder on this computer.')
+                ui.label(say('Or write the path of its folder on this computer.'))
                 with ui.element('div').classes('sheet-line w-full'):
                     folder_input: ui.input = ui.input(
                         placeholder='~/Downloads/my-extension',
@@ -345,12 +358,12 @@ class AddExtensionDialog:
                     folder_input.on('keydown.enter', self._read_folder)
                     PropertySheet.name_control(
                         control=folder_input,
-                        title='Folder of the extension',
+                        title=say('Folder of the extension'),
                     )
-                    Buttons.default('Open', on_click=self._read_folder)
+                    Buttons.default(say('Open'), on_click=self._read_folder)
             self._add_problem(problem)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=self.dialog.close)
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
 
     async def _take_file(self, event: UploadEventArguments):
         """
@@ -371,14 +384,14 @@ class AddExtensionDialog:
                 on_upload=self._take_file,
                 on_rejected=partial(
                     self._show_sources,
-                    EXTENSION_FILE_SIZE_ERROR,
+                    say(EXTENSION_FILE_SIZE_ERROR),
                 ),
                 auto_upload=True,
             )
         self.upload.classes('hidden')
-        folder_problem: str = REMOTE_EXTENSION_FOLDER_ERROR
+        folder_problem: str = say(REMOTE_EXTENSION_FOLDER_ERROR)
         if self.state.is_local:
-            folder_problem = EXTENSION_FOLDER_ERROR
+            folder_problem = say(EXTENSION_FOLDER_ERROR)
         FileDrop.attach(
             dialog=self.dialog,
             upload=self.upload,
@@ -467,15 +480,15 @@ class ExtensionField:
         Generate what a person must know about an extension in the browser of the profile.
         """
         if extension.problem:
-            return extension.problem
+            return say_finished(extension.problem)
 
         notes: list[str] = []
         is_abs: bool = profile.browser is BrowserKind.ABS
         if extension.manifest_version == 2 and not is_abs:
-            notes.append(MANIFEST_V2_TEXT)
+            notes.append(say(MANIFEST_V2_TEXT))
         if self._is_leak_possible(profile):
             notes += [
-                note
+                say(note)
                 for permission, note in EXTENSION_NOTE_BY_PERMISSION.items()
                 if permission in extension.permissions
             ]
@@ -517,8 +530,8 @@ class ExtensionField:
                 if name not in self.checkbox_by_name:
                     self._add_row(name=name, title=name)
             if self.checkbox_by_name:
-                ui.label(EXTENSIONS_HINT).classes('hint')
-            self.leak_warning = ui.label(EXTENSION_LEAK_TEXT).classes('hint warn')
+                ui.label(say(EXTENSIONS_HINT)).classes('hint')
+            self.leak_warning = ui.label(say(EXTENSION_LEAK_TEXT)).classes('hint warn')
 
     def refresh(self):
         """
@@ -543,7 +556,7 @@ class ExtensionField:
         for name, checkbox in self.checkbox_by_name.items():
             checkbox.set_value(name in names)
             self.note_by_name[name].set_text(
-                note_by_name.get(name, MISSING_FOLDER_NOTE),
+                note_by_name.get(name, say(MISSING_FOLDER_NOTE)),
             )
         self.leak_warning.set_visibility(
             bool(names) and self._is_leak_possible(profile),
@@ -557,7 +570,9 @@ class ExtensionField:
         self._show_rows()
         self._choose([*names, extension.name])
         self.refresh()
-        Toast.show(f'{extension.title} {extension.version} added.')
+        Toast.show(
+            say('{name} added.', name=f'{extension.title} {extension.version}'),
+        )
 
     def _open_dialog(self):
         """
@@ -573,7 +588,9 @@ class ExtensionField:
         Add the list to the current container.
         """
         self.box = ui.element('div').classes('contents')
-        Buttons.link('Add extension…', on_click=self._open_dialog).classes('self-start')
+        Buttons.link(say('Add extension…'), on_click=self._open_dialog).classes(
+            'self-start',
+        )
         self._show_rows()
         self.refresh()
 
@@ -601,7 +618,11 @@ class ExtensionList:
             for profile in self.catalog.list_users(extension)
         ]
 
-        return f'loads in {Formatter.names(names)}' if names else 'loads in no profile'
+        return (
+            say('loads in {names}', names=Formatter.names(names))
+            if names
+            else say('loads in no profile')
+        )
 
     async def _delete(self, extension: Extension):
         """
@@ -625,7 +646,7 @@ class ExtensionList:
         if problem:
             Toast.error(problem)
         else:
-            Toast.show(f'{extension.title} deleted.')
+            Toast.show(say('{name} deleted.', name=extension.title))
 
     def _ask_delete(self, extension: Extension):
         """
@@ -634,12 +655,13 @@ class ExtensionList:
         # Trap: NiceGUI deletes a dialog with the row that opened it: 'self.box.clear()'.
         with self.client:
             ConfirmDialog.show(
-                title=f'Delete {extension.title}?',
-                text=DELETE_EXTENSION_TEXT.format(
+                title=say('Delete {title}?', title=extension.title),
+                text=say(
+                    DELETE_EXTENSION_TEXT,
                     users=self._describe_users(extension),
                     path=extension.path.with_name(extension.name),
                 ),
-                button_title='Delete',
+                button_title=say('Delete'),
                 on_confirm=partial(self._delete, extension),
             )
 
@@ -652,10 +674,10 @@ class ExtensionList:
             with ui.element('div').classes('sheet-line'):
                 ui.label(f'{title}, {users}.').classes('path grow')
                 Buttons.link(
-                    'Delete…',
+                    say('Delete…'),
                     on_click=partial(self._ask_delete, extension),
                 )
-            ui.label(extension.problem).classes('bad')
+            ui.label(say_finished(extension.problem)).classes('bad')
 
     def show_rows(self):
         """

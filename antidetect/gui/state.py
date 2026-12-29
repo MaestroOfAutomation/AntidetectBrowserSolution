@@ -26,6 +26,7 @@ from antidetect.gui.constants import (
     WINDOWLESS_PROFILES_TEXT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.install import Installation
 from antidetect.manager import ProfileEvent, ProfileManager, RuntimeState
 from antidetect.proxy_family import ProxyFamilies
@@ -268,9 +269,9 @@ class GuiState:
             return ''
 
         if len(names) == len(profiles):
-            return HEADLESS_TRACE_WARNING
+            return say(HEADLESS_TRACE_WARNING)
 
-        return WINDOWLESS_PROFILES_TEXT.format(names=Formatter.names(names))
+        return say(WINDOWLESS_PROFILES_TEXT, names=Formatter.names(names))
 
     def determine_default_browser(self) -> BrowserKind:
         """
@@ -319,15 +320,20 @@ class GuiState:
         progress: AbsProgress = self.abs_installation.progress
         title: str = BROWSER_TITLE_BY_KIND[browser]
         if browser is not BrowserKind.ABS:
-            return f'Downloading {title}'
+            return say('Downloading {title}', title=title)
 
         if not progress.total_bytes:
-            return progress.stage or f'Downloading {title}'
+            return say_finished(progress.stage) or say('Downloading {title}', title=title)
 
         done_mb: float = progress.done_bytes / 1_000_000
         total_mb: float = progress.total_bytes / 1_000_000
 
-        return f'Downloading {title}, {done_mb:.0f} of {total_mb:.0f} MB'
+        return say(
+            'Downloading {title}, {done_mb} of {total_mb} MB',
+            title=title,
+            done_mb=f'{done_mb:.0f}',
+            total_mb=f'{total_mb:.0f}',
+        )
 
     async def _download_browser(self, browser: BrowserKind):
         """
@@ -342,7 +348,7 @@ class GuiState:
                 await self.manager.install_chromium()
 
         except DOWNLOAD_ERRORS as error:
-            reason: str = Formatter.save_error(error)
+            reason: str = Formatter.error_text(error)
             self.download_error_by_browser[browser] = f'{reason}. Try again.'
             raise
 
