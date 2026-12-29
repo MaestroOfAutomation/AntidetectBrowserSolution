@@ -482,7 +482,7 @@ class SideMenu(NamedTuple):
     """
     open_help: Callable[[], None]
     show_news: Callable[[], None]
-    show_config: Callable[[], None]
+    show_setting: Callable[[str], None]
     show_agents: Callable[[], object]
     choose_theme: Callable[[GuiTheme], None]
     quit_app: Callable[[], None] | None

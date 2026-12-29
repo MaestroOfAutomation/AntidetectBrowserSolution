@@ -2,11 +2,14 @@ from collections.abc import Callable
 from functools import partial
 
 from antidetect.gui.constants import (
+    ARRANGE_WINDOWS_NOTE,
     ASKED_EVENTS,
     CHANGELOG_TITLE,
+    NEVER_OWN_IP_TITLE,
     PALETTE_THEMES,
     PALETTE_WORDS,
 )
+from antidetect.gui.extension_page import ExtensionsPage
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say
 from antidetect.gui.logins import LoginsPage
@@ -26,7 +29,13 @@ from antidetect.launcher import BrowserSession
 from antidetect.login_vault import VAULT_ERRORS
 from antidetect.profile_color import ProfileColors
 from antidetect.store import Store
-from antidetect.structures import BrowserKind, Profile, ProxyEntry, SiteLogin
+from antidetect.structures import (
+    BrowserKind,
+    Extension,
+    Profile,
+    ProxyEntry,
+    SiteLogin,
+)
 
 
 class CommandBook:
@@ -40,6 +49,7 @@ class CommandBook:
         profiles_page: ProfilesPage,
         proxies_page: ProxiesPage,
         logins_page: LoginsPage,
+        extensions_page: ExtensionsPage,
         tasks_page: TasksPage,
         open_page: Callable[[str], None],
         menu: SideMenu,
@@ -49,6 +59,7 @@ class CommandBook:
         self.profiles_page: ProfilesPage = profiles_page
         self.proxies_page: ProxiesPage = proxies_page
         self.logins_page: LoginsPage = logins_page
+        self.extensions_page: ExtensionsPage = extensions_page
         self.tasks_page: TasksPage = tasks_page
         self.open_page: Callable[[str], None] = open_page
         self.menu: SideMenu = menu
@@ -56,6 +67,13 @@ class CommandBook:
         self.page_bonus: float = 1.3
         self.window_bonus: float = 1.2
         self.main_bonus: float = 0.5
+
+    @property
+    def can_arrange(self) -> bool:
+        """
+        Check if there are windows to put next to each other.
+        """
+        return len(self.profiles_page.wall.windows.list_sessions()) > 1
 
     def _run_on_profiles(self, action: Callable[[], object]) -> object:
         """
@@ -93,6 +111,21 @@ class CommandBook:
         """
         self.open_page('logins')
         self.logins_page.open_import_dialog()
+
+    def _set_recovery(self):
+        """
+        Ask for the password that opens the logins on another computer.
+        """
+        self.open_page('logins')
+        self.logins_page.open_for('')
+        self.logins_page.open_recovery()
+
+    def _open_extension(self, extension: Extension):
+        """
+        Show where an extension of the library loads.
+        """
+        self.open_page('extensions')
+        self.extensions_page.show_place(extension)
 
     def _sign_in(self, login: SiteLogin):
         """
@@ -415,15 +448,22 @@ class CommandBook:
 
     def _list_login_commands(self) -> list[Command]:
         """
-        Return the codes and the sign-ins of the accounts, none while nobody can open them.
+        Return the recovery password with the codes and the sign-ins that somebody can open here.
         """
+        commands: list[Command] = [Command(
+            key='recovery',
+            title=say('Recovery password'),
+            icon='sym_o_lock_reset',
+            run=self._set_recovery,
+            words=self._generate_words('recovery'),
+            hint=say('Logins'),
+        )]
         try:
             logins: list[SiteLogin] = self.logins_page.book.list_logins()
 
         except VAULT_ERRORS:
-            return []
+            return commands
 
-        commands: list[Command] = []
         for login in logins:
             title: str = Formatter.login_title(login)
             extra: str = self._generate_login_words(login)
@@ -444,6 +484,22 @@ class CommandBook:
             ))
 
         return commands
+
+    def _list_extension_commands(self) -> list[Command]:
+        """
+        Return the extensions of the library.
+        """
+        return [
+            Command(
+                key=f'extension:{extension.name}',
+                title=extension.title,
+                icon='sym_o_extension',
+                run=partial(self._open_extension, extension),
+                words=self._generate_words('extension'),
+                hint=say('Extensions'),
+            )
+            for extension in self.extensions_page.catalog.list_extensions()
+        ]
 
     def _list_page_commands(self) -> list[Command]:
         """
@@ -470,6 +526,32 @@ class CommandBook:
                 bonus=self.page_bonus,
             )
             for page, title, icon in pages
+        ]
+
+    def _list_setting_commands(self) -> list[Command]:
+        """
+        Return the parts of the settings that people look for by their own words.
+        """
+        parts: list[tuple[str, str]] = [
+            ('own-ip', say(NEVER_OWN_IP_TITLE)),
+            ('browsers', say('Browser of new profiles')),
+            ('ai', say('Connect an AI')),
+            ('phone-numbers', say('Phone numbers')),
+            ('webhook', say('Messages about AI tasks')),
+            ('api', say('Scripts and API')),
+            ('folders', say('Folders')),
+        ]
+
+        return [
+            Command(
+                key=f'setting:{name}',
+                title=title,
+                icon='sym_o_settings',
+                run=partial(self.menu.show_setting, name),
+                words=self._generate_words(name),
+                hint=say('Settings'),
+            )
+            for name, title in parts
         ]
 
     def _generate_command(
@@ -550,7 +632,7 @@ class CommandBook:
                 'stop_circle',
                 partial(self._ask_to_stop_all, running),
             ))
-        if len(page.wall.windows.list_sessions()) > 1:
+        if self.can_arrange:
             actions.append((
                 'arrange-windows',
                 say('Arrange windows in a grid'),
@@ -583,7 +665,13 @@ class CommandBook:
                 'config',
                 say('Move settings, proxies and tasks to another computer'),
                 'import_export',
-                self.menu.show_config,
+                partial(self.menu.show_setting, 'config'),
+            ),
+            (
+                'save-table',
+                say('Save the list as CSV'),
+                'table',
+                self.profiles_page.save_table,
             ),
             (
                 'agents',
@@ -630,6 +718,33 @@ class CommandBook:
             if theme is not self.store.settings.theme
         ]
 
+    def _list_notes(self) -> list[Command]:
+        """
+        Return why nothing answers to a word now, the palette shows them when it finds no command.
+        """
+        notes: list[Command] = []
+        profiles: list[Profile] = self.store.list_profiles()
+        if not any(map(self.profiles_page.wall.is_on_wall, profiles)):
+            stop_words: str = self._generate_words('stop')
+            restart_words: str = self._generate_words('restart')
+            notes.append(Command(
+                key='none-running',
+                title=say('No profile is running'),
+                icon='sym_o_stop',
+                words=f'{stop_words} {restart_words}',
+                is_note=True,
+            ))
+        if not self.can_arrange:
+            notes.append(Command(
+                key='few-windows',
+                title=say(ARRANGE_WINDOWS_NOTE),
+                icon='sym_o_view_quilt',
+                words=self._generate_words('arrange-windows'),
+                is_note=True,
+            ))
+
+        return notes
+
     def list_commands(self) -> list[Command]:
         """
         Return everything that a person can do now.
@@ -638,22 +753,14 @@ class CommandBook:
             *self._list_profile_page_commands(),
             *self._list_window_commands(),
             *self._list_page_commands(),
+            *self._list_setting_commands(),
             *self._list_theme_commands(),
+            *self._list_extension_commands(),
             *self._list_login_commands(),
+            *self._list_notes(),
         ]
-        profiles: list[Profile] = self.store.list_profiles()
-        for profile in profiles:
+        for profile in self.store.list_profiles():
             commands += self._list_profile_commands(profile)
-        if not any(map(self.profiles_page.wall.is_on_wall, profiles)):
-            stop_words: str = self._generate_words('stop')
-            restart_words: str = self._generate_words('restart')
-            commands.append(Command(
-                key='none-running',
-                title=say('No profile is running'),
-                icon='sym_o_stop',
-                words=f'{stop_words} {restart_words}',
-                is_note=True,
-            ))
         commands += [
             Command(
                 key=f'task:{task.task_id}',

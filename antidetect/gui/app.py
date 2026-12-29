@@ -760,12 +760,12 @@ class GuiShell:
         self._open_page('logins')
         self.logins_page.open_for(profile_id)
 
-    def _show_config(self):
+    def _show_setting(self, name: str):
         """
-        Show where the settings, proxies and tasks go to another computer.
+        Show a part of the settings: 'webhook'.
         """
         self._open_page('settings')
-        self.settings_page.config_section.show()
+        self.settings_page.show_part(name)
 
     def _add_pages(self):
         """
@@ -814,12 +814,13 @@ class GuiShell:
                 profiles_page=profiles_page,
                 proxies_page=self.proxies_page,
                 logins_page=self.logins_page,
+                extensions_page=self.extensions_page,
                 tasks_page=self.tasks_page,
                 open_page=self._open_page,
                 menu=SideMenu(
                     open_help=self.help_menu.open,
                     show_news=self.changelog_dialog.show,
-                    show_config=self._show_config,
+                    show_setting=self._show_setting,
                     show_agents=self.agents_dialog.show,
                     choose_theme=self._choose_theme,
                     quit_app=(

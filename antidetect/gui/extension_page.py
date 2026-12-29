@@ -191,7 +191,7 @@ class ExtensionsPage:
                 on_confirm=partial(self._delete, extension),
             )
 
-    def _open_place(self, extension: Extension):
+    def show_place(self, extension: Extension):
         """
         Ask which profiles load an extension.
         """
@@ -348,7 +348,7 @@ class ExtensionsPage:
                 self._add_news(row)
             place_button: ui.button = Buttons.default(
                 row.place_text,
-                on_click=partial(self._open_place, extension),
+                on_click=partial(self.show_place, extension),
             )
             place_button.classes('library-place')
             place_button.props['title'] = Formatter.names(list(row.user_names))
