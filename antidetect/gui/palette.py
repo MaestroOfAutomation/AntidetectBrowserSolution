@@ -23,6 +23,7 @@ class CommandPalette:
         self.recent: RecentCommands = recent
         self.list_commands: Callable[[], list[Command]] = list_commands
         self.search: CommandSearch = CommandSearch(commands=[], recent_keys=[])
+        self.query: str = ''
         self.found: list[Command] = []
         self.rows: list[ui.element] = []
         self.chosen_index: int = 0
@@ -43,18 +44,31 @@ class CommandPalette:
         self.chosen_index = index % len(self.rows)
         self.rows[self.chosen_index].classes(add='chosen').props('aria-selected=true')
 
+    def _choose_action(self, command: Command) -> Callable[[], object] | None:
+        """
+        Return what a command does, a question while the query does not name its profile.
+        """
+        name_words: set[str] = set(command.name.casefold().split())
+        is_named: bool = bool(name_words) and name_words.issubset(
+            self.query.casefold().split(),
+        )
+
+        return command.run if is_named or not command.ask else command.ask
+
     async def _run(self, command: Command):
         """
         Close the palette and run a command.
         """
-        self.recent.add(command.key)
+        action: Callable[[], object] | None = self._choose_action(command)
+        if action == command.run:
+            self.recent.add(command.key)
         self.dialog.close()
-        if not command.run:
+        if not action:
             return
 
         # Trap: a dialog of a handler belongs to its row and goes with it: 'ui.dialog().delete()'.
         with self.place:
-            answer: object = command.run()
+            answer: object = action()
             if inspect.isawaitable(answer):
                 await answer
 
@@ -99,12 +113,15 @@ class CommandPalette:
         """
         Show the commands that fit a query, without one the last and the usual ones.
         """
+        self.query = query
         recent: list[Command] = []
-        is_lost: bool = False
+        lost_text: str = ''
         if query.strip():
             self.found = self.search.find(query)[:self.row_limit]
-            is_lost = not self.found
-            if is_lost:
+            if not self.found:
+                lost_text = self.search.find_note(query)
+            if not self.found and not lost_text:
+                lost_text = say('Nothing found')
                 self.found = self._list_help()
         else:
             recent = self.search.list_recent()[:self.recent_limit]
@@ -120,8 +137,8 @@ class CommandPalette:
         with self.list_box:
             if recent:
                 ui.label(say('Recent')).classes('hint palette-title')
-            if is_lost:
-                ui.label(say('Nothing found')).classes('hint palette-title')
+            if lost_text:
+                ui.label(lost_text).classes('hint palette-title')
             for index, command in enumerate(self.found):
                 if recent and index == len(recent):
                     ui.label(say('Actions')).classes('hint palette-title')

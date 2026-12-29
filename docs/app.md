@@ -125,7 +125,8 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
 - Every profile has a color in the table, on the wall and in the frame of its browser, and the profile menu of the
   browser shows its name. **Color** in the editor changes it, the frame follows at the next start. Sites see neither.
 - `Ctrl+K`, on a Mac `⌘K`, or **Find** on the left finds a profile, a proxy, a task or an action by any word for it and
-  does it: `start shop 1`, `import`, `dark`. Without a word it shows what you did last.
+  does it: `start shop 1`, `import`, `dark`. Without a word it shows what you did last. `delete`, `stop`, `restart` and
+  `new ip` without the whole name of a profile ask first.
 - `/` searches, `N` adds a profile or proxies, `--native` opens an own window. There is a light and a
   dark theme and no warning bar about command-line flags.
 
@@ -147,7 +148,8 @@ front, or shows a large picture of one without a window. The search and the tags
 - **Arrange windows** puts the open windows in a grid or in a row. Their size stays, as sites see it: windows that do not
   fit lie over each other. A minimized or full screen window stays where it is.
 - The pictures renew every 5 seconds, every 20 seconds during a warm-up. Nothing is taken while you look at another tab.
-  A page that shows a message of its own, `alert()`, keeps its last picture until somebody closes the message.
+  A page that does not answer keeps its last picture and is asked again every 15 seconds: a message of its own,
+  `alert()`, holds it until somebody closes the message.
 
 ### Import profiles
 

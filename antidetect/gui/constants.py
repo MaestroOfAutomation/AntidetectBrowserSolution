@@ -1490,6 +1490,8 @@ PALETTE_WORDS: dict[str, str] = {
     'logs': 'logs errors problems debug',
     'task': 'task ai automation',
 }
+# 'delete' and Enter in the palette hit the first profile of the alphabet.
+ASKED_EVENTS: frozenset[str] = frozenset({'restart', 'renew_ip', 'delete'})
 PALETTE_THEMES: dict[GuiTheme, str] = {
     GuiTheme.DARK: 'Dark theme',
     GuiTheme.LIGHT: 'Light theme',
