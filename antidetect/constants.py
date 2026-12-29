@@ -2065,9 +2065,9 @@ EXTENSION_WARNING_BY_PERMISSION: dict[str, str] = {
         'Take it out of the profile or start without extensions'
     ),
 }
-EXTENSION_EVERY_PAGE_RIGHT = 'Reads and changes every page'
+EVERY_PAGE_RIGHT_TEXT = 'Reads and changes every page'
 # Only what Chrome itself warns about: 'storage', 'alarms' or 'contextMenus' give no power.
-EXTENSION_RIGHT_BY_PERMISSION: dict[str, str] = {
+RIGHT_TEXT_BY_PERMISSION: dict[str, str] = {
     EXTENSION_PROXY_PERMISSION: 'Can change the proxy',
     EXTENSION_WEBRTC_PERMISSION: 'Can change the privacy settings',
     'debugger': 'Controls the whole browser',
@@ -2482,6 +2482,10 @@ ABS_FONTS_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 7)
 # From this build abs has the behaviour of the identity's OS by itself and shows another Mac on a
 # Mac. Without the number of the build, 159.0.8154.113-1: the Info.plist of an own abs has none.
 ABS_IDENTITY_VERSION: tuple[int, ...] = (159, 0, 8154, 113)
+ABS_FEATURES_VERSION: tuple[int, ...] = (160,)
+# Chrome installs the extensions of --load-extension again at each start, abs with this ability does
+# not: 'abs --fingerprint-capabilities --version' -> '{"features": ["extensions_stay"]}'.
+EXTENSIONS_STAY_FEATURE = 'extensions_stay'
 # Google does not release every build for every system: the stable Chrome for Linux stayed
 # 159.0.8154.112 when Windows and macOS got 159.0.8154.113.
 LINUX_VERSION_BY_ABS_VERSION: dict[tuple[int, ...], str] = {

@@ -7,7 +7,10 @@ from pathlib import Path
 import pytest
 from pyee.asyncio import AsyncIOEventEmitter
 
+from antidetect.abs_features import AbsFeatures
 from antidetect.install_pages import InstallPageGuard
+from antidetect.manager import ProfileManager
+from antidetect.structures import BrowserKind, Profile
 from tests.conftest import wait_until
 from tests.test_extensions import MANIFEST, make_folder
 
@@ -134,3 +137,22 @@ async def test_closed_browser_ends_watch(tmp_path: Path, wallet_path: Path):
     context.emit('close', context)
     await wait_until(lambda: not guard.tasks, 'Слежение осталось после браузера')
     assert not (tmp_path / 'install-pages.json').exists()
+
+
+@pytest.mark.parametrize(('browser', 'features', 'expected'), [
+    (BrowserKind.ABS, frozenset({'extensions_stay'}), True),
+    (BrowserKind.ABS, frozenset({'passkey_store'}), False),
+    (BrowserKind.ABS, frozenset(), False),
+    (BrowserKind.CHROME, frozenset({'extensions_stay'}), False),
+])
+def test_new_abs_needs_no_guard(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser: BrowserKind,
+    features: frozenset[str],
+    expected: bool,
+):
+    """ABS с этой возможностью ставит расширение один раз сама: приложение вкладки не закрывает."""
+    monkeypatch.setattr(AbsFeatures, 'list_names', lambda _features: features)
+    manager = ProfileManager(tmp_path / 'data')
+    assert manager._has_lasting_extensions(Profile(name='Shop', browser=browser)) is expected

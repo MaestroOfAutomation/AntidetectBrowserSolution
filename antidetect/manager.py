@@ -19,6 +19,7 @@ from loguru import logger
 from patchright._impl._driver import get_driver_env
 from patchright.async_api import Error as PlaywrightError
 
+from antidetect.abs_features import AbsFeatures
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import (
     BrowserUnavailableError,
@@ -31,6 +32,7 @@ from antidetect.constants import (
     BROWSER_DIR,
     DRIVER_ERROR_PATTERN,
     EXIT_TEXT_BY_FAILURE,
+    EXTENSIONS_STAY_FEATURE,
     OFFLINE_ERROR_PATTERN,
     OPEN_ELSEWHERE_TEXT,
     OPEN_PROFILE_EXPORT_TEXT,
@@ -797,6 +799,17 @@ class ProfileManager:
                 started_at=session.started_at,
             )
 
+    def _has_lasting_extensions(self, profile: Profile) -> bool:
+        """
+        Check if the browser of a profile installs its extensions only once.
+        """
+        features: AbsFeatures = AbsFeatures(self.store.settings)
+
+        return (
+            profile.browser is BrowserKind.ABS
+            and EXTENSIONS_STAY_FEATURE in features.list_names()
+        )
+
     async def _launch(
         self,
         profile: Profile,
@@ -891,11 +904,12 @@ class ProfileManager:
                 profile=profile.name,
                 warning=warning,
             )
-        InstallPageGuard(
-            context=session.context,
-            user_data_dir=browser_path,
-            extension_paths=session.plan.extension_paths,
-        ).attach()
+        if not await asyncio.to_thread(self._has_lasting_extensions, profile):
+            InstallPageGuard(
+                context=session.context,
+                user_data_dir=browser_path,
+                extension_paths=session.plan.extension_paths,
+            ).attach()
         tabs: list[str] = []
         if restore_tabs and self.store.settings.restore_tabs:
             tabs = profile.tabs
