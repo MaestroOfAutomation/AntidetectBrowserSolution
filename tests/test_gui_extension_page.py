@@ -361,16 +361,43 @@ async def test_shelf_adds_known(
     assert not manager.extension_updater.is_due()
 
 
-async def test_chosen_profiles_follow_adding(shop: FakeStore, manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
-    """При добавлении человек хочет выбрать профили сам: окно выбора открывается следом."""
-    entry = EXTENSION_SHELF[0]._replace(extension_id=EXTENSION_ID, title='Known Wallet')
-    monkeypatch.setattr('antidetect.gui.extension_page.EXTENSION_SHELF', (entry,))
+@pytest.mark.parametrize(('kind', 'picks', 'expected'), [
+    ('Every profile', [], ['Alpha', 'Beta', 'Gamma']),
+    ('By tag', ['shop'], ['Alpha', 'Beta']),
+    ('Chosen profiles', ['Gamma'], ['Gamma']),
+    ('No profile', [], []),
+])
+async def test_place_is_chosen_with_adding(
+    manager: ProfileManager,
+    catalog: ExtensionCatalog,
+    kind: str,
+    picks: list[str],
+    expected: list[str],
+):
+    """Профили выбирают до «Add», в том же окне: второго окна после него нет."""
     async with open_page(manager) as user:
-        press(user, 'Add')
-        await user.should_see('Add Store Wallet 2.0.0?')
-        press_last(user, 'Choose where…')
+        await drop_in_library(user, make_archive(name='Helper'), page='Add Helper 1.2.0?')
+        press_last(user, kind)
+        for title in picks:
+            find_box(user, title).set_value(True)
+        noun = 'profile' if len(expected) == 1 else 'profiles'
+        await user.should_see(f'It loads in {len(expected)} {noun}.')
         press_last(user, 'Add')
-        await user.should_see('Where Store Wallet loads')
+        await user.should_see('Helper 1.2.0 added.')
+        await user.should_not_see('Where Helper loads')
+    assert list_users(manager, catalog, 'Helper') == expected
+
+
+async def test_visible_extension_shows_profiles_at_once(manager: ProfileManager, catalog: ExtensionCatalog):
+    """Расширение, которое видят сайты: список профилей открыт сразу, ни один не отмечен."""
+    async with open_page(manager) as user:
+        await drop_in_library(user, make_archive(name='Seen', **SEEN_FIELDS), page='Add Seen 1.2.0?')
+        assert not any(box.value for box in user.find(ui.checkbox).elements)
+        find_box(user, 'Beta').set_value(True)
+        await user.should_see('It loads in 1 profile.')
+        press_last(user, 'Add')
+        await user.should_see('Seen 1.2.0 added.')
+    assert list_users(manager, catalog, 'Seen') == ['Beta']
 
 
 @pytest.mark.parametrize(('permissions', 'expected'), [

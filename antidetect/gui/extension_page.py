@@ -352,13 +352,11 @@ class ExtensionsPage:
 
     def _take_added(self, extension: Extension):
         """
-        Say what was added and ask for the profiles when it loads in none yet.
+        Say what was added.
         """
         name: str = f'{extension.title} {extension.version}'
         Toast.show(say('{name} added.', name=name))
         self.state.mark_changed()
-        if not self.catalog.list_users(extension) and not extension.is_shared:
-            self._open_place(extension)
 
     def _create_dialog(self) -> AddExtensionDialog:
         """

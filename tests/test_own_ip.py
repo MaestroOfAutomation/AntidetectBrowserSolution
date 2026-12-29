@@ -14,14 +14,20 @@ from antidetect.ai.service import AiService
 from antidetect.browser import ChromeSetup
 from antidetect.cli import Cli
 from antidetect.gui.api import LocalApi
-from antidetect.gui.constants import ALLOWS_OWN_IP_TITLE
+from antidetect.gui.constants import (
+    ALLOWS_OWN_IP_TITLE,
+    NO_PROXY_FORBIDDEN_TEXT,
+    NO_PROXY_TEXT,
+)
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
 from antidetect.launcher import Launcher
 from antidetect.manager import ProfileManager
 from antidetect.own_ip import LostProxyError, OwnIpForbiddenError
+from antidetect.sticky import StickySessions
 from antidetect.store import ProxyNotFoundError
 from antidetect.structures import BrowserKind, GeoInfo, Profile, ProfileStatus, StickyExit
 from antidetect.warm_up.service import NewExitError, WarmUpService
@@ -105,6 +111,38 @@ async def test_manager_start(
         await stand.manager.start(profile.profile_id, allow_own_ip=is_allowed)
     assert stand.manager.determine_status(profile.profile_id) is ProfileStatus.FAILED
     assert Launcher.open_route.await_count == (error is WentOnError)
+
+
+@pytest.mark.parametrize('is_library', [False, True])
+async def test_proxy_taken_while_home_is_searched(
+    stand: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    is_library: bool,
+):
+    """Прокси убрали, пока старт ищет дом новой сессии: браузер не открывается со своим IP."""
+    stand.forbid()
+    [entry] = stand.manager.store.add_proxies(
+        proxies=[stand.manager.store.parser.parse('http://bob-session-abc:secret@203.0.113.10:8080')],
+        tags=[],
+    )
+    profile = stand.manager.store.update_profile('fresh', {'proxy_id': entry.proxy_id})
+
+    async def lose_proxy(sessions: StickySessions, draft: Profile) -> Profile:
+        sessions.store.update_profile(profile.profile_id, {'proxy_id': None})
+
+        return draft
+
+    monkeypatch.setattr(StickySessions, 'find_steady_session', lose_proxy)
+    if is_library:
+        browser = AsyncAntidetect('fresh', data_path=stand.path)
+        browser.target = browser.resolve_target()
+        with pytest.raises(OwnIpForbiddenError):
+            await browser.settle_session()
+        return
+
+    with pytest.raises(OwnIpForbiddenError):
+        await stand.manager.start(profile.profile_id)
+    assert not Launcher.open_route.await_count
 
 
 @pytest.mark.parametrize('library', [AsyncAntidetect, Antidetect])
@@ -291,6 +329,64 @@ async def test_window_start(
         assert row['is_proxy_offered'] is error_text.startswith('Settings')
 
 
+@pytest.mark.parametrize('way', ['settings', 'profile', 'proxy'])
+@pytest.mark.parametrize('is_throwaway', [False, True])
+async def test_refusal_goes_with_its_cause(stand: SimpleNamespace, way: str, is_throwaway: bool):
+    """Выключатель сняли, профилю дали разрешение или прокси, хоть скриптом: красной строки больше нет, другая ошибка остаётся."""
+    store = stand.manager.store
+    profile = store.update_profile(
+        profile_id=store.get_profile('fresh').profile_id,
+        changes={'throwaway': is_throwaway},
+    )
+    stand.forbid()
+    state = GuiState(stand.manager)
+    with pytest.raises(OwnIpForbiddenError):
+        await stand.manager.start(profile.profile_id)
+    store.update_profile(profile_id=profile.profile_id, changes={'name': 'renamed'})
+    row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
+    assert row['status'] == 'failed'
+    assert row['reason'].startswith('Settings never') is is_throwaway
+    if way == 'settings':
+        store.update_settings({'never_own_ip': False})
+    elif way == 'profile':
+        store.update_profile(profile_id=profile.profile_id, changes={'allows_own_ip': True})
+    else:
+        [entry] = store.add_proxies(proxies=[store.parser.parse('http://203.0.113.10:8080')], tags=[])
+        store.update_profile(profile_id=profile.profile_id, changes={'proxy_id': entry.proxy_id})
+    row = RowGenerator(state).generate_profile_row(
+        profile=store.get_profile('renamed'),
+        new_profile_id=None,
+    )
+    assert (row['status'], row['reason_class']) != ('failed', 'bad')
+    assert state.find_problem(profile.profile_id) == ''
+    state.problem_by_profile[profile.profile_id] = 'The browser closed'
+    assert state.find_problem(profile.profile_id) == 'The browser closed'
+
+
+@pytest.mark.parametrize(('name', 'is_forbidden', 'text'), [
+    ('fresh', False, NO_PROXY_TEXT),
+    ('fresh', True, NO_PROXY_FORBIDDEN_TEXT),
+    ('exempt', True, NO_PROXY_TEXT),
+])
+async def test_line_below_no_proxy(stand: SimpleNamespace, name: str, is_forbidden: bool, text: str):
+    """Подпись под «No proxy» говорит, что будет на самом деле, и уходит, как только в поле вставили прокси."""
+    if is_forbidden:
+        stand.forbid()
+    dialog = ProxyDialog(
+        state=GuiState(stand.manager),
+        profiles=[stand.manager.store.get_profile(name)],
+    )
+    async with user_simulation(lambda: None) as user:
+        await user.open('/')
+        with user:
+            dialog.show()
+        await user.should_see(text)
+        dialog.proxy_field.paste_input.set_value('ss://YWVzLTI1Ni1nY206cGFzcw==@203.0.113.7:8397#Berlin')
+        assert dialog.proxy_field.state_line.label.text == ''
+        dialog.proxy_field.paste_input.set_value('')
+        assert dialog.proxy_field.state_line.label.text == text
+
+
 @pytest.mark.parametrize(('is_forbidden', 'has_proxy', 'is_shown'), [
     (False, False, False),
     (True, True, False),
@@ -318,5 +414,7 @@ async def test_editor_offers_exception(
             await user.should_not_see(ALLOWS_OWN_IP_TITLE)
             return
 
+        await user.should_see(NO_PROXY_FORBIDDEN_TEXT)
         user.find(ALLOWS_OWN_IP_TITLE).click()
+        await user.should_see(NO_PROXY_TEXT)
         await wait_until(lambda: store.get_profile('fresh').allows_own_ip, 'Разрешение не сохранилось')

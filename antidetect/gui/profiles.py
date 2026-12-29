@@ -246,7 +246,7 @@ class FirstRun:
                     self.browser_field.render()
                     self.browser_field.add_unsupported_hint()
                 with PropertySheet.add_row(say('Proxy')):
-                    self.proxy_field.state_line.empty_text = (
+                    self.proxy_field.empty_text = (
                         say('Optional. Without a proxy sites see your own IP.')
                     )
                     self.proxy_field.render()

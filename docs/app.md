@@ -452,7 +452,7 @@ A script does the same over [the local API](api.md#warm-up-a-profile), with [Pyt
 The page **Extensions** has each extension once, and every profile keeps its own data in it, such as a wallet or a
 login. **Add extension** opens the Chrome Web Store in a window of its own: press **Add to Chrome** there, and the
 app takes the extension. It takes a link of the store, a `.zip`, a `.crx` or a folder with a `manifest.json` too, and
-a file can be dropped on the page. Before it adds one, it shows what the extension can do.
+a file can be dropped on the page. Before it adds one, it shows what the extension can do and asks where to load it.
 
 The button of an extension says where it loads: in every profile, in those with a tag, in those that you choose or
 in none. Later profiles with the tag load it too. **More settings → Extensions** in the editor of a profile turns
@@ -1250,6 +1250,8 @@ docker stop -t 60 antidetect && docker rm antidetect
 ```
 
 An ABS that the app downloads inside the container goes away with the container, a new image has the newer one.
+Mihomo, for [links of your own VPN server](#links-of-your-own-vpn-server), stays in the volume. The app offers it on the
+Proxies page, a script gets it with `docker exec antidetect python -m antidetect tunnel install`.
 
 `docker stop` closes the browsers first: they write their last cookies. One profile opens in one
 container at a time, a second container on the same volume gets an error with the name of the first.

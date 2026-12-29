@@ -900,8 +900,9 @@ class ProfileManager:
         Start the browser of a profile and open its tabs or its start pages.
         """
         profile = self.store.reload_profile(profile.profile_id)
-        self.own_ip.check(profile=profile, allow_own_ip=allow_own_ip)
         profile = await self.sticky.claim_steady_session(profile)
+        # Trap: the claim looks for a home for seconds, a person can take the proxy away meanwhile.
+        self.own_ip.check(profile=profile, allow_own_ip=allow_own_ip)
         proxy, last_geo = self.determine_proxy(profile)
         launcher: Launcher = Launcher(self.store.settings)
         headless = VirtualDisplay.determine_mode(headless)

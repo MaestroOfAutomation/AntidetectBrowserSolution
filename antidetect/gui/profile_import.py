@@ -28,6 +28,7 @@ from antidetect.gui.constants import (
     IMPORT_READING_HANDLER,
     IMPORT_TEXT,
     IMPORT_TITLES_TEXT,
+    NO_PROXY_FORBIDDEN_TEXT,
     NO_PROXY_TEXT,
     REFRESH_INTERVAL_S,
 )
@@ -222,8 +223,13 @@ class ProfileImportDialog:
             or self.found.left_out
             or self.found.without_proxy_count < len(self.found.profiles),
         )
+        meaning: str = (
+            say(NO_PROXY_FORBIDDEN_TEXT)
+            if self.state.manager.store.settings.never_own_ip
+            else say(NO_PROXY_TEXT)
+        )
         ui.label(
-            f'{say("No proxy")}: {count} · {say(NO_PROXY_TEXT)}',
+            f'{say("No proxy")}: {count} · {meaning}',
         ).classes('warn' if has_doubts else 'hint')
 
     def _show_plan(self):

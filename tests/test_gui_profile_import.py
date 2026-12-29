@@ -8,6 +8,7 @@ from nicegui.events import UploadEventArguments
 from nicegui.testing import User, UserInteraction, user_simulation
 
 from antidetect.constants import SEALED_FILE_KIND
+from antidetect.gui.constants import NO_PROXY_FORBIDDEN_TEXT
 from antidetect.gui.moved_profiles import ProfileUpload
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.profiles import ProfilesPage
@@ -92,6 +93,15 @@ async def test_plan_counts_own_ip(state: GuiState, text: str, count: int, color:
         await user.should_see(f'No proxy: {count} · Sites see your own IP and location.')
         [label] = user.find(kind=ui.label, content='Sites see your own IP').elements
         assert color in label.classes
+
+
+async def test_plan_with_forbidden_own_ip(state: GuiState):
+    """Настройки не открывают профили со своим IP: план не обещает, что сайты его увидят."""
+    state.manager.store.update_settings({'never_own_ip': True})
+    dialog = ProfileImportDialog(state)
+    async with user_simulation(lambda: None) as user:
+        await show_plan(user, dialog, 'Name\nDesk\nMail\n')
+        await user.should_see(f'No proxy: 2 · {NO_PROXY_FORBIDDEN_TEXT}')
 
 
 async def test_import_adds_and_reports(state: GuiState, monkeypatch: pytest.MonkeyPatch):
