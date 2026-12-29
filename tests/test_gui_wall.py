@@ -369,7 +369,9 @@ async def test_ai_works_without_other_eyes(state: GuiState, run: Callable, monke
         ([(1600, 900)] * 3, WindowLayout.ROW, [(0, 30), (480, 30), (960, 30)]),
         # Окно во весь экран: каскад, иначе последнее закрыло бы все.
         ([(2560, 1318)] * 3, WindowLayout.GRID, [(0, 30), (32, 62), (64, 94)]),
+        ([(2560, 1318), (1200, 800), (1200, 800)], WindowLayout.ROW, [(0, 30), (32, 62), (64, 94)]),
         ([(1200, 800)], WindowLayout.GRID, [(0, 30)]),
+        ([(2560, 1318)], WindowLayout.ROW, [(0, 30)]),
     ],
 )
 def test_windows_get_places(sizes: list[tuple[int, int]], layout: WindowLayout, corners: list[tuple[int, int]]):

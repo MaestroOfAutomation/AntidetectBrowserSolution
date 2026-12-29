@@ -109,6 +109,9 @@ class WindowPlanner:
             count=columns,
             gap=self.gap,
         )
+        if columns > 1 and left_step < self.least_step:
+            return self._cascade(sizes)
+
         top_step: float = self._determine_step(
             free=max(0, self.screen.height - height),
             size=height,
