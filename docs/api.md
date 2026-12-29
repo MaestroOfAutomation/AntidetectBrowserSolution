@@ -943,7 +943,7 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/ai` | Connected AIs, why their runs stand. |
 | `GET /api/info` | Version of the app, browsers that are ready. |
 | `GET /api/devices` | Devices of `abs`. `?os=windows`. |
-| `GET /api/extensions` | Unpacked extensions of the app and the profiles that load them. |
+| `GET /api/extensions` | Extensions of the app, the profiles that load them, their rights and new versions. |
 | `GET /api/openapi.json` | The contract: each field, answer and error with an example. |
 | `GET /llms.txt` | The guide for agents. |
 | `ws /cdp/{reference}` | The browser of a profile, see [CDP relay](#cdp-relay). |
@@ -976,7 +976,7 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
 | `window` | `{"width": 1440, "height": 900}` | A common size inside the screen |
 | `lean` | `true` takes less memory | `false` |
 | `extensions` | `false` leaves out the extensions of the app | `true` |
-| `extension_names` | Only these extensions: `["sample-wallet"]`, names from `GET /api/extensions`. `[]` is none | Each one of the `extensions` folder |
+| `extension_names` | Only these extensions: `["sample-wallet"]`, names from `GET /api/extensions`. `[]` is none | Those that load in every profile or in a tag of this one |
 | `tags` | `["shop"]` | `[]` |
 | `notes` | Any text | Empty |
 | `throwaway` | `true`: the profile vanishes with its browser, or after 10 minutes without one. `POST` only, a new name or a `PUT` keeps the profile | `false` |
