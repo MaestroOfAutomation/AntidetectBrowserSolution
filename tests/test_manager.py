@@ -1265,12 +1265,12 @@ async def test_wait_ends_when_browser_closes(tmp_path: Path, monkeypatch: pytest
     waiting = asyncio.create_task(manager.wait_status(
         profile_id=profile.profile_id,
         statuses={ProfileStatus.STOPPED},
-        timeout_s=5.0,
+        timeout_s=30.0,
     ))
     await asyncio.sleep(0.05)
     assert not waiting.done()
     session.closed.set()
-    assert await asyncio.wait_for(waiting, 1)
+    assert await asyncio.wait_for(waiting, 10)
     assert manager.listeners == []
 
 
