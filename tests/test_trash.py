@@ -1,19 +1,27 @@
 import json
+import os
 import subprocess
 import sys
+import time
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
-from antidetect.constants import PROFILE_FILE, TRASH_DIR, TRASH_FILE
+from antidetect.constants import (
+    BROWSER_DIR,
+    IMPORT_MARK_FILE,
+    PROFILE_FILE,
+    TRASH_DIR,
+    TRASH_FILE,
+)
 from antidetect.manager import ProfileManager, ProfileOpenElsewhereError
 from antidetect.metal_cache import MetalCache
 from antidetect.profiles import Profiles
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import BrowserKind, Profile, ProfileFields, utc_now
 from antidetect.trash import DamagedProfileError, NotInTrashError, Trash
-from tests.conftest import add_browser_data, rewrite_as_2_10
+from tests.conftest import add_browser_data, rewrite_as_2_10, run_program
 from tests.test_store import add_proxy, open_store
 
 
@@ -382,6 +390,93 @@ async def test_undeleted_files_are_logged(tmp_path: Path, monkeypatch: pytest.Mo
     assert any('Deleted profile is still on the disk' in line and left_path.name in line for line in logs)
     manager.trash.clean()
     assert not left_path.exists()
+
+
+def make_left(manager: ProfileManager, age_s: float = 7200.0, name: str = '1a2b3c4d') -> Path:
+    """Папка с входами без profile.json: такую оставляло оборванное удаление до 6.0."""
+    path = manager.store.profiles_path / name
+    (path / BROWSER_DIR / 'Default').mkdir(parents=True)
+    (path / BROWSER_DIR / 'Default/Cookies').write_text('login', encoding='utf-8')
+    set_age(path, age_s)
+
+    return path
+
+
+def set_age(path: Path, age_s: float):
+    """Папка профиля и папка браузера не менялись столько секунд."""
+    for folder in (path, path / BROWSER_DIR):
+        os.utime(folder, (time.time() - age_s, time.time() - age_s))
+
+
+def test_rest_of_old_deletion_goes(tmp_path: Path):
+    """Входы профиля, которого уже нет в списке, не остаются на диске навсегда."""
+    manager = ProfileManager(tmp_path)
+    kept = add_profile(manager)
+    left_path = make_left(manager)
+    assert manager.trash.clean() == 0
+    assert not left_path.exists()
+    assert len(list(tmp_path.rglob('Cookies'))) == 1
+    assert manager.store.list_profiles() == [kept]
+    assert manager.trash.list_profiles() == []
+
+
+@pytest.mark.parametrize(
+    'file_name',
+    [
+        # Не читается, потерян или выгружен в iCloud: это профиль человека, а не остаток.
+        'profile.json',
+        'profile-extra.json',
+        '.profile.json.icloud',
+        # Его пишет импорт, у импорта своя уборка.
+        IMPORT_MARK_FILE,
+    ],
+)
+def test_folder_of_profile_stays(tmp_path: Path, file_name: str):
+    """Папка живого профиля и папка импорта остаются, сколько бы их ни трогали."""
+    manager = ProfileManager(tmp_path)
+    path = make_left(manager)
+    (path / file_name).write_text('{"name": "Sh', encoding='utf-8')
+    set_age(path, 7200.0)
+    manager.trash.clean()
+    assert (path / BROWSER_DIR / 'Default/Cookies').exists()
+
+
+def test_fresh_and_foreign_folders_stay(tmp_path: Path):
+    """Не трогаем то, что появилось только что, и папки, которые человек положил сам."""
+    manager = ProfileManager(tmp_path)
+    fresh_path = make_left(manager, age_s=60.0)
+    foreign_path = make_left(manager, name='old profiles')
+    manager.trash.clean()
+    assert fresh_path.exists()
+    assert foreign_path.exists()
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Chrome on Windows has no lock link')
+def test_rest_with_open_browser_stays(tmp_path: Path):
+    """Убитое приложение оставило браузер открытым: его папку не выдернуть, пока он работает."""
+    manager = ProfileManager(tmp_path)
+    path = make_left(manager)
+    with run_program(f'--user-data-dir={(path / BROWSER_DIR).resolve()}') as pid:
+        (path / BROWSER_DIR / 'SingletonLock').symlink_to(f'{os.uname().nodename}-{pid}')
+        set_age(path, 7200.0)
+        manager.trash.clean()
+    assert path.exists()
+
+
+def test_busy_rest_is_logged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, logs: list[str]):
+    """Windows не отдаёт папку: журнал её называет, следующая уборка пробует снова."""
+    manager = ProfileManager(tmp_path)
+    path = make_left(manager)
+
+    def refuse(*_: object):
+        raise PermissionError('[WinError 5] Access is denied')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'rename', refuse)
+        manager.trash.clean()
+    assert any('Rest of a deleted profile is still on the disk' in line and path.name in line for line in logs)
+    manager.trash.clean()
+    assert not path.exists()
 
 
 async def test_busy_throwaway_goes_later(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

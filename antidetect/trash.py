@@ -1,5 +1,7 @@
 import os
+import re
 import shutil
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
@@ -8,13 +10,16 @@ from pathlib import Path
 from loguru import logger
 from pydantic import JsonValue
 
+from antidetect.browser import ChromeProcess
 from antidetect.constants import (
     BROWSER_CACHE_DIRS,
     BROWSER_DIR,
     COOKIES_COPY_DIR,
     DELETED_DIR_PREFIX,
+    IMPORT_MARK_FILE,
     OLD_BROWSER_DIR_PREFIX,
     PROFILE_FILE,
+    PROFILE_ID_PATTERN,
     RESTORED_EXTENSIONS_TEXT,
     RESTORED_NAME_TEXT,
     RESTORED_PORT_TEXT,
@@ -25,6 +30,7 @@ from antidetect.constants import (
     UNREADABLE_TRASH_TEXT,
 )
 from antidetect.extensions import ExtensionCatalog
+from antidetect.metal_cache import MetalCache
 from antidetect.store import Store
 from antidetect.structures import (
     Profile,
@@ -57,6 +63,7 @@ class Trash:
         self.store: Store = store
         self.path: Path = store.profiles_path / TRASH_DIR
         self.keep_time: timedelta = timedelta(days=TRASH_DAYS)
+        self.left_age_s: float = 3600.0
 
     def _write_mark(self, path: Path, mark: TrashMark):
         """
@@ -379,10 +386,67 @@ class Trash:
 
         return len(paths)
 
+    def _is_left(self, path: Path) -> bool:
+        """
+        Check if a folder is what a cut deletion of 5.4 or a killed browser has left of a profile.
+        """
+        if not re.fullmatch(PROFILE_ID_PATTERN, path.name):
+            return False
+
+        file_names: list[str] = os.listdir(path)
+        # Trap: iCloud keeps a file that it has taken off this Mac as '.profile.json.icloud'.
+        is_profile: bool = any('profile' in name for name in file_names)
+        if is_profile or IMPORT_MARK_FILE in file_names:
+            return False
+
+        written_at: float = max(
+            folder.stat().st_mtime
+            for folder in (path, path / BROWSER_DIR)
+            if folder.exists()
+        )
+        if time.time() - written_at < self.left_age_s:
+            return False
+
+        return not any(
+            ChromeProcess(path / name).is_running()
+            for name in (BROWSER_DIR, COOKIES_COPY_DIR)
+        )
+
+    def _take_left(self, path: Path):
+        """
+        Take what is left of a profile away for `remove()`.
+        """
+        with self.store.lock_profiles():
+            if not self._is_left(path):
+                return
+
+            MetalCache(path / BROWSER_DIR).delete()
+            self.path.mkdir(exist_ok=True)
+            path.rename(self._generate_deleted_path())
+        logger.info('Rest of a deleted profile found', path=str(path))
+
+    def _take_all_left(self):
+        """
+        Take away the folders in 'profiles' that belong to no profile any more.
+        """
+        for path in self.store.profiles_path.glob('*/'):
+            try:
+                self._take_left(path)
+
+            except OSError as error:
+                # Windows does not move a folder with an open file: 'WinError 5'.
+                logger.warning(
+                    'Rest of a deleted profile is still on the disk',
+                    path=str(path),
+                    error=str(error),
+                )
+                continue
+
     def clean(self) -> int:
         """
         Delete the profiles whose days are over and finish what a killed process has begun.
         """
+        self._take_all_left()
         for path in self.path.glob(f'{DELETED_DIR_PREFIX}*'):
             self.remove(path)
         deleted_count: int = 0
